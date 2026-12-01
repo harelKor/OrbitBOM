@@ -71,9 +71,9 @@ Some changes then wait in **AI review** for the part's designer to approve: set-
     },
     {
       title: "Check it and undo it if needed",
-      body: `Every change Claude applies shows on **AI logs** (left panel), with Claude's name, your name, and each field's old → new value. To take it back, ask Claude to undo it, or ask an admin to press **Revert change** there. See [Check what Claude changed](/tutorials/team/ai-logs).`,
+      body: `Every change Claude applies shows on **AI logs** (left panel), with Claude's name, your name, and each field's old → new value. To take it back, ask Claude to undo it, or press **Revert change** on its row there. See [Check what Claude changed](/tutorials/team/ai-logs).`,
       video: "use-from-claude/5",
-      shot: "PC. AI logs: open the newest row to show each part's field old → new; point at Revert change (admin in Edit).",
+      shot: "PC. AI logs: open the newest row to show each part's field old → new; point at Revert change.",
     },
     {
       title: "Lost a laptop? Revoke the link",

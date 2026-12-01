@@ -2,14 +2,14 @@ import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/app/(app)/ai-logs/page.tsx (rows: AI name / RULE tag, tool, summary, inventory
 // changes, "in AI review", member and time, Reverted; open row: field old → new),
-// RevertLogButton.tsx (Edit mode only, confirm text), actions.ts (revertLog needs manage).
+// RevertLogButton.tsx (any team member, confirm text), actions.ts (revertLog needs work).
 export default tutorial({
   slug: "ai-logs",
   category: "team",
   title: "Check what Claude changed: AI logs",
   summary:
-    "AI logs lists every change a member's Claude or Suggest setup made, part by part. Admins can revert a whole run with one button.",
-  who: ["everyone", "admin"],
+    "AI logs lists every change a member's Claude or Suggest setup made, part by part. Anyone on a team can revert a whole run with one button.",
+  who: ["everyone"],
   minutes: 2,
   keywords: [
     "ai logs",
@@ -54,20 +54,20 @@ export default tutorial({
       shot: "PC. Click a row to open it: show a part with Material: (crossed out) none → 6061 Aluminum, then an inventory item's line; click the row again to fold it.",
     },
     {
-      title: "Revert a run (admins)",
-      body: `In **Edit** mode, **Revert change** puts back everything that run changed, in parts and inventory. It asks first; fields someone edited again since are kept. The row then says **Reverted**.`,
+      title: "Revert a run",
+      body: `**Revert change** puts back everything that run changed, in parts and inventory. It asks first; fields someone edited again since are kept. The row then says **Reverted**.`,
       video: "ai-logs/4",
-      shot: "PC. As an admin in Edit, click Revert change on a row; the Revert …? window shows its text; click Revert; the row's button turns into Reverted.",
+      shot: "PC. As a Build Team member, click Revert change on a row; the Revert …? window shows its text; click Revert; the row's button turns into Reverted.",
     },
   ],
   tips: [
     "Parts Claude set up also wait in **AI review** for their designer to approve or reject, so a wrong suggestion can be caught there before anyone works from it.",
-    "Not an admin? Ask the Claude that made the change to undo it, or tell an admin which row to revert.",
+    "Read-only (no team yet)? Ask the Claude that made the change to undo it, or tell a teammate which row to revert.",
   ],
   troubleshoot: [
     {
       problem: "There's no Revert change button",
-      fix: "Only admins in **Edit** mode can revert, and a row that was already reverted says **Reverted** instead.",
+      fix: "Read-only members (no team yet) can't revert, and a row that was already reverted says **Reverted** instead.",
     },
     {
       problem: "“Nothing yet.”",

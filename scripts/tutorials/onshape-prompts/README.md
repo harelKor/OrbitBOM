@@ -18,15 +18,21 @@ The clip ids match the steps' `video` ids in `src/content/tutorials/onshape/` (`
    yes in that chat.
 3. It saves `<slug>-<n>.gif` to Downloads. Put it in this repo as
    `scripts/tutorials/clips/<slug>/<n>.gif` (for example `sync-system-4.gif` →
-   `scripts/tutorials/clips/sync-system/4.gif`). The site plays MP4 clips with a poster frame, so
-   these GIFs still have to be turned into `<n>.mp4` + `<n>.jpg` (ffmpeg, as the local recorder's
-   `encode.ts` does) before `npm run tutorials:upload`; that step isn't built yet.
+   `scripts/tutorials/clips/sync-system/4.gif`). `npm run tutorials:manifest` (also run by
+   `npm run tutorials:upload`) turns each one into the site's `<n>.mp4` + `<n>.jpg` poster and
+   lists it in `src/content/tutorials/videos.json`.
 
 Run the prompts of one tutorial in order: some continue where the one before stopped
 (update-cad 2 → 3 → 4, basepart-final 1 → 2 → 3, geometry-sketches 1 → 2 → 3,
 panel-comments 2 → 3 → 4).
 
-## Need the Tutorial Demo set-up and Harel's OK (15)
+## Need the Tutorial Demo set-up (15)
+
+Harel's OK (2026-12-01): these run on a Tutorial Demo robot on the live site and a copied Onshape
+document, using a non-personal Onshape recording account. Before running them, an admin creates
+the **Tutorial Demo** robot on the live site (Robots panel → **+ New robot**) and the copied
+document below; afterwards the robot is deleted (Settings → Recently deleted empties itself in 30
+days).
 
 These press something that changes OrbitParts or Onshape data or spends the team's Onshape calls
 (Sync, Update, Commit, Insert, Save Geometry, Add comment), or open a page that lists sketches (1

@@ -23,6 +23,6 @@ export const FEATURES: Feature[] = [
   { title: "Members", href: "/members", icon: "users", keywords: ["team", "people", "invite", "approve", "join requests", "roles", "modes", "mentor"] },
   { title: "Profile", href: "/profile", icon: "user", keywords: ["my profile", "my name", "connect onshape", "onshape account", "mcp", "claude token", "my team"] },
   { title: "Settings", href: "/settings", icon: "gear", cap: "manage", keywords: ["settings", "categories", "locations", "places", "shop map", "conditions", "base materials", "backups", "recently deleted", "trash", "restore"] },
-  { title: "AI logs", href: "/ai-logs", icon: "spark", cap: "manage", keywords: ["ai", "claude", "mcp", "changes made by claude", "revert ai"] },
+  { title: "AI logs", href: "/ai-logs", icon: "spark", keywords: ["ai", "claude", "mcp", "changes made by claude", "revert ai"] },
   { title: "Tutorials", href: "/tutorials", icon: "help", keywords: ["help", "guide", "how to", "learn", "manual", "docs"] },
 ];

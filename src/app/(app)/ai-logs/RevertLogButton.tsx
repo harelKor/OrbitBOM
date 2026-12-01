@@ -3,16 +3,16 @@
 import { useState, useTransition } from "react";
 import { revertLog } from "./actions";
 import { askConfirm } from "@/components/ui/useConfirm";
-import { useManage } from "@/components/shell/ModeContext";
+import { useCan } from "@/components/shell/ModeContext";
 
 // Sits in a log's summary row: a click reverts the run without folding the row open or shut.
 export function RevertLogButton({ batchId, what }: { batchId: string; what: string }) {
-  const manage = useManage();
+  const work = useCan("work");
   const [pending, start] = useTransition();
   const [note, setNote] = useState<{ error?: string; message?: string } | null>(null);
-  // Only an admin in Edit mode can revert (revertLog checks "manage"): others don't see the button,
-  // rather than a failure that read like a network error.
-  if (!manage) return null;
+  // Every member on a team can revert (revertLog checks "work", Harel 2026-12-01); read-only
+  // members don't see the button, rather than a failure that read like a network error.
+  if (!work) return null;
   return (
     // Inside a <summary>: a click here must not fold the log open or shut.
     <span
