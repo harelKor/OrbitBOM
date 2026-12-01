@@ -59,7 +59,7 @@ Small typos are fine.`,
 
 Each tutorial has numbered steps with short videos, tips, and **If something goes wrong** answers for common error messages.`,
       video: "get-help/3",
-      shot: "PC. Open ☰ → Tutorials; scroll past New here? Start with these and Browse by topic; click Making parts (To Fab), then a tutorial.",
+      shot: "PC. Click Tutorials in the left panel; scroll past New here? Start with these and Browse by topic; click Making parts (To Fab), then a tutorial.",
     },
     {
       title: "Move around a tutorial",

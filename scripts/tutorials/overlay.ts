@@ -29,7 +29,8 @@ export function overlayScript(kind: OverlayKind) {
     if (!css.isConnected) (document.head ?? document.documentElement).appendChild(css);
     host = document.createElement("div");
     host.setAttribute("data-tutorial-overlay", "");
-    host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;contain:strict;";
+    // A popover, so it can sit in the top layer: a modal <dialog> is drawn above any z-index.
+    host.style.cssText = "position:fixed;inset:0;width:auto;height:auto;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;overflow:visible;pointer-events:none;z-index:2147483647;contain:strict;";
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `
       <style>
@@ -46,8 +47,21 @@ export function overlayScript(kind: OverlayKind) {
         ? `<svg class="arrow" viewBox="0 0 24 24"><path d="M3 2 L3 19 L7.6 14.9 L10.6 21.6 L13.4 20.4 L10.4 13.8 L16.6 13.6 Z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>`
         : `<div class="dot"></div>`;
     document.documentElement.appendChild(host);
+    raise();
     place(pos.x, pos.y);
     cursor.style.opacity = visible ? "1" : "0";
+  };
+  // Into the top layer again, above whatever modal window opened since.
+  const raise = () => {
+    const h = host as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
+    if (!h?.showPopover) return;
+    try {
+      if (!h.popover) h.popover = "manual";
+      if (h.matches(":popover-open")) h.hidePopover!();
+      h.showPopover();
+    } catch {
+      // not in the document yet
+    }
   };
   const place = (x: number, y: number) => {
     pos = { x, y };
@@ -109,8 +123,14 @@ export function overlayScript(kind: OverlayKind) {
   };
   w.__tut = { place, glide, ripple, show, tick, pos: () => pos };
   // Keep it mounted: React may replace <head>/<body> children while it hydrates.
+  let dialogs = 0;
   const keep = () => {
     mount();
+    const open = document.querySelectorAll("dialog[open]").length;
+    if (open !== dialogs) {
+      dialogs = open;
+      raise();
+    }
     requestAnimationFrame(keep);
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", keep, { once: true });

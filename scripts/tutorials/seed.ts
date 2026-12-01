@@ -240,6 +240,8 @@ const PARTS: PartDef[] = [
   { sys: "drivetrain", name: "M5x12 SHCS", qty: 64, cots: true, item: "shcs", status: "In Stock", expect: "In Stock" },
   // Intake (2xx): rollers (sub-assembly 22) and the pivot (23).
   { sys: "intake", pn: "1690-26-201-01", name: "Intake Side Plate", qty: 2, item: "al5", p1: "laser", status: "Gcoded", expect: "Gcoded", designer: "yael", priority: "high", deadline: 6 },
+  // Released, 4 to cut and in no batch: Shop Fab's "+" walks it to Cutting, then Move to QA? (statuses-explained/4).
+  { sys: "intake", pn: "1690-26-201-03", name: "Intake Gusset", qty: 4, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "yael" },
   { sys: "intake", pn: "1690-26-201-02", name: "Intake Bumper Plate", qty: 1, item: "pc3", p1: "laser", status: "Not Started", expect: "Not Started", designer: "yael" },
   { sys: "intake", pn: "1690-26-221-01", name: "Roller Shaft", qty: 3, item: "hexshaft", p1: "lathe", status: "Released", expect: "Released", designer: "yael" },
   { sys: "intake", pn: "1690-26-221-02", name: "Roller Spacer", qty: 6, item: "petg", p1: "3d-h2d", status: "Gcoded", expect: "Sliced", designer: "yael" },
@@ -257,6 +259,8 @@ const PARTS: PartDef[] = [
   { sys: "shooter", pn: "1690-26-321-03", name: "Feeder Gear 14T (bored)", qty: 2, item: "gear14", p1: "cots", added: [{ machine: "lathe" }], status: "Released", expect: "Released", designer: "itai", note: "Bore out to 8mm on the lathe after it arrives" },
   { sys: "shooter", pn: "1690-26-331-01", name: "Hood Plate", qty: 1, item: "al5", p1: "beth-el", status: "Released", expect: "Released", designer: "itai" },
   { sys: "shooter", pn: "1690-26-331-02", name: "Hood Arc", qty: 2, item: "al3", p1: "laser", added: [{ machine: "bending" }], status: "Post Processing", expect: "Post Processing", designer: "itai" },
+  // Laser then Bending, cut and waiting for the press brake (statuses-explained/2).
+  { sys: "shooter", pn: "1690-26-331-03", name: "Hood Bracket", qty: 2, item: "al3", p1: "laser", added: [{ machine: "bending" }], status: "Released P2", expect: "Released P2", designer: "itai" },
   { sys: "shooter", name: "Kraken X60", qty: 2, cots: true, item: "kraken", status: "Released", expect: "Released" },
   { sys: "shooter", name: '1/2" Hex 1.125" OD 0.3125" thick Flanged Bearing', qty: 6, cots: true, item: "bearing", status: "In Stock", expect: "In Stock" },
   { sys: "shooter", name: "REV Through Bore Encoder", qty: 1, cots: true, item: "throughbore", status: "Not Started", expect: "Not Started" },
@@ -330,6 +334,8 @@ async function wipe(tx: Tx) {
   // its members (ON DELETE CASCADE).
   await tx.execute(sql`DELETE FROM cots_carts WHERE ${isDemo("id")}`);
   await tx.execute(sql`DELETE FROM ai_logs WHERE ${isDemo("id")}`);
+  // Recent actions' × on a seeded visit is kept per member (the dev account isn't a demo row).
+  await tx.execute(sql`DELETE FROM dismissed_actions WHERE ${isDemo("visit_id")}`);
   await tx.execute(sql`DELETE FROM robots WHERE ${isDemo("id")}`);
   await tx.execute(sql`DELETE FROM parts WHERE ${isDemo("id")}`);
   await tx.execute(sql`DELETE FROM inventory_items WHERE ${isDemo("id")}`);
@@ -451,7 +457,8 @@ async function seedItems(tx: Tx, cond: Conditions) {
     if (!it.pieces && !variants.length && inStock >= 4) {
       const used = Math.max(1, Math.round(inStock / 6));
       moves[moves.length - 1].delta = inStock + used;
-      moves.push({ id: demoId(`move:${it.key}:used`), itemId: id, delta: -used, reason: "used", memberId: memberId("maya"), via: "ui", at: ago(n % 9, 2) });
+      // A page visit per day, so Inventory's Recent actions has boxes (it groups moves by visit).
+      moves.push({ id: demoId(`move:${it.key}:used`), itemId: id, delta: -used, reason: "used", memberId: memberId("maya"), via: "ui", visitId: demoId(`visit:inventory:${n % 9}`), page: "/inventory", at: ago(n % 9, 2) });
     }
     return {
       id,
@@ -554,7 +561,7 @@ async function seedParts(tx: Tx) {
   const visit = demoId("visit:1");
   for (const pn of ["1690-26-101-01", "1690-26-221-01", "1690-26-331-01"]) {
     const p = partByPn(pn);
-    history.push({ id: demoId(`history:${pn}`), partId: partId(p), field: "designState", oldValue: "Not Started", newValue: "Released", memberId: memberId(p.designer!), via: "ui", batchId: demoId("history-batch:1"), visitId: visit, page: `/systems/${systemId(p.sys!)}`, at: ago(0, 5) });
+    history.push({ id: demoId(`history:${pn}`), partId: partId(p), field: "designState", oldValue: "Not Started", newValue: "Released", memberId: memberId(p.designer!), via: "ui", batchId: demoId("history-batch:1"), visitId: visit, page: `/robots/${DEMO_ROBOT_ID}/systems/${systemId(p.sys!)}`, at: ago(0, 5) });
   }
   const shaft = partByPn("1690-26-321-01");
   history.push({ id: demoId("history:shaft-done"), partId: partId(shaft), field: "doneProcess1", oldValue: 0, newValue: 1, memberId: memberId("omer"), via: "ui", batchId: demoId("history-batch:2"), visitId: demoId("visit:2"), page: `/robots/${DEMO_ROBOT_ID}/fab`, at: ago(0, 2) });
@@ -623,6 +630,7 @@ async function seedReviews(tx: Tx) {
     { key: "hood", sys: shooter, author: "dana", body: "The hood plate is 2 mm from the flywheel at full travel. Give it at least 5 mm.", part: partByPn("1690-26-331-01"), state: "open" as const, dr: true, days: 1 },
     { key: "pockets", sys: shooter, author: "dana", body: "Pocket the side plates; we're 1.2 kg over the shooter's budget.", part: partByPn("1690-26-301-01"), state: "on_it" as const, onIt: "itai", dr: true, days: 2 },
     { key: "pivot", sys: systemId("intake"), author: "noa", body: "Can a hex key reach the pivot bolts with the bumpers on?", part: partByPn("1690-26-231-01"), state: "to_check" as const, done: "yael", dr: true, days: 3 },
+    { key: "gusset", sys: shooter, author: "dana", body: "Round the gusset's inner corner; the old one cracked there.", part: partByPn("1690-26-301-02"), state: "to_check" as const, done: "itai", dr: true, days: 4 },
     { key: "bellypan", sys: systemId("drivetrain"), author: "dana", body: "Bellypan needs holes for the battery strap.", part: partByPn("1690-26-101-01"), state: "done" as const, done: "yael", approved: "dana", days: 9 },
     { key: "robot", sys: null, author: "noa", body: "Whole robot: check the frame perimeter after the bumper change.", part: null, state: "open" as const, dr: true, days: 0 },
   ];

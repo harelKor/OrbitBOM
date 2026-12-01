@@ -51,6 +51,9 @@ export type Clip = {
   captionAt?: "top" | "bottom";
   // Seconds into the clip for the poster (JPG). Default: the first frame.
   poster?: number;
+  // Runs on the loaded start page before the recording begins, to set up what the shot starts from
+  // (a side panel folded, a change already made and undone, a phone's user agent). Not in the video.
+  prepare?: (t: { page: Page; ids: DemoIds }) => Promise<void>;
   // Re-run the demo seed before this clip (it changes data the next clip should see fresh). The
   // recorder always seeds once before a run unless --no-seed.
   reseed?: boolean;

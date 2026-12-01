@@ -225,6 +225,11 @@ async function recordClip(browser: Browser, ctx: BrowserContext, args: Args, cli
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
   }
   await sleep(700);
+  if (clip.prepare) {
+    await clip.prepare({ page, ids: DEMO_IDS });
+    await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+    await sleep(500);
+  }
 
   // Frames: Chrome's screencast pushes a frame whenever the screen changes, with its time.
   const frames: Frame[] = [];
@@ -317,7 +322,9 @@ async function recordClip(browser: Browser, ctx: BrowserContext, args: Args, cli
     const hh = vp.css.h / zoom.scale / 2;
     const cx = Math.min(Math.max(zoom.cx, hw), vp.css.w - hw);
     const cy = Math.min(Math.max(zoom.cy, hh), vp.css.h - hh);
-    return Math.abs(x - cx) < hw * 0.92 && Math.abs(y - cy) < hh * 0.92;
+    // A few px of margin, not a share of the view: a share ruled out everything along the screen's
+    // edge (the top bar), so a zoom on it undid itself at the first glide.
+    return Math.abs(x - cx) < hw - 10 && Math.abs(y - cy) < hh - 10;
   };
   const glide = async (x: number, y: number) => {
     if (zoom.scale > 1 && !visible(x, y)) await tape.unzoom();
@@ -569,6 +576,9 @@ async function recordClip(browser: Browser, ctx: BrowserContext, args: Args, cli
     },
     async waitFor(target, opts) {
       await patient(() => locate(target).waitFor({ state: "visible", timeout: opts?.timeout }));
+      // The screencast can trail the DOM by a second on a heavy page: what follows (a caption) must
+      // not land on frames still showing the page before.
+      await synced();
     },
     offCamera,
   };

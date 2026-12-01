@@ -84,10 +84,12 @@ export function encode(job: EncodeJob): { duration: number; size: number } {
   const v = timeMap(job.start, job.cuts);
   const duration = Math.max(0.5, v(job.end));
 
-  // Frames at video times; several landing on one time (inside a cut) keep the last.
+  // Frames at video times, on the output's frame grid; several landing on one slot (inside a cut,
+  // or Chrome sending 60 a second) keep the last. Unsnapped, each of those got the 1/FPS minimum
+  // duration, so the video ran later and later behind the timeline and `-t` cut its end off.
   const placed: { file: string; at: number }[] = [];
   for (const fr of [...job.frames].sort((a, b) => a.at - b.at)) {
-    const at = Math.min(v(fr.at), duration);
+    const at = Math.round(Math.min(v(fr.at), duration) * FPS) / FPS;
     if (placed.length && Math.abs(placed[placed.length - 1].at - at) < 1e-4) placed[placed.length - 1] = { file: fr.file, at };
     else placed.push({ file: fr.file, at });
   }

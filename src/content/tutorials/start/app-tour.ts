@@ -67,7 +67,7 @@ From the top: **Home**, **Robot Dashboard**, **Shop Fab**, **3D Printing**, **Fa
 
 At the bottom: **Tutorials**, **Members**, **Profile**, your name and **Sign out**. A link that glows has new parts you haven't looked at yet.`,
       video: "app-tour/2",
-      shot: "Phone. Tap ☰ (top left); the pages panel slides in. Tap the arrow beside Shop Fab to show the machines, then the arrow beside Inventory; scroll to the bottom to show Tutorials, Members, Profile. Tap ☰ again to close.",
+      shot: "Phone. Tap ☰ (top left); the pages panel slides in. Tap the arrow beside Shop Fab to show the machines, then the arrow beside Inventory; scroll to the bottom to show Tutorials, Members, Profile. Tap outside the panel to close it.",
       phone: true,
     },
     {

@@ -83,7 +83,7 @@ Only the CAD Team releases new parts and syncs from Onshape.`,
 
 You can also do everything the Build Team does with inventory and orders, and work 3D printed parts.`,
       video: "modes-and-teams/4",
-      shot: "PC. As a CAD Team member on a system page: open a part's status menu (Release, Reproduction, Secondary Production show), close it; point at Update System and Bulk edit at the top.",
+      shot: "PC. As a CAD Team member on a system page: open a part's status menu (Release, Reproduction, Secondary Production show), close it; point at Bulk edit at the top.",
     },
     {
       title: "Admins: Edit, CAD or Build",

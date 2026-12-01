@@ -73,7 +73,7 @@ The CAD page has no search box: its 3D view needs the room.`,
 
 Shift + letter and undo don't work while you're typing in a box or while a window is open, so they never steal your typing.`,
       video: "search-and-shortcuts/4",
-      shot: "PC. With a caption showing each key: press Ctrl K (the search box focuses), Esc, then Shift F (Shop Fab opens), Shift V (Inventory), Shift D (the dashboard), then ? (the help window opens), Esc.",
+      shot: "PC. With a caption showing each key: press Ctrl K (the search box focuses), Esc, click an empty spot of the page, then Shift F (Shop Fab opens), Shift V (Inventory), Shift D (the dashboard), then ? (the help window opens), Esc.",
     },
   ],
   tips: [
