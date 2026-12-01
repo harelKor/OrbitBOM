@@ -5,7 +5,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type PictureSpot = { x: number; y: number; w: number; h: number; kind: "drawer" | "shelf" | "bin" | "zone" };
-export type ZonePicture = { file: string; w: number; h: number; wall: string; spots: PictureSpot[]; panorama?: boolean };
+// `desks`: computer desks (centre x, 0..1) drawn under the PC station icons (seed.ts STATION_PCS).
+export type ZonePicture = { file: string; w: number; h: number; wall: string; spots: PictureSpot[]; panorama?: boolean; desks?: number[] };
 
 export const PICTURE_DIR = "public/tutorials-demo";
 export const pictureUrl = (file: string) => `/tutorials-demo/${file}`;
@@ -30,6 +31,7 @@ function svg(p: ZonePicture): string {
   for (let x = 0; x < w; x += 200) parts.push(`<rect x="${x}" y="0" width="2" height="${floorY}" fill="#000" opacity="0.06"/>`);
   parts.push(`<rect x="0" y="${h * 0.04}" width="${w}" height="${h * 0.05}" fill="#fff" opacity="0.18"/>`);
   parts.push(`<rect x="0" y="${floorY}" width="${w}" height="${h - floorY}" fill="url(#floor)"/>`);
+  for (const x of p.desks ?? []) parts.push(desk(x, w, h));
   for (const s of p.spots) parts.push(furniture(s, w, h));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${parts.join("")}</svg>`;
 }
@@ -63,4 +65,19 @@ function furniture(s: PictureSpot, W: number, H: number): string {
     out.push(`<circle cx="${x + w * 0.82}" cy="${y + h * 0.55}" r="${Math.max(5, w * 0.05)}" fill="url(#metal)"/>`);
   }
   return out.join("");
+}
+
+// A desk with a monitor on it, the monitor's middle at y 0.47 (where the PC icon sits).
+function desk(cx: number, W: number, H: number): string {
+  const w = 0.06 * W;
+  const x = cx * W - w / 2;
+  const top = 0.58 * H;
+  const mw = w * 0.5;
+  return [
+    `<rect x="${x}" y="${top}" width="${w}" height="${H * 0.025}" rx="4" fill="#92400e"/>`,
+    `<rect x="${x + w * 0.06}" y="${top}" width="${w * 0.05}" height="${H * 0.86 - top}" fill="#78350f"/>`,
+    `<rect x="${x + w * 0.89}" y="${top}" width="${w * 0.05}" height="${H * 0.86 - top}" fill="#78350f"/>`,
+    `<rect x="${cx * W - mw / 2}" y="${H * 0.41}" width="${mw}" height="${H * 0.12}" rx="5" fill="#111827" stroke="#4b5563" stroke-width="3"/>`,
+    `<rect x="${cx * W - 6}" y="${H * 0.53}" width="12" height="${top - H * 0.53}" fill="#4b5563"/>`,
+  ].join("");
 }

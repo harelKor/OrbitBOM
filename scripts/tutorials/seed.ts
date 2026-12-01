@@ -26,6 +26,7 @@ import { BASE_MATERIALS } from "../../src/config/materials";
 import { circleOf, type MapPoint } from "../../src/lib/inventory/places";
 import { pieceBase, pieceRatio, type PieceRow } from "../../src/lib/inventory/stock";
 import { sandboxRobot } from "../../src/lib/model/sandbox";
+import type { Shape } from "../../src/lib/review/shape";
 import { DEMO_PREFIX, DEMO_ROBOT_ID, DEMO_ROBOT_NAME, demoId, localDatabaseUrl } from "./local";
 import { pictureUrl, writePictures, type PictureSpot, type ZonePicture } from "./pictures";
 
@@ -111,7 +112,7 @@ const ZONES: ZoneDef[] = [
     outline: circleOf(box(684, 418, 730, 462)),
     color: "#FBBF24",
     facing: 0,
-    picture: { file: "build-area-360.svg", w: 3000, h: 1000, wall: "#e7e5e4", panorama: true },
+    picture: { file: "build-area-360.svg", w: 3000, h: 1000, wall: "#e7e5e4", panorama: true, desks: [0.295, 0.365, 0.555, 0.825] },
     spots: [
       { key: "build-shelf", name: "Build shelf", kind: "shelf", x: 0.18, y: 0.42, w: 0.16, h: 0.2 },
       { key: "robot-cart", name: "Robot cart bin", kind: "bin", x: 0.45, y: 0.66, w: 0.08, h: 0.14 },
@@ -137,6 +138,11 @@ type ItemDef = {
   link?: string;
   need?: number;
   note?: string;
+  season?: "2026" | "2027"; // its season tag (otherwise every 7th item is 2026)
+  noCondition?: boolean; // no condition yet: the window's dashed Condition tag
+  // Its history after it was received, oldest first (the received amount makes up the rest);
+  // without it, an item of 4 or more gets one "used" move.
+  moves?: { reason: "used" | "counted" | "received" | "returned"; delta: number; days: number; who?: string }[];
 };
 const HEX = '1/2" Hex';
 const ITEMS: ItemDef[] = [
@@ -147,7 +153,7 @@ const ITEMS: ItemDef[] = [
   { key: "al6", name: "6 mm Aluminum 6061", category: "aluminum-plates", specs: { material: "6061-T6", thickness: "6", size: "1250x2500" }, pieces: [{ size: "f12", count: 1 }, { size: "f6", count: 1 }], place: "plate-rack", price: 170 },
   { key: "pc6", name: "6 mm Polycarbonate", category: "polycarbonate", specs: { thickness: "6", size: "1000x2000" }, pieces: [{ size: "f12", count: 1 }], place: "plate-rack", price: 90 },
   { key: "pc3", name: "3mm Polycarbonate Plate", category: "polycarbonate", specs: { thickness: "3", size: "1000x2000" }, pieces: [{ size: "f12", count: 1 }, { size: "f3", count: 2 }], place: "plate-rack", price: 60 },
-  { key: "box4020", name: "Aluminum 40x20mm 2mm wall Box tube", category: "square-tubes", specs: { material: "6061-T6", size: "40x20", wall: "2" }, pieces: [{ size: "m2000", count: 3 }, { size: "m1000", count: 1 }, { size: "m450", count: 2 }], place: "tube-rack", price: 28, need: 6 },
+  { key: "box4020", name: "Aluminum 40x20mm 2mm wall Box tube", category: "square-tubes", specs: { material: "6061-T6", size: "40x20", wall: "2" }, pieces: [{ size: "m2000", count: 3 }, { size: "m1000", count: 1 }, { size: "m600", count: 1 }, { size: "m450", count: 2 }], place: "tube-rack", price: 28, need: 6 },
   { key: "hexshaft", name: '1/2" Hex Shaft', category: "shafts", specs: { profile: HEX, length: "914" }, pieces: [{ size: "m914", count: 4 }, { size: "m300", count: 3 }], place: "tube-rack", price: 14 },
   { key: "block", name: "6061-T6 Block 50x50x150", category: "cylinders-blocks", specs: { shape: "Block", material: "6061-T6", x: "50", y: "50", z: "150" }, pieces: [{ size: "f12", count: 2 }], place: "offcuts", price: 22 },
   { key: "rod40", name: "6061-T6 Cylinder Ø40mm 300mm", category: "cylinders-blocks", specs: { shape: "Cylinder", material: "6061-T6", od: "40", length: "300" }, pieces: [{ size: "m300", count: 2 }, { size: "m120", count: 1 }], place: "offcuts", price: 18 },
@@ -164,7 +170,8 @@ const ITEMS: ItemDef[] = [
   { key: "gear60", name: '60T 20 DP 1/2" Hex Gear', category: "gears", specs: { teeth: "60", dp: "20 DP", bore: HEX }, stock: 4, place: "drawer-gears", price: 16, link: "https://wcproducts.com/products/20dp-gears" },
   { key: "pulley36", name: '36T HTD 5mm 9mm wide 1/2" Hex Pulley', category: "pulleys", specs: { teeth: "36", pitch: "HTD 5mm", width: "9", bore: HEX }, stock: 6, place: "drawer-gears", price: 12, link: "https://wcproducts.com/products/htd-pulleys" },
   { key: "belt80", name: "HTD 5mm 80T 9mm wide Belt", category: "belts", specs: { pitch: "HTD 5mm", teeth: "80", width: "9" }, stock: 8, place: "drawer-gears", price: 7, link: "https://wcproducts.com/products/htd-belts" },
-  { key: "bearing", name: '1/2" Hex 1.125" OD 0.3125" thick Flanged Bearing', category: "bearings", specs: { bore: HEX, od: '1.125"', width: '0.3125"', flanged: "Flanged" }, stock: 40, need: 60, place: "drawer-bearings", price: 3.5, link: "https://wcproducts.com/products/bearings" },
+  // No condition yet (conditions-variants/1 picks one).
+  { key: "bearing", name: '1/2" Hex 1.125" OD 0.3125" thick Flanged Bearing', category: "bearings", specs: { bore: HEX, od: '1.125"', width: '0.3125"', flanged: "Flanged" }, stock: 40, need: 60, place: "drawer-bearings", price: 3.5, link: "https://wcproducts.com/products/bearings", noCondition: true },
   { key: "bearing8", name: "608 Bearing", category: "bearings", specs: { bore: "8", od: "22", width: "7", flanged: "Radial" }, stock: 10, place: "drawer-bearings", price: 0.8 },
   { key: "colson", name: '4" Colson Wheel', category: "wheels", specs: { type: "Colson", diameter: '4"', bore: HEX }, variants: [{ cond: "New", count: 4 }, { cond: "Worn", count: 4, note: "From the 2025 robot" }], place: "spares-shelf", price: 11, link: "https://www.andymark.com/products/4-in-colson-wheel" },
   { key: "compliant", name: '2" Compliant Wheel', category: "wheels", specs: { type: "Compliant", diameter: '2"', bore: HEX, durometer: "45A" }, stock: 6, need: 12, place: "spares-shelf", price: 8, link: "https://wcproducts.com/products/compliant-wheels" },
@@ -181,7 +188,8 @@ const ITEMS: ItemDef[] = [
   { key: "battery", name: "12V 18Ah Battery", category: "power-distribution", stock: 0, variants: [{ cond: "New", count: 4 }, { cond: "Worn", count: 5, note: "2024–25 season" }, { cond: "Defective", count: 2, note: "Won't hold a charge" }], need: 10, place: "battery-shelf", price: 45 },
   { key: "wire12", name: "12 AWG Red/Black Wire", category: "wiring", stock: 3, place: "elec-shelf-2", price: 25, note: "Spools, 15 m each" },
   // Hardware.
-  { key: "shcs", name: "M5x12 SHCS", category: "fasteners", specs: { kind: "SHCS (רגיל)", thread: "M5", length: "12" }, stock: 350, need: 500, place: "drawer-screws", price: 0.08 },
+  // A history to scroll (change-stock/5): received, used over the weeks, then counted.
+  { key: "shcs", name: "M5x12 SHCS", category: "fasteners", specs: { kind: "SHCS (רגיל)", thread: "M5", length: "12" }, stock: 350, need: 500, place: "drawer-screws", price: 0.08, moves: [{ reason: "used", delta: -64, days: 20, who: "maya" }, { reason: "used", delta: -32, days: 14, who: "omer" }, { reason: "returned", delta: 6, days: 12, who: "omer" }, { reason: "used", delta: -48, days: 9, who: "maya" }, { reason: "counted", delta: -12, days: 6, who: "omer" }, { reason: "used", delta: -20, days: 3, who: "maya" }] },
   { key: "bhcs", name: "M5x16 Button Head", category: "fasteners", specs: { kind: "Button Head (כיפה)", thread: "M5", length: "16" }, stock: 120, place: "drawer-screws", price: 0.1 },
   { key: "nylock", name: "M5 Nylock Nut", category: "fasteners", specs: { kind: "Nut / Washer", thread: "M5" }, stock: 400, place: "drawer-nuts", price: 0.05 },
   { key: "rivet", name: '3/16" Aluminum Rivet', category: "rivets", stock: 500, place: "drawer-nuts", price: 0.04 },
@@ -192,6 +200,23 @@ const ITEMS: ItemDef[] = [
   { key: "endmill", name: "6mm 2-flute End Mill", category: "cnc-bits", stock: 0, variants: [{ cond: "New", count: 3 }, { cond: "Worn", count: 2 }], place: "tool-shelf", price: 24 },
   { key: "tap", name: "M5 Tap", category: "drills-taps", stock: 3, place: "tool-shelf", price: 7 },
   { key: "caliper", name: "Digital Caliper", category: "hand-tools", stock: 2, place: "tool-shelf", price: 30 },
+  // Inventory tutorials (record/item-window … short-for-season): a gear still tagged 2026 with one
+  // on the shelf, gears to split into variants, a motor to mark Defective, M5 nuts with no need yet.
+  { key: "gear36", name: '36T 20 DP 1/2" Hex Gear', category: "gears", specs: { teeth: "36", dp: "20 DP", bore: HEX }, stock: 1, place: "drawer-gears", price: 13, link: "https://wcproducts.com/products/20dp-gears", season: "2026" },
+  { key: "gear48", name: '48T 20 DP 1/2" Hex Gear', category: "gears", specs: { teeth: "48", dp: "20 DP", bore: HEX }, stock: 5, place: "drawer-gears", price: 15 , season: "2027" },
+  { key: "gear30", name: '30T 20 DP 1/2" Hex Gear', category: "gears", specs: { teeth: "30", dp: "20 DP", bore: HEX }, variants: [{ cond: "New", count: 5 }, { cond: "Worn", count: 2, note: "Chipped teeth" }], place: "drawer-gears", price: 12 , season: "2027" },
+  { key: "gear40", name: '40T 20 DP 1/2" Hex Gear', category: "gears", specs: { teeth: "40", dp: "20 DP", bore: HEX }, variants: [{ cond: "New", count: 2 }, { cond: "Worn", count: 3 }], place: "drawer-gears", price: 14 , season: "2027" },
+  { key: "cim", name: "CIM Motor", category: "motors", specs: { model: "CIM" }, stock: 3, place: "elec-shelf-1", price: 32 , season: "2027" },
+  // A second 8 mm bearing, so Bearings' Filters still offer a Type once ID 8 is picked.
+  { key: "bearingf8", name: "8x22x7 Flanged Bearing", category: "bearings", specs: { bore: "8", od: "22", width: "7", flanged: "Flanged" }, stock: 6, place: "drawer-bearings", price: 1.2 , season: "2027" },
+  // Never sorted into a category (Other): spacers to move into Hubs, adapters & spacers, and two
+  // things that are long gone, to delete (move-delete-items).
+  { key: "spacer025", name: '1/2" Hex Spacer 0.25"', category: "other", stock: 20, place: "glue-bin", price: 1.5 , season: "2027" },
+  { key: "spacer050", name: '1/2" Hex Spacer 0.5"', category: "other", stock: 16, place: "glue-bin", price: 1.75 , season: "2027" },
+  { key: "spacer100", name: '1/2" Hex Spacer 1"', category: "other", stock: 12, place: "glue-bin", price: 2 , season: "2027" },
+  { key: "fabric", name: "Bumper fabric (2024, red)", category: "other", stock: 1, place: "spares-shelf" , season: "2027" },
+  { key: "horns", name: "Broken servo horns", category: "other", stock: 6, place: "glue-bin" , season: "2027" },
+  { key: "m5nut", name: "M5 Hex Nut", category: "fasteners", specs: { kind: "Nut / Washer", thread: "M5" }, stock: 12, place: "drawer-nuts", price: 0.03 , season: "2027" },
 ];
 const itemId = (key: string) => demoId(`item:${key}`);
 const itemByKey = new Map(ITEMS.map((i) => [i.key, i]));
@@ -424,6 +449,7 @@ async function main() {
     await seedReviews(tx);
     await seedCad(tx);
     await seedAssembly(tx);
+    await seedStations(tx);
   });
   if (!wipeOnly) writePictures(ZONES.map((z) => ({ ...z.picture, spots: z.spots })));
 
@@ -439,6 +465,10 @@ async function main() {
 }
 
 async function wipe(tx: Tx) {
+  // The three PC stations are fixed items (config/stations.ts), not demo rows: their PCs go and
+  // their count goes back to 0 (seedStations gives them the demo PCs again).
+  await tx.execute(sql`DELETE FROM inventory_devices WHERE item_id IN (SELECT id FROM inventory_items WHERE station IS NOT NULL)`);
+  await tx.execute(sql`UPDATE inventory_items SET in_stock = 0 WHERE station IS NOT NULL`);
   // Carts, AI logs and restock cards aren't under the robot; the rest goes with it, its items or
   // its members (ON DELETE CASCADE).
   await tx.execute(sql`DELETE FROM cots_carts WHERE ${isDemo("id")}`);
@@ -473,6 +503,15 @@ async function ensureLists(tx: Tx) {
     .insert(s.inventoryCategories)
     .values(DEFAULT_CATEGORIES.map((c, i) => ({ id: c.id, label: c.label, noun: c.noun, group: c.group, sheet: !!c.sheet, devices: !!c.devices, position: i, fields: c.fields, image: c.image ?? null })))
     .onConflictDoNothing();
+  // A category made bare by a test (no fields, no picture: Bearings, plates, box tubes, blocks in a
+  // dev database) is put back as the app defines it, or its spec filters, names and pieces are
+  // missing from every recording. Categories someone set up (any field) are left as they are.
+  for (const c of DEFAULT_CATEGORIES)
+    if (c.fields.length)
+      await tx
+        .update(s.inventoryCategories)
+        .set({ group: c.group, fields: c.fields, sheet: !!c.sheet, image: c.image ?? null })
+        .where(sql`${s.inventoryCategories.id} = ${c.id} AND ${s.inventoryCategories.fields} = '[]'::jsonb`);
   await tx.insert(s.baseMaterials).values(BASE_MATERIALS.map((name, position) => ({ name, position }))).onConflictDoNothing();
   await tx.insert(s.bores).values(BORES.map((name, position) => ({ name, position }))).onConflictDoNothing();
   await tx
@@ -577,9 +616,11 @@ async function seedItems(tx: Tx, cond: Conditions) {
     }
     if (variants.length) inStock = variants.reduce((sum, v) => sum + (uncounted.has(v.conditionId) ? 0 : v.count), 0);
     // Its history: received a while ago (per variant), some used since.
-    const received = variants.length ? variants.filter((v) => !uncounted.has(v.conditionId)).map((v) => ({ delta: v.count, variantId: v.id })) : [{ delta: inStock, variantId: null }];
-    for (const r of received) moves.push({ id: demoId(`move:${it.key}:in:${r.variantId}`), itemId: id, delta: r.delta, reason: "received", memberId: memberId("omer"), via: "ui", variantId: r.variantId, at: ago(30 - (n % 20), n) });
-    if (!it.pieces && !variants.length && inStock >= 4) {
+    const later = it.moves ?? [];
+    const received = variants.length ? variants.filter((v) => !uncounted.has(v.conditionId)).map((v) => ({ delta: v.count, variantId: v.id })) : [{ delta: inStock - later.reduce((sum, m) => sum + m.delta, 0), variantId: null }];
+    for (const r of received) moves.push({ id: demoId(`move:${it.key}:in:${r.variantId}`), itemId: id, delta: r.delta, reason: "received", memberId: memberId("omer"), via: "ui", variantId: r.variantId, at: ago(later.length ? 30 : 30 - (n % 20), n) });
+    later.forEach((m, i) => moves.push({ id: demoId(`move:${it.key}:${i}`), itemId: id, delta: m.delta, reason: m.reason, memberId: memberId(m.who ?? "omer"), via: "ui", at: ago(m.days, i) }));
+    if (!later.length && !it.pieces && !variants.length && inStock >= 4) {
       const used = Math.max(1, Math.round(inStock / 6));
       moves[moves.length - 1].delta = inStock + used;
       // A page visit per day, so Inventory's Recent actions has boxes (it groups moves by visit).
@@ -591,7 +632,7 @@ async function seedItems(tx: Tx, cond: Conditions) {
       category: it.category,
       specs: it.specs ?? {},
       cotsLinks: it.link ? [{ url: it.link }] : [],
-      conditionId: variants.length ? null : cond.New.id,
+      conditionId: variants.length || it.noCondition ? null : cond.New.id,
       locationId: placeId(it.place),
       inStock,
       pieces: it.pieces ?? [],
@@ -600,12 +641,32 @@ async function seedItems(tx: Tx, cond: Conditions) {
       seasonNeedNew: it.variants && it.need ? Math.round(it.need / 2) : null,
       note: it.note ?? null,
       price: it.price ?? null,
-      seasonTag: (n % 7 === 3 ? "2026" : "2027") as "2026" | "2027",
+      seasonTag: it.season ?? ((n % 7 === 3 ? "2026" : "2027") as "2026" | "2027"),
       createdAt: ago(40, n),
     };
   });
   await tx.insert(s.inventoryItems).values(rows);
   await tx.insert(s.inventoryMoves).values(moves);
+}
+
+// The stock shape the 3D model's review would have measured, so the robot's Raw stock planner
+// (robot-inventory tutorial) has sizes to lay out: a plate part's outline, a tube's or shaft's
+// length. Made-up but steady sizes from the part's key.
+function stockShape(p: PartDef, item: ItemDef | null): { shape: Shape } | null {
+  if (!item) return null;
+  const h = parseInt(demoId(partKey(p)).slice(-6), 16);
+  const pick = (min: number, max: number, salt: number) => Math.round((min + (((h >> salt) & 255) / 255) * (max - min)) / 5) * 5;
+  if (item.category === "aluminum-plates" || item.category === "polycarbonate") {
+    const t = Number(item.specs?.thickness ?? 3);
+    const big = /bellypan|side plate|base plate|cover|plate l|plate r/i.test(p.name);
+    const a = big ? pick(380, 620, 0) : pick(90, 300, 0);
+    const b = big ? pick(180, 360, 8) : pick(50, Math.min(a, 220), 8);
+    return { shape: { kind: "plate", t, d1: Math.min(a, b), d2: Math.max(a, b) } };
+  }
+  if (item.key === "box4020") return { shape: { kind: "box-tube", d1: 20, d2: 40, wall: 2, length: pick(300, 780, 0) } };
+  if (item.key === "hexshaft") return { shape: { kind: "hex", d1: 12.7, d2: 14.7, length: pick(120, 420, 0) } };
+  if (item.key === "rod40") return { shape: { kind: "rod", d1: 40, d2: 40, length: pick(20, 90, 0) } };
+  return null;
 }
 
 function partFields(p: PartDef) {
@@ -676,7 +737,7 @@ async function seedParts(tx: Tx) {
         ? null
         : {
             onshapeMaterial: p.onshapeMat ?? (item?.category === "filament" ? item.specs?.material : "Aluminum - 6061"),
-            ...(p.plate ? { shape: { kind: "plate" as const, t: p.plate } } : {}),
+            ...(p.plate ? { shape: { kind: "plate" as const, t: p.plate } } : (stockShape(p, item) ?? {})),
           },
       lastModifiedAt: ago(n % 6, n),
       lastModifiedBy: memberId(p.designer ?? "noa"),
@@ -1013,3 +1074,54 @@ main().catch((e) => {
   console.error(e);
   process.exit(1);
 });
+
+// PC stations (pc-stations tutorial): the Build PC's three PCs on its room of the floor plan, the
+// CAD PC's three on desks of the 360° Build area picture (its room's zone; one desk is left empty
+// for pc-stations/5), and the Scouting PC's two. Made-up names and parts.
+type PcDef = { name?: string; gpu?: string; cpu?: string; ram?: string; note?: string; condition?: number; keyboard?: boolean; mouse?: boolean; x: number; y: number; pano?: [number, number] };
+const STATION_PCS: Record<string, PcDef[]> = {
+  build: [
+    { name: "Build laptop", gpu: "Intel Iris Xe", cpu: "i5-1235U", ram: "16 GB", condition: 4, keyboard: true, mouse: true, note: "Battery lasts an hour", x: 320, y: 285 },
+    // Nothing filled in yet: "PC 2" (pc-stations/4 names it and fills it in).
+    { condition: 4, x: 352, y: 300 },
+    { name: "Driver station", gpu: "Intel UHD", cpu: "i3-1115G4", ram: "8 GB", condition: 5, mouse: true, x: 384, y: 288 },
+  ],
+  cad: [
+    { name: "CAD 1", gpu: "RTX 4070", cpu: "Ryzen 7 7700", ram: "32 GB", condition: 5, keyboard: true, mouse: true, note: "Onshape + rendering", x: 682, y: 412, pano: [0.295, 0.47] },
+    { name: "CAD 2", gpu: "RTX 3060", cpu: "i7-12700", ram: "32 GB", condition: 4, keyboard: true, mouse: true, x: 734, y: 432, pano: [0.555, 0.47] },
+    { name: "CAD 3", gpu: "GTX 1660", cpu: "i5-10400", ram: "16 GB", condition: 2, keyboard: true, note: "Slow with big assemblies", x: 702, y: 474, pano: [0.825, 0.47] },
+  ],
+  scouting: [
+    { name: "Scouting tablet", condition: 4, x: 330, y: 362 },
+    { condition: 3, x: 372, y: 378 },
+  ],
+};
+
+async function seedStations(tx: Tx) {
+  const stations = await tx.select({ id: s.inventoryItems.id, station: s.inventoryItems.station }).from(s.inventoryItems).where(sql`${s.inventoryItems.station} IS NOT NULL`);
+  for (const st of stations) {
+    const pcs = STATION_PCS[st.station!] ?? [];
+    if (!pcs.length) continue;
+    await tx.insert(s.inventoryDevices).values(
+      pcs.map((pc, i) => ({
+        id: demoId(`device:${st.station}:${i}`),
+        itemId: st.id,
+        x: pc.x,
+        y: pc.y,
+        panoX: pc.pano?.[0] ?? null,
+        panoY: pc.pano?.[1] ?? null,
+        keyboard: !!pc.keyboard,
+        mouse: !!pc.mouse,
+        name: pc.name ?? null,
+        gpu: pc.gpu ?? null,
+        cpu: pc.cpu ?? null,
+        ram: pc.ram ?? null,
+        note: pc.note ?? null,
+        condition: pc.condition ?? null,
+        position: i,
+        createdAt: ago(20, -i),
+      })),
+    );
+    await tx.update(s.inventoryItems).set({ inStock: pcs.length }).where(eq(s.inventoryItems.id, st.id));
+  }
+}
