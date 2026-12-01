@@ -22,6 +22,7 @@ import { FitPicker, linkTargets, useFitItems, useOpenFitLink, type FitTarget } f
 import { Notice } from "@/components/ui/Notice";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { notSavedMessage } from "@/lib/safeAction";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 
 type Hole = Drawing["holes"][number];
 type Snap = { at: Pt; view: string };
@@ -255,6 +256,7 @@ export function DrawingEditor({
   loadModel?: (partId: string) => Promise<ViewerModel>;
   savePicture?: (partId: string, key: string, blob: Blob) => Promise<string>;
 }) {
+  useHelpTopic("drawing");
   const [data, setData] = useState<DrawingResponse | null>(null);
   const h = useHistory();
   const { edits, change } = h;

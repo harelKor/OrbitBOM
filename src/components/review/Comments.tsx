@@ -14,6 +14,7 @@ import { AddToReviewWindow, removeFromReview, ReviewTag } from "./DesignReviews"
 import { CommentSnip, SnipPicture, uploadSnip, type SnipDraft } from "./Snip";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { safeAction } from "@/lib/safeAction";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 
 // Who is looking, for the status pills, and the comment window the version tree opens (Harel,
 // 2026-11-13). Set by the CAD page and the Onshape panel.
@@ -698,6 +699,8 @@ export function AddCommentDialog({
   model?: "basepart" | "final"; // the 3D model it's written on (Harel, 2026-11-12)
   initialBody?: string; // a Design check finding's words, to edit before saving
 }) {
+  // Not while it steps aside for a snip.
+  useHelpTopic("comment", open);
   const [body, setBody] = useState(initialBody);
   // Phones: the on-screen keyboard covers the bottom of the page without making it shorter (iOS,
   // Chrome on Android), so the sheet would sit under it with the text box and Add comment hidden.
