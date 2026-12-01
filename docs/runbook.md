@@ -149,3 +149,27 @@ Supabase dashboard, then check the timer on the server: `systemctl list-timers o
 
 Profile shows the team's calls today and this year. Limits are in `src/config/onshapeBudget.ts`
 (set `YEAR_STARTS` to the allowance's renewal date). Automatic thumbnails and previews stop first.
+
+## Tutorial videos
+
+The help pages' step videos (plan/tutorials.md) are recorded by script against the **local** site,
+never production. Everything is in `scripts/tutorials/`.
+
+1. Local Supabase and `npm run dev` running (README "Local development"; `.env.local` with the Dev
+   sign-in). Once per checkout: `npm run tutorials:setup` (an H.264 ffmpeg, not saved to
+   package.json so Deploy doesn't download it) and, if Playwright's Chromium isn't on the PC,
+   `npx playwright-core install chromium`.
+2. `npm run tutorials:seed` wipes and re-makes the demo data ("Demo Bot", its 5 systems and 40
+   parts, 40 inventory items, 4 shop map zones, 7 members, batches, carts, comments, assembly
+   steps). It only runs against a database on this machine and only touches rows whose id starts
+   with `de30de30-`, so anything else in the local database stays. `-- --wipe` only removes them.
+3. `npm run tutorials:record -- <slug> | all` runs `record/<slug>.ts` (seeding first; `--no-seed`,
+   `--only <n>`, `--keep` keeps the raw frames, `TUTORIALS_DEBUG=1` prints the timeline) and writes
+   `out/<slug>/<n>.mp4` + `.jpg` and `out/manifest.json`. A failed clip leaves
+   `out/failed-<slug>-<n>.png`. The API for writing a recording script is in `api.ts`.
+4. Hand-made Onshape clips go in `scripts/tutorials/clips/<slug>/<n>.mp4` (+ `.jpg`).
+5. `npm run tutorials:upload -- --dry-run` lists what would go to R2 (`tutorials/<slug>/<n>.mp4|jpg`);
+   without `--dry-run` it sends new and changed files (same MD5 = skipped; never deletes). It needs
+   the real R2 keys in the shell or in `.env.tutorials` (git-ignored), so Harel runs it.
+
+`out/`, `clips/` and the seed's zone pictures (`public/tutorials-demo/`) are git-ignored.

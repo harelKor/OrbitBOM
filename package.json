@@ -17,7 +17,11 @@
     "db:migrate": "drizzle-kit migrate",
     "onshape:test": "tsx scripts/onshape-test.ts",
     "drawing:spike": "tsx scripts/drawing-spike.ts",
-    "sheetmetal:spike": "tsx scripts/sheet-metal-spike.ts"
+    "sheetmetal:spike": "tsx scripts/sheet-metal-spike.ts",
+    "tutorials:seed": "tsx scripts/tutorials/seed.ts",
+    "tutorials:record": "tsx scripts/tutorials/record.ts",
+    "tutorials:upload": "tsx scripts/tutorials/upload.ts",
+    "tutorials:setup": "npm i --no-save ffmpeg-static@5.3.0"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -48,6 +52,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^9",
     "eslint-config-next": "16.4.2",
+    "playwright-core": "1.65.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
