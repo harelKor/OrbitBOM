@@ -25,6 +25,10 @@ export type Clip = {
   // Saved as out/<slug>/<n>.mp4 and .jpg, uploaded to R2 as tutorials/<slug>/<n>.mp4 | .jpg.
   id: string;
   viewport: Viewport;
+  // The step's `shot` note from the tutorial (src/content/tutorials/…), copied here so the script
+  // can be checked against it. Not used by the recorder. A note's "PC." / "Phone." is `viewport`,
+  // where it starts is `start`, and each click / hover / typing is one call on `t`.
+  shot?: string;
   // The page the clip opens on (the recording starts once it has loaded, so no blank start).
   // Default "/". `t.ids` has the demo seed's ids for robot / system / item paths.
   start?: string;

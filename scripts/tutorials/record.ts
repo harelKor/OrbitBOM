@@ -6,7 +6,8 @@
  * Drives the LOCAL site (`npm run dev` + the local Supabase, signed in with the Dev sign-in) with
  * Playwright's Chromium, one recording script per tutorial (scripts/tutorials/record/<slug>.ts,
  * API in api.ts). Each clip becomes scripts/tutorials/out/<slug>/<n>.mp4 (H.264, yuv420p,
- * +faststart, no audio) and <n>.jpg, listed in out/manifest.json. It seeds the demo data first
+ * +faststart, no audio) and <n>.jpg, listed in out/manifest.json and src/content/tutorials/videos.json
+ * (the site shows a clip once it's there; in local dev it plays straight from out/). It seeds the demo data first
  * (seed.ts) unless --no-seed. --only 2 records just clip <slug>/2; --keep keeps the raw frames.
  * Scripts run one after another: they change the local data.
  */
@@ -20,6 +21,7 @@ import { DEMO_IDS, type Clip, type Tape, type Target, type Viewport, type ZoomOp
 import { encode, type CaptionEvent, type Cut, type Frame, type ZoomEvent } from "./encode";
 import { DEMO_ROBOT_ID, fail, localDatabaseUrl } from "./local";
 import { overlayScript } from "./overlay";
+import { refreshVideos } from "./videos";
 
 const DIR = resolve("scripts/tutorials");
 const OUT = join(DIR, "out");
@@ -108,6 +110,8 @@ async function main() {
   } finally {
     await browser.close();
   }
+  // The site shows a clip once it's in src/content/tutorials/videos.json.
+  refreshVideos();
 }
 
 function seed() {

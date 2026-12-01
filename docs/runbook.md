@@ -165,11 +165,18 @@ never production. Everything is in `scripts/tutorials/`.
    with `de30de30-`, so anything else in the local database stays. `-- --wipe` only removes them.
 3. `npm run tutorials:record -- <slug> | all` runs `record/<slug>.ts` (seeding first; `--no-seed`,
    `--only <n>`, `--keep` keeps the raw frames, `TUTORIALS_DEBUG=1` prints the timeline) and writes
-   `out/<slug>/<n>.mp4` + `.jpg` and `out/manifest.json`. A failed clip leaves
-   `out/failed-<slug>-<n>.png`. The API for writing a recording script is in `api.ts`.
-4. Hand-made Onshape clips go in `scripts/tutorials/clips/<slug>/<n>.mp4` (+ `.jpg`).
+   `out/<slug>/<n>.mp4` + `.jpg`, `out/manifest.json` and `src/content/tutorials/videos.json` (a
+   step shows its video only once it's listed there; in local dev it plays straight from `out/`).
+   A failed clip leaves `out/failed-<slug>-<n>.png`. Write a script from the tutorial step's `shot`
+   note ("PC." / "Phone." = viewport, where it starts = `start`, each click or typing = one call);
+   the API is in `api.ts`. Steps whose shot starts with "onshape:" aren't recorded here.
+4. Hand-made clips (Onshape, from the Claude in Chrome prompts) go in
+   `scripts/tutorials/clips/<slug>/<n>.gif|webm|mp4|mov` (a `<n>.jpg|png` beside it = its poster).
+   `npm run tutorials:manifest` converts them to the same MP4 + poster in `out/` and updates
+   `videos.json` (recording and upload run it too; `-- --prune` drops entries with no file in `out/`).
 5. `npm run tutorials:upload -- --dry-run` lists what would go to R2 (`tutorials/<slug>/<n>.mp4|jpg`);
    without `--dry-run` it sends new and changed files (same MD5 = skipped; never deletes). It needs
-   the real R2 keys in the shell or in `.env.tutorials` (git-ignored), so Harel runs it.
+   the real R2 keys in the shell or in `.env.tutorials` (git-ignored), so Harel runs it. Commit the
+   updated `videos.json` with it.
 
 `out/`, `clips/` and the seed's zone pictures (`public/tutorials-demo/`) are git-ignored.

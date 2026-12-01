@@ -5,6 +5,7 @@ export default clips([
   {
     id: "inventory-stock/1",
     viewport: "phone",
+    shot: "Phone. Inventory: tap COTS & Motion, tap Gears, tap the 14T gear; in its window tap − then +.",
     start: "/inventory",
     warm: ["/inventory?group=cots", "/inventory/c/gears"],
     run: async (t) => {
