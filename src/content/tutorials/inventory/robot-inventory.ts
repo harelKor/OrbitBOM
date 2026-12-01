@@ -98,7 +98,7 @@ Under **Stock piece**, tap another size (sizes on the shelf say how many there a
     },
     {
       problem: "“Nothing to order: the shelf covers every part or it's already on the Order List.”",
-      fix: "Nothing is left to send. Check the Order List itself in the [Ordering tutorials](/tutorials/orders).",
+      fix: "Nothing is left to send. Check the Order List itself in [Track an order until it's on the shelf](/tutorials/orders/track-orders).",
     },
   ],
   related: ["short-for-season", "change-stock", "item-window"],

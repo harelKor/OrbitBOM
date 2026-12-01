@@ -80,7 +80,7 @@ To delete one item from its window: tap the pencil, then **Delete** at the botto
   tips: [
     "Two items that are really the same thing? Add the count of one to the other with **+** (or type the total), then delete the extra one.",
     "Admins in Edit mode also have a toolbar with **Import spreadsheet**, **Export spreadsheet**, **Move** and **Delete** (behind **⋮** on a phone).",
-    "Restoring from **Settings → Recently deleted** is an admin's job; see the [Team and admin tutorials](/tutorials/team).",
+    "Restoring from **Settings → Recently deleted** is an admin's job; see [Bring back something deleted](/tutorials/team/recently-deleted).",
   ],
   troubleshoot: [
     {

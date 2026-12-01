@@ -37,6 +37,7 @@ export default tutorial({
     "finish part",
   ],
   open: { href: "/robots/{robot}/fab", label: "Open Shop Fab" },
+  help: ["window:post-process"],
   intro: `Every part on Shop Fab shows how many are made of how many are needed, for example **3/8**. You never type a status by hand for this: the − / + buttons count pieces, and the count moves the part along.
 
 > Counts are sent as "one more" or "one less", so two phones counting the same part both count.`,

@@ -26,7 +26,6 @@ export default tutorial({
     "short for season",
     "short for robots",
     "used by robots",
-    "restock",
     "reorder",
     "what to order",
     "what to buy",
@@ -94,7 +93,7 @@ Once it's on order, the orange cart opens its order card, so you can see its sta
   ],
   tips: [
     "The robots' own view of this, part by part, is on each robot's inventory page: see [A robot's inventory](/tutorials/inventory/robot-inventory).",
-    "What happens to the item on the order pages is in the [Ordering tutorials](/tutorials/orders).",
+    "What happens to the item on the order pages is in [Restock an inventory item through Orders](/tutorials/orders/restock-from-inventory).",
     "Hover over a Short box on a PC to see how many are short or on order and how many are covered.",
   ],
   troubleshoot: [

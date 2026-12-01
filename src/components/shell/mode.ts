@@ -3,7 +3,7 @@ import { FACTORY_STATUSES, PRINT_STATUSES, isFactoryStatus, isPrintStatus, proce
 
 // The effective mode is what a member can do. Admins pick Edit (everything), CAD or Build (the
 // app exactly as that team sees it); everyone else is locked to their team, or "none" (read only)
-// until they pick one on /profile or an admin assigns one on /members. Team members have no
+// until an admin assigns one on /members. Team members have no
 // toggle: their team's view is the one view they work in.
 export type Mode = "edit" | "cad" | "build" | "none";
 export type AdminMode = Exclude<Mode, "none">;

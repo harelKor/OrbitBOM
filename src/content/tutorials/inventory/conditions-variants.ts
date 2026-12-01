@@ -32,6 +32,7 @@ export default tutorial({
     "mixed condition",
     "not counted",
     "condition colour",
+    "item condition",
   ],
   open: { href: "/inventory", label: "Open Inventory" },
   help: ["/inventory/condition/*"],
@@ -90,7 +91,7 @@ The item's count is the sum of its counted variants.`,
   ],
   tips: [
     "Raw Stock (plates, tubes, shafts, filament) has no variants: its pieces already cover offcuts and sizes.",
-    "Which conditions exist, their colours, and which categories each one is offered for are set by admins in **Settings**. See the [Team and admin tutorials](/tutorials/team).",
+    "Which conditions exist, their colours, and which categories each one is offered for are set by admins in **Settings**. See [Find your way around Settings](/tutorials/team/settings-lists).",
     "On a PC, **Any condition** beside the search box shows only the items in one condition; on a phone it's in **Filters**.",
   ],
   troubleshoot: [

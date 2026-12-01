@@ -8,6 +8,7 @@ import { BomProvider, type InventoryName } from "@/components/bom/BomContext";
 import { PartCard } from "@/components/bom/PartCard";
 import type { CardPart } from "@/components/bom/types";
 import { Icon } from "@/components/ui/Icon";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { FINISHED_STATUS } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { POST_PROCESSING, fabState } from "./fabModel";
@@ -19,6 +20,7 @@ import { safeAction } from "@/lib/safeAction";
 // while parts wait. On a PC its text sizes to the box, like Ready for QA's.
 export function PostProcessBox({ robotId, parts, inventory, isAdmin, glow = false }: { robotId: string; parts: CardPart[]; inventory: InventoryName[]; isAdmin: boolean; glow?: boolean }) {
   const [open, setOpen] = useState(false);
+  useHelpTopic("post-process", open);
   // Parts checked off while the window is open stay in it, struck through, after the page's data
   // drops them (they're Ready for QA now), so a second click can undo.
   const [kept, setKept] = useState<Map<string, CardPart>>(() => new Map());

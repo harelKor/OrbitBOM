@@ -30,6 +30,7 @@ export default tutorial({
     "shift i",
     "quick jump",
     "filter parts",
+    "keyboard shortcuts",
   ],
   steps: [
     {
@@ -77,7 +78,7 @@ Shift + letter and undo don't work while you're typing in a box or while a windo
   ],
   tips: [
     "The robot pages that Shift + letter opens are for the robot picked in the robots panel on the right.",
-    "The 3D views have their own keys (hide, isolate, measure…): see the [CAD page and 3D](/tutorials/cad) tutorials.",
+    "The 3D views have their own keys (hide, isolate, measure…): see [Hide, isolate, section and measure parts](/tutorials/cad/cad-hide-section-measure).",
   ],
   troubleshoot: [
     {

@@ -110,7 +110,7 @@ Each card shows the picture, the count (and *3 / 6* when a number is needed), th
     },
     {
       problem: "I can't change anything, there are no − / + buttons",
-      fix: "You're read-only until you're on a team. Pick your team on **Profile**, or ask an admin on **Members**.",
+      fix: "You're read-only until you're on a team. Ask an admin to put you on one in **Members**.",
     },
   ],
   related: ["item-window", "change-stock", "shop-map", "add-item"],

@@ -28,6 +28,8 @@ export default tutorial({
     "batch layouts",
     "layouts document",
     "lists",
+    "add a condition",
+    "new condition",
   ],
   open: { href: "/settings?tab=materials", label: "Open Settings" },
   help: ["/settings?tab=materials", "/settings?tab=bores", "/settings?tab=conditions", "/settings?tab=layouts"],

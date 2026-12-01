@@ -109,7 +109,7 @@ Use this after a stock check instead of tapping + many times.`,
     },
     {
       problem: "There are no − / + buttons",
-      fix: "You're read-only until you're on a team. Pick your team on **Profile**, or ask an admin on **Members**.",
+      fix: "You're read-only until you're on a team. Ask an admin to put you on one in **Members**.",
     },
   ],
   related: ["item-window", "conditions-variants", "browse-inventory"],

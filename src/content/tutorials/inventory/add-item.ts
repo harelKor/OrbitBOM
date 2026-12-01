@@ -123,7 +123,7 @@ Under **Product**, search the stores or paste a link, and type the price in **$ 
     },
     {
       problem: "The box only searches; there's no add list",
-      fix: "You're read-only until you're on a team. Pick your team on **Profile**, or ask an admin on **Members**.",
+      fix: "You're read-only until you're on a team. Ask an admin to put you on one in **Members**.",
     },
   ],
   related: ["scan-item", "browse-inventory", "item-window", "shop-map"],

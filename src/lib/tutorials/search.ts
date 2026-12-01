@@ -9,7 +9,7 @@ import type { Feature, Tutorial } from "./types";
 // typo.
 
 const STOP = new Set(
-  "a an and are as at be by can do does did doing for from get got how i if in into is it its me my of on or our so the this that to us we what when which who why will with you your should would could want need please".split(" "),
+  "a an and are as at be by can do does did doing for from get got how i if in into is it its me my of on or our so the this that to us we what when which why will with you your should would could want need please".split(" "),
 );
 
 // Cuts a word to a stem, the same way for the text and the query, so the two only need to agree
@@ -25,7 +25,7 @@ export function stem(word: string) {
   if (w.endsWith("ing") && w.length > 5) w = w.slice(0, -3);
   else if (w.endsWith("ed") && w.length > 4) w = w.slice(0, -2);
   else if (w.endsWith("ation") && w.length > 7) w = w.slice(0, -5);
-  else if (w.endsWith("er") && w.length > 5 && !/(order|folder|filter|number|printer|layer|header|center|corner)$/.test(w)) w = w.slice(0, -2);
+  else if (w.endsWith("er") && w.length > 5 && !/(order|folder|filter|number|printer|layer|header|center|corner|drawer|sticker|marker|container)$/.test(w)) w = w.slice(0, -2);
   // cutting → cutt → cut; making / make → mak
   if (/([^aeiouls])\1$/.test(w)) w = w.slice(0, -1);
   if (w.endsWith("e") && w.length > 3) w = w.slice(0, -1);
@@ -49,7 +49,7 @@ const SYNONYMS = [
   "cots buy order purchase vendor cart",
   "inventory shelf stock storage",
   "find locate where search look",
-  "delete remove trash bin erase",
+  "delete remove trash erase",
   "undo revert rollback restore",
   "comment feedback remark note",
   "3d model viewer",
@@ -105,7 +105,15 @@ function oneTypo(a: string, b: string) {
 }
 
 type Field = { words: Set<string>; weight: number };
-type Doc<T> = { item: T; fields: Field[]; sections: { title: Set<string>; body: Set<string> }[]; title: string };
+// A phrase as stems with nothing dropped, to find a keyword phrase inside a question as a whole
+// ("what is this part" asks for Scan, though each of its words alone says little).
+const phraseOf = (text: string) => text.toLowerCase().replace(/[’']/g, "").split(/[^a-z0-9]+/).filter(Boolean).map(stem);
+const contains = (hay: string[], needle: string[]) => {
+  for (let i = 0; i + needle.length <= hay.length; i++) if (needle.every((w, j) => hay[i + j] === w)) return true;
+  return false;
+};
+
+type Doc<T> = { item: T; fields: Field[]; sections: { title: Set<string>; body: Set<string> }[]; title: string; phrases: string[][] };
 
 export type Index<T> = { docs: Doc<T>[] };
 
@@ -125,7 +133,7 @@ function wordMatch(q: string, set: Set<string>, typing: boolean) {
 
 export type Hit<T> = { item: T; score: number; section: number | null };
 
-export function makeIndex<T>(items: T[], describe: (t: T) => { title: string; fields: { text: string; weight: number }[]; sections?: { title: string; body: string }[] }): Index<T> {
+export function makeIndex<T>(items: T[], describe: (t: T) => { title: string; fields: { text: string; weight: number }[]; sections?: { title: string; body: string }[]; phrases?: string[] }): Index<T> {
   return {
     docs: items.map((item) => {
       const d = describe(item);
@@ -134,6 +142,7 @@ export function makeIndex<T>(items: T[], describe: (t: T) => { title: string; fi
         title: d.title,
         fields: [{ text: d.title, weight: 10 }, ...d.fields].map((f) => ({ words: new Set(words(f.text)), weight: f.weight })),
         sections: (d.sections ?? []).map((s) => ({ title: new Set(words(s.title)), body: new Set(words(s.body)) })),
+        phrases: [d.title, ...(d.phrases ?? [])].map(phraseOf).filter((p) => p.length >= 2),
       };
     }),
   };
@@ -142,6 +151,7 @@ export function makeIndex<T>(items: T[], describe: (t: T) => { title: string; fi
 export function search<T>(index: Index<T>, query: string, limit = 5): Hit<T>[] {
   const q = words(query);
   if (!q.length) return [];
+  const asked = phraseOf(query);
   // The last word may be half typed (no space after it yet).
   const typingLast = !/\s$/.test(query);
   const hits: Hit<T>[] = [];
@@ -160,9 +170,13 @@ export function search<T>(index: Index<T>, query: string, limit = 5): Hit<T>[] {
     const need = q.length <= 2 ? q.length : Math.ceil(q.length * 0.6);
     if (matched < need) continue;
     score *= matched / q.length;
-    // The words in the title's order ("order list") count extra.
+    // The words in the title's order ("order list") count extra, and a whole keyword phrase of
+    // the tutorial inside the question ("what is this part") more, the longer it is.
     const phrase = q.join(" ");
     if (words(doc.title).join(" ").includes(phrase)) score += 6;
+    let longest = 0;
+    for (const p of doc.phrases) if (p.length > longest && contains(asked, p)) longest = p.length;
+    if (longest) score += 4 + 4 * longest;
     let section: number | null = null;
     let bestSection = 0;
     doc.sections.forEach((s, i) => {
@@ -194,9 +208,10 @@ export function tutorialIndex(tutorials: Tutorial[]) {
       { text: [t.intro ?? "", ...t.steps.map((s) => s.body), ...(t.tips ?? []), ...(t.troubleshoot ?? []).map((x) => `${x.problem} ${x.fix}`)].join(" "), weight: 1.5 },
     ],
     sections: t.steps.map((s) => ({ title: s.title, body: s.body })),
+    phrases: t.keywords,
   }));
 }
 
 export function featureIndex(features: Feature[]) {
-  return makeIndex(features, (f) => ({ title: f.title, fields: [{ text: f.keywords.join(" "), weight: 8 }] }));
+  return makeIndex(features, (f) => ({ title: f.title, fields: [{ text: f.keywords.join(" "), weight: 8 }], phrases: f.keywords }));
 }

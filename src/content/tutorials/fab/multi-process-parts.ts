@@ -70,7 +70,7 @@ Once they approve it, the part comes back under **Released**, out of its old bat
     },
     {
       title: "Bought first, then made",
-      body: `Process 1 can be **COTS**: the part is bought, for example a shaft ordered long and then cut and turned on the lathe. It goes through [Orders](/tutorials/orders) first; when it arrives it's checked at QA, then it shows on Shop Fab for its next process.`,
+      body: `Process 1 can be **COTS**: the part is bought, for example a shaft ordered long and then cut and turned on the lathe. It goes through [Orders](/tutorials/orders/how-ordering-works) first; when it arrives it's checked at QA, then it shows on Shop Fab for its next process.`,
       video: "multi-process-parts/5",
       shot: "PC. Part window: set Process 1 to COTS, + Add process → LATHE; the card's chain reads COTS → LATHE.",
     },

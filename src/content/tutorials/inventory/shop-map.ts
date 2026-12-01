@@ -92,7 +92,7 @@ Items with no place yet get one from the pencil's form, under **Place**.`,
   ],
   tips: [
     "On a PC the map sits above the Inventory page; click its empty floor to open it big. On a phone, tap **Map** beside the search box.",
-    "Zones, their photos and the drawer boxes are drawn by admins in **Settings → Map**. See the [Team and admin tutorials](/tutorials/team).",
+    "Zones, their photos and the drawer boxes are drawn by admins in **Settings → Map**. See [Set up the shop map](/tutorials/team/settings-map).",
     "Moving many items at once is quicker with a long press on the list: see [Move, edit or delete items](/tutorials/inventory/move-delete-items).",
   ],
   troubleshoot: [

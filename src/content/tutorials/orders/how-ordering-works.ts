@@ -30,6 +30,8 @@ export default tutorial({
     "in route",
     "arrived",
     "in stock",
+    "what is cots",
+    "what does cots mean",
   ],
   open: { href: "/cots", label: "Open Orders" },
   help: ["/cots"],

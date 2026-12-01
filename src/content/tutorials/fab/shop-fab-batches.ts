@@ -49,7 +49,7 @@ export default tutorial({
   help: ["/robots/*/fab", "/robots/*/fab?machine"],
   intro: `**Shop Fab** is where the Build Team makes the parts the CAD Team released (see [Robots, systems and the BOM](/tutorials/bom) for releasing). Parts are made in **batches**: parts of the same material, cut together on one machine. The page reads top to bottom like the work itself: **Released** parts waiting, **Ready to Fab** batches, **In process**, and **Finished**.
 
-> 3D printer parts are on [3D Printing](/tutorials/fab/print-parts) and partner factories' parts on [Factory Fab](/tutorials/fab/factory-fab), not here. Bought (COTS) parts go to [Orders](/tutorials/orders).`,
+> 3D printer parts are on [3D Printing](/tutorials/fab/print-parts) and partner factories' parts on [Factory Fab](/tutorials/fab/factory-fab), not here. Bought (COTS) parts go to [Orders](/tutorials/orders/how-ordering-works).`,
   steps: [
     {
       title: "Open Shop Fab and pick a machine",
@@ -144,7 +144,7 @@ Inside an open batch each part has its own status and counter, so one part can b
     },
     {
       problem: "I can't press ＋ Fab or change anything",
-      fix: "You're read-only until you're on a team. Pick your team on **Profile**, or ask an admin on **Members**.",
+      fix: "You're read-only until you're on a team. Ask an admin to put you on one in **Members**.",
     },
   ],
   related: ["count-parts-made", "auto-layout", "multi-process-parts"],
