@@ -46,3 +46,9 @@ next-env.d.ts
 
 # built by `npm run worker` before every build and dev start
 /public/teeth-worker.js
+
+# Tutorial videos (scripts/tutorials): recordings, hand-made Onshape clips and the demo seed's
+# placeholder zone pictures
+/scripts/tutorials/out
+/scripts/tutorials/clips
+/public/tutorials-demo

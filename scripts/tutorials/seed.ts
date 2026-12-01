@@ -1,0 +1,692 @@
+/**
+ * Tutorial demo seed (plan/tutorials.md → Videos): fills the LOCAL database with a made-up but
+ * realistic team so every page has something to record.
+ *
+ *   npm run tutorials:seed             wipe the demo rows and make them again
+ *   npm run tutorials:seed -- --wipe   only wipe them
+ *
+ * Refuses to run unless DATABASE_URL points at this machine (scripts/tutorials/local.ts). Every
+ * row it makes has an id starting with `de30de30-` (demoId), so a re-run deletes exactly its own
+ * rows and leaves whatever else is in the local database alone. Run it before every recording.
+ *
+ * Rows are written directly (one transaction), not through the app's helpers: those need a
+ * signed-in member, Next's request scope and sometimes Onshape. The status fields come from the
+ * app's own applyStatus / computeStatus (src/lib/status.ts), so every part reads the status it is
+ * meant to; the script checks that at the end. Pictures: the zones' wall pictures are SVGs written
+ * to public/tutorials-demo/ (R2 is unset locally); items and parts have none, the UI shows the
+ * category picture / an empty thumbnail.
+ */
+import { inArray, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import * as schema from "../../src/db/schema";
+import { applyStatus, computeStatus, partStatusLabel, type AddedProcess, type StatusInput } from "../../src/lib/status";
+import { DEFAULT_CATEGORIES, BORES } from "../../src/config/inventory";
+import { BASE_MATERIALS } from "../../src/config/materials";
+import { circleOf, type MapPoint } from "../../src/lib/inventory/places";
+import { pieceBase, pieceRatio, type PieceRow } from "../../src/lib/inventory/stock";
+import { DEMO_PREFIX, DEMO_ROBOT_ID, DEMO_ROBOT_NAME, demoId, localDatabaseUrl } from "./local";
+import { pictureUrl, writePictures, type PictureSpot, type ZonePicture } from "./pictures";
+
+const s = schema;
+type Tx = Parameters<Parameters<ReturnType<typeof drizzle<typeof schema>>["transaction"]>[0]>[0];
+
+const NOW = Date.now();
+const DAY = 86_400_000;
+const ago = (days: number, hours = 0) => new Date(NOW - days * DAY - hours * 3_600_000);
+const inDays = (days: number) => new Date(NOW + days * DAY).toISOString().slice(0, 10);
+const isDemo = (col: string) => sql.raw(`${col}::text LIKE '${DEMO_PREFIX}-%'`);
+
+// ---------- Members (a few in every mode) ----------
+
+type MemberDef = { key: string; name: string; team: "cad" | "build" | null; admin?: boolean; mentor?: boolean; system?: string; onshape?: boolean };
+const MEMBERS: MemberDef[] = [
+  { key: "noa", name: "Noa Levi", team: null, admin: true },
+  { key: "yael", name: "Yael Cohen", team: "cad", system: "drivetrain", onshape: true },
+  { key: "itai", name: "Itai Mizrahi", team: "cad", system: "shooter", onshape: true },
+  { key: "dana", name: "Dana Friedman", team: "cad", mentor: true },
+  { key: "omer", name: "Omer Shapiro", team: "build" },
+  { key: "maya", name: "Maya Peretz", team: "build" },
+  { key: "ariel", name: "Ariel Katz", team: null },
+];
+const memberId = (key: string) => demoId(`member:${key}`);
+const memberName = (key: string) => MEMBERS.find((m) => m.key === key)!.name;
+
+// ---------- Places (zones on the floor plan, spots on their pictures) ----------
+
+type SpotDef = PictureSpot & { key: string; name: string; link?: string };
+type ZoneDef = { key: string; name: string; outline: MapPoint[]; color: string; facing: number; picture: Omit<ZonePicture, "spots">; spots: SpotDef[] };
+const box = (x0: number, y0: number, x1: number, y1: number): MapPoint[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+
+const ZONES: ZoneDef[] = [
+  {
+    key: "electronics",
+    name: "Electronics wall",
+    outline: [[280, 112], [338, 100], [348, 150], [290, 162]],
+    color: "#38BDF8",
+    facing: 0,
+    picture: { file: "electronics-wall.svg", w: 1600, h: 1000, wall: "#cbd5e1" },
+    spots: [
+      { key: "elec-shelf-1", name: "Electronics shelf 1", kind: "shelf", x: 0.3, y: 0.3, w: 0.42, h: 0.18 },
+      { key: "elec-shelf-2", name: "Electronics shelf 2", kind: "shelf", x: 0.3, y: 0.58, w: 0.42, h: 0.18 },
+      { key: "sensor-bin", name: "Sensor bin", kind: "bin", x: 0.72, y: 0.42, w: 0.16, h: 0.14 },
+      { key: "battery-shelf", name: "Battery shelf", kind: "shelf", x: 0.72, y: 0.7, w: 0.3, h: 0.16 },
+    ],
+  },
+  {
+    key: "hardware",
+    name: "Hardware drawers",
+    outline: [[296, 200], [356, 190], [366, 244], [306, 254]],
+    color: "#F472B6",
+    facing: 90,
+    picture: { file: "hardware-drawers.svg", w: 1600, h: 1000, wall: "#e2e8f0" },
+    spots: [
+      { key: "drawer-gears", name: "Drawer 1 – gears & pulleys", kind: "drawer", x: 0.35, y: 0.22, w: 0.4, h: 0.1 },
+      { key: "drawer-screws", name: "Drawer 2 – screws", kind: "drawer", x: 0.35, y: 0.35, w: 0.4, h: 0.1 },
+      { key: "drawer-nuts", name: "Drawer 3 – nuts & rivets", kind: "drawer", x: 0.35, y: 0.48, w: 0.4, h: 0.1 },
+      { key: "drawer-bearings", name: "Drawer 4 – bearings", kind: "drawer", x: 0.35, y: 0.61, w: 0.4, h: 0.1 },
+      { key: "drawer-qa", name: "Drawer 5 – ready for QA", kind: "drawer", x: 0.35, y: 0.74, w: 0.4, h: 0.1 },
+      { key: "tool-shelf", name: "Tool shelf", kind: "shelf", x: 0.76, y: 0.32, w: 0.34, h: 0.18 },
+      { key: "glue-bin", name: "Glue & tape bin", kind: "bin", x: 0.76, y: 0.62, w: 0.18, h: 0.14 },
+    ],
+  },
+  {
+    key: "rawstock",
+    name: "Raw stock rack",
+    outline: [[398, 104], [440, 96], [452, 150], [410, 160]],
+    color: "#A3E635",
+    facing: 180,
+    picture: { file: "raw-stock-rack.svg", w: 1600, h: 1000, wall: "#d6d3d1" },
+    spots: [
+      { key: "plate-rack", name: "Plate rack", kind: "shelf", x: 0.27, y: 0.4, w: 0.4, h: 0.3 },
+      { key: "tube-rack", name: "Tube rack", kind: "shelf", x: 0.72, y: 0.3, w: 0.4, h: 0.16 },
+      { key: "filament-shelf", name: "Filament shelf", kind: "shelf", x: 0.72, y: 0.58, w: 0.4, h: 0.16 },
+      { key: "offcuts", name: "Offcuts bin", kind: "bin", x: 0.27, y: 0.74, w: 0.2, h: 0.14 },
+    ],
+  },
+  {
+    key: "build",
+    name: "Build area",
+    outline: circleOf(box(684, 418, 730, 462)),
+    color: "#FBBF24",
+    facing: 0,
+    picture: { file: "build-area-360.svg", w: 3000, h: 1000, wall: "#e7e5e4", panorama: true },
+    spots: [
+      { key: "build-shelf", name: "Build shelf", kind: "shelf", x: 0.18, y: 0.42, w: 0.16, h: 0.2 },
+      { key: "robot-cart", name: "Robot cart bin", kind: "bin", x: 0.45, y: 0.66, w: 0.08, h: 0.14 },
+      { key: "spares-shelf", name: "Spares shelf", kind: "shelf", x: 0.7, y: 0.38, w: 0.16, h: 0.2 },
+      { key: "door-hardware", name: "Door to the hardware drawers", kind: "zone", x: 0.9, y: 0.5, w: 0.06, h: 0.5, link: "hardware" },
+    ],
+  },
+];
+const placeId = (key: string) => demoId(`place:${key}`);
+
+// ---------- Inventory items ----------
+
+type ItemDef = {
+  key: string;
+  name: string;
+  category: string;
+  specs?: Record<string, string>;
+  stock?: number;
+  pieces?: PieceRow[];
+  variants?: { cond: "New" | "Worn" | "Defective"; count: number; note?: string }[];
+  place: string;
+  price?: number;
+  link?: string;
+  need?: number;
+  note?: string;
+};
+const HEX = '1/2" Hex';
+const ITEMS: ItemDef[] = [
+  // Raw Stock: the BOM's materials.
+  { key: "al3", name: "6061-T6 3mm Plate", category: "aluminum-plates", specs: { material: "6061-T6", thickness: "3", size: "1250x2500" }, pieces: [{ size: "f12", count: 2 }, { size: "f6", count: 1 }], place: "plate-rack", price: 95, need: 3 },
+  { key: "al5", name: "6061-T6 5mm Plate", category: "aluminum-plates", specs: { material: "6061-T6", thickness: "5", size: "1250x2500" }, pieces: [{ size: "f12", count: 1 }, { size: "f4", count: 1 }], place: "plate-rack", price: 150, need: 3, note: "Cut from the left side first" },
+  { key: "pc3", name: "3mm Polycarbonate Plate", category: "polycarbonate", specs: { thickness: "3", size: "1000x2000" }, pieces: [{ size: "f12", count: 1 }, { size: "f3", count: 2 }], place: "plate-rack", price: 60 },
+  { key: "box4020", name: "Aluminum 40x20mm 2mm wall Box tube", category: "square-tubes", specs: { material: "6061-T6", size: "40x20", wall: "2" }, pieces: [{ size: "m2000", count: 3 }, { size: "m1000", count: 1 }, { size: "m450", count: 2 }], place: "tube-rack", price: 28, need: 6 },
+  { key: "hexshaft", name: '1/2" Hex Shaft', category: "shafts", specs: { profile: HEX, length: "914" }, pieces: [{ size: "m914", count: 4 }, { size: "m300", count: 3 }], place: "tube-rack", price: 14 },
+  { key: "block", name: "6061-T6 Block 50x50x150", category: "cylinders-blocks", specs: { shape: "Block", material: "6061-T6", x: "50", y: "50", z: "150" }, pieces: [{ size: "f12", count: 2 }], place: "offcuts", price: 22 },
+  { key: "rod40", name: "6061-T6 Cylinder Ø40mm 300mm", category: "cylinders-blocks", specs: { shape: "Cylinder", material: "6061-T6", od: "40", length: "300" }, pieces: [{ size: "m300", count: 2 }, { size: "m120", count: 1 }], place: "offcuts", price: 18 },
+  { key: "pla", name: "PLA Black Filament", category: "filament", specs: { material: "PLA", color: "Black" }, pieces: [{ size: "f12", count: 3 }, { size: "f6", count: 1 }], place: "filament-shelf", price: 20 },
+  { key: "petg", name: "PETG Gray Filament", category: "filament", specs: { material: "PETG", color: "Gray" }, pieces: [{ size: "f12", count: 1 }, { size: "f3", count: 1 }], place: "filament-shelf", price: 22, need: 3 },
+  { key: "onyx", name: "Onyx Filament", category: "filament", specs: { material: "Onyx", color: "Black" }, pieces: [{ size: "f9", count: 1 }], place: "filament-shelf", price: 180 },
+  { key: "tpu", name: "TPU 95A Black Filament", category: "filament", specs: { material: "TPU", color: "Black" }, pieces: [{ size: "f12", count: 1 }], place: "filament-shelf", price: 30 },
+  // COTS & motion.
+  { key: "gear14", name: '14T 20 DP 1/2" Hex Gear', category: "gears", specs: { teeth: "14", dp: "20 DP", bore: HEX }, stock: 10, place: "drawer-gears", price: 9, link: "https://wcproducts.com/products/20dp-gears" },
+  { key: "gear60", name: '60T 20 DP 1/2" Hex Gear', category: "gears", specs: { teeth: "60", dp: "20 DP", bore: HEX }, stock: 4, place: "drawer-gears", price: 16, link: "https://wcproducts.com/products/20dp-gears" },
+  { key: "pulley36", name: '36T HTD 5mm 9mm wide 1/2" Hex Pulley', category: "pulleys", specs: { teeth: "36", pitch: "HTD 5mm", width: "9", bore: HEX }, stock: 6, place: "drawer-gears", price: 12, link: "https://wcproducts.com/products/htd-pulleys" },
+  { key: "belt80", name: "HTD 5mm 80T 9mm wide Belt", category: "belts", specs: { pitch: "HTD 5mm", teeth: "80", width: "9" }, stock: 8, place: "drawer-gears", price: 7, link: "https://wcproducts.com/products/htd-belts" },
+  { key: "bearing", name: '1/2" Hex 1.125" OD 0.3125" thick Flanged Bearing', category: "bearings", specs: { bore: HEX, od: '1.125"', width: '0.3125"', flanged: "Flanged" }, stock: 40, need: 60, place: "drawer-bearings", price: 3.5, link: "https://wcproducts.com/products/bearings" },
+  { key: "bearing8", name: "8x22x7 Radial Bearing", category: "bearings", specs: { bore: "8", od: "22", width: "7", flanged: "Radial" }, stock: 30, place: "drawer-bearings", price: 0.8 },
+  { key: "colson", name: '4" Colson Wheel', category: "wheels", specs: { type: "Colson", diameter: '4"', bore: HEX }, variants: [{ cond: "New", count: 4 }, { cond: "Worn", count: 4, note: "From the 2025 robot" }], place: "spares-shelf", price: 11, link: "https://www.andymark.com/products/4-in-colson-wheel" },
+  { key: "compliant", name: '2" Compliant Wheel', category: "wheels", specs: { type: "Compliant", diameter: '2"', bore: HEX, durometer: "45A" }, stock: 6, need: 12, place: "spares-shelf", price: 8, link: "https://wcproducts.com/products/compliant-wheels" },
+  { key: "hexhub", name: '1/2" Hex Hub', category: "hubs-adapters", specs: { kind: "Hex Hub", bore: HEX }, stock: 12, place: "drawer-gears", price: 6 },
+  { key: "maxplanetary", name: "MaxPlanetary 25:1", category: "gearboxes", specs: { system: "MaxPlanetary", ratio: "25:1" }, stock: 2, place: "spares-shelf", price: 85, link: "https://www.revrobotics.com/rev-21-2100/" },
+  // Electrical.
+  { key: "kraken", name: "Kraken X60", category: "motors", stock: 0, variants: [{ cond: "New", count: 6 }, { cond: "Worn", count: 3, note: "From the 2025 robot" }, { cond: "Defective", count: 1, note: "Burnt winding" }], need: 12, place: "elec-shelf-1", price: 199.99, link: "https://wcproducts.com/products/kraken" },
+  { key: "neo550", name: "NEO 550", category: "motors", stock: 2, need: 6, place: "elec-shelf-1", price: 27, link: "https://www.revrobotics.com/rev-21-1651/" },
+  { key: "vortex", name: "NEO Vortex", category: "motors", stock: 4, place: "elec-shelf-1", price: 60, link: "https://www.revrobotics.com/rev-21-1652/" },
+  { key: "sparkmax", name: "SPARK MAX Motor Controller", category: "controllers", stock: 5, place: "elec-shelf-2", price: 90, link: "https://www.revrobotics.com/rev-11-2158/" },
+  { key: "cancoder", name: "CANcoder", category: "sensors", stock: 6, place: "sensor-bin", price: 70, link: "https://store.ctr-electronics.com/cancoder/" },
+  { key: "throughbore", name: "REV Through Bore Encoder", category: "sensors", stock: 3, place: "sensor-bin", price: 48, link: "https://www.revrobotics.com/rev-11-1271/" },
+  { key: "breaker", name: "40A Snap-Action Breaker", category: "power-distribution", stock: 24, place: "elec-shelf-2", price: 8 },
+  { key: "battery", name: "12V 18Ah Battery", category: "power-distribution", stock: 0, variants: [{ cond: "New", count: 4 }, { cond: "Worn", count: 5, note: "2024–25 season" }, { cond: "Defective", count: 2, note: "Won't hold a charge" }], need: 10, place: "battery-shelf", price: 45 },
+  { key: "wire12", name: "12 AWG Red/Black Wire", category: "wiring", stock: 3, place: "elec-shelf-2", price: 25, note: "Spools, 15 m each" },
+  // Hardware.
+  { key: "shcs", name: "M5x12 SHCS", category: "fasteners", specs: { kind: "SHCS (רגיל)", thread: "M5", length: "12" }, stock: 350, need: 500, place: "drawer-screws", price: 0.08 },
+  { key: "bhcs", name: "M5x16 Button Head", category: "fasteners", specs: { kind: "Button Head (כיפה)", thread: "M5", length: "16" }, stock: 120, place: "drawer-screws", price: 0.1 },
+  { key: "nylock", name: "M5 Nylock Nut", category: "fasteners", specs: { kind: "Nut / Washer", thread: "M5" }, stock: 400, place: "drawer-nuts", price: 0.05 },
+  { key: "rivet", name: '3/16" Aluminum Rivet', category: "rivets", stock: 500, place: "drawer-nuts", price: 0.04 },
+  { key: "loctite", name: "Loctite 243", category: "adhesives-tapes", stock: 2, place: "glue-bin", price: 9, note: "Blue, medium strength" },
+  { key: "zipties", name: "Zip ties 200mm", category: "rigging-ties", stock: 300, place: "glue-bin", price: 0.02 },
+  { key: "dyneema", name: "Dyneema Rope 3mm", category: "rigging-ties", stock: 1, place: "build-shelf", price: 18 },
+  // Tools.
+  { key: "endmill", name: "6mm 2-flute End Mill", category: "cnc-bits", stock: 0, variants: [{ cond: "New", count: 3 }, { cond: "Worn", count: 2 }], place: "tool-shelf", price: 24 },
+  { key: "tap", name: "M5 Tap", category: "drills-taps", stock: 3, place: "tool-shelf", price: 7 },
+  { key: "caliper", name: "Digital Caliper", category: "hand-tools", stock: 2, place: "tool-shelf", price: 30 },
+];
+const itemId = (key: string) => demoId(`item:${key}`);
+const itemByKey = new Map(ITEMS.map((i) => [i.key, i]));
+const itemName = (key: string) => itemByKey.get(key)!.name;
+
+// ---------- Robot, systems and parts ----------
+
+type SystemDef = { key: string; name: string; code: string };
+const SYSTEMS: SystemDef[] = [
+  { key: "drivetrain", name: "Drivetrain", code: "1" },
+  { key: "intake", name: "Intake", code: "2" },
+  { key: "shooter", name: "Shooter", code: "3" },
+  { key: "climber", name: "Climber", code: "4" },
+  { key: "elevator", name: "Elevator", code: "5" },
+];
+const systemId = (key: string) => demoId(`system:${key}`);
+
+type PartDef = {
+  sys: string | null;
+  pn?: string;
+  name: string;
+  qty: number;
+  cots?: boolean;
+  item?: string; // material (in-house) or the bought item (COTS)
+  p1?: string;
+  added?: { machine: string; qa?: boolean }[];
+  // The status to pick (applyStatus), then counters on top: done[0] = Process 1, done[1] = the
+  // first added process...
+  status?: string;
+  done?: number[];
+  expect: string; // what partStatusLabel must read
+  priority?: "critical" | "high" | "normal" | "low";
+  deadline?: number; // days from now
+  designer?: string;
+  note?: string;
+  est?: number;
+  cotsQa?: boolean;
+  orderQty?: number;
+  delivery?: number; // days from now (In Route)
+  restock?: boolean;
+};
+
+const PARTS: PartDef[] = [
+  // Drivetrain (1xx): swerve modules (sub-assembly 11) and the frame.
+  { sys: "drivetrain", pn: "1690-26-111-01", name: "Swerve Module Plate", qty: 8, item: "al3", p1: "laser", status: "In Stock", expect: "In Stock", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-111-02", name: "Module Spacer", qty: 16, item: "rod40", p1: "lathe", status: "Ready for QA", expect: "Ready for QA", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-112-01", name: "Wheel Hub", qty: 4, item: "pla", p1: "3d-bambu", status: "In Process 1", done: [1], expect: "Printing", designer: "yael", est: 95 },
+  { sys: "drivetrain", pn: "1690-26-101-01", name: "Bellypan", qty: 1, item: "al3", p1: "laser", status: "Released", expect: "Released", priority: "high", deadline: 4, designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-101-02", name: "Frame Rail Front", qty: 2, item: "box4020", p1: "cnc", added: [{ machine: "countersunk" }], status: "Released P2", expect: "Released P2", designer: "yael", note: "Countersink the bottom holes only" },
+  { sys: "drivetrain", pn: "1690-26-101-03", name: "Frame Rail Side", qty: 2, item: "box4020", p1: "cnc", status: "In Process 1", done: [1], expect: "Machining", designer: "yael" },
+  { sys: "drivetrain", name: "Kraken X60", qty: 8, cots: true, item: "kraken", status: "In Stock", expect: "In Stock" },
+  { sys: "drivetrain", name: '4" Colson Wheel', qty: 4, cots: true, item: "colson", status: "Arrived", expect: "Arrived" },
+  { sys: "drivetrain", name: "CANcoder", qty: 4, cots: true, item: "cancoder", status: "In Stock", cotsQa: true, expect: "Ready for QA" },
+  { sys: "drivetrain", name: "M5x12 SHCS", qty: 64, cots: true, item: "shcs", status: "In Stock", expect: "In Stock" },
+  // Intake (2xx): rollers (sub-assembly 22) and the pivot (23).
+  { sys: "intake", pn: "1690-26-201-01", name: "Intake Side Plate", qty: 2, item: "al5", p1: "laser", status: "Gcoded", expect: "Gcoded", designer: "yael", priority: "high", deadline: 6 },
+  { sys: "intake", pn: "1690-26-201-02", name: "Intake Bumper Plate", qty: 1, item: "pc3", p1: "laser", status: "Not Started", expect: "Not Started", designer: "yael" },
+  { sys: "intake", pn: "1690-26-221-01", name: "Roller Shaft", qty: 3, item: "hexshaft", p1: "lathe", status: "Released", expect: "Released", designer: "yael" },
+  { sys: "intake", pn: "1690-26-221-02", name: "Roller Spacer", qty: 6, item: "petg", p1: "3d-h2d", status: "Gcoded", expect: "Sliced", designer: "yael" },
+  { sys: "intake", pn: "1690-26-231-01", name: "Pivot Bracket", qty: 2, item: "al5", p1: "zivudim", status: "In Factory", expect: "In Factory", designer: "yael" },
+  { sys: "intake", name: "NEO 550", qty: 2, cots: true, item: "neo550", status: "In Order List", expect: "In Order List", orderQty: 4 },
+  { sys: "intake", name: "SPARK MAX Motor Controller", qty: 2, cots: true, item: "sparkmax", status: "In Order List", expect: "In Order List" },
+  { sys: "intake", name: '36T HTD 5mm 9mm wide 1/2" Hex Pulley', qty: 2, cots: true, item: "pulley36", status: "Released", expect: "Released" },
+  { sys: "intake", name: "HTD 5mm 80T 9mm wide Belt", qty: 1, cots: true, item: "belt80", status: "In Route", expect: "In Route", delivery: 3 },
+  { sys: "intake", name: '2" Compliant Wheel', qty: 12, cots: true, item: "compliant", status: "Seen", expect: "Seen" },
+  // Shooter (3xx): side plates, flywheel (32) and hood (33).
+  { sys: "shooter", pn: "1690-26-301-01", name: "Shooter Side Plate", qty: 2, item: "al5", p1: "laser", added: [{ machine: "countersunk" }], status: "In Process 2", done: [2, 1], expect: "In Process 2", designer: "itai", priority: "critical", deadline: 2 },
+  { sys: "shooter", pn: "1690-26-301-02", name: "Shooter Gusset", qty: 4, item: "al3", p1: "laser", status: "Reproduction", expect: "Reproduction", designer: "itai", note: "Two came out bent, cut them again" },
+  { sys: "shooter", pn: "1690-26-321-01", name: "Flywheel Shaft", qty: 1, item: "hexshaft", p1: "lathe", added: [{ machine: "manual-mill", qa: true }], done: [1, 0], expect: "Ready for QA", designer: "itai" },
+  { sys: "shooter", pn: "1690-26-321-02", name: "Flywheel Hub", qty: 2, item: "onyx", p1: "3d-markforged", status: "Ready for QA", expect: "Ready for QA", designer: "itai" },
+  { sys: "shooter", pn: "1690-26-321-03", name: "Feeder Gear 14T (bored)", qty: 2, item: "gear14", p1: "cots", added: [{ machine: "lathe" }], status: "Released", expect: "Released", designer: "itai", note: "Bore out to 8mm on the lathe after it arrives" },
+  { sys: "shooter", pn: "1690-26-331-01", name: "Hood Plate", qty: 1, item: "al5", p1: "beth-el", status: "Released", expect: "Released", designer: "itai" },
+  { sys: "shooter", pn: "1690-26-331-02", name: "Hood Arc", qty: 2, item: "al3", p1: "laser", added: [{ machine: "bending" }], status: "Post Processing", expect: "Post Processing", designer: "itai" },
+  { sys: "shooter", name: "Kraken X60", qty: 2, cots: true, item: "kraken", status: "Released", expect: "Released" },
+  { sys: "shooter", name: '1/2" Hex 1.125" OD 0.3125" thick Flanged Bearing', qty: 6, cots: true, item: "bearing", status: "In Stock", expect: "In Stock" },
+  { sys: "shooter", name: "REV Through Bore Encoder", qty: 1, cots: true, item: "throughbore", status: "Not Started", expect: "Not Started" },
+  // Climber (4xx): arms and hooks (42).
+  { sys: "climber", pn: "1690-26-401-01", name: "Climber Arm", qty: 2, item: "box4020", p1: "cnc", status: "Secondary Production", expect: "Secondary Production", designer: "dana" },
+  { sys: "climber", pn: "1690-26-411-01", name: "Winch Drum", qty: 1, item: "rod40", p1: "lathe", status: "Spare Production", expect: "Spare Production", designer: "dana" },
+  { sys: "climber", pn: "1690-26-421-01", name: "Hook", qty: 2, item: "block", p1: "cnc", status: "Not Started", expect: "Not Started", designer: "dana" },
+  { sys: "climber", pn: "1690-26-421-02", name: "Hook Pad", qty: 2, item: "tpu", p1: "3d-bambu", status: "Not Started", expect: "Not Started", designer: "dana" },
+  { sys: "climber", name: "MaxPlanetary 25:1", qty: 1, cots: true, item: "maxplanetary", status: "Not Started", expect: "Not Started" },
+  { sys: "climber", name: "Dyneema Rope 3mm", qty: 1, cots: true, item: "dyneema", status: "In Stock", expect: "In Stock" },
+  // Elevator (5xx): early in design.
+  { sys: "elevator", pn: "1690-26-501-01", name: "Carriage Plate", qty: 2, item: "al5", p1: "laser", status: "Not Started", expect: "Not Started", designer: "itai" },
+  { sys: "elevator", pn: "1690-26-501-02", name: "Cable Guide", qty: 4, item: "petg", p1: "3d-pcbway", status: "Released", expect: "Released", designer: "itai" },
+  { sys: "elevator", pn: "1690-26-511-01", name: "Stage Bearing Block", qty: 8, item: "block", p1: "cnc", status: "In Spare Stock", expect: "In Spare Stock", designer: "itai" },
+  // Inventory sent this to Released to refill the shelf (no robot).
+  { sys: null, name: "M5x12 SHCS", qty: 200, cots: true, item: "shcs", status: "Released", expect: "Released", restock: true },
+];
+const partKey = (p: PartDef) => `part:${p.sys ?? "general"}:${p.pn ?? p.name}`;
+const partId = (p: PartDef) => demoId(partKey(p));
+const partByPn = (pn: string) => PARTS.find((p) => p.pn === pn)!;
+// A made-up Onshape identity, so model keys (did:eid:partId) and "Open in Onshape" have something.
+const fakeHex = (name: string, n = 24) => demoId(name).replace(/-/g, "").slice(-n).padStart(n, "0");
+const DID = fakeHex("onshape:did");
+
+const BATCHES = [
+  { key: "laser-3mm", name: "Laser – 3mm plates", machine: "laser", madeBy: "omer", color: "#38bdf8", parts: ["1690-26-101-01"] },
+  { key: "laser-5mm", name: "Laser – 5mm plates", machine: "laser", madeBy: "omer", color: "#f472b6", parts: ["1690-26-201-01"] },
+  { key: "cnc-rails", name: "CNC – frame rails", machine: "cnc", madeBy: "maya", color: "#a3e635", parts: ["1690-26-101-02", "1690-26-101-03"] },
+  { key: "bambu-pla", name: "Bambu – PLA hubs", machine: "3d-bambu", madeBy: "maya", color: "#fbbf24", parts: ["1690-26-112-01"] },
+];
+
+// ---------- The seed ----------
+
+async function main() {
+  const wipeOnly = process.argv.includes("--wipe");
+  const pool = new Pool({ connectionString: localDatabaseUrl(), max: 2 });
+  const db = drizzle(pool, { schema });
+  const host = new URL(process.env.DATABASE_URL!).host;
+  console.log(`Demo seed → ${host} (local)`);
+
+  await db.transaction(async (tx) => {
+    await wipe(tx);
+    if (wipeOnly) return;
+    await ensureLists(tx);
+    const conditions = await conditionIds(tx);
+    await seedPlaces(tx);
+    await seedRobot(tx);
+    await seedMembers(tx);
+    await seedItems(tx, conditions);
+    await seedParts(tx);
+    await seedFab(tx);
+    await seedCots(tx);
+    await seedReviews(tx);
+    await seedAssembly(tx);
+  });
+  if (!wipeOnly) writePictures(ZONES.map((z) => ({ ...z.picture, spots: z.spots })));
+
+  const counts = await pool.query(
+    `SELECT (SELECT count(*) FROM parts WHERE id::text LIKE $1) AS parts,
+            (SELECT count(*) FROM inventory_items WHERE id::text LIKE $1) AS items,
+            (SELECT count(*) FROM inventory_locations WHERE id::text LIKE $1) AS places,
+            (SELECT count(*) FROM members WHERE id::text LIKE $1) AS members`,
+    [`${DEMO_PREFIX}-%`],
+  );
+  await pool.end();
+  console.log(wipeOnly ? "Wiped the demo rows." : `Done: ${JSON.stringify(counts.rows[0])}. Robot "${DEMO_ROBOT_NAME}" = ${DEMO_ROBOT_ID}`);
+}
+
+async function wipe(tx: Tx) {
+  // Carts, AI logs and restock cards aren't under the robot; the rest goes with it, its items or
+  // its members (ON DELETE CASCADE).
+  await tx.execute(sql`DELETE FROM cots_carts WHERE ${isDemo("id")}`);
+  await tx.execute(sql`DELETE FROM ai_logs WHERE ${isDemo("id")}`);
+  await tx.execute(sql`DELETE FROM robots WHERE ${isDemo("id")}`);
+  await tx.execute(sql`DELETE FROM parts WHERE ${isDemo("id")}`);
+  await tx.execute(sql`DELETE FROM inventory_items WHERE ${isDemo("id")}`);
+  await tx.execute(sql`DELETE FROM inventory_locations WHERE ${isDemo("id")}`);
+  await tx.execute(sql`DELETE FROM join_requests WHERE ${isDemo("user_id")}`);
+  await tx.execute(sql`DELETE FROM members WHERE ${isDemo("id")}`);
+}
+
+// The team-wide lists the app seeds on first read; a database that already has some keeps them
+// and only gets the missing ones (never changed or deleted here).
+async function ensureLists(tx: Tx) {
+  await tx
+    .insert(s.inventoryCategories)
+    .values(DEFAULT_CATEGORIES.map((c, i) => ({ id: c.id, label: c.label, noun: c.noun, group: c.group, sheet: !!c.sheet, devices: !!c.devices, position: i, fields: c.fields, image: c.image ?? null })))
+    .onConflictDoNothing();
+  await tx.insert(s.baseMaterials).values(BASE_MATERIALS.map((name, position) => ({ name, position }))).onConflictDoNothing();
+  await tx.insert(s.bores).values(BORES.map((name, position) => ({ name, position }))).onConflictDoNothing();
+  await tx
+    .insert(s.inventoryConditions)
+    .values([
+      { label: "New", color: "emerald" },
+      { label: "Worn", color: "#f59e0b" },
+      { label: "Defective", color: "#ef4444", uncounted: true },
+    ])
+    .onConflictDoNothing();
+}
+
+async function conditionIds(tx: Tx) {
+  const rows = await tx.select({ id: s.inventoryConditions.id, label: s.inventoryConditions.label, uncounted: s.inventoryConditions.uncounted }).from(s.inventoryConditions);
+  const by = new Map(rows.map((r) => [r.label, r]));
+  return { New: by.get("New")!, Worn: by.get("Worn")!, Defective: by.get("Defective")! };
+}
+
+async function seedPlaces(tx: Tx) {
+  const names = ZONES.flatMap((z) => [z.name, ...z.spots.map((p) => p.name)]);
+  const taken = await tx.select({ name: s.inventoryLocations.name }).from(s.inventoryLocations).where(inArray(s.inventoryLocations.name, names));
+  if (taken.length) throw new Error(`These place names are already used by places the seed didn't make: ${taken.map((t) => t.name).join(", ")}`);
+  await tx.insert(s.inventoryLocations).values(
+    ZONES.map((z, i) => ({
+      id: placeId(z.key),
+      name: z.name,
+      outline: z.outline,
+      color: z.color,
+      imageKey: pictureUrl(z.picture.file),
+      imageW: z.picture.w,
+      imageH: z.picture.h,
+      facing: z.facing,
+      panorama: z.picture.panorama ?? null,
+      position: 100 + i,
+    })),
+  );
+  await tx.insert(s.inventoryLocations).values(
+    ZONES.flatMap((z) =>
+      z.spots.map((p, i) => ({
+        id: placeId(p.key),
+        name: p.name,
+        parentId: placeId(z.key),
+        spotX: p.x,
+        spotY: p.y,
+        spotW: p.w,
+        spotH: p.h,
+        kind: p.kind,
+        linkId: p.link ? placeId(p.link) : null,
+        position: i,
+      })),
+    ),
+  );
+}
+
+async function seedRobot(tx: Tx) {
+  await tx.insert(s.robots).values({ id: DEMO_ROBOT_ID, name: DEMO_ROBOT_NAME, year: 2026, code: "DB", deadline: inDays(45), checkLimits: { weightKg: 56 }, createdAt: ago(60) });
+  await tx.insert(s.systems).values(
+    SYSTEMS.map((sys, i) => ({
+      id: systemId(sys.key),
+      robotId: DEMO_ROBOT_ID,
+      name: sys.name,
+      // Where made parts wait (Shop map → a system's drawer per status).
+      drawers: (sys.key === "drivetrain" || sys.key === "shooter" ? { "Ready for QA": placeId("drawer-qa"), "In Stock": placeId("build-shelf") } : {}) as Record<string, string>,
+      createdAt: ago(60, -i),
+    })),
+  );
+}
+
+async function seedMembers(tx: Tx) {
+  await tx.insert(s.members).values(
+    MEMBERS.map((m, i) => ({
+      id: memberId(m.key),
+      userId: demoId(`user:${m.key}`),
+      email: `${m.key}@demo.orbitparts.test`,
+      name: m.name,
+      isAdmin: !!m.admin,
+      isMentor: !!m.mentor,
+      team: m.team,
+      onshapeConnected: !!m.onshape,
+      systemId: m.system ? systemId(m.system) : null,
+      createdAt: ago(50 - i),
+    })),
+  );
+  await tx.insert(s.joinRequests).values({ userId: demoId("user:tom"), email: "tom@demo.orbitparts.test", name: "Tom Avraham", createdAt: ago(0, 3) });
+}
+
+type Conditions = Awaited<ReturnType<typeof conditionIds>>;
+
+async function seedItems(tx: Tx, cond: Conditions) {
+  const uncounted = new Set(Object.values(cond).filter((c) => c.uncounted).map((c) => c.id));
+  const moves: (typeof s.inventoryMoves.$inferInsert)[] = [];
+  const rows = ITEMS.map((it, n) => {
+    const id = itemId(it.key);
+    const variants = (it.variants ?? []).map((v, i) => ({ id: demoId(`variant:${it.key}:${i}`), conditionId: cond[v.cond].id, count: v.count, note: v.note ?? null }));
+    let inStock = it.stock ?? 0;
+    if (it.pieces) {
+      const base = pieceBase(it.specs ?? {}, it.name, it.category);
+      inStock = Math.round(it.pieces.reduce((sum, p) => sum + pieceRatio(p.size, base) * p.count, 0) * 1000) / 1000;
+    }
+    if (variants.length) inStock = variants.reduce((sum, v) => sum + (uncounted.has(v.conditionId) ? 0 : v.count), 0);
+    // Its history: received a while ago (per variant), some used since.
+    const received = variants.length ? variants.filter((v) => !uncounted.has(v.conditionId)).map((v) => ({ delta: v.count, variantId: v.id })) : [{ delta: inStock, variantId: null }];
+    for (const r of received) moves.push({ id: demoId(`move:${it.key}:in:${r.variantId}`), itemId: id, delta: r.delta, reason: "received", memberId: memberId("omer"), via: "ui", variantId: r.variantId, at: ago(30 - (n % 20), n) });
+    if (!it.pieces && !variants.length && inStock >= 4) {
+      const used = Math.max(1, Math.round(inStock / 6));
+      moves[moves.length - 1].delta = inStock + used;
+      moves.push({ id: demoId(`move:${it.key}:used`), itemId: id, delta: -used, reason: "used", memberId: memberId("maya"), via: "ui", at: ago(n % 9, 2) });
+    }
+    return {
+      id,
+      name: it.name,
+      category: it.category,
+      specs: it.specs ?? {},
+      cotsLinks: it.link ? [{ url: it.link }] : [],
+      conditionId: variants.length ? null : cond.New.id,
+      locationId: placeId(it.place),
+      inStock,
+      pieces: it.pieces ?? [],
+      variants,
+      seasonNeed: it.need ?? null,
+      seasonNeedNew: it.variants && it.need ? Math.round(it.need / 2) : null,
+      note: it.note ?? null,
+      price: it.price ?? null,
+      seasonTag: (n % 7 === 3 ? "2026" : "2027") as "2026" | "2027",
+      createdAt: ago(40, n),
+    };
+  });
+  await tx.insert(s.inventoryItems).values(rows);
+  await tx.insert(s.inventoryMoves).values(moves);
+}
+
+function partFields(p: PartDef) {
+  const added: AddedProcess[] = (p.added ?? []).map((a) => ({ machine: a.machine, done: 0, qa: !!a.qa }));
+  const input: StatusInput = {
+    classification: p.cots ? "cots" : "inhouse",
+    quantity: p.qty,
+    designState: null,
+    process1: p.cots ? null : (p.p1 ?? null),
+    doneProcess1: 0,
+    addedProcesses: added,
+    qaHeld: false,
+    cotsQa: !!p.cotsQa,
+  };
+  if (p.status) Object.assign(input, p.cots ? { designState: p.status } : applyStatus(p.status, input));
+  if (p.done) {
+    input.doneProcess1 = p.done[0] ?? input.doneProcess1;
+    input.addedProcesses = input.addedProcesses.map((a, i) => ({ ...a, done: p.done![i + 1] ?? a.done, qaDone: (p.done![i + 1] ?? 0) > 0 || a.qaDone }));
+  }
+  return input;
+}
+
+async function seedParts(tx: Tx) {
+  const wrong: string[] = [];
+  const rows = PARTS.map((p, n) => {
+    const st = partFields(p);
+    const label = partStatusLabel(st);
+    if (label !== p.expect) wrong.push(`${p.pn ?? p.name}: reads "${label}", meant "${p.expect}"`);
+    const item = p.item ? itemByKey.get(p.item)! : null;
+    const done = ["In Stock", "Ready for QA", "In Spare Stock"].includes(computeStatus(st));
+    const pid = fakeHex(`onshape:part:${partKey(p)}`, 4).toUpperCase();
+    return {
+      id: partId(p),
+      systemId: p.sys ? systemId(p.sys) : null,
+      robotId: p.sys || p.restock ? null : DEMO_ROBOT_ID,
+      sourceDid: p.cots ? null : DID,
+      sourceWid: p.cots ? null : fakeHex("onshape:wid"),
+      sourceEid: p.cots ? null : fakeHex(`onshape:eid:${p.sys}`),
+      sourceWvm: p.cots ? null : "w",
+      onshapePartId: p.cots ? null : `J${pid}`,
+      onshapeName: p.name,
+      isManual: !!p.cots,
+      partNumber: p.pn ?? null,
+      classification: st.classification,
+      material: item && !p.cots ? item.name : null,
+      inventoryItemId: item ? itemId(item.key) : null,
+      quantity: p.qty,
+      process1: st.process1,
+      addedProcesses: st.addedProcesses,
+      qaHeld: st.qaHeld,
+      cotsQa: st.cotsQa,
+      doneProcess1: st.doneProcess1,
+      designState: st.designState,
+      fabFinishedAt: done && !p.cots ? ago(2, n) : null,
+      priority: p.priority ?? "normal",
+      deadline: p.deadline != null ? inDays(p.deadline) : null,
+      designerName: p.designer ? memberName(p.designer) : null,
+      note: p.note ?? null,
+      estMinutes: p.est ?? null,
+      cotsLinks: p.cots && item?.link ? [{ url: item.link }] : [],
+      unitPrice: p.cots ? (item?.price ?? null) : null,
+      cotsCategory: p.cots ? (item?.category ?? null) : null,
+      orderQty: p.orderQty ?? null,
+      cotsDeliveryDate: p.delivery != null ? inDays(p.delivery) : null,
+      cotsInStockAt: p.cots && p.status === "In Stock" ? ago(3, n) : null,
+      restock: !!p.restock,
+      geometry: p.cots ? null : { onshapeMaterial: item?.category === "filament" ? item.specs?.material : "Aluminum - 6061" },
+      lastModifiedAt: ago(n % 6, n),
+      lastModifiedBy: memberId(p.designer ?? "noa"),
+      createdAt: ago(45, n),
+    };
+  });
+  if (wrong.length) throw new Error(`Statuses came out wrong:\n  ${wrong.join("\n  ")}`);
+  await tx.insert(s.parts).values(rows);
+
+  // A few history rows, so the part window's History and the dashboard's Recent actions show work.
+  const history: (typeof s.partHistory.$inferInsert)[] = [];
+  const visit = demoId("visit:1");
+  for (const pn of ["1690-26-101-01", "1690-26-221-01", "1690-26-331-01"]) {
+    const p = partByPn(pn);
+    history.push({ id: demoId(`history:${pn}`), partId: partId(p), field: "designState", oldValue: "Not Started", newValue: "Released", memberId: memberId(p.designer!), via: "ui", batchId: demoId("history-batch:1"), visitId: visit, page: `/systems/${systemId(p.sys!)}`, at: ago(0, 5) });
+  }
+  const shaft = partByPn("1690-26-321-01");
+  history.push({ id: demoId("history:shaft-done"), partId: partId(shaft), field: "doneProcess1", oldValue: 0, newValue: 1, memberId: memberId("omer"), via: "ui", batchId: demoId("history-batch:2"), visitId: demoId("visit:2"), page: `/robots/${DEMO_ROBOT_ID}/fab`, at: ago(0, 2) });
+  await tx.insert(s.partHistory).values(history);
+}
+
+async function seedFab(tx: Tx) {
+  await tx.insert(s.partGroups).values(BATCHES.map((b, i) => ({ id: demoId(`batch:${b.key}`), robotId: DEMO_ROBOT_ID, name: b.name, color: b.color, machine: b.machine, madeBy: memberName(b.madeBy), createdAt: ago(1, i) })));
+  await tx.insert(s.groupMembers).values(
+    BATCHES.flatMap((b) =>
+      b.parts.map((pn) => {
+        const p = partByPn(pn);
+        return { groupId: demoId(`batch:${b.key}`), partId: partId(p), keySnapshot: { did: DID, eid: fakeHex(`onshape:eid:${p.sys}`), partId: `J${fakeHex(`onshape:part:${partKey(p)}`, 4).toUpperCase()}`, name: p.name } };
+      }),
+    ),
+  );
+}
+
+async function seedCots(tx: Tx) {
+  // The Order List's REV cart holds the parts waiting to be ordered from REV.
+  const cart = demoId("cart:rev");
+  await tx.insert(s.cotsCarts).values({ id: cart, vendor: "revrobotics.com", createdBy: memberId("noa"), createdAt: ago(0, 6) });
+  const inCart = PARTS.filter((p) => p.cots && p.status === "In Order List" && itemByKey.get(p.item!)?.link?.includes("revrobotics"));
+  await tx.insert(s.cotsCartMembers).values(inCart.map((p) => ({ cartId: cart, partId: partId(p) })));
+  // Past orders (COTS → Order History, and each item's Past orders).
+  const orders = [
+    { key: "kraken", qty: 8, days: 20 },
+    { key: "colson", qty: 4, days: 6 },
+    { key: "bearing", qty: 24, days: 12 },
+    { key: "belt80", qty: 2, days: 1, routeOnly: true },
+  ];
+  await tx.insert(s.cotsOrderHistory).values(
+    orders.map((o) => {
+      const it = itemByKey.get(o.key)!;
+      return {
+        id: demoId(`order:${o.key}`),
+        inventoryItemId: itemId(o.key),
+        name: it.name,
+        quantity: o.qty,
+        unitPrice: it.price ?? null,
+        vendor: it.link ? new URL(it.link).hostname.replace(/^www\./, "") : null,
+        productUrl: it.link ?? null,
+        inRouteAt: ago(o.days + 5),
+        arrivedAt: o.routeOnly ? null : ago(o.days),
+        createdAt: ago(o.days + 6),
+      };
+    }),
+  );
+}
+
+async function seedReviews(tx: Tx) {
+  // To Review: material / process set by the site's rules and by a member's Claude.
+  const bumper = partByPn("1690-26-201-02");
+  const pad = partByPn("1690-26-421-02");
+  await tx.insert(s.partReviews).values([
+    { partId: partId(bumper), source: "rule", reason: "A 3mm flat part: laser-cut polycarbonate", changes: { material: { from: null, to: itemName("pc3") }, process1: { from: null, to: "laser" } }, memberId: memberId("yael"), batchId: demoId("review-batch:rule"), createdAt: ago(0, 8) },
+    { partId: partId(pad), source: "ai", reason: "A soft pad on the hook: printed in TPU", changes: { material: { from: null, to: itemName("tpu") }, process1: { from: null, to: "3d-bambu" } }, memberId: memberId("dana"), batchId: demoId("review-batch:ai"), aiName: "Claude Opus 5.5", createdAt: ago(0, 4) },
+  ]);
+  await tx.insert(s.aiLogs).values({ id: demoId("ailog:1"), source: "ai", tool: "set_part_fields", memberId: memberId("dana"), batchId: demoId("review-batch:ai"), aiName: "Claude Opus 5.5", summary: "Suggested material and process for Hook Pad", parts: 1, createdAt: ago(0, 4) });
+
+  // CAD comments, one Design Review open.
+  const review = demoId("design-review:1");
+  await tx.insert(s.designReviews).values({ id: review, robotId: DEMO_ROBOT_ID, seq: 1, wholeRobot: true, state: "Pre-build review: frame, intake and shooter", startedBy: memberId("noa"), startedAt: ago(2) });
+  const shooter = systemId("shooter");
+  const comments = [
+    { key: "hood", sys: shooter, author: "dana", body: "The hood plate is 2 mm from the flywheel at full travel. Give it at least 5 mm.", part: partByPn("1690-26-331-01"), state: "open" as const, dr: true, days: 1 },
+    { key: "pockets", sys: shooter, author: "dana", body: "Pocket the side plates; we're 1.2 kg over the shooter's budget.", part: partByPn("1690-26-301-01"), state: "on_it" as const, onIt: "itai", dr: true, days: 2 },
+    { key: "pivot", sys: systemId("intake"), author: "noa", body: "Can a hex key reach the pivot bolts with the bumpers on?", part: partByPn("1690-26-231-01"), state: "to_check" as const, done: "yael", dr: true, days: 3 },
+    { key: "bellypan", sys: systemId("drivetrain"), author: "dana", body: "Bellypan needs holes for the battery strap.", part: partByPn("1690-26-101-01"), state: "done" as const, done: "yael", approved: "dana", days: 9 },
+    { key: "robot", sys: null, author: "noa", body: "Whole robot: check the frame perimeter after the bumper change.", part: null, state: "open" as const, dr: true, days: 0 },
+  ];
+  await tx.insert(s.reviewComments).values(
+    comments.map((c) => ({
+      id: demoId(`comment:${c.key}`),
+      robotId: DEMO_ROBOT_ID,
+      systemId: c.sys,
+      authorId: memberId(c.author),
+      body: c.body,
+      partKey: c.part ? `${DID}:${fakeHex(`onshape:eid:${c.part.sys}`)}:J${fakeHex(`onshape:part:${partKey(c.part)}`, 4).toUpperCase()}` : null,
+      partName: c.part?.name ?? null,
+      state: c.state,
+      onItAt: c.onIt ? ago(c.days - 0.5) : null,
+      onItBy: c.onIt ? memberId(c.onIt) : null,
+      doneAt: c.done ? ago(c.days - 1) : null,
+      doneBy: c.done ? memberId(c.done) : null,
+      approvedAt: c.approved ? ago(c.days - 2) : null,
+      approvedBy: c.approved ? memberId(c.approved) : null,
+      designReviewId: c.dr ? review : null,
+      createdAt: ago(c.days, 3),
+    })),
+  );
+  await tx.insert(s.reviewCommentReplies).values([
+    { id: demoId("reply:pockets"), commentId: demoId("comment:pockets"), authorId: memberId("itai"), body: "On it, triangle pockets with 4 mm ribs.", createdAt: ago(1, 20) },
+    { id: demoId("reply:hood"), commentId: demoId("comment:hood"), authorId: memberId("itai"), body: "Moving the hood pivot up 4 mm.", createdAt: ago(0, 10) },
+  ]);
+}
+
+async function seedAssembly(tx: Tx) {
+  const dt = systemId("drivetrain");
+  const sh = systemId("shooter");
+  await tx.insert(s.assemblySubs).values([
+    { systemId: dt, code: "11", name: "Swerve module" },
+    { systemId: sh, code: "32", name: "Flywheel" },
+    { systemId: sh, code: "33", name: "Hood" },
+  ]);
+  const key = (pn: string) => {
+    const p = partByPn(pn);
+    return `${DID}:${fakeHex(`onshape:eid:${p.sys}`)}:J${fakeHex(`onshape:part:${partKey(p)}`, 4).toUpperCase()}`;
+  };
+  const steps = [
+    { k: "m1", sys: dt, sub: "11", title: "Press the bearings into the module plates", body: "Two flanged bearings per plate, flange on the outside. Use the arbor press, not a hammer.", parts: [key("1690-26-111-01")], critical: false, tick: "omer" },
+    { k: "m2", sys: dt, sub: "11", title: "Stack the spacers and bolt the plates together", body: "Four spacers per module, M5x12 with Loctite 243.", parts: [key("1690-26-111-02")], critical: true, tick: "maya" },
+    { k: "m3", sys: dt, sub: "11", title: "Fit the wheel hub and wheel", body: "Slide the hub onto the hex shaft, then the Colson wheel.", parts: [key("1690-26-112-01")], critical: false },
+    { k: "d1", sys: dt, sub: null, title: "Bolt the frame rails together", body: "Front rails first; check the frame is square (diagonals within 1 mm).", parts: [key("1690-26-101-02"), key("1690-26-101-03")], critical: true, tick: "omer" },
+    { k: "d2", sys: dt, sub: null, kind: "sub" as const, ref: "11", title: "Mount the four swerve modules", body: "", parts: [], critical: false },
+    { k: "d3", sys: dt, sub: null, title: "Rivet the bellypan", body: "3/16\" rivets every 80 mm.", parts: [key("1690-26-101-01")], critical: false },
+    { k: "f1", sys: sh, sub: "32", title: "Mount the flywheel hubs on the shaft", body: "Hubs face out; leave 1 mm play.", parts: [key("1690-26-321-01"), key("1690-26-321-02")], critical: false },
+    { k: "s1", sys: sh, sub: null, title: "Bolt the side plates to the gussets", body: "", parts: [key("1690-26-301-01"), key("1690-26-301-02")], critical: false },
+    { k: "s2", sys: sh, sub: null, kind: "sub" as const, ref: "32", title: "Drop in the flywheel", body: "", parts: [], critical: true },
+  ];
+  const position = new Map<string, number>();
+  await tx.insert(s.assemblySteps).values(
+    steps.map((st) => {
+      const at = `${st.sys}:${st.sub}`;
+      position.set(at, (position.get(at) ?? -1) + 1);
+      return { id: demoId(`step:${st.k}`), systemId: st.sys, subCode: st.sub, position: position.get(at)!, kind: (st.kind ?? "step") as "step" | "sub", subRef: st.ref ?? null, title: st.title, body: st.body, critical: st.critical, partKeys: st.parts, createdBy: memberId("yael"), createdAt: ago(5) };
+    }),
+  );
+  await tx.insert(s.assemblyTicks).values(steps.filter((st) => st.tick).map((st) => ({ stepId: demoId(`step:${st.k}`), memberId: memberId(st.tick!), doneAt: ago(1) })));
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
