@@ -30,6 +30,7 @@ import { useCan } from "@/components/shell/ModeContext";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
 import { GoToButton } from "@/components/ui/GoToButton";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { materialCategory } from "@/config/materials";
 import { activeFields, getCategory } from "@/lib/inventory/categories";
 import { missing, orderHref } from "@/lib/inventory/season";
@@ -91,6 +92,7 @@ export function InventoryPopupProvider({ children }: { children: React.ReactNode
   const [state, setState] = useState<State>(null);
   const [, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  useHelpTopic("item", state?.kind === "item");
 
   // Changes made in the window while its item loads. Saves wait behind the load (the browser runs
   // server actions one at a time), so the loaded item doesn't have them yet: they're applied to

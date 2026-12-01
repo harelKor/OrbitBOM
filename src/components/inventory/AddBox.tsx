@@ -7,6 +7,7 @@ import { readProductLink, saveItem, type ItemInput } from "@/app/(app)/inventory
 import { useRouter } from "next/navigation";
 import { Dialog } from "@/components/Dialog";
 import { useCan } from "@/components/shell/ModeContext";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { Icon } from "@/components/ui/Icon";
 import { peekProps, usePeek } from "@/components/ui/longPress";
 import { usePhone } from "@/components/ui/usePhone";
@@ -97,6 +98,7 @@ export function AddBox({
   const [reading, startRead] = useTransition();
   const [readError, setReadError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  useHelpTopic("add-item", !!draft);
   const [saved, setSaved] = useState<{ id: string; name: string; category: string | null; draft: Draft; message?: string } | null>(null);
   const [, startSave] = useTransition();
   const box = useRef<HTMLInputElement>(null);
