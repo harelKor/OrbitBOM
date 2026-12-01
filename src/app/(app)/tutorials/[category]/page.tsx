@@ -1,0 +1,36 @@
+import { notFound } from "next/navigation";
+import { TutorialRow } from "@/components/tutorials/parts";
+import { Icon } from "@/components/ui/Icon";
+import { requireMember } from "@/lib/auth";
+import { categoryById, tutorialsIn } from "@/lib/tutorials";
+
+// One category's tutorials, in reading order.
+export default async function TutorialCategoryPage({ params }: { params: Promise<{ category: string }> }) {
+  await requireMember();
+  const cat = categoryById((await params).category);
+  if (!cat) notFound();
+  const list = tutorialsIn(cat.id);
+
+  return (
+    <div className="space-y-5">
+      <header className="flex items-start gap-3">
+        <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-accent text-white shadow-sm">
+          <Icon name={cat.icon} className="h-6 w-6" />
+        </span>
+        <div className="min-w-0">
+          <h1 className="display text-3xl leading-tight text-accent dark:text-[#8aa0ff]">{cat.title}</h1>
+          <p className="mt-1 text-fg-2">{cat.blurb}</p>
+        </div>
+      </header>
+      {list.length ? (
+        <div className="grid gap-2">
+          {list.map((t) => (
+            <TutorialRow key={t.slug} t={t} />
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-dashed border-line p-10 text-center text-sm text-muted">These tutorials are being written.</div>
+      )}
+    </div>
+  );
+}

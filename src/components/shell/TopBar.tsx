@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFilters } from "./FilterContext";
 import { Icon } from "@/components/ui/Icon";
+import { HelpButton } from "@/components/tutorials/HelpButton";
 import { Brand } from "./Brand";
 import { ModeToggle } from "./ModeContext";
 import { SearchDropdown } from "./SearchDropdown";
@@ -82,7 +83,7 @@ export function TopBar({ onMenu, onRobots, navHidden, robotsHidden }: { onMenu: 
               onBlur={() => {
                 if (!partPages && !filters.q) setPhoneOpen(false);
               }}
-              placeholder="Search parts and inventory"
+              placeholder="Search parts, inventory, pages, help"
               className={`input border-white bg-white text-[#111318] ${filters.q ? "pr-9 sm:pr-[5.5rem]" : "sm:pr-16"}`}
             />
             {/* Right edge of the box: the shortcut hint, then the clear button in the far corner. */}
@@ -113,6 +114,8 @@ export function TopBar({ onMenu, onRobots, navHidden, robotsHidden }: { onMenu: 
           </button>
         )}
         <UndoRedo />
+        {/* Help for what's on screen: the page's tutorial, or the open window's (Harel, 2026-12-01). */}
+        <HelpButton className={`${square} flex`} />
         <ModeToggle />
         {/* Not a second ☰: this one opens the robots and systems, the left one the pages. */}
         <button onClick={onRobots} className={`${square} flex`} aria-label="Robots and systems" title={robotsHidden ? "Show robots and systems" : "Robots and systems"}>

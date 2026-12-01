@@ -50,6 +50,12 @@ const PATHS = {
   laptop: "M4.5 4.5h11v8h-11zM2.5 15.5h15l-2-3h-11z",
   pc: "M2.5 3.5h15v10h-15zM10 13.5v3M6.5 16.5h7",
   tablet: "M5.5 2.5h9v15h-9zM9 15h2",
+  // A question mark in a circle: the top bar's help button and the Tutorials link.
+  help: "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM7.7 7.7a2.4 2.4 0 0 1 4.6.9c0 1.6-2.3 2-2.3 3.4M10 14.3h.01",
+  // An open book: a tutorial.
+  book: "M10 5.5c-1.6-1.2-3.8-1.7-6.5-1.5v11c2.7-.2 4.9.3 6.5 1.5 1.6-1.2 3.8-1.7 6.5-1.5V4c-2.7-.2-4.9.3-6.5 1.5zM10 5.5v11",
+  // A play triangle in a circle: a tutorial's video.
+  play: "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM8.5 7.2v5.6l4.4-2.8z",
   wrench: "M12.5 3.5a3.5 3.5 0 0 0-3.3 4.6L3.8 13.5a1.5 1.5 0 0 0 2.1 2.1l5.4-5.4a3.5 3.5 0 0 0 4.6-3.3l-2 2-2-.5-.5-2z",
 } as const;
 

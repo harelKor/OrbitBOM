@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
@@ -8,14 +9,23 @@ import { peekProps, usePeek } from "@/components/ui/longPress";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { formatStock } from "@/lib/inventory/stock";
 import type { SearchResults } from "@/lib/data/search";
+import type { HelpResult } from "@/lib/tutorials/help";
+import { useMode } from "./ModeContext";
+import { ROBOT_COOKIE } from "./mode";
 
-type Hit = { kind: "part" | "item"; id: string };
+type Hit = { kind: "part" | "item"; id: string } | { kind: "page" | "tutorial"; id: string; href: string };
+
+// The robot the left panel points at (useRobotContext keeps the cookie on it), for page links.
+const robotNow = () => document.cookie.match(new RegExp(`(?:^|; )${ROBOT_COOKIE}=([0-9a-f-]{36})`))?.[1] ?? null;
 
 // The top bar search's results (Harel, 2026-11-04): BOM parts by system, then inventory items by
 // category, from every active robot and the whole shelf. Picking one opens its window over the
 // page you're on. ↑ ↓ move, Enter opens, Escape closes. On a phone it's a short box, the full width
 // under the search, holding every result: a finger scrolls it without moving the page, and holding
 // a result shows its whole name and picture until the finger lifts (Harel, 2026-11-12).
+// Above them, Pages & features and Tutorials (Harel, 2026-12-01): "order list" offers the page,
+// "syncing system in onshape" the tutorial at the matching step. They're matched in the browser
+// (src/lib/tutorials/help.ts, loaded on the first search), so they show before the parts arrive.
 export function SearchDropdown({ q, open, onClose, input }: { q: string; open: boolean; onClose: () => void; input: React.RefObject<HTMLInputElement | null> }) {
   const { openItem } = useInventoryPopup();
   const [results, setResults] = useState<SearchResults | null>(null);
@@ -24,6 +34,9 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
   const panel = useRef<HTMLDivElement>(null);
   const query = q.trim();
   const peek = usePeek();
+  const router = useRouter();
+  const { mode } = useMode();
+  const [help, setHelp] = useState<{ q: string; pages: HelpResult[]; tutorials: HelpResult[] } | null>(null);
 
   // A short pause after typing, and the last search dropped once the text changes.
   useEffect(() => {
@@ -45,14 +58,30 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
       ctrl.abort();
     };
   }, [query]);
+  useEffect(() => {
+    if (query.length < 2) return;
+    let live = true;
+    void import("@/lib/tutorials/help").then((m) => {
+      if (live) setHelp({ q: query, ...m.helpResults(query, mode, robotNow()) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [query, mode]);
+  const helpNow = help && help.q === query ? help : null;
 
-  const hits: Hit[] = results
-    ? [...results.bom.flatMap((s) => s.parts.map((p) => ({ kind: "part" as const, id: p.id }))), ...results.inventory.flatMap((s) => s.items.map((i) => ({ kind: "item" as const, id: i.id })))]
-    : [];
+  const hits: Hit[] = [
+    ...(helpNow?.pages ?? []).map((r) => ({ kind: "page" as const, id: r.key, href: r.href })),
+    ...(helpNow?.tutorials ?? []).map((r) => ({ kind: "tutorial" as const, id: r.key, href: r.href })),
+    ...(results
+      ? [...results.bom.flatMap((s) => s.parts.map((p) => ({ kind: "part" as const, id: p.id }))), ...results.inventory.flatMap((s) => s.items.map((i) => ({ kind: "item" as const, id: i.id })))]
+      : []),
+  ];
   const pick = (h: Hit) => {
     onClose();
     input.current?.blur();
-    if (h.kind === "part") void openPartWindow(h.id);
+    if (h.kind === "page" || h.kind === "tutorial") router.push(h.href);
+    else if (h.kind === "part") void openPartWindow(h.id);
     else openItem(h.id);
   };
 
@@ -89,11 +118,11 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
   }, [open, onClose, input]);
 
   if (!open || query.length < 2) return null;
-  const empty = results && !results.bom.length && !results.inventory.length;
-  let n = -1;
-  const row = (h: Hit, peekOf: ReturnType<typeof peekProps>, content: React.ReactNode) => {
-    n += 1;
-    const i = n;
+  const helpCount = (helpNow?.pages.length ?? 0) + (helpNow?.tutorials.length ?? 0);
+  const empty = results && !results.bom.length && !results.inventory.length && !helpCount;
+  // A row's place in the arrow keys' order is its place in `hits`.
+  const row = (h: Hit, peekOf: ReturnType<typeof peekProps> | null, content: React.ReactNode) => {
+    const i = hits.findIndex((x) => x.kind === h.kind && x.id === h.id);
     return (
       <button
         key={`${h.kind}:${h.id}`}
@@ -101,7 +130,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
         data-active={i === active}
         onMouseEnter={() => setActive(i)}
         onClick={() => pick(h)}
-        {...peekOf}
+        {...(peekOf ?? {})}
         className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left data-[active=true]:bg-accent/15"
       >
         {content}
@@ -118,6 +147,21 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
       )}
     </span>
   );
+  const helpRow = (kind: "page" | "tutorial", r: HelpResult) =>
+    row(
+      { kind, id: r.key, href: r.href },
+      null,
+      <>
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${kind === "page" ? "bg-accent text-white" : "bg-accent/12 text-accent dark:text-[#8aa0ff]"}`}>
+          <Icon name={r.icon} className="h-4.5 w-4.5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{r.title}</span>
+          <span className="block truncate text-xs text-subtle">{r.sub}</span>
+        </span>
+        <Icon name={kind === "page" ? "arrow" : "book"} className="h-4 w-4 shrink-0 text-subtle" />
+      </>,
+    );
   const heading = (icon: "cube" | "box", text: React.ReactNode, more: number) => (
     <div className="flex items-center gap-1.5 px-2 pt-2 pb-1 text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase">
       <Icon name={icon} className="h-3.5 w-3.5" />
@@ -133,10 +177,22 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
       {...peek.hold}
       className="hold-area absolute top-full left-0 z-50 mt-1.5 max-h-[min(70vh,40rem)] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-xl border border-line-strong bg-surface p-1.5 text-fg shadow-2xl [-webkit-overflow-scrolling:touch] max-md:right-0 max-md:max-h-[min(45vh,20rem)] max-md:w-auto"
     >
+      {!!helpNow?.pages.length && (
+        <>
+          <div className="px-2 pt-1 pb-0.5 text-xs font-bold text-muted">Pages &amp; features</div>
+          {helpNow.pages.map((r) => helpRow("page", r))}
+        </>
+      )}
+      {!!helpNow?.tutorials.length && (
+        <>
+          <div className={`px-2 pt-1 pb-0.5 text-xs font-bold text-muted ${helpNow.pages.length ? "mt-1 border-t border-line pt-2" : ""}`}>Tutorials</div>
+          {helpNow.tutorials.map((r) => helpRow("tutorial", r))}
+        </>
+      )}
       {!results && loading && <p className="px-2 py-3 text-sm text-subtle">Searching…</p>}
-      {empty && <p className="px-2 py-3 text-sm text-subtle">Nothing on the BOM or the shelf matches “{query}”.</p>}
+      {empty && <p className="px-2 py-3 text-sm text-subtle">Nothing on the BOM, the shelf or in the tutorials matches “{query}”.</p>}
       {results && results.bom.length > 0 && (
-        <div className="px-2 pt-1 text-xs font-bold text-muted">BOM</div>
+        <div className={`px-2 pt-1 text-xs font-bold text-muted ${helpCount ? "mt-1 border-t border-line pt-2" : ""}`}>BOM</div>
       )}
       {results?.bom.map((s) => (
         <section key={s.systemId}>
@@ -158,7 +214,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
         </section>
       ))}
       {results && results.inventory.length > 0 && (
-        <div className={`px-2 pt-1 text-xs font-bold text-muted ${results.bom.length ? "mt-1 border-t border-line pt-2" : ""}`}>Inventory</div>
+        <div className={`px-2 pt-1 text-xs font-bold text-muted ${results.bom.length || helpCount ? "mt-1 border-t border-line pt-2" : ""}`}>Inventory</div>
       )}
       {results?.inventory.map((s) => (
         <section key={s.category}>

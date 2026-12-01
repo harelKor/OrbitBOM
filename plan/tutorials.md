@@ -59,6 +59,11 @@ app being used, made by us, not by hand.
 
 ## Categories and tutorials (~50; final list may move a little)
 
+Built (2026-12-01): 9 categories (Onshape and the CAD page are separate), `src/content/tutorials/<category>/`
+one file per tutorial + the category's `index.ts`; framework in `src/lib/tutorials/` (types, search,
+topics, help), `src/components/tutorials/`, pages `src/app/(app)/tutorials/`, clips route
+`src/app/api/tutorials/video/`. Examples to copy: `onshape/sync-system.ts`, `fab/shop-fab-batches.ts`.
+
 1. **Getting started:** the app in 2 minutes (layout: left panel, robots panel, top bar), signing
    in and modes (Edit / CAD / Build / read-only), search and Ctrl K, undo / Recent actions,
    install on a phone and offline, keyboard shortcuts, statuses explained.
@@ -107,8 +112,11 @@ app being used, made by us, not by hand.
    route; two finished tutorials as the bar for the rest (one Build, one CAD).
 2. **In parallel with 1, its own session:** demo seed + recording harness (cursor, captions, zoom,
    phone / PC, MP4 + poster, upload script) + one pilot clip.
-3. **After 1 and 2 land, 4 sessions in parallel, one per group of categories** (1+8, 2+7, 3, 4+5+6):
-   write the tutorials and their recording scripts. Separate folders, no shared files.
+3. **5 writing sessions in parallel, one per group of categories**, cut from this branch: Getting
+   started + Team; BOM + Assembly; Onshape + CAD page; To Fab + Ordering; Inventory. Each writes
+   its folders' tutorials (text, clip ids, `shot` notes, `help` patterns), its own search test file,
+   and adds `useHelpTopic` to the windows it owns. Onshape + CAD also writes the Claude in Chrome
+   prompts for clips inside Onshape. Recording scripts come in step 4, on the finished harness.
 4. **One recording session:** runs every recording script one after another (they change local
    data, so not in parallel), checks each clip, fixes the scripts that break.
 5. **Review (this session):** read every tutorial for one voice and accuracy against the code,

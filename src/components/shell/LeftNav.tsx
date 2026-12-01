@@ -253,6 +253,10 @@ export function LeftNav({
         </nav>
         <InstallApp />
         <div className="space-y-0.5 border-t border-line p-2 text-sm">
+          {/* How to use every page, with videos (Harel, 2026-12-01). */}
+          <Item href="/tutorials" icon="help" active={pathname.startsWith("/tutorials")}>
+            Tutorials
+          </Item>
           <Item href="/members" icon="users" active={pathname.startsWith("/members")}>
             Members
           </Item>
