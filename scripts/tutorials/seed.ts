@@ -16,7 +16,7 @@
  * to public/tutorials-demo/ (R2 is unset locally); items and parts have none, the UI shows the
  * category picture / an empty thumbnail.
  */
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../../src/db/schema";
@@ -142,6 +142,9 @@ const ITEMS: ItemDef[] = [
   // Raw Stock: the BOM's materials.
   { key: "al3", name: "6061-T6 3mm Plate", category: "aluminum-plates", specs: { material: "6061-T6", thickness: "3", size: "1250x2500" }, pieces: [{ size: "f12", count: 2 }, { size: "f6", count: 1 }], place: "plate-rack", price: 95, need: 3 },
   { key: "al5", name: "6061-T6 5mm Plate", category: "aluminum-plates", specs: { material: "6061-T6", thickness: "5", size: "1250x2500" }, pieces: [{ size: "f12", count: 1 }, { size: "f4", count: 1 }], place: "plate-rack", price: 150, need: 3, note: "Cut from the left side first" },
+  // Named the way the BOM tutorials say it (materials, bulk-edit): the list's "6 mm" sheets.
+  { key: "al6", name: "6 mm Aluminum 6061", category: "aluminum-plates", specs: { material: "6061-T6", thickness: "6", size: "1250x2500" }, pieces: [{ size: "f12", count: 1 }, { size: "f6", count: 1 }], place: "plate-rack", price: 170 },
+  { key: "pc6", name: "6 mm Polycarbonate", category: "polycarbonate", specs: { thickness: "6", size: "1000x2000" }, pieces: [{ size: "f12", count: 1 }], place: "plate-rack", price: 90 },
   { key: "pc3", name: "3mm Polycarbonate Plate", category: "polycarbonate", specs: { thickness: "3", size: "1000x2000" }, pieces: [{ size: "f12", count: 1 }, { size: "f3", count: 2 }], place: "plate-rack", price: 60 },
   { key: "box4020", name: "Aluminum 40x20mm 2mm wall Box tube", category: "square-tubes", specs: { material: "6061-T6", size: "40x20", wall: "2" }, pieces: [{ size: "m2000", count: 3 }, { size: "m1000", count: 1 }, { size: "m450", count: 2 }], place: "tube-rack", price: 28, need: 6 },
   { key: "hexshaft", name: '1/2" Hex Shaft', category: "shafts", specs: { profile: HEX, length: "914" }, pieces: [{ size: "m914", count: 4 }, { size: "m300", count: 3 }], place: "tube-rack", price: 14 },
@@ -157,7 +160,7 @@ const ITEMS: ItemDef[] = [
   { key: "pulley36", name: '36T HTD 5mm 9mm wide 1/2" Hex Pulley', category: "pulleys", specs: { teeth: "36", pitch: "HTD 5mm", width: "9", bore: HEX }, stock: 6, place: "drawer-gears", price: 12, link: "https://wcproducts.com/products/htd-pulleys" },
   { key: "belt80", name: "HTD 5mm 80T 9mm wide Belt", category: "belts", specs: { pitch: "HTD 5mm", teeth: "80", width: "9" }, stock: 8, place: "drawer-gears", price: 7, link: "https://wcproducts.com/products/htd-belts" },
   { key: "bearing", name: '1/2" Hex 1.125" OD 0.3125" thick Flanged Bearing', category: "bearings", specs: { bore: HEX, od: '1.125"', width: '0.3125"', flanged: "Flanged" }, stock: 40, need: 60, place: "drawer-bearings", price: 3.5, link: "https://wcproducts.com/products/bearings" },
-  { key: "bearing8", name: "8x22x7 Radial Bearing", category: "bearings", specs: { bore: "8", od: "22", width: "7", flanged: "Radial" }, stock: 30, place: "drawer-bearings", price: 0.8 },
+  { key: "bearing8", name: "608 Bearing", category: "bearings", specs: { bore: "8", od: "22", width: "7", flanged: "Radial" }, stock: 10, place: "drawer-bearings", price: 0.8 },
   { key: "colson", name: '4" Colson Wheel', category: "wheels", specs: { type: "Colson", diameter: '4"', bore: HEX }, variants: [{ cond: "New", count: 4 }, { cond: "Worn", count: 4, note: "From the 2025 robot" }], place: "spares-shelf", price: 11, link: "https://www.andymark.com/products/4-in-colson-wheel" },
   { key: "compliant", name: '2" Compliant Wheel', category: "wheels", specs: { type: "Compliant", diameter: '2"', bore: HEX, durometer: "45A" }, stock: 6, need: 12, place: "spares-shelf", price: 8, link: "https://wcproducts.com/products/compliant-wheels" },
   { key: "hexhub", name: '1/2" Hex Hub', category: "hubs-adapters", specs: { kind: "Hex Hub", bore: HEX }, stock: 12, place: "drawer-gears", price: 6 },
@@ -203,7 +206,13 @@ const systemId = (key: string) => demoId(`system:${key}`);
 
 type PartDef = {
   sys: string | null;
+  key?: string; // when two rows share a name and have no part number ("608 bearing" ×2)
   pn?: string;
+  undef?: boolean; // type not set yet (UNDEFINED)
+  // What the 3D model's measurement stored (parts.geometry): a plate's thickness, Onshape's
+  // material, so Suggest has something to read without a built model.
+  plate?: number;
+  onshapeMat?: string;
   name: string;
   qty: number;
   cots?: boolean;
@@ -275,22 +284,60 @@ const PARTS: PartDef[] = [
   { sys: "elevator", pn: "1690-26-501-01", name: "Carriage Plate", qty: 2, item: "al5", p1: "laser", status: "Not Started", expect: "Not Started", designer: "itai" },
   { sys: "elevator", pn: "1690-26-501-02", name: "Cable Guide", qty: 4, item: "petg", p1: "3d-pcbway", status: "Released", expect: "Released", designer: "itai" },
   { sys: "elevator", pn: "1690-26-511-01", name: "Stage Bearing Block", qty: 8, item: "block", p1: "cnc", status: "In Spare Stock", expect: "In Spare Stock", designer: "itai" },
+  // BOM tutorials (record/system-bom … ai-review): bearings and more than 8 kinds of screws on the
+  // Drivetrain (its Screws card opens into threads), Intake parts nobody set up yet (Suggest
+  // setup, Select undefined), Elevator plates with no material (Bulk edit, + Material, Suggest's
+  // "Rounded to nearest"), two 608 bearing rows to merge, Climber parts to count and release.
+  { sys: "drivetrain", name: '1/2" Hex 1.125" OD 0.3125" thick Flanged Bearing', qty: 16, cots: true, item: "bearing", status: "In Stock", expect: "In Stock" },
+  { sys: "drivetrain", name: "608 Bearing", qty: 8, cots: true, item: "bearing8", status: "In Stock", expect: "In Stock" },
+  { sys: "drivetrain", name: "M5x16 Button Head", qty: 32, cots: true, item: "bhcs", status: "In Stock", expect: "In Stock" },
+  { sys: "drivetrain", name: "M5 Nylock Nut", qty: 48, cots: true, item: "nylock", status: "In Stock", expect: "In Stock" },
+  { sys: "drivetrain", name: '3/16" Aluminum Rivet', qty: 120, cots: true, item: "rivet", status: "In Stock", expect: "In Stock" },
+  { sys: "drivetrain", name: "M4x10 SHCS", qty: 16, cots: true, status: "Released", expect: "Released" },
+  { sys: "drivetrain", name: "M4x8 Button Head", qty: 8, cots: true, status: "Released", expect: "Released" },
+  { sys: "drivetrain", name: "M3x8 SHCS", qty: 12, cots: true, status: "Released", expect: "Released" },
+  { sys: "drivetrain", name: "M6x20 SHCS", qty: 8, cots: true, status: "Released", expect: "Released" },
+  { sys: "drivetrain", name: '#10-32 x 1/2" Button Head', qty: 24, cots: true, status: "Released", expect: "Released" },
+  { sys: "intake", pn: "1690-26-231-02", name: "Intake Hard Stop", qty: 2, undef: true, plate: 5, onshapeMat: "Aluminum - 6061", expect: "Not Started", designer: "yael" },
+  { sys: "intake", pn: "1690-26-201-04", name: "Intake Side Cover", qty: 2, undef: true, plate: 3, onshapeMat: "Polycarbonate", expect: "Not Started", designer: "yael" },
+  { sys: "intake", pn: "1690-26-221-04", name: "Roller Bushing", qty: 6, undef: true, onshapeMat: "PLA", expect: "Not Started", designer: "yael" },
+  // Set up but its type never picked: Suggest setup leaves it, the system page's Select undefined picks it.
+  { sys: "intake", pn: "1690-26-201-05", name: "Intake Cross Bar", qty: 1, undef: true, item: "box4020", p1: "cnc", expect: "Not Started", designer: "yael" },
+  { sys: "elevator", pn: "1690-26-502-01", name: "Elevator Side Plate L", qty: 1, plate: 6.35, onshapeMat: "Aluminum - 6061", expect: "Not Started", designer: "itai" },
+  { sys: "elevator", pn: "1690-26-502-02", name: "Elevator Side Plate R", qty: 1, plate: 6.35, onshapeMat: "Aluminum - 6061", expect: "Not Started", designer: "itai" },
+  { sys: "elevator", pn: "1690-26-511-02", name: "Carriage Back Plate", qty: 1, plate: 6.35, onshapeMat: "Aluminum - 6061", expect: "Not Started", designer: "itai" },
+  { sys: "elevator", pn: "1690-26-511-03", name: "Carriage Top Plate", qty: 1, plate: 6.35, onshapeMat: "Aluminum - 6061", expect: "Not Started", designer: "itai" },
+  { sys: "elevator", pn: "1690-26-521-01", name: "Stage Cross Plate", qty: 2, plate: 6.35, onshapeMat: "Aluminum - 6061", expect: "Not Started", designer: "itai" },
+  { sys: "elevator", pn: "1690-26-521-02", name: "Belt Clamp Plate", qty: 4, plate: 6.35, onshapeMat: "Aluminum - 6061", expect: "Not Started", designer: "itai" },
+  { sys: "elevator", pn: "1690-26-511-04", name: "Carriage Spacer Plate", qty: 2, item: "al3", p1: "laser", status: "Not Started", expect: "Not Started", designer: "itai" },
+  { sys: "elevator", pn: "1690-26-501-03", name: "Chain Guard", qty: 1, item: "pc3", p1: "laser", status: "Not Started", expect: "Not Started", designer: "itai" },
+  { sys: "elevator", key: "608-a", name: "608 bearing", qty: 4, cots: true, status: "Not Started", expect: "Not Started" },
+  { sys: "elevator", key: "608-b", name: "608 bearing", qty: 4, cots: true, status: "Not Started", expect: "Not Started" },
+  { sys: "climber", pn: "1690-26-421-03", name: "Hook Plate", qty: 4, item: "al5", p1: "laser", status: "In Process 1", done: [3], expect: "Cutting", designer: "dana" },
+  { sys: "climber", pn: "1690-26-411-02", name: "Winch Plate", qty: 4, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "dana" },
+  { sys: "climber", pn: "1690-26-401-02", name: "Arm Gusset", qty: 2, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "dana" },
   // Inventory sent this to Released to refill the shelf (no robot).
   { sys: null, name: "M5x12 SHCS", qty: 200, cots: true, item: "shcs", status: "Released", expect: "Released", restock: true },
 ];
-const partKey = (p: PartDef) => `part:${p.sys ?? "general"}:${p.pn ?? p.name}`;
+const partKey = (p: PartDef) => `part:${p.sys ?? "general"}:${p.key ?? p.pn ?? p.name}`;
 const partId = (p: PartDef) => demoId(partKey(p));
 const partByPn = (pn: string) => PARTS.find((p) => p.pn === pn)!;
 // A made-up Onshape identity, so model keys (did:eid:partId) and "Open in Onshape" have something.
 const fakeHex = (name: string, n = 24) => demoId(name).replace(/-/g, "").slice(-n).padStart(n, "0");
 const DID = fakeHex("onshape:did");
+const partOnshapeId = (p: PartDef) => `J${fakeHex(`onshape:part:${partKey(p)}`, 4).toUpperCase()}`;
 
 const BATCHES = [
   { key: "laser-3mm", name: "Laser – 3mm plates", machine: "laser", madeBy: "omer", color: "#38bdf8", parts: ["1690-26-101-01"] },
   { key: "laser-5mm", name: "Laser – 5mm plates", machine: "laser", madeBy: "omer", color: "#f472b6", parts: ["1690-26-201-01"] },
   { key: "cnc-rails", name: "CNC – frame rails", machine: "cnc", madeBy: "maya", color: "#a3e635", parts: ["1690-26-101-02", "1690-26-101-03"] },
   { key: "bambu-pla", name: "Bambu – PLA hubs", machine: "3d-bambu", madeBy: "maya", color: "#fbbf24", parts: ["1690-26-112-01"] },
+  // The signed-in account's own (the recorder names it "Demo Admin"): the dashboard's Shop Fab box
+  // says "You have 2" (record/robot-dashboard.ts).
+  { key: "lathe-rollers", name: "Lathe – roller shafts", machine: "lathe", madeBy: "me", color: "#c084fc", parts: ["1690-26-221-01"] },
+  { key: "laser-climber", name: "Laser – climber plates", machine: "laser", madeBy: "me", color: "#fb923c", parts: ["1690-26-411-02", "1690-26-401-02"] },
 ];
+const ME = "Demo Admin";
 
 // ---------- The seed ----------
 
@@ -311,6 +358,7 @@ async function main() {
     await seedMembers(tx);
     await seedItems(tx, conditions);
     await seedParts(tx);
+    await seedVersions(tx);
     await seedFab(tx);
     await seedCots(tx);
     await seedReviews(tx);
@@ -334,6 +382,12 @@ async function wipe(tx: Tx) {
   // its members (ON DELETE CASCADE).
   await tx.execute(sql`DELETE FROM cots_carts WHERE ${isDemo("id")}`);
   await tx.execute(sql`DELETE FROM ai_logs WHERE ${isDemo("id")}`);
+  // What recordings made on the demo rows (record/ai-review.ts runs Suggest setup, manual-parts.ts
+  // deletes a part, new-robot.ts creates "Demo Bot 2"): AI logs of changes to demo parts, trash
+  // entries holding demo rows, and that robot.
+  await tx.execute(sql`DELETE FROM ai_logs WHERE batch_id IN (SELECT batch_id FROM part_history WHERE ${isDemo("part_id")})`);
+  await tx.execute(sql`DELETE FROM deleted_records WHERE rows::text LIKE ${`%${DEMO_PREFIX}-%`}`);
+  await tx.execute(sql`DELETE FROM robots WHERE name = ${`${DEMO_ROBOT_NAME} 2`}`);
   // Recent actions' × on a seeded visit is kept per member (the dev account isn't a demo row).
   await tx.execute(sql`DELETE FROM dismissed_actions WHERE ${isDemo("visit_id")}`);
   await tx.execute(sql`DELETE FROM robots WHERE ${isDemo("id")}`);
@@ -414,6 +468,9 @@ async function seedRobot(tx: Tx) {
       name: sys.name,
       // Where made parts wait (Shop map → a system's drawer per status).
       drawers: (sys.key === "drivetrain" || sys.key === "shooter" ? { "Ready for QA": placeId("drawer-qa"), "In Stock": placeId("build-shelf") } : {}) as Record<string, string>,
+      // The Intake is linked to Onshape (made-up ids, nothing calls Onshape), so its page has
+      // Versions, the CAD chip and Open in Onshape (seedVersions).
+      ...(sys.key === "intake" ? { assemblyUrl: `https://cad.onshape.com/documents/${DID}/w/${fakeHex("onshape:wid")}/e/${fakeHex("onshape:asm:intake")}`, lastSyncedAt: ago(1) } : {}),
       createdAt: ago(60, -i),
     })),
   );
@@ -486,7 +543,7 @@ async function seedItems(tx: Tx, cond: Conditions) {
 function partFields(p: PartDef) {
   const added: AddedProcess[] = (p.added ?? []).map((a) => ({ machine: a.machine, done: 0, qa: !!a.qa }));
   const input: StatusInput = {
-    classification: p.cots ? "cots" : "inhouse",
+    classification: p.cots ? "cots" : p.undef ? "undefined" : "inhouse",
     quantity: p.qty,
     designState: null,
     process1: p.cots ? null : (p.p1 ?? null),
@@ -547,7 +604,12 @@ async function seedParts(tx: Tx) {
       cotsDeliveryDate: p.delivery != null ? inDays(p.delivery) : null,
       cotsInStockAt: p.cots && p.status === "In Stock" ? ago(3, n) : null,
       restock: !!p.restock,
-      geometry: p.cots ? null : { onshapeMaterial: item?.category === "filament" ? item.specs?.material : "Aluminum - 6061" },
+      geometry: p.cots
+        ? null
+        : {
+            onshapeMaterial: p.onshapeMat ?? (item?.category === "filament" ? item.specs?.material : "Aluminum - 6061"),
+            ...(p.plate ? { shape: { kind: "plate" as const, t: p.plate } } : {}),
+          },
       lastModifiedAt: ago(n % 6, n),
       lastModifiedBy: memberId(p.designer ?? "noa"),
       createdAt: ago(45, n),
@@ -568,8 +630,118 @@ async function seedParts(tx: Tx) {
   await tx.insert(s.partHistory).values(history);
 }
 
+// The Intake's BOM versions (record/bom-versions.ts): V1 the parts before version control, V2 and
+// V3 two updates from Onshape. Each part points at its newest state, except the Pivot Bracket,
+// held at V1 (its card says Outdated); the Roller Shaft was released at V2 and changed shape in V3
+// (its Fab tag is red, "Update fab version"). Snapshots carry the parts' own values, so Revert
+// only moves what the versions changed.
+async function seedVersions(tx: Tx) {
+  const sys = systemId("intake");
+  const label = (n: number) => ({ mv: null, did: DID, sources: { [DID]: { versionId: fakeHex(`onshape:version:${n}`), name: `V${n} BOM release`, parts: 6, main: true } } });
+  const versions = [
+    { n: 1, seq: 0, name: null, days: 12 },
+    { n: 2, seq: 1, name: "Longer rollers", days: 6 },
+    { n: 3, seq: 2, name: "Side plates doubled, new hard stops", days: 1 },
+  ];
+  const vid = (n: number) => demoId(`version:intake:${n}`);
+  const rid = (n: number, pn: string) => demoId(`part-version:intake:${n}:${pn}`);
+  const sig = (pn: string, v: number) => fakeHex(`shape:${pn}:${v}`, 16);
+  // Each part's states: the version it was made in and what changed from the one before.
+  type State = { v: number; change: "baseline" | "added" | "modified"; qty?: number; sigV?: number; fields?: Record<string, { from: unknown; to: unknown }>; geometry?: boolean };
+  const history: Record<string, State[]> = {
+    "1690-26-201-01": [{ v: 1, change: "baseline", qty: 1 }, { v: 3, change: "modified", fields: { quantity: { from: 1, to: 2 } } }],
+    "1690-26-201-03": [{ v: 1, change: "baseline", qty: 2 }, { v: 2, change: "modified", fields: { quantity: { from: 2, to: 4 } } }],
+    "1690-26-201-02": [{ v: 1, change: "baseline" }],
+    "1690-26-221-01": [{ v: 1, change: "baseline" }, { v: 2, change: "modified", sigV: 2, geometry: true }, { v: 3, change: "modified", sigV: 3, geometry: true }],
+    "1690-26-221-02": [{ v: 2, change: "added" }],
+    "1690-26-231-01": [{ v: 1, change: "baseline" }, { v: 3, change: "modified", sigV: 3, geometry: true }],
+    "1690-26-231-02": [{ v: 3, change: "added" }],
+    "1690-26-201-04": [{ v: 3, change: "added" }],
+    "1690-26-221-04": [{ v: 3, change: "added" }],
+    "1690-26-201-05": [{ v: 3, change: "added" }],
+  };
+  const held = "1690-26-231-01"; // stays on its V1 state: Outdated
+  await tx.insert(s.systemVersions).values(
+    versions.map((v) => ({
+      id: vid(v.n),
+      systemId: sys,
+      state: "committed" as const,
+      seq: v.seq,
+      name: v.name,
+      onshapeRef: label(v.n),
+      changes: Object.entries(history).flatMap(([pn, states]) =>
+        states
+          .filter((st) => st.v === v.n && st.change !== "baseline")
+          .map((st) => {
+            const p = partByPn(pn);
+            return { key: `${DID}:${fakeHex(`onshape:eid:${p.sys}`)}:${partOnshapeId(p)}:${p.name}`, partId: partId(p), change: st.change as "added" | "modified", name: p.name, partNumber: pn, fields: st.fields ?? {}, geometry: !!st.geometry };
+          }),
+      ),
+      detectedAt: ago(v.days, 1),
+      detectedBy: memberId("yael"),
+      committedAt: ago(v.days),
+      committedBy: memberId("yael"),
+    })),
+  );
+  const rows: (typeof s.partVersions.$inferInsert)[] = [];
+  for (const [pn, states] of Object.entries(history)) {
+    const p = partByPn(pn);
+    const st = partFields(p);
+    let sigV = 1;
+    let qty = p.qty;
+    for (const at of states) {
+      sigV = at.sigV ?? sigV;
+      if (at.fields?.quantity) qty = at.fields.quantity.to as number;
+      else if (at.qty) qty = at.qty;
+      rows.push({
+        id: rid(at.v, pn),
+        versionId: vid(at.v),
+        partId: partId(p),
+        change: at.change,
+        snapshot: {
+          sourceDid: DID,
+          sourceWid: fakeHex("onshape:wid"),
+          sourceWvm: "w",
+          sourceEid: fakeHex(`onshape:eid:${p.sys}`),
+          onshapePartId: partOnshapeId(p),
+          onshapeName: p.name,
+          partNumber: pn,
+          description: null,
+          material: p.item ? itemName(p.item) : null,
+          onshapeMaterial: p.onshapeMat ?? "Aluminum - 6061",
+          quantity: qty,
+          process1: st.process1,
+          process2: st.addedProcesses[0]?.machine ?? null,
+          sig: sig(pn, sigV),
+        },
+      });
+    }
+    const last = pn === held ? states[0] : states[states.length - 1];
+    await tx
+      .update(s.parts)
+      .set({ versionRowId: rid(last.v, pn), shapeSig: sig(pn, pn === held ? 1 : sigV) })
+      .where(eq(s.parts.id, partId(p)));
+  }
+  await tx.insert(s.partVersions).values(rows);
+  await tx.update(s.systems).set({ currentVersionId: vid(3) }).where(eq(s.systems.id, sys));
+
+  // The Roller Shaft went to Shop Fab at V2; V3 changed its shape since.
+  const shaft = partByPn("1690-26-221-01");
+  await tx
+    .update(s.parts)
+    .set({
+      releasedVersionId: vid(2),
+      releasedRowId: rid(2, shaft.pn!),
+      releasedSnapshot: { name: shaft.name, quantity: shaft.qty, material: itemName(shaft.item!), thumbnailRev: null, shapeSig: sig(shaft.pn!, 2), studio: null, onshapePartId: partOnshapeId(shaft), flatPartId: null, versionLabel: "V2", versionName: "Longer rollers", status: "Released", at: ago(5).toISOString() },
+    })
+    .where(eq(s.parts.id, partId(shaft)));
+  await tx.insert(s.partReleases).values({ id: demoId("release:roller-shaft"), partId: partId(shaft), versionId: vid(2), rowId: rid(2, shaft.pn!), status: "Released", memberId: memberId("yael"), at: ago(5) });
+  // Its drawing, uploaded as a PDF (the part window's View drawing; locally the file isn't in R2).
+  await tx.insert(s.partFiles).values({ id: demoId("file:roller-shaft-drawing"), partId: partId(shaft), type: "drawing", r2Key: `parts/${partId(shaft)}/files/roller-shaft.pdf`, filename: "Roller Shaft.pdf", contentType: "application/pdf", uploadedBy: memberId("yael"), uploadedAt: ago(5) });
+}
+
 async function seedFab(tx: Tx) {
-  await tx.insert(s.partGroups).values(BATCHES.map((b, i) => ({ id: demoId(`batch:${b.key}`), robotId: DEMO_ROBOT_ID, name: b.name, color: b.color, machine: b.machine, madeBy: memberName(b.madeBy), createdAt: ago(1, i) })));
+  await tx.insert(s.partGroups).values(BATCHES.map((b, i) => ({ id: demoId(`batch:${b.key}`), robotId: DEMO_ROBOT_ID, name: b.name, color: b.color, machine: b.machine, madeBy: b.madeBy === "me" ? ME : memberName(b.madeBy), createdAt: ago(1, i) })));
   await tx.insert(s.groupMembers).values(
     BATCHES.flatMap((b) =>
       b.parts.map((pn) => {
@@ -614,13 +786,39 @@ async function seedCots(tx: Tx) {
 
 async function seedReviews(tx: Tx) {
   // To Review: material / process set by the site's rules and by a member's Claude.
-  const bumper = partByPn("1690-26-201-02");
-  const pad = partByPn("1690-26-421-02");
-  await tx.insert(s.partReviews).values([
-    { partId: partId(bumper), source: "rule", reason: "A 3mm flat part: laser-cut polycarbonate", changes: { material: { from: null, to: itemName("pc3") }, process1: { from: null, to: "laser" } }, memberId: memberId("yael"), batchId: demoId("review-batch:rule"), createdAt: ago(0, 8) },
-    { partId: partId(pad), source: "ai", reason: "A soft pad on the hook: printed in TPU", changes: { material: { from: null, to: itemName("tpu") }, process1: { from: null, to: "3d-bambu" } }, memberId: memberId("dana"), batchId: demoId("review-batch:ai"), aiName: "Claude Opus 5.5", createdAt: ago(0, 4) },
+  // One Suggest setup run (Intake's bumper and five Elevator parts, three of them for the laser)
+  // and one member's Claude run (the Climber's hook and pad): AI review groups them by run.
+  const rule = (pn: string, reason: string) => ({ pn, reason, source: "rule" as const, batch: "review-batch:rule", member: "yael", hours: 8 });
+  const ai = (pn: string, reason: string) => ({ pn, reason, source: "ai" as const, batch: "review-batch:ai", member: "dana", hours: 4 });
+  const reviews = [
+    rule("1690-26-201-02", "Polycarbonate, flat and 3 mm thick"),
+    rule("1690-26-501-01", "Aluminum - 6061, flat and 5 mm thick"),
+    rule("1690-26-511-04", "Aluminum - 6061, flat and 3 mm thick"),
+    rule("1690-26-501-03", "Polycarbonate, flat and 3 mm thick"),
+    rule("1690-26-501-02", "PETG: printed at PCBWay"),
+    rule("1690-26-511-01", "Aluminum - 6061, solid block 50×50×150 mm: milled on the CNC"),
+    ai("1690-26-421-02", "A soft pad on the hook: printed in TPU"),
+    ai("1690-26-421-01", "A hook milled from one block, so it takes the climb's load"),
+  ];
+  await tx.insert(s.partReviews).values(
+    reviews.map((r) => {
+      const p = partByPn(r.pn);
+      return {
+        partId: partId(p),
+        source: r.source,
+        reason: r.reason,
+        changes: { material: { from: null, to: itemName(p.item!) }, process1: { from: null, to: p.p1 } },
+        memberId: memberId(r.member),
+        batchId: demoId(r.batch),
+        aiName: r.source === "ai" ? "Claude Opus 5.5" : null,
+        createdAt: ago(0, r.hours),
+      };
+    }),
+  );
+  await tx.insert(s.aiLogs).values([
+    { id: demoId("ailog:1"), source: "ai", tool: "set_part_fields", memberId: memberId("dana"), batchId: demoId("review-batch:ai"), aiName: "Claude Opus 5.5", summary: "Suggested material and process for Hook and Hook Pad", parts: 2, createdAt: ago(0, 4) },
+    { id: demoId("ailog:rule"), source: "rule", tool: "Suggest setup", memberId: memberId("yael"), batchId: demoId("review-batch:rule"), summary: "Set up 6 of 9 parts that had no material, processes or inventory item", parts: 6, createdAt: ago(0, 8) },
   ]);
-  await tx.insert(s.aiLogs).values({ id: demoId("ailog:1"), source: "ai", tool: "set_part_fields", memberId: memberId("dana"), batchId: demoId("review-batch:ai"), aiName: "Claude Opus 5.5", summary: "Suggested material and process for Hook Pad", parts: 1, createdAt: ago(0, 4) });
 
   // CAD comments, one Design Review open.
   const review = demoId("design-review:1");

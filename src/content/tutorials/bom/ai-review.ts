@@ -63,7 +63,7 @@ Tap the card to open the part window and check the part in 3D before deciding.`,
 
 To decide many at once, each run and each system box has **Approve all** and **Reject all** (Reject always asks first; Approve asks when there are more than 20). Filter a run by **material** or **machine** first and the buttons say **Approve shown** / **Reject shown**.`,
       video: "ai-review/3",
-      shot: "PC as CAD. AI review: click Approve on one card (it disappears), Reject on another; in a run pick 'Laser' in the machine filter, click Approve shown N and confirm.",
+      shot: "PC as CAD. AI review: click Approve on one card (it disappears), Reject on another; in a run pick 'Laser' in the machine filter, click Approve shown N.",
     },
     {
       title: "Run Suggest setup",

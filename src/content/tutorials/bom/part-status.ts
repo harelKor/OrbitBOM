@@ -55,7 +55,7 @@ Released parts appear on [Shop Fab](/tutorials/fab/shop-fab-batches) (or 3D Prin
 
 Releasing one part from its pill opens the same checklist (CAD Team) or asks **Confirm Release** (admins), because Shop Fab keeps the version the part is on at that moment.`,
       video: "part-status/2",
-      shot: "Phone as Build. System page: tap a Released card's status pill, pick In Process 1; the pill and the card's tint change.",
+      shot: "Phone as Build. System page: tap a Released card's status pill, pick Cutting (In Process 1 at the laser); the pill and the card's tint change.",
       phone: true,
     },
     {
