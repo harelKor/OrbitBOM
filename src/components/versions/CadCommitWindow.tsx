@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { Icon } from "@/components/ui/Icon";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import type { CadChange } from "@/lib/versions/cadDiff";
 
@@ -46,6 +47,7 @@ export function CadCommitWindow({
   onCommit?: (makeVersion: boolean, name: string) => void;
   title?: string;
 }) {
+  useHelpTopic("cad-commit", open);
   const [makeVersion, setMakeVersion] = useState(false);
   const [name, setName] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);

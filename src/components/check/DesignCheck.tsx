@@ -7,6 +7,7 @@ import { plateOf, type Plate } from "@/lib/check/plates";
 import { DEFAULT_MATERIAL, materialOf } from "@/lib/check/stress";
 import { StressDialog } from "./StressDialog";
 import { Dialog } from "@/components/Dialog";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { toast } from "@/components/ui/Toaster";
@@ -63,6 +64,8 @@ export function DesignCheck({
   sandbox?: CheckData; // /dev/viewer: this data, and nothing saved
 }) {
   const [open, setOpen] = useState(false);
+  // While it's unfolded, the top bar's "?" explains the Design check.
+  useHelpTopic("design-check", open);
   const [data, setData] = useState<CheckData | null>(sandbox ?? null);
   const [failed, setFailed] = useState(false);
   const [results, setResults] = useState<CheckResults | null>(null);

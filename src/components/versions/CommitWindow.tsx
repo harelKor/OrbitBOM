@@ -4,6 +4,7 @@ import { CALL_COSTS, commitBomCost, costHint } from "@/config/callCosts";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Dialog } from "@/components/Dialog";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { machineName } from "@/config/machines";
@@ -86,6 +87,7 @@ export function CommitWindow({
   comments?: CommitComment[];
   title?: string; // a committed version's window shown again from the CAD tree (Harel, 2026-11-17)
 }) {
+  useHelpTopic("commit", open);
   const [tick, setTick] = useState<Set<string>>(() => new Set());
   const ticked = [...tick].filter((id) => comments.some((c) => c.id === id));
   const side = comments.length > 0;
