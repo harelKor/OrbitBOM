@@ -112,10 +112,10 @@ const ZONES: ZoneDef[] = [
     outline: circleOf(box(684, 418, 730, 462)),
     color: "#FBBF24",
     facing: 0,
-    picture: { file: "build-area-360.svg", w: 3000, h: 1000, wall: "#e7e5e4", panorama: true, desks: [0.295, 0.365, 0.555, 0.825] },
+    picture: { file: "build-area-360.svg", w: 3000, h: 1000, wall: "#e7e5e4", panorama: true, desks: [0.38, 0.45, 0.52, 0.59] },
     spots: [
       { key: "build-shelf", name: "Build shelf", kind: "shelf", x: 0.18, y: 0.42, w: 0.16, h: 0.2 },
-      { key: "robot-cart", name: "Robot cart bin", kind: "bin", x: 0.45, y: 0.66, w: 0.08, h: 0.14 },
+      { key: "robot-cart", name: "Robot cart bin", kind: "bin", x: 0.27, y: 0.7, w: 0.08, h: 0.14 },
       { key: "spares-shelf", name: "Spares shelf", kind: "shelf", x: 0.7, y: 0.38, w: 0.16, h: 0.2 },
       { key: "door-hardware", name: "Door to the hardware drawers", kind: "zone", x: 0.9, y: 0.5, w: 0.06, h: 0.5, link: "hardware" },
     ],
@@ -190,11 +190,11 @@ const ITEMS: ItemDef[] = [
   // Hardware.
   // A history to scroll (change-stock/5): received, used over the weeks, then counted.
   { key: "shcs", name: "M5x12 SHCS", category: "fasteners", specs: { kind: "SHCS (רגיל)", thread: "M5", length: "12" }, stock: 350, need: 500, place: "drawer-screws", price: 0.08, moves: [{ reason: "used", delta: -64, days: 20, who: "maya" }, { reason: "used", delta: -32, days: 14, who: "omer" }, { reason: "returned", delta: 6, days: 12, who: "omer" }, { reason: "used", delta: -48, days: 9, who: "maya" }, { reason: "counted", delta: -12, days: 6, who: "omer" }, { reason: "used", delta: -20, days: 3, who: "maya" }] },
-  { key: "bhcs", name: "M5x16 Button Head", category: "fasteners", specs: { kind: "Button Head (כיפה)", thread: "M5", length: "16" }, stock: 120, place: "drawer-screws", price: 0.1 },
+  { key: "bhcs", name: "M5x16 Button Head", category: "fasteners", specs: { kind: "Button Head (כיפה)", thread: "M5", length: "16" }, stock: 120, place: "drawer-screws", price: 0.1, need: 100 },
   { key: "nylock", name: "M5 Nylock Nut", category: "fasteners", specs: { kind: "Nut / Washer", thread: "M5" }, stock: 400, place: "drawer-nuts", price: 0.05 },
   { key: "rivet", name: '3/16" Aluminum Rivet', category: "rivets", stock: 500, place: "drawer-nuts", price: 0.04 },
   { key: "loctite", name: "Loctite 243", category: "adhesives-tapes", stock: 2, place: "glue-bin", price: 9, note: "Blue, medium strength" },
-  { key: "zipties", name: "Zip ties 200mm", category: "rigging-ties", stock: 300, place: "glue-bin", price: 0.02 },
+  { key: "zipties", name: "Zip ties 200mm", category: "rigging-ties", stock: 300, place: "glue-bin", price: 0.02, need: 200 },
   { key: "dyneema", name: "Dyneema Rope 3mm", category: "rigging-ties", stock: 1, need: 3, place: "build-shelf", price: 18 },
   // Tools.
   { key: "endmill", name: "6mm 2-flute End Mill", category: "cnc-bits", stock: 0, variants: [{ cond: "New", count: 3 }, { cond: "Worn", count: 2 }], place: "tool-shelf", price: 24 },
@@ -1076,8 +1076,8 @@ main().catch((e) => {
 });
 
 // PC stations (pc-stations tutorial): the Build PC's three PCs on its room of the floor plan, the
-// CAD PC's three on desks of the 360° Build area picture (its room's zone; one desk is left empty
-// for pc-stations/5), and the Scouting PC's two. Made-up names and parts.
+// CAD PC's three on desks of the 360° Build area picture (its room's zone; the third desk is left
+// empty for pc-stations/5), and the Scouting PC's two. Made-up names and parts.
 type PcDef = { name?: string; gpu?: string; cpu?: string; ram?: string; note?: string; condition?: number; keyboard?: boolean; mouse?: boolean; x: number; y: number; pano?: [number, number] };
 const STATION_PCS: Record<string, PcDef[]> = {
   build: [
@@ -1087,9 +1087,9 @@ const STATION_PCS: Record<string, PcDef[]> = {
     { name: "Driver station", gpu: "Intel UHD", cpu: "i3-1115G4", ram: "8 GB", condition: 5, mouse: true, x: 384, y: 288 },
   ],
   cad: [
-    { name: "CAD 1", gpu: "RTX 4070", cpu: "Ryzen 7 7700", ram: "32 GB", condition: 5, keyboard: true, mouse: true, note: "Onshape + rendering", x: 682, y: 412, pano: [0.295, 0.47] },
-    { name: "CAD 2", gpu: "RTX 3060", cpu: "i7-12700", ram: "32 GB", condition: 4, keyboard: true, mouse: true, x: 734, y: 432, pano: [0.555, 0.47] },
-    { name: "CAD 3", gpu: "GTX 1660", cpu: "i5-10400", ram: "16 GB", condition: 2, keyboard: true, note: "Slow with big assemblies", x: 702, y: 474, pano: [0.825, 0.47] },
+    { name: "CAD 1", gpu: "RTX 4070", cpu: "Ryzen 7 7700", ram: "32 GB", condition: 5, keyboard: true, mouse: true, note: "Onshape + rendering", x: 682, y: 412, pano: [0.38, 0.47] },
+    { name: "CAD 2", gpu: "RTX 3060", cpu: "i7-12700", ram: "32 GB", condition: 4, keyboard: true, mouse: true, x: 734, y: 432, pano: [0.45, 0.47] },
+    { name: "CAD 3", gpu: "GTX 1660", cpu: "i5-10400", ram: "16 GB", condition: 2, keyboard: true, note: "Slow with big assemblies", x: 702, y: 474, pano: [0.59, 0.47] },
   ],
   scouting: [
     { name: "Scouting tablet", condition: 4, x: 330, y: 362 },
