@@ -465,10 +465,10 @@ async function main() {
 }
 
 async function wipe(tx: Tx) {
-  // The three PC stations are fixed items (config/stations.ts), not demo rows: their PCs go and
-  // their count goes back to 0 (seedStations gives them the demo PCs again).
-  await tx.execute(sql`DELETE FROM inventory_devices WHERE item_id IN (SELECT id FROM inventory_items WHERE station IS NOT NULL)`);
-  await tx.execute(sql`UPDATE inventory_items SET in_stock = 0 WHERE station IS NOT NULL`);
+  // The three PC stations are fixed items (config/stations.ts), not demo rows: only the demo PCs
+  // go, and each station's count is its PCs left (seedStations adds the demo PCs again).
+  await tx.execute(sql`DELETE FROM inventory_devices WHERE ${isDemo("id")}`);
+  await tx.execute(sql`UPDATE inventory_items i SET in_stock = (SELECT count(*) FROM inventory_devices d WHERE d.item_id = i.id) WHERE i.station IS NOT NULL`);
   // Carts, AI logs and restock cards aren't under the robot; the rest goes with it, its items or
   // its members (ON DELETE CASCADE).
   await tx.execute(sql`DELETE FROM cots_carts WHERE ${isDemo("id")}`);
@@ -1122,6 +1122,6 @@ async function seedStations(tx: Tx) {
         createdAt: ago(20, -i),
       })),
     );
-    await tx.update(s.inventoryItems).set({ inStock: pcs.length }).where(eq(s.inventoryItems.id, st.id));
+    await tx.execute(sql`UPDATE inventory_items SET in_stock = (SELECT count(*) FROM inventory_devices WHERE item_id = ${st.id}) WHERE id = ${st.id}`);
   }
 }
