@@ -35,7 +35,7 @@ export default tutorial({
 
 Press **Start DR**. A blue glow in the corner of the 3D view shows a DR is open.`,
       video: "design-reviews/1",
-      shot: `PC as admin. Demo robot CAD page: press Start DR; pick Choose systems, tick Intake and Arm; type "Intake and arm, first full CAD" in State; press Start DR; the toast and the blue corner glow show.`,
+      shot: `PC as admin. Demo robot CAD page: press Start DR; pick Choose systems, tick Intake; type "Intake and arm, first full CAD" in State; press Start DR; the toast and the blue corner glow show.`,
     },
     {
       title: "Comment during the review",
