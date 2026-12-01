@@ -1,15 +1,17 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/components/fab/FabView.tsx (sections, ＋ Fab bar, drag and drop, long press),
-// BatchCard.tsx (maker, one status, downloads), MachineFilters.tsx.
+// Sources: src/components/fab/FabView.tsx (sections, ＋ Fab bar, drag and drop, long press, My
+// batches), BatchCard.tsx (maker, priority, one status, download menu, GcodeRow, Delete fab,
+// Remove from batch), MachineFilters.tsx (machine boxes, phone Machines, Filters / Materials),
+// fabModel.ts (sections, statuses), src/components/shell/Shortcuts.tsx (Shift F), LeftNav.tsx.
 export default tutorial({
   slug: "shop-fab-batches",
   category: "fab",
   title: "Make a batch on Shop Fab",
   summary:
-    "Group released parts of one material into a batch for one machine (the laser, the CNC router…), say who's making it, download its files and move it along until it's finished.",
+    "Group released parts of one material into a batch for one machine (the laser, the CNC…), say who's making it, download its files and move it along until it's finished.",
   who: ["build"],
-  minutes: 4,
+  minutes: 5,
   keywords: [
     "to fab",
     "shop fab",
@@ -21,6 +23,9 @@ export default tutorial({
     "cnc",
     "router",
     "lathe",
+    "mill",
+    "bending",
+    "hadasa",
     "cut parts",
     "make parts",
     "manufacture",
@@ -30,74 +35,117 @@ export default tutorial({
     "in process",
     "finished",
     "my batches",
+    "who makes",
+    "priority",
     "dxf",
     "step",
     "gcode",
+    "g-code",
+    "upload gcode",
     "download files",
+    "delete batch",
   ],
   open: { href: "/robots/{robot}/fab", label: "Open Shop Fab" },
   help: ["/robots/*/fab", "/robots/*/fab?machine"],
-  intro: `**Shop Fab** is where the Build Team makes the parts the CAD Team released. Parts are made in **batches**: parts of the same material, cut together on one machine. The page reads top to bottom like the work itself: **Released** parts waiting, **Ready to Fab** batches, **In process**, and **Finished**.`,
+  intro: `**Shop Fab** is where the Build Team makes the parts the CAD Team released (see [Robots, systems and the BOM](/tutorials/bom) for releasing). Parts are made in **batches**: parts of the same material, cut together on one machine. The page reads top to bottom like the work itself: **Released** parts waiting, **Ready to Fab** batches, **In process**, and **Finished**.
+
+> 3D printer parts are on [3D Printing](/tutorials/fab/print-parts) and partner factories' parts on [Factory Fab](/tutorials/fab/factory-fab), not here. Bought (COTS) parts go to [Orders](/tutorials/orders).`,
   steps: [
     {
       title: "Open Shop Fab and pick a machine",
-      body: `In the left panel, open **Shop Fab** (or press \`Shift F\`). The boxes at the top are the machines, each with how many parts wait for it; tap one to see only its work. The material boxes next to them narrow it to one stock, for example *6 mm aluminum*.
+      body: `In the left panel, open **Shop Fab** (or press \`Shift F\`). The boxes at the top are the machines, each with how many parts wait for it; tap one to see only its work. **Filters** beside them shows one box per material, so you can narrow it to one stock, for example *6 mm aluminum*.
 
-On a phone the machines are in one menu at the top.`,
+On a phone the machines fold behind a **Machines** button, and the materials behind **Materials**.`,
       video: "shop-fab-batches/1",
-      shot: "Phone. Open the left panel, tap Shop Fab; tap the machine menu at the top and pick Laser; tap a material box.",
+      shot: "Phone. Open the left panel, tap Shop Fab; tap Machines at the top and pick Laser; tap Materials and pick one material box.",
       phone: true,
     },
     {
       title: "Press ＋ Fab and tap the parts to make",
-      body: `Press the yellow **＋ Fab** button. A bar opens at the bottom: tap the **Released** cards you're going to cut together. They must share a material; parts of different stock each get their own batch.
+      body: `Press the yellow **＋ Fab** button. A bar opens at the bottom: tap the **Released** cards you're going to cut together. Cards that can't join what you picked so far turn pale.
 
-On a phone you can also hold a Released card for a moment: Fab turns on with that card already picked.`,
+On a phone you can also hold a Released card for a moment: Fab turns on with that card already picked. With Fab on, a long press and drag (or a mouse drag) draws a box that picks every card it crosses.
+
+> The ＋ Fab button shows for anyone on a team (Build, CAD or an admin).`,
       video: "shop-fab-batches/2",
-      shot: "PC. Shop Fab with Released parts: press ＋ Fab, tap three Released cards of the same material; the bottom bar counts them.",
+      shot: "PC. Shop Fab with Released parts: press ＋ Fab, tap three Released cards of the same material; the bottom bar counts them. Then drag a box over two more.",
     },
     {
       title: "Create the batch, or add to one",
-      body: `In the bar, leave **New batch** picked (or pick an unfinished batch of the same stock to add to), check the machine, and press **✓ Create batch** (or **✓ Add to batch**). The batch appears under **Ready to Fab**.
+      body: `In the bar, leave **New batch** picked (or pick an unfinished batch to add to), check the machine, and press **✓ Create batch** (or **✓ Add to batch**). If you picked parts of two materials, each material gets its own batch. The batch appears under **Ready to Fab**.
 
-Dragging a Released card onto a batch, or onto the Ready to Fab section, does the same.`,
+Dragging a Released card onto a batch, or onto the Ready to Fab section, does the same on a PC.`,
       video: "shop-fab-batches/3",
       shot: "PC. With cards picked, leave New batch, press ✓ Create batch; the batch appears under Ready to Fab. Then drag one more Released card onto it.",
     },
     {
-      title: "Say who's making it and get the files",
-      body: `On the batch card, pick your name as the maker: the card glows on your screen, and **My batches** at the top shows only yours.
+      title: "Say who's making it",
+      body: `On the batch card, pick your name in the **Nobody yet** box: the card glows blue on your screen, and **My batches** at the top shows only yours. Tap the card to open it and see each part; tap it again (or anywhere else) to close it.
 
-The batch's download menu has everything the machine needs: **Layout**, **Layout STEP**, **All STEP**, **Layout DXF**, **All DXF**, and the batch's **G-code** when it has one. Tap the card to open it and see each part.`,
+An open batch also has a priority box (**High**, **Mid**, **Low**) that colours the batch's text, so the urgent ones stand out.`,
       video: "shop-fab-batches/4",
-      shot: "PC. On the new batch card pick your name as maker (the card glows), open its download menu to show the file choices, close it, tap My batches.",
+      shot: "PC. On the new batch card pick your name in the maker box (the card glows), open the batch, set priority to High, then press My batches at the top.",
+    },
+    {
+      title: "Download the files for the machine",
+      body: `Tap the batch's **download** icon. Its menu has only what fits this batch:
+
+- **Layout**: opens [Auto Layout](/tutorials/fab/auto-layout), the parts nested on a sheet.
+- **All STEP**: every part's STEP file (a sheet metal part comes flat).
+- **Layout DXF** (laser batches): the whole sheet as one DXF.
+- **All DXF**: every part's flat DXF in one zip, each file named with how many to cut.
+- **All Parasolid** or another format, for a machine that takes it (Bending).
+- **Layout STEP**, once the batch has an [Onshape Layout](/tutorials/fab/auto-layout).
+
+Files come from Onshape, so the first download of a part can take a few seconds.`,
+      video: "shop-fab-batches/5",
+      shot: "PC. On a laser batch card click the download icon to show the menu (Layout, All STEP, Layout DXF, All DXF), click All DXF; the zip downloads.",
+    },
+    {
+      title: "Add the G-code, if the machine needs one",
+      body: `Open the batch and press **Upload G-code**, then pick the file your CAM program made. The batch's parts that haven't started move to **Gcoded** (*Sliced* on a printer). The closed card then shows a G-code icon that downloads it at the machine.
+
+**Replace** puts in a newer file; **Remove** takes it off.`,
+      video: "shop-fab-batches/6",
+      shot: "PC. Open a CNC batch, press Upload G-code, pick a .nc file; the file name shows with Replace / Remove; close the batch, point at the G-code icon on the card.",
     },
     {
       title: "Move the batch along as you work",
-      body: `Change the batch's status as the work moves on. One status covers every part in it, so the whole batch moves to **In process**, then to **Finished**. A part that needs something different (a re-cut, a second process) can be changed on its own after opening the batch.
+      body: `Tap the batch's status and pick the next one. One status covers every part in it, so the whole batch moves to **In process** (it reads *Cutting* on the laser, *Machining* on the CNC), then to **Finished**. Dragging a batch to another section does the same on a PC.
 
-Parts that still need post processing (deburring, tapping…) show up in **To Post Process** at the top until they're ticked off.`,
-      video: "shop-fab-batches/5",
-      shot: "PC. Change the batch status so it moves to In process, then to Finished; open the batch to show each part.",
+Inside an open batch each part has its own status and counter, so one part can be re-cut while the rest move on. Counting pieces is in [Count parts as you make them](/tutorials/fab/count-parts-made).`,
+      video: "shop-fab-batches/7",
+      shot: "PC. Tap the batch's status pill, pick In Process 1 (shows Cutting); the batch moves to In process. Then pick Ready for QA; it moves to Finished.",
     },
   ],
   tips: [
-    "A Released part with no material can't join a batch: the card says so. Give it a material in its part window first.",
+    "A Released part with no material shows a red **No material** tag and can't join a batch. Give it a material in its part window first.",
+    "A part in a batch with no machine or material gets a glowing yellow sparkle button on its picture: tap it to give it the batch's.",
     "Switch between **Cards** and **List** at the top: List is quicker for long batches on a PC.",
     "New parts that arrived since your last visit glow until you tap anywhere.",
+    "**Remove from batch** (under a part in an open batch) puts the part back under Released. **Delete fab** removes the batch only; its parts stay on the BOM with their status.",
   ],
   troubleshoot: [
     {
       problem: "✓ Create batch stays grey",
-      fix: "Pick at least one card, and make sure the parts share a machine: when no machine is picked at the top, the bar asks which one, and offers only machines every picked part can go to.",
+      fix: "Pick at least one card, and make sure the parts share a machine: when no machine is picked at the top, the bar asks which one, and offers only machines every picked part is at.",
     },
     {
-      problem: "A part won't join the batch I picked",
-      fix: "Only parts of the batch's stock, at its machine, can join it. Pick **New batch** instead, or check the part's material and machine.",
+      problem: "A card turns pale when I press ＋ Fab",
+      fix: "Only loose **Released** parts with a material can join, at the machine of what you picked first (or of the batch picked in the bar). Parts already in a batch stay in it.",
+    },
+    {
+      problem: "“Clear the pieces counted?”",
+      fix: "Moving a part back (for example from In process to Ready to Fab) starts its process over, so its count goes back to 0. Press **Move** only if that's what you want.",
+    },
+    {
+      problem: "A red ⚠ line on a batch",
+      fix: "The batch breaks a rule: a part with no material, mixed stock, or a part that isn't at the batch's machine. Fix that part's material or machine, or remove it from the batch.",
     },
     {
       problem: "I can't press ＋ Fab or change anything",
       fix: "You're read-only until you're on a team. Pick your team on **Profile**, or ask an admin on **Members**.",
     },
   ],
+  related: ["count-parts-made", "auto-layout", "multi-process-parts"],
 });

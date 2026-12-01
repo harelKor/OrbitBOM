@@ -23,6 +23,7 @@ import {
 import { downloadExport } from "@/components/bom/downloadExport";
 import { OnshapeLayoutButton } from "./OnshapeLayoutButton";
 import { safeAction } from "@/lib/safeAction";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 
 // three.js loads only when a part's 3D preview opens.
 const PartFaceViewer = dynamic(() => import("./PartFaceViewer").then((m) => m.PartFaceViewer), { ssr: false });
@@ -51,6 +52,7 @@ const normDeg = (d: number) => Math.round((((d % 360) + 540) % 360 - 180) * 10) 
 // worked out from the 3D shapes already saved (no Onshape calls), and every change is saved on the
 // batch, so reopening shows the same layout.
 export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose }: { groupId: string; name: string; machine?: string | null; open: boolean; onClose: () => void }) {
+  useHelpTopic("auto-layout", open);
   const [data, setData] = useState<BatchLayout | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [gap, setGapRaw] = useState(DEFAULT_GAP);
