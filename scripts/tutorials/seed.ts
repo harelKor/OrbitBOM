@@ -154,6 +154,10 @@ const ITEMS: ItemDef[] = [
   { key: "pla", name: "PLA Black Filament", category: "filament", specs: { material: "PLA", color: "Black" }, pieces: [{ size: "f12", count: 3 }, { size: "f6", count: 1 }], place: "filament-shelf", price: 20 },
   { key: "petg", name: "PETG Gray Filament", category: "filament", specs: { material: "PETG", color: "Gray" }, pieces: [{ size: "f12", count: 1 }, { size: "f3", count: 1 }], place: "filament-shelf", price: 22, need: 3 },
   { key: "onyx", name: "Onyx Filament", category: "filament", specs: { material: "Onyx", color: "Black" }, pieces: [{ size: "f9", count: 1 }], place: "filament-shelf", price: 180 },
+  // Order tutorials: raw stock bought by its piece size ("· 900×500", "· 1000 long" on the order pages).
+  { key: "al10", name: "10 mm Aluminum plate", category: "aluminum-plates", specs: { material: "6061-T6", thickness: "10", size: "900x500" }, place: "plate-rack", price: 210 },
+  { key: "al5s", name: "Aluminum plate 5mm", category: "aluminum-plates", specs: { material: "6061-T6", thickness: "5", size: "900x500" }, place: "plate-rack", price: 85 },
+  { key: "box1x2", name: "Box tube 1x2", category: "square-tubes", specs: { material: "6061-T6", size: "50.8x25.4", wall: "1.6", length: "1000" }, pieces: [{ size: "m1000", count: 1 }], place: "tube-rack", price: 24 },
   { key: "tpu", name: "TPU 95A Black Filament", category: "filament", specs: { material: "TPU", color: "Black" }, pieces: [{ size: "f12", count: 1 }], place: "filament-shelf", price: 30 },
   // COTS & motion.
   { key: "gear14", name: '14T 20 DP 1/2" Hex Gear', category: "gears", specs: { teeth: "14", dp: "20 DP", bore: HEX }, stock: 10, place: "drawer-gears", price: 9, link: "https://wcproducts.com/products/20dp-gears" },
@@ -344,6 +348,20 @@ const PARTS: PartDef[] = [
   { sys: "shooter", pn: "1690-26-342-02", name: "LED Holder", qty: 2, item: "pla", p1: "3d-bambu", status: "Released", expect: "Released", designer: "itai" },
   { sys: "shooter", pn: "1690-26-332-01", name: "Hood Side Plate", qty: 2, item: "al5", p1: "beth-el", status: "Released", expect: "Released", designer: "itai" },
   { sys: "climber", pn: "1690-26-431-01", name: "Climber Base Plate", qty: 1, item: "al5", p1: "zivudim", status: "Released", expect: "Released", designer: "dana" },
+  // Orders tutorials (record/how-ordering-works … order-history): more vendors on the Order List,
+  // a MaxPlanetary line to work out (8 needed, 2 on the shelf: 6 to order), raw stock with no vendor
+  // by kind (plates, box tubes, bearings), two box tube lengths on Released to merge.
+  { sys: "elevator", name: '14T 20 DP 1/2" Hex Gear', qty: 12, cots: true, item: "gear14", status: "In Order List", expect: "In Order List" },
+  { sys: "elevator", name: '60T 20 DP 1/2" Hex Gear', qty: 6, cots: true, item: "gear60", status: "In Order List", expect: "In Order List" },
+  { sys: "elevator", name: '1/2" Hex 1.125" OD 0.3125" thick Flanged Bearing', qty: 48, cots: true, item: "bearing", status: "In Order List", expect: "In Order List" },
+  { sys: "climber", name: "NEO Vortex", qty: 6, cots: true, item: "vortex", status: "In Order List", expect: "In Order List" },
+  { sys: "elevator", name: "MaxPlanetary 25:1", qty: 8, cots: true, item: "maxplanetary", status: "In Order List", expect: "In Order List" },
+  { sys: "elevator", name: "10 mm Aluminum plate", qty: 2, cots: true, item: "al10", status: "In Order List", expect: "In Order List" },
+  { sys: "elevator", name: "Aluminum plate 5mm", qty: 4, cots: true, item: "al5s", status: "In Order List", expect: "In Order List" },
+  { sys: "climber", name: "Box tube 1x2", qty: 3, cots: true, item: "box1x2", status: "In Order List", expect: "In Order List" },
+  { sys: "elevator", name: "608 Bearing", qty: 8, cots: true, item: "bearing8", status: "In Order List", expect: "In Order List" },
+  { sys: "climber", name: "Box tube 1x2 – 450 mm", qty: 2, cots: true, item: "box1x2", status: "Released", expect: "Released" },
+  { sys: "climber", name: "Box tube 1x2 – 300 mm", qty: 2, cots: true, item: "box1x2", status: "Released", expect: "Released" },
   { sys: "climber", pn: "1690-26-431-02", name: "Winch Cover", qty: 2, item: "al3", p1: "zivudim", status: "Released", expect: "Released", designer: "dana" },
 ];
 const partKey = (p: PartDef) => `part:${p.sys ?? "general"}:${p.key ?? p.pn ?? p.name}`;
@@ -793,7 +811,7 @@ async function seedCots(tx: Tx) {
   // The Order List's REV cart holds the parts waiting to be ordered from REV.
   const cart = demoId("cart:rev");
   await tx.insert(s.cotsCarts).values({ id: cart, vendor: "revrobotics.com", createdBy: memberId("noa"), createdAt: ago(0, 6) });
-  const inCart = PARTS.filter((p) => p.cots && p.status === "In Order List" && itemByKey.get(p.item!)?.link?.includes("revrobotics"));
+  const inCart = PARTS.filter((p) => p.sys === "intake" && p.cots && p.status === "In Order List" && itemByKey.get(p.item!)?.link?.includes("revrobotics"));
   await tx.insert(s.cotsCartMembers).values(inCart.map((p) => ({ cartId: cart, partId: partId(p) })));
   // Past orders (COTS → Order History, and each item's Past orders).
   const orders = [
@@ -801,6 +819,8 @@ async function seedCots(tx: Tx) {
     { key: "colson", qty: 4, days: 6 },
     { key: "bearing", qty: 24, days: 12 },
     { key: "belt80", qty: 2, days: 1, routeOnly: true },
+    { key: "neo550", qty: 4, days: 30 },
+    { key: "dyneema", qty: 2, days: 15 },
   ];
   await tx.insert(s.cotsOrderHistory).values(
     orders.map((o) => {
