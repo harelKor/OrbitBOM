@@ -38,7 +38,7 @@ export default tutorial({
   ],
   open: { href: "/robots/{robot}/fab", label: "Open Shop Fab" },
   help: ["window:auto-layout"],
-  intro: `**Auto Layout** takes a batch's parts, lays each one flat (pockets up; sheet metal as its flat pattern), and packs every copy onto one sheet. It also tells you which plate on the shelf to grab. It uses the 3D shapes already saved, so it costs no Onshape calls, and whatever you change is saved on the batch.`,
+  intro: `**Auto Layout** takes a batch's parts, lays each one flat (pockets up; sheet metal as its flat pattern), and packs every copy onto one sheet. It also tells you which plate on the shelf to grab. It uses the 3D shapes already saved, so it costs no Onshape calls (except reading a sheet metal part's flat pattern the first time), and whatever you change is saved on the batch.`,
   steps: [
     {
       title: "Open Auto Layout from the batch",
@@ -48,7 +48,7 @@ export default tutorial({
     },
     {
       title: "Check the recommended plate",
-      body: `The box above the sheet says **Recommended stock on shelf**, for example *500×900mm (half sheet) — 3 available*. The map icon beside it shows where that stock is in the shop.
+      body: `The box above the sheet says **Recommended stock on shelf**, for example *500×450mm (½ sheet) — 3 available*. The map icon beside it shows where that stock is in the shop.
 
 If it says **No single piece on the shelf fits all the parts**, it tells you how many sheets the batch splits over, or that a part is bigger than the biggest piece.`,
       video: "auto-layout/2",
@@ -96,7 +96,7 @@ After that, the window and the open batch card show **Open Layout** (the assembl
   tips: [
     "Bent parts lay flat only when they're **Sheet Metal** in Onshape; otherwise they're tagged **not flat** and lie on their biggest face.",
     "The layout is saved on the batch: close the window and open it again, and your moves are still there.",
-    "Hold or hover over **Onshape Layout** or **Export STEP** to see how many Onshape calls it uses. Auto Layout itself uses none.",
+    "Hold or hover over **Onshape Layout** or **Export STEP** to see how many Onshape calls it uses. Auto Layout itself uses none, except a sheet metal part's flat pattern the first time it's read.",
   ],
   troubleshoot: [
     {

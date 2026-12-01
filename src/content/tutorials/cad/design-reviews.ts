@@ -53,9 +53,9 @@ A comment written before (or outside the scope) can be added from its **⋯** me
     },
     {
       title: "Finish the DR",
-      body: `Press **Finish DR**. The window says which robot version it started on. Keep **Create a robot version for it** ticked to save the whole robot as it was reviewed (give it a **Version name**, by default the next *R* number), then press **Confirm**.`,
+      body: `Press **Finish DR**. The window says which robot version it started on. Tick **Create a robot version for it** to save the whole robot as it was reviewed (its **Version name** is the next *R* number unless you change it), then press **Confirm**.`,
       video: "design-reviews/4",
-      shot: "PC as admin. Press Finish DR; point at Started at robot version …; keep Create a robot version for it ticked, leave the name; press Confirm; the toast shows and the blue glow goes.",
+      shot: "PC as admin. Press Finish DR; point at Started at robot version …; tick Create a robot version for it, leave the name; press Confirm; the toast shows and the blue glow goes.",
     },
   ],
   tips: [

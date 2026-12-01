@@ -45,7 +45,7 @@ On a system's Final, a line says which Onshape version the comment goes on (*On 
     },
     {
       title: "Add a snip of the model",
-      body: `A picture says more than words. Press \`Win Shift S\` (on a Mac \`Cmd Ctrl Shift 4\`) and drag over the part of Onshape to show, then click the panel and press \`Ctrl V\`. You can also drop a picture on the **📷 Snip the model** box or press **or pick a picture**.
+      body: `A picture says more than words. Press \`Win Shift S\` (on a Mac \`Cmd Ctrl Shift 4\`) and drag over the part of Onshape to show, then click the panel and press \`Ctrl V\` (\`Cmd V\` on a Mac). You can also drop a picture on the **📷 Snip the model** box or press **or pick a picture**.
 
 Press **Draw on it** to circle or mark the problem, then **Confirm**. **Remove snip** takes it off.`,
       video: "panel-comments/3",

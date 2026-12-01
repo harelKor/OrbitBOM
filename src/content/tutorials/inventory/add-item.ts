@@ -44,8 +44,8 @@ export default tutorial({
       title: "Type what it is",
       body: `Tap the box and type the item the way you'd say it: *608 bearing*, *36t htd 1/2 hex pulley*, *M5 x 20 socket screw*. A list opens under the box:
 
-- **Already on the shelf**: items that match. If it's there, tap it and use **+** instead of adding it again.
 - When OrbitParts understood the words, a line like **Add “36T HTD Pulley…”**: tap it to add it in one tap, or **Customize specs…** to check the details first.
+- **Already on the shelf**: items that match. If it's there, tap it and use **+** instead of adding it again.
 - Otherwise **Create “…” as new item** opens the form with your words as the name.`,
       video: "add-item/1",
       shot: `Phone. Inventory: tap the box, type "36t htd 1/2 hex pulley"; the list shows Already on the shelf (empty), the Add “…” line and Customize specs…; tap Customize specs….`,
@@ -55,7 +55,7 @@ export default tutorial({
       title: "Or pick it from a store",
       body: `After a short pause the list also shows **Products** from the team's stores. The same product sold by several stores is one row: tap the row for the cheapest store, or tap a store's name to pick that one. The form opens with its name, store link, price and picture.
 
-Nothing useful? **Search the web** looks further (a few times a day for the whole team), or open one of the stores under **Also look on** and paste the product's link into the box.`,
+Nothing useful? **Search the web** looks further (up to 40 times a day for the whole team), or open one of the stores under **Also look on** and paste the product's link into the box.`,
       video: "add-item/2",
       shot: `PC. Type "falcon 500" in the box, wait for Products, click a store button on one product; the form opens filled with name, link, price and photo.`,
     },
@@ -71,7 +71,7 @@ Nothing useful? **Search the web** looks further (a few times a day for the whol
 
 1. **Category**: tap a group (COTS, Raw Stock, Hardware…), then the category. It may already be picked.
 2. Its fields (bore, teeth, size…): tap a choice or type. The **Name** builds itself from them; type over it if you like.
-3. **Quantity** (or **Sheets** for plates and tubes): how many you're putting on the shelf. It starts at 0.
+3. **Quantity** (or **Sheets** for plates and sheets): how many you're putting on the shelf. It starts at 0.
 4. **Place**: where it lives, picked on the shop map. It starts on the shelf where that category usually goes.
 5. **Condition**, if it isn't new.`,
       video: "add-item/4",

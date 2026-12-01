@@ -76,7 +76,7 @@ The item's count is the sum of its counted variants.`,
     },
     {
       title: "− and + on a card with variants",
-      body: `A card with variants shows coloured dots with each variant's count instead of one condition tag. When you tap **−** or **+** on it, a small menu asks which one: **Take from** or **Add to** the New, Worn… variant.`,
+      body: `A card with variants shows coloured dots with each variant's count instead of one condition tag. When it has more than one counted variant, tapping **−** or **+** opens a small menu that asks which one: **Take from** or **Add to** the New, Worn… variant. With only one counted variant, the tap goes straight to it.`,
       video: "conditions-variants/4",
       shot: "Phone. On the gear's card (dots: 5 New, 2 Worn), tap −; the Take from menu shows both; tap Worn; the dots read 5 and 1.",
       phone: true,

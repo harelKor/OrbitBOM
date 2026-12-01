@@ -51,7 +51,7 @@ There are two kinds of parts, each with its own statuses: parts the team **makes
     {
       title: "A made part, start to finish",
       body: `1. **Not Started**: the CAD Team is still designing it.
-2. **Released**: the design is final and the part can be made. The CAD Team releases it.
+2. **Released**: the design is final and the part can be made. Someone on a team releases it with **Release** on the system page (a checklist comes first).
 3. **Gcoded**: its machine file (G-code) is uploaded and ready.
 4. **In Process 1**: someone is making it on its first machine.
 5. **Post Processing**: made, but still needs finishing (deburring, tapping, painting…).
@@ -103,7 +103,7 @@ Parts on the team's 3D printers use **Not Started → Released → Sliced → Pr
     {
       title: "A bought (COTS) part",
       body: `1. **Not Started**: not needed yet.
-2. **Released**: the CAD Team says it's needed; it shows on **Orders → Released**.
+2. **Released**: the team says it's needed; it shows on **Orders → Released**.
 3. **In Order List**: on the Order List, waiting to be bought (the Order List calls it **To order**).
 4. **Seen**: whoever orders has seen it on the list, but it isn't ordered yet.
 5. **In Route**: ordered and on its way.
@@ -115,7 +115,7 @@ Parts on the team's 3D printers use **Not Started → Released → Sliced → Pr
     },
   ],
   tips: [
-    "Who may pick which status: the Build Team sets **Released**, **In Process**, **Post Processing** and **Ready for QA**; the CAD Team releases parts and sends them to Reproduction or Secondary Production; admins in Edit set anything. See [Your team and mode](/tutorials/start/modes-and-teams).",
+    "Who may pick which status: the Build Team sets **Released**, **In Process**, **Post Processing** and **Ready for QA**; the CAD Team releases parts, sends them to Reproduction or Secondary Production, and approves Ready for QA to In Stock; admins in Edit set anything. See [Your team and mode](/tutorials/start/modes-and-teams).",
     "Filter any part list by status from the filter boxes at the top of the page to see, for example, only what's In Process.",
   ],
   troubleshoot: [

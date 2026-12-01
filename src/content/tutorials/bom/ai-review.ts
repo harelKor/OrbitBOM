@@ -34,7 +34,7 @@ export default tutorial({
     "set up parts automatically",
   ],
   open: { href: "/robots/{robot}/review", label: "Open AI review" },
-  help: ["/robots/*/review", "/reviews"],
+  help: ["/robots/*/review"],
   intro: `Setting up a hundred parts by hand is slow, so OrbitParts can do a first pass: **Suggest setup** guesses each part's material and machines (from Onshape's material, the 3D model's size, and what the team usually does), **auto-link** finds the shelf item for bought parts, and members' Claude can set parts up too. None of that is final until a person checks it on **AI review**.
 
 > Approving and rejecting is for the CAD Team and admins. Everyone else can look.`,
@@ -43,7 +43,7 @@ export default tutorial({
       title: "Open AI review",
       body: `In the left panel, press **AI review** (or \`Shift R\`). The top line says how many parts wait for their designer, and how many inventory changes.
 
-Parts are grouped in a big box per **system**, and inside it by **run**: each Suggest setup, auto-link or Claude session is its own group, newest first. Tap a box's title to fold it.`,
+Parts are grouped in a big box per **system**, and inside it by **run**: each Suggest setup, auto-link or Claude session is its own group, newest first. The system boxes start folded: tap a title to open it.`,
       video: "ai-review/1",
       shot: "PC as CAD. Left panel: click AI review; point at the count line, fold and unfold one system box, point at a run's title (Suggest setup, Claude).",
     },
@@ -75,7 +75,7 @@ From a system page you can also press **Suggest**, pick any parts (or **Select u
     },
     {
       title: "Review on the system page",
-      body: `On a system page, the **To review** chip in the bar shows only that system's parts with a suggestion waiting. Their cards and part windows show the change with **Approve** and **Reject**, so you can decide while looking at the BOM.`,
+      body: `On a system page, the **To review** chip in the bar shows only that system's parts with a suggestion waiting. Their cards show **✓** (Approve) and **✕** (Reject); their part windows show the change as old → new with **Approve** and **Reject**, so you can decide while looking at the BOM.`,
       video: "ai-review/5",
       shot: "PC as CAD. System page: click the To review chip (list narrows), open one card's part window showing old → new rows, click Approve.",
     },

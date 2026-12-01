@@ -34,7 +34,7 @@ export default tutorial({
   steps: [
     {
       title: "Open a system and press Edit steps",
-      body: `On **Assembly**, open the system or sub-assembly you want to write, and press **Edit steps** at the top. Every slide gets **↑ ↓**, **Edit** and **Delete**, a **+ Step here** line above it, and the bottom gets **+ Step** (and on a system's page **+ Sub-assembly step**).
+      body: `On **Assembly**, open the system or sub-assembly you want to write, and press **Edit steps** at the top. Every slide gets **↑ ↓**, **Edit** and **Delete**, a **+ Step here** line above it, and the bottom gets **+ Step** (and on a system's page with sub-assemblies, **+ Sub-assembly step**).
 
 The note at the bottom says how many parts here aren't in a step yet (not every part needs one).`,
       video: "assembly-write/1",

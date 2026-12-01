@@ -42,7 +42,8 @@ describe("BOM pages and windows behind the ?", () => {
     expect(topics.forPage("/robots/new")?.slug).toBe("new-robot");
     expect(topics.forPage(`/robots/${R}/systems/${S}`)?.slug).toBe("system-bom");
     expect(topics.forPage(`/robots/${R}/review`)?.slug).toBe("ai-review");
-    expect(topics.forPage("/reviews")?.slug).toBe("ai-review");
+    // /reviews only redirects to the CAD page.
+    expect(topics.forPage("/reviews")?.slug).toBe("cad-page");
   });
   it("lets the open window win", () => {
     expect(topics.topic(`/robots/${R}/systems/${S}`, "", "part")?.slug).toBe("part-window");

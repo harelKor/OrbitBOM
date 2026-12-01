@@ -58,7 +58,7 @@ The results list scrolls on its own. Hold your finger on a result to see its who
       title: "On a robot's pages, it filters too",
       body: `On the robot dashboard, a system and Shop Fab, the words you type also narrow the page itself to the parts that match. Clear the box to see everything again.
 
-The CAD page has no search box: its 3D view needs the room.`,
+On the CAD page the search doesn't narrow the 3D view, and on a phone it hides behind the 🔍 button so the 3D view gets the room.`,
       video: "search-and-shortcuts/3",
       shot: "PC. On a system page with many cards, type “plate” in the search box; the cards narrow to plates; clear with ×.",
     },

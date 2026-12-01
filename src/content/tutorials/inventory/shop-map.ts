@@ -46,7 +46,7 @@ export default tutorial({
   steps: [
     {
       title: "Tap the map icon: it flies you there",
-      body: `On an item's card (the M5 screws, say) or in its window, tap the small **map icon**. A window opens on the whole floor plan, then flies to the item's zone, into its photo, and onto its drawer, all in about two seconds. The drawer is lit up.
+      body: `On an item's card (the M5 screws, say) or in its window, tap the small **map icon**. A window opens on the whole floor plan, then flies to the item's zone, into its photo, and onto its drawer, all in two or three seconds. The drawer is lit up.
 
 Then just go to that spot in the shop.`,
       video: "shop-map/1",

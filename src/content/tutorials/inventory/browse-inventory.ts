@@ -53,7 +53,7 @@ The page starts with the search box, the **Short for Season** and **Short for Ro
       title: "Ask the box: do we have it?",
       body: `Type in the box at the top: a name, a size, a bore, a vendor (*608*, *1/2 hex*, *REV*). The page shows only the items that match, from every category.
 
-If you're on a team, the same box also adds items; the list under it starts with **Already on the shelf**. Tap one to open it. See [Add an item](/tutorials/inventory/add-item).`,
+If you're on a team, the same box also adds items; the list under it shows **Already on the shelf**. Tap one to open it. See [Add an item](/tutorials/inventory/add-item).`,
       video: "browse-inventory/2",
       shot: `Phone. On Inventory, tap the box and type "608"; the matching cards show; tap the ✕ in the box to clear it.`,
       phone: true,

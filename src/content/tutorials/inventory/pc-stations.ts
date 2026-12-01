@@ -105,7 +105,7 @@ The station's count follows: it's always how many PCs it has.`,
   troubleshoot: [
     {
       problem: "I can't drag the icons or there's no + Add PC",
-      fix: "Changing PCs needs a team. Pick your team on **Profile**, or ask an admin on **Members**.",
+      fix: "Changing PCs needs a team. Ask an admin to put you on a team in **Members**.",
     },
     {
       problem: "“That PC was already deleted.”",

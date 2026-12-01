@@ -80,7 +80,7 @@ Dragging a Released card onto a batch, or onto the Ready to Fab section, does th
     },
     {
       title: "Say who's making it",
-      body: `On the batch card, pick your name in the **Nobody yet** box: the card glows blue on your screen, and **My batches** at the top shows only yours. Tap the card to open it and see each part; tap it again (or anywhere else) to close it.
+      body: `A new batch already names whoever pressed **✓ Create batch** as its maker, so the card glows blue on your screen and **My batches** at the top shows only yours. To hand it to someone else, pick their name in that box (**Nobody yet** clears it). Tap the card to open it and see each part; tap it again (or anywhere else) to close it.
 
 An open batch also has a priority box (**High**, **Mid**, **Low**) that colours the batch's text, so the urgent ones stand out.`,
       video: "shop-fab-batches/4",
@@ -123,7 +123,7 @@ Inside an open batch each part has its own status and counter, so one part can b
     "A part in a batch with no machine or material gets a glowing yellow sparkle button on its picture: tap it to give it the batch's.",
     "Switch between **Cards** and **List** at the top: List is quicker for long batches on a PC.",
     "New parts that arrived since your last visit glow until you tap anywhere.",
-    "**Remove from batch** (under a part in an open batch) puts the part back under Released. **Delete fab** removes the batch only; its parts stay on the BOM with their status.",
+    "**Remove from batch** (under a part in an open batch) takes the part out and leaves its status as it is: a part not started yet shows under Released again. **Delete fab** removes the batch only; its parts stay on the BOM with their status.",
   ],
   troubleshoot: [
     {

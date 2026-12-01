@@ -34,6 +34,5 @@ describe("Getting started: ? topics", () => {
     expect(topics.forPage("/")?.slug).toBe("app-tour");
     expect(topics.forPage("/tutorials")?.slug).toBe("get-help");
     expect(topics.forPage("/tutorials/fab/shop-fab-batches")?.slug).toBe("get-help");
-    expect(topics.forPage("/pending")?.slug).toBe("modes-and-teams");
   });
 });

@@ -37,7 +37,7 @@ export default tutorial({
   steps: [
     {
       title: "Make the drawing",
-      body: `Open the part's window (tap the part on its system page) and press **Make drawing**. OrbitParts reads the part's shape from Onshape and lays out the views with their main dimensions. Then press **Open drawing** to edit it.
+      body: `Open the part's window (tap the part on its system page) and press **Make drawing**. OrbitParts reads the part's shape from Onshape and lays out the views with their main dimensions, and the editor opens. Next time the button says **Open drawing**.
 
 If the team made the drawing in Onshape instead, **Find drawing** brings in the Onshape drawing tab that has the part's number or name.`,
       video: "part-drawings/1",
