@@ -249,7 +249,8 @@ const PARTS: PartDef[] = [
   { sys: "drivetrain", pn: "1690-26-101-02", name: "Frame Rail Front", qty: 2, item: "box4020", p1: "cnc", added: [{ machine: "countersunk" }], status: "Released P2", expect: "Released P2", designer: "yael", note: "Countersink the bottom holes only" },
   { sys: "drivetrain", pn: "1690-26-101-03", name: "Frame Rail Side", qty: 2, item: "box4020", p1: "cnc", status: "In Process 1", done: [1], expect: "Machining", designer: "yael" },
   { sys: "drivetrain", name: "Kraken X60", qty: 8, cots: true, item: "kraken", status: "In Stock", expect: "In Stock" },
-  { sys: "drivetrain", name: '4" Colson Wheel', qty: 4, cots: true, item: "colson", status: "Arrived", expect: "Arrived" },
+  // Ordered 4 (typed: the shelf covered the robot already), so receiving it adds 4 (track-orders/3).
+  { sys: "drivetrain", name: '4" Colson Wheel', qty: 4, cots: true, item: "colson", status: "Arrived", expect: "Arrived", orderQty: 4 },
   { sys: "drivetrain", name: "CANcoder", qty: 4, cots: true, item: "cancoder", status: "In Stock", cotsQa: true, expect: "Ready for QA" },
   { sys: "drivetrain", name: "M5x12 SHCS", qty: 64, cots: true, item: "shcs", status: "In Stock", expect: "In Stock" },
   // Intake (2xx): rollers (sub-assembly 22) and the pivot (23).
