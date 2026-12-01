@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { revertToVersion } from "@/app/(app)/versions-actions";
 import { Dialog } from "@/components/Dialog";
 import { useCan } from "@/components/shell/ModeContext";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { Icon } from "@/components/ui/Icon";
 import type { VersionEntry, VersionList } from "@/lib/versions/history";
 import { afterPartsUpdate } from "./afterUpdate";
@@ -22,6 +23,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefin
 // phones Update system lives in its title bar instead of the page header.
 export function VersionsWindow({ systemId, list, thumbs }: { systemId: string; list: VersionList; thumbs: Record<string, string | null> }) {
   const [open, setOpen] = useState(false);
+  useHelpTopic("versions", open);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, start] = useTransition();

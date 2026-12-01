@@ -15,6 +15,7 @@ import { syncOnshapeDrawings } from "@/components/drawing/syncOnshape";
 import { AddBox } from "@/components/inventory/AddBox";
 import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
 import { useCan, useManage } from "@/components/shell/ModeContext";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { RESET_SPECS } from "@/components/shell/mode";
 import { formatPrice, useCurrency } from "@/components/cots/currency";
 import { ShelfPill } from "@/components/cots/ShelfPill";
@@ -48,6 +49,8 @@ type Stage = StageView | "thumb";
 // CAD Team makes drawings, and Edit mode does the rest (name, type, deleting a manual part).
 
 export function PartDetails({ part, save, onClose }: { part: CardPart; save: SaveFn; onClose: () => void }) {
+  // The top bar's "?" explains the part window while it's open.
+  useHelpTopic("part");
   const edit = useManage();
   const canDraw = useCan("draw");
   // The Name row's ✕ (reset specs): admins in Edit and the CAD Team (Harel, 2026-11-02).

@@ -9,6 +9,7 @@ import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, processStatusName } from "@
 import type { PartChanges } from "@/lib/parts/changes";
 import { RESET_SPECS } from "@/components/shell/mode";
 import { useCan } from "@/components/shell/ModeContext";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { askConfirm } from "@/components/ui/useConfirm";
 
 // FRCBOM's Bulk edit bar (ref §3): N selected · Field · Value · Apply · Select all · Done.
@@ -72,6 +73,8 @@ export function BulkEditBar({
   onSelectAll: () => void;
   onDone: () => void;
 }) {
+  // Mounted only while Bulk edit is on: the top bar's "?" explains Bulk edit meanwhile.
+  useHelpTopic("bulk-edit");
   const materials = useMaterials();
   // The part window's reset, for every selected part at once; same people (Harel, 2026-11-05).
   const canReset = useCan("classify");
