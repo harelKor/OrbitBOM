@@ -15,8 +15,6 @@ export default tutorial({
   keywords: [
     "help",
     "tutorials",
-    "how to",
-    "how do i",
     "question",
     "manual",
     "instructions",
@@ -29,6 +27,8 @@ export default tutorial({
     "stuck",
     "documentation",
     "docs",
+    "how do i use the app",
+    "how to use the tutorials",
   ],
   open: { href: "/tutorials", label: "Open Tutorials" },
   help: ["/tutorials/**"],

@@ -104,5 +104,5 @@ Moving a part back to an earlier section starts its process over: the app asks *
       fix: "The part was moved back to an earlier section (Released / Ready to Fab), which starts the process over. Count again, or ask whoever moved it. **Undo** in the top bar can bring the old count back.",
     },
   ],
-  related: ["shop-fab-batches", "multi-process-parts"],
+  related: ["shop-fab-batches", "multi-process-parts", "part-status"],
 });

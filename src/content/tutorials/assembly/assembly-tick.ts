@@ -23,6 +23,8 @@ export default tutorial({
     "untick",
     "who built",
     "built it",
+    "mark a step done",
+    "mark step as done",
   ],
   open: { href: "/robots/{robot}/assembly", label: "Open Assembly" },
   intro: `Anyone on a team (Build or CAD) can tick steps. Ticks are shared: what you tick on your phone shows on everyone's screen.`,

@@ -47,7 +47,7 @@ export default tutorial({
   ],
   open: { href: "/robots/{robot}/fab", label: "Open Shop Fab" },
   help: ["/robots/*/fab", "/robots/*/fab?machine"],
-  intro: `**Shop Fab** is where the Build Team makes the parts the CAD Team released (see [Robots, systems and the BOM](/tutorials/bom) for releasing). Parts are made in **batches**: parts of the same material, cut together on one machine. The page reads top to bottom like the work itself: **Released** parts waiting, **Ready to Fab** batches, **In process**, and **Finished**.
+  intro: `**Shop Fab** is where the Build Team makes the parts the CAD Team released (see [Change a part's status](/tutorials/bom/part-status) for releasing). Parts are made in **batches**: parts of the same material, cut together on one machine. The page reads top to bottom like the work itself: **Released** parts waiting, **Ready to Fab** batches, **In process**, and **Finished**.
 
 > 3D printer parts are on [3D Printing](/tutorials/fab/print-parts) and partner factories' parts on [Factory Fab](/tutorials/fab/factory-fab), not here. Bought (COTS) parts go to [Orders](/tutorials/orders/how-ordering-works).`,
   steps: [

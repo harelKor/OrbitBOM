@@ -18,8 +18,9 @@ describe("BOM tutorials in the help search", () => {
     ["where do i write a note on a part", "part-window"],
     ["locate part in robot", "part-window"],
     ["how do i change a part status", "part-status"],
-    ["count parts with plus and minus", "part-status"],
-    ["move to qa", "part-status"],
+    // Counting pieces is To Fab's tutorial; part-status links to it.
+    ["count parts with plus and minus", "count-parts-made"],
+    ["move to qa", "count-parts-made"],
     ["how do i set the material of a part", "materials"],
     ["edit many parts at once", "bulk-edit"],
     ["box select parts", "bulk-edit"],

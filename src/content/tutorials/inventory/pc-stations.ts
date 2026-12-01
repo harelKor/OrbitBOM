@@ -100,7 +100,7 @@ The station's count follows: it's always how many PCs it has.`,
   tips: [
     "**Season needs** under the list works like any item's: how many PCs the team wants at that station.",
     "Stations can't be renamed or deleted: only their PCs change.",
-    "The 360° photo is the shop map's picture of a zone inside the station's room. Admins set it in **Settings → Map** (see the [Team and admin tutorials](/tutorials/team)).",
+    "The 360° photo is the shop map's picture of a zone inside the station's room. Admins set it in **Settings → Map** (see [Set up the shop map](/tutorials/team/settings-map)).",
   ],
   troubleshoot: [
     {
