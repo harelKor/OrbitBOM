@@ -187,7 +187,7 @@ const ITEMS: ItemDef[] = [
   { key: "rivet", name: '3/16" Aluminum Rivet', category: "rivets", stock: 500, place: "drawer-nuts", price: 0.04 },
   { key: "loctite", name: "Loctite 243", category: "adhesives-tapes", stock: 2, place: "glue-bin", price: 9, note: "Blue, medium strength" },
   { key: "zipties", name: "Zip ties 200mm", category: "rigging-ties", stock: 300, place: "glue-bin", price: 0.02 },
-  { key: "dyneema", name: "Dyneema Rope 3mm", category: "rigging-ties", stock: 1, place: "build-shelf", price: 18 },
+  { key: "dyneema", name: "Dyneema Rope 3mm", category: "rigging-ties", stock: 1, need: 3, place: "build-shelf", price: 18 },
   // Tools.
   { key: "endmill", name: "6mm 2-flute End Mill", category: "cnc-bits", stock: 0, variants: [{ cond: "New", count: 3 }, { cond: "Worn", count: 2 }], place: "tool-shelf", price: 24 },
   { key: "tap", name: "M5 Tap", category: "drills-taps", stock: 3, place: "tool-shelf", price: 7 },
@@ -324,6 +324,8 @@ const PARTS: PartDef[] = [
   { sys: "climber", pn: "1690-26-401-02", name: "Arm Gusset", qty: 2, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "dana" },
   // Inventory sent this to Released to refill the shelf (no robot).
   { sys: null, name: "M5x12 SHCS", qty: 200, cots: true, item: "shcs", status: "Released", expect: "Released", restock: true },
+  // A second one with no product link yet (restock-from-inventory/3 adds one from the stores).
+  { sys: null, name: "Dyneema Rope 3mm", qty: 2, cots: true, item: "dyneema", status: "Released", expect: "Released", restock: true },
   // To Fab tutorials (record/shop-fab-batches … factory-fab): Drivetrain plates released for the
   // laser, to pick with ＋ Fab and box select; batches to count in (Skid Plate at 3/4, a bracket batch
   // with a part in Post Processing, a Laser → CNC batch with one part waiting for QA before P2); a
@@ -452,6 +454,10 @@ async function wipe(tx: Tx) {
   // The Intake's kept Onshape version list (seedCad) and the 3D model row a CAD recording adds
   // (demoModel.ts) are keyed by the made-up document / robot id, not a demo row id.
   await tx.execute(sql`DELETE FROM onshape_cache WHERE key = ${`doc-versions:${DID}`} OR key LIKE ${`robot-model:${DEMO_ROBOT_ID}%`}`);
+  // The order tutorials' own rows (record/vendor-carts.ts, restock-from-inventory.ts): carts made of
+  // demo parts and the restock cards Inventory sent for demo items (their ids aren't demo ids).
+  await tx.execute(sql`DELETE FROM cots_carts WHERE id IN (SELECT cart_id FROM cots_cart_members WHERE ${isDemo("part_id")})`);
+  await tx.execute(sql`DELETE FROM parts WHERE restock AND ${isDemo("inventory_item_id")}`);
   await tx.execute(sql`DELETE FROM robots WHERE ${isDemo("id")}`);
   await tx.execute(sql`DELETE FROM parts WHERE ${isDemo("id")}`);
   await tx.execute(sql`DELETE FROM inventory_items WHERE ${isDemo("id")}`);
