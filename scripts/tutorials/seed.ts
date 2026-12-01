@@ -360,6 +360,12 @@ const PARTS: PartDef[] = [
   { sys: "elevator", name: "Aluminum plate 5mm", qty: 4, cots: true, item: "al5s", status: "In Order List", expect: "In Order List" },
   { sys: "climber", name: "Box tube 1x2", qty: 3, cots: true, item: "box1x2", status: "In Order List", expect: "In Order List" },
   { sys: "elevator", name: "608 Bearing", qty: 8, cots: true, item: "bearing8", status: "In Order List", expect: "In Order List" },
+  // Released and linked to a shelf item (only those can go to the Order List): to send on.
+  { sys: "shooter", name: "SPARK MAX Motor Controller", qty: 2, cots: true, item: "sparkmax", status: "Released", expect: "Released" },
+  { sys: "climber", name: "40A Snap-Action Breaker", qty: 30, cots: true, item: "breaker", status: "Released", expect: "Released" },
+  { sys: "climber", name: "REV Through Bore Encoder", qty: 4, cots: true, item: "throughbore", status: "Released", expect: "Released" },
+  { sys: "elevator", name: "Zip ties 200mm", qty: 400, cots: true, item: "zipties", status: "Released", expect: "Released" },
+  { sys: "elevator", name: "M5 Nylock Nut", qty: 450, cots: true, item: "nylock", status: "Released", expect: "Released" },
   { sys: "climber", name: "Box tube 1x2 – 450 mm", qty: 2, cots: true, item: "box1x2", status: "Released", expect: "Released" },
   { sys: "climber", name: "Box tube 1x2 – 300 mm", qty: 2, cots: true, item: "box1x2", status: "Released", expect: "Released" },
   { sys: "climber", pn: "1690-26-431-02", name: "Winch Cover", qty: 2, item: "al3", p1: "zivudim", status: "Released", expect: "Released", designer: "dana" },
