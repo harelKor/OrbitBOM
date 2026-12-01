@@ -5,6 +5,7 @@ import { adjustStock, removeDevice, updateDevice } from "@/app/(app)/inventory/a
 import { Icon } from "@/components/ui/Icon";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { useCan } from "@/components/shell/ModeContext";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { stationRoom } from "@/config/stations";
 import { MAP_H, MAP_W, WORKSHOP_ROOMS } from "@/config/workshopMap";
 import type { Device, StationPanorama } from "@/lib/inventory/devices";
@@ -57,6 +58,8 @@ export function DevicesPanel({
   onError: (m: string | null) => void;
 }) {
   const work = useCan("work");
+  // Over the item window's own "item": the ? opens the PC stations' tutorial.
+  useHelpTopic("pc-station");
   const [devices, setDevices] = useState(loaded);
   const [seen, setSeen] = useState(loaded);
   const [open, setOpen] = useState<string | null>(null);

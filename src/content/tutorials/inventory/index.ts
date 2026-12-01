@@ -5,6 +5,7 @@ import changeStock from "./change-stock";
 import conditionsVariants from "./conditions-variants";
 import itemWindow from "./item-window";
 import moveDeleteItems from "./move-delete-items";
+import pcStations from "./pc-stations";
 import robotInventory from "./robot-inventory";
 import scanItem from "./scan-item";
 import shopMap from "./shop-map";
@@ -19,6 +20,7 @@ export const tutorials: Tutorial[] = [
   scanItem,
   shopMap,
   conditionsVariants,
+  pcStations,
   shortForSeason,
   robotInventory,
   moveDeleteItems,
