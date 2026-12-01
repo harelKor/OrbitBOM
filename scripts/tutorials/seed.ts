@@ -25,6 +25,7 @@ import { DEFAULT_CATEGORIES, BORES } from "../../src/config/inventory";
 import { BASE_MATERIALS } from "../../src/config/materials";
 import { circleOf, type MapPoint } from "../../src/lib/inventory/places";
 import { pieceBase, pieceRatio, type PieceRow } from "../../src/lib/inventory/stock";
+import { sandboxRobot } from "../../src/lib/model/sandbox";
 import { DEMO_PREFIX, DEMO_ROBOT_ID, DEMO_ROBOT_NAME, demoId, localDatabaseUrl } from "./local";
 import { pictureUrl, writePictures, type PictureSpot, type ZonePicture } from "./pictures";
 
@@ -362,6 +363,7 @@ async function main() {
     await seedFab(tx);
     await seedCots(tx);
     await seedReviews(tx);
+    await seedCad(tx);
     await seedAssembly(tx);
   });
   if (!wipeOnly) writePictures(ZONES.map((z) => ({ ...z.picture, spots: z.spots })));
@@ -390,6 +392,9 @@ async function wipe(tx: Tx) {
   await tx.execute(sql`DELETE FROM robots WHERE name = ${`${DEMO_ROBOT_NAME} 2`}`);
   // Recent actions' × on a seeded visit is kept per member (the dev account isn't a demo row).
   await tx.execute(sql`DELETE FROM dismissed_actions WHERE ${isDemo("visit_id")}`);
+  // The Intake's kept Onshape version list (seedCad) and the 3D model row a CAD recording adds
+  // (demoModel.ts) are keyed by the made-up document / robot id, not a demo row id.
+  await tx.execute(sql`DELETE FROM onshape_cache WHERE key = ${`doc-versions:${DID}`} OR key LIKE ${`robot-model:${DEMO_ROBOT_ID}%`}`);
   await tx.execute(sql`DELETE FROM robots WHERE ${isDemo("id")}`);
   await tx.execute(sql`DELETE FROM parts WHERE ${isDemo("id")}`);
   await tx.execute(sql`DELETE FROM inventory_items WHERE ${isDemo("id")}`);
@@ -831,7 +836,17 @@ async function seedReviews(tx: Tx) {
     { key: "gusset", sys: shooter, author: "dana", body: "Round the gusset's inner corner; the old one cracked there.", part: partByPn("1690-26-301-02"), state: "to_check" as const, done: "itai", dr: true, days: 4 },
     { key: "bellypan", sys: systemId("drivetrain"), author: "dana", body: "Bellypan needs holes for the battery strap.", part: partByPn("1690-26-101-01"), state: "done" as const, done: "yael", approved: "dana", days: 9 },
     { key: "robot", sys: null, author: "noa", body: "Whole robot: check the frame perimeter after the bumper change.", part: null, state: "open" as const, dr: true, days: 0 },
+    // On parts the CAD recordings' stand-in 3D model has (demoModel.ts), so they get 3D tags.
+    { key: "rollers", sys: systemId("intake"), author: "noa", body: "The roller shafts flex at full speed. Can we go to 1/2\" hex?", part: partByPn("1690-26-221-01"), state: "open" as const, dr: true, days: 0.2 },
+    { key: "rail", sys: systemId("drivetrain"), author: "dana", body: "Add bumper mounting holes every 150 mm on the front rail.", part: partByPn("1690-26-101-02"), state: "on_it" as const, onIt: "itai", dr: false, days: 1 },
   ];
+  // Where each part sits in that model (assembly mm), for the tag.
+  const sandbox = sandboxRobot("");
+  const pinOf = (name: string) => {
+    const at = sandbox.model.placements.find((p) => sandbox.names[p.k] === name)?.t;
+    return at ? ([at[3] * 1000, at[7] * 1000, at[11] * 1000] as [number, number, number]) : null;
+  };
+  const pins: Record<string, string> = { rollers: "Intake roller standoff", rail: "Frame rail", bellypan: "Bellypan" };
   await tx.insert(s.reviewComments).values(
     comments.map((c) => ({
       id: demoId(`comment:${c.key}`),
@@ -849,6 +864,7 @@ async function seedReviews(tx: Tx) {
       approvedAt: c.approved ? ago(c.days - 2) : null,
       approvedBy: c.approved ? memberId(c.approved) : null,
       designReviewId: c.dr ? review : null,
+      pin: pins[c.key] ? pinOf(pins[c.key]) : null,
       createdAt: ago(c.days, 3),
     })),
   );
@@ -856,6 +872,42 @@ async function seedReviews(tx: Tx) {
     { id: demoId("reply:pockets"), commentId: demoId("comment:pockets"), authorId: memberId("itai"), body: "On it, triangle pockets with 4 mm ribs.", createdAt: ago(1, 20) },
     { id: demoId("reply:hood"), commentId: demoId("comment:hood"), authorId: memberId("itai"), body: "Moving the hood pivot up 4 mm.", createdAt: ago(0, 10) },
   ]);
+}
+
+// CAD recordings (record/cad-*.ts, update-cad.ts…): the Intake's Onshape versions as the tree
+// keeps them (its three BOM releases, then V4, a CAD change the BOM hasn't taken, with a
+// sub-version from Update CAD), and changes waiting in Onshape for its Commit window.
+async function seedCad(tx: Tx) {
+  const sys = systemId("intake");
+  const vid = (n: number) => fakeHex(`onshape:version:${n}`);
+  const versions = [
+    { id: vid(1), name: "V1 BOM release", createdAt: ago(12).toISOString(), creator: "Yael Cohen", description: null },
+    { id: vid(2), name: "V2 BOM release", createdAt: ago(6).toISOString(), creator: "Yael Cohen", description: "Longer rollers" },
+    { id: vid(3), name: "V3 BOM release", createdAt: ago(1).toISOString(), creator: "Yael Cohen", description: "Side plates doubled, new hard stops" },
+    { id: vid(4), name: "V4", createdAt: ago(0, 20).toISOString(), creator: "Itai Mizrahi", description: "Roller guard" },
+  ];
+  await tx.insert(s.onshapeCache).values({ key: `doc-versions:${DID}`, payload: { versions }, fetchedAt: ago(0, 1) });
+  // Its 3D model is on V3 (the last Update BOM with 3D views), so a robot version can keep it.
+  await tx.update(s.systems).set({ modelRef: { wvm: "v", wvmid: vid(3) } }).where(eq(s.systems.id, sys));
+  await tx.insert(s.cadUpdates).values({ id: demoId("cad-update:intake:v4v1"), systemId: sys, model: "final", did: DID, microversion: fakeHex("onshape:mv:v4v1"), parentVersionId: vid(4), label: "V4 v1", memberId: memberId("itai"), createdAt: ago(0, 6) });
+  const key = (p: PartDef) => `${DID}:${fakeHex(`onshape:eid:${p.sys}`)}:${partOnshapeId(p)}:${p.name}`;
+  const shaft = partByPn("1690-26-221-01");
+  const plate = partByPn("1690-26-201-01");
+  await tx.insert(s.systemVersions).values({
+    id: demoId("version:intake:draft"),
+    systemId: sys,
+    state: "draft",
+    name: null,
+    onshapeRef: null,
+    changes: [
+      { key: key(shaft), partId: partId(shaft), change: "modified", name: shaft.name, partNumber: shaft.pn!, fields: {}, geometry: true },
+      { key: key(plate), partId: partId(plate), change: "modified", name: plate.name, partNumber: plate.pn!, fields: { material: { from: "Aluminum - 6061", to: "Aluminum - 5052" } }, geometry: false },
+      { key: `${DID}:${fakeHex("onshape:eid:intake")}:JGRD:Roller Guard`, partId: null, change: "added", name: "Roller Guard", partNumber: "1690-26-201-06", fields: {}, geometry: false },
+    ],
+    rows: null,
+    detectedAt: ago(0, 2),
+    detectedBy: memberId("itai"),
+  });
 }
 
 async function seedAssembly(tx: Tx) {
