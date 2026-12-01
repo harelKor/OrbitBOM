@@ -30,6 +30,9 @@ describe("inventory tutorials: search", () => {
     ["how many aluminum sheets does the robot need", "robot-inventory"],
     ["delete an inventory item", "move-delete-items"],
     ["move items to another category", "move-delete-items"],
+    ["which pc has the rtx 3060", "pc-stations"],
+    ["add a computer to the cad pc station", "pc-stations"],
+    ["where is the scouting laptop", "pc-stations"],
   ])("“%s” → %s", (q, slug) => {
     expect(first(q)).toBe(slug);
   });
@@ -58,5 +61,6 @@ describe("inventory tutorials: the ? button", () => {
     expect(topics.topic(`/robots/${R}/inventory`, "", "item")?.slug).toBe("item-window");
     expect(topics.topic("/inventory", "", "add-item")?.slug).toBe("add-item");
     expect(topics.topic("/inventory", "", "scan")?.slug).toBe("scan-item");
+    expect(topics.topic("/inventory/c/computers-devices", "", "pc-station")?.slug).toBe("pc-stations");
   });
 });
