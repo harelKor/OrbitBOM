@@ -15,10 +15,18 @@ import { demoId, DEMO_ROBOT_ID } from "./local";
 // A CSS / Playwright selector ("text=Move", "role=button[name='Save']", "[data-item] >> nth=0"),
 // or a Locator built from `t.page` (t.page.getByRole("button", { name: "Save" })).
 export type Target = string | Locator;
+// A spot on the screen in CSS px (the 3D view, an empty area), for gestures that aren't on an element.
+export type Point = { x: number; y: number };
 
 export type Viewport = "pc" | "phone";
 // pc: a 1280×800 window. phone: a 390×844 touch screen. The video is the same size.
 export type ClipMode = "edit" | "cad" | "build";
+// Who the signed-in account is for the clip (the recorder sets the local dev account's member row
+// before the clip and puts it back to admin after the run). admin: an admin (`mode` picks Edit |
+// CAD | Build); cad / build: a CAD / Build Team member (no mode switch in the top bar); mentor: a
+// CAD Team mentor (approves To check comments); none: an approved member with no team (read-only).
+// Its name shows as "Demo Admin", "Demo CAD", "Demo Build", "Demo Mentor" or "Demo Member".
+export type ClipAs = "admin" | "cad" | "build" | "mentor" | "none";
 
 export type Clip = {
   // "<slug>/<n>": the tutorial's slug and the step number, as the tutorial's `video` names it.
@@ -34,6 +42,8 @@ export type Clip = {
   start?: string;
   // The signed-in dev admin's mode for this clip (the Edit | CAD | Build pick). Default "edit".
   mode?: ClipMode;
+  // Who is signed in (see ClipAs). Default "admin".
+  as?: ClipAs;
   // Pages to load once before recording, so `npm run dev` has compiled them (each first visit of a
   // page compiles it for seconds). `start` is always warmed.
   warm?: string[];
@@ -65,13 +75,32 @@ export type Tape = {
   goto(path: string): Promise<void>;
   // Glide the cursor (finger on a phone) to the target and click (tap) it. With a caption, it
   // shows from now until the next caption.
-  click(target: Target, caption?: string): Promise<void>;
+  click(target: Target | Point, caption?: string): Promise<void>;
   // Glide to the target, click it, and type at a human pace (select-all first with `replace`).
   type(target: Target, text: string, caption?: string, opts?: { replace?: boolean }): Promise<void>;
   // A key or chord: "Enter", "Escape", "Control+K".
-  press(key: string): Promise<void>;
+  press(key: string, caption?: string): Promise<void>;
   // PC: glide the mouse over the target and rest there (tooltips, hover states).
-  hover(target: Target, caption?: string): Promise<void>;
+  hover(target: Target | Point, caption?: string): Promise<void>;
+  // Right-click (PC context menus, the 3D view's menu).
+  rightClick(target: Target | Point, caption?: string): Promise<void>;
+  // Double-click (PC) / double-tap (phone).
+  doubleClick(target: Target | Point, caption?: string): Promise<void>;
+  // Press, move to `to` (an element, a point, or an offset from the start) and release: sliders,
+  // Kanban cards, box select, turning the 3D view (button "right" turns it, "middle" moves it in
+  // Onshape's controls). On a phone it is one finger. `hold`: ms to stay still after pressing
+  // (long-press-then-drag). `ms`: how long the move takes.
+  drag(from: Target | Point, to: Target | Point | { dx: number; dy?: number }, opts?: { button?: "left" | "right" | "middle"; ms?: number; hold?: number; caption?: string }): Promise<void>;
+  // Turn the mouse wheel over the target (negative = up / zoom in on the 3D view).
+  wheel(target: Target | Point, deltaY: number, opts?: { stepMs?: number; caption?: string }): Promise<void>;
+  // Scroll the page (or a scrolling element) smoothly by deltaY px.
+  scrollBy(deltaY: number, target?: Target): Promise<void>;
+  // Touch and hold (phone) / hold the mouse button (PC).
+  longPress(target: Target | Point, opts?: { ms?: number; caption?: string }): Promise<void>;
+  // A quick one-finger swipe (phone) / mouse flick (PC) from the target by dx / dy.
+  swipe(target: Target | Point, by: { dx?: number; dy?: number }, opts?: { ms?: number; caption?: string }): Promise<void>;
+  // Two fingers moving apart (scale > 1) or together (< 1) around the target (phone).
+  pinch(target: Target | Point, scale: number, opts?: { ms?: number; caption?: string }): Promise<void>;
   // Pick an option of a <select> (glides to it first).
   select(target: Target, value: string, caption?: string): Promise<void>;
   // Scroll the target smoothly to the middle of the screen.
@@ -79,7 +108,7 @@ export type Tape = {
   // The caption strip: text until the next caption, or null to hide it.
   caption(text: string | null): Promise<void>;
   // Zoom the video in on an area (smoothly); stays until unzoom() or the clip ends.
-  zoom(target: Target, opts?: ZoomOptions): Promise<void>;
+  zoom(target: Target | Point, opts?: ZoomOptions): Promise<void>;
   unzoom(opts?: { ms?: number }): Promise<void>;
   // Hold the frame (let the viewer read).
   wait(ms: number): Promise<void>;

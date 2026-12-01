@@ -52,3 +52,4 @@ next-env.d.ts
 /scripts/tutorials/out
 /scripts/tutorials/clips
 /public/tutorials-demo
+/scripts/tutorials/_tmp

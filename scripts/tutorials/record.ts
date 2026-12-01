@@ -17,7 +17,8 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium, type Browser, type BrowserContext, type CDPSession, type Locator } from "playwright-core";
-import { DEMO_IDS, type Clip, type Tape, type Target, type Viewport, type ZoomOptions } from "./api";
+import { Pool } from "pg";
+import { DEMO_IDS, type Clip, type ClipAs, type Point, type Tape, type Target, type Viewport, type ZoomOptions } from "./api";
 import { encode, type CaptionEvent, type Cut, type Frame, type ZoomEvent } from "./encode";
 import { DEMO_ROBOT_ID, fail, localDatabaseUrl } from "./local";
 import { overlayScript } from "./overlay";
@@ -92,6 +93,7 @@ async function main() {
   const browser = await launch(args.headed);
   const contexts = new Map<Viewport, BrowserContext>();
   const manifest = readManifest();
+  const failed: string[] = [];
   try {
     for (const [i, { clip }] of jobs.entries()) {
       if (clip.reseed && i > 0) seed();
@@ -101,17 +103,48 @@ async function main() {
         contexts.set(clip.viewport, ctx);
       }
       const started = Date.now();
-      process.stdout.write(`● ${clip.id} (${clip.viewport}) … `);
-      const result = await recordClip(browser, ctx, args, clip);
-      manifest[clip.id] = result;
-      writeManifest(manifest);
-      console.log(`${result.duration.toFixed(1)} s, ${(result.size / 1024).toFixed(0)} KB (${((Date.now() - started) / 1000).toFixed(0)} s)`);
+      process.stdout.write(`● ${clip.id} (${clip.viewport}${clip.as && clip.as !== "admin" ? `, as ${clip.as}` : ""}) … `);
+      await signInAs(clip.as ?? "admin");
+      try {
+        const result = await recordClip(browser, ctx, args, clip);
+        manifest[clip.id] = result;
+        writeManifest(manifest);
+        console.log(`${result.duration.toFixed(1)} s, ${(result.size / 1024).toFixed(0)} KB (${((Date.now() - started) / 1000).toFixed(0)} s)`);
+      } catch (e) {
+        // A failed clip doesn't stop the run: the rest still record, and the list shows at the end.
+        console.log(`FAILED`);
+        console.error(`  ${(e as Error).message.split("\n").slice(0, 4).join("\n  ")}`);
+        failed.push(clip.id);
+      }
     }
   } finally {
     await browser.close();
+    await signInAs("admin");
+    await members.end();
+  }
+  if (failed.length) {
+    console.error(`\n✖ ${failed.length} clip(s) failed: ${failed.join(", ")}`);
+    process.exitCode = 1;
   }
   // The site shows a clip once it's in src/content/tutorials/videos.json.
   refreshVideos();
+}
+
+// The local dev account plays the clip's part: its member row is set to that role (see ClipAs).
+const members = new Pool({ connectionString: localDatabaseUrl(), max: 1 });
+const ROLES: Record<ClipAs, { isAdmin: boolean; team: "cad" | "build" | null; isMentor: boolean; name: string }> = {
+  admin: { isAdmin: true, team: null, isMentor: false, name: "Demo Admin" },
+  cad: { isAdmin: false, team: "cad", isMentor: false, name: "Demo CAD" },
+  build: { isAdmin: false, team: "build", isMentor: false, name: "Demo Build" },
+  mentor: { isAdmin: false, team: "cad", isMentor: true, name: "Demo Mentor" },
+  none: { isAdmin: false, team: null, isMentor: false, name: "Demo Member" },
+};
+async function signInAs(as: ClipAs) {
+  const email = process.env.DEV_LOGIN_EMAIL;
+  if (!email) fail("DEV_LOGIN_EMAIL isn't set (.env.local).");
+  const r = ROLES[as];
+  if (!r) fail(`as: "${as}" isn't one of ${Object.keys(ROLES).join(", ")}.`);
+  await members.query("UPDATE members SET is_admin = $1, team = $2, is_mentor = $3, name = $4 WHERE lower(email) = lower($5)", [r.isAdmin, r.team, r.isMentor, r.name, email]);
 }
 
 function seed() {
@@ -217,6 +250,7 @@ async function recordClip(browser: Browser, ctx: BrowserContext, args: Args, cli
   await cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, everyNthFrame: 1 });
   await sleep(400);
 
+  const isPoint = (target: Target | Point): target is Point => typeof target === "object" && target !== null && "x" in target && typeof (target as Point).x === "number";
   const locate = (target: Target): Locator => (typeof target === "string" ? page.locator(target).first() : target);
   const offCamera = async <T>(fn: () => Promise<T>): Promise<T> => {
     const from = now();
@@ -255,7 +289,11 @@ async function recordClip(browser: Browser, ctx: BrowserContext, args: Args, cli
     while (Date.now() < deadline && !(frames.length && frames[frames.length - 1].at > from)) await sleep(25);
     if (now() - from > 0.3) cuts.push({ from: from + 0.15, to: now() });
   };
-  const pointOf = async (target: Target) => {
+  const pointOf = async (target: Target | Point) => {
+    if (isPoint(target)) {
+      await synced();
+      return { x: target.x, y: target.y, box: { x: target.x - 20, y: target.y - 20, width: 40, height: 40 } };
+    }
     const loc = await onScreen(target);
     await loc.scrollIntoViewIfNeeded();
     // Wait out windows fading or sliding in (finite CSS animations / transitions, at most 1.5 s)…
@@ -301,6 +339,21 @@ async function recordClip(browser: Browser, ctx: BrowserContext, args: Args, cli
     pos.x = x;
     pos.y = y;
   };
+  // Fingers moving from → to together over `ms` (after holding still `hold` ms), through CDP so the
+  // page gets real touch events (the finger dot follows them).
+  const touchPath = async (fingers: [{ x: number; y: number }, { x: number; y: number }][], ms: number, hold: number) => {
+    const at = (k: number) => fingers.map(([a, b], id) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, id, radiusX: 6, radiusY: 6, force: 1 }));
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+    if (hold) await sleep(hold);
+    const t0 = Date.now();
+    for (;;) {
+      const k = Math.min(1, (Date.now() - t0) / Math.max(ms, 1));
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(ease(k)) });
+      if (k >= 1) break;
+      await sleep(16);
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
   const restore = async () => {
     // A full page load drops the overlay; put the cursor back where it was.
     if (vp.touch) await page.evaluate(`window.__tut && (window.__tut.place(${pos.x}, ${pos.y}), window.__tut.show(false))`).catch(() => {});
@@ -344,10 +397,127 @@ async function recordClip(browser: Browser, ctx: BrowserContext, args: Args, cli
       }
       await sleep(300);
     },
-    async press(key) {
+    async press(key, caption) {
+      if (caption !== undefined) await tape.caption(caption);
+      await synced();
       await page.keyboard.press(key);
-      await sleep(300);
+      await sleep(350);
     },
+    async rightClick(target, caption) {
+      if (caption !== undefined) await tape.caption(caption);
+      const p = await pointOf(target);
+      await glide(p.x, p.y);
+      await sleep(140);
+      await page.mouse.click(p.x, p.y, { button: "right", delay: 70 });
+      await sleep(400);
+    },
+    async doubleClick(target, caption) {
+      if (caption !== undefined) await tape.caption(caption);
+      const p = await pointOf(target);
+      await glide(p.x, p.y);
+      await sleep(140);
+      if (vp.touch) {
+        await page.touchscreen.tap(p.x, p.y);
+        await sleep(90);
+        await page.touchscreen.tap(p.x, p.y);
+      } else await page.mouse.dblclick(p.x, p.y, { delay: 60 });
+      await sleep(400);
+    },
+    async drag(from, to, opts) {
+      if (opts?.caption !== undefined) await tape.caption(opts.caption);
+      const a = await pointOf(from);
+      const b = typeof to === "object" && to !== null && "dx" in to ? { x: a.x + (to.dx ?? 0), y: a.y + (to.dy ?? 0) } : await pointOf(to as Target | Point);
+      await glide(a.x, a.y);
+      await sleep(150);
+      const ms = opts?.ms ?? Math.min(1600, Math.max(500, Math.hypot(b.x - a.x, b.y - a.y) * 2.2));
+      if (vp.touch) {
+        await touchPath([[a, b]], ms, opts?.hold ?? 0);
+      } else {
+        const button = opts?.button ?? "left";
+        await page.mouse.down({ button });
+        await sleep(opts?.hold ?? 120);
+        const t0 = Date.now();
+        for (;;) {
+          const k = Math.min(1, (Date.now() - t0) / ms);
+          const e = ease(k);
+          await page.mouse.move(a.x + (b.x - a.x) * e, a.y + (b.y - a.y) * e);
+          if (k >= 1) break;
+          await sleep(14);
+        }
+        await sleep(120);
+        await page.mouse.up({ button });
+      }
+      pos.x = b.x;
+      pos.y = b.y;
+      await sleep(350);
+    },
+    async wheel(target, deltaY, opts) {
+      if (opts?.caption !== undefined) await tape.caption(opts.caption);
+      const p = await pointOf(target);
+      await glide(p.x, p.y);
+      const steps = Math.max(1, Math.round(Math.abs(deltaY) / 60));
+      for (let i = 0; i < steps; i++) {
+        await page.mouse.wheel(0, Math.sign(deltaY) * 60);
+        await sleep(opts?.stepMs ?? 45);
+      }
+      await sleep(400);
+    },
+    async scrollBy(deltaY, target) {
+      if (target) await locate(target).evaluate((el, dy) => el.scrollBy({ top: dy, behavior: "smooth" }), deltaY);
+      else await page.evaluate((dy) => window.scrollBy({ top: dy, behavior: "smooth" }), deltaY);
+      await sleep(Math.min(1500, 450 + Math.abs(deltaY) * 0.8));
+    },
+    async longPress(target, opts) {
+      if (opts?.caption !== undefined) await tape.caption(opts.caption);
+      const p = await pointOf(target);
+      await glide(p.x, p.y);
+      await sleep(120);
+      const ms = opts?.ms ?? 800;
+      if (vp.touch) await touchPath([[p, p]], 30, ms);
+      else {
+        await page.mouse.down();
+        await sleep(ms);
+        await page.mouse.up();
+      }
+      await sleep(350);
+    },
+    async swipe(target, by, opts) {
+      if (opts?.caption !== undefined) await tape.caption(opts.caption);
+      const a = await pointOf(target);
+      const b = { x: a.x + (by.dx ?? 0), y: a.y + (by.dy ?? 0) };
+      await glide(a.x, a.y);
+      await sleep(120);
+      const ms = opts?.ms ?? 450;
+      if (vp.touch) await touchPath([[a, b]], ms, 0);
+      else {
+        await page.mouse.down();
+        for (let i = 1; i <= 20; i++) {
+          await page.mouse.move(a.x + ((b.x - a.x) * i) / 20, a.y + ((b.y - a.y) * i) / 20);
+          await sleep(ms / 20);
+        }
+        await page.mouse.up();
+      }
+      pos.x = b.x;
+      pos.y = b.y;
+      await sleep(400);
+    },
+    async pinch(target, scale, opts) {
+      if (opts?.caption !== undefined) await tape.caption(opts.caption);
+      const c = await pointOf(target);
+      await glide(c.x, c.y);
+      const r0 = 40;
+      const r1 = r0 * scale;
+      await touchPath(
+        [
+          [{ x: c.x - r0, y: c.y }, { x: c.x - r1, y: c.y }],
+          [{ x: c.x + r0, y: c.y }, { x: c.x + r1, y: c.y }],
+        ],
+        opts?.ms ?? 700,
+        0,
+      );
+      await sleep(400);
+    },
+
     async hover(target, caption) {
       if (caption !== undefined) await tape.caption(caption);
       const p = await pointOf(target);

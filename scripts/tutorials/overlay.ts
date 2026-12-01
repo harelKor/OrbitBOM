@@ -90,7 +90,14 @@ export function overlayScript(kind: OverlayKind) {
   } else {
     addEventListener("touchstart", (e) => {
       const t = e.touches[0];
-      if (t) ripple(t.clientX, t.clientY);
+      if (!t) return;
+      show(true);
+      place(t.clientX, t.clientY);
+      ripple(t.clientX, t.clientY);
+    }, true);
+    addEventListener("touchmove", (e) => {
+      const t = e.touches[0];
+      if (t) place(t.clientX, t.clientY);
     }, true);
   }
   // An invisible change, so the recorder can wait for a frame drawn after it (the screen caught up).
