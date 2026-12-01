@@ -4,6 +4,7 @@ import { CALL_COSTS, costHint } from "@/config/callCosts";
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { useCan } from "@/components/shell/ModeContext";
+import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import type { Offer } from "@/lib/inventory/productGroups";
 import type { Recognized } from "@/lib/recognize/answer";
 import { shelfMatches } from "@/lib/recognize/shelf";
@@ -102,6 +103,7 @@ function Scanner({
   onClose: () => void;
 }) {
   const { openItem } = useInventoryPopup();
+  useHelpTopic("scan");
   const video = useRef<HTMLVideoElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const chip = useRef<HTMLDivElement>(null);
