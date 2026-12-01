@@ -46,9 +46,9 @@ A sketch that was deleted in Onshape stays in the list so you can untick it.`,
     },
     {
       title: "Save Geometry",
-      body: `Press **Save Geometry** (*Saving…*). The Basepart's 3D is rebuilt with the new sketches; press **← Back** to return to the panel's home.`,
+      body: `Press **Save Geometry** (*Saving…*). The panel goes back to its home and the Basepart's 3D is rebuilt with the new sketches.`,
       video: "geometry-sketches/3",
-      shot: "onshape: Tutorial Demo document only. On the Geometry page with sketches ticked, press Save Geometry and wait for it to finish; press ← Back. On the live team document, end with the pointer on Save Geometry instead.",
+      shot: "onshape: Tutorial Demo document only. On the Geometry page with sketches ticked, press Save Geometry and wait until the panel is back on its home. On the live team document, end with the pointer on Save Geometry instead.",
     },
     {
       title: "Show or hide them in 3D",

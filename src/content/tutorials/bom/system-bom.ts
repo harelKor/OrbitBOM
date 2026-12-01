@@ -97,11 +97,11 @@ On a phone the cards are one row you swipe sideways.`,
 - **Cards**: a big picture per part. Best on a phone.
 - **List**: one compact row per part.
 - **Table** (CAD Team and admins): a spreadsheet with Type, Qty, Material, Process 1, Then, Status, Files, Notes and who edited it last.
-- **Kanban** (CAD Team and admins): one column per status; drag a card to another column to change its status.
+- **Kanban** (CAD Team and admins): one column per status; drag a card to another column to change its status (the CAD Team can only drag to Released).
 
 Your browser remembers Cards or List.`,
       video: "system-bom/5",
-      shot: "PC as CAD. System page: open the view menu at the bar's right end, pick List, then Table (scroll it sideways), then Kanban and drag one card from Released to In Process 1; back to Cards.",
+      shot: "PC as CAD. System page: open the view menu at the bar's right end, pick List, then Table (scroll it sideways), then Kanban and drag one Not Started card to Released; back to Cards.",
     },
     {
       title: "Read and use a part card",
@@ -111,7 +111,7 @@ Your browser remembers Cards or List.`,
 - Released parts show **− n/N +**: how many are done at the machine they're at.
 - Tap anywhere else on the card to open the [part window](/tutorials/bom/part-window).
 
-The **3D View** above the list shows only this system; double-click a part there, or right-click it and pick **Open part**, to open its window.`,
+The **3D View** above the list shows only this system; right-click a part there (long-press on a phone) and pick **Open part** to open its window.`,
       video: "system-bom/6",
       shot: "PC. System page in Cards: point at the type tag, status pill, material and machine pills of one card, then click the card's picture so the part window opens; close it; right-click a part in the 3D View and pick Open part.",
     },

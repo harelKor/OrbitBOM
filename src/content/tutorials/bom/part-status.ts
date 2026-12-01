@@ -74,7 +74,7 @@ The status follows: the first piece moves the part to *In Process*; when every p
 - **Yes**: the part goes to **Ready for QA**.
 - **No**: the count is kept, but the part stays at its machine (to finish something first). The card then shows **Move to QA** so you can send it later.
 
-A part with more processes shows **QA before P2** when the next process has to wait for a QA check.`,
+On Shop Fab, a part with more processes shows **QA before P2** when the next process has to wait for a QA check.`,
       video: "part-status/4",
       shot: "Phone as Build. A card at 3/4: tap + (4/4), the Move to QA? question shows, tap No; the card shows Move to QA; tap it; the part turns Ready for QA.",
       phone: true,
@@ -98,7 +98,7 @@ On a bought part, the same choice puts it back on the Order list.`,
   ],
   tips: [
     "Parts made on a team 3D printer or at a partner factory use their own statuses (Sliced, Printing, In Factory…). See [3D Printing](/tutorials/fab/print-parts) and [Factory Fab](/tutorials/fab/factory-fab).",
-    "Many parts at once? An admin or CAD member can set one status on all of them with [Bulk edit](/tutorials/bom/bulk-edit).",
+    "Many parts at once? An admin can set one status on all of them with [Bulk edit](/tutorials/bom/bulk-edit); the CAD Team can bulk-release.",
     "Wrong tap? Press **Undo** in the top bar (`Ctrl Z`).",
   ],
   troubleshoot: [
@@ -120,11 +120,11 @@ On a bought part, the same choice puts it back on the Order list.`,
     },
     {
       problem: "“Ask an admin to put you on a team (Build or CAD) to make changes.”",
-      fix: "You're read-only until you're on a team. Pick your team on **Profile**, or ask an admin on **Members**.",
+      fix: "You're read-only until you're on a team. Ask an admin to put you on one in **Members**.",
     },
     {
-      problem: "The + is gone from a card",
-      fix: "Its next process waits for a QA check (the card says **QA before P…**). Once CAD approves the QA, counting goes on.",
+      problem: "The − / + is gone from a card",
+      fix: "Its next process waits for a QA check (on Shop Fab the card says **QA before P…**). Once CAD approves the QA, counting goes on.",
     },
   ],
   related: ["count-parts-made", "statuses-explained", "part-window", "bulk-edit", "shop-fab-batches", "robot-dashboard"],

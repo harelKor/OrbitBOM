@@ -62,7 +62,7 @@ When all pieces are done there, the part moves on by itself: its status becomes 
     },
     {
       title: "With QA after: wait for the CAD Team",
-      body: `If **QA after** is ticked, the last piece at Process 1 asks **Move to QA?**; **Yes** sends the part to **Ready for QA** instead, and the card shows a yellow **QA before P2** tag with no **+**. The CAD Team checks it from the dashboard's **Ready for QA** box.
+      body: `If **QA after** is ticked, the last piece at Process 1 asks **Move to QA?**; **Yes** sends the part to **Ready for QA** instead, and the card shows a yellow **QA before P2** tag and its **+** greys out. The CAD Team checks it from the dashboard's **Ready for QA** box.
 
 Once they approve it, the part comes back under **Released**, out of its old batch, ready to be batched for the next machine with [＋ Fab](/tutorials/fab/shop-fab-batches).`,
       video: "multi-process-parts/4",

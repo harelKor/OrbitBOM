@@ -40,7 +40,7 @@ export default tutorial({
     "delete part",
   ],
   help: ["window:part"],
-  intro: `Every part has a window with everything about it. Open it by tapping a part card anywhere except its pills and buttons (in the List view, the row; in the Table, the part's name). In a 3D view, double-click the part or right-click it and pick **Open part**.
+  intro: `Every part has a window with everything about it. Open it by tapping a part card anywhere except its pills and buttons (in the List view, the row; in the Table, the part's name). In a 3D view, right-click the part (long-press on a phone) and pick **Open part**.
 
 What you can change depends on your team: anyone on a team sets the status, quantity, material, machines and note; the CAD Team also sets the type and makes drawings; admins can rename parts.`,
   steps: [
@@ -94,7 +94,7 @@ Once linked, the part shows on that item's page under *Used in*, and the shelf's
 - **View drawing** when the part has one, and for the CAD Team **Make drawing** (or **Open drawing**), **Find drawing** and **Add drawing file**.
 - The **map** button, when the system has a drawer for parts in this status, flies the shop map to it.
 
-On a phone the drawing buttons and Suggest are in the **⋮** menu.`,
+On a phone the drawing buttons, Suggest and the map button are in the **⋮** menu.`,
       video: "part-window/5",
       shot: "PC as CAD. Part window title bar: hover the arrow, click Versions (the Part versions window shows before / after), close; point at the Fab tag and Update fab version; hover Onshape and View drawing.",
     },

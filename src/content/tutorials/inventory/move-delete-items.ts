@@ -52,7 +52,7 @@ Tap more items to add them. To grab many at once, hold and then drag across them
       body: `Press **Move**. Two menus appear in the bar:
 
 - **Category: keep** → pick a new category, or leave it.
-- **Keep location** → pick a new place on the shop map, or **No location**.
+- **Location: keep** → pick a new place on the shop map, or **No location**.
 
 Press **✓ Confirm move**. A note says *Moved N items.*`,
       video: "move-delete-items/2",
@@ -85,7 +85,7 @@ To delete one item from its window: tap the pencil, then **Delete** at the botto
   troubleshoot: [
     {
       problem: "Holding a card opens it instead of selecting it",
-      fix: "Hold a little longer without moving your finger. Read-only members can't select: pick your team on **Profile** first.",
+      fix: "Hold a little longer without moving your finger. Read-only members can't select: ask an admin to put you on a team in **Members** first.",
     },
     {
       problem: "**Edit** is grey",

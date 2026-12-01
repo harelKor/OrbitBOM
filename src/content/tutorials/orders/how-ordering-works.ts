@@ -40,7 +40,7 @@ export default tutorial({
     {
       title: "The Orders page: three boxes",
       body: `- **Released**: bought parts whose design is released, waiting for someone to decide to order them.
-- **Order List**: what's being bought now, and how many are already in stock this week.
+- **Order List**: what's being bought now, and how many bought parts are in stock.
 - **Order History**: every order that went on its way or arrived, by vendor.
 
 Each box glows when it has parts you haven't seen yet. The left panel's **Orders** arrow opens the same three lists.`,
@@ -63,7 +63,7 @@ When a part reaches In Stock from the Order List, the CAD Team gets it in **Read
     },
     {
       title: "Who does what",
-      body: `- The **CAD Team** marks parts COTS and releases them in the BOM. On the order pages it only looks; from a part's status menu it can put a bought part back on the Order List, with a reason (wrong size, broke).
+      body: `- The **CAD Team** marks parts COTS and releases them in the BOM. On the order pages it can merge lines, make carts and type amounts, but can't send parts to the Order List or move their statuses; from a part's status menu it can put a bought part back on the Order List, with a reason (wrong size, broke).
 - The **Build Team** (and admins) send parts to the Order List, make carts, order, and move statuses up to In Stock.
 - Admins can also add a COTS part straight on **Released** with its search box.
 

@@ -69,7 +69,7 @@ It's the quickest way to pick *everything on the left side plate*.`,
 - **Material**: searchable, the same list as a part's material.
 - **Process 1**: a machine, **COTS (bought)**, or **— None —**.
 - **+ Add process**: adds a machine after each part's last process (tick **QA before it** if needed), or **— Remove the added processes —**.
-- **Status**
+- **Status** (the CAD Team can set Released)
 
 Pick the value and press **Apply**. The cards change at once.`,
       video: "bulk-edit/4",

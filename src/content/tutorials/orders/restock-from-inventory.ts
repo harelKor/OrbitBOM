@@ -35,7 +35,7 @@ export default tutorial({
       title: "Send the item to Orders from Inventory",
       body: `On Inventory, a short item's card has a **cart** button on its picture (*Send 12 to Released*, say). Tap it: a card for what's missing goes to **Orders → Released**, under **General**, and you see *Sent to orders*.
 
-Once it's on its way, the same button turns orange; tapping it opens that order on the Orders pages.`,
+Once it's on order, the same button turns orange; tapping it opens that order on the Orders pages.`,
       video: "restock-from-inventory/1",
       shot: "Phone. Inventory → Short for the season: tap the cart button on a short item's picture; the Sent to orders toast shows; tap it again (now orange) and it opens Orders → Released at that card.",
       phone: true,

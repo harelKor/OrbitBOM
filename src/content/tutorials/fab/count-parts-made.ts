@@ -80,7 +80,7 @@ There, **−** / **+** count the pieces finished (**2/8**). When all are done th
       title: "Fix a status by hand when you must",
       body: `Inside an open batch, tap a part's status to pick another: **Released**, **In Process**, **Post Processing** or **Ready for QA**. Use it to fix a mistake or send one part back while its batch moves on.
 
-Moving a part back to an earlier section starts its process over: the app asks **Clear the pieces counted?** first.`,
+Dragging a part back to an earlier section starts its process over, so the app asks **Clear the pieces counted?** first. Picking an earlier status from the menu resets the count too, without asking.`,
       video: "count-parts-made/5",
       shot: "PC. Open a batch, tap one part's status pill, pick Post Processing; then drag another finished part back to In process and show the Clear the pieces counted? question, press Cancel.",
     },
@@ -88,12 +88,12 @@ Moving a part back to an earlier section starts its process over: the app asks *
   tips: [
     "The count on a part inside a batch is that part's own. The batch's status changes every part at once; the counters don't.",
     "A part set to a done status from the menu counts as fully made, so + does nothing and − takes one back.",
-    "Need the part re-made? The CAD Team sends it to **Reproduction**; it shows under **Released** again for a new batch.",
+    "Need the part re-made? The CAD Team sends it to **Reproduction**. Its batch moves back to **Ready to Fab**; to batch it on its own, press **Remove from batch** and it shows under **Released**.",
   ],
   troubleshoot: [
     {
       problem: "There's no + on the card",
-      fix: "Either you're read-only (pick your team on **Profile**), the part isn't at a machine yet (give it one in its part window), or its next process waits for QA: the card shows a yellow **QA before P2** tag until the CAD Team approves it. See [Parts with more than one process](/tutorials/fab/multi-process-parts).",
+      fix: "Either you're read-only (ask an admin to put you on a team in **Members**), the part isn't at a machine yet (give it one in its part window), or its next process waits for QA: the card shows a yellow **QA before P2** tag until the CAD Team approves it. See [Parts with more than one process](/tutorials/fab/multi-process-parts).",
     },
     {
       problem: "I tapped No to Move to QA? by mistake",

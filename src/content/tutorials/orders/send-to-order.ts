@@ -44,7 +44,7 @@ On a card linked to a shelf item, a count like **7/20** is what the shelf has ag
     },
     {
       title: "The shelf already has it? Mark it In Stock",
-      body: `When the shelf has enough for a part, its card shows a green **✓ In Stock?**. Tap it: the part is marked In Stock with no order (and no QA, since it was already there). **✕** beside it hides the question for now.`,
+      body: `When the shelf has enough for a part, its card shows a green **✓ In Stock?**. Tap it: the part is marked In Stock with no order (and no QA, since it was already there). **✕** beside it hides the question on this device. (On a phone the pill reads **✓ Stock?**.)`,
       video: "send-to-order/2",
       shot: "PC. Released: a card with the green ✓ In Stock? pill; click it; the card leaves Released.",
     },
@@ -79,7 +79,7 @@ Parts linked to different inventory items can't be merged: their shelves count a
   troubleshoot: [
     {
       problem: "I don't see Send to order",
-      fix: "Sending to order is for the Build Team and admins. CAD Team members and read-only members only see the lists.",
+      fix: "Sending to order is for the Build Team and admins. The CAD Team can merge lines, make carts and type amounts; read-only members only see the lists.",
     },
     {
       problem: "“These parts are linked to different inventory items, so they can't be one order”",

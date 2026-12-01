@@ -28,7 +28,7 @@ export default tutorial({
     "layout",
   ],
   open: { href: "/robots/{robot}/cad-review", label: "Open the CAD page" },
-  help: ["/robots/*/cad-review?system", "/robots/*/cad-review", "/robots/*/cad-review/robot", "/robots/*/systems/*/cad-review"],
+  help: ["/robots/*/cad-review?system", "/robots/*/cad-review", "/robots/*/cad-review/robot", "/robots/*/systems/*/cad-review", "/reviews"],
   intro: `**CAD** in the left panel opens the robot's CAD page. Everyone can look and comment; the CAD Team also updates versions and runs the Design check here. Nothing on this page calls Onshape just by looking: the 3D comes from OrbitParts' own copy.`,
   steps: [
     {
@@ -45,9 +45,9 @@ Drag the left panel's edge to make it wider; double-click the edge to reset it.`
     },
     {
       title: "Isolate one system",
-      body: `Each system's fold has an **Isolate** button (*Show only Intake*). The 3D then shows only that system's parts, the comments only its comments, and the left panel its **Update system** and **Versions** tree.
+      body: `Each system's fold has an **Isolate** button (*Show only Intake*). The 3D then shows only that system's parts, the comments only its comments, and the left panel its **Update System** button (CAD Team) and **Versions** tree.
 
-Press **← Robot · whole robot** at the top (or \`Esc\`) to go back. The address keeps the system (\`?system=…\`), so you can send a teammate a link straight to it.`,
+Press **← Robot · whole robot** at the top to go back. The address keeps the system (\`?system=…\`), so you can send a teammate a link straight to it.`,
       video: "cad-page/2",
       shot: "PC. Demo robot CAD page: press Isolate on the Intake fold; only Intake shows in 3D and its Versions tree appears; press ← Demo Bot · whole robot to go back.",
     },

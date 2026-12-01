@@ -104,8 +104,8 @@ Use this after a stock check instead of tapping + many times.`,
       fix: "The count is already 0, or the item has no whole piece left to take. Type the real count if the shelf actually has some.",
     },
     {
-      problem: "“Type a count of 0 or more.”",
-      fix: "The typed count must be a number, 0 or more. For sheets, write fractions like *1 3/4*.",
+      problem: "The count went back to the old number after I typed one",
+      fix: "It only takes a number, 0 or more. For sheets, write fractions like *1 3/4*. Anything else is dropped: tap the count and type it again.",
     },
     {
       problem: "There are no − / + buttons",

@@ -58,7 +58,7 @@ Tap a system's name to open all of its steps.`,
       title: "Read the steps as slides",
       body: `An opened system or sub-assembly shows its steps one under another. Each slide has a picture of the step, a title, **what to do**, and the list of **Parts in this step**. A **⚠ Critical step** needs extra care.
 
-Tap the picture (**Tap to show in 3D**) to turn the step in 3D; tap a part there to open its part window. **Brings in** lists earlier steps that join this one, each in its own colour.`,
+Tap the picture (**Tap for 3D**) to turn the step in 3D (the step in the middle of the screen turns live by itself); tap a part there to open its part window. **Brings in** lists earlier steps that join this one, each in its own colour.`,
       video: "assembly-guide/3",
       shot: "Phone. An opened sub-assembly: scroll through two slides, tap a slide's picture so it turns into live 3D, rotate it, tap a part so its window opens; close.",
       phone: true,

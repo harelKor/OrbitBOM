@@ -56,10 +56,10 @@ The first time, press **Sign in**. A small window opens: sign in with your team 
       body: `An assembly that isn't linked yet shows **Sync it as a system's Final**:
 
 1. Pick the **Robot**.
-2. Type the **System name** (for example *Intake*). If the robot has a system that so far has only its Basepart, a **System** list shows up too: pick that system, or **New system…** to start a new one.
+2. If the robot has a system that so far has only its Basepart, a **System** list shows: pick that system, or **New system…**. For a new system, type the **System name** (for example *Intake*).
 3. Press **Sync as system Final**. It says *Linking and syncing…* while it works.
 
-OrbitParts reads the assembly's BOM right away and the panel switches to the system's home: **Update system**, **Comment**, **View BOM**, **View CAD** and **Insert**. The 3D views and part pictures follow by themselves within a minute or two.
+OrbitParts reads the assembly's BOM right away and the panel switches to the system's home: **Update system**, **Comment**, **View BOM**, **View CAD** and **Insert**. The 3D views follow by themselves within a minute or two; part pictures appear once a CAD member next opens a 3D view.
 
 > Admins see **Is this the whole robot's Final?** first: that links the assembly with every system in it to the robot itself. For one system, use the form below it.`,
       video: "sync-system/3",
@@ -69,7 +69,7 @@ OrbitParts reads the assembly's BOM right away and the panel switches to the sys
       title: "After a CAD change: Update system → Update BOM",
       body: `When the design changes, press **Update system** in the panel, then **Update BOM**. OrbitParts compares the assembly with the BOM's last version.
 
-- Nothing changed: you see *BOM is up to date with Onshape*.
+- Nothing changed: an **Up to date** window opens, and the tile says *BOM is up to date with Onshape*.
 - Something changed: the **Commit window** opens with every change.`,
       video: "sync-system/4",
       shot: "onshape: on a linked system's panel home, press Update system; the window with Update BOM and Update CAD opens; hover Update BOM until its cost popup shows; end there (pressing it is only for the Tutorial Demo document).",

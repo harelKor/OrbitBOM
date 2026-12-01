@@ -69,7 +69,7 @@ Next to it:
 - **Ready for QA**: parts the shop finished and the CAD Team should check. CAD members check them off there.
 - **Post Process**: parts that still need deburring, tapping and so on. Anyone on a team counts them off.
 
-On a phone the Status box is folded under the Inventory box; tap **Status** to open it. On a PC its arrow folds it to give the 3D view more room.`,
+On a phone the Status box is folded under the Inventory box; tap **Status** to open it. On a PC with room for it, the Status box starts folded as a narrow **Status** tab beside the 3D view: tap it to open it, and its arrow folds it again. With both side panels open it's left out; close one to see it.`,
       video: "robot-dashboard/3",
       shot: "PC. Dashboard: point at the completion ring and the status list, hover one By process bar, then click the Ready for QA box so its window opens; close it.",
     },

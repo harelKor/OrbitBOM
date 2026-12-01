@@ -71,7 +71,7 @@ A red **Outdated** tag means the part missed an update (its change wasn't commit
     },
     {
       title: "One part's history and its fab version",
-      body: `In a part window, **Versions** shows only the versions that changed that part, each with before and after. A **Fab: V…** tag beside the name says which version Shop Fab makes it from: releasing a part locks its version, so later CAD changes don't surprise the shop (the card then shows a red **Changed** tag). A CAD member presses **Update fab version** to give Shop Fab the latest one; the part keeps its status.`,
+      body: `In a part window, **Versions** shows only the versions that changed that part, each with before and after. A **Fab: V…** tag beside the name says which version Shop Fab makes it from: releasing a part locks its version, so later CAD changes don't surprise the shop (its Shop Fab card then shows a red **Changed** tag, and the **Fab** tag in the part window turns red). A CAD member presses **Update fab version** to give Shop Fab the latest one; the part keeps its status.`,
       video: "bom-versions/5",
       shot: "PC as CAD. Open a released part with a Changed tag: point at Fab: V2 by the name, click Versions (Part versions window), close, click Update fab version; the tag updates.",
     },

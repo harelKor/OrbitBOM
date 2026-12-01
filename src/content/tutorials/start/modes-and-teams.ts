@@ -37,7 +37,6 @@ export default tutorial({
     "switch mode",
   ],
   open: { href: "/profile", label: "See your team on Profile" },
-  help: ["/pending"],
   intro: `Everyone on the team can look at everything. What you can **change** depends on your **team**, which an admin sets. Admins have one more switch, the **mode**, to see the app the way each team sees it.`,
   steps: [
     {
@@ -67,7 +66,7 @@ Check your team on **Profile** (bottom of the left panel): it shows **Build Team
 - make batches on **Shop Fab**, work **3D Printing** and **Factory Fab** parts;
 - add and edit inventory items, move stock, order parts, tick assembly steps.
 
-Only the CAD Team releases new parts and syncs from Onshape.`,
+Only the CAD Team syncs from Onshape and sends parts to Reproduction or Secondary Production.`,
       video: "modes-and-teams/3",
       shot: "PC. As a Build Team member on Shop Fab: open a part's status menu to show the four Build statuses (Released, In Process 1, Post Processing, Ready for QA), close it.",
     },
@@ -81,7 +80,7 @@ Only the CAD Team releases new parts and syncs from Onshape.`,
 - change a part's type (COTS, In-House), bulk edit, merge and add parts;
 - make drawings, write assembly steps and run the Design check.
 
-You can also do everything the Build Team does with inventory and orders, and work 3D printed parts.`,
+You can also count parts made, set materials, machines, quantities and notes, make batches, and do everything the Build Team does with inventory and orders. Your status menu is the one difference: Release, Reproduction and Secondary Production (and every print status on 3D printed parts).`,
       video: "modes-and-teams/4",
       shot: "PC. As a CAD Team member on a system page: open a part's status menu (Release, Reproduction, Secondary Production show), close it; point at Update System and Bulk edit at the top.",
     },
