@@ -319,6 +319,31 @@ const PARTS: PartDef[] = [
   { sys: "climber", pn: "1690-26-401-02", name: "Arm Gusset", qty: 2, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "dana" },
   // Inventory sent this to Released to refill the shelf (no robot).
   { sys: null, name: "M5x12 SHCS", qty: 200, cots: true, item: "shcs", status: "Released", expect: "Released", restock: true },
+  // To Fab tutorials (record/shop-fab-batches … factory-fab): Drivetrain plates released for the
+  // laser, to pick with ＋ Fab and box select; batches to count in (Skid Plate at 3/4, a bracket batch
+  // with a part in Post Processing, a Laser → CNC batch with one part waiting for QA before P2); a
+  // lathe part to make COTS → LATHE; Bambu prints to pack; Beth El and Zivudim plates.
+  { sys: "drivetrain", pn: "1690-26-102-01", name: "Battery Plate", qty: 1, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-102-02", name: "Electronics Plate", qty: 1, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-102-03", name: "Bumper Bracket", qty: 4, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-102-04", name: "Radio Mount", qty: 2, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-102-05", name: "Camera Plate", qty: 2, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-102-06", name: "Corner Gusset", qty: 8, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-103-01", name: "Skid Plate", qty: 4, item: "al5", p1: "laser", status: "In Process 1", done: [3], expect: "Cutting", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-103-02", name: "Motor Plate", qty: 4, item: "al3", p1: "laser", status: "In Process 1", done: [2], expect: "Cutting", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-103-03", name: "Sensor Bracket", qty: 2, item: "al3", p1: "laser", status: "Ready for QA", expect: "Ready for QA", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-104-01", name: "Gearbox Plate", qty: 4, item: "al5", p1: "laser", added: [{ machine: "cnc" }], status: "In Process 1", done: [3], expect: "Cutting", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-104-02", name: "Gearbox Cover", qty: 4, item: "al5", p1: "laser", added: [{ machine: "cnc", qa: true }], done: [4, 0], expect: "Ready for QA", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-121-01", name: "Wheel Axle", qty: 4, item: "hexshaft", p1: "lathe", status: "Released", expect: "Released", designer: "yael" },
+  { sys: "shooter", pn: "1690-26-341-01", name: "Note Guide", qty: 2, item: "pla", p1: "3d-bambu", status: "Released", expect: "Released", designer: "itai" },
+  { sys: "shooter", pn: "1690-26-341-02", name: "Sensor Mount", qty: 2, item: "pla", p1: "3d-bambu", status: "Released", expect: "Released", designer: "itai" },
+  { sys: "shooter", pn: "1690-26-341-03", name: "Cable Clip", qty: 8, item: "pla", p1: "3d-bambu", status: "Released", expect: "Released", designer: "itai" },
+  { sys: "shooter", pn: "1690-26-341-04", name: "Bumper Corner", qty: 4, item: "pla", p1: "3d-bambu", status: "Released", expect: "Released", designer: "itai" },
+  { sys: "shooter", pn: "1690-26-342-01", name: "Camera Hood", qty: 1, item: "pla", p1: "3d-bambu", status: "Released", expect: "Released", designer: "itai" },
+  { sys: "shooter", pn: "1690-26-342-02", name: "LED Holder", qty: 2, item: "pla", p1: "3d-bambu", status: "Released", expect: "Released", designer: "itai" },
+  { sys: "shooter", pn: "1690-26-332-01", name: "Hood Side Plate", qty: 2, item: "al5", p1: "beth-el", status: "Released", expect: "Released", designer: "itai" },
+  { sys: "climber", pn: "1690-26-431-01", name: "Climber Base Plate", qty: 1, item: "al5", p1: "zivudim", status: "Released", expect: "Released", designer: "dana" },
+  { sys: "climber", pn: "1690-26-431-02", name: "Winch Cover", qty: 2, item: "al3", p1: "zivudim", status: "Released", expect: "Released", designer: "dana" },
 ];
 const partKey = (p: PartDef) => `part:${p.sys ?? "general"}:${p.key ?? p.pn ?? p.name}`;
 const partId = (p: PartDef) => demoId(partKey(p));
@@ -337,6 +362,12 @@ const BATCHES = [
   // says "You have 2" (record/robot-dashboard.ts).
   { key: "lathe-rollers", name: "Lathe – roller shafts", machine: "lathe", madeBy: "me", color: "#c084fc", parts: ["1690-26-221-01"] },
   { key: "laser-climber", name: "Laser – climber plates", machine: "laser", madeBy: "me", color: "#fb923c", parts: ["1690-26-411-02", "1690-26-401-02"] },
+  // To Fab tutorials (count-parts-made, multi-process-parts, print-parts, factory-fab).
+  { key: "laser-skid", name: "Laser – skid plate", machine: "laser", madeBy: "omer", color: "#22d3ee", parts: ["1690-26-103-01"] },
+  { key: "laser-brackets", name: "Laser – brackets", machine: "laser", madeBy: "maya", color: "#e879f9", parts: ["1690-26-103-02", "1690-26-103-03", "1690-26-331-02"] },
+  { key: "laser-gearbox", name: "Laser – gearbox plates", machine: "laser", madeBy: "omer", color: "#34d399", parts: ["1690-26-104-01", "1690-26-104-02"] },
+  { key: "bambu-mounts", name: "Bambu – mounts", machine: "3d-bambu", madeBy: null, color: "#f59e0b", parts: ["1690-26-342-01", "1690-26-342-02"] },
+  { key: "pcbway-guides", name: "PCBway – cable guides", machine: "3d-pcbway", madeBy: null, color: "#60a5fa", parts: ["1690-26-501-02"] },
 ];
 const ME = "Demo Admin";
 
@@ -746,7 +777,7 @@ async function seedVersions(tx: Tx) {
 }
 
 async function seedFab(tx: Tx) {
-  await tx.insert(s.partGroups).values(BATCHES.map((b, i) => ({ id: demoId(`batch:${b.key}`), robotId: DEMO_ROBOT_ID, name: b.name, color: b.color, machine: b.machine, madeBy: b.madeBy === "me" ? ME : memberName(b.madeBy), createdAt: ago(1, i) })));
+  await tx.insert(s.partGroups).values(BATCHES.map((b, i) => ({ id: demoId(`batch:${b.key}`), robotId: DEMO_ROBOT_ID, name: b.name, color: b.color, machine: b.machine, madeBy: b.madeBy === "me" ? ME : b.madeBy ? memberName(b.madeBy) : null, createdAt: ago(1, i) })));
   await tx.insert(s.groupMembers).values(
     BATCHES.flatMap((b) =>
       b.parts.map((pn) => {
