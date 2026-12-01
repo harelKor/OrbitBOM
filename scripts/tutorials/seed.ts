@@ -331,7 +331,8 @@ const PARTS: PartDef[] = [
   { sys: "drivetrain", pn: "1690-26-102-06", name: "Corner Gusset", qty: 8, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "yael" },
   { sys: "drivetrain", pn: "1690-26-103-01", name: "Skid Plate", qty: 4, item: "al5", p1: "laser", status: "In Process 1", done: [3], expect: "Cutting", designer: "yael" },
   { sys: "drivetrain", pn: "1690-26-103-02", name: "Motor Plate", qty: 4, item: "al3", p1: "laser", status: "In Process 1", done: [2], expect: "Cutting", designer: "yael" },
-  { sys: "drivetrain", pn: "1690-26-103-03", name: "Sensor Bracket", qty: 2, item: "al3", p1: "laser", status: "Ready for QA", expect: "Ready for QA", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-103-03", name: "Sensor Bracket", qty: 2, item: "al3", p1: "laser", status: "Ready for QA", done: [2], expect: "Ready for QA", designer: "yael" },
+  { sys: "drivetrain", pn: "1690-26-103-04", name: "Wire Tray", qty: 2, item: "al3", p1: "laser", status: "Post Processing", expect: "Post Processing", designer: "yael" },
   { sys: "drivetrain", pn: "1690-26-104-01", name: "Gearbox Plate", qty: 4, item: "al5", p1: "laser", added: [{ machine: "cnc" }], status: "In Process 1", done: [3], expect: "Cutting", designer: "yael" },
   { sys: "drivetrain", pn: "1690-26-104-02", name: "Gearbox Cover", qty: 4, item: "al5", p1: "laser", added: [{ machine: "cnc", qa: true }], done: [4, 0], expect: "Ready for QA", designer: "yael" },
   { sys: "drivetrain", pn: "1690-26-121-01", name: "Wheel Axle", qty: 4, item: "hexshaft", p1: "lathe", status: "Released", expect: "Released", designer: "yael" },
@@ -364,7 +365,7 @@ const BATCHES = [
   { key: "laser-climber", name: "Laser – climber plates", machine: "laser", madeBy: "me", color: "#fb923c", parts: ["1690-26-411-02", "1690-26-401-02"] },
   // To Fab tutorials (count-parts-made, multi-process-parts, print-parts, factory-fab).
   { key: "laser-skid", name: "Laser – skid plate", machine: "laser", madeBy: "omer", color: "#22d3ee", parts: ["1690-26-103-01"] },
-  { key: "laser-brackets", name: "Laser – brackets", machine: "laser", madeBy: "maya", color: "#e879f9", parts: ["1690-26-103-02", "1690-26-103-03", "1690-26-331-02"] },
+  { key: "laser-brackets", name: "Laser – brackets", machine: "laser", madeBy: "maya", color: "#e879f9", parts: ["1690-26-103-02", "1690-26-103-03", "1690-26-103-04"] },
   { key: "laser-gearbox", name: "Laser – gearbox plates", machine: "laser", madeBy: "omer", color: "#34d399", parts: ["1690-26-104-01", "1690-26-104-02"] },
   { key: "bambu-mounts", name: "Bambu – mounts", machine: "3d-bambu", madeBy: null, color: "#f59e0b", parts: ["1690-26-342-01", "1690-26-342-02"] },
   { key: "pcbway-guides", name: "PCBway – cable guides", machine: "3d-pcbway", madeBy: null, color: "#60a5fa", parts: ["1690-26-501-02"] },
