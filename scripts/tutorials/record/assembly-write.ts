@@ -15,7 +15,7 @@ const WIN = "dialog[open]";
 const slide = (title: string) => `main article:has(h2:text-is("${title}"))`;
 const SIDES = "Bolt the side plates to the cross bar";
 
-async function editing(page: Page) {
+async function editing({ page }: { page: Page }) {
   await robotsPanel(page, false);
   await demoModel(page);
   await page.locator('main button:has-text("Edit steps")').first().click();
@@ -105,7 +105,7 @@ export default clips([
     shot: `PC as CAD. In the New step window rotate the view, type "Press bearings into the side plates" as Title and two lines in What to do, tick Critical step, click Step 1 under Bring in earlier steps, press Save step; the new slide appears.`,
     start: INTAKE,
     prepare: async ({ page }) => {
-      await editing(page);
+      await editing({ page });
       await page.locator('main button:text-is("+ Step")').first().click();
       await page.locator(`${WIN} canvas`).first().waitFor();
       const search = page.locator(`${WIN} input[placeholder^="Search this system"]`).first();
