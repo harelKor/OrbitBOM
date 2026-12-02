@@ -261,8 +261,12 @@ export function createPaint(stage: Stage, meshes: PartMesh[], looks: Looks, fit:
     const plain = new THREE.Color(PLAIN);
     const box = new THREE.Box3();
     const piece = new THREE.Box3();
+    // The robot's size from its parts only: the scene root also holds helpers like the hidden
+    // section arrows (drawn at screen size, ~130 units across), which made Locate frame a speck.
+    const robot = new THREE.Box3();
     for (const { mesh, keys, look, sketch, g } of meshes) {
       if (sketch) continue; // Geometry sketches keep their own lines (sketches.ts)
+      if (locateKey) robot.expandByObject(mesh);
       extras(mesh);
       const own = cadLike && look;
       const base = locateKey ? ghost : own && look.opacity < 1 ? seeThrough(look.opacity) : cadLike ? cad : material;
@@ -290,7 +294,7 @@ export function createPaint(stage: Stage, meshes: PartMesh[], looks: Looks, fit:
     }
     const found = highlights.children.length > 0;
     // Close on the part, with enough of the robot around it to see where it sits.
-    if (found && refit) fit(box, new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()).length() * 0.2);
+    if (found && refit) fit(box, robot.getSize(new THREE.Vector3()).length() * 0.2);
     render();
     return found;
   };
