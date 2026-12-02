@@ -1,4 +1,5 @@
 import { clips, DEMO_IDS } from "../api";
+import { demoModel, endDemoModel } from "../demoModel";
 import { demoId } from "../local";
 
 const R = DEMO_IDS.robot;
@@ -21,9 +22,50 @@ async function openWindow(t: Tape, selector: string, caption?: string, at: { x: 
   await t.waitFor(`${WINDOW} :text("Last edited")`);
 }
 
-// part-window/1 (turn the 3D part, Locate in robot, the download menu over it) isn't recorded:
-// the part's 3D view needs a built robot model and R2, which local dev doesn't have.
 export default clips([
+  {
+    id: "part-window/1",
+    viewport: "pc",
+    shot: "PC. Open a part window: drag the 3D part, click Locate in robot (the robot shows with the part lit), Part only, then open the download menu to show STEP / DXF; close it.",
+    start: system("elevator"),
+    // The 3D part and the robot around it are the sandbox robot standing in (demoModel.ts: no
+    // Onshape or R2 locally); the Carriage Plate is one of the parts it renames.
+    prepare: async ({ page }) => {
+      await demoModel(page);
+      // Locate in robot's part list comes from the real route (demoModel.ts): compiled here, so
+      // the robot doesn't wait for dev to build it (page.request skips the page's stand-ins).
+      await page.request.get(`${new URL(page.url()).origin}/api/robots/${R}/model?parts=1&model=bom`);
+    },
+    run: async (t) => {
+      try {
+        await openWindow(t, card("elevator", "1690-26-501-01"), "Open a part's window", null);
+        const stage = `${WINDOW} div.stage-frame`;
+        await t.waitFor(`${stage} canvas`);
+        // The 3D side and the download menu under it.
+        await t.zoom({ x: 462, y: 470 }, { scale: 1.3 });
+        await t.wait(800);
+        const box = (await t.page.locator(stage).boundingBox())!;
+        const mid = { x: box.x + box.width / 2 - 40, y: box.y + box.height / 2 };
+        await t.drag(mid, { dx: 110, dy: 25 }, { button: "right", ms: 1500, caption: "Drag (right button): turn the part" });
+        await t.wait(700);
+        await t.click(`${WINDOW} button:has-text("Locate in robot")`, "Locate in robot: where it sits in the robot");
+        // Dev serves the robot's file and part list slowly: that wait is cut.
+        await t.offCamera(() => t.page.locator(`${stage} :text("Loading the robot")`).waitFor({ state: "hidden" }));
+        await t.wait(2500);
+        await t.click(`${WINDOW} button:has-text("Part only")`, "Part only: back to the part");
+        await t.offCamera(() => t.page.locator(`${stage} :text("Loading the part")`).waitFor({ state: "hidden" }));
+        await t.wait(1200);
+        const download = `${WINDOW} button[aria-haspopup="dialog"]:has(span.sr-only:text-is("Download"))`;
+        await t.click(download, "Download: STEP, a DXF for plates…");
+        await t.waitFor('div[role="dialog"] :text("CAD from Onshape")');
+        await t.wait(2200);
+        await t.press("Escape", "Esc closes it");
+        await t.wait(1000);
+      } finally {
+        await endDemoModel();
+      }
+    },
+  },
   {
     id: "part-window/2",
     // Fresh demo data when recorded after other scripts in one run.

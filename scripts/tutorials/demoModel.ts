@@ -4,7 +4,9 @@
 // demo seed's wipe removes it) and the page's model requests are answered with the 3D sandbox's
 // robot (/api/dev/viewer, src/lib/model/sandbox.ts), its systems and most of its parts renamed to
 // the demo robot's (Drivetrain, Intake, Elevator), so names, comment tags and Isolate match the
-// page. `endDemoModel()` in the clip's last step takes the row away again.
+// page. The BOM pages' 3D (dashboard, the Intake's system page, a part window's 3D part and
+// Locate in robot) read the same model; their cards' parts are those renamed ones (PARTS).
+// `endDemoModel()` in the clip's last step takes the row away again.
 import { gzipSync } from "node:zlib";
 import type { Page } from "playwright-core";
 import { Pool } from "pg";
@@ -65,6 +67,7 @@ type Sandbox = { model: { placements: { k: string; t: number[]; g?: number }[]; 
 let pool: Pool | null = null;
 const db = () => (pool ??= new Pool({ connectionString: localDatabaseUrl(), max: 1, idleTimeoutMillis: 1000, allowExitOnIdle: true }));
 const KEYS = [`robot-model:${DEMO_ROBOT_ID}`, `robot-model:${DEMO_ROBOT_ID}:basepart`];
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 // `basepart`: the robot has a Basepart model too (the Basepart | Final switch); both draw the sandbox.
 export async function demoModel(page: Page, opts: { basepart?: boolean } = {}) {
@@ -94,9 +97,14 @@ export async function demoModel(page: Page, opts: { basepart?: boolean } = {}) {
     placements,
     groups: sandbox.model.groups.map((g) => ({ ...g, systemIds: g.systemIds.map((id) => demoId(`system:${SYSTEMS[id] ?? id}`)) })),
   };
-  await page.route(new RegExp(`/api/robots/${DEMO_ROBOT_ID}/model(\\?.*)?$`), (route) =>
-    route.request().method() === "GET" ? route.fulfill({ json: { model, parts: undefined } }) : route.fallback(),
-  );
+  // ?parts=1 (a part window's Locate in robot): the BOM parts by key come from the real route,
+  // which reads them from the database (it has no model to send locally).
+  await page.route(new RegExp(`/api/robots/${DEMO_ROBOT_ID}/model(\\?.*)?$`), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const withParts = new URL(route.request().url()).searchParams.get("parts");
+    const parts = withParts ? ((await (await route.fetch()).json()) as { parts?: unknown }).parts : undefined;
+    return route.fulfill({ json: { model, parts } });
+  });
   // A version from the tree (GET …/model/version?e=<owner>|<v|m>|<id>): that owner's parts, older
   // the further back it is.
   const names: Record<string, string> = Object.fromEntries(Object.values(PARTS).map(([sys, pn, name]) => [part(sys, pn), name]));
@@ -115,8 +123,15 @@ export async function demoModel(page: Page, opts: { basepart?: boolean } = {}) {
     const body = (route.request().postDataJSON() ?? {}) as { partId?: string; key?: string };
     const k = body.partId ? byPartId.get(body.partId) : body.key?.split(":").slice(0, 3).join(":");
     if (!k || !placements.some((p) => p.k === k)) return route.fulfill({ status: 404, json: { error: "No 3D preview for this part." } });
-    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-    return route.fulfill({ json: { model: { studios: model.studios, keys: model.keys, placements: [{ s: 0, k, t: identity }] } } });
+    return route.fulfill({ json: { model: { studios: model.studios, keys: model.keys, placements: [{ s: 0, k, t: IDENTITY }] } } });
+  });
+  // A part window's own 3D (POST /api/parts/<id>/model): the part alone, from the model's file, as
+  // the server answers for a part the built model holds (src/lib/model/part.ts partModel).
+  await page.route(/\/api\/parts\/[^/]+\/model$/, (route) => {
+    const id = /\/api\/parts\/([^/]+)\/model$/.exec(new URL(route.request().url()).pathname)?.[1];
+    const k = id ? byPartId.get(id) : undefined;
+    if (route.request().method() !== "POST" || !k || !placements.some((p) => p.k === k)) return route.fallback();
+    return route.fulfill({ json: { model: { studios: model.studios, keys: model.keys, placements: [{ s: 0, k, t: IDENTITY }] } } });
   });
   await page.reload({ waitUntil: "load" });
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});

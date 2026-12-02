@@ -1,10 +1,15 @@
 import type { Page } from "playwright-core";
 import { clips, DEMO_IDS } from "../api";
+import { robotsPanel } from "../inventory";
+import { demoModel, endDemoModel } from "../demoModel";
 import { demoId } from "../local";
 
 const R = DEMO_IDS.robot;
 const elevator = `/robots/${R}/systems/${DEMO_IDS.system("elevator")}`;
+// The Intake: the demo system linked to Onshape, so its page has the 3D View.
+const intake = `/robots/${R}/systems/${DEMO_IDS.system("intake")}`;
 const card = (key: string) => `#part-${demoId(`part:elevator:${key}`)}`;
+const CARD_IN = (key: string) => `#part-${demoId(`part:intake:${key}`)}`;
 const BAR = 'div.fixed:has(select[aria-label="Field"])';
 const OPTION = (text: string) => `div[role="dialog"] li button:has-text("${text}")`;
 // The Elevator's six plates nobody set up yet.
@@ -17,7 +22,6 @@ async function bulkOn(page: Page, pick: string[] = []) {
   for (const name of pick) await page.locator(`[aria-label="Select ${name}"]`).click();
 }
 
-// bulk-edit/3 (picking parts in the system's 3D View) isn't recorded: local dev has no built model.
 export default clips([
   {
     id: "bulk-edit/1",
@@ -61,6 +65,52 @@ export default clips([
       await t.wait(800);
       await t.click(`${BAR} button:has-text("Select all")`, "Select all: every part shown");
       await t.wait(2200);
+    },
+  },
+  {
+    id: "bulk-edit/3",
+    viewport: "pc",
+    as: "cad",
+    shot: "PC. Bulk edit on, system 3D View: click a part (turns green, its card is picked), then drag a box right to left over a group of parts; the bottom bar count jumps.",
+    start: intake,
+    captionAt: "top",
+    // The 3D is the sandbox robot's intake standing in (demoModel.ts: no Onshape or R2 locally);
+    // its four parts are the Intake's Cross Bar, Side Plate, Roller Shaft and Bumper Plate cards.
+    prepare: async ({ page }) => {
+      await robotsPanel(page, false);
+      await demoModel(page);
+      await bulkOn(page);
+      await page.locator("#viewer canvas").waitFor();
+      // The 3D View at the top, the first row of cards and the bar at the bottom.
+      await page.locator("#viewer").evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90));
+      await page.waitForTimeout(1500);
+      // Zoomed in on the intake before the clip starts.
+      await page.mouse.move(712, 262);
+      for (let i = 0; i < 18; i++) {
+        await page.mouse.wheel(0, -60);
+        await page.waitForTimeout(60);
+      }
+      await page.waitForTimeout(1500);
+    },
+    run: async (t) => {
+      try {
+        await t.caption("Bulk edit is on: the 3D View picks whole parts");
+        await t.wait(1600);
+        // The Cross Bar, the blue tube in front.
+        await t.click({ x: 760, y: 310 }, "Click a part: it turns green");
+        await t.waitFor(`${BAR} span:text-is("1 selected")`);
+        await t.wait(800);
+        await t.hover(`${CARD_IN("1690-26-201-05")} >> text=No thumbnail yet`, "Its card is picked too");
+        await t.wait(1800);
+        await t.drag({ x: 1010, y: 185 }, { x: 650, y: 300 }, { ms: 1500, caption: "Drag right to left: every part the box touches" });
+        await t.waitFor(`${BAR} span:text-is("4 selected")`);
+        await t.wait(600);
+        await t.zoom(`${BAR} span:text-is("4 selected")`, { scale: 1.5 });
+        await t.caption("The count jumps: 4 selected");
+        await t.wait(2200);
+      } finally {
+        await endDemoModel();
+      }
     },
   },
   {
