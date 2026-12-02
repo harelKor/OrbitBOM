@@ -74,7 +74,7 @@ When the first field is Options (a type), **Only for** shows a field only for on
 
 Use the ↑ ↓ buttons (or drag a field by its handle) to change the fields' order, which is also their order in the name.`,
       video: "settings-categories/4",
-      shot: "PC. On the Stroke (mm) field, type “ {}mm” in the In the name as box; move the field up with the arrow; then open Inventory → Pneumatics to show an item named with it.",
+      shot: "PC. On the Stroke (mm) field, type “ {}mm” in the In the name as box; move the Type field up with its arrow; then open Inventory → Pneumatics to show an item named with it.",
     },
     {
       title: "Hide, delete, reorder",
