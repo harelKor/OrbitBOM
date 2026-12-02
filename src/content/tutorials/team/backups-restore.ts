@@ -53,7 +53,7 @@ export default tutorial({
 
 Everything changed since then **in what you tick** goes back. Things added since stay, unless you tick **Also remove what was added since**.`,
       video: "backups-restore/3",
-      shot: "PC. Click Restore… on yesterday's copy; the Restore from backup window shows; tick BOM, leave Inventory unticked; point at Also remove what was added since and the orange note; click Cancel.",
+      shot: "PC. Click Restore… on yesterday's copy; the Restore from backup window shows; tick BOM, untick Inventory; point at Also remove what was added since and the orange note; click Cancel.",
     },
     {
       title: "Press Restore, and undo it if needed",
