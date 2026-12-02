@@ -67,7 +67,7 @@ Press **Save step**.`,
 
 On a sub-assembly's page, **Rename** changes its name (blank goes back to *Sub-assembly 420*).`,
       video: "assembly-write/4",
-      shot: "PC as CAD. Intake system in Edit steps: click + Sub-assembly step, pick 'Sub-assembly 420', Save step; open that sub-assembly, click Rename, type 'Roller arm', OK.",
+      shot: "PC as CAD. Intake system in Edit steps: click + Sub-assembly step, pick 'Sub-assembly 230', Save step; open that sub-assembly, click Rename, type 'Roller arm', OK.",
     },
     {
       title: "Reorder, edit, and finish",
