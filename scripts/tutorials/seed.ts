@@ -332,6 +332,8 @@ const PARTS: PartDef[] = [
   { sys: "intake", pn: "1690-26-231-02", name: "Intake Hard Stop", qty: 2, undef: true, plate: 5, onshapeMat: "Aluminum - 6061", expect: "Not Started", designer: "yael" },
   { sys: "intake", pn: "1690-26-201-04", name: "Intake Side Cover", qty: 2, undef: true, plate: 3, onshapeMat: "Polycarbonate", expect: "Not Started", designer: "yael" },
   { sys: "intake", pn: "1690-26-221-04", name: "Roller Bushing", qty: 6, undef: true, onshapeMat: "PLA", expect: "Not Started", designer: "yael" },
+  // Bearings for the Intake's side plates (assembly-write/2 searches "bearing" in the Intake's parts).
+  { sys: "intake", name: '1/2" Hex 1.125" OD 0.3125" thick Flanged Bearing', qty: 4, cots: true, item: "bearing", status: "In Stock", expect: "In Stock" },
   // Set up but its type never picked: Suggest setup leaves it, the system page's Select undefined picks it.
   { sys: "intake", pn: "1690-26-201-05", name: "Intake Cross Bar", qty: 1, undef: true, item: "box4020", p1: "cnc", expect: "Not Started", designer: "yael" },
   { sys: "elevator", pn: "1690-26-502-01", name: "Elevator Side Plate L", qty: 1, plate: 6.35, onshapeMat: "Aluminum - 6061", expect: "Not Started", designer: "itai" },
@@ -1039,15 +1041,19 @@ async function seedCad(tx: Tx) {
 async function seedAssembly(tx: Tx) {
   const dt = systemId("drivetrain");
   const sh = systemId("shooter");
+  const it = systemId("intake");
   await tx.insert(s.assemblySubs).values([
     { systemId: dt, code: "11", name: "Swerve module" },
     { systemId: sh, code: "32", name: "Flywheel" },
     { systemId: sh, code: "33", name: "Hood" },
+    { systemId: it, code: "22", name: "Rollers" },
   ]);
   const key = (pn: string) => {
     const p = partByPn(pn);
     return `${DID}:${fakeHex(`onshape:eid:${p.sys}`)}:J${fakeHex(`onshape:part:${partKey(p)}`, 4).toUpperCase()}`;
   };
+  // A COTS part has no place in the 3D model: its key is its id (src/lib/data/assembly.ts).
+  const cots = (sys: string, name: string) => `id:${partId(PARTS.find((p) => p.sys === sys && p.cots && p.name === name)!)}`;
   const steps = [
     { k: "m1", sys: dt, sub: "11", title: "Press the bearings into the module plates", body: "Two flanged bearings per plate, flange on the outside. Use the arbor press, not a hammer.", parts: [key("1690-26-111-01")], critical: false, tick: "omer" },
     { k: "m2", sys: dt, sub: "11", title: "Stack the spacers and bolt the plates together", body: "Four spacers per module, M5x12 with Loctite 243.", parts: [key("1690-26-111-02")], critical: true, tick: "maya" },
@@ -1058,6 +1064,18 @@ async function seedAssembly(tx: Tx) {
     { k: "f1", sys: sh, sub: "32", title: "Mount the flywheel hubs on the shaft", body: "Hubs face out; leave 1 mm play.", parts: [key("1690-26-321-01"), key("1690-26-321-02")], critical: false },
     { k: "s1", sys: sh, sub: null, title: "Bolt the side plates to the gussets", body: "", parts: [key("1690-26-301-01"), key("1690-26-301-02")], critical: false },
     { k: "s2", sys: sh, sub: null, kind: "sub" as const, ref: "32", title: "Drop in the flywheel", body: "", parts: [], critical: true },
+    // Intake (assembly tutorials): the Rollers sub-assembly (22) with five steps nobody ticked yet
+    // (assembly-tick: "0/5"), placed first in the Intake's column; Sub-assembly 230 (the pivot) is
+    // left unplaced (dashed, assembly-write/4 places it) and the Bumper Plate in no step (see-through
+    // in the New step window). Parts the 3D stand-in has (demoModel.ts): side plate, cross bar,
+    // roller shaft, bumper plate.
+    { k: "r1", sys: it, sub: "22", title: "Cut the roller shafts to length", body: "Three 1/2\" hex shafts, 320 mm each.\nDeburr both ends.", parts: [key("1690-26-221-01")], critical: false },
+    { k: "r2", sys: it, sub: "22", title: "Slide the spacers and wheels on", body: "Spacer, wheel, wheel, spacer: four compliant wheels per shaft.", parts: [key("1690-26-221-02"), cots("intake", '2" Compliant Wheel')], critical: false },
+    { k: "r3", sys: it, sub: "22", title: "Fit the pulley on the top roller", body: "Pulley hub facing the side plate.", parts: [cots("intake", '36T HTD 5mm 9mm wide 1/2" Hex Pulley')], critical: false },
+    { k: "r4", sys: it, sub: "22", title: "Mount the motor on the side plate", body: "NEO 550 on the left plate, SPARK MAX on the cross bar side.", parts: [key("1690-26-201-01"), cots("intake", "NEO 550"), cots("intake", "SPARK MAX Motor Controller")], critical: false },
+    { k: "r5", sys: it, sub: "22", title: "Loop the belt and tension it", body: "It should twist a quarter turn, no more.", parts: [cots("intake", "HTD 5mm 80T 9mm wide Belt")], critical: true },
+    { k: "i1", sys: it, sub: null, kind: "sub" as const, ref: "22", title: "Build the rollers", body: "", parts: [], critical: false },
+    { k: "i2", sys: it, sub: null, title: "Bolt the side plates to the cross bar", body: "Gussets inside the frame, M5x12 SHCS.", parts: [key("1690-26-201-01"), key("1690-26-201-05"), key("1690-26-201-03")], critical: false },
   ];
   const position = new Map<string, number>();
   await tx.insert(s.assemblySteps).values(
