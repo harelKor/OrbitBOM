@@ -51,7 +51,7 @@ Type a new one in the box and press **+ Add material**. Click a name to rename i
 
 > A BOM part's material is an inventory item (the actual plate or tube), so new stock is added in **Inventory**, not here.`,
       video: "settings-lists/1",
-      shot: "PC. Settings → Materials: type “Titanium”, click + Add material; click the new name, change it to “Titanium Gr5”, press Enter; Saved.",
+      shot: "PC. Settings → Materials: type “Titanium”, click + Add material; click the new name, change it to “Titanium Gr5”, press Enter.",
     },
     {
       title: "Bores",
@@ -72,11 +72,11 @@ Type a new one in the box and press **+ Add material**. Click a name to rename i
     },
     {
       title: "Batch layouts",
-      body: `Each active robot can have an Onshape document where **Onshape Layout** builds its Fab batches' *Batch - name* assemblies. Paste a link to any tab of that document and press **Save**; **Open ↗** opens it.
+      body: `Each active robot can have an Onshape document where **Onshape Layout** builds its Fab batches' *Batch - name* assemblies. Paste a link to any tab of that document and press **Save**; after the page reloads, **Open ↗** opens it.
 
 Leave it empty and each batch uses the document most of its parts come from.`,
       video: "settings-lists/4",
-      shot: "PC. Settings → Batch layouts: paste an Onshape document link in Demo Bot's box, click Save; Saved shows and Open ↗ appears.",
+      shot: "PC. Settings → Batch layouts: paste an Onshape document link in Demo Bot's box, click Save; reload, and Open ↗ appears.",
     },
   ],
   tips: [

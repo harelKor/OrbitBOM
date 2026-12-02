@@ -75,7 +75,7 @@ Only the CAD Team syncs from Onshape and sends parts to Reproduction or Secondar
       body: `The CAD Team owns the design. You can:
 
 - sync systems from Onshape and commit BOM versions;
-- **Release** parts (a checklist first), or send them to **Reproduction** or **Secondary Production** with a note saying why;
+- **Release** parts (the menu says **Released**; a checklist comes first), or send them to **Reproduction** or **Secondary Production** with a note saying why;
 - check parts in **Ready for QA** and approve them to **In Stock**;
 - change a part's type (COTS, In-House), bulk edit, merge and add parts;
 - make drawings, write assembly steps and run the Design check.

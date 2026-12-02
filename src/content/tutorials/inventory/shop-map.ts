@@ -57,7 +57,7 @@ Then just go to that spot in the shop.`,
       title: "Move around the map",
       body: `- **Zoom**: pinch (phone), the mouse wheel (PC), or the **+** / **−** buttons. **⟲** shows the whole map.
 - Zoom in on a zone and the floor plan tilts away as the zone's photo stands up in front of you. Zoom out to go back, or tap **↩ Floor plan**.
-- Tap a zone on the floor plan, then **Look inside →** to step into its photo.
+- Tap a zone on the floor plan to step into its photo. (Back on the floor plan with **↩ Floor plan**, its bar has **Look inside →**.)
 - The slider in the corner fades the drawer boxes, so you can see the real drawers behind them.`,
       video: "shop-map/2",
       shot: "Phone. In the map window, pinch out from the floor plan into a zone until its photo stands up; drag the drawer slider left and back; tap ↩ Floor plan; tap a zone, then Look inside →.",
@@ -82,7 +82,7 @@ Tap **Show these items**: the window closes and Inventory shows only what's in t
     },
     {
       title: "Put an item in another place",
-      body: `Moved something to another drawer? Open the item and tap its map icon. Under the map, tap **Move to another place**: the map opens in pick mode. Tap a zone, step into its photo and tap the drawer, then **Choose this drawer** (or **Anywhere in this zone**).
+      body: `Moved something to another drawer? Open the item and tap its map icon. Under the map, tap **Move to another place**: the map opens in pick mode. Tap a zone, step into its photo and tap the drawer: the tap chooses it (or pick **Anywhere in this zone**).
 
 Items with no place yet get one from the pencil's form, under **Place**.`,
       video: "shop-map/5",

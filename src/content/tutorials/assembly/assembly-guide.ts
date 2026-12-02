@@ -66,7 +66,7 @@ Tap the picture (**Tap for 3D**) to turn the step in 3D (the step in the middle 
     {
       title: "Jump around",
       body: `- Steps already done when you opened the page fold into **Finished** at the top; tap it to see them.
-- Scrolled away? **↓ Back to step N** brings you to the first step still to do.
+- Scrolled away? **Back to step N** (↓ or ↑) brings you to the first step still to do.
 - Tap a part in the 3D on top to jump to the next step that uses it.
 - **Branches** (on the right on a PC, a button on a phone) shows the robot, its systems and their sub-assemblies like a tree: tap any row to go there. On a phone the path at the top (*Robot › System › Sub-assembly*) goes back up.`,
       video: "assembly-guide/4",

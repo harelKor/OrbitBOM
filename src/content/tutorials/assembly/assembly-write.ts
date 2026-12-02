@@ -65,7 +65,7 @@ Press **Save step**.`,
       title: "Place sub-assemblies in the system's order",
       body: `On a system's page, **+ Sub-assembly step** adds a step that stands for a whole sub-assembly: pick it in **Sub-assembly** (already placed ones say so), optionally give it a title, set the view, and save. Builders tap it to open that sub-assembly's own steps.
 
-On a sub-assembly's page, **Rename** changes its name (blank goes back to *Sub-assembly 420*).`,
+On a sub-assembly's page in **Edit steps**, **Rename** changes its name (blank goes back to *Sub-assembly 420*).`,
       video: "assembly-write/4",
       shot: "PC as CAD. Intake system in Edit steps: click + Sub-assembly step, pick 'Sub-assembly 230', Save step; open that sub-assembly, click Rename, type 'Roller arm', OK.",
     },

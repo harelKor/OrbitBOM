@@ -66,7 +66,7 @@ Parts linked to different inventory items can't be merged: their shelves count a
     },
     {
       title: "Change many statuses at once",
-      body: `**Status** in the toolbar picks cards too: tap them and press the status to give them all (Released, In Order List, Seen, In Route, Arrived, In Stock). **Done** closes it.`,
+      body: `**Status** in the toolbar picks cards too: tap them and press the status to give them all (Released, In Order List, Seen, In Route, Arrived, In Stock). The bar closes by itself once you pick one.`,
       video: "send-to-order/5",
       shot: "PC. Released: press Status, tap two cards, press In Order List in the bottom bar; the bar closes.",
     },

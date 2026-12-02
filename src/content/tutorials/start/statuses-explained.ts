@@ -106,7 +106,7 @@ Parts on the team's 3D printers use **Not Started → Released → Sliced → Pr
 2. **Released**: the team says it's needed; it shows on **Orders → Released**.
 3. **In Order List**: on the Order List, waiting to be bought (the Order List calls it **To order**).
 4. **Seen**: whoever orders has seen it on the list, but it isn't ordered yet.
-5. **In Route**: ordered and on its way.
+5. **In Route**: ordered and on its way. (Its menu also has **↩ Send back**, for a wrong or broken part.)
 6. **Arrived**: it's in the shop.
 7. **In Stock**: on the shelf, ready for the robot.`,
       video: "statuses-explained/6",

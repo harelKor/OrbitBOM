@@ -42,7 +42,7 @@ export default tutorial({
   steps: [
     {
       title: "Open Inventory",
-      body: `In the left panel, tap **Inventory** (or press \`Shift I\` on a PC). The arrow beside it opens the groups and their categories, so you can jump straight to, say, *Bearings*.
+      body: `In the left panel, tap **Inventory** (or press \`Shift I\` on a PC). On Inventory pages the groups and their categories are listed under it, so you can jump straight to, say, *Bearings*.
 
 The page starts with the search box, the **Short for Season** and **Short for Robots** boxes, then one box per group.`,
       video: "browse-inventory/1",

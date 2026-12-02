@@ -30,7 +30,7 @@ export default tutorial({
       title: "Start a DR",
       body: `On the robot's CAD page (whole robot, not an isolated system), press **Start DR** at the top of the left panel. In **Start a Design Review**:
 
-- **Systems included**: **Whole robot**, or **Choose systems** and tick them.
+- **Systems included**: **Whole robot**, or **Choose systems** and tick them (only systems linked to Onshape are listed).
 - **State**: what's being reviewed and where it's at (*Intake and arm, first full CAD*).
 
 Press **Start DR**. A blue glow in the corner of the 3D view shows a DR is open.`,

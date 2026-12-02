@@ -77,7 +77,7 @@ On a phone the Status box is folded under the Inventory box; tap **Status** to o
       title: "The robot in 3D, coloured by status",
       body: `The **3D Assembly Status View** draws the whole robot. Each part has its status colour, so you can see at a glance what is made and what isn't.
 
-- Drag to turn the robot, scroll or pinch to zoom.
+- Turn the robot with a right-drag on a PC (a left-drag draws a selection box) or one finger on a phone; scroll or pinch to zoom.
 - Click a part to pick it; right-click (or long-press on a phone) for **Open part** and **Open system**.
 - Click beside the model to open it large over the page; \`Esc\` goes back.
 - **Part colours** switches between **Status** (see-through, in status colours, the slider sets how much) and **CAD** (as Onshape draws it, with a light status tint).

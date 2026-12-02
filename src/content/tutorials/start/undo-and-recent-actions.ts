@@ -37,7 +37,7 @@ export default tutorial({
 
 Undo only takes back **your own** part changes from the last day. If someone changed the same field after you, it's left alone and the message says so.`,
       video: "undo-and-recent-actions/1",
-      shot: "Phone. On a system page, change a part's quantity from 2 to 3; tap Undo in the top bar; the message “Undone…” shows and the quantity is back to 2.",
+      shot: "Phone. On a system page, change a part's quantity from 2 to 3; tap Undo in the top bar; the message “Undid Quantity on 1 part.” shows and the quantity is back to 2.",
       phone: true,
     },
     {
@@ -46,7 +46,7 @@ Undo only takes back **your own** part changes from the last day. If someone cha
 
 Each browser tab keeps its own Undo list, so two open tabs never undo each other's work.`,
       video: "undo-and-recent-actions/2",
-      shot: "PC. Right after an undo: click Redo; the quantity goes back to 3; the message “Redone.” shows.",
+      shot: "PC. Right after an undo: click Redo; the quantity goes back to 3; the message “Redid Quantity on 1 part.” shows.",
     },
     {
       title: "See what the team changed: Recent actions",

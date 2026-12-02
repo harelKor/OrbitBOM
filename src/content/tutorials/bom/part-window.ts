@@ -46,7 +46,7 @@ What you can change depends on your team: anyone on a team sets the status, quan
   steps: [
     {
       title: "See the part in 3D, and where it sits",
-      body: `The left side shows the part in 3D: drag to turn it. Tap it to open it big.
+      body: `The left side shows the part in 3D: right-drag to turn it on a PC (one finger on a phone). The expand button at its top left opens it big.
 
 - **Locate in robot** shows the whole robot with this part lit up, so you can see where it goes. **Part only** goes back.
 - **Thumbnail** shows its flat picture instead; **3D** goes back.
