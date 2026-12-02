@@ -16,6 +16,7 @@
  * to public/tutorials-demo/ (R2 is unset locally); items and parts have none, the UI shows the
  * category picture / an empty thumbnail.
  */
+import { createHash } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -57,7 +58,9 @@ const memberName = (key: string) => MEMBERS.find((m) => m.key === key)!.name;
 // ---------- Places (zones on the floor plan, spots on their pictures) ----------
 
 type SpotDef = PictureSpot & { key: string; name: string; link?: string };
-type ZoneDef = { key: string; name: string; outline: MapPoint[]; color: string; facing: number; picture: Omit<ZonePicture, "spots">; spots: SpotDef[] };
+// `outline: null`: a zone not drawn on the floor plan yet. `drawn`: furniture on the picture
+// that isn't pinned (Settings → Map tutorials pin it).
+type ZoneDef = { key: string; name: string; outline: MapPoint[] | null; color: string; facing: number; picture: Omit<ZonePicture, "spots">; spots: SpotDef[]; drawn?: PictureSpot[] };
 const box = (x0: number, y0: number, x1: number, y1: number): MapPoint[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 
 const ZONES: ZoneDef[] = [
@@ -118,6 +121,27 @@ const ZONES: ZoneDef[] = [
       { key: "robot-cart", name: "Robot cart bin", kind: "bin", x: 0.27, y: 0.7, w: 0.08, h: 0.14 },
       { key: "spares-shelf", name: "Spares shelf", kind: "shelf", x: 0.7, y: 0.38, w: 0.16, h: 0.2 },
       { key: "door-hardware", name: "Door to the hardware drawers", kind: "zone", x: 0.9, y: 0.5, w: 0.06, h: 0.5, link: "hardware" },
+    ],
+    // A doorway with no door pinned yet (settings-map/4 makes it lead to the Machine room).
+    drawn: [{ kind: "zone", x: 0.06, y: 0.5, w: 0.05, h: 0.5 }],
+  },
+  // Settings → Map tutorials: a zone with its picture but no outline on the floor plan ("· not
+  // drawn", settings-map/5) and nothing pinned on its tool cabinet yet (settings-map/3).
+  {
+    key: "machine",
+    name: "Machine room",
+    outline: null,
+    color: "#C084FC",
+    facing: 270,
+    picture: { file: "machine-room.svg", w: 1600, h: 1000, wall: "#d4d4d8" },
+    spots: [],
+    drawn: [
+      { kind: "drawer", x: 0.3, y: 0.3, w: 0.34, h: 0.09 },
+      { kind: "drawer", x: 0.3, y: 0.41, w: 0.34, h: 0.09 },
+      { kind: "drawer", x: 0.3, y: 0.52, w: 0.34, h: 0.09 },
+      { kind: "drawer", x: 0.3, y: 0.63, w: 0.34, h: 0.09 },
+      { kind: "shelf", x: 0.72, y: 0.32, w: 0.34, h: 0.18 },
+      { kind: "bin", x: 0.72, y: 0.66, w: 0.18, h: 0.14 },
     ],
   },
 ];
@@ -452,8 +476,9 @@ async function main() {
     await seedCad(tx);
     await seedAssembly(tx);
     await seedStations(tx);
+    await seedTeam(tx);
   });
-  if (!wipeOnly) writePictures(ZONES.map((z) => ({ ...z.picture, spots: z.spots })));
+  if (!wipeOnly) writePictures(ZONES.map((z) => ({ ...z.picture, spots: [...z.spots, ...(z.drawn ?? [])] })));
 
   const counts = await pool.query(
     `SELECT (SELECT count(*) FROM parts WHERE id::text LIKE $1) AS parts,
@@ -493,9 +518,21 @@ async function wipe(tx: Tx) {
   await tx.execute(sql`DELETE FROM robots WHERE ${isDemo("id")}`);
   await tx.execute(sql`DELETE FROM parts WHERE ${isDemo("id")}`);
   await tx.execute(sql`DELETE FROM inventory_items WHERE ${isDemo("id")}`);
-  await tx.execute(sql`DELETE FROM inventory_locations WHERE ${isDemo("id")}`);
+  // Spots the Settings → Map recordings pin on demo zones get ids of their own.
+  await tx.execute(sql`DELETE FROM inventory_locations WHERE ${isDemo("id")} OR ${isDemo("parent_id")}`);
   await tx.execute(sql`DELETE FROM join_requests WHERE ${isDemo("user_id")}`);
-  await tx.execute(sql`DELETE FROM members WHERE ${isDemo("id")}`);
+  // A join request approved on Members (manage-members/1) became a member with an id of its own.
+  await tx.execute(sql`DELETE FROM members WHERE ${isDemo("id")} OR ${isDemo("user_id")}`);
+  // The dev account's connector links the seed made (use-from-claude); the made-up nightly backups
+  // (no file in R2: their size ends in 690 bytes, see seedTeam).
+  await tx.execute(sql`DELETE FROM mcp_tokens WHERE ${isDemo("id")}`);
+  await tx.execute(sql`DELETE FROM stored_files WHERE kind = 'backup' AND key LIKE 'backups/orbitparts-%' AND bytes % 1000 = 690`);
+  // What the Settings recordings add to the team's lists (settings-lists, settings-categories):
+  // made-up names no real list has.
+  await tx.execute(sql`DELETE FROM base_materials WHERE name IN ('Titanium', 'Titanium Gr5')`);
+  await tx.execute(sql`DELETE FROM bores WHERE name = ${'1/4" Hex'}`);
+  await tx.execute(sql`DELETE FROM inventory_conditions WHERE label = 'Needs repair'`);
+  await tx.execute(sql`DELETE FROM inventory_categories WHERE id = 'pneumatics' OR id LIKE 'pneumatics-%'`);
 }
 
 // The team-wide lists the app seeds on first read; a database that already has some keeps them
@@ -1142,4 +1179,144 @@ async function seedStations(tx: Tx) {
     );
     await tx.execute(sql`UPDATE inventory_items SET in_stock = (SELECT count(*) FROM inventory_devices WHERE item_id = ${st.id}) WHERE id = ${st.id}`);
   }
+}
+
+// ---------- Team and admin tutorials (record/your-profile … recently-deleted) ----------
+
+// The signed-in dev account (not a demo row): its connector links and its Claude's run on AI logs.
+async function devMember(tx: Tx) {
+  const email = process.env.DEV_LOGIN_EMAIL;
+  if (!email) return null;
+  const [row] = await tx.select({ id: s.members.id }).from(s.members).where(sql`lower(${s.members.email}) = lower(${email})`);
+  return row?.id ?? null;
+}
+
+const hashOf = (name: string) => createHash("sha256").update(name).digest();
+
+async function seedTeam(tx: Tx) {
+  const dev = await devMember(tx);
+  // An invite link from a few days ago nobody used yet (manage-members/2 revokes it). Goes with Noa.
+  await tx.insert(s.invites).values({ token: hashOf("demo-invite:old").subarray(0, 18).toString("base64url"), createdBy: memberId("noa"), expiresAt: new Date(NOW + 4 * DAY), createdAt: ago(3) });
+
+  // Connector links on the dev account's Profile (use-from-claude/6 revokes the old one). The
+  // hashes match no token anyone has.
+  if (dev)
+    await tx.insert(s.mcpTokens).values([
+      { id: demoId("mcp-token:old"), memberId: dev, tokenHash: hashOf("demo-mcp-token:old").toString("hex"), label: "Old laptop", lastUsedAt: ago(41), createdAt: ago(75) },
+      { id: demoId("mcp-token:shop"), memberId: dev, tokenHash: hashOf("demo-mcp-token:shop").toString("hex"), label: "Shop PC", lastUsedAt: ago(0, 5), createdAt: ago(20) },
+    ]);
+
+  await seedAiLogs(tx, dev);
+  await seedTrash(tx);
+  await seedBackups(tx);
+}
+
+// AI logs (ai-logs, use-from-claude/5): what each run changed, as part_history of its batch. Newest
+// first: the dev account's Claude setting the Intake plates' material; Dana's Claude and Yael's
+// Suggest setup (seedReviews, their parts wait in AI review); Itai's Claude setting up the hood
+// plates and the 5 mm plate's season need; an older run of his that was reverted. Every "to" value
+// is what the part holds now, so Revert change finds them unchanged.
+async function seedAiLogs(tx: Tx, dev: string | null) {
+  const rows: (typeof s.partHistory.$inferInsert)[] = [];
+  const set = (batch: string, member: string | null, via: "ui" | "mcp", at: Date, pn: string, field: string, from: unknown, to: unknown) =>
+    rows.push({ id: demoId(`history:${batch}:${pn}:${field}`), partId: partId(partByPn(pn)), field, oldValue: from, newValue: to, memberId: member, via, batchId: demoId(batch), at });
+  const setup = (batch: string, member: string, via: "ui" | "mcp", at: Date, pn: string) => {
+    const p = partByPn(pn);
+    set(batch, member, via, at, pn, "material", null, itemName(p.item!));
+    set(batch, member, via, new Date(at.getTime() + 1000), pn, "process1", null, p.p1!);
+  };
+
+  const you = dev ?? memberId("noa");
+  for (const pn of ["1690-26-201-01", "1690-26-201-03"]) set("ai-batch:intake", you, "mcp", ago(0, 0.3), pn, "material", null, itemName(partByPn(pn).item!));
+  for (const pn of ["1690-26-421-01", "1690-26-421-02"]) setup("review-batch:ai", memberId("dana"), "mcp", ago(0, 4), pn);
+  for (const pn of ["1690-26-201-02", "1690-26-501-01", "1690-26-511-04", "1690-26-501-03", "1690-26-501-02", "1690-26-511-01"]) setup("review-batch:rule", memberId("yael"), "ui", ago(0, 8), pn);
+  for (const pn of ["1690-26-331-01", "1690-26-332-01"]) setup("ai-batch:hood", memberId("itai"), "mcp", ago(1, 2), pn);
+  // Reverted: Process 1 moved to the H2D and back (the undo is a batch of its own).
+  for (const pn of ["1690-26-341-01", "1690-26-341-02"]) {
+    set("ai-batch:printer", memberId("itai"), "mcp", ago(2, 3), pn, "process1", "3d-bambu", "3d-h2d");
+    set("ai-batch:printer-undo", memberId("itai"), "ui", ago(2, 1), pn, "process1", "3d-h2d", "3d-bambu");
+  }
+  await tx.insert(s.partHistory).values(rows);
+  await tx.insert(s.inventoryItemHistory).values({ id: demoId("item-history:al5:need"), itemId: itemId("al5"), field: "seasonNeed", oldValue: 2, newValue: 3, memberId: memberId("itai"), via: "mcp", aiName: "Claude Opus 5.5", batchId: demoId("ai-batch:hood"), at: ago(1, 2) });
+  await tx.insert(s.aiLogs).values([
+    { id: demoId("ailog:intake"), source: "ai", tool: "update_parts", memberId: you, batchId: demoId("ai-batch:intake"), aiName: "Claude Opus 5.5", summary: "Changed material on 2 parts", parts: 2, createdAt: ago(0, 0.3) },
+    { id: demoId("ailog:hood"), source: "ai", tool: "set_up_parts", memberId: memberId("itai"), batchId: demoId("ai-batch:hood"), aiName: "Claude Opus 5.5", summary: "Set up 2 parts: hood plates cut from 5 mm 6061 at Beth El; one more plate for the season", parts: 2, createdAt: ago(1, 2) },
+    { id: demoId("ailog:printer"), source: "ai", tool: "update_parts", memberId: memberId("itai"), batchId: demoId("ai-batch:printer"), aiName: "Claude Opus 5.5", summary: "Changed process1 on 2 parts", parts: 2, revertedAt: ago(2, 1), createdAt: ago(2, 3) },
+  ]);
+}
+
+// Recently deleted (recently-deleted/2, /3): a system and an inventory item, deleted the way
+// deleteToTrash (src/lib/trash.ts) keeps them: the row and every row that went with it, as the
+// app reads them, parent first. Made, read back, deleted, and kept in deleted_records.
+async function seedTrash(tx: Tx) {
+  const sys = demoId("system:turret");
+  await tx.insert(s.systems).values({ id: sys, robotId: DEMO_ROBOT_ID, name: "Turret", createdAt: ago(40) });
+  const turret = [
+    { key: "ring", pn: "1690-26-601-01", name: "Turret Ring Plate", qty: 1, item: "al5" },
+    { key: "gear", pn: "1690-26-601-02", name: "Turret Drive Gear", qty: 1, item: "pla" },
+    { key: "stop", pn: "1690-26-601-03", name: "Turret Hard Stop", qty: 2, item: "al3" },
+  ];
+  await tx.insert(s.parts).values(
+    turret.map((p, i) => ({
+      id: demoId(`part:turret:${p.key}`),
+      systemId: sys,
+      partNumber: p.pn,
+      onshapeName: p.name,
+      classification: "inhouse" as const,
+      material: itemName(p.item),
+      inventoryItemId: itemId(p.item),
+      quantity: p.qty,
+      process1: p.item === "pla" ? "3d-bambu" : "laser",
+      designerName: memberName("itai"),
+      createdAt: ago(38, i),
+    })),
+  );
+  await tx.insert(s.partHistory).values(
+    turret.map((p) => ({ id: demoId(`history:turret:${p.key}`), partId: demoId(`part:turret:${p.key}`), field: "quantity", oldValue: 1, newValue: p.qty, memberId: memberId("itai"), via: "ui" as const, batchId: demoId("history-batch:turret"), at: ago(10) })),
+  );
+  const parts = await tx.select().from(s.parts).where(eq(s.parts.systemId, sys));
+  const system = {
+    tables: [
+      { table: "systems", rows: await tx.select().from(s.systems).where(eq(s.systems.id, sys)) },
+      { table: "parts", rows: parts },
+      { table: "part_history", rows: await tx.select().from(s.partHistory).where(inArray(s.partHistory.partId, parts.map((p) => p.id))) },
+    ],
+    links: [],
+  };
+  await tx.delete(s.systems).where(eq(s.systems.id, sys));
+
+  const item = demoId("item:omni");
+  await tx.insert(s.inventoryItems).values({ id: item, name: '3" Omni Wheel', category: "wheels", specs: { type: "Omni", diameter: '3"', bore: HEX }, inStock: 4, locationId: placeId("spares-shelf"), price: 14, seasonTag: "2027", createdAt: ago(60) });
+  await tx.insert(s.inventoryMoves).values([
+    { id: demoId("move:omni:in"), itemId: item, delta: 8, reason: "received", memberId: memberId("omer"), via: "ui", at: ago(60) },
+    { id: demoId("move:omni:used"), itemId: item, delta: -4, reason: "used", memberId: memberId("maya"), via: "ui", at: ago(30) },
+  ]);
+  const omni = {
+    tables: [
+      { table: "inventory_items", rows: await tx.select().from(s.inventoryItems).where(eq(s.inventoryItems.id, item)) },
+      { table: "inventory_moves", rows: await tx.select().from(s.inventoryMoves).where(eq(s.inventoryMoves.itemId, item)) },
+    ],
+    links: [],
+  };
+  await tx.delete(s.inventoryItems).where(eq(s.inventoryItems.id, item));
+
+  await tx.insert(s.deletedRecords).values([
+    { id: demoId("trash:turret"), kind: "system", label: "Turret", rows: system as unknown as schema.DeletedRows, deletedBy: memberId("noa"), deletedAt: ago(2, 5) },
+    { id: demoId("trash:omni"), kind: "item", label: '3" Omni Wheel', rows: omni as unknown as schema.DeletedRows, deletedBy: memberId("omer"), deletedAt: ago(0, 7) },
+  ]);
+}
+
+// Settings → Backups (backups-restore/1, /3): the nightly copies' index rows. There's no file
+// behind them (R2 is unset locally), so they only list; their size ends in 690 bytes so the wipe
+// finds exactly these.
+async function seedBackups(tx: Tx) {
+  const rows: (typeof s.storedFiles.$inferInsert)[] = [];
+  const today = new Date(NOW);
+  today.setUTCHours(6, 0, 0, 0); // the daily keep-alive's backup, 06:00 UTC
+  for (let d = 0; d < 10; d++) {
+    const at = new Date(today.getTime() - d * DAY + ((d * 7) % 5) * 1000);
+    if (at.getTime() > NOW) continue;
+    rows.push({ key: `backups/orbitparts-${at.toISOString().slice(0, 10)}.json.gz`, bytes: (1_860 - d * 9) * 1000 + 690, kind: "backup", createdAt: at });
+  }
+  await tx.insert(s.storedFiles).values(rows);
 }
