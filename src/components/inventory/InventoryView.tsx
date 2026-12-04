@@ -1,6 +1,6 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   useEffect,
   useMemo,
@@ -65,6 +65,13 @@ import { inPlace, placeIndex, placeWord, zoneColor, zoneOf } from "@/lib/invento
 import type { Condition, Item, Lookups } from "./types";
 import { Notice } from "@/components/ui/Notice";
 import { askConfirm } from "@/components/ui/useConfirm";
+import type { MemberOption } from "@/lib/data/lends";
+import { LendWindow } from "./lending/LendWindow";
+import { LendingBox, type LendingSummary } from "./lending/LendingBox";
+
+// Lend to team's picking (Harel, 2026-12-04): `target` is the lend the open card's + adds to (null:
+// a new lend).
+export type LendPick = { target: { id: string; team: string } | null; members: MemberOption[] };
 
 export type InventoryScope =
   | { kind: "home" }
@@ -82,11 +89,18 @@ export function InventoryView({
   items,
   scope,
   actions,
+  lend,
+  lending: lendingSummary,
   ...lookups
 }: Lookups & {
   items: Item[];
   scope: InventoryScope;
   actions?: RecentAction[];
+  // Lend to team: the page picks items to lend instead (search, boxes and filters as usual; a card
+  // tap or its + picks it, the bar's Next opens the lend window).
+  lend?: LendPick;
+  // Home's Lent to teams box, at the bottom.
+  lending?: LendingSummary;
 }) {
   const { openItem } = useInventoryPopup();
   const { conditions, locations, categories } = lookups;
@@ -174,7 +188,26 @@ export function InventoryView({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [moveCat, setMoveCat] = useState("");
   const [moveLoc, setMoveLoc] = useState(""); // "" keep, "none" clear, else a location id
-  const selecting = tidy ? picking : null;
+  const selecting = tidy && !lend ? picking : null;
+  // Lend to team: each picked item and how many of it go.
+  const lendMode = !!lend;
+  const router = useRouter();
+  const [lendPicks, setLendPicks] = useState<Map<string, number>>(new Map());
+  const [lendOpen, setLendOpen] = useState(false);
+  const lendMax = (i: Item) => (i.sheet || i.station ? 0 : Math.floor(i.inStock));
+  const setLendCount = (id: string, n: number) =>
+    setLendPicks((m) => {
+      const next = new Map(m);
+      const item = items.find((i) => i.id === id);
+      const max = item ? lendMax(item) : 0;
+      const count = Math.max(0, Math.min(n, max));
+      if (count > 0) next.set(id, count);
+      else next.delete(id);
+      return next;
+    });
+  // A tap on the card picks one, or drops it when picked; + / − step it.
+  const toggleLend = (i: Item) => setLendCount(i.id, lendPicks.get(i.id) ? 0 : 1);
+  const stepLend = (i: Item, d: -1 | 1) => setLendCount(i.id, (lendPicks.get(i.id) ?? 0) + d);
 
   const uncounted = variantConds(lookups.conditions);
   // Stock steps, and an item being added (on top, glowing, until its save comes back).
@@ -335,7 +368,8 @@ export function InventoryView({
       view ? RANK[standing(a, view)] - RANK[standing(b, view)] : 0,
     )
     .sort((a, b) => rankAdded(a) - rankAdded(b));
-  const boxes = home && !view && !query && !locationId;
+  // Lend to team: a picked category shows its cards at once (there's no category page to go to).
+  const boxes = home && !view && !query && !locationId && !(lend && cats.length);
   // In a view, the cards up top are only the ones still short or on order; every other item of
   // the view in the picked group / category box (all of them when none is picked) is in the
   // folded All items, so none shows twice (Harel, 2026-10-28).
@@ -353,7 +387,9 @@ export function InventoryView({
           inLocation(i),
       )
     : [];
-  const showBoxes = home && (!query || !!view);
+  // Lend to team: a picked category's cards take the boxes' place, under a chip back to them.
+  const lendCat = lend && cats.length ? cats.map((c) => getCategory(categories, c)?.label ?? c).join(" + ") : null;
+  const showBoxes = home && (!query || !!view) && !lendCat;
   // "Other" gets no box here; its items fold above Recent actions instead (Harel, 2026-10-29).
   const noOther = useMemo(() => categories.filter((c) => c.id !== "other"), [categories]);
   const otherItems = boxes
@@ -461,7 +497,7 @@ export function InventoryView({
   };
   // Long press: that item selected, the bar offering Edit / Move / Delete; taps add more.
   const hold = useLongPress<string>({
-    enabled: tidy && picking === null,
+    enabled: tidy && picking === null && !lendMode,
     find: (t, area) => holdTarget(t, area, "[data-item]")?.dataset.item ?? null,
     onHold: (id) => {
       if (saving(id)) return;
@@ -475,13 +511,23 @@ export function InventoryView({
   // While picking, a long press (or a mouse drag) draws a box; the items it crosses are added
   // (Harel, 2026-11-17).
   const boxRef = useBoxSelect({
-    enabled: selecting !== null,
+    enabled: selecting !== null || lendMode,
     selector: "[data-item]",
     keyOf: (el) => {
       const id = el.dataset.item;
       return id && !saving(id) ? id : null;
     },
-    onBox: (ids) => setSelected((s) => new Set([...s, ...ids])),
+    onBox: (ids) =>
+      lendMode
+        ? setLendPicks((m) => {
+            const next = new Map(m);
+            for (const id of ids) {
+              const item = items.find((i) => i.id === id);
+              if (item && lendMax(item) > 0 && !next.has(id)) next.set(id, 1);
+            }
+            return next;
+          })
+        : setSelected((s) => new Set([...s, ...ids])),
   });
   const editSelected = () => {
     const id = [...selected][0];
@@ -529,7 +575,8 @@ export function InventoryView({
     () => foldStore.read(LAYOUT_KEY),
     () => null,
   );
-  const layout: Layout = layoutSaved === "table" || layoutSaved === "list" ? layoutSaved : "cards";
+  // Lend to team picks on cards, where the + / − sit.
+  const layout: Layout = !lendMode && (layoutSaved === "table" || layoutSaved === "list") ? layoutSaved : "cards";
   const setLayout = (l: Layout) => {
     foldMemory.set(LAYOUT_KEY, l);
     try {
@@ -614,10 +661,12 @@ export function InventoryView({
             onCount={(n) => count(item.id, n)}
             hideCategory={scope.kind === "category" || !!cat}
             hideSeason={hideSeason}
-            selected={selected.has(item.id)}
+            selected={lendMode ? lendPicks.has(item.id) : selected.has(item.id)}
             onToggleSelect={
-              selecting ? () => toggleSelected(item.id) : undefined
+              lendMode ? (lendMax(item) > 0 ? () => toggleLend(item) : undefined) : selecting ? () => toggleSelected(item.id) : undefined
             }
+            lendCount={lendMode ? (lendPicks.get(item.id) ?? 0) : undefined}
+            onLendStep={lendMode ? (d) => stepLend(item, d) : undefined}
             glow={glowOf(item.id)}
           />
         ))}
@@ -640,8 +689,8 @@ export function InventoryView({
   const selectable = boxes ? optimistic : shownMain;
 
   return (
-    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""}`} {...hold} ref={boxRef}>
-      <EditOnly>
+    <div className={`space-y-4 ${selecting || lendMode ? "hold-area pb-20" : ""}`} {...hold} ref={boxRef}>
+      {!lendMode && <EditOnly>
         {/* Phones open on the search and the shelf: the spreadsheet, Move and Delete wait behind
             ⋮ (they're shown while Move or Delete is picking, to end it). */}
         {!toolsOpen && !picking && (
@@ -673,7 +722,7 @@ export function InventoryView({
             </button>
           ))}
         </div>
-      </EditOnly>
+      </EditOnly>}
 
       {desktop && (
         <ShopMap
@@ -690,6 +739,16 @@ export function InventoryView({
       {/* On phones the box and Scan get the whole first row and the filters the next. */}
       <div className="sticky top-[var(--topbar-h)] z-20 -mx-2 flex flex-wrap gap-2 bg-ink/95 px-2 py-2 backdrop-blur">
         <div className="flex w-full min-w-0 gap-2 sm:contents">
+          {lendMode ? (
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Find what to lend: name, size, bore, vendor…"
+              aria-label="Search the shelf"
+              className="input min-h-12 min-w-0 flex-1 sm:max-w-xl"
+            />
+          ) : (<>
           <AddBox
             ref={addBox}
             q={q}
@@ -712,10 +771,11 @@ export function InventoryView({
             onFocusChange={setBoxFocus}
           />
           <ScanButton onCode={setQ} onNew={(over) => addBox.current?.start(over)} items={items} categories={categories} show={phone && boxFocus} />
+          </>)}
           {mapButton}
         </div>
         {!boxes && !showBoxes && filters}
-        <div className="ml-auto self-center">{layoutSwitch}</div>
+        {!lendMode && <div className="ml-auto self-center">{layoutSwitch}</div>}
       </div>
 
       {/* The shop map as a window: the Map button on phones, a tap on the docked map on a computer.
@@ -808,6 +868,12 @@ export function InventoryView({
         </div>
       )}
 
+      {lendCat && (
+        <button type="button" onClick={() => pushQuery({ cat: null })} className="press flex min-h-11 items-center gap-2 rounded-full border border-line-strong bg-surface px-4 text-sm font-semibold active:scale-[0.98]">
+          <Icon name="arrow" className="h-4 w-4 rotate-180" /> {lendCat}
+          <span className="text-xs font-normal text-muted">· all categories</span>
+        </button>
+      )}
       {showBoxes && (
         <CategoryBoxes
           categories={noOther}
@@ -824,7 +890,7 @@ export function InventoryView({
             pushQuery({ cat: [...next].join(",") || null });
           }}
           categoryHref={
-            view
+            view || lendMode
               ? undefined
               : (id) =>
                   `/inventory/c/${id}${locationId ? `?loc=${locationId}` : ""}`
@@ -851,7 +917,7 @@ export function InventoryView({
               {grid(otherItems)}
             </Fold>
           )}
-          <Fold id="recent" title="Recent actions" defaultOpen={false}>
+          {!lendMode && <Fold id="recent" title="Recent actions" defaultOpen={false}>
             {recent.length ? (
               <RecentActions
                 actions={recent}
@@ -870,7 +936,7 @@ export function InventoryView({
                 No inventory changes this week.
               </p>
             )}
-          </Fold>
+          </Fold>}
           {allItems.length > 0 && (
             <Fold id="all" title={`All items (${allItems.length})`}>
               <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -887,7 +953,7 @@ export function InventoryView({
                 </select>
                 {condFilter && <SpecFilterBar rows={[]} picks={{}} cond={condFilter} open={filtersOpen} onToggle={toggleFilters} onPick={togglePick} onClear={clearFilters} />}
                 <span className="ml-auto" />
-                {!edit && !hideExport && exportButton}
+                {!edit && !hideExport && !lendMode && exportButton}
               </div>
               {filtersOpen && condFilter && (
                 <div className="mb-3">
@@ -916,7 +982,7 @@ export function InventoryView({
             {(specRows.length > 0 || condFilter) && <SpecFilterBar rows={specRows} picks={picks} cond={condFilter} open={filtersOpen} onToggle={toggleFilters} onPick={togglePick} onClear={clearFilters} />}
             {showBoxes && filters}
             <span className="ml-auto" />
-            {!edit && !hideExport && exportButton}
+            {!edit && !hideExport && !lendMode && exportButton}
           </div>
           {filtersOpen && (specRows.length > 0 || condFilter) && <SpecFilterRows rows={specRows} picks={picks} cond={condFilter} onPick={togglePick} />}
           {shownMain.length === 0 ? (
@@ -967,6 +1033,51 @@ export function InventoryView({
             </div>
           )}
         </div>
+      )}
+
+      {home && boxes && !lendMode && lendingSummary && <LendingBox summary={lendingSummary} />}
+
+      {lend && (
+        <div className="sticky bottom-3 z-30 rounded-xl border border-violet-400/60 bg-surface/95 p-3 shadow-lg backdrop-blur">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="min-w-0 font-semibold">
+              <span className="font-mono tabular-nums">{lendPicks.size}</span> picked
+              {lendPicks.size > 0 && (
+                <span className="text-muted">
+                  {" "}
+                  · <span className="font-mono tabular-nums">{[...lendPicks.values()].reduce((a, b) => a + b, 0)}</span> parts
+                </span>
+              )}
+              {lend.target && <span className="text-muted"> for {lend.target.team}</span>}
+            </span>
+            <span className="ml-auto" />
+            {lendPicks.size > 0 && (
+              <button className="btn min-h-11 active:scale-[0.98]" onClick={() => setLendPicks(new Map())}>
+                Clear
+              </button>
+            )}
+            <button className="btn min-h-11 active:scale-[0.98]" onClick={() => router.push(lend.target ? `/inventory/lending?open=${lend.target.id}` : "/inventory/lending")}>
+              Cancel
+            </button>
+            <button className="btn btn-primary min-h-11 active:scale-[0.98]" disabled={!lendPicks.size} onClick={() => setLendOpen(true)}>
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+      {lend && lendOpen && (
+        <LendWindow
+          mode={lend.target ? "add" : "new"}
+          lend={lend.target ? { id: lend.target.id, team: lend.target.team, lentOn: "", returnBy: null, note: null, contactId: null } : undefined}
+          members={lend.members}
+          rows={[...lendPicks].flatMap(([id, count]) => {
+            const i = items.find((x) => x.id === id);
+            return i ? [{ id, name: i.name, thumbUrl: i.thumbUrl ?? getCategory(categories, i.category)?.imageUrl ?? null, max: lendMax(i), count }] : [];
+          })}
+          onCount={setLendCount}
+          onClose={() => setLendOpen(false)}
+          onDone={(id) => router.push(id ? `/inventory/lending?open=${id}` : "/inventory/lending")}
+        />
       )}
 
       {selecting && (

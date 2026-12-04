@@ -29,7 +29,9 @@ export type Watched =
   | "inventory_conditions"
   | "inventory_locations"
   | "material_colors"
-  | "system_versions";
+  | "system_versions"
+  | "lends"
+  | "lend_items";
 
 // null when the counters can't be read (the migration hasn't run yet): every read goes to the
 // database as before.

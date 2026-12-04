@@ -7,6 +7,7 @@ import { categoryOf, getCategory, type InvCategory } from "@/lib/inventory/categ
 import { cachedQuery, cachedRows } from "./cache";
 import { categoryImageUrl, listCategories } from "./categories";
 import { listPlaces } from "./places";
+import { lentByItem, type ItemLent } from "./lends";
 import type { Shelf, ShelfSuggestion } from "@/components/bom/types";
 import { itemMatcher, suggestItem } from "@/lib/inventory/match";
 import { computeUsage, type ItemUsage, type UsagePart } from "@/lib/inventory/usage";
@@ -29,6 +30,7 @@ export type InventoryItem = Omit<typeof inventoryItems.$inferSelect, "category">
   openOrder: OpenOrder | null; // the newest COTS card on its way for it
   sheet: boolean;
   thumbUrl: string | null;
+  lent: ItemLent | null; // out on lends to other teams (its "lent" tag)
 };
 export type InventoryGroup = typeof inventoryGroups.$inferSelect;
 export type InventoryCondition = typeof inventoryConditions.$inferSelect;
@@ -128,7 +130,7 @@ async function shelfRows(): Promise<(typeof inventoryItems.$inferSelect)[]> {
 // The shelf, or with `itemIds` only those items (an item's page or window reads just its own
 // usage, order and picture, not the whole shop's).
 export async function listInventory({ itemIds }: { itemIds?: string[] } = {}) {
-  const [items, groups, conditions, locations, used, categories, orders] = await Promise.all([
+  const [items, groups, conditions, locations, used, categories, orders, lent] = await Promise.all([
     // The whole shelf, every column; one stock tap re-reads only the items it changed (cachedRows).
     itemIds
       ? cachedQuery(db.select().from(inventoryItems).where(inArray(inventoryItems.id, itemIds)).orderBy(asc(inventoryItems.name)), ["inventory_items"])
@@ -139,6 +141,7 @@ export async function listInventory({ itemIds }: { itemIds?: string[] } = {}) {
     usageParts(db, { itemIds }),
     listCategories(),
     openOrders(itemIds),
+    lentByItem(),
   ]);
   const sheets = sheetSet(items, categories);
   const newId = newIdOf(conditions);
@@ -155,6 +158,7 @@ export async function listInventory({ itemIds }: { itemIds?: string[] } = {}) {
       sheet: sheets.has(i.id),
       thumbUrl: thumbs.get(i.id) ?? null,
       newStock: newStockOf(i.variants, newId),
+      lent: lent.get(i.id) ?? null,
     })) as InventoryItem[],
     groups,
     conditions,

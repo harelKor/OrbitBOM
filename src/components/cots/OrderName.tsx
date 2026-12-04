@@ -7,7 +7,7 @@
 
 import { Popover } from "@/components/bom/Popover";
 import { Icon } from "@/components/ui/Icon";
-import { collageGrid } from "@/components/fab/BatchCard";
+import { collageGrid } from "@/components/fab/collage";
 import { useState } from "react";
 
 // What a card or row shows for its order line.

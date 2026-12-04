@@ -1,0 +1,44 @@
+import "server-only";
+import { getCategory } from "@/lib/inventory/categories";
+import type { LendView } from "@/components/inventory/lending/LendingView";
+import type { LendingSummary } from "@/components/inventory/lending/LendingBox";
+import { listInventory, type InventoryItem } from "./inventory";
+import { lendOpen, listLends, memberOptions, type Lend } from "./lends";
+
+type Shelf = Awaited<ReturnType<typeof listInventory>>;
+// An item's picture: its own, else its category's.
+const pictureOf = (item: InventoryItem | undefined, shelf: Pick<Shelf, "categories">) =>
+  item ? (item.thumbUrl ?? getCategory(shelf.categories, item.category)?.imageUrl ?? null) : null;
+
+// The Lending page: every lend with its items' names and pictures, and who can be its contact.
+export async function lendingPage() {
+  const [lends, members] = await Promise.all([listLends(), memberOptions()]);
+  const itemIds = [...new Set(lends.flatMap((l) => l.items.map((i) => i.itemId)))];
+  const shelf = itemIds.length ? await listInventory({ itemIds }) : { items: [] as InventoryItem[], categories: [] };
+  const byId = new Map(shelf.items.map((i) => [i.id, i]));
+  const names = new Map(members.map((m) => [m.id, m.name]));
+  const views: LendView[] = lends.map(({ items, ...l }) => ({
+    ...l,
+    contactName: (l.contactId && names.get(l.contactId)) || null,
+    rows: items.map((r) => {
+      const item = byId.get(r.itemId);
+      return { id: r.id, itemId: r.itemId, name: item?.name ?? "Deleted item", thumbUrl: pictureOf(item, shelf), count: r.count, sheet: !!item?.sheet, returnedAt: r.returnedAt };
+    }),
+  }));
+  return { lends: views, members };
+}
+
+// Home's Lent to teams box, from the shelf the page already read.
+export async function lendingSummary(shelf: Shelf): Promise<LendingSummary> {
+  const lends: Lend[] = (await listLends()).filter(lendOpen);
+  const byId = new Map(shelf.items.map((i) => [i.id, i]));
+  const today = new Date().toISOString().slice(0, 10);
+  const out = lends.flatMap((l) => l.items.filter((i) => !i.returnedAt));
+  const thumbs = [...new Set(out.map((i) => pictureOf(byId.get(i.itemId), shelf)).filter((u): u is string => !!u))];
+  return {
+    open: lends.length,
+    parts: out.reduce((n, i) => n + i.count, 0),
+    overdue: lends.filter((l) => l.returnBy && l.returnBy < today).length,
+    thumbs: thumbs.slice(0, 4),
+  };
+}
