@@ -26,6 +26,21 @@ export function swallowNextClick() {
   setTimeout(off, 600);
 }
 
+// A tap that closes the window it landed on (a map picker choosing on pointerup): the phone's
+// mousedown / mouseup / click that follow it would hit, and focus, whatever was under the window.
+export function swallowTapThrough() {
+  const types = ["mousedown", "mouseup", "click"] as const;
+  const stop = (e: Event) => {
+    e.stopPropagation();
+    e.preventDefault(); // a mousedown's default is moving the focus
+    if (e.type === "click") off();
+  };
+  const off = () => types.forEach((t) => window.removeEventListener(t, stop, { capture: true }));
+  types.forEach((t) => window.addEventListener(t, stop, { capture: true }));
+  window.addEventListener("pointerdown", off, { capture: true, once: true });
+  setTimeout(off, 600);
+}
+
 // The element matching `selector` under the finger, inside `area`, unless the press began on a
 // control of its own.
 export function holdTarget(target: EventTarget, area: Element, selector: string): HTMLElement | null {

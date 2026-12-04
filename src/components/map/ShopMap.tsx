@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MAP_H, MAP_W, WORKSHOP_ROOMS } from "@/config/workshopMap";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
+import { swallowTapThrough } from "@/components/ui/longPress";
 import { bounds, centroid, isPanorama, kindLabel, placeIndex, pointInPolygon, spotRect, spotsOf, zoneColor, type Place } from "@/lib/inventory/places";
 import { clampPano, dragPano, maxFov, mod1, project, projectRect, startFov, wrapDelta, zoomPano, type Pano, type Pic } from "./panorama";
 import { PanoramaView } from "./PanoramaStage";
@@ -390,7 +391,7 @@ export function ShopMap({
     if (!pointers.current.delete(ev.pointerId) || pointers.current.size > 0) return;
     const g = gesture.current;
     if (g.travel >= 5) return settleDive();
-    if (g.target) tap(g.target);
+    if (g.target) tap(g.target, true);
     else if (onTapEmpty) onTapEmpty();
     else setSel(null);
   };
@@ -486,17 +487,23 @@ export function ShopMap({
     );
   };
 
-  const tap = (t: NonNullable<Sel>) => {
+  // `pointer`: the tap came from pointerup, so a pick that closes the window mustn't reach the
+  // page under it.
+  const tap = (t: NonNullable<Sel>, pointer = false) => {
     setFlash(null);
     const p = byId.get(t.id);
     if (!p) return;
+    const pick = () => {
+      if (pointer) swallowTapThrough();
+      onPick?.(p.id);
+    };
     if (t.kind === "spot" && p.kind === "zone") return walk(p);
     if (t.kind === "spot") {
-      if (mode === "pick") return onPick?.(p.id);
+      if (mode === "pick") return pick();
       setSel(t);
       return;
     }
-    if (mode === "pick" && !p.imageUrl && !spotsIn(p.id).length) return onPick?.(p.id);
+    if (mode === "pick" && !p.imageUrl && !spotsIn(p.id).length) return pick();
     // A zone with a first-person picture sweeps straight into it (Harel, 2026-11-21); the rest
     // still fly to the zone and show its bar.
     if (p.imageUrl && zoneFit(p, aspect)) return stepInside(p, 1100);
