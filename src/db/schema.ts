@@ -1294,6 +1294,8 @@ export const lendItems = pgTable(
       .references(() => lends.id, { onDelete: "cascade" }),
     itemId: uuid("item_id").references(() => inventoryItems.id, { onDelete: "cascade" }),
     name: text("name"),
+    // A custom part's photo (R2 key under inventory/photos/), Harel 2026-12-04.
+    imagePath: text("image_path"),
     count: doublePrecision("count").notNull(),
     variantId: text("variant_id"),
     returnedAt: timestamp("returned_at", { withTimezone: true }),

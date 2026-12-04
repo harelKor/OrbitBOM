@@ -7,7 +7,7 @@ const { lends, lendItems, members } = schema;
 
 // One lent item: its row on the lend (`id`), the inventory item (null: a custom part, `name`), how
 // many went and when it came back (null: still out).
-export type LentItem = { id: string; itemId: string | null; name: string | null; count: number; returnedAt: string | null };
+export type LentItem = { id: string; itemId: string | null; name: string | null; imagePath: string | null; count: number; returnedAt: string | null };
 export type Lend = {
   id: string;
   team: string;
@@ -29,7 +29,7 @@ export async function listLends(): Promise<Lend[]> {
   const byLend = new Map<string, LentItem[]>();
   for (const i of items) {
     const list = byLend.get(i.lendId) ?? [];
-    list.push({ id: i.id, itemId: i.itemId, name: i.name, count: i.count, returnedAt: i.returnedAt?.toISOString() ?? null });
+    list.push({ id: i.id, itemId: i.itemId, name: i.name, imagePath: i.imagePath, count: i.count, returnedAt: i.returnedAt?.toISOString() ?? null });
     byLend.set(i.lendId, list);
   }
   return rows.map((l) => ({

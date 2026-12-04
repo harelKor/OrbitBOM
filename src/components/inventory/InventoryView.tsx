@@ -66,7 +66,7 @@ import type { Condition, Item, Lookups } from "./types";
 import { Notice } from "@/components/ui/Notice";
 import { askConfirm } from "@/components/ui/useConfirm";
 import type { MemberOption } from "@/lib/data/lends";
-import { CustomPartWindow, LendWindow } from "./lending/LendWindow";
+import { CustomPartWindow, LendWindow, type CustomPhoto } from "./lending/LendWindow";
 import { LendingBox, type LendingSummary } from "./lending/LendingBox";
 
 // Lend to team's picking (Harel, 2026-12-04): `target` is the lend the open card's + adds to (null:
@@ -195,7 +195,7 @@ export function InventoryView({
   const [lendPicks, setLendPicks] = useState<Map<string, number>>(new Map());
   const [lendOpen, setLendOpen] = useState(false);
   // Custom parts: lent by name, not on the shelf (Harel, 2026-12-04).
-  const [customs, setCustoms] = useState<{ id: string; name: string; count: number }[]>([]);
+  const [customs, setCustoms] = useState<{ id: string; name: string; count: number; photo: CustomPhoto | null }[]>([]);
   const [customOpen, setCustomOpen] = useState(false);
   const setCustomCount = (id: string, n: number) => setCustoms((c) => (n <= 0 ? c.filter((x) => x.id !== id) : c.map((x) => (x.id === id ? { ...x, count: n } : x))));
   const pickedCount = lendPicks.size + customs.length;
@@ -1085,8 +1085,8 @@ export function InventoryView({
       {lend && customOpen && (
         <CustomPartWindow
           onClose={() => setCustomOpen(false)}
-          onAdd={(name, count) => {
-            setCustoms((c) => [...c, { id: `custom:${Date.now()}`, name, count }]);
+          onAdd={(name, count, photo) => {
+            setCustoms((c) => [...c, { id: `custom:${Date.now()}`, name, count, photo }]);
             setCustomOpen(false);
           }}
         />
@@ -1101,7 +1101,7 @@ export function InventoryView({
               const i = items.find((x) => x.id === id);
               return i ? [{ id, name: i.name, thumbUrl: i.thumbUrl ?? getCategory(categories, i.category)?.imageUrl ?? null, max: lendMax(i), count }] : [];
             }),
-            ...customs.map((c) => ({ id: c.id, name: c.name, thumbUrl: null, max: 100000, count: c.count, custom: true })),
+            ...customs.map((c) => ({ id: c.id, name: c.name, thumbUrl: c.photo?.preview ?? null, max: 100000, count: c.count, custom: true, photoKey: c.photo?.key ?? null })),
           ]}
           onCount={(id, n) => (id.startsWith("custom:") ? setCustomCount(id, n) : setLendCount(id, n))}
           onClose={() => setLendOpen(false)}

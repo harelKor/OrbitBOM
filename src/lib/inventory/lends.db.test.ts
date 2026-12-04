@@ -12,7 +12,7 @@ else
     process.env.DATABASE_URL = url;
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
-    const { NothingToLend, addToLend, createLend, deleteLend, lendAgain, returnLent } = await import("./lends");
+    const { NothingToLend, addToLend, createLend, deleteLend, lendAgain, removeLent, returnLent } = await import("./lends");
     const { lentByItem, listLends } = await import("@/lib/data/lends");
 
     const userId = randomUUID();
@@ -108,6 +108,20 @@ else
       await expect(lendAgain(id, returned.id, ctx)).rejects.toBeInstanceOf(NothingToLend);
       expect((await rows(id)).find((r) => r.id === returned.id)?.returnedAt).toBeInstanceOf(Date);
       await db.update(schema.inventoryItems).set({ inStock: 3 }).where(eq(schema.inventoryItems.id, gear.id));
+    });
+
+    it("removes an item from a lend, back on the shelf when still out; the last one takes the lend", async () => {
+      const { id } = await createLend(fields, [{ itemId: gear.id, count: 2 }, { name: "Spare battery", count: 1, imagePath: "inventory/photos/00000000-0000-4000-8000-000000000001.jpg" }], ctx);
+      lendIds.push(id);
+      expect(await stock(gear.id)).toBe(1);
+      const gearRow = (await rows(id)).find((r) => r.itemId === gear.id)!;
+      const custom = (await rows(id)).find((r) => !r.itemId)!;
+      expect(await removeLent(id, gearRow.id, ctx)).toEqual({ lendGone: false, imagePath: null });
+      expect(await stock(gear.id)).toBe(3);
+      expect((await lentByItem()).has(gear.id)).toBe(false);
+      expect(await removeLent(id, gearRow.id, ctx)).toBeNull();
+      expect(await removeLent(id, custom.id, ctx)).toEqual({ lendGone: true, imagePath: "inventory/photos/00000000-0000-4000-8000-000000000001.jpg" });
+      expect((await listLends()).some((l) => l.id === id)).toBe(false);
     });
 
     it("puts an item with variants back on the variants it came off", async () => {

@@ -4,11 +4,15 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { listCategories } from "@/lib/data/categories";
-import { NothingToLend, addToLend, createLend, deleteLend, lendAgain, returnLent, unlendable, updateLend, type LendFields, type LendPick } from "@/lib/inventory/lends";
+import { NothingToLend, addToLend, createLend, deleteLend, lendAgain, removeLent, returnLent, setLentPhoto, unlendable, updateLend, type LendFields, type LendPick } from "@/lib/inventory/lends";
 import { requireCapability } from "@/lib/mode";
+import { deleteObject, objectExists } from "@/lib/storage/r2";
 import { isUuid } from "@/lib/uuid";
 
 export type LendResult = { error?: string; id?: string };
+
+// A photo the browser uploaded (inventory photo.tsx), as the inventory actions check it.
+const PHOTO_KEY = /^inventory\/photos\/[0-9a-f-]{36}\.jpg$/;
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.");
 const fieldsSchema = z.object({
@@ -23,7 +27,7 @@ const picksSchema = z
     z.union([
       z.object({ itemId: z.uuid(), count: z.number().int().min(1).max(100000) }),
       // A custom part: not on the shelf, just its name (Harel, 2026-12-04).
-      z.object({ name: z.string().trim().min(1, "Name the custom part.").max(200), count: z.number().int().min(1).max(100000) }),
+      z.object({ name: z.string().trim().min(1, "Name the custom part.").max(200), count: z.number().int().min(1).max(100000), imagePath: z.string().regex(PHOTO_KEY, "Unknown photo.").nullable().optional() }),
     ]),
   )
   .min(1, "Pick at least one item.")
@@ -132,4 +136,29 @@ export async function deleteLendAction(lendId: string): Promise<LendResult> {
   await deleteLend(lendId, { memberId: member.id, via: "ui", cats });
   refresh();
   return {};
+}
+
+// An item's × on the open lend: off the lend (back on the shelf when still out). The last one takes
+// the lend with it.
+export async function removeLentItem(lendId: string, itemRowId: string): Promise<LendResult & { lendGone?: boolean }> {
+  const member = await requireCapability("work");
+  if (!isUuid(lendId) || !isUuid(itemRowId)) return { error: "Unknown lend." };
+  const cats = await listCategories();
+  const r = await removeLent(lendId, itemRowId, { memberId: member.id, via: "ui", cats });
+  if (!r) return { error: "That item isn't on the lend any more." };
+  if (r.imagePath) await deleteObject(r.imagePath).catch(() => {});
+  refresh();
+  return { id: lendId, lendGone: r.lendGone };
+}
+
+// A custom part's picture on the open lend (Harel, 2026-12-04): the photo the browser uploaded.
+export async function setLentPhotoAction(lendId: string, itemRowId: string, key: string): Promise<LendResult> {
+  await requireCapability("work");
+  if (!isUuid(lendId) || !isUuid(itemRowId) || !PHOTO_KEY.test(key)) return { error: "Unknown photo." };
+  if (!(await objectExists(key))) return { error: "The photo didn't reach file storage. Try again." };
+  const before = await setLentPhoto(lendId, itemRowId, key);
+  if (before === false) return { error: "That part isn't on the lend any more." };
+  if (before && before !== key) await deleteObject(before).catch(() => {});
+  refresh();
+  return { id: lendId };
 }

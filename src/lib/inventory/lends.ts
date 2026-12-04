@@ -15,7 +15,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // A shelf item (`variantId`: the variant to take from first), or a custom part that isn't on the
 // shelf: only its name, no stock moves (Harel, 2026-12-04).
-export type LendPick = { itemId: string; count: number; variantId?: string | null } | { name: string; count: number };
+export type LendPick = { itemId: string; count: number; variantId?: string | null } | { name: string; count: number; imagePath?: string | null };
 export type LendFields = { team: string; lentOn: string; returnBy: string | null; note: string | null; contactId: string | null };
 
 // Items that can't be lent: a fraction item (Raw Stock sheets, pieces) and a PC station (its stock
@@ -43,7 +43,7 @@ async function takeOut(tx: Tx, lendId: string, picks: LendPick[], ctx: MoveCtx):
   let taken = 0;
   for (const pick of picks) {
     if ("name" in pick) {
-      await tx.insert(lendItems).values({ lendId, itemId: null, name: pick.name, count: pick.count });
+      await tx.insert(lendItems).values({ lendId, itemId: null, name: pick.name, imagePath: pick.imagePath ?? null, count: pick.count });
       taken++;
       continue;
     }
@@ -133,6 +133,39 @@ export async function lendAgain(lendId: string, itemRowId: string, ctx: MoveCtx)
     await tx.delete(lendItems).where(eq(lendItems.id, row.id));
     if (!(await takeOut(tx, lendId, [{ itemId: row.itemId, count: row.count, variantId: row.variantId }], ctx))) throw new NothingToLend();
     return true;
+  });
+}
+
+// An item's × on the open lend (Harel, 2026-12-04): it leaves the lend. Still out, it goes back
+// on the shelf first; a lend left with no items goes too. Returns null when the row is gone, else
+// whether the lend went with it.
+export async function removeLent(lendId: string, itemRowId: string, ctx: MoveCtx) {
+  return db.transaction(async (tx) => {
+    const [lend] = await tx.select({ id: lends.id }).from(lends).where(eq(lends.id, lendId)).for("update");
+    if (!lend) return null;
+    const [row] = await tx.select({ id: lendItems.id, imagePath: lendItems.imagePath }).from(lendItems).where(and(eq(lendItems.id, itemRowId), eq(lendItems.lendId, lendId)));
+    if (!row) return null;
+    await returnLent(tx, lendId, itemRowId, ctx);
+    await tx.delete(lendItems).where(eq(lendItems.id, itemRowId));
+    const [left] = await tx.select({ id: lendItems.id }).from(lendItems).where(eq(lendItems.lendId, lendId)).limit(1);
+    if (!left) await tx.delete(lends).where(eq(lends.id, lendId));
+    // The caller deletes a custom part's photo once this commits.
+    return { lendGone: !left, imagePath: row.imagePath };
+  });
+}
+
+// A custom part's photo, added or changed on the open lend. Returns the photo it replaced (or null),
+// or false when the row isn't a custom part on this lend.
+export async function setLentPhoto(lendId: string, itemRowId: string, key: string) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ imagePath: lendItems.imagePath })
+      .from(lendItems)
+      .where(and(eq(lendItems.id, itemRowId), eq(lendItems.lendId, lendId), isNull(lendItems.itemId)))
+      .for("update");
+    if (!row) return false as const;
+    await tx.update(lendItems).set({ imagePath: key }).where(eq(lendItems.id, itemRowId));
+    return row.imagePath;
   });
 }
 

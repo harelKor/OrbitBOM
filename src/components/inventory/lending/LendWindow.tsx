@@ -9,11 +9,13 @@ import { Icon } from "@/components/ui/Icon";
 import { askConfirm } from "@/components/ui/useConfirm";
 import type { Lend, MemberOption } from "@/lib/data/lends";
 import { safeAction } from "@/lib/safeAction";
+import { PhotoButtons } from "../photo";
 import { localDay } from "./dates";
 
 // One picked item in the window: how many go, at most what's on the shelf. `custom`: a part that
-// isn't on the shelf, by name only (its − at 1 takes it off the list).
-export type PickRow = { id: string; name: string; thumbUrl: string | null; max: number; count: number; custom?: boolean };
+// isn't on the shelf, by name only (its − at 1 takes it off the list), with the photo it may have
+// been given (`photoKey`, already uploaded; `thumbUrl` is its preview).
+export type PickRow = { id: string; name: string; thumbUrl: string | null; max: number; count: number; custom?: boolean; photoKey?: string | null };
 
 // The lend window (Harel, 2026-12-04).
 // new: after Lend to team's Next: the picked items with their counts, the team, the day lent
@@ -48,7 +50,7 @@ export function LendWindow({
   const [busy, startTransition] = useTransition();
   const going = rows.filter((r) => r.count > 0);
   const fields = () => ({ team: team.trim(), lentOn, returnBy: returnBy || null, note: note.trim() || null, contactId: contactId || null });
-  const picks = () => going.map((r) => (r.custom ? { name: r.name, count: r.count } : { itemId: r.id, count: r.count }));
+  const picks = () => going.map((r) => (r.custom ? { name: r.name, count: r.count, imagePath: r.photoKey ?? null } : { itemId: r.id, count: r.count }));
 
   const run = (task: () => Promise<{ error?: string; id?: string }>) =>
     startTransition(async () => {
@@ -195,16 +197,19 @@ export function LendWindow({
 
 // Add custom part (Lend to team's bar): a part that isn't on the shelf, by name and count. It moves
 // no stock (Harel, 2026-12-04).
-export function CustomPartWindow({ onClose, onAdd }: { onClose: () => void; onAdd: (name: string, count: number) => void }) {
+export type CustomPhoto = { key: string; preview: string };
+export function CustomPartWindow({ onClose, onAdd }: { onClose: () => void; onAdd: (name: string, count: number, photo: CustomPhoto | null) => void }) {
   const [name, setName] = useState("");
   const [count, setCount] = useState(1);
+  // An optional picture (Harel, 2026-12-04), uploaded as soon as it's taken, like an item's photo.
+  const [photo, setPhoto] = useState<CustomPhoto | null>(null);
   return (
     <Dialog open onClose={onClose} title="Add custom part" sheet>
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim()) onAdd(name.trim(), count);
+          if (name.trim()) onAdd(name.trim(), count, photo);
         }}
       >
         <p className="text-sm text-muted">For a part that isn&apos;t on the shelf. It goes on the lend by name and changes no stock.</p>
@@ -219,6 +224,18 @@ export function CustomPartWindow({ onClose, onAdd }: { onClose: () => void; onAd
           <StepButton step={-1} disabled={count <= 1} onClick={() => setCount((c) => Math.max(1, c - 1))} />
           <span className="w-10 text-center font-mono text-sm font-semibold tabular-nums">{count}</span>
           <StepButton step={1} onClick={() => setCount((c) => c + 1)} />
+        </div>
+        <div>
+          <span className="label">Picture (optional)</span>
+          <div className="flex items-center gap-3">
+            {photo && (
+              <span className="thumb-well flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg">
+                {/* eslint-disable-next-line @next/next/no-img-element -- a local preview */}
+                <img src={photo.preview} alt="" className="h-full w-full object-contain" />
+              </span>
+            )}
+            <PhotoButtons compact onPhoto={setPhoto} />
+          </div>
         </div>
         <div className="flex items-center justify-end gap-2">
           <button type="button" className="btn min-h-11 active:scale-[0.98]" onClick={onClose}>

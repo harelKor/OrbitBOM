@@ -1,5 +1,6 @@
 import "server-only";
 import { getCategory } from "@/lib/inventory/categories";
+import { imageUrl } from "@/lib/storage/r2";
 import type { LendView } from "@/components/inventory/lending/LendingView";
 import type { LendingSummary } from "@/components/inventory/lending/LendingBox";
 import { listInventory, type InventoryItem } from "./inventory";
@@ -10,6 +11,12 @@ type Shelf = Awaited<ReturnType<typeof listInventory>>;
 const pictureOf = (item: InventoryItem | undefined, shelf: Pick<Shelf, "categories">) =>
   item ? (item.thumbUrl ?? getCategory(shelf.categories, item.category)?.imageUrl ?? null) : null;
 
+// Custom parts' photos, signed fresh (never cached), by lend row.
+async function customPhotos(lends: Lend[]) {
+  const rows = lends.flatMap((l) => l.items.filter((i) => !i.itemId && i.imagePath));
+  return new Map(await Promise.all(rows.map(async (r) => [r.id, await imageUrl(r.imagePath!)] as const)));
+}
+
 // The Lending page: every lend with its items' names and pictures, and who can be its contact.
 export async function lendingPage() {
   const [lends, members] = await Promise.all([listLends(), memberOptions()]);
@@ -17,13 +24,14 @@ export async function lendingPage() {
   const shelf = itemIds.length ? await listInventory({ itemIds }) : { items: [] as InventoryItem[], categories: [] };
   const byId = new Map(shelf.items.map((i) => [i.id, i]));
   const names = new Map(members.map((m) => [m.id, m.name]));
+  const photos = await customPhotos(lends);
   const views: LendView[] = lends.map(({ items, ...l }) => ({
     ...l,
     contactName: (l.contactId && names.get(l.contactId)) || null,
     rows: items.map((r) => {
       const item = r.itemId ? byId.get(r.itemId) : undefined;
       const name = r.itemId ? (item?.name ?? "Deleted item") : (r.name ?? "Custom part");
-      return { id: r.id, itemId: r.itemId, name, thumbUrl: pictureOf(item, shelf), count: r.count, sheet: !!item?.sheet, returnedAt: r.returnedAt };
+      return { id: r.id, itemId: r.itemId, name, thumbUrl: r.itemId ? pictureOf(item, shelf) : (photos.get(r.id) ?? null), count: r.count, sheet: !!item?.sheet, returnedAt: r.returnedAt };
     }),
   }));
   return { lends: views, members };
@@ -35,7 +43,8 @@ export async function lendingSummary(shelf: Shelf): Promise<LendingSummary> {
   const byId = new Map(shelf.items.map((i) => [i.id, i]));
   const today = new Date().toISOString().slice(0, 10);
   const out = lends.flatMap((l) => l.items.filter((i) => !i.returnedAt));
-  const thumbs = [...new Set(out.map((i) => pictureOf(i.itemId ? byId.get(i.itemId) : undefined, shelf)).filter((u): u is string => !!u))];
+  const photos = await customPhotos(lends);
+  const thumbs = [...new Set(out.map((i) => (i.itemId ? pictureOf(byId.get(i.itemId), shelf) : (photos.get(i.id) ?? null))).filter((u): u is string => !!u))];
   return {
     open: lends.length,
     parts: out.reduce((n, i) => n + i.count, 0),

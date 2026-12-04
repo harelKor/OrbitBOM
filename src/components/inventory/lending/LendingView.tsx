@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition } from "react";
-import { lendAgainAction, returnLentItems } from "@/app/(app)/inventory/lending/actions";
+import { useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
+import { lendAgainAction, removeLentItem, returnLentItems, setLentPhotoAction } from "@/app/(app)/inventory/lending/actions";
 import { collageGrid, placeOf, type Place } from "@/components/fab/collage";
 import { useCan } from "@/components/shell/ModeContext";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
+import { askConfirm } from "@/components/ui/useConfirm";
 import type { Lend, MemberOption } from "@/lib/data/lends";
 import { formatStock } from "@/lib/inventory/stock";
 import { safeAction } from "@/lib/safeAction";
 import { useInventoryPopup } from "../InventoryPopup";
+import { usePhotoPicker } from "../photo";
 import { dayLabel, useToday } from "./dates";
 import { LendWindow } from "./LendWindow";
 
@@ -47,7 +49,7 @@ export function LendingView({ lends, members, openId }: { lends: LendView[]; mem
     // fab-grid: the open card reaches down into its strip (its own padding stands in for the row gap).
     <div className="card-grid fab-grid" style={{ "--card-min": "220px" } as React.CSSProperties}>
       {list.map((l) => (
-        <LendCard key={l.id} lend={l} open={open === l.id} onToggle={() => setOpen((o) => (o === l.id ? null : l.id))} onEdit={() => setEditing(l)} />
+        <LendCard key={l.id} lend={l} open={open === l.id} setOpen={(v) => setOpen((o) => (v ? l.id : o === l.id ? null : o))} onEdit={() => setEditing(l)} />
       ))}
     </div>
   );
@@ -95,70 +97,170 @@ export function LendingView({ lends, members, openId }: { lends: LendView[]; mem
 }
 
 type Tab = { left: number; width: number; top: number; height: number; gap: number; gapX: number; strip: number; stripHeight: number };
+const PANEL_MS = 220; // BatchCard's fold
 
-function LendCard({ lend, open, onToggle, onEdit }: { lend: LendView; open: boolean; onToggle: () => void; onEdit: () => void }) {
+function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boolean; setOpen: (open: boolean) => void; onEdit: () => void }) {
   const work = useCan("work");
   const today = useToday();
   const ref = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<Place | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const outRows = lend.rows.filter((r) => !r.returnedAt);
   const isOut = outRows.length > 0;
-  const shown = (isOut ? outRows : lend.rows).slice(0, 9);
+  const shownRows = (isOut ? outRows : lend.rows).slice(0, 9);
   const parts = outRows.reduce((n, r) => n + r.count, 0);
   const overdue = isOut && !!lend.returnBy && !!today && lend.returnBy < today;
 
-  // The strip sits in the grid row under the card (or beside it when the row has room), like a fab
-  // batch's, so the cards around it never move sideways. Card and strip share one outline, as fab
-  // batches do (Harel, 2026-12-04): the card runs down (or across) into the strip, whose edge is cut
-  // away where they meet. `tab`: where the card sits by the strip, in px from the strip's top left.
-  const panelRef = useRef<HTMLDivElement>(null);
+  // Opens exactly as a fab batch does (BatchCard; Harel, 2026-12-04): the strip takes the grid row
+  // under the card, or slides out beside it when the row has room, unfolding over 220 ms, and card
+  // and strip share one outline. `tab`: where the card sits by the strip, px from its top left.
+  const [place, setPlace] = useState<Place | null>(null);
+  const side = !!place?.column;
   const [tab, setTab] = useState<Tab | null>(null);
+  const placeNow = () =>
+    setPlace((p) => {
+      const next = placeOf(ref.current, lend.rows.length + (work ? 1 : 0));
+      return p && next && p.row === next.row && p.column === next.column ? p : next;
+    });
+  const relayout = useEffectEvent(placeNow);
+  const toggle = () => {
+    if (!open) placeNow();
+    setOpen(!open);
+  };
+  // The strip stays mounted while it folds shut: `shown` drives its height, `mounted` whether it's there.
+  const [mounted, setMounted] = useState(open);
+  const [shown, setShown] = useState(open);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setMounted(true);
+    else setShown(false);
+  }
   useEffect(() => {
-    if (!open) return;
+    if (open && mounted && !shown) {
+      // Two frames, so the folded strip is on screen before it unfolds.
+      let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => setShown(true))));
+      return () => cancelAnimationFrame(frame);
+    }
+    if (!open && mounted) {
+      const timer = setTimeout(() => setMounted(false), PANEL_MS);
+      return () => clearTimeout(timer);
+    }
+  }, [open, mounted, shown]);
+  useEffect(() => {
     const grid = ref.current?.parentElement;
-    const measure = () => {
-      setPlace((p) => {
-        const next = placeOf(ref.current, lend.rows.length + 1);
-        return p && next && p.row === next.row && p.column === next.column ? p : next;
-      });
+    if (!mounted || !grid) return;
+    const observer = new ResizeObserver(() => {
+      relayout();
       const c = ref.current?.getBoundingClientRect();
-      const st = panelRef.current?.getBoundingClientRect();
-      if (!c || !st) return;
+      const s = panelRef.current?.getBoundingClientRect();
+      if (!c || !s) return;
       const next: Tab = {
-        left: c.left - st.left,
+        left: c.left - s.left,
         width: c.width,
-        top: c.top - st.top,
+        gap: Math.max(s.top - c.bottom, 0),
+        strip: s.width,
+        top: c.top - s.top,
         height: c.height,
-        gap: Math.max(st.top - c.bottom, 0),
-        gapX: Math.max(st.left - c.right, 0),
-        strip: st.width,
-        stripHeight: st.height,
+        gapX: Math.max(s.left - c.right, 0),
+        stripHeight: s.height,
       };
       setTab((t) => (t && (Object.keys(next) as (keyof Tab)[]).every((k) => Math.abs(t[k] - next[k]) < 0.25) ? t : next));
-    };
-    const observer = new ResizeObserver(measure);
-    if (grid) observer.observe(grid);
+    });
+    observer.observe(grid);
     if (ref.current) observer.observe(ref.current);
     if (panelRef.current) observer.observe(panelRef.current);
-    measure();
     return () => observer.disconnect();
-  }, [open, lend.rows.length]);
-  const side = open && !!place?.column;
-  const joined = open && tab;
-  const edge = "var(--color-accent)";
+  }, [mounted]);
+  const closeOnOutside = useEffectEvent((e: MouseEvent) => {
+    const t = e.target instanceof Element ? e.target : null;
+    // Windows (the ✏, an item, a confirm) and controls that vanished with the click aren't "outside".
+    if (!t?.isConnected || ref.current?.contains(t) || panelRef.current?.contains(t) || t.closest("[data-lend], [role=dialog], dialog")) return;
+    setOpen(false);
+  });
+  useEffect(() => {
+    if (!open) return;
+    document.addEventListener("click", closeOnOutside);
+    return () => document.removeEventListener("click", closeOnOutside);
+  }, [open]);
+
   const R = 12; // the cards' corners (rounded-xl)
+  const edge = "var(--color-accent)";
+  const joined = open && tab;
   const cardStyle: React.CSSProperties = !open
     ? {}
     : side
       ? { borderTopColor: edge, borderLeftColor: edge, borderBottomColor: edge, borderRightColor: "transparent", clipPath: "inset(-40px 0 -40px -40px)" }
       : { borderTopColor: edge, borderLeftColor: edge, borderRightColor: edge, borderBottomColor: "transparent", marginBottom: 0, paddingBottom: "var(--fab-gap)", clipPath: "inset(-40px -40px 0 -40px)" };
-  const radii = !joined
-    ? { tl: R, tr: R, bl: R }
-    : side
-      ? { tl: 0, tr: R, bl: tab.stripHeight < tab.top + tab.height + R ? 0 : R }
-      : { tl: tab.left < R ? 0 : R, tr: tab.left + tab.width > tab.strip - R ? 0 : R, bl: R };
+  const topRadii = !joined ? { tl: R, tr: R } : side ? { tl: 0, tr: R } : { tl: tab.left < R ? 0 : R, tr: tab.left + tab.width > tab.strip - R ? 0 : R };
+  // Sideways, a strip no taller than the card meets it with a square bottom corner too.
+  const bottomLeft = joined && side && tab.stripHeight < tab.top + tab.height + R ? 0 : R;
 
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  const panel = mounted && (
+    <div
+      ref={panelRef}
+      data-batch-panel=""
+      onClick={stop}
+      style={{
+        gridColumn: place?.column ?? "1 / -1",
+        gridRow: place?.row,
+        // Below the card it unfolds downwards; beside it, it slides out of the card to the right.
+        ...(side
+          ? { gridTemplateRows: "1fr", clipPath: shown ? "inset(-40px -40px -40px -40px)" : "inset(-40px 100% -40px -40px)" }
+          : { gridTemplateRows: shown ? "1fr" : "0fr", ...(!shown && { marginBottom: 0 }) }),
+      }}
+      className="relative grid cursor-default transition-[grid-template-rows,margin-bottom,clip-path] duration-200 ease-out motion-reduce:transition-none"
+    >
+      {/* The neck: the card's edges carried across a gap left between them (normally none: the card
+          reaches the strip). Sideways, its top and bottom across the column gap. */}
+      {joined && side && tab.gapX > 0.5 && (
+        <span aria-hidden className="pointer-events-none absolute border-y-2 bg-surface" style={{ left: -tab.gapX, width: tab.gapX + 2, top: tab.top, height: tab.height, borderColor: edge }} />
+      )}
+      {joined && !side && tab.gap > 0.5 && (
+        <span aria-hidden className="pointer-events-none absolute border-x-2 bg-surface" style={{ left: tab.left, width: tab.width, top: -tab.gap, height: tab.gap + 2, borderColor: edge }} />
+      )}
+      <div className="min-h-0 overflow-hidden">
+        <div
+          style={{
+            borderTopLeftRadius: topRadii.tl,
+            borderTopRightRadius: topRadii.tr,
+            borderBottomLeftRadius: bottomLeft,
+            borderBottomRightRadius: R,
+            ...(joined && {
+              borderColor: edge,
+              // The edge is cut where the card comes in (its bottom, or its right side beside it).
+              maskImage: "linear-gradient(#000 0 0), linear-gradient(#000 0 0)",
+              maskSize: side ? `100% 100%, 2px ${Math.max(tab.height - 4, 0)}px` : `100% 100%, ${Math.max(tab.width - 4, 0)}px 2px`,
+              maskPosition: side ? `0 0, 0 ${tab.top + 2}px` : `0 0, ${tab.left + 2}px 0`,
+              maskRepeat: "no-repeat",
+              maskComposite: "exclude",
+            }),
+          }}
+          // Sideways it's at least the card's height, so the outline never stops short of it.
+          className={`space-y-3 border-2 border-accent/60 bg-surface p-3 ${side ? "h-full" : ""}`}
+        >
+          <LendDetails lend={lend} />
+          <div className="card-grid" style={{ "--card-min": "150px" } as React.CSSProperties}>
+            {lend.rows.map((r) => (
+              <LentTile key={r.id} lendId={lend.id} row={r} />
+            ))}
+            {work && (
+              <Link
+                href={`/inventory/lending/pick?lend=${lend.id}`}
+                aria-label={`Lend more to ${lend.team}`}
+                title="Pick more from the shelf"
+                className="press flex min-h-40 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-line-strong text-muted hover:border-accent hover:text-accent active:scale-[0.98]"
+              >
+                <span className="text-4xl leading-none font-bold">+</span>
+                <span className="text-xs font-semibold">Add items</span>
+              </Link>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <>
       <div
@@ -168,8 +270,8 @@ function LendCard({ lend, open, onToggle, onEdit }: { lend: LendView; open: bool
         tabIndex={0}
         aria-expanded={open}
         aria-label={open ? `Close the lend to ${lend.team}` : `Open the lend to ${lend.team}`}
-        onClick={onToggle}
-        onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && onToggle()}
+        onClick={toggle}
+        onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && toggle()}
         style={cardStyle}
         className={`card-interactive relative flex cursor-pointer flex-col self-start text-sm ${open ? (side ? "rounded-r-none" : "rounded-b-none") : overdue ? "border-rose-400/70" : ""}`}
       >
@@ -181,12 +283,12 @@ function LendCard({ lend, open, onToggle, onEdit }: { lend: LendView; open: bool
             style={{ borderColor: edge }}
           />
         )}
-        <div className="thumb-well grid aspect-[4/3] w-full gap-px overflow-hidden rounded-t-[inherit]" style={collageGrid(Math.max(shown.length, 1))}>
-          {shown.map((r) => (
+        <div className="thumb-well grid aspect-[4/3] w-full gap-px overflow-hidden rounded-t-[inherit]" style={collageGrid(Math.max(shownRows.length, 1))}>
+          {shownRows.map((r) => (
             <span key={r.id} className="flex min-h-0 items-center justify-center bg-well">
               {r.thumbUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links
-                <img src={r.thumbUrl} alt="" loading="lazy" className={`thumb-edge h-full w-full object-contain ${shown.length === 1 ? "p-3" : "p-1.5"} ${isOut ? "" : "opacity-60"}`} />
+                <img src={r.thumbUrl} alt="" loading="lazy" className={`thumb-edge h-full w-full object-contain ${shownRows.length === 1 ? "p-3" : "p-1.5"} ${isOut ? "" : "opacity-60"}`} />
               ) : (
                 <span className="px-1 text-center text-[0.625rem] text-subtle">{r.name}</span>
               )}
@@ -234,57 +336,7 @@ function LendCard({ lend, open, onToggle, onEdit }: { lend: LendView; open: bool
           </span>
         </div>
       </div>
-      {open && (
-        <div
-          ref={panelRef}
-          data-batch-panel=""
-          onClick={stop}
-          style={{
-            gridColumn: place?.column ?? "1 / -1",
-            gridRow: place?.row,
-            borderColor: edge,
-            borderTopLeftRadius: radii.tl,
-            borderTopRightRadius: radii.tr,
-            borderBottomLeftRadius: radii.bl,
-            borderBottomRightRadius: R,
-            ...(joined && {
-              // The edge is cut where the card comes in (its bottom, or its right side beside it).
-              maskImage: "linear-gradient(#000 0 0), linear-gradient(#000 0 0)",
-              maskSize: side ? `100% 100%, 2px ${Math.max(tab.height - 4, 0)}px` : `100% 100%, ${Math.max(tab.width - 4, 0)}px 2px`,
-              maskPosition: side ? `0 0, 0 ${tab.top + 2}px` : `0 0, ${tab.left + 2}px 0`,
-              maskRepeat: "no-repeat",
-              maskComposite: "exclude",
-            }),
-          }}
-          className="relative cursor-default space-y-3 border-2 bg-surface p-3"
-        >
-          {/* The neck: the card's sides carried across a gap left between them (normally none: the
-              card reaches the strip). Sideways, its top and bottom across the column gap. */}
-          {joined && side && tab.gapX > 0.5 && (
-            <span aria-hidden className="pointer-events-none absolute border-y-2 bg-surface" style={{ left: -tab.gapX - 2, width: tab.gapX + 4, top: tab.top - 2, height: tab.height, borderColor: edge }} />
-          )}
-          {joined && !side && tab.gap > 0.5 && (
-            <span aria-hidden className="pointer-events-none absolute border-x-2 bg-surface" style={{ left: tab.left - 2, width: tab.width, top: -tab.gap - 2, height: tab.gap + 4, borderColor: edge }} />
-          )}
-          <LendDetails lend={lend} />
-          <div className="card-grid" style={{ "--card-min": "150px" } as React.CSSProperties}>
-            {lend.rows.map((r) => (
-              <LentTile key={r.id} lendId={lend.id} row={r} />
-            ))}
-            {work && (
-              <Link
-                href={`/inventory/lending/pick?lend=${lend.id}`}
-                aria-label={`Lend more to ${lend.team}`}
-                title="Pick more from the shelf"
-                className="press flex min-h-40 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-line-strong text-muted hover:border-accent hover:text-accent active:scale-[0.98]"
-              >
-                <span className="text-4xl leading-none font-bold">+</span>
-                <span className="text-xs font-semibold">Add items</span>
-              </Link>
-            )}
-          </div>
-        </div>
-      )}
+      {panel}
     </>
   );
 }
@@ -323,21 +375,69 @@ function LentTile({ lendId, row }: { lendId: string; row: LendRow }) {
       const r = await safeAction(task);
       if (r.error) toast(r.error, true);
     });
-  const open = row.itemId ? () => openItem(row.itemId!) : undefined;
+  // A custom part's picture: tapping it adds one (or changes it) from a file or the phone's gallery.
+  const [preview, setPreview] = useState<string | null>(null);
+  const picker = usePhotoPicker((p) => {
+    setPreview(p.preview);
+    run(async () => {
+      const r = await setLentPhotoAction(lendId, row.id, p.key);
+      if (r.error) setPreview(null);
+      return r;
+    });
+  });
+  const custom = !row.itemId;
+  const picture = preview ?? row.thumbUrl;
+  const open = row.itemId ? () => openItem(row.itemId!) : work ? picker.upload : undefined;
+  // The × takes it off the lend altogether (Harel, 2026-12-04); still out, it goes back on the shelf.
+  const remove = async () => {
+    const yes = await askConfirm({
+      title: `Remove ${row.name} from the lend?`,
+      body: back || !row.itemId ? "It leaves this lend's list." : `Its ${formatStock(row.count, row.sheet)} go${row.count === 1 ? "es" : ""} back on the shelf.`,
+      confirm: "Remove",
+      danger: true,
+    });
+    if (yes) run(() => removeLentItem(lendId, row.id));
+  };
   return (
-    <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface text-sm">
-      <button type="button" onClick={open} disabled={!open} className={`thumb-well relative flex aspect-[4/3] items-center justify-center ${back ? "opacity-60" : ""}`} aria-label={`Open ${row.name}`}>
-        {row.thumbUrl ? (
+    <div className="relative flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface text-sm">
+      {work && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void remove()}
+          aria-label={`Remove ${row.name} from the lend`}
+          title="Remove from the lend"
+          className="press absolute top-1.5 right-1.5 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-line bg-surface/90 text-fg-2 shadow-sm backdrop-blur-md hover:text-rose-500 active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:w-9"
+        >
+          <Icon name="close" className="h-3.5 w-3.5" />
+        </button>
+      )}
+      {custom && picker.inputs}
+      <button
+        type="button"
+        onClick={open}
+        disabled={!open || picker.busy}
+        className={`thumb-well relative flex aspect-[4/3] items-center justify-center ${back ? "opacity-60" : ""}`}
+        aria-label={custom ? (picture ? `Change ${row.name}'s picture` : `Add a picture of ${row.name}`) : `Open ${row.name}`}
+        title={custom ? (picture ? "Change the picture" : "Add a picture") : undefined}
+      >
+        {picture ? (
           // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links
-          <img src={row.thumbUrl} alt="" loading="lazy" className="h-full w-full object-contain p-2" />
+          <img src={picture} alt="" loading="lazy" className="h-full w-full object-contain p-2" />
+        ) : custom && work ? (
+          <span className="flex flex-col items-center gap-1 text-subtle">
+            <Icon name="image" className="h-7 w-7" />
+            <span className="text-xs font-semibold">{picker.busy ? "Uploading…" : "Add picture"}</span>
+          </span>
         ) : (
           <Icon name="box" className="h-8 w-8 text-subtle" />
         )}
-        {!row.itemId && <span className="absolute top-2 left-2 rounded-full bg-[#111318]/80 px-2 py-0.5 text-[0.6875rem] font-semibold text-white">Custom</span>}
+        {custom && <span className="absolute top-2 left-2 rounded-full bg-[#111318]/80 px-2 py-0.5 text-[0.6875rem] font-semibold text-white">Custom</span>}
         <span className="absolute right-2 bottom-2 rounded-full bg-[#111318]/80 px-2 py-0.5 font-mono text-xs font-semibold text-white tabular-nums">×{formatStock(row.count, row.sheet)}</span>
       </button>
       <div className="flex min-w-0 flex-1 flex-col gap-2 p-2">
-        <button type="button" dir="auto" onClick={open} disabled={!open} className={`line-clamp-2 text-left font-semibold break-words text-fg enabled:hover:text-accent ${back ? "opacity-60" : ""}`} title={row.name}>
+        {picker.error && <span className="text-xs text-rose-600 dark:text-rose-400">{picker.error}</span>}
+        <button type="button" dir="auto" onClick={custom ? undefined : open} disabled={custom || !open} className={`line-clamp-2 text-left font-semibold break-words text-fg enabled:hover:text-accent ${back ? "opacity-60" : ""}`} title={row.name}>
           {row.name}
         </button>
         {back ? (
