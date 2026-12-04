@@ -1283,7 +1283,8 @@ export const lends = pgTable("lends", {
 });
 
 // One item on a lend and how many went (what actually left the shelf). `variant_id`: the item's
-// variant it came off, so it goes back there. Returned: `returned_at` set.
+// variant it came off, so it goes back there. Returned: `returned_at` set. A custom part (not on
+// the shelf, Harel 2026-12-04) has no item, only `name`, and moves no stock.
 export const lendItems = pgTable(
   "lend_items",
   {
@@ -1291,9 +1292,8 @@ export const lendItems = pgTable(
     lendId: uuid("lend_id")
       .notNull()
       .references(() => lends.id, { onDelete: "cascade" }),
-    itemId: uuid("item_id")
-      .notNull()
-      .references(() => inventoryItems.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id").references(() => inventoryItems.id, { onDelete: "cascade" }),
+    name: text("name"),
     count: doublePrecision("count").notNull(),
     variantId: text("variant_id"),
     returnedAt: timestamp("returned_at", { withTimezone: true }),

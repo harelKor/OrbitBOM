@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { listCategories } from "@/lib/data/categories";
 import { categoryOf, getCategory } from "./categories";
@@ -13,7 +13,9 @@ import { moveStock, type MoveCtx } from "./moves";
 const { lends, lendItems, inventoryItems, inventoryMoves } = schema;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-export type LendPick = { itemId: string; count: number };
+// A shelf item (`variantId`: the variant to take from first), or a custom part that isn't on the
+// shelf: only its name, no stock moves (Harel, 2026-12-04).
+export type LendPick = { itemId: string; count: number; variantId?: string | null } | { name: string; count: number };
 export type LendFields = { team: string; lentOn: string; returnBy: string | null; note: string | null; contactId: string | null };
 
 // Items that can't be lent: a fraction item (Raw Stock sheets, pieces) and a PC station (its stock
@@ -40,8 +42,13 @@ export async function unlendable(itemIds: string[]): Promise<Map<string, string>
 async function takeOut(tx: Tx, lendId: string, picks: LendPick[], ctx: MoveCtx): Promise<number> {
   let taken = 0;
   for (const pick of picks) {
+    if ("name" in pick) {
+      await tx.insert(lendItems).values({ lendId, itemId: null, name: pick.name, count: pick.count });
+      taken++;
+      continue;
+    }
     const batchId = randomUUID();
-    await moveStock(tx, { itemId: pick.itemId, delta: -pick.count, reason: "lent" }, { ...ctx, batchId });
+    await moveStock(tx, { itemId: pick.itemId, delta: -pick.count, reason: "lent", variantId: pick.variantId }, { ...ctx, batchId });
     // What left, per variant it came off (an item with variants can give from several), so each
     // goes back where it came from.
     const moves = await tx.select({ delta: inventoryMoves.delta, variantId: inventoryMoves.variantId }).from(inventoryMoves).where(eq(inventoryMoves.batchId, batchId));
@@ -103,10 +110,30 @@ export async function returnLent(tx: Tx, lendId: string, itemRowId: string | nul
     .for("update");
   const batchId = randomUUID();
   for (const row of rows) {
-    await moveStock(tx, { itemId: row.itemId, delta: row.count, reason: "returned", variantId: row.variantId }, { ...ctx, batchId });
+    if (row.itemId) await moveStock(tx, { itemId: row.itemId, delta: row.count, reason: "returned", variantId: row.variantId }, { ...ctx, batchId });
     await tx.update(lendItems).set({ returnedAt: new Date() }).where(eq(lendItems.id, row.id));
   }
   return rows.length;
+}
+
+// A returned item's Back to lent (Harel, 2026-12-04): it leaves the shelf again onto the same lend,
+// as much as the shelf has. Nothing there: refused, and the item stays returned.
+export async function lendAgain(lendId: string, itemRowId: string, ctx: MoveCtx) {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(lendItems)
+      .where(and(eq(lendItems.id, itemRowId), eq(lendItems.lendId, lendId), isNotNull(lendItems.returnedAt)))
+      .for("update");
+    if (!row) return false;
+    if (!row.itemId) {
+      await tx.update(lendItems).set({ returnedAt: null }).where(eq(lendItems.id, row.id));
+      return true;
+    }
+    await tx.delete(lendItems).where(eq(lendItems.id, row.id));
+    if (!(await takeOut(tx, lendId, [{ itemId: row.itemId, count: row.count, variantId: row.variantId }], ctx))) throw new NothingToLend();
+    return true;
+  });
 }
 
 // A lend made by mistake: whatever is still out goes back on the shelf, then the lend is gone.

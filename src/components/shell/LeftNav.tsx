@@ -234,6 +234,10 @@ export function LeftNav({
               </div>
             )}
           </div>
+          {/* Parts lent to other teams (Harel, 2026-12-04). */}
+          <Item href="/inventory/lending" icon="lend" active={pathname.startsWith("/inventory/lending")}>
+            Lent to teams
+          </Item>
           <Item href={base && `${base}/cad-review`} icon="gears" active={pathname.includes("/cad-review")}>
             CAD
           </Item>

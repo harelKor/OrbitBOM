@@ -13,7 +13,7 @@ const pictureOf = (item: InventoryItem | undefined, shelf: Pick<Shelf, "categori
 // The Lending page: every lend with its items' names and pictures, and who can be its contact.
 export async function lendingPage() {
   const [lends, members] = await Promise.all([listLends(), memberOptions()]);
-  const itemIds = [...new Set(lends.flatMap((l) => l.items.map((i) => i.itemId)))];
+  const itemIds = [...new Set(lends.flatMap((l) => l.items.flatMap((i) => (i.itemId ? [i.itemId] : []))))];
   const shelf = itemIds.length ? await listInventory({ itemIds }) : { items: [] as InventoryItem[], categories: [] };
   const byId = new Map(shelf.items.map((i) => [i.id, i]));
   const names = new Map(members.map((m) => [m.id, m.name]));
@@ -21,8 +21,9 @@ export async function lendingPage() {
     ...l,
     contactName: (l.contactId && names.get(l.contactId)) || null,
     rows: items.map((r) => {
-      const item = byId.get(r.itemId);
-      return { id: r.id, itemId: r.itemId, name: item?.name ?? "Deleted item", thumbUrl: pictureOf(item, shelf), count: r.count, sheet: !!item?.sheet, returnedAt: r.returnedAt };
+      const item = r.itemId ? byId.get(r.itemId) : undefined;
+      const name = r.itemId ? (item?.name ?? "Deleted item") : (r.name ?? "Custom part");
+      return { id: r.id, itemId: r.itemId, name, thumbUrl: pictureOf(item, shelf), count: r.count, sheet: !!item?.sheet, returnedAt: r.returnedAt };
     }),
   }));
   return { lends: views, members };
@@ -34,7 +35,7 @@ export async function lendingSummary(shelf: Shelf): Promise<LendingSummary> {
   const byId = new Map(shelf.items.map((i) => [i.id, i]));
   const today = new Date().toISOString().slice(0, 10);
   const out = lends.flatMap((l) => l.items.filter((i) => !i.returnedAt));
-  const thumbs = [...new Set(out.map((i) => pictureOf(byId.get(i.itemId), shelf)).filter((u): u is string => !!u))];
+  const thumbs = [...new Set(out.map((i) => pictureOf(i.itemId ? byId.get(i.itemId) : undefined, shelf)).filter((u): u is string => !!u))];
   return {
     open: lends.length,
     parts: out.reduce((n, i) => n + i.count, 0),

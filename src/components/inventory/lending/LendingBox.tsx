@@ -22,7 +22,7 @@ export function LendingBox({ summary }: { summary: LendingSummary }) {
           ))
         ) : (
           <span className="flex items-center justify-center text-subtle">
-            <Icon name="users" className="h-7 w-7" />
+            <Icon name="lend" className="h-7 w-7" />
           </span>
         )}
       </span>

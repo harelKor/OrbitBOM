@@ -310,13 +310,17 @@ export function ItemCard({
 }
 
 // How many are out on lends to other teams; it opens that lend on the Lending page (Harel, 2026-12-04).
-export function LentTag({ lent, sheet, className = "" }: { lent: { count: number; lendId: string }; sheet: boolean; className?: string }) {
+// `onOpen`: the item window closes as it goes.
+export function LentTag({ lent, sheet, className = "", onOpen }: { lent: { count: number; lendId: string }; sheet: boolean; className?: string; onOpen?: () => void }) {
   return (
     <Link
       href={`/inventory/lending?open=${lent.lendId}`}
-      onClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen?.();
+      }}
       title="Out on a lend to another team: open it"
-      className={`rounded-full bg-violet-600 px-2 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap text-white hover:bg-violet-500 ${className}`}
+      className={`rounded-full bg-violet-600 font-semibold whitespace-nowrap text-white hover:bg-violet-500 ${className || "px-2 py-0.5 text-[0.6875rem]"}`}
     >
       {formatStock(lent.count, sheet)} lent
     </Link>

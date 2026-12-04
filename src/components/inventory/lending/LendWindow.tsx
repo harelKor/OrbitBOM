@@ -11,8 +11,9 @@ import type { Lend, MemberOption } from "@/lib/data/lends";
 import { safeAction } from "@/lib/safeAction";
 import { localDay } from "./dates";
 
-// One picked item in the window: how many go, at most what's on the shelf.
-export type PickRow = { id: string; name: string; thumbUrl: string | null; max: number; count: number };
+// One picked item in the window: how many go, at most what's on the shelf. `custom`: a part that
+// isn't on the shelf, by name only (its − at 1 takes it off the list).
+export type PickRow = { id: string; name: string; thumbUrl: string | null; max: number; count: number; custom?: boolean };
 
 // The lend window (Harel, 2026-12-04).
 // new: after Lend to team's Next: the picked items with their counts, the team, the day lent
@@ -47,7 +48,7 @@ export function LendWindow({
   const [busy, startTransition] = useTransition();
   const going = rows.filter((r) => r.count > 0);
   const fields = () => ({ team: team.trim(), lentOn, returnBy: returnBy || null, note: note.trim() || null, contactId: contactId || null });
-  const picks = () => going.map((r) => ({ itemId: r.id, count: r.count }));
+  const picks = () => going.map((r) => (r.custom ? { name: r.name, count: r.count } : { itemId: r.id, count: r.count }));
 
   const run = (task: () => Promise<{ error?: string; id?: string }>) =>
     startTransition(async () => {
@@ -100,11 +101,12 @@ export function LendWindow({
                 </span>
                 <span dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold text-fg" title={r.name}>
                   {r.name}
+                  {r.custom && <span className="block text-[0.6875rem] font-normal text-muted">Custom part</span>}
                 </span>
-                <StepButton step={-1} label={`One ${r.name} less`} disabled={r.count <= 1} onClick={() => onCount?.(r.id, r.count - 1)} />
+                <StepButton step={-1} label={`One ${r.name} less`} disabled={!r.custom && r.count <= 1} onClick={() => onCount?.(r.id, r.count - 1)} />
                 <span className="w-12 text-center font-mono text-sm font-semibold tabular-nums">
                   {r.count}
-                  <span className="text-xs text-muted">/{r.max}</span>
+                  {!r.custom && <span className="text-xs text-muted">/{r.max}</span>}
                 </span>
                 <StepButton step={1} label={`One ${r.name} more`} disabled={r.count >= r.max} onClick={() => onCount?.(r.id, r.count + 1)} />
               </li>
@@ -184,6 +186,46 @@ export function LendWindow({
           </button>
           <button type="submit" className="btn btn-primary min-h-11 active:scale-[0.98]" disabled={busy || (mode !== "edit" && !going.length)}>
             {mode === "edit" ? "Save" : `Confirm${going.length ? ` (${going.reduce((n, r) => n + r.count, 0)})` : ""}`}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+// Add custom part (Lend to team's bar): a part that isn't on the shelf, by name and count. It moves
+// no stock (Harel, 2026-12-04).
+export function CustomPartWindow({ onClose, onAdd }: { onClose: () => void; onAdd: (name: string, count: number) => void }) {
+  const [name, setName] = useState("");
+  const [count, setCount] = useState(1);
+  return (
+    <Dialog open onClose={onClose} title="Add custom part" sheet>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) onAdd(name.trim(), count);
+        }}
+      >
+        <p className="text-sm text-muted">For a part that isn&apos;t on the shelf. It goes on the lend by name and changes no stock.</p>
+        <div>
+          <label className="label" htmlFor="custom-name">
+            Part
+          </label>
+          <input id="custom-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Kraken X60 with pinion" className="input" maxLength={200} autoComplete="off" autoFocus />
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="label mb-0">How many</span>
+          <StepButton step={-1} disabled={count <= 1} onClick={() => setCount((c) => Math.max(1, c - 1))} />
+          <span className="w-10 text-center font-mono text-sm font-semibold tabular-nums">{count}</span>
+          <StepButton step={1} onClick={() => setCount((c) => c + 1)} />
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <button type="button" className="btn min-h-11 active:scale-[0.98]" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary min-h-11 active:scale-[0.98]" disabled={!name.trim()}>
+            Add
           </button>
         </div>
       </form>

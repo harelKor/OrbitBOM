@@ -66,7 +66,7 @@ import type { Condition, Item, Lookups } from "./types";
 import { Notice } from "@/components/ui/Notice";
 import { askConfirm } from "@/components/ui/useConfirm";
 import type { MemberOption } from "@/lib/data/lends";
-import { LendWindow } from "./lending/LendWindow";
+import { CustomPartWindow, LendWindow } from "./lending/LendWindow";
 import { LendingBox, type LendingSummary } from "./lending/LendingBox";
 
 // Lend to team's picking (Harel, 2026-12-04): `target` is the lend the open card's + adds to (null:
@@ -194,6 +194,12 @@ export function InventoryView({
   const router = useRouter();
   const [lendPicks, setLendPicks] = useState<Map<string, number>>(new Map());
   const [lendOpen, setLendOpen] = useState(false);
+  // Custom parts: lent by name, not on the shelf (Harel, 2026-12-04).
+  const [customs, setCustoms] = useState<{ id: string; name: string; count: number }[]>([]);
+  const [customOpen, setCustomOpen] = useState(false);
+  const setCustomCount = (id: string, n: number) => setCustoms((c) => (n <= 0 ? c.filter((x) => x.id !== id) : c.map((x) => (x.id === id ? { ...x, count: n } : x))));
+  const pickedCount = lendPicks.size + customs.length;
+  const pickedParts = [...lendPicks.values()].reduce((a, b) => a + b, 0) + customs.reduce((a, c) => a + c.count, 0);
   const lendMax = (i: Item) => (i.sheet || i.station ? 0 : Math.floor(i.inStock));
   const setLendCount = (id: string, n: number) =>
     setLendPicks((m) => {
@@ -1043,40 +1049,61 @@ export function InventoryView({
         <div className="sticky bottom-3 z-30 rounded-xl border border-violet-400/60 bg-surface/95 p-3 shadow-lg backdrop-blur">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="min-w-0 font-semibold">
-              <span className="font-mono tabular-nums">{lendPicks.size}</span> picked
-              {lendPicks.size > 0 && (
+              <span className="font-mono tabular-nums">{pickedCount}</span> picked
+              {pickedCount > 0 && (
                 <span className="text-muted">
                   {" "}
-                  · <span className="font-mono tabular-nums">{[...lendPicks.values()].reduce((a, b) => a + b, 0)}</span> parts
+                  · <span className="font-mono tabular-nums">{pickedParts}</span> parts
                 </span>
               )}
               {lend.target && <span className="text-muted"> for {lend.target.team}</span>}
             </span>
             <span className="ml-auto" />
-            {lendPicks.size > 0 && (
-              <button className="btn min-h-11 active:scale-[0.98]" onClick={() => setLendPicks(new Map())}>
+            <button className="btn min-h-11 active:scale-[0.98]" onClick={() => setCustomOpen(true)} title="A part that isn't on the shelf">
+              + Custom part
+            </button>
+            {pickedCount > 0 && (
+              <button
+                className="btn min-h-11 active:scale-[0.98]"
+                onClick={() => {
+                  setLendPicks(new Map());
+                  setCustoms([]);
+                }}
+              >
                 Clear
               </button>
             )}
             <button className="btn min-h-11 active:scale-[0.98]" onClick={() => router.push(lend.target ? `/inventory/lending?open=${lend.target.id}` : "/inventory/lending")}>
               Cancel
             </button>
-            <button className="btn btn-primary min-h-11 active:scale-[0.98]" disabled={!lendPicks.size} onClick={() => setLendOpen(true)}>
+            <button className="btn btn-primary min-h-11 active:scale-[0.98]" disabled={!pickedCount} onClick={() => setLendOpen(true)}>
               Next
             </button>
           </div>
         </div>
+      )}
+      {lend && customOpen && (
+        <CustomPartWindow
+          onClose={() => setCustomOpen(false)}
+          onAdd={(name, count) => {
+            setCustoms((c) => [...c, { id: `custom:${Date.now()}`, name, count }]);
+            setCustomOpen(false);
+          }}
+        />
       )}
       {lend && lendOpen && (
         <LendWindow
           mode={lend.target ? "add" : "new"}
           lend={lend.target ? { id: lend.target.id, team: lend.target.team, lentOn: "", returnBy: null, note: null, contactId: null } : undefined}
           members={lend.members}
-          rows={[...lendPicks].flatMap(([id, count]) => {
-            const i = items.find((x) => x.id === id);
-            return i ? [{ id, name: i.name, thumbUrl: i.thumbUrl ?? getCategory(categories, i.category)?.imageUrl ?? null, max: lendMax(i), count }] : [];
-          })}
-          onCount={setLendCount}
+          rows={[
+            ...[...lendPicks].flatMap(([id, count]) => {
+              const i = items.find((x) => x.id === id);
+              return i ? [{ id, name: i.name, thumbUrl: i.thumbUrl ?? getCategory(categories, i.category)?.imageUrl ?? null, max: lendMax(i), count }] : [];
+            }),
+            ...customs.map((c) => ({ id: c.id, name: c.name, thumbUrl: null, max: 100000, count: c.count, custom: true })),
+          ]}
+          onCount={(id, n) => (id.startsWith("custom:") ? setCustomCount(id, n) : setLendCount(id, n))}
           onClose={() => setLendOpen(false)}
           onDone={(id) => router.push(id ? `/inventory/lending?open=${id}` : "/inventory/lending")}
         />

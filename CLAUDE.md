@@ -38,7 +38,7 @@ last full audit and what's still open: `plan/audit-2026-11-14.md` §0.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0114. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0115. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -253,12 +253,14 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   receiving read it. Raw-stock names carry their size there only (`stockSize`). No-vendor parts by
   stock kind (`StockKinds.tsx`, `groupParts(…, { stock: true })`); carts of parts with no link have
   a member-given `cots_carts.name` and Copy list.
-- Lending (2026-12-04): Inventory → Lent to teams (`/inventory/lending`, box at the bottom of the
+- Lending (2026-12-04): Inventory → Lent to teams (also in the side menu) (`/inventory/lending`, box at the bottom of the
   Inventory home). `lends` + `lend_items`; logic `src/lib/inventory/lends.ts` (stock leaves as
   "lent" moves through `moveStock`, comes back per item as "returned", on the variant it came off),
   loaders `src/lib/data/lends.ts` / `lending.ts`, UI `src/components/inventory/lending/` (cards open
   like fab batches, `placeOf` in `fab/collage.ts`). Picking is `InventoryView`'s `lend` mode on
   `/inventory/lending/pick` (`?lend=<id>` adds to one); items wear an "N lent" tag (`item.lent`).
+  A custom part (not on the shelf) is a `lend_items` row with no `item_id`, only a `name`; a returned
+  row goes Back to lent with `lendAgain` (off the shelf again).
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
 - Work the user needn't wait for: `afterResponse` (`src/lib/later.ts`).
 - Installed app / offline (2026-11-13): `public/sw.js` (plain JS, production only, registered by

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { listCategories } from "@/lib/data/categories";
-import { NothingToLend, addToLend, createLend, deleteLend, returnLent, unlendable, updateLend, type LendFields } from "@/lib/inventory/lends";
+import { NothingToLend, addToLend, createLend, deleteLend, lendAgain, returnLent, unlendable, updateLend, type LendFields, type LendPick } from "@/lib/inventory/lends";
 import { requireCapability } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 
@@ -19,7 +19,13 @@ const fieldsSchema = z.object({
   contactId: z.uuid().nullable(),
 });
 const picksSchema = z
-  .array(z.object({ itemId: z.uuid(), count: z.number().int().min(1).max(100000) }))
+  .array(
+    z.union([
+      z.object({ itemId: z.uuid(), count: z.number().int().min(1).max(100000) }),
+      // A custom part: not on the shelf, just its name (Harel, 2026-12-04).
+      z.object({ name: z.string().trim().min(1, "Name the custom part.").max(200), count: z.number().int().min(1).max(100000) }),
+    ]),
+  )
   .min(1, "Pick at least one item.")
   .max(500);
 
@@ -40,11 +46,14 @@ async function parsePicks(input: unknown) {
   if (!r.success) return r.error.issues[0]?.message ?? "Pick at least one item.";
   // The same item picked twice counts once, with both counts.
   const merged = new Map<string, number>();
-  for (const p of r.data) merged.set(p.itemId, (merged.get(p.itemId) ?? 0) + p.count);
-  const picks = [...merged].map(([itemId, count]) => ({ itemId, count }));
-  const refused = await unlendable(picks.map((p) => p.itemId));
+  const custom: LendPick[] = [];
+  for (const p of r.data) {
+    if ("itemId" in p) merged.set(p.itemId, (merged.get(p.itemId) ?? 0) + p.count);
+    else custom.push(p);
+  }
+  const refused = await unlendable([...merged.keys()]);
   if (refused.size) return [...refused.values()][0];
-  return picks;
+  return [...[...merged].map(([itemId, count]) => ({ itemId, count })), ...custom];
 }
 
 // Lend to team: the window after Next.
@@ -96,6 +105,21 @@ export async function returnLentItems(lendId: string, itemRowId: string | null):
   if (!isUuid(lendId) || (itemRowId !== null && !isUuid(itemRowId))) return { error: "Unknown lend." };
   const cats = await listCategories();
   await db.transaction((tx) => returnLent(tx, lendId, itemRowId, { memberId: member.id, via: "ui", cats }));
+  refresh();
+  return { id: lendId };
+}
+
+// A returned item's Back to lent: off the shelf again, onto the same lend.
+export async function lendAgainAction(lendId: string, itemRowId: string): Promise<LendResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(lendId) || !isUuid(itemRowId)) return { error: "Unknown lend." };
+  const cats = await listCategories();
+  try {
+    if (!(await lendAgain(lendId, itemRowId, { memberId: member.id, via: "ui", cats }))) return { error: "That item isn't returned any more." };
+  } catch (e) {
+    if (e instanceof NothingToLend) return { error: "There's none of it on the shelf to lend again." };
+    throw e;
+  }
   refresh();
   return { id: lendId };
 }

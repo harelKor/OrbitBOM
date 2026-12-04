@@ -12,7 +12,7 @@ else
     process.env.DATABASE_URL = url;
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
-    const { NothingToLend, addToLend, createLend, deleteLend, returnLent } = await import("./lends");
+    const { NothingToLend, addToLend, createLend, deleteLend, lendAgain, returnLent } = await import("./lends");
     const { lentByItem, listLends } = await import("@/lib/data/lends");
 
     const userId = randomUUID();
@@ -76,6 +76,38 @@ else
       expect(await stock(bearing.id)).toBe(10);
       expect(await rows(id)).toHaveLength(0);
       expect((await lentByItem()).has(bearing.id)).toBe(false);
+    });
+
+    it("lends custom parts by name, and takes a returned item back to lent", async () => {
+      const { id } = await createLend(fields, [{ name: "Kraken X60", count: 2 }, { itemId: gear.id, count: 2 }], ctx);
+      lendIds.push(id);
+      expect(await stock(gear.id)).toBe(1);
+      const lent = await rows(id);
+      expect(lent.find((r) => !r.itemId)).toMatchObject({ name: "Kraken X60", count: 2 });
+      expect((await lentByItem()).get(gear.id)).toEqual({ count: 2, lendId: id });
+
+      await db.transaction((tx) => returnLent(tx, id, null, ctx));
+      expect(await stock(gear.id)).toBe(3);
+      const custom = (await rows(id)).find((r) => !r.itemId)!;
+      const gearRow = (await rows(id)).find((r) => r.itemId === gear.id)!;
+      expect(custom.returnedAt).toBeInstanceOf(Date);
+
+      // Back to lent: off the shelf again onto the same lend; a custom part just goes out again.
+      expect(await lendAgain(id, gearRow.id, ctx)).toBe(true);
+      expect(await lendAgain(id, custom.id, ctx)).toBe(true);
+      expect(await stock(gear.id)).toBe(1);
+      const again = await rows(id);
+      expect(again.filter((r) => !r.returnedAt).map((r) => [r.itemId, r.name, r.count]).sort()).toEqual([[gear.id, null, 2], [null, "Kraken X60", 2]].sort());
+      // A row that isn't returned can't go back to lent twice.
+      expect(await lendAgain(id, custom.id, ctx)).toBe(false);
+
+      // Nothing on the shelf: refused, and the item stays returned.
+      await db.transaction((tx) => returnLent(tx, id, null, ctx));
+      const returned = (await rows(id)).find((r) => r.itemId === gear.id)!;
+      await db.update(schema.inventoryItems).set({ inStock: 0 }).where(eq(schema.inventoryItems.id, gear.id));
+      await expect(lendAgain(id, returned.id, ctx)).rejects.toBeInstanceOf(NothingToLend);
+      expect((await rows(id)).find((r) => r.id === returned.id)?.returnedAt).toBeInstanceOf(Date);
+      await db.update(schema.inventoryItems).set({ inStock: 3 }).where(eq(schema.inventoryItems.id, gear.id));
     });
 
     it("puts an item with variants back on the variants it came off", async () => {
