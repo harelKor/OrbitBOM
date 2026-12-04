@@ -368,8 +368,10 @@ body {
 
 @layer components {
   /* Clickable cards and boxes. Add data-selected to lock one in (FAB selection, active system). */
+  /* isolate: a card's own layers (the select-mode pick button is z-20) stay inside the card, under
+     sticky bars such as a system page's filter bar (z-10). Its menus are portalled out anyway. */
   .card-interactive {
-    @apply relative overflow-hidden rounded-xl border border-line bg-surface shadow-[0_1px_2px_rgba(17,19,24,0.06)];
+    @apply relative isolate overflow-hidden rounded-xl border border-line bg-surface shadow-[0_1px_2px_rgba(17,19,24,0.06)];
     transition-property: background-color, border-color, box-shadow, transform;
     transition-duration: 150ms;
     transition-timing-function: var(--ease-snap);
