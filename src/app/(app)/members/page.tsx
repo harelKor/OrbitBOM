@@ -66,16 +66,15 @@ export default async function MembersPage() {
         </section>
       )}
 
-      <MemberSearch total={members.length}>
-          {members.map((m) => (
-            <li
-              key={m.id}
-              data-search={[m.name, me.isAdmin && m.email, TEAMS.find((t) => t.id === m.team)?.label, m.systemId && systemName.get(m.systemId), m.isAdmin && "admin", m.isMentor && "mentor"]
-                .filter(Boolean)
-                .join(" ")
-                .toLowerCase()}
-              className="flex flex-wrap items-center gap-3 px-4 py-3"
-            >
+      <MemberSearch
+        rows={members.map((m) => ({
+          id: m.id,
+          search: [m.name, me.isAdmin && m.email, TEAMS.find((t) => t.id === m.team)?.label, m.systemId && systemName.get(m.systemId), m.isAdmin && "admin", m.isMentor && "mentor"]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase(),
+          row: (
+            <>
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">
                   <bdi>{m.name}</bdi>
@@ -114,9 +113,10 @@ export default async function MembersPage() {
                   <RemoveMember name={m.name} action={removeMember.bind(null, m.id)} />
                 </>
               )}
-            </li>
-          ))}
-      </MemberSearch>
+            </>
+          ),
+        }))}
+      />
 
       {me.isAdmin && (
         <section>
