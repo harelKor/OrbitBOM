@@ -67,7 +67,9 @@ export function Dialog({
       className={`${floating ?? "m-auto"} ${width ?? (wide ? "w-[min(40rem,calc(100vw-2rem))]" : "w-[min(28rem,calc(100vw-2rem))]")} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain modal p-0 outline-none ${sheet && !floating ? SHEET : ""}`}
     >
       <div className={`flex items-center justify-between gap-2 border-b border-line px-5 py-3 ${actions && !compact ? "max-sm:flex-wrap" : ""} ${compact ? "max-sm:px-3 max-sm:py-2" : ""} sticky top-0 z-[2] bg-surface ${sheet ? "max-sm:px-4" : ""}`}>
-        <h2 id={titleId} className={`min-w-0 flex-1 font-semibold ${compact ? "max-sm:text-sm max-sm:leading-tight" : ""}`}>{title}</h2>
+        {/* From sm up the title keeps a floor: many actions (a part window's drawing buttons at
+            1280 px) wrap instead of squeezing it to nothing. */}
+        <h2 id={titleId} className={`min-w-0 flex-1 font-semibold sm:min-w-[min(26rem,50%)] ${compact ? "max-sm:text-sm max-sm:leading-tight" : ""}`}>{title}</h2>
         {actions && (
           <div className={`flex flex-wrap items-center justify-end gap-1.5 ${compact ? "max-sm:shrink-0 max-sm:flex-nowrap" : "max-sm:order-last max-sm:basis-full max-sm:justify-start"}`}>{actions}</div>
         )}
