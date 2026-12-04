@@ -1,0 +1,164 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { db } from "@/db";
+import { listCategories } from "@/lib/data/categories";
+import { NothingToLend, addToLend, createLend, deleteLend, lendAgain, removeLent, returnLent, setLentPhoto, unlendable, updateLend, type LendFields, type LendPick } from "@/lib/inventory/lends";
+import { requireCapability } from "@/lib/mode";
+import { deleteObject, objectExists } from "@/lib/storage/r2";
+import { isUuid } from "@/lib/uuid";
+
+export type LendResult = { error?: string; id?: string };
+
+// A photo the browser uploaded (inventory photo.tsx), as the inventory actions check it.
+const PHOTO_KEY = /^inventory\/photos\/[0-9a-f-]{36}\.jpg$/;
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.");
+const fieldsSchema = z.object({
+  team: z.string().trim().min(1, "Write the team's number or name.").max(120),
+  lentOn: day,
+  returnBy: day.nullable(),
+  note: z.string().trim().max(2000).nullable(),
+  contactId: z.uuid().nullable(),
+});
+const picksSchema = z
+  .array(
+    z.union([
+      z.object({ itemId: z.uuid(), count: z.number().int().min(1).max(100000) }),
+      // A custom part: not on the shelf, just its name (Harel, 2026-12-04).
+      z.object({ name: z.string().trim().min(1, "Name the custom part.").max(200), count: z.number().int().min(1).max(100000), imagePath: z.string().regex(PHOTO_KEY, "Unknown photo.").nullable().optional() }),
+    ]),
+  )
+  .min(1, "Pick at least one item.")
+  .max(500);
+
+const refresh = () => {
+  revalidatePath("/inventory", "layout");
+};
+
+function parseFields(input: unknown): LendFields | string {
+  const r = fieldsSchema.safeParse(input);
+  if (!r.success) return r.error.issues[0]?.message ?? "Check the lend's details.";
+  const f = r.data;
+  if (f.returnBy && f.returnBy < f.lentOn) return "The return date is before the day it was lent.";
+  return { ...f, note: f.note || null };
+}
+
+async function parsePicks(input: unknown) {
+  const r = picksSchema.safeParse(input);
+  if (!r.success) return r.error.issues[0]?.message ?? "Pick at least one item.";
+  // The same item picked twice counts once, with both counts.
+  const merged = new Map<string, number>();
+  const custom: LendPick[] = [];
+  for (const p of r.data) {
+    if ("itemId" in p) merged.set(p.itemId, (merged.get(p.itemId) ?? 0) + p.count);
+    else custom.push(p);
+  }
+  const refused = await unlendable([...merged.keys()]);
+  if (refused.size) return [...refused.values()][0];
+  return [...[...merged].map(([itemId, count]) => ({ itemId, count })), ...custom];
+}
+
+// Lend to team: the window after Next.
+export async function lendToTeam(fieldsIn: unknown, picksIn: unknown): Promise<LendResult> {
+  const member = await requireCapability("work");
+  const fields = parseFields(fieldsIn);
+  if (typeof fields === "string") return { error: fields };
+  const picks = await parsePicks(picksIn);
+  if (typeof picks === "string") return { error: picks };
+  const cats = await listCategories(); // cached, read before the transaction
+  try {
+    const { id } = await createLend(fields, picks, { memberId: member.id, via: "ui", cats });
+    refresh();
+    return { id };
+  } catch (e) {
+    if (e instanceof NothingToLend) return { error: e.message };
+    throw e;
+  }
+}
+
+// The open card's +: more items on the same lend.
+export async function addToLendAction(lendId: string, picksIn: unknown): Promise<LendResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(lendId)) return { error: "Unknown lend." };
+  const picks = await parsePicks(picksIn);
+  if (typeof picks === "string") return { error: picks };
+  const cats = await listCategories();
+  const taken = await addToLend(lendId, picks, { memberId: member.id, via: "ui", cats });
+  if (taken === null) return { error: "That lend was deleted." };
+  if (!taken) return { error: "None of those items has anything on the shelf to lend." };
+  refresh();
+  return { id: lendId };
+}
+
+// The card's ✏: team, dates, note, contact.
+export async function editLend(lendId: string, fieldsIn: unknown): Promise<LendResult> {
+  await requireCapability("work");
+  if (!isUuid(lendId)) return { error: "Unknown lend." };
+  const fields = parseFields(fieldsIn);
+  if (typeof fields === "string") return { error: fields };
+  if (!(await updateLend(lendId, fields))) return { error: "That lend was deleted." };
+  refresh();
+  return { id: lendId };
+}
+
+// An item's Return in the open card (`itemRowId`), or the window's Return all (null).
+export async function returnLentItems(lendId: string, itemRowId: string | null): Promise<LendResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(lendId) || (itemRowId !== null && !isUuid(itemRowId))) return { error: "Unknown lend." };
+  const cats = await listCategories();
+  await db.transaction((tx) => returnLent(tx, lendId, itemRowId, { memberId: member.id, via: "ui", cats }));
+  refresh();
+  return { id: lendId };
+}
+
+// A returned item's Back to lent: off the shelf again, onto the same lend.
+export async function lendAgainAction(lendId: string, itemRowId: string): Promise<LendResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(lendId) || !isUuid(itemRowId)) return { error: "Unknown lend." };
+  const cats = await listCategories();
+  try {
+    if (!(await lendAgain(lendId, itemRowId, { memberId: member.id, via: "ui", cats }))) return { error: "That item isn't returned any more." };
+  } catch (e) {
+    if (e instanceof NothingToLend) return { error: "There's none of it on the shelf to lend again." };
+    throw e;
+  }
+  refresh();
+  return { id: lendId };
+}
+
+// The window's Delete: a lend made by mistake. What's still out goes back on the shelf.
+export async function deleteLendAction(lendId: string): Promise<LendResult> {
+  const member = await requireCapability("discard");
+  if (!isUuid(lendId)) return { error: "Unknown lend." };
+  const cats = await listCategories();
+  await deleteLend(lendId, { memberId: member.id, via: "ui", cats });
+  refresh();
+  return {};
+}
+
+// An item's × on the open lend: off the lend (back on the shelf when still out). The last one takes
+// the lend with it.
+export async function removeLentItem(lendId: string, itemRowId: string): Promise<LendResult & { lendGone?: boolean }> {
+  const member = await requireCapability("work");
+  if (!isUuid(lendId) || !isUuid(itemRowId)) return { error: "Unknown lend." };
+  const cats = await listCategories();
+  const r = await removeLent(lendId, itemRowId, { memberId: member.id, via: "ui", cats });
+  if (!r) return { error: "That item isn't on the lend any more." };
+  if (r.imagePath) await deleteObject(r.imagePath).catch(() => {});
+  refresh();
+  return { id: lendId, lendGone: r.lendGone };
+}
+
+// A custom part's picture on the open lend (Harel, 2026-12-04): the photo the browser uploaded.
+export async function setLentPhotoAction(lendId: string, itemRowId: string, key: string): Promise<LendResult> {
+  await requireCapability("work");
+  if (!isUuid(lendId) || !isUuid(itemRowId) || !PHOTO_KEY.test(key)) return { error: "Unknown photo." };
+  if (!(await objectExists(key))) return { error: "The photo didn't reach file storage. Try again." };
+  const before = await setLentPhoto(lendId, itemRowId, key);
+  if (before === false) return { error: "That part isn't on the lend any more." };
+  if (before && before !== key) await deleteObject(before).catch(() => {});
+  refresh();
+  return { id: lendId };
+}

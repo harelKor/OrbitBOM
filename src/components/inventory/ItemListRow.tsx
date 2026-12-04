@@ -11,7 +11,7 @@ import { ListPill, ListRow } from "@/components/ui/ListRow";
 import { getCategory, specLine } from "@/lib/inventory/categories";
 import { hasSeasonNeed, missing, neededFor, standing, type NeedView } from "@/lib/inventory/season";
 import { formatStock, isSheetGoods } from "@/lib/inventory/stock";
-import { CountBox, PieceStepper, conditionColor, standingTint } from "./ItemCard";
+import { CountBox, LentTag, PieceStepper, conditionColor, standingTint } from "./ItemCard";
 import { VariantDots, useVariantStep } from "./Variants";
 import { conditionsFor } from "@/lib/inventory/variants";
 import { ConditionSelect } from "./ConditionSelect";
@@ -170,6 +170,7 @@ export function ItemListRow({
               />
             )}
             {!hideSeason && !item.station && <SeasonTag itemId={item.id} tag={item.seasonTag} className="rounded-full border border-transparent px-2.5 py-0.5 text-[0.6875rem]" />}
+            {item.lent && <LentTag lent={item.lent} sheet={item.sheet} />}
             {showStanding && state !== "ok" && <ListPill color={STANDING[state].color}>{STANDING[state].label(formatStock(gap, item.sheet))}</ListPill>}
           </span>
         ) : (
@@ -177,6 +178,7 @@ export function ItemListRow({
             {location && !rawStock && <ListPill><Icon name="map" className="inline h-3.5 w-3.5" /></ListPill>}
             {variants ? <VariantDots variants={variants} conditions={conditions ?? []} /> : condition && <ListPill color={conditionColor(condition.color)}>{condition.label}</ListPill>}
             {!hideSeason && !item.station && <SeasonTag itemId={item.id} tag={item.seasonTag} className="rounded-full border border-transparent px-2.5 py-0.5 text-[0.6875rem]" />}
+            {item.lent && <LentTag lent={item.lent} sheet={item.sheet} />}
             {showStanding && state !== "ok" && <ListPill color={STANDING[state].color}>{STANDING[state].label(formatStock(gap, item.sheet))}</ListPill>}
           </>
         )

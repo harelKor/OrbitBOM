@@ -34,6 +34,8 @@ export type Item = {
   sheet: boolean;
   thumbUrl: string | null;
   station?: string | null; // one of the three PC stations (config/stations.ts)
+  // Out on lends to other teams: how many, and the lend its "lent" tag opens (Harel, 2026-12-04).
+  lent?: { count: number; lendId: string } | null;
 };
 export type Group = { id: string; name: string; parentId: string | null; templateId: string | null; locationId: string | null };
 // `onlyFor`: offered only on items in these category groups / categories; `uncounted`: its stock

@@ -37,7 +37,7 @@ import { missing, orderHref } from "@/lib/inventory/season";
 import type { PartChanges } from "@/lib/parts/changes";
 import { type PieceOp, applyPieceOp, formatStock, formatStockExact, isSheetGoods, parseStock, pieceBase, pieceLabel, pieceRows, snapStock, sortedRows, stepStock } from "@/lib/inventory/stock";
 import { ProductSearch } from "./ProductSearch";
-import { CartButton, CountBox, ItemPrice, NewSize, PieceStepper, conditionColor, hostOf } from "./ItemCard";
+import { CartButton, CountBox, ItemPrice, LentTag, NewSize, PieceStepper, conditionColor, hostOf } from "./ItemCard";
 import { ItemForm, draftOf } from "./ItemForm";
 import { ConditionSelect } from "./ConditionSelect";
 import { DevicesPanel } from "./DevicesPanel";
@@ -681,6 +681,7 @@ function ItemBody({
         </Link>
       )}
       <SeasonTag itemId={item.id} tag={item.seasonTag} className={tag} />
+      {item.lent && <LentTag lent={item.lent} sheet={item.sheet} onOpen={onClose} className={tag} />}
       {item.variants?.length ? (
         // Its variants' summary takes the condition's place; they're edited under the count.
         <>

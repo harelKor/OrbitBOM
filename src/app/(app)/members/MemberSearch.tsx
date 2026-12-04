@@ -1,18 +1,19 @@
 "use client";
 
-import { Children, isValidElement, useState } from "react";
+import { useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 
-// The Members page's team list with a search bar over it: rows (each an <li> with a `data-search`
-// of its name, email, team and system) are kept or hidden as the member types (Harel, 2026-11-12).
-export function MemberSearch({ total, children }: { total: number; children: React.ReactNode }) {
+export type MemberRow = { id: string; search: string; row: React.ReactNode };
+
+// The Members page's team list with a search bar over it: rows (each with a `search` text of its
+// name, email, team and system) are kept or hidden as the member types (Harel, 2026-11-12). Each
+// row is keyed by its member's id here: re-keying server-made children (Children.toArray) lost
+// them after an Approve, and the team boxes showed the next member's team until a reload.
+export function MemberSearch({ rows: all }: { rows: MemberRow[] }) {
   const [q, setQ] = useState("");
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const rows = Children.toArray(children).filter((row) => {
-    if (!words.length || !isValidElement<{ "data-search"?: string }>(row)) return true;
-    const text = row.props["data-search"] ?? "";
-    return words.every((w) => text.includes(w));
-  });
+  const total = all.length;
+  const rows = words.length ? all.filter((r) => words.every((w) => r.search.includes(w))) : all;
 
   return (
     <section>
@@ -36,7 +37,13 @@ export function MemberSearch({ total, children }: { total: number; children: Rea
       {rows.length === 0 ? (
         <p className="panel px-4 py-3 text-sm text-subtle">No members match &ldquo;{q.trim()}&rdquo;.</p>
       ) : (
-        <ul className="panel divide-y divide-line">{rows}</ul>
+        <ul className="panel divide-y divide-line">
+          {rows.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              {r.row}
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

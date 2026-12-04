@@ -39,6 +39,14 @@ describe("pieces", () => {
     expect(counts(r)).toEqual({ f8: 1 }); // 600mm is ⅔
     expect(r.inStock).toBeCloseTo(2 / 3, 3);
   });
+  it("a new size keeps the size typed", () => {
+    const sheet = { sheet: true, specs: { size: "1250x2500" }, name: "Aluminum 5mm" };
+    const r = stepStock({ ...sheet, inStock: 0, pieces: [] }, (200 * 150) / (1250 * 2500), "p200x150");
+    expect(counts(r)).toEqual({ p200x150: 1 });
+    // A typed size a preset already is joins it: 450 mm of a 900 mm shaft is ½.
+    expect(counts(stepStock({ ...tube, inStock: 0, pieces: {} }, 0.5, "m450"))).toEqual({ f6: 1 });
+    expect(counts(stepStock({ ...tube, inStock: 0, pieces: [] }, 430 / 900, "m430"))).toEqual({ m430: 1 });
+  });
   it("−1 takes a full piece, else the biggest", () => {
     expect(counts(stepStock({ ...tube, inStock: 1.25, pieces: { "9": 1, "6": 1 } }, -1))).toEqual({ f6: 1 });
   });

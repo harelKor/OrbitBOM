@@ -55,6 +55,7 @@ const MOVE_LABEL: Record<string, string> = {
   broke: "Broke",
   counted: "Counted",
   returned: "Returned",
+  lent: "Lent",
 };
 
 // One timeline of an item: its stock moves (a typed count reads "Set to 12 (was 9)") and its

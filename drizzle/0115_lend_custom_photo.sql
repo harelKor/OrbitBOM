@@ -1,0 +1,1 @@
+ALTER TABLE "lend_items" ADD COLUMN "image_path" text;

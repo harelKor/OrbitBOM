@@ -21,18 +21,19 @@ const RELEASE_TAG: Record<string, string> = {
 };
 
 // The locked fab version beside the part's name in its window (plan/fab-version-lock.md §3):
-// "Fab: V4 · Intake Final", and "(BOM: V5)" when the BOM has moved past it.
+// "Fab: V4 · Intake Final", and "(BOM: V5)" when the BOM has moved past it. When the title bar is
+// tight the version's name gives way first; the part's name and the two labels stay readable.
 export function FabVersionBadge({ lock }: { lock: FabLock }) {
   const label = lock.label ?? "locked";
   return (
     <span
-      className={`ml-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 align-middle text-[0.6875rem] font-semibold ${lock.changed ? "bg-red-600/15 text-red-500" : "bg-amber-500/15 text-amber-500"}`}
+      className={`ml-2 inline-flex min-w-0 shrink-[4] items-center gap-1 rounded-full px-2 py-0.5 align-middle text-[0.6875rem] font-semibold ${lock.changed ? "bg-red-600/15 text-red-500" : "bg-amber-500/15 text-amber-500"}`}
       title={`Shop Fab shows the part as it was released${lock.label ? ` at ${lock.label}` : ""}, ${new Date(lock.at).toLocaleDateString()}.`}
     >
       <Icon name="lock" className="h-3 w-3" />
-      <span className="max-w-[8rem] truncate font-mono tabular-nums">Fab: {label}</span>
-      {lock.name && lock.name !== lock.label && <span className="max-w-[10rem] truncate">· {lock.name}</span>}
-      {lock.bomLabel && <span className="max-w-[8rem] truncate font-mono tabular-nums">(BOM: {lock.bomLabel})</span>}
+      <span className="max-w-[8rem] shrink-0 truncate font-mono tabular-nums">Fab: {label}</span>
+      {lock.name && lock.name !== lock.label && <span className="max-w-[10rem] min-w-0 truncate">· {lock.name}</span>}
+      {lock.bomLabel && <span className="max-w-[8rem] shrink-0 truncate font-mono tabular-nums">(BOM: {lock.bomLabel})</span>}
     </span>
   );
 }

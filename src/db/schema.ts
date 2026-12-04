@@ -1234,7 +1234,8 @@ export const inventoryItems = pgTable("inventory_items", {
   createdAt: createdAt(),
 });
 
-export const stockReason = pgEnum("stock_reason", ["received", "used", "broke", "counted", "returned"]);
+// "lent": out to another team on a lend (lends below); it comes back as "returned".
+export const stockReason = pgEnum("stock_reason", ["received", "used", "broke", "counted", "returned", "lent"]);
 
 // Every change to an item's stock: who, why, and for which part. in_stock is their running total,
 // updated in the same transaction; batch_id lets undo_batch reverse an MCP change.
@@ -1265,6 +1266,42 @@ export const inventoryMoves = pgTable(
     index("inventory_moves_visit_idx").on(t.visitId),
     index("inventory_moves_part_idx").on(t.partId),
   ],
+);
+
+// Parts lent to another team (Inventory → Lending, Harel 2026-12-04): who has them, since when, when
+// they're due back, a note and the member in touch with that team. Its items left the shelf as
+// "lent" moves; each comes back on its own ("returned").
+export const lends = pgTable("lends", {
+  id: id(),
+  team: text("team").notNull(), // the team's number or name, as typed
+  lentOn: date("lent_on").notNull(),
+  returnBy: date("return_by"),
+  note: text("note"),
+  contactId: uuid("contact_id").references(() => members.id, { onDelete: "set null" }),
+  createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+// One item on a lend and how many went (what actually left the shelf). `variant_id`: the item's
+// variant it came off, so it goes back there. Returned: `returned_at` set. A custom part (not on
+// the shelf, Harel 2026-12-04) has no item, only `name`, and moves no stock.
+export const lendItems = pgTable(
+  "lend_items",
+  {
+    id: id(),
+    lendId: uuid("lend_id")
+      .notNull()
+      .references(() => lends.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id").references(() => inventoryItems.id, { onDelete: "cascade" }),
+    name: text("name"),
+    // A custom part's photo (R2 key under inventory/photos/), Harel 2026-12-04.
+    imagePath: text("image_path"),
+    count: doublePrecision("count").notNull(),
+    variantId: text("variant_id"),
+    returnedAt: timestamp("returned_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("lend_items_lend_idx").on(t.lendId), index("lend_items_item_idx").on(t.itemId)],
 );
 
 // One PC of a station (config/stations.ts, Harel 2026-11-20): the item's stock is how many of

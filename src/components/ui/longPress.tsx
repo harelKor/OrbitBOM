@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 
 // Long press on phones (Harel, 2026-11-12): a finger held still on a card, row or search result.
-// Mice never trigger it; on a PC the page's own buttons do the same jobs.
+// Mice trigger it only where the hook says `mouse` (Inventory's cards: a held mouse selects the
+// card as a held finger does, 2026-12-04); elsewhere on a PC the page's own buttons do the jobs.
 export const HOLD_MS = 450;
 const SLOP = 10; // px a finger may wander before it counts as a scroll
 // Presses that start on these controls inside the thing are theirs, not a hold (the stock − / +).
@@ -26,6 +27,21 @@ export function swallowNextClick() {
   setTimeout(off, 600);
 }
 
+// A tap that closes the window it landed on (a map picker choosing on pointerup): the phone's
+// mousedown / mouseup / click that follow it would hit, and focus, whatever was under the window.
+export function swallowTapThrough() {
+  const types = ["mousedown", "mouseup", "click"] as const;
+  const stop = (e: Event) => {
+    e.stopPropagation();
+    e.preventDefault(); // a mousedown's default is moving the focus
+    if (e.type === "click") off();
+  };
+  const off = () => types.forEach((t) => window.removeEventListener(t, stop, { capture: true }));
+  types.forEach((t) => window.addEventListener(t, stop, { capture: true }));
+  window.addEventListener("pointerdown", off, { capture: true, once: true });
+  setTimeout(off, 600);
+}
+
 // The element matching `selector` under the finger, inside `area`, unless the press began on a
 // control of its own.
 export function holdTarget(target: EventTarget, area: Element, selector: string): HTMLElement | null {
@@ -38,18 +54,21 @@ export function holdTarget(target: EventTarget, area: Element, selector: string)
 }
 
 // Pointer handlers for an area: `find` names what's under the finger (null = nothing to hold),
-// `onHold` runs once the finger has rested HOLD_MS, `onRelease` when it lifts after that.
+// `onHold` runs once the finger has rested HOLD_MS, `onRelease` when it lifts after that;
+// `mouse` lets a held left button count too.
 // Pair it with the `hold-area` class so phones don't select text or show the link menu.
 export function useLongPress<T>({
   find,
   onHold,
   onRelease,
   enabled = true,
+  mouse = false,
 }: {
   find: (target: EventTarget, area: Element) => T | null;
   onHold: (hit: T) => void;
   onRelease?: () => void;
   enabled?: boolean;
+  mouse?: boolean;
 }) {
   const press = useRef<{ x: number; y: number; timer: number; fired: boolean; release?: () => void } | null>(null);
   const end = () => {
@@ -72,7 +91,7 @@ export function useLongPress<T>({
   );
   return {
     onPointerDown(e: React.PointerEvent) {
-      if (!enabled || e.pointerType === "mouse" || !e.isPrimary) return;
+      if (!enabled || !e.isPrimary || (e.pointerType === "mouse" && (!mouse || e.button !== 0))) return;
       end();
       const hit = find(e.target, e.currentTarget);
       if (hit === null) return;
