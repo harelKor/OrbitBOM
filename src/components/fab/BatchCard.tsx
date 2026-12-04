@@ -212,7 +212,7 @@ export function BatchCard({
   useEffect(() => {
     const grid = ref.current?.parentElement;
     if (!mounted || !grid) return;
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
       relayout();
       const c = ref.current?.getBoundingClientRect();
       const s = panelRef.current?.getBoundingClientRect();
@@ -230,11 +230,20 @@ export function BatchCard({
       };
       const same = (t: typeof next) => (Object.keys(next) as (keyof typeof next)[]).every((k) => Math.abs(t[k] - next[k]) < 0.25);
       setTab((t) => (t && same(t) ? t : next));
-    });
+    };
+    const observer = new ResizeObserver(measure);
     observer.observe(grid);
     if (ref.current) observer.observe(ref.current);
     if (panelRef.current) observer.observe(panelRef.current);
-    return () => observer.disconnect();
+    // The tap that opens it leaves the card pressed (scale 0.98) for its 150 ms way back, and rects
+    // count that: measured then, the outline's join sat 2 px off (Harel, 2026-12-04). Again once it ends.
+    const card = ref.current;
+    const settled = (e: TransitionEvent) => e.propertyName === "transform" && measure();
+    card?.addEventListener("transitionend", settled);
+    return () => {
+      observer.disconnect();
+      card?.removeEventListener("transitionend", settled);
+    };
   }, [mounted]);
   const closeOnOutside = useEffectEvent((e: MouseEvent) => {
     const t = e.target instanceof Element ? e.target : null;
