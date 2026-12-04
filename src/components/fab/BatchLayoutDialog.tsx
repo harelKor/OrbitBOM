@@ -42,6 +42,37 @@ function sheetFrom(key: string | undefined): Sheet {
   if (key.startsWith("custom:")) return { kind: "custom", w: Math.max(50, Number(key.slice(7)) || 600) };
   return { kind: "piece", size: key };
 }
+// The custom sheet width: typed freely and taken (50 to 5000 mm) on Enter or when the box loses
+// focus, so select-all + "600" doesn't clamp to 50 on the first digit and end at 5000.
+function WidthBox({ value, onCommit, className }: { value: number; onCommit: (w: number) => void; className: string }) {
+  const [text, setText] = useState(String(value));
+  const [shown, setShown] = useState(value);
+  if (shown !== value) {
+    // The width changed from outside (Sheet picked again): show it.
+    setShown(value);
+    setText(String(value));
+  }
+  const commit = () => {
+    const n = Math.round(Number(text));
+    const w = Number.isFinite(n) && n > 0 ? Math.min(5000, Math.max(50, n)) : value;
+    setText(String(w));
+    if (w !== value) onCommit(w);
+  };
+  return (
+    <input
+      type="number"
+      min={50}
+      max={5000}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && commit()}
+      aria-label="Sheet width (mm)"
+      className={className}
+    />
+  );
+}
+
 // Turns kept between -180 and 180, rounded to a tenth of a degree.
 const normDeg = (d: number) => Math.round((((d % 360) + 540) % 360 - 180) * 10) / 10;
 
@@ -342,14 +373,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
               <label className="flex flex-col gap-1">
                 <span className="text-muted">Width</span>
                 <span className="flex items-center gap-1">
-                  <input
-                    type="number"
-                    min={50}
-                    max={5000}
-                    value={sheet.w}
-                    onChange={(e) => setSheet({ kind: "custom", w: Math.max(50, Number(e.target.value) || 50) })}
-                    className={field}
-                  />
+                  <WidthBox value={sheet.w} onCommit={(w) => setSheet({ kind: "custom", w })} className={field} />
                   mm
                 </span>
               </label>
