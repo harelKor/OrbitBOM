@@ -495,9 +495,11 @@ export function InventoryView({
     setPicking(null);
     setSelected(new Set());
   };
-  // Long press: that item selected, the bar offering Edit / Move / Delete; taps add more.
+  // Long press (a finger, or a held mouse on a PC): that item selected, the bar offering Edit /
+  // Move / Delete; taps add more.
   const hold = useLongPress<string>({
     enabled: tidy && picking === null && !lendMode,
+    mouse: true,
     find: (t, area) => holdTarget(t, area, "[data-item]")?.dataset.item ?? null,
     onHold: (id) => {
       if (saving(id)) return;
