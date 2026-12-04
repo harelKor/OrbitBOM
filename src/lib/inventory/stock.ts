@@ -233,6 +233,18 @@ type Stocked = { inStock: number; sheet: boolean; pieces?: StoredPieces; specs: 
 type Result = { inStock: number; pieces?: PieceRow[] };
 const done = (rows: PieceRow[], base: PieceBase): { inStock: number; pieces: PieceRow[] } => ({ inStock: sumRows(rows, base), pieces: rows });
 
+// The row of a size someone picked or typed: the same real size if a row has it (a 450 mm tube
+// piece is the preset ½ of a 900 mm one), else a new row of exactly that size. Never a row of the
+// same share in another shape: a typed 200 × 150 plate isn't a 1250 × 24 strip.
+function rowOfSize(rows: PieceRow[], size: string, base: PieceBase): PieceRow {
+  const primary = pieceLabel(size, base).primary;
+  const same = rows.find((r) => r.size === size) ?? rows.find((r) => pieceLabel(r.size, base).primary === primary);
+  if (same) return same;
+  const row = { size, count: 0 };
+  rows.push(row);
+  return row;
+}
+
 // One step on the stock, for the optimistic view and the server alike. With a size, adds or takes
 // one piece of it (taking a size there's none of cuts it from a bigger piece). A plain ±1 adds or
 // takes a full piece (no full left: the biggest). Any other amount adds full pieces or takes material.
@@ -241,7 +253,7 @@ export function stepStock(item: Stocked, delta: number, size?: string): Result {
   const base = pieceBase(item.specs, item.name, item.category);
   const rows = pieceRows(item.inStock, item.pieces, base);
   if (size || Math.abs(delta) === 1) {
-    const row = size ? (rows.find((r) => r.size === size) ?? rowFor(rows, pieceRatio(size, base), base)) : rowFor(rows, 1, base);
+    const row = size ? rowOfSize(rows, size, base) : rowFor(rows, 1, base);
     if (delta > 0) row.count++;
     else if (row.count > 0) row.count--;
     else if (!size) {
