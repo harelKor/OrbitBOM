@@ -62,6 +62,8 @@ async function planUndoRows(rows: (typeof partHistory.$inferSelect)[]) {
 // (no links, no fabricators, 0) instead of breaking the whole undo.
 const columns = getTableColumns(parts) as Record<string, { notNull: boolean; hasDefault: boolean; default: unknown }>;
 export function restorable(field: string, to: unknown) {
+  // History keeps a time as its JSON text; a timestamp column takes it back as a Date.
+  if (typeof to === "string" && (columns[field] as { columnType?: string } | undefined)?.columnType === "PgTimestamp") return new Date(to);
   if (to !== null && to !== undefined) return to;
   if (field === "classification") return "undefined"; // nobody has said yet, not In-house
   const col = columns[field];

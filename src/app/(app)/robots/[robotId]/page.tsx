@@ -27,11 +27,17 @@ import { getMode } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 import { processBreakdown } from "@/lib/stats";
 import { storageTotal } from "@/lib/storage/usage";
+import { assemblyPhase, hasSpares, isProject, robotPhaseOf } from "@/config/robotKinds";
+import { inRobotOf, isInRobot } from "@/lib/assembly/inRobot";
+import { ProjectBom } from "./ProjectBom";
 
 // The robot dashboard: launch cards for Shop Fab, Factory Fab and 3D Printing, status and process
 // completion, Ready for QA and Post Process, the 3D stage, a compact Inventory box above Recent
 // actions, and every part of the robot (searched and filtered from the top bar). One layout for
 // every team; a box glows when it holds work for the member's team (Harel, 2026-11-07).
+// The robot's phase changes it (Harel, 2026-12-13): in CAD the manufacturing boxes are dimmed; in
+// Assembly and Playing an Assembly box takes Factory Fab's and 3D Printing's place. A Project's
+// parts are straight on it, with its system's tools (ProjectBom).
 export default async function RobotPage({ params }: { params: Promise<{ robotId: string }> }) {
   const { robotId } = await params;
   if (!isUuid(robotId)) notFound();
@@ -54,6 +60,14 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
   ]);
   if (!data) notFound();
   const { robot, breakdown } = data;
+  const phase = robotPhaseOf(robot.phase);
+  const dim = phase === "cad";
+  const assembling = assemblyPhase(phase);
+  const projectSystem = isProject(robot.kind) ? data.systems[0] : undefined;
+  // The Assembly box: the parts sent to assembly (spare copies aren't the robot's), and how many are
+  // all in the robot.
+  const sent = parts.filter((p) => p.assemblySentAt && !p.spareOf);
+  const assembly = { count: sent.filter((p) => !isInRobot(p)).length, inRobot: sent.filter((p) => isInRobot(p)).length, copies: sent.reduce((n, p) => n + inRobotOf(p), 0) };
   const counted = inventory.filter((i) => !i.sheet);
   const shortItems = counted.filter((i) => i.covered < i.needed).length;
   const neededUnits = counted.reduce((n, i) => n + i.needed, 0);
@@ -85,7 +99,8 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
   // BOM parts by their key in the 3D model, with their status colour.
   const statusColor = new Map<string, string>(STATUSES.map((s) => [s.name, s.color]));
   const viewerParts = parts.flatMap((p) =>
-    p.modelKey
+    // A spare copy has its part's shape: the 3D view colours the part itself.
+    p.modelKey && !p.spareOf
       ? [{ key: p.modelKey, color: statusColor.get(p.status) ?? "#cbd5e1", id: p.id, systemId: p.systemId, name: partTitle(p), fab: fabStage(p) !== null, ...(p.onshape && { onshape: p.onshape }) }]
       : [],
   );
@@ -156,19 +171,31 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
             count={inProcess + ready}
             detail={`${inProcess} in process, ${ready} released`}
             tag={myBatches ? `You have ${myBatches}` : undefined}
-            glow={myBatches > 0}
+            glow={!dim && myBatches > 0}
+            dim={dim}
           />
         </ArrivalMark>
-        {/* 3D Printing next to Shop Fab takes two thirds, Factory Fab on the right a third (Harel, 2026-11-07).
-            On a phone a third was too narrow for "Factory Fab" and "1 released": halves there. */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <ArrivalMark prefix={`print:${robot.id}:`}>
-            <AreaCard href={`/robots/${robot.id}/printing`} icon="printer" title="3D Printing" count={print.count} released={print.released} glow={cad && print.count > 0} />
-          </ArrivalMark>
-          <ArrivalMark prefix={`factory:${robot.id}:`}>
-            <AreaCard href={`/robots/${robot.id}/factory`} icon="factory" title="Factory Fab" count={factory.count} released={factory.released} />
-          </ArrivalMark>
-        </div>
+        {assembling ? (
+          <LaunchCard
+            href={`/robots/${robot.id}/assembly-parts`}
+            icon="wrench"
+            title="Assembly"
+            count={assembly.count}
+            detail={`${assembly.inRobot} in the robot, ${assembly.copies} ${assembly.copies === 1 ? "copy" : "copies"} built in`}
+            glow={build && assembly.count > 0}
+          />
+        ) : (
+          /* 3D Printing next to Shop Fab takes two thirds, Factory Fab on the right a third (Harel, 2026-11-07).
+             On a phone a third was too narrow for "Factory Fab" and "1 released": halves there. */
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <ArrivalMark prefix={`print:${robot.id}:`}>
+              <AreaCard href={`/robots/${robot.id}/printing`} icon="printer" title="3D Printing" count={print.count} released={print.released} glow={!dim && cad && print.count > 0} dim={dim} />
+            </ArrivalMark>
+            <ArrivalMark prefix={`factory:${robot.id}:`}>
+              <AreaCard href={`/robots/${robot.id}/factory`} icon="factory" title="Factory Fab" count={factory.count} released={factory.released} dim={dim} />
+            </ArrivalMark>
+          </div>
+        )}
       </div>
 
       {/* On a PC the 3D view is the widest column and keeps its shape, so it sets the row's height (Harel, 2026-11-07). */}
@@ -178,9 +205,9 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
       {/* A row, not grid columns: with the status box left out (both side columns open) the 3D view still takes all the rest (Harel, 2026-11-12). */}
       <div className="grid gap-3 @3xl:flex @5xl:min-h-0 @5xl:flex-1">
         <StatusPanel percent={breakdown.percent} done={breakdown.done} total={breakdown.total}>{statusBody}</StatusPanel>
-        <div className="grid grid-cols-2 gap-3 @3xl:w-[max(8rem,13.3cqw)] @3xl:shrink-0 @3xl:grid-cols-1 @3xl:grid-rows-2 @5xl:min-h-0">
-          <QaBox robotId={robot.id} systems={qaSystems} parts={parts.filter((p) => p.status === "Ready for QA")} inventory={inventoryNames} isAdmin={member.isAdmin} glow={cad && qaTotal > 0} />
-          <PostProcessBox robotId={robot.id} parts={postParts} inventory={inventoryNames} isAdmin={member.isAdmin} glow={build && postParts.length > 0} />
+        <div className={`grid grid-cols-2 gap-3 @3xl:w-[max(8rem,13.3cqw)] @3xl:shrink-0 @3xl:grid-cols-1 @3xl:grid-rows-2 @5xl:min-h-0 ${dim ? DIM : ""}`}>
+          <QaBox robotId={robot.id} systems={qaSystems} parts={parts.filter((p) => p.status === "Ready for QA")} inventory={inventoryNames} isAdmin={member.isAdmin} glow={!dim && cad && qaTotal > 0} />
+          <PostProcessBox robotId={robot.id} parts={postParts} inventory={inventoryNames} isAdmin={member.isAdmin} glow={!dim && build && postParts.length > 0} />
         </div>
         <div className="flex min-w-0 flex-col @3xl:flex-1 @5xl:min-h-0">
           <RobotViewer
@@ -225,18 +252,25 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
 
       <RecentActions actions={actions} max={8} />
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">All parts</h2>
-        <BomView parts={parts} inventory={inventoryNames} isAdmin={member.isAdmin} showSystem allowBulkEdit={false} robotId={robot.id} groupBySystem />
-      </section>
+      {projectSystem ? (
+        <ProjectBom robotId={robot.id} system={projectSystem} parts={parts} inventory={inventoryNames} isAdmin={member.isAdmin} spares={hasSpares(robot.kind)} />
+      ) : (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold">All parts</h2>
+          <BomView parts={parts} inventory={inventoryNames} isAdmin={member.isAdmin} showSystem allowBulkEdit={false} robotId={robot.id} groupBySystem spares={hasSpares(robot.kind)} />
+        </section>
+      )}
 
     </div>
   );
 }
 
-function LaunchCard({ href, icon, title, count, detail, tag, glow }: { href: string; icon: "fab"; title: string; count: number; detail: string; tag?: string; glow?: boolean }) {
+// The manufacturing boxes in the CAD phase: still there and clickable, but quiet (Harel, 2026-12-13).
+const DIM = "opacity-45 saturate-50 transition-opacity hover:opacity-80";
+
+function LaunchCard({ href, icon, title, count, detail, tag, glow, dim }: { href: string; icon: "fab" | "wrench"; title: string; count: number; detail: string; tag?: string; glow?: boolean; dim?: boolean }) {
   return (
-    <Link href={href} data-arrival={glow ? "" : undefined} className="@container card-interactive group flex items-center gap-6 p-6 active:scale-[0.98] sm:p-8">
+    <Link href={href} data-arrival={glow ? "" : undefined} className={`@container card-interactive group flex items-center gap-6 p-6 active:scale-[0.98] sm:p-8 ${dim ? DIM : ""}`}>
       <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-raised text-accent-hover group-hover:border-accent/60 sm:h-20 sm:w-20">
         <Icon name={icon} className="h-9 w-9" />
       </span>
@@ -264,9 +298,9 @@ function LaunchCard({ href, icon, title, count, detail, tag, glow }: { href: str
 // Factory Fab's and 3D Printing's launch boxes: the parts waiting in that area, and how many of
 // them are released (not started yet). The icon, "parts" and the arrow show only when the box has
 // room for them, so a narrow box keeps its name whole.
-function AreaCard({ href, icon, title, count, released, glow }: { href: string; icon: "factory" | "printer"; title: string; count: number; released: number; glow?: boolean }) {
+function AreaCard({ href, icon, title, count, released, glow, dim }: { href: string; icon: "factory" | "printer"; title: string; count: number; released: number; glow?: boolean; dim?: boolean }) {
   return (
-    <Link href={href} data-arrival={glow ? "" : undefined} className="@container card-interactive group flex min-w-0 items-center gap-5 p-4 active:scale-[0.98] @min-[16rem]:p-6">
+    <Link href={href} data-arrival={glow ? "" : undefined} className={`@container card-interactive group flex min-w-0 items-center gap-5 p-4 active:scale-[0.98] @min-[16rem]:p-6 ${dim ? DIM : ""}`}>
       <span className="hidden h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-raised text-accent-hover group-hover:border-accent/60 @min-[18rem]:flex">
         <Icon name={icon} className="h-8 w-8" />
       </span>

@@ -9,6 +9,7 @@ import { CardSuggest, useReviewWaiting } from "@/components/bom/CardSuggest";
 import { EditMenu, MergedBadge, NoteCloud, isCardBodyClick } from "@/components/bom/PartCard";
 import { usePartDetails } from "@/components/bom/PartDetailsHost";
 import { QuantityField, StatusField, TypeBadge, TypeField, type SaveFn } from "@/components/bom/fields";
+import { AssemblyChips, SparePill } from "@/components/bom/AssemblyTags";
 import { textOn } from "@/components/bom/options";
 import { Popover } from "@/components/bom/Popover";
 import { partIds, partTitle, type CardPart } from "@/components/bom/types";
@@ -147,7 +148,7 @@ export function CotsCard({
       style={style ?? statusTint(status)}
       onClick={onCardClick}
       className={`card-interactive group flex scroll-mt-20 cursor-pointer flex-col text-sm target:border-accent target:ring-2 target:ring-accent ${
-        group ? "ring-2 ring-amber-400/70 ring-offset-2 ring-offset-ink" : ""
+        group || part.spareOf ? "ring-2 ring-amber-400/70 ring-offset-2 ring-offset-ink" : ""
       } ${struck ? "opacity-60" : ""}`}
     >
       {onToggleSelect && (
@@ -302,6 +303,16 @@ export function CotsCard({
           <div className="flex min-w-0 max-w-full grow">{order ? <OrderStatusButton part={part} save={save} /> : <StatusField part={part} save={save} />}</div>
           <Price part={part} big={order} amount={amount?.value} />
         </div>
+        {/* Spares and assembly (Harel, 2026-12-13): a spare copy's tag, or the part's own chips. */}
+        {part.spareOf ? (
+          <SparePill className="self-start" />
+        ) : (
+          !order && (
+            <div className="flex min-w-0 flex-wrap items-center gap-1 empty:hidden">
+              <AssemblyChips part={part} />
+            </div>
+          )
+        )}
 
       </div>
     </div>

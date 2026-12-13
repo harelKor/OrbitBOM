@@ -77,7 +77,7 @@ The Kanban and filters group them as **Released P2+** and **In Process 2+**. A p
       title: "When a part has to be made again",
       body: `- **Reproduction** (red): the part came out wrong or broke and must be made again.
 - **Secondary Production** (orange): the part needs more work or a changed version.
-- **Spare Production** and **In Spare Stock**: extra copies made as spares.
+- **In Robot** (purple): every copy of the part is built into the robot. It can only go back to **In Stock** (taken out) or to **Reproduction**.
 
 The CAD Team must write a note saying why when it picks Reproduction or Secondary Production, so the shop knows what to fix.`,
       video: "statuses-explained/3",

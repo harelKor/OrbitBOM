@@ -31,15 +31,15 @@ export default tutorial({
     "follow onshape versions",
     "main assembly",
   ],
-  open: { href: "/robots/new", label: "Open New robot" },
+  open: { href: "/robots/new", label: "Open New project" },
   help: ["/robots/new"],
   intro: `A **robot** is one season's robot (for example *Blitzer*). It is split into **systems**, one per Onshape assembly: Drivetrain, Intake, Climber… Each system gets its parts from Onshape.
 
 > Creating, renaming and deleting robots and systems needs **Edit** mode (admins).`,
   steps: [
     {
-      title: "Press + New robot",
-      body: `In Edit mode, the **Robots** panel on the right has **+ New robot** at its top. Press it: the **New robot** page opens.`,
+      title: "Press + New project",
+      body: `In Edit mode, the **Robots** panel on the right has **+ New project** at its top. Press it: the **New project** page opens.`,
       video: "new-robot/1",
       shot: "PC, admin in Edit mode. Robots panel open on the right: click + New robot at its top; the New robot page opens.",
     },
@@ -47,11 +47,12 @@ export default tutorial({
       title: "Name it and create it",
       body: `Fill in:
 
-- **Robot name**, for example *Blitzer*.
+- **Kind**: **Robot A** (the competition robot, the only one whose parts can need spares), **Robot B**, **Project** (no systems: its parts come straight from its one Onshape assembly) or **Practice**.
+- **Name**, for example *Blitzer*.
 - **Competition year** (next year is filled in for you).
 - **Main assembly URL** (optional): the robot's top Onshape assembly. You can leave it empty and add it later.
 
-Press **Create robot**. The new robot shows in the Robots panel.`,
+Press **Create project**. It shows in the Robots panel, in the **CAD** phase.`,
       video: "new-robot/2",
       shot: `PC. New robot page: type "Demo Bot 2" in Robot name, leave the year, leave Main assembly URL empty, click Create robot; the robot appears in the Robots panel.`,
     },
@@ -67,7 +68,7 @@ Most teams skip this step: the CAD Team creates a system straight from Onshape w
       title: "Change a robot or system later: the gear",
       body: `In Edit mode each robot card and each system tile has a small **gear** in its corner.
 
-- **Robot settings**: **Name**, **Year**, **Robot code** (a short letter, like *A*), the **Main assembly** link, **Move to folder** to tidy old robots away, and **Delete robot**.
+- **Robot settings**: **Name**, **Year**, **Robot code** (a short letter, like *A*), the **Main assembly** link, the **Phase** (CAD, FAB, Assembly, Playing: it changes the dashboard's boxes), the **Kind**, **Move to folder** to tidy old robots away, and **Delete robot**.
 - **System settings**: **Name**, the **Onshape assembly** link, and **Follow Onshape versions**: when ticked, the system's changes show up only when the CAD document gets a new Onshape version, not on every edit. Then **Delete system**.
 
 Press **Save** after changing a field.`,
@@ -81,7 +82,7 @@ Press **Save** after changing a field.`,
   ],
   troubleshoot: [
     {
-      problem: "I don't see + New robot or the gears",
+      problem: "I don't see + New project or the gears",
       fix: "They show only in **Edit** mode, which only admins have. Admins: check the mode picker isn't on CAD or Build.",
     },
     {

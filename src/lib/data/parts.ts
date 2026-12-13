@@ -106,23 +106,26 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
   });
   // Files, thumbnail links, groups and the shelf don't depend on each other: one round trip.
   const ids = rows.map((r) => r.part.id);
+  // A spare copy (Robot A) shows its part's pictures and files: they're kept under the part's id.
+  const own = (p: typeof parts.$inferSelect) => p.spareOf ?? p.id;
+  const fileIds = [...new Set([...ids, ...rows.flatMap((r) => (r.part.spareOf ? [r.part.spareOf] : []))])];
   const [files, thumbs, lockedThumbs, labels, groups, shelf, bomAt, rawStock] = await Promise.all([
     ids.length
       ? db
           .select({ id: partFiles.id, partId: partFiles.partId, type: partFiles.type, filename: partFiles.filename, r2Key: partFiles.r2Key })
           .from(partFiles)
-          .where(inArray(partFiles.partId, ids))
+          .where(inArray(partFiles.partId, fileIds))
       : [],
     Promise.all(
       rows
         .filter((r) => r.part.thumbnailRev)
-        .map(async (r) => [r.part.id, await imageUrl(thumbKey(r.part.id, r.part.thumbnailRev!))] as const),
+        .map(async (r) => [r.part.id, await imageUrl(thumbKey(own(r.part), r.part.thumbnailRev!))] as const),
     ).then((entries) => new Map(entries)),
     // Pictures kept for a released state that the BOM has moved past.
     Promise.all(
       rows
         .filter((r) => r.part.releasedSnapshot?.thumbnailRev && r.part.releasedSnapshot.thumbnailRev !== r.part.thumbnailRev)
-        .map(async (r) => [r.part.id, await imageUrl(thumbKey(r.part.id, r.part.releasedSnapshot!.thumbnailRev!))] as const),
+        .map(async (r) => [r.part.id, await imageUrl(thumbKey(own(r.part), r.part.releasedSnapshot!.thumbnailRev!))] as const),
     ).then((entries) => new Map(entries)),
     bomLabels(rows.map((r) => r.part).filter((p) => p.releasedSnapshot && p.versionRowId && p.versionRowId !== p.releasedRowId).map((p) => p.versionRowId!)),
     groupsOfParts(ids),
@@ -154,7 +157,7 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
     drawingOutdated: r.drawingOf !== null && !!r.part.thumbnailRev && r.drawingRev !== r.part.thumbnailRev,
     review: r.reviewOf !== null,
     rounded: r.reviewOf !== null && !!r.reviewRounded,
-    files: filesOf.get(r.part.id) ?? [],
+    files: filesOf.get(own(r.part)) ?? [],
     shelf: shelf.shelf.get(r.part.id) ?? null,
     shelfSuggestion: shelf.suggestion.get(r.part.id) ?? null,
     fabLock: fabLockOf(r.part, lockedThumbs.get(r.part.id) ?? thumbs.get(r.part.id) ?? null, labels.get(r.part.versionRowId ?? "") ?? null),

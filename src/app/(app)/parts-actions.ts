@@ -1,14 +1,17 @@
 "use server";
 
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { hasSpares } from "@/config/robotKinds";
 import { revalidatePath } from "next/cache";
 import { REFRESH } from "@/config/refresh";
 import { z } from "zod";
 import { COTS_PROCESS, MACHINES } from "@/config/machines";
 import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
-import { partChangesCapability } from "@/components/shell/mode";
-import { checkCapability, requireCapability, statusChangeDenied } from "@/lib/mode";
+import { partChangesCapability, statusDenied } from "@/components/shell/mode";
+import { checkCapability, getMode, requireCapability, statusChangeDenied } from "@/lib/mode";
+import { fabricateSpare as makeSpare } from "@/lib/parts/spares";
+import { areaOf } from "@/lib/status";
 import { OnshapeError } from "@/lib/onshape/client";
 import { MERGE_PREFIX, fanOutChanges, isMergeId, mergedRow } from "@/lib/merges/merge";
 import { applyEachPartChanges, applyPartChanges } from "@/lib/parts/apply";
@@ -41,13 +44,30 @@ export async function updatePart(partId: string, changes: unknown): Promise<Acti
   // Status, machines, material and counts are any team's; other fields need Edit mode.
   const { member, error } = await checkCapability(partChangesCapability(parsed.data));
   if (error !== undefined) return { error };
-  const denied = await statusChangeDenied(isMergeId(partId) ? await expandMerges([partId]) : [partId], parsed.data);
+  const ids = isMergeId(partId) ? await expandMerges([partId]) : [partId];
+  const denied = (await statusChangeDenied(ids, parsed.data)) ?? (await spareDenied(ids, parsed.data));
   if (denied) return { error: denied };
   if (isMergeId(partId)) return updateMergedRow(partId.slice(MERGE_PREFIX.length), parsed.data, member.id);
   if (!isUuid(partId)) return { error: "Unknown part." };
   await applyPartChanges([partId], parsed.data, { memberId: member.id, via: "ui" });
   revalidatePath("/robots", "layout");
   return {};
+}
+
+// Need spare is Robot A's only (Harel, 2026-12-13), and never on a spare copy itself.
+async function spareDenied(partIds: string[], changes: PartChanges): Promise<string | null> {
+  if (changes.spareQty === undefined) return null;
+  const ids = partIds.filter(isUuid);
+  if (!ids.length) return null;
+  const rows = await db
+    .select({ kind: schema.robots.kind, spareOf: schema.parts.spareOf })
+    .from(schema.parts)
+    .leftJoin(schema.systems, eq(schema.systems.id, schema.parts.systemId))
+    .leftJoin(schema.robots, eq(schema.robots.id, sql`coalesce(${schema.systems.robotId}, ${schema.parts.robotId})`))
+    .where(inArray(schema.parts.id, ids));
+  if (rows.some((r) => r.spareOf)) return "A spare copy can't need spares of its own.";
+  if (rows.some((r) => !hasSpares(r.kind))) return "Only Robot A's parts take spares.";
+  return null;
 }
 
 // A card's suggested inventory link (the Link tag on its thumbnail): Link takes it off To Review
@@ -110,6 +130,29 @@ export async function addManualPart(
     await tx.insert(schema.partHistory).values({ partId: part.id, field: CREATED, oldValue: null, newValue: d.name, memberId: member.id, via: "ui", batchId: randomUUID(), visitId: visit?.id, page: visit?.page });
   });
   revalidatePath("/robots", "layout");
+  return {};
+}
+
+// Robot A's "Fabricate spare?" (Harel, 2026-12-13): a released spare copy of an in-stock part that
+// needs spares (lib/parts/spares.ts). Whoever may release the part may press it.
+export async function fabricateSpare(partId: string): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(partId)) return { error: "Unknown part." };
+  const [row] = await db
+    .select({ part: schema.parts, kind: schema.robots.kind })
+    .from(schema.parts)
+    .leftJoin(schema.systems, eq(schema.systems.id, schema.parts.systemId))
+    .leftJoin(schema.robots, eq(schema.robots.id, sql`coalesce(${schema.systems.robotId}, ${schema.parts.robotId})`))
+    .where(eq(schema.parts.id, partId));
+  if (!row) return { error: "Unknown part." };
+  if (!hasSpares(row.kind)) return { error: "Only Robot A's parts take spares." };
+  const area = areaOf(row.part);
+  const denied = statusDenied(await getMode(), "Released", { cots: row.part.classification === "cots", factory: area === "factory", print: area === "print" });
+  if (denied) return { error: denied };
+  const made = await makeSpare(partId, member.id);
+  if ("error" in made) return { error: made.error };
+  revalidatePath("/robots", "layout");
+  revalidatePath("/cots", "layout");
   return {};
 }
 
@@ -184,7 +227,7 @@ export async function updateParts(ids: string[], changes: unknown): Promise<Acti
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { member, error } = await checkCapability(partChangesCapability(parsed.data));
   if (error !== undefined) return { error };
-  const denied = await statusChangeDenied(partIds, parsed.data);
+  const denied = (await statusChangeDenied(partIds, parsed.data)) ?? (await spareDenied(partIds, parsed.data));
   if (denied) return { error: denied };
   await applyPartChanges(partIds, parsed.data, { memberId: member.id, via: "ui" });
   revalidatePath("/robots", "layout");

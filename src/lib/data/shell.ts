@@ -7,6 +7,7 @@ import { imageUrl } from "@/lib/storage/r2";
 import { areaQueue, fabStage, machinesOf } from "@/lib/fab";
 import { statusBreakdown } from "@/lib/stats";
 import { isRobotFolder, type RobotFolder } from "@/config/robotFolders";
+import { isRobotKind, robotPhaseOf, type RobotKind, type RobotPhase } from "@/config/robotKinds";
 import { listSystemSync, type SystemSync } from "@/lib/versions/sync";
 import { countInventoryReviews } from "@/lib/review/inventory";
 import { cachedQuery, cachedRows } from "./cache";
@@ -24,6 +25,8 @@ const shellStatusColumns = {
   addedProcesses: schema.parts.addedProcesses,
   qaHeld: schema.parts.qaHeld,
   cotsQa: schema.parts.cotsQa,
+  inRobot: schema.parts.inRobot,
+  spareOf: schema.parts.spareOf,
 };
 
 const { robots, systems, parts, partReviews } = schema;
@@ -36,6 +39,8 @@ export type ShellRobot = {
   code: string | null;
   mainAssemblyUrl: string | null;
   folder: RobotFolder | null;
+  kind: RobotKind;
+  phase: RobotPhase;
   percent: number;
   thumbUrl: string | null;
   systems: ShellSystem[];
@@ -158,6 +163,8 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
         code: r.code,
         mainAssemblyUrl: r.mainAssemblyUrl,
         folder: isRobotFolder(r.folder) ? r.folder : null,
+        kind: isRobotKind(r.kind) ? r.kind : "robot_a",
+        phase: robotPhaseOf(r.phase),
         percent: statusBreakdown(rows).percent,
         thumbUrl: r.thumbnailPath ? await imageUrl(r.thumbnailPath) : (own.find((s) => s.thumbUrl)?.thumbUrl ?? null),
         systems: own.map((s) => ({ id: s.id, name: s.name, assemblyUrl: s.assemblyUrl, followVersions: s.followVersions, percent: s.percent, total: s.total, thumbUrl: s.thumbUrl, sync: s.sync })),

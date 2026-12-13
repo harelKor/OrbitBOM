@@ -65,6 +65,11 @@ const WORK_PART_FIELDS = new Set([
   "atProcess",
   "ifUnreleased",
   "fromShelfPrompt", // the order card's "In Stock?": the shelf already covers the part
+  // Send to assembly and the In Robot count: any team member (Harel, 2026-12-13). Need spare
+  // (spareQty) is an admin's, so it isn't here.
+  "sendToAssembly",
+  "inRobot",
+  "allInRobot",
   "cotsSentBack",
   "cotsDeliveryDate",
   "orderName",

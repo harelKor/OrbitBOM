@@ -4,7 +4,8 @@
 import { DONE_STATUSES, STATUSES } from "@/config/statuses";
 import { COTS_PROCESS, getMachine } from "@/config/machines";
 import { COTS_STATUSES } from "@/config/cots";
-import { computeStatus, isDone, isMidQa, processesOf, type PartStatus, type StatusInput } from "@/lib/status";
+import { IN_ROBOT, computeStatus, isDone, isInRobot, isMidQa, processesOf, type PartStatus, type StatusInput } from "@/lib/status";
+import { IN_ROBOT_COLOR } from "@/lib/assembly/inRobot";
 
 // Every status a part can show: the made-part statuses, then the COTS-only ones.
 const ALL_STATUSES: { name: PartStatus; color: string }[] = [
@@ -12,32 +13,30 @@ const ALL_STATUSES: { name: PartStatus; color: string }[] = [
   ...COTS_STATUSES.filter((c) => !STATUSES.some((s) => s.name === c.name)),
 ];
 
-export type StatusCount = { name: PartStatus; color: string; count: number; percent: number };
+export type StatusCount = { name: PartStatus | typeof IN_ROBOT; color: string; count: number; percent: number };
 export type Breakdown = { total: number; done: number; percent: number; statuses: StatusCount[] };
 
-export function statusBreakdown(parts: StatusInput[]): Breakdown {
+export function statusBreakdown(all: StatusInput[]): Breakdown {
+  // Spare copies are extras, not the robot's parts: they don't count toward its completion.
+  const parts = all.filter((p) => !p.spareOf);
   const counts = new Map<PartStatus, number>();
   let midQa = 0;
+  let inRobot = 0;
   for (const part of parts) {
     const status = computeStatus(part);
     counts.set(status, (counts.get(status) ?? 0) + 1);
     if (isMidQa(part)) midQa++;
+    if (isInRobot(part)) inRobot++;
   }
   const total = parts.length;
   const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
   // A Ready for QA before an added process isn't done (Harel, 2026-11-20).
   const done = DONE_STATUSES.reduce((n, s) => n + (counts.get(s) ?? 0), 0) - midQa;
-  return {
-    total,
-    done,
-    percent: pct(done),
-    statuses: ALL_STATUSES.map((s) => ({
-      name: s.name,
-      color: s.color,
-      count: counts.get(s.name) ?? 0,
-      percent: pct(counts.get(s.name) ?? 0),
-    })),
-  };
+  // In Robot parts are still In Stock; they show as their own line after it (Harel, 2026-12-13).
+  const count = (name: PartStatus) => (counts.get(name) ?? 0) - (name === "In Stock" ? inRobot : 0);
+  const statuses: StatusCount[] = ALL_STATUSES.map((s) => ({ name: s.name, color: s.color, count: count(s.name), percent: pct(count(s.name)) }));
+  statuses.splice(statuses.findIndex((s) => s.name === "In Stock") + 1, 0, { name: IN_ROBOT, color: IN_ROBOT_COLOR, count: inRobot, percent: pct(inRobot) });
+  return { total, done, percent: pct(done), statuses };
 }
 
 export type ProcessCount = { id: string; name: string; total: number; done: number; percent: number };

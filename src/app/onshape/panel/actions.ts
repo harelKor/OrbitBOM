@@ -14,6 +14,8 @@ import { buildRobotModelFully } from "@/lib/model/build";
 import { refreshPartData } from "@/lib/onshape/thumbnails";
 import { pinModelToVersion } from "@/lib/versions/cad";
 import { onshapeUrl, parseOnshapeUrl } from "@/lib/onshape/url";
+import { isProject } from "@/config/robotKinds";
+import { projectSystemId } from "@/lib/projects";
 
 // A new system ("new" and its name) or one the robot already has.
 const systemForm = z.object({
@@ -29,6 +31,13 @@ function parseSystem(formData: FormData): { error: string } | { robotId: string;
   return { robotId, systemId: systemId === "new" ? null : systemId, name: name ?? "" };
 }
 
+// A Project has no systems (Harel, 2026-12-13): "a new system" in it is its own hidden one.
+async function intoProject<T extends { robotId: string; systemId: string | null }>(p: T): Promise<T> {
+  if (p.systemId) return p;
+  const [robot] = await db.select({ kind: schema.robots.kind }).from(schema.robots).where(eq(schema.robots.id, p.robotId));
+  return robot && isProject(robot.kind) ? { ...p, systemId: await projectSystemId(p.robotId) } : p;
+}
+
 // Creates a system for the assembly the panel is open on, or links it to a system that so far
 // has only its Basepart, as the system's Final (Harel, 2026-11-12); pulls its BOM, and goes back to
 // the panel's own home (Update system, Comment…), not the whole site (Harel, 2026-11-13).
@@ -36,9 +45,10 @@ function parseSystem(formData: FormData): { error: string } | { robotId: string;
 export async function linkAssembly(assemblyUrl: string, query: string, _: { error?: string } | undefined, formData: FormData) {
   const member = await requireCapability("sync");
   const ref = parseOnshapeUrl(assemblyUrl);
-  const parsed = parseSystem(formData);
+  const asked = parseSystem(formData);
   if (!ref?.eid) return { error: "Open this panel from an Onshape assembly." };
-  if ("error" in parsed) return { error: parsed.error };
+  if ("error" in asked) return { error: asked.error };
+  const parsed = await intoProject(asked);
   let system: { id: string } | undefined;
   if (parsed.systemId) {
     [system] = await db
@@ -47,6 +57,8 @@ export async function linkAssembly(assemblyUrl: string, query: string, _: { erro
       .where(and(eq(schema.systems.id, parsed.systemId), eq(schema.systems.robotId, parsed.robotId), isNull(schema.systems.assemblyUrl)))
       .returning({ id: schema.systems.id });
     if (!system) return { error: "That system already has its Final assembly. Pick another, or a new system." };
+    // A project's assembly is the project's too.
+    await db.update(schema.robots).set({ mainAssemblyUrl: onshapeUrl(ref) }).where(and(eq(schema.robots.id, parsed.robotId), eq(schema.robots.kind, "project")));
   } else {
     [system] = await db
       .insert(schema.systems)
@@ -120,8 +132,9 @@ export async function syncBasepart(studioUrl: string, query: string, target: "sy
     if (!r) return { error: "That robot is gone." };
     robotId = r.id;
   } else {
-    const parsed = parseSystem(formData);
-    if ("error" in parsed) return { error: parsed.error };
+    const asked = parseSystem(formData);
+    if ("error" in asked) return { error: asked.error };
+    const parsed = await intoProject(asked);
     robotId = parsed.robotId;
     if (parsed.systemId) {
       const [s] = await db

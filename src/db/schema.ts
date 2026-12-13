@@ -110,6 +110,12 @@ export const robots = pgTable("robots", {
   archived: boolean("archived").notNull().default(false),
   // The Robots panel's folder: "rebuilt" | "practice" | "old" (config/robotFolders.ts); null = none.
   folder: text("folder"),
+  // What it is (config/robotKinds.ts, Harel 2026-12-13): Robot A (the competition robot: spares),
+  // Robot B, Project (one hidden system: its parts sit straight in it) or Practice.
+  kind: text("kind").notNull().default("robot_a"),
+  // The season's phase, set by an admin in the robot's settings: cad | fab | assembly | playing.
+  // It changes the dashboard's boxes (Harel, 2026-12-13).
+  phase: text("phase").notNull().default("fab"),
   // The Onshape document where this robot's Fab batch layout assemblies are made (Harel,
   // 2026-10-31), with its default workspace. Unset: the batch's system document.
   layoutsDocumentUrl: text("layouts_document_url"),
@@ -402,6 +408,16 @@ export const parts = pgTable(
     // stock, it isn't a part a robot uses, so it never counts in the robots' need.
     restock: boolean("restock").notNull().default(false),
 
+    // Assembly (Harel, 2026-12-13): when a member sent the part to assembly (it shows on the robot's
+    // Assembly parts page), and how many of its copies are in the robot (0..quantity; all of them =
+    // In Robot, lib/assembly/inRobot.ts).
+    assemblySentAt: timestamp("assembly_sent_at", { withTimezone: true }),
+    inRobot: integer("in_robot").notNull().default(0),
+    // Robot A's spares (Harel, 2026-12-13): how many spares the part needs, on top of its quantity,
+    // and on a spare copy (a manual part made by "Fabricate spare?") the part it is a spare of.
+    spareQty: integer("spare_qty").notNull().default(0),
+    spareOf: uuid("spare_of").references((): AnyPgColumn => parts.id, { onDelete: "cascade" }),
+
     overriddenFields: text("overridden_fields").array().notNull().default(sql`'{}'::text[]`),
 
     geometry: jsonb("geometry").$type<PartGeometry>(), // from Onshape
@@ -436,6 +452,7 @@ export const parts = pgTable(
     // sets it to null here, which scanned every part.
     index("parts_stage_at_idx").on(t.stageAt),
     index("parts_released_version_idx").on(t.releasedVersionId),
+    index("parts_spare_of_idx").on(t.spareOf),
   ],
 );
 

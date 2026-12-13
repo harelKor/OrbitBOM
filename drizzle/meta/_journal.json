@@ -813,6 +813,13 @@
       "when": 1796387293608,
       "tag": "0115_lend_custom_photo",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1797191778120,
+      "tag": "0116_robot_kinds_assembly_spares",
+      "breakpoints": true
     }
   ]
 }

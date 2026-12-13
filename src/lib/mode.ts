@@ -6,6 +6,7 @@ import { areaOf, buyingNow } from "@/lib/status";
 import { db, schema } from "@/db";
 import { getMember, requireMember, type Member } from "@/lib/auth";
 import { cotsLinkDenied } from "@/lib/parts/cotsLink";
+import { inRobotDenied } from "@/lib/assembly/inRobot";
 import { fabSetupDenied } from "@/lib/parts/fabSetup";
 import { isUuid } from "@/lib/uuid";
 
@@ -80,12 +81,13 @@ export async function statusChangeDeniedFor(mode: Mode | (() => Promise<Mode>), 
           addedProcesses: schema.parts.addedProcesses,
           qaHeld: schema.parts.qaHeld,
           cotsQa: schema.parts.cotsQa,
+          inRobot: schema.parts.inRobot,
         })
         .from(schema.parts)
         .where(inArray(schema.parts.id, ids))
     : [];
   for (const r of rows) {
-    const denied = cotsLinkDenied(r, changes) ?? fabSetupDenied(r, changes);
+    const denied = cotsLinkDenied(r, changes) ?? fabSetupDenied(r, changes) ?? inRobotDenied(r, changes.status);
     if (denied) return denied;
   }
   if (!changes.status) return null;

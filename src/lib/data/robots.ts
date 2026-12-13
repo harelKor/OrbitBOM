@@ -19,6 +19,8 @@ const statusColumns = {
   addedProcesses: parts.addedProcesses,
   qaHeld: parts.qaHeld,
   cotsQa: parts.cotsQa,
+  inRobot: parts.inRobot,
+  spareOf: parts.spareOf,
 };
 
 // Live BOM rows only: parts removed from CAD are kept but don't count.

@@ -1,24 +1,26 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useTransition } from "react";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Popover } from "@/components/bom/Popover";
 import { Icon } from "@/components/ui/Icon";
 import { ROBOT_FOLDERS, type RobotFolder } from "@/config/robotFolders";
-import { deleteRobot, setRobotFolder, updateRobot, type FormState } from "../actions";
+import { ROBOT_KINDS, ROBOT_PHASES, isProject, type RobotKind, type RobotPhase } from "@/config/robotKinds";
+import { toast } from "@/components/ui/Toaster";
+import { deleteRobot, setRobotFolder, setRobotKind, setRobotPhase, updateRobot, type FormState } from "../actions";
 import { safeAction } from "@/lib/safeAction";
 
 // The small gear in the corner of a robot card or system tile in the side panel.
 export const GEAR_SMALL = "flex h-6 w-6 items-center justify-center rounded-md bg-surface/90 text-muted shadow-sm hover:text-fg";
 
 // Edit mode's gear menu on a robot card: name, year, code, main assembly (the 3D model's
-// source when no system is linked), folder and delete.
+// source when no system is linked; a project's parts come from it), phase, kind, folder and delete.
 export function RobotSettings({
   robot,
   isAdmin,
   small = false,
 }: {
-  robot: { id: string; name: string; year: number; code: string | null; mainAssemblyUrl: string | null; folder: RobotFolder | null };
+  robot: { id: string; name: string; year: number; code: string | null; mainAssemblyUrl: string | null; folder: RobotFolder | null; kind: RobotKind; phase: RobotPhase };
   isAdmin: boolean;
   small?: boolean;
 }) {
@@ -56,9 +58,17 @@ export function RobotSettings({
                 <input id="robot-code" name="code" defaultValue={robot.code ?? ""} placeholder="e.g. A" className="input" />
               </div>
             </div>
-            <OnshapeLinkField id="robot-assembly" name="mainAssemblyUrl" label="Main assembly (3D view if no system is linked)" value={robot.mainAssemblyUrl} />
+            <OnshapeLinkField
+              id="robot-assembly"
+              name="mainAssemblyUrl"
+              label={isProject(robot.kind) ? "Onshape assembly (the project's parts)" : "Main assembly (3D view if no system is linked)"}
+              value={robot.mainAssemblyUrl}
+            />
             <SaveRow pending={pending} state={state} />
           </form>
+          {/* The season's phase changes the dashboard's boxes (Harel, 2026-12-13). */}
+          <Choice label="Phase" options={ROBOT_PHASES} value={robot.phase} cols={4} onPick={(p) => setRobotPhase(robot.id, p)} />
+          <Choice label="Kind" options={ROBOT_KINDS} value={robot.kind} cols={2} onPick={(k) => setRobotKind(robot.id, k)} />
           <div>
             <div className="label">Move to folder</div>
             <div className="grid grid-cols-2 gap-1">
@@ -84,6 +94,35 @@ export function RobotSettings({
         </div>
       )}
     </Popover>
+  );
+}
+
+// A row of buttons for one setting; the picked one is pressed. A refusal shows as a toast.
+function Choice<K extends string>({ label, options, value, cols, onPick }: { label: string; options: readonly { key: K; label: string }[]; value: K; cols: number; onPick: (k: K) => Promise<FormState> }) {
+  const [pending, start] = useTransition();
+  return (
+    <div>
+      <div className="label">{label}</div>
+      <div className={`grid gap-1 ${cols === 4 ? "grid-cols-4" : "grid-cols-2"}`}>
+        {options.map((o) => (
+          <button
+            key={o.key}
+            type="button"
+            className={`${value === o.key ? "btn-primary" : "btn"} h-9 w-full justify-center px-1 text-xs active:scale-[0.98]`}
+            disabled={pending || value === o.key}
+            aria-pressed={value === o.key}
+            onClick={() =>
+              start(async () => {
+                const r = await safeAction(async () => (await onPick(o.key)) ?? {});
+                if (r?.error) toast(r.error, true);
+              })
+            }
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

@@ -1,0 +1,35 @@
+// What a project is (Harel, 2026-12-13). "+ New project" picks one. Only Robot A, the competition
+// robot, keeps spares; a Project has no systems of its own (its parts sit in one hidden system,
+// lib/projects.ts).
+export const ROBOT_KINDS = [
+  { key: "robot_a", label: "Robot A" },
+  { key: "robot_b", label: "Robot B" },
+  { key: "project", label: "Project" },
+  { key: "practice", label: "Practice" },
+] as const;
+
+export type RobotKind = (typeof ROBOT_KINDS)[number]["key"];
+
+export const isRobotKind = (v: unknown): v is RobotKind => ROBOT_KINDS.some((k) => k.key === v);
+export const robotKindLabel = (v: string | null | undefined) => ROBOT_KINDS.find((k) => k.key === v)?.label ?? "Robot A";
+
+// Spares are Robot A's only (Harel, 2026-12-13).
+export const hasSpares = (kind: string | null | undefined) => kind === "robot_a";
+// A Project's parts are straight in it: no systems shown.
+export const isProject = (kind: string | null | undefined) => kind === "project";
+
+// The season's phase, set by an admin in the robot's settings (Harel, 2026-12-13). It changes the
+// dashboard: CAD dims the manufacturing boxes; Assembly and Playing show the Assembly box in place
+// of Factory Fab and 3D Printing (Playing is the same as Assembly for now).
+export const ROBOT_PHASES = [
+  { key: "cad", label: "CAD" },
+  { key: "fab", label: "FAB" },
+  { key: "assembly", label: "Assembly" },
+  { key: "playing", label: "Playing" },
+] as const;
+
+export type RobotPhase = (typeof ROBOT_PHASES)[number]["key"];
+
+export const isRobotPhase = (v: unknown): v is RobotPhase => ROBOT_PHASES.some((p) => p.key === v);
+export const robotPhaseOf = (v: string | null | undefined): RobotPhase => (isRobotPhase(v) ? v : "fab");
+export const assemblyPhase = (v: string | null | undefined) => v === "assembly" || v === "playing";

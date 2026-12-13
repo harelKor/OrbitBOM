@@ -52,6 +52,10 @@ export type StatusInput = {
   qaHeld: boolean;
   // A bought part arrived from the Order List and waits for CAD's QA (Harel, 2026-11-20).
   cotsQa: boolean;
+  // How many copies are in the robot (lib/assembly/inRobot.ts); all of them shows as In Robot.
+  inRobot?: number | null;
+  // A spare copy's original part: spares don't count toward the robot's completion.
+  spareOf?: string | null;
 };
 
 // One process of a part, Process 1 first.
@@ -210,9 +214,20 @@ export function computeStatus(part: StatusInput): PartStatus {
   return area === "factory" ? toFactoryStatus(status) : area === "print" ? toPrintStatus(status) : status;
 }
 
+// In Robot (Harel, 2026-12-13): every copy of a done part is counted into the robot. A state shown
+// on top of In Stock, which it still is everywhere else (lib/assembly/inRobot.ts).
+export const IN_ROBOT = "In Robot";
+export function isInRobot(part: StatusInput): boolean {
+  return (part.inRobot ?? 0) >= Math.max(part.quantity, 1) && isDone(part);
+}
+
+// The status a pill shows: In Robot over In Stock, else the part's status.
+export const displayStatus = (part: StatusInput): string => (isInRobot(part) ? IN_ROBOT : computeStatus(part));
+
 // The part's status as its machine calls it ("Printing" on a 3D printer), with its process
 // number ("Released P3", "In Process 3").
 export function partStatusLabel(part: StatusInput): string {
+  if (isInRobot(part)) return IN_ROBOT;
   const status = computeStatus(part);
   if (part.classification === "cots") return status;
   const stage = stageOf(part);

@@ -38,7 +38,7 @@ last full audit and what's still open: `plan/audit-2026-11-14.md` §0.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0116. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0117. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -263,6 +263,18 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   photo (`image_path`, inventory photo upload); the open card works like `BatchCard` (fold, outline,
   closes on an outside click); a tile's × is `removeLent` (back on the shelf if out). A returned
   row goes Back to lent with `lendAgain` (off the shelf again).
+- Projects, phases, assembly, spares (2026-12-13): `robots.kind` (robot_a / robot_b / project /
+  practice) and `robots.phase` (cad / fab / assembly / playing), `src/config/robotKinds.ts`, set in
+  the robot card's gear. A Project's parts live in one hidden system (`src/lib/projects.ts`: its
+  name and assembly follow the project's; the side panel shows no systems; its system page
+  redirects to the dashboard, which shows `ProjectBom`). Dashboard: CAD dims the fab / QA / post
+  boxes, Assembly and Playing swap Factory Fab + 3D Printing for the Assembly box →
+  `/robots/<id>/assembly-parts`. Send to assembly (`assemblySentAt`) and In Robot (`inRobot` count,
+  shown over In Stock, `isInRobot` in `status.ts`, rules in `src/lib/assembly/inRobot.ts`, checked in
+  `statusChangeDeniedFor`) go through `planPartUpdate` (`sendToAssembly`, `inRobot`, `allInRobot`);
+  select bars in `bom/AssemblyBar.tsx`, chips in `bom/AssemblyTags.tsx`. Robot A spares: `spareQty`
+  (admins), "Fabricate spare?" = `src/lib/parts/spares.ts` (a manual copy with `spare_of`, released;
+  its pictures and files are its part's; left out of completion and the 3D colours).
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
 - Work the user needn't wait for: `afterResponse` (`src/lib/later.ts`).
 - Installed app / offline (2026-11-13): `public/sw.js` (plain JS, production only, registered by

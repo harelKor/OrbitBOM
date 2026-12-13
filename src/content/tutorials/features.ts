@@ -13,7 +13,7 @@ export const FEATURES: Feature[] = [
   { title: "Assembly guide", href: "/robots/{robot}/assembly", icon: "screw", keywords: ["assembly", "assemble", "build", "steps", "instructions", "sub-assembly", "how to build"] },
   { title: "To Review", href: "/robots/{robot}/review", icon: "review", keywords: ["review", "approve", "suggestions", "suggest setup", "ai review", "pending changes", "qa", "ready for qa"] },
   { title: "Robot inventory", href: "/robots/{robot}/inventory", icon: "box", keywords: ["robot inventory", "raw stock planner", "what the robot uses", "material needed", "shortfall"] },
-  { title: "New robot", href: "/robots/new", icon: "cube", cap: "manage", keywords: ["create robot", "add robot", "new season"] },
+  { title: "New project", href: "/robots/new", icon: "cube", cap: "manage", keywords: ["create robot", "add robot", "new project", "new season"] },
   { title: "Orders: Released", href: "/cots/released", icon: "cart", keywords: ["cots", "released", "to buy", "purchase", "orders", "buy parts"] },
   { title: "Orders: Order list", href: "/cots/order-list", icon: "cart", keywords: ["order list", "shopping list", "vendor carts", "copy list", "what to buy", "in route", "arrived"] },
   { title: "Order history", href: "/cots/history", icon: "history", keywords: ["order history", "past orders", "what we bought", "vendors"] },

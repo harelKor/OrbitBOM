@@ -8,7 +8,11 @@ import { getMachine, machineName } from "@/config/machines";
 import { countAt, fabCounts, fabStage } from "@/lib/fab";
 import { deleteManualPart, unmergeParts } from "@/app/(app)/parts-actions";
 import { useCan, usePermissions } from "@/components/shell/ModeContext";
-import { computeStatus, partStatusLabel } from "@/lib/status";
+import { computeStatus, displayStatus, partStatusLabel } from "@/lib/status";
+import { AssemblyChips, SparePill } from "./AssemblyTags";
+
+// A spare copy's card wears an amber ring, besides its Spare tag (Harel, 2026-12-13).
+const SPARE_RING = "ring-2 ring-amber-400 ring-offset-1 ring-offset-ink";
 import { statusTint } from "@/components/ui/statusTint";
 import { CheckBadge, CheckIcon } from "@/components/ui/CheckBadge";
 import { Icon } from "@/components/ui/Icon";
@@ -124,7 +128,7 @@ function MadePartCard({
   const canCheck = qa ? canReview : work;
 
   return (
-    <div id={`part-${part.id}`} data-selected={!!selected} data-part={partIds(part)} style={style ?? statusTint(computeStatus(part))} onClick={openDetails} className={`card-interactive part-card group flex w-full max-w-full min-w-0 overflow-hidden scroll-mt-20 cursor-pointer flex-col text-sm target:border-accent target:ring-2 target:ring-accent ${checked ? "opacity-60" : ""}`}>
+    <div id={`part-${part.id}`} data-selected={!!selected} data-part={partIds(part)} style={style ?? statusTint(computeStatus(part))} onClick={openDetails} className={`card-interactive part-card group flex w-full max-w-full min-w-0 overflow-hidden scroll-mt-20 cursor-pointer flex-col text-sm target:border-accent target:ring-2 target:ring-accent ${checked ? "opacity-60" : ""} ${part.spareOf ? SPARE_RING : ""}`}>
       {checked && !post && <span aria-hidden className="pointer-events-none absolute inset-x-3 top-1/2 z-10 h-0.5 -rotate-6 rounded-full bg-emerald-500" />}
       {onToggleSelect && (
         // While selecting, a click anywhere on the card toggles it.
@@ -140,7 +144,7 @@ function MadePartCard({
       )}
 
       <div className="thumb-well thumb-made relative flex aspect-[4/3] items-center justify-center">
-        {part.isManual ? (
+        {part.isManual && !part.spareOf ? (
           <span className="text-xs text-muted">Manual part</span>
         ) : part.thumbUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable
@@ -279,6 +283,7 @@ function MadePartCard({
       ) : (
         <div className="flex min-w-0 flex-col gap-1.5 px-2.5 py-2">
           <div className="flex min-w-0 items-center gap-1">
+            {part.spareOf && <SparePill />}
             <div dir="auto" className={`min-w-0 flex-1 truncate text-[0.8125rem] font-semibold text-fg ${checked ? "line-through" : ""}`} title={part.displayName ?? part.onshapeName ?? undefined}>
               {edit ? <NameField part={part} save={save} bare /> : (part.displayName ?? part.onshapeName ?? "Unnamed part")}
               {showSystem && <span className="ml-1.5 text-[0.6875rem] font-normal text-subtle">{part.systemName}</span>}
@@ -298,6 +303,7 @@ function MadePartCard({
                 <MachineField part={part} save={save} slot={slot} className={`${pill} ${slot.n === at ? "border-accent/60 bg-accent/10 font-semibold text-accent" : ""}`} />
               </span>
             ))}
+            {!post && !qa && <AssemblyChips part={part} />}
           </div>}
         </div>
       )}
@@ -333,11 +339,14 @@ function FabFooter({ part, save, current, gate, made, editStatus }: { part: Card
   return (
     <div className="flex min-w-0 flex-col gap-1.5 px-2.5 py-2">
       {/* The part's name always shows: a pale plate on the pale well can look like an empty card. */}
-      <div dir="auto" className="min-w-0 truncate text-[0.8125rem] font-semibold text-fg" title={partTitle(part)}>
-        {partTitle(part)}
+      <div className="flex min-w-0 items-center gap-1">
+        {part.spareOf && <SparePill />}
+        <div dir="auto" className="min-w-0 truncate text-[0.8125rem] font-semibold text-fg" title={partTitle(part)}>
+          {partTitle(part)}
+        </div>
       </div>
       <div className="flex min-w-0 items-center gap-1.5">
-        {editStatus ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={computeStatus(part)} label={partStatusLabel(part)} />}
+        {editStatus ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={displayStatus(part)} label={partStatusLabel(part)} />}
         {gate && <QaGateChip n={gate} />}
         <span className="ml-auto font-mono text-xs font-semibold text-fg tabular-nums" title={machine ? `Made at ${machine} of the amount` : "Amount"}>
           {made}/{part.quantity}

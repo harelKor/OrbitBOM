@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { isActive } from "@/lib/reviews/status";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { hasSpares, isProject } from "@/config/robotKinds";
 import { Suspense } from "react";
 import { RecentActions } from "@/components/actions/RecentActions";
 import { AutoRefresh } from "@/components/bom/AutoRefresh";
@@ -56,6 +57,8 @@ export default async function SystemPage({
   ]);
   if (!data) notFound();
   const { system, robot, breakdown } = data;
+  // A Project has no systems: its parts and their tools are on its dashboard (Harel, 2026-12-13).
+  if (isProject(robot.kind)) redirect(`/robots/${robot.id}`);
   // A 3D view for a system with its Final; the Basepart is on the CAD page only (Harel, 2026-11-13).
   const has3d = !!system.assemblyUrl;
   // Open CAD Review comments: ticked off in the Commit window, counted on the chip.
@@ -64,7 +67,8 @@ export default async function SystemPage({
   const thumbs = Object.fromEntries(parts.map((p) => [p.id, p.thumbUrl]));
   const statusColor = new Map<string, string>(STATUSES.map((s) => [s.name, s.color]));
   const viewerParts = parts.flatMap((p) =>
-    p.modelKey
+    // A spare copy has its part's shape: the 3D view colours the part itself.
+    p.modelKey && !p.spareOf
       ? [{ key: p.modelKey, color: statusColor.get(p.status) ?? "#cbd5e1", id: p.id, systemId: p.systemId, name: partTitle(p), fab: fabStage(p) !== null, ...(p.onshape && { onshape: p.onshape }) }]
       : [],
   );
@@ -133,7 +137,7 @@ export default async function SystemPage({
         )}
       </div>
 
-      <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease versions={versions} stickyToolbar toolbar={<ManualPartButton key="manual-part" systemId={system.id} />} />
+      <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease versions={versions} stickyToolbar spares={hasSpares(robot.kind)} toolbar={<ManualPartButton key="manual-part" systemId={system.id} />} />
       {parts.length === 0 && (
         <p className="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-muted">
           {system.assemblyUrl

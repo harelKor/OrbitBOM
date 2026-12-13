@@ -10,7 +10,7 @@ import { COTS_PROCESS, MACHINES } from "@/config/machines";
 import { PRIORITIES } from "@/config/priorities";
 import { COTS_IN_STOCK, ORDER_STATUSES, isCotsStatusName } from "@/config/cots";
 import { DONE_STATUSES, isPickableStatus, processStatusOf } from "@/config/statuses";
-import { applyStatus, computeStatus, hasProgress, isCotsProcess, isMidQa, isUnreleased, orderStatus, processesOf, stageOf, statusAtProcess, type AddedProcess } from "@/lib/status";
+import { applyStatus, computeStatus, hasProgress, isCotsProcess, isDone, isMidQa, isUnreleased, orderStatus, processesOf, stageOf, statusAtProcess, type AddedProcess } from "@/lib/status";
 
 const machineIds = MACHINES.map((m) => m.id) as [string, ...string[]];
 const ORDERING: string[] = ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK);
@@ -89,7 +89,7 @@ export const partChangesSchema = z
     orderQty: count.nullable(),
     // Counts one more (or takes one back) from the saved count rather than the page's copy, so
     // two people counting the same part at once never lose a piece (resolveCounterAdds).
-    add: z.partialRecord(z.enum(["doneProcess1", "postDone", "stockCount"]), delta),
+    add: z.partialRecord(z.enum(["doneProcess1", "postDone", "stockCount", "inRobot"]), delta),
     // The same for an added process: its number (2 = the first added one).
     addAt: z.object({ process: z.number().int().min(2).max(MAX_ADDED_PROCESSES + 1), delta }),
     // "Move to QA?" answered No on a "+" that finished a step leading to QA: the part stays at its
@@ -111,6 +111,15 @@ export const partChangesSchema = z
     // Release's bar: only a part not released yet takes the status; the rest stay as they are
     // (audit 2026-11-25, BOM-4). Not a part field.
     ifUnreleased: z.literal(true),
+    // Assembly (Harel, 2026-12-13): sent to the robot's Assembly parts page (true) or taken off it,
+    // and how many copies are in the robot. Only a done part goes to assembly; a part that stops
+    // being done leaves it.
+    sendToAssembly: z.boolean(),
+    inRobot: count,
+    // Every copy in the robot at once (the In Robot bar): each part's own quantity.
+    allInRobot: z.literal(true),
+    // Robot A's spares: how many spares the part needs on top of its quantity.
+    spareQty: count,
   })
   .partial();
 
@@ -159,6 +168,9 @@ export type PartRow = {
   orderName: string | null;
   orderMerge: string | null;
   orderQty: number | null;
+  assemblySentAt: Date | null;
+  inRobot: number;
+  spareQty: number;
   overriddenFields: string[];
 };
 
@@ -204,7 +216,7 @@ export function planPartUpdate(
   // What the counts start from; history and the set compare with the saved row.
   const base = counting ? withPickedCounts(saved) : saved;
   const changes = resolveCounterAdds(base, input);
-  const { status, doneProcess1, addedDone, addedProcesses, appendProcess, process2, fabricators, qa, qaHeld, ...rest } = changes;
+  const { status, doneProcess1, addedDone, addedProcesses, appendProcess, process2, fabricators, qa, qaHeld, sendToAssembly, inRobot, allInRobot, ...rest } = changes;
   delete rest.fromShelfPrompt; // a flag for applyEachPartChanges, not a part field
   delete rest.fromStock;
   delete rest.atProcess;
@@ -283,6 +295,22 @@ export function planPartUpdate(
     } else if (computeStatus(now) === COTS_IN_STOCK) Object.assign(next, applyStatus("Ready for QA", now));
   }
   if (fabricators) next.fabricators = { ...part.fabricators, ...fabricators };
+  // A status picked from a menu takes the part out of the robot (In Stock: taken out; Reproduction:
+  // remade); one that isn't done takes it off the Assembly page too (Harel, 2026-12-13).
+  if (status !== undefined && "designState" in next && part.inRobot > 0) next.inRobot = 0;
+  {
+    const now = after();
+    const done = isDone(now);
+    if (done && sendToAssembly !== undefined) next.assemblySentAt = sendToAssembly ? (part.assemblySentAt ?? new Date()) : null;
+    if (done && (inRobot !== undefined || allInRobot)) {
+      next.inRobot = allInRobot ? Math.max(now.quantity, 1) : Math.min(inRobot!, Math.max(now.quantity, 1));
+      // Counted into the robot: it was at assembly.
+      if (next.inRobot > 0 && !now.assemblySentAt && !next.assemblySentAt) next.assemblySentAt = new Date();
+    }
+    // Taken off the Assembly page: none of it is counted in the robot any more.
+    if (sendToAssembly === false && done) next.inRobot = 0;
+    if (!done && (now.inRobot > 0 || now.assemblySentAt)) Object.assign(next, { inRobot: 0, assemblySentAt: null });
+  }
   const setsMachine = !!rest.process1 || !!process2 || !!addedProcesses?.length || !!appendProcess;
   if (via !== "sync" && setsMachine && rest.classification === undefined && (saved.classification === "cots" || saved.classification === "undefined")) next.classification = "inhouse";
 

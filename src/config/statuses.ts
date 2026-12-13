@@ -30,8 +30,6 @@ export const STATUSES = [
   { name: "Secondary Production", color: "#ff7b00", kind: "design" },
   { name: "Reproduction", color: "#ff0000", kind: "design" },
   { name: "In Stock", color: "#04ff00", kind: "design", done: true },
-  { name: "Spare Production", color: "#00ffb3", kind: "design" },
-  { name: "In Spare Stock", color: "#00ff04", kind: "design", done: true },
 ] as const satisfies readonly StatusDef[];
 
 export type StatusName = (typeof STATUSES)[number]["name"];
@@ -39,7 +37,9 @@ export type StatusName = (typeof STATUSES)[number]["name"];
 export const DEFAULT_STATUS: StatusName = "Not Started";
 
 // Statuses 1690 dropped for shop parts (2026-10-24). Parts still stored with them read as these.
-export const LEGACY_STATUSES: Record<string, StatusName> = { Ordered: "Released", "Build In Queue": "Released", "Ready for Process 2": "Released P2+" };
+// Spare Production and In Spare Stock went when spares became copies of their own with a Spare tag
+// (Harel, 2026-12-13): a part left with them is In Stock.
+export const LEGACY_STATUSES: Record<string, StatusName> = { Ordered: "Released", "Build In Queue": "Released", "Ready for Process 2": "Released P2+", "Spare Production": "In Stock", "In Spare Stock": "In Stock" };
 
 export const RELEASED_LATER: StatusName = "Released P2+";
 export const IN_PROCESS_LATER: StatusName = "In Process 2+";
@@ -66,7 +66,7 @@ export const processStatusName = (group: StatusName, n: number): string =>
 export const FACTORY_STATUSES = ["Not Started", "Released", "In Factory", "Ready for QA", "In Stock"] as const satisfies readonly StatusName[];
 export const IN_FACTORY: StatusName = "In Factory";
 // A part at a factory for its second or later process is Released / In Factory there.
-const FACTORY_EQUIVALENT: Partial<Record<StatusName, StatusName>> = { Gcoded: "Released", "In Spare Stock": "In Stock", "Released P2+": "Released", "In Process 2+": "In Factory" };
+const FACTORY_EQUIVALENT: Partial<Record<StatusName, StatusName>> = { Gcoded: "Released", "Released P2+": "Released", "In Process 2+": "In Factory" };
 export const toFactoryStatus = (s: StatusName): StatusName =>
   (FACTORY_STATUSES as readonly string[]).includes(s) ? s : (FACTORY_EQUIVALENT[s] ?? IN_FACTORY);
 export const isFactoryStatus = (s: string) => (FACTORY_STATUSES as readonly string[]).includes(s);
@@ -81,8 +81,6 @@ const PRINT_EQUIVALENT: Partial<Record<StatusName, StatusName>> = {
   "Post Processing": "Ready for QA",
   "In Factory": "In Process 1",
   "Secondary Production": "Reproduction",
-  "Spare Production": "Reproduction",
-  "In Spare Stock": "In Stock",
 };
 export const toPrintStatus = (s: StatusName): StatusName => ((PRINT_STATUSES as readonly string[]).includes(s) ? s : (PRINT_EQUIVALENT[s] ?? "Released"));
 export const isPrintStatus = (s: string) => (PRINT_STATUSES as readonly string[]).includes(s);

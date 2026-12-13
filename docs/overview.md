@@ -34,11 +34,11 @@ GitHub Actions, or by hand when Actions minutes run out (see `CLAUDE.md`).
 
 | Word | Meaning |
 |------|---------|
-| Robot | One season's robot (e.g. "Blitzer"). Has systems. |
+| Robot / project | One season's robot (e.g. "Blitzer"). Has systems. Its **kind** (`robots.kind`): Robot A (the competition robot; only one with spares), Robot B, Practice, or **Project** (no systems shown: its parts sit in one hidden system, `src/lib/projects.ts`). Its **phase** (`robots.phase`, set in its settings): CAD (manufacturing boxes dimmed), FAB, Assembly and Playing (an Assembly box replaces Factory Fab and 3D Printing). `src/config/robotKinds.ts`. |
 | System | A subsystem (drivetrain, intake…) linked to an Onshape assembly. |
 | Final / Basepart | A system's two Onshape models. **Final** = the assembly the BOM comes from. **Basepart** = an earlier Part Studio / assembly used only for 3D and comments. |
 | Part | A BOM row: made in-house, or **COTS** (bought). Has quantity, material, machines (process 1/2), counters of how many are done, and a **status**. |
-| Status | Computed by `computeStatus` (`src/lib/status.ts`) from the stored status and the done counters. In-house: Not Started → Released → Gcoded → In Process 1 → Ready for Process 2 → Post Processing → Ready for QA → In Stock (+ Reproduction, Spare…). COTS: Not Started → Released → In Order List → Seen → In Route → Arrived → In Stock. Lists in `src/config/statuses.ts`, `src/config/cots.ts`. |
+| Status | Computed by `computeStatus` (`src/lib/status.ts`) from the stored status and the done counters. In-house: Not Started → Released → Gcoded → In Process 1 → Released P2+ → Post Processing → Ready for QA → In Stock (+ Reproduction, Secondary Production). **In Robot** is shown over In Stock once every copy is counted into the robot (`parts.in_robot`, `src/lib/assembly/inRobot.ts`); it can only go to Reproduction or back to In Stock. COTS: Not Started → Released → In Order List → Seen → In Route → Arrived → In Stock. Lists in `src/config/statuses.ts`, `src/config/cots.ts`. |
 | Release | CAD marks a part ready to make. Its CAD version is locked (`fabLock`), so later CAD edits show as "Changed". |
 | To Fab | Making parts. Three areas: **Shop Fab** (own machines: laser, CNC, lathe…), **3D Printing** (team printers), **Factory Fab** (partner factories, e.g. Zivudim). Machines in `src/config/machines.ts`. |
 | Batch | A group of parts cut together on one machine, from one material (Auto Layout nests them on a sheet; exports DXF, STEP, G-code). |
@@ -49,6 +49,8 @@ GitHub Actions, or by hand when Actions minutes run out (see `CLAUDE.md`).
 | Version | A committed snapshot of a system's BOM, or of its CAD ("V12", "V12 v1"); made through Check → Commit. |
 | CAD page | The whole robot in 3D with comments pinned to parts, a version tree, Design check (weight, frame perimeter, interference…). |
 | Assembly page | Step-by-step build guide per sub-assembly, with pictures and ticks. |
+| Assembly parts | Parts a member **sent to assembly** (`parts.assembly_sent_at`), by system and sub-assembly, each counted into the robot (In Robot). |
+| Spare (Robot A) | An admin sets how many spares a part needs (`parts.spare_qty`); once it is in stock its card offers **Fabricate spare?**, which releases a spare copy (a manual part with `spare_of`, `src/lib/parts/spares.ts`) wearing a SPARE tag. |
 | To Review / AI review | Changes made automatically (by "Suggest setup" or a member's Claude) waiting for a person to approve. |
 | AI logs | Every change a member's Claude made, with Revert. |
 | Recent actions | The member's own recent edits, with Undo / Revert. Ctrl+Z works too. |
@@ -82,6 +84,7 @@ hidden in the UI.
 | `/robots/<id>/factory`, `/factory/<factory>` | Factory Fab per partner factory | Build, mentors |
 | `/robots/<id>/cad-review` | CAD page: 3D, comments, versions, Design check (`?system=` isolates one system) | CAD, mentors |
 | `/robots/<id>/assembly` | Assembly guide | Build |
+| `/robots/<id>/assembly-parts` | Assembly parts: what was sent to assembly, counted into the robot (the dashboard's Assembly box) | Build |
 | `/robots/<id>/review` | To Review (automatic changes to approve) | CAD |
 | `/robots/<id>/inventory` | What this robot draws from the shelf; raw-stock planner | Build, mentors |
 | `/cots`, `/cots/<list>`, `/cots/history` | Orders: Released, Order List, Order History | ordering lead |

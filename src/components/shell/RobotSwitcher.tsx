@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { FastLink } from "@/components/ui/FastLink";
 import { Icon } from "@/components/ui/Icon";
 import { ROBOT_FOLDERS, type RobotFolder } from "@/config/robotFolders";
+import { isProject, robotKindLabel } from "@/config/robotKinds";
 import { NewSystemButton } from "@/app/(app)/robots/[robotId]/NewSystemButton";
 import { RobotSettings } from "@/app/(app)/robots/[robotId]/RobotSettings";
 import { SystemSettings } from "@/app/(app)/robots/[robotId]/systems/[systemId]/SystemSettings";
@@ -19,7 +20,7 @@ import { selectRobot, useRobotContext } from "./useRobotContext";
 // robot's pages (dashboard, To Fab, Factory Fab, To Review, inventory) opens the same page for it at
 // once (Harel, 2026-11-04); elsewhere (a system, a page without a robot) it selects the robot (side
 // links and its systems follow it, the page stays). Clicking the selected one opens its dashboard.
-const ROBOT_PAGE = /^\/robots\/[0-9a-f-]{36}((?:\/(?:fab|review|cad-review|assembly|inventory|main|(?:factory|printing)(?:\/[\w-]+)?))?)\/?$/;
+const ROBOT_PAGE = /^\/robots\/[0-9a-f-]{36}((?:\/(?:fab|review|cad-review|assembly|assembly-parts|inventory|main|(?:factory|printing)(?:\/[\w-]+)?))?)\/?$/;
 export function RobotSwitcher({ robots, lastRobotId, isAdmin }: { robots: ShellRobot[]; lastRobotId: string | null; isAdmin: boolean }) {
   const { pathname, robot: current, systemId } = useRobotContext(robots, lastRobotId);
   const query = useSearchParams().toString();
@@ -46,7 +47,7 @@ export function RobotSwitcher({ robots, lastRobotId, isAdmin }: { robots: ShellR
         <span className="text-sm font-semibold">Robots</span>
         <EditOnly>
           <Link href="/robots/new" className="press rounded-md border border-white/40 px-2 py-1 text-xs font-semibold hover:bg-white/10">
-            + New robot
+            + New project
           </Link>
         </EditOnly>
       </div>
@@ -54,7 +55,8 @@ export function RobotSwitcher({ robots, lastRobotId, isAdmin }: { robots: ShellR
         {robots.length === 0 && <p className="px-2 py-4 text-sm text-subtle">No robots yet.</p>}
         {loose.map((r) => card(r))}
       </div>
-      {expanded && (
+      {/* A Project has no systems (Harel, 2026-12-13). */}
+      {expanded && !isProject(expanded.kind) && (
         <div className="border-t border-line p-2">
           <div className="flex items-center justify-between gap-2 px-1 pt-1 pb-2">
             <span className="truncate text-xs font-semibold text-muted">{expanded.name} systems</span>
@@ -155,7 +157,8 @@ function RobotCard({
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-semibold">{robot.name}</div>
           <div className="text-xs text-subtle tabular-nums">
-            {robot.year}, {robot.percent}% done
+            {robot.year}
+            {robot.kind !== "robot_a" && `, ${robotKindLabel(robot.kind)}`}, {robot.percent}% done
           </div>
         </div>
       </FastLink>

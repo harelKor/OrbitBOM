@@ -6,7 +6,8 @@
 import { COTS_PROCESS, machineName } from "@/config/machines";
 import type { PartChanges } from "@/lib/parts/changes";
 import { PART_TAG_LABELS, partTag, type PartTag } from "@/lib/partTag";
-import { areaOf, buyingNow, computeStatus, isDone, numberedFor, partStatusLabel, stageOf, statusMachine } from "@/lib/status";
+import { IN_ROBOT, areaOf, buyingNow, computeStatus, isDone, isInRobot, numberedFor, partStatusLabel, stageOf, statusMachine } from "@/lib/status";
+import { inRobotNext } from "@/lib/assembly/inRobot";
 import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, getStatus, processStatusName, processStatusOf, statusLabel } from "@/config/statuses";
 import { COTS_ORDERED } from "@/config/cots";
 import { COTS_LINK_REQUIRED, statusNeedsItem } from "@/lib/parts/cotsLink";
@@ -288,9 +289,17 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
   else if (pickable && !cots) options = options.filter((o) => o.value !== null && pickable.includes(groupOf(o.value)));
   // The CAD Team doesn't release a part that already is.
   if (mode === "cad" && status === RELEASE_STATUS) options = options.filter((o) => o.value !== RELEASE_STATUS);
+  // In the robot: only Reproduction or back to In Stock (Harel, 2026-12-13); the server checks too.
+  const inRobot = isInRobot(part);
+  if (inRobot) {
+    const next = inRobotNext(part);
+    options = options.filter((o) => o.value !== null && next.includes(o.value));
+    // The CAD Team's menu has no In Stock, but taking a part out of the robot is QA's own move.
+    if (mode === "cad" && !cots && !options.some((o) => o.value === "In Stock")) options.push({ value: "In Stock", label: "In Stock", color: getStatus("In Stock")?.color });
+  }
   return (
     <>
-      <Popover locked={locked || !options.length} trigger={<StatusPill status={status} label={partStatusLabel(part)} size={size} />}>
+      <Popover locked={locked || !options.length} trigger={<StatusPill status={inRobot ? IN_ROBOT : status} label={partStatusLabel(part)} size={size} />}>
         {(close) => (
           <OptionList
             options={options}

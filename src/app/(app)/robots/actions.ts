@@ -7,6 +7,8 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
 import { isRobotFolder, type RobotFolder } from "@/config/robotFolders";
+import { isProject, isRobotKind, isRobotPhase, type RobotKind, type RobotPhase } from "@/config/robotKinds";
+import { ensureProjectSystem, syncProjectSystem } from "@/lib/projects";
 import { requireCapability } from "@/lib/mode";
 import { fileKeysFor } from "@/lib/storage/cleanup";
 import { deleteToTrash } from "@/lib/trash";
@@ -28,7 +30,8 @@ const optionalOnshapeUrl = optionalText.refine(
 const normaliseUrl = (v: string | null) => (v ? onshapeUrl(parseOnshapeUrl(v)!) : null);
 
 const robotForm = z.object({
-  name: z.string().trim().min(1, "Robot name is required."),
+  kind: z.string().refine(isRobotKind, "Pick what it is: Robot A, Robot B, Project or Practice.").default("robot_a"),
+  name: z.string().trim().min(1, "A name is required."),
   year: z.coerce.number().int().min(2000, "Competition year is required.").max(2100),
   mainAssemblyUrl: optionalOnshapeUrl,
 });
@@ -38,10 +41,16 @@ export async function createRobot(_: FormState, formData: FormData): Promise<For
   await requireCapability("manage");
   const parsed = robotForm.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const [robot] = await db
-    .insert(schema.robots)
-    .values({ ...parsed.data, mainAssemblyUrl: normaliseUrl(parsed.data.mainAssemblyUrl) })
-    .returning({ id: schema.robots.id });
+  const kind = parsed.data.kind as RobotKind;
+  const robot = await db.transaction(async (tx) => {
+    // A new project starts in CAD (Harel, 2026-12-13); a Practice robot sits in the Practice folder.
+    const [row] = await tx
+      .insert(schema.robots)
+      .values({ ...parsed.data, kind, phase: "cad", folder: kind === "practice" ? "practice" : null, mainAssemblyUrl: normaliseUrl(parsed.data.mainAssemblyUrl) })
+      .returning();
+    if (isProject(kind)) await ensureProjectSystem(tx, row);
+    return row;
+  });
   revalidatePath("/", "layout");
   redirect(`/robots/${robot.id}`);
 }
@@ -61,10 +70,45 @@ export async function updateRobot(robotId: string, formData: FormData): Promise<
   const parsed = robotDetails.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { mainAssemblyUrl, ...data } = parsed.data;
-  await db
-    .update(schema.robots)
-    .set({ ...data, ...(mainAssemblyUrl !== undefined ? { mainAssemblyUrl: normaliseUrl(mainAssemblyUrl) } : {}) })
-    .where(eq(schema.robots.id, robotId));
+  await db.transaction(async (tx) => {
+    const [robot] = await tx
+      .update(schema.robots)
+      .set({ ...data, ...(mainAssemblyUrl !== undefined ? { mainAssemblyUrl: normaliseUrl(mainAssemblyUrl) } : {}) })
+      .where(eq(schema.robots.id, robotId))
+      .returning();
+    // A project's name and assembly are its hidden system's.
+    if (robot && isProject(robot.kind)) await syncProjectSystem(tx, robot);
+  });
+  revalidatePath("/", "layout");
+  return { saved: true };
+}
+
+// What the robot is (Robot A, Robot B, Project, Practice; Harel 2026-12-13). Only a robot with at
+// most one system becomes a Project: that system turns into the project's hidden one, keeping its
+// parts. A Project made a robot shows its system as an ordinary one.
+export async function setRobotKind(robotId: string, kind: RobotKind): Promise<FormState> {
+  await requireCapability("manage");
+  if (!isRobotKind(kind)) return { error: "Unknown kind." };
+  const [robot] = await db.select().from(schema.robots).where(eq(schema.robots.id, robotId));
+  if (!robot) return { error: "Unknown robot." };
+  if (isProject(kind) && !isProject(robot.kind)) {
+    const own = await db.select({ id: schema.systems.id }).from(schema.systems).where(eq(schema.systems.robotId, robotId));
+    if (own.length > 1) return { error: "A project has no systems: only a robot with one system or none can become a Project." };
+  }
+  await db.transaction(async (tx) => {
+    await tx.update(schema.robots).set({ kind, ...(kind === "practice" && !robot.folder ? { folder: "practice" } : {}) }).where(eq(schema.robots.id, robotId));
+    // Its one system keeps its own assembly; with none the project's assembly makes one.
+    if (isProject(kind)) await ensureProjectSystem(tx, robot);
+  });
+  revalidatePath("/", "layout");
+  return { saved: true };
+}
+
+// The season's phase (CAD → FAB → Assembly → Playing), an admin's; it changes the dashboard.
+export async function setRobotPhase(robotId: string, phase: RobotPhase): Promise<FormState> {
+  await requireCapability("manage");
+  if (!isRobotPhase(phase)) return { error: "Unknown phase." };
+  await db.update(schema.robots).set({ phase }).where(eq(schema.robots.id, robotId));
   revalidatePath("/", "layout");
   return { saved: true };
 }
@@ -105,6 +149,8 @@ export async function createSystem(
   await requireCapability("manage");
   const parsed = systemForm.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const [robot] = await db.select({ kind: schema.robots.kind }).from(schema.robots).where(eq(schema.robots.id, robotId));
+  if (robot && isProject(robot.kind)) return { error: "A project has no systems: its parts come from its own assembly." };
   // Subassembly and part-studio discovery runs once Onshape is connected (sync milestone).
   const [system] = await db
     .insert(schema.systems)

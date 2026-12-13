@@ -33,6 +33,9 @@ const part: PartRow = {
   orderName: null,
   orderMerge: null,
   orderQty: null,
+  assemblySentAt: null,
+  inRobot: 0,
+  spareQty: 0,
   overriddenFields: [],
 };
 
@@ -204,5 +207,30 @@ describe("added processes (Harel, 2026-11-20)", () => {
     const bought: PartRow = { ...part, process1: "cots", designState: "In Route", addedProcesses: [{ machine: "cnc", done: 0, qa: false }] };
     const plan = planPartUpdate(bought, { status: "In Stock" }, "ui");
     expect(plan.set).toMatchObject({ designState: null, doneProcess1: 2 });
+  });
+});
+
+describe("assembly and In Robot (Harel, 2026-12-13)", () => {
+  const inStock: PartRow = { ...part, designState: "In Stock" };
+  it("sends only a done part to assembly", () => {
+    expect(planPartUpdate(part, { sendToAssembly: true }, "ui").set.assemblySentAt).toBeUndefined();
+    expect(planPartUpdate(inStock, { sendToAssembly: true }, "ui").set.assemblySentAt).toBeInstanceOf(Date);
+  });
+  it("counts copies into the robot up to the quantity, sending the part to assembly", () => {
+    const { set } = planPartUpdate(inStock, { add: { inRobot: 5 } }, "ui");
+    expect(set.inRobot).toBe(2);
+    expect(set.assemblySentAt).toBeInstanceOf(Date);
+  });
+  it("takes the part out of the robot on a status pick", () => {
+    const inRobot: PartRow = { ...inStock, inRobot: 2, assemblySentAt: new Date() };
+    const back = planPartUpdate(inRobot, { status: "In Stock" }, "ui").set;
+    expect(back.inRobot).toBe(0);
+    expect(back.assemblySentAt).toBeUndefined();
+    const remade = planPartUpdate(inRobot, { status: "Reproduction" }, "ui").set;
+    expect(remade).toMatchObject({ inRobot: 0, assemblySentAt: null });
+  });
+  it("taking it off the Assembly page clears its count", () => {
+    const inRobot: PartRow = { ...inStock, inRobot: 1, assemblySentAt: new Date() };
+    expect(planPartUpdate(inRobot, { sendToAssembly: false }, "ui").set).toMatchObject({ inRobot: 0, assemblySentAt: null });
   });
 });

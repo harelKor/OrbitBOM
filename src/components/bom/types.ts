@@ -57,6 +57,7 @@ export type CardPart = PartRow & {
   typeWarning?: string | null; // a COTS-typed part that is really made (lib/parts/dataChecks.ts)
   nameCollision?: boolean; // its part number is on a different shape in its system too
   restock?: boolean; // a card Inventory sent to orders: the order pages show it as the item itself
+  spareOf?: string | null; // a spare copy (Robot A, Harel 2026-12-13): its card wears a SPARE tag
 };
 
 // The real part behind a row: a merged row's files and exports belong to its first member.

@@ -19,6 +19,8 @@ import { DrawingsBar } from "./DrawingsBar";
 import { MergeBar, type MergeInfo } from "./MergeBar";
 import { RELEASED_STATUS, ReleaseBar } from "./ReleaseBar";
 import { SuggestBar } from "./SuggestBar";
+import { AssemblyBar, type AssemblyMode } from "./AssemblyBar";
+import { isDone } from "@/lib/status";
 import { MERGE_PREFIX, fanOutChanges, isMergeId, mergedRow } from "@/lib/merges/merge";
 import type { VersionTags } from "@/lib/versions/tags";
 import { BomProvider, type InventoryName } from "./BomContext";
@@ -70,6 +72,7 @@ export function BomView({
   allowRelease = false,
   versions,
   stickyToolbar = false,
+  spares = false,
 }: {
   parts: CardPart[];
   inventory?: InventoryName[];
@@ -84,6 +87,7 @@ export function BomView({
   stickyToolbar?: boolean; // a system page: the toolbar stays under the top bar while scrolling
   allowRelease?: boolean; // a system page: the Release button (View and Edit mode)
   versions?: VersionTags; // a system page: the cards' Up to date / Outdated tags
+  spares?: boolean; // Robot A: Need spare (admins) and the cards' Fabricate spare? (Harel, 2026-12-13)
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -167,9 +171,18 @@ export function BomView({
   const [reviewOnly, setReviewOnly] = useState(false);
   const [groupKey, setGroupKey] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  const [chosenMode, setMode] = useState<"bulk" | "merge" | "drawings" | "release" | "suggest" | null>(null);
-  // Leaving Edit mode ends Bulk edit and Merge; Release works in both modes.
-  const mode = edit || (chosenMode === "release" && canWork) || (chosenMode === "drawings" && canDraw) || (chosenMode === "suggest" && canReview) ? chosenMode : null;
+  const [chosenMode, setMode] = useState<"bulk" | "merge" | "drawings" | "release" | "suggest" | AssemblyMode | null>(null);
+  // Leaving Edit mode ends Bulk edit and Merge; Release works in both modes. Send to assembly and In
+  // Robot are any team member's; Need spare an admin's (Harel, 2026-12-13).
+  const assemblyMode = chosenMode === "assembly" || chosenMode === "inrobot";
+  const mode =
+    (chosenMode === "spare" ? canManage && spares : edit) || (chosenMode === "release" && canWork) || (assemblyMode && canWork) || (chosenMode === "drawings" && canDraw) || (chosenMode === "suggest" && canReview)
+      ? chosenMode
+      : null;
+  // Spare copies sit with their parts on the same pages: a part with one doesn't offer another.
+  const spareMade = useMemo(() => new Set(parts.flatMap((p) => (p.spareOf ? [p.spareOf] : []))), [parts]);
+  // Send to assembly and In Robot show once some part is made (or bought) and on the shelf.
+  const anyDone = useMemo(() => optimistic.some((p) => isDone(p) && !p.spareOf), [optimistic]);
   const selecting = mode !== null;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   useEscape(selecting, () => {
@@ -313,7 +326,7 @@ export function BomView({
     `press rounded-full border px-3 py-1 text-xs font-medium ${on ? "border-accent bg-accent text-white hover:text-white" : "border-line-strong text-fg-2 hover:border-accent/50 hover:bg-raised hover:text-fg"}`;
 
   return (
-    <BomProvider value={{ inventory, isAdmin, robotId, versions }}>
+    <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareMade }}>
     {/* With the sticky toolbar, a card jumped to (#part-…) lands below both bars. */}
     <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} ref={boxRef}>
       <div
@@ -389,6 +402,21 @@ export function BomView({
               Suggest
             </button>
           )}
+          {canWork && anyDone && view !== "kanban" && (
+            <>
+              <button className={mode === "assembly" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "assembly" ? null : "assembly"))} title="Pick parts in stock to send to the robot's Assembly page">
+                Send to assembly
+              </button>
+              <button className={mode === "inrobot" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "inrobot" ? null : "inrobot"))} title="Pick parts that are built into the robot">
+                In Robot
+              </button>
+            </>
+          )}
+          {spares && canManage && view !== "kanban" && (
+            <button className={mode === "spare" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "spare" ? null : "spare"))} title="Pick parts that need spares, and how many">
+              Spare
+            </button>
+          )}
           {edit && toolbar}
           {/* Cards / List / Table / Kanban as a dropdown at the toolbar's right end (Harel, 2026-11-13). */}
           <div className="ml-auto">
@@ -453,6 +481,23 @@ export function BomView({
             setSelected(new Set());
           }}
           onRemove={(id) => setSelected((s) => new Set([...s].filter((x) => x !== id)))}
+          onSelectAll={() => setSelected(new Set(shown.map((p) => p.id)))}
+          onDone={() => {
+            setMode(null);
+            setSelected(new Set());
+          }}
+        />
+      )}
+      {(mode === "assembly" || mode === "inrobot" || mode === "spare") && (
+        <AssemblyBar
+          mode={mode}
+          selected={optimisticParts.filter((p) => selected.has(rowOf.get(p.id) ?? p.id))}
+          total={shown.length}
+          onApply={(ids, changes) => {
+            save(ids, changes);
+            setMode(null);
+            setSelected(new Set());
+          }}
           onSelectAll={() => setSelected(new Set(shown.map((p) => p.id)))}
           onDone={() => {
             setMode(null);

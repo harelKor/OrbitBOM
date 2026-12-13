@@ -8,7 +8,7 @@ export default function NewRobotPage() {
         <Link href="/" className="text-sm text-muted hover:text-fg">
           ← Robots
         </Link>
-        <h1 className="mt-1 text-2xl font-semibold">New robot</h1>
+        <h1 className="mt-1 text-2xl font-semibold">New project</h1>
       </div>
       <NewRobotForm />
     </div>
