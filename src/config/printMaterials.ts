@@ -7,7 +7,8 @@
 //
 // `density`: the effective density in g/cm³, the printed part's mass ÷ its solid volume (walls and
 // infill together), used as is by the design check's weights instead of solid density × a share.
-// PROVISIONAL: guesses until Harel approves the numbers set on the Onshape materials.
+// The same numbers as Onshape's "1690 Print Materials" library (category "3D Printed (1690)"),
+// approved by Harel on 2026-12-14: change both together.
 //
 // Matching ignores case and takes "PA-612", "PA612" and "PA 612". Order matters only against
 // PRINT_MATERIALS (autoSetup.ts), which lists these first: "Nylon SLS" is SLS, not the generic
@@ -29,10 +30,10 @@ const PA612 = String.raw`pa[\s_-]*6[\s_-]*12`;
 export const TEAM_PRINT_MATERIALS: TeamPrintMaterial[] = [
   { name: "PLA High", match: /\bpla[\s_-]*high\b/i, material: "PLA", machine: "3d-bambu", infill: "High", density: 1.0 },
   { name: "PLA Low", match: /\bpla[\s_-]*low\b/i, material: "PLA", machine: "3d-bambu", infill: "Low", density: 0.7 },
-  { name: "PA-612 High", match: new RegExp(String.raw`\b${PA612}[\s_-]*high\b`, "i"), material: "PA612", machine: "3d-bambu", infill: "High", density: 0.85 },
-  { name: "PA-612 Low", match: new RegExp(String.raw`\b${PA612}[\s_-]*low\b`, "i"), material: "PA612", machine: "3d-bambu", infill: "Low", density: 0.6 },
-  { name: "Markforged", match: /\bmarkforged\b/i, material: "Onyx", machine: "3d-markforged", density: 0.85 },
-  { name: "Nylon SLS", match: /\bnylon[\s_-]*sls\b/i, material: "SLS", machine: "3d-pcbway", density: 0.97 },
+  { name: "PA-612 High", match: new RegExp(String.raw`\b${PA612}[\s_-]*high\b`, "i"), material: "PA612", machine: "3d-bambu", infill: "High", density: 0.83 },
+  { name: "PA-612 Low", match: new RegExp(String.raw`\b${PA612}[\s_-]*low\b`, "i"), material: "PA612", machine: "3d-bambu", infill: "Low", density: 0.58 },
+  { name: "Markforged", match: /\bmarkforged\b/i, material: "Onyx", machine: "3d-markforged", density: 0.8 },
+  { name: "Nylon SLS", match: /\bnylon[\s_-]*sls\b/i, material: "SLS", machine: "3d-pcbway", density: 0.95 },
 ];
 
 // The team print material a name is (Onshape's material, or a part's material typed from it).
