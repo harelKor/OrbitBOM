@@ -138,6 +138,25 @@ describe("weighing a part with no known material", () => {
   });
 });
 
+describe("weighing a part in a team print material", () => {
+  it("uses its effective density, with no printed share", async () => {
+    const { weighOne } = await import("./weight");
+    const { teamPrintMaterial } = await import("@/config/printMaterials");
+    const { densityOf } = await import("./density");
+    for (const name of ["PLA High", "PLA Low", "PA-612 High", "PA-612 Low", "Markforged", "Nylon SLS"]) {
+      const w = weighOne(100, { material: teamPrintMaterial(name)!.material, onshapeMaterial: name, printed: true, setG: null });
+      expect(w).toMatchObject({ source: "material", material: name });
+      expect(w.g).toBeCloseTo(100 * teamPrintMaterial(name)!.density);
+    }
+    // Plain PLA still gets solid density × the printed share; a weight set by hand still wins.
+    expect(weighOne(100, { material: "PLA", onshapeMaterial: "PLA", printed: true, setG: null }).g).toBeCloseTo(100 * 1.24 * 0.6);
+    expect(weighOne(100, { material: "PLA", onshapeMaterial: "PLA High", printed: true, setG: 42 }).g).toBe(42);
+    // Solid density (plates, stress) reads them as their base material.
+    expect(densityOf("PA-612 Low")).toBeCloseTo(1.14);
+    expect(densityOf("Markforged")).toBeCloseTo(1.2);
+  });
+});
+
 describe("reweigh", () => {
   it("puts a set weight in and takes it out again", async () => {
     const { reweigh } = await import("./weight");

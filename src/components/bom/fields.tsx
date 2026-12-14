@@ -35,6 +35,8 @@ import { Icon } from "@/components/ui/Icon";
 import { StatusPill } from "@/components/ui/StatusPill";
 export { StatusPill };
 import { useMaterials } from "@/components/shell/MaterialColors";
+import { InfillTag } from "./InfillTag";
+import { partInfill } from "@/config/printMaterials";
 import { useBom } from "./BomContext";
 import { InputEditor, OptionList, Popover } from "./Popover";
 import { partTitle, type CardPart } from "./types";
@@ -182,14 +184,25 @@ export function MaterialField({ part, save, className, noOpen = false, placehold
   const label = part.material ?? linked?.name ?? <Empty text={placeholder} />;
   // The material's stock opens in a window over the page (View: tap the material; Edit: the box).
   const openStock = linked ? () => openItem(linked.id) : part.material ? () => openMaterial(part.material!) : null;
-  if (locked)
-    return openStock ? (
+  // "High" / "Low" beside a print in one of the team's infill materials (Harel, 2026-12-14).
+  const infill = <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={part.material ?? linked?.name} />;
+  if (locked) {
+    const shown = openStock ? (
       <button type="button" onClick={openStock} className={`press inline-flex items-center gap-1 rounded text-left hover:text-accent ${className ?? ""}`} title="See it in the inventory">
         {label}
       </button>
     ) : (
       <span className={`inline-flex items-center gap-1 ${className ?? ""}`}>{label}</span>
     );
+    return partInfill(part.geometry?.onshapeMaterial, part.material ?? linked?.name) ? (
+      <span className="inline-flex min-w-0 items-center gap-1">
+        {shown}
+        {infill}
+      </span>
+    ) : (
+      shown
+    );
+  }
   return (
     <span className="inline-flex min-w-0 items-center gap-1">
       <Popover triggerClassName={className} trigger={label}>
@@ -205,6 +218,7 @@ export function MaterialField({ part, save, className, noOpen = false, placehold
           />
         )}
       </Popover>
+      {infill}
       {linked && openStock && !noOpen && (
         <button type="button" onClick={openStock} className="press flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line text-subtle hover:border-accent hover:text-accent" aria-label="See it in the inventory" title="See it in the inventory">
           <Icon name="box" className="h-3.5 w-3.5" />

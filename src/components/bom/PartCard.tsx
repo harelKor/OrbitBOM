@@ -33,6 +33,7 @@ import { downloadExport } from "./downloadExport";
 import { LinkTag } from "@/components/cots/ShelfPill";
 import { CardSuggest } from "./CardSuggest";
 import { safeAction } from "@/lib/safeAction";
+import { InfillTag } from "./InfillTag";
 
 export { NoteCloud };
 
@@ -289,6 +290,8 @@ function MadePartCard({
               {showSystem && <span className="ml-1.5 text-[0.6875rem] font-normal text-subtle">{part.systemName}</span>}
               {nameNote && <span className="ml-1.5 text-[0.6875rem] font-normal text-muted">{nameNote}</span>}
             </div>
+            {/* Factory and 3D Printing cards show no material row: the infill still shows (Harel, 2026-12-14). */}
+            {statusButton && <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={part.material} />}
             {showCounter && <DoneCounter part={part} save={save} slot={current!} count={count} />}
             {edit && <EditMenu part={part} />}
           </div>
@@ -356,6 +359,7 @@ function FabFooter({ part, save, current, gate, made, editStatus }: { part: Card
         <span className={`${pill} min-w-0`} title="Material">
           {material ?? "No material"}
         </span>
+        <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={material} />
         <FabProcesses part={part} current={current} />
       </div>
     </div>

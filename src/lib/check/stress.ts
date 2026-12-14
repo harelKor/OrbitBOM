@@ -1,3 +1,4 @@
+import { withBase } from "./density";
 import type { Plate } from "./plates";
 
 // Phase 6 of the Design check (Harel's list, 2026-11-13): a plate's stress, in the browser. The
@@ -34,7 +35,7 @@ export const MATERIAL_LIST = MATERIALS.map(([, m]) => m);
 export function materialOf(...names: (string | null | undefined)[]): Material | null {
   for (const name of names) {
     if (!name) continue;
-    const n = name.toLowerCase();
+    const n = withBase(name).toLowerCase(); // "Markforged" is Onyx
     for (const [re, m] of MATERIALS) if (re.test(n)) return m;
   }
   return null;

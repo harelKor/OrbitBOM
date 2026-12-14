@@ -70,6 +70,11 @@ describe("suggestSetup", () => {
   it("recognises 3D printed parts by their Onshape material", () => {
     expect(suggestSetup(part({ geometry: { onshapeMaterial: "PLA" } }))?.changes).toMatchObject({ material: "PLA", process1: "3d-bambu" });
     expect(suggestSetup(part({ geometry: { onshapeMaterial: "Onyx" } }))?.changes).toMatchObject({ material: "Onyx", process1: "3d-markforged" });
+    // The team's own print materials (Harel, 2026-12-14): the plain base material and its printer.
+    expect(suggestSetup(part({ geometry: { onshapeMaterial: "PLA Low" } }))?.changes).toMatchObject({ material: "PLA", process1: "3d-bambu" });
+    expect(suggestSetup(part({ geometry: { onshapeMaterial: "PA-612 High" } }))?.changes).toMatchObject({ material: "PA612", process1: "3d-bambu" });
+    expect(suggestSetup(part({ geometry: { onshapeMaterial: "Markforged" } }))?.changes).toMatchObject({ material: "Onyx", process1: "3d-markforged" });
+    expect(suggestSetup(part({ geometry: { onshapeMaterial: "Nylon SLS" } }))?.changes).toMatchObject({ material: "SLS", process1: "3d-pcbway" });
     // A print linked to a filament item gets the plain material instead (Harel, 2026-11-01).
     expect(suggestSetup(part({ classification: "inhouse", material: "Bambu PLA – Black filament", inventoryItemId: "Bambu PLA – Black filament" }))?.changes).toMatchObject({
       material: "PLA",

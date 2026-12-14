@@ -3,6 +3,7 @@
 
 import { importSetup } from "@/config/autoSetup";
 import { findMachineByName } from "@/config/machines";
+import { teamPrintMaterial } from "@/config/printMaterials";
 import { ONSHAPE_PROPERTIES } from "@/config/onshapeProperties";
 
 export type OnshapeBomHeader = { id: string; name: string; propertyName?: string };
@@ -103,13 +104,14 @@ export function parseBom(bom: OnshapeBom): ParsedBom {
       onshapeName: name,
       partNumber: cellText(get(row, col.partNumber)),
       description: cellText(get(row, col.description)),
-      material: col.material ? cellText(get(row, col.material)) : onshapeMaterial,
+      material: baseMaterial(col.material ? cellText(get(row, col.material)) : onshapeMaterial),
       onshapeMaterial,
       quantity: Math.max(0, Math.round(Number(cellText(get(row, col.quantity)) ?? 1)) || 0),
       process1: machine(get(row, col.process1)),
       process2: machine(get(row, col.process2)),
     };
-    // A PLA part with no process from Onshape is printed on the Bambu (config/autoSetup.ts).
+    // A PLA part (or one in a team print material) with no process from Onshape is printed on
+    // its printer (config/autoSetup.ts).
     const auto = !parsed.process1 && !parsed.process2 ? importSetup(parsed.material, onshapeMaterial) : undefined;
     if (auto) parsed.process1 = auto.process1;
     const key = partKey(parsed);
@@ -118,6 +120,12 @@ export function parseBom(bom: OnshapeBom): ParsedBom {
     else byKey.set(key, parsed);
   }
   return { rows: [...byKey.values()], unknownMachines: [...unknownMachines], skipped };
+}
+
+// A team print material ("PLA High") is stored as its plain base material ("PLA"): the High / Low
+// stays in the Onshape material and shows as a tag (config/printMaterials.ts, Harel, 2026-12-14).
+function baseMaterial(material: string | null): string | null {
+  return teamPrintMaterial(material)?.material ?? material;
 }
 
 // A part's identity (ref §6): Part Studio + partId + Onshape name. The workspace/version id is
