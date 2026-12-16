@@ -13,6 +13,16 @@ export type RobotKind = (typeof ROBOT_KINDS)[number]["key"];
 export const isRobotKind = (v: unknown): v is RobotKind => ROBOT_KINDS.some((k) => k.key === v);
 export const robotKindLabel = (v: string | null | undefined) => ROBOT_KINDS.find((k) => k.key === v)?.label ?? "Robot A";
 
+// Robot B and Robot A share their CAD documents as Onshape branches (plan/onshape-branches.md,
+// Harel 2026-12-16), so every action on them says which robot it's for, and the Onshape versions
+// the app makes start with the robot: "ROBOT B - V3 BOM release". Null for projects and practice
+// robots, which keep plain names.
+export const branchRobotLabel = (kind: string | null | undefined): string | null => (kind === "robot_a" ? "Robot A" : kind === "robot_b" ? "Robot B" : null);
+export const versionPrefix = (kind: string | null | undefined): string => {
+  const label = branchRobotLabel(kind);
+  return label ? `${label.toUpperCase()} - ` : "";
+};
+
 // Spares are Robot A's only (Harel, 2026-12-13).
 export const hasSpares = (kind: string | null | undefined) => kind === "robot_a";
 // A Project's parts are straight in it: no systems shown.
