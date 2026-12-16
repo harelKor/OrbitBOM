@@ -33,7 +33,6 @@ versions. Today:
 | CAD page version tree (`loadSystemReview`, `basepartTree`, `buildTree`), its Refresh | shows both branches' versions; "ahead" marks the other branch's |
 | `panelVersion` (`reviews/panelVersion.ts`) | a panel comment in the workspace lands on the other branch's newest version |
 | Onshape panel `isAt` (`app/onshape/panel/page.tsx`) | matches a system by document + tab only, so the panel on one branch opens the other robot's system (whichever comes first), and Update BOM / Update CAD from there act on the wrong robot |
-| Drawings sync fallback (`drawing/onshapeSync.ts`) | a system read at a version looks for newer drawings in the document's default workspace, not its own branch |
 
 Not affected: Insert's "From robot 3D view" (per system `cad_updates`), Insert from shelf (the
 shelf's source documents aren't branched), fab layouts document, deleted versions (version ids are
@@ -51,6 +50,21 @@ Explorer with Harel's account, or a temporary log line) settles which of these t
 3. Neither: anchor on what the app knows (versions it made itself with a `workspaceId`, versions
    the panel saw open in a workspace) plus the parent chain; failing that, the version name's
    "ROBOT B - " / "ROBOT A - " prefix (below) for versions students make by hand in Onshape.
+
+## As built (2026-12-16)
+
+- `src/lib/versions/branches.ts` (pure, `branches.test.ts`): `branchOf`, `branchVersions`
+  (lineage walked back from the workspace's `parent`; fallback: the other robot's name prefix),
+  `nextVersionName(versions, prefix)`. `docVersions.ts`: `readBranchVersions` reads the
+  workspaces (1 call) only when the version list changed since they were read; `addKeptVersion`
+  moves the branch's tip itself. The server logs `onshape branches did=… by=lineage|names|single`.
+- **Only once the document is split**: robots default to kind Robot A, so the prefix and the
+  split start when the document has more than one workspace ("single" until then). A Robot B
+  document before branching keeps plain "V5".
+- Step 0 isn't done: the field names (`parent` / `parents` on versions and workspaces) are read
+  tolerantly. After the first deploy, `journalctl -u orbitparts | grep "onshape branches"` must
+  say `by=lineage` on a branched document; `by=names` means Onshape names the parent otherwise.
+- Robot labels (fix 8): `src/lib/robotScope.ts` (client) and `src/lib/data/robotScope.ts`.
 
 ## The fixes
 
@@ -71,7 +85,8 @@ Explorer with Harel's account, or a temporary log line) settles which of these t
    branch picks the robot. A tab linked only on the other branch says so ("This is Robot B's
    Intake, on the Robot A branch") and offers Link to Robot A (same system name pre-filled),
    never the other robot's system.
-7. **Drawings sync fallback.** The link's own workspace, not `defaultWorkspace`.
+7. ~~Drawings sync fallback~~: not needed. It only looks at the default workspace for a system
+   linked at a version link, and branched robots are linked to their workspace.
 8. **Every action says which robot (Harel, 2026-12-16).** On robots of kind Robot A / Robot B the
    robot's name goes with the action wherever it's done or shown: the Onshape panel's header
    (robot + branch), Update BOM / Update CAD buttons and their Commit windows ("Update BOM ·
