@@ -3,17 +3,22 @@ import { randomUUID } from "node:crypto";
 import { SQL, and, asc, eq, getTableColumns, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { undoMoves } from "@/lib/inventory/moves";
-import { fileKeysFor } from "@/lib/storage/cleanup";
+import { deleteObjects, fileKeysFor } from "@/lib/storage/cleanup";
 import { deleteToTrash } from "@/lib/trash";
 import { applyEachPartChanges } from "./apply";
 import type { Plan } from "./changes";
 
-const { parts, partHistory } = schema;
+const { parts, partHistory, partDrawings, partFiles } = schema;
 
 type Revert = { partId: string; field: string; to: unknown; from: unknown };
 
 // The history row a manual part is added with (addManualPart): not a column.
 export const CREATED = "created";
+
+// The history row Copy setup from Robot B writes on each part it set up (twinSetup.ts): not a
+// column. It names the drawing and files it copied, so undoing the batch takes those away too.
+export const COPIED_SETUP = "copiedSetup";
+export type CopiedSetup = { from: string; robot: string; drawingAt?: string; files?: string[] };
 
 // undo_batch (plan §6): put every field a batch changed back to its old value. A field that
 // was changed again after the batch is left alone and reported, so an undo never overwrites
@@ -50,6 +55,10 @@ async function planUndoRows(rows: (typeof partHistory.$inferSelect)[]) {
       if (part?.isManual) reverts.push({ partId: first.partId, field: CREATED, to: null, from: null });
       continue;
     }
+    if (first.field === COPIED_SETUP) {
+      if (part) reverts.push({ partId: first.partId, field: COPIED_SETUP, to: null, from: first.newValue });
+      continue;
+    }
     if (!part || !(first.field in part)) continue;
     if (same(first.oldValue, last.newValue)) continue;
     const entry = { partId: first.partId, field: first.field, to: first.oldValue, from: part[first.field] };
@@ -77,12 +86,14 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 // with the status that made them, in the same transaction.
 export async function applyUndo(reverts: Revert[], memberId: string, via: "ui" | "mcp", batches: string[] = []) {
   const batchId = randomUUID();
-  await db.transaction(async (tx) => {
-    const { applied } = await applyUndoIn(tx, reverts, { memberId, via, batchId });
+  const fileKeys = await db.transaction(async (tx) => {
+    const { applied, fileKeys } = await applyUndoIn(tx, reverts, { memberId, via, batchId });
     // Only for parts whose status went back: a status changed again since keeps its stock too.
     const back = new Set(applied.filter((r) => r.field === "designState").map((r) => r.partId));
     if (back.size && batches.length) await undoMoves(tx, batches, { memberId, via, batchId }, (m) => !!m.partId && back.has(m.partId));
+    return fileKeys;
   });
+  await deleteObjects(fileKeys);
   return batchId;
 }
 
@@ -97,7 +108,20 @@ export async function applyUndoIn(tx: Tx, reverts: Revert[], { memberId, via, ba
   const applied: Revert[] = [];
   const byPart = new Map<string, Revert[]>();
   const created = new Set(reverts.filter((r) => r.field === CREATED).map((r) => r.partId));
-  for (const r of reverts) if (!created.has(r.partId)) byPart.set(r.partId, [...(byPart.get(r.partId) ?? []), r]);
+  for (const r of reverts) if (!created.has(r.partId) && r.field !== COPIED_SETUP) byPart.set(r.partId, [...(byPart.get(r.partId) ?? []), r]);
+  // Copied setup: its files go (their objects once the caller's transaction is in, `fileKeys`), and
+  // its drawing unless someone edited it since.
+  const fileKeys: string[] = [];
+  for (const r of reverts) {
+    if (r.field !== COPIED_SETUP || created.has(r.partId)) continue;
+    const copied = r.from as CopiedSetup | null;
+    if (copied?.files?.length) {
+      const gone = await tx.delete(partFiles).where(and(eq(partFiles.partId, r.partId), inArray(partFiles.id, copied.files))).returning({ key: partFiles.r2Key });
+      fileKeys.push(...gone.map((f) => f.key));
+    }
+    if (copied?.drawingAt) await tx.delete(partDrawings).where(and(eq(partDrawings.partId, r.partId), eq(partDrawings.updatedAt, new Date(copied.drawingAt))));
+    applied.push(r);
+  }
   // Parts the batch added go to Recently deleted (30 days), whatever was edited on them since.
   for (const partId of created) {
     const where = and(eq(parts.id, partId), eq(parts.isManual, true))!;
@@ -125,5 +149,5 @@ export async function applyUndoIn(tx: Tx, reverts: Revert[], { memberId, via, ba
       },
     },
   );
-  return { kept, applied };
+  return { kept, applied, fileKeys };
 }

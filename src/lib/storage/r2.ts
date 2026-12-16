@@ -9,7 +9,7 @@ import { recordDeleted, recordStored } from "./ledger";
 
 // One client per set of settings: aws4fetch keeps the derived signing key inside the client, so
 // reusing it saves redoing the whole key chain for every link (a page signs hundreds of them).
-let made: { id: string; value: { client: AwsClient; base: string } } | null = null;
+let made: { id: string; value: { client: AwsClient; base: string; bucket: string } } | null = null;
 function config() {
   const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, R2_ENDPOINT } = process.env;
   if (!R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET || !(R2_ENDPOINT || R2_ACCOUNT_ID)) return null;
@@ -28,6 +28,7 @@ function newConfig(R2_ACCOUNT_ID: string | undefined, R2_ACCESS_KEY_ID: string, 
       region: "auto",
     }),
     base: `${endpoint.replace(/\/$/, "")}/${R2_BUCKET}`,
+    bucket: R2_BUCKET,
   };
 }
 
@@ -137,6 +138,23 @@ export async function deleteObject(key: string) {
   if (!c) return;
   const res = await c.client.fetch(objectUrl(c.base, key), { method: "DELETE" });
   if (res.ok || res.status === 404) await recordDeleted(key);
+}
+
+// A copy of an object under another key, made inside the bucket (S3 CopyObject: one Class A
+// operation, no bytes through the server). False when there was nothing to copy. Used where two
+// rows must not share a key, because deleting one row's file deletes its object (Copy setup from
+// Robot B, Harel 2026-12-16).
+export async function copyObject(from: string, to: string): Promise<boolean> {
+  const { client, base, bucket } = mustConfig();
+  const source = `/${bucket}/${from.split("/").map(encodeURIComponent).join("/")}`;
+  const res = await client.fetch(objectUrl(base, to), { method: "PUT", headers: { "x-amz-copy-source": source } });
+  if (res.status === 404) return false;
+  // S3 may answer 200 with an error in the body when a copy fails part-way.
+  const body = await res.text();
+  if (!res.ok || body.includes("<Error>")) throw new Error(`R2 copy failed (${res.status})`);
+  const size = await objectSize(to);
+  if (size !== null) await recordStored(to, size);
+  return true;
 }
 
 export type ListedObject = { key: string; bytes: number; modified: Date };

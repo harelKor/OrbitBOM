@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -9,7 +9,10 @@ import { requireAdmin } from "@/lib/auth";
 import { isRobotFolder, type RobotFolder } from "@/config/robotFolders";
 import { isProject, isRobotKind, isRobotPhase, type RobotKind, type RobotPhase } from "@/config/robotKinds";
 import { ensureProjectSystem, syncProjectSystem } from "@/lib/projects";
-import { requireCapability } from "@/lib/mode";
+import { checkCapability, requireCapability } from "@/lib/mode";
+import { copyTwinSetup, dismissTwinOffer } from "@/lib/parts/twinSetup";
+import { applyUndo, planUndo } from "@/lib/parts/undo";
+import { isUuid } from "@/lib/uuid";
 import { fileKeysFor } from "@/lib/storage/cleanup";
 import { deleteToTrash } from "@/lib/trash";
 import { saveLayoutsDocument } from "@/lib/fab/layoutsDocument";
@@ -211,3 +214,46 @@ export async function setLayoutsDocument(robotId: string, link: string): Promise
   return r;
 }
 
+// ---------- Copy setup from the twin system (plan/onshape-branches.md, Harel 2026-12-16) ----------
+// Setting up parts is the CAD Team's, as for set_up_parts and the part type (classify).
+
+export type TwinSetupResult = { error?: string; message?: string; batchId?: string };
+
+export async function copyTwinSetupAction(systemId: string): Promise<TwinSetupResult> {
+  const { member, error } = await checkCapability("classify");
+  if (error !== undefined) return { error };
+  if (!isUuid(systemId)) return { error: "Unknown system." };
+  const r = await copyTwinSetup(systemId, member.id);
+  if ("error" in r) return r;
+  revalidatePath("/robots", "layout");
+  const left = r.changed ? ` ${r.changed} changed ${r.changed === 1 ? "part was" : "parts were"} left as ${r.changed === 1 ? "it is" : "they are"}.` : "";
+  if (!r.copied) return { message: `Nothing left to copy from ${r.twin}.${left}` };
+  return { batchId: r.batchId, message: `Copied setup from ${r.twin} to ${r.copied} ${r.copied === 1 ? "part" : "parts"}.${left}` };
+}
+
+// Not now: the card goes for this member; the system keeps its Copy setup button.
+export async function dismissTwinSetupAction(systemId: string): Promise<TwinSetupResult> {
+  const { member, error } = await checkCapability("classify");
+  if (error !== undefined) return { error };
+  if (!isUuid(systemId)) return { error: "Unknown system." };
+  await dismissTwinOffer(systemId, member.id);
+  return {};
+}
+
+// The card's Undo: the copy's own batch, only the member's own (Ctrl+Z and Recent actions undo it too).
+export async function undoTwinSetupAction(batchId: string): Promise<TwinSetupResult> {
+  const { member, error } = await checkCapability("classify");
+  if (error !== undefined) return { error };
+  if (!isUuid(batchId)) return { error: "Nothing to undo." };
+  const [own] = await db
+    .select({ batchId: schema.partHistory.batchId })
+    .from(schema.partHistory)
+    .where(and(eq(schema.partHistory.batchId, batchId), eq(schema.partHistory.memberId, member.id)))
+    .limit(1);
+  const plan = own ? await planUndo(batchId) : null;
+  if (!plan?.reverts.length) return { error: "Nothing to undo: it was changed again since." };
+  await applyUndo(plan.reverts, member.id, "ui", plan.batches);
+  revalidatePath("/robots", "layout");
+  const kept = plan.skipped.length ? ` ${plan.skipped.length} ${plan.skipped.length === 1 ? "field was" : "fields were"} edited since and kept.` : "";
+  return { message: `Copy undone.${kept}` };
+}
