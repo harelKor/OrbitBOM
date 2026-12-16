@@ -10,14 +10,15 @@ import { apiPath, parseOnshapeUrl } from "@/lib/onshape/url";
 import { applyBomRows, sigKey } from "@/lib/sync/applyBom";
 import { commitDraft, VersionError } from "./commit";
 import { planMerge } from "@/lib/sync/merge";
-import { readDocVersions } from "./docVersions";
+import { readBranchVersions } from "./docVersions";
+import { branchOf, newestOf, type Branch } from "./branches";
 import { onshapeName } from "./label";
 import { heldParts } from "./history";
 import { collidingNumbers, numberOf } from "@/lib/parts/dataChecks";
 import { shapeFingerprints } from "./shape";
 import { sameState, snapshotOfRow } from "./snapshot";
 
-const { onshapeCache, parts, systems, systemVersions } = schema;
+const { onshapeCache, parts, robots, systems, systemVersions } = schema;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // What a draft keeps to be applied as it is on commit.
@@ -81,7 +82,9 @@ export async function checkSystem(systemId: string, memberId: string, { force = 
   // 1. Did anything move? A system that follows versions reads its document's newest Onshape
   // version (1 call) and is read at that version; otherwise a workspace's microversion is
   // checked (a version or microversion link never changes).
-  const followed = system.followVersions ? await newestVersion(client, linked.did) : null;
+  // Robot A / Robot B read only their own branch's versions (plan/onshape-branches.md).
+  const branch = system.followVersions ? branchOf((await db.select({ kind: robots.kind }).from(robots).where(eq(robots.id, system.robotId)))[0]?.kind, linked) : null;
+  const followed = system.followVersions ? await newestVersion(client, linked.did, branch) : null;
   if (system.followVersions && !followed) throw new OnshapeError("Make a version of the assembly's document in Onshape first: this system follows its versions.");
   const ref = followed ? { ...linked, wvm: "v" as const, wvmid: followed.id } : linked;
   let microversion: string | null = null;
@@ -329,12 +332,12 @@ async function versionNames(
   };
 }
 
-// A document's newest Onshape version (1 call). Its name is kept like versionName's, so naming
+// A document's newest Onshape version (1 call), on `branch` when the robot is Robot A or B (a
+// second call only when the version list changed). Its name is kept like versionName's, so naming
 // the draft costs nothing more.
-export async function newestVersion(client: OnshapeClient, did: string): Promise<{ id: string; name: string } | null> {
+export async function newestVersion(client: OnshapeClient, did: string, branch: Branch | null = null): Promise<{ id: string; name: string } | null> {
   // The whole list is kept for the CAD Review version tree, at no extra call.
-  const list = await readDocVersions(client, did);
-  const newest = list.reduce<(typeof list)[number] | null>((best, v) => (!best || (v.createdAt ?? "") > (best.createdAt ?? "") ? v : best), null);
+  const newest = newestOf((await readBranchVersions(client, did, branch)).versions);
   if (!newest) return null;
   if (newest.name) await db.insert(onshapeCache).values({ key: `version-name:${newest.id}`, payload: { name: newest.name } }).onConflictDoNothing();
   return { id: newest.id, name: newest.name ?? "" };

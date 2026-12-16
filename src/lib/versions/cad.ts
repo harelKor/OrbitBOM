@@ -9,7 +9,8 @@ import { logCalls, onshapeClient, OnshapeError } from "@/lib/onshape/client";
 import { cachedPayloads, keepPayload } from "@/lib/onshape/studioRevs";
 import { parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url";
 import { comparePlans, settleCandidates, sortChanges, type CadChange } from "./cadDiff";
-import { addKeptVersion, keptDocVersions, nextVersionName, readDocVersions } from "./docVersions";
+import { addKeptVersion, keptDocVersions, nextVersionName, readBranchVersions } from "./docVersions";
+import { branchOf, newestOf } from "./branches";
 import { shapeFingerprints, shapeKey, sigsKey } from "./shape";
 import { saveSnapshot } from "@/lib/model/snapshotStore";
 
@@ -122,26 +123,29 @@ export async function commitModelUpdate(kind: ModelKind, owner: ModelOwner, draf
   const { did, wvmid, baseUrl } = draft.workspace;
   const client = onshapeClient(memberId, baseUrl);
   const ownerCols = "systemId" in owner ? { systemId: owner.systemId } : { robotId: owner.robotId };
+  // Robot A / Robot B: the Final's versions are named and counted on the robot's own branch
+  // (plan/onshape-branches.md). The Basepart isn't branched.
+  const [robot] = kind === "final" ? await db.select({ kind: robots.kind }).from(robots).where(eq(robots.id, draft.robotId)) : [];
+  const branch = branchOf(robot?.kind, { wvm: "w", wvmid });
   try {
-    let kept = await keptDocVersions(did);
-    const versions = makeVersion || !kept || Date.now() - kept.at.getTime() > FRESH_MS ? await readDocVersions(client, did) : kept.versions;
+    let kept = await keptDocVersions(did, branch);
+    const { versions, prefix } = makeVersion || !kept || Date.now() - kept.at.getTime() > FRESH_MS ? await readBranchVersions(client, did, branch) : kept;
     let label: string;
     let pin: { wvm: "v" | "m"; wvmid: string };
     if (makeVersion) {
       const typed = name?.trim().slice(0, 120);
-      const wanted = typed || nextVersionName(versions);
+      const wanted = typed || nextVersionName(versions, prefix);
       const made = await client.json<{ id: string; name?: string; createdAt?: string; creator?: { name?: string } }>(`documents/d/${did}/versions`, {
         method: "POST",
         body: JSON.stringify({ documentId: did, workspaceId: wvmid, name: wanted, microversionId: draft.microversion }),
       });
       label = made.name ?? wanted;
-      await addKeptVersion(did, { ...made, name: label });
+      await addKeptVersion(did, { ...made, name: label }, wvmid);
       await db.insert(cadUpdates).values({ ...ownerCols, model: kind, did, microversion: draft.microversion, onshapeVersionId: made.id, label, memberId });
       pin = { wvm: "v", wvmid: made.id };
     } else {
-      kept = await keptDocVersions(did);
-      const list = kept?.versions ?? [];
-      const parent = list.reduce<(typeof list)[number] | null>((a, v) => (!a || v.createdAt > a.createdAt ? v : a), null);
+      kept = await keptDocVersions(did, branch);
+      const parent = newestOf(kept?.versions ?? []);
       if (!parent) throw new OnshapeError("This document has no Onshape version yet: tick Create version for the first one.");
       const [{ n }] = await db
         .select({ n: count() })

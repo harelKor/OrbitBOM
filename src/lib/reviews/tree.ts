@@ -3,7 +3,9 @@
 // current version and those ticked off at its commit or while it was current (Harel, 2026-11-08).
 // Without a kept list of Onshape versions, the BOM's own versions make the tree.
 
-export type OnshapeVersion = { id: string; name: string; createdAt: string; creator?: string | null; description?: string | null };
+// `parent`: the version it was made after, which tells Robot A's branch from Robot B's
+// (versions/branches.ts).
+export type OnshapeVersion = { id: string; name: string; createdAt: string; creator?: string | null; description?: string | null; parent?: string | null };
 export type BomVersion = { id: string; label: string; at: string | null; by: string | null; vid: string | null; current: boolean; ref?: FrozenRef | null };
 // Where a version's 3D model is read (plan/cad-versions.md, Harel 2026-11-17): the model's own
 // document at that Onshape version or microversion. Null: it can't be drawn (another document).

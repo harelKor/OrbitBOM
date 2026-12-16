@@ -3,6 +3,9 @@ import Link from "next/link";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { onshapeUrl, parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url";
+import { branchRobotLabel } from "@/config/robotKinds";
+import { branchOf, branchVersions } from "@/lib/versions/branches";
+import { keptDocVersions } from "@/lib/versions/docVersions";
 import { ReplaceBasepartForm, SyncBasepartForm } from "./BasepartForms";
 import { LinkAssemblyForm } from "./LinkAssemblyForm";
 import { PanelHome } from "./PanelHome";
@@ -46,6 +49,31 @@ const isAt = (url: string | null, ref: OnshapeRef) => {
   const r = url ? parseOnshapeUrl(url) : null;
   return r?.did === ref.did && r.eid === ref.eid;
 };
+
+type Kept = Awaited<ReturnType<typeof keptDocVersions>>;
+
+// The link of `rows` the panel is on. Robot B and Robot A link the same tab on their own branches
+// (plan/onshape-branches.md, Harel 2026-12-16), so a Robot A / B link only counts on its own
+// workspace, or on a version of its branch (the kept version list, no call). Anything else matches
+// by document and tab, as before. `other`: the tab is linked, but on another robot's branch.
+function linkedAt<T>(rows: T[], urlOf: (r: T) => (string | null)[], kindOf: (r: T) => string | null, ref: OnshapeRef, kept: Kept): { hit?: T; other?: T } {
+  const same = rows.filter((r) => urlOf(r).some((u) => isAt(u, ref)));
+  if (!same.length) return {};
+  const onBranch = (r: T) =>
+    urlOf(r).some((u) => {
+      const link = u && isAt(u, ref) ? parseOnshapeUrl(u) : null;
+      const branch = link ? branchOf(kindOf(r), link) : null;
+      if (!link || !branch) return !!link;
+      if (ref.wvm === "w") return link.wvmid === ref.wvmid;
+      if (ref.wvm === "v" && kept) return branchVersions(kept.all, kept.workspaces, branch).versions.some((v) => v.id === ref.wvmid);
+      return false;
+    });
+  const hit = same.find(onBranch);
+  if (hit) return { hit };
+  // A version or microversion no branch is known to hold: the first link, as before.
+  if (ref.wvm !== "w") return { hit: same[0] };
+  return { other: same[0] };
+}
 const inDoc = (url: string | null, ref: OnshapeRef) => (url ? parseOnshapeUrl(url)?.did === ref.did : false);
 
 async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string, kind: "partstudio" | "assembly") {
@@ -64,6 +92,7 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
         basepartKind: systems.basepartKind,
         basepartStudioUrl: systems.basepartStudioUrl,
         folder: robots.folder,
+        kind: robots.kind,
       })
       .from(systems)
       .innerJoin(robots, eq(robots.id, systems.robotId))
@@ -73,6 +102,7 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
         id: robots.id,
         name: robots.name,
         folder: robots.folder,
+        kind: robots.kind,
         mainAssemblyUrl: robots.mainAssemblyUrl,
         basepartUrl: robots.basepartUrl,
         basepartKind: robots.basepartKind,
@@ -85,11 +115,14 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
 
   // Linked already: a system's or the robot's Final, or its Basepart (the Part Studio stays linked
   // after its assembly replaced it, for its Geometry and comments).
-  const final = systemRows.find((s) => isAt(s.assemblyUrl, ref));
+  const kept = ref.wvm === "v" ? await keptDocVersions(ref.did) : null;
+  const finals = linkedAt(systemRows, (s) => [s.assemblyUrl], (s) => s.kind, ref, kept);
+  const final = finals.hit;
   if (final) return <PanelHome robotId={final.robotId} systemId={final.id} query={query} model="final" />;
   const base = systemRows.find((s) => isAt(s.basepartUrl, ref) || isAt(s.basepartStudioUrl, ref));
   if (base) return <PanelHome robotId={base.robotId} systemId={base.id} query={query} model="basepart" />;
-  const main = robotRows.find((r) => isAt(r.mainAssemblyUrl, ref));
+  const mains = linkedAt(robotRows, (r) => [r.mainAssemblyUrl], (r) => r.kind, ref, kept);
+  const main = mains.hit;
   if (main) return <PanelHome robotId={main.id} systemId={null} query={query} model="final" />;
   const robotBase = robotRows.find((r) => isAt(r.basepartUrl, ref) || isAt(r.basepartStudioUrl, ref));
   if (robotBase) return <PanelHome robotId={robotBase.id} systemId={null} query={query} model="basepart" />;
@@ -101,6 +134,16 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
   const active = robotRows.filter((r) => r.folder !== "old");
   const activeIds = new Set(active.map((r) => r.id));
   const robotChoices = active.map(({ id, name }) => ({ id, name }));
+  // Linked on the other robot's branch: say whose, and pick the other robot (Robot B → Robot A).
+  const robotName = new Map(robotRows.map((r) => [r.id, r.name]));
+  const otherRobot = robotRows.find((r) => r.id === (finals.other?.robotId ?? mains.other?.id));
+  const otherBranch = otherRobot
+    ? {
+        label: `${branchRobotLabel(otherRobot.kind) ?? otherRobot.name}'s ${finals.other?.name ?? "robot Final"}`,
+        robotId: active.find((r) => branchRobotLabel(r.kind) && r.kind !== otherRobot.kind)?.id ?? null,
+        name: finals.other?.name ?? null,
+      }
+    : undefined;
   const url = onshapeUrl(ref);
 
   if (kind === "partstudio")
@@ -115,7 +158,6 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
       />
     );
 
-  const robotName = new Map(robotRows.map((r) => [r.id, r.name]));
   const replaceSystems = systemRows
     .filter((s) => activeIds.has(s.robotId) && s.basepartKind === "partstudio" && inDoc(s.basepartUrl, ref))
     .map((s) => ({ id: s.id, name: s.name, robotName: robotName.get(s.robotId) ?? "Robot" }));
@@ -133,6 +175,7 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
       onshapeConnected={member.onshapeConnected}
       isAdmin={member.isAdmin}
       divided={divided}
+      otherBranch={otherBranch}
     />
   );
   if (replaceRobots.length)

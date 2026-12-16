@@ -53,7 +53,7 @@ else
     const buildUser = randomUUID();
     const [builder] = await db.insert(schema.members).values({ userId: buildUser, email: `${buildUser}@t.org`, name: "Builder", team: "build" }).returning();
     await db.insert(schema.onshapeTokens).values({ memberId: member.id, accessTokenEnc: encrypt("access"), refreshTokenEnc: encrypt("refresh"), expiresAt: new Date(Date.now() + 3600_000) });
-    const [robot] = await db.insert(schema.robots).values({ name: "Review bot", year: 2027 }).returning();
+    const [robot] = await db.insert(schema.robots).values({ name: "Review bot", year: 2027, kind: "practice" }).returning();
     const assemblyUrl = `https://cad.onshape.com/documents/${DID}/w/${WID}/e/${EID}`;
     const [system] = await db.insert(schema.systems).values({ robotId: robot.id, name: "Intake", assemblyUrl, followVersions: true }).returning();
     afterAll(async () => {

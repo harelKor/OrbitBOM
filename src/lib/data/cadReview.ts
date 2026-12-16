@@ -13,6 +13,7 @@ import { imageUrl } from "@/lib/storage/r2";
 import { bomModelRef, listCadUpdates } from "@/lib/versions/cad";
 import { listRobotVersions, type RobotVersionRow } from "@/lib/versions/robotVersions";
 import { keptDocVersions } from "@/lib/versions/docVersions";
+import { branchOf } from "@/lib/versions/branches";
 import type { ModelKind, Snip } from "@/db/schema";
 import { primaryVersion, versionLabel } from "@/lib/versions/label";
 
@@ -218,8 +219,10 @@ export async function loadSystemReview(systemId: string, opts: { comments?: Revi
       currentVersionId: systems.currentVersionId,
       modelRef: systems.modelRef,
       basepartModelRef: systems.basepartModelRef,
+      robotKind: robots.kind,
     })
     .from(systems)
+    .innerJoin(robots, eq(robots.id, systems.robotId))
     .where(eq(systems.id, systemId));
   if (!system) return null;
   const [versions, comments, cad] = await Promise.all([
@@ -242,7 +245,9 @@ export async function loadSystemReview(systemId: string, opts: { comments?: Revi
   // document most of its BOM comes from (the CAD document inserted in a Manufacture assembly).
   const asm = system.assemblyUrl ? parseOnshapeUrl(system.assemblyUrl) : null;
   const treeDid = system.followVersions ? (asm?.did ?? null) : (primaryVersion(current?.onshapeRef)?.[0] ?? asm?.did ?? null);
-  const [kept, deleted] = await Promise.all([treeDid ? keptDocVersions(treeDid) : null, deletedIn(treeDid)]);
+  // Robot A / Robot B: only the system's own branch (plan/onshape-branches.md).
+  const branch = asm && treeDid === asm.did ? branchOf(system.robotKind, asm) : null;
+  const [kept, deleted] = await Promise.all([treeDid ? keptDocVersions(treeDid, branch) : null, deletedIn(treeDid)]);
   const vidOf = (ref: (typeof versions)[number]["v"]["onshapeRef"]) => {
     if (!ref) return null;
     if (ref.vid) return ref.vid;

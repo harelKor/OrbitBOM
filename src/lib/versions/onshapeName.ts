@@ -4,10 +4,11 @@ import { db, schema } from "@/db";
 import type { VersionRef } from "@/db/schema";
 import { logCalls, onshapeClient, OnshapeError, type OnshapeClient } from "@/lib/onshape/client";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
-import { addKeptVersion, nextVersionName, readDocVersions } from "./docVersions";
+import { addKeptVersion, nextVersionName, readBranchVersions } from "./docVersions";
+import { branchOf, type Branch } from "./branches";
 import { primaryVersion, versionLabel } from "./label";
 
-const { onshapeCache, systems, systemVersions } = schema;
+const { onshapeCache, robots, systems, systemVersions } = schema;
 
 export const BOM_RELEASE = "BOM release";
 
@@ -27,9 +28,10 @@ export async function releaseBomVersion(
   member: { id: string; onshapeConnected: boolean },
 ): Promise<{ label?: string; note?: string }> {
   const [row] = await db
-    .select({ v: systemVersions, assemblyUrl: systems.assemblyUrl })
+    .select({ v: systemVersions, assemblyUrl: systems.assemblyUrl, kind: robots.kind })
     .from(systemVersions)
     .innerJoin(systems, eq(systems.id, systemVersions.systemId))
+    .innerJoin(robots, eq(robots.id, systems.robotId))
     .where(eq(systemVersions.id, versionId));
   if (!row || row.v.systemId !== systemId) return {};
   const ref = row.v.onshapeRef;
@@ -44,7 +46,8 @@ export async function releaseBomVersion(
     const cad = main && main[0] !== asm.did ? main : null;
     const sources: NonNullable<VersionRef["sources"]> = { ...ref.sources };
     // The assembly's own document, at the microversion the check read.
-    const made = await makeVersion(client, asm.did, asm.wvmid, ref.did === asm.did ? ref.mv : null, description);
+    // Robot A / Robot B: "ROBOT B - V3 BOM release", numbered on the robot's own branch.
+    const made = await makeVersion(client, asm.did, asm.wvmid, ref.did === asm.did ? ref.mv : null, description, branchOf(row.kind, asm));
     sources[asm.did] = { versionId: made.id, name: made.name, parts: 0, main: !cad };
     let vid = made.id;
     let cadNote: string | undefined;
@@ -78,14 +81,14 @@ export async function releaseBomVersion(
 
 // A new "V<next> BOM release" version of a document's workspace, at `microversion` when given
 // (else the workspace as it is now), added to the kept version list.
-async function makeVersion(client: OnshapeClient, did: string, wid: string, microversion: string | null | undefined, description: string) {
-  const list = await readDocVersions(client, did);
-  const name = `${nextVersionName(list)} ${BOM_RELEASE}`;
+async function makeVersion(client: OnshapeClient, did: string, wid: string, microversion: string | null | undefined, description: string, branch: Branch | null = null) {
+  const { versions, prefix } = await readBranchVersions(client, did, branch);
+  const name = `${nextVersionName(versions, prefix)} ${BOM_RELEASE}`;
   const made = await client.json<{ id: string; name?: string; createdAt?: string; description?: string; creator?: { name?: string } }>(`documents/d/${did}/versions`, {
     method: "POST",
     body: JSON.stringify({ documentId: did, workspaceId: wid, name, ...(description ? { description } : {}), ...(microversion ? { microversionId: microversion } : {}) }),
   });
-  await addKeptVersion(did, { ...made, name: made.name ?? name });
+  await addKeptVersion(did, { ...made, name: made.name ?? name }, wid);
   await rememberName(made.id, made.name ?? name);
   return { id: made.id, name: made.name ?? name };
 }

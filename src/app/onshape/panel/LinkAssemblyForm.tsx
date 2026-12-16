@@ -17,6 +17,7 @@ export function LinkAssemblyForm({
   onshapeConnected,
   isAdmin,
   divided = false,
+  otherBranch,
 }: {
   assemblyUrl: string;
   query: string; // the panel's place, to come back to its home after linking
@@ -27,6 +28,8 @@ export function LinkAssemblyForm({
   onshapeConnected: boolean;
   isAdmin: boolean; // only admins can set the robot's Final
   divided?: boolean; // below another form (Replace as robot Basepart)
+  // The same tab is linked on another branch: "Robot B's Intake" (plan/onshape-branches.md).
+  otherBranch?: { label: string; robotId: string | null; name: string | null };
 }) {
   const [state, action, pending] = useActionState(linkAssembly.bind(null, assemblyUrl, query), undefined);
   const [mainState, mainAction, mainPending] = useActionState(linkMainAssembly.bind(null, assemblyUrl, query), undefined);
@@ -35,6 +38,11 @@ export function LinkAssemblyForm({
   if (!robots.length) return <p className="text-muted">Create a robot in OrbitParts first, then reopen this panel.</p>;
   return (
     <div className={`space-y-6 ${divided ? "border-t border-line pt-5" : ""}`}>
+      {otherBranch && (
+        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-800 dark:text-amber-200">
+          This is <strong>{otherBranch.label}</strong>, on another branch. Sync this branch as its own system below.
+        </p>
+      )}
       {layoutsFor.length > 0 && (
         <p className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 font-semibold text-emerald-700 dark:text-emerald-300">
           ✓ Used as Batch Layouts document for {layoutsFor.join(", ")}
@@ -60,7 +68,7 @@ export function LinkAssemblyForm({
       <form action={action} className={isAdmin ? "space-y-3 border-t border-line pt-5" : "space-y-3"}>
         <h2 className="text-base font-semibold">{isAdmin ? "Or sync it as a system's Final" : "Sync it as a system's Final"}</h2>
         <p className="text-muted">The system&apos;s BOM is read from its Final assembly.</p>
-        <SystemChoice robots={robots} systems={systems} idPrefix="final" />
+        <SystemChoice robots={robots} systems={systems} idPrefix="final" robotId={otherBranch?.robotId ?? undefined} name={otherBranch?.name ?? undefined} />
         {!onshapeConnected && <p className="text-amber-700">Connect Onshape on your OrbitParts profile page to pull the parts.</p>}
         {state?.error && <p className="text-rose-700">{state.error}</p>}
         <button className="btn-primary w-full active:scale-[0.98]" disabled={pending} {...costHint(CALL_COSTS.linkAssembly)}>

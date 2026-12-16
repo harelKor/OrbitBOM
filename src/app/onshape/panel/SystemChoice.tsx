@@ -8,8 +8,9 @@ export type ChoiceSystem = { id: string; name: string; robotId: string };
 // Robot, then a new system (its name) or one of `systems` of that robot, for the panel's sync
 // forms (Harel, 2026-11-12): a system started from its Basepart gets its Final later, and the
 // other way round. Sends robotId, systemId ("new" or an id) and name.
-export function SystemChoice({ robots, systems, idPrefix }: { robots: ChoiceRobot[]; systems: ChoiceSystem[]; idPrefix: string }) {
-  const [robotId, setRobotId] = useState(robots[0]?.id ?? "");
+// `robotId` / `name`: picked at first, for a tab already linked on the other robot's branch.
+export function SystemChoice({ robots, systems, idPrefix, robotId: firstRobot, name }: { robots: ChoiceRobot[]; systems: ChoiceSystem[]; idPrefix: string; robotId?: string; name?: string }) {
+  const [robotId, setRobotId] = useState(firstRobot ?? robots[0]?.id ?? "");
   const own = systems.filter((s) => s.robotId === robotId);
   const [systemId, setSystemId] = useState("new");
   const picked = own.some((s) => s.id === systemId) ? systemId : "new";
@@ -48,7 +49,7 @@ export function SystemChoice({ robots, systems, idPrefix }: { robots: ChoiceRobo
           <label className="label" htmlFor={`${idPrefix}-name`}>
             System name
           </label>
-          <input id={`${idPrefix}-name`} name="name" className="input" required placeholder="e.g. Intake" />
+          <input id={`${idPrefix}-name`} name="name" className="input" required placeholder="e.g. Intake" defaultValue={name} />
         </div>
       )}
     </>
