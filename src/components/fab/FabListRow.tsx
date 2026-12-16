@@ -15,6 +15,7 @@ import { Icon } from "@/components/ui/Icon";
 import { ListRow } from "@/components/ui/ListRow";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { computeStatus, partStatusLabel } from "@/lib/status";
+import { InfillTag } from "@/components/bom/InfillTag";
 
 // Clicks on a row's controls (and in windows they open) don't open the part's window.
 const stopAll = {
@@ -88,6 +89,7 @@ export function FabPartListRow({
           <span className="contents" {...stopAll}>
             {editStatus && work ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={computeStatus(part)} label={partStatusLabel(part)} />}
             {!post && <span className={pill} title="Material">{material ?? "No material"}</span>}
+            {!post && <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={material} />}
             {!post && <FabProcesses part={part} current={at} />}
             {gate && <QaGateChip n={gate} />}
             {part.fabView?.changed && (

@@ -60,6 +60,17 @@ describe("parseBom", () => {
     expect(rows.map((r) => r.process1)).toEqual(["3d-bambu", "cnc", null]);
   });
 
+  it("stores a team print material as its base material, on its printer", () => {
+    const row = (partId: string, mat: string) => ({ itemSource: src(partId), headerIdToValue: { "h-name": partId, "h-mat": { displayName: mat } } });
+    const { rows } = parseBom({ headers, rows: [row("a", "PLA High"), row("b", "PA-612 Low"), row("c", "Markforged"), row("d", "Nylon SLS")] });
+    expect(rows.map((r) => [r.material, r.onshapeMaterial, r.process1])).toEqual([
+      ["PLA", "PLA High", "3d-bambu"],
+      ["PA612", "PA-612 Low", "3d-bambu"],
+      ["Onyx", "Markforged", "3d-markforged"],
+      ["SLS", "Nylon SLS", "3d-pcbway"],
+    ]);
+  });
+
   it("adds up repeated parts", () => {
     const row = { itemSource: src("A"), headerIdToValue: { "h-name": "Spacer", "h-qty": 3 } };
     expect(parseBom({ headers, rows: [row, row] }).rows[0].quantity).toBe(6);

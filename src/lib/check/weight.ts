@@ -1,3 +1,4 @@
+import { teamPrintMaterial } from "@/config/printMaterials";
 import { densityOf, GUESS_DENSITY, PRINTED_GUESS_DENSITY, PRINTED_SHARE } from "./density";
 import type { WeightPart, WeightResult, WeightSource } from "./types";
 
@@ -28,6 +29,9 @@ export type WeighInput = { key: string; name: string; systemId: string | null; c
 export function weighOne(volumeCm3: number, facts: PartFacts | undefined): { g: number; source: WeightSource; material: string | null } {
   if (facts?.setG != null) return { g: facts.setG, source: "set", material: facts.material ?? facts.onshapeMaterial };
   const material = facts?.onshapeMaterial ?? facts?.material ?? null;
+  // A team print material carries its own effective density, infill included: no PRINTED_SHARE.
+  const team = teamPrintMaterial(facts?.onshapeMaterial);
+  if (team) return { g: volumeCm3 * team.density, source: "material", material };
   const d = densityOf(facts?.onshapeMaterial, facts?.material);
   if (d == null) return { g: volumeCm3 * (facts?.printed ? PRINTED_GUESS_DENSITY * PRINTED_SHARE : GUESS_DENSITY), source: "guess", material };
   if (facts?.printed) return { g: volumeCm3 * d * PRINTED_SHARE, source: "printed", material };

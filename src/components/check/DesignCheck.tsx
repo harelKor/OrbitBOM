@@ -16,6 +16,7 @@ import { pairKey, type CheckLimits, type CheckResults, type Clash, type DesignFi
 import { reweigh } from "@/lib/check/weight";
 import { modelSig, runCheck } from "./runCheck";
 import { safeAction } from "@/lib/safeAction";
+import { InfillTag } from "@/components/bom/InfillTag";
 
 // What a finding hands the page to show it, or to start a comment about it.
 export type Finding = { keys: string[]; body: string; key: string | null; name: string | null; systemId: string | null; pin: [number, number, number] | null };
@@ -573,6 +574,7 @@ function WeightRow({ p, canSet, onSet, onShow }: { p: WeightPart; canSet: boolea
           {p.name}
           {p.count > 1 ? <span className="text-muted"> ×{p.count}</span> : null}
         </button>
+        <InfillTag onshapeMaterial={p.material} />
         {canSet && !editing ? (
           <button
             onClick={() => {

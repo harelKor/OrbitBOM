@@ -1,4 +1,5 @@
 import { MATERIALS, materialCategory, type MaterialList } from "./materials";
+import { teamPrintMaterial } from "./printMaterials";
 
 // The 3D colour of each material category, for Material mode and a thumbnail's material
 // button (rows in material_colors override them). Parts whose material isn't on the list
@@ -40,6 +41,9 @@ const ONSHAPE_MATERIALS: [RegExp, string][] = [
 // decides.
 export function materialColorGroup(material: string | null | undefined, onshapeMaterial?: string | null, list: MaterialList = MATERIALS): string {
   if (!material && !onshapeMaterial) return NO_MATERIAL;
+  // A team print material ("PA-612 Low", "Markforged") takes its base material's colour.
+  material = teamPrintMaterial(material)?.material ?? material;
+  onshapeMaterial = teamPrintMaterial(onshapeMaterial)?.material ?? onshapeMaterial;
   const listed = material && (materialCategory(material, list) ?? (material in list ? material : undefined));
   if (listed) return listed;
   for (const name of [material, onshapeMaterial]) {

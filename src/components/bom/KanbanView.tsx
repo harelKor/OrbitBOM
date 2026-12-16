@@ -10,6 +10,7 @@ import { StatusPill, TypeField, type SaveFn } from "./fields";
 import { Thumb } from "./Thumb";
 import { partIds, partTitle, type CardPart } from "./types";
 import { statusTint } from "@/components/ui/statusTint";
+import { InfillTag } from "./InfillTag";
 
 // FRCBOM's Kanban (ref §3): one column per status; dragging a card to a column sets its status.
 export function KanbanView({
@@ -97,7 +98,12 @@ function KanbanCard({ part, save, showSystem }: { part: CardPart; save: SaveFn; 
           <span key={m} className="rounded bg-raised px-1.5 py-0.5 text-fg-2">{m}</span>
         ))}
       </div>
-      {part.material && <div className="mt-1 text-muted">{part.material}</div>}
+      {part.material && (
+        <div className="mt-1 flex items-center gap-1 text-muted">
+          {part.material}
+          <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={part.material} />
+        </div>
+      )}
       <div className="mt-1"><StatusPill status={computeStatus(part)} /></div>
       {part.note && <div dir="auto" className="mt-1 line-clamp-2 text-subtle">{part.note}</div>}
     </div>

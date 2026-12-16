@@ -6,6 +6,8 @@
 // (LATHE), and solid metal blocks (CNC). Suggest no longer copies what other parts of the same
 // material got (Harel, 2026-11-06).
 
+import { TEAM_PRINT_MATERIALS } from "./printMaterials";
+
 // process2: the first process added after Process 1.
 export type ProcessSet = { process1?: string; process2?: string };
 
@@ -30,15 +32,17 @@ export const SHAPE_MACHINES = {
 
 // 3D printing materials, by Onshape's material name: the part is printed on `machine` and nothing
 // else (no pre-process, no second process). Suggest gives it the plain `material` ("PLA"), not a
-// filament item such as "Bambu Lab PLA Black" (Harel, 2026-11-01).
+// filament item such as "Bambu Lab PLA Black" (Harel, 2026-11-01). First match wins: the team's
+// own print materials (printMaterials.ts) come first, so "Nylon SLS" isn't caught by /nylon/.
 export const PRINT_MATERIALS: { match: RegExp; material: string; machine: string }[] = [
+  ...TEAM_PRINT_MATERIALS.map(({ match, material, machine }) => ({ match, material, machine })),
   { match: /\bonyx\b/i, material: "Onyx", machine: "3d-markforged" },
   { match: /\bpla\b/i, material: "PLA", machine: "3d-bambu" },
   { match: /\btpu\b/i, material: "TPU", machine: "3d-bambu" },
   { match: /\bpetg\b/i, material: "PETG", machine: "3d-bambu" },
   { match: /\babs\b/i, material: "ABS", machine: "3d-bambu" },
   { match: /\basa\b/i, material: "ASA", machine: "3d-bambu" },
-  { match: /\bpa ?6?12\b|nylon/i, material: "PA612", machine: "3d-bambu" },
+  { match: /\bpa[\s-]?6?12\b|nylon/i, material: "PA612", machine: "3d-bambu" },
 ];
 
 // Spacers are printed (Harel, 2026-11-18: a hex-bore "HEX Spacer" was suggested as a cut of the
@@ -62,8 +66,10 @@ export const BENDING_MACHINE = "bending";
 
 // Set on a part as soon as it comes from Onshape (Update BOM), when Onshape's material names one
 // of these and the part has no processes yet (Harel, 2026-10-31): it's made in-house on that
-// machine, from the filament item of that material when inventory has one.
+// machine, from the filament item of that material when inventory has one. The team's own print
+// materials (printMaterials.ts) are set up the same way, on their own printer (Harel, 2026-12-14).
 export const IMPORT_BY_MATERIAL: { match: RegExp; material: string; process1: string }[] = [
+  ...TEAM_PRINT_MATERIALS.map(({ match, material, machine }) => ({ match, material, process1: machine })),
   { match: /\bpla\b/i, material: "PLA", process1: "3d-bambu" },
 ];
 

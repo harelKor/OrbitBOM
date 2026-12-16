@@ -1,3 +1,5 @@
+import { teamPrintMaterial } from "@/config/printMaterials";
+
 // A material's density in g/cm³, from its name: Onshape's material ("Aluminum - 6061"), the
 // part's inventory material ("6061 Aluminum Plate 1/4\"") or a base material. First match wins,
 // so the more specific names come first (stainless before steel, 7075 before aluminium).
@@ -32,10 +34,12 @@ const TABLE: [RegExp, number][] = [
   [/foam/, 0.05],
 ];
 
+// Solid density: a team print material ("PA-612 High", "Markforged") reads as its base material.
+// The weights use its own effective density instead (weight.ts).
 export function densityOf(...names: (string | null | undefined)[]): number | null {
   for (const name of names) {
     if (!name) continue;
-    const n = name.toLowerCase();
+    const n = withBase(name).toLowerCase();
     for (const [re, d] of TABLE) if (re.test(n)) return d;
   }
   return null;
@@ -48,3 +52,10 @@ export const GUESS_DENSITY = 2.7; // no material known: counted as aluminium, an
 // A printed part with no known material: printed in plastic (PLA's density), not aluminium,
 // which weighed it about 3.6 times too heavy (audit 2026-11-14). Still listed to check.
 export const PRINTED_GUESS_DENSITY = 1.24;
+
+// A team print material's name with its base material in front ("PLA PLA Low"), so the tables'
+// rules for the base material catch it.
+export function withBase(name: string): string {
+  const team = teamPrintMaterial(name);
+  return team ? `${team.material} ${name}` : name;
+}

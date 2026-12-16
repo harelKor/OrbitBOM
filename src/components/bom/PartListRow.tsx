@@ -13,6 +13,7 @@ import { usePartDetails } from "./PartDetailsHost";
 import { CardSuggest } from "./CardSuggest";
 import { DataBadges } from "./PartCard";
 import { partIds, partTitle, type CardPart } from "./types";
+import { InfillTag } from "./InfillTag";
 
 // A part as one row of the List view: thumbnail, name (a link to the product's page when it has
 // one), "Qty · material", the machine it's at, its type badge (coloured like the card's) and its status, washed in
@@ -66,6 +67,7 @@ export function PartListRow({
         order?.detail ?? <span className="tabular-nums">
           Qty: <span className="font-mono">{part.quantity}</span>
           {what && (cots || !editable) && ` · ${what}`}
+          {!cots && !editable && <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={what} className="ml-1 align-middle" />}
         </span>
       }
       pills={

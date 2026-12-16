@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { GroupCards } from "@/components/bom/GroupCards";
+import { InfillTag } from "@/components/bom/InfillTag";
 import type { CardPart } from "@/components/bom/types";
 import { findGroup, groupParts, type GroupItem } from "@/lib/parts/bomGroups";
 
@@ -29,6 +30,10 @@ const PARTS: CardPart[] = [
   part({ classification: "cots", displayName: "Kraken X60" }, "motors"),
   part({ process1: "3d-bambu" }, "filament"),
   part({ process1: "3d-bambu" }, null),
+  // The team's infill materials (Harel, 2026-12-14): the list shows their High / Low tag.
+  part({ process1: "3d-bambu", material: "PLA", displayName: "Intake roller hub", geometry: { onshapeMaterial: "PLA High" } }, "filament"),
+  part({ process1: "3d-bambu", material: "PA612", displayName: "Cable guide", geometry: { onshapeMaterial: "PA-612 Low" } }, "filament"),
+  part({ process1: "3d-markforged", material: "Onyx", displayName: "Gearbox plate", geometry: { onshapeMaterial: "Markforged" } }, "filament"),
   part({ material: '1/2" Hex', inventoryItemId: "hex" }, "shafts"),
   part({ material: "Box 1x2", inventoryItemId: "box" }, "square-tubes"),
   ...["al3", "al4", "al4", "al6", "pc2"].map((id) => part({ inventoryItemId: id }, id === "pc2" ? "polycarbonate" : "aluminum-plates")),
@@ -45,7 +50,11 @@ export default function DevBomGroups() {
       <GroupCards groups={groups} picked={picked} onPick={setPicked} />
       <ul className="text-sm text-fg-2">
         {shown.map((p) => (
-          <li key={p.id}>{p.displayName ?? p.material ?? p.inventoryItemId ?? p.process1 ?? "—"}</li>
+          <li key={p.id} className="flex items-center gap-1.5">
+            {p.displayName ?? p.material ?? p.inventoryItemId ?? p.process1 ?? "—"}
+            {p.displayName && p.material && <span className="text-muted">· {p.material}</span>}
+            <InfillTag onshapeMaterial={p.geometry?.onshapeMaterial} material={p.material} />
+          </li>
         ))}
       </ul>
     </main>

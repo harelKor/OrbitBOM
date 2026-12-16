@@ -8,6 +8,7 @@ import { partChangesSchema, type PartChanges } from "@/lib/parts/changes";
 import { logAiAction } from "@/lib/review/review";
 import { DENIED } from "@/lib/mode";
 import { isDone, partStatusLabel } from "@/lib/status";
+import { partInfill } from "@/config/printMaterials";
 import { checkConfirmToken, confirmToken } from "./confirm";
 
 // The MCP tools (plan §6). They run as the member who owns the token, with the same rules and
@@ -142,6 +143,9 @@ export function summarise(p: typeof parts.$inferSelect & { systemName?: string }
     quantity: p.quantity,
     material: p.material,
     onshape_material: p.geometry?.onshapeMaterial ?? null,
+    // "High" / "Low": the infill to print it at, from the team's Onshape print materials ("PLA
+    // High"); the app shows it as a tag beside the material (Harel, 2026-12-14).
+    print_infill: partInfill(p.geometry?.onshapeMaterial, p.material) ?? null,
     body_type: p.geometry?.bodyType ?? null,
     size_mm: p.geometry?.bbox ?? null,
     // Bent sheet uses the plate materials: sheet_metal is Onshape sheet metal (it has a flat
