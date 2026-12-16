@@ -56,6 +56,7 @@ const FIELD_NAMES: Record<string, string> = {
   estMinutes: "Time",
   actualMinutes: "Time",
   created: "Added",
+  copiedSetup: "Copied setup", // from the twin system's parts (lib/parts/twinSetup.ts)
 };
 export const fieldName = (f: string) => FIELD_NAMES[f] ?? f.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
 

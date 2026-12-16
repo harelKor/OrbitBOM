@@ -9,6 +9,7 @@ import { AutoRefresh } from "@/components/bom/AutoRefresh";
 import { REFRESH } from "@/config/refresh";
 import { BomView } from "@/components/bom/BomView";
 import { ManualPartButton } from "@/components/bom/ManualPartButton";
+import { TwinSetup } from "@/components/bom/TwinSetup";
 import { partTitle } from "@/components/bom/types";
 import { RobotViewer } from "@/components/dashboard/RobotViewer";
 import { QaSection } from "@/components/qa/QaSection";
@@ -113,6 +114,8 @@ export default async function SystemPage({
           <StatusBar breakdown={breakdown} />
         </div>
       </div>
+
+      {system.assemblyUrl && <TwinSetup systemId={system.id} />}
 
       <QaSection parts={parts.filter((p) => p.status === "Ready for QA")} inventory={inventory} isAdmin={member.isAdmin} robotId={robot.id} />
 
