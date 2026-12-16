@@ -12,12 +12,15 @@ import { CommitWindow, type CommitComment } from "./CommitWindow";
 import { RebuildDialog } from "./RebuildDialog";
 import { CHECK_SYSTEM_EVENT, OPEN_COMMIT_EVENT } from "./events";
 import { safeAction } from "@/lib/safeAction";
+import { scopedMessage, scopedTitle } from "@/lib/robotScope";
 
 // Update System (plan/system-versioning.md §4, §7): checks the Manufacture assembly for
 // changes and opens the Commit window when there are any. Changes found by the background
 // check wait behind the "changes waiting" badge, in View mode too (read-only there). Opened from
 // the Onshape panel (?check=1), it checks by itself. On phones its buttons hide and the Versions
-// window's Update system runs the check (CHECK_SYSTEM_EVENT).
+// window's Update system runs the check (CHECK_SYSTEM_EVENT). On Robot A / Robot B the button,
+// the Commit window and the messages name the robot (Harel, 2026-12-16): they share the CAD as
+// Onshape branches.
 export function UpdateSystem({
   systemId,
   draft: initial,
@@ -26,6 +29,8 @@ export function UpdateSystem({
   latest,
   comments,
   phone = false,
+  robotLabel = null,
+  scope = null,
 }: {
   systemId: string;
   draft: Draft | null;
@@ -34,6 +39,8 @@ export function UpdateSystem({
   latest: { id: string; label: string } | null; // set while a Revert holds the system behind it
   comments?: CommitComment[]; // open CAD Review comments, ticked off in the Commit window
   phone?: boolean; // CAD Review's left panel shows the buttons on phones too
+  robotLabel?: string | null; // "Robot B" on Robot A / Robot B (robotKinds.ts branchRobotLabel)
+  scope?: string | null; // "Robot B · Intake" (lib/robotScope.ts)
 }) {
   const router = useRouter();
   const edit = useCan("sync");
@@ -61,8 +68,8 @@ export function UpdateSystem({
       setMessage(null);
       setError(null);
       const r = await safeAction(() => revertToVersion(systemId, latest.id));
-      if (r.error) return setError(r.error);
-      setMessage(`Back on ${latest.label}.`);
+      if (r.error) return setError(scopedMessage(r.error, scope));
+      setMessage(scopedMessage(`Back on ${latest.label}.`, scope));
       afterPartsUpdate(systemId, router);
     });
 
@@ -78,15 +85,15 @@ export function UpdateSystem({
       setMessage(null);
       setError(null);
       const r = await safeAction(() => checkForChanges(systemId, quick));
-      if (r.error) return setError(r.error);
+      if (r.error) return setError(scopedMessage(r.error, scope));
       setDraft(r.draft ?? null);
       if (r.applied) afterPartsUpdate(systemId, router);
       if (r.draft) {
         setCommitError(null);
         setOpen(true);
       } else if (!quick) {
-        setMessage(`Up to date with Onshape (${r.calls} Onshape calls).`);
-        setUpToDate(`Nothing changed in Onshape since the BOM's last version (${r.calls} Onshape calls).`);
+        setMessage(scopedMessage(`Up to date with Onshape (${r.calls} Onshape calls).`, scope));
+        setUpToDate(scopedMessage(`Nothing changed in Onshape since the BOM's last version (${r.calls} Onshape calls).`, scope));
       }
     });
 
@@ -97,7 +104,7 @@ export function UpdateSystem({
       setMessage(null);
       setError(null);
       const r = await safeAction(() => rebuildSystemModel(systemId));
-      if (r.error || !r.robotId) return setError(r.error ?? "The rebuild failed.");
+      if (r.error || !r.robotId) return setError(scopedMessage(r.error ?? "The rebuild failed.", scope));
       afterPartsUpdate(systemId, router, { rebuild: r.robotId });
     });
 
@@ -157,7 +164,7 @@ export function UpdateSystem({
           title="Put every part back on the latest version. Reverting to an older version is in Versions."
           onClick={backToLatest}
         >
-          {committing ? "Updating…" : `Back to latest (${latest.label})`}
+          {committing ? "Updating…" : scopedTitle(`Back to latest (${latest.label})`, robotLabel)}
         </button>
       )}
       {edit && !latest && (
@@ -168,7 +175,7 @@ export function UpdateSystem({
           onClick={() => check(false)}
           {...costHint(CALL_COSTS.checkBom)}
         >
-          {checking ? "Checking Onshape…" : "Update System"}
+          {checking ? "Checking Onshape…" : scopedTitle("Update System", robotLabel)}
         </button>
       )}
       {draft && (
@@ -199,6 +206,7 @@ export function UpdateSystem({
           onClose={() => setOpen(false)}
           systemId={systemId}
           draft={draft}
+          title={scope ? scopedTitle("Update BOM", scope) : undefined}
           thumbs={thumbs}
           canCommit={edit}
           committing={committing}

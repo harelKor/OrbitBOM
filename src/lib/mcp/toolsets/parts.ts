@@ -20,6 +20,7 @@ import { statusChangeDeniedFor } from "@/lib/mode";
 import { computeStatus } from "@/lib/status";
 import { statusBreakdown } from "@/lib/stats";
 import { updateBomFromOnshape } from "@/lib/sync/updateBom";
+import { onRobots, partRobotLabels, systemScope } from "@/lib/data/robotScope";
 import { uuid, read, write, ToolError, nameOf, machineId, normaliseChanges, summarise, readable } from "../registry";
 
 const { parts, systems, partFiles, partGroups, groupMembers } = schema;
@@ -32,6 +33,8 @@ read("list_robots", "member", "Robots with their completion.", z.object({}), asy
     name: r.name,
     year: r.year,
     folder: r.folder,
+    // robot_a / robot_b share their Onshape documents as branches; project / practice (Harel, 2026-12-16).
+    kind: r.kind,
     done: r.breakdown.done,
     total: r.breakdown.total,
     percent: r.breakdown.percent,
@@ -264,10 +267,12 @@ write(
       .map((p) => ({ part: nameOf(p), id: p.id, changes: planPartUpdate(p, normal, "mcp").history }))
       .filter((d) => d.changes.length);
     const fields = [...new Set(diffs.flatMap((d) => d.changes.map((c) => c.field)))];
+    // Robot B and Robot A share the CAD as branches: say which robot's parts change (Harel, 2026-12-16).
+    const robotOf = await partRobotLabels(diffs.map((d) => d.id));
     return {
       count: diffs.length,
-      summary: `Changed ${fields.join(", ") || "nothing"} on ${diffs.length} ${diffs.length === 1 ? "part" : "parts"}`,
-      preview: diffs.map((d) => ({ id: d.id, part: d.part, changes: d.changes.map(readable) })),
+      summary: `Changed ${fields.join(", ") || "nothing"} on ${diffs.length} ${diffs.length === 1 ? "part" : "parts"}${onRobots(robotOf.values())}`,
+      preview: diffs.map((d) => ({ id: d.id, ...(robotOf.has(d.id) ? { robot: robotOf.get(d.id) } : {}), part: d.part, changes: d.changes.map(readable) })),
       apply: async () => {
         // Changed fields wait in To Review for the designer, like set_up_parts.
         const { batchId, changed } = await applySuggestions(
@@ -289,17 +294,22 @@ write(
     const [system] = await db.select().from(systems).where(eq(systems.id, system_id));
     if (!system) throw new ToolError("No such system.");
     if (!member.onshapeConnected) throw new ToolError("Connect Onshape on your OrbitParts profile first.");
+    // "Robot B · Intake": Robot B and Robot A read the same documents on their own branches, so
+    // the preview, the AI log and the result name the robot (Harel, 2026-12-16).
+    const scope = await systemScope(system_id);
+    const where = scope ?? system.name;
     return {
       count: 1,
-      preview: { system: system.name, assembly: system.assemblyUrl, note: "Uses a few of your Onshape API calls." },
+      summary: `Updated ${where}'s BOM from Onshape`,
+      preview: { system: where, assembly: system.assemblyUrl, note: `Updates ${where}'s BOM. Uses a few of your Onshape API calls.` },
       apply: async () => {
         try {
           const s = await updateBomFromOnshape(system_id, member.id, { force: true });
           if (s.skipped === "review")
-            return { ...s, note: `Not committed: Onshape's BOM leaves out ${s.removed.length} parts. A member reviews it in the app (Update System) before it's committed.` };
+            return { system: where, ...s, note: `Not committed: Onshape's BOM leaves out ${s.removed.length} parts. A member reviews it in the app (Update System) before it's committed.` };
           // Sheet metal and body types for the export files; pictures are drawn from the 3D model.
           const t = await refreshPartData(system_id, member.id);
-          return { ...s, calls: s.calls + t.calls };
+          return { system: where, ...s, calls: s.calls + t.calls };
         } catch (err) {
           if (err instanceof OnshapeError) throw new ToolError(err.message);
           throw err;

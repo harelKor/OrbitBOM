@@ -10,6 +10,7 @@ import { groupSameCots } from "@/lib/cots";
 import { planPartUpdate } from "@/lib/parts/changes";
 import { applySuggestions } from "@/lib/review/review";
 import { orderStatus } from "@/lib/status";
+import { onRobots, partRobotLabels } from "@/lib/data/robotScope";
 import { uuid, read, write, ToolError, nameOf, normaliseChanges, readable } from "../registry";
 import { robotNotOld } from "@/lib/robotFolders";
 
@@ -125,10 +126,12 @@ write(
     const diffs = rows
       .map((p) => ({ id: p.id, part: nameOf(p), changes: planPartUpdate(p, byId.get(p.id)!, "mcp").history }))
       .filter((d) => d.changes.length);
+    // Robot B and Robot A share the CAD as branches: say which robot's parts change (Harel, 2026-12-16).
+    const robotOf = await partRobotLabels(diffs.map((d) => d.id));
     return {
       count: diffs.length,
-      summary: `Looked up ${diffs.length} COTS ${diffs.length === 1 ? "part" : "parts"}: ${[...new Set(items.map((i) => i.official_name).filter(Boolean))].slice(0, 3).join(", ")}`,
-      preview: diffs.map((d) => ({ id: d.id, part: d.part, changes: d.changes.map(readable) })),
+      summary: `Looked up ${diffs.length} COTS ${diffs.length === 1 ? "part" : "parts"}${onRobots(robotOf.values())}: ${[...new Set(items.map((i) => i.official_name).filter(Boolean))].slice(0, 3).join(", ")}`,
+      preview: diffs.map((d) => ({ id: d.id, ...(robotOf.has(d.id) ? { robot: robotOf.get(d.id) } : {}), part: d.part, changes: d.changes.map(readable) })),
       apply: async () => {
         const { batchId, changed } = await applySuggestions(edits, { memberId: member.id, source: "ai", via: "mcp", aiName });
         // A product link an inventory item already has links the part to it (into To Review).

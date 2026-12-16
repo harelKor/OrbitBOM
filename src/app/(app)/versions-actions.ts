@@ -15,6 +15,8 @@ import type { ModelKind } from "@/db/schema";
 import { releaseBomVersion } from "@/lib/versions/onshapeName";
 import { listPartVersions, revertSystem, updatePartToLatest, type PartVersionEntry } from "@/lib/versions/history";
 import { relockPart } from "@/lib/versions/release";
+import { robotLabelOf, systemScope } from "@/lib/data/robotScope";
+import { scopedMessage } from "@/lib/robotScope";
 
 export type CheckResult = { draft?: Draft | null; error?: string; calls?: number; applied?: boolean };
 
@@ -68,8 +70,10 @@ export async function commitChanges(systemId: string, draftId: string, seen: str
     const label = named.label ?? c.label;
     const warning = (c.unknownMachines.length ? ` Unknown machines in Onshape: ${c.unknownMachines.join(", ")}.` : "") + (named.note ? ` ${named.note}` : "");
     const done = ticked ? ` ${ticked} ${ticked === 1 ? "comment" : "comments"} sent To check.` : "";
-    if (only) return { message: `Committed to ${label}.${done}`, rebuild };
-    return { message: `Committed as ${label}: ${c.added.length} added, ${c.updated} updated, ${c.removed.length} removed.${warning}${done}`, rebuild };
+    // Robot B and Robot A share the CAD as branches: the message says which one (Harel, 2026-12-16).
+    const scope = await systemScope(systemId);
+    if (only) return { message: scopedMessage(`Committed to ${label}.${done}`, scope), rebuild };
+    return { message: scopedMessage(`Committed as ${label}: ${c.added.length} added, ${c.updated} updated, ${c.removed.length} removed.${warning}${done}`, scope), rebuild };
   } catch (err) {
     if (err instanceof VersionError) return { error: err.message };
     throw err;
@@ -108,7 +112,8 @@ export async function commitCad(kind: ModelKind, owner: CadOwner, draftId: strin
     const own = "systemId" in owner ? { systemId: owner.systemId } : { robotId: owner.robotId };
     const r = await commitModelUpdate(kind === "basepart" ? "basepart" : "final", own, draftId, member.id, { makeVersion, name });
     revalidatePath("/robots", "layout");
-    return { message: `${kind === "basepart" ? "Basepart" : "CAD"} updated as ${r.label}.`, rebuild: r.robotId, calls: r.calls };
+    const scope = "systemId" in owner ? await systemScope(owner.systemId) : await robotLabelOf(owner.robotId);
+    return { message: scopedMessage(`${kind === "basepart" ? "Basepart" : "CAD"} updated as ${r.label}.`, scope), rebuild: r.robotId, calls: r.calls };
   } catch (err) {
     if (err instanceof OnshapeError) return { error: err.message };
     throw err;
@@ -122,7 +127,7 @@ export async function revertToVersion(systemId: string, versionId: string): Prom
   try {
     const r = await revertSystem(systemId, versionId, member.id);
     revalidatePath("/robots", "layout");
-    return { message: `Reverted to ${r.label}: ${r.moved} ${r.moved === 1 ? "part" : "parts"} changed.` };
+    return { message: scopedMessage(`Reverted to ${r.label}: ${r.moved} ${r.moved === 1 ? "part" : "parts"} changed.`, await systemScope(systemId)) };
   } catch (err) {
     if (err instanceof VersionError) return { error: err.message };
     throw err;

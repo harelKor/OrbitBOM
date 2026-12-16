@@ -35,6 +35,7 @@ export function VersionTree({
   did = null,
   onshape = null,
   current = null,
+  heading = "Versions",
 }: {
   tree: TreeNode[];
   comments: Map<string, ReviewComment>;
@@ -45,6 +46,7 @@ export function VersionTree({
   did?: string | null; // the tree's Onshape document (Delete version)
   onshape?: OnshapeLink | null; // the assembly its versions open in (Open in Onshape)
   current?: VersionPick | null; // what the 3D model is on now (Compare's other side)
+  heading?: string; // "Versions · Robot B" on Robot A / Robot B (Harel, 2026-12-16)
 }) {
   const [folded, setFolded] = useState<Set<string>>(() => new Set());
   const toggle = (key: string) =>
@@ -59,7 +61,7 @@ export function VersionTree({
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="label">Versions</h2>
+        <h2 className="label">{heading}</h2>
         {refresh && <RefreshVersions systemId={refresh.systemId} readAt={refresh.readAt} />}
       </div>
       {!top ? (

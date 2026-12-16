@@ -5,6 +5,7 @@ import { db, schema } from "@/db";
 import { StepError, tickStep } from "@/lib/assembly/steps";
 import { makeBook, stepKeys, stepRefsOf } from "@/lib/assembly/view";
 import { loadAssembly } from "@/lib/data/assembly";
+import { robotScope } from "@/lib/robotScope";
 import { read, uuid, write, ToolError } from "../registry";
 
 const { assemblySteps, systems } = schema;
@@ -58,14 +59,17 @@ write(
   z.object({ step_ids: z.array(uuid).min(1).max(100), done: z.boolean().optional() }),
   async ({ step_ids, done = true }, { member }) => {
     const rows = await db
-      .select({ id: assemblySteps.id, title: assemblySteps.title, robotId: systems.robotId, system: systems.name })
+      .select({ id: assemblySteps.id, title: assemblySteps.title, robotId: systems.robotId, system: systems.name, kind: schema.robots.kind })
       .from(assemblySteps)
       .innerJoin(systems, eq(systems.id, assemblySteps.systemId))
+      .innerJoin(schema.robots, eq(schema.robots.id, systems.robotId))
       .where(and(inArray(assemblySteps.id, step_ids)));
+    // "Robot B · Intake" on Robot A / Robot B (Harel, 2026-12-16): they share the CAD as branches.
+    const where = [...new Set(rows.flatMap((r) => robotScope(r.kind) ?? []))].sort();
     return {
       count: rows.length,
-      summary: `Marked ${rows.length} assembly ${rows.length === 1 ? "step" : "steps"} ${done ? "done" : "not done"}`,
-      preview: rows.map((r) => ({ id: r.id, system: r.system, step: r.title })),
+      summary: `Marked ${rows.length} assembly ${rows.length === 1 ? "step" : "steps"} ${done ? "done" : "not done"}${where.length ? ` on ${where.join(", ")}` : ""}`,
+      preview: rows.map((r) => ({ id: r.id, system: robotScope(r.kind, r.system) ?? r.system, step: r.title })),
       apply: async () => {
         try {
           for (const r of rows) await tickStep(r.robotId, member.id, r.id, done);

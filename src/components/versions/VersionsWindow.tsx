@@ -13,6 +13,7 @@ import { ChangeBox } from "./CommitWindow";
 import { CHECK_SYSTEM_EVENT, OPEN_VERSIONS_EVENT } from "./events";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { safeAction } from "@/lib/safeAction";
+import { scopedTitle } from "@/lib/robotScope";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
 
@@ -20,8 +21,9 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefin
 // first, as collapsible boxes with their parts' Before → After. Revert (Edit mode) puts the
 // system's parts back on a version; the newer one stays on top, in green. Opens from the
 // Versions button, an Outdated tag's missed update, or ?versions=1 (the right panel's tag). On
-// phones Update system lives in its title bar instead of the page header.
-export function VersionsWindow({ systemId, list, thumbs }: { systemId: string; list: VersionList; thumbs: Record<string, string | null> }) {
+// phones Update system lives in its title bar instead of the page header. `scope` ("Robot B ·
+// Intake") names the robot on Robot A / Robot B (Harel, 2026-12-16).
+export function VersionsWindow({ systemId, list, thumbs, scope = null }: { systemId: string; list: VersionList; thumbs: Record<string, string | null>; scope?: string | null }) {
   const [open, setOpen] = useState(false);
   useHelpTopic("versions", open);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -47,7 +49,7 @@ export function VersionsWindow({ systemId, list, thumbs }: { systemId: string; l
   }, [params, router, pathname]);
 
   const revert = async (v: VersionEntry) => {
-    if (!(await askConfirm({ title: `Revert this system to ${v.label}?`, body: "Its parts go back to how they were in that version; Onshape isn't changed.", confirm: "Revert", danger: true }))) return;
+    if (!(await askConfirm({ title: scope ? `Revert ${scope} to ${v.label}?` : `Revert this system to ${v.label}?`, body: "Its parts go back to how they were in that version; Onshape isn't changed.", confirm: "Revert", danger: true }))) return;
     start(async () => {
       setMessage(null);
       const r = await safeAction(() => revertToVersion(systemId, v.id));
@@ -66,7 +68,7 @@ export function VersionsWindow({ systemId, list, thumbs }: { systemId: string; l
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
-        title="Versions"
+        title={scopedTitle("Versions", scope)}
         width="w-[min(46rem,calc(100vw-2rem))]"
         actions={
           edit && !reverted ? (

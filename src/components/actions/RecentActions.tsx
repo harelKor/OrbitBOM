@@ -183,6 +183,7 @@ export function RecentActions({
                     </span>
                     <span className="block truncate text-xs text-subtle">
                       <span className="font-mono tabular-nums">{a.partCount}</span> {a.partCount === 1 ? "part" : "parts"}
+                      {a.robot && <span className="font-semibold text-fg-2"> · {a.robot}</span>}
                     </span>
                   </span>
                   <TimePill at={a.at} now={now} />
@@ -259,11 +260,11 @@ export function RecentActions({
                     <div className="truncate font-semibold">
                       {a.kind === "system" ? (
                         <>
-                          <span className="text-sky-600">System update {a.label}</span> <span className="font-normal text-subtle">in</span> {a.pageName}
+                          <span className="text-sky-600">System update {a.label}</span> <span className="font-normal text-subtle">in</span> {placeOf(a)}
                         </>
                       ) : (
                         <>
-                          {a.memberName ?? "Someone"} <span className="font-normal text-subtle">in</span> {a.pageName}
+                          {a.memberName ?? "Someone"} <span className="font-normal text-subtle">in</span> {placeOf(a)}
                         </>
                       )}
                     </div>
@@ -286,6 +287,9 @@ export function RecentActions({
 
 const SYSTEM_BOX = "border-sky-400/60 bg-sky-500/5 hover:border-sky-400";
 
+// Where an action was: "Robot B · Intake" on Robot A / Robot B (Harel, 2026-12-16), else the page.
+const placeOf = (a: RecentAction) => (a.robot ? `${a.robot} · ${a.pageName}` : a.pageName);
+
 // Revert on an action (Edit mode): a page visit's part edits go back (fields changed again since
 // are left alone and listed), or a System Update's system goes back to the version before it.
 function RevertButton({ a, className }: { a: RecentAction; className: string }) {
@@ -303,8 +307,8 @@ function RevertButton({ a, className }: { a: RecentAction; className: string }) 
   const revert = async () => {
     const what =
       a.kind === "system"
-        ? `System update ${a.label} in ${a.pageName}: the system goes back to the version before it`
-        : `${a.memberName ?? "This"} change in ${a.pageName}: ${a.fields.join(", ")} on ${a.partCount} ${a.partCount === 1 ? "part" : "parts"}`;
+        ? `System update ${a.label} in ${placeOf(a)}: the system goes back to the version before it`
+        : `${a.memberName ?? "This"} change in ${placeOf(a)}: ${a.fields.join(", ")} on ${a.partCount} ${a.partCount === 1 ? "part" : "parts"}`;
     if (!(await askConfirm({ title: "Revert this change?", body: `${what}.`, confirm: "Revert", danger: true }))) return;
     start(async () => {
       const r = await safeAction(() => revertAction(a.kind ?? "edit", a.visitId));

@@ -7,11 +7,14 @@ import { buildModel, buildModelAndPictures } from "@/components/viewer/buildMode
 import { CadCommitWindow } from "@/components/versions/CadCommitWindow";
 import type { ModelKind } from "@/db/schema";
 import type { CadChange } from "@/lib/versions/cadDiff";
+import { scopedMessage, scopedTitle } from "@/lib/robotScope";
 
 // Update CAD and Update Basepart in the Onshape panel (Harel, 2026-11-13): check Onshape (the tile
 // shows Loading…), open the Commit window with what changed, commit, then rebuild that 3D model
-// from here (and, for the Final, the pictures). `busy` and `status` drive the tile.
-export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string) {
+// from here (and, for the Final, the pictures). `busy` and `status` drive the tile. `scope`
+// ("Robot B · Intake", Robot A / Robot B only) goes on the Commit window's title and the notes
+// (Harel, 2026-12-16).
+export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string, scope: string | null = null) {
   const router = useRouter();
   const [checking, startCheck] = useTransition();
   const [committing, startCommit] = useTransition();
@@ -31,9 +34,9 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
         setProgress("Updating the 3D view…");
         const b = await buildModel(r.rebuildOnly, setProgress, kind).catch((err) => ({ ok: false as const, calls: 0, ...asError(err) }));
         setProgress(null);
-        return setNote(b.ok ? { text: `3D view updated (${b.calls} Onshape calls).` } : { text: b.error, bad: true });
+        return setNote(b.ok ? { text: scopedMessage(`3D view updated (${b.calls} Onshape calls).`, scope) } : { text: scopedMessage(b.error, scope), bad: true });
       }
-      if (r.error || !r.draftId) return setNote({ text: r.error ?? "The check failed.", bad: true });
+      if (r.error || !r.draftId) return setNote({ text: scopedMessage(r.error ?? "The check failed.", scope), bad: true });
       setFound({ draftId: r.draftId, changes: r.changes ?? [] });
       setOpen(true);
     });
@@ -46,7 +49,7 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
       if (r.error) return setError(r.error);
       setOpen(false);
       setFound(null);
-      const done = r.message ?? `${what} updated.`;
+      const done = r.message ?? scopedMessage(`${what} updated.`, scope);
       setNote({ text: done });
       setProgress("Updating the 3D views…");
       const b = await (kind === "basepart" ? buildModel(robotId, setProgress, "basepart") : buildModelAndPictures(robotId, "systemId" in owner ? owner.systemId : undefined, setProgress)).catch((err) => ({ ok: false as const, calls: 0, ...asError(err) }));
@@ -62,6 +65,7 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
       onClose={() => setOpen(false)}
       robotId={robotId}
       what={what}
+      title={scope ? scopedTitle(`Update ${what}`, scope) : undefined}
       changes={found?.changes ?? []}
       committing={committing}
       error={error}

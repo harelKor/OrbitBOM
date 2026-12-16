@@ -8,6 +8,7 @@ import { partKey } from "@/lib/model/assembly";
 import { canApprove, canTick } from "@/lib/reviews/comments";
 import { listDesignReviews } from "@/lib/reviews/designReviews";
 import { isUuid } from "@/lib/uuid";
+import { branchRobotLabel } from "@/config/robotKinds";
 import { PanelSignIn } from "../PanelSignIn";
 import { panelPlace } from "../place";
 import { PanelComments } from "./PanelComments";
@@ -36,7 +37,7 @@ export default async function PanelCommentsPage({ searchParams }: { searchParams
     robotId = s?.robotId ?? null;
     systemName = s?.name ?? null;
   }
-  const [robot] = robotId ? await db.select({ name: robots.name }).from(robots).where(eq(robots.id, robotId)) : [];
+  const [robot] = robotId ? await db.select({ name: robots.name, kind: robots.kind }).from(robots).where(eq(robots.id, robotId)) : [];
   if (!robotId || !robot) return <p className="p-4 text-sm text-muted">That system is gone. Reopen the panel.</p>;
 
   const [mode, comments, systemRows, partRows, designReviews, allSystems, [lastVersion]] = await Promise.all([
@@ -57,6 +58,9 @@ export default async function PanelCommentsPage({ searchParams }: { searchParams
     db.select({ id: systems.id, name: systems.name }).from(systems).where(eq(systems.robotId, robotId)).orderBy(asc(systems.name)),
     db.select({ seq: schema.robotVersions.seq }).from(schema.robotVersions).where(eq(schema.robotVersions.robotId, robotId)).orderBy(desc(schema.robotVersions.seq)).limit(1),
   ]);
+  // Robot B and Robot A share these Onshape documents as branches: the page and its comment box
+  // say which robot the comment goes on (Harel, 2026-12-16).
+  const robotLabel = branchRobotLabel(robot.kind);
   const partList = partRows.flatMap((p) => (p.did && p.eid && p.pid && p.systemId ? [{ key: partKey(p.did, p.eid, p.pid), name: p.name || p.onshapeName || p.number || "Unnamed part", systemId: p.systemId }] : []));
 
   return (
@@ -64,7 +68,10 @@ export default async function PanelCommentsPage({ searchParams }: { searchParams
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-xs text-muted">{robot.name}</p>
-          <h1 className="truncate text-lg font-semibold text-fg">{systemName ?? "Whole robot"} · Comments</h1>
+          <h1 className="truncate text-lg font-semibold text-fg">
+            {robotLabel && <span className="mr-1.5 inline-block rounded-md bg-accent px-1.5 py-0.5 align-[0.1em] text-sm text-white">{robotLabel}</span>}
+            {systemName ?? "Whole robot"} · Comments
+          </h1>
         </div>
         <Link href={`/onshape/panel?${query}`} className="btn h-9 shrink-0 px-3 text-xs active:scale-[0.98]">
           ← Back
@@ -72,6 +79,8 @@ export default async function PanelCommentsPage({ searchParams }: { searchParams
       </div>
       <PanelComments
         robotId={robotId}
+        robotLabel={robotLabel}
+        systemName={systemName}
         systemId={systemId}
         systems={systemRows}
         parts={partList}

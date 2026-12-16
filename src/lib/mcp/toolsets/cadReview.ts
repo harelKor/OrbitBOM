@@ -11,6 +11,7 @@ import { allowedStatuses, isActive, needsNote } from "@/lib/reviews/status";
 import { anchorKindName } from "@/lib/reviews/anchor";
 import { finishDesignReview, listDesignReviews, openDesignReview, reviewName, setCommentReview, startDesignReview } from "@/lib/reviews/designReviews";
 import { read, uuid, write, ToolError } from "../registry";
+import { systemScope } from "@/lib/data/robotScope";
 
 const { reviewComments, systems } = schema;
 
@@ -59,10 +60,12 @@ write(
     }
     if (pin && !cleanPin(pin)) throw new ToolError("pin: three numbers in mm, within 100 m.");
     if (view && !cleanView(view)) throw new ToolError("view: not a 3D view (use one list_review_comments gave).");
+    // "Robot B · Intake" on Robot A / Robot B (Harel, 2026-12-16): they share the CAD as branches.
+    const where = (await systemScope(system_id)) ?? system.name;
     return {
       count: 1,
-      summary: `Commented on ${system.name}`,
-      preview: { system: system.name, part: part?.name ?? null, text, pin: pin ?? null, view: view ? "saved" : null },
+      summary: `Commented on ${where}`,
+      preview: { system: where, part: part?.name ?? null, text, pin: pin ?? null, view: view ? "saved" : null },
       apply: () => asTool(async () => ({ id: (await addComment(member, { systemId: system_id, body: text, partKey: part?.key, partName: part?.name, pin, view })).id })),
     };
   },

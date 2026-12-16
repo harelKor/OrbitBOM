@@ -14,6 +14,7 @@ import { cotsLinkDenied } from "@/lib/parts/cotsLink";
 import { fabSetupDenied } from "@/lib/parts/fabSetup";
 import { statusChangeDeniedFor } from "@/lib/mode";
 import { computeStatus } from "@/lib/status";
+import { onRobots, partRobotLabels, robotLabelOf, systemScope } from "@/lib/data/robotScope";
 import { uuid, read, write, ToolError, nameOf, machineId, normaliseChanges, summarise, readable } from "../registry";
 
 const { parts, systems, partGroups, groupMembers, inventoryItems, inventoryMoves } = schema;
@@ -134,10 +135,12 @@ write(
     const diffs = rows
       .map((p) => ({ id: p.id, part: nameOf(p), reason: byId.get(p.id)!.reason, changes: planPartUpdate(p, byId.get(p.id)!.changes, "mcp").history }))
       .filter((d) => d.changes.length);
+    // Robot B and Robot A share the CAD as branches: say which robot's parts change (Harel, 2026-12-16).
+    const robotOf = await partRobotLabels(diffs.map((d) => d.id));
     return {
       count: diffs.length,
-      summary: `Set up ${diffs.length} ${diffs.length === 1 ? "part" : "parts"}: ${[...new Set(diffs.map((d) => d.reason))].slice(0, 3).join(" / ")}`,
-      preview: diffs.map((d) => ({ id: d.id, part: d.part, changes: d.changes.map(readable), reason: d.reason })),
+      summary: `Set up ${diffs.length} ${diffs.length === 1 ? "part" : "parts"}${onRobots(robotOf.values())}: ${[...new Set(diffs.map((d) => d.reason))].slice(0, 3).join(" / ")}`,
+      preview: diffs.map((d) => ({ id: d.id, ...(robotOf.has(d.id) ? { robot: robotOf.get(d.id) } : {}), part: d.part, changes: d.changes.map(readable), reason: d.reason })),
       apply: async () => {
         const { batchId, changed } = await applySuggestions(edits, { memberId: member.id, source: "ai", via: "mcp", aiName });
         // Parts given no item get auto-link's suggestion (in-house parts are linked through their material).
@@ -199,6 +202,8 @@ write(
   async (a, { member }) => {
     const [system] = await db.select({ name: systems.name }).from(systems).where(eq(systems.id, a.system_id));
     if (!system) throw new ToolError("No such system.");
+    // "Robot B · Intake" on Robot A / Robot B (Harel, 2026-12-16).
+    const where = (await systemScope(a.system_id)) ?? system.name;
     const values = {
       systemId: a.system_id,
       isManual: true,
@@ -212,7 +217,8 @@ write(
     };
     return {
       count: 1,
-      preview: { system: system.name, ...values },
+      summary: `Added ${a.name} to ${where}`,
+      preview: { ...values, system: where },
       apply: async () => {
         const [p] = await db.insert(parts).values(values).returning({ id: parts.id });
         return { part_id: p.id };
@@ -242,9 +248,10 @@ write(
     } else if (!a.name || rows.length < 2) {
       throw new ToolError("A new group needs a name and two or more parts.");
     }
+    const robot = await robotLabelOf(robotId);
     return {
       count: rows.length,
-      preview: { group: group?.name ?? a.name, new_group: !group, parts: rows.map((r) => nameOf(r.part)) },
+      preview: { ...(robot ? { robot } : {}), group: group?.name ?? a.name, new_group: !group, parts: rows.map((r) => nameOf(r.part)) },
       apply: async () => {
         const id =
           group?.id ??
@@ -292,9 +299,11 @@ write(
     const denied = await statusChangeDeniedFor(effectiveMode(member), rows.map((r) => r.part.id), normal);
     if (denied) throw new ToolError(denied);
     const changing = rows.filter((r) => planPartUpdate(r.part, normal, "mcp").history.length);
+    const robotOf = await partRobotLabels(changing.map((r) => r.part.id));
     return {
       count: changing.length,
-      preview: changing.map((r) => ({ part: nameOf(r.part), from: computeStatus(r.part), to: computeStatus({ ...r.part, ...planPartUpdate(r.part, normal, "mcp").set }) })),
+      summary: `Set ${status} on ${changing.length} ${changing.length === 1 ? "part" : "parts"}${onRobots(robotOf.values())}`,
+      preview: changing.map((r) => ({ ...(robotOf.has(r.part.id) ? { robot: robotOf.get(r.part.id) } : {}), part: nameOf(r.part), from: computeStatus(r.part), to: computeStatus({ ...r.part, ...planPartUpdate(r.part, normal, "mcp").set }) })),
       apply: async () => {
         const { batchId, changed } = await applyPartChanges(
           rows.map((r) => r.part.id),
