@@ -11,6 +11,7 @@ import { isRobotKind, robotPhaseOf, type RobotKind, type RobotPhase } from "@/co
 import { listSystemSync, type SystemSync } from "@/lib/versions/sync";
 import { countInventoryReviews } from "@/lib/review/inventory";
 import { cachedQuery, cachedRows } from "./cache";
+import { releasedQuantity } from "@/lib/parts/released";
 
 const partXmin = sql<string>`"parts"."xmin"::text`;
 const shellStatusColumns = {
@@ -19,6 +20,7 @@ const shellStatusColumns = {
   systemId: schema.parts.systemId,
   classification: schema.parts.classification,
   quantity: schema.parts.quantity,
+  releasedQuantity,
   designState: schema.parts.designState,
   process1: schema.parts.process1,
   doneProcess1: schema.parts.doneProcess1,

@@ -10,6 +10,7 @@ import { flatMesh, flatSource, NeedsOnshapeError, partModelFile } from "@/lib/mo
 import { OnshapeError } from "@/lib/onshape/client";
 import { getObject, imageUrl, objectExists, storageConfigured } from "@/lib/storage/r2";
 import { pieceBase, pieceLabel, pieceRows, sortedRows } from "@/lib/inventory/stock";
+import { statusQuantity } from "@/lib/status";
 import { DEFAULT_GAP, DEFAULT_MARGIN, advisePlate, flattenMesh, type FlatGeom, type FlatPart, type Nest, type PlateAdvice, type StockPiece } from "./layout";
 
 const { parts, systems, groupMembers, partGroups, inventoryItems, inventoryGroups } = schema;
@@ -81,7 +82,7 @@ export async function batchFlatParts(
         if (!flatCache.has(cacheKey)) flatCache.set(cacheKey, flattenMesh(got.mesh.positions, got.mesh.indices, face));
         const geom = flatCache.get(cacheKey);
         if (!geom) missing.push({ partId: part.id, name: nameOf(part), reason: "Its flat pattern couldn't be read." });
-        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: Math.max(1, part.quantity), meshFile: got.file, onshapePartId: got.flatPartId, chosen: !!face, sheetMetal: true });
+        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: statusQuantity(part), meshFile: got.file, onshapePartId: got.flatPartId, chosen: !!face, sheetMetal: true });
       } catch (err) {
         if (!(err instanceof OnshapeError || err instanceof NeedsOnshapeError)) throw err;
         missing.push({ partId: part.id, name: nameOf(part), reason: `Sheet metal: ${err.message}` });
@@ -141,7 +142,7 @@ export async function batchFlatParts(
         }
         const geom = flatCache.get(cacheKey);
         if (!geom) missing.push({ partId: part.id, name: nameOf(part), reason: "Its saved 3D shape couldn't be read." });
-        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: Math.max(1, part.quantity), meshFile: file, onshapePartId: part.onshapePartId!, chosen: !!face });
+        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: statusQuantity(part), meshFile: file, onshapePartId: part.onshapePartId!, chosen: !!face });
       }
       for (const p of waiting) {
         if (!out.some((o) => o.partId === p.id) && !missing.some((m) => m.partId === p.id)) missing.push({ partId: p.id, name: nameOf(p), reason: "Its saved 3D shape is gone." });

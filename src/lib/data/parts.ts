@@ -22,6 +22,7 @@ import { fabChanged } from "@/lib/versions/release";
 import { imageUrl } from "@/lib/storage/r2";
 import { cachedRows } from "./cache";
 import { robotNotOld } from "@/lib/robotFolders";
+import { releasedQuantity } from "@/lib/parts/released";
 
 const { parts, partVersions, systems, systemVersions, robots, members, partFiles, merges, mergeMembers, partDrawings, inventoryItems, partReviews } = schema;
 
@@ -342,7 +343,7 @@ export async function listCotsParts(): Promise<{ robots: { id: string; name: str
 // How many COTS parts of active robots are in each status, for the COTS home page.
 export async function countCotsStatuses(): Promise<Map<string, number>> {
   const rows = await db
-    .select({ classification: parts.classification, designState: parts.designState, quantity: parts.quantity, process1: parts.process1, doneProcess1: parts.doneProcess1, addedProcesses: parts.addedProcesses, qaHeld: parts.qaHeld, cotsQa: parts.cotsQa })
+    .select({ classification: parts.classification, designState: parts.designState, quantity: parts.quantity, releasedQuantity, process1: parts.process1, doneProcess1: parts.doneProcess1, addedProcesses: parts.addedProcesses, qaHeld: parts.qaHeld, cotsQa: parts.cotsQa })
     .from(parts)
     .leftJoin(systems, eq(systems.id, parts.systemId))
     .leftJoin(robots, eq(robots.id, sql`coalesce(${systems.robotId}, ${parts.robotId})`))

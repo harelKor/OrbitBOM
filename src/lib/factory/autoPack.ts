@@ -4,6 +4,7 @@ import { packsByMaterial } from "@/config/machines";
 import { db, schema } from "@/db";
 import { cachedQuery } from "@/lib/data/cache";
 import { computeStatus, factoryOf } from "@/lib/status";
+import { releasedQuantity } from "@/lib/parts/released";
 
 const { parts, systems, robots, partGroups, groupMembers } = schema;
 
@@ -85,6 +86,7 @@ async function hasLooseReleased(robotId: string, factory: string): Promise<boole
         id: parts.id,
         classification: parts.classification,
         quantity: parts.quantity,
+        releasedQuantity,
         designState: parts.designState,
         process1: parts.process1,
         doneProcess1: parts.doneProcess1,

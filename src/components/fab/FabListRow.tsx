@@ -14,7 +14,7 @@ import { CheckIcon } from "@/components/ui/CheckBadge";
 import { Icon } from "@/components/ui/Icon";
 import { ListRow } from "@/components/ui/ListRow";
 import { StatusPill } from "@/components/ui/StatusPill";
-import { computeStatus, partStatusLabel } from "@/lib/status";
+import { computeStatus, partStatusLabel, statusQuantity } from "@/lib/status";
 import { InfillTag } from "@/components/bom/InfillTag";
 
 // Clicks on a row's controls (and in windows they open) don't open the part's window.
@@ -123,7 +123,7 @@ export function FabPartListRow({
                   −
                 </button>
                 <span className="min-w-10 text-center font-mono text-sm font-bold text-fg tabular-nums" title={machine ? `Made at ${machine} of the amount` : "Amount"}>
-                  {made}/{part.quantity}
+                  {made}/{statusQuantity(part)}
                 </span>
                 <button type="button" onClick={addOne} disabled={!current} className={stepBtn} aria-label="One more made">
                   +
@@ -132,7 +132,7 @@ export function FabPartListRow({
             )}
             {!counter && !post && (
               <span className="font-mono text-sm font-bold text-fg tabular-nums" title="Made of the amount">
-                {made}/{part.quantity}
+                {made}/{statusQuantity(part)}
               </span>
             )}
             {post && work && (
@@ -141,9 +141,9 @@ export function FabPartListRow({
                   −
                 </button>
                 <span className="min-w-10 text-center font-mono text-sm font-bold text-fg tabular-nums" title="Post-processed of the amount">
-                  {post.done}/{part.quantity}
+                  {post.done}/{statusQuantity(part)}
                 </span>
-                <button type="button" onClick={() => post.onChange(post.done + 1)} disabled={post.done >= part.quantity} className={stepBtn} aria-label="One more post-processed">
+                <button type="button" onClick={() => post.onChange(post.done + 1)} disabled={post.done >= statusQuantity(part)} className={stepBtn} aria-label="One more post-processed">
                   +
                 </button>
               </>

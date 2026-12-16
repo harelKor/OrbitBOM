@@ -5,7 +5,7 @@
 import { COTS_PROCESS, areaOfMachine, getMachine, type FabArea } from "@/config/machines";
 import type { StatusName } from "@/config/statuses";
 import type { PartChanges } from "@/lib/parts/changes";
-import { areaOf, computeStatus, factoryOf, isCotsProcess, isDone, isMidQa, printerOf, processesOf, qaGate, releasedAfterQa, stageOf, statusMachine, type StatusInput } from "@/lib/status";
+import { areaOf, computeStatus, factoryOf, isCotsProcess, isDone, isMidQa, printerOf, processesOf, qaGate, releasedAfterQa, stageOf, statusMachine, type StatusInput, statusQuantity } from "@/lib/status";
 
 // Released P2+ stays with In process, as Ready for Process 2 did: its batch is still being worked.
 export const IN_PROCESS_STATUSES: StatusName[] = ["Gcoded", "In Process 1", "Released P2+", "In Process 2+", "Post Processing"];
@@ -89,7 +89,8 @@ export function fabCounts(part: StatusInput) {
     .map((p, i) => ({ n: i + 1, machine: p.machine, done: p.done }))
     .filter((p): p is FabSlot => !!p.machine && p.machine !== COTS_PROCESS);
   const finished = isFabFinished(part);
-  const full = Math.max(part.quantity, 1);
+  // Counted to the quantity it was released at while it has a fab lock (Harel, 2026-12-16).
+  const full = statusQuantity(part);
   const progress = processesOf(part).reduce((n, p) => n + p.done, 0);
   const allMade = finished && progress === 0;
   // A status picked at a later process (Released P3): the processes before it are made.
@@ -99,7 +100,7 @@ export function fabCounts(part: StatusInput) {
   const gate = qaGate(part);
   const current = gate ? undefined : slots.find((s) => done(s) < full);
   const counted = slots.slice(0, current ? slots.indexOf(current) + 1 : slots.length).reverse().find((s) => done(s) > 0);
-  const made = current ? done(current) : part.quantity;
+  const made = current ? done(current) : full;
   let takeBack: PartChanges;
   const left = slots.reduce((n, s) => n + done(s), 0) - 1;
   if (!counted || left <= 0) takeBack = { status: finished ? IN_PROCESS_STATUS : READY_STATUS };

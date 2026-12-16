@@ -19,7 +19,7 @@ import { Segmented } from "@/components/ui/Segmented";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
 import { FINISHED_STATUS, fabStage, machinesOf, stockOf } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
-import { statusMachine } from "@/lib/status";
+import { statusMachine, statusQuantity } from "@/lib/status";
 import { FabPartListRow } from "./FabListRow";
 import { useArrivalHalo } from "@/components/shell/Arrivals";
 import { arrivalPage } from "@/lib/seen";
@@ -102,14 +102,14 @@ export function FabView({
   // The check moves the part to Ready for QA with all of it post-processed; undo puts it back.
   const checkPost = (p: CardPart) => {
     const undo = postChecked.has(p.id);
-    const need = Math.max(p.quantity, 1);
+    const need = statusQuantity(p);
     markPost(p.id, !undo);
     // Steps from the saved count (clamped to the amount there), never this page's copy of it.
     save([p.id], undo ? { status: POST_PROCESSING, add: { postDone: -1 } } : { status: FINISHED_STATUS, add: { postDone: Math.min(need, 1000) } });
   };
   // − / + count the pieces post-processed; the part leaves Post Processing only once all are done.
   const countPost = (p: CardPart, n: number) => {
-    const need = Math.max(p.quantity, 1);
+    const need = statusQuantity(p);
     const done = Math.min(Math.max(n, 0), need);
     const wasChecked = postChecked.has(p.id);
     // Sent as a step from the saved count, so two phones counting the same part both count.

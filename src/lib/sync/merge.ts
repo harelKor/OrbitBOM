@@ -9,7 +9,7 @@
 
 import { partKey, type BomRow } from "@/lib/onshape/bom";
 import { ONSHAPE_FIELDS, type PartChanges } from "@/lib/parts/changes";
-import { hasProgress, isDone, type AddedProcess, type StatusInput } from "@/lib/status";
+import { hasProgress, isDone, releasedQuantityOf, type AddedProcess, type StatusInput } from "@/lib/status";
 
 export type ExistingPart = {
   id: string;
@@ -136,17 +136,21 @@ export function planMerge(existing: ExistingPart[], bom: BomRow[], sigOf: (row: 
 // the old quantity as made on each of its machines (so the status derives to the first process
 // with 2/4 done), or Secondary Production when it has no machine, and a note on the card saying
 // how many more to make. A part finished through its counters needs no counter change: with the
-// new quantity they already read as unfinished. Null when nothing needs protecting.
+// new quantity they already read as unfinished. A part released to fab is counted against the
+// quantity it was released at until it is released again, so it stays finished and only gets the
+// note (Harel, 2026-12-16). Null when nothing needs protecting.
 export function moreToMake(
   part: StatusInput & { note: string | null },
   changes: PartChanges,
 ): PartChanges | null {
   const newQty = changes.quantity;
-  if (part.classification !== "inhouse" || newQty === undefined || newQty <= part.quantity || !isDone(part)) return null;
-  const extra = newQty - part.quantity;
-  const line = `CAD quantity ${part.quantity} → ${newQty}: ${extra} more to make (${part.quantity} already made).`;
+  const lock = releasedQuantityOf(part);
+  const made = lock ?? part.quantity;
+  if (part.classification !== "inhouse" || newQty === undefined || newQty <= part.quantity || newQty <= made || !isDone(part)) return null;
+  const extra = newQty - made;
+  const line = `CAD quantity ${part.quantity} → ${newQty}: ${extra} more to make (${made} already made${lock !== null ? "; release it again to count them" : ""}).`;
   const out: PartChanges = { note: part.note ? `${part.note}\n${line}` : line };
-  if (hasProgress(part)) return out;
+  if (hasProgress(part) || lock !== null) return out;
   const process1 = changes.process1 !== undefined ? changes.process1 : part.process1;
   const added = part.addedProcesses.length ? part.addedProcesses.length : changes.process2 ? 1 : 0;
   if (!process1 && !added) return { ...out, status: "Secondary Production" };

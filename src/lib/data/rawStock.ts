@@ -7,6 +7,7 @@ import { builtStudios } from "@/lib/model/build";
 import { partModelFile } from "@/lib/model/part";
 import { imageUrl, objectExists, storageConfigured } from "@/lib/storage/r2";
 import { listCategories } from "./categories";
+import { releasedQuantity } from "@/lib/parts/released";
 
 const { parts, systems, robots, inventoryItems } = schema;
 
@@ -25,6 +26,7 @@ export async function robotRawStock(robotId: string): Promise<RawGroup[]> {
         geometry: parts.geometry,
         classification: parts.classification,
         quantity: parts.quantity,
+        releasedQuantity,
         designState: parts.designState,
         process1: parts.process1,
         doneProcess1: parts.doneProcess1,

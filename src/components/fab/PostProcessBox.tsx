@@ -14,6 +14,7 @@ import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { POST_PROCESSING, fabState } from "./fabModel";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
+import { statusQuantity } from "@/lib/status";
 
 // The robot dashboard's Post Process box. A click opens every part in Post Processing in a window,
 // with To Fab's − / + and check, and a To Fab button (Harel, 2026-11-07). `glow`: Build Team,
@@ -52,13 +53,13 @@ export function PostProcessBox({ robotId, parts, inventory, isAdmin, glow = fals
   // of it post-processed (again: back); − / + count pieces and move it once all are done.
   const checkPost = (p: CardPart) => {
     const undo = kept.has(p.id);
-    const need = Math.max(p.quantity, 1);
+    const need = statusQuantity(p);
     keep(p, !undo);
     // Steps from the saved count (clamped to the amount there), never this page's copy of it.
     save(p.id, undo ? { status: POST_PROCESSING, add: { postDone: -1 } } : { status: FINISHED_STATUS, add: { postDone: Math.min(need, 1000) } });
   };
   const countPost = (p: CardPart, n: number) => {
-    const need = Math.max(p.quantity, 1);
+    const need = statusQuantity(p);
     const done = Math.min(Math.max(n, 0), need);
     const wasChecked = kept.has(p.id);
     // Sent as a step from the saved count, so two phones counting the same part both count.

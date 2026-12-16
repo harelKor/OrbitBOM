@@ -9,6 +9,7 @@ import { cotsLinkDenied } from "@/lib/parts/cotsLink";
 import { inRobotDenied } from "@/lib/assembly/inRobot";
 import { fabSetupDenied } from "@/lib/parts/fabSetup";
 import { isUuid } from "@/lib/uuid";
+import { releasedQuantity } from "@/lib/parts/released";
 
 // The signed-in member's effective mode: an admin's Edit | CAD | Build pick (Edit without one),
 // else their team, else "none". Server actions check it too, so a preview is the real thing.
@@ -76,6 +77,7 @@ export async function statusChangeDeniedFor(mode: Mode | (() => Promise<Mode>), 
           designState: schema.parts.designState,
           material: schema.parts.material,
           quantity: schema.parts.quantity,
+          releasedQuantity,
           process1: schema.parts.process1,
           doneProcess1: schema.parts.doneProcess1,
           addedProcesses: schema.parts.addedProcesses,

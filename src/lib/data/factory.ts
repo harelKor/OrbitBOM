@@ -4,6 +4,7 @@ import { FACTORY_FAB_MACHINES, PRINTERS, type FabArea } from "@/config/machines"
 import { db, schema } from "@/db";
 import { AREA_READY, areaQueue } from "@/lib/fab";
 import { areaOf, computeStatus } from "@/lib/status";
+import { releasedQuantity } from "@/lib/parts/released";
 
 const { parts, systems, partGroups, groupMembers } = schema;
 
@@ -20,6 +21,7 @@ export async function countArea(robotId: string, area: FabArea): Promise<Factory
         id: parts.id,
         classification: parts.classification,
         quantity: parts.quantity,
+        releasedQuantity,
         designState: parts.designState,
         process1: parts.process1,
         doneProcess1: parts.doneProcess1,

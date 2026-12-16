@@ -56,7 +56,23 @@ export type StatusInput = {
   inRobot?: number | null;
   // A spare copy's original part: spares don't count toward the robot's completion.
   spareOf?: string | null;
+  // The quantity it was released to fab at, in whichever shape the caller has it: the column
+  // (`releasedQuantity` in lib/parts/released.ts), the part row's snapshot or a card's fab lock.
+  releasedQuantity?: number | null;
+  releasedSnapshot?: { quantity: number } | null;
+  fabLock?: { quantity: number } | null;
 };
+
+// How many copies a made part's counters must reach. While it has a fab lock (it was released),
+// the quantity it was released at, the same as its To Fab card; it moves to the live CAD quantity
+// only when the part is released again (or its fab version is updated). So CAD raising the
+// quantity after release doesn't send a finished part back to In Process, and lowering it doesn't
+// finish one early (Harel, 2026-12-16). COTS parts have no lock.
+type Lockable = Pick<StatusInput, "classification" | "quantity" | "releasedQuantity" | "releasedSnapshot" | "fabLock">;
+export function releasedQuantityOf(part: Lockable): number | null {
+  return part.classification === "cots" ? null : (part.releasedQuantity ?? part.releasedSnapshot?.quantity ?? part.fabLock?.quantity ?? null);
+}
+export const statusQuantity = (part: Lockable): number => Math.max(releasedQuantityOf(part) ?? part.quantity, 1);
 
 // One process of a part, Process 1 first.
 export type Proc = { machine: string | null; done: number; qa: boolean; qaDone: boolean };
@@ -92,7 +108,7 @@ const ORDERING: string[] = ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK);
 
 export function stageOf(part: StatusInput): Stage {
   const procs = processesOf(part);
-  const needed = Math.max(part.quantity, 1);
+  const needed = statusQuantity(part);
   const last = procs.length - 1;
   if (!hasProgress(part)) {
     // A bought Process 1 still on the COTS page shows its order status.
@@ -147,7 +163,7 @@ export function statusAtProcess(part: StatusInput, status: string): string {
 export function qaGate(part: StatusInput): number | null {
   if (part.classification === "cots" || !hasProgress(part)) return null;
   const procs = processesOf(part);
-  const needed = Math.max(part.quantity, 1);
+  const needed = statusQuantity(part);
   const c = procs.findIndex((p) => p.machine && p.done < needed);
   if (c < 1) return null;
   const p = procs[c];
@@ -217,6 +233,8 @@ export function computeStatus(part: StatusInput): PartStatus {
 // In Robot (Harel, 2026-12-13): every copy of a done part is counted into the robot. A state shown
 // on top of In Stock, which it still is everywhere else (lib/assembly/inRobot.ts).
 export const IN_ROBOT = "In Robot";
+// Copies in the robot are measured against the live CAD quantity: the robot needs all of them,
+// however many were released to fab.
 export function isInRobot(part: StatusInput): boolean {
   return (part.inRobot ?? 0) >= Math.max(part.quantity, 1) && isDone(part);
 }
@@ -282,7 +300,7 @@ export function isDone(part: StatusInput): boolean {
 export function applyStatus(status: string, part?: StatusInput) {
   if (!isPickableStatus(status) && !isCotsStatusName(status)) throw new Error(`Unknown status: ${status}`);
   const added = part?.addedProcesses ?? [];
-  const needed = Math.max(part?.quantity ?? 1, 1);
+  const needed = part ? statusQuantity(part) : 1;
   const later = processStatusOf(status);
   const made = !!part && part.classification !== "cots";
   const area = made && !!areaOf(part);

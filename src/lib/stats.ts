@@ -4,7 +4,7 @@
 import { DONE_STATUSES, STATUSES } from "@/config/statuses";
 import { COTS_PROCESS, getMachine } from "@/config/machines";
 import { COTS_STATUSES } from "@/config/cots";
-import { IN_ROBOT, computeStatus, isDone, isInRobot, isMidQa, processesOf, type PartStatus, type StatusInput } from "@/lib/status";
+import { IN_ROBOT, computeStatus, isDone, isInRobot, isMidQa, processesOf, statusQuantity, type PartStatus, type StatusInput } from "@/lib/status";
 import { IN_ROBOT_COLOR } from "@/lib/assembly/inRobot";
 
 // Every status a part can show: the made-part statuses, then the COTS-only ones.
@@ -51,7 +51,7 @@ export function processBreakdown(parts: StatusInput[]): ProcessCount[] {
       if (!id || id === COTS_PROCESS) continue;
       const c = counts.get(id) ?? { total: 0, done: 0 };
       c.total += 1;
-      if (finished || done >= Math.max(part.quantity, 1)) c.done += 1;
+      if (finished || done >= statusQuantity(part)) c.done += 1;
       counts.set(id, c);
     }
   }

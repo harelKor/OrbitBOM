@@ -7,7 +7,7 @@ import type { Member } from "@/lib/auth";
 import { partChangesSchema, type PartChanges } from "@/lib/parts/changes";
 import { logAiAction } from "@/lib/review/review";
 import { DENIED } from "@/lib/mode";
-import { isDone, partStatusLabel } from "@/lib/status";
+import { isDone, partStatusLabel, releasedQuantityOf } from "@/lib/status";
 import { partInfill } from "@/config/printMaterials";
 import { checkConfirmToken, confirmToken } from "./confirm";
 
@@ -141,6 +141,9 @@ export function summarise(p: typeof parts.$inferSelect & { systemName?: string }
     system: p.systemName,
     type: p.classification,
     quantity: p.quantity,
+    // The quantity it was released to fab at: its status counts to this until it is released
+    // again (Harel, 2026-12-16). Null when it was never released.
+    released_quantity: releasedQuantityOf(p),
     material: p.material,
     onshape_material: p.geometry?.onshapeMaterial ?? null,
     // "High" / "Low": the infill to print it at, from the team's Onshape print materials ("PLA

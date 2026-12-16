@@ -3,6 +3,7 @@ import { and, eq, gt, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { arrivalPage } from "@/lib/seen";
 import { cached } from "./cache";
+import { releasedQuantity } from "@/lib/parts/released";
 
 const { parts, systems, pageSeen } = schema;
 
@@ -58,6 +59,7 @@ function loadArrivals(since: Date) {
       robotId: systems.robotId,
       classification: parts.classification,
       quantity: parts.quantity,
+      releasedQuantity,
       designState: parts.designState,
       process1: parts.process1,
       doneProcess1: parts.doneProcess1,

@@ -5,6 +5,7 @@ import { statusBreakdown, type Breakdown } from "@/lib/stats";
 import { isUuid } from "@/lib/uuid";
 import { cachedQuery } from "./cache";
 import { robotNotOld } from "@/lib/robotFolders";
+import { releasedQuantity } from "@/lib/parts/released";
 
 const { robots, systems, parts } = schema;
 
@@ -13,6 +14,7 @@ const statusColumns = {
   systemId: parts.systemId,
   classification: parts.classification,
   quantity: parts.quantity,
+  releasedQuantity,
   designState: parts.designState,
   process1: parts.process1,
   doneProcess1: parts.doneProcess1,

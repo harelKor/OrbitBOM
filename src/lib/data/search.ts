@@ -10,6 +10,7 @@ import { cachedQuery } from "./cache";
 import { listCategories } from "./categories";
 import { itemThumbs } from "./inventory";
 import { robotNotOld } from "@/lib/robotFolders";
+import { releasedQuantity } from "@/lib/parts/released";
 
 const { parts, systems, robots, inventoryItems } = schema;
 
@@ -50,6 +51,7 @@ export async function globalSearch(q: string): Promise<SearchResults> {
             thumbnailRev: parts.thumbnailRev,
             classification: parts.classification,
             quantity: parts.quantity,
+            releasedQuantity,
             designState: parts.designState,
             process1: parts.process1,
             doneProcess1: parts.doneProcess1,

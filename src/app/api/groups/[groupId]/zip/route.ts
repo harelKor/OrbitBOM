@@ -12,6 +12,7 @@ import { PartFileError, partFileBytes } from "@/lib/onshape/partFile";
 import { isUuid } from "@/lib/uuid";
 import { zip } from "@/lib/zip";
 import { contentDisposition } from "@/lib/http/disposition";
+import { statusQuantity } from "@/lib/status";
 
 export const maxDuration = 60;
 
@@ -63,7 +64,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
       }
       try {
         const file = await partFileBytes(row, formatOf(row), true, member, deadline);
-        const qty = row.part.quantity;
+        // The amount it was released at, like its file and its To Fab card (Harel, 2026-12-16).
+        const qty = statusQuantity(row.part);
         files.push([qty > 1 ? file.filename.replace(new RegExp(`\\.${file.ext}$`), `_qty${qty}.${file.ext}`) : file.filename, file.bytes]);
       } catch (err) {
         if (err instanceof PartFileError && err.status === 403) throw err;

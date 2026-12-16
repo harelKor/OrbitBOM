@@ -115,6 +115,13 @@ describe("moreToMake", () => {
     expect(extra).toEqual({ note: expect.stringContaining("2 → 4") });
   });
 
+  it("keeps a released part finished and only notes the extra (Harel, 2026-12-16)", () => {
+    const released = { ...made, releasedSnapshot: { quantity: 2 } };
+    expect(moreToMake(released, { quantity: 4 })).toEqual({ note: expect.stringContaining("2 more to make (2 already made; release it again") });
+    // CAD went 2 → 1 → 2 after the release: nothing more to make than was released.
+    expect(moreToMake({ ...released, quantity: 1 }, { quantity: 2 })).toBeNull();
+  });
+
   it("leaves unfinished parts, COTS and lower quantities alone", () => {
     expect(moreToMake({ ...made, designState: "Released" }, { quantity: 4 })).toBeNull();
     expect(moreToMake({ ...made, classification: "cots" }, { quantity: 4 })).toBeNull();

@@ -10,7 +10,7 @@ import { COTS_PROCESS, MACHINES } from "@/config/machines";
 import { PRIORITIES } from "@/config/priorities";
 import { COTS_IN_STOCK, ORDER_STATUSES, isCotsStatusName } from "@/config/cots";
 import { DONE_STATUSES, isPickableStatus, processStatusOf } from "@/config/statuses";
-import { applyStatus, computeStatus, hasProgress, isCotsProcess, isDone, isMidQa, isUnreleased, orderStatus, processesOf, stageOf, statusAtProcess, type AddedProcess } from "@/lib/status";
+import { applyStatus, computeStatus, hasProgress, isCotsProcess, isDone, isMidQa, isUnreleased, orderStatus, processesOf, stageOf, statusAtProcess, statusQuantity, type AddedProcess, type StatusInput } from "@/lib/status";
 
 const machineIds = MACHINES.map((m) => m.id) as [string, ...string[]];
 const ORDERING: string[] = ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK);
@@ -174,18 +174,22 @@ export type PartRow = {
   overriddenFields: string[];
 };
 
+// A saved part as a plan reads it: with its fab lock's quantity when it has one, which its counts
+// are measured against (statusQuantity in lib/status.ts). Never part of a plan's `set`.
+type Saved = PartRow & Pick<StatusInput, "releasedQuantity" | "releasedSnapshot" | "fabLock">;
+
 export type HistoryEntry = { field: string; oldValue: unknown; newValue: unknown };
 export type Plan = { set: Partial<PartRow>; history: HistoryEntry[] };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // Turns `add` / `addAt` into counts from the part as it is saved now, between 0 and the quantity
-// (a stock count has no top). Counts the same change also sets keep their value.
-export function resolveCounterAdds(part: PartRow, changes: PartChanges): PartChanges {
+// it is counted against (its released one while it has a fab lock; a stock count has no top). Counts the same change also sets keep their value.
+export function resolveCounterAdds(part: Saved, changes: PartChanges): PartChanges {
   const { add, addAt, ...rest } = changes;
   if (!add && !addAt) return changes;
   const out: PartChanges = { ...rest };
-  const full = Math.max(part.quantity, 1);
+  const full = statusQuantity(part);
   for (const [field, d] of Object.entries(add ?? {}) as [keyof NonNullable<PartChanges["add"]>, number][]) {
     if (out[field] !== undefined || !d) continue;
     const next = Math.max(part[field] + d, 0);
@@ -201,14 +205,14 @@ export function resolveCounterAdds(part: PartRow, changes: PartChanges): PartCha
 
 // A part whose status was picked at a later process (Released P3, or the old Ready for Process 2
 // with its counts at 0): counting there starts from that process, not over at Process 1.
-function withPickedCounts(part: PartRow): PartRow {
+function withPickedCounts(part: Saved): Saved {
   if (part.classification === "cots" || hasProgress(part) || !part.designState || stageOf(part).index === 0) return part;
   const counts = applyStatus(processStatusOf(part.designState) ? part.designState : "Released P2", part);
   return { ...part, ...counts };
 }
 
 export function planPartUpdate(
-  saved: PartRow,
+  saved: Saved,
   input: PartChanges,
   via: "ui" | "sync" | "mcp",
 ): Plan {
@@ -223,9 +227,9 @@ export function planPartUpdate(
   delete rest.ifUnreleased;
   const next: Partial<PartRow> = { ...rest };
   if (base !== saved) Object.assign(next, { doneProcess1: base.doneProcess1, addedProcesses: base.addedProcesses, designState: base.designState });
-  const part = { ...base, ...next } as PartRow;
-  const needed = Math.max(part.quantity, 1);
-  const after = () => ({ ...part, ...next }) as PartRow;
+  const part = { ...base, ...next } as Saved;
+  const needed = statusQuantity(part);
+  const after = () => ({ ...part, ...next }) as Saved;
 
   // The list of added processes: an entry keeps its count and QA while its machine stays.
   if (addedProcesses) {

@@ -8,7 +8,7 @@ import { getMachine, machineName } from "@/config/machines";
 import { countAt, fabCounts, fabStage } from "@/lib/fab";
 import { deleteManualPart, unmergeParts } from "@/app/(app)/parts-actions";
 import { useCan, usePermissions } from "@/components/shell/ModeContext";
-import { computeStatus, displayStatus, partStatusLabel } from "@/lib/status";
+import { computeStatus, displayStatus, partStatusLabel, statusQuantity } from "@/lib/status";
 import { AssemblyChips, SparePill } from "./AssemblyTags";
 
 // A spare copy's card wears an amber ring, besides its Spare tag (Harel, 2026-12-13).
@@ -212,12 +212,12 @@ function MadePartCard({
               −
             </button>
             <span className="rounded-full bg-[#111318]/85 px-2.5 py-1 font-mono text-xs font-bold text-white tabular-nums" title="Post-processed of the amount">
-              {post.done}/{part.quantity}
+              {post.done}/{statusQuantity(part)}
             </span>
             <button
               type="button"
               onClick={() => post.onChange(post.done + 1)}
-              disabled={post.done >= part.quantity}
+              disabled={post.done >= statusQuantity(part)}
               className="overlay-btn text-lg font-bold disabled:opacity-30"
               aria-label="One more post-processed"
             >
@@ -352,7 +352,7 @@ function FabFooter({ part, save, current, gate, made, editStatus }: { part: Card
         {editStatus ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={displayStatus(part)} label={partStatusLabel(part)} />}
         {gate && <QaGateChip n={gate} />}
         <span className="ml-auto font-mono text-xs font-semibold text-fg tabular-nums" title={machine ? `Made at ${machine} of the amount` : "Amount"}>
-          {made}/{part.quantity}
+          {made}/{statusQuantity(part)}
         </span>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -472,7 +472,7 @@ export function DoneCounter({ part, save, slot, count = save }: { part: CardPart
         −
       </button>}
       <span className={`font-semibold text-fg ${work ? "px-0.5" : "px-2 py-0.5"}`} title={`Done at ${slot.machine ? machineName(slot.machine) : "this process"}`}>
-        {done}/{part.quantity}
+        {done}/{statusQuantity(part)}
       </span>
       {work && <button type="button" onClick={() => step(1)} className={COUNT_BTN} aria-label="One more done">
         +
