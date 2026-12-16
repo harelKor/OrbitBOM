@@ -38,6 +38,7 @@ export default async function CadPage({ params, searchParams }: { params: Promis
     <CadReview
       robotId={robotId}
       robotName={robot.name}
+      robotKind={robot.kind}
       review={review}
       parts={parts}
       thumbs={thumbs}

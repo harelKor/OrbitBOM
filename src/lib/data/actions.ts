@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
 import { versionLabel } from "@/lib/versions/label";
+import { robotLabelOf } from "./robotScope";
 
 const { parts, partHistory, systems, members, dismissedActions, systemVersions } = schema;
 
@@ -13,6 +14,9 @@ export type RecentAction = {
   label?: string; // a System Update's version, "V70"
   page: string;
   pageName: string;
+  // "Robot B" on Robot A / Robot B, shown before the page or system (Harel, 2026-12-16): they
+  // share the CAD as Onshape branches, so an action says which robot it was on.
+  robot?: string | null;
   memberName: string | null;
   at: Date; // the visit's last change
   fields: string[];
@@ -74,7 +78,10 @@ export type ActionScope = {
 // Update (plan/system-versioning.md §8), newest first.
 export async function listRecentActions(scope: ActionScope, limit = 9): Promise<RecentAction[]> {
   const [edits, updates] = await Promise.all([editActions(scope, limit), scope.fabOnly ? [] : systemUpdates(scope, limit)]);
-  return [...edits, ...updates].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, limit);
+  const list = [...edits, ...updates].sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, limit);
+  if (!list.length) return list;
+  const robot = await robotLabelOf(scope.robotId);
+  return robot ? list.map((a) => ({ ...a, robot })) : list;
 }
 
 async function editActions(scope: ActionScope, limit: number): Promise<RecentAction[]> {

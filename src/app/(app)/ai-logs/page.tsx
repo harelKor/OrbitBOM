@@ -1,4 +1,5 @@
 import { machineName } from "@/config/machines";
+import { branchRobotLabel } from "@/config/robotKinds";
 import { requireMember } from "@/lib/auth";
 import { listAiLogs, type AiLog, type AiLogChange, type AiLogItemChange } from "@/lib/review/review";
 import { RevertLogButton } from "./RevertLogButton";
@@ -39,7 +40,9 @@ function value(field: string, v: unknown): string {
 function byPart(changes: AiLogChange[]) {
   const parts = new Map<string, { part: string; where: string; fields: AiLogChange[] }>();
   for (const c of changes) {
-    const p = parts.get(c.partId) ?? { part: c.part, where: `${c.robot} › ${c.system}`, fields: [] };
+    // Robot A / Robot B lead with which one it is (Harel, 2026-12-16): they share the CAD as branches.
+    const robot = branchRobotLabel(c.robotKind);
+    const p = parts.get(c.partId) ?? { part: c.part, where: `${robot ? `${robot} · ` : ""}${c.robot} › ${c.system}`, fields: [] };
     p.fields.push(c);
     parts.set(c.partId, p);
   }
@@ -89,6 +92,8 @@ function LogRow({ log }: { log: AiLog }) {
   const items = byItem(log.itemChanges);
   const more = log.changeCount - log.changes.length + log.itemChangeCount - log.itemChanges.length;
   const itemCount = new Set(log.itemChanges.map((c) => c.itemId)).size;
+  // The Robot A / Robot B a run changed, as tags on its row (Harel, 2026-12-16).
+  const robots = [...new Set(log.changes.flatMap((c) => branchRobotLabel(c.robotKind) ?? []))].sort();
   return (
     <li className="panel">
       <details className="group">
@@ -97,6 +102,11 @@ function LogRow({ log }: { log: AiLog }) {
             {log.source === "ai" ? (log.aiName ?? "AI") : "RULE"}
           </span>
           <span className="font-semibold text-fg">{tool(log.tool)}</span>
+          {robots.map((r) => (
+            <span key={r} className="rounded-full bg-accent/10 px-2 py-0.5 text-[0.6875rem] font-semibold text-accent">
+              {r}
+            </span>
+          ))}
           <span dir="auto" className="min-w-0 flex-1 truncate text-sm text-muted" title={log.summary}>
             {log.summary}
           </span>

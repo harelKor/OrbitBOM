@@ -410,7 +410,8 @@ export async function logAiAction(entry: {
   });
 }
 
-export type AiLogChange = { partId: string; part: string; system: string; robot: string; field: string; from: unknown; to: unknown };
+// `robotKind`: Robot A / Robot B name themselves on the AI logs page (Harel, 2026-12-16).
+export type AiLogChange = { partId: string; part: string; system: string; robot: string; robotKind: string; field: string; from: unknown; to: unknown };
 // A change the batch made to an inventory item: an edited field, "created", or "stock".
 export type AiLogItemChange = { itemId: string; item: string; category: string; field: string; label: string; from: string | null; to: string | null };
 export type AiLog = {
@@ -455,6 +456,7 @@ export async function listAiLogs(limit = 100): Promise<AiLog[]> {
           partNumber: parts.partNumber,
           system: systems.name,
           robot: schema.robots.name,
+          robotKind: schema.robots.kind,
         })
         .from(partHistory)
         .innerJoin(parts, eq(parts.id, partHistory.partId))
@@ -536,6 +538,7 @@ export async function listAiLogs(limit = 100): Promise<AiLog[]> {
         part: [h.partNumber, h.name ?? h.onshapeName ?? "Unnamed part"].filter(Boolean).join(" "),
         system: h.system,
         robot: h.robot,
+        robotKind: h.robotKind,
         field: h.field,
         from: h.from,
         to: h.to,

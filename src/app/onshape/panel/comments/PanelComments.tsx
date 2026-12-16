@@ -22,6 +22,8 @@ type Part = { key: string; name: string; systemId: string };
 // version the BOM is on: the CAD page's tree then shows it above, marked (Harel, 2026-11-09).
 export function PanelComments({
   robotId,
+  robotLabel = null,
+  systemName = null,
   systemId: fixedSystem,
   systems,
   parts,
@@ -34,6 +36,8 @@ export function PanelComments({
   reviews,
 }: {
   robotId: string;
+  robotLabel?: string | null; // "Robot B" on Robot A / Robot B: the box says where the comment goes (Harel, 2026-12-16)
+  systemName?: string | null; // the fixed system's name
   systemId: string | null; // null: the robot's main assembly, where a system can be picked
   systems: { id: string; name: string }[];
   parts: Part[];
@@ -69,6 +73,8 @@ export function PanelComments({
   }, []);
 
   const partsHere = parts.filter((p) => p.systemId === systemId);
+  // "Robot B · Intake": Robot B and Robot A share the CAD as branches, so the box names the robot.
+  const where = robotLabel ? [robotLabel, systemId ? (systems.find((s) => s.id === systemId)?.name ?? systemName) : "Whole robot"].filter(Boolean).join(" · ") : null;
   const part = partsHere.find((p) => p.key === partKey) ?? null;
   // A section per system, the whole robot's comments first (Harel, 2026-11-11).
   // The State and DR's filters (Harel, 2026-11-18). All states by default: the panel always
@@ -112,10 +118,11 @@ export function PanelComments({
     <div className="space-y-5">
       {!adding ? (
         <button type="button" className="btn-primary h-10 w-full justify-center active:scale-[0.98]" onClick={() => setAdding(true)}>
-          + Add comment
+          {where ? `+ Comment on ${where}` : "+ Add comment"}
         </button>
       ) : (
       <form onSubmit={submit} className="space-y-2.5 rounded-lg border border-line bg-surface p-3">
+        {where && <p className="text-xs font-semibold text-accent">Comment on {where}</p>}
         {!fixedSystem && (
           <select className="input w-full pointer-coarse:min-h-9" value={picked} onChange={(e) => (setPicked(e.target.value), setPartKey(""))} aria-label="Where the comment goes">
             <option value="">Whole robot</option>

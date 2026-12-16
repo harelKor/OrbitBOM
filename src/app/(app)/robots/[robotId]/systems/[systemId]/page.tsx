@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { isActive } from "@/lib/reviews/status";
 import { notFound, redirect } from "next/navigation";
-import { hasSpares, isProject } from "@/config/robotKinds";
+import { branchRobotLabel, hasSpares, isProject } from "@/config/robotKinds";
+import { robotScope } from "@/lib/robotScope";
 import { Suspense } from "react";
 import { RecentActions } from "@/components/actions/RecentActions";
 import { AutoRefresh } from "@/components/bom/AutoRefresh";
@@ -66,6 +67,9 @@ export default async function SystemPage({
   const waiting = comments.filter((c) => c.state === "to_check").length;
   const thumbs = Object.fromEntries(parts.map((p) => [p.id, p.thumbUrl]));
   const statusColor = new Map<string, string>(STATUSES.map((s) => [s.name, s.color]));
+  // Robot B and Robot A share the CAD as Onshape branches: Update System and Versions say which
+  // robot they act on (Harel, 2026-12-16).
+  const scope = robotScope(robot.kind, system.name);
   const viewerParts = parts.flatMap((p) =>
     // A spare copy has its part's shape: the 3D view colours the part itself.
     p.modelKey && !p.spareOf
@@ -86,8 +90,8 @@ export default async function SystemPage({
             {system.assemblyUrl && (
               <div className="flex flex-wrap items-center gap-3">
                 <Suspense>
-                  <VersionsWindow systemId={system.id} list={versionList} thumbs={thumbs} />
-                  <UpdateSystem systemId={system.id} draft={draft} lastSyncedAt={system.lastSyncedAt} thumbs={thumbs} latest={versions.latest && { id: versions.latest.id, label: versions.latest.label }} comments={openComments} />
+                  <VersionsWindow systemId={system.id} list={versionList} thumbs={thumbs} scope={scope} />
+                  <UpdateSystem systemId={system.id} draft={draft} lastSyncedAt={system.lastSyncedAt} thumbs={thumbs} latest={versions.latest && { id: versions.latest.id, label: versions.latest.label }} comments={openComments} robotLabel={branchRobotLabel(robot.kind)} scope={scope} />
                 </Suspense>
                 <ReviewChip href={`/robots/${robot.id}/systems/${system.id}/cad-review`} open={openComments.length} waiting={waiting} />
               </div>

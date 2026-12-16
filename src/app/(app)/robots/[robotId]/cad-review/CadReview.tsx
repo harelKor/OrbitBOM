@@ -17,6 +17,8 @@ import type { RobotReview } from "@/lib/data/cadReview";
 import type { Draft } from "@/lib/versions/detect";
 import { rememberModel, startModel, type ModelKind } from "@/components/dashboard/ModelToggle";
 import { safeAction } from "@/lib/safeAction";
+import { branchRobotLabel } from "@/config/robotKinds";
+import { robotScope, scopedMessage, scopedTitle } from "@/lib/robotScope";
 
 export type IsolatedExtras = {
   systemId: string;
@@ -35,6 +37,7 @@ export type IsolatedExtras = {
 export function CadReview({
   robotId,
   robotName,
+  robotKind = null,
   review,
   parts,
   thumbs,
@@ -52,6 +55,7 @@ export function CadReview({
 }: {
   robotId: string;
   robotName: string;
+  robotKind?: string | null; // Robot A / Robot B name themselves on the trees and actions (Harel, 2026-12-16)
   review: RobotReview;
   parts: ReviewPart[];
   thumbs: Record<string, string | null>;
@@ -101,6 +105,10 @@ export function CadReview({
   const extra = sys && extras?.systemId === sys.id ? extras : null;
   const check = useMemo(() => ({ systems, parts, canCheck, canManage }), [systems, parts, canCheck, canManage]);
   const canBuild = canSync && me.onshape;
+  // Robot B and Robot A share the CAD as Onshape branches: the version trees, Update system and
+  // Create version say which robot (Harel, 2026-12-16). Null on projects and practice robots.
+  const robotLabel = branchRobotLabel(robotKind);
+  const versionsHeading = scopedTitle("Versions", robotLabel);
   // What each model is on now: Compare's other side (Harel, 2026-11-17).
   const now = (owner: string, ref: FrozenRef | null | undefined): VersionPick | null => (ref ? { key: "current", label: "Current", at: null, entries: [{ owner, ref }] } : null);
   // The whole robot's own versions: each one every system at that moment.
@@ -168,6 +176,8 @@ export function CadReview({
                   latest={extra.latest}
                   comments={open.map((c) => ({ id: c.id, body: c.body, partName: c.partName, author: c.author, createdAt: c.createdAt }))}
                   phone
+                  robotLabel={robotLabel}
+                  scope={robotScope(robotKind, sys.name)}
                 />
               </Suspense>
             )}
@@ -182,9 +192,11 @@ export function CadReview({
                 did={sys.basepart?.treeDid ?? null}
                 onshape={sys.basepart?.onshape ?? null}
                 current={now(sys.id, sys.basepart?.modelRef)}
+                heading={scopedTitle("Versions", robotScope(robotKind, sys.name))}
               />
             ) : (
               <VersionTree
+                heading={scopedTitle("Versions", robotScope(robotKind, sys.name))}
                 tree={sys.tree}
                 comments={byId}
                 onFocus={onFocus}
@@ -226,8 +238,9 @@ export function CadReview({
           {/* The whole robot's own versions (Harel, 2026-11-17), its comments under them. */}
           {kind === "final" && (
             <Fold title="Whole robot" count={review.comments.filter((c) => !c.systemId && isActive(c.state)).length} initial>
-              {canSync && <CreateRobotVersion robotId={robotId} next={(review.robotVersions[0]?.seq ?? 0) + 1} />}
+              {canSync && <CreateRobotVersion robotId={robotId} next={(review.robotVersions[0]?.seq ?? 0) + 1} robotLabel={robotLabel} />}
               <VersionTree
+                heading={versionsHeading}
                 tree={review.robotTree}
                 comments={byId}
                 onFocus={onFocus}
@@ -240,6 +253,7 @@ export function CadReview({
           {kind === "basepart" && review.robotBasepart && (
             <Fold title="Robot Basepart" count={0}>
               <VersionTree
+                heading={versionsHeading}
                 tree={review.robotBasepart.tree}
                 comments={byId}
                 onFocus={onFocus}
@@ -259,6 +273,7 @@ export function CadReview({
                 <Fold key={s.id} title={s.name} count={open} thumb={thumbs[s.id] ?? null} onIsolate={() => isolate(s.id)}>
                   {kind === "basepart" ? (
                     <VersionTree
+                      heading={versionsHeading}
                       tree={s.basepart?.tree ?? []}
                       comments={byId}
                       onFocus={onFocus}
@@ -269,7 +284,7 @@ export function CadReview({
                       current={now(s.id, s.basepart?.modelRef)}
                     />
                   ) : (
-                    <VersionTree tree={s.tree} comments={byId} onFocus={onFocus} owner={{ systemId: s.id }} did={s.treeDid} onshape={s.onshape} current={now(s.id, s.modelRef)} />
+                    <VersionTree heading={versionsHeading} tree={s.tree} comments={byId} onFocus={onFocus} owner={{ systemId: s.id }} did={s.treeDid} onshape={s.onshape} current={now(s.id, s.modelRef)} />
                   )}
                 </Fold>
               );
@@ -314,7 +329,7 @@ function Fold({ title, count, thumb, onIsolate, initial = false, children }: { t
 
 // Create version on the whole robot (Harel, 2026-11-17): keeps every system's 3D model as it is now
 // as "R<n>", with a name and a note. No Onshape calls.
-function CreateRobotVersion({ robotId, next }: { robotId: string; next: number }) {
+function CreateRobotVersion({ robotId, next, robotLabel }: { robotId: string; next: number; robotLabel: string | null }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
@@ -324,7 +339,7 @@ function CreateRobotVersion({ robotId, next }: { robotId: string; next: number }
       <button className="btn mb-2 h-9 w-full justify-center text-sm active:scale-[0.98]" onClick={() => setOpen(true)}>
         + Create version
       </button>
-      <Dialog open={open} onClose={() => !busy && setOpen(false)} title="Create a robot version">
+      <Dialog open={open} onClose={() => !busy && setOpen(false)} title={scopedTitle("Create a robot version", robotLabel)}>
         <form
           className="space-y-3 p-5"
           onSubmit={async (e) => {
@@ -332,8 +347,8 @@ function CreateRobotVersion({ robotId, next }: { robotId: string; next: number }
             setBusy(true);
             const r = await safeAction(() => makeRobotVersion(robotId, name, note));
             setBusy(false);
-            if (r.error) return toast(r.error, true);
-            toast(`${r.label} created`);
+            if (r.error) return toast(scopedMessage(r.error, robotLabel), true);
+            toast(scopedMessage(`${r.label} created`, robotLabel));
             setOpen(false);
             setName("");
             setNote("");
