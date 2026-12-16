@@ -161,10 +161,15 @@ systemctl enable orbitparts.service orbitparts-keep-alive.timer orbitparts-backu
 systemctl start orbitparts-keep-alive.timer orbitparts-backup.timer
 
 # HTTPS in front of Next. Caddy passes X-Forwarded-Proto/Host on, so Next sees the https origin.
+# lb_try_*: while Node restarts (each deploy, about 2 s) Caddy holds a request and retries it
+# instead of answering 502, which the offline service worker would show (2026-12-16).
 cat > /etc/caddy/Caddyfile <<EOF
 $SITE_HOST {
 	encode zstd gzip
-	reverse_proxy 127.0.0.1:3000
+	reverse_proxy 127.0.0.1:3000 {
+		lb_try_duration 20s
+		lb_try_interval 250ms
+	}
 }
 EOF
 systemctl reload caddy || systemctl restart caddy

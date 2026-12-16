@@ -22,7 +22,10 @@ KEEP_WEEKLY=8
 PG_DUMP=/usr/lib/postgresql/17/bin/pg_dump
 
 # rclone reads its R2 settings from the environment (no config file holding the key).
-export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
+# NO_HEAD: after each upload Ubuntu's rclone 1.60 reads the object back with ?versionId=, which R2
+# answers 501 (the upload itself had worked; 2026-12-16). The upload sends Content-MD5, so R2
+# still checks the bytes.
+export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true RCLONE_CONFIG_R2_NO_HEAD=true
 export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
 export RCLONE_CONFIG_R2_ENDPOINT="${R2_ENDPOINT:-https://${R2_ACCOUNT_ID:?}.r2.cloudflarestorage.com}"
 DEST="r2:$R2_BUCKET/backups/sql"
@@ -31,7 +34,12 @@ DAY="$(date -u +%F)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-"$PG_DUMP" "$DIRECT_URL" --schema=public --schema=drizzle --no-owner --no-privileges | gzip -9 > "$TMP/$DAY.sql.gz"
+# Cache tables come back by themselves, so their rows stay out (Supabase egress, 5 GB a month free;
+# 2026-12-16): onshape_cache refills on the next Onshape read, model_snapshots on the next look at a
+# version (each one is a fixed Onshape version or microversion, read again from Onshape). Their
+# tables are still created, empty.
+"$PG_DUMP" "$DIRECT_URL" --schema=public --schema=drizzle --no-owner --no-privileges \
+  --exclude-table-data=public.onshape_cache --exclude-table-data=public.model_snapshots | gzip -9 > "$TMP/$DAY.sql.gz"
 # A dump cut short (connection dropped) has no closing line; never upload that as a good copy.
 zcat "$TMP/$DAY.sql.gz" | tail -n 5 | grep -q "PostgreSQL database dump complete" || { echo "dump is incomplete" >&2; exit 1; }
 echo "database: $(du -h "$TMP/$DAY.sql.gz" | cut -f1)"

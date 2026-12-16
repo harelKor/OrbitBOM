@@ -65,11 +65,16 @@ design checks, …) is in the server's nightly `pg_dump` (`deploy/backup.sh`, ti
 `backups/sql/weekly/` (Sunday's, 8 newest weeks), plus `YYYY-MM-DD-auth.sql.gz` with the sign-in
 accounts when Supabase allows reading them. Run it now: `sudo systemctl start orbitparts-backup`;
 what it did: `journalctl -u orbitparts-backup -n 20`. (It replaced the GitHub "Nightly backup"
-workflow, which never worked.)
+workflow, which never worked.) Installed on the live server on 2026-12-16 (the first dump was
+1.9 MB). To save Supabase egress it leaves out the rows of the two cache tables, `onshape_cache`
+and `model_snapshots` (created empty on a restore; they refill from Onshape on the next read, and
+an old version's 3D is built again the first time someone opens it).
 
 ## Restore the database
 
 **Drill (once a term, 10 minutes, on any PC with Docker):** proves the newest dump really restores.
+Last done 2026-12-16 on Harel's PC: 1.9 MB dump, the restore itself 2 s, about 15 s with the
+download and the container's start; every count matched the live database.
 
 1. Cloudflare → R2 → `orbitbom` → `backups/sql/daily/` → download the newest `.sql.gz`.
 2. In PowerShell, from the download folder (Postgres 17, the same version as Supabase; wait a
@@ -79,13 +84,14 @@ workflow, which never worked.)
    docker run -d --name drill -e POSTGRES_PASSWORD=postgres postgres:17
    docker exec drill psql -U postgres -c "drop schema public cascade"
    docker cp 2026-11-14.sql.gz drill:/d.sql.gz
-   docker exec drill sh -c "gzip -dc /d.sql.gz | psql -U postgres -q -v ON_ERROR_STOP=1"
-   docker exec drill psql -U postgres -c "select (select count(*) from parts) parts, (select count(*) from members) members, (select count(*) from drizzle.__drizzle_migrations) migrations"
+   docker exec drill sh -c "gzip -dc /d.sql.gz > /d.sql && psql -U postgres -q -v ON_ERROR_STOP=1 -f /d.sql > /dev/null; echo psql_exit=`$?"
+   docker exec drill psql -U postgres -c "select (select count(*) from parts) parts, (select count(*) from inventory_items) items, (select count(*) from members) members, (select count(*) from part_history) history, (select count(*) from drizzle.__drizzle_migrations) migrations"
    docker rm -f drill
    ```
 
-   The dump creates schema `public` itself, hence the drop. It passes when the restore prints no
-   error and the counts look like the live site's.
+   The dump creates schema `public` itself, hence the drop. It passes when the restore prints
+   `psql_exit=0` and no error, and the counts look like the live site's. The dump starts with
+   `\restrict` (pg_dump 17.6 and later), so restore with psql 17.6 or newer (`postgres:17` is).
 
 **For real (Supabase project lost or broken):**
 
@@ -95,7 +101,7 @@ workflow, which never worked.)
    `gzip -dc YYYY-MM-DD.sql.gz | psql "$NEW" -v ON_ERROR_STOP=1`. Then, if there is one,
    `gzip -dc YYYY-MM-DD-auth.sql.gz | psql "$NEW"` (otherwise members sign in again with Google
    and an admin re-links them).
-3. Update the GitHub secrets `PRODUCTION_DIRECT_URL`, `NEXT_PUBLIC_SUPABASE_URL`,
+3. Update the GitHub secrets `PRODUCTION_DIRECT_URL` (ending in `?sslmode=require`), `NEXT_PUBLIC_SUPABASE_URL`,
    `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, run Actions → "Server env", then Actions → "Deploy"
    (the public values are baked into the build).
 
@@ -136,6 +142,18 @@ Supabase dashboard, then check the timer on the server: `systemctl list-timers o
   typed hidden), then Actions → "Server env" (database URL from `PRODUCTION_DIRECT_URL`) and
   Actions → "Deploy". `CRON_SECRET`, `MCP_SECRET` and `ONSHAPE_TOKEN_KEY` are just random
   (`set-env KEY --generate`); a new `ONSHAPE_TOKEN_KEY` makes everyone connect Onshape again.
+- Database URLs (`DATABASE_URL`, `DIRECT_URL` in `.env`, and the `PRODUCTION_DIRECT_URL` secret
+  they come from) end in `?sslmode=require`, so every connection to Supabase is TLS (2026-12-16).
+  The app turns that into TLS itself (`src/db/index.ts`); the Deploy workflow's migrate step adds
+  `uselibpqcompat=true` for node-postgres; pg_dump reads it as is.
+- Caddy (`/etc/caddy/Caddyfile`, written by `deploy/setup.sh`) holds requests for up to 20 s while
+  Node restarts (`lb_try_duration 20s`, `lb_try_interval 250ms`), so a deploy's restart shows no
+  502s. Check a change with `caddy validate --config /etc/caddy/Caddyfile`, then
+  `sudo systemctl reload caddy`.
+- Kernel updates: unattended-upgrades installs them but never reboots. When
+  `/var/run/reboot-required` exists, reboot at night (`sudo shutdown -r 23:00`, UTC = 01:00 in
+  Israel; the site has no users then), then check `systemctl --failed`,
+  `systemctl list-timers 'orbitparts-*'` and `/api/cron/health`.
 - Address: https://orbitparts.duckdns.org (DuckDNS points it at the server's IP).
 - Logs: `journalctl -u orbitparts -f`. Status: `systemctl status orbitparts caddy`.
 - Roll back by hand: `ls -t /opt/orbitparts/releases` (three newest kept, named `<sha>.<time>`),

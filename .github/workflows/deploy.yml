@@ -17,7 +17,7 @@
 #   DEPLOY_SSH_KEY      private key whose public half is in /home/orbit/.ssh/authorized_keys
 #   DEPLOY_KNOWN_HOSTS  the server's line(s) from `ssh-keyscan <host>`
 #   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY  baked into the browser bundle
-#   PRODUCTION_DIRECT_URL  Supabase session pooler string (port 5432), for migrations
+#   PRODUCTION_DIRECT_URL  Supabase session pooler string (port 5432) ending in ?sslmode=require, for migrations
 #
 # GitHub Free gives a private repo 2,000 minutes a month, so: docs-only pushes don't run, a newer
 # push cancels an older run's checks, and the bundle goes straight to the server (no artifact
@@ -125,6 +125,11 @@ jobs:
           DIRECT_URL: ${{ secrets.PRODUCTION_DIRECT_URL }}
         run: |
           if [ -z "$DIRECT_URL" ]; then echo "PRODUCTION_DIRECT_URL is not set; skipping."; exit 0; fi
+          # The secret ends in ?sslmode=require (TLS, 2026-12-16). pg 8 reads that as verify-full,
+          # and Supabase's CA isn't in the system roots, so ask for libpq's meaning (encrypted, chain
+          # not checked). Only here: libpq (pg_dump on the server) refuses this parameter.
+          case "$DIRECT_URL" in *sslmode=require*) case "$DIRECT_URL" in *uselibpqcompat*) ;; *) DIRECT_URL="$DIRECT_URL&uselibpqcompat=true" ;; esac ;; esac
+          export DIRECT_URL
           PENDING="$(node scripts/pending-migrations.mjs)"
           if [ -z "$PENDING" ]; then echo "No new migrations."; exit 0; fi
           echo "Applying: $PENDING"
