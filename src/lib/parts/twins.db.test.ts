@@ -72,7 +72,7 @@ else
       })
       .returning();
     const [bGusset] = await db.insert(schema.parts).values({ ...onshape, systemId: systemB.id, onshapePartId: "JKD", onshapeName: "Gusset", shapeSig: "s2", note: "old gusset" }).returning();
-    const [bTies] = await db.insert(schema.parts).values({ systemId: systemB.id, isManual: true, displayName: "Zip ties", note: "black ones" }).returning();
+    await db.insert(schema.parts).values({ systemId: systemB.id, isManual: true, displayName: "Zip ties", note: "black ones" });
     await db.insert(schema.parts).values({ systemId: systemB.id, isManual: true, displayName: "Zip ties", note: "a spare", spareOf: bPlate.id });
     await db.insert(schema.partDrawings).values({ partId: bPlate.id, rev: "g1", part: {} as never, edits: { added: [{ id: "n1", text: "fits", at: [1, 1], fitPartId: bGusset.id, fitTargetName: "Gusset" }] } });
     await db.insert(schema.partFiles).values({ partId: bPlate.id, type: "image", r2Key: `parts/${bPlate.id}/image/x-photo.jpg`, filename: "photo.jpg", contentType: "image/jpeg" });
