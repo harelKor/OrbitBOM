@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CATEGORY_GROUPS } from "@/config/inventory";
 import { FACTORY_FAB_MACHINES, MACHINES, PRINTERS, areaOfMachine } from "@/config/machines";
 import type { ShellCategory, ShellRobot } from "@/lib/data/shell";
@@ -13,6 +13,7 @@ import { useManage } from "./ModeContext";
 import { useRobotContext } from "./useRobotContext";
 import { useArrivals } from "./Arrivals";
 import { InstallApp } from "./InstallApp";
+import { AppearanceControls } from "./Appearance";
 
 export function LeftNav({
   robots,
@@ -256,6 +257,7 @@ export function LeftNav({
           </Item>
         </nav>
         <InstallApp />
+        <AppearanceSection />
         <div className="space-y-0.5 border-t border-line p-2 text-sm">
           {/* How to use every page, with videos (Harel, 2026-12-01). */}
           <Item href="/tutorials" icon="help" active={pathname.startsWith("/tutorials")}>
@@ -403,5 +405,40 @@ function AreaNav({
         </div>
       )}
     </div>
+  );
+}
+
+// Card size, Card text, Grayscale and Colour, folded away under the links (Harel, 2026-12-16: moved
+// here from the bottom of the robots panel to give the robots room). A <details>, so the sliders
+// stay mounted while it's closed: their Ctrl / Shift + wheel and pinch gestures work either way.
+// Each browser remembers whether it's open.
+const APPEARANCE_OPEN_KEY = "orbit-appearance-open";
+function AppearanceSection() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only memory
+      setOpen(localStorage.getItem(APPEARANCE_OPEN_KEY) === "1");
+    } catch {}
+  }, []);
+  return (
+    <details
+      open={open}
+      onToggle={(e) => {
+        const now = e.currentTarget.open;
+        setOpen(now);
+        try {
+          localStorage.setItem(APPEARANCE_OPEN_KEY, now ? "1" : "0");
+        } catch {}
+      }}
+      className="group border-t border-line p-2 text-sm"
+    >
+      <summary className="press flex cursor-pointer list-none items-center gap-2.5 rounded-md px-3 py-1.5 text-muted hover:bg-raised hover:text-fg pointer-coarse:min-h-10 [&::-webkit-details-marker]:hidden" title="Appearance">
+        <Icon name="sun" className="h-4 w-4 shrink-0" />
+        <span className="flex-1 truncate @max-[10rem]:sr-only">Appearance</span>
+        <Icon name="chevron" className="h-3.5 w-3.5 shrink-0 text-subtle transition-transform group-open:rotate-90 @max-[10rem]:hidden" />
+      </summary>
+      <AppearanceControls className="space-y-3 px-1 pt-2 pb-1" />
+    </details>
   );
 }

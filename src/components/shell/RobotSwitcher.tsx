@@ -11,7 +11,6 @@ import { NewSystemButton } from "@/app/(app)/robots/[robotId]/NewSystemButton";
 import { RobotSettings } from "@/app/(app)/robots/[robotId]/RobotSettings";
 import { SystemSettings } from "@/app/(app)/robots/[robotId]/systems/[systemId]/SystemSettings";
 import type { ShellRobot, ShellSystem } from "@/lib/data/shell";
-import { AppearanceControls } from "./Appearance";
 import { EditOnly } from "./ModeContext";
 import { selectRobot, useRobotContext } from "./useRobotContext";
 
@@ -82,9 +81,6 @@ export function RobotSwitcher({ robots, lastRobotId, isAdmin }: { robots: ShellR
         ) : null;
       })}
 
-      <div className="mt-auto">
-        <AppearanceControls />
-      </div>
     </div>
   );
 }

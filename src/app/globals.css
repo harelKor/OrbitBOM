@@ -129,7 +129,7 @@
   }
 }
 
-/* The greyscale slider (right panel): data-shade on <html> greys the page, cards and lines between the
+/* The greyscale slider (left menu, Appearance): data-shade on <html> greys the page, cards and lines between the
    light theme (0%) and the dark one (100%); data-theme, set with it, picks text and accents. */
 :root[data-shade] {
   --color-ink: color-mix(in oklab, #0b0d14 var(--shade), #f2f2f2);
@@ -139,7 +139,7 @@
   --color-line-strong: color-mix(in oklab, #353c50 var(--shade), #c3c8d2);
 }
 
-/* The colour slider (right panel): data-hue on <html> turns the accents to --hue, keeping the
+/* The colour slider (left menu, Appearance): data-hue on <html> turns the accents to --hue, keeping the
    Orbit blue's lightness and strength in each theme. */
 :root[data-hue] {
   --color-accent: oklch(0.382 0.265 var(--hue));
@@ -436,7 +436,7 @@ body {
     @apply press flex h-9 w-9 items-center justify-center rounded-md border border-line bg-surface/90 text-fg-2 shadow-sm backdrop-blur-md hover:border-accent hover:bg-accent hover:text-white;
   }
 
-  /* Part card grids follow the card size slider (right panel). Pass the default card width in
+  /* Part card grids follow the card size slider (left menu, Appearance). Pass the default card width in
      --card-min; the 220px default matches Inventory's item cards, so a slider position shows as many
      part cards per row as item cards. A card never grows past its column (min-width: 0), so small cards can't overlap.
      Cards are exactly the slider's width (not stretched to fill the row), so resizing is smooth

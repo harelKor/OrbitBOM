@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { ShadeSlider } from "./ShadeSlider";
 import { APPEARANCE_KEY as KEY, DEFAULT_HUE, uiScale } from "./boot-scripts";
 
-// Card size and site colour, set from the right panel and kept in this browser, so every page
+// Card size and site colour, set from the left menu's Appearance section (it was at the bottom of
+// the robots panel until Harel moved it, 2026-12-16) and kept in this browser, so every page
 // opens the way the member left it. Both live on <html>: --card-scale sizes the part card
 // grids (.card-grid) and list views (.list-stack), and data-hue + --hue turn the accent colours (globals.css).
 // Ctrl + mouse wheel (or a trackpad pinch) over a card grid or list moves the card size too, and so does a
@@ -102,7 +103,7 @@ function persist(p: Prefs) {
   } catch {}
 }
 
-export function AppearanceControls() {
+export function AppearanceControls({ className = "space-y-3 border-t border-line p-3" }: { className?: string }) {
   const [prefs, setPrefs] = useState<Prefs>(DEFAULTS);
   // The prefs as last set, for the wheel listener (state would be stale inside it).
   const latest = useRef(DEFAULTS);
@@ -205,7 +206,7 @@ export function AppearanceControls() {
   }, []);
 
   return (
-    <div className="space-y-3 border-t border-line p-3">
+    <div className={className}>
       <label className="block">
         <span className="mb-1 flex items-center justify-between text-xs font-semibold text-muted">
           Card size

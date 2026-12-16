@@ -84,7 +84,7 @@ The robot you pick here is the one every robot page (Dashboard, Shop Fab, CAD…
     },
     {
       title: "Make it comfortable: size, text and colours",
-      body: `At the bottom of the robots panel are four sliders. They change only your own screen, and the app remembers them on this device.
+      body: `In the left menu, under the page links, open **Appearance**: it holds four sliders. They change only your own screen, and the app remembers them on this device.
 
 - **Card size**: bigger or smaller part cards. It snaps to sizes where the cards fill the row.
 - **Card text**: the text inside the cards. **Reset** puts it back.
@@ -93,7 +93,7 @@ The robot you pick here is the one every robot page (Dashboard, Shop Fab, CAD…
 
 > Shortcuts: \`Ctrl\` + mouse wheel over cards changes their size, \`Shift\` + wheel their text. On a phone, pinch the cards with two fingers.`,
       video: "app-tour/4",
-      shot: "PC. On a system page with part cards and the robots panel open: drag Card size bigger then smaller, drag Card text up, drag Grayscale all the way right (dark) and back to the middle, drag Colour to green then press Reset.",
+      shot: "PC. On a system page with part cards: open Appearance near the bottom of the left menu, drag Card size bigger then smaller, drag Card text up, drag Grayscale all the way right (dark) and back to the middle, drag Colour to green then press Reset.",
     },
     {
       title: "The top bar",
@@ -121,7 +121,7 @@ The robot you pick here is the one every robot page (Dashboard, Shop Fab, CAD…
     },
     {
       problem: "The cards are huge or tiny, or the page is grey",
-      fix: "You (or someone on this device) moved the sliders at the bottom of the robots panel. Drag **Card size** back to about 100%, press **Reset** beside **Card text** and **Colour**, and drag **Grayscale** to the end you like.",
+      fix: "You (or someone on this device) moved the sliders under **Appearance** in the left menu. Drag **Card size** back to about 100%, press **Reset** beside **Card text** and **Colour**, and drag **Grayscale** to the end you like.",
     },
   ],
   related: ["modes-and-teams", "get-help", "search-and-shortcuts"],
