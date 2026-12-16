@@ -2,6 +2,15 @@
 // don't need the database.
 
 export type InsertPart = { did: string; eid: string; partId: string; versionId: string };
+
+// One insert's cap (audit 2026-11-25, ONS-1): into an assembly each part is its own Onshape call,
+// so box-selecting a whole system could spend a fifth of the team's day at once. 40 parts is about
+// 42 calls; a bigger pick goes in a few inserts. Into a Part Studio it's one Derived feature per
+// source Part Studio (2 calls each), capped at 10.
+export const MAX_INSERT_PARTS = 40;
+export const MAX_INSERT_FEATURES = 10;
+// About what an insert costs, for the button.
+export const insertCalls = (parts: number, kind: "assembly" | "partstudio", studios = 1) => (kind === "assembly" ? parts + 2 : studios * 2);
 export type InsertGroup = { did: string; eid: string; versionId: string; partIds: string[] };
 
 // One group per source Part Studio and version: each becomes one Derived feature (Harel, 2026-11-21).

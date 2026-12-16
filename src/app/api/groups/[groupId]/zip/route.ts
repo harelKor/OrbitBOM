@@ -1,9 +1,11 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { deflateRawSync } from "node:zlib";
+import { deflateRaw } from "node:zlib";
+import { promisify } from "node:util";
 import { NextResponse } from "next/server";
 import { getMachine } from "@/config/machines";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
+import { DENIED, hasCapability } from "@/lib/mode";
 import { OnshapeError } from "@/lib/onshape/client";
 import { isExportFormat, type ExportFormat } from "@/lib/onshape/export";
 import { PartFileError, partFileBytes } from "@/lib/onshape/partFile";
@@ -18,10 +20,15 @@ export const maxDuration = 60;
 // Exports are cached in R2 per part revision, so mostly this reads R2. Parts Onshape can't export
 // are listed in skipped.txt; when time runs out, what's exported so far is stored and the browser
 // is told to try again.
-export async function GET(_request: Request, { params }: { params: Promise<{ groupId: string }> }) {
+// A POST needing `work` (audit 2026-11-25, SEC-5): parts not exported yet cost Onshape calls from
+// the team's day, so never from a plain link, a prefetch or a member who can't use To Fab. The
+// zip is compressed with zlib's async deflate, off the one Node thread every request shares.
+const deflate = promisify(deflateRaw);
+export async function POST(_request: Request, { params }: { params: Promise<{ groupId: string }> }) {
   const deadline = Date.now() + 50_000;
   const member = await getMember();
   if (!member) return new NextResponse("Sign in first.", { status: 401 });
+  if (!(await hasCapability("work"))) return new NextResponse(DENIED.work, { status: 403 });
   const { groupId } = await params;
   if (!isUuid(groupId)) return new NextResponse("Unknown pack.", { status: 400 });
 
@@ -84,7 +91,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
   if (skipped.length) named.push(["skipped.txt", `Not in this zip:\r\n${skipped.join("\r\n")}\r\n`]);
   // The pack is named after its factory and day ("Zivudim 04/11").
   const filename = `${group.name.replace(/[^\w.\- ]+/g, "_")}.zip`;
-  return new NextResponse(zip(named, (data) => deflateRawSync(data)) as BodyInit, {
+  // Each file compressed in the thread pool, one at a time so a big pack doesn't hold every copy.
+  const packed = new Map<Uint8Array, Uint8Array>();
+  for (const [, data] of named) if (data instanceof Uint8Array) packed.set(data, new Uint8Array(await deflate(data)));
+  return new NextResponse(zip(named, (data) => packed.get(data)) as BodyInit, {
     headers: { "content-type": "application/zip", "content-disposition": contentDisposition(filename) },
   });
 }

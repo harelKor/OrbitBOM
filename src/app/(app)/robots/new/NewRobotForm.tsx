@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { ROBOT_KINDS, type RobotKind } from "@/config/robotKinds";
+import { competitionYear } from "@/lib/competitionYear";
 import { createRobot } from "../actions";
 
 // "+ New project" (Harel, 2026-12-13): Robot A, Robot B, a Project (its parts straight in it, no
@@ -42,7 +43,7 @@ export function NewRobotForm() {
         <label className="label" htmlFor="year">
           Competition year *
         </label>
-        <input id="year" name="year" type="number" required className="input tabular-nums" defaultValue={new Date().getFullYear() + 1} />
+        <input id="year" name="year" type="number" required className="input tabular-nums" defaultValue={competitionYear()} />
       </div>
       <div>
         <label className="label" htmlFor="mainAssemblyUrl">

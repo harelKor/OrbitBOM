@@ -155,7 +155,7 @@ export function ItemForm({
       specs: d.specs,
       // An untouched count box sends nothing, so − / + taps made meanwhile (here or on another
       // phone) aren't overwritten by the count this form loaded.
-      inStock: itemId && d.inStockLoaded !== undefined && d.inStock.trim() === d.inStockLoaded ? undefined : d.inStock,
+      inStock: d.variants || (itemId && d.inStockLoaded !== undefined && d.inStock.trim() === d.inStockLoaded) ? undefined : d.inStock,
       conditionId: d.conditionId,
       locationId: d.locationId,
       links: d.links,
@@ -215,17 +215,25 @@ export function ItemForm({
       <div className="flex flex-wrap items-end gap-3">
         <div>
           <div className="label">{sheet && isSheetGoods(cat?.label ?? d.name) ? "Sheets" : "Quantity"}</div>
-          <div className="flex items-center gap-1.5">
-            <StepButton step={-1} size="lg" onClick={() => step(-1)} />
-            <input
-              value={d.inStock}
-              onChange={(e) => setDraft({ ...d, inStock: e.target.value })}
-              inputMode={sheet ? "text" : "numeric"}
-              aria-label="In stock"
-              className="input min-h-11 w-20 text-center font-mono text-lg tabular-nums"
-            />
-            <StepButton step={1} size="lg" onClick={() => step(1)} />
-          </div>
+          {/* An item with variants is counted per variant in the item window: a typed total
+              would land on one of them (audit 2026-11-25, INV-7). */}
+          {d.variants ? (
+            <div className="flex min-h-11 items-center font-mono text-lg tabular-nums" title="Count each variant in the item window">
+              {d.inStock}
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <StepButton step={-1} size="lg" onClick={() => step(-1)} />
+              <input
+                value={d.inStock}
+                onChange={(e) => setDraft({ ...d, inStock: e.target.value })}
+                inputMode={sheet ? "text" : "numeric"}
+                aria-label="In stock"
+                className="input min-h-11 w-20 text-center font-mono text-lg tabular-nums"
+              />
+              <StepButton step={1} size="lg" onClick={() => step(1)} />
+            </div>
+          )}
         </div>
         <div className="min-w-40 flex-1">
           <label className="label">

@@ -426,7 +426,9 @@ export function CartButton({ item, gap, onLeave, onSent }: { item: Item; gap: nu
 
 // The count on a card or in the item window: tap it to type the real count. Saving moves the
 // stock by the difference (a "Counted" move), so the history shows "Set to 12 (was 9)".
-export function CountBox({ item, onCount, big = false }: { item: Pick<Item, "inStock" | "sheet">; onCount: (amount: number) => void; big?: boolean }) {
+// An item with variants shows its total read-only: each variant is counted in the item window, as
+// a typed total would land on one of them (audit 2026-11-25, INV-7).
+export function CountBox({ item, onCount, big = false }: { item: Pick<Item, "inStock" | "sheet"> & { variants?: unknown[] }; onCount: (amount: number) => void; big?: boolean }) {
   const work = useCan("work");
   const [text, setText] = useState<string | null>(null);
   const done = () => {
@@ -434,7 +436,12 @@ export function CountBox({ item, onCount, big = false }: { item: Pick<Item, "inS
     if (n != null && n >= 0 && Math.abs(n - item.inStock) > 1e-9) onCount(n);
     setText(null);
   };
-  if (!work) return <span className={big ? "text-3xl sm:text-4xl" : ""}>{formatStock(item.inStock, item.sheet)}</span>;
+  if (!work || item.variants?.length)
+    return (
+      <span className={big ? "text-3xl sm:text-4xl" : ""} title={item.variants?.length ? "Count each variant in the item window" : undefined}>
+        {formatStock(item.inStock, item.sheet)}
+      </span>
+    );
   if (text === null)
     return (
       <button

@@ -10,7 +10,7 @@ import { MAP_H, MAP_W } from "@/config/workshopMap";
 import { requireCapability } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 import { MIN_SPOT, ZONE_COLORS, circleOf, isPanorama, isPanoramaPicture, nextSpotName, nextZoneName, placeInUseMessage, type MapPoint, type SpotKind } from "@/lib/inventory/places";
-import { StorageNotConfiguredError, deleteObject, objectExists, presignUpload } from "@/lib/storage/r2";
+import { StorageNotConfiguredError, checkUpload, deleteObject, presignUpload } from "@/lib/storage/r2";
 
 const { inventoryLocations, inventoryItems, inventoryGroups, inventoryCategories, systems } = schema;
 
@@ -103,7 +103,9 @@ export async function setZoneImage(id: string, key: string | null, size?: { w: n
   if (!z0) return { error: "That zone was deleted." };
   if (key !== null) {
     if (!IMAGE_KEY.test(key) || !size || !(size.w > 0 && size.h > 0)) return { error: "Unknown picture." };
-    if (!(await objectExists(key))) return { error: "The picture didn't reach file storage. Try again." };
+    // A 4096 px 360° WebP is a few MB at most (SEC-4).
+    const bad = await checkUpload(key, 12 * 2 ** 20, "picture");
+    if (bad) return { error: bad };
   }
   await db
     .update(inventoryLocations)

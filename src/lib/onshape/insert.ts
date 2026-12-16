@@ -6,7 +6,7 @@ import { flattenAssembly, partKey, type AssemblyDefinition } from "@/lib/model/a
 import type { OnshapeClient } from "@/lib/onshape/client";
 import type { OnshapeRef } from "@/lib/onshape/url";
 import { keptDocVersions } from "@/lib/versions/docVersions";
-import { derivedFeature, groupParts, type InsertGroup, type InsertPart } from "./insertPlan";
+import { MAX_INSERT_FEATURES, MAX_INSERT_PARTS, derivedFeature, groupParts, type InsertGroup, type InsertPart } from "./insertPlan";
 
 // Insert from the Onshape panel (Harel, 2026-11-21, like FRCDesignLib): parts go into the open
 // Part Studio as one Derived feature per source Part Studio and version (Harel's choice), or into
@@ -70,6 +70,8 @@ export async function insertParts(client: OnshapeClient, target: InsertTarget, p
     return false;
   });
   const groups = groupParts(usable);
+  if (target.kind === "assembly" && usable.length > MAX_INSERT_PARTS) throw new Error(`Insert at most ${MAX_INSERT_PARTS} parts into an assembly at a time (each is an Onshape call); this was ${usable.length}.`);
+  if (target.kind === "partstudio" && groups.length > MAX_INSERT_FEATURES) throw new Error(`Insert from at most ${MAX_INSERT_FEATURES} Part Studios at a time; this was ${groups.length}.`);
   const base = { targetDid: target.did, targetWid: target.wvmid, targetEid: target.eid, targetKind: target.kind, label: meta.label, systemId: meta.systemId ?? null, systemVersionId: meta.systemVersionId ?? null, itemId: meta.itemId ?? null, model: meta.model ?? null, memberId: meta.memberId };
   let inserted = 0;
   if (target.kind === "partstudio") {
@@ -86,20 +88,32 @@ export async function insertParts(client: OnshapeClient, target: InsertTarget, p
   // An assembly: one instance per part. Onshape's answer doesn't name the new instance, so the
   // instance ids are read before and after (2 calls for the whole insert).
   const before = await instanceIds(client, target);
-  for (const g of groups)
-    for (const partId of g.partIds) {
-      await client.raw(`assemblies/d/${target.did}/w/${target.wvmid}/e/${target.eid}/instances`, {
-        method: "POST",
-        body: JSON.stringify({ documentId: g.did, elementId: g.eid, versionId: g.versionId, partId, isAssembly: false, isWholePartStudio: false, includePartTypes: ["PARTS"] }),
-      });
-      inserted++;
+  const sent: { g: InsertGroup; partId: string }[] = [];
+  try {
+    for (const g of groups)
+      for (const partId of g.partIds) {
+        await client.raw(`assemblies/d/${target.did}/w/${target.wvmid}/e/${target.eid}/instances`, {
+          method: "POST",
+          body: JSON.stringify({ documentId: g.did, elementId: g.eid, versionId: g.versionId, partId, isAssembly: false, isWholePartStudio: false, includePartTypes: ["PARTS"] }),
+        });
+        sent.push({ g, partId });
+        inserted++;
+      }
+  } finally {
+    // Recorded even when a call failed midway (budget, 429), so "Inserted here" shows what went
+    // in (ONS-1). Onshape adds new instances at the end, in the order they were inserted.
+    if (sent.length) {
+      const added = await instanceIds(client, target)
+        .then((ids) => [...ids].filter((id) => !before.has(id)))
+        .catch(() => [] as string[]);
+      let at = 0;
+      for (const g of groups) {
+        const partIds = sent.filter((s) => s.g === g).map((s) => s.partId);
+        if (!partIds.length) continue;
+        await db.insert(schema.onshapeInserts).values({ ...base, createdIds: added.slice(at, at + partIds.length), sourceDid: g.did, sourceEid: g.eid, partIds, versionId: g.versionId });
+        at += partIds.length;
+      }
     }
-  const added = [...(await instanceIds(client, target))].filter((id) => !before.has(id));
-  // Onshape adds new instances at the end, in the order they were inserted.
-  let at = 0;
-  for (const g of groups) {
-    await db.insert(schema.onshapeInserts).values({ ...base, createdIds: added.slice(at, at + g.partIds.length), sourceDid: g.did, sourceEid: g.eid, partIds: g.partIds, versionId: g.versionId });
-    at += g.partIds.length;
   }
   return { inserted, skipped };
 }

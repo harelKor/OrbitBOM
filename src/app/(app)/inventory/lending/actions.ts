@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { listCategories } from "@/lib/data/categories";
 import { NothingToLend, addToLend, createLend, deleteLend, lendAgain, removeLent, returnLent, setLentPhoto, unlendable, updateLend, type LendFields, type LendPick } from "@/lib/inventory/lends";
 import { requireCapability } from "@/lib/mode";
-import { deleteObject, objectExists } from "@/lib/storage/r2";
+import { PHOTO_MAX_BYTES, checkUpload, deleteObject } from "@/lib/storage/r2";
 import { isUuid } from "@/lib/uuid";
 
 export type LendResult = { error?: string; id?: string };
@@ -50,13 +50,18 @@ async function parsePicks(input: unknown) {
   if (!r.success) return r.error.issues[0]?.message ?? "Pick at least one item.";
   // The same item picked twice counts once, with both counts.
   const merged = new Map<string, number>();
-  const custom: LendPick[] = [];
+  const custom: Extract<LendPick, { name: string }>[] = [];
   for (const p of r.data) {
     if ("itemId" in p) merged.set(p.itemId, (merged.get(p.itemId) ?? 0) + p.count);
     else custom.push(p);
   }
   const refused = await unlendable([...merged.keys()]);
   if (refused.size) return [...refused.values()][0];
+  // A custom part's photo is checked once it arrived, like any upload (SEC-4).
+  for (const p of custom) {
+    const bad = p.imagePath ? await checkUpload(p.imagePath, PHOTO_MAX_BYTES) : null;
+    if (bad) return bad;
+  }
   return [...[...merged].map(([itemId, count]) => ({ itemId, count })), ...custom];
 }
 
@@ -155,7 +160,8 @@ export async function removeLentItem(lendId: string, itemRowId: string): Promise
 export async function setLentPhotoAction(lendId: string, itemRowId: string, key: string): Promise<LendResult> {
   await requireCapability("work");
   if (!isUuid(lendId) || !isUuid(itemRowId) || !PHOTO_KEY.test(key)) return { error: "Unknown photo." };
-  if (!(await objectExists(key))) return { error: "The photo didn't reach file storage. Try again." };
+  const bad = await checkUpload(key, PHOTO_MAX_BYTES);
+  if (bad) return { error: bad };
   const before = await setLentPhoto(lendId, itemRowId, key);
   if (before === false) return { error: "That part isn't on the lend any more." };
   if (before && before !== key) await deleteObject(before).catch(() => {});

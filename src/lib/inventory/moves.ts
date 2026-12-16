@@ -6,8 +6,8 @@ import { categoryOf, getCategory, type InvCategory } from "./categories";
 import { listCategories } from "@/lib/data/categories";
 import { currentVisit } from "@/lib/visits";
 import { stationRoom } from "@/config/stations";
-import { type PieceOp, type PieceRow, type StoredPieces, applyPieceOp, countPieces, snapStock, stepStock } from "./stock";
-import { type ItemVariant, type VariantOp, applyVariantOp, countVariants, countingSum, stepVariants, storedVariants, variantMoves, variantsAllowed } from "./variants";
+import { type PieceOp, type PieceRow, type StoredPieces, applyPieceOp, countPieces, rebasePieces, snapStock, stepStock } from "./stock";
+import { type ItemVariant, type VariantOp, applyVariantOp, countVariants, countingSum, newIdOf, stepVariants, storedVariants, variantMoves, variantsAllowed } from "./variants";
 
 const { inventoryConditions, inventoryDevices, inventoryItems, inventoryMoves } = schema;
 
@@ -29,14 +29,23 @@ export async function moveStock(
   move: { itemId: string; delta: number; reason: StockReason; partId?: string | null; size?: string; deviceId?: string; variantId?: string | null },
   ctx: MoveCtx,
 ): Promise<{ name: string; from: number; to: number } | null> {
-  return changeStock(tx, move.itemId, (item) => stepStock(item, move.delta, move.size), move.reason, move.partId ?? null, ctx, move.deviceId, (v, unc) =>
-    stepVariants(v, snapStock(Math.abs(move.delta), false) * Math.sign(move.delta), unc, move.variantId, randomUUID),
+  // With no variant named, an arrival lands on New and a part's take spares New (ORD-5).
+  const prefer = move.variantId ? undefined : move.reason === "received" && move.delta > 0 ? ("new" as const) : move.reason === "used" && move.delta < 0 ? ("notNew" as const) : undefined;
+  return changeStock(tx, move.itemId, (item) => stepStock(item, move.delta, move.size), move.reason, move.partId ?? null, ctx, move.deviceId, (v, unc, _item, newId) =>
+    stepVariants(v, snapStock(Math.abs(move.delta), false) * Math.sign(move.delta), unc, move.variantId, randomUUID, prefer && { newId, prefer }),
   );
 }
 
 // The Spread's edits (a size's count, ✏, ✕, a new size): a "Counted" move when the stock changes.
 export async function editPieces(tx: Tx, itemId: string, op: PieceOp, ctx: MoveCtx) {
   return changeStock(tx, itemId, (item) => (item.sheet ? applyPieceOp(item, op) : { inStock: item.inStock }), "counted", null, ctx);
+}
+
+// After an item's specs or name changed: a fraction item whose piece size (Length, sheet size)
+// moved keeps its pieces and counts them under the new size, a "Counted" move of the difference
+// (rebasePieces, audit 2026-11-25 INV-3). Run in the transaction that saved the new specs.
+export async function refitPieces(tx: Tx, itemId: string, old: { specs: Record<string, string>; name: string }, ctx: MoveCtx) {
+  return changeStock(tx, itemId, (item) => rebasePieces(item, old) ?? { inStock: item.inStock }, "counted", null, ctx);
 }
 
 // The item window's variant edits (+ Add variant, a variant's condition, count, note, ✕): each
@@ -50,14 +59,15 @@ export async function editVariants(tx: Tx, itemId: string, op: VariantOp, ctx: M
   return changeStock(tx, itemId, (item) => ({ inStock: item.inStock }), "counted", null, ctx, undefined, step, true);
 }
 
-// The conditions whose stock counts toward nothing (Defective), read under the item's lock.
-async function uncountedIds(tx: Tx) {
-  const rows = await tx.select({ id: inventoryConditions.id }).from(inventoryConditions).where(eq(inventoryConditions.uncounted, true));
-  return new Set(rows.map((r) => r.id));
+// The conditions whose stock counts toward nothing (Defective) and the New one, read under the
+// item's lock.
+async function conditionRoles(tx: Tx) {
+  const rows = await tx.select({ id: inventoryConditions.id, label: inventoryConditions.label, uncounted: inventoryConditions.uncounted, isNew: inventoryConditions.isNew }).from(inventoryConditions);
+  return { unc: new Set(rows.filter((r) => r.uncounted).map((r) => r.id)), newId: newIdOf(rows) };
 }
 
 type Locked = typeof inventoryItems.$inferSelect;
-type VariantStep = (variants: ItemVariant[], uncounted: Set<string>, item: Locked) => ItemVariant[] | { variants: ItemVariant[]; conditionId: string | null };
+type VariantStep = (variants: ItemVariant[], uncounted: Set<string>, item: Locked, newId: string | null) => ItemVariant[] | { variants: ItemVariant[]; conditionId: string | null };
 
 async function changeStock(
   tx: Tx,
@@ -80,8 +90,8 @@ async function changeStock(
   const before = storedVariants(item.variants);
   // A PC station has none either: its stock is its PCs, and a Defective count would delete them.
   if (onVariants && (before.length || startsVariants) && variantsAllowed(cat) && !item.station) {
-    const unc = await uncountedIds(tx);
-    const out = onVariants(before, unc, item);
+    const { unc, newId } = await conditionRoles(tx);
+    const out = onVariants(before, unc, item, newId);
     const list = (Array.isArray(out) ? out : out.variants).map((v) => ({ ...v, count: snapStock(v.count, false) }));
     // The last variant removed: the stock stays as the item's plain stock, in its condition.
     const to = list.length ? countingSum(list, unc) : item.inStock;

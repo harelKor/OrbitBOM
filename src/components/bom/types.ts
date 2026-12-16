@@ -16,6 +16,7 @@ export type Shelf = {
   need: number;
   total: number;
   newShort?: number; // New ones the item misses of its New season need (lib/inventory/season.ts)
+  onOrder?: number; // a restock card's: units the robots' own cards already order (ORD-2)
   covered: number;
   free: number;
   restock: boolean;

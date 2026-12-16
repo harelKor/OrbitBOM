@@ -395,7 +395,7 @@ export function BatchCard({
     downloads.length > 0 && (
       <button
         className="overlay-btn"
-        onClick={() => void downloadExport(`/api/groups/${batch.id}/zip`)}
+        onClick={() => void downloadExport(`/api/groups/${batch.id}/zip`, "POST")}
         {...costHint(exportManyCost(members.length))}
         aria-label={`Download ${what}'s ${members.length} parts as a zip`}
         title={`All ${members.length} parts in one zip, named with each part's quantity`}

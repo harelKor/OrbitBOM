@@ -2,7 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
-import { TEAM_DAILY_CALLS, YEARLY_CALLS } from "@/config/onshapeBudget";
+import { YEARLY_CALLS } from "@/config/onshapeBudget";
 import { DAILY_CALL_BUDGET, teamUsage } from "@/lib/onshape/client";
 import { TEAMS } from "@/config/teams";
 import { TeamPicker } from "@/components/teams/TeamPicker";
@@ -73,11 +73,17 @@ export default async function ProfilePage({
 
       <section className="panel space-y-3 p-5">
         <h2 className="font-semibold">Onshape</h2>
-        {/* The team shares one yearly allowance (config/onshapeBudget.ts); thumbnails and previews stop first when it runs low. */}
+        {/* The team shares one yearly allowance (config/onshapeBudget.ts), paced: each day's cap is
+            what's left spread over the days left, plus a reserve for Update BOM; thumbnails and
+            previews stop first when it runs low. */}
         <p className="text-sm text-fg-2">
-          Team: <span className="font-mono tabular-nums">{team.today}</span> of {TEAM_DAILY_CALLS} Onshape calls today ·{" "}
+          Team: <span className="font-mono tabular-nums">{team.today}</span> of {team.cap} Onshape calls today (+{team.reserve} kept for Update BOM) ·{" "}
           <span className={`font-mono tabular-nums ${team.year >= YEARLY_CALLS * 0.75 ? "font-semibold text-amber-600 dark:text-amber-300" : ""}`}>{team.year.toLocaleString("en-US")}</span> of{" "}
           {YEARLY_CALLS.toLocaleString("en-US")} this year.
+        </p>
+        <p className="text-xs text-muted">
+          Forecast: <span className="font-mono tabular-nums">{Math.max(0, YEARLY_CALLS - team.year).toLocaleString("en-US")}</span> calls left for {team.daysLeft} days, about{" "}
+          <span className="font-mono tabular-nums">{team.perDayLeft}</span> a day. Quiet days raise later days&rsquo; caps.
         </p>
         {member.onshapeConnected ? (
           <>

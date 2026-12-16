@@ -112,5 +112,6 @@ export async function recordOrderHistory(tx: Tx, before: Part, after: Part) {
 async function restockAmount(tx: Tx, itemId: string) {
   const { items, usage } = await usageOf([itemId], tx);
   const item = items[0];
-  return item ? restockShort(item, usage.get(itemId)?.need ?? 0) : 0;
+  const u = usage.get(itemId);
+  return item ? restockShort(item, u?.need ?? 0, u?.onOrder ?? 0) : 0;
 }

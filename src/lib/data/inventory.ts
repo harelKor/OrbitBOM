@@ -54,6 +54,7 @@ async function usageParts(exec: Exec = db, filter: { robotId?: string; itemIds?:
       systemName: systems.name,
       displayName: parts.displayName,
       onshapeName: parts.onshapeName,
+      orderQty: parts.orderQty,
     })
     .from(parts)
     // A COTS card added on the COTS page may have no system (its robot is on the part), or no
@@ -84,6 +85,7 @@ async function usageParts(exec: Exec = db, filter: { robotId?: string; itemIds?:
     systemName: r.systemName ?? "",
     partName: r.displayName ?? r.onshapeName ?? "Unnamed part",
     status: r.classification === "cots" ? cotsStatusOf(r.designState) : undefined,
+    orderQty: r.orderQty,
   }));
 }
 
@@ -95,7 +97,7 @@ const sheetSet = (items: Named[], cats: InvCategory[]) => new Set(items.filter((
 // Each item carries `newStock`, its New variants' count, for a New season need.
 export async function usageOf(itemIds: string[], exec: Exec = db) {
   if (!itemIds.length) return { items: [], cats: await listCategories(), usage: new Map<string, ItemUsage>() };
-  const conds = db.select({ id: inventoryConditions.id, label: inventoryConditions.label }).from(inventoryConditions);
+  const conds = db.select({ id: inventoryConditions.id, label: inventoryConditions.label, isNew: inventoryConditions.isNew }).from(inventoryConditions);
   const [rows, used, cats, conditions] = await Promise.all([
     // From the kept shelf (cachedRows) outside a transaction: every robot dashboard and system page
     // read these items' every column from Supabase (audit 2026-11-25 PERF-6).
@@ -111,9 +113,9 @@ export async function usageOf(itemIds: string[], exec: Exec = db) {
 
 // What a card Inventory sent to refill the shelf orders: what the item misses of its whole need
 // (the bigger of Needed for Season and the robots'), or of its New need when that's more
-// (Harel, 2026-11-24).
-export const restockShort = (item: { inStock: number; seasonNeed: number | null; seasonNeedNew: number | null; variants: unknown[]; newStock: number }, robotsNeed: number) =>
-  Math.max(shortOf(Math.max(item.seasonNeed ?? 0, robotsNeed), item.inStock), newMissing(item));
+// (Harel, 2026-11-24), less what the robots' own cards are already ordering (ORD-2).
+export const restockShort = (item: { inStock: number; seasonNeed: number | null; seasonNeedNew: number | null; variants: unknown[]; newStock: number }, robotsNeed: number, onOrder = 0) =>
+  Math.max(0, Math.max(shortOf(Math.max(item.seasonNeed ?? 0, robotsNeed), item.inStock), newMissing(item)) - onOrder);
 
 const itemXmin = sql<string>`"inventory_items"."xmin"::text`;
 async function shelfRows(): Promise<(typeof inventoryItems.$inferSelect)[]> {
@@ -419,6 +421,7 @@ export async function shelfOfParts(rows: ShelfPart[]) {
       free: u ? u.free : item.inStock,
       total,
       restock: p.restock,
+      onOrder: p.restock ? (u?.onOrder ?? 0) : 0,
       newShort,
       met: (total > 0 || hasNewNeed(item)) && item.inStock + 1e-9 >= total && !newShort,
       thumbUrl: thumbs.get(item.id) ?? null,

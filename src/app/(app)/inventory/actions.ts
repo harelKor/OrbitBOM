@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
@@ -21,13 +21,13 @@ import { categoryOf, getCategory, rawSizeProblem, slugify, storedBoreField, type
 import type { ImportRow } from "@/lib/inventory/import";
 import { pushItemToCards } from "@/lib/inventory/cotsSync";
 import { recordItemChanges } from "@/lib/inventory/history";
-import { editPieces, editVariants, moveStock, setStock } from "@/lib/inventory/moves";
+import { editPieces, editVariants, moveStock, refitPieces, setStock } from "@/lib/inventory/moves";
 import { storedVariants, type VariantOp } from "@/lib/inventory/variants";
 import { readProduct, saveProductPhoto, toUsd } from "@/lib/inventory/product";
 import { missing, newestOpenOrders, orderHref } from "@/lib/inventory/season";
 import { type PieceOp, SIZE_KEY, parseStock, snapStock } from "@/lib/inventory/stock";
 import { applyEachPartChanges } from "@/lib/parts/apply";
-import { StorageNotConfiguredError, deleteObject, objectExists, presignUpload } from "@/lib/storage/r2";
+import { PHOTO_MAX_BYTES, StorageNotConfiguredError, checkUpload, deleteObject, presignUpload } from "@/lib/storage/r2";
 import { deleteToTrash } from "@/lib/trash";
 import { createItem } from "@/lib/inventory/create";
 import { DOOR_HOLDS_NOTHING, isDoor } from "@/lib/inventory/places";
@@ -127,7 +127,10 @@ export async function saveItem(itemId: string | null, input: ItemInput): Promise
         ...(JSON.stringify(before.cotsLinks) !== JSON.stringify(values.cotsLinks) && { cotsLinks: values.cotsLinks }),
         ...(before.price !== values.price && { price: values.price }),
       });
-      if (inStock !== undefined) await setStock(tx, id, inStock, ctx);
+      // A new Length or size keeps the pieces as they are (INV-3), before any typed count.
+      await refitPieces(tx, id, before, ctx);
+      // An item with variants is counted per variant (INV-7): a typed total isn't applied.
+      if (inStock !== undefined && !storedVariants(before.variants).length) await setStock(tx, id, inStock, ctx);
     } else {
       id = await createItem(tx, values, inStock ?? 0, ctx);
     }
@@ -175,7 +178,8 @@ export async function setItemPhoto(itemId: string, key: string): Promise<ActionR
 }
 
 async function applyPhoto(itemId: string, key: string, ctx: { memberId: string; via: "ui" }) {
-  if (!(await objectExists(key))) return "The photo didn't reach file storage. Try again.";
+  const bad = await checkUpload(key, PHOTO_MAX_BYTES);
+  if (bad) return bad;
   const [before] = await db.select({ imagePath: inventoryItems.imagePath }).from(inventoryItems).where(eq(inventoryItems.id, itemId));
   if (!before) return "That item was deleted.";
   await db.update(inventoryItems).set({ imagePath: key }).where(eq(inventoryItems.id, itemId));
@@ -358,6 +362,7 @@ async function saveFields(
     await tx.update(inventoryItems).set(values).where(eq(inventoryItems.id, itemId));
     await recordItemChanges(tx, itemId, before, values, { memberId, via: "ui" });
     if (cards) await pushItemToCards(tx, itemId, values);
+    if (values.specs || values.name) await refitPieces(tx, itemId, before, { memberId, via: "ui" });
     return true;
   });
   if (!ok) return { error: "That item was deleted." };
@@ -481,6 +486,10 @@ export async function countStock(itemId: string, amount: number): Promise<Action
   const member = await requireCapability("work");
   if (!isUuid(itemId) || !Number.isFinite(amount) || amount < 0) return { error: "Type a count of 0 or more." };
   const cats = await listCategories();
+  const [item] = await db.select({ variants: inventoryItems.variants }).from(inventoryItems).where(eq(inventoryItems.id, itemId));
+  if (!item) return { error: "That item was deleted." };
+  // A typed total would land on one variant (audit 2026-11-25, INV-7).
+  if (storedVariants(item.variants).length) return { error: "This item has variants: count each one in the item window." };
   await db.transaction((tx) => setStock(tx, itemId, amount, { memberId: member.id, via: "ui", cats }));
   refresh();
   return {};
@@ -563,8 +572,11 @@ export async function sendItemToReleased(itemId: string): Promise<ActionResult &
   const item = items.find((i) => i.id === itemId);
   if (!item) return { error: "That item was deleted." };
   if (item.openOrder) return { href: orderHref(item.openOrder) };
-  const quantity = missing(item, "any");
-  if (!quantity) return { error: "Nothing is missing: the shelf already has what's needed." };
+  const gap = missing(item, "any");
+  if (!gap) return { error: "Nothing is missing: the shelf already has what's needed." };
+  // The robots' own cards on their way cover part of it (ORD-2).
+  const quantity = Math.max(0, gap - (item.usage?.onOrder ?? 0));
+  if (!quantity) return { error: `Nothing more to order: the robots' cards already order the ${gap} missing.` };
   // Two quick presses: the item stays locked until the first card is in, so the second finds it.
   const sent = await db.transaction(async (tx) => {
     await tx.select({ id: inventoryItems.id }).from(inventoryItems).where(eq(inventoryItems.id, item.id)).for("update");
@@ -674,10 +686,24 @@ export async function addCondition(label: string, color: string): Promise<Action
   return {};
 }
 
-export async function deleteCondition(id: string) {
+// The stock maths lean on two conditions (audit 2026-11-25, SET-1 / INV-6): Defective (uncounted)
+// and New (where arrivals land, flagged is_new). Deleting either, or one an item's variants are
+// in, would leave the counts wrong without a word, so those are refused. Renaming is fine.
+export async function deleteCondition(id: string): Promise<ActionResult> {
   await requireCapability("manage");
-  if (isUuid(id)) await db.delete(inventoryConditions).where(eq(inventoryConditions.id, id));
+  if (!isUuid(id)) return { error: "Unknown condition." };
+  const [c] = await db.select().from(inventoryConditions).where(eq(inventoryConditions.id, id));
+  if (!c) return {};
+  if (c.uncounted) return { error: `"${c.label}" is the condition that counts toward nothing (Defective): deleting it would put that stock back in the counts. Rename it instead.` };
+  if (c.isNew) return { error: `"${c.label}" is where arriving orders land and what a New season need counts. Rename it instead.` };
+  const [{ n }] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(inventoryItems)
+    .where(sql`${inventoryItems.variants} @> ${JSON.stringify([{ conditionId: id }])}::jsonb`);
+  if (n) return { error: `${n} item${n === 1 ? " has" : "s have"} stock in "${c.label}" as a variant. Move that stock to another condition first.` };
+  await db.delete(inventoryConditions).where(eq(inventoryConditions.id, id));
   refresh();
+  return {};
 }
 
 // ---------- Spreadsheet import ----------
@@ -715,9 +741,14 @@ export async function importItems(rows: ImportRow[]): Promise<ActionResult> {
     const locations = new Map(
       (await tx.select().from(inventoryLocations)).map((l) => [key(l.name), l.id] as const),
     );
-    const conditions = new Map(
-      (await tx.select().from(inventoryConditions)).map((c) => [key(c.label), c.id] as const),
-    );
+    const conditionRows = await tx.select().from(inventoryConditions);
+    const conditions = new Map(conditionRows.map((c) => [key(c.label), c.id] as const));
+    // An item imported in Defective holds its stock as a Defective variant, like the item window
+    // does (INV-6), so it counts toward nothing.
+    const uncounted = new Set(conditionRows.filter((c) => c.uncounted).map((c) => c.id));
+    const fitCondition = async (itemId: string, conditionId: string | null | undefined) => {
+      if (conditionId && uncounted.has(conditionId)) await editVariants(tx, itemId, { whole: conditionId }, ctx);
+    };
     const groups = await tx.select().from(inventoryGroups);
     const existing = new Map(
       (await tx.select().from(inventoryItems)).map((i) => [itemKey(i.name, categoryOf(i, cats)), i] as const),
@@ -787,7 +818,9 @@ export async function importItems(rows: ImportRow[]): Promise<ActionResult> {
             ...(values.price !== undefined && values.price !== before.price && { price: values.price }),
           });
         }
-        if (row.inStock !== null) await setStock(tx, before.id, snapStock(row.inStock, sheet), ctx);
+        // An item with variants keeps its per-variant counts (INV-7).
+        if (row.inStock !== null && !storedVariants(before.variants).length) await setStock(tx, before.id, snapStock(row.inStock, sheet), ctx);
+        await fitCondition(before.id, values.conditionId);
         counts.updated++;
         continue;
       }
@@ -805,6 +838,7 @@ export async function importItems(rows: ImportRow[]): Promise<ActionResult> {
       };
       // Through createItem, so an imported item has its history line like any other.
       const id = await createItem(tx, values, snapStock(row.inStock ?? 0, sheet), ctx);
+      await fitCondition(id, values.conditionId);
       // A later row of the same item in the file updates it.
       const [item] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, id));
       existing.set(k, item);

@@ -4,7 +4,7 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { DrawingEdits } from "@/db/schema";
 import { branchRobotLabel } from "@/config/robotKinds";
-import { cachedQuery } from "@/lib/data/cache";
+import { cachedQuery, cachedRows } from "@/lib/data/cache";
 import { pictureKey } from "@/lib/drawing/extra";
 import { robotNotOld } from "@/lib/robotFolders";
 import { deleteObjects } from "@/lib/storage/cleanup";
@@ -111,22 +111,30 @@ export type TwinOffer = {
   card: boolean;
 };
 
-// The offer for a member (null: no twin). Reads go through the cache, so a page view that changed
-// nothing costs no egress.
+// The offer for a member (null: no twin). It shows on every system page and panel view, so every
+// read is cached (season readiness, 2026-12-16): both systems' part rows through `cachedRows` (a
+// part edit re-reads only the rows that changed), the drawn part ids on `part_drawings` alone, and
+// whether the system was edited on `parts` (every edit that writes part_history writes the part
+// too). Uploaded files aren't probed here (`part_files` has no counter): the offer counts setup
+// and drawings, and Copy setup still copies the files of the parts it copies.
+const partXmin = sql<string>`"parts"."xmin"::text`;
 export async function twinOffer(systemId: string, memberId: string): Promise<TwinOffer | null> {
   const twin = await findTwin(systemId);
   if (!twin) return null;
   const ids = [systemId, twin.systemId];
-  const inSystems = db.select({ id: parts.id }).from(parts).where(inArray(parts.systemId, ids));
-  const [rows, drawn, files] = await Promise.all([
-    cachedQuery(selectRows(ids), ["parts"]),
-    cachedQuery(db.select({ partId: partDrawings.partId }).from(partDrawings).where(inArray(partDrawings.partId, inSystems)), ["parts", "part_drawings"]),
-    db
-      .select({ id: partFiles.id, partId: partFiles.partId, type: partFiles.type, r2Key: partFiles.r2Key, filename: partFiles.filename, contentType: partFiles.contentType })
-      .from(partFiles)
-      .where(inArray(partFiles.partId, inSystems)),
+  const inIds = inArray(parts.systemId, ids);
+  const [versioned, drawn] = await Promise.all([
+    cachedRows("parts", ["parts"], {
+      all: db.select({ ...columns, xmin: partXmin }).from(parts).where(inIds).orderBy(parts.id),
+      manifest: () => db.select({ id: parts.id, v: partXmin }).from(parts).where(inIds).orderBy(parts.id),
+      some: (changed) => db.select({ ...columns, xmin: partXmin }).from(parts).where(and(inIds, inArray(parts.id, changed))),
+      idOf: (r) => r.id,
+      vOf: (r) => r.xmin,
+    }),
+    cachedQuery(db.select({ partId: partDrawings.partId }).from(partDrawings), ["part_drawings"]),
   ]);
-  const { match, items, mine, byId } = planCopy(systemId, rows, new Set(drawn.map((d) => d.partId)), files);
+  const rows: Row[] = versioned; // the extra xmin is ignored
+  const { match, items, mine, byId } = planCopy(systemId, rows, new Set(drawn.map((d) => d.partId)), []);
   const offer: TwinOffer = {
     twin: `${twin.label}'s ${twin.systemName}`,
     robot: twin.label,
@@ -140,21 +148,23 @@ export async function twinOffer(systemId: string, memberId: string): Promise<Twi
     card: false,
   };
   if (!items.length) return offer;
-  // Offered once, right after the first sync: until a member said Not now (dismissed_actions keeps
-  // it per member, like a closed Recent action) or anyone edited the system's parts in the app.
-  const [[dismissed], [edited]] = await Promise.all([
+  // Offered once, right after the first sync: until anyone edited the system's parts in the app
+  // or a member said Not now (dismissed_actions keeps it per member, like a closed Recent action).
+  const [edited] = await cachedQuery(
     db
-      .select({ one: sql`1` })
-      .from(dismissedActions)
-      .where(and(eq(dismissedActions.memberId, memberId), eq(dismissedActions.visitId, systemId))),
-    db
-      .select({ one: sql`1` })
+      .select({ one: sql<number>`1` })
       .from(partHistory)
       .innerJoin(parts, eq(parts.id, partHistory.partId))
       .where(and(eq(parts.systemId, systemId), ne(partHistory.via, "sync")))
       .limit(1),
-  ]);
-  offer.card = !dismissed && !edited;
+    ["parts"],
+  );
+  if (edited) return offer;
+  const [dismissed] = await db
+    .select({ one: sql`1` })
+    .from(dismissedActions)
+    .where(and(eq(dismissedActions.memberId, memberId), eq(dismissedActions.visitId, systemId)));
+  offer.card = !dismissed;
   return offer;
 }
 

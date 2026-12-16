@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
+import { DENIED, hasCapability } from "@/lib/mode";
 import { listCategories } from "@/lib/data/categories";
 import { cleanAnswer } from "@/lib/recognize/answer";
 import { askGemini, RecognizeError } from "@/lib/recognize/gemini";
@@ -18,6 +19,9 @@ let used = 0;
 
 export async function POST(req: Request) {
   if (!(await getMember())) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  // Paid or capped services (Serper, Gemini): for members who can add to the shelf, like the
+  // buttons that call it (audit 2026-11-25, INV-9).
+  if (!(await hasCapability("work"))) return NextResponse.json({ error: DENIED.work }, { status: 403 });
   const today = new Date().toISOString().slice(0, 10);
   if (day !== today) {
     day = today;

@@ -59,7 +59,8 @@ const isFrozen = (path: string) => /^d\/[^/]+\/[vm]\//.test(path);
 export async function checkModelUpdate(kind: ModelKind, owner: ModelOwner, memberId: string): Promise<CadDraft & { calls: number }> {
   const { robotId, link } = await ownerLink(kind, owner);
   if (!link?.eid) throw new OnshapeError(kind === "final" ? "This system has no Onshape assembly URL." : "No Basepart is linked here.");
-  const client = onshapeClient(memberId, link.baseUrl);
+  // Update CAD is a member's own: it may use the day's reserve (config/onshapeBudget.ts).
+  const client = onshapeClient(memberId, link.baseUrl, { priority: true });
   try {
     const { plan, old, microversion } = await planGroupNow(client, robotId, kind, owner, link);
     const { changes, candidates } = comparePlans(old, plan);
@@ -121,7 +122,7 @@ export async function commitModelUpdate(kind: ModelKind, owner: ModelOwner, draf
   const draft = (await cachedPayloads<CadDraft>([key])).get(key);
   if (!draft || draft.id !== draftId) throw new OnshapeError("This check was replaced by a newer one. Check again.");
   const { did, wvmid, baseUrl } = draft.workspace;
-  const client = onshapeClient(memberId, baseUrl);
+  const client = onshapeClient(memberId, baseUrl, { priority: true });
   const ownerCols = "systemId" in owner ? { systemId: owner.systemId } : { robotId: owner.robotId };
   // Robot A / Robot B: the Final's versions are named and counted on the robot's own branch
   // (plan/onshape-branches.md). The Basepart isn't branched.

@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { DATABASE_LIMIT } from "@/config/storage";
 import journal from "../../../drizzle/meta/_journal.json";
 import { listObjects, storageConfigured } from "@/lib/storage/r2";
+import { ERROR_ALERT_COUNT, errorsLastHour } from "./appErrors";
 
 // The few checks an uptime monitor and the deploy look at (safety net, 2026-11-14). Each is one
 // small query or one R2 list, so they're cheap to run every few minutes.
@@ -57,7 +58,7 @@ async function newestAgeHours(prefix: string) {
 type Check = { ok: boolean; detail: string };
 
 // Everything an alert should fire on: database down or nearly full, migrations out of step with
-// the live code, or a nightly backup missing.
+// the live code, a nightly backup missing, or server errors in the last hour.
 export async function statusChecks(): Promise<{ ok: boolean; checks: Record<string, Check> }> {
   const checks: Record<string, Check> = {};
   const run = async (name: string, fn: () => Promise<Check>) => {
@@ -80,5 +81,10 @@ export async function statusChecks(): Promise<{ ok: boolean; checks: Record<stri
   };
   await run("sqlBackup", backup(SQL_BACKUP_PREFIX));
   await run("jsonBackup", backup(JSON_BACKUP_PREFIX));
+  // Server errors (src/instrumentation.ts → app_errors): a few in the last hour is a problem.
+  await run("errors", async () => {
+    const n = await errorsLastHour();
+    return { ok: n < ERROR_ALERT_COUNT, detail: `${n} in the last hour` };
+  });
   return { ok: Object.values(checks).every((c) => c.ok), checks };
 }

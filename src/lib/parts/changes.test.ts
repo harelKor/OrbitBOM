@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { partChangesSchema, planPartUpdate, type PartRow } from "./changes";
+import { computeStatus } from "@/lib/status";
 
 const part: PartRow = {
   displayName: null,
@@ -207,6 +208,18 @@ describe("added processes (Harel, 2026-11-20)", () => {
     const bought: PartRow = { ...part, process1: "cots", designState: "In Route", addedProcesses: [{ machine: "cnc", done: 0, qa: false }] };
     const plan = planPartUpdate(bought, { status: "In Stock" }, "ui");
     expect(plan.set).toMatchObject({ designState: null, doneProcess1: 2 });
+  });
+  it("a part bought as its Process 1 counted In Stock from the shelf still goes to its machining (BOM-8)", () => {
+    const bought: PartRow = { ...part, process1: "cots", designState: "In Order List", addedProcesses: [{ machine: "cnc", done: 0, qa: false }] };
+    for (const flag of [{ fromStock: true as const }, { fromShelfPrompt: true as const }]) {
+      const after = { ...bought, ...planPartUpdate(bought, { status: "In Stock", ...flag }, "ui").set };
+      expect(after).toMatchObject({ designState: null, doneProcess1: 2 });
+      expect(after.addedProcesses[0]).toMatchObject({ machine: "cnc", done: 0, qaDone: true });
+      expect(computeStatus(after)).not.toBe("In Stock");
+    }
+    // Nothing after the bought step: In Stock is the end.
+    const only: PartRow = { ...bought, addedProcesses: [] };
+    expect(computeStatus({ ...only, ...planPartUpdate(only, { status: "In Stock", fromStock: true }, "ui").set })).toBe("In Stock");
   });
 });
 

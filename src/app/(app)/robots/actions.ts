@@ -8,7 +8,7 @@ import { db, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
 import { isRobotFolder, type RobotFolder } from "@/config/robotFolders";
 import { isProject, isRobotKind, isRobotPhase, type RobotKind, type RobotPhase } from "@/config/robotKinds";
-import { ensureProjectSystem, syncProjectSystem } from "@/lib/projects";
+import { becomeProject, ensureProjectSystem, syncProjectSystem } from "@/lib/projects";
 import { checkCapability, requireCapability } from "@/lib/mode";
 import { copyTwinSetup, dismissTwinOffer } from "@/lib/parts/twinSetup";
 import { applyUndo, planUndo } from "@/lib/parts/undo";
@@ -73,14 +73,17 @@ export async function updateRobot(robotId: string, formData: FormData): Promise<
   const parsed = robotDetails.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { mainAssemblyUrl, ...data } = parsed.data;
+  const url = mainAssemblyUrl !== undefined ? normaliseUrl(mainAssemblyUrl) : undefined;
   await db.transaction(async (tx) => {
+    const [before] = await tx.select({ mainAssemblyUrl: schema.robots.mainAssemblyUrl }).from(schema.robots).where(eq(schema.robots.id, robotId)).for("update");
     const [robot] = await tx
       .update(schema.robots)
-      .set({ ...data, ...(mainAssemblyUrl !== undefined ? { mainAssemblyUrl: normaliseUrl(mainAssemblyUrl) } : {}) })
+      .set({ ...data, ...(url !== undefined ? { mainAssemblyUrl: url } : {}) })
       .where(eq(schema.robots.id, robotId))
       .returning();
-    // A project's name and assembly are its hidden system's.
-    if (robot && isProject(robot.kind)) await syncProjectSystem(tx, robot);
+    // A project's name and assembly are its hidden system's. The assembly moves only when the form
+    // changed it: a rename or a new year never re-points the system's BOM source.
+    if (robot && isProject(robot.kind)) await syncProjectSystem(tx, robot, { assembly: url !== undefined && url !== before?.mainAssemblyUrl });
   });
   revalidatePath("/", "layout");
   return { saved: true };
@@ -100,8 +103,9 @@ export async function setRobotKind(robotId: string, kind: RobotKind): Promise<Fo
   }
   await db.transaction(async (tx) => {
     await tx.update(schema.robots).set({ kind, ...(kind === "practice" && !robot.folder ? { folder: "practice" } : {}) }).where(eq(schema.robots.id, robotId));
-    // Its one system keeps its own assembly; with none the project's assembly makes one.
-    if (isProject(kind)) await ensureProjectSystem(tx, robot);
+    // Its one system keeps its own assembly (copied onto the robot); with none the project's
+    // assembly makes one.
+    if (isProject(kind)) await becomeProject(tx, robot);
   });
   revalidatePath("/", "layout");
   return { saved: true };

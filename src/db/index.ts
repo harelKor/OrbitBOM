@@ -3,22 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import { recordConnection, recordQuery } from "@/lib/data/meter";
 import * as schema from "./schema";
-
-// Supabase's transaction pooler (port 6543) does not support prepared statements. Supabase's
-// "Connect" panel adds ?pgbouncer=true (a Prisma flag), which is dropped here. An sslmode in the
-// URL is turned into TLS without checking the certificate chain, as postgres-js did; pg would
-// otherwise verify it against the system roots, which don't include Supabase's CA.
-function connectionConfig(raw: string): { connectionString: string; ssl?: { rejectUnauthorized: false } } {
-  try {
-    const url = new URL(raw);
-    url.searchParams.delete("pgbouncer");
-    const mode = url.searchParams.get("sslmode");
-    url.searchParams.delete("sslmode");
-    return { connectionString: url.toString(), ...(mode && mode !== "disable" ? { ssl: { rejectUnauthorized: false } } : {}) };
-  } catch {
-    return { connectionString: raw };
-  }
-}
+import { connectionConfig } from "./connection";
 
 // node-postgres, not postgres-js: postgres-js sends the next query before the previous one has
 // answered (pipelining), and through Supabase's transaction pooler that mixed up results in

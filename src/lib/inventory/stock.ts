@@ -276,6 +276,19 @@ export function canTakePiece(item: Stocked, size: string): boolean {
   return canTake(pieceRows(item.inStock, item.pieces, base), size, base);
 }
 
+// The item's Length or size changed (audit 2026-11-25, INV-3): each piece stays as it was
+// described (a full one is still one full piece, now of the new length; a measured 500 mm offcut
+// is still 500 mm), and the stock becomes their sum under the new base. Without this the stored
+// total and the rows disagreed and the next tap silently cut a piece to make them agree. Null when
+// the base didn't change. The caller logs the difference as a "Counted" move.
+export function rebasePieces(item: Stocked, old: { specs: Record<string, string>; name: string }): Result | null {
+  if (!item.sheet) return null;
+  const was = pieceBase(old.specs, old.name, item.category);
+  const now = pieceBase(item.specs, item.name, item.category);
+  if (JSON.stringify(was) === JSON.stringify(now)) return null;
+  return done(pieceRows(item.inStock, item.pieces, was), now);
+}
+
 // Stock set to a typed count: the pieces follow (extra as full pieces, less taken as material).
 export function countPieces(item: Stocked, amount: number): Result {
   const inStock = snapStock(amount, item.sheet);

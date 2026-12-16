@@ -1,6 +1,8 @@
 # The one pipeline for main (replaced ci.yml, migrate.yml and the deploy that went live with CI
 # red, 2026-11-14): lint, typecheck and tests → build once → upload the bundle → apply new
-# migrations to production → switch the server (deploy/release.sh). Nothing goes live unless every
+# migrations to production → switch the server (deploy/release.sh). The last two run in the
+# deploy job, which a newer push never cancels, so a migration is never cut off half-way and
+# always goes out right before the code that needs it (season readiness, 2026-12-16). Nothing goes live unless every
 # check passed, and the database is always migrated before the code that needs it starts.
 # Pull requests run the checks and the build only.
 #
@@ -116,11 +118,27 @@ jobs:
           ssh -i ~/.ssh/deploy "orbit@$HOST" < bundle.tar.gz \
             "mkdir -p /opt/orbitparts/incoming && cat > /opt/orbitparts/incoming/$GITHUB_SHA.tar.gz.part && mv /opt/orbitparts/incoming/$GITHUB_SHA.tar.gz.part /opt/orbitparts/incoming/$GITHUB_SHA.tar.gz"
 
+  deploy:
+    name: Switch the server
+    needs: build
+    if: needs.build.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One switch at a time, never cancelled half-way; a newer one waits, then switches.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
       # Only when production is behind drizzle/ (normally: this push added a migration). Checked
       # against the database rather than this push's diff, so a migration whose run was cancelled
       # by a newer push still goes out with that newer one.
       - name: Migrate production
-        if: steps.check.outputs.deploy
         env:
           DIRECT_URL: ${{ secrets.PRODUCTION_DIRECT_URL }}
         run: |
@@ -142,20 +160,6 @@ jobs:
             exit 1
           fi
 
-  deploy:
-    name: Switch the server
-    needs: build
-    if: needs.build.outputs.deploy == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # One switch at a time, never cancelled half-way; a newer one waits, then switches.
-    concurrency:
-      group: deploy
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: deploy
       - name: Set up SSH
         env:
           KEY: ${{ secrets.DEPLOY_SSH_KEY }}

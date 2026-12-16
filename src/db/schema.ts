@@ -1138,6 +1138,9 @@ export const inventoryConditions = pgTable("inventory_conditions", {
   // Stock in this condition is shown but counts toward nothing (stock, season need, shortage,
   // ordering): Defective (lib/inventory/variants.ts).
   uncounted: boolean("uncounted").notNull().default(false),
+  // The New condition: arrivals land here and a New season need counts it. A flag, not the label,
+  // so renaming it ("חדש") keeps the maths (audit 2026-11-25, SET-1).
+  isNew: boolean("is_new").notNull().default(false),
 });
 
 // The team's base materials (Aluminum, 6061-T6, Polycarbonate...), edited on the Settings page.
@@ -1475,6 +1478,22 @@ export const apiUsage = pgTable(
     calls: integer("calls").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.day, t.service] })],
+);
+
+// Server errors (Next's onRequestError, src/instrumentation.ts): the newest few hundred, so a
+// failure is on record and /api/cron/health can flag a burst (season readiness, 2026-12-16).
+export const appErrors = pgTable(
+  "app_errors",
+  {
+    id: id(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    digest: text("digest"),
+    message: text("message").notNull(),
+    path: text("path"),
+    method: text("method"),
+    kind: text("kind"), // where it failed: render, route, action, proxy
+  },
+  (t) => [index("app_errors_at_idx").on(t.at)],
 );
 
 export const onshapeCache = pgTable("onshape_cache", {

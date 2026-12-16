@@ -5,7 +5,7 @@
 // Sheet items (plates) list the parts that use them, but a part's share of a sheet isn't known, so
 // they have no need and nothing is ever short.
 
-import { COTS_IN_STOCK, ORDER_STATUSES } from "@/config/cots";
+import { COTS_IN_STOCK, COTS_RELEASED, ORDER_STATUSES } from "@/config/cots";
 
 export type UsagePart = {
   partId: string;
@@ -17,6 +17,7 @@ export type UsagePart = {
   systemName: string;
   partName: string;
   status?: string;
+  orderQty?: number | null; // the amount typed (or frozen at In Route) on the order pages
 };
 
 export type RobotAllocation = { robotId: string; robotName: string; needed: number; allocated: number };
@@ -29,7 +30,13 @@ export type ItemUsage = {
   short: number; // need − covered
   free: number; // stock no part needs
   coveredOf: Map<string, number>; // per part
+  // Units the robots' own COTS cards are already ordering (Released through Arrived), so a card
+  // Inventory sends to refill the shelf orders only the rest (audit 2026-11-25, ORD-2).
+  onOrder: number;
 };
+
+// A robot's card that is being ordered and hasn't reached the shelf yet.
+const ORDERING_CARD = new Set<string>([COTS_RELEASED, ...ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK)]);
 
 const rank = (status?: string) => (status === COTS_IN_STOCK ? 0 : status && (ORDER_STATUSES as string[]).includes(status) ? 1 : 2);
 
@@ -56,7 +63,8 @@ export function computeUsage(stock: Map<string, number>, parts: UsagePart[], she
     }
     const need = sheet ? 0 : itemParts.reduce((n, p) => n + p.quantity, 0);
     const covered = Math.min(need, inStock);
-    result.set(itemId, { parts: itemParts, robots, need, covered, short: need - covered, free: Math.max(0, inStock - need), coveredOf });
+    const onOrder = sheet ? 0 : itemParts.reduce((n, p) => n + (p.status && ORDERING_CARD.has(p.status) ? (p.orderQty ?? Math.max(0, p.quantity - (coveredOf.get(p.partId) ?? 0))) : 0), 0);
+    result.set(itemId, { parts: itemParts, robots, need, covered, short: need - covered, free: Math.max(0, inStock - need), coveredOf, onOrder });
   }
   return result;
 }

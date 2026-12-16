@@ -18,7 +18,11 @@ export function TwinSetup({ systemId }: { systemId: string }) {
 async function TwinSetupLoaded({ systemId }: { systemId: string }) {
   const [member, can] = await Promise.all([getMember(), hasCapability("classify")]);
   if (!member || !can) return null;
-  const offer = await twinOffer(systemId, member.id);
+  // An extra on the page: a failed read hides it instead of turning the page into the error page.
+  const offer = await twinOffer(systemId, member.id).catch((err) => {
+    console.error("Copy setup offer failed", err instanceof Error ? err.message : err);
+    return null;
+  });
   // Rendered while the twin exists, even with nothing left to copy, so the card keeps its
   // "Copied" line and Undo through the refresh that follows a copy.
   return offer && <TwinSetupCard systemId={systemId} offer={offer} />;

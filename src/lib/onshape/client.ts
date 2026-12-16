@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gte, or, sql, sum } from "drizzle-orm";
+import { and, eq, gte, lt, or, sql, sum } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { decrypt, encrypt } from "@/lib/crypto";
 import {
@@ -7,10 +7,12 @@ import {
   CALLS_BEFORE_COUNTING,
   COUNTING_STARTED,
   MEMBER_DAILY_CALLS,
-  TEAM_DAILY_CALLS,
+  RESERVE_CALLS,
   YEAR_BACKGROUND_STOP,
   YEARLY_CALLS,
   allowanceYearStart,
+  daysLeftInYear,
+  pacedDailyCap,
 } from "@/config/onshapeBudget";
 
 // Onshape API access on a member's own OAuth connection (plan §4). Tokens never leave the
@@ -52,7 +54,7 @@ export class TeamBudgetError extends OnshapeError {
           : "The team has used this year's Onshape calls. Ask an admin before anything else calls Onshape."
         : background
           ? "The team's Onshape calls for today are kept for Update BOM, so new thumbnails and previews wait until tomorrow."
-          : "The team reached today's Onshape call limit. Try again tomorrow.",
+          : "The team reached today's Onshape calls (paced so the year's allowance lasts; the rest is kept for Update BOM). Try again tomorrow.",
       429,
     );
   }
@@ -230,19 +232,43 @@ export async function yearCalls(): Promise<number> {
   return yearCache.calls;
 }
 
-// For the Profile page: the team's calls today and this allowance year.
-export async function teamUsage() {
+// Today's team cap, paced over what's left of the year (config/onshapeBudget.ts pacedDailyCap):
+// worked out once a day per server from the calls before today.
+let capCache: { day: string; cap: number } | null = null;
+export async function todayCap(): Promise<number> {
   const today = new Date().toISOString().slice(0, 10);
-  const [[row], year] = await Promise.all([db.select({ calls: schema.onshapeUsage.calls }).from(schema.onshapeUsage).where(eq(schema.onshapeUsage.day, today)), yearCalls()]);
-  return { today: row?.calls ?? 0, year };
+  if (capCache?.day === today) return capCache.cap;
+  const start = allowanceYearStart(today);
+  const [row] = await db
+    .select({ n: sum(schema.onshapeUsage.calls) })
+    .from(schema.onshapeUsage)
+    .where(and(gte(schema.onshapeUsage.day, start), lt(schema.onshapeUsage.day, today)));
+  const before = start <= COUNTING_STARTED ? CALLS_BEFORE_COUNTING : 0;
+  capCache = { day: today, cap: pacedDailyCap(before + Number(row?.n ?? 0), today) };
+  return capCache.cap;
 }
 
+// For the Profile page: the team's calls today and this allowance year, today's paced cap and
+// the reserve for Update BOM, and the forecast: what's left spread over the days left.
+export async function teamUsage() {
+  const today = new Date().toISOString().slice(0, 10);
+  const [[row], year, cap] = await Promise.all([db.select({ calls: schema.onshapeUsage.calls }).from(schema.onshapeUsage).where(eq(schema.onshapeUsage.day, today)), yearCalls(), todayCap()]);
+  const daysLeft = daysLeftInYear(today);
+  return { today: row?.calls ?? 0, year, cap, reserve: RESERVE_CALLS, daysLeft, perDayLeft: Math.floor(Math.max(0, YEARLY_CALLS - year) / daysLeft) };
+}
+
+// How a call counts against the day: automatic work stops first, a member's own work at the
+// paced cap, and Update BOM / Update CAD (and their commits) may go on into the reserve.
+export type CallPriority = "background" | "normal" | "priority";
+
 // The team's count of one more call, refused (nothing counted) past today's cap or the year's.
-async function countTeamCall(background: boolean) {
+async function countTeamCall(priority: CallPriority) {
+  const background = priority === "background";
   const year = await yearCalls();
   if (year >= YEARLY_CALLS) throw new TeamBudgetError("year", false);
   if (background && year >= YEARLY_CALLS * YEAR_BACKGROUND_STOP) throw new TeamBudgetError("year", true);
-  const cap = background ? Math.floor(TEAM_DAILY_CALLS * BACKGROUND_SHARE) : TEAM_DAILY_CALLS;
+  const dayCap = await todayCap();
+  const cap = background ? Math.floor(dayCap * BACKGROUND_SHARE) : priority === "priority" ? dayCap + RESERVE_CALLS : dayCap;
   const today = new Date().toISOString().slice(0, 10);
   const { onshapeUsage } = schema;
   const [row] = await db
@@ -261,7 +287,7 @@ async function countTeamCall(background: boolean) {
 // Counts one call against the member's budget, then the team's; throws when either is spent.
 // The member's comes first, so a call their own budget refuses isn't counted for the team, and
 // one the team refuses is given back to the member.
-async function countCall(memberId: string, background: boolean) {
+async function countCall(memberId: string, priority: CallPriority) {
   const today = new Date().toISOString().slice(0, 10);
   const { onshapeTokens } = schema;
   const [row] = await db
@@ -274,7 +300,7 @@ async function countCall(memberId: string, background: boolean) {
     .returning({ calls: onshapeTokens.callsToday });
   if (!row) throw (await tokenRow(memberId)) ? new BudgetError() : new NotConnectedError();
   try {
-    await countTeamCall(background);
+    await countTeamCall(priority);
   } catch (err) {
     await db
       .update(onshapeTokens)
@@ -328,8 +354,10 @@ export function logCalls(flow: string, ...clients: (OnshapeClient | null | undef
 
 // A client bound to one member and one Onshape host (cad.onshape.com or the Enterprise domain).
 // `background`: work nobody is waiting on (thumbnails after a sync, previews re-made when opened),
-// which stops first when the team's calls run low.
-export function onshapeClient(memberId: string, baseUrl: string, { background = false }: { background?: boolean } = {}): OnshapeClient {
+// which stops first when the team's calls run low. `priority`: a member's Update BOM or Update
+// CAD and its commit, which may use the day's reserve (config/onshapeBudget.ts).
+export function onshapeClient(memberId: string, baseUrl: string, { background = false, priority = false }: { background?: boolean; priority?: boolean } = {}): OnshapeClient {
+  const level: CallPriority = background ? "background" : priority ? "priority" : "normal";
   async function call(pathOrUrl: string, init: RequestInit, accept: string) {
     const url = /^https:\/\//.test(pathOrUrl) ? pathOrUrl : `${baseUrl}/api/v10/${pathOrUrl}`;
     // Never send the member's token anywhere but their Onshape host.
@@ -339,7 +367,7 @@ export function onshapeClient(memberId: string, baseUrl: string, { background = 
     // costs nothing, and a retry (after a 401 or a 429) is counted again.
     const send = async (rejected?: string) => {
       const token = await accessToken(memberId, rejected);
-      await countCall(memberId, background);
+      await countCall(memberId, level);
       client.calls++;
       client.kinds[kind] = (client.kinds[kind] ?? 0) + 1;
       const headers = {

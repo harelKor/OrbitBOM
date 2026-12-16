@@ -6,6 +6,7 @@ import { ModelToggle, type ModelKind } from "@/components/dashboard/ModelToggle"
 import { VersionTree } from "@/components/review/VersionTree";
 import { useVersionModel, VersionContext, type VersionPick, type VersionTarget } from "@/components/review/versionView";
 import type { FrozenRef, TreeNode } from "@/lib/reviews/tree";
+import { MAX_INSERT_PARTS, insertCalls } from "@/lib/onshape/insertPlan";
 import { insertFromRobot, type RobotPick } from "../insert-actions";
 
 type Sys = { id: string; name: string; tree: TreeNode[]; modelRef: FrozenRef | null; basepartTree: TreeNode[]; basepartRef: FrozenRef | null };
@@ -124,7 +125,10 @@ export function InsertFromRobot({
     const all = keys.some((k) => chosen.includes(k)) ? [...new Set([...chosen, ...keys])] : keys;
     const sid = systemOf.get(keys[0]);
     return [
-      { label: all.length > 1 ? `Insert ${all.length} parts` : "Insert", run: () => void insert(all) },
+      // What it costs, and the cap (ONS-1): a bigger pick goes in a few inserts.
+      all.length > MAX_INSERT_PARTS && target === "assembly"
+        ? { label: `Pick at most ${MAX_INSERT_PARTS} parts (${all.length} picked)`, run: () => setResult({ ok: false, text: `Insert at most ${MAX_INSERT_PARTS} parts into an assembly at a time: each is an Onshape call.` }) }
+        : { label: all.length > 1 ? `Insert ${all.length} parts${target === "assembly" ? ` (≈${insertCalls(all.length, "assembly")} Onshape calls)` : ""}` : "Insert", run: () => void insert(all) },
       ...(sid && isolated !== sid ? [{ label: `Isolate ${sysName(sid)}`, run: () => isolate(sid) }] : []),
     ];
   };

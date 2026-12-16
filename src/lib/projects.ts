@@ -23,16 +23,32 @@ export async function ensureProjectSystem(exec: Tx | typeof db, robot: { id: str
   return system.id;
 }
 
-// The project's name and assembly changed: its system follows. A new assembly is a new document,
-// so the next background check mustn't skip it (as updateSystem does).
-export async function syncProjectSystem(exec: Tx | typeof db, robot: { id: string; name: string; mainAssemblyUrl: string | null }) {
+// A robot became a Project: its one system (or a new one) becomes the project's. The system keeps
+// its own assembly, which is the project's from now on, so the robot's copy is set to it in the
+// same transaction: otherwise the robot still shows its old main assembly and the next save of
+// the robot's details would put that one on the system (often none, or the whole robot's), and
+// the next Update BOM would read the wrong BOM.
+export async function becomeProject(exec: Tx | typeof db, robot: { id: string; name: string; mainAssemblyUrl: string | null }) {
+  const id = await ensureProjectSystem(exec, robot);
+  const [system] = await exec.select({ assemblyUrl: schema.systems.assemblyUrl }).from(schema.systems).where(eq(schema.systems.id, id));
+  if (system?.assemblyUrl && system.assemblyUrl !== robot.mainAssemblyUrl) {
+    await exec.update(schema.robots).set({ mainAssemblyUrl: system.assemblyUrl }).where(eq(schema.robots.id, robot.id));
+  }
+  return id;
+}
+
+// The project's name (and, when the form sent one, its assembly) changed: its system follows. The
+// assembly moves only when `assembly` is set, so renaming a project or changing its year never
+// touches the system's BOM source. A new assembly is a new document, so the next background check
+// mustn't skip it (as updateSystem does).
+export async function syncProjectSystem(exec: Tx | typeof db, robot: { id: string; name: string; mainAssemblyUrl: string | null }, { assembly }: { assembly: boolean }) {
   const id = await ensureProjectSystem(exec, robot);
   const [current] = await exec.select({ name: schema.systems.name, assemblyUrl: schema.systems.assemblyUrl }).from(schema.systems).where(eq(schema.systems.id, id));
   if (!current) return;
-  const moved = current.assemblyUrl !== robot.mainAssemblyUrl;
+  const moved = assembly && current.assemblyUrl !== robot.mainAssemblyUrl;
   if (!moved && current.name === robot.name) return;
   await exec
     .update(schema.systems)
-    .set({ name: robot.name, assemblyUrl: robot.mainAssemblyUrl, ...(moved ? { docMicroversions: {}, followedVersionId: null } : {}) })
+    .set({ name: robot.name, ...(moved ? { assemblyUrl: robot.mainAssemblyUrl, docMicroversions: {}, followedVersionId: null } : {}) })
     .where(eq(schema.systems.id, id));
 }

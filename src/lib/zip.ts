@@ -1,5 +1,6 @@
 // A zip with no library (the inventory spreadsheet, batch DXFs, Factory Fab packs). Stored as is,
-// or compressed when `deflate` is passed (node:zlib's deflateRawSync on the server).
+// or compressed when `deflate` is passed and returns the file compressed (the Factory pack
+// compresses with node:zlib's async deflateRaw first and hands the results over).
 
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -19,7 +20,7 @@ function crc32(bytes: Uint8Array) {
 
 const DOS_DATE = (1 << 5) | 1; // 1980-01-01; zero isn't a valid date
 
-export function zip(files: [string, string | Uint8Array][], deflate?: (data: Uint8Array) => Uint8Array): Uint8Array {
+export function zip(files: [string, string | Uint8Array][], deflate?: (data: Uint8Array) => Uint8Array | undefined): Uint8Array {
   const enc = new TextEncoder();
   const local: Uint8Array[] = [];
   const central: Uint8Array[] = [];

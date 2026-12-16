@@ -39,12 +39,26 @@ export const countingVariants = (variants: ItemVariant[], uncounted: Set<string>
 // else on the first counting one; a take bigger than that variant goes on to the next counting
 // ones. A + with no counting variant at all (every one Defective) starts a new one with no
 // condition. lib/inventory/moves.ts logs one move per variant whose counting amount changed.
-export function stepVariants(variants: ItemVariant[], delta: number, uncounted: Set<string>, variantId: string | null | undefined, newId: () => string): ItemVariant[] {
+// `prefer` (audit 2026-11-25, ORD-5): an order that arrived ("new") lands on the New variant,
+// starting one when the item has none, so a New season need is met and not re-ordered; a part
+// taking stock ("notNew") uses the other counting variants before New ones.
+export type VariantPrefer = { newId: string | null; prefer: "new" | "notNew" };
+export function stepVariants(variants: ItemVariant[], delta: number, uncounted: Set<string>, variantId: string | null | undefined, newId: () => string, prefer?: VariantPrefer): ItemVariant[] {
   const next = variants.map((v) => ({ ...v }));
   const named = next.find((v) => v.id === variantId && counts(v, uncounted));
-  const order = [...(named ? [named] : []), ...next.filter((v) => v !== named && counts(v, uncounted))];
+  const isNew = (v: ItemVariant) => !!prefer?.newId && v.conditionId === prefer.newId;
+  let rest = next.filter((v) => v !== named && counts(v, uncounted));
+  if (!named && prefer?.newId && !uncounted.has(prefer.newId)) {
+    if (prefer.prefer === "new") rest = [...rest.filter(isNew), ...rest.filter((v) => !isNew(v))];
+    else rest = [...rest.filter((v) => !isNew(v)), ...rest.filter(isNew)];
+  }
+  const order = [...(named ? [named] : []), ...rest];
   if (delta > 0) {
     let target = order[0];
+    if (!named && prefer?.prefer === "new" && prefer.newId && !uncounted.has(prefer.newId) && next.length && !(target && isNew(target))) {
+      target = { id: newId(), conditionId: prefer.newId, count: 0, note: null };
+      next.push(target);
+    }
     if (!target) {
       target = { id: newId(), conditionId: null, count: 0, note: null };
       next.push(target);
@@ -129,12 +143,15 @@ export const uncountedOf = (conditions: { id: string; uncounted?: boolean }[]) =
 
 // The New condition, and how many of an item's variants are in it: a season need can ask for
 // some of them New (inventory_items.season_need_new, Harel 2026-11-24).
-export const newIdOf = (conditions: { id: string; label: string }[]) => conditions.find((c) => c.label.trim().toLowerCase() === "new")?.id ?? null;
+// The New condition is flagged (inventory_conditions.is_new, audit 2026-11-25 SET-1), so renaming
+// it keeps the maths; the label is only a fallback for lists read without the flag.
+export const newIdOf = (conditions: { id: string; label: string; isNew?: boolean }[]) =>
+  conditions.find((c) => c.isNew)?.id ?? (conditions.some((c) => c.isNew !== undefined) ? null : (conditions.find((c) => c.label.trim().toLowerCase() === "new")?.id ?? null));
 export const newStockOf = (variants: unknown, newId: string | null) => (newId ? storedVariants(variants).reduce((s, v) => s + (v.conditionId === newId ? v.count : 0), 0) : 0);
 
 // What the page's optimistic stock changes need to know about the conditions.
 export type VariantConds = { uncounted: Set<string>; newId: string | null };
-export const variantConds = (conditions: { id: string; label: string; uncounted?: boolean }[]): VariantConds => ({ uncounted: uncountedOf(conditions), newId: newIdOf(conditions) });
+export const variantConds = (conditions: { id: string; label: string; uncounted?: boolean; isNew?: boolean }[]): VariantConds => ({ uncounted: uncountedOf(conditions), newId: newIdOf(conditions) });
 
 // Whether an item is in a condition: its own, or any of its variants' (filters, condition pages).
 export const inCondition = (item: { conditionId: string | null; variants?: ItemVariant[] }, conditionId: string) =>

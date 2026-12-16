@@ -15,7 +15,7 @@
 // Plain JS on purpose: served as-is from /public, no build step. Bump VERSION to drop every cache
 // this file made.
 
-const VERSION = "v1";
+const VERSION = "v2";
 const STATIC = `orbit-static-${VERSION}`;
 const PAGES = `orbit-pages-${VERSION}`;
 const OURS = [STATIC, PAGES];
@@ -108,7 +108,10 @@ async function page(event, request, url) {
 
   const saved = await cache.match(key);
   const quick = saved ? await Promise.race([network, new Promise((r) => setTimeout(() => r("slow"), SLOW_MS))]) : await network;
-  if (quick && quick !== "slow") return quick;
+  // A server error (Caddy's 502 while Node restarts on a deploy, a 500) shows the saved copy when
+  // there is one (audit 2026-11-25, OFF-1); with none, the error page as before.
+  const failed = quick && quick !== "slow" && quick.status >= 500;
+  if (quick && quick !== "slow" && !(failed && saved)) return quick;
   if (saved) {
     servedFromCache.set(url.href, Number(saved.headers.get(SAVED_AT)) || null);
     return saved;

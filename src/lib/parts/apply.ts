@@ -1,8 +1,8 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { COTS_IN_STOCK, ORDER_STATUSES, cotsStatusOf } from "@/config/cots";
+import { BEFORE_IN_ROUTE, COTS_ARRIVED, COTS_DEFAULT_STATUS, COTS_IN_ROUTE, COTS_IN_STOCK, COTS_RELEASED, ORDER_STATUSES, cotsStatusOf } from "@/config/cots";
 import { restockShort, usageOf } from "@/lib/data/inventory";
 import { isAreaInStock, isFabFinished } from "@/lib/fab";
 import { arrives } from "@/lib/seen";
@@ -15,8 +15,11 @@ import { currentVisit } from "@/lib/visits";
 import { planPartUpdate, type PartChanges, type Plan } from "./changes";
 import { recordOrderHistory } from "./orderHistory";
 
-const { parts, partHistory, inventoryItems, inventoryCategories, groupMembers, partGroups } = schema;
+const { parts, partHistory, inventoryItems, inventoryCategories, inventoryMoves, groupMembers, partGroups } = schema;
 const ORDERING = ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK) as string[];
+// Before the order was placed: the amount still follows the need (Harel, 2026-11-24).
+const BEFORE_ORDER = new Set<string>([COTS_DEFAULT_STATUS, COTS_RELEASED, ...BEFORE_IN_ROUTE]);
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 // In Stock on the COTS page (a part bought as its Process 1 too, Harel 2026-11-20).
 const inStockNow = (p: typeof parts.$inferSelect) => isBought(p) && orderStatus(p) === COTS_IN_STOCK;
@@ -89,7 +92,19 @@ export async function applyEachPartChanges(
       // Linking an item sets the part's type from the item's group; what the edit says itself wins.
       const extra = own.inventoryItemId && row.classification !== "external" ? fromItem.get(own.inventoryItemId) : undefined;
       const merged = extra ? { ...extra, ...own } : own;
-      const plan = ctx.plan ? ctx.plan(row) : planPartUpdate(row, ctx.adjust ? ctx.adjust(row, merged) : merged, ctx.via);
+      const input = ctx.plan ? merged : ctx.adjust ? ctx.adjust(row, merged) : merged;
+      let plan = ctx.plan ? ctx.plan(row) : planPartUpdate(row, input, ctx.via);
+      // Ordered (audit 2026-11-25, ORD-3): a linked COTS card going In Route (or straight to
+      // Arrived) with no typed amount keeps the amount it was bought at, so what arrives is what
+      // was bought, not the need on the day it arrives. In the plan, so Undo takes it back.
+      if (!ctx.plan && input.orderQty === undefined && row.orderQty == null && plan.set.designState !== undefined) {
+        const planned = { ...row, ...plan.set };
+        const to = cotsStatusOf(planned.designState);
+        if (planned.classification === "cots" && planned.inventoryItemId && (to === COTS_IN_ROUTE || to === COTS_ARRIVED) && BEFORE_ORDER.has(cotsStatusOf(row.designState))) {
+          await flush();
+          plan = planPartUpdate(row, { ...input, orderQty: await amountToOrder(tx, planned) }, ctx.via);
+        }
+      }
       const { set, history } = plan;
       if (!history.length) continue;
       changed++;
@@ -104,23 +119,32 @@ export async function applyEachPartChanges(
       if (
         ctx.receive !== false &&
         !own.fromShelfPrompt &&
+        // Counted In Stock from the shelf (the card's stock count): nothing arrived (BOM-9).
+        !own.fromStock &&
         after.classification === "cots" &&
         after.inventoryItemId &&
         set.designState === COTS_IN_STOCK &&
         ORDERING.includes(cotsStatusOf(row.designState))
       ) {
-        const { usage, items } = await usageOf([after.inventoryItemId], tx);
         // What was ordered arrives (orderAmount in lib/cots.ts): the amount typed on the order
-        // pages, else for a card Inventory sent to refill the shelf what the item still misses of
-        // its whole need (the bigger of its season count and the robots', or of its New need),
-        // else what the shelf
-        // was missing for the part.
-        if (after.orderQty != null) received = after.orderQty;
-        else if (after.restock) {
-          const item = items[0];
-          received = item ? restockShort(item, usage.get(after.inventoryItemId)?.need ?? 0) : 0;
-        } else received = Math.max(0, after.quantity - (usage.get(after.inventoryItemId)?.coveredOf.get(row.id) ?? 0));
+        // pages or kept when it went In Route, else what it would order now.
+        received = after.orderQty ?? (await amountToOrder(tx, after));
       }
+      // Taken back out of In Stock to an ordering status within a day (a mis-tap): what it added
+      // to the shelf goes back, so the real arrival later doesn't add it twice (ORD-4). Undo
+      // (ctx.plan) reverses its own batch's moves itself.
+      const takeBack =
+        !ctx.plan &&
+        ctx.receive !== false &&
+        set.designState !== undefined &&
+        row.classification === "cots" &&
+        row.inventoryItemId &&
+        cotsStatusOf(row.designState) === COTS_IN_STOCK &&
+        cotsStatusOf(after.designState) !== COTS_IN_STOCK &&
+        row.cotsInStockAt &&
+        now.getTime() - row.cotsInStockAt.getTime() < DAY_MS
+          ? await receiptOf(tx, row.id)
+          : [];
       const values = {
         ...set,
         // Made parts carry when they were finished (a factory's or printer's part: when it reached In Stock);
@@ -165,6 +189,7 @@ export async function applyEachPartChanges(
         await tx.delete(groupMembers).where(and(eq(groupMembers.partId, row.id), inArray(groupMembers.groupId, batches)));
       }
       if (received) await moveStock(tx, { itemId: after.inventoryItemId!, delta: received, reason: "received", partId: row.id }, { memberId: ctx.memberId, via: ctx.via, batchId });
+      for (const m of takeBack) await moveStock(tx, { itemId: m.itemId, delta: -m.delta, reason: "counted", partId: row.id, variantId: m.variantId }, { memberId: ctx.memberId, via: ctx.via, batchId });
       if (set.inventoryItemId) {
         // A made part's material item (a plate it's cut from) isn't the part: only COTS links teach
         // the item a name and an Onshape part.
@@ -179,6 +204,33 @@ export async function applyEachPartChanges(
     return { batchId, changed };
   };
   return ctx.tx ? run(ctx.tx) : db.transaction(run);
+}
+
+// How many a linked COTS card orders right now (orderAmount in lib/cots.ts without a typed
+// amount): for a card Inventory sent to refill the shelf, what the item still misses of its whole
+// need less what the robots' own cards already order; else what the shelf misses for the part.
+async function amountToOrder(tx: Tx, part: typeof parts.$inferSelect): Promise<number> {
+  const itemId = part.inventoryItemId!;
+  const { usage, items } = await usageOf([itemId], tx);
+  const u = usage.get(itemId);
+  if (part.restock) return items[0] ? restockShort(items[0], u?.need ?? 0, u?.onOrder ?? 0) : 0;
+  return Math.max(0, part.quantity - (u?.coveredOf.get(part.id) ?? 0));
+}
+
+// The stock a part's arrival added: the "received" moves of the batch that last set its status
+// (In Stock), less any already taken back.
+async function receiptOf(tx: Tx, partId: string) {
+  const [last] = await tx
+    .select({ batchId: partHistory.batchId })
+    .from(partHistory)
+    .where(and(eq(partHistory.partId, partId), eq(partHistory.field, "designState")))
+    .orderBy(desc(partHistory.at))
+    .limit(1);
+  if (!last) return [];
+  return tx
+    .select({ itemId: inventoryMoves.itemId, delta: inventoryMoves.delta, variantId: inventoryMoves.variantId })
+    .from(inventoryMoves)
+    .where(and(eq(inventoryMoves.partId, partId), eq(inventoryMoves.batchId, last.batchId), eq(inventoryMoves.reason, "received"), sql`${inventoryMoves.delta} > 0`));
 }
 
 // What linking a part to each item in these edits sets besides the link (Harel, 2026-10-31): a Raw

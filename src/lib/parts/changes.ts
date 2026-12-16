@@ -251,9 +251,14 @@ export function planPartUpdate(
       const now = after();
       // Arrived from the Order List: QA first. Taken from the shelf: no QA (Harel, 2026-11-20).
       const arrived = picked === COTS_IN_STOCK && !input.fromShelfPrompt && !input.fromStock && ORDERING.includes(orderStatus(now));
-      if (arrived && now.classification !== "cots" && now.classification !== "external" && isCotsProcess(now)) {
-        // Bought as its Process 1: In Stock on the Order List, Ready for QA in the BOM.
-        Object.assign(next, { designState: null, doneProcess1: needed, addedProcesses: now.addedProcesses.map((p) => ({ ...p, done: 0, qaDone: false })), qaHeld: false, cotsQa: false });
+      // Counted In Stock on the order pages from the shelf (the card's count, the "In Stock?" tag).
+      const fromShelf = picked === COTS_IN_STOCK && !!(input.fromShelfPrompt || input.fromStock);
+      const boughtP1 = now.classification !== "cots" && now.classification !== "external" && isCotsProcess(now);
+      if (boughtP1 && (arrived || (fromShelf && now.addedProcesses.length))) {
+        // Bought as its Process 1: In Stock on the Order List, Ready for QA in the BOM. Taken from
+        // the shelf it needs no QA, so it goes straight on to its next process; either way its
+        // machining is still to do (audit 2026-11-25, BOM-8).
+        Object.assign(next, { designState: null, doneProcess1: needed, addedProcesses: now.addedProcesses.map((p, i) => ({ ...p, done: 0, qaDone: fromShelf && i === 0 })), qaHeld: false, cotsQa: false });
       } else {
         Object.assign(next, applyStatus(picked, now), { cotsQa: arrived && now.classification === "cots" });
       }

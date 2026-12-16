@@ -39,7 +39,8 @@ export async function releaseBomVersion(
   if (!asm || !ref || ref.vid || asm.wvm !== "w") return {};
   if (!member.onshapeConnected) return { note: "Connect Onshape on your profile so Update BOM makes its Onshape version." };
 
-  const client = onshapeClient(member.id, asm.baseUrl);
+  // Update BOM's own version: it may use the day's reserve.
+  const client = onshapeClient(member.id, asm.baseUrl, { priority: true });
   const description = note.trim().slice(0, 120);
   try {
     const main = primaryVersion(ref);

@@ -12,7 +12,8 @@ export const maxDuration = 60;
 // Two answers (safety net, 2026-11-14):
 // - Anyone (the UptimeRobot monitor, docs/runbook.md → Alerts): 200 when everything's fine, 503
 //   when the database is down or above 80% of 500 MB, migrations are out of step with the live
-//   code, or the newest nightly backup is older than 26 h. Only the names of the failing checks,
+//   code, the newest nightly backup is older than 26 h, or server errors came in the last hour
+//   (app_errors, src/instrumentation.ts). Only the names of the failing checks,
 //   and kept for a minute so a busy monitor costs nothing.
 // - With CRON_SECRET (Authorization: Bearer …) or the audit key whose hash is below
 //   (X-Health-Key header; it used to be ?key=, which ends up in logs): the whole read-only report

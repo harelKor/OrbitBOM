@@ -114,6 +114,20 @@ export async function objectSize(key: string): Promise<number | null> {
   return Number.isFinite(n) ? n : null;
 }
 
+// A browser upload checked once it arrived (audit 2026-11-25, SEC-4): a presigned PUT takes up to
+// 5 GB, and past R2's free 10 GB the card on file pays. Too big: the object is deleted. Returns
+// the reason to show, or null when it's fine. `what`: "photo", "picture".
+export const PHOTO_MAX_BYTES = 3 * 2 ** 20; // a 1200 px JPEG shrunk in the browser is well under 1 MB
+export async function checkUpload(key: string, maxBytes: number, what = "photo"): Promise<string | null> {
+  const size = await objectSize(key);
+  if (size === null) return `The ${what} didn't reach file storage. Try again.`;
+  if (size > maxBytes) {
+    await deleteObject(key).catch(() => {});
+    return `That ${what} is too big (at most ${Math.round(maxBytes / 2 ** 20)} MB).`;
+  }
+  return null;
+}
+
 // R2 needs a Content-Length on uploads. A signed Request carries its body as a stream, which
 // can go out chunked (no length) through the server's fetch, so the bytes are sent directly
 // with their length.

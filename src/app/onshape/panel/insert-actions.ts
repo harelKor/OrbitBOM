@@ -7,7 +7,7 @@ import { getMember } from "@/lib/auth";
 import { hasCapability } from "@/lib/mode";
 import { logCalls, onshapeClient, OnshapeError } from "@/lib/onshape/client";
 import { insertParts, newestCadVersionsOf, resolveSystemParts, updateDerived, versionName, type InsertTarget } from "@/lib/onshape/insert";
-import { featureName, groupParts } from "@/lib/onshape/insertPlan";
+import { MAX_INSERT_PARTS, featureName, groupParts } from "@/lib/onshape/insertPlan";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
 import { isUuid } from "@/lib/uuid";
 import { readDocVersions } from "@/lib/versions/docVersions";
@@ -43,6 +43,8 @@ export async function insertFromRobot(query: string, model: ModelKind, picks: Ro
   const target = targetOf(query);
   if (!target) return { error: "Open this panel from an Onshape Part Studio or assembly." };
   if (!picks.length || picks.some((p) => !isUuid(p.systemId) || !/^[0-9a-f]{24}$/.test(p.versionId) || !p.keys.length)) return { error: "Choose parts to insert." };
+  const count = picks.reduce((n, p) => n + new Set(p.keys).size, 0);
+  if (target.kind === "assembly" && count > MAX_INSERT_PARTS) return { error: `Insert at most ${MAX_INSERT_PARTS} parts into an assembly at a time (each is an Onshape call); ${count} are picked.` };
   const client = onshapeClient(who.member.id, target.baseUrl);
   const done: string[] = [];
   const skipped: string[] = [];
@@ -109,8 +111,10 @@ export async function insertFromShelf(query: string, itemIds: string[]): Promise
   if ("error" in who) return { error: who.error };
   const target = targetOf(query);
   if (!target) return { error: "Open this panel from an Onshape Part Studio or assembly." };
-  const ids = [...new Set(itemIds)].filter(isUuid).slice(0, 50);
+  const ids = [...new Set(itemIds)].filter(isUuid);
   if (!ids.length) return { error: "Choose items to insert." };
+  // Each item is its own insert (about 3 calls into an assembly): the same cap (ONS-1).
+  if (ids.length > MAX_INSERT_PARTS) return { error: `Insert at most ${MAX_INSERT_PARTS} items at a time; ${ids.length} are picked.` };
   const items = await db.select({ id: schema.inventoryItems.id, name: schema.inventoryItems.name, key: schema.inventoryItems.onshapeKey }).from(schema.inventoryItems).where(inArray(schema.inventoryItems.id, ids));
   const client = onshapeClient(who.member.id, target.baseUrl);
   const skipped: string[] = [];

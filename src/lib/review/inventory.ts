@@ -7,7 +7,7 @@ import { listCategories } from "@/lib/data/categories";
 import { categoryOf, getCategory, specLine, type InvCategory } from "@/lib/inventory/categories";
 import { pushItemToCards } from "@/lib/inventory/cotsSync";
 import { ITEM_FIELDS, recordItemChanges } from "@/lib/inventory/history";
-import type { MoveCtx } from "@/lib/inventory/moves";
+import { refitPieces, type MoveCtx } from "@/lib/inventory/moves";
 
 const { inventoryItems, inventoryReviews, inventoryCategories, inventoryLocations, members } = schema;
 
@@ -47,6 +47,8 @@ export async function applyItemEdits(
       await tx.update(inventoryItems).set(values).where(eq(inventoryItems.id, item.id));
       await recordItemChanges(tx, item.id, current, values, { memberId: ctx.memberId, via: "mcp", aiName: ctx.aiName, batchId: ctx.batchId });
       await pushProduct(tx, item.id, values);
+      // A new Length or size keeps the pieces as they are (INV-3).
+      if ("specs" in values || "name" in values) await refitPieces(tx, item.id, item, { memberId: ctx.memberId, via: "mcp", aiName: ctx.aiName, batchId: ctx.batchId });
 
       const [existing] = await tx.select().from(inventoryReviews).where(eq(inventoryReviews.itemId, item.id)).for("update");
       const changes = { ...(existing?.changes ?? {}) };
@@ -206,6 +208,7 @@ async function restoreItem(tx: Tx, itemId: string, changes: Record<string, { fro
     await tx.update(inventoryItems).set(back).where(eq(inventoryItems.id, itemId));
     await recordItemChanges(tx, itemId, current, back, ctx);
     await pushProduct(tx, itemId, back);
+    if ("specs" in back || "name" in back) await refitPieces(tx, itemId, item, ctx);
   }
   return kept;
 }
