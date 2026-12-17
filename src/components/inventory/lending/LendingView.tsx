@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useRef, useState, useTransition } from "reac
 import { lendAgainAction, removeLentItem, returnLentItems, setLentPhotoAction } from "@/app/(app)/inventory/lending/actions";
 import { collageGrid, placeOf, type Place } from "@/components/fab/collage";
 import { useCan } from "@/components/shell/ModeContext";
+import { Dialog } from "@/components/Dialog";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
@@ -425,12 +426,14 @@ function LentTile({ lendId, row, inward }: { lendId: string; row: LendRow; inwar
   });
   const custom = !row.itemId;
   const picture = preview ?? row.thumbUrl;
-  // How many to return (Harel, 2026-12-17): starts at all of it; whole pieces only, so sheets
-  // (cut into parts) always come back whole.
+  // Return opens a window asking how many (Harel, 2026-12-17): starts at all of it; whole pieces
+  // only, so sheets (cut into parts) always come back whole. `typing` null = the window is shut.
+  const verb = inward ? "Give back" : "Return";
   const partial = !row.sheet && row.count > 1;
   const [typing, setAmount] = useState<string | null>(null);
   const amount = typing ?? String(row.count);
   const typed = Math.min(Math.floor(Number(amount)), row.count);
+  const ok = !partial || typed >= 1;
   const open = row.itemId ? () => openItem(row.itemId!) : work ? picker.upload : undefined;
   // The × takes it off the lend altogether (Harel, 2026-12-04); still out, it goes back on the shelf.
   const remove = async () => {
@@ -507,40 +510,57 @@ function LentTile({ lendId, row, inward }: { lendId: string; row: LendRow; inwar
             )}
           </>
         ) : work ? (
-          <div className="mt-auto flex gap-1.5">
-            {partial && (
-              <input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={row.count}
-                step={1}
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                onFocus={(e) => e.target.select()}
-                aria-label={`How many ${row.name} to ${inward ? "give back" : "return"}`}
-                title={`How many to ${inward ? "give back" : "return"} (of ${row.count})`}
-                className="input min-h-10 w-12 shrink-0 px-1 text-center tabular-nums"
-              />
-            )}
-            <button
-              type="button"
-              disabled={busy || (partial && !(typed >= 1))}
-              onClick={() =>
-                startTransition(async () => {
+          <>
+            <button type="button" disabled={busy} onClick={() => setAmount(String(row.count))} className="btn mt-auto min-h-10 w-full justify-center active:scale-[0.98]">
+              <Icon name="undo" className="h-4 w-4" /> {verb}
+            </button>
+            <Dialog open={typing !== null} onClose={() => setAmount(null)} title={`${verb} ${row.name}`}>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!ok) return;
                   // Less than all of it: only that many come back, the rest stays out.
                   const n = partial && typed < row.count ? typed : undefined;
-                  const r = await safeAction(() => returnLentItems(lendId, row.id, n));
-                  if (r.error) return toast(r.error, true);
                   setAmount(null);
-                  if (inward) await afterGiveBack(r, discard);
-                })
-              }
-              className="btn min-h-10 min-w-0 flex-1 justify-center gap-1 px-2 whitespace-nowrap active:scale-[0.98]"
-            >
-              <Icon name="undo" className="h-4 w-4 shrink-0" /> {inward ? "Give back" : "Return"}
-            </button>
-          </div>
+                  startTransition(async () => {
+                    const r = await safeAction(() => returnLentItems(lendId, row.id, n));
+                    if (r.error) return toast(r.error, true);
+                    if (inward) await afterGiveBack(r, discard);
+                  });
+                }}
+              >
+                {partial ? (
+                  <label className="flex flex-wrap items-center gap-2 text-sm text-fg-2">
+                    How many?
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={row.count}
+                      step={1}
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      onFocus={(e) => e.target.select()}
+                      autoFocus
+                      className="input min-h-10 w-20 text-center tabular-nums"
+                    />
+                    <span className="tabular-nums">of {row.count} {inward ? "borrowed" : "lent"}</span>
+                  </label>
+                ) : (
+                  <p className="text-sm text-fg-2">{inward ? `It comes off the shelf, back to the team.` : `It goes back on the shelf.`}</p>
+                )}
+                <div className="mt-5 flex justify-end gap-2">
+                  <button type="button" className="btn min-h-10" onClick={() => setAmount(null)}>
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={!ok} className="btn-primary min-h-10">
+                    {verb}
+                    {partial && typed >= 1 ? ` ${typed}` : ""}
+                  </button>
+                </div>
+              </form>
+            </Dialog>
+          </>
         ) : null}
       </div>
     </div>
