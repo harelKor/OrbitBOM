@@ -115,12 +115,14 @@ export function ItemCard({
   glow,
   lendCount,
   onLendStep,
+  borrow = false,
 }: {
   item: Item;
   // Lend to team's picking (Harel, 2026-12-04): how many of it go, and its + / − (the − shows once
   // one is picked). The shelf's own − / + leave the card meanwhile.
   lendCount?: number;
   onLendStep?: (delta: -1 | 1) => void;
+  borrow?: boolean; // Lend to us: any count, whatever the shelf has (Harel, 2026-12-17)
   hideCategory?: boolean;
   hideSeason?: boolean; // All items filtered to one season: its tag would say the same on every card
   glow?: "lit" | "fade"; // just added: a warm light until the next click, then it fades
@@ -211,6 +213,7 @@ export function ItemCard({
         )}
         {!hideSeason && !item.station && <SeasonTag itemId={item.id} tag={item.seasonTag} />}
         {item.lent && <LentTag lent={item.lent} sheet={item.sheet} />}
+        {item.borrowed && <LentTag lent={item.borrowed} sheet={item.sheet} borrowed />}
       </div>
       <div className="card-overlay absolute top-2 right-2 flex max-w-[38%] flex-col items-end gap-1">
         {(gap > 0 || item.openOrder) && <CartButton item={item} gap={gap} />}
@@ -265,7 +268,7 @@ export function ItemCard({
       {/* As tall as the − / + buttons even without them (no team), or the name slides up under the picture. */}
       <div className="card-overlay -mt-12 flex min-h-13 items-center justify-between gap-2 px-2 pb-2" onClick={stop}>
         {onLendStep ? (
-          <LendStepper item={item} count={lendCount ?? 0} onStep={onLendStep} />
+          <LendStepper item={item} count={lendCount ?? 0} onStep={onLendStep} borrow={borrow} />
         ) : item.station ? (
           // A PC station: its PCs are added and deleted in its window (Harel, 2026-11-20).
           <span className="z-10 mx-auto rounded-full bg-[#111318]/80 px-2.5 py-1 font-mono text-xs font-semibold whitespace-nowrap text-white tabular-nums">
@@ -310,8 +313,21 @@ export function ItemCard({
 }
 
 // How many are out on lends to other teams; it opens that lend on the Lending page (Harel, 2026-12-04).
+// `borrowed`: how many of the shelf's are another team's, amber (Lend to us, Harel 2026-12-17).
 // `onOpen`: the item window closes as it goes.
-export function LentTag({ lent, sheet, className = "", onOpen }: { lent: { count: number; lendId: string }; sheet: boolean; className?: string; onOpen?: () => void }) {
+export function LentTag({
+  lent,
+  sheet,
+  borrowed = false,
+  className = "",
+  onOpen,
+}: {
+  lent: { count: number; lendId: string };
+  sheet: boolean;
+  borrowed?: boolean;
+  className?: string;
+  onOpen?: () => void;
+}) {
   return (
     <Link
       href={`/inventory/lending?open=${lent.lendId}`}
@@ -319,24 +335,35 @@ export function LentTag({ lent, sheet, className = "", onOpen }: { lent: { count
         e.stopPropagation();
         onOpen?.();
       }}
-      title="Out on a lend to another team: open it"
-      className={`rounded-full bg-violet-600 font-semibold whitespace-nowrap text-white hover:bg-violet-500 ${className || "px-2 py-0.5 text-[0.6875rem]"}`}
+      title={borrowed ? "Lent to us by another team: open it" : "Out on a lend to another team: open it"}
+      className={`rounded-full font-semibold whitespace-nowrap ${borrowed ? "bg-amber-400 text-amber-950 hover:bg-amber-300" : "bg-violet-600 text-white hover:bg-violet-500"} ${className || "px-2 py-0.5 text-[0.6875rem]"}`}
     >
-      {formatStock(lent.count, sheet)} lent
+      {formatStock(lent.count, sheet)} {borrowed ? "borrowed" : "lent"}
     </Link>
   );
 }
 
 // Lend to team's counter on a card: + picks one more (to what's on the shelf), − one less; the −
-// shows once one is picked (Harel, 2026-12-04). Above the card's select layer.
-const canLend = (item: Item) => !item.sheet && !item.station && item.inStock >= 1;
-function LendStepper({ item, count, onStep }: { item: Item; count: number; onStep: (delta: -1 | 1) => void }) {
+// shows once one is picked (Harel, 2026-12-04). Above the card's select layer. Lend to us (`borrow`):
+// no ceiling, the count is how many they lend us.
+const canLend = (item: Item, borrow: boolean) => !item.sheet && !item.station && (borrow || item.inStock >= 1);
+function LendStepper({ item, count, onStep, borrow }: { item: Item; count: number; onStep: (delta: -1 | 1) => void; borrow: boolean }) {
   const max = Math.floor(item.inStock);
-  if (!canLend(item))
+  if (!canLend(item, borrow))
     return (
       <span className="z-30 mx-auto rounded-full bg-[#111318]/80 px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-white/80">
-        {item.sheet || item.station ? "Can't be lent" : "None on the shelf"}
+        {item.sheet || item.station ? (borrow ? "Can't be borrowed" : "Can't be lent") : "None on the shelf"}
       </span>
+    );
+  if (borrow)
+    return (
+      <>
+        {count > 0 ? <StepButton step={-1} size="lg" className="relative z-30" label="One less" onClick={() => onStep(-1)} /> : <span className="h-11 w-11" />}
+        <span className="relative z-30 rounded-full bg-[#111318]/80 px-2.5 py-1 font-mono text-xs font-semibold whitespace-nowrap text-white tabular-nums">
+          {count > 0 ? <span className="text-amber-300">+{count}</span> : `${max} on shelf`}
+        </span>
+        <StepButton step={1} size="lg" className="relative z-30" label="One more" onClick={() => onStep(1)} />
+      </>
     );
   return (
     <>

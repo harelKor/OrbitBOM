@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { addToLendAction, deleteLendAction, editLend, lendToTeam, returnLentItems } from "@/app/(app)/inventory/lending/actions";
+import { addToLendAction, borrowFromTeam, deleteLendAction, editLend, lendToTeam, returnLentItems } from "@/app/(app)/inventory/lending/actions";
 import { Dialog } from "@/components/Dialog";
 import { useCan } from "@/components/shell/ModeContext";
 import { StepButton } from "@/components/ui/Stepper";
@@ -11,19 +11,24 @@ import type { Lend, MemberOption } from "@/lib/data/lends";
 import { safeAction } from "@/lib/safeAction";
 import { PhotoButtons } from "../photo";
 import { localDay } from "./dates";
+import { afterGiveBack } from "./giveBack";
 
 // One picked item in the window: how many go, at most what's on the shelf. `custom`: a part that
 // isn't on the shelf, by name only (its − at 1 takes it off the list), with the photo it may have
 // been given (`photoKey`, already uploaded; `thumbUrl` is its preview).
-export type PickRow = { id: string; name: string; thumbUrl: string | null; max: number; count: number; custom?: boolean; photoKey?: string | null };
+// `made`: a borrow's item made with New item.
+export type PickRow = { id: string; name: string; thumbUrl: string | null; max: number; count: number; custom?: boolean; photoKey?: string | null; made?: boolean };
 
 // The lend window (Harel, 2026-12-04).
 // new: after Lend to team's Next: the picked items with their counts, the team, the day lent
 //   (today), the return date, Add note and the member in touch with the team.
 // add: after the open card's +: just the picked items, onto that lend.
 // edit: the card's ✏: the team, dates, note and contact, with Return all and Delete.
+// `direction` "in": a borrow (Lend to us, Harel 2026-12-17): the picks come onto the shelf, Return
+// all gives everything back.
 export function LendWindow({
   mode,
+  direction,
   rows = [],
   onCount,
   lend,
@@ -32,14 +37,16 @@ export function LendWindow({
   onDone,
 }: {
   mode: "new" | "add" | "edit";
+  direction?: "out" | "in";
   rows?: PickRow[];
   onCount?: (id: string, count: number) => void;
-  lend?: Pick<Lend, "id" | "team" | "lentOn" | "returnBy" | "note" | "contactId"> & { out?: number };
+  lend?: Pick<Lend, "id" | "team" | "lentOn" | "returnBy" | "note" | "contactId"> & { out?: number; direction?: Lend["direction"] };
   members: MemberOption[];
   onClose: () => void;
   onDone: (lendId: string | null) => void;
 }) {
   const discard = useCan("discard");
+  const inward = (direction ?? lend?.direction) === "in";
   const [team, setTeam] = useState(lend?.team ?? "");
   const [lentOn, setLentOn] = useState(lend?.lentOn ?? localDay());
   const [returnBy, setReturnBy] = useState(lend?.returnBy ?? "");
@@ -50,36 +57,50 @@ export function LendWindow({
   const [busy, startTransition] = useTransition();
   const going = rows.filter((r) => r.count > 0);
   const fields = () => ({ team: team.trim(), lentOn, returnBy: returnBy || null, note: note.trim() || null, contactId: contactId || null });
-  const picks = () => going.map((r) => (r.custom ? { name: r.name, count: r.count, imagePath: r.photoKey ?? null } : { itemId: r.id, count: r.count }));
+  const picks = () => going.map((r) => (r.custom ? { name: r.name, count: r.count, imagePath: r.photoKey ?? null } : { itemId: r.id, count: r.count, ...(r.made && { made: true }) }));
 
-  const run = (task: () => Promise<{ error?: string; id?: string }>) =>
+  const run = (task: () => Promise<{ error?: string; id?: string; leftovers?: { id: string; name: string }[]; short?: number }>) =>
     startTransition(async () => {
       setError(null);
       const r = await safeAction(task);
-      if (r.error) setError(r.error);
-      else onDone(r.id ?? null);
+      if (r.error) return setError(r.error);
+      onDone(r.id ?? null);
+      if (inward) await afterGiveBack(r, discard);
     });
   const confirm = () => {
     if (mode !== "edit" && !going.length) return setError("Pick at least one item.");
     if (mode !== "add" && !team.trim()) return setError("Write the team's number or name.");
-    if (mode === "new") run(() => lendToTeam(fields(), picks()));
+    if (mode === "new") run(() => (inward ? borrowFromTeam : lendToTeam)(fields(), picks()));
     else if (mode === "add") run(() => addToLendAction(lend!.id, picks()));
     else run(() => editLend(lend!.id, fields()));
   };
   const returnAll = async () => {
-    if (!(await askConfirm({ title: `Return everything from ${lend!.team}?`, body: "Every item still out goes back on the shelf.", confirm: "Return all" }))) return;
+    const ask = inward
+      ? { title: `Give everything back to ${lend!.team}?`, body: "Every item still borrowed leaves the shelf (as many as are there).", confirm: "Give back all" }
+      : { title: `Return everything from ${lend!.team}?`, body: "Every item still out goes back on the shelf.", confirm: "Return all" };
+    if (!(await askConfirm(ask))) return;
     run(() => returnLentItems(lend!.id, null));
   };
   const remove = async () => {
-    const body = lend?.out ? "Whatever is still out goes back on the shelf first. This can't be undone." : "This can't be undone.";
-    if (!(await askConfirm({ title: `Delete the lend to ${lend!.team}?`, body, confirm: "Delete", danger: true }))) return;
+    const body = !lend?.out ? "This can't be undone." : inward ? "Whatever is still here leaves the shelf first. This can't be undone." : "Whatever is still out goes back on the shelf first. This can't be undone.";
+    if (!(await askConfirm({ title: inward ? `Delete the borrow from ${lend!.team}?` : `Delete the lend to ${lend!.team}?`, body, confirm: "Delete", danger: true }))) return;
     run(async () => {
       const r = await deleteLendAction(lend!.id);
       return r.error ? r : { id: undefined };
     });
   };
 
-  const title = mode === "new" ? "Lend to team" : mode === "add" ? `Add to ${lend?.team ?? "the lend"}` : `Lend to ${lend?.team ?? "team"}`;
+  const title = inward
+    ? mode === "new"
+      ? "Lend to us"
+      : mode === "add"
+        ? `Add to ${lend?.team ?? "the borrow"}`
+        : `Borrowed from ${lend?.team ?? "team"}`
+    : mode === "new"
+      ? "Lend to team"
+      : mode === "add"
+        ? `Add to ${lend?.team ?? "the lend"}`
+        : `Lend to ${lend?.team ?? "team"}`;
   return (
     <Dialog open onClose={onClose} title={title} sheet>
       <form
@@ -104,11 +125,12 @@ export function LendWindow({
                 <span dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold text-fg" title={r.name}>
                   {r.name}
                   {r.custom && <span className="block text-[0.6875rem] font-normal text-muted">Custom part</span>}
+                  {r.made && <span className="block text-[0.6875rem] font-normal text-muted">New item</span>}
                 </span>
                 <StepButton step={-1} label={`One ${r.name} less`} disabled={!r.custom && r.count <= 1} onClick={() => onCount?.(r.id, r.count - 1)} />
                 <span className="w-12 text-center font-mono text-sm font-semibold tabular-nums">
                   {r.count}
-                  {!r.custom && <span className="text-xs text-muted">/{r.max}</span>}
+                  {!r.custom && !inward && <span className="text-xs text-muted">/{r.max}</span>}
                 </span>
                 <StepButton step={1} label={`One ${r.name} more`} disabled={r.count >= r.max} onClick={() => onCount?.(r.id, r.count + 1)} />
               </li>
@@ -127,13 +149,13 @@ export function LendWindow({
             <div className="grid grid-cols-2 gap-3">
               <div className="min-w-0">
                 <label className="label" htmlFor="lend-on">
-                  Lent on
+                  {inward ? "Came on" : "Lent on"}
                 </label>
                 <input id="lend-on" type="date" value={lentOn} onChange={(e) => setLentOn(e.target.value)} className="input" required />
               </div>
               <div className="min-w-0">
                 <label className="label" htmlFor="lend-back">
-                  Return by
+                  {inward ? "Give back by" : "Return by"}
                 </label>
                 <input id="lend-back" type="date" value={returnBy} min={lentOn} onChange={(e) => setReturnBy(e.target.value)} className="input" />
               </div>
@@ -172,7 +194,7 @@ export function LendWindow({
             <>
               {!!lend?.out && (
                 <button type="button" className="btn min-h-11 active:scale-[0.98]" disabled={busy} onClick={returnAll}>
-                  Return all
+                  {inward ? "Give back all" : "Return all"}
                 </button>
               )}
               {discard && (

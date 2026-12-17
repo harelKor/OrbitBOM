@@ -39,7 +39,9 @@ export async function lendingPage() {
 
 // Home's Lent to teams box, from the shelf the page already read.
 export async function lendingSummary(shelf: Shelf): Promise<LendingSummary> {
-  const lends: Lend[] = (await listLends()).filter(lendOpen);
+  const open: Lend[] = (await listLends()).filter(lendOpen);
+  const lends = open.filter((l) => l.direction === "out");
+  const borrowed = open.length - lends.length;
   const byId = new Map(shelf.items.map((i) => [i.id, i]));
   const today = new Date().toISOString().slice(0, 10);
   const out = lends.flatMap((l) => l.items.filter((i) => !i.returnedAt));
@@ -50,5 +52,6 @@ export async function lendingSummary(shelf: Shelf): Promise<LendingSummary> {
     parts: out.reduce((n, i) => n + i.count, 0),
     overdue: lends.filter((l) => l.returnBy && l.returnBy < today).length,
     thumbs: thumbs.slice(0, 4),
+    borrowed,
   };
 }

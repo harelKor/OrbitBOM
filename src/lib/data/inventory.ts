@@ -31,6 +31,7 @@ export type InventoryItem = Omit<typeof inventoryItems.$inferSelect, "category">
   sheet: boolean;
   thumbUrl: string | null;
   lent: ItemLent | null; // out on lends to other teams (its "lent" tag)
+  borrowed: ItemLent | null; // in from other teams, on our shelf (its "borrowed" tag)
 };
 export type InventoryGroup = typeof inventoryGroups.$inferSelect;
 export type InventoryCondition = typeof inventoryConditions.$inferSelect;
@@ -160,7 +161,8 @@ export async function listInventory({ itemIds }: { itemIds?: string[] } = {}) {
       sheet: sheets.has(i.id),
       thumbUrl: thumbs.get(i.id) ?? null,
       newStock: newStockOf(i.variants, newId),
-      lent: lent.get(i.id) ?? null,
+      lent: lent.lent.get(i.id) ?? null,
+      borrowed: lent.borrowed.get(i.id) ?? null,
     })) as InventoryItem[],
     groups,
     conditions,

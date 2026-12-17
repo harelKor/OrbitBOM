@@ -1321,8 +1321,9 @@ export const inventoryItems = pgTable("inventory_items", {
   createdAt: createdAt(),
 });
 
-// "lent": out to another team on a lend (lends below); it comes back as "returned".
-export const stockReason = pgEnum("stock_reason", ["received", "used", "broke", "counted", "returned", "lent"]);
+// "lent": out to another team on a lend (lends below); it comes back as "returned". "borrowed": in
+// from another team on a borrow (a lend with direction "in"); it leaves as "gave_back".
+export const stockReason = pgEnum("stock_reason", ["received", "used", "broke", "counted", "returned", "lent", "borrowed", "gave_back"]);
 
 // Every change to an item's stock: who, why, and for which part. in_stock is their running total,
 // updated in the same transaction; batch_id lets undo_batch reverse an MCP change.
@@ -1361,6 +1362,9 @@ export const inventoryMoves = pgTable(
 export const lends = pgTable("lends", {
   id: id(),
   team: text("team").notNull(), // the team's number or name, as typed
+  // "out": we lent to them. "in": they lent to us (Lend to us, Harel 2026-12-17): its items came
+  // onto our shelf as "borrowed" moves and leave as "gave_back" ones; lent_on is the day they came.
+  direction: text("direction").notNull().default("out"),
   lentOn: date("lent_on").notNull(),
   returnBy: date("return_by"),
   note: text("note"),
@@ -1386,6 +1390,9 @@ export const lendItems = pgTable(
     count: doublePrecision("count").notNull(),
     variantId: text("variant_id"),
     returnedAt: timestamp("returned_at", { withTimezone: true }),
+    // A borrow's item made just for it (Lend to us → New item): once it's all given back, the
+    // team chooses to keep it at 0 or delete it (Harel, 2026-12-17).
+    madeForIt: boolean("made_for_it").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [index("lend_items_lend_idx").on(t.lendId), index("lend_items_item_idx").on(t.itemId)],

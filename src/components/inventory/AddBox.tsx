@@ -57,6 +57,7 @@ export function AddBox({
   defaultLocationId = null,
   placeholder,
   onPick,
+  pickHint = "click to link",
   newStock = "0",
   floating = false,
   onAdded,
@@ -74,7 +75,8 @@ export function AddBox({
   defaultCategory: string | null;
   defaultLocationId?: string | null;
   placeholder: string;
-  onPick?: (itemId: string) => void; // a part's details window: an item picked or added links the part to it
+  onPick?: (itemId: string, made?: boolean) => void; // a part's details window: an item picked or added links the part to it (`made`: just added)
+  pickHint?: string; // what a click on a shelf result does, with onPick
   floating?: boolean; // the results float over the window the box is in (a part's details window), not inside it
   newStock?: string; // what a new item starts with in stock ("0", Harel 2026-10-29)
   onAdded?: (itemId: string) => void; // Inventory: a new item goes to the top of the list with a glow (the banner's jump icon lights it again)
@@ -230,7 +232,7 @@ export function AddBox({
         if (retry) setDraft(retry);
         return;
       }
-      if (onPick) return onPick(r.id);
+      if (onPick) return onPick(r.id, true);
       setSaved({ id: r.id, name: input.name, category: input.category || draft.category, draft, message: r.message });
       onAdded?.(r.id);
     });
@@ -313,7 +315,7 @@ export function AddBox({
       {/* A fixed height that scrolls inside (Harel, 2026-11-24): however many shelf items match as
           you type, the products below stay where they are. */}
       {query && !link && (
-        <Section title={onPick ? "On the shelf · click to link" : "Already on the shelf"} bodyClassName="h-52 overflow-y-auto overscroll-contain rounded-xl border border-line">
+        <Section title={onPick ? `On the shelf · ${pickHint}` : "Already on the shelf"} bodyClassName="h-52 overflow-y-auto overscroll-contain rounded-xl border border-line">
           {onShelf.length ? (
             onShelf.map((i) => (
               <Row key={i.id} onClick={() => (onPick ? onPick(i.id) : openItem(i.id, i))} img={i.thumbUrl} icon="box" title={i.name} detail={`${formatStock(i.inStock, i.sheet)} ${i.sheet ? "sheets" : "in stock"}`} />

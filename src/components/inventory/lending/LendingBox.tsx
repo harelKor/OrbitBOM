@@ -6,7 +6,8 @@ import { Icon } from "@/components/ui/Icon";
 
 // Home's Lent to teams box, at the bottom of Inventory: how many lends are out and a few of their
 // parts; it opens the Lending page (Harel, 2026-12-04).
-export type LendingSummary = { open: number; parts: number; overdue: number; thumbs: string[] };
+// `borrowed`: open borrows from other teams (Lend to us, Harel 2026-12-17).
+export type LendingSummary = { open: number; parts: number; overdue: number; thumbs: string[]; borrowed?: number };
 
 export function LendingBox({ summary }: { summary: LendingSummary }) {
   const thumbs = summary.thumbs.slice(0, 4);
@@ -35,8 +36,16 @@ export function LendingBox({ summary }: { summary: LendingSummary }) {
               <span className="font-mono tabular-nums">{summary.parts}</span> part{summary.parts === 1 ? "" : "s"}
               {summary.overdue > 0 && <span className="font-semibold text-rose-500"> · {summary.overdue} overdue</span>}
             </>
-          ) : (
+          ) : !summary.borrowed ? (
             "Nothing out. Lend parts to another team from here."
+          ) : (
+            "Nothing out"
+          )}
+          {!!summary.borrowed && (
+            <span className="font-semibold text-amber-600 dark:text-amber-400">
+              {" · "}
+              <span className="font-mono tabular-nums">{summary.borrowed}</span> borrowed from teams
+            </span>
           )}
         </span>
       </span>

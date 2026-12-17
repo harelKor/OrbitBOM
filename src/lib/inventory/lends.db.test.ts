@@ -12,7 +12,7 @@ else
     process.env.DATABASE_URL = url;
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
-    const { NothingToLend, addToLend, createLend, deleteLend, lendAgain, removeLent, returnLent } = await import("./lends");
+    const { NothingToLend, addToLend, borrowLeftovers, createLend, deleteLend, lendAgain, removeLent, returnLent, settleLeftover } = await import("./lends");
     const { lentByItem, listLends } = await import("@/lib/data/lends");
 
     const userId = randomUUID();
@@ -46,7 +46,7 @@ else
       expect(lent.map((r) => [r.itemId, r.count]).sort()).toEqual([[bearing.id, 4], [gear.id, 3]].sort());
       const moves = await db.select().from(schema.inventoryMoves).where(eq(schema.inventoryMoves.itemId, bearing.id));
       expect(moves).toMatchObject([{ delta: -4, reason: "lent" }]);
-      const tags = await lentByItem();
+      const tags = (await lentByItem()).lent;
       expect(tags.get(bearing.id)).toEqual({ count: 4, lendId: id });
       expect(tags.has(empty.id)).toBe(false);
       expect((await listLends()).find((l) => l.id === id)).toMatchObject({ team: "5654", lentOn: "2026-12-04", returnBy: "2026-12-18" });
@@ -65,17 +65,17 @@ else
     it("returns one item, then the rest when the lend is deleted", async () => {
       const id = lendIds[0];
       const gearRow = (await rows(id)).find((r) => r.itemId === gear.id)!;
-      expect(await db.transaction((tx) => returnLent(tx, id, gearRow.id, ctx))).toBe(1);
+      expect((await db.transaction((tx) => returnLent(tx, id, gearRow.id, ctx))).count).toBe(1);
       expect(await stock(gear.id)).toBe(3);
       expect((await rows(id)).find((r) => r.id === gearRow.id)?.returnedAt).toBeInstanceOf(Date);
       // Returning it again does nothing.
-      expect(await db.transaction((tx) => returnLent(tx, id, gearRow.id, ctx))).toBe(0);
+      expect((await db.transaction((tx) => returnLent(tx, id, gearRow.id, ctx))).count).toBe(0);
       expect(await stock(gear.id)).toBe(3);
 
       expect(await deleteLend(id, ctx)).toBe(true);
       expect(await stock(bearing.id)).toBe(10);
       expect(await rows(id)).toHaveLength(0);
-      expect((await lentByItem()).has(bearing.id)).toBe(false);
+      expect((await lentByItem()).lent.has(bearing.id)).toBe(false);
     });
 
     it("lends custom parts by name, and takes a returned item back to lent", async () => {
@@ -84,7 +84,7 @@ else
       expect(await stock(gear.id)).toBe(1);
       const lent = await rows(id);
       expect(lent.find((r) => !r.itemId)).toMatchObject({ name: "Kraken X60", count: 2 });
-      expect((await lentByItem()).get(gear.id)).toEqual({ count: 2, lendId: id });
+      expect((await lentByItem()).lent.get(gear.id)).toEqual({ count: 2, lendId: id });
 
       await db.transaction((tx) => returnLent(tx, id, null, ctx));
       expect(await stock(gear.id)).toBe(3);
@@ -118,7 +118,7 @@ else
       const custom = (await rows(id)).find((r) => !r.itemId)!;
       expect(await removeLent(id, gearRow.id, ctx)).toEqual({ lendGone: false, imagePath: null });
       expect(await stock(gear.id)).toBe(3);
-      expect((await lentByItem()).has(gear.id)).toBe(false);
+      expect((await lentByItem()).lent.has(gear.id)).toBe(false);
       expect(await removeLent(id, gearRow.id, ctx)).toBeNull();
       expect(await removeLent(id, custom.id, ctx)).toEqual({ lendGone: true, imagePath: "inventory/photos/00000000-0000-4000-8000-000000000001.jpg" });
       expect((await listLends()).some((l) => l.id === id)).toBe(false);
@@ -144,5 +144,66 @@ else
         await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, motor.id));
         await db.delete(schema.inventoryConditions).where(eq(schema.inventoryConditions.id, worn.id));
       }
+    });
+
+    it("borrows from a team onto the shelf, gives back only what's there and tags it", async () => {
+      const [cim] = await db.insert(schema.inventoryItems).values({ name: "Borrow test CIM", inStock: 1 }).returning();
+      try {
+        const { id } = await createLend({ ...fields, team: "3339" }, [{ itemId: cim.id, count: 3 }], ctx, "in");
+        lendIds.push(id);
+        expect(await stock(cim.id)).toBe(4);
+        const moves = await db.select().from(schema.inventoryMoves).where(eq(schema.inventoryMoves.itemId, cim.id));
+        expect(moves).toMatchObject([{ delta: 3, reason: "borrowed" }]);
+        const tags = await lentByItem();
+        expect(tags.borrowed.get(cim.id)).toEqual({ count: 3, lendId: id });
+        expect(tags.lent.has(cim.id)).toBe(false);
+        expect((await listLends()).find((l) => l.id === id)).toMatchObject({ direction: "in" });
+
+        // Two were used: only two leave, one stays owed on the borrow.
+        await db.update(schema.inventoryItems).set({ inStock: 2 }).where(eq(schema.inventoryItems.id, cim.id));
+        const row = (await rows(id))[0];
+        expect(await db.transaction((tx) => returnLent(tx, id, row.id, ctx, { split: true }))).toEqual({ count: 1, short: 1 });
+        expect(await stock(cim.id)).toBe(0);
+        const after = await rows(id);
+        expect(after.map((r) => [r.count, !!r.returnedAt]).sort()).toEqual([[1, false], [2, true]]);
+        expect((await lentByItem()).borrowed.get(cim.id)).toEqual({ count: 1, lendId: id });
+
+        // Removing a borrowed item takes it off the shelf (as far as it goes) and off the borrow.
+        await db.update(schema.inventoryItems).set({ inStock: 1 }).where(eq(schema.inventoryItems.id, cim.id));
+        await removeLent(id, after.find((r) => !r.returnedAt)!.id, ctx);
+        expect(await stock(cim.id)).toBe(0);
+        expect((await lentByItem()).borrowed.has(cim.id)).toBe(false);
+      } finally {
+        await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, cim.id));
+      }
+    });
+
+    it("asks about an item made for a borrow once it's all given back: keep, or delete keeping its name", async () => {
+      const [made, kept] = await db
+        .insert(schema.inventoryItems)
+        .values([
+          { name: "Borrow test made", inStock: 0 },
+          { name: "Borrow test kept", inStock: 0 },
+        ])
+        .returning();
+      const { id } = await createLend({ ...fields, team: "1574" }, [{ itemId: made.id, count: 2, made: true }, { itemId: kept.id, count: 1, made: true }], ctx, "in");
+      lendIds.push(id);
+      expect(await stock(made.id)).toBe(2);
+      expect(await borrowLeftovers(id)).toEqual([]);
+
+      await db.transaction((tx) => returnLent(tx, id, null, ctx, { split: true }));
+      expect((await borrowLeftovers(id)).map((l) => l.name).sort()).toEqual(["Borrow test kept", "Borrow test made"]);
+
+      expect(await settleLeftover(kept.id, true, member.id)).toBe(true);
+      expect(await stock(kept.id)).toBe(0);
+      expect(await settleLeftover(kept.id, true, member.id)).toBe(false); // asked once
+
+      expect(await settleLeftover(made.id, false, member.id)).toBe(true);
+      expect(await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, made.id))).toHaveLength(0);
+      // The borrow still shows it, by name.
+      expect((await rows(id)).find((r) => r.name === "Borrow test made")).toMatchObject({ itemId: null, count: 2 });
+      expect(await borrowLeftovers(id)).toEqual([]);
+      await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, kept.id));
+      await db.delete(schema.deletedRecords).where(eq(schema.deletedRecords.label, "Borrow test made"));
     });
   });

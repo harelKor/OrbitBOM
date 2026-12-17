@@ -38,7 +38,7 @@ last full audit and what's still open: `plan/audit-2026-11-14.md` §0.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0120. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0121. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -263,6 +263,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   photo (`image_path`, inventory photo upload); the open card works like `BatchCard` (fold, outline,
   closes on an outside click); a tile's × is `removeLent` (back on the shelf if out). A returned
   row goes Back to lent with `lendAgain` (off the shelf again).
+  Lend to us (2026-12-17): a lend with `lends.direction` "in" (`/inventory/lending/pick?to=us`, AddBox
+  there for New item): its items come onto the shelf as "borrowed" moves and leave as "gave_back"
+  (only what's there; the rest stays owed), amber "N borrowed" tag (`item.borrowed`). An item made
+  for it (`lend_items.made_for_it`) asks keep at 0 or delete once all given back (`giveBack.ts`).
 - Projects, phases, assembly, spares (2026-12-13): `robots.kind` (robot_a / robot_b / project /
   practice) and `robots.phase` (cad / fab / assembly / playing), `src/config/robotKinds.ts`, set in
   the robot card's gear. A Project's parts live in one hidden system (`src/lib/projects.ts`: its

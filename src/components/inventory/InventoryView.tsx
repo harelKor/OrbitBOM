@@ -70,8 +70,9 @@ import { CustomPartWindow, LendWindow, type CustomPhoto } from "./lending/LendWi
 import { LendingBox, type LendingSummary } from "./lending/LendingBox";
 
 // Lend to team's picking (Harel, 2026-12-04): `target` is the lend the open card's + adds to (null:
-// a new lend).
-export type LendPick = { target: { id: string; team: string } | null; members: MemberOption[] };
+// a new lend). `direction` "in": Lend to us (Harel, 2026-12-17), what another team lends us: any
+// count of any item, and New item for what the shelf has never had.
+export type LendPick = { target: { id: string; team: string } | null; members: MemberOption[]; direction: "out" | "in" };
 
 export type InventoryScope =
   | { kind: "home" }
@@ -191,8 +192,12 @@ export function InventoryView({
   const selecting = tidy && !lend ? picking : null;
   // Lend to team: each picked item and how many of it go.
   const lendMode = !!lend;
+  const borrow = lend?.direction === "in";
   const router = useRouter();
   const [lendPicks, setLendPicks] = useState<Map<string, number>>(new Map());
+  // Lend to us: items made here with New item (their own rows on the borrow; once all given back
+  // the team is asked to keep them at 0 or delete them).
+  const [madeIds, setMadeIds] = useState<Set<string>>(new Set());
   const [lendOpen, setLendOpen] = useState(false);
   // Custom parts: lent by name, not on the shelf (Harel, 2026-12-04).
   const [customs, setCustoms] = useState<{ id: string; name: string; count: number; photo: CustomPhoto | null }[]>([]);
@@ -200,12 +205,14 @@ export function InventoryView({
   const setCustomCount = (id: string, n: number) => setCustoms((c) => (n <= 0 ? c.filter((x) => x.id !== id) : c.map((x) => (x.id === id ? { ...x, count: n } : x))));
   const pickedCount = lendPicks.size + customs.length;
   const pickedParts = [...lendPicks.values()].reduce((a, b) => a + b, 0) + customs.reduce((a, c) => a + c.count, 0);
-  const lendMax = (i: Item) => (i.sheet || i.station ? 0 : Math.floor(i.inStock));
+  const BORROW_MAX = 100000;
+  const lendMax = (i: Item) => (i.sheet || i.station ? 0 : borrow ? BORROW_MAX : Math.floor(i.inStock));
   const setLendCount = (id: string, n: number) =>
     setLendPicks((m) => {
       const next = new Map(m);
       const item = items.find((i) => i.id === id);
-      const max = item ? lendMax(item) : 0;
+      // A borrow's just-made item may not be in the list yet.
+      const max = item ? lendMax(item) : borrow ? BORROW_MAX : 0;
       const count = Math.max(0, Math.min(n, max));
       if (count > 0) next.set(id, count);
       else next.delete(id);
@@ -674,6 +681,7 @@ export function InventoryView({
               lendMode ? (lendMax(item) > 0 ? () => toggleLend(item) : undefined) : selecting ? () => toggleSelected(item.id) : undefined
             }
             lendCount={lendMode ? (lendPicks.get(item.id) ?? 0) : undefined}
+            borrow={borrow}
             onLendStep={lendMode ? (d) => stepLend(item, d) : undefined}
             glow={glowOf(item.id)}
           />
@@ -747,7 +755,26 @@ export function InventoryView({
       {/* On phones the box and Scan get the whole first row and the filters the next. */}
       <div className="sticky top-[var(--topbar-h)] z-20 -mx-2 flex flex-wrap gap-2 bg-ink/95 px-2 py-2 backdrop-blur">
         <div className="flex w-full min-w-0 gap-2 sm:contents">
-          {lendMode ? (
+          {borrow ? (
+            <AddBox
+              ref={addBox}
+              q={q}
+              setQ={setQ}
+              items={items}
+              categories={categories}
+              locations={locations}
+              conditions={conditions}
+              defaultCategory={null}
+              placeholder="Find what they're lending us: name, size, bore, vendor…"
+              pickHint="click to pick"
+              onPick={(id, made) => {
+                setLendCount(id, Math.max(lendPicks.get(id) ?? 0, 1));
+                if (made) setMadeIds((s) => new Set(s).add(id));
+                setQ("");
+              }}
+              onAdding={(item) => addOptimistic({ add: item })}
+            />
+          ) : lendMode ? (
             <input
               type="search"
               value={q}
@@ -1046,7 +1073,7 @@ export function InventoryView({
       {home && boxes && !lendMode && lendingSummary && <LendingBox summary={lendingSummary} />}
 
       {lend && (
-        <div className="sticky bottom-3 z-30 rounded-xl border border-violet-400/60 bg-surface/95 p-3 shadow-lg backdrop-blur">
+        <div className={`sticky bottom-3 z-30 rounded-xl border bg-surface/95 p-3 shadow-lg backdrop-blur ${borrow ? "border-amber-400/70" : "border-violet-400/60"}`}>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="min-w-0 font-semibold">
               <span className="font-mono tabular-nums">{pickedCount}</span> picked
@@ -1056,18 +1083,25 @@ export function InventoryView({
                   · <span className="font-mono tabular-nums">{pickedParts}</span> parts
                 </span>
               )}
-              {lend.target && <span className="text-muted"> for {lend.target.team}</span>}
+              {lend.target && <span className="text-muted"> {borrow ? "from" : "for"} {lend.target.team}</span>}
             </span>
             <span className="ml-auto" />
-            <button className="btn min-h-11 active:scale-[0.98]" onClick={() => setCustomOpen(true)} title="A part that isn't on the shelf">
-              + Custom part
-            </button>
+            {borrow ? (
+              <button className="btn min-h-11 active:scale-[0.98]" onClick={() => addBox.current?.start({ name: q, nameTouched: !!q })} title="Something the shelf has never had: it's added to Inventory">
+                + New item
+              </button>
+            ) : (
+              <button className="btn min-h-11 active:scale-[0.98]" onClick={() => setCustomOpen(true)} title="A part that isn't on the shelf">
+                + Custom part
+              </button>
+            )}
             {pickedCount > 0 && (
               <button
                 className="btn min-h-11 active:scale-[0.98]"
                 onClick={() => {
                   setLendPicks(new Map());
                   setCustoms([]);
+                  setMadeIds(new Set());
                 }}
               >
                 Clear
@@ -1094,12 +1128,13 @@ export function InventoryView({
       {lend && lendOpen && (
         <LendWindow
           mode={lend.target ? "add" : "new"}
+          direction={lend.direction}
           lend={lend.target ? { id: lend.target.id, team: lend.target.team, lentOn: "", returnBy: null, note: null, contactId: null } : undefined}
           members={lend.members}
           rows={[
             ...[...lendPicks].flatMap(([id, count]) => {
               const i = items.find((x) => x.id === id);
-              return i ? [{ id, name: i.name, thumbUrl: i.thumbUrl ?? getCategory(categories, i.category)?.imageUrl ?? null, max: lendMax(i), count }] : [];
+              return i ? [{ id, name: i.name, thumbUrl: i.thumbUrl ?? getCategory(categories, i.category)?.imageUrl ?? null, max: lendMax(i), count, made: madeIds.has(id) }] : [];
             }),
             ...customs.map((c) => ({ id: c.id, name: c.name, thumbUrl: c.photo?.preview ?? null, max: 100000, count: c.count, custom: true, photoKey: c.photo?.key ?? null })),
           ]}

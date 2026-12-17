@@ -171,6 +171,7 @@ export function ItemListRow({
             )}
             {!hideSeason && !item.station && <SeasonTag itemId={item.id} tag={item.seasonTag} className="rounded-full border border-transparent px-2.5 py-0.5 text-[0.6875rem]" />}
             {item.lent && <LentTag lent={item.lent} sheet={item.sheet} />}
+            {item.borrowed && <LentTag lent={item.borrowed} sheet={item.sheet} borrowed />}
             {showStanding && state !== "ok" && <ListPill color={STANDING[state].color}>{STANDING[state].label(formatStock(gap, item.sheet))}</ListPill>}
           </span>
         ) : (
@@ -179,6 +180,7 @@ export function ItemListRow({
             {variants ? <VariantDots variants={variants} conditions={conditions ?? []} /> : condition && <ListPill color={conditionColor(condition.color)}>{condition.label}</ListPill>}
             {!hideSeason && !item.station && <SeasonTag itemId={item.id} tag={item.seasonTag} className="rounded-full border border-transparent px-2.5 py-0.5 text-[0.6875rem]" />}
             {item.lent && <LentTag lent={item.lent} sheet={item.sheet} />}
+            {item.borrowed && <LentTag lent={item.borrowed} sheet={item.sheet} borrowed />}
             {showStanding && state !== "ok" && <ListPill color={STANDING[state].color}>{STANDING[state].label(formatStock(gap, item.sheet))}</ListPill>}
           </>
         )

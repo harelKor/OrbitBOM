@@ -682,6 +682,7 @@ function ItemBody({
       )}
       <SeasonTag itemId={item.id} tag={item.seasonTag} className={tag} />
       {item.lent && <LentTag lent={item.lent} sheet={item.sheet} onOpen={onClose} className={tag} />}
+      {item.borrowed && <LentTag lent={item.borrowed} sheet={item.sheet} borrowed onOpen={onClose} className={tag} />}
       {item.variants?.length ? (
         // Its variants' summary takes the condition's place; they're edited under the count.
         <>

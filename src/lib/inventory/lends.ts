@@ -4,18 +4,25 @@ import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { listCategories } from "@/lib/data/categories";
 import { categoryOf, getCategory } from "./categories";
+import { deleteToTrash } from "@/lib/trash";
 import { moveStock, type MoveCtx } from "./moves";
 
 // Lending parts to other teams (Inventory → Lending, Harel 2026-12-04). A lend's items leave the
 // shelf as "lent" moves and come back one by one as "returned" ones, always through moveStock, so
 // the shelf count, the item's history and Recent actions all see them.
+// Lend to us (Harel, 2026-12-17) is the same thing the other way: a lend with direction "in", whose
+// items come onto the shelf as "borrowed" moves and leave as "gave_back" ones.
 
 const { lends, lendItems, inventoryItems, inventoryMoves } = schema;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // A shelf item (`variantId`: the variant to take from first), or a custom part that isn't on the
 // shelf: only its name, no stock moves (Harel, 2026-12-04).
-export type LendPick = { itemId: string; count: number; variantId?: string | null } | { name: string; count: number; imagePath?: string | null };
+// `made`: on a borrow, an item made just for it (Lend to us → New item).
+export type LendPick = { itemId: string; count: number; variantId?: string | null; made?: boolean } | { name: string; count: number; imagePath?: string | null };
+export type Direction = "out" | "in";
+type LendRef = { id: string; direction: Direction };
+const directionOf = (d: string): Direction => (d === "in" ? "in" : "out");
 export type LendFields = { team: string; lentOn: string; returnBy: string | null; note: string | null; contactId: string | null };
 
 // Items that can't be lent: a fraction item (Raw Stock sheets, pieces) and a PC station (its stock
@@ -36,10 +43,12 @@ export async function unlendable(itemIds: string[]): Promise<Map<string, string>
   return out;
 }
 
-// Takes each pick off the shelf and puts it on the lend. Only what was actually there leaves
-// (moveStock never goes below zero); an item already out on this lend just grows. Returns how many
-// items went.
-async function takeOut(tx: Tx, lendId: string, picks: LendPick[], ctx: MoveCtx): Promise<number> {
+// Lent out: takes each pick off the shelf and puts it on the lend. Only what was actually there
+// leaves (moveStock never goes below zero). Borrowed: puts each pick on the shelf. An item already
+// out on this lend just grows. Returns how many items went.
+async function takeOut(tx: Tx, lend: LendRef, picks: LendPick[], ctx: MoveCtx): Promise<number> {
+  const lendId = lend.id;
+  const inward = lend.direction === "in";
   let taken = 0;
   for (const pick of picks) {
     if ("name" in pick) {
@@ -48,11 +57,12 @@ async function takeOut(tx: Tx, lendId: string, picks: LendPick[], ctx: MoveCtx):
       continue;
     }
     const batchId = randomUUID();
-    await moveStock(tx, { itemId: pick.itemId, delta: -pick.count, reason: "lent", variantId: pick.variantId }, { ...ctx, batchId });
-    // What left, per variant it came off (an item with variants can give from several), so each
-    // goes back where it came from.
+    await moveStock(tx, { itemId: pick.itemId, delta: inward ? pick.count : -pick.count, reason: inward ? "borrowed" : "lent", variantId: pick.variantId }, { ...ctx, batchId });
+    // What moved, per variant (an item with variants can give from several), so each goes back
+    // where it came from. Kept as a negative delta either way: the count is -delta.
     const moves = await tx.select({ delta: inventoryMoves.delta, variantId: inventoryMoves.variantId }).from(inventoryMoves).where(eq(inventoryMoves.batchId, batchId));
-    const out = moves.filter((m) => m.delta < 0);
+    const out = moves.filter((m) => (inward ? m.delta > 0 : m.delta < 0)).map((m) => ({ ...m, delta: -Math.abs(m.delta) }));
+    const made = "made" in pick && !!pick.made;
     if (!out.length) continue;
     const open = await tx
       .select()
@@ -62,8 +72,8 @@ async function takeOut(tx: Tx, lendId: string, picks: LendPick[], ctx: MoveCtx):
     for (const m of out) {
       const variantId = m.variantId ?? null;
       const row = open.find((r) => r.variantId === variantId);
-      if (row) await tx.update(lendItems).set({ count: row.count - m.delta }).where(eq(lendItems.id, row.id));
-      else await tx.insert(lendItems).values({ lendId, itemId: pick.itemId, count: -m.delta, variantId });
+      if (row) await tx.update(lendItems).set({ count: row.count - m.delta, ...(made && { madeForIt: true }) }).where(eq(lendItems.id, row.id));
+      else await tx.insert(lendItems).values({ lendId, itemId: pick.itemId, count: -m.delta, variantId, madeForIt: made });
     }
     taken++;
   }
@@ -76,10 +86,10 @@ export class NothingToLend extends Error {
   }
 }
 
-export async function createLend(fields: LendFields, picks: LendPick[], ctx: MoveCtx & { memberId: string }) {
+export async function createLend(fields: LendFields, picks: LendPick[], ctx: MoveCtx & { memberId: string }, direction: Direction = "out") {
   return db.transaction(async (tx) => {
-    const [lend] = await tx.insert(lends).values({ ...fields, createdBy: ctx.memberId }).returning({ id: lends.id });
-    const taken = await takeOut(tx, lend.id, picks, ctx);
+    const [lend] = await tx.insert(lends).values({ ...fields, direction, createdBy: ctx.memberId }).returning({ id: lends.id });
+    const taken = await takeOut(tx, { id: lend.id, direction }, picks, ctx);
     // Nothing was on the shelf: no empty lend is left behind.
     if (!taken) throw new NothingToLend();
     return { id: lend.id, taken };
@@ -88,9 +98,9 @@ export async function createLend(fields: LendFields, picks: LendPick[], ctx: Mov
 
 export async function addToLend(lendId: string, picks: LendPick[], ctx: MoveCtx) {
   return db.transaction(async (tx) => {
-    const [lend] = await tx.select({ id: lends.id }).from(lends).where(eq(lends.id, lendId)).for("update");
+    const [lend] = await tx.select({ id: lends.id, direction: lends.direction }).from(lends).where(eq(lends.id, lendId)).for("update");
     if (!lend) return null;
-    return takeOut(tx, lendId, picks, ctx);
+    return takeOut(tx, { id: lend.id, direction: directionOf(lend.direction) }, picks, ctx);
   });
 }
 
@@ -100,20 +110,74 @@ export async function updateLend(lendId: string, fields: LendFields) {
 }
 
 // Puts one lent item (or, without `itemRowId`, everything still out on the lend) back on the
-// shelf, on the variant it came off.
-export async function returnLent(tx: Tx, lendId: string, itemRowId: string | null, ctx: MoveCtx) {
+// shelf, on the variant it came off. On a borrow it gives them back instead: off the shelf. Only
+// what the shelf has can leave; with `split` the rest stays on the borrow, still owed (`short`).
+export async function returnLent(tx: Tx, lendId: string, itemRowId: string | null, ctx: MoveCtx, { split = false } = {}) {
+  const [lend] = await tx.select({ direction: lends.direction }).from(lends).where(eq(lends.id, lendId));
+  const inward = lend?.direction === "in";
   const rows = await tx
     .select()
     .from(lendItems)
     .where(and(eq(lendItems.lendId, lendId), isNull(lendItems.returnedAt), itemRowId ? eq(lendItems.id, itemRowId) : undefined))
     .orderBy(asc(lendItems.createdAt))
     .for("update");
-  const batchId = randomUUID();
+  let short = 0;
+  const returned = randomUUID(); // one batch for everything coming back (undo takes it all back)
   for (const row of rows) {
-    if (row.itemId) await moveStock(tx, { itemId: row.itemId, delta: row.count, reason: "returned", variantId: row.variantId }, { ...ctx, batchId });
+    if (row.itemId && !inward) await moveStock(tx, { itemId: row.itemId, delta: row.count, reason: "returned", variantId: row.variantId }, { ...ctx, batchId: returned });
+    if (row.itemId && inward) {
+      const batchId = randomUUID();
+      await moveStock(tx, { itemId: row.itemId, delta: -row.count, reason: "gave_back", variantId: row.variantId }, { ...ctx, batchId });
+      const moves = await tx.select({ delta: inventoryMoves.delta }).from(inventoryMoves).where(eq(inventoryMoves.batchId, batchId));
+      const left = -moves.reduce((n, m) => n + Math.min(m.delta, 0), 0);
+      if (split && left < row.count) {
+        short += row.count - left;
+        if (left <= 0) continue;
+        // What left is given back; the rest stays on the borrow, still owed to the team.
+        await tx.update(lendItems).set({ count: row.count - left }).where(eq(lendItems.id, row.id));
+        await tx.insert(lendItems).values({ lendId, itemId: row.itemId, count: left, variantId: row.variantId, madeForIt: row.madeForIt, returnedAt: new Date() });
+        continue;
+      }
+    }
     await tx.update(lendItems).set({ returnedAt: new Date() }).where(eq(lendItems.id, row.id));
   }
-  return rows.length;
+  return { count: rows.length, short };
+}
+
+// Items made just for a borrow (Lend to us → New item) that are now all given back and at 0 on
+// the shelf: the team picks keep at 0 or delete (Harel, 2026-12-17).
+export async function borrowLeftovers(lendId: string): Promise<{ id: string; name: string }[]> {
+  const made = await db
+    .selectDistinct({ id: inventoryItems.id, name: inventoryItems.name, inStock: inventoryItems.inStock })
+    .from(lendItems)
+    .innerJoin(inventoryItems, eq(inventoryItems.id, lendItems.itemId))
+    .where(and(eq(lendItems.lendId, lendId), eq(lendItems.madeForIt, true)));
+  const empty = made.filter((m) => m.inStock <= 0);
+  if (!empty.length) return [];
+  const open = await db
+    .select({ itemId: lendItems.itemId })
+    .from(lendItems)
+    .where(and(inArray(lendItems.itemId, empty.map((m) => m.id)), isNull(lendItems.returnedAt)));
+  const still = new Set(open.map((o) => o.itemId));
+  return empty.filter((m) => !still.has(m.id)).map(({ id, name }) => ({ id, name }));
+}
+
+// The leftover's answer. Keep: it stays at 0 and isn't asked about again. Delete: its borrow rows
+// keep its name (as custom parts) and the item goes to Recently deleted.
+export async function settleLeftover(itemId: string, keep: boolean, memberId: string) {
+  return db.transaction(async (tx) => {
+    const [item] = await tx.select({ id: inventoryItems.id, name: inventoryItems.name }).from(inventoryItems).where(eq(inventoryItems.id, itemId)).for("update");
+    if (!item) return false;
+    const [made] = await tx.select({ id: lendItems.id }).from(lendItems).where(and(eq(lendItems.itemId, itemId), eq(lendItems.madeForIt, true))).limit(1);
+    if (!made) return false;
+    if (keep) {
+      await tx.update(lendItems).set({ madeForIt: false }).where(eq(lendItems.itemId, itemId));
+      return true;
+    }
+    await tx.update(lendItems).set({ itemId: null, name: item.name, madeForIt: false }).where(eq(lendItems.itemId, itemId));
+    await deleteToTrash(tx, { kind: "item", label: item.name, root: inventoryItems, where: eq(inventoryItems.id, itemId), memberId });
+    return true;
+  });
 }
 
 // A returned item's Back to lent (Harel, 2026-12-04): it leaves the shelf again onto the same lend,
@@ -130,8 +194,10 @@ export async function lendAgain(lendId: string, itemRowId: string, ctx: MoveCtx)
       await tx.update(lendItems).set({ returnedAt: null }).where(eq(lendItems.id, row.id));
       return true;
     }
+    const [lend] = await tx.select({ direction: lends.direction }).from(lends).where(eq(lends.id, lendId));
     await tx.delete(lendItems).where(eq(lendItems.id, row.id));
-    if (!(await takeOut(tx, lendId, [{ itemId: row.itemId, count: row.count, variantId: row.variantId }], ctx))) throw new NothingToLend();
+    const pick = { itemId: row.itemId, count: row.count, variantId: row.variantId, made: row.madeForIt };
+    if (!(await takeOut(tx, { id: lendId, direction: directionOf(lend?.direction ?? "out") }, [pick], ctx))) throw new NothingToLend();
     return true;
   });
 }

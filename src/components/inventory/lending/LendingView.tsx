@@ -15,6 +15,7 @@ import { safeAction } from "@/lib/safeAction";
 import { useInventoryPopup } from "../InventoryPopup";
 import { usePhotoPicker } from "../photo";
 import { dayLabel, useToday } from "./dates";
+import { afterGiveBack } from "./giveBack";
 import { LendWindow } from "./LendWindow";
 
 // One item on a lend as the page shows it.
@@ -24,12 +25,14 @@ export type LendView = Omit<Lend, "items"> & { rows: LendRow[]; contactName: str
 // The Lending page (Harel, 2026-12-04): a big Lend to team, then a card per lend still out, like a
 // fab batch: its parts' collage, the team big, the day lent and the return date, a ✏ for the
 // details. A tap opens it in place: each item with its Return, and a + that picks more from the
-// shelf. Lends that came back fold at the bottom.
+// shelf. Lends that came back fold at the bottom. Lend to us (Harel, 2026-12-17): what other teams
+// lent us, on its own row of cards ("Borrowed from teams"), each item with its Give back.
 export function LendingView({ lends, members, openId }: { lends: LendView[]; members: MemberOption[]; openId: string | null }) {
   const work = useCan("work");
   const [open, setOpen] = useState<string | null>(openId);
   const [editing, setEditing] = useState<LendView | null>(null);
-  const out = lends.filter((l) => l.rows.some((r) => !r.returnedAt));
+  const out = lends.filter((l) => l.direction === "out" && l.rows.some((r) => !r.returnedAt));
+  const borrowed = lends.filter((l) => l.direction === "in" && l.rows.some((r) => !r.returnedAt));
   const back = lends.filter((l) => !l.rows.some((r) => !r.returnedAt));
   const [backOpen, setBackOpen] = useState(() => !!openId && back.some((l) => l.id === openId));
 
@@ -57,18 +60,37 @@ export function LendingView({ lends, members, openId }: { lends: LendView[]; mem
   return (
     <div className="space-y-5">
       {work && (
-        <Link
-          href="/inventory/lending/pick"
-          className="press flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-accent px-6 py-4 text-xl font-bold text-white shadow-md hover:brightness-110 active:scale-[0.98] sm:text-2xl"
-        >
-          <Icon name="users" className="h-7 w-7" /> Lend to team
-        </Link>
+        <div className="grid grid-cols-2 gap-3">
+          <Link
+            href="/inventory/lending/pick"
+            className="press flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-accent px-4 py-4 text-lg font-bold text-white shadow-md hover:brightness-110 active:scale-[0.98] sm:text-2xl"
+          >
+            <Icon name="users" className="h-7 w-7 shrink-0" /> Lend to team
+          </Link>
+          <Link
+            href="/inventory/lending/pick?to=us"
+            className="press flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-amber-400 px-4 py-4 text-lg font-bold text-amber-950 shadow-md hover:brightness-105 active:scale-[0.98] sm:text-2xl"
+          >
+            <Icon name="lend" className="h-7 w-7 shrink-0" /> Lend to us
+          </Link>
+        </div>
       )}
 
       {out.length ? (
         grid(out)
       ) : (
         <div className="panel p-6 text-sm text-muted">Nothing is lent out right now.</div>
+      )}
+
+      {borrowed.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center gap-3">
+            <h2 className="text-base font-semibold text-fg-2">Borrowed from teams</h2>
+            <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-amber-950 tabular-nums">{borrowed.length}</span>
+            <div className="h-px flex-1 bg-line" />
+          </div>
+          {grid(borrowed)}
+        </section>
       )}
 
       {back.length > 0 && (
@@ -87,6 +109,7 @@ export function LendingView({ lends, members, openId }: { lends: LendView[]; mem
         <LendWindow
           mode="edit"
           lend={{ ...editing, out: editing.rows.filter((r) => !r.returnedAt).length }}
+          direction={editing.direction}
           members={members}
           onClose={() => setEditing(null)}
           onDone={() => setEditing(null)}
@@ -109,6 +132,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
   const shownRows = (isOut ? outRows : lend.rows).slice(0, 9);
   const parts = outRows.reduce((n, r) => n + r.count, 0);
   const overdue = isOut && !!lend.returnBy && !!today && lend.returnBy < today;
+  const inward = lend.direction === "in";
 
   // Opens exactly as a fab batch does (BatchCard; Harel, 2026-12-04): the strip takes the grid row
   // under the card, or slides out beside it when the row has room, unfolding over 220 ms, and card
@@ -251,13 +275,13 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
           <LendDetails lend={lend} />
           <div className="card-grid" style={{ "--card-min": "150px" } as React.CSSProperties}>
             {lend.rows.map((r) => (
-              <LentTile key={r.id} lendId={lend.id} row={r} />
+              <LentTile key={r.id} lendId={lend.id} row={r} inward={inward} />
             ))}
             {work && (
               <Link
                 href={`/inventory/lending/pick?lend=${lend.id}`}
-                aria-label={`Lend more to ${lend.team}`}
-                title="Pick more from the shelf"
+                aria-label={inward ? `More borrowed from ${lend.team}` : `Lend more to ${lend.team}`}
+                title={inward ? "More they lent us" : "Pick more from the shelf"}
                 className="press flex min-h-40 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-line-strong text-muted hover:border-accent hover:text-accent active:scale-[0.98]"
               >
                 <span className="text-4xl leading-none font-bold">+</span>
@@ -278,7 +302,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
         role="button"
         tabIndex={0}
         aria-expanded={open}
-        aria-label={open ? `Close the lend to ${lend.team}` : `Open the lend to ${lend.team}`}
+        aria-label={`${open ? "Close" : "Open"} the ${inward ? "borrow from" : "lend to"} ${lend.team}`}
         onClick={toggle}
         onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && toggle()}
         style={cardStyle}
@@ -311,7 +335,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
               stop(e);
               onEdit();
             }}
-            aria-label={`Edit the lend to ${lend.team}`}
+            aria-label={`Edit the ${inward ? "borrow from" : "lend to"} ${lend.team}`}
             title="Team, dates, note and contact"
             className="press absolute top-2 right-2 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-line bg-surface/90 text-fg-2 shadow-sm backdrop-blur-md hover:text-accent active:scale-[0.98] pointer-coarse:h-10 pointer-coarse:w-10"
           >
@@ -323,7 +347,8 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
             {lend.team}
           </span>
           <span className="text-xs text-fg-2">
-            Lent <span className="font-semibold tabular-nums">{dayLabel(lend.lentOn)}</span>
+            {inward && <span className="mr-1 rounded-full bg-amber-400 px-1.5 py-px text-[0.625rem] font-bold text-amber-950 uppercase">Lent to us</span>}
+            {inward ? "Came" : "Lent"} <span className="font-semibold tabular-nums">{dayLabel(lend.lentOn)}</span>
             {lend.returnBy && (
               <>
                 {" · "}
@@ -337,8 +362,10 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
           <span className="text-xs text-muted">
             {isOut ? (
               <>
-                <span className="font-mono tabular-nums">{outRows.length}</span> item{outRows.length === 1 ? "" : "s"} · <span className="font-mono tabular-nums">{formatStock(parts, false)}</span> part{parts === 1 ? "" : "s"} out
+                <span className="font-mono tabular-nums">{outRows.length}</span> item{outRows.length === 1 ? "" : "s"} · <span className="font-mono tabular-nums">{formatStock(parts, false)}</span> part{parts === 1 ? "" : "s"} {inward ? "here" : "out"}
               </>
+            ) : inward ? (
+              "All given back"
             ) : (
               "All returned"
             )}
@@ -374,8 +401,10 @@ function LendDetails({ lend }: { lend: LendView }) {
 // One lent item: its picture and name (they open the item's window; a custom part has neither), how
 // many went and its Return. Once returned: the day it came back and Back to lent, which takes it
 // off the shelf onto the lend again (Harel, 2026-12-04).
-function LentTile({ lendId, row }: { lendId: string; row: LendRow }) {
+// On a borrow (`inward`): Give back takes it off the shelf, Back to borrowed puts it on again.
+function LentTile({ lendId, row, inward }: { lendId: string; row: LendRow; inward: boolean }) {
   const work = useCan("work");
+  const discard = useCan("discard");
   const { openItem } = useInventoryPopup();
   const [busy, startTransition] = useTransition();
   const back = !!row.returnedAt;
@@ -400,8 +429,13 @@ function LentTile({ lendId, row }: { lendId: string; row: LendRow }) {
   // The × takes it off the lend altogether (Harel, 2026-12-04); still out, it goes back on the shelf.
   const remove = async () => {
     const yes = await askConfirm({
-      title: `Remove ${row.name} from the lend?`,
-      body: back || !row.itemId ? "It leaves this lend's list." : `Its ${formatStock(row.count, row.sheet)} go${row.count === 1 ? "es" : ""} back on the shelf.`,
+      title: `Remove ${row.name} from the ${inward ? "borrow" : "lend"}?`,
+      body:
+        back || !row.itemId
+          ? `It leaves this ${inward ? "borrow" : "lend"}'s list.`
+          : inward
+            ? `Its ${formatStock(row.count, row.sheet)} come${row.count === 1 ? "s" : ""} off the shelf.`
+            : `Its ${formatStock(row.count, row.sheet)} go${row.count === 1 ? "es" : ""} back on the shelf.`,
       confirm: "Remove",
       danger: true,
     });
@@ -452,17 +486,34 @@ function LentTile({ lendId, row }: { lendId: string; row: LendRow }) {
         {back ? (
           <>
             <span className="mt-auto text-xs text-muted">
-              Returned <span className="tabular-nums">{dayLabel(row.returnedAt!.slice(0, 10))}</span>
+              {inward ? "Given back" : "Returned"} <span className="tabular-nums">{dayLabel(row.returnedAt!.slice(0, 10))}</span>
             </span>
             {work && (
-              <button type="button" disabled={busy} onClick={() => run(() => lendAgainAction(lendId, row.id))} className="btn min-h-10 w-full justify-center active:scale-[0.98]" title="It went back to the team: take it off the shelf again">
-                <Icon name="redo" className="h-4 w-4" /> Back to lent
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => run(() => lendAgainAction(lendId, row.id))}
+                className="btn min-h-10 w-full justify-center active:scale-[0.98]"
+                title={inward ? "We have it again: put it back on the shelf" : "It went back to the team: take it off the shelf again"}
+              >
+                <Icon name="redo" className="h-4 w-4" /> {inward ? "Back to borrowed" : "Back to lent"}
               </button>
             )}
           </>
         ) : work ? (
-          <button type="button" disabled={busy} onClick={() => run(() => returnLentItems(lendId, row.id))} className="btn mt-auto min-h-10 w-full justify-center active:scale-[0.98]">
-            <Icon name="undo" className="h-4 w-4" /> Return
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              startTransition(async () => {
+                const r = await safeAction(() => returnLentItems(lendId, row.id));
+                if (r.error) return toast(r.error, true);
+                if (inward) await afterGiveBack(r, discard);
+              })
+            }
+            className="btn mt-auto min-h-10 w-full justify-center active:scale-[0.98]"
+          >
+            <Icon name="undo" className="h-4 w-4" /> {inward ? "Give back" : "Return"}
           </button>
         ) : null}
       </div>
