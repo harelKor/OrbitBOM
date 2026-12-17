@@ -3,7 +3,7 @@
 
 import { BEARINGS, HOLE_MATCH_MM, TAPS } from "@/config/drawings";
 import type { DrawingEdits } from "@/db/schema";
-import { applyEdits, fmt, partDrawing } from "./layout";
+import { applyEdits, dimLabel, fmt, noteLabel, partDrawing } from "./layout";
 import type { Part } from "./read";
 import type { TitleBlock } from "./types";
 
@@ -32,12 +32,21 @@ export function drawingSummary(part: Part, edits: DrawingEdits, title: TitleBloc
     })),
     notes: [
       ...base.notes.map((n) => ({ id: n.id, text: edits.text?.[n.id] ?? n.text, hidden: hidden.has(n.id) })),
-      ...(edits.added ?? []).map((a) => ({ id: a.id, text: shown.notes.find((n) => n.id === a.id)?.text ?? a.text, added: true })),
+      ...(edits.added ?? []).map((a) => {
+        const n = shown.notes.find((x) => x.id === a.id);
+        return { id: a.id, text: n ? noteLabel(n) : a.text, added: true };
+      }),
     ],
     // Sizes drawn as dimensions; any can be retyped or hidden like a note (edit_drawing).
     dimensions: [
-      ...base.dims.map((d) => ({ id: d.id, text: edits.text?.[d.id] ?? d.text, hidden: hidden.has(d.id) })),
-      ...(edits.dims ?? []).map((d) => ({ id: d.id, text: shown.dims.find((x) => x.id === d.id)?.text ?? d.text ?? "", added: true })),
+      ...base.dims.map((d) => {
+        const s = shown.dims.find((x) => x.id === d.id);
+        return { id: d.id, text: s ? dimLabel(s) : (edits.text?.[d.id] ?? d.text), hidden: hidden.has(d.id) };
+      }),
+      ...(edits.dims ?? []).map((d) => {
+        const s = shown.dims.find((x) => x.id === d.id);
+        return { id: d.id, text: s ? dimLabel(s) : (d.text ?? ""), added: true };
+      }),
     ],
     shown_notes: shown.notes.length,
   };

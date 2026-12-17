@@ -44,26 +44,26 @@ If the team made the drawing in Onshape instead, **Find drawing** brings in the 
       shot: "PC. /dev/drawing (or a demo part's window): press Make drawing, wait for it, press Open drawing; the editor opens full screen.",
     },
     {
-      title: "Add dimensions",
-      body: `Press **Dimension** (or \`D\`). Click a corner, a line end or a hole's centre, then a second one, then where the dimension line goes: above or below gives a horizontal one, beside gives a vertical one.
+      title: "Add dimensions and notes",
+      body: `Press **Dimension / Note** (or \`D\`). Click a corner, a line end or a hole's centre, then a second one, then where the dimension line goes: above or below gives a horizontal one, beside gives a vertical one. You can also click a straight edge and then a parallel edge (the distance between them), or empty space (the edge's own length). Clicking a hole's edge gives its Ø.
 
-You can also click a straight edge and then a parallel edge (the distance between them), or empty space (the edge's own length). Clicking a hole's edge gives its Ø. The tool stays on until \`Esc\`.`,
+A box opens over the dimension: **+** and **−** add a tolerance in 0.05 steps (drawn small after the number), and the text box adds words after it. **Fit** (a press or slip fit for a bearing or part you pick) and **Screw** (M4 / M5 / M6 tapped) fill the words in. \`Enter\` or **Done** closes it. The tool stays on until \`Esc\`.`,
       video: "part-drawings/2",
-      shot: "PC. /dev/drawing editor: press Dimension; click a plate's left corner, its right corner, then above the view (horizontal dimension placed); click a hole's edge (Ø) and place it; press Esc.",
+      shot: "PC. /dev/drawing editor: press Dimension / Note; click a plate's left corner, its right corner, then above the view; in the box press + twice and − once, press Done; click a hole's edge (Ø) and place it; press Esc.",
     },
     {
-      title: "Note a hole",
-      body: `With **Select** on, click a hole. Its menu (**Hole Ø…**) offers **Ø dimension**, **M4 tapped**, **M5 tapped**, **M6 tapped**, **Fit…** (a press or slip fit for a bearing or shaft you pick) and **Note…** (your own text). Then click where the text goes.`,
+      title: "Add a note",
+      body: `With **Dimension / Note** on, click empty paper for a note right there, or inside a hole for a note with its arrow on the hole. Type in the box, or press **Fit** or **Screw**; **Arrow** adds an arrow to a plain note (then click where it points). Double-click any dimension or note to open its box again.`,
       video: "part-drawings/3",
-      shot: "PC. /dev/drawing editor in Select: click a hole, pick M5 tapped from the menu, click to place the note; click another hole, pick Fit…, choose light press, search a bearing, press Place it on the hole and place it.",
+      shot: "PC. /dev/drawing editor in Dimension / Note: click inside a hole, click where the text goes, press Screw, pick M5 tapped, press Done; click empty paper, type a note, press Enter.",
     },
     {
       title: "Move, retype or hide what's there",
-      body: `Drag any note, arrow tip or dimension to move it; double-click to retype it. Automatic ones can be hidden (\`Delete\`, or **Hide** in the side list) and brought back with **Show**; **Reset** returns one to the drawing's own words and place.
+      body: `Drag any note, arrow tip or dimension to move it; double-click to edit it. Automatic ones can be hidden (\`Delete\`, or **Hide** in the side list) and brought back with **Show**; **Reset** returns one to the drawing's own words and place.
 
 Click a view to select it: drag it to move, a corner to resize, the round handle to turn it (\`Shift\` for 15° steps). **Add view** adds the part from any side: turn it with the view cube and press **Add current view** (straight views get dimensions; angled ones are a picture).`,
       video: "part-drawings/4",
-      shot: "PC. /dev/drawing editor: drag a dimension to a new place, double-click it and retype the value text, select an automatic note and press Delete; click a view and drag it; press Add view, turn the part to an angled view, press Add current view.",
+      shot: "PC. /dev/drawing editor: drag a dimension to a new place, double-click it and type words after its number, select an automatic note and press Delete; click a view and drag it; press Add view, turn the part to an angled view, press Add current view.",
     },
     {
       title: "Save and download",

@@ -534,6 +534,10 @@ export type DrawingEdits = {
   // Dimensions and notes CAD marked "Check at QA" (Harel, 2026-12-17): each is a line of the
   // part's QA checklist (src/lib/qa/), reading what the drawing shows there.
   qa?: string[];
+  // The Dimension / Note tool's popup (Harel, 2026-12-17), by dimension or Ø note id: its
+  // tolerance in mm ([over, under], e.g. [0.05, -0.1]) and the words after its number.
+  tol?: Record<string, [number, number]>;
+  after?: Record<string, string>;
 };
 
 export const partDrawings = pgTable("part_drawings", {

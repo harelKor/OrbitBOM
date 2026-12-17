@@ -2,8 +2,8 @@
 // leader lines, thin chain centre lines, 3.5 mm lettering, BOM block bottom right.
 
 import { INK } from "@/config/drawings";
-import { dimFrame, dimSpan, MARGIN, noteBox, TITLE } from "./layout";
-import type { Dim, Drawing, Note, Pt, Stroke } from "./types";
+import { dimFrame, dimSpan, MARGIN, noteBox, oneLine, textWidth, TITLE, TOL_SIZE, tolParts, tolWidth } from "./layout";
+import type { Dim, Drawing, Note, Pt, Stroke, Tol } from "./types";
 
 const STROKES: Record<Stroke, string> = {
   visible: `stroke="${INK.part}" stroke-width="0.5"`,
@@ -56,10 +56,28 @@ export function dimension(dim: Dim): string {
   if (f.short) out.push(arrow(P(f.lo, at), P(f.lo - 5, at)), arrow(P(f.hi, at), P(f.hi + 5, at)));
   else out.push(arrow(P(f.lo, at), P(f.hi, at)), arrow(P(f.hi, at), P(f.lo, at)));
   const [x, y] = P(f.tc, at - 1);
-  out.push(
-    `<text x="${n(x)}" y="${n(y)}" font-size="3.5" text-anchor="middle"${f.angle ? ` transform="rotate(${n(f.angle)} ${n(x)} ${n(y)})"` : ""}>${esc(dim.text)}</text>`,
-  );
+  if (!dim.tol && !dim.after) {
+    out.push(`<text x="${n(x)}" y="${n(y)}" font-size="3.5" text-anchor="middle"${f.angle ? ` transform="rotate(${n(f.angle)} ${n(x)} ${n(y)})"` : ""}>${esc(dim.text)}</text>`);
+    return out.join("");
+  }
+  // The number, its tolerance small just after it, then any words: laid out from the left in
+  // the text's own turned frame.
+  const x0 = -f.w / 2;
+  const parts = [`<text x="${n(x0)}" y="0" font-size="3.5">${esc(dim.text)}</text>`];
+  const tx = x0 + textWidth(dim.text);
+  parts.push(tolSvg(dim.tol, tx, 0));
+  if (dim.after) parts.push(`<text x="${n(tx + tolWidth(dim.tol) + textWidth(" "))}" y="0" font-size="3.5">${esc(oneLine(dim.after))}</text>`);
+  out.push(`<g transform="translate(${n(x)} ${n(y)})${f.angle ? ` rotate(${n(f.angle)})` : ""}">${parts.join("")}</g>`);
   return out.join("");
+}
+
+// A tolerance starting at x after a size whose baseline is y: over above, under below, smaller,
+// as Onshape draws them; a matching pair is one "±" a little bigger, on the baseline.
+function tolSvg(t: Tol | undefined, x: number, y: number) {
+  const p = tolParts(t);
+  if (!p) return "";
+  if ("sym" in p) return `<text x="${n(x)}" y="${n(y)}" font-size="${TOL_SIZE + 0.4}">${p.sym}</text>`;
+  return `<text x="${n(x)}" y="${n(y - 1.7)}" font-size="${TOL_SIZE}">${p.up}</text><text x="${n(x)}" y="${n(y + 0.6)}" font-size="${TOL_SIZE}">${p.low}</text>`;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -70,15 +88,18 @@ export function note(nt: Note, live: boolean): string {
   const link = live ? nt.link : undefined;
   const nameLine = link ? nt.text.split("\n").findIndex((l) => norm(l) === norm(link.name)) : undefined;
   const opts = { ...(nt.kind === "tool" ? { size: 5, bold: true } : {}), ...(link ? { nameLine } : {}) };
+  const tw = tolWidth(nt.tol);
+  // A tolerance follows the first line (a Ø note's size).
+  const tol = nt.tol ? tolSvg(nt.tol, nt.at[0] + textWidth(nt.text.split("\n")[0], opts.size ?? 3.5) + 0.5, nt.at[1]) : "";
   let body: string;
-  if (!nt.leader) body = text(nt.at, nt.text, opts);
+  if (!nt.leader) body = text(nt.at, nt.text, opts) + tol;
   else {
     // The leader leaves from the text's lower edge (above the view) or upper edge (below it).
-    const { end } = noteBox(nt.text, nt.at, nt.leader);
-    body = thin([end!, nt.leader]) + arrow(nt.leader, end!) + text(nt.at, nt.text, opts);
+    const { end } = noteBox(nt.text, nt.at, nt.leader, tw);
+    body = thin([end!, nt.leader]) + arrow(nt.leader, end!) + text(nt.at, nt.text, opts) + tol;
   }
   if (!link) return body;
-  const { rect } = noteBox(nt.text, nt.at);
+  const { rect } = noteBox(nt.text, nt.at, undefined, tw);
   const data = link.partId ? `data-fit-part="${esc(link.partId)}"` : `data-fit-item="${esc(link.itemId ?? "")}"`;
   return `<g class="fit-link" ${data} data-fit-name="${esc(link.name)}"><title>Open ${esc(link.name)}</title><rect class="fit-hit" x="${n(rect.x0 - 1)}" y="${n(rect.y0 - 1)}" width="${n(rect.x1 - rect.x0 + 2)}" height="${n(rect.y1 - rect.y0 + 2)}" rx="1" fill="transparent"/>${body}</g>`;
 }

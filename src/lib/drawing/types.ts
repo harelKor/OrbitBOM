@@ -13,12 +13,16 @@ export type Line = { pts: Pt[]; stroke: Stroke; view?: string };
 export type DimDir = "h" | "v" | "a";
 // `u` (aligned only): the direction it measures along when that isn't a→b, as a horizontal or
 // vertical dimension of a rotated view does. `view`: the view it belongs to (it turns with it).
-export type Dim = { id: string; a: Pt; b: Pt; at: number; dir: DimDir; text: string; tx?: number; added?: boolean; u?: Pt; view?: string };
+// `tol`: its tolerance, drawn small after the number as Onshape does; `after`: words after it.
+export type Dim = { id: string; a: Pt; b: Pt; at: number; dir: DimDir; text: string; tx?: number; added?: boolean; u?: Pt; view?: string; tol?: Tol; after?: string };
+// A tolerance in mm: how far over and under the size may be (+0.05 / -0.10 is [0.05, -0.1]).
+export type Tol = [number, number];
 // "dia": a hole's diameter dimension, a leader to its edge reading Ø<d> (Onshape draws them so).
 export type NoteKind = "tap" | "fit" | "bore" | "tool" | "size" | "dia" | "custom";
 // What a fit note fits: a BOM part or an inventory item, shown by name on the note's line.
 export type NoteLink = { partId?: string; itemId?: string; name: string };
-export type Note = { id: string; kind: NoteKind; text: string; at: Pt; leader?: Pt; link?: NoteLink; added?: boolean; view?: string };
+// `tol`: a tolerance drawn after its first line (a Ø note's size).
+export type Note = { id: string; kind: NoteKind; text: string; at: Pt; leader?: Pt; link?: NoteLink; added?: boolean; view?: string; tol?: Tol };
 
 // A point on one view, in that view's own millimetres (origin bottom left, y up), so it stays on
 // the same spot of the part when the drawing is laid out again at another scale. `hole` (a hole's

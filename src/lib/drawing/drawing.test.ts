@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { expect, it } from "vitest";
 import { type Body, type Face, readBodies, type V3 } from "./brep";
-import { applyEdits, dimAt, dimFrame, dimHit, dimOff, dimRect, dimSpan, linkNotes, maxToolText, measure, noteBox, partDrawing, refToSheet, sheetToRef, turnViews, viewXf } from "./layout";
+import { applyEdits, dimAt, dimFrame, dimHit, dimLabel, dimOff, dimRect, dimSpan, linkNotes, maxToolText, measure, noteBox, noteLabel, partDrawing, refToSheet, sheetToRef, tolParts, turnViews, viewXf } from "./layout";
 import { readPart } from "./read";
 import { packBody, unpackBody } from "./bodyPack";
 import { extraViews, isStraight } from "./extra";
@@ -207,6 +207,29 @@ it("reads a hole's diameter on a diameter dimension unless retyped", () => {
   const d = applyEdits(base, { added: [{ id: "d1", text: "", dia: true, at: [0, 0], ref, off: [5, -8] }] });
   expect(d.notes.at(-1)).toMatchObject({ kind: "dia", text: "Ø4.2" });
   expect(applyEdits(base, { added: [{ id: "d1", text: "2× Ø4.2", dia: true, at: [0, 0], ref, off: [5, -8] }] }).notes.at(-1)?.text).toBe("2× Ø4.2");
+});
+
+it("draws a tolerance and words after a dimension's number, and a Ø note's below its size", () => {
+  const base = partDrawing(part("plate")!, { name: "Plate" });
+  const hole = base.holes.find((h) => Math.abs(h.d - 4.2) < 0.1)!;
+  const ref = sheetToRef(base, [hole.at[0], hole.at[1] - hole.r], { hole: hole.id })!;
+  const d = applyEdits(base, {
+    added: [{ id: "d1", text: "", dia: true, at: [0, 0], ref, off: [5, -8] }],
+    tol: { "dim:thickness": [0.05, -0.1], d1: [0.05, -0.05] },
+    after: { "dim:thickness": "stock", d1: "M5 tapped" },
+  });
+  const t = d.dims.find((x) => x.id === "dim:thickness")!;
+  expect(dimLabel(t)).toBe(`${t.text} +0.05/−0.10 stock`);
+  expect(dimFrame(t).w).toBeGreaterThan(dimFrame({ ...t, tol: undefined, after: undefined }).w);
+  const n = d.notes.find((x) => x.id === "d1")!;
+  expect(n.text).toBe("Ø4.2\nM5 tapped");
+  expect(noteLabel(n)).toBe("Ø4.2 ±0.05\nM5 tapped");
+  const svg = drawingSvg(d);
+  expect(svg).toContain(">+0.05<");
+  expect(svg).toContain(">−0.10<");
+  expect(svg).toContain(">±0.05<");
+  expect(tolParts([0, -0.05])).toEqual({ up: "0", low: "−0.05" });
+  expect(tolParts([0, 0])).toBeNull();
 });
 
 it("still reads older saves' sheet positions", () => {

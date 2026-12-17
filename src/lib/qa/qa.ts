@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { asc, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { applyEdits, partDrawing } from "@/lib/drawing/layout";
+import { applyEdits, dimLabel, noteLabel, partDrawing } from "@/lib/drawing/layout";
 import { applyPartChanges } from "@/lib/parts/apply";
 import { computeStatus } from "@/lib/status";
 import { approveBlocker, checkedItems, checkedMachines, checklist, qaStage, type DrawingLine, type QaAnswer, type QaLine, type QaOutcome } from "./checklist";
@@ -39,8 +39,8 @@ async function drawingLines(exec: Exec, partId: string): Promise<DrawingLine[]> 
     console.error("qa: drawing layout failed", partId, err);
   }
   const texts = new Map<string, string>();
-  for (const d of shown?.dims ?? []) texts.set(d.id, d.text);
-  for (const n of shown?.notes ?? []) texts.set(n.id, n.text.replace(/\s*\n\s*/g, " "));
+  for (const d of shown?.dims ?? []) texts.set(d.id, dimLabel(d));
+  for (const n of shown?.notes ?? []) texts.set(n.id, noteLabel(n).replace(/\s*\n\s*/g, " "));
   // A mark on something the drawing no longer has (an added view taken away) is left out.
   return marked.filter((id) => texts.get(id)?.trim()).map((id) => ({ id, text: texts.get(id)!.trim() }));
 }

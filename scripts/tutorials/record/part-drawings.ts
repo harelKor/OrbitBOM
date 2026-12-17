@@ -37,18 +37,25 @@ export default clips([
   {
     id: "part-drawings/2",
     viewport: "pc",
-    shot: "PC. /dev/drawing editor: press Dimension; click a plate's left corner, its right corner, then above the view (horizontal dimension placed); click a hole's edge (Ø) and place it; press Esc.",
+    shot: "PC. /dev/drawing editor: press Dimension / Note; click a plate's left corner, its right corner, then above the view; in the box press + twice and − once, press Done; click a hole's edge (Ø) and place it; press Esc.",
     start: SANDBOX,
     prepare: openPlate,
     run: async (t) => {
-      await t.click(tool("Dimension"), "Dimension (D)");
+      const box = '[role="dialog"][aria-label="Dimension"]';
+      await t.click(tool("Dimension / Note"), "Dimension / Note (D)");
       await t.click({ x: 255, y: 207 }, "Click the plate's left corner…");
       await t.click({ x: 863, y: 207 }, "…its right corner…");
       await t.click({ x: 560, y: 186 }, "…then above the view: a horizontal dimension");
-      await t.wait(1200);
+      await t.waitFor(box);
+      await t.click(`${box} button[aria-label="Upper tolerance +0.05"]`, "+ raises the upper limit by 0.05…");
+      await t.click(`${box} button[aria-label="Upper tolerance +0.05"]`);
+      await t.click(`${box} button[aria-label="Lower tolerance −0.05"]`, "…− lowers the lower one");
+      await t.wait(900);
+      await t.click(`${box} button:text-is("Done")`, "Done");
       await t.click({ x: 433, y: 445 }, "Click a hole's edge: its Ø");
       await t.click({ x: 360, y: 520 }, "…and place it");
-      await t.wait(1200);
+      await t.wait(900);
+      await t.press("Enter", "Enter closes its box");
       await t.press("Escape", "Esc ends the tool");
       await t.wait(1200);
     },
@@ -56,37 +63,36 @@ export default clips([
   {
     id: "part-drawings/3",
     viewport: "pc",
-    shot: "PC. /dev/drawing editor in Select: click a hole, pick M5 tapped from the menu, click to place the note; click another hole, pick Fit…, choose light press, search a bearing, press Place it on the hole and place it.",
+    shot: "PC. /dev/drawing editor in Dimension / Note: click inside a hole, click where the text goes, press Screw, pick M5 tapped, press Done; click empty paper, type a note, press Enter.",
     start: SANDBOX,
     prepare: openPlate,
     run: async (t) => {
-      await t.click({ x: 746, y: 344 }, "In Select, click a hole: its menu");
-      await t.waitFor('[role="menu"] :text("Hole Ø")');
-      await t.wait(700);
-      await t.click('[role="menu"] button:text-is("M5 tapped")', "M5 tapped");
-      await t.click({ x: 800, y: 270 }, "Click where the note goes");
-      await t.wait(1200);
-      await t.click({ x: 547, y: 445 }, "Another hole → Fit…");
-      await t.click('[role="menu"] button:text-is("Fit…")');
-      await t.waitFor(`${EDITOR} select[aria-label="Fit"]`);
-      await t.select(`${EDITOR} select[aria-label="Fit"]`, "light press", "Light press, for a bearing");
-      await t.wait(800);
-      await t.click(`${EDITOR} button:text-is("Place it on the hole")`, "Place it on the hole");
-      await t.click({ x: 330, y: 590 }, "…and where its text goes");
+      const box = '[role="dialog"][aria-label="Note"]';
+      await t.click(tool("Dimension / Note"), "Dimension / Note");
+      await t.click({ x: 490, y: 420 }, "Click inside a hole: a note on it");
+      await t.click({ x: 330, y: 610 }, "…and where its text goes");
+      await t.waitFor(box);
+      await t.click(`${box} button:text-is("Screw")`, "Screw");
+      await t.click(`${box} button:text-is("M5 tapped")`, "M5 tapped");
+      await t.wait(900);
+      await t.click(`${box} button:text-is("Done")`, "Done");
+      await t.click({ x: 960, y: 300 }, "Click empty paper: a note right there");
+      await t.type(`${box} textarea`, "Deburr all edges", "Type it");
+      await t.press("Enter", "Enter");
       await t.wait(1600);
     },
   },
   {
     id: "part-drawings/4",
     viewport: "pc",
-    shot: "PC. /dev/drawing editor: drag a dimension to a new place, double-click it and retype the value text, select an automatic note and press Delete; click a view and drag it; press Add view, turn the part to an angled view, press Add current view.",
+    shot: "PC. /dev/drawing editor: drag a dimension to a new place, double-click it and type words after its number, select an automatic note and press Delete; click a view and drag it; press Add view, turn the part to an angled view, press Add current view.",
     start: SANDBOX,
     prepare: openPlate,
     run: async (t) => {
       await t.drag({ x: 232, y: 176 }, { x: 232, y: 150 }, { ms: 900, caption: "Drag a dimension to move it" });
       await t.wait(500);
-      await t.doubleClick({ x: 232, y: 150 }, "Double-click it to retype it");
-      await t.type(`${EDITOR} input:focus, ${EDITOR} textarea:focus`, "6.7 (1/4 in)", undefined, { replace: true });
+      await t.doubleClick({ x: 232, y: 150 }, "Double-click it: its box");
+      await t.type(`${EDITOR} textarea:focus`, "(1/4 in)", "Words after the number", { replace: true });
       await t.wait(800);
       // Leave the text box (as a click elsewhere would), so Delete acts on the drawing.
       await t.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

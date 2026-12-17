@@ -5,7 +5,7 @@ import { BEARINGS, DEFAULT_FIT, HOLE_MATCH_MM, TAPS, TOOLS } from "@/config/draw
 import type { DrawingEdits } from "@/db/schema";
 import type { ExtraView } from "./extra";
 import type { Hole, Part, View } from "./read";
-import type { Dim, DimDir, Drawing, Line, Note, PlacedView, Pt, Ref, TitleBlock } from "./types";
+import type { Dim, DimDir, Drawing, Line, Note, PlacedView, Pt, Ref, TitleBlock, Tol } from "./types";
 
 export const SHEET = { w: 297, h: 210 }; // A4 landscape
 export const MARGIN = 10;
@@ -78,11 +78,47 @@ const crosses = (p: Pt, q: Pt, r: Rect) => {
   }
   return false;
 };
+// Arial's widths (em) of the characters a size is written with, to place a tolerance right after
+// its number; anything else counts as an average letter.
+const GLYPH: Record<string, number> = { ".": 0.278, ",": 0.278, " ": 0.278, "+": 0.584, "−": 0.584, "-": 0.333, "±": 0.549, "Ø": 0.778, "×": 0.584, "°": 0.4, i: 0.222, l: 0.222, j: 0.222, f: 0.278, t: 0.278, r: 0.333, m: 0.833, w: 0.722, M: 0.833, W: 0.944 };
+export function textWidth(s: string, size = 3.5) {
+  let em = 0;
+  for (const ch of s) em += GLYPH[ch] ?? (/[0-9]/.test(ch) ? 0.556 : /[A-Z]/.test(ch) ? 0.667 : 0.5);
+  return em * size;
+}
+// A tolerance as drawn: two small lines (over above, under below), or one "±" when they match.
+export const TOL_SIZE = 2.2;
+const tolNum = (x: number) => (Math.abs(x) < 1e-9 ? "0" : `${x > 0 ? "+" : "−"}${Math.abs(x).toFixed(2)}`);
+export function tolParts(t?: Tol): { up: string; low: string } | { sym: string } | null {
+  if (!t || (Math.abs(t[0]) < 1e-9 && Math.abs(t[1]) < 1e-9)) return null;
+  if (Math.abs(t[0] + t[1]) < 1e-9) return { sym: `±${Math.abs(t[0]).toFixed(2)}` };
+  return { up: tolNum(t[0]), low: tolNum(t[1]) };
+}
+export function tolWidth(t?: Tol) {
+  const p = tolParts(t);
+  if (!p) return 0;
+  return 0.5 + ("sym" in p ? textWidth(p.sym, TOL_SIZE + 0.4) : Math.max(textWidth(p.up, TOL_SIZE), textWidth(p.low, TOL_SIZE)));
+}
+// The tolerance in words, after a size (" +0.05/−0.10", " ±0.05"), for QA and the MCP tools.
+export function tolText(t?: Tol) {
+  const p = tolParts(t);
+  return !p ? "" : "sym" in p ? ` ${p.sym}` : ` ${p.up}/${p.low}`;
+}
+// A dimension's whole label on one line: its number, tolerance and words after.
+export const dimLabel = (d: Pick<Dim, "text" | "tol" | "after">) => `${d.text}${tolText(d.tol)}${d.after ? ` ${oneLine(d.after)}` : ""}`;
+// A note's words with its tolerance after the first line.
+export function noteLabel(n: Pick<Note, "text" | "tol">) {
+  if (!n.tol) return n.text;
+  const [first, ...rest] = n.text.split("\n");
+  return [first + tolText(n.tol), ...rest].join("\n");
+}
+export const oneLine = (s: string) => s.trim().replace(/\s*\n\s*/g, " ");
+
 // Where a note's text sits (its first baseline at `at`) and where its leader leaves it, as svg.ts
-// draws them.
-export function noteBox(text: string, at: Pt, leader?: Pt): { rect: Rect; end?: Pt } {
+// draws them. `extra`: mm more on the first line (its tolerance).
+export function noteBox(text: string, at: Pt, leader?: Pt, extra = 0): { rect: Rect; end?: Pt } {
   const rows = text.split("\n");
-  const width = Math.max(...rows.map((l) => l.length)) * CHAR;
+  const width = Math.max(...rows.map((l, i) => l.length * CHAR + (i ? 0 : extra)));
   const rect = { x0: at[0], y0: at[1] - 3.5, x1: at[0] + width, y1: at[1] + (rows.length - 1) * ROW + 1.2 };
   if (!leader) return { rect };
   const below = leader[1] < at[1];
@@ -121,7 +157,8 @@ export function dimFrame(d: Dim) {
     [pa, pb, ea, eb, angle] = [d.a[0], d.b[0], d.a[1], d.b[1], 0];
   }
   const [lo, hi] = pa < pb ? [pa, pb] : [pb, pa];
-  const w = d.text.length * CHAR;
+  // With a tolerance or words after: the number, the tolerance just after it, then the words.
+  const w = d.tol || d.after ? textWidth(d.text) + tolWidth(d.tol) + (d.after ? textWidth(` ${oneLine(d.after)}`) : 0) : d.text.length * CHAR;
   const short = hi - lo < 10;
   // Where the text sits before it's slid: centred, or past the arrows of a short dimension
   // (after it; before it on a vertical one, which reads upwards).
@@ -508,6 +545,11 @@ const plus = (a: Pt, b: Pt): Pt => [a[0] + b[0], a[1] + b[1]];
 // so it turns with the view (turnViews, after).
 export function applyEdits(d: Drawing, e: DrawingEdits): Drawing {
   const hidden = new Set(e.hidden ?? []);
+  // A dimension's tolerance and the words after its number (the Dimension / Note popup).
+  const extras = (id: string): Pick<Dim, "tol" | "after"> => {
+    const [tol, after] = [e.tol?.[id], e.after?.[id]?.trim()];
+    return { ...(tol ? { tol } : {}), ...(after ? { after } : {}) };
+  };
   const notes: Note[] = d.notes
     .filter((n) => !hidden.has(n.id))
     .map((n) => {
@@ -516,6 +558,7 @@ export function applyEdits(d: Drawing, e: DrawingEdits): Drawing {
       return {
         ...n,
         ...(e.text?.[n.id] != null ? { text: e.text[n.id] } : {}),
+        ...(e.tol?.[n.id] ? { tol: e.tol[n.id] } : {}),
         ...(shift ? { at: plus(n.at, shift) } : e.moved?.[n.id] ? { at: e.moved[n.id] } : {}),
         ...(tip ? { leader: tip } : e.arrows?.[n.id] ? { leader: e.arrows[n.id] } : {}),
       };
@@ -527,8 +570,12 @@ export function applyEdits(d: Drawing, e: DrawingEdits): Drawing {
     const leader = tip ?? a.leader;
     const at = tip && a.off ? plus(tip, a.off) : a.at;
     const hole = a.dia && a.ref?.hole ? d.holes.find((h) => h.id === a.ref!.hole) : undefined;
-    const text = a.dia && !a.text.trim() ? (hole ? `Ø${fmt(hole.d)}` : "Ø") : a.text;
-    notes.push({ id: a.id, kind: a.dia ? "dia" : "custom", text, at, added: true, ...(leader ? { leader } : {}), ...(link ? { link } : {}), ...(tip && a.ref ? { view: a.ref.v } : {}) });
+    // A Ø note reads the hole's size, the sign before the number; the popup's words go below it.
+    const size = a.dia && !a.text.trim() ? (hole ? `Ø${fmt(hole.d)}` : "Ø") : a.text;
+    const after = a.dia ? e.after?.[a.id]?.trim() : "";
+    const text = after ? `${size}\n${after}` : size;
+    const tol = e.tol?.[a.id];
+    notes.push({ id: a.id, kind: a.dia ? "dia" : "custom", text, at, added: true, ...(leader ? { leader } : {}), ...(link ? { link } : {}), ...(tip && a.ref ? { view: a.ref.v } : {}), ...(tol ? { tol } : {}) });
   }
   const dims: Dim[] = d.dims
     .filter((x) => !hidden.has(x.id))
@@ -536,7 +583,7 @@ export function applyEdits(d: Drawing, e: DrawingEdits): Drawing {
       // A shift is sheet mm: across the line moves the line, along it slides the text.
       const shift = e.shift?.[x.id];
       const [across, along] = shift ? (x.dir === "h" ? [shift[1], shift[0]] : [shift[0], shift[1]]) : [0, 0];
-      return { ...x, ...(e.text?.[x.id] != null ? { text: e.text[x.id] } : {}), ...(shift ? { at: x.at + across, ...(along ? { tx: along } : {}) } : {}) };
+      return { ...x, ...(e.text?.[x.id] != null ? { text: e.text[x.id] } : {}), ...(shift ? { at: x.at + across, ...(along ? { tx: along } : {}) } : {}), ...extras(x.id) };
     });
   for (const m of e.dims ?? []) {
     if (hidden.has(m.id)) continue;
@@ -544,7 +591,7 @@ export function applyEdits(d: Drawing, e: DrawingEdits): Drawing {
     if (!a || !b) continue;
     const text = m.text?.trim() ? m.text : fmt(measure(d, m.a.v, a, b, m.dir));
     const at = m.dir === "a" ? m.off : dimAt(a, b, m.dir, m.off);
-    dims.push({ id: m.id, a, b, dir: m.dir, at, text, added: true, view: m.a.v, ...(m.tx ? { tx: m.tx } : {}) });
+    dims.push({ id: m.id, a, b, dir: m.dir, at, text, added: true, view: m.a.v, ...(m.tx ? { tx: m.tx } : {}), ...extras(m.id) });
   }
   return { ...d, notes, dims };
 }
