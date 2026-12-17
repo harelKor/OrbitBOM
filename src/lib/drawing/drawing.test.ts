@@ -34,6 +34,16 @@ it("notes only the M5 tap, the bearing fit and the max tool on a plate", () => {
   expect(svg).toContain("6.7 mm plate");
 });
 
+it("shows one Stock line, not Material and Stock, when the material is linked stock", () => {
+  const plate = drawingSvg(partDrawing(part("plate")!, { name: "Side plate", material: "Aluminum 6.7mm", stocked: true }));
+  expect(plate).toContain("Aluminum 6.7mm");
+  expect(plate).not.toContain(">Material<");
+  expect(plate).not.toContain("6.7 mm plate");
+  // A tube keeps its cut length after the stock's name.
+  const tube = drawingSvg(partDrawing(part("square-tube")!, { name: "Rail", material: "Box 1x2", stocked: true }));
+  expect(tube).toMatch(/Box 1x2, [\d.]+ long/);
+});
+
 it("reads the square tube's size, wall, length and drilled faces", () => {
   const p = part("square-tube");
   if (p?.kind !== "square-tube") throw new Error(`square tube read as ${p?.kind}`);

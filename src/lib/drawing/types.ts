@@ -40,6 +40,9 @@ export type PlacedView = { key: string; x: number; y: number; s: number; w: numb
 export type TitleBlock = {
   name: string;
   material?: string;
+  // The material is an inventory item (the stock it's made from): the block then shows that one
+  // Stock line instead of Material and Stock saying the same thing (Harel, 2026-12-17).
+  stocked?: boolean;
   processes?: string[];
   quantity?: number;
   system?: string;

@@ -29,7 +29,8 @@ export function GroupCards({ groups, picked, onPick }: { groups: BomGroup<CardPa
         </button>
       )}
       {/* Keyed by the open card so a drill in or out starts the phone row at its first card. */}
-      <div key={openKey ?? ""} className="grid grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] gap-2 max-md:-mx-4 max-md:flex max-md:snap-x max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[scrollbar-width:none]">
+      {/* Every card the same height, a name on two lines or one (Harel, 2026-12-17). */}
+      <div key={openKey ?? ""} className="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] gap-2 max-md:-mx-4 max-md:flex max-md:snap-x max-md:overflow-x-auto max-md:px-4 max-md:pb-1 max-md:[scrollbar-width:none]">
         {shown.map((g) => (
           <div key={g.key} className="relative max-md:w-52 max-md:shrink-0 max-md:snap-start">
             <button
@@ -40,7 +41,7 @@ export function GroupCards({ groups, picked, onPick }: { groups: BomGroup<CardPa
                 } else onPick(lit(g) ? (open ? open.key : null) : g.key);
               }}
               data-selected={lit(g)}
-              className="card-interactive group flex w-full items-center gap-3 p-2 text-left"
+              className="card-interactive group flex h-full w-full items-center gap-3 p-2 text-left"
             >
               <Collage parts={g.parts} />
               <span className="min-w-0 flex-1">

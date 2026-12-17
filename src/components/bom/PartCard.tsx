@@ -200,7 +200,7 @@ function MadePartCard({
           ) : (
             <>
               {qa && work && <span className="rounded-full bg-[#111318]/85 px-2 py-1 text-[0.6875rem] font-bold text-white">Waiting for CAD&apos;s QA</span>}
-              {download && <span className={bottomDownload ? "dl-wide" : "contents"}><DownloadMenu part={part} format={format} /></span>}
+              {download && <span className={bottomDownload ? "dl-wide" : "contents"}><DownloadMenu part={part} format={format} onOpenDrawing={() => setDrawing(true)} /></span>}
             </>
           )}
         </div>
@@ -231,7 +231,7 @@ function MadePartCard({
           <div className="absolute right-2 bottom-2 flex items-center gap-1.5">
             {suggestable && <CardSuggest part={part} />}
             {versions && <VersionTag partId={part.id} tags={versions} manual={part.isManual} />}
-            {bottomDownload && <span className="dl-narrow"><DownloadMenu part={part} format={format} /></span>}
+            {bottomDownload && <span className="dl-narrow"><DownloadMenu part={part} format={format} onOpenDrawing={() => setDrawing(true)} /></span>}
           </div>
         )}
         {part.fabView?.changed && (
@@ -402,7 +402,9 @@ export const label = (f: ExportFormat) => LABELS[f] ?? f;
 // Every way to download the part: the CAD exports (the first machine's format on top) and any
 // files attached to it.
 // `triggerClassName` / `text` / `align`: the part window's yellow Download, top left of its 3D view.
-export function DownloadMenu({ part, format, triggerClassName = "overlay-btn", text, align = "right" }: { part: CardPart; format: ExportFormat | null; triggerClassName?: string; text?: string; align?: "left" | "right" }) {
+// `onOpenDrawing`: the card's Open drawing at the top of its Drawing list (Harel, 2026-12-17).
+export function DownloadMenu({ part, format, triggerClassName = "overlay-btn", text, align = "right", onOpenDrawing }: { part: CardPart; format: ExportFormat | null; triggerClassName?: string; text?: string; align?: "left" | "right"; onOpenDrawing?: () => void }) {
+  const canOpen = !!onOpenDrawing && (!!part.hasDrawing || part.files.some((f) => f.type === "drawing"));
   // The plate DXF is offered for laser parts and thin plates; sheet metal has its own flat pattern.
   const plate = format === "DXF" || !!part.geometry?.wallMm;
   const all: ExportFormat[] = part.geometry?.sheetMetal ? [...FLAT, ...EXPORTABLE.filter((f) => f !== "DXF")] : EXPORTABLE.filter((f) => f !== "DXF" || plate);
@@ -429,7 +431,22 @@ export function DownloadMenu({ part, format, triggerClassName = "overlay-btn", t
               {i === 0 && <span className="text-[0.6875rem] text-subtle">for its machine</span>}
             </a>
           ))}
-          {part.hasDrawing && <div className="px-2 pt-2 pb-1 text-[0.6875rem] font-semibold text-subtle">Drawing</div>}
+          {(part.hasDrawing || canOpen) && <div className="px-2 pt-2 pb-1 text-[0.6875rem] font-semibold text-subtle">Drawing</div>}
+          {canOpen && (
+            <button
+              type="button"
+              onClick={() => {
+                close();
+                onOpenDrawing?.();
+              }}
+              className={`${item} w-full text-left`}
+            >
+              <span className="flex items-center gap-1.5 font-medium text-fg">
+                <Icon name="drawing" className="h-3.5 w-3.5" />
+                Open drawing
+              </span>
+            </button>
+          )}
           {part.hasDrawing &&
             (["pdf", "png"] as const).map((f) => (
               <button

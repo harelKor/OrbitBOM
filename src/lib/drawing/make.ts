@@ -135,7 +135,7 @@ export async function loadDrawing(partId: string) {
   ]);
   const title: TitleBlock = {
     name: part.displayName ?? part.onshapeName ?? "Unnamed part",
-    ...(part.material ? { material: part.material } : {}),
+    ...(part.material ? { material: part.material, ...(part.inventoryItemId ? { stocked: true } : {}) } : {}),
     processes,
     quantity: part.quantity,
     system: row.system,

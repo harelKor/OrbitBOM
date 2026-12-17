@@ -135,19 +135,32 @@ function titleBlock(d: Drawing) {
   const x = d.sheet.w - MARGIN - tw;
   const y = d.sheet.h - MARGIN - th;
   const t = d.title;
-  const rows: [string, string][][] = [
-    [["Material", t.material ?? ""], ["Qty", t.quantity != null ? String(t.quantity) : ""]],
-    [["Stock", d.stock], ["Ver", t.revision ?? ""]],
-    [["Process", (t.processes ?? []).join(" → ")], ["Date", t.date ?? ""]],
-    [["System", [t.robot, t.system].filter(Boolean).join(" / ")]],
-  ];
+  const qty = t.quantity != null ? String(t.quantity) : "";
+  const process = (t.processes ?? []).join(" → ");
+  const system = [t.robot, t.system].filter(Boolean).join(" / ");
+  // Linked stock: its name, with the cut length / plate size the reader worked out ("Box 1x2, 500 long").
+  const sized = d.stock.includes(", ") ? d.stock.slice(d.stock.indexOf(", ")) : "";
+  const rows: [string, string][][] =
+    t.stocked && t.material
+      ? [
+          [["Stock", t.material + sized], ["Qty", qty]],
+          [["Process", process], ["Date", t.date ?? ""]],
+          [["System", system], ["Ver", t.revision ?? ""]],
+        ]
+      : [
+          [["Material", t.material ?? ""], ["Qty", qty]],
+          [["Stock", d.stock], ["Ver", t.revision ?? ""]],
+          [["Process", process], ["Date", t.date ?? ""]],
+          [["System", system]],
+        ];
   const nameH = 8;
   const rowH = (th - nameH) / rows.length;
   const split = x + tw * 0.68;
   const g: string[] = [`<g stroke="#000" fill="none"><rect x="${x}" y="${y}" width="${tw}" height="${th}" stroke-width="0.5"/>`];
   g.push(`<path d="M${x} ${y + nameH}h${tw}" stroke-width="0.25"/>`);
   for (let i = 1; i < rows.length; i++) g.push(`<path d="M${x} ${n(y + nameH + i * rowH)}h${tw}" stroke-width="0.25"/>`);
-  g.push(`<path d="M${split} ${y + nameH}v${n(rowH * (rows.length - 1))}" stroke-width="0.25"/></g>`);
+  const halves = rows.findLastIndex((r) => r.length > 1) + 1; // the rows with a right-hand cell
+  g.push(`<path d="M${split} ${y + nameH}v${n(rowH * halves)}" stroke-width="0.25"/></g>`);
   g.push(`<text x="${x + 2}" y="${y + 5.8}" font-size="5" font-weight="bold">${esc(t.name)}</text>`);
   rows.forEach((row, i) => {
     const ty = y + nameH + i * rowH + rowH / 2 + 1;
