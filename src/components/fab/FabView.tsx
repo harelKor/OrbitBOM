@@ -47,6 +47,7 @@ export function FabView({
   inventory,
   isAdmin,
   memberNames,
+  buildNames = [],
   me,
   seenAt = null,
 }: {
@@ -56,6 +57,7 @@ export function FabView({
   inventory: InventoryName[];
   isAdmin: boolean;
   memberNames: string[];
+  buildNames?: string[]; // the Build team, first and yellow in a batch's "who makes it" (Harel, 2026-12-17)
   me: string;
   seenAt?: string | null; // when this member last opened Shop Fab, before this visit (src/lib/seen.ts)
 }) {
@@ -417,6 +419,7 @@ export function FabView({
       layout={layout}
       draggable={!fab && work}
       memberNames={memberNames}
+      buildNames={buildNames}
       me={me}
       onDropParts={fab || !work ? undefined : (load) => void moveInto(b, load)}
       arrival={b.members.some(arrived)}
@@ -520,6 +523,7 @@ export function FabView({
                   draggable={false}
                   layout={layout}
                   memberNames={memberNames}
+                  buildNames={buildNames}
                   me={me}
                   card={(p) =>
                     layout === "list" ? (

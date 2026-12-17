@@ -41,7 +41,8 @@ export default async function FabPage({ params }: { params: Promise<{ robotId: s
         parts={parts}
         batches={batches.filter(isFabBatch).map(({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, createdAt: createdAt.toISOString() }))}
         me={member.name}
-        memberNames={memberNames}
+        memberNames={memberNames.names}
+        buildNames={memberNames.build}
         robotId={data.robot.id}
         inventory={inventory}
         isAdmin={member.isAdmin}

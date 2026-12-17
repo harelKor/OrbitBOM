@@ -263,12 +263,13 @@ export async function listMyParts(memberName: string) {
 }
 
 // Who can make a batch: the Build Team first, then everyone else, each by name (audit, 2026-11-20).
-export async function listMemberNames(): Promise<string[]> {
+// Every member's name, the Build team first; `build` = theirs, for the batch picker's highlight.
+export async function listMemberNames(): Promise<{ names: string[]; build: string[] }> {
   const rows = await db
-    .select({ name: members.name })
+    .select({ name: members.name, team: members.team })
     .from(members)
     .orderBy(sql`${members.team} is distinct from 'build'`, asc(members.name));
-  return rows.map((r) => r.name);
+  return { names: rows.map((r) => r.name), build: rows.filter((r) => r.team === "build").map((r) => r.name) };
 }
 
 // A system's merged listings, with their members in a stable order.

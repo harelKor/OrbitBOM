@@ -69,6 +69,7 @@ export function BatchCard({
   layout = "cards",
   draggable,
   memberNames,
+  buildNames = [],
   me,
   onDropParts,
   pack = false,
@@ -83,6 +84,7 @@ export function BatchCard({
   layout?: FabLayout;
   draggable: boolean;
   memberNames: string[];
+  buildNames?: string[]; // the Build team: listed first, in yellow (Harel, 2026-12-17)
   me: string;
   onDropParts?: (load: DragLoad) => void;
   pack?: boolean;
@@ -280,11 +282,24 @@ export function BatchCard({
       }`}
     >
       <option value="">Nobody yet</option>
-      {[...new Set([...(batch.madeBy ? [batch.madeBy] : []), ...memberNames])].map((n) => (
-        <option key={n} value={n}>
-          {n}
-        </option>
-      ))}
+      {buildNames.length > 0 && (
+        <optgroup label="Build team">
+          {buildNames.map((n) => (
+            <option key={n} value={n} className="bg-amber-100 font-bold text-amber-900">
+              {n}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      <optgroup label={buildNames.length ? "Everyone else" : "Members"}>
+        {[...new Set([...(batch.madeBy ? [batch.madeBy] : []), ...memberNames])]
+          .filter((n) => !buildNames.includes(n))
+          .map((n) => (
+            <option key={n} value={n} className="bg-surface font-normal text-fg">
+              {n}
+            </option>
+          ))}
+      </optgroup>
     </select>
   );
   // Controls inside the card don't open or close it.
