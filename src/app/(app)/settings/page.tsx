@@ -29,7 +29,7 @@ export default async function SettingsPage() {
         </p>
       </div>
     );
-  const [categories, materials, boreList, conditions, locations, items, backups, robots, deleted] = await Promise.all([
+  const [categories, materials, boreList, conditions, locations, items, backups, robots, deleted, qaLines] = await Promise.all([
     listCategories(),
     listBaseMaterials(),
     listBores(),
@@ -43,6 +43,7 @@ export default async function SettingsPage() {
       .where(robotNotOld)
       .orderBy(desc(schema.robots.year), asc(schema.robots.name)),
     listTrash(),
+    db.select().from(schema.qaChecklistItems).orderBy(asc(schema.qaChecklistItems.position), asc(schema.qaChecklistItems.createdAt)),
   ]);
   // Systems of the robots in use, for Map → System drawers.
   const drawerSystems = await db
@@ -74,6 +75,7 @@ export default async function SettingsPage() {
         robots={robots}
         deleted={deleted.map((d) => ({ ...d, deletedAt: d.deletedAt.toISOString() }))}
         keepDays={KEEP_DAYS}
+        qaLines={qaLines.map((l) => ({ id: l.id, text: l.text, measure: l.measure, rule: l.rule }))}
       />
     </div>
   );

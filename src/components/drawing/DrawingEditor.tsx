@@ -642,6 +642,10 @@ export function DrawingEditor({
   };
   const resetView = (key: string) => change({ ...edits, views: without(edits.views, key) });
   const toggle = (id: string) => change({ ...edits, hidden: hidden.has(id) ? [...hidden].filter((x) => x !== id) : [...hidden, id] });
+  // "Check at QA" (Harel, 2026-12-17): a marked dimension or note is a line of the part's QA
+  // checklist, reading what the drawing shows there (lib/qa/).
+  const qaMarks = new Set(edits.qa ?? []);
+  const toggleQa = (id: string) => change({ ...edits, qa: qaMarks.has(id) ? [...qaMarks].filter((x) => x !== id) : [...qaMarks, id] });
   const retype = (it: Item, t: string) => {
     if (it.type === "note" && isAddedNote(it.id)) change({ ...edits, added: added.map((x) => (x.id === it.id ? { ...x, text: t } : x)) });
     else if (it.type === "dim" && isAddedDim(it.id)) change({ ...edits, dims: addedDims.map((x) => (x.id === it.id ? { ...x, text: t } : x)) });
@@ -1094,6 +1098,8 @@ export function DrawingEditor({
                 {base.dims.map((d) => (
                   <ItemRow
                     key={d.id}
+                      qa={qaMarks.has(d.id)}
+                      onQa={() => toggleQa(d.id)}
                     label={DIM_LABELS[d.id] ?? "Dimension"}
                     value={edits.text?.[d.id] ?? ""}
                     placeholder={d.text}
@@ -1115,6 +1121,8 @@ export function DrawingEditor({
                   return (
                     <ItemRow
                       key={m.id}
+                      qa={qaMarks.has(m.id)}
+                      onQa={() => toggleQa(m.id)}
                       label="Added dimension"
                       value={m.text ?? ""}
                       placeholder={shown?.text ?? "(its points are gone)"}
@@ -1134,6 +1142,8 @@ export function DrawingEditor({
                 {base.notes.map((n) => (
                   <ItemRow
                     key={n.id}
+                      qa={qaMarks.has(n.id)}
+                      onQa={() => toggleQa(n.id)}
                     label={NOTE_LABELS[n.kind]}
                     value={edits.text?.[n.id] ?? n.text}
                     multiline
@@ -1155,6 +1165,8 @@ export function DrawingEditor({
                   return (
                     <ItemRow
                       key={a.id}
+                      qa={qaMarks.has(a.id)}
+                      onQa={() => toggleQa(a.id)}
                       label={a.dia ? "Diameter" : "Added note"}
                       value={a.text}
                       placeholder={a.dia ? shown?.text : undefined}
@@ -1237,6 +1249,8 @@ function ItemRow(props: {
   onToggle?: () => void;
   onRestore?: () => void;
   onDelete?: () => void;
+  qa?: boolean;
+  onQa?: () => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
@@ -1263,6 +1277,16 @@ function ItemRow(props: {
         {props.edited && props.onRestore && (
           <button className="btn py-0.5 text-xs" onClick={props.onRestore} title="Back to the drawing's own words and place">
             Reset
+          </button>
+        )}
+        {props.onQa && (
+          <button
+            className={`btn py-0.5 text-xs ${props.qa ? "border-amber-400/70 bg-amber-400/15 text-amber-200" : ""}`}
+            aria-pressed={!!props.qa}
+            onClick={props.onQa}
+            title={props.qa ? "Checked at QA: a line of the part's QA checklist" : "Check at QA: add it to the part's QA checklist"}
+          >
+            {props.qa ? "✓ QA" : "QA"}
           </button>
         )}
         {props.onToggle && (

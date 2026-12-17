@@ -81,6 +81,8 @@ const Edits = z.object({
   views: z
     .record(z.string().max(20), z.object({ cx: z.number().finite(), cy: z.number().finite(), s: z.number().positive().max(100), r: z.number().finite().optional() }))
     .optional(),
+  // Dimensions and notes marked "Check at QA" (lib/qa/).
+  qa: z.array(z.string().max(100)).max(200).optional(),
 });
 
 // Save the member's edits to the drawing's notes (the drawing editor).

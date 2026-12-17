@@ -1,0 +1,116 @@
+"use server";
+
+import { asc, eq, sql } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { db, schema } from "@/db";
+import { requireCapability } from "@/lib/mode";
+import { FAIL_OUTCOMES } from "@/lib/qa/checklist";
+import { submitQa } from "@/lib/qa/qa";
+import { isUuid } from "@/lib/uuid";
+
+// QA checklists (Harel, 2026-12-17, lib/qa/). Doing a QA and a part's own lines are CAD's review;
+// the team's list is admins' (manage), on Settings → QA checklists.
+type Result = { error?: string };
+const { qaChecklistItems, partQaItems, parts } = schema;
+const LINE_MAX = 200;
+
+const Answers = z.record(z.string().max(120), z.object({ pass: z.boolean(), value: z.string().max(60).optional() }));
+const Outcome = z.enum(["approved", ...FAIL_OUTCOMES]);
+
+export async function submitPartQa(partId: string, answers: unknown, outcome: unknown, note: string | null): Promise<Result> {
+  const member = await requireCapability("review");
+  const a = Answers.safeParse(answers);
+  const o = Outcome.safeParse(outcome);
+  if (!isUuid(partId) || !a.success || !o.success) return { error: "That QA doesn't look right." };
+  const r = await submitQa(partId, a.data, o.data, typeof note === "string" ? note : null, member.id);
+  if ("error" in r) return r;
+  revalidatePath("/robots", "layout");
+  revalidatePath("/cots", "layout");
+  return {};
+}
+
+const cleanLine = (text: string) => text.trim().replace(/\s+/g, " ").slice(0, LINE_MAX);
+
+// A part's own lines go on the part a spare copy was made from, so both are checked the same.
+export async function addPartQaLine(partId: string, text: string, measure: boolean): Promise<Result> {
+  const member = await requireCapability("review");
+  const line = cleanLine(text);
+  if (!isUuid(partId) || !line) return { error: "Write the line to check." };
+  const [part] = await db.select({ id: parts.id, spareOf: parts.spareOf }).from(parts).where(eq(parts.id, partId));
+  if (!part) return { error: "Unknown part." };
+  await db.insert(partQaItems).values({ partId: part.spareOf ?? part.id, text: line, measure: !!measure, createdBy: member.id });
+  return {};
+}
+
+export async function deletePartQaLine(id: string): Promise<Result> {
+  await requireCapability("review");
+  if (!isUuid(id)) return { error: "Unknown line." };
+  await db.delete(partQaItems).where(eq(partQaItems.id, id));
+  return {};
+}
+
+// The team's list.
+const Rule = z.object({
+  type: z.enum(["made", "cots"]).optional(),
+  machines: z.array(z.string().max(40)).max(40).optional(),
+  groups: z.array(z.string().max(40)).max(20).optional(),
+  categories: z.array(z.string().max(60)).max(80).optional(),
+});
+const Line = z.object({ text: z.string(), measure: z.boolean(), rule: Rule });
+
+export async function addQaLine(input: unknown): Promise<Result> {
+  await requireCapability("manage");
+  const p = Line.safeParse(input);
+  const text = p.success ? cleanLine(p.data.text) : "";
+  if (!p.success || !text) return { error: "Write the line to check." };
+  await db.insert(qaChecklistItems).values({
+    text,
+    measure: p.data.measure,
+    rule: p.data.rule,
+    position: sql`(select coalesce(max(${qaChecklistItems.position}), -1) + 1 from ${qaChecklistItems})`,
+  });
+  revalidatePath("/settings");
+  return {};
+}
+
+export async function updateQaLine(id: string, input: unknown): Promise<Result> {
+  await requireCapability("manage");
+  const p = Line.partial().safeParse(input);
+  if (!isUuid(id) || !p.success) return { error: "That change doesn't look right." };
+  const set: Partial<typeof qaChecklistItems.$inferInsert> = {};
+  if (p.data.text !== undefined) {
+    const text = cleanLine(p.data.text);
+    if (!text) return { error: "Write the line to check." };
+    set.text = text;
+  }
+  if (p.data.measure !== undefined) set.measure = p.data.measure;
+  if (p.data.rule !== undefined) set.rule = p.data.rule;
+  if (Object.keys(set).length) await db.update(qaChecklistItems).set(set).where(eq(qaChecklistItems.id, id));
+  revalidatePath("/settings");
+  return {};
+}
+
+export async function deleteQaLine(id: string): Promise<Result> {
+  await requireCapability("manage");
+  if (!isUuid(id)) return { error: "Unknown line." };
+  // QAs already done keep the line as it was checked (qa_checks.items).
+  await db.delete(qaChecklistItems).where(eq(qaChecklistItems.id, id));
+  revalidatePath("/settings");
+  return {};
+}
+
+export async function moveQaLine(id: string, by: -1 | 1): Promise<Result> {
+  await requireCapability("manage");
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('qa_checklist_items'))`);
+    const ids = (await tx.select({ id: qaChecklistItems.id }).from(qaChecklistItems).orderBy(asc(qaChecklistItems.position), asc(qaChecklistItems.createdAt))).map((r) => r.id);
+    const at = ids.indexOf(id);
+    const to = at + by;
+    if (at < 0 || to < 0 || to >= ids.length) return;
+    [ids[at], ids[to]] = [ids[to], ids[at]];
+    for (const [i, k] of ids.entries()) await tx.update(qaChecklistItems).set({ position: i }).where(eq(qaChecklistItems.id, k));
+  });
+  revalidatePath("/settings");
+  return {};
+}

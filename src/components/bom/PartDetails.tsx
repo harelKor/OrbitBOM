@@ -22,7 +22,8 @@ import { ShelfPill } from "@/components/cots/ShelfPill";
 import { Icon } from "@/components/ui/Icon";
 import { SuggestIcon } from "@/components/ui/SuggestIcon";
 import { usePhone } from "@/components/ui/usePhone";
-import { computeStatus, isDone } from "@/lib/status";
+import { computeStatus, isDone, qaNext } from "@/lib/status";
+import { QaChecklist } from "@/components/qa/QaChecklist";
 import { inRobotOf, neededInRobot } from "@/lib/assembly/inRobot";
 import { FabricateSpare, SparePill } from "./AssemblyTags";
 import { SystemDrawerButton } from "@/components/map/SystemDrawerButton";
@@ -249,6 +250,7 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
                 </span>
               </Row>
               <SpareRow part={part} save={save} />
+              <QaRow part={part} />
               {cots ? <CotsRows part={part} save={save} was={was} /> : <MadeRows part={part} save={save} was={was} rounded={suggest.rounded} />}
               <Row label="Last edited">
                 <span className="text-muted">
@@ -307,6 +309,22 @@ function AssemblyInline({ part, save }: { part: CardPart; save: SaveFn }) {
         </button>
       )}
     </span>
+  );
+}
+
+// The part's QA checklist (Harel, 2026-12-17): its lines, its own lines and earlier QAs, read only
+// when opened; while the part waits for QA a CAD member does the QA there too.
+function QaRow({ part }: { part: CardPart }) {
+  const [open, setOpen] = useState(false);
+  if (part.memberIds) return null; // a merged row: its members go one by one
+  const waiting = computeStatus(part) === "Ready for QA";
+  return (
+    <Row label="QA">
+      <button type="button" className={`btn h-8 px-2.5 text-xs active:scale-[0.98] pointer-coarse:h-9 ${waiting ? "border-amber-400/70" : ""}`} onClick={() => setOpen(true)}>
+        {waiting ? "Do QA" : "QA checklist"}
+      </button>
+      {open && <QaChecklist part={part} checkTo={qaNext(part)} onClose={() => setOpen(false)} onDone={() => setOpen(false)} />}
+    </Row>
   );
 }
 

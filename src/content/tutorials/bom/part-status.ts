@@ -81,7 +81,7 @@ On Shop Fab, a part with more processes shows **QA before P2** when the next pro
     },
     {
       title: "QA: check the parts off (CAD Team)",
-      body: `Parts in **Ready for QA** collect at the top of their system page and in the dashboard's **Ready for QA** box. A CAD member checks each one against its drawing and taps the big **check mark**: the part goes to **In Stock**, or on to its next process. Tap it again to undo.
+      body: `Parts in **Ready for QA** collect at the top of their system page and in the dashboard's **Ready for QA** box. A CAD member taps the big **check mark** to open the part's **QA checklist**: every line gets **✓ Pass** or **✗ Fail**, measured lines get the size found. **Approve** shows once every line passed: the part goes to **In Stock**, or on to its next process (tap the check again to undo). A failed line or a note offers **Reproduction** (make it again from zero) or **Secondary Production** (change it, then release again). The lines come from **Settings → QA checklists** (by machine and material), the sizes marked **QA** in the drawing editor, and lines added to the one part (its window → **QA**).
 
 Parts in **Post Processing** wait in the dashboard's **Post Process** box, where anyone on a team counts them off.`,
       video: "part-status/5",

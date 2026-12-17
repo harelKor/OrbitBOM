@@ -1,0 +1,106 @@
+// QA checklists (Harel, 2026-12-17): before a CAD member approves a part's QA, every line of its
+// checklist must pass. The lines come from three places:
+// - the team's list (Settings → QA checklists), each line with a rule saying which parts it is for:
+//   made or bought, the machines it went through, the inventory category of its material (made)
+//   or of the item it is (bought);
+// - lines added to the one part in its window;
+// - the dimensions and notes marked "Check at QA" on its drawing, reading what the drawing shows.
+// A failed QA sends the part to Reproduction (made again from zero) or Secondary Production
+// (changed, then released again), the checker's choice. Pure: the server and the window share it.
+
+import type { QaCheckedItem, QaRule } from "@/db/schema";
+import { processMachines, stageOf, type StatusInput } from "@/lib/status";
+
+export type QaOutcome = "approved" | "Reproduction" | "Secondary Production";
+export const FAIL_OUTCOMES = ["Reproduction", "Secondary Production"] as const;
+
+export type TemplateLine = { id: string; text: string; measure: boolean; rule: QaRule };
+export type PartLine = { id: string; text: string; measure: boolean };
+export type DrawingLine = { id: string; text: string };
+
+// One line to check. `nominal`: what the drawing says (a measured line's size to hit).
+export type QaLine = { key: string; text: string; measure: boolean; nominal?: string; from: "list" | "part" | "drawing" };
+export type QaAnswer = { pass: boolean; value?: string };
+
+// What the rules look at: the part's type, the machines whose work this QA checks, and its
+// inventory item's category (and that category's group).
+export type QaContext = { cots: boolean; machines: string[]; category: string | null; group: string | null };
+
+// The QA a part is at: its final one, one before an added process ("before P3"), or a bought
+// part's arrival.
+export function qaStage(part: StatusInput): string {
+  if (part.classification === "cots") return "bought";
+  const s = stageOf(part);
+  return s.midQa ? `before P${s.index + 1}` : "final";
+}
+
+// The machines whose work this QA checks: every process before it (all of them at the last QA).
+export function checkedMachines(part: StatusInput): string[] {
+  if (part.classification === "cots") return [];
+  const all = processMachines(part);
+  const s = stageOf(part);
+  return s.midQa ? all.slice(0, s.index) : all;
+}
+
+export function ruleMatches(rule: QaRule, ctx: QaContext): boolean {
+  if (rule.type === "made" && ctx.cots) return false;
+  if (rule.type === "cots" && !ctx.cots) return false;
+  if (rule.machines?.length && !rule.machines.some((m) => ctx.machines.includes(m))) return false;
+  const kinds = [...(rule.groups ?? []), ...(rule.categories ?? [])];
+  // Groups and categories are one field: a part in any of them matches.
+  if (kinds.length && !((ctx.group && rule.groups?.includes(ctx.group)) || (ctx.category && rule.categories?.includes(ctx.category)))) return false;
+  return true;
+}
+
+// The part's checklist: the team's lines its rules pick, in their order, then the part's own,
+// then its drawing's. A drawing's marked sizes are checked at the last QA only, when the part is
+// finished; a bought part has no drawing lines.
+export function checklist({
+  ctx,
+  stage,
+  team,
+  own,
+  drawing,
+}: {
+  ctx: QaContext;
+  stage: string;
+  team: TemplateLine[];
+  own: PartLine[];
+  drawing: DrawingLine[];
+}): QaLine[] {
+  return [
+    ...team.filter((t) => ruleMatches(t.rule, ctx)).map((t): QaLine => ({ key: `t:${t.id}`, text: t.text, measure: t.measure, from: "list" })),
+    ...own.map((p): QaLine => ({ key: `p:${p.id}`, text: p.text, measure: p.measure, from: "part" })),
+    ...(stage === "final" ? drawing.map((d): QaLine => ({ key: `d:${d.id}`, text: d.text, measure: true, nominal: d.text, from: "drawing" })) : []),
+  ];
+}
+
+// Strict (Harel, 2026-12-17): approved only when every line passed, and each measured line has
+// the size typed. Returns the first line that stops it, or null.
+export function approveBlocker(lines: QaLine[], answers: Record<string, QaAnswer | undefined>): string | null {
+  for (const l of lines) {
+    const a = answers[l.key];
+    if (!a?.pass) return `"${l.text}" isn't ticked as passed.`;
+    if (l.measure && !a.value?.trim()) return `Type what "${l.text}" measured.`;
+  }
+  return null;
+}
+
+// The lines as they were checked, kept with the QA so a later edit of the list doesn't change it.
+export function checkedItems(lines: QaLine[], answers: Record<string, QaAnswer | undefined>): QaCheckedItem[] {
+  return lines.map((l) => {
+    const a = answers[l.key];
+    const value = a?.value?.trim().slice(0, 60);
+    return { key: l.key, text: l.text, ...(l.measure ? { measure: true } : {}), ...(l.nominal ? { nominal: l.nominal } : {}), pass: !!a?.pass, ...(value ? { value } : {}) };
+  });
+}
+
+// How a rule reads on Settings: "Made · Laser, CNC · Aluminum plates".
+export function ruleText(rule: QaRule, names: { machine: (id: string) => string; group: (id: string) => string; category: (id: string) => string }): string {
+  const parts = [
+    rule.type === "made" ? "Made parts" : rule.type === "cots" ? "Bought parts" : null,
+    rule.machines?.length ? rule.machines.map(names.machine).join(", ") : null,
+    [...(rule.groups ?? []).map(names.group), ...(rule.categories ?? []).map(names.category)].join(", ") || null,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : "Every part";
+}

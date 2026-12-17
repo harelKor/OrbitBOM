@@ -233,7 +233,7 @@ const changesInput = z
       .string()
       .optional()
       .describe("A name from list_statuses; Released P2+ / In Process 2+ are given with the process number (\"Released P3\", \"In Process 3\"). Resets the done counters."),
-    qa: z.enum(["approve", "reopen"]).optional().describe("Approve the QA the part waits for (CAD): a mid-way QA releases it to its next process, the last one puts it In Stock. reopen takes it back."),
+    qa: z.enum(["approve", "reopen"]).optional().describe("reopen takes a QA approval back (CAD). approve is refused: QA is approved in the app's QA checklist, every line checked by a person."),
     priority: z.enum(PRIORITIES).optional(),
     deadline: z.string().nullable().optional().describe("YYYY-MM-DD"),
     designerName: z.string().nullable().optional(),

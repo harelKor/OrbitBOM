@@ -488,6 +488,12 @@ export type ReleasedSnapshot = {
 // A point on a drawing's view (src/lib/drawing/types.ts Ref): view key, view mm, and optionally
 // the hole whose edge it sits on, so it follows the part when the drawing is made again.
 export type DrawingRef = { v: string; p: [number, number]; hole?: string; ang?: number };
+// Which parts a QA checklist line is for (src/lib/qa/checklist.ts): every field set must match,
+// any one value of a field does. None set = every part.
+export type QaRule = { type?: "made" | "cots"; machines?: string[]; groups?: string[]; categories?: string[] };
+// One line of a QA as it was checked.
+export type QaCheckedItem = { key: string; text: string; measure?: boolean; nominal?: string; pass: boolean; value?: string };
+
 export type DrawingEdits = {
   hidden?: string[]; // note and dimension ids
   text?: Record<string, string>; // note and dimension ids → the words shown instead
@@ -525,6 +531,9 @@ export type DrawingEdits = {
   // from the part's kept geometry (measured); angled ones are a picture in R2 (`pic`: its size in
   // view mm, and the drawing's rev it was drawn from).
   extra?: { key: string; dir: [number, number, number]; right: [number, number, number]; pic?: { w: number; h: number; rev?: string | null } }[];
+  // Dimensions and notes CAD marked "Check at QA" (Harel, 2026-12-17): each is a line of the
+  // part's QA checklist (src/lib/qa/), reading what the drawing shows there.
+  qa?: string[];
 };
 
 export const partDrawings = pgTable("part_drawings", {
@@ -537,6 +546,50 @@ export const partDrawings = pgTable("part_drawings", {
   updatedBy: uuid("updated_by").references(() => members.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// QA checklists (Harel, 2026-12-17, src/lib/qa/): the team's lines, each for the parts its rule
+// picks; a part's own extra lines; and every QA done, with the lines as they were checked.
+export const qaChecklistItems = pgTable("qa_checklist_items", {
+  id: id(),
+  text: text("text").notNull(),
+  measure: boolean("measure").notNull().default(false), // the checker types the size measured
+  rule: jsonb("rule").$type<QaRule>().notNull().default({}),
+  position: integer("position").notNull().default(0),
+  createdAt: createdAt(),
+});
+
+export const partQaItems = pgTable(
+  "part_qa_items",
+  {
+    id: id(),
+    partId: uuid("part_id")
+      .notNull()
+      .references(() => parts.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    measure: boolean("measure").notNull().default(false),
+    createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("part_qa_items_part_idx").on(t.partId)],
+);
+
+export const qaChecks = pgTable(
+  "qa_checks",
+  {
+    id: id(),
+    partId: uuid("part_id")
+      .notNull()
+      .references(() => parts.id, { onDelete: "cascade" }),
+    stage: text("stage").notNull(), // "final", "bought" or "before P3"
+    items: jsonb("items").$type<QaCheckedItem[]>().notNull(),
+    // "approved", or the status a failed QA sent the part to: "Reproduction" / "Secondary Production".
+    outcome: text("outcome").notNull(),
+    note: text("note"),
+    memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("qa_checks_part_idx").on(t.partId, t.createdAt)],
+);
 
 export const partFileType = pgEnum("part_file_type", ["drawing", "gcode", "image", "flattened"]);
 

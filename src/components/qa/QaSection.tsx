@@ -9,6 +9,7 @@ import { safeAction } from "@/lib/safeAction";
 import type { CardPart } from "@/components/bom/types";
 import { Notice } from "@/components/ui/Notice";
 import { isBoughtQa, qaNext } from "@/lib/status";
+import { QaChecklist } from "./QaChecklist";
 
 // The top of a system page: the parts waiting for QA, each with a big check mark. Checking a
 // part off moves it to In Stock and strikes it through; it stays here until the member leaves
@@ -17,6 +18,10 @@ import { isBoughtQa, qaNext } from "@/lib/status";
 export function QaSection({ parts, inventory, isAdmin, robotId }: { parts: CardPart[]; inventory: InventoryName[]; isAdmin: boolean; robotId: string }) {
   // Parts checked off on this visit, as they were when checked (the server no longer lists them).
   const [checked, setChecked] = useState<Map<string, CardPart>>(() => new Map());
+  // The part whose QA checklist is open (Harel, 2026-12-17): the big check opens it; a second tap
+  // on a part approved this visit still undoes the approval.
+  const [checking, setChecking] = useState<CardPart | null>(null);
+  const approved = (part: CardPart) => setChecked((c) => new Map(c).set(part.id, part));
   const [, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -73,16 +78,27 @@ export function QaSection({ parts, inventory, isAdmin, robotId }: { parts: CardP
         <span aria-hidden className="text-xs text-amber-500 transition-transform group-open:rotate-90">▶</span>
         <h2 className="text-lg font-bold">Ready for QA</h2>
         <span className="font-mono text-sm text-subtle tabular-nums">{left}</span>
-        <span className="hidden text-xs text-subtle sm:inline">Check a part off to approve it: In Stock, or on to its next process.</span>
+        <span className="hidden text-xs text-subtle sm:inline">Tap a part&apos;s check to open its QA checklist: every line passed approves it (In Stock, or on to its next process).</span>
       </summary>
       <div className="space-y-3 px-4 pb-4">
         {error && <Notice tone="error">Couldn&apos;t save: {error}</Notice>}
         {open && (
           <BomProvider value={{ inventory, isAdmin, robotId }}>
-            <QaGrid parts={shown} card={(p) => <PartCard key={p.id} part={p} save={(changes) => save(p.id, changes)} checked={checked.has(p.id)} onCheck={() => toggle(p)} checkTo={qaNext(p)} />} />
+            <QaGrid parts={shown} card={(p) => <PartCard key={p.id} part={p} save={(changes) => save(p.id, changes)} checked={checked.has(p.id)} onCheck={() => (checked.has(p.id) ? toggle(p) : setChecking(p))} checkTo={qaNext(p)} />} />
           </BomProvider>
         )}
       </div>
+      {checking && (
+        <QaChecklist
+          part={checking}
+          checkTo={qaNext(checking)}
+          onClose={() => setChecking(null)}
+          onDone={(outcome) => {
+            if (outcome === "approved") approved(checking);
+            setChecking(null);
+          }}
+        />
+      )}
     </details>
   );
 }

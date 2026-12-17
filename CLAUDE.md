@@ -38,7 +38,7 @@ last full audit and what's still open: `plan/audit-2026-11-14.md` §0.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0119. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0120. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -275,6 +275,15 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   select bars in `bom/AssemblyBar.tsx`, chips in `bom/AssemblyTags.tsx`. Robot A spares: `spareQty`
   (admins), "Fabricate spare?" = `src/lib/parts/spares.ts` (a manual copy with `spare_of`, released;
   its pictures and files are its part's; left out of completion and the 3D colours).
+- QA checklists (2026-12-17): approving a Ready for QA part opens its checklist
+  (`src/components/qa/QaChecklist.tsx`, from the big check, and the part window's QA row); every
+  line must pass (strict; `qa: "approve"` anywhere else is refused in `statusChangeDeniedFor`), a
+  fail goes to Reproduction or Secondary Production, the checker's choice. Lines: the team's
+  (`qa_checklist_items`, Settings → QA checklists, each with a rule: made / bought, machines done
+  by this QA, inventory category / group of its item), the part's own (`part_qa_items`, a spare
+  copy uses its part's) and its drawing's dimensions / notes marked QA (`part_drawings.edits.qa`,
+  final QA only). Rules `src/lib/qa/checklist.ts`, load / save `src/lib/qa/qa.ts` (`qa_checks`
+  keeps each QA with its lines as checked).
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
 - Work the user needn't wait for: `afterResponse` (`src/lib/later.ts`).
 - Installed app / offline (2026-11-13): `public/sw.js` (plain JS, production only, registered by

@@ -66,7 +66,11 @@ export async function statusChangeDenied(partIds: string[], changes: StatusChang
 type StatusChange = { status?: string; note?: string | null; inventoryItemId?: string | null; classification?: string; material?: string | null; process1?: string | null };
 
 // The same, for a mode that doesn't come from this request's cookies (MCP: effectiveMode(member)).
+export const QA_IN_CHECKLIST = "Approve QA in the part's QA checklist (the big check on a Ready for QA card): every line must pass first.";
+
 export async function statusChangeDeniedFor(mode: Mode | (() => Promise<Mode>), partIds: string[], changes: StatusChange): Promise<string | null> {
+  // Approving QA goes through the part's checklist, every line passed (Harel, 2026-12-17, lib/qa/).
+  if ((changes as { qa?: string }).qa === "approve") return QA_IN_CHECKLIST;
   if (changes.status === undefined && changes.inventoryItemId !== null) return null;
   const ids = partIds.filter(isUuid);
   const rows = ids.length

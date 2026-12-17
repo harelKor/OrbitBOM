@@ -13,6 +13,7 @@ import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
 import { qaNext } from "@/lib/status";
 import { QaGrid } from "./QaSection";
+import { QaChecklist } from "./QaChecklist";
 
 export type QaSystem = { id: string; name: string; count: number };
 
@@ -43,6 +44,10 @@ export function QaBox({
   // Parts checked off while the window is open, as they were when checked: they stay, struck
   // through, after the page's data drops them, so a second click can undo.
   const [checked, setChecked] = useState<Map<string, CardPart>>(() => new Map());
+  // The part whose QA checklist is open (Harel, 2026-12-17): the big check opens it; a second tap
+  // on a part approved this visit still undoes the approval.
+  const [checking, setChecking] = useState<CardPart | null>(null);
+  const approved = (part: CardPart) => setChecked((c) => new Map(c).set(part.id, part));
   const [, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const total = systems.reduce((n, s) => n + s.count, 0);
@@ -145,13 +150,24 @@ export function QaBox({
           <p className="text-sm text-muted">No parts in this system are waiting for QA.</p>
         ) : (
           <>
-            <p className="mb-3 text-sm text-subtle">Check a part off to approve it: In Stock, or on to its next process.</p>
+            <p className="mb-3 text-sm text-subtle">Tap a part&apos;s check to open its QA checklist: every line passed approves it (In Stock, or on to its next process).</p>
             <BomProvider value={{ inventory, isAdmin, robotId }}>
-              <QaGrid parts={shown} card={(p) => <PartCard key={p.id} part={p} save={(changes) => save(p.id, changes)} checked={checked.has(p.id)} onCheck={() => toggle(p)} checkTo={qaNext(p)} />} />
+              <QaGrid parts={shown} card={(p) => <PartCard key={p.id} part={p} save={(changes) => save(p.id, changes)} checked={checked.has(p.id)} onCheck={() => (checked.has(p.id) ? toggle(p) : setChecking(p))} checkTo={qaNext(p)} />} />
             </BomProvider>
           </>
         )}
       </Dialog>
+      {checking && (
+        <QaChecklist
+          part={checking}
+          checkTo={qaNext(checking)}
+          onClose={() => setChecking(null)}
+          onDone={(outcome) => {
+            if (outcome === "approved") approved(checking);
+            setChecking(null);
+          }}
+        />
+      )}
     </>
   );
 }

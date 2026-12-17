@@ -7,6 +7,7 @@ import { MapSettings, type DrawerSystem } from "@/components/settings/MapSetting
 import { CategorySettings } from "@/components/inventory/CategorySettings";
 import { BackupsSettings, type ScopeInfo } from "@/components/settings/BackupsSettings";
 import { RecentlyDeleted, type DeletedEntry } from "@/components/settings/RecentlyDeleted";
+import { QaChecklistSettings, type QaLineRow } from "@/components/settings/QaChecklistSettings";
 import { LayoutsDocumentSettings, type RobotLayoutsDoc } from "@/components/settings/LayoutsDocumentSettings";
 import type { Condition, InvCategory, Location } from "@/components/inventory/types";
 import type { ConditionScope } from "@/lib/inventory/variants";
@@ -25,6 +26,7 @@ const TABS = [
   { id: "bores", label: "Bores" },
   { id: "map", label: "Map" },
   { id: "conditions", label: "Conditions" },
+  { id: "qa", label: "QA checklists" },
   { id: "layouts", label: "Batch layouts" },
   { id: "backups", label: "Backups" },
   { id: "deleted", label: "Recently deleted" },
@@ -46,6 +48,7 @@ export function SettingsView({
   robots,
   deleted,
   keepDays,
+  qaLines,
 }: {
   categories: InvCategory[];
   materials: BaseMaterial[];
@@ -60,6 +63,7 @@ export function SettingsView({
   robots: RobotLayoutsDoc[];
   deleted: DeletedEntry[];
   keepDays: number;
+  qaLines: QaLineRow[];
 }) {
   const params = useSearchParams();
   const raw = params.get("tab");
@@ -88,6 +92,7 @@ export function SettingsView({
       {tab === "bores" && <BoresSettings bores={bores} />}
       {tab === "map" && <MapSettings places={locations} systems={drawerSystems} />}
       {tab === "conditions" && <ConditionsSettings conditions={conditions} categories={categories} />}
+      {tab === "qa" && <QaChecklistSettings lines={qaLines} categories={categories} />}
       {tab === "layouts" && <LayoutsDocumentSettings robots={robots} />}
       {tab === "backups" && <BackupsSettings backups={backups} scopes={restoreScopes} isAdmin={isAdmin} />}
       {tab === "deleted" && <RecentlyDeleted entries={deleted} isAdmin={isAdmin} keepDays={keepDays} />}
