@@ -401,14 +401,15 @@ export const label = (f: ExportFormat) => LABELS[f] ?? f;
 
 // Every way to download the part: the CAD exports (the first machine's format on top) and any
 // files attached to it.
-export function DownloadMenu({ part, format }: { part: CardPart; format: ExportFormat | null }) {
+// `triggerClassName` / `text` / `align`: the part window's yellow Download, top left of its 3D view.
+export function DownloadMenu({ part, format, triggerClassName = "overlay-btn", text, align = "right" }: { part: CardPart; format: ExportFormat | null; triggerClassName?: string; text?: string; align?: "left" | "right" }) {
   // The plate DXF is offered for laser parts and thin plates; sheet metal has its own flat pattern.
   const plate = format === "DXF" || !!part.geometry?.wallMm;
   const all: ExportFormat[] = part.geometry?.sheetMetal ? [...FLAT, ...EXPORTABLE.filter((f) => f !== "DXF")] : EXPORTABLE.filter((f) => f !== "DXF" || plate);
   const exports = format ? [format, ...all.filter((f) => f !== format)] : [];
   const item = "flex items-center justify-between gap-3 rounded px-2 py-1.5 hover:bg-raised";
   return (
-    <Popover align="right" hideCaret triggerClassName="overlay-btn" trigger={<><Icon name="download" /><span className="sr-only">Download</span></>}>
+    <Popover align={align} hideCaret triggerClassName={triggerClassName} trigger={<><Icon name="download" className={text ? "h-3.5 w-3.5" : undefined} />{text ? <span>{text}</span> : <span className="sr-only">Download</span>}</>}>
       {(close) => (
         <div className="space-y-0.5 text-sm">
           {exports.length > 0 && <div className="px-2 pb-1 text-[0.6875rem] font-semibold text-subtle">CAD from Onshape</div>}

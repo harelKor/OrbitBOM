@@ -82,9 +82,10 @@ export function PartModel({
   className = "",
   locateButton = true,
   onExpand,
+  corner,
   flat = false,
   sources,
-}: ModelProps & { className?: string; locateButton?: boolean; onExpand?: () => void }) {
+}: ModelProps & { className?: string; locateButton?: boolean; onExpand?: () => void; corner?: React.ReactNode }) {
   const [models, setModels] = useState<Partial<Record<StageView, ViewerModel>>>({});
   const [errors, setErrors] = useState<Partial<Record<StageView, string>>>({});
   const [found, setFound] = useState<boolean | null>(null);
@@ -99,9 +100,10 @@ export function PartModel({
   const error = errors[view];
   const [robotParts, setRobotParts] = useState<Map<string, ModelPart>>(() => new Map());
   const router = useRouter();
-  // Every view measures, the part window's small preview too (Harel, 2026-11-21): a click picks a
-  // face, edge or corner; that preview opens big from its expand button.
+  // Every view measures (Harel, 2026-11-21). The part window's small preview (onExpand) opens big
+  // with a tap anywhere on it, like the other small 3D views; a drag still turns it (Harel, 2026-12-17).
   const picks = useMeasurePicks();
+  const press = useRef<{ x: number; y: number; id: number } | null>(null);
   const { picked, clear: clearPicks } = picks;
   // Its window opens on top; the picks clear so Esc there closes that window, not the picks here.
   const openPicked = (p: ModelPart) => {
@@ -200,7 +202,22 @@ export function PartModel({
   const missing = view === "locate" && model && found === false;
 
   return (
-    <div className={`relative ${className}`}>
+    <div
+      className={["relative", className, onExpand && model ? "cursor-zoom-in" : ""].filter(Boolean).join(" ")}
+      {...(onExpand && {
+        onPointerDownCapture: (e: React.PointerEvent) => {
+          press.current = e.button === 0 && e.isPrimary ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
+        },
+        onPointerUpCapture: (e: React.PointerEvent) => {
+          const p = press.current;
+          press.current = null;
+          if (!p || p.id !== e.pointerId || !model || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return;
+          if ((e.target as HTMLElement).closest("button, a, input, label, [role=menu], [role=dialog]")) return;
+          clearPicks();
+          onExpand();
+        },
+      })}
+    >
       {model && (
         <ModelCanvas
           key={view}
@@ -231,23 +248,9 @@ export function PartModel({
                   : "Loading the robot…")}
         </div>
       )}
-      {((locateButton && robotId && modelKey) || flat || (onExpand && model)) && (
+      {((locateButton && robotId && modelKey) || flat || corner) && (
         <div className={`absolute z-10 flex flex-wrap gap-1.5 ${onExpand ? "top-2 left-2 sm:top-3 sm:left-3" : "top-3 left-3"}`}>
-          {onExpand && model && (
-            // Top left of the small preview (Harel, 2026-11-21), clear of the measure box (right).
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onExpand();
-              }}
-              aria-label="Open the 3D view big"
-              title="Open the 3D view big"
-              className="btn h-7 bg-surface/95 px-2 shadow-sm active:scale-[0.98] sm:h-8 pointer-coarse:size-10 pointer-coarse:justify-center pointer-coarse:p-0"
-            >
-              <Icon name="expand" className="h-3.5 w-3.5" />
-            </button>
-          )}
+          {corner}
           {flat && view !== "locate" && (
             // Top left of the preview (Harel, 2026-11-17): the flat pattern, then back to the part.
             <button

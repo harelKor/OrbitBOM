@@ -56,7 +56,7 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
   useHelpTopic("part");
   const edit = useManage();
   const canDraw = useCan("draw");
-  // The Name row's ✕ (reset specs): admins in Edit and the CAD Team (Harel, 2026-11-02).
+  // Reset setup (beside the name; in ⋮ on a phone): admins in Edit and the CAD Team (Harel, 2026-11-02).
   const canReset = useCan("classify");
   const { robotId } = useBom();
   const [stage, setStage] = useState<Stage>(part.isManual ? "thumb" : "part");
@@ -74,21 +74,46 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
   const bent = !part.isManual && !cots && processMachines(part).some((id) => getMachine(id)?.kind === "bending");
   const overlay = "btn h-7 gap-1.5 bg-surface/95 px-2 text-xs shadow-sm sm:h-8 sm:px-3 pointer-coarse:h-9";
   const phone = usePhone();
+  // Downloads, top left of the 3D view in the notes' yellow so it's seen (Harel, 2026-12-17).
+  const download =
+    format || part.files.length > 0 || part.hasDrawing ? (
+      <DownloadMenu
+        part={part}
+        format={format}
+        align="left"
+        triggerClassName="btn h-7 gap-1.5 border-2 border-amber-400/70 bg-amber-50 px-2 text-xs font-semibold text-amber-700 shadow-sm hover:border-amber-500 hover:bg-amber-100 sm:h-8 sm:px-3 pointer-coarse:h-9 dark:bg-amber-400/15 dark:text-amber-300 dark:hover:bg-amber-400/25"
+        text="Download"
+      />
+    ) : null;
   const suggest = useSuggest(part, !part.memberIds);
   const was = (field: string) => suggest.was[field];
-  // On phones Suggest and the drawing buttons fold into the ⋮ menu beside Versions and ✕.
+  // The drawing's buttons: one Drawing menu on a computer, in the ⋮ menu on a phone (Harel, 2026-12-17).
   const drawingFile = part.files.some((f) => f.type === "drawing");
-  const hasMenu = !!suggest.suggestButton || (!cots && (canDraw || !!part.hasDrawing || drawingFile));
-  const tools = (
+  const hasDrawingTools = !cots && (canDraw || !!part.hasDrawing || drawingFile);
+  const drawingTools = hasDrawingTools ? (
     <>
-      {suggest.suggestButton}
-      {!cots && <ViewDrawingButton part={part} />}
-      {!cots && canDraw && !part.isManual && <DrawingAction partId={ownerPartId(part)} hasDrawing={!!part.hasDrawing} />}
-      {!cots && canDraw && !part.isManual && part.systemId && <FindDrawingButton part={part} />}
-      {!cots && canDraw && <DrawingFileButton part={part} />}
-      {!cots && <SystemDrawerButton systemId={part.systemId} status={computeStatus(part)} className={`${overlay} text-accent`} />}
+      <ViewDrawingButton part={part} />
+      {canDraw && !part.isManual && <DrawingAction partId={ownerPartId(part)} hasDrawing={!!part.hasDrawing} />}
+      {canDraw && !part.isManual && part.systemId && <FindDrawingButton part={part} />}
+      {canDraw && <DrawingFileButton part={part} />}
     </>
-  );
+  ) : null;
+  const versions = !part.isManual && !cots ? <PartVersionsButton partId={part.id} lock={part.fabLock} released={fabStage(part) !== null} /> : null;
+  // The part in Onshape at the version the BOM is linked to, not the workspace (Harel, 2026-11-19).
+  const onshape =
+    !part.isManual && part.onshape ? (
+      <a href={part.onshape} target="_blank" rel="noopener noreferrer" className="btn h-8 text-xs active:scale-[0.98]" title="Open this part in Onshape at the BOM's version">
+        <Icon name="link" className="h-3.5 w-3.5" />
+        Onshape
+      </a>
+    ) : null;
+  const drawer = !cots ? <SystemDrawerButton systemId={part.systemId} status={computeStatus(part)} className={`${overlay} text-accent`} /> : null;
+  // Back to a blank setup, asked first (the CAD Team and admins in Edit).
+  const resetSetup = async () => {
+    if (await askConfirm({ title: `Reset "${title}"?`, body: "Its type, status, material, machines, inventory link and counts go back to blank.", confirm: "Reset", danger: true })) save(RESET_SPECS);
+  };
+  // The robot beside the system (My Parts' system names already carry it).
+  const where = part.robotName && !part.systemName.includes("›") ? `${part.robotName} › ${part.systemName}` : part.systemName;
 
   return (
     <Dialog
@@ -96,7 +121,21 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
       onClose={onClose}
       title={
         <span className="inline-flex min-w-0 max-w-full items-center gap-2 align-middle">
-          <ProductName name={title} url={part.cotsLinks?.[0]?.url} />
+          {/* The name lives here only (Harel, 2026-12-17); Edit mode renames it from here. */}
+          {edit ? <NameField part={part} save={save} bare /> : <ProductName name={title} url={part.cotsLinks?.[0]?.url} />}
+          {canReset && !phone && (
+            // Not a ✕ beside the window's own ✕: a reset icon with a question first, so a tap meant
+            // to close the window can't wipe the part's setup.
+            <button
+              type="button"
+              onClick={resetSetup}
+              title="Reset part configuration to defaults"
+              aria-label="Reset part configuration to defaults"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-rose-500/10 hover:text-rose-500 active:scale-[0.98]"
+            >
+              <Icon name="undo" className="h-4 w-4" />
+            </button>
+          )}
           {/* Beside the name at the top: takes you to the part on its system page (Harel, 2026-11-04). */}
           {place && <GoToButton href={place} partId={part.id} label="Go to this part in its system" onGo={onClose} />}
           {part.fabLock && !cots && <FabVersionBadge lock={part.fabLock} />}
@@ -110,17 +149,43 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
         </span>
       }
       actions={
-        <>
-          {!part.isManual && !cots && <PartVersionsButton partId={part.id} lock={part.fabLock} released={fabStage(part) !== null} />}
-          {/* The part in Onshape at the version the BOM is linked to, not the workspace (Harel, 2026-11-19). */}
-          {!part.isManual && part.onshape && (
-            <a href={part.onshape} target="_blank" rel="noopener noreferrer" className="btn h-8 text-xs active:scale-[0.98]" title="Open this part in Onshape at the BOM's version">
-              <Icon name="link" className="h-3.5 w-3.5" />
-              Onshape
-            </a>
-          )}
-          {phone ? hasMenu && <MoreMenu>{tools}</MoreMenu> : tools}
-        </>
+        phone ? (
+          // On a phone everything folds into ⋮, so the part's name isn't cut (Harel, 2026-12-17).
+          <MoreMenu>
+            {versions}
+            {onshape}
+            {suggest.suggestButton}
+            <QaButton part={part} />
+            {drawingTools}
+            {drawer}
+            {canReset && (
+              <button type="button" className="btn h-8 gap-1.5 text-xs text-rose-500" onClick={resetSetup}>
+                <Icon name="undo" className="h-3.5 w-3.5" />
+                Reset setup
+              </button>
+            )}
+          </MoreMenu>
+        ) : (
+          <>
+            {versions}
+            {onshape}
+            {suggest.suggestButton}
+            <QaButton part={part} />
+            {drawingTools && (
+              <MoreMenu
+                label={
+                  <>
+                    <Icon name="drawing" className="h-3.5 w-3.5" />
+                    Drawing
+                  </>
+                }
+              >
+                {drawingTools}
+              </MoreMenu>
+            )}
+            {drawer}
+          </>
+        )
       }
       compact
       width="w-[min(74rem,calc(100vw-2rem))]">
@@ -159,9 +224,11 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
                   locateButton={false}
                   flat={bent}
                   onExpand={() => setBig(true)}
+                  corner={download}
                   className="h-full w-full"
                 />
               )}
+              {stage === "thumb" && download && <div className="absolute top-2 left-2 sm:top-3 sm:left-3">{download}</div>}
               {!part.isManual && (
                 <div className="absolute top-2 right-2 flex gap-1.5 sm:top-3 sm:right-3">
                   <button type="button" className={overlay} aria-pressed={stage === "thumb"} onClick={() => setStage(stage === "thumb" ? "part" : "thumb")}>
@@ -179,11 +246,6 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
               <div className="absolute bottom-2 left-2 flex flex-wrap items-center gap-1.5 sm:bottom-3 sm:left-3">
                 <MergedBadge part={part} />
               </div>
-              {(format || part.files.length > 0 || part.hasDrawing) && (
-                <div className="absolute right-2 bottom-2 sm:right-3 sm:bottom-3">
-                  <DownloadMenu part={part} format={format} />
-                </div>
-              )}
             </div>
 
             <NotesBox part={part} save={save} />
@@ -211,36 +273,22 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
           <div className="flex min-w-0 flex-col gap-3 sm:gap-5">
             {suggest.message}
             <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] content-start items-center gap-x-2 gap-y-1.5 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-x-3 sm:gap-y-3">
-              <Row label="Name" was={was("displayName")}>
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="min-w-0 flex-1">
-                    <NameField part={part} save={save} />
-                  </span>
-                  {canReset && (
-                    // Not a ✕ next to the window's own ✕: a reset icon with a question first, so a
-                    // tap meant to close the window can't wipe the part's setup.
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (await askConfirm({ title: `Reset "${title}"?`, body: "Its type, status, material, machines, inventory link and counts go back to blank.", confirm: "Reset", danger: true })) save(RESET_SPECS);
-                      }}
-                      title="Reset part configuration to defaults"
-                      aria-label="Reset part configuration to defaults"
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-rose-500/10 hover:text-rose-500 active:scale-[0.98] pointer-coarse:h-10 pointer-coarse:w-10"
-                    >
-                      <Icon name="undo" className="h-4 w-4" />
-                    </button>
-                  )}
-                </span>
-              </Row>
-              <Row label="System">{part.systemName}</Row>
-              <Row label="Type" was={was("classification")}>
-                <TypeField part={part} save={save} />
-              </Row>
+              <Row label="System">{where}</Row>
+              {/* The type (In-House / COTS / Undefined) sits on the Quantity line (Harel, 2026-12-17). */}
               <Row label="Quantity" was={was("quantity")}>
-                <span className="font-mono tabular-nums">
-                  <QuantityField part={part} save={save} />
-                  {!part.spareOf && part.spareQty > 0 && <span className="ml-1.5 text-amber-600"> + {part.spareQty} spare</span>}
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-mono tabular-nums">
+                    <QuantityField part={part} save={save} />
+                    {!part.spareOf && part.spareQty > 0 && <span className="ml-1.5 text-amber-600"> + {part.spareQty} spare</span>}
+                  </span>
+                  {was("classification") !== undefined && <span className="text-xs text-muted line-through decoration-rose-400/80">{was("classification")}</span>}
+                  {was("classification") !== undefined ? (
+                    <Glow>
+                      <TypeField part={part} save={save} />
+                    </Glow>
+                  ) : (
+                    <TypeField part={part} save={save} />
+                  )}
                 </span>
               </Row>
               <Row label="Status" was={was("status")}>
@@ -250,7 +298,6 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
                 </span>
               </Row>
               <SpareRow part={part} save={save} />
-              <QaRow part={part} />
               {cots ? <CotsRows part={part} save={save} was={was} /> : <MadeRows part={part} save={save} was={was} rounded={suggest.rounded} />}
               <Row label="Last edited">
                 <span className="text-muted">
@@ -314,17 +361,19 @@ function AssemblyInline({ part, save }: { part: CardPart; save: SaveFn }) {
 
 // The part's QA checklist (Harel, 2026-12-17): its lines, its own lines and earlier QAs, read only
 // when opened; while the part waits for QA a CAD member does the QA there too.
-function QaRow({ part }: { part: CardPart }) {
+// In the title bar on a computer, in ⋮ on a phone (Harel, 2026-12-17).
+function QaButton({ part }: { part: CardPart }) {
   const [open, setOpen] = useState(false);
   if (part.memberIds) return null; // a merged row: its members go one by one
   const waiting = computeStatus(part) === "Ready for QA";
   return (
-    <Row label="QA">
-      <button type="button" className={`btn h-8 px-2.5 text-xs active:scale-[0.98] pointer-coarse:h-9 ${waiting ? "border-amber-400/70" : ""}`} onClick={() => setOpen(true)}>
+    <>
+      <button type="button" className={`btn h-8 gap-1.5 px-2.5 text-xs active:scale-[0.98] pointer-coarse:h-9 ${waiting ? "border-amber-400/70" : ""}`} onClick={() => setOpen(true)}>
+        <Icon name="review" className="h-3.5 w-3.5" />
         {waiting ? "Do QA" : "QA checklist"}
       </button>
       {open && <QaChecklist part={part} checkTo={qaNext(part)} onClose={() => setOpen(false)} onDone={() => setOpen(false)} />}
-    </Row>
+    </>
   );
 }
 
@@ -371,7 +420,8 @@ function SpareCount({ part, save }: { part: CardPart; save: SaveFn }) {
 // The phone's ⋮ menu: Suggest and the drawing buttons in a list under the title bar. Closing it
 // only moves the list off screen, so a drawing being made, a file uploading or a drawing window
 // opened from it keeps going. A tap outside the list closes it.
-function MoreMenu({ children }: { children: React.ReactNode }) {
+// `label`: a named menu (the computer's Drawing menu) instead of ⋮.
+function MoreMenu({ children, label }: { children: React.ReactNode; label?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -384,15 +434,22 @@ function MoreMenu({ children }: { children: React.ReactNode }) {
   }, [open]);
   return (
     <div ref={box} className="relative">
-      <button
-        type="button"
-        className="btn h-8 w-8 justify-center p-0 text-base leading-none font-bold active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:w-9"
-        aria-label="More"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Icon name="more" className="h-4 w-4" />
-      </button>
+      {label ? (
+        <button type="button" className={`${open ? "btn-primary" : "btn"} h-8 gap-1.5 text-xs active:scale-[0.98]`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {label}
+          <Icon name="chevron" className={`h-3 w-3 transition-transform duration-150 ${open ? "-rotate-90" : "rotate-90"}`} />
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="btn h-8 w-8 justify-center p-0 text-base leading-none font-bold active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:w-9"
+          aria-label="More"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <Icon name="more" className="h-4 w-4" />
+        </button>
+      )}
       <div
         role="menu"
         aria-hidden={!open}
@@ -667,13 +724,19 @@ function InventoryLink({ part, save, diff }: { part: CardPart; save: SaveFn; dif
   }, []);
   const itemId = part.inventoryItemId;
   const name = itemId ? (data?.items.find((i) => i.id === itemId)?.name ?? inventory.find((i) => i.id === itemId)?.name ?? part.shelf?.itemName ?? "Inventory item") : null;
+  // Folded at first so it takes less room (Harel, 2026-12-17); open while a suggestion changes it.
+  const [open, setOpen] = useState(!!diff);
 
   return (
     <section className="space-y-1.5 sm:space-y-2">
-      <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-subtle uppercase">
-        <Icon name="box" className="h-3.5 w-3.5" />
-        Inventory
-      </h3>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="press flex w-full min-w-0 items-center gap-1.5 text-left text-xs font-semibold tracking-wide text-subtle uppercase pointer-coarse:min-h-9">
+        <Icon name="box" className="h-3.5 w-3.5 shrink-0" />
+        <span className="shrink-0">Inventory</span>
+        {!open && <span className="min-w-0 truncate font-medium tracking-normal normal-case text-muted">· {name ?? "Not linked"}</span>}
+        <Icon name="chevron" className={`ml-auto h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${open ? "-rotate-90" : "rotate-90"}`} />
+      </button>
+      {open && (
+      <>
       {diff?.pending && (
         <div className="flex min-w-0 items-center gap-2 text-sm">
           <span className="shrink-0 text-muted line-through decoration-rose-400/80">{name ?? "Unlinked"}</span>
@@ -725,6 +788,8 @@ function InventoryLink({ part, save, diff }: { part: CardPart; save: SaveFn; dif
         searchFor={partTitle(part)}
         floating
       />}
+      </>
+      )}
     </section>
   );
 }
@@ -874,15 +939,14 @@ function MadeRows({ part, save, was, rounded }: { part: CardPart; save: SaveFn; 
               {slot.n > 1 && <span className="text-xs text-muted tabular-nums">{slot.done}/{part.quantity}</span>}
               {next && <QaNeededField part={part} save={save} slot={next} />}
               {now && <span className="text-[0.6875rem] font-bold uppercase">Now</span>}
+              {/* "+ Add" on the last process's line, so it fits on a phone (Harel, 2026-12-17). */}
+              {!next && (part.process1 || part.addedProcesses.length > 0) && (
+                <AddProcessField part={part} save={save} label="+ Add" className="rounded-full border border-dashed border-line-strong px-2.5 py-0.5 text-xs font-normal" />
+              )}
             </span>
           </Row>
         );
       })}
-      {(part.process1 || part.addedProcesses.length > 0) && (
-        <Row label="" was={undefined}>
-          <AddProcessField part={part} save={save} className="rounded-full border border-dashed border-line-strong px-2.5 py-0.5 text-xs" />
-        </Row>
-      )}
     </>
   );
 }

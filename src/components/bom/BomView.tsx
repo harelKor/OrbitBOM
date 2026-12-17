@@ -168,7 +168,6 @@ export function BomView({
 
   const { filters } = useFilters();
   const [type, setType] = useState<PartType>("all");
-  const [reviewOnly, setReviewOnly] = useState(false);
   const [groupKey, setGroupKey] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [chosenMode, setMode] = useState<"bulk" | "merge" | "drawings" | "release" | "suggest" | AssemblyMode | null>(null);
@@ -191,17 +190,17 @@ export function BomView({
   });
 
   // Every filter but the group cards; the cards are drawn from these parts, so a card counts
-  // what the Type, process and status filters leave and an empty one hides.
-  const filtered = useMemo(
-    () =>
-      optimistic.filter((p) => {
-        if (!matchesType(p, type)) return false;
-        if (reviewOnly && !p.review) return false;
-        if (status && computeStatus(p) !== status) return false;
-        return matchesTopBar(p, filters) && matchesPills(p, filters);
-      }),
-    [optimistic, filters, type, reviewOnly, status],
-  );
+  // what the Type, process and status filters leave and an empty one hides. On a system page the
+  // parts whose suggestion waits for review come first, each with its ✓ / ✕ (CardSuggest), instead
+  // of a To review filter (Harel, 2026-12-17).
+  const filtered = useMemo(() => {
+    const list = optimistic.filter((p) => {
+      if (!matchesType(p, type)) return false;
+      if (status && computeStatus(p) !== status) return false;
+      return matchesTopBar(p, filters) && matchesPills(p, filters);
+    });
+    return mergeSystemId && list.some((p) => p.review) ? [...list.filter((p) => p.review), ...list.filter((p) => !p.review)] : list;
+  }, [optimistic, filters, type, status, mergeSystemId]);
   // The group cards are a system page's (mergeSystemId), grouped by the parts' inventory items.
   const materials = useMaterials();
   const groups = useMemo(() => {
@@ -317,9 +316,6 @@ export function BomView({
     );
   };
 
-  // A system page's To review chip: the parts whose suggestion waits for approval, each with its
-  // ✓ / ✕ (CardSuggest), for whoever can review (Harel, 2026-11-07).
-  const toReview = canReview && mergeSystemId ? optimistic.filter((p) => p.review).length : 0;
   // All / COTS / In-house / In Factory as one dropdown, with each type's count (Harel, 2026-11-21).
   const typeCount = (t: PartType) => optimistic.filter((p) => matchesType(p, t)).length;
   const chipClass = (on: boolean) =>
@@ -359,11 +355,6 @@ export function BomView({
               />
             )}
           </Popover>
-          {canReview && mergeSystemId && (
-            <button onClick={() => setReviewOnly((r) => !r)} className={chipClass(reviewOnly)}>
-              To review <span className="tabular-nums">{toReview}</span>
-            </button>
-          )}
         </div>
           <FilterPills parts={optimisticParts} />
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="input w-auto rounded-full py-1 text-xs" aria-label="Status">

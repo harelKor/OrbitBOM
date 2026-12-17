@@ -20,7 +20,7 @@ import { computeStatus, orderStatus } from "@/lib/status";
 import { versionLabel } from "@/lib/versions/label";
 import { fabChanged } from "@/lib/versions/release";
 import { imageUrl } from "@/lib/storage/r2";
-import { cachedRows } from "./cache";
+import { cachedQuery, cachedRows } from "./cache";
 import { robotNotOld } from "@/lib/robotFolders";
 import { releasedQuantity } from "@/lib/parts/released";
 
@@ -45,6 +45,7 @@ export type BomPart = Omit<typeof parts.$inferSelect, "systemId" | ServerOnly> &
   systemId: string;
   status: string;
   systemName: string;
+  robotName: string | null; // the part window's System line shows "Robot › System" (Harel, 2026-12-17)
   lastModifiedByName: string | null;
   files: PartFileRef[];
   thumbUrl: string | null;
@@ -110,7 +111,7 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
   // A spare copy (Robot A) shows its part's pictures and files: they're kept under the part's id.
   const own = (p: typeof parts.$inferSelect) => p.spareOf ?? p.id;
   const fileIds = [...new Set([...ids, ...rows.flatMap((r) => (r.part.spareOf ? [r.part.spareOf] : []))])];
-  const [files, thumbs, lockedThumbs, labels, groups, shelf, bomAt, rawStock] = await Promise.all([
+  const [files, thumbs, lockedThumbs, labels, groups, shelf, bomAt, rawStock, robotOf] = await Promise.all([
     ids.length
       ? db
           .select({ id: partFiles.id, partId: partFiles.partId, type: partFiles.type, filename: partFiles.filename, r2Key: partFiles.r2Key })
@@ -133,6 +134,8 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
     shelfOfParts(rows.map((r) => r.part)),
     bomStates(rows.map((r) => r.part.systemId)),
     rows.some((r) => r.part.classification === "cots") ? listRawStock() : [],
+    // Every system's robot name: a small table, kept in memory until systems or robots change.
+    cachedQuery(db.select({ id: systems.id, name: robots.name }).from(systems).innerJoin(robots, eq(robots.id, systems.robotId)), ["systems", "robots"]).then((r) => new Map(r.map((x) => [x.id, x.name]))),
   ]);
   const raw = { ids: new Set(rawStock.map((i) => i.id)), names: new Set(rawStock.map((i) => i.name)) };
   // Part numbers on two shapes, per system (what Update BOM's check compares).
@@ -153,6 +156,7 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
     onshape: onshapeOfPart(r.part, bomAt),
     status: computeStatus(r.part),
     systemName: r.systemName ?? "",
+    robotName: (r.part.systemId && robotOf.get(r.part.systemId)) || null,
     lastModifiedByName: r.lastModifiedByName,
     hasDrawing: r.drawingOf !== null,
     drawingOutdated: r.drawingOf !== null && !!r.part.thumbnailRev && r.drawingRev !== r.part.thumbnailRev,

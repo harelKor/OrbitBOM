@@ -33,6 +33,7 @@ export type CardPart = PartRow & {
   id: string;
   systemId: string;
   systemName: string;
+  robotName?: string | null;
   isManual: boolean;
   onshapeName: string | null;
   lastModifiedAt: Date;
