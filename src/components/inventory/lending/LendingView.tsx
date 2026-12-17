@@ -425,6 +425,12 @@ function LentTile({ lendId, row, inward }: { lendId: string; row: LendRow; inwar
   });
   const custom = !row.itemId;
   const picture = preview ?? row.thumbUrl;
+  // How many to return (Harel, 2026-12-17): starts at all of it; whole pieces only, so sheets
+  // (cut into parts) always come back whole.
+  const partial = !row.sheet && row.count > 1;
+  const [typing, setAmount] = useState<string | null>(null);
+  const amount = typing ?? String(row.count);
+  const typed = Math.min(Math.floor(Number(amount)), row.count);
   const open = row.itemId ? () => openItem(row.itemId!) : work ? picker.upload : undefined;
   // The × takes it off the lend altogether (Harel, 2026-12-04); still out, it goes back on the shelf.
   const remove = async () => {
@@ -501,20 +507,40 @@ function LentTile({ lendId, row, inward }: { lendId: string; row: LendRow; inwar
             )}
           </>
         ) : work ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              startTransition(async () => {
-                const r = await safeAction(() => returnLentItems(lendId, row.id));
-                if (r.error) return toast(r.error, true);
-                if (inward) await afterGiveBack(r, discard);
-              })
-            }
-            className="btn mt-auto min-h-10 w-full justify-center active:scale-[0.98]"
-          >
-            <Icon name="undo" className="h-4 w-4" /> {inward ? "Give back" : "Return"}
-          </button>
+          <div className="mt-auto flex gap-1.5">
+            {partial && (
+              <input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={row.count}
+                step={1}
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                onFocus={(e) => e.target.select()}
+                aria-label={`How many ${row.name} to ${inward ? "give back" : "return"}`}
+                title={`How many to ${inward ? "give back" : "return"} (of ${row.count})`}
+                className="input min-h-10 w-12 shrink-0 px-1 text-center tabular-nums"
+              />
+            )}
+            <button
+              type="button"
+              disabled={busy || (partial && !(typed >= 1))}
+              onClick={() =>
+                startTransition(async () => {
+                  // Less than all of it: only that many come back, the rest stays out.
+                  const n = partial && typed < row.count ? typed : undefined;
+                  const r = await safeAction(() => returnLentItems(lendId, row.id, n));
+                  if (r.error) return toast(r.error, true);
+                  setAmount(null);
+                  if (inward) await afterGiveBack(r, discard);
+                })
+              }
+              className="btn min-h-10 min-w-0 flex-1 justify-center gap-1 px-2 whitespace-nowrap active:scale-[0.98]"
+            >
+              <Icon name="undo" className="h-4 w-4 shrink-0" /> {inward ? "Give back" : "Return"}
+            </button>
+          </div>
         ) : null}
       </div>
     </div>

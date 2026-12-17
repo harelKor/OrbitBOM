@@ -127,12 +127,14 @@ export async function editLend(lendId: string, fieldsIn: unknown): Promise<LendR
   return { id: lendId };
 }
 
-// An item's Return in the open card (`itemRowId`), or the window's Return all (null).
-export async function returnLentItems(lendId: string, itemRowId: string | null): Promise<LendResult> {
+// An item's Return in the open card (`itemRowId`, maybe just `amount` of it), or the window's
+// Return all (null).
+export async function returnLentItems(lendId: string, itemRowId: string | null, amount?: number): Promise<LendResult> {
   const member = await requireCapability("work");
   if (!isUuid(lendId) || (itemRowId !== null && !isUuid(itemRowId))) return { error: "Unknown lend." };
+  if (amount !== undefined && !(Number.isFinite(amount) && amount > 0)) return { error: "Type how many to return." };
   const cats = await listCategories();
-  const { short } = await db.transaction((tx) => returnLent(tx, lendId, itemRowId, { memberId: member.id, via: "ui", cats }, { split: true }));
+  const { short } = await db.transaction((tx) => returnLent(tx, lendId, itemRowId, { memberId: member.id, via: "ui", cats }, { split: true, amount }));
   refresh();
   return { id: lendId, short, leftovers: await borrowLeftovers(lendId) };
 }

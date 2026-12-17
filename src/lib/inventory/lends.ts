@@ -112,7 +112,9 @@ export async function updateLend(lendId: string, fields: LendFields) {
 // Puts one lent item (or, without `itemRowId`, everything still out on the lend) back on the
 // shelf, on the variant it came off. On a borrow it gives them back instead: off the shelf. Only
 // what the shelf has can leave; with `split` the rest stays on the borrow, still owed (`short`).
-export async function returnLent(tx: Tx, lendId: string, itemRowId: string | null, ctx: MoveCtx, { split = false } = {}) {
+// `amount` (one item only) returns just that many: the row splits into a returned row and the rest,
+// still out (Harel, 2026-12-17).
+export async function returnLent(tx: Tx, lendId: string, itemRowId: string | null, ctx: MoveCtx, { split = false, amount }: { split?: boolean; amount?: number } = {}) {
   const [lend] = await tx.select({ direction: lends.direction }).from(lends).where(eq(lends.id, lendId));
   const inward = lend?.direction === "in";
   const rows = await tx
@@ -124,22 +126,27 @@ export async function returnLent(tx: Tx, lendId: string, itemRowId: string | nul
   let short = 0;
   const returned = randomUUID(); // one batch for everything coming back (undo takes it all back)
   for (const row of rows) {
-    if (row.itemId && !inward) await moveStock(tx, { itemId: row.itemId, delta: row.count, reason: "returned", variantId: row.variantId }, { ...ctx, batchId: returned });
+    const take = itemRowId && amount !== undefined && amount > 0 ? Math.min(amount, row.count) : row.count;
+    let gone = take;
+    if (row.itemId && !inward) await moveStock(tx, { itemId: row.itemId, delta: take, reason: "returned", variantId: row.variantId }, { ...ctx, batchId: returned });
     if (row.itemId && inward) {
       const batchId = randomUUID();
-      await moveStock(tx, { itemId: row.itemId, delta: -row.count, reason: "gave_back", variantId: row.variantId }, { ...ctx, batchId });
+      await moveStock(tx, { itemId: row.itemId, delta: -take, reason: "gave_back", variantId: row.variantId }, { ...ctx, batchId });
       const moves = await tx.select({ delta: inventoryMoves.delta }).from(inventoryMoves).where(eq(inventoryMoves.batchId, batchId));
       const left = -moves.reduce((n, m) => n + Math.min(m.delta, 0), 0);
-      if (split && left < row.count) {
-        short += row.count - left;
-        if (left <= 0) continue;
-        // What left is given back; the rest stays on the borrow, still owed to the team.
-        await tx.update(lendItems).set({ count: row.count - left }).where(eq(lendItems.id, row.id));
-        await tx.insert(lendItems).values({ lendId, itemId: row.itemId, count: left, variantId: row.variantId, madeForIt: row.madeForIt, returnedAt: new Date() });
-        continue;
+      // What left is given back; the rest stays on the borrow, still owed to the team.
+      if (split && left < take) {
+        short += take - left;
+        gone = left;
       }
     }
-    await tx.update(lendItems).set({ returnedAt: new Date() }).where(eq(lendItems.id, row.id));
+    if (gone <= 0) continue;
+    if (gone >= row.count) {
+      await tx.update(lendItems).set({ returnedAt: new Date() }).where(eq(lendItems.id, row.id));
+      continue;
+    }
+    await tx.update(lendItems).set({ count: row.count - gone }).where(eq(lendItems.id, row.id));
+    await tx.insert(lendItems).values({ lendId, itemId: row.itemId, name: row.name, imagePath: row.imagePath, count: gone, variantId: row.variantId, madeForIt: row.madeForIt, returnedAt: new Date() });
   }
   return { count: rows.length, short };
 }

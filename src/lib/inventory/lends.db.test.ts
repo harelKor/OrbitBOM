@@ -78,6 +78,23 @@ else
       expect((await lentByItem()).lent.has(bearing.id)).toBe(false);
     });
 
+    it("returns only some of an item: the rest stays out", async () => {
+      const { id } = await createLend(fields, [{ itemId: bearing.id, count: 5 }], ctx);
+      lendIds.push(id);
+      const [row] = await rows(id);
+      expect(await db.transaction((tx) => returnLent(tx, id, row.id, ctx, { split: true, amount: 2 }))).toEqual({ count: 1, short: 0 });
+      expect(await stock(bearing.id)).toBe(7);
+      const after = await rows(id);
+      expect(after.find((r) => r.id === row.id)).toMatchObject({ count: 3, returnedAt: null });
+      expect(after.find((r) => r.id !== row.id)).toMatchObject({ itemId: bearing.id, count: 2, returnedAt: expect.any(Date) });
+      expect((await lentByItem()).lent.get(bearing.id)).toEqual({ count: 3, lendId: id });
+      // More than is out returns what's out.
+      await db.transaction((tx) => returnLent(tx, id, row.id, ctx, { split: true, amount: 9 }));
+      expect(await stock(bearing.id)).toBe(10);
+      expect((await rows(id)).find((r) => r.id === row.id)).toMatchObject({ count: 3, returnedAt: expect.any(Date) });
+      expect(await deleteLend(id, ctx)).toBe(true);
+    });
+
     it("lends custom parts by name, and takes a returned item back to lent", async () => {
       const { id } = await createLend(fields, [{ name: "Kraken X60", count: 2 }, { itemId: gear.id, count: 2 }], ctx);
       lendIds.push(id);
