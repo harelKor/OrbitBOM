@@ -59,15 +59,15 @@ export function RobotViewer({
   edit: boolean;
 }) {
   // The BOM pages show the Final model only: the Basepart is the CAD page's (Harel, 2026-11-13).
-  // CAD: parts look as Onshape draws them, with a light wash of their BOM status colour (Harel,
-  // 2026-11-13). Status: every part see-through in its status colour, the slider setting how much;
+  // CAD: parts look as Onshape draws them, no status colour at all (Harel, 2026-12-17; was a light
+  // wash of it, 2026-11-13). Status: every part see-through in its status colour, the slider setting how much;
   // parts with a status a little clearer than the rest (Harel, 2026-11-17). Both kept per device.
   const [view, setView] = useStored<"cad" | "status">(VIEW_KEY, "cad", (v) => (v === "status" ? "status" : v === "cad" ? "cad" : null));
   const [opacity, setOpacity] = useStored(OPACITY_KEY, 0.5, (v) => {
     const n = Number(v);
     return v !== null && Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : null;
   });
-  const colors: ViewerMode = view === "status" ? "status" : "tint";
+  const colors: ViewerMode = view === "status" ? "status" : "cad";
   const router = useRouter();
   const [large, setLarge] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
