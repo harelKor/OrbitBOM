@@ -1,17 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
 import { FastLink } from "@/components/ui/FastLink";
 import { Icon } from "@/components/ui/Icon";
-import { ROBOT_FOLDERS, type RobotFolder } from "@/config/robotFolders";
+import { FOLDER_NAME_MAX, KEPT_FOLDERS, type FolderRow } from "@/config/robotFolders";
+import { Popover } from "@/components/bom/Popover";
+import { toast } from "@/components/ui/Toaster";
+import { askConfirm } from "@/components/ui/useConfirm";
+import { safeAction } from "@/lib/safeAction";
+import { addRobotFolder, deleteRobotFolder, moveRobotFolder, renameRobotFolder } from "@/app/(app)/robots/folderActions";
 import { isProject, robotKindLabel } from "@/config/robotKinds";
 import { NewSystemButton } from "@/app/(app)/robots/[robotId]/NewSystemButton";
 import { RobotSettings } from "@/app/(app)/robots/[robotId]/RobotSettings";
 import { SystemSettings } from "@/app/(app)/robots/[robotId]/systems/[systemId]/SystemSettings";
 import type { ShellRobot, ShellSystem } from "@/lib/data/shell";
-import { EditOnly } from "./ModeContext";
+import { EditOnly, useManage } from "./ModeContext";
 import { selectRobot, useRobotContext } from "./useRobotContext";
 
 // Robots, and the active robot's systems, one click away on every page. In Edit mode each
@@ -20,13 +25,16 @@ import { selectRobot, useRobotContext } from "./useRobotContext";
 // once (Harel, 2026-11-04); elsewhere (a system, a page without a robot) it selects the robot (side
 // links and its systems follow it, the page stays). Clicking the selected one opens its dashboard.
 const ROBOT_PAGE = /^\/robots\/[0-9a-f-]{36}((?:\/(?:fab|review|cad-review|assembly|assembly-parts|inventory|main|(?:factory|printing)(?:\/[\w-]+)?))?)\/?$/;
-export function RobotSwitcher({ robots, lastRobotId, isAdmin }: { robots: ShellRobot[]; lastRobotId: string | null; isAdmin: boolean }) {
+export function RobotSwitcher({ robots, folders, lastRobotId, isAdmin }: { robots: ShellRobot[]; folders: FolderRow[]; lastRobotId: string | null; isAdmin: boolean }) {
   const { pathname, robot: current, systemId } = useRobotContext(robots, lastRobotId);
   const query = useSearchParams().toString();
   const page = pathname.match(ROBOT_PAGE);
   // The same page for another robot, or null where the page stays and only the pick changes.
   const samePage = (id: string) => (page ? `/robots/${id}${page[1]}${query ? `?${query}` : ""}` : null);
-  const loose = robots.filter((r) => !r.folder);
+  const editing = useManage();
+  // A robot whose folder was deleted meanwhile (or never existed) sits at the top.
+  const known = new Set(folders.map((f) => f.key));
+  const loose = robots.filter((r) => !r.folder || !known.has(r.folder));
   const expanded = current;
   const card = (r: ShellRobot) => (
     <RobotCard
@@ -36,6 +44,7 @@ export function RobotSwitcher({ robots, lastRobotId, isAdmin }: { robots: ShellR
       overview={r.id === current?.id && !systemId && !pathname.includes("/fab") && !pathname.includes("/factory") && !pathname.includes("/printing") && !pathname.includes("/review")}
       isAdmin={isAdmin}
       samePage={samePage(r.id)}
+      folders={folders}
       onSelect={() => selectRobot(r.id)}
     />
   );
@@ -72,14 +81,27 @@ export function RobotSwitcher({ robots, lastRobotId, isAdmin }: { robots: ShellR
         </div>
       )}
 
-      {ROBOT_FOLDERS.map((f) => {
+      {folders.map((f, i) => {
         const inside = robots.filter((r) => r.folder === f.key);
-        return inside.length > 0 ? (
-          <FolderSection key={f.key} folder={f.key} label={f.label} count={inside.length} holdsCurrent={inside.some((r) => r.id === current?.id)}>
-            {inside.map((r) => card(r))}
+        // Empty folders show only in Edit mode, where they can be renamed or deleted.
+        return inside.length > 0 || editing ? (
+          <FolderSection
+            key={f.key}
+            folder={f.key}
+            label={f.label}
+            count={inside.length}
+            holdsCurrent={inside.some((r) => r.id === current?.id)}
+            edit={editing ? <FolderMenu folder={f} first={i === 0} last={i === folders.length - 1} count={inside.length} /> : null}
+          >
+            {inside.length ? inside.map((r) => card(r)) : <p className="px-2 text-xs text-subtle">Empty. Move a robot here from its gear.</p>}
           </FolderSection>
         ) : null;
       })}
+      <EditOnly>
+        <div className="border-t border-line p-2">
+          <NewFolder />
+        </div>
+      </EditOnly>
 
     </div>
   );
@@ -88,7 +110,7 @@ export function RobotSwitcher({ robots, lastRobotId, isAdmin }: { robots: ShellR
 // A folder of robots that folds open and closed; each browser remembers which are open (Harel,
 // 2026-11-24). Until it has read that, a folder holding the selected robot is open and the rest are not.
 const FOLDERS_KEY = "orbit-robot-folders";
-function FolderSection({ folder, label, count, holdsCurrent, children }: { folder: RobotFolder; label: string; count: number; holdsCurrent: boolean; children: React.ReactNode }) {
+function FolderSection({ folder, label, count, holdsCurrent, edit, children }: { folder: string; label: string; count: number; holdsCurrent: boolean; edit: React.ReactNode; children: React.ReactNode }) {
   const [saved, setSaved] = useState<boolean | null>(null);
   useEffect(() => {
     try {
@@ -107,13 +129,118 @@ function FolderSection({ folder, label, count, holdsCurrent, children }: { folde
   };
   return (
     <div className="border-t border-line p-2">
-      <button type="button" onClick={toggle} aria-expanded={open} className="press flex min-h-9 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs font-semibold text-muted hover:text-fg active:scale-[0.98]">
-        <Icon name="chevron" className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
-        <span className="flex-1">{label}</span>
-        <span className="font-normal tabular-nums text-subtle">{count}</span>
-      </button>
+      <div className="flex items-center gap-1">
+        <button type="button" onClick={toggle} aria-expanded={open} className="press flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left text-xs font-semibold text-muted hover:text-fg active:scale-[0.98]">
+          <Icon name="chevron" className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          <span className="font-normal tabular-nums text-subtle">{count}</span>
+        </button>
+        {edit}
+      </div>
       {open && <div className="mt-2 space-y-2">{children}</div>}
     </div>
+  );
+}
+
+// Edit mode's pencil on a folder (Harel, 2026-12-17): rename, move up / down, delete (its robots go
+// back to the top; Old and Practice mean something and can only be renamed).
+const FOLDER_PENCIL = "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-fg active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:w-9";
+function FolderMenu({ folder, first, last, count }: { folder: FolderRow; first: boolean; last: boolean; count: number }) {
+  const [pending, start] = useTransition();
+  const run = (fn: () => Promise<{ error?: string }>, close?: () => void) =>
+    start(async () => {
+      const r = await safeAction(fn);
+      if (r.error) toast(r.error, true);
+      else close?.();
+    });
+  const kept = KEPT_FOLDERS.includes(folder.key);
+  return (
+    <Popover
+      align="right"
+      hideCaret
+      width={260}
+      triggerClassName={FOLDER_PENCIL}
+      trigger={
+        <>
+          <Icon name="pencil" className="h-3.5 w-3.5" />
+          <span className="sr-only">Edit folder {folder.label}</span>
+        </>
+      }
+    >
+      {(close) => (
+        <div className="space-y-2 p-1">
+          <form
+            className="flex gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = String(new FormData(e.currentTarget).get("name") ?? "");
+              if (name.trim() !== folder.label) run(() => renameRobotFolder(folder.key, name), close);
+              else close();
+            }}
+          >
+            <input name="name" defaultValue={folder.label} maxLength={FOLDER_NAME_MAX} required aria-label="Folder name" className="input h-9 min-w-0 flex-1" autoFocus />
+            <button className="btn btn-primary h-9 px-3 text-xs active:scale-[0.98]" disabled={pending}>
+              Save
+            </button>
+          </form>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button type="button" className="btn h-9 justify-center text-xs active:scale-[0.98]" disabled={first || pending} onClick={() => run(() => moveRobotFolder(folder.key, -1))}>
+              Move up
+            </button>
+            <button type="button" className="btn h-9 justify-center text-xs active:scale-[0.98]" disabled={last || pending} onClick={() => run(() => moveRobotFolder(folder.key, 1))}>
+              Move down
+            </button>
+          </div>
+          {kept ? (
+            <p className="px-1 text-xs text-subtle">{folder.key === "old" ? "Robots here are left out of pickers and background work" : "Practice robots go here"}, so this folder stays. You can rename it.</p>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-danger h-9 w-full justify-center text-xs active:scale-[0.98]"
+              disabled={pending}
+              onClick={async () => {
+                if (await askConfirm({ title: `Delete the folder "${folder.label}"?`, body: count ? `Its ${count === 1 ? "robot goes" : `${count} robots go`} back to the top of the panel.` : undefined, confirm: "Delete", danger: true }))
+                  run(() => deleteRobotFolder(folder.key), close);
+              }}
+            >
+              Delete folder
+            </button>
+          )}
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+function NewFolder() {
+  const [pending, start] = useTransition();
+  return (
+    <Popover
+      hideCaret
+      width={260}
+      triggerClassName="press flex min-h-9 w-full items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-muted hover:text-fg active:scale-[0.98]"
+      trigger={<>+ New folder</>}
+    >
+      {(close) => (
+        <form
+          className="flex gap-1.5 p-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const name = String(new FormData(e.currentTarget).get("name") ?? "");
+            start(async () => {
+              const r = await safeAction(() => addRobotFolder(name));
+              if (r.error) toast(r.error, true);
+              else close();
+            });
+          }}
+        >
+          <input name="name" maxLength={FOLDER_NAME_MAX} required placeholder="Folder name" aria-label="Folder name" className="input h-9 min-w-0 flex-1" autoFocus />
+          <button className="btn btn-primary h-9 px-3 text-xs active:scale-[0.98]" disabled={pending}>
+            Add
+          </button>
+        </form>
+      )}
+    </Popover>
   );
 }
 
@@ -123,6 +250,7 @@ function RobotCard({
   overview,
   isAdmin,
   samePage,
+  folders,
   onSelect,
 }: {
   robot: ShellRobot;
@@ -130,6 +258,7 @@ function RobotCard({
   overview: boolean;
   isAdmin: boolean;
   samePage: string | null;
+  folders: FolderRow[];
   onSelect: () => void;
 }) {
   return (
@@ -160,7 +289,7 @@ function RobotCard({
       </FastLink>
       <EditOnly>
         <span className="absolute top-1.5 right-1.5">
-          <RobotSettings robot={robot} isAdmin={isAdmin} small />
+          <RobotSettings robot={robot} folders={folders} isAdmin={isAdmin} small />
         </span>
       </EditOnly>
     </div>

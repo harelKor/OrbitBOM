@@ -16,6 +16,7 @@ import { MaterialColorsProvider } from "./MaterialColors";
 import { ModeProvider, ReadOnlyNote } from "./ModeContext";
 import type { Mode } from "./mode";
 import { RobotSwitcher } from "./RobotSwitcher";
+import type { FolderRow } from "@/config/robotFolders";
 import { SidePanelsContext } from "./SidePanels";
 import { AppFullscreen } from "./AppFullscreen";
 import { Shortcuts } from "./Shortcuts";
@@ -63,6 +64,7 @@ function scrollsSideways(target: EventTarget | null, dx: number) {
 }
 export function Shell({
   robots,
+  folders,
   lastRobotId,
   categories,
   mode,
@@ -73,6 +75,7 @@ export function Shell({
   children,
 }: {
   robots: ShellRobot[];
+  folders: FolderRow[];
   lastRobotId: string | null;
   categories: ShellCategory[];
   mode: Mode;
@@ -306,7 +309,7 @@ export function Shell({
                   } transition-transform duration-150`}
                 >
                   <div className="h-full" style={{ zoom: "var(--robots-zoom, 1)" }}>
-                    <RobotSwitcher robots={robots} lastRobotId={lastRobotId} isAdmin={member.isAdmin} />
+                    <RobotSwitcher robots={robots} folders={folders} lastRobotId={lastRobotId} isAdmin={member.isAdmin} />
                   </div>
                   <RobotsResizer root={root} side={robotsCol} onDone={saveSide} />
                 </aside>

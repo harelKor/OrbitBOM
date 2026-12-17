@@ -31,7 +31,8 @@ export type Watched =
   | "material_colors"
   | "system_versions"
   | "lends"
-  | "lend_items";
+  | "lend_items"
+  | "robot_folders";
 
 // null when the counters can't be read (the migration hasn't run yet): every read goes to the
 // database as before.

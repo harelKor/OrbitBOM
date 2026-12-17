@@ -6,7 +6,7 @@ import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
 import { areaQueue, fabStage, machinesOf } from "@/lib/fab";
 import { statusBreakdown } from "@/lib/stats";
-import { isRobotFolder, type RobotFolder } from "@/config/robotFolders";
+import type { FolderRow, RobotFolder } from "@/config/robotFolders";
 import { isRobotKind, robotPhaseOf, type RobotKind, type RobotPhase } from "@/config/robotKinds";
 import { listSystemSync, type SystemSync } from "@/lib/versions/sync";
 import { countInventoryReviews } from "@/lib/review/inventory";
@@ -54,6 +54,14 @@ export type ShellRobot = {
   print: { total: number; byPrinter: Record<string, number> };
   review: number; // parts waiting in To Review
 };
+
+// The Robots panel's folders in their order (Harel, 2026-12-17).
+export const listRobotFolders = perRender(async (): Promise<FolderRow[]> =>
+  cachedQuery(
+    db.select({ key: schema.robotFolders.key, label: schema.robotFolders.label }).from(schema.robotFolders).orderBy(asc(schema.robotFolders.position), asc(schema.robotFolders.createdAt)),
+    ["robot_folders"],
+  ),
+);
 
 // The right sidebar: every robot with its systems, completion and a picture. A system's
 // picture is its stored thumbnail or, until one exists, one of its part thumbnails, so this
@@ -164,7 +172,7 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
         year: r.year,
         code: r.code,
         mainAssemblyUrl: r.mainAssemblyUrl,
-        folder: isRobotFolder(r.folder) ? r.folder : null,
+        folder: r.folder,
         kind: isRobotKind(r.kind) ? r.kind : "robot_a",
         phase: robotPhaseOf(r.phase),
         percent: statusBreakdown(rows).percent,

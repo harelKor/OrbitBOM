@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
-import { isRobotFolder, type RobotFolder } from "@/config/robotFolders";
+import type { RobotFolder } from "@/config/robotFolders";
 import { isProject, isRobotKind, isRobotPhase, type RobotKind, type RobotPhase } from "@/config/robotKinds";
 import { becomeProject, ensureProjectSystem, syncProjectSystem } from "@/lib/projects";
 import { checkCapability, requireCapability } from "@/lib/mode";
@@ -124,7 +124,7 @@ export async function setRobotPhase(robotId: string, phase: RobotPhase): Promise
 // "Old" robots are left out of pickers and background jobs (Harel, 2026-11-24).
 export async function setRobotFolder(robotId: string, folder: RobotFolder | null) {
   await requireCapability("manage");
-  if (folder !== null && !isRobotFolder(folder)) return;
+  if (folder !== null && !(await db.select({ key: schema.robotFolders.key }).from(schema.robotFolders).where(eq(schema.robotFolders.key, folder))).length) return;
   await db.update(schema.robots).set({ folder }).where(eq(schema.robots.id, robotId));
   revalidatePath("/", "layout");
 }

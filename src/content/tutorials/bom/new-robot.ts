@@ -78,7 +78,7 @@ Press **Save** after changing a field.`,
   ],
   tips: [
     "Deleting a robot or a system isn't forever: it stays in **Settings → Recently deleted** for 30 days, and an admin can bring it back from there.",
-    "Old seasons' robots can go into a folder with **Move to folder** so the Robots panel stays short. Each browser remembers which folders are open.",
+    "Old seasons' robots can go into a folder with **Move to folder** so the Robots panel stays short. Each browser remembers which folders are open. In Edit mode, **+ New folder** at the bottom of the panel adds one, and the pencil on a folder renames, moves or deletes it (Old and Practice can only be renamed).",
   ],
   troubleshoot: [
     {

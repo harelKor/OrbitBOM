@@ -97,6 +97,15 @@ const basepartColumns = () => ({
   basepartModelRef: jsonb("basepart_model_ref").$type<{ wvm: "v" | "m"; wvmid: string }>(),
 });
 
+// The Robots panel's folders (Harel, 2026-12-17); `robots.folder` holds a key. "old" and
+// "practice" keep a meaning (config/robotFolders.ts) and can't be deleted.
+export const robotFolders = pgTable("robot_folders", {
+  key: text("key").primaryKey(),
+  label: text("label").notNull(),
+  position: integer("position").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const robots = pgTable("robots", {
   id: id(),
   name: text("name").notNull(),
@@ -108,7 +117,8 @@ export const robots = pgTable("robots", {
   thumbnailPath: text("thumbnail_path"),
   // No longer read (Harel, 2026-11-24): replaced by `folder` = "old"; dropped in a later push.
   archived: boolean("archived").notNull().default(false),
-  // The Robots panel's folder: "rebuilt" | "practice" | "old" (config/robotFolders.ts); null = none.
+  // The Robots panel's folder: a `robot_folders` key ("old" and "practice" mean something,
+  // config/robotFolders.ts); null = none.
   folder: text("folder"),
   // What it is (config/robotKinds.ts, Harel 2026-12-13): Robot A (the competition robot: spares),
   // Robot B, Project (one hidden system: its parts sit straight in it) or Practice.

@@ -4,7 +4,7 @@ import { useActionState, useTransition } from "react";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Popover } from "@/components/bom/Popover";
 import { Icon } from "@/components/ui/Icon";
-import { ROBOT_FOLDERS, type RobotFolder } from "@/config/robotFolders";
+import type { FolderRow, RobotFolder } from "@/config/robotFolders";
 import { ROBOT_KINDS, ROBOT_PHASES, isProject, type RobotKind, type RobotPhase } from "@/config/robotKinds";
 import { toast } from "@/components/ui/Toaster";
 import { deleteRobot, setRobotFolder, setRobotKind, setRobotPhase, updateRobot, type FormState } from "../actions";
@@ -17,10 +17,12 @@ export const GEAR_SMALL = "flex h-6 w-6 items-center justify-center rounded-md b
 // source when no system is linked; a project's parts come from it), phase, kind, folder and delete.
 export function RobotSettings({
   robot,
+  folders,
   isAdmin,
   small = false,
 }: {
   robot: { id: string; name: string; year: number; code: string | null; mainAssemblyUrl: string | null; folder: RobotFolder | null; kind: RobotKind; phase: RobotPhase };
+  folders: FolderRow[];
   isAdmin: boolean;
   small?: boolean;
 }) {
@@ -72,9 +74,9 @@ export function RobotSettings({
           <div>
             <div className="label">Move to folder</div>
             <div className="grid grid-cols-2 gap-1">
-              {[...ROBOT_FOLDERS, { key: null, label: "No folder" }].map((f) => (
+              {[...folders, { key: null, label: "No folder" }].map((f) => (
                 <form key={f.key ?? "none"} action={setRobotFolder.bind(null, robot.id, f.key)}>
-                  <button className="btn h-9 w-full justify-center text-xs" disabled={robot.folder === f.key} aria-pressed={robot.folder === f.key}>
+                  <button className="btn h-9 w-full justify-center truncate text-xs" disabled={robot.folder === f.key} aria-pressed={robot.folder === f.key}>
                     {f.label}
                   </button>
                 </form>

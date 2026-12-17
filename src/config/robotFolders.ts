@@ -1,11 +1,12 @@
-// The Robots panel's folders (Harel, 2026-11-24). A robot in none sits at the top. "Old" robots
-// are left out of every picker and background job, as archived robots used to be.
-export const ROBOT_FOLDERS = [
-  { key: "rebuilt", label: "ReBuilt" },
-  { key: "practice", label: "Practice" },
-  { key: "old", label: "Old" },
-] as const;
+// The Robots panel's folders (Harel, 2026-11-24), edited in the panel in Edit mode since
+// 2026-12-17 (`robot_folders`: add, rename, reorder, delete). A robot in none sits at the top.
+// Two keep a meaning and can be renamed but not deleted: "old" robots are left out of every picker
+// and background job (as archived robots used to be), and Practice robots go into "practice".
+export const OLD_FOLDER = "old";
+export const PRACTICE_FOLDER = "practice";
+export const KEPT_FOLDERS: readonly string[] = [OLD_FOLDER, PRACTICE_FOLDER];
 
-export type RobotFolder = (typeof ROBOT_FOLDERS)[number]["key"];
+export type RobotFolder = string;
+export type FolderRow = { key: string; label: string };
 
-export const isRobotFolder = (v: unknown): v is RobotFolder => ROBOT_FOLDERS.some((f) => f.key === v);
+export const FOLDER_NAME_MAX = 40;
