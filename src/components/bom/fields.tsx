@@ -273,7 +273,7 @@ export function QuantityField({ part, save }: Props) {
 // Each team sees only its own statuses (pickableStatuses in mode.ts); the CAD Team's Reproduction
 // and Secondary Production first ask why, and that reason joins the part's note. The CAD Team can
 // also release a part here, through the Release bar's checklist (Harel, 2026-11-04).
-export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" | "md" }) {
+export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" | "md" | "lg" }) {
   const locked = !useCan("work");
   const { mode } = useMode();
   const [asking, setAsking] = useState<string | null>(null);

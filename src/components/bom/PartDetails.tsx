@@ -46,8 +46,8 @@ import { safeAction } from "@/lib/safeAction";
 type Stage = StageView | "thumb";
 
 // Everything about one part in a roomy window, opened by a click anywhere on its card. On the
-// left the live 3D part (Locate in robot and the 2D thumbnail on it) and the notes right under it;
-// on the right its properties, its inventory link and, under the inventory search, the drawing. Its
+// left the live 3D part (Locate in robot and the 2D thumbnail on it); on the right its properties,
+// its inventory link and the notes under it. Its
 // fields edit by the member's mode (fields.tsx): any team sets status, material and machines, the
 // CAD Team makes drawings, and Edit mode does the rest (name, type, deleting a manual part).
 
@@ -248,8 +248,6 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
               </div>
             </div>
 
-            <NotesBox part={part} save={save} />
-
             {edit && part.isManual && (
               <div className="flex">
                 <button
@@ -291,9 +289,10 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
                   )}
                 </span>
               </Row>
-              <Row label="Status" was={was("status")}>
+              {/* A little bigger than the other lines: it's what people look for (Harel, 2026-12-17). */}
+              <Row label="Status" was={was("status")} strong>
                 <span className="flex flex-wrap items-center gap-1.5">
-                  <StatusField part={part} save={save} />
+                  <StatusField part={part} save={save} size="lg" />
                   <AssemblyInline part={part} save={save} />
                 </span>
               </Row>
@@ -307,6 +306,8 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
               </Row>
             </dl>
             <InventoryLink part={part} save={save} diff={suggest.inventory} />
+            {/* On the right under Inventory (Harel, 2026-12-17). */}
+            <NotesBox part={part} save={save} />
             {suggest.actions}
           </div>
         </div>
@@ -474,10 +475,10 @@ function MoreMenu({ children, label }: { children: React.ReactNode; label?: Reac
 
 // One property. `was` is its value before a suggestion waiting in To Review changed it: the row
 // then shows the old value struck through, an arrow, and the new value glowing.
-function Row({ label, was, note, children }: { label: string; was?: string; note?: string | null; children: React.ReactNode }) {
+function Row({ label, was, note, strong, children }: { label: string; was?: string; note?: string | null; strong?: boolean; children: React.ReactNode }) {
   return (
     <>
-      <dt className="shrink-0 text-xs text-muted sm:w-28 sm:text-sm">{label}</dt>
+      <dt className={`shrink-0 sm:w-28 ${strong ? "text-sm font-semibold text-fg sm:text-base" : "text-xs text-muted sm:text-sm"}`}>{label}</dt>
       <dd className="min-w-0 py-0 text-sm font-medium break-words text-fg sm:py-0.5 sm:text-base">
         {note && <span className="mb-0.5 block text-xs font-medium text-amber-600 dark:text-amber-400">{note}</span>}
         {was === undefined ? (
