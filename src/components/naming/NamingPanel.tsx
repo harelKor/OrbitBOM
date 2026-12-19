@@ -252,22 +252,32 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     const x0 = e.clientX;
     const y0 = e.clientY;
     const touch = e.pointerType === "touch";
+    // What moves with the pointer: the card, or the whole section (its head's block).
+    const source = what.kind === "part" ? e.currentTarget : e.currentTarget.parentElement;
     moved.current = false;
     let started = false;
+    let px = x0;
+    let py = y0;
+    let ghost: Ghost | null = null;
     const begin = () => {
       started = true;
       moved.current = true;
+      if (source instanceof HTMLElement) ghost = liftGhost(source, x0, y0);
+      ghost?.move(px, py);
       dragRef.current = { what, to: null };
       setDrag(dragRef.current);
       if (touch) navigator.vibrate?.(15);
     };
     const hold = touch ? window.setTimeout(begin, HOLD_MS) : 0;
     const move = (ev: PointerEvent) => {
+      px = ev.clientX;
+      py = ev.clientY;
       if (!started) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < MOVE_PX) return;
         if (touch) return end(); // moved before the hold: it's a scroll
         begin();
       }
+      ghost?.move(px, py);
       const list = listRef.current;
       if (list) {
         const r = list.getBoundingClientRect();
@@ -282,6 +292,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
+      ghost?.remove();
       const d = dragRef.current;
       dragRef.current = null;
       setDrag(null);
@@ -616,4 +627,45 @@ function NumberInput({ n, onChange, title, className }: { n: number; onChange: (
       className={className}
     />
   );
+}
+
+// The copy of a card or a section that follows the pointer while it's dragged, held at the spot it
+// was grabbed by, like dragging anywhere else (Harel, 2026-12-19). The original stays in place,
+// faded, and the accent line shows where it lands.
+type Ghost = { move: (x: number, y: number) => void; remove: () => void };
+function liftGhost(source: HTMLElement, grabX: number, grabY: number): Ghost {
+  const r = source.getBoundingClientRect();
+  const dx = grabX - r.left;
+  const dy = grabY - r.top;
+  const copy = source.cloneNode(true) as HTMLElement;
+  // Not a drop target itself (elementFromPoint looks through it) and never a box-select start.
+  for (const el of [copy, ...copy.querySelectorAll<HTMLElement>("[data-name-card],[data-name-section],[data-name-group],[data-name-sub],[data-name-loose]")]) {
+    for (const a of ["data-name-card", "data-name-section", "data-name-group", "data-name-sub", "data-name-loose"]) el.removeAttribute(a);
+  }
+  Object.assign(copy.style, {
+    position: "fixed",
+    left: "0",
+    top: "0",
+    width: `${r.width}px`,
+    maxHeight: "14rem",
+    overflow: "hidden",
+    margin: "0",
+    zIndex: "60",
+    pointerEvents: "none",
+    opacity: "0.92",
+    boxShadow: "0 12px 28px rgb(0 0 0 / 0.45)",
+    borderRadius: "0.375rem",
+    background: "var(--color-surface)",
+    cursor: "grabbing",
+    willChange: "transform",
+  });
+  copy.setAttribute("aria-hidden", "true");
+  // Inside the panel, so its colours and fonts are the panel's.
+  (source.closest("aside") ?? document.body).appendChild(copy);
+  return {
+    move: (x, y) => {
+      copy.style.transform = `translate(${x - dx}px, ${y - dy}px) rotate(1.5deg)`;
+    },
+    remove: () => copy.remove(),
+  };
 }
