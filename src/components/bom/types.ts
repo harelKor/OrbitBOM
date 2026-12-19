@@ -54,6 +54,7 @@ export type CardPart = PartRow & {
   review?: boolean; // a suggestion (Suggest, auto-link, a member's Claude) waits in To Review
   rounded?: boolean; // that suggestion rounded the material to the nearest stock item (≈)
   fabLock?: FabLock | null; // the state it was released to fab at (plan/fab-version-lock.md)
+  versionLabel?: string | null; // the BOM version the part is at ("V70"), on the window's Last edited line
   // Set on To Fab only: the card shows the locked state, downloads it, and tags a newer BOM change.
   fabView?: { changed: boolean };
   typeWarning?: string | null; // a COTS-typed part that is really made (lib/parts/dataChecks.ts)
