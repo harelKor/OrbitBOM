@@ -192,15 +192,18 @@ export function BomView({
   // Every filter but the group cards; the cards are drawn from these parts, so a card counts
   // what the Type, process and status filters leave and an empty one hides. On a system page the
   // parts whose suggestion waits for review come first, each with its ✓ / ✕ (CardSuggest), instead
-  // of a To review filter (Harel, 2026-12-17).
+  // of a To review filter (Harel, 2026-12-17). The order is the one the page opened with: a part
+  // approved or rejected stays where it is on screen until the page is left and opened again
+  // (Harel, 2026-12-19).
+  const [reviewFirst] = useState(() => new Set(optimistic.filter((p) => p.review).map((p) => p.id)));
   const filtered = useMemo(() => {
     const list = optimistic.filter((p) => {
       if (!matchesType(p, type)) return false;
       if (status && computeStatus(p) !== status) return false;
       return matchesTopBar(p, filters) && matchesPills(p, filters);
     });
-    return mergeSystemId && list.some((p) => p.review) ? [...list.filter((p) => p.review), ...list.filter((p) => !p.review)] : list;
-  }, [optimistic, filters, type, status, mergeSystemId]);
+    return mergeSystemId && list.some((p) => reviewFirst.has(p.id)) ? [...list.filter((p) => reviewFirst.has(p.id)), ...list.filter((p) => !reviewFirst.has(p.id))] : list;
+  }, [optimistic, filters, type, status, mergeSystemId, reviewFirst]);
   // The group cards are a system page's (mergeSystemId), grouped by the parts' inventory items.
   const materials = useMaterials();
   const groups = useMemo(() => {
