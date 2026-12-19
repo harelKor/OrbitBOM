@@ -2,7 +2,7 @@
 // confirm pop up with an accurate API calls cost"): what Update BOM / Update CAD / Update Basepart
 // will spend, worked out from what's stored, with no Onshape call. The one thing only Onshape knows
 // is which Part Studios changed since the last check, so it's a range: everything that's always
-// read, then a step per changed Part Studio up to all of them. "See exact count" asks Onshape
+// read, then a step per changed Part Studio up to all of them. "Exact count" asks Onshape
 // (updateCost.ts). Pure, so it's tested without a database. Counts follow detect.ts and cad.ts;
 // each flow logs its real count (`onshape calls flow=check-…`): adjust here against that.
 
@@ -16,7 +16,7 @@ export type UpdateCost = CostRange & {
   changed?: number;
   nothing?: boolean;
   spent?: number; // the calls the exact count itself used
-  // Free estimate only: what "See exact count" will spend.
+  // Free estimate only: what "Exact count" will spend.
   exactCost?: CostRange;
   left: { team: number; member: number }; // calls left today (Update may use the day's reserve)
 };

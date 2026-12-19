@@ -1,6 +1,6 @@
 import "server-only";
 
-// What the update popup's "See exact count" read from Onshape (update cost, Harel 2026-12-19), kept
+// What the update popup's "Exact count" read from Onshape (update cost, Harel 2026-12-19), kept
 // in this server's memory for a few minutes so the update it leads to doesn't ask Onshape again.
 // Only answers about a fixed state go here (a BOM at one microversion or version, a plan read at
 // one microversion), so a kept answer is never out of date; the update still reads the document's
