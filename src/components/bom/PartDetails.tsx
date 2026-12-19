@@ -795,20 +795,6 @@ function InventoryLink({ part, save, diff }: { part: CardPart; save: SaveFn; dif
   );
 }
 
-const FIELD_NAMES: Record<string, string> = {
-  classification: "type",
-  material: "material",
-  inventoryItemId: "inventory link",
-  preProcess: "pre-process",
-  process1: "machine 1",
-  process2: "machine 2",
-  addedProcesses: "processes after 1",
-  displayName: "name",
-  cotsLinks: "product links",
-  unitPrice: "price",
-  cotsCategory: "COTS category",
-};
-
 type InventoryDiff = { was: string; pending: string | null } | null;
 
 // A field's value as the "before" of a suggestion: machine names, COTS / In-House, item names.
@@ -826,7 +812,7 @@ function formatOld(field: string, value: unknown, itemNames: Record<string, stri
 // Suggest runs the site's setup rules and auto-link on this one part. Whatever waits in To Review
 // for it (from Suggest, Suggest setup, auto-link or a member's Claude) shows on the rows it changed
 // as "old → new", with big Approve (keep it) and Reject (put the old values back) at the bottom
-// right of the window. Suggest sits in the title bar; who suggested it shows over the properties.
+// right of the window. Suggest sits in the title bar.
 function useSuggest(part: CardPart, enabled: boolean): {
   suggestButton: React.ReactNode;
   message: React.ReactNode;
@@ -862,8 +848,6 @@ function useSuggest(part: CardPart, enabled: boolean): {
     setTick((t) => t + 1);
   };
   const waiting = !!state && (state.fields.length > 0 || !!state.pendingItem);
-  const what = state ? [...state.fields.map((f) => FIELD_NAMES[f] ?? f), ...(state.pendingItem ? [`link to "${state.pendingItem}"`] : [])] : [];
-  const by = state?.source === "ai" ? (state.aiName ?? "Claude") : "Suggest";
 
   const was: Record<string, string> = {};
   let inventory: InventoryDiff = null;
@@ -904,12 +888,9 @@ function useSuggest(part: CardPart, enabled: boolean): {
       </button>
     </div>
   ) : null;
-  const message = waiting ? (
-    <p className="border-l-2 border-sky-400/60 pl-2.5 text-sm leading-snug text-muted">
-      <span className="font-semibold text-fg">{by}</span> suggested {what.join(", ")}
-      {state?.reason && <span className="block text-subtle">{state.reason}</span>}
-    </p>
-  ) : note ? (
+  // No "Suggest suggested …" box over the properties while it waits: the changed rows already show
+  // old → new (Harel, 2026-12-19). Only Suggest's own answer when it changed nothing.
+  const message = !waiting && note ? (
     <p className="text-sm text-muted">{note}</p>
   ) : null;
   // Suggest's "Rounded to nearest: 40 mm tube (part is 41.59 mm)" (rules.ts), shown in amber above
