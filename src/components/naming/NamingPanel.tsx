@@ -10,31 +10,40 @@ import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { usePhone } from "@/components/ui/usePhone";
-import { draftFromCodes, formatCode, guessSystemNumber, letterFor, MAX_GROUPS, placeDraft, sectionNames, yearCode, type NamingDraft } from "@/lib/naming/code";
-import { addGroup, addSub, allIds, insertParts, keepKnown, LOOSE, partsOf, removeParts, removeSection, renameSection, togglePart, type SectionKey } from "@/lib/naming/draft";
+import { draftFromCodes, formatCode, guessSystemNumber, letterFor, MAX_GROUPS, parseCode, placeDraft, systemDigit, textOf, withText, yearCode, type NamingDraft } from "@/lib/naming/code";
+import { addGroup, addSub, allIds, insertParts, keepKnown, LOOSE, moveGroup, moveSub, partsOf, removeParts, removeSection, togglePart, type SectionKey } from "@/lib/naming/draft";
 import { suggestDraft } from "@/lib/naming/suggest";
 import { safeAction } from "@/lib/safeAction";
 import { isDone } from "@/lib/status";
 import { RenameInOnshape } from "./RenameInOnshape";
+import { announceRenames } from "./RenameWindow";
 
 // The Naming panel (plan/part-naming.md, Harel 2026-12-19): a system's parts numbered
 // 1690-<yy>-<system><group><sub>-<nn><letter>, on the right like an Onshape feature dialog (a
 // bottom sheet on a phone). While it's open a tap on a card, a row or a part in the 3D view adds
-// the part to the open section (or takes it out); ⠿ drags it. ✓ sets the names in OrbitParts only;
-// Rename in Onshape then lights up and waits to be pressed.
+// the part to the open section (or takes it out). Parts are small cards with their pictures, dragged
+// by any part of the card; groups and sub-groups drag by their heads, which renumbers them. ✓ sets
+// the names in OrbitParts; a window then offers to rename them in Onshape.
 
-export type NamingSetup = { systemId: string; year: number; number: number | null };
+export type NamingSetup = { systemId: string; year: number; systemName: string };
 
 const storeKey = (systemId: string) => `orbit-naming:${systemId}`;
+type Kept = { draft: NamingDraft; letters?: Record<string, string>; nums?: Record<string, number>; texts?: Record<string, string> };
+
+// The name a part had before it got a code: the words beside its code, from Onshape's name first.
+const originalName = (p: CardPart) => textOf(p.onshapeName) || textOf(p.displayName) || null;
 
 // The panel's state, kept in BomView so the page's taps reach it.
 export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined, open: boolean) {
   const known = useMemo(() => new Set(parts.map((p) => p.id)), [parts]);
-  const guess = useMemo(() => setup?.number ?? guessSystemNumber(parts.map(partTitle)) ?? 1, [setup?.number, parts]);
-  const [number, setNumber] = useState(guess);
+  // The system's digit is its name's (systems are named "300", "200"…, Harel 2026-12-19); a system
+  // named otherwise falls back on the codes its parts already have.
+  const number = useMemo(() => (setup ? (systemDigit(setup.systemName) ?? guessSystemNumber(parts.map(partTitle))) : null), [setup, parts]);
   const [draft, setDraft] = useState<NamingDraft>({ loose: [], groups: [] });
   const [active, setActive] = useState<SectionKey>(LOOSE);
   const [letters, setLetters] = useState<Record<string, string>>({});
+  const [nums, setNums] = useState<Record<string, number>>({});
+  const [texts, setTexts] = useState<Record<string, string>>({});
   const loaded = useRef(false);
   // Opening: what this browser kept, else the codes the parts already have.
   useEffect(() => {
@@ -44,24 +53,38 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
     }
     if (loaded.current) return;
     loaded.current = true;
-    let kept: { draft: NamingDraft; number: number; letters: Record<string, string> } | null = null;
+    let kept: Kept | null = null;
     try {
       kept = JSON.parse(localStorage.getItem(storeKey(setup.systemId)) ?? "null");
     } catch {}
     if (kept?.draft) {
       setDraft(keepKnown(kept.draft, known));
-      setNumber(kept.number || guess);
       setLetters(kept.letters ?? {});
+      setNums(kept.nums ?? {});
+      setTexts(kept.texts ?? {});
     } else {
-      setDraft(draftFromCodes(parts.map((p) => ({ id: p.id, name: partTitle(p) })), guess));
-      setNumber(guess);
+      const named = parts.map((p) => ({ id: p.id, name: partTitle(p) }));
+      const next = number ? draftFromCodes(named, number) : { loose: [], groups: [] };
+      // Numbers that don't follow on from their place, and words beside the codes, stay as they are.
+      const byId = new Map(named.map((p) => [p.id, p.name]));
+      const n: Record<string, number> = {};
+      const t: Record<string, string> = {};
+      for (const p of placeDraft(next)) {
+        const name = byId.get(p.partId);
+        const c = parseCode(name);
+        if (c && c.n !== p.n) n[p.partId] = c.n;
+        if (textOf(name)) t[p.partId] = textOf(name);
+      }
+      setDraft(next);
       setLetters({});
+      setNums(n);
+      setTexts(t);
     }
     setActive(LOOSE);
-  }, [open, setup, known, parts, guess]);
+  }, [open, setup, known, parts, number]);
   useEffect(() => {
-    if (open && setup && loaded.current) localStorage.setItem(storeKey(setup.systemId), JSON.stringify({ draft, number, letters }));
-  }, [open, setup, draft, number, letters]);
+    if (open && setup && loaded.current) localStorage.setItem(storeKey(setup.systemId), JSON.stringify({ draft, letters, nums, texts } satisfies Kept));
+  }, [open, setup, draft, letters, nums, texts]);
   const ids = useMemo(() => allIds(draft), [draft]);
   return {
     draft,
@@ -69,9 +92,12 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
     active,
     setActive,
     number,
-    setNumber,
     letters,
     setLetters,
+    nums,
+    setNums,
+    texts,
+    setTexts,
     ids,
     pick: (id: string) => setDraft((d) => togglePart(d, active, id)),
     add: (list: string[]) => setDraft((d) => insertParts(d, active, list.filter((id) => !allIds(d).includes(id)))),
@@ -81,41 +107,61 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
 }
 export type NamingState = ReturnType<typeof useNamingDraft>;
 
-type Drag = { id: string; to: { key: SectionKey; index: number } | null };
+// What's being dragged and where it would land.
+type Dragged = { kind: "part"; id: string } | { kind: "group"; id: string } | { kind: "sub"; id: string };
+type Target = { key: SectionKey; index: number } | { group: number } | { groupId: string; index: number };
+type Drag = { what: Dragged; to: Target | null };
+
+const without = <T,>(all: Record<string, T>, id: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([k]) => k !== id));
+
+const HOLD_MS = 300; // a finger holds a card this long to pick it up; a quick swipe scrolls
+const MOVE_PX = 6; // a mouse moves this far before a press becomes a drag
 
 export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[]; setup: NamingSetup; state: NamingState; onClose: () => void }) {
   const router = useRouter();
   const phone = usePhone();
-  const { draft, setDraft, active, setActive, number, setNumber, letters, setLetters } = state;
+  const { draft, setDraft, active, setActive, number, letters, setLetters, nums, setNums, texts, setTexts } = state;
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   const yy = yearCode(setup.year);
+  const sys = number ?? "?";
   const [busy, setBusy] = useState<"apply" | "suggest" | null>(null);
   const [suggestNote, setSuggestNote] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const moved = useRef(false); // the press became a drag: its click doesn't pick a section
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Each part's new code, as placed now.
-  const placed = useMemo(() => placeDraft(draft), [draft]);
+  // Each part's new name, as placed now.
+  const placed = useMemo(() => placeDraft(draft, nums), [draft, nums]);
   const codeOf = useMemo(() => {
-    const m = new Map<string, { code: string; short: string; letter: string }>();
+    const m = new Map<string, { name: string; section: string; n: number; typed: boolean; letter: string; clash: boolean }>();
+    const seen = new Map<string, number>();
+    for (const p of placed) seen.set(`${p.group}${p.sub}-${p.n}`, (seen.get(`${p.group}${p.sub}-${p.n}`) ?? 0) + 1);
     for (const p of placed) {
-      const at = { year: yy, system: number, group: p.group, sub: p.sub, n: p.n };
+      const at = { year: yy, system: number ?? 0, group: p.group, sub: p.sub, n: p.n };
       const letter = letters[p.partId] || letterFor(partTitle(byId.get(p.partId) ?? { displayName: null, onshapeName: null }), { team: "1690", ...at });
-      m.set(p.partId, { code: formatCode({ ...at, letter }), short: `${number}${p.group}${p.sub}-${String(p.n).padStart(2, "0")}`, letter });
+      m.set(p.partId, {
+        name: withText(formatCode({ ...at, letter }), texts[p.partId]),
+        section: `${sys}${p.group}${p.sub}`,
+        n: p.n,
+        typed: p.typed,
+        letter,
+        clash: seen.get(`${p.group}${p.sub}-${p.n}`)! > 1,
+      });
     }
     return m;
-  }, [placed, letters, byId, yy, number]);
+  }, [placed, letters, texts, byId, yy, number, sys]);
   const changes = placed.filter((p) => {
     const part = byId.get(p.partId);
-    return part && partTitle(part) !== codeOf.get(p.partId)!.code;
+    return part && partTitle(part) !== codeOf.get(p.partId)!.name;
   });
+  const clashes = placed.filter((p) => codeOf.get(p.partId)!.clash).length;
   const waiting = parts.filter((p) => state.ids.includes(p.id));
 
   const apply = async () => {
-    if (!changes.length) {
-      toast("Nothing to rename: every part already has its code.");
-      return;
-    }
+    if (!number) return toast(`Name the system by its number (300, 200…) to number its parts: "${setup.systemName}" has none.`, true);
+    if (clashes) return toast("Two parts share a number: change one.", true);
+    if (!changes.length) return toast("Nothing to rename: every part already has this name.");
     // Drawings are matched to Onshape drawing tabs by code (drawing/drawingMatch.ts).
     const made = changes.map((p) => byId.get(p.partId)!).filter((p) => p.hasDrawing || p.fabFinishedAt || isDone(p) || p.doneProcess1 > 0);
     if (
@@ -131,30 +177,20 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     )
       return;
     setBusy("apply");
-    const r = await safeAction(() =>
-      applyNaming({
-        systemId: setup.systemId,
-        number,
-        names: changes.map((p) => ({ id: p.partId, name: codeOf.get(p.partId)!.code })),
-        sections: sectionCodes(draft, number),
-      }),
-    );
+    const names = changes.map((p) => ({ id: p.partId, name: codeOf.get(p.partId)!.name }));
+    const r = await safeAction(() => applyNaming({ systemId: setup.systemId, names }));
     setBusy(null);
-    if (r.error) toast(r.error, true);
-    else {
-      toast(r.message ?? "Named.");
-      router.refresh();
-    }
+    if (r.error) return toast(r.error, true);
+    toast(r.message ?? "Named.");
+    announceRenames(names.map((n) => ({ part: byId.get(n.id)!, to: n.name })));
+    router.refresh();
   };
 
   const suggest = async () => {
     if (state.ids.length && !(await askConfirm({ title: "Replace the list with a suggestion?", body: "Suggest sorts the system's made parts into groups from how they sit in the 3D model. What's in the panel now is replaced.", confirm: "Suggest" }))) return;
     // Made parts only; bought ones (COTS) join only when picked by hand (Harel, 2026-12-19).
     const candidates = parts.filter((p) => !p.isManual && !p.spareOf && p.classification !== "cots" && !p.removedFromCadAt);
-    if (!candidates.length) {
-      toast("No made parts to sort.", true);
-      return;
-    }
+    if (!candidates.length) return toast("No made parts to sort.", true);
     setBusy("suggest");
     setSuggestNote("Reading the 3D model…");
     const graph = await new Promise<Parameters<NamingGraphDetail["resolve"]>[0] | undefined>((resolve) => {
@@ -175,127 +211,246 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     // Parts the 3D model doesn't have go at the end, to place by hand.
     setDraft({ ...next, loose: [...next.loose, ...missing.map((p) => p.id)] });
     setLetters({});
+    setNums({});
     setActive(LOOSE);
     toast(`Suggested ${next.groups.length || 1} group${next.groups.length === 1 ? "" : "s"}${missing.length ? `; ${missing.length} part${missing.length === 1 ? "" : "s"} not in the 3D model are at the top` : ""}. Drag to fix.`);
   };
 
-  // Dragging ⠿: the row under the finger says where it lands.
-  const onDragMove = (e: React.PointerEvent) => {
-    if (!drag) return;
-    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-name-row],[data-name-head]");
-    const list = listRef.current;
-    if (list) {
-      const r = list.getBoundingClientRect();
-      if (e.clientY < r.top + 24) list.scrollBy(0, -8);
-      else if (e.clientY > r.bottom - 24) list.scrollBy(0, 8);
+  // Where a drag would land, from what's under the pointer.
+  const targetAt = (what: Dragged, x: number, y: number): Target | null => {
+    const under = document.elementFromPoint(x, y);
+    if (!under || !listRef.current?.contains(under)) return null;
+    if (what.kind === "part") {
+      const card = under.closest<HTMLElement>("[data-name-card]");
+      if (card) {
+        const r = card.getBoundingClientRect();
+        return { key: card.dataset.key!, index: Number(card.dataset.index) + (x > r.left + r.width / 2 ? 1 : 0) };
+      }
+      const section = under.closest<HTMLElement>("[data-name-section]");
+      return section ? { key: section.dataset.key!, index: partsOf(draft, section.dataset.key!).length } : null;
     }
-    if (!el) return;
-    const key = el.dataset.key!;
-    if (el.dataset.nameHead !== undefined) return setDrag({ ...drag, to: { key, index: 0 } });
-    const box = el.getBoundingClientRect();
-    const index = Number(el.dataset.index) + (e.clientY > box.top + box.height / 2 ? 1 : 0);
-    setDrag({ ...drag, to: { key, index } });
-  };
-  const onDragEnd = () => {
-    if (drag?.to) setDraft((d) => insertParts(d, drag.to!.key, [drag.id], drag.to!.index));
-    setDrag(null);
+    if (what.kind === "group") {
+      const g = under.closest<HTMLElement>("[data-name-group]");
+      if (g) {
+        const r = g.getBoundingClientRect();
+        return { group: Number(g.dataset.gi) + (y > r.top + Math.min(r.height / 2, 24) ? 1 : 0) };
+      }
+      return under.closest("[data-name-loose]") ? { group: 0 } : null;
+    }
+    const sub = under.closest<HTMLElement>("[data-name-sub]");
+    if (sub) {
+      const r = sub.getBoundingClientRect();
+      return { groupId: sub.dataset.group!, index: Number(sub.dataset.si) + (y > r.top + Math.min(r.height / 2, 24) ? 1 : 0) };
+    }
+    const g = under.closest<HTMLElement>("[data-name-group]");
+    return g ? { groupId: g.dataset.id!, index: draft.groups.find((x) => x.id === g.dataset.id)?.subs.length ?? 0 } : null;
   };
 
-  const row = (id: string, key: SectionKey, index: number, depth: number) => {
+  // A press on a card or a section head: a mouse drags once it moves, a finger once it holds still.
+  const press = (what: Dragged) => (e: React.PointerEvent) => {
+    if (e.button !== 0 || (e.target as Element).closest("input, button, select, textarea")) return;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const touch = e.pointerType === "touch";
+    moved.current = false;
+    let started = false;
+    const begin = () => {
+      started = true;
+      moved.current = true;
+      dragRef.current = { what, to: null };
+      setDrag(dragRef.current);
+      if (touch) navigator.vibrate?.(15);
+    };
+    const hold = touch ? window.setTimeout(begin, HOLD_MS) : 0;
+    const move = (ev: PointerEvent) => {
+      if (!started) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < MOVE_PX) return;
+        if (touch) return end(); // moved before the hold: it's a scroll
+        begin();
+      }
+      const list = listRef.current;
+      if (list) {
+        const r = list.getBoundingClientRect();
+        if (ev.clientY < r.top + 28) list.scrollBy(0, -10);
+        else if (ev.clientY > r.bottom - 28) list.scrollBy(0, 10);
+      }
+      dragRef.current = { what, to: targetAt(what, ev.clientX, ev.clientY) };
+      setDrag(dragRef.current);
+    };
+    const end = (drop?: boolean) => {
+      window.clearTimeout(hold);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      const d = dragRef.current;
+      dragRef.current = null;
+      setDrag(null);
+      if (!drop || !d?.to) return;
+      const to = d.to;
+      if (d.what.kind === "part" && "key" in to) setDraft((x) => insertParts(x, to.key, [d.what.id], to.index));
+      else if (d.what.kind === "group" && "group" in to) setDraft((x) => moveGroup(x, d.what.id, to.group));
+      else if (d.what.kind === "sub" && "groupId" in to) setDraft((x) => moveSub(x, d.what.id, to.groupId, to.index));
+    };
+    const up = () => end(started);
+    const cancel = () => end(false);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+  };
+  // Once a finger has picked something up, the list mustn't scroll under it. Registered up front
+  // (not passive), so the browser lets it cancel the touch's scrolling.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const stop = (e: TouchEvent) => {
+      if (dragRef.current) e.preventDefault();
+    };
+    list.addEventListener("touchmove", stop, { passive: false });
+    return () => list.removeEventListener("touchmove", stop);
+  }, []);
+
+  const partTo = drag?.what.kind === "part" && drag.to && "key" in drag.to ? drag.to : null;
+  const groupTo = drag?.what.kind === "group" && drag.to && "group" in drag.to ? drag.to.group : null;
+  const subTo = drag?.what.kind === "sub" && drag.to && "groupId" in drag.to ? drag.to : null;
+
+  const card = (id: string, key: SectionKey, index: number, count: number) => {
     const part = byId.get(id);
     if (!part) return null;
     const c = codeOf.get(id)!;
-    const target = drag?.to?.key === key && drag.to.index === index;
-    const after = drag?.to?.key === key && drag.to.index === index + 1 && index === partsOf(draft, key).length - 1;
+    const original = originalName(part);
+    const text = texts[id];
+    const before = partTo?.key === key && partTo.index === index;
+    const after = partTo?.key === key && partTo.index === count && index === count - 1;
+    const field = "h-6 rounded border border-line bg-surface text-center font-mono text-[0.6875rem] font-semibold tabular-nums focus:border-accent focus:outline-none pointer-coarse:h-7";
     return (
       <div
         key={id}
-        data-name-row=""
+        data-name-card=""
         data-key={key}
         data-index={index}
-        className={`group flex h-9 items-center gap-1.5 border-t-2 pr-1 text-sm ${target ? "border-accent" : "border-transparent"} ${after ? "border-b-2 border-b-accent" : ""} ${drag?.id === id ? "opacity-40" : ""}`}
-        style={{ paddingLeft: `${0.25 + depth * 0.9}rem` }}
+        onPointerDown={press({ kind: "part", id })}
+        title={partTitle(part)}
+        className={`relative flex min-w-0 cursor-grab flex-col gap-1 rounded-md border bg-raised p-1 active:cursor-grabbing ${c.clash ? "border-rose-500" : "border-line"} ${drag?.what.id === id ? "opacity-40" : ""} ${
+          before ? "shadow-[-3px_0_0_0_var(--color-accent)]" : after ? "shadow-[3px_0_0_0_var(--color-accent)]" : ""
+        }`}
       >
-        <button
-          type="button"
-          aria-label={`Drag ${partTitle(part)}`}
-          className="flex h-8 w-6 shrink-0 cursor-grab touch-none items-center justify-center text-subtle hover:text-fg active:cursor-grabbing"
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            setDrag({ id, to: null });
-          }}
-          onPointerMove={onDragMove}
-          onPointerUp={onDragEnd}
-          onPointerCancel={() => setDrag(null)}
-        >
-          ⠿
-        </button>
-        <span className="w-[3.75rem] shrink-0 font-mono text-xs tabular-nums text-fg-2">{c.short}</span>
-        <input
-          aria-label="Version letter"
-          value={c.letter}
-          maxLength={2}
-          onChange={(e) => {
-            const v = e.target.value.toUpperCase().replace(/[^A-Z]/g, "");
-            setLetters((l) => ({ ...l, [id]: v }));
-          }}
-          className="h-7 w-8 shrink-0 rounded border border-line bg-surface text-center font-mono text-xs font-semibold uppercase focus:border-accent focus:outline-none pointer-coarse:h-8"
-        />
-        <span dir="auto" className="min-w-0 flex-1 truncate text-xs text-muted" title={partTitle(part)}>
-          {partTitle(part)}
-        </span>
-        <button type="button" aria-label="Take out" className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-subtle opacity-60 hover:bg-raised hover:text-rose-500 group-hover:opacity-100 pointer-coarse:opacity-100" onClick={() => state.drop([id])}>
-          <Icon name="close" className="h-3.5 w-3.5" />
-        </button>
+        {/* The name on top: its section, then the number and the letter, both typed over. */}
+        <div className="flex min-w-0 items-center gap-0.5 font-mono text-[0.6875rem] tabular-nums">
+          <span className="text-subtle">{c.section}-</span>
+          <NumberInput
+            n={c.n}
+            onChange={(v) => setNums((all) => (v > 0 ? { ...all, [id]: v } : without(all, id)))}
+            title={c.typed ? "Typed: clear it to number by place" : "By place: type to set it"}
+            className={`${field} w-7 ${c.typed ? "text-accent" : ""} ${c.clash ? "border-rose-500 text-rose-500" : ""}`}
+          />
+          <input
+            aria-label="Version letter"
+            value={c.letter}
+            maxLength={2}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => setLetters((l) => ({ ...l, [id]: e.target.value.toUpperCase().replace(/[^A-Z]/g, "") }))}
+            className={`${field} w-6 uppercase`}
+          />
+        </div>
+        <div className="relative flex h-14 items-center justify-center overflow-hidden rounded bg-white/90">
+          {part.thumbUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- signed R2 links, unoptimized images
+            <img src={part.thumbUrl} alt="" draggable={false} className="h-full w-full object-contain" />
+          ) : (
+            <span className="px-1 text-center text-[0.625rem] leading-tight text-slate-500">No picture</span>
+          )}
+          <button
+            type="button"
+            aria-label={`Take ${partTitle(part)} out`}
+            onClick={() => state.drop([id])}
+            className="absolute top-0.5 right-0.5 flex h-6 w-6 items-center justify-center rounded bg-surface/80 text-subtle hover:text-rose-500 active:scale-[0.98] pointer-coarse:h-7 pointer-coarse:w-7"
+          >
+            <Icon name="close" className="h-3 w-3" />
+          </button>
+        </div>
+        {/* Words after the code: the part's old name a tap away, then free to edit (Harel, 2026-12-19). */}
+        {text === undefined && original ? (
+          <button
+            type="button"
+            onClick={() => setTexts((t) => ({ ...t, [id]: original }))}
+            title={`Add "${original}" to the name`}
+            className="flex h-6 min-w-0 items-center gap-0.5 rounded border border-dashed border-line-strong px-1 text-left text-[0.6875rem] text-muted hover:border-accent hover:text-fg active:scale-[0.98] pointer-coarse:h-7"
+          >
+            <span className="shrink-0 text-subtle">+</span>
+            <span dir="auto" className="truncate">
+              {original}
+            </span>
+          </button>
+        ) : (
+          <input
+            aria-label="Text after the code"
+            dir="auto"
+            value={text ?? ""}
+            placeholder="+ text"
+            onChange={(e) => setTexts((t) => ({ ...t, [id]: e.target.value }))}
+            onBlur={(e) => !e.target.value.trim() && setTexts((all) => without(all, id))}
+            className="h-6 min-w-0 rounded border border-line bg-surface px-1 text-[0.6875rem] focus:border-accent focus:outline-none pointer-coarse:h-7"
+          />
+        )}
       </div>
     );
   };
 
-  const head = (key: SectionKey, code: string, name: string | null, depth: number, actions: React.ReactNode, count: number) => {
+  const grid = (key: SectionKey) => {
+    const list = partsOf(draft, key);
+    const empty = !list.length;
+    return (
+      <div data-name-section="" data-key={key} className={`grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1.5 p-1.5 ${empty && partTo?.key === key ? "rounded ring-2 ring-inset ring-accent" : ""}`}>
+        {list.map((id, i) => card(id, key, i, list.length))}
+        {empty && <p className="col-span-full py-1.5 text-center text-[0.6875rem] text-subtle">{active === key ? "Tap parts to add them here" : "Empty"}</p>}
+      </div>
+    );
+  };
+
+  const head = (key: SectionKey, code: string, count: number, actions: React.ReactNode, dragged?: Dragged) => {
     const on = active === key;
     return (
       <div
-        data-name-head=""
-        data-key={key}
-        onClick={() => setActive(key)}
-        className={`flex h-9 cursor-pointer items-center gap-1.5 border-l-[3px] pr-2 text-sm ${on ? "border-accent bg-accent/10" : "border-transparent bg-raised/60 hover:bg-raised"} ${drag?.to?.key === key && drag.to.index === 0 && !count ? "ring-2 ring-inset ring-accent" : ""}`}
-        style={{ paddingLeft: `${0.25 + depth * 0.9}rem` }}
+        onPointerDown={dragged ? press(dragged) : undefined}
+        onClick={() => !moved.current && setActive(key)}
+        className={`flex h-9 items-center gap-1.5 border-l-[3px] pr-2 pl-1.5 text-sm ${dragged ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${on ? "border-accent bg-accent/10" : "border-transparent bg-raised/60 hover:bg-raised"}`}
         title={on ? "Picked parts go here" : "Tap to pick parts into this section"}
       >
-        <span className="w-[2.25rem] shrink-0 pl-1 font-mono text-xs font-semibold tabular-nums">{code}</span>
-        {name === null ? (
-          <span className="min-w-0 flex-1 truncate text-xs text-muted">No group</span>
-        ) : (
-          <input
-            value={name}
-            placeholder="Name (optional)"
-            onClick={(e) => e.stopPropagation()}
-            onFocus={() => setActive(key)}
-            onChange={(e) => setDraft((d) => renameSection(d, key, e.target.value))}
-            className="h-7 min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 text-xs hover:border-line focus:border-accent focus:bg-surface focus:outline-none"
-          />
-        )}
-        <span className="shrink-0 text-xs text-subtle tabular-nums">{count}</span>
+        {dragged && <span className="text-xs text-subtle">⠿</span>}
+        <span className="font-mono text-xs font-semibold tabular-nums">{code}</span>
+        <span className="min-w-0 flex-1 truncate text-[0.6875rem] text-subtle tabular-nums">
+          {count} part{count === 1 ? "" : "s"}
+        </span>
         {actions}
       </div>
     );
   };
 
   const smallBtn = "flex h-7 shrink-0 items-center justify-center rounded px-1.5 text-xs text-subtle hover:bg-surface hover:text-fg active:scale-[0.98] pointer-coarse:h-8";
+  const line = (on: boolean, side: "top" | "bottom") => (on ? (side === "top" ? "shadow-[inset_0_3px_0_0_var(--color-accent)]" : "shadow-[inset_0_-3px_0_0_var(--color-accent)]") : "");
+  const groups = draft.groups.slice(0, MAX_GROUPS);
   const sections = (
     <>
-      {head(LOOSE, `${number}00`, null, 0, null, draft.loose.length)}
-      {draft.loose.map((id, i) => row(id, LOOSE, i, 0))}
-      {draft.groups.slice(0, MAX_GROUPS).map((g, gi) => {
+      <div data-name-loose="" className={line(groupTo === 0, "top")}>
+        {head(LOOSE, `${sys}00`, draft.loose.length, null)}
+        {grid(LOOSE)}
+      </div>
+      {groups.map((g, gi) => {
         const gk = `g:${g.id}`;
         const total = g.parts.length + g.subs.reduce((n, s) => n + s.parts.length, 0);
+        const subs = g.subs.slice(0, MAX_GROUPS);
         return (
-          <div key={g.id}>
+          <div
+            key={g.id}
+            data-name-group=""
+            data-gi={gi}
+            data-id={g.id}
+            className={`border-t border-line ${drag?.what.id === g.id ? "opacity-40" : ""} ${line(groupTo === gi, "top")} ${line(groupTo === groups.length && gi === groups.length - 1, "bottom")}`}
+          >
             {head(
               gk,
-              `${number}${gi + 1}0`,
-              g.name,
-              0,
+              `${sys}${gi + 1}0`,
+              total,
               <>
                 {g.subs.length < MAX_GROUPS && (
                   <button
@@ -325,18 +480,23 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
                   <Icon name="close" className="h-3.5 w-3.5" />
                 </button>
               </>,
-              total,
+              { kind: "group", id: g.id },
             )}
-            {g.parts.map((id, i) => row(id, gk, i, 1))}
-            {g.subs.slice(0, MAX_GROUPS).map((s, si) => {
+            {grid(gk)}
+            {subs.map((s, si) => {
               const sk = `s:${s.id}`;
               return (
-                <div key={s.id}>
+                <div
+                  key={s.id}
+                  data-name-sub=""
+                  data-si={si}
+                  data-group={g.id}
+                  className={`ml-3 border-l border-line ${drag?.what.id === s.id ? "opacity-40" : ""} ${line(subTo?.groupId === g.id && subTo.index === si, "top")} ${line(subTo?.groupId === g.id && subTo.index === subs.length && si === subs.length - 1, "bottom")}`}
+                >
                   {head(
                     sk,
-                    `${number}${gi + 1}${si + 1}`,
-                    s.name,
-                    1,
+                    `${sys}${gi + 1}${si + 1}`,
+                    s.parts.length,
                     <button
                       type="button"
                       aria-label="Remove sub-group"
@@ -349,9 +509,9 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
                     >
                       <Icon name="close" className="h-3.5 w-3.5" />
                     </button>,
-                    s.parts.length,
+                    { kind: "sub", id: s.id },
                   )}
-                  {s.parts.map((id, i) => row(id, sk, i, 2))}
+                  {grid(sk)}
                 </div>
               );
             })}
@@ -364,8 +524,11 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
   return (
     <aside
       aria-label="Naming"
-      className={`fixed z-40 flex flex-col border-line-strong bg-surface shadow-2xl ${
-        phone ? "inset-x-0 bottom-0 max-h-[55vh] rounded-t-xl border-t" : "right-0 bottom-0 top-[var(--topbar-h)] w-[22rem] border-l"
+      // Not a box-select start: dragging a card here moves the card (Harel, 2026-12-19).
+      data-no-box=""
+      // Beside the Robots column when it's docked (--shell-right), never under it.
+      className={`fixed z-30 flex flex-col border-line-strong bg-surface shadow-2xl ${
+        phone ? "inset-x-0 bottom-0 max-h-[55vh] rounded-t-xl border-t" : "right-[var(--shell-right,0px)] bottom-0 top-[var(--topbar-h)] w-[24rem] border-l"
       }`}
     >
       {/* Onshape's feature dialog: the name, then ✓ and ✕ on the right. */}
@@ -376,7 +539,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
           type="button"
           onClick={apply}
           disabled={!!busy}
-          title={changes.length ? `Rename ${changes.length} part${changes.length === 1 ? "" : "s"} in OrbitParts` : "Every part already has its code"}
+          title={changes.length ? `Rename ${changes.length} part${changes.length === 1 ? "" : "s"} in OrbitParts` : "Every part already has this name"}
           aria-label="Apply names"
           className="ml-auto flex h-8 w-9 items-center justify-center rounded-md bg-emerald-600 text-white hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 pointer-coarse:h-9"
         >
@@ -387,17 +550,12 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
         </button>
       </div>
       <div className="shrink-0 space-y-2 border-b border-line px-3 py-2">
-        <div className="flex items-center gap-1 font-mono text-sm tabular-nums">
+        <div className="font-mono text-sm tabular-nums" title={`The system's number comes from its name, "${setup.systemName}"`}>
           <span className="text-subtle">1690-{yy}-</span>
-          <select aria-label="System number" value={number} onChange={(e) => setNumber(Number(e.target.value))} className="input h-8 w-auto px-1.5 py-0 font-mono">
-            {Array.from({ length: 9 }, (_, i) => i + 1).map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
+          <span className="font-semibold">{sys}</span>
           <span className="text-subtle">xx-nnA</span>
         </div>
+        {!number && <p className="text-xs text-rose-500">Name this system by its number (300, 200…) to number its parts.</p>}
         <div className="flex gap-2">
           <button type="button" className="btn h-8 flex-1 justify-center text-xs" onClick={suggest} disabled={!!busy}>
             <Icon name="spark" className="h-3.5 w-3.5" />
@@ -417,16 +575,16 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
           </button>
         </div>
       </div>
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-1 select-none">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto pb-1 select-none">
         {sections}
         <p className="px-3 py-3 text-xs text-subtle">
-          {state.ids.length ? "Tap parts on the page or in the 3D view to add them to the highlighted section. Drag ⠿ to reorder." : "Tap parts on the page or in the 3D view, in order, or press Suggest."}
+          {state.ids.length ? "Tap parts on the page or in the 3D view to add them to the highlighted section. Drag a part or a group's head to move it." : "Tap parts on the page or in the 3D view, in order, or press Suggest."}
         </p>
       </div>
       <div className="shrink-0 space-y-1.5 border-t border-line px-3 py-2">
-        {changes.length > 0 && (
-          <p className="text-xs text-muted tabular-nums">
-            ✓ renames {changes.length} part{changes.length === 1 ? "" : "s"} in OrbitParts.
+        {(changes.length > 0 || clashes > 0) && (
+          <p className={`text-xs tabular-nums ${clashes ? "text-rose-500" : "text-muted"}`}>
+            {clashes ? `${clashes} parts share a number.` : `✓ renames ${changes.length} part${changes.length === 1 ? "" : "s"} in OrbitParts.`}
           </p>
         )}
         <RenameInOnshape parts={waiting} label />
@@ -435,13 +593,27 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
   );
 }
 
-// Every section's code (31, 311…) with its name ("" to clear it), for assembly_subs.
-function sectionCodes(draft: NamingDraft, number: number) {
-  const named = new Map(sectionNames(draft, number).map((s) => [s.code, s.name]));
-  const out: { code: string; name: string }[] = [];
-  draft.groups.slice(0, MAX_GROUPS).forEach((g, gi) => {
-    out.push({ code: `${number}${gi + 1}`, name: named.get(`${number}${gi + 1}`) ?? "" });
-    g.subs.slice(0, MAX_GROUPS).forEach((_, si) => out.push({ code: `${number}${gi + 1}${si + 1}`, name: named.get(`${number}${gi + 1}${si + 1}`) ?? "" }));
-  });
-  return out;
+// A part's number, typed over: what's typed shows as typed ("0", "05") until the box is left, then
+// as two digits. Cleared, the part numbers by its place again.
+function NumberInput({ n, onChange, title, className }: { n: number; onChange: (n: number) => void; title: string; className: string }) {
+  const [typing, setTyping] = useState<string | null>(null);
+  return (
+    <input
+      aria-label="Number"
+      inputMode="numeric"
+      value={typing ?? String(n).padStart(2, "0")}
+      title={title}
+      onFocus={(e) => {
+        setTyping(e.target.value);
+        e.target.select();
+      }}
+      onChange={(e) => {
+        const v = e.target.value.replace(/\D/g, "").slice(0, 3);
+        setTyping(v);
+        onChange(Number(v));
+      }}
+      onBlur={() => setTyping(null)}
+      className={className}
+    />
+  );
 }

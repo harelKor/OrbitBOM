@@ -28,6 +28,36 @@ export function parseCode(name: string | null | undefined): Code | null {
   return null;
 }
 
+// Where the first full code sits in a name: its start and length, or null.
+function codeSpan(name: string): { at: number; length: number } | null {
+  const upper = name.toUpperCase();
+  for (const code of extractPartCodes(name)) {
+    if (!FULL.test(code)) continue;
+    const at = upper.indexOf(code);
+    if (at >= 0) return { at, length: code.length };
+  }
+  return null;
+}
+
+// The words a name carries beside its code ("1690-27-311-01A Roller plate" → "Roller plate"); a name
+// with no code is all words. Members may add them (Harel, 2026-12-19).
+export function textOf(name: string | null | undefined): string {
+  if (!name) return "";
+  const span = codeSpan(name);
+  const rest = span ? name.slice(0, span.at) + " " + name.slice(span.at + span.length) : name;
+  return rest.replace(/\s+/g, " ").trim();
+}
+
+// A name with its code changed and its words kept; a name with no code gets the code in front.
+export function swapCode(name: string | null | undefined, code: string): string {
+  if (!name) return code;
+  const span = codeSpan(name);
+  return span ? name.slice(0, span.at) + code + name.slice(span.at + span.length) : `${code} ${name.trim()}`;
+}
+
+// The full name for a code and its added words.
+export const withText = (code: string, text: string | null | undefined) => (text?.trim() ? `${code} ${text.trim()}` : code);
+
 // A code without its letter: what Robot A's and Robot B's copies of a part share.
 export const baseOf = (c: Code) => formatCode({ ...c, letter: "" });
 export function baseCode(name: string | null | undefined): string | null {
@@ -52,6 +82,13 @@ export function nextLetter(letter: string): string {
 // The later of two letters (B after A, AA after Z).
 export const laterLetter = (a: string, b: string) => (a.length !== b.length ? (a.length > b.length ? a : b) : a > b ? a : b);
 
+// A system's digit from its name: systems are named "300", "200"… (Harel, 2026-12-19), maybe with
+// words ("300 Intake"). Null when the name has no such number.
+export function systemDigit(name: string | null | undefined): number | null {
+  const m = name?.match(/(?:^|\D)([1-9])00(?!\d)/) ?? name?.match(/^\s*([1-9])(?!\d)/);
+  return m ? Number(m[1]) : null;
+}
+
 // The system's digit most of its parts' codes already use, or null.
 export function guessSystemNumber(names: (string | null | undefined)[]): number | null {
   const counts = new Map<number, number>();
@@ -67,31 +104,33 @@ export function guessSystemNumber(names: (string | null | undefined)[]): number 
 // The Naming panel's draft: the parts in no group (300-nn), then each group (310, 320, …) with its
 // own parts and its sub-groups (311, 312, …), in the order the member put them. A group's or
 // sub-group's digit is its place in the list.
-export type DraftSub = { id: string; name: string; parts: string[] };
+export type DraftSub = { id: string; parts: string[] };
 export type DraftGroup = DraftSub & { subs: DraftSub[] };
 export type NamingDraft = { loose: string[]; groups: DraftGroup[] };
 
 export const MAX_GROUPS = 9;
 
-// Each part's place in the draft: its group and sub-group digits and its count there.
-export type Placed = { partId: string; group: number; sub: number; n: number };
-export function placeDraft(draft: NamingDraft): Placed[] {
-  const out: Placed[] = draft.loose.map((partId, i) => ({ partId, group: 0, sub: 0, n: i + 1 }));
+// Each part's place in the draft: its group and sub-group digits and its count there. `nums`: numbers
+// members typed (Harel, 2026-12-19); the others count on by place, past the typed ones.
+export type Placed = { partId: string; group: number; sub: number; n: number; typed: boolean };
+export function placeDraft(draft: NamingDraft, nums: Record<string, number> = {}): Placed[] {
+  const out: Placed[] = [];
+  const section = (list: string[], group: number, sub: number) => {
+    const taken = new Set(list.map((id) => nums[id]).filter((n) => n > 0));
+    let next = 1;
+    for (const partId of list) {
+      if (nums[partId] > 0) {
+        out.push({ partId, group, sub, n: nums[partId], typed: true });
+        continue;
+      }
+      while (taken.has(next)) next++;
+      out.push({ partId, group, sub, n: next++, typed: false });
+    }
+  };
+  section(draft.loose, 0, 0);
   draft.groups.slice(0, MAX_GROUPS).forEach((g, gi) => {
-    g.parts.forEach((partId, i) => out.push({ partId, group: gi + 1, sub: 0, n: i + 1 }));
-    g.subs.slice(0, MAX_GROUPS).forEach((s, si) => s.parts.forEach((partId, i) => out.push({ partId, group: gi + 1, sub: si + 1, n: i + 1 })));
-  });
-  return out;
-}
-
-// The section codes ("31", "311") the draft's groups get, with their names, for assembly_subs.
-export function sectionNames(draft: NamingDraft, system: number): { code: string; name: string }[] {
-  const out: { code: string; name: string }[] = [];
-  draft.groups.slice(0, MAX_GROUPS).forEach((g, gi) => {
-    if (g.name.trim()) out.push({ code: `${system}${gi + 1}`, name: g.name.trim() });
-    g.subs.slice(0, MAX_GROUPS).forEach((s, si) => {
-      if (s.name.trim()) out.push({ code: `${system}${gi + 1}${si + 1}`, name: s.name.trim() });
-    });
+    section(g.parts, gi + 1, 0);
+    g.subs.slice(0, MAX_GROUPS).forEach((s, si) => section(s.parts, gi + 1, si + 1));
   });
   return out;
 }
@@ -115,13 +154,13 @@ export function draftFromCodes(partsInOrder: { id: string; name: string | null }
       draft.loose.push(id);
       continue;
     }
-    while (draft.groups.length < c.group) draft.groups.push({ id: `g${draft.groups.length + 1}`, name: "", parts: [], subs: [] });
+    while (draft.groups.length < c.group) draft.groups.push({ id: `g${draft.groups.length + 1}`, parts: [], subs: [] });
     const g = draft.groups[c.group - 1];
     if (!c.sub) {
       g.parts.push(id);
       continue;
     }
-    while (g.subs.length < c.sub) g.subs.push({ id: `${g.id}s${g.subs.length + 1}`, name: "", parts: [] });
+    while (g.subs.length < c.sub) g.subs.push({ id: `${g.id}s${g.subs.length + 1}`, parts: [] });
     g.subs[c.sub - 1].parts.push(id);
   }
   return draft;

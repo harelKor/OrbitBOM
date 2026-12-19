@@ -346,7 +346,7 @@ export function BomView({
   return (
     <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareMade }}>
     {/* With the sticky toolbar, a card jumped to (#part-…) lands below both bars. */}
-    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${mode === "naming" ? "max-sm:pb-[56vh] sm:pr-[22.5rem]" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} ref={boxRef}>
+    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${mode === "naming" ? "max-sm:pb-[56vh] sm:pr-[24.5rem]" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} ref={boxRef}>
       <div
         className={`flex flex-wrap items-center gap-3 ${
           // Sticks right under the top bar (whatever its height); the strip bleeds into main's padding so cards scroll

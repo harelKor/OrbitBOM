@@ -14,11 +14,11 @@
 // Links between parts of different rigid bodies count less (a pivot arm and its base move apart).
 // Then clusters are merged greedily (the pair with the most link per size first) down to the
 // wanted number of groups, and the same again inside each group for the sub-groups.
-import { formatCode, parseCode, type NamingDraft } from "./code";
+import { parseCode, type NamingDraft } from "./code";
 
 export type SuggestPart = {
   id: string;
-  name: string; // what the part is called today (its code is left out of a group's name)
+  name: string; // what the part is called today: a code it has keeps it near its old neighbours
   size: number; // its box's volume, m³: the biggest part leads its group
   pos: [number, number, number]; // its box's centre, m
   body?: string | null; // its rigid body (any id shared by the parts Onshape keeps together)
@@ -136,15 +136,6 @@ export function order(ids: string[], g: Graph, size: (id: string) => number): st
 export const groupCount = (n: number) => (n <= 6 ? 1 : Math.max(2, Math.min(5, Math.round(n / 12))));
 export const subCount = (n: number) => (n <= 3 ? 1 : Math.max(2, Math.min(4, Math.round(n / 4))));
 
-// What a group is called at first: its biggest part's name without its code, when it has words.
-function nameOf(ids: string[], byId: Map<string, SuggestPart>): string {
-  const biggest = ids.reduce((a, b) => (byId.get(b)!.size > byId.get(a)!.size ? b : a));
-  const name = byId.get(biggest)!.name;
-  const c = parseCode(name);
-  const words = (c ? name.replace(formatCode(c), "") : name).replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
-  return /\p{L}/u.test(words) ? words.slice(0, 40) : "";
-}
-
 export function suggestDraft(parts: SuggestPart[], links: Link[]): NamingDraft {
   if (!parts.length) return { loose: [], groups: [] };
   const byId = new Map(parts.map((p) => [p.id, p]));
@@ -159,16 +150,15 @@ export function suggestDraft(parts: SuggestPart[], links: Link[]): NamingDraft {
     loose: [],
     groups: groups.map((members, gi) => {
       const kk = subCount(members.length);
-      if (kk === 1) return { id: `g${gi + 1}`, name: nameOf(members, byId), parts: order(members, g, size), subs: [] };
+      if (kk === 1) return { id: `g${gi + 1}`, parts: order(members, g, size), subs: [] };
       const subs = cluster(members, g, kk).sort((a, b) => total(b) - total(a));
       // A sub-group of one part stays straight in the group (310-nn).
       const single = subs.filter((s) => s.length === 1).flat();
       const real = subs.filter((s) => s.length > 1);
       return {
         id: `g${gi + 1}`,
-        name: nameOf(members, byId),
         parts: order(single, g, size),
-        subs: real.map((s, si) => ({ id: `g${gi + 1}s${si + 1}`, name: nameOf(s, byId), parts: order(s, g, size) })),
+        subs: real.map((s, si) => ({ id: `g${gi + 1}s${si + 1}`, parts: order(s, g, size) })),
       };
     }),
   };

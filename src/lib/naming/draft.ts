@@ -51,14 +51,14 @@ const newId = (prefix: string) => `${prefix}${Date.now().toString(36)}${(seq++).
 export function addGroup(draft: NamingDraft): { draft: NamingDraft; key: SectionKey | null } {
   if (draft.groups.length >= MAX_GROUPS) return { draft, key: null };
   const id = newId("g");
-  return { draft: { ...draft, groups: [...draft.groups, { id, name: "", parts: [], subs: [] }] }, key: `g:${id}` };
+  return { draft: { ...draft, groups: [...draft.groups, { id, parts: [], subs: [] }] }, key: `g:${id}` };
 }
 
 export function addSub(draft: NamingDraft, groupId: string): { draft: NamingDraft; key: SectionKey | null } {
   const g = draft.groups.find((x) => x.id === groupId);
   if (!g || g.subs.length >= MAX_GROUPS) return { draft, key: null };
   const id = newId("s");
-  return { draft: { ...draft, groups: draft.groups.map((x) => (x.id === groupId ? { ...x, subs: [...x.subs, { id, name: "", parts: [] }] } : x)) }, key: `s:${id}` };
+  return { draft: { ...draft, groups: draft.groups.map((x) => (x.id === groupId ? { ...x, subs: [...x.subs, { id, parts: [] }] } : x)) }, key: `s:${id}` };
 }
 
 // A removed group's parts (its sub-groups' too) go back to the loose list; a removed sub-group's
@@ -72,10 +72,32 @@ export function removeSection(draft: NamingDraft, key: SectionKey): NamingDraft 
   return draft;
 }
 
-export function renameSection(draft: NamingDraft, key: SectionKey, name: string): NamingDraft {
+// Dragging a whole group: its place in the list is its digit (310 → 320), so moving it renumbers it
+// and everything in it (Harel, 2026-12-19). `index` counts places in the list before the move.
+export function moveGroup(draft: NamingDraft, groupId: string, index: number): NamingDraft {
+  const from = draft.groups.findIndex((g) => g.id === groupId);
+  if (from < 0) return draft;
+  const groups = draft.groups.filter((g) => g.id !== groupId);
+  const at = Math.max(0, Math.min(groups.length, index > from ? index - 1 : index));
+  groups.splice(at, 0, draft.groups[from]);
+  return { ...draft, groups };
+}
+
+// Dragging a sub-group, within its group or into another one.
+export function moveSub(draft: NamingDraft, subId: string, toGroupId: string, index: number): NamingDraft {
+  const fromGroup = draft.groups.find((g) => g.subs.some((s) => s.id === subId));
+  const to = draft.groups.find((g) => g.id === toGroupId);
+  if (!fromGroup || !to || (to !== fromGroup && to.subs.length >= MAX_GROUPS)) return draft;
+  const from = fromGroup.subs.findIndex((s) => s.id === subId);
+  const sub = fromGroup.subs[from];
+  const at = to === fromGroup && index > from ? index - 1 : index;
   return {
     ...draft,
-    groups: draft.groups.map((g) => (key === `g:${g.id}` ? { ...g, name } : { ...g, subs: g.subs.map((s) => (key === `s:${s.id}` ? { ...s, name } : s)) })),
+    groups: draft.groups.map((g) => {
+      const subs = g.subs.filter((s) => s.id !== subId);
+      if (g.id === toGroupId) subs.splice(Math.max(0, Math.min(subs.length, at)), 0, sub);
+      return g === fromGroup || g.id === toGroupId ? { ...g, subs } : g;
+    }),
   };
 }
 

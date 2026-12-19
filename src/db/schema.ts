@@ -155,9 +155,6 @@ export const systems = pgTable(
     subassemblyUrls: text("subassembly_urls").array().notNull().default(sql`'{}'::text[]`),
     partstudioUrls: text("partstudio_urls").array().notNull().default(sql`'{}'::text[]`),
     pushNamesToOnshape: boolean("push_names_to_onshape").notNull().default(false),
-    // The system's digit in its parts' codes: 3 → 1690-27-3xy-nnA (plan/part-naming.md, Harel
-    // 2026-12-19). Null: guessed from the codes its parts already have.
-    number: integer("number"),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
     // Last background change check, whether or not anything changed.
     lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),

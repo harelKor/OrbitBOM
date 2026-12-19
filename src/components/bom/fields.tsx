@@ -4,6 +4,7 @@
 // these, so a field edits the same way everywhere (ref §2a, §3).
 
 import { BumpedName } from "@/components/naming/BumpedName";
+import { announceRenames } from "@/components/naming/RenameWindow";
 import { COTS_PROCESS, machineName } from "@/config/machines";
 import type { PartChanges } from "@/lib/parts/changes";
 import { PART_TAG_LABELS, partTag, type PartTag } from "@/lib/partTag";
@@ -29,7 +30,7 @@ import {
 } from "./options";
 import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
 import { useCan, useManage, useMode } from "@/components/shell/ModeContext";
-import { formatCode, nextLetter, parseCode } from "@/lib/naming/code";
+import { formatCode, nextLetter, parseCode, swapCode } from "@/lib/naming/code";
 import { NOTE_STATUSES, RELEASE_STATUS, pickableStatuses } from "@/components/shell/mode";
 import { ReleaseChecklist } from "./ReleaseBar";
 import { FAB_SETUP_REQUIRED, missingFabSetup } from "@/lib/parts/fabSetup";
@@ -78,7 +79,12 @@ export function NameField({ part, save, bare = false }: Props & { bare?: boolean
   const locked = !useCan("draw");
   const name = partTitle(part);
   const code = parseCode(name);
-  const bumped = code?.letter ? formatCode({ ...code, letter: nextLetter(code.letter) }) : null;
+  const bumped = code?.letter ? swapCode(name, formatCode({ ...code, letter: nextLetter(code.letter) })) : null;
+  // A saved name that isn't Onshape's opens the Rename in Onshape window (Harel, 2026-12-19).
+  const rename = (to: string | null) => {
+    save({ displayName: to });
+    if (to && to !== name) announceRenames([{ part, to }]);
+  };
   return (
     <Popover
       locked={locked}
@@ -95,7 +101,7 @@ export function NameField({ part, save, bare = false }: Props & { bare?: boolean
             value={part.displayName ?? part.onshapeName ?? ""}
             onCancel={close}
             onSave={(v) => {
-              save({ displayName: v || null });
+              rename(v.trim() || null);
               close();
             }}
           />
@@ -105,7 +111,7 @@ export function NameField({ part, save, bare = false }: Props & { bare?: boolean
               type="button"
               className="btn mt-2 h-8 w-full justify-center text-xs active:scale-[0.98] pointer-coarse:h-9"
               onClick={() => {
-                save({ displayName: bumped });
+                rename(bumped);
                 close();
               }}
             >

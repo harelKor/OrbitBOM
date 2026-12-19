@@ -1,7 +1,7 @@
 // Robot A's letter bump (plan/part-naming.md §3, Harel 2026-12-19). Robot B is made first; Robot A
 // is a branch of the same Onshape documents, so its parts keep B's codes. A Robot A part whose
 // shape differs from B's copy that was already made should move to the next letter (01A → 01B).
-import { baseOf, formatCode, laterLetter, nextLetter, parseCode } from "./code";
+import { baseOf, formatCode, laterLetter, nextLetter, parseCode, swapCode } from "./code";
 
 export type BumpPart = {
   id: string;
@@ -27,5 +27,6 @@ export function letterBump(a: BumpPart, b: BumpPart[]): string | null {
   // A already moved past B's letter: nothing to do.
   if (laterLetter(code.letter, bLatest) === code.letter && code.letter !== bLatest) return null;
   const latest = twins.map((p) => parseCode(p.name)!.letter).reduce(laterLetter, code.letter);
-  return formatCode({ ...code, letter: nextLetter(latest) });
+  // Words beside the code stay (Harel, 2026-12-19).
+  return swapCode(a.name, formatCode({ ...code, letter: nextLetter(latest) }));
 }

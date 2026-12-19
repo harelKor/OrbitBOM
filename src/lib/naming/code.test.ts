@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseCode, draftFromCodes, formatCode, guessSystemNumber, letterFor, nextLetter, parseCode, placeDraft, sectionNames, yearCode } from "./code";
+import { baseCode, draftFromCodes, formatCode, guessSystemNumber, letterFor, nextLetter, parseCode, placeDraft, swapCode, systemDigit, textOf, withText, yearCode } from "./code";
 
 describe("part codes", () => {
   it("formats and reads 1690-27-311-01A", () => {
@@ -24,15 +24,27 @@ describe("part codes", () => {
     const draft = {
       loose: ["a", "b"],
       groups: [
-        { id: "g1", name: "Intake", parts: ["c"], subs: [{ id: "s1", name: "Rollers", parts: ["d", "e"] }] },
-        { id: "g2", name: "", parts: ["f"], subs: [] },
+        { id: "g1", parts: ["c"], subs: [{ id: "s1", parts: ["d", "e"] }] },
+        { id: "g2", parts: ["f"], subs: [] },
       ],
     };
     expect(placeDraft(draft).map((p) => `${p.partId}:${p.group}${p.sub}-${p.n}`)).toEqual(["a:00-1", "b:00-2", "c:10-1", "d:11-1", "e:11-2", "f:20-1"]);
-    expect(sectionNames(draft, 3)).toEqual([
-      { code: "31", name: "Intake" },
-      { code: "311", name: "Rollers" },
-    ]);
+    // A typed number sticks; the others count on past it.
+    expect(placeDraft(draft, { b: 1, e: 7 }).map((p) => `${p.partId}:${p.n}`)).toEqual(["a:2", "b:1", "c:1", "d:1", "e:7", "f:1"]);
+  });
+
+  it("reads the system's digit from its name", () => {
+    expect(["300", "200 Intake", "Intake 400", "3", "Climber", "1000", ""].map(systemDigit)).toEqual([3, 2, 4, 3, null, null, null]);
+  });
+
+  it("keeps a name's words beside its code", () => {
+    expect(textOf("1690-27-311-01A Roller plate")).toBe("Roller plate");
+    expect(textOf("1690-27-311-01A")).toBe("");
+    expect(textOf("Side plate")).toBe("Side plate");
+    expect(swapCode("1690-27-311-01A Roller plate", "1690-27-311-01B")).toBe("1690-27-311-01B Roller plate");
+    expect(swapCode("Side plate", "1690-27-300-01A")).toBe("1690-27-300-01A Side plate");
+    expect(withText("1690-27-300-01A", " Hook ")).toBe("1690-27-300-01A Hook");
+    expect(withText("1690-27-300-01A", "")).toBe("1690-27-300-01A");
   });
 
   it("keeps a part's letter only at its own place", () => {

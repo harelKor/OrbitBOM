@@ -49,7 +49,6 @@ describe("Suggest (naming)", () => {
       expect(new Set(g.subs.flatMap((s) => s.parts).map((id) => id[0])).size).toBe(1);
       for (const s of g.subs) expect(new Set(s.parts.map((id) => id.slice(0, 2))).size).toBe(1);
     }
-    expect(draft.groups[0].name).toMatch(/^Part/);
   });
 
   it("puts a small system's parts straight in the system", () => {

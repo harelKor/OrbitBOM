@@ -294,10 +294,12 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   final QA only). Rules `src/lib/qa/checklist.ts`, load / save `src/lib/qa/qa.ts` (`qa_checks`
   keeps each QA with its lines as checked).
 - Part naming (plan/part-naming.md, 2026-12-19): codes `1690-<yy>-<system><group><sub>-<nn><letter>`
-  (`src/lib/naming/code.ts`). The system page's Naming panel (`components/naming/NamingPanel.tsx`,
-  BomView mode "naming", `naming-actions.ts` `applyNaming`) numbers picked parts in order; Suggest
-  groups them from the 3D model (`naming/graph.ts` in the browser, `lib/naming/suggest.ts`). Names
-  change in OrbitParts first; "To Onshape" (`RenameInOnshape`, `lib/onshape/rename.ts`, 1 call a part)
+  (`src/lib/naming/code.ts`; the system digit comes from the system's name, "300"). The system page's
+  Naming panel (`components/naming/NamingPanel.tsx`, BomView mode "naming", `naming-actions.ts`
+  `applyNaming`) holds picked parts as cards (drag any card, drag group heads to renumber, typed
+  numbers, words after the code); Suggest groups them from the 3D model (`naming/graph.ts` in the
+  browser, `lib/naming/suggest.ts`). Names change in OrbitParts first, then `RenameWindow` (any
+  rename, `announceRenames`) or "To Onshape" (`RenameInOnshape`, `lib/onshape/rename.ts`, 1 call a part)
   writes them to the part's workspace and keeps `parts.pushed_name`, so the next BOM check matches the
   renamed part (`sync/merge.ts` step 4) instead of removed + added. Admins and CAD name parts
   (`draw`). Robot A's letter bump: `lib/naming/bump.ts` (after Update BOM and daily) suggests the next
