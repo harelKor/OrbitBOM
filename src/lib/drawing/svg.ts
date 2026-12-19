@@ -52,22 +52,28 @@ export function dimension(dim: Dim): string {
   const side = (e: number) => Math.sign(at - e) || -1;
   const out = [thin([P(f.pa, f.ea + side(f.ea)), P(f.pa, at + side(f.ea) * 2)]), thin([P(f.pb, f.eb + side(f.eb)), P(f.pb, at + side(f.eb) * 2)])];
   const [s0, s1] = dimSpan(dim);
-  out.push(thin([P(s0, at), P(s1, at)]));
+  if (!f.turned) out.push(thin([P(s0, at), P(s1, at)]));
+  else {
+    // Level text in a gap in the line (Harel, 2026-12-19).
+    const [g0, g1] = [f.tc - f.w / 2, f.tc + f.w / 2];
+    if (Math.min(s1, g0) > s0) out.push(thin([P(s0, at), P(Math.min(s1, g0), at)]));
+    if (s1 > Math.max(s0, g1)) out.push(thin([P(Math.max(s0, g1), at), P(s1, at)]));
+  }
   if (f.short) out.push(arrow(P(f.lo, at), P(f.lo - 5, at)), arrow(P(f.hi, at), P(f.hi + 5, at)));
   else out.push(arrow(P(f.lo, at), P(f.hi, at)), arrow(P(f.hi, at), P(f.lo, at)));
-  const [x, y] = P(f.tc, at - 1);
+  const [x, y] = f.turned ? ((c) => [c[0], c[1] + 1.2])(P(f.tc, at)) : P(f.tc, at - 1);
   if (!dim.tol && !dim.after) {
-    out.push(`<text x="${n(x)}" y="${n(y)}" font-size="3.5" text-anchor="middle"${f.angle ? ` transform="rotate(${n(f.angle)} ${n(x)} ${n(y)})"` : ""}>${esc(dim.text)}</text>`);
+    out.push(`<text x="${n(x)}" y="${n(y)}" font-size="3.5" text-anchor="middle">${esc(dim.text)}</text>`);
     return out.join("");
   }
   // The number, its tolerance small just after it, then any words: laid out from the left in
   // the text's own turned frame.
-  const x0 = -f.w / 2;
+  const x0 = -f.tw / 2;
   const parts = [`<text x="${n(x0)}" y="0" font-size="3.5">${esc(dim.text)}</text>`];
   const tx = x0 + textWidth(dim.text);
   parts.push(tolSvg(dim.tol, tx, 0));
   if (dim.after) parts.push(`<text x="${n(tx + tolWidth(dim.tol) + textWidth(" "))}" y="0" font-size="3.5">${esc(oneLine(dim.after))}</text>`);
-  out.push(`<g transform="translate(${n(x)} ${n(y)})${f.angle ? ` rotate(${n(f.angle)})` : ""}">${parts.join("")}</g>`);
+  out.push(`<g transform="translate(${n(x)} ${n(y)})">${parts.join("")}</g>`);
   return out.join("");
 }
 
@@ -100,12 +106,20 @@ export function note(nt: Note, live: boolean): string {
   }
   if (!link) return body;
   const { rect } = noteBox(nt.text, nt.at, undefined, tw);
+  // The name sits in a blue box, so it reads as something to press: it opens that part's or
+  // item's window, for the build team to find it (Harel, 2026-12-19).
+  const size = opts.size ?? 3.5;
+  const lines = nt.text.split("\n");
+  const named = nameLine != null && nameLine >= 0 ? [nameLine] : lines.map((_, i) => i);
+  const boxes = named
+    .map((i) => `<rect class="fit-box" x="${n(nt.at[0] - 0.8)}" y="${n(nt.at[1] + i * size * 1.3 - size * 0.9)}" width="${n(textWidth(lines[i], size) + 1.6)}" height="${n(size * 1.2)}" rx="0.8"/>`)
+    .join("");
   const data = link.partId ? `data-fit-part="${esc(link.partId)}"` : `data-fit-item="${esc(link.itemId ?? "")}"`;
-  return `<g class="fit-link" ${data} data-fit-name="${esc(link.name)}"><title>Open ${esc(link.name)}</title><rect class="fit-hit" x="${n(rect.x0 - 1)}" y="${n(rect.y0 - 1)}" width="${n(rect.x1 - rect.x0 + 2)}" height="${n(rect.y1 - rect.y0 + 2)}" rx="1" fill="transparent"/>${body}</g>`;
+  return `<g class="fit-link" ${data} data-fit-name="${esc(link.name)}"><title>Open ${esc(link.name)}</title><rect class="fit-hit" x="${n(rect.x0 - 1)}" y="${n(rect.y0 - 1)}" width="${n(rect.x1 - rect.x0 + 2)}" height="${n(rect.y1 - rect.y0 + 2)}" rx="1" fill="transparent"/>${boxes}${body}</g>`;
 }
 
 const LIVE_STYLE =
-  "<style>.fit-link{cursor:pointer}.fit-link:hover .fit-name{fill:#0284c7;text-decoration:underline}.fit-link:hover .fit-hit{fill:rgba(56,189,248,.14)}</style>";
+  "<style>.fit-link{cursor:pointer}.fit-link:hover .fit-name{fill:#0284c7;text-decoration:underline}.fit-link:hover .fit-hit{fill:rgba(56,189,248,.14)}.fit-box{fill:rgba(56,189,248,.14);stroke:#0284c7;stroke-width:.25}.fit-link:hover .fit-box{fill:rgba(56,189,248,.3)}</style>";
 
 // `live`: drawn in the app, where linked notes are clickable; files (PNG, PDF) leave it off.
 export function drawingSvg(d: Drawing, { live = false }: { live?: boolean } = {}): string {

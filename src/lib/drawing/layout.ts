@@ -129,6 +129,8 @@ export function noteBox(text: string, at: Pt, leader?: Pt, extra = 0): { rect: R
 // local does the reverse. Its text is centred at `tc` along, its baseline 1 mm off the line
 // (towards the reader's "up"), turned `angle` degrees. svg.ts draws from this, and the editor
 // picks and drags with it, so all three agree.
+const TEXT_H = 3.5; // a dimension's text height (svg.ts font-size)
+
 export function dimFrame(d: Dim) {
   let P: (along: number, off: number) => Pt;
   let local: (p: Pt) => [number, number];
@@ -158,13 +160,18 @@ export function dimFrame(d: Dim) {
   }
   const [lo, hi] = pa < pb ? [pa, pb] : [pb, pa];
   // With a tolerance or words after: the number, the tolerance just after it, then the words.
-  const w = d.tol || d.after ? textWidth(d.text) + tolWidth(d.tol) + (d.after ? textWidth(` ${oneLine(d.after)}`) : 0) : d.text.length * CHAR;
+  const tw = d.tol || d.after ? textWidth(d.text) + tolWidth(d.tol) + (d.after ? textWidth(` ${oneLine(d.after)}`) : 0) : d.text.length * CHAR;
+  // The text always reads level (Harel, 2026-12-19): on a vertical or slanted dimension it sits
+  // in a gap in the line, so `w` is how far along the line it reaches.
+  const turned = Math.abs(angle) > 1e-6;
+  const rad = (angle * Math.PI) / 180;
+  const w = turned ? Math.abs(tw * Math.cos(rad)) + Math.abs(TEXT_H * Math.sin(rad)) + 1 : tw;
   const short = hi - lo < 10;
   // Where the text sits before it's slid: centred, or past the arrows of a short dimension
   // (after it; before it on a vertical one, which reads upwards).
   const home = !short ? (lo + hi) / 2 : d.dir === "v" ? lo - 12 - w / 2 : hi + 12 + w / 2;
   const tc = home + (d.tx ?? 0);
-  return { P, local, pa, pb, ea, eb, lo, hi, w, short, home, tc, angle, at: d.at };
+  return { P, local, pa, pb, ea, eb, lo, hi, w, tw, turned, short, home, tc, angle, at: d.at };
 }
 
 const bboxOf = (pts: Pt[]): Rect => ({
@@ -176,6 +183,11 @@ const bboxOf = (pts: Pt[]): Rect => ({
 // The text of a dimension, as svg.ts draws it.
 export function dimRect(d: Dim): Rect {
   const f = dimFrame(d);
+  if (f.turned) {
+    // Level text centred on the line (svg.ts puts its baseline 1.2 below the centre).
+    const [cx, cy] = f.P(f.tc, f.at);
+    return { x0: cx - f.tw / 2, y0: cy - 2.6, x1: cx + f.tw / 2, y1: cy + 2 };
+  }
   return bboxOf([f.P(f.tc - f.w / 2, f.at - 4.5), f.P(f.tc + f.w / 2, f.at - 4.5), f.P(f.tc - f.w / 2, f.at - 1), f.P(f.tc + f.w / 2, f.at - 1)]);
 }
 // How far the dimension line runs along: between its arrows, out past them on a short one, and
@@ -196,6 +208,11 @@ export function dimHit(d: Dim, p: Pt, pad = 1.2): boolean {
   const f = dimFrame(d);
   const [al, off] = f.local(p);
   const [s0, s1] = dimSpan(d);
+  if (f.turned) {
+    const r = dimRect(d);
+    const onLevel = p[0] >= r.x0 - pad && p[0] <= r.x1 + pad && p[1] >= r.y0 - pad && p[1] <= r.y1 + pad;
+    return onLevel || (al >= s0 - pad && al <= s1 + pad && Math.abs(off - f.at) <= pad);
+  }
   const onText = al >= f.tc - f.w / 2 - pad && al <= f.tc + f.w / 2 + pad && off >= f.at - 4.5 - pad && off <= f.at - 1 + pad;
   const onLine = al >= s0 - pad && al <= s1 + pad && Math.abs(off - f.at) <= pad;
   return onText || onLine;
@@ -368,13 +385,15 @@ export function partDrawing(part: Part, title: TitleBlock, views?: DrawingEdits[
     ),
   ];
 
+  const picks = snapsOf(placed);
   return {
     kind: part.kind,
     sheet: SHEET,
     lines: placed.flatMap(viewLines),
     views: placed.map((p): PlacedView => ({ key: p.key, x: p.x, y: p.y, s: p.s, w: p.view.w, h: p.view.h, ...(p.r ? { r: p.r } : {}), ...(p.href ? { href: p.href } : {}) })),
-    holes: placed.flatMap((p) => p.view.holes.map((h) => ({ id: h.faceId, view: p.key, at: toSheet(p, h.at), r: (h.d / 2) * p.s, d: h.d }))),
-    ...snapsOf(placed),
+    holes: [...placed.flatMap((p) => p.view.holes.map((h) => ({ id: h.faceId, view: p.key, at: toSheet(p, h.at), r: (h.d / 2) * p.s, d: h.d }))), ...picks.circles],
+    snaps: picks.snaps,
+    edges: picks.edges,
     dims,
     notes,
     title,
@@ -385,7 +404,8 @@ export function partDrawing(part: Part, title: TitleBlock, views?: DrawingEdits[
 
 // What the editor's Dimension tool snaps to: each view's line ends and corners, its box corners,
 // its hole centres, and its straight edges (a click on one dimensions its length).
-function snapsOf(placed: Placed[]): Pick<Drawing, "snaps" | "edges"> {
+function snapsOf(placed: Placed[]): Pick<Drawing, "snaps" | "edges"> & { circles: Drawing["holes"] } {
+  const circles: Drawing["holes"] = [];
   const snaps: Drawing["snaps"] = [];
   const edges: Drawing["edges"] = [];
   const seen = new Set<string>();
@@ -398,6 +418,16 @@ function snapsOf(placed: Placed[]): Pick<Drawing, "snaps" | "edges"> {
   for (const p of placed) {
     for (const l of p.view.lines) {
       const pts = l.map((q) => toSheet(p, q));
+      // A whole circle: its centre is a point to dimension to, its rim gives its Ø.
+      const c = circleOf(l);
+      if (c) {
+        const sameHole = p.view.holes.some((h) => Math.hypot(h.at[0] - c.at[0], h.at[1] - c.at[1]) < 0.05 && Math.abs(h.d / 2 - c.r) < 0.05);
+        if (!sameHole) {
+          circles.push({ id: `circle:${p.key}:${c.at[0].toFixed(2)},${c.at[1].toFixed(2)}:${c.r.toFixed(2)}`, view: p.key, at: toSheet(p, c.at), r: c.r * p.s, d: 2 * c.r, circle: true });
+          add(toSheet(p, c.at), p.key, "center");
+        }
+        continue;
+      }
       add(pts[0], p.key, "vertex");
       add(pts[pts.length - 1], p.key, "vertex");
       // A box outline (5 points) or a polyline's straight runs: every segment of 2+ mm.
@@ -410,7 +440,23 @@ function snapsOf(placed: Placed[]): Pick<Drawing, "snaps" | "edges"> {
     }
     for (const h of p.view.holes) add(toSheet(p, h.at), p.key, "center");
   }
-  return { snaps, edges };
+  return { snaps, edges, circles };
+}
+
+// A closed polyline that is a circle (its points all the same distance from their middle, 2%),
+// in the view's own mm: its centre and radius.
+function circleOf(l: [number, number][]): { at: Pt; r: number } | null {
+  if (l.length < 12) return null;
+  const [f, e] = [l[0], l[l.length - 1]];
+  const ring = Math.hypot(f[0] - e[0], f[1] - e[1]) < 1e-3 ? l.slice(1) : l;
+  const at: Pt = [ring.reduce((s, q) => s + q[0], 0) / ring.length, ring.reduce((s, q) => s + q[1], 0) / ring.length];
+  const rs = ring.map((q) => Math.hypot(q[0] - at[0], q[1] - at[1]));
+  const r = rs.reduce((s, x) => s + x, 0) / rs.length;
+  if (r < 0.3 || rs.some((x) => Math.abs(x - r) > 0.02 * r)) return null;
+  // Closed: the ends meet (or nearly: one step apart at most).
+  const step = (2 * Math.PI * r) / ring.length;
+  if (Math.hypot(f[0] - e[0], f[1] - e[1]) > step * 1.5) return null;
+  return { at, r };
 }
 
 // A view-relative point on the sheet, or null when its view is gone (the part was read as

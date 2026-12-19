@@ -269,7 +269,7 @@ it("moves an automatic dimension's text sideways from its shift", () => {
   expect(len.at).toBeCloseTo(base.dims.find((x) => x.id === "dim:length")!.at - 4);
 });
 
-it("draws an aligned dimension between slanted parallel lines, text along them", () => {
+it("draws an aligned dimension between slanted parallel lines, its text level", () => {
   const base = partDrawing(part("plate")!, { name: "Plate" });
   // Two points 10 mm apart across a 45° slant on the front view.
   const a = refToSheet(base, { v: "front", p: [40, 40] })!;
@@ -279,7 +279,8 @@ it("draws an aligned dimension between slanted parallel lines, text along them",
   expect(dim).toMatchObject({ dir: "a", text: "10", at: 6 });
   const f = dimFrame(dim);
   expect(Math.abs(f.angle)).toBeCloseTo(45, 0);
-  expect(drawingSvg(d)).toContain("rotate(");
+  // The text reads level, in a gap in the line (Harel, 2026-12-19).
+  expect(drawingSvg(d)).not.toContain("rotate(");
   // The line sits 6 mm beside a→b; a point there is on it.
   expect(dimHit(dim, f.P((f.lo + f.hi) / 2, 6))).toBe(true);
   expect(dimHit(dim, f.P((f.lo + f.hi) / 2, 20))).toBe(false);

@@ -60,7 +60,9 @@ export type Drawing = {
   title: TitleBlock;
   stock: string; // e.g. "6.7 mm plate"
   views: PlacedView[];
-  holes: { id: string; view: string; at: Pt; r: number; d: number }[]; // every hole drawn, sheet mm, for the editor
+  // Every hole drawn, sheet mm, for the editor; `circle`: a round outline that isn't a hole (a
+  // shaft's end, a boss), its rim still picked for its Ø (Harel, 2026-12-19).
+  holes: { id: string; view: string; at: Pt; r: number; d: number; circle?: true }[];
   // What the editor's Dimension tool snaps to: corners and line ends, hole centres, straight edges.
   snaps: { at: Pt; view: string; kind: "vertex" | "center" }[];
   edges: { a: Pt; b: Pt; view: string }[];
