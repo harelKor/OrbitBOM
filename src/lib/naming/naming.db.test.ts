@@ -64,13 +64,17 @@ else
       onshape.length = 0;
       const r = await renameInOnshape(member.id, [own.id, linked.id, same.id]);
       expect(r).toMatchObject({ renamed: 2, failed: [] });
-      expect(onshape.map((c) => `${c.method} ${c.path}`)).toEqual([
-        `GET metadata/d/${DID}/w/${WID}/e/${STUDIO}/p/JHD`,
-        `POST metadata/d/${DID}/w/${WID}/e/${STUDIO}/p/JHD`,
-        `GET documents/${LINKED}`,
-        `POST metadata/d/${LINKED}/w/${LINKED_WS}/e/${STUDIO}/p/JKD`,
-      ]);
-      expect(onshape[1].body).toEqual({ jsonType: "metadata-part", partId: "JHD", properties: [{ value: "1690-91-310-01A", propertyId: "name-prop" }] });
+      // The parts may go in either order: the name property's id is read once (from whichever part
+      // goes first), the linked document's workspace once, then one POST per part.
+      const calls = onshape.map((c) => `${c.method} ${c.path}`);
+      const ownPost = `POST metadata/d/${DID}/w/${WID}/e/${STUDIO}/p/JHD`;
+      const linkedPost = `POST metadata/d/${LINKED}/w/${LINKED_WS}/e/${STUDIO}/p/JKD`;
+      expect(calls).toHaveLength(4);
+      expect(calls.filter((c) => c.startsWith("POST")).sort()).toEqual([ownPost, linkedPost].sort());
+      expect(calls.filter((c) => c.startsWith("GET metadata/"))).toHaveLength(1);
+      expect(calls.indexOf(`GET documents/${LINKED}`)).toBeGreaterThanOrEqual(0);
+      expect(calls.indexOf(`GET documents/${LINKED}`)).toBeLessThan(calls.indexOf(linkedPost));
+      expect(onshape[calls.indexOf(ownPost)].body).toEqual({ jsonType: "metadata-part", partId: "JHD", properties: [{ value: "1690-91-310-01A", propertyId: "name-prop" }] });
       const rows = await db.select({ id: schema.parts.id, pushedName: schema.parts.pushedName }).from(schema.parts).where(inArray(schema.parts.id, [own.id, linked.id]));
       expect(rows.map((x) => x.pushedName).sort()).toEqual(["1690-91-310-01A", "1690-91-310-02A"]);
       // The property id and the linked document's workspace are kept: the next rename is 1 call.
