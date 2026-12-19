@@ -170,8 +170,9 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
             {versions}
             {onshape}
             {suggest.suggestButton}
-            <QaButton part={part} />
-            {drawingTools && (
+            {/* QA checklist at the bottom of the Drawing menu (Harel, 2026-12-19); on its own when
+                the part has no Drawing menu (COTS). */}
+            {drawingTools ? (
               <MoreMenu
                 label={
                   <>
@@ -181,7 +182,10 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
                 }
               >
                 {drawingTools}
+                <QaButton part={part} />
               </MoreMenu>
+            ) : (
+              <QaButton part={part} />
             )}
             {drawer}
           </>
@@ -362,7 +366,7 @@ function AssemblyInline({ part, save }: { part: CardPart; save: SaveFn }) {
 
 // The part's QA checklist (Harel, 2026-12-17): its lines, its own lines and earlier QAs, read only
 // when opened; while the part waits for QA a CAD member does the QA there too.
-// In the title bar on a computer, in ⋮ on a phone (Harel, 2026-12-17).
+// In the Drawing menu on a computer (Harel, 2026-12-19), in ⋮ on a phone (Harel, 2026-12-17).
 function QaButton({ part }: { part: CardPart }) {
   const [open, setOpen] = useState(false);
   if (part.memberIds) return null; // a merged row: its members go one by one
