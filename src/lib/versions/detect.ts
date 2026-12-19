@@ -5,6 +5,7 @@ import { db, schema } from "@/db";
 import type { VersionChange, VersionRef } from "@/db/schema";
 import { parseBom, partKey, type BomRow, type OnshapeBom } from "@/lib/onshape/bom";
 import { onshapeClient, OnshapeError, type OnshapeClient } from "@/lib/onshape/client";
+import { takePeek } from "@/lib/onshape/peek";
 import { studioPath } from "@/lib/onshape/parts";
 import { apiPath, parseOnshapeUrl } from "@/lib/onshape/url";
 import { applyBomRows, sigKey } from "@/lib/sync/applyBom";
@@ -100,33 +101,22 @@ export async function checkSystem(systemId: string, memberId: string, { force = 
     return { draft: current ? draftOf(current) : null, unchanged: true, calls: client.calls };
   }
 
-  // 2. The BOM.
-  const bom = await client.json<OnshapeBom>(`assemblies/${apiPath(ref)}/bom?indented=false&multiLevel=false&generateIfAbsent=true`);
+  // 2. The BOM: the one the update popup's exact count just read at this state, if it did.
+  const bomPath = bomPathOf(ref);
+  const peeked = takePeek<OnshapeBom>(bomPeekKey(bomPath, microversion));
+  const bom = peeked ?? (await client.json<OnshapeBom>(bomPath));
   const parsed = parseBom(bom);
   const existing = await db.select().from(parts).where(eq(parts.systemId, systemId));
   const byId = new Map(existing.map((p) => [p.id, p]));
 
-  // 3. Shapes. Parts in a Part Studio reference that may hold new geometry (a workspace, or a
-  // version or microversion the committed parts don't use yet) get a fingerprint; so do the
-  // committed parts in it that have none stored yet, at their old, frozen reference. One call
-  // per Part Studio. Same shape = same part, whatever its Onshape partId or version.
-  const committedPaths = new Set(existing.filter((p) => !p.removedFromCadAt).map((p) => studioPath(p)));
-  const fresh = new Map<string, string[]>();
-  for (const r of parsed.rows) {
-    const path = studioPath(r);
-    if (path && (r.sourceWvm === "w" || !committedPaths.has(path))) fresh.set(path, [...(fresh.get(path) ?? []), r.onshapePartId]);
-  }
-  const names = new Set(parsed.rows.filter((r) => fresh.has(studioPath(r) ?? "")).map((r) => r.onshapeName));
-  const old = new Map<string, string[]>();
-  for (const p of existing) {
-    const path = studioPath(p);
-    if (p.isManual || p.shapeSig || !path || p.sourceWvm === "w" || fresh.has(path) || !names.has(p.onshapeName ?? "")) continue;
-    old.set(path, [...(old.get(path) ?? []), p.onshapePartId!]);
-  }
-  // A first sync stores its parts' shapes too, so the next Update BOM can see a changed shape
-  // (it used to skip them, and the next check then took workspace parts' new shapes without
-  // asking: Harel, 2026-11-13). Kept per Part Studio revision, so it isn't paid twice.
-  const [sigs, oldSigs] = await Promise.all([shapeFingerprints(client, fresh), shapeFingerprints(client, old)]);
+  // 3. Shapes (fingerprintStudios). A first sync stores its parts' shapes too, so the next Update
+  // BOM can see a changed shape (it used to skip them, and the next check then took workspace
+  // parts' new shapes without asking: Harel, 2026-11-13). Kept per Part Studio revision, so it
+  // isn't paid twice. After the exact count, the workspace's Part Studio list is the one it kept
+  // at this microversion.
+  const { fresh, old } = fingerprintStudios(parsed.rows, existing);
+  const pinned = peeked ? pinnedOf(ref, microversion) : {};
+  const [sigs, oldSigs] = await Promise.all([shapeFingerprints(client, fresh, pinned), shapeFingerprints(client, old)]);
   const partSigs: Record<string, string> = {};
   for (const p of existing) {
     const sig = !p.shapeSig && oldSigs[sigKey(p)];
@@ -285,6 +275,39 @@ export async function checkSystem(systemId: string, memberId: string, { force = 
   return { draft: null, unchanged: false, applied: true, calls: client.calls };
 }
 
+// The BOM's API path, and its key in the update popup's kept answers (peek.ts): a workspace BOM
+// only at the microversion read just before it, a version's as it is.
+export const bomPathOf = (ref: Parameters<typeof apiPath>[0]) => `assemblies/${apiPath(ref)}/bom?indented=false&multiLevel=false&generateIfAbsent=true`;
+export const bomPeekKey = (path: string, microversion: string | null) => `bom:${path}@${microversion ?? ""}`;
+// A workspace read at `microversion`: its Part Studio list is read (and kept) at that microversion.
+export const pinnedOf = (ref: { did: string; wvm: string; wvmid: string }, microversion: string | null): Record<string, string> =>
+  ref.wvm === "w" && microversion ? { [`${ref.did}:w:${ref.wvmid}`]: microversion } : {};
+
+// The part columns fingerprintStudios and versionsToName read.
+export type CheckedPart = Pick<typeof parts.$inferSelect, "isManual" | "removedFromCadAt" | "shapeSig" | "sourceDid" | "sourceWvm" | "sourceWid" | "sourceEid" | "onshapePartId" | "onshapeName">;
+
+// Which Part Studios a check fingerprints (1 mass-properties call each, unless kept for their
+// revision). `fresh`: the BOM's parts in a Part Studio reference that may hold new geometry (a
+// workspace, or a version or microversion the committed parts don't use yet). `old`: the committed
+// parts in them that have no fingerprint stored yet, at their old, frozen reference. Same shape =
+// same part, whatever its Onshape partId or version. Shared with the update popup's exact count.
+export function fingerprintStudios(rows: BomRow[], existing: CheckedPart[]): { fresh: Map<string, string[]>; old: Map<string, string[]> } {
+  const committedPaths = new Set(existing.filter((p) => !p.removedFromCadAt).map((p) => studioPath(p)));
+  const fresh = new Map<string, string[]>();
+  for (const r of rows) {
+    const path = studioPath(r);
+    if (path && (r.sourceWvm === "w" || !committedPaths.has(path))) fresh.set(path, [...(fresh.get(path) ?? []), r.onshapePartId]);
+  }
+  const names = new Set(rows.filter((r) => fresh.has(studioPath(r) ?? "")).map((r) => r.onshapeName));
+  const old = new Map<string, string[]>();
+  for (const p of existing) {
+    const path = studioPath(p);
+    if (p.isManual || p.shapeSig || !path || p.sourceWvm === "w" || fresh.has(path) || !names.has(p.onshapeName ?? "")) continue;
+    old.set(path, [...(old.get(path) ?? []), p.onshapePartId!]);
+  }
+  return { fresh, old };
+}
+
 // JSON with sorted keys: Postgres stores jsonb keys in its own order.
 const stable = (v: unknown): string =>
   Array.isArray(v)
@@ -304,12 +327,17 @@ async function loadDraftRow(systemId: string) {
 // The Onshape version names ("V70") of the documents the assembly inserts by version: the ones
 // the BOM uses now (`sources`) and the ones the committed parts use (`from`), which name a
 // version on the site. A version's name never changes, so each is read once (1 call) and kept.
-async function versionNames(
-  client: OnshapeClient,
-  existing: { sourceDid: string | null; sourceWvm: string | null; sourceWid: string | null; removedFromCadAt: Date | null; isManual: boolean }[],
-  rows: BomRow[],
-): Promise<Pick<VersionRef, "sources" | "from">> {
-  const used = (list: { sourceDid: string | null; sourceWvm: string | null; sourceWid: string | null }[]) => {
+type Sourced = { sourceDid: string | null; sourceWvm: string | null; sourceWid: string | null };
+type Existing = Sourced & { removedFromCadAt: Date | null; isManual: boolean };
+
+// The Onshape version ids versionNames names (each is read once, then kept as `version-name:<id>`).
+export function versionsToName(existing: Existing[], rows: BomRow[]): string[] {
+  const { used, current } = namedDocs(existing, rows);
+  return [...new Set([...used.values(), ...current.values()].map((d) => d.versionId))];
+}
+
+function namedDocs(existing: Existing[], rows: BomRow[]) {
+  const used = (list: Sourced[]) => {
     // Every document's part count, workspace ones too: when most parts come from a workspace,
     // no Onshape version names the site's version.
     const count = new Map<string, number>();
@@ -319,6 +347,11 @@ async function versionNames(
     for (const p of list) if (p.sourceDid && p.sourceWvm === "v" && p.sourceWid) out.set(p.sourceDid, { versionId: p.sourceWid, parts: count.get(p.sourceDid)!, main: p.sourceDid === main });
     return out;
   };
+  return { used: used(rows), current: used(existing.filter((p) => !p.isManual && !p.removedFromCadAt)) };
+}
+
+async function versionNames(client: OnshapeClient, existing: Existing[], rows: BomRow[]): Promise<Pick<VersionRef, "sources" | "from">> {
+  const docs = namedDocs(existing, rows);
   const named = async (docs: Map<string, { versionId: string; parts: number; main: boolean }>) => {
     const out: NonNullable<VersionRef["sources"]> = {};
     for (const [did, { versionId, parts, main }] of docs) {
@@ -327,10 +360,7 @@ async function versionNames(
     }
     return out;
   };
-  return {
-    sources: await named(used(rows)),
-    from: await named(used(existing.filter((p) => !p.isManual && !p.removedFromCadAt))),
-  };
+  return { sources: await named(docs.used), from: await named(docs.current) };
 }
 
 // A document's newest Onshape version (1 call), on `branch` when the robot is Robot A or B (a

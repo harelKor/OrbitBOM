@@ -24,24 +24,31 @@ export function parseStudioPath(path: string): { context: StudioContext; eid: st
 // The name of one Part Studio state, the same whichever context it's read in.
 export const studioState = (did: string, eid: string, rev: string) => `${did}/${eid}@e${rev}`;
 
-export async function studioRevisions(client: OnshapeClient, contexts: StudioContext[]): Promise<Map<string, Map<string, string>>> {
+// `pinned`: a workspace context's microversion when the caller has just read it (contextKey →
+// microversion). That workspace is then read at that microversion, which never changes, so its
+// list is kept like a version's: the update popup's exact count reads it once and the update that
+// follows reuses it (update cost, Harel 2026-12-19).
+export async function studioRevisions(client: OnshapeClient, contexts: StudioContext[], pinned: Record<string, string> = {}): Promise<Map<string, Map<string, string>>> {
   const unique = [...new Map(contexts.map((c) => [contextKey(c), c])).values()];
-  const keyOf = (c: StudioContext) => `element-revs:${contextKey(c)}`;
-  const frozen = unique.filter((c) => c.wvm !== "w").map(keyOf);
+  // Where each context is read: a pinned workspace at its microversion.
+  const readAt = (c: StudioContext): StudioContext => (c.wvm === "w" && pinned[contextKey(c)] ? { did: c.did, wvm: "m", wvmid: pinned[contextKey(c)] } : c);
+  const keyOf = (c: StudioContext) => `element-revs:${contextKey(readAt(c))}`;
+  const frozen = unique.filter((c) => readAt(c).wvm !== "w").map(keyOf);
   const cached = new Map<string, Record<string, string>>(
     frozen.length ? (await db.select().from(onshapeCache).where(inArray(onshapeCache.key, frozen))).map((r) => [r.key, r.payload as Record<string, string>]) : [],
   );
   const out = new Map<string, Map<string, string>>();
   await Promise.all(
     unique.map(async (c) => {
-      let revs = c.wvm !== "w" ? cached.get(keyOf(c)) : undefined;
+      const at = readAt(c);
+      let revs = at.wvm !== "w" ? cached.get(keyOf(c)) : undefined;
       if (!revs) {
         try {
           const elements = await client.json<{ id: string; microversionId?: string }[]>(
-            `documents/d/${c.did}/${c.wvm}/${c.wvmid}/elements?elementType=PARTSTUDIO&withThumbnails=false`,
+            `documents/d/${at.did}/${at.wvm}/${at.wvmid}/elements?elementType=PARTSTUDIO&withThumbnails=false`,
           );
           revs = Object.fromEntries((Array.isArray(elements) ? elements : []).flatMap((e) => (e.microversionId ? [[e.id, e.microversionId]] : [])));
-          if (c.wvm !== "w") await db.insert(onshapeCache).values({ key: keyOf(c), payload: revs }).onConflictDoNothing();
+          if (at.wvm !== "w") await db.insert(onshapeCache).values({ key: keyOf(c), payload: revs }).onConflictDoNothing();
         } catch (err) {
           if (!(err instanceof OnshapeError)) throw err;
           revs = {};
@@ -54,9 +61,9 @@ export async function studioRevisions(client: OnshapeClient, contexts: StudioCon
 }
 
 // Each studio path's state name (null when Onshape didn't give its revision).
-export async function studioStates(client: OnshapeClient, paths: Iterable<string>): Promise<Map<string, string | null>> {
+export async function studioStates(client: OnshapeClient, paths: Iterable<string>, pinned: Record<string, string> = {}): Promise<Map<string, string | null>> {
   const parsed = [...new Set(paths)].map((path) => ({ path, p: parseStudioPath(path) }));
-  const revs = await studioRevisions(client, parsed.flatMap(({ p }) => (p ? [p.context] : [])));
+  const revs = await studioRevisions(client, parsed.flatMap(({ p }) => (p ? [p.context] : [])), pinned);
   return new Map(
     parsed.map(({ path, p }) => {
       const rev = p && revs.get(contextKey(p.context))?.get(p.eid);

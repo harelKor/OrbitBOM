@@ -29,20 +29,9 @@ export const shapeKey = (did: string, eid: string, partId: string) => `${did}|${
 // Each Part Studio's answer is kept under its revision (studioRevs.ts): a Part Studio nobody
 // edited since the last check costs no call, so a workspace system's check pays 1 elements call
 // per document plus the Part Studios that really changed.
-export async function shapeFingerprints(client: OnshapeClient, studios: Map<string, string[]>): Promise<Record<string, string>> {
-  const out: Record<string, string> = {};
-  if (!studios.size) return out;
-  const states = await studioStates(client, studios.keys());
-  const kept = await cachedPayloads<Record<string, string>>([...states.values()].flatMap((s) => (s ? [sigsKey(s)] : [])));
-  const queue: [string, string[]][] = [];
-  for (const [path, partIds] of studios) {
-    const [, did, , , , eid] = path.split("/");
-    const state = states.get(path);
-    const have = state ? kept.get(sigsKey(state)) : undefined;
-    const missing = [...new Set(partIds)].filter((id) => !have?.[id]);
-    for (const id of partIds) if (have?.[id]) out[shapeKey(did, eid, id)] = have[id];
-    if (missing.length) queue.push([path, missing]);
-  }
+// `pinned`: workspace microversions just read (studioRevs.ts studioRevisions).
+export async function shapeFingerprints(client: OnshapeClient, studios: Map<string, string[]>, pinned: Record<string, string> = {}): Promise<Record<string, string>> {
+  const { out, queue, states, kept } = await fingerprintQueue(client, studios, pinned);
   const worker = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const [path, partIds] = next;
@@ -64,6 +53,32 @@ export async function shapeFingerprints(client: OnshapeClient, studios: Map<stri
   };
   await Promise.all(Array.from({ length: 8 }, worker));
   return out;
+}
+
+// What shapeFingerprints would ask Onshape for: the kept fingerprints, and the Part Studios still
+// to read (1 mass-properties call each). Reading the Part Studios' revisions may cost the element
+// lists (1 per workspace or new version), which are kept.
+async function fingerprintQueue(client: OnshapeClient, studios: Map<string, string[]>, pinned: Record<string, string>) {
+  const out: Record<string, string> = {};
+  const queue: [string, string[]][] = [];
+  if (!studios.size) return { out, queue, states: new Map<string, string | null>(), kept: new Map<string, Record<string, string>>() };
+  const states = await studioStates(client, studios.keys(), pinned);
+  const kept = await cachedPayloads<Record<string, string>>([...states.values()].flatMap((s) => (s ? [sigsKey(s)] : [])));
+  for (const [path, partIds] of studios) {
+    const [, did, , , , eid] = path.split("/");
+    const state = states.get(path);
+    const have = state ? kept.get(sigsKey(state)) : undefined;
+    const missing = [...new Set(partIds)].filter((id) => !have?.[id]);
+    for (const id of partIds) if (have?.[id]) out[shapeKey(did, eid, id)] = have[id];
+    if (missing.length) queue.push([path, missing]);
+  }
+  return { out, queue, states, kept };
+}
+
+// The update popup's exact count (update cost): how many mass-properties calls shapeFingerprints
+// will make for these Part Studios.
+export async function pendingFingerprints(client: OnshapeClient, studios: Map<string, string[]>, pinned: Record<string, string> = {}): Promise<number> {
+  return (await fingerprintQueue(client, studios, pinned)).queue.length;
 }
 
 export const sigsKey = (state: string) => `shape-sigs:${state}`;

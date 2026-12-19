@@ -42,7 +42,7 @@ const draftKey = (kind: ModelKind, owner: ModelOwner) => `cad-draft:${kind}:${"s
 const FRESH_MS = 2 * 60_000;
 
 // The owner's robot and the workspace link of its model.
-async function ownerLink(kind: ModelKind, owner: ModelOwner): Promise<{ robotId: string; link: OnshapeRef | null }> {
+export async function ownerLink(kind: ModelKind, owner: ModelOwner): Promise<{ robotId: string; link: OnshapeRef | null }> {
   if ("systemId" in owner) {
     const [s] = await db.select({ robotId: systems.robotId, final: systems.assemblyUrl, basepart: systems.basepartUrl }).from(systems).where(eq(systems.id, owner.systemId));
     if (!s) throw new OnshapeError("System not found.");

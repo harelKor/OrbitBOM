@@ -10,6 +10,7 @@ import type { Draft } from "@/lib/versions/detect";
 import { PARTS_UPDATING_EVENT, afterPartsUpdate } from "./afterUpdate";
 import { CommitWindow, type CommitComment } from "./CommitWindow";
 import { RebuildDialog } from "./RebuildDialog";
+import { UpdateCostWindow } from "./UpdateCostWindow";
 import { CHECK_SYSTEM_EVENT, OPEN_COMMIT_EVENT } from "./events";
 import { safeAction } from "@/lib/safeAction";
 import { scopedMessage, scopedTitle } from "@/lib/robotScope";
@@ -55,6 +56,7 @@ export function UpdateSystem({
   const [committing, startCommit] = useTransition();
   const [loading, setLoading] = useState(false);
   const [upToDate, setUpToDate] = useState<string | null>(null); // the Up to date window's text
+  const [ask, setAsk] = useState(false); // the cost window before Update System (Harel, 2026-12-19)
 
   useEffect(() => {
     const onUpdating = (e: Event) => setLoading((e as CustomEvent<boolean>).detail);
@@ -118,13 +120,9 @@ export function UpdateSystem({
     return () => window.removeEventListener(OPEN_COMMIT_EVENT, onOpen);
   }, []);
 
-  // The Versions window's Update system (phones) runs the same check.
-  const checkRef = useRef(check);
+  // The Versions window's Update system (phones) opens the same cost window.
   useEffect(() => {
-    checkRef.current = check;
-  });
-  useEffect(() => {
-    const onCheck = () => checkRef.current(false);
+    const onCheck = () => setAsk(true);
     window.addEventListener(CHECK_SYSTEM_EVENT, onCheck);
     return () => window.removeEventListener(CHECK_SYSTEM_EVENT, onCheck);
   }, []);
@@ -172,7 +170,7 @@ export function UpdateSystem({
           className={`btn ${phone ? "" : "max-sm:hidden"}`}
           disabled={checking || committing}
           title="Check the Onshape assembly for changed, added and removed parts. Nothing reaches the BOM until you commit."
-          onClick={() => check(false)}
+          onClick={() => setAsk(true)}
           {...costHint(CALL_COSTS.checkBom)}
         >
           {checking ? "Checking Onshape…" : scopedTitle("Update System", robotLabel)}
@@ -198,6 +196,7 @@ export function UpdateSystem({
       {!message && !error && !draft && lastSyncedAt && (
         <span className="text-xs text-subtle max-sm:hidden">Last committed <LocalTime at={lastSyncedAt.toISOString()} /></span>
       )}
+      <UpdateCostWindow open={ask} onClose={() => setAsk(false)} onConfirm={() => check(false)} title={scopedTitle("Update System", scope)} query={`flow=bom&system=${systemId}`} />
       <RebuildDialog open={!!upToDate} onClose={() => setUpToDate(null)} onRebuild={rebuild} text={upToDate ?? ""} />
       {draft && (
         <CommitWindow
