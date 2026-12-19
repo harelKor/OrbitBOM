@@ -69,6 +69,8 @@ else
       expect(await status(other.id)).toBe("Secondary Production");
       const qa = await loadPartQa(other.id);
       expect(qa?.waiting).toBe(false);
-      expect(qa?.last[0]).toMatchObject({ outcome: "Secondary Production", by: "Checker", note: "Burrs on the edge", failed: [`Deburred ${tag}`] });
+      expect(qa?.last[0]).toMatchObject({ outcome: "Secondary Production", by: "Checker", note: "Burrs on the edge" });
+      // The migrations' starter lines are on the list too, unanswered, so failed as well.
+      expect(qa?.last[0].failed).toContain(`Deburred ${tag}`);
     });
   });
