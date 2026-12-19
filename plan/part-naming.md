@@ -33,7 +33,7 @@ we build.
 
 **UI:** a small Onshape icon button beside the name in `PartDetails`. It shows only when the app's
 name differs from Onshape's, on a synced part (not manual or spare), for a member who can rename
-(Edit mode). Tooltip: "Rename in Onshape". A tap writes the name and shows a toast: "Renamed in
+(Edit mode or the CAD team). It is highlighted, because it is never pressed for you. Tooltip: "Rename in Onshape". A tap writes the name and shows a toast: "Renamed in
 Onshape: shows here after the next Update BOM". On a phone it sits in the ⋮ menu.
 
 **The call:** `POST /metadata/d/{did}/w/{wid}/e/{eid}/p/{partId}` sets the Name property on the
@@ -79,7 +79,7 @@ cards and 3D view are in **pick mode**.
 
 ```
 Naming                                 ✓  ✕
-1690-27-[3▾]        Letter [A]  ☐ Include COTS
+1690-27-[3▾]        Letter [A]  (COTS: pick them in by hand)
 [Suggest]  [+ Section]
 ─ 300 (no section) ─────────────────────────
   ⠿ 01 A  Bellypan                        ×
@@ -91,7 +91,7 @@ Naming                                 ✓  ✕
     ⠿ 02 B  Side plate R   (was 02A)      ×
 ▸ 320 Shooter (6)
 ──────────────────────────────────────────
-☑ Also rename in Onshape: 14 parts, 14 calls
+[Rename 14 parts in Onshape: 14 calls]   (highlighted after Apply)
 ```
 
 - **Picking:** tap a card or row, or click a part in the 3D view (the viewer's existing picking).
@@ -111,7 +111,7 @@ Naming                                 ✓  ✕
 - **Apply:**
   - Sets every row's name in one batch through `planPartUpdate` / `applyEachPartChanges`, so Undo
     and Recent actions work.
-  - With the box ticked, it then renames in Onshape (the same calls as feature 1), grouped by Part
+  - Then the highlighted "Rename in Onshape" button stays until pressed. It makes the same calls as feature 1, grouped by Part
     Studio, through the existing Update cost window that shows the count first.
   - Warns before renumbering parts that already have drawings or fab progress: drawings are
     matched to Onshape drawing tabs by code, so those tabs need renaming too.
@@ -163,7 +163,7 @@ It should take 1–3 s on a system.
 | What | Calls |
 |---|---|
 | Rename one part | 1 |
-| Naming panel, Apply with Onshape ticked | 1 per part (maybe 1 per Part Studio, see below) |
+| Naming panel, Rename in Onshape pressed | 1 per part (maybe 1 per Part Studio, see below) |
 | First time ever / first time per linked document | +1 / +1, then kept |
 | Suggest, the panel itself, letters | 0 |
 | Next BOM check | no extra; the rename rides on the normal check |
@@ -173,17 +173,50 @@ A system of 40 made parts is about 40 calls. The year's budget is 10,000, and a 
 Part Studio in one request (I think it does, but it isn't documented), 40 parts become about
 5 calls. I'd try that once against a real document before building on it.
 
-## Open questions for Harel
+## Harel's answers (2026-12-19)
 
-1. **What goes in the name?** The code only ("1690-27-311-01A"), or the code followed by today's
-   words ("1690-27-311-01A Side plate")? Should the code also go into Onshape's **Part number**
-   property? That's the same call, at no extra cost.
-2. **Team prefix:** 1690 on every robot, or 1691 on Robot B (some drawing tabs use 1691-26-…)?
-3. **System number:** one digit (1–9) set per system in the panel. OK?
-4. **COTS parts:** numbered too? I'd leave them out by default.
-5. **Letter:** always present (01A), even though your example showed 300-01 without one?
-6. **Rename in Onshape:** ticked by default on Apply, or opt-in each time?
-7. **Who can do it:** Edit mode only, or the CAD team too?
+1. **Name = the code only**: "1690-27-311-01A", no words. Onshape's Part number property is left
+   as it is.
+2. **1690 on every season robot**, A and B alike.
+3. **System number:** one digit per system, set in the panel. Yes.
+4. **COTS:** left out of the panel by default, but a member can pick them in.
+5. **Letter:** always there (01A).
+6. **Rename in Onshape is never automatic.** When a part's name changes (part window, Naming
+   panel Apply, an approved letter bump), the Onshape button appears **highlighted** and someone
+   has to press it. In the panel, Apply ends with a highlighted "Rename N parts in Onshape
+   (N calls)" button, not a ticked box.
+7. **Who:** Edit mode and the CAD team (the `draw` capability) can name parts and push names.
+
+## 3. Letter bump when Robot A syncs after Robot B is made (added 2026-12-19)
+
+Robot B is made first. Robot A is a branch of the same documents, so its parts keep B's names.
+When CAD changes a part on the A branch after B's copy was made, the name should move to the next
+letter (01A becomes 01B).
+
+**When:** each time Robot A's Update BOM commits. It also runs once when this ships, for parts
+already in A.
+
+**Rule:** a Robot A part gets the suggestion when all of these hold:
+- B's part is found: same season (`robots.year`), kind `robot_b`, same code without its letter
+  ("1690-27-311-01").
+- B's part has been made: some of it is done (`fabFinishedAt`, or any made counter above 0).
+- A's shape fingerprint differs from B's. Both already come from the BOM checks, so this costs
+  **no Onshape calls**. If either fingerprint is missing, nothing is suggested.
+- A's letter is not already later than B's.
+- It isn't COTS, a spare copy, or a manual part.
+
+**The new letter:** the one after the latest letter this code has on either robot (A → B, and
+C if B already went to B).
+
+**How it shows:** like the other suggestions, a `part_reviews` row with source "rule", reason
+"Changed since Robot B made it", and the new name in `pending` (Approve applies it, Reject drops
+it). The existing Approve already applies any pending field.
+- The card and list row show ✓ / ✕, as for setup suggestions.
+- Where the name appears (card, part window, To Review), the old letter is crossed out, followed
+  by the new name in a highlighted box: 1690-27-311-01~~A~~ **[1690-27-311-01B]**.
+- Approving sets the app's name, and the Onshape rename button lights up (answer 6).
+- A rejected bump isn't suggested again for that shape. If the shape changes again, the rule asks
+  again.
 
 ## Build order (after your go)
 
@@ -192,6 +225,7 @@ Part Studio in one request (I think it does, but it isn't documented), 40 parts 
 2. Rename button in the part window.
 3. Naming panel (picking, sections, drag, letters, Apply, push).
 4. Suggest, plus keeping the sub-assembly path in the model build.
+5. Letter bump on Robot A's sync.
 
 Each part is committed locally and shown on the local site. It's deployed only when you say
 deploy.
