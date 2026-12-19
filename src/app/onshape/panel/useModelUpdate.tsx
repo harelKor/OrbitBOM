@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { checkCad, commitCad, type CadOwner } from "@/app/(app)/versions-actions";
 import { buildModel, buildModelAndPictures } from "@/components/viewer/buildModel";
 import { CadCommitWindow } from "@/components/versions/CadCommitWindow";
+import { UpdateCostWindow } from "@/components/versions/UpdateCostWindow";
 import type { ModelKind } from "@/db/schema";
 import type { CadChange } from "@/lib/versions/cadDiff";
 import { scopedMessage, scopedTitle } from "@/lib/robotScope";
@@ -23,9 +24,11 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
+  const [ask, setAsk] = useState(false); // the cost window first (Harel, 2026-12-19)
   const what = kind === "basepart" ? "Basepart" : "CAD";
+  const costQuery = `flow=${kind === "basepart" ? "basepart" : "cad"}&${"systemId" in owner ? `system=${owner.systemId}` : `robot=${owner.robotId}`}`;
 
-  const check = () =>
+  const run = () =>
     startCheck(async () => {
       setNote(null);
       setError(null);
@@ -59,6 +62,8 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
     });
 
   const dialog = (
+    <>
+    <UpdateCostWindow open={ask} onClose={() => setAsk(false)} onConfirm={run} title={scopedTitle(`Update ${what}`, scope)} query={costQuery} />
     <CadCommitWindow
       key={found?.draftId ?? "none"}
       open={open && !!found}
@@ -71,9 +76,10 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
       error={error}
       onCommit={commit}
     />
+    </>
   );
   return {
-    check,
+    check: () => setAsk(true),
     reopen: found ? () => setOpen(true) : null,
     busy: checking || committing || !!progress,
     status: progress ?? (checking ? "Checking Onshape for changes…" : committing ? "Committing…" : null),

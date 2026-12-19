@@ -159,6 +159,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   ones that moved. Part / system / robot pictures are drawn in a CAD member's browser from the
   3D meshes (`src/components/viewer/pictures.ts`, `/api/robots/<id>/pictures`), never fetched
   from Onshape; `thumbnailRev` is "g" + a hash of the part's mesh.
+  Update cost window (Harel, 2026-12-19): Update BOM / CAD / Basepart and the BOM page's Update
+  System open `UpdateCostWindow` first: a free range from what's stored (`versions/updateCostMath.ts`,
+  `GET /api/onshape/update-cost`), and "See exact count", which reads the check's first steps and
+  keeps them for it (`versions/updateCost.ts`, `onshape/peek.ts` in memory, element lists under the
+  microversion). Adjust the maths against the `flow=check-…` log lines.
 - CAD (was "CAD Review"): `/robots/<id>/cad-review` is the whole robot on
   `src/components/review/ReviewScreen.tsx` (page wrapper `cad-review/CadReview.tsx`); a system's
   Isolate scopes it to that system (`?system=<id>`). The old `/cad-review/robot` and

@@ -9,6 +9,7 @@ import { buildModelAndPictures } from "@/components/viewer/buildModel";
 import { afterPartsUpdate } from "@/components/versions/afterUpdate";
 import { CommitWindow } from "@/components/versions/CommitWindow";
 import { RebuildDialog } from "@/components/versions/RebuildDialog";
+import { UpdateCostWindow } from "@/components/versions/UpdateCostWindow";
 import { scopedMessage, scopedTitle } from "@/lib/robotScope";
 import { panelCheckSystem, type PanelCheck } from "./update-actions";
 import { tileClass, TileBody } from "./tiles";
@@ -28,6 +29,7 @@ export function UpdateTile({ systemId, robotId, robotLabel = null, scope = null 
   const [checking, startCheck] = useTransition();
   const [committing, startCommit] = useTransition();
   const [choose, setChoose] = useState(false);
+  const [askBom, setAskBom] = useState(false); // Update BOM's cost window (Harel, 2026-12-19)
   const cad = useModelUpdate("final", { systemId }, robotId, scope);
   const [found, setFound] = useState<PanelCheck | null>(null);
   const [open, setOpen] = useState(false);
@@ -114,7 +116,15 @@ export function UpdateTile({ systemId, robotId, robotLabel = null, scope = null 
 
       <Dialog open={choose} onClose={() => setChoose(false)} title={scopedTitle("Update system", scope)} width="w-[min(34rem,calc(100vw-2rem))]">
         <div className="grid gap-3 min-[420px]:grid-cols-2">
-          <button type="button" className={tileClass("accent")} onClick={checkBom} {...costHint(CALL_COSTS.checkBom)}>
+          <button
+            type="button"
+            className={tileClass("accent")}
+            onClick={() => {
+              setChoose(false);
+              setAskBom(true);
+            }}
+            {...costHint(CALL_COSTS.checkBom)}
+          >
             <TileBody icon="☰" title={scopedTitle("Update BOM", robotLabel)} sub={scope ? `Check Onshape and commit ${scope}'s next BOM version` : "Check Onshape and commit the BOM's next version"} />
           </button>
           <button
@@ -130,6 +140,8 @@ export function UpdateTile({ systemId, robotId, robotLabel = null, scope = null 
           </button>
         </div>
       </Dialog>
+
+      <UpdateCostWindow open={askBom} onClose={() => setAskBom(false)} onConfirm={checkBom} title={scopedTitle("Update BOM", scope)} query={`flow=bom&system=${systemId}`} />
 
       {cad.dialog}
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { CALL_COSTS, commitBomCost, costHint } from "@/config/callCosts";
+import { CALL_COSTS, commitBomCost, costHint, costLabel } from "@/config/callCosts";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Dialog } from "@/components/Dialog";
@@ -154,6 +154,8 @@ export function CommitWindow({
             <button type="submit" className="btn-primary" disabled={committing} {...costHint(commitBomCost(draft.changes.length, update3d))}>
               {committing ? "Committing…" : ticked.length ? `Commit · ${ticked.length} to check` : "Commit changes"}
             </button>
+            {/* What the commit spends, in sight and not only on hover (Harel, 2026-12-19). */}
+            <span className="w-full text-xs text-subtle tabular-nums">Commit: {costLabel(commitBomCost(draft.changes.length, update3d))}</span>
           </form>
         ) : (
           <p className="rounded-md border border-line bg-raised px-3 py-2 text-sm text-muted">The CAD Team commits these changes to the BOM.</p>

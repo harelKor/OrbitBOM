@@ -6,6 +6,7 @@ import { db, schema } from "@/db";
 import type { GeometrySketch, ModelKind, VersionRef } from "@/db/schema";
 import { logCalls, onshapeClient, OnshapeError, type OnshapeClient } from "@/lib/onshape/client";
 import { partsList } from "@/lib/onshape/partsList";
+import { keepPeek, takePeek } from "@/lib/onshape/peek";
 import { fetchSketches } from "@/lib/onshape/sketches";
 import { contextKey, studioRevisions, studioState, type StudioContext } from "@/lib/onshape/studioRevs";
 import { apiPath, onshapeUrl, parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url";
@@ -736,9 +737,33 @@ export async function planGroupNow(client: OnshapeClient, robotId: string, kind:
   if (workspace.wvm !== "w") throw new OnshapeError("This is linked to a fixed Onshape version, so it can't move. Link its workspace to update it.");
   const { microversion } = await client.json<{ microversion: string }>(`documents/d/${workspace.did}/w/${workspace.wvmid}/currentmicroversion`);
   const now: ModelSource = { ...source, wvm: "m", wvmid: microversion };
-  const plan = await planGroup(client, now, groupRev(now, undefined));
+  // The update popup's exact count may have just read this same state (peek.ts).
+  const plan = takePeek<GroupPlan>(planPeekKey(kind, source, microversion)) ?? (await planGroup(client, now, groupRev(now, undefined)));
   const state = await loadState(robotId, kind);
   return { now, plan, old: state.plans?.[groupKey(source)] ?? null, microversion, workspace };
+}
+
+// The update popup's kept plan (peek.ts) of a group read at one microversion.
+export const planPeekKey = (kind: ModelKind, source: { did: string; eid?: string; kind?: ModelSource["kind"] }, microversion: string) => `plan:${kind}:${groupKey(source)}@${microversion}`;
+
+// The update popup's exact count (update cost, Harel 2026-12-19): the owner's group read now, as
+// planGroupNow does, kept so the check that follows doesn't read it again.
+export async function peekGroupNow(client: OnshapeClient, robotId: string, kind: ModelKind, owner: ModelOwner, workspace: OnshapeRef): Promise<GroupNow> {
+  const now = await planGroupNow(client, robotId, kind, owner, workspace);
+  keepPeek(planPeekKey(kind, now.now, now.microversion), now.plan);
+  return now;
+}
+
+// A group's plan in the built model, read on its own (the update popup's free estimate: the whole
+// state can be far bigger).
+export async function keptGroupPlan(robotId: string, kind: ModelKind, owner: ModelOwner): Promise<{ source: ModelSource | null; plan: GroupPlan | null }> {
+  const source = (await modelSources(robotId, kind)).find(ownsSource(owner)) ?? null;
+  if (!source) return { source, plan: null };
+  const [row] = await db
+    .select({ plan: sql<GroupPlan | null>`${onshapeCache.payload}->'plans'->${groupKey(source)}` })
+    .from(onshapeCache)
+    .where(eq(onshapeCache.key, cacheKey(robotId, kind)));
+  return { source, plan: row?.plan ?? null };
 }
 
 // After the commit: the group's plan read for the Commit window becomes the model's plan at the

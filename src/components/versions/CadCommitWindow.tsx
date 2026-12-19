@@ -1,6 +1,6 @@
 "use client";
 
-import { commitCadCost, costHint } from "@/config/callCosts";
+import { commitCadCost, costHint, costLabel } from "@/config/callCosts";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { Dialog } from "@/components/Dialog";
@@ -95,6 +95,8 @@ export function CadCommitWindow({
           <button type="submit" className="btn-primary h-11 w-full justify-center text-base" disabled={committing || (!changes.length && !makeVersion)} {...costHint(commitCadCost(changes.length, makeVersion))}>
             {committing ? "Committing…" : `Commit ${what === "CAD" ? "CAD" : "Basepart"}`}
           </button>
+          {/* What the commit spends, in sight and not only on hover (Harel, 2026-12-19). */}
+          <p className="text-center text-xs text-subtle tabular-nums">{costLabel(commitCadCost(changes.length, makeVersion))}</p>
           {error && <p className="text-sm text-rose-600">{error}</p>}
         </form>
         )}
