@@ -134,7 +134,7 @@ function chooseDir(a: Pt, b: Pt, p: Pt): "h" | "v" {
 const HINTS: Record<Mode["kind"], string | null> = {
   idle: null,
   arrowFor: "Click where the arrow points (a hole, or anywhere)",
-  text: "Click where the text goes",
+  text: "Click where the text goes (after a circle: another circle, a point or a line for the distance from its centre)",
   dim1: "Click a corner, a line end, a hole centre or an edge to dimension it (a hole's edge: its Ø), inside a hole or on empty paper for a note",
   dim2: "Click the second point",
   dimEdge: "Click a parallel line (distance between them), a point (distance to the line), or empty paper for a note pointing at it (Shift: the line's length)",
@@ -370,6 +370,25 @@ export function DrawingEditor({
     const snap = snapAt(p);
     return snap && dist(snap.at, p) < bestD ? undefined : best;
   }
+  // After a circle's rim (its Ø waiting to be placed), another circle, a point or a line in the
+  // same view dimensions from its centre instead, as in Onshape (Harel, 2026-12-19): centre to
+  // centre, centre to the point, or square to the line.
+  function fromRim(p: Pt): { a: Snap; b: Snap; dir?: DimDir; rim?: Hole; snap?: Snap; edge?: Edge } | null {
+    if (mode.kind !== "text" || !mode.preset?.dia || !mode.hole) return null;
+    const h = mode.hole;
+    const view = h.view;
+    const a = { at: h.at, view };
+    const rim = holeEdgeAt(p);
+    if (rim?.id === h.id) return null;
+    if (rim && rim.view === view) return { a, b: { at: rim.at, view }, rim };
+    const snap = snapAt(p, view);
+    if (snap && dist(snap.at, h.at) > 0.05) return { a, b: snap, snap };
+    const edge = edgeAt(p);
+    if (!edge || edge.view !== view) return null;
+    const b = project(h.at, edge.a, edge.b).at;
+    if (dist(b, h.at) < 0.05) return null;
+    return { a, b: { at: b, view }, edge, ...(axisAligned(toFlat(view, h.at), toFlat(view, b)) ? {} : { dir: "a" as const }) };
+  }
 
   // The note or dimension under a sheet point: arrow tips first (small, often inside a text's
   // reach), then texts, then dimensions.
@@ -538,6 +557,8 @@ export function DrawingEditor({
       return;
     }
     if (mode.kind === "text") {
+      const pair = fromRim(at);
+      if (pair) return setMode({ kind: "dimPlace", a: pair.a, b: pair.b, ...(pair.dir ? { dir: pair.dir } : {}) });
       const leader = mode.hole ? onEdge(mode.hole, at) : mode.leader;
       const id = addNote("", at, leader, mode.hole, mode.preset?.dia ? { dia: true } : {}, false);
       setMode({ kind: "dim1" });
@@ -985,7 +1006,8 @@ export function DrawingEditor({
       mode.kind === "dimEdge" && !hoverTarget
         ? { a: { at: mode.edge.a, view: mode.edge.view }, b: { at: mode.edge.b, view: mode.edge.view }, dir: axisAligned(toFlat(mode.edge.view, mode.edge.a), toFlat(mode.edge.view, mode.edge.b)) ? undefined : ("a" as const) }
         : null;
-    const placing = mode.kind === "dimPlace" ? mode : fromEdge;
+    const fromCircle = fromRim(pointer);
+    const placing = mode.kind === "dimPlace" ? mode : (fromEdge ?? fromCircle);
     if (placing) {
       // Worked out on the view unturned, then turned with it.
       const v = placing.a.view;
@@ -1008,14 +1030,16 @@ export function DrawingEditor({
   const parallelShown =
     pointer && mode.kind === "dimEdge" ? drawing?.edges.find((f) => f.view === mode.edge.view && !sameEdge(mode.edge, f) && segDist(pointer, f.a, f.b) < 1.2 && parallelEdges(mode.edge, f)) : undefined;
   // A rim under the pointer wins over a point, as the click does.
-  const rimShown = pointer && mode.kind === "dim1" ? holeEdgeAt(pointer) : undefined;
+  const rimPick = pointer ? fromRim(pointer) : null;
+  const rimShown = pointer && mode.kind === "dim1" ? holeEdgeAt(pointer) : rimPick?.rim;
   const snapShown =
-    pointer && !rimShown && (mode.kind === "dim1" || mode.kind === "dim2" || (mode.kind === "dimEdge" && !parallelShown))
+    rimPick?.snap ??
+    (pointer && !rimShown && (mode.kind === "dim1" || mode.kind === "dim2" || (mode.kind === "dimEdge" && !parallelShown))
       ? snapAt(pointer, mode.kind === "dim2" ? mode.a.view : mode.kind === "dimEdge" ? mode.edge.view : undefined)
-      : null;
+      : null);
   const pointShown = mode.kind === "dimEdge" && snapShown && segDist(snapShown.at, mode.edge.a, mode.edge.b) > 0.05 ? snapShown : null;
   const hoverTarget = parallelShown ?? pointShown;
-  const edgeShown = pointer && mode.kind === "dim1" && !snapShown ? (rimShown ? null : edgeAt(pointer)) : (parallelShown ?? null);
+  const edgeShown = pointer && mode.kind === "dim1" && !snapShown ? (rimShown ? null : edgeAt(pointer)) : (parallelShown ?? rimPick?.edge ?? null);
 
   const outline = (it: Item | null, strong: boolean) => {
     if (!it || !drawing) return null;
@@ -1195,6 +1219,8 @@ export function DrawingEditor({
                 {snapShown && <circle cx={snapShown.at[0]} cy={snapShown.at[1]} r={1.5} fill="rgba(14,165,233,0.3)" stroke="#0EA5E9" strokeWidth={0.3} />}
                 {edgeShown && <line x1={edgeShown.a[0]} y1={edgeShown.a[1]} x2={edgeShown.b[0]} y2={edgeShown.b[1]} stroke="#0EA5E9" strokeWidth={0.8} strokeLinecap="round" />}
                 {rimShown && <circle cx={rimShown.at[0]} cy={rimShown.at[1]} r={rimShown.r} fill="none" stroke="#0EA5E9" strokeWidth={0.8} />}
+                {/* The circle picked first, its Ø (or a distance from its centre) still to place. */}
+                {mode.kind === "text" && mode.preset?.dia && mode.hole && <circle cx={mode.hole.at[0]} cy={mode.hole.at[1]} r={mode.hole.r} fill="none" stroke="#F97316" strokeWidth={0.8} />}
                 <g opacity={0.75} fill="#0369A1" dangerouslySetInnerHTML={{ __html: preview() }} />
               </svg>
             </div>
@@ -1205,7 +1231,7 @@ export function DrawingEditor({
 
         <aside className="w-full shrink-0 space-y-3 overflow-auto rounded-lg border border-white/10 bg-[#0D111A] p-3 text-sm text-white lg:w-80">
           <p className="text-xs text-white/50">
-            Dimension / Note (D): click points or edges to dimension them, the edge of a hole for its Ø, inside a hole or on empty paper for a note, an edge then empty paper for a note pointing at it (Shift: its length); its box sets the tolerance (+ / −, 0.05 steps), the words, a fit or a tapped screw. Drag any note, arrow tip or dimension to move it; double-click to edit it. Click a view to select it, then drag it, a corner to resize or the round handle to turn it (Shift: 15° steps). The wheel or a pinch zooms; drag empty paper to pan.
+            Dimension / Note (D): click points or edges to dimension them, the edge of a hole for its Ø (then another hole, a point or a line: the distance from its centre), inside a hole or on empty paper for a note, an edge then empty paper for a note pointing at it (Shift: its length); its box sets the tolerance (+ / −, 0.05 steps), the words, a fit or a tapped screw. Drag any note, arrow tip or dimension to move it; double-click to edit it. Click a view to select it, then drag it, a corner to resize or the round handle to turn it (Shift: 15° steps). The wheel or a pinch zooms; drag empty paper to pan.
           </p>
           {base && drawing && (
             <>
