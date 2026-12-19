@@ -2,6 +2,7 @@
 
 import { CALL_COSTS, costHint } from "@/config/callCosts";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StatusCount } from "@/lib/stats";
@@ -32,6 +33,10 @@ const ModelCanvas = dynamic(() => import("./ModelCanvas").then((m) => m.ModelCan
 // `onshape`: the part in Onshape at its system's BOM version (the 3D menu's Open in Onshape).
 export type ViewerPart = { key: string; color: string; id: string; systemId: string; name: string; fab: boolean; onshape?: string };
 
+// The robot dashboard's progress, shown over the 3D view in Status (Harel, 2026-12-19: it replaced
+// the Status box on the dashboard's left): the whole robot, then each machine with its page.
+export type ViewerProgress = { percent: number; done: number; total: number; machines: { id: string; name: string; done: number; total: number; percent: number; href: string }[] };
+
 // The 3D robot stage. The model is built from the systems' Onshape assemblies on demand
 // (Edit mode's Update 3D model) and kept in R2; viewing it costs no Onshape calls. On the page it
 // sits in a thin outline on the page's own background that glows on hover, and a click beside the
@@ -49,6 +54,7 @@ export function RobotViewer({
   builtAt,
   hasAssembly,
   edit,
+  progress,
 }: {
   robotId: string;
   systemId?: string;
@@ -57,6 +63,7 @@ export function RobotViewer({
   builtAt: string | null;
   hasAssembly: boolean;
   edit: boolean;
+  progress?: ViewerProgress;
 }) {
   // The BOM pages show the Final model only: the Basepart is the CAD page's (Harel, 2026-11-13).
   // CAD: parts look as Onshape draws them, no status colour at all (Harel, 2026-12-17; was a light
@@ -423,6 +430,35 @@ export function RobotViewer({
               }`}
             >
               {message.text}
+            </div>
+          )}
+          {model && view === "status" && progress && progress.total > 0 && (
+            <div onClick={(e) => e.stopPropagation()} className="absolute top-3 left-3 w-44 cursor-auto rounded-md border border-line bg-surface/85 px-2.5 py-2 text-[0.6875rem] shadow-sm backdrop-blur sm:w-48">
+              <div className="flex items-baseline justify-between gap-2 font-semibold text-fg">
+                <span>Done</span>
+                <span className="tabular-nums">
+                  {progress.percent}% <span className="font-normal text-subtle">{progress.done}/{progress.total}</span>
+                </span>
+              </div>
+              {progress.machines.length > 0 && (
+                <ul className="mt-1.5 space-y-1 border-t border-line pt-1.5">
+                  {progress.machines.map((m) => (
+                    <li key={m.id}>
+                      <Link href={m.href} className="group block" title={`${m.name}: ${m.done} of ${m.total} done`}>
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className="min-w-0 truncate text-fg-2 group-hover:text-fg">{m.name}</span>
+                          <span className="shrink-0 text-subtle tabular-nums">
+                            {m.done}/{m.total}
+                          </span>
+                        </span>
+                        <span className="mt-0.5 block h-1 overflow-hidden rounded-full bg-raised">
+                          <span className="block h-full rounded-full bg-gradient-to-r from-accent to-gold" style={{ width: `${m.percent}%` }} />
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
           {legend.length > 0 && (

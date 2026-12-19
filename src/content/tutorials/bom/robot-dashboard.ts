@@ -1,7 +1,7 @@
 import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/app/(app)/robots/[robotId]/page.tsx (LaunchCard, AreaCard, status body, Inventory box,
-// All parts), src/components/dashboard/RobotViewer.tsx, StatusPanel.tsx, src/components/qa/QaBox.tsx,
+// All parts), src/components/dashboard/RobotViewer.tsx, src/components/qa/QaBox.tsx,
 // src/components/fab/PostProcessBox.tsx, src/components/shell/RobotSwitcher.tsx, LeftNav.tsx, Shortcuts.tsx.
 export default tutorial({
   slug: "robot-dashboard",
@@ -62,16 +62,16 @@ Tap a box to open that page.`,
     },
     {
       title: "How far the robot is: Status, QA and Post Process",
-      body: `The **Status** box shows a ring with the percent of parts done, and how many parts are in each status (Released, In Process 1, Ready for QA…). Under it, **By process** shows each machine's progress bar; tap one to open that machine's list.
+      body: `On a PC, switch the 3D view's **Part colours** to **Status**: a small box on its left shows the percent of parts done and each machine's progress bar; tap one to open that machine's list.
 
-Next to it:
+Beside the 3D view:
 
 - **Ready for QA**: parts the shop finished and the CAD Team should check. CAD members check them off there.
 - **Post Process**: parts that still need deburring, tapping and so on. Anyone on a team counts them off.
 
-On a phone the Status box is folded under the Inventory box; tap **Status** to open it. On a PC with room for it, the Status box starts folded as a narrow **Status** tab beside the 3D view: tap it to open it, and its arrow folds it again. With both side panels open it's left out; close one to see it.`,
+On a phone the Status box is folded under the Inventory box; tap **Status** to open it for the completion ring, how many parts are in each status and **By process**.`,
       video: "robot-dashboard/3",
-      shot: "PC. Dashboard: point at the completion ring and the status list, hover one By process bar, then click the Ready for QA box so its window opens; close it.",
+      shot: "PC. Dashboard: switch the 3D view to Status, hover one machine bar in the box on its left, then click the Ready for QA box so its window opens; close it.",
     },
     {
       title: "The robot in 3D, coloured by status",
@@ -80,7 +80,7 @@ On a phone the Status box is folded under the Inventory box; tap **Status** to o
 - Turn the robot with a right-drag on a PC (a left-drag draws a selection box) or one finger on a phone; scroll or pinch to zoom.
 - Click a part to pick it; right-click (or long-press on a phone) for **Open part** and **Open system**.
 - Click beside the model to open it large over the page; \`Esc\` goes back.
-- **Part colours** switches between **Status** (see-through, in status colours, the slider sets how much) and **CAD** (as Onshape draws it, with a light status tint).
+- **Part colours** switches between **Status** (see-through, in status colours, the slider sets how much) and **CAD** (as Onshape draws it). In Status a box on the left shows how far the robot and each machine are.
 
 CAD members also see **Update 3D model**: it reads the robot from Onshape again. It uses Onshape calls, so only press it when the model is really out of date.`,
       video: "robot-dashboard/4",
