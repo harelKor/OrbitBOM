@@ -23,3 +23,14 @@ export const BULK_TOGGLE_EVENT = "orbit:bulk-toggle";
 // `set`: a box select's part, added (true) or taken off with Ctrl (false) rather than toggled.
 export type BulkToggleDetail = { partId: string; set?: boolean };
 export const BULK_ASK_EVENT = "orbit:bulk-ask";
+
+// Naming panel → Suggest (plan/part-naming.md): BomView asks the page's 3D view for how its parts
+// sit together (rigid bodies, screws, touching faces). A viewer with the model loaded sets `taken`
+// and later calls `resolve` (null when it couldn't read them).
+export const NAMING_GRAPH_EVENT = "orbit:naming-graph";
+export type NamingGraphDetail = {
+  partIds: string[];
+  taken: boolean;
+  resolve: (graph: import("@/lib/naming/suggest").SuggestGraph | null) => void;
+  progress?: (text: string) => void;
+};

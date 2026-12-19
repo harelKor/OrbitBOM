@@ -639,6 +639,9 @@ export async function rejectReviews(partIds: string[], memberId: string) {
       }
     }
     if (noLinks.size) await tx.insert(schema.inventoryLinkRejections).values([...noLinks.values()]).onConflictDoNothing();
+    // A rejected Robot A letter bump isn't suggested again for this shape (naming/bump.ts).
+    const declined = rows.filter(({ review, part }) => typeof review.pending.displayName === "string" && part.shapeSig);
+    for (const { part } of declined) await tx.update(parts).set({ bumpDeclinedSig: part.shapeSig }).where(eq(parts.id, part.id));
     for (const { review, part } of rows) {
       const current = part as unknown as Record<string, unknown>;
       const reverted = Object.entries(review.changes).filter(([field, c]) => {

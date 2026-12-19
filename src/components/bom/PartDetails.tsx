@@ -42,6 +42,8 @@ import { ProductName } from "@/components/ui/ProductName";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { toast } from "@/components/ui/Toaster";
 import { safeAction } from "@/lib/safeAction";
+import { RenameInOnshape } from "@/components/naming/RenameInOnshape";
+import { BumpedName } from "@/components/naming/BumpedName";
 
 type Stage = StageView | "thumb";
 
@@ -122,7 +124,18 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
       title={
         <span className="inline-flex min-w-0 max-w-full items-center gap-2 align-middle">
           {/* The name lives here only (Harel, 2026-12-17); Edit mode renames it from here. */}
-          {edit ? <NameField part={part} save={save} bare /> : <ProductName name={title} url={part.cotsLinks?.[0]?.url} />}
+          {canDraw ? (
+            <NameField part={part} save={save} bare />
+          ) : part.pendingName ? (
+            // A suggested new name waits for ✓ / ✕ (Robot A's letter bump, plan/part-naming.md).
+            <span className="min-w-0 font-semibold">
+              <BumpedName name={title} to={part.pendingName} full />
+            </span>
+          ) : (
+            <ProductName name={title} url={part.cotsLinks?.[0]?.url} />
+          )}
+          {/* Lights up when the name here isn't in Onshape yet; never runs by itself (Harel, 2026-12-19). */}
+          <RenameInOnshape parts={[part]} />
           {canReset && !phone && (
             // Not a ✕ beside the window's own ✕: a reset icon with a question first, so a tap meant
             // to close the window can't wipe the part's setup.

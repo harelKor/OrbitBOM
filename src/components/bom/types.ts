@@ -36,6 +36,9 @@ export type CardPart = PartRow & {
   robotName?: string | null;
   isManual: boolean;
   onshapeName: string | null;
+  pushedName?: string | null; // the name last written to Onshape (plan/part-naming.md)
+  removedFromCadAt?: Date | string | null; // no longer in the system's Onshape assembly
+  pendingName?: string | null; // a suggested new name waits for ✓ / ✕ (Robot A's letter bump)
   lastModifiedAt: Date;
   lastModifiedByName: string | null;
   files: { id: string; type: string; filename: string; onshape?: boolean }[];

@@ -58,6 +58,7 @@ export type BomPart = Omit<typeof parts.$inferSelect, "systemId" | ServerOnly> &
   shelfSuggestion: ShelfSuggestion | null;
   review: boolean; // a suggestion waits in To Review: the card shows ✓ / ✕
   rounded: boolean; // its material was rounded to the nearest stock item: the card shows ≈
+  pendingName: string | null; // a new name waits in To Review (Robot A's letter bump, naming/bump.ts)
   // The state the part was released to fab at (plan/fab-version-lock.md); To Fab shows it.
   fabLock: FabLock | null;
   // Data checks that only warn (lib/parts/dataChecks.ts, audit 2026-11-20).
@@ -79,7 +80,7 @@ export type FabLock = {
 };
 
 const partXmin = sql<string>`"parts"."xmin"::text`;
-const partColumns = { part: parts, xmin: partXmin, systemName: systems.name, lastModifiedByName: members.name, drawingOf: partDrawings.partId, drawingRev: partDrawings.rev, reviewOf: partReviews.partId, reviewRounded: sql<boolean>`coalesce(${partReviews.reason} like '%Rounded to nearest:%', false)` };
+const partColumns = { part: parts, xmin: partXmin, systemName: systems.name, lastModifiedByName: members.name, drawingOf: partDrawings.partId, drawingRev: partDrawings.rev, reviewOf: partReviews.partId, reviewRounded: sql<boolean>`coalesce(${partReviews.reason} like '%Rounded to nearest:%', false)`, reviewName: sql<string | null>`${partReviews.pending}->>'displayName'` };
 
 async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): Promise<BomPart[]> {
   const order = [asc(parts.partNumber), asc(parts.displayName), asc(parts.onshapeName)];
@@ -162,6 +163,7 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
     drawingOutdated: r.drawingOf !== null && !!r.part.thumbnailRev && r.drawingRev !== r.part.thumbnailRev,
     review: r.reviewOf !== null,
     rounded: r.reviewOf !== null && !!r.reviewRounded,
+    pendingName: r.reviewName ?? null,
     files: filesOf.get(own(r.part)) ?? [],
     shelf: shelf.shelf.get(r.part.id) ?? null,
     shelfSuggestion: shelf.suggestion.get(r.part.id) ?? null,

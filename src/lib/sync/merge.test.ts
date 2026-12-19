@@ -129,3 +129,33 @@ describe("moreToMake", () => {
     expect(moreToMake(made, { material: "x" })).toBeNull();
   });
 });
+
+describe("planMerge: parts renamed in Onshape (plan/part-naming.md)", () => {
+  const sig = (sigs: Record<string, string>) => (r: BomRow) => sigs[r.onshapeName];
+
+  it("keeps a part OrbitParts renamed in Onshape, even when its shape changed too", () => {
+    const plan = planMerge([part("p1", "A", "Plate", { pushedName: "1690-27-311-01A", shapeSig: "s1" })], [row("A", "1690-27-311-01A")], sig({ "1690-27-311-01A": "s2" }));
+    expect(plan.insert).toEqual([]);
+    expect(plan.remove).toEqual([]);
+    expect(plan.update[0]).toMatchObject({ id: "p1", renamed: "pushed", identity: { onshapeName: "1690-27-311-01A" } });
+  });
+
+  it("keeps a part renamed by hand in Onshape when its shape is the same or unknown", () => {
+    const same = planMerge([part("p1", "A", "Plate", { shapeSig: "s1" })], [row("A", "Side plate")], sig({ "Side plate": "s1" }));
+    expect(same.update[0]).toMatchObject({ id: "p1", renamed: "hand" });
+    const unknown = planMerge([part("p1", "A", "Plate")], [row("A", "Side plate")]);
+    expect(unknown.update[0]).toMatchObject({ id: "p1", renamed: "hand" });
+    expect(unknown.insert).toEqual([]);
+  });
+
+  it("doesn't take a part with another shape under a new name as a rename", () => {
+    const plan = planMerge([part("p1", "A", "Plate", { shapeSig: "s1" })], [row("A", "Side plate")], sig({ "Side plate": "s9" }));
+    expect(plan.insert.map((r) => r.onshapeName)).toEqual(["Side plate"]);
+    expect(plan.remove).toEqual(["p1"]);
+  });
+
+  it("prefers the same-named part over a rename", () => {
+    const plan = planMerge([part("p1", "A", "Plate"), part("p2", "B", "Side plate", { removedFromCadAt: new Date() })], [row("A", "Plate"), row("B", "Side plate")]);
+    expect(plan.update.map((u) => [u.id, u.renamed])).toEqual([["p1", undefined], ["p2", undefined]]);
+  });
+});

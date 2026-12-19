@@ -39,7 +39,8 @@ export default async function ReviewPage({ params }: { params: Promise<{ robotId
     const part = byPart.get(r.partId);
     if (!part) return [];
     // A change waiting for Approve shows like an applied one, from the part's value now.
-    const waiting = Object.entries(r.pending).map(([f, to]) => [f, { from: (part as unknown as Record<string, unknown>)[f] ?? null, to }] as const);
+    // A suggested name (Robot A's letter bump) shows from the name the part goes by now.
+    const waiting = Object.entries(r.pending).map(([f, to]) => [f, { from: f === "displayName" ? partTitle(part) : ((part as unknown as Record<string, unknown>)[f] ?? null), to }] as const);
     const changes = { ...r.changes, ...Object.fromEntries(waiting) };
     return [{ part, source: r.source, reason: r.reason, changes: named(changes), pending: Object.keys(r.pending), at: r.createdAt.toISOString(), batchId: r.batchId, memberName: r.memberName, aiName: r.aiName }];
   });

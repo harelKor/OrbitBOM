@@ -155,6 +155,9 @@ export const systems = pgTable(
     subassemblyUrls: text("subassembly_urls").array().notNull().default(sql`'{}'::text[]`),
     partstudioUrls: text("partstudio_urls").array().notNull().default(sql`'{}'::text[]`),
     pushNamesToOnshape: boolean("push_names_to_onshape").notNull().default(false),
+    // The system's digit in its parts' codes: 3 → 1690-27-3xy-nnA (plan/part-naming.md, Harel
+    // 2026-12-19). Null: guessed from the codes its parts already have.
+    number: integer("number"),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
     // Last background change check, whether or not anything changed.
     lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
@@ -338,6 +341,12 @@ export const parts = pgTable(
 
     isManual: boolean("is_manual").notNull().default(false),
     displayName: text("display_name"),
+    // The name OrbitParts last wrote to the part in Onshape (plan/part-naming.md): the next BOM check
+    // pairs the renamed part by it instead of seeing a removed part and a new one.
+    pushedName: text("pushed_name"),
+    // The shape (shapeSig) whose Robot A letter bump a member rejected: not suggested again until
+    // the shape changes (Harel, 2026-12-19).
+    bumpDeclinedSig: text("bump_declined_sig"),
     partNumber: text("part_number"),
     classification: classification("classification").notNull().default("inhouse"),
 

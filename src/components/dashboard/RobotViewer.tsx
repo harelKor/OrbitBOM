@@ -18,6 +18,8 @@ import {
   BULK_ASK_EVENT,
   BULK_SELECTION_EVENT,
   BULK_TOGGLE_EVENT,
+  NAMING_GRAPH_EVENT,
+  type NamingGraphDetail,
   MODEL_STALE_EVENT,
   OPEN_PART_EVENT,
   OPEN_PART_PENDING,
@@ -112,6 +114,22 @@ export function RobotViewer({
   }, [bulk, parts]);
   // Points, edges and faces pick and measure as on the CAD page; Bulk edit takes whole parts.
   const picks = useMeasurePicks(!bulk);
+  // The Naming panel's Suggest asks how the parts sit together (plan/part-naming.md): read here,
+  // where the meshes are, in the browser.
+  const pickTools = picks.tools;
+  useEffect(() => {
+    if (!pickTools) return;
+    const onAsk = (e: Event) => {
+      const d = (e as CustomEvent<NamingGraphDetail>).detail;
+      if (d.taken) return;
+      d.taken = true;
+      void import("@/components/naming/graph")
+        .then(({ namingGraph }) => namingGraph(pickTools, partByKey, d.partIds, d.progress))
+        .then(d.resolve, () => d.resolve(null));
+    };
+    window.addEventListener(NAMING_GRAPH_EVENT, onAsk);
+    return () => window.removeEventListener(NAMING_GRAPH_EVENT, onAsk);
+  }, [pickTools, partByKey]);
   const lastTap = useRef(0); // a left click on the canvas, to tell it from a pick cleared by code
   const openLarge = () => setLarge(true);
   // A click picks a point, edge or face (its part is `selected`: the newest pick's); Open part and

@@ -5,7 +5,10 @@
 // - a part missing from the BOM is hidden (removed_from_cad_at), keeping its data;
 // - a part that reappears under a new identity with the same name is re-linked, keeping its data;
 // - with shape fingerprints (src/lib/versions/shape.ts), a part goes to the same-named part with
-//   the same shape first, so regenerated partIds and same-named mirror parts pair up correctly.
+//   the same shape first, so regenerated partIds and same-named mirror parts pair up correctly;
+// - a part renamed in Onshape (same Part Studio and partId, a new name) stays the same part when
+//   the new name is the one OrbitParts wrote there (`pushedName`, plan/part-naming.md) or its
+//   shape is the same (or unknown): a rename done by hand in Onshape.
 
 import { partKey, type BomRow } from "@/lib/onshape/bom";
 import { ONSHAPE_FIELDS, type PartChanges } from "@/lib/parts/changes";
@@ -26,6 +29,7 @@ export type ExistingPart = {
   process1: string | null;
   addedProcesses: AddedProcess[];
   shapeSig?: string | null;
+  pushedName?: string | null;
 };
 
 export type IdentityUpdate = {
@@ -46,6 +50,8 @@ export type MergePlan = {
     onshapeMaterial: string | null;
     restore: boolean; // was removed from CAD, now back
     relinked: boolean;
+    // Renamed in Onshape: "pushed" when the new name is the one OrbitParts wrote, "hand" otherwise.
+    renamed?: "pushed" | "hand";
   }[];
   remove: string[]; // part ids to mark removed_from_cad_at
 };
@@ -67,7 +73,7 @@ export function planMerge(existing: ExistingPart[], bom: BomRow[], sigOf: (row: 
   const matched = new Set<string>();
   const plan: MergePlan = { insert: [], update: [], remove: [] };
 
-  const queueUpdate = (part: ExistingPart, row: BomRow, relinked: boolean) => {
+  const queueUpdate = (part: ExistingPart, row: BomRow, relinked: boolean, renamed?: "pushed" | "hand") => {
     matched.add(part.id);
     const changes: PartChanges = {};
     for (const field of ONSHAPE_FIELDS) {
@@ -83,6 +89,7 @@ export function planMerge(existing: ExistingPart[], bom: BomRow[], sigOf: (row: 
       onshapeMaterial: row.onshapeMaterial,
       restore: part.removedFromCadAt !== null,
       relinked,
+      ...(renamed ? { renamed } : {}),
     });
   };
   const sameShape = (part: ExistingPart, row: BomRow) => {
@@ -118,7 +125,17 @@ export function planMerge(existing: ExistingPart[], bom: BomRow[], sigOf: (row: 
     if (part && !matched.has(part.id)) queueUpdate(part, row, false);
     else next.push(row);
   }
-  // 4. Re-keyed parts: same Onshape name, identity changed.
+  // 4. Renamed in Onshape: the same Part Studio and partId under another name.
+  const placeOf = (p: { sourceDid: string | null; sourceEid: string | null; onshapePartId: string | null }) => [p.sourceDid, p.sourceEid, p.onshapePartId].join("|");
+  left = next;
+  next = [];
+  for (const row of left) {
+    const part = synced.find((p) => !matched.has(p.id) && placeOf(p) === placeOf(row) && p.onshapeName !== row.onshapeName);
+    const pushed = !!part?.pushedName && part.pushedName === row.onshapeName;
+    if (part && (pushed || sameShape(part, row) || shapeUnknown(part, row))) queueUpdate(part, row, false, pushed ? "pushed" : "hand");
+    else next.push(row);
+  }
+  // 5. Re-keyed parts: same Onshape name, identity changed.
   for (const row of next) {
     const part = candidates(row)[0];
     if (part) queueUpdate(part, row, true);

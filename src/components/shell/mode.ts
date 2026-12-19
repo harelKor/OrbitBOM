@@ -84,7 +84,8 @@ export function partChangesCapability(changes: object): Capability {
   // Approving a part's QA (or taking it back) is CAD's review (Harel, 2026-11-20).
   if (keys.length === 1 && keys[0] === "qa") return "review";
   if (keys.every((k) => WORK_PART_FIELDS.has(k))) return "work";
-  if (keys.every((k) => k === "drawingUrl" || WORK_PART_FIELDS.has(k))) return "draw";
+  // A part's name: the CAD Team names parts too (plan/part-naming.md, Harel 2026-12-19).
+  if (keys.every((k) => k === "drawingUrl" || k === "displayName" || WORK_PART_FIELDS.has(k))) return "draw";
   const c = (changes as { classification?: unknown }).classification;
   if ((c === "inhouse" || c === "cots" || c === "undefined") && keys.every((k) => k === "classification" || WORK_PART_FIELDS.has(k))) return "classify";
   return "manage";

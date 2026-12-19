@@ -69,6 +69,9 @@ export const CALL_COSTS = {
 
 // Drawings made from Onshape geometry: body details + edges, 2 per Part Studio of the picked parts
 // that aren't drawn at their revision yet, so at most 2 per picked part.
+// Rename in Onshape (plan/part-naming.md): 1 per part, plus 1 the first time a linked document's
+// workspace or the Name property's id is looked up.
+export const renameCost = (parts: number): CallCost => cost("onshape", parts, parts + 2, parts > 1 ? `1 per part (${parts})` : undefined);
 export const makeDrawingsCost = (parts: number): CallCost => cost("onshape", 2, Math.max(2, 2 * parts), parts > 1 ? `up to 2 per picked part (${parts})` : undefined);
 
 // Commit after Update BOM's check, fed by the Commit window's change count (a Part Studio holds

@@ -41,6 +41,10 @@ export type Draft = {
 export const SHAPE_UNKNOWN = "Shape not compared before";
 // A part with the same shape in a newer Onshape reference (a newer version, a new partId).
 export const SAME_SHAPE = "Same shape, newer Onshape version";
+// A part OrbitParts renamed in Onshape (plan/part-naming.md): taken like SAME_SHAPE when only its
+// name changed. One renamed there by hand is listed for a member to look at.
+export const RENAMED_HERE = "Renamed from OrbitParts";
+export const RENAMED_THERE = "Renamed in Onshape";
 
 export type CheckResult = {
   draft: Draft | null; // null: the system is up to date with Onshape
@@ -165,8 +169,10 @@ export async function checkSystem(systemId: string, memberId: string, { force = 
     const unknown = !!(sig && !before) || (!sig && asked);
     const geometry = !!(sig && before && sig !== before) || unknown;
     const base = { key: partKey(u.identity), partId: u.id, name: u.identity.onshapeName, partNumber: part.partNumber, fields, geometry };
+    const onlyName = Object.keys(fields).every((f) => f === "onshapeName");
     if (u.restore) changes.push({ ...base, change: "added", note: "Back in CAD" });
-    else if (geometry || Object.keys(fields).length) changes.push({ ...base, change: "modified", ...(unknown ? { note: SHAPE_UNKNOWN } : {}) });
+    else if (u.renamed === "pushed" && onlyName && !geometry) relinked.push({ ...base, change: "modified", note: RENAMED_HERE });
+    else if (geometry || Object.keys(fields).length) changes.push({ ...base, change: "modified", ...(unknown ? { note: SHAPE_UNKNOWN } : u.renamed ? { note: u.renamed === "pushed" ? RENAMED_HERE : RENAMED_THERE } : {}) });
     else if (u.relinked || studioPath(part) !== studioPath(u.identity)) relinked.push({ ...base, change: "modified", note: SAME_SHAPE });
     else if (sig && sig !== part.shapeSig) moved = true;
   }

@@ -11,6 +11,8 @@ export type CheckPart = {
   geometry: THREE.BufferGeometry;
   matrix: THREE.Matrix4; // model space, metres
   flat?: (tri: number) => boolean; // the triangle lies on a flat face, once topology is in
+  m: number; // the copy (motion.ts Copy): its mesh and instance
+  i: number;
 };
 export type CheckTools = { checkParts: () => CheckPart[] };
 
@@ -21,7 +23,7 @@ export function createCheckTools(meshes: PartMesh[], place: (m: number, i: numbe
         if (sketch) return [];
         const topo = mesh.geometry.userData.topology as Topology | undefined;
         const flat = topo ? (tri: number) => topo.faces[topo.triFace[tri]]?.kind === "plane" : undefined;
-        return keys.map((key, i) => ({ key, g, geometry: mesh.geometry, matrix: place(m, i, new THREE.Matrix4()), flat }));
+        return keys.map((key, i) => ({ key, g, geometry: mesh.geometry, matrix: place(m, i, new THREE.Matrix4()), flat, m, i }));
       }),
   };
 }

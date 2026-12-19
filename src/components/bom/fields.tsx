@@ -3,6 +3,7 @@
 // The popover editors for each part field. The card, the table and the Kanban cards all use
 // these, so a field edits the same way everywhere (ref §2a, §3).
 
+import { BumpedName } from "@/components/naming/BumpedName";
 import { COTS_PROCESS, machineName } from "@/config/machines";
 import type { PartChanges } from "@/lib/parts/changes";
 import { PART_TAG_LABELS, partTag, type PartTag } from "@/lib/partTag";
@@ -28,6 +29,7 @@ import {
 } from "./options";
 import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
 import { useCan, useManage, useMode } from "@/components/shell/ModeContext";
+import { formatCode, nextLetter, parseCode } from "@/lib/naming/code";
 import { NOTE_STATUSES, RELEASE_STATUS, pickableStatuses } from "@/components/shell/mode";
 import { ReleaseChecklist } from "./ReleaseBar";
 import { FAB_SETUP_REQUIRED, missingFabSetup } from "@/lib/parts/fabSetup";
@@ -72,23 +74,45 @@ export function Empty({ text = "—" }: { text?: string }) {
 
 // `bare` is the part card's plain, truncating style.
 export function NameField({ part, save, bare = false }: Props & { bare?: boolean }) {
-  const locked = !useManage();
+  // Admins in Edit and the CAD Team name parts (plan/part-naming.md, Harel 2026-12-19).
+  const locked = !useCan("draw");
   const name = partTitle(part);
+  const code = parseCode(name);
+  const bumped = code?.letter ? formatCode({ ...code, letter: nextLetter(code.letter) }) : null;
   return (
     <Popover
       locked={locked}
       triggerClassName={bare ? "max-w-full" : ""}
-      trigger={<span dir="auto" className={`font-semibold ${bare ? "truncate text-fg" : "text-accent-soft"}`}>{name}</span>}
+      trigger={
+        <span dir="auto" className={`font-semibold ${bare ? "truncate text-fg" : "text-accent-soft"}`}>
+          <BumpedName name={name} to={part.pendingName} />
+        </span>
+      }
     >
       {(close) => (
-        <InputEditor
-          value={part.displayName ?? part.onshapeName ?? ""}
-          onCancel={close}
-          onSave={(v) => {
-            save({ displayName: v || null });
-            close();
-          }}
-        />
+        <>
+          <InputEditor
+            value={part.displayName ?? part.onshapeName ?? ""}
+            onCancel={close}
+            onSave={(v) => {
+              save({ displayName: v || null });
+              close();
+            }}
+          />
+          {bumped && (
+            // The version letter moves on when the part changed after it was made (Harel, 2026-12-19).
+            <button
+              type="button"
+              className="btn mt-2 h-8 w-full justify-center text-xs active:scale-[0.98] pointer-coarse:h-9"
+              onClick={() => {
+                save({ displayName: bumped });
+                close();
+              }}
+            >
+              Next letter: <span className="font-mono tabular-nums">{bumped}</span>
+            </button>
+          )}
+        </>
       )}
     </Popover>
   );
