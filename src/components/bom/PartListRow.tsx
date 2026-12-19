@@ -1,5 +1,6 @@
 "use client";
 
+import { BumpedName } from "@/components/naming/BumpedName";
 import { getCotsStatus } from "@/config/cots";
 import { machineName } from "@/config/machines";
 import { getStatus } from "@/config/statuses";
@@ -61,7 +62,7 @@ export function PartListRow({
       picture={part.thumbUrl ?? (cots ? (part.shelf?.thumbUrl ?? null) : null)}
       dimPicture={!part.thumbUrl && cots && !!part.shelf?.categoryThumb}
       placeholder={<span className="px-1 text-center text-[0.625rem] leading-tight text-slate-500">{part.isManual && !order?.item ? "Manual" : "No picture"}</span>}
-      title={title ?? partTitle(part)}
+      title={title ?? <BumpedName name={partTitle(part)} to={part.pendingName} />}
       href={part.cotsLinks?.[0]?.url}
       detail={
         order?.detail ?? <span className="tabular-nums">

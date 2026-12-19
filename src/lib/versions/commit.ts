@@ -1,4 +1,5 @@
 import "server-only";
+import { suggestLetterBumps } from "@/lib/naming/bump";
 import { and, eq, inArray, isNull, max, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { VersionChange } from "@/db/schema";
@@ -153,6 +154,8 @@ export async function commitDraft(
   // fingerprint up to 120 thumbnails, which the member's Commit shouldn't wait for.
   const { newIds, ...out } = result;
   if (newIds.length) await afterResponse(() => autoLink({ partIds: newIds }, { memberId, via: "sync" }));
+  // Robot A parts changed since Robot B made them: the next letter, suggested (plan/part-naming.md).
+  await afterResponse(() => suggestLetterBumps({ systemId }));
   return out;
 }
 

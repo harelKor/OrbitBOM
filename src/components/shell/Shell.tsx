@@ -7,6 +7,7 @@ import { InventoryPopupProvider } from "@/components/inventory/InventoryPopup";
 import { PartDetailsProvider } from "@/components/bom/PartDetailsHost";
 import { Toaster } from "@/components/ui/Toaster";
 import { ConfirmHost } from "@/components/ui/useConfirm";
+import { RenameWindowHost } from "@/components/naming/RenameWindow";
 import { useEscape } from "@/components/ui/useEscape";
 import { ArrivalsProvider } from "./Arrivals";
 import { uiScale } from "./boot-scripts";
@@ -338,6 +339,7 @@ export function Shell({
             </PartDetailsProvider>
             <Toaster />
             <ConfirmHost />
+            <RenameWindowHost />
           </InventoryPopupProvider>
         </MaterialColorsProvider>
       </FilterProvider>

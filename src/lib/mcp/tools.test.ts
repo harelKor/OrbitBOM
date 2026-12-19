@@ -61,6 +61,8 @@ describe("MCP tool list", async () => {
     expect(capabilityDenied(tool("create_drawings"), {}, build)).toMatch("drawings");
     expect(capabilityDenied(tool("adjust_stock"), {}, build)).toBeNull();
     expect(capabilityDenied(tool("set_cots_info"), { items: [{ links: [] }] }, build)).toBeNull();
-    expect(capabilityDenied(tool("set_cots_info"), { items: [{ official_name: "x" }] }, cad)).toMatch("admin");
+    // A part's name: the CAD Team names parts too (plan/part-naming.md, Harel 2026-12-19).
+    expect(capabilityDenied(tool("set_cots_info"), { items: [{ official_name: "x" }] }, cad)).toBeNull();
+    expect(capabilityDenied(tool("set_cots_info"), { items: [{ official_name: "x" }] }, build)).not.toBeNull();
   });
 });

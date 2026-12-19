@@ -338,6 +338,12 @@ export const parts = pgTable(
 
     isManual: boolean("is_manual").notNull().default(false),
     displayName: text("display_name"),
+    // The name OrbitParts last wrote to the part in Onshape (plan/part-naming.md): the next BOM check
+    // pairs the renamed part by it instead of seeing a removed part and a new one.
+    pushedName: text("pushed_name"),
+    // The shape (shapeSig) whose Robot A letter bump a member rejected: not suggested again until
+    // the shape changes (Harel, 2026-12-19).
+    bumpDeclinedSig: text("bump_declined_sig"),
     partNumber: text("part_number"),
     classification: classification("classification").notNull().default("inhouse"),
 

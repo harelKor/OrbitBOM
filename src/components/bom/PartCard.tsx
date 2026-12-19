@@ -1,5 +1,6 @@
 "use client";
 
+import { BumpedName } from "@/components/naming/BumpedName";
 import { costHint, exportCost } from "@/config/callCosts";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
@@ -286,7 +287,7 @@ function MadePartCard({
           <div className="flex min-w-0 items-center gap-1">
             {part.spareOf && <SparePill />}
             <div dir="auto" className={`min-w-0 flex-1 truncate text-[0.8125rem] font-semibold text-fg ${checked ? "line-through" : ""}`} title={part.displayName ?? part.onshapeName ?? undefined}>
-              {edit ? <NameField part={part} save={save} bare /> : (part.displayName ?? part.onshapeName ?? "Unnamed part")}
+              {edit ? <NameField part={part} save={save} bare /> : <BumpedName name={part.displayName ?? part.onshapeName ?? "Unnamed part"} to={part.pendingName} />}
               {showSystem && <span className="ml-1.5 text-[0.6875rem] font-normal text-subtle">{part.systemName}</span>}
               {nameNote && <span className="ml-1.5 text-[0.6875rem] font-normal text-muted">{nameNote}</span>}
             </div>
@@ -345,7 +346,7 @@ function FabFooter({ part, save, current, gate, made, editStatus }: { part: Card
       <div className="flex min-w-0 items-center gap-1">
         {part.spareOf && <SparePill />}
         <div dir="auto" className="min-w-0 truncate text-[0.8125rem] font-semibold text-fg" title={partTitle(part)}>
-          {partTitle(part)}
+          <BumpedName name={partTitle(part)} to={part.pendingName} />
         </div>
       </div>
       <div className="flex min-w-0 items-center gap-1.5">

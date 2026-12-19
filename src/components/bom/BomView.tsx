@@ -43,6 +43,7 @@ import { toast } from "@/components/ui/Toaster";
 import { Icon } from "@/components/ui/Icon";
 import { SuggestIcon } from "@/components/ui/SuggestIcon";
 import { safeAction } from "@/lib/safeAction";
+import { NamingPanel, useNamingDraft, type NamingSetup } from "@/components/naming/NamingPanel";
 
 // Parts grouped by system, systems in name order.
 function bySystem(parts: CardPart[]): [string, CardPart[]][] {
@@ -73,6 +74,7 @@ export function BomView({
   versions,
   stickyToolbar = false,
   spares = false,
+  naming,
 }: {
   parts: CardPart[];
   inventory?: InventoryName[];
@@ -88,6 +90,7 @@ export function BomView({
   allowRelease?: boolean; // a system page: the Release button (View and Edit mode)
   versions?: VersionTags; // a system page: the cards' Up to date / Outdated tags
   spares?: boolean; // Robot A: Need spare (admins) and the cards' Fabricate spare? (Harel, 2026-12-13)
+  naming?: NamingSetup; // a system page: the Naming panel (plan/part-naming.md)
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -170,12 +173,12 @@ export function BomView({
   const [type, setType] = useState<PartType>("all");
   const [groupKey, setGroupKey] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  const [chosenMode, setMode] = useState<"bulk" | "merge" | "drawings" | "release" | "suggest" | AssemblyMode | null>(null);
+  const [chosenMode, setMode] = useState<"bulk" | "merge" | "drawings" | "release" | "suggest" | "naming" | AssemblyMode | null>(null);
   // Leaving Edit mode ends Bulk edit and Merge; Release works in both modes. Send to assembly and In
   // Robot are any team member's; Need spare an admin's (Harel, 2026-12-13).
   const assemblyMode = chosenMode === "assembly" || chosenMode === "inrobot";
   const mode =
-    (chosenMode === "spare" ? canManage && spares : edit) || (chosenMode === "release" && canWork) || (assemblyMode && canWork) || (chosenMode === "drawings" && canDraw) || (chosenMode === "suggest" && canReview)
+    (chosenMode === "spare" ? canManage && spares : edit) || (chosenMode === "release" && canWork) || (assemblyMode && canWork) || (chosenMode === "drawings" && canDraw) || (chosenMode === "suggest" && canReview) || (chosenMode === "naming" && canDraw && !!naming)
       ? chosenMode
       : null;
   // Spare copies sit with their parts on the same pages: a part with one doesn't offer another.
@@ -183,7 +186,13 @@ export function BomView({
   // Send to assembly and In Robot show once some part is made (or bought) and on the shelf.
   const anyDone = useMemo(() => optimistic.some((p) => isDone(p) && !p.spareOf), [optimistic]);
   const selecting = mode !== null;
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [plainSelected, setSelected] = useState<Set<string>>(new Set());
+  // Naming (plan/part-naming.md): the page's taps add parts to the panel's open section, in order.
+  const namingState = useNamingDraft(parts, naming, mode === "naming");
+  const namingSet = useMemo(() => new Set(namingState.ids), [namingState.ids]);
+  const selected = mode === "naming" ? namingSet : plainSelected;
+  // A merged row stands for its parts.
+  const partsOfRow = (id: string) => (isMergeId(id) ? (merges.find((m) => `${MERGE_PREFIX}${m.id}` === id)?.partIds ?? []) : [id]);
   useEscape(selecting, () => {
     setMode(null);
     setSelected(new Set());
@@ -222,7 +231,7 @@ export function BomView({
   const drawn = useProgressive(shown.length);
 
   const toggle = (id: string) =>
-    setSelected((s) => {
+    mode === "naming" ? partsOfRow(id).forEach((p) => namingState.pick(p)) : setSelected((s) => {
       const next = new Set(s);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -250,7 +259,7 @@ export function BomView({
       const id = el.id.slice("part-".length);
       return shownIds.has(id) ? id : null;
     },
-    onBox: (ids) => setSelected((s) => new Set([...s, ...ids])),
+    onBox: (ids) => (mode === "naming" ? namingState.add(ids.flatMap(partsOfRow)) : setSelected((s) => new Set([...s, ...ids]))),
   });
 
   // Bulk edit picks parts in the page's 3D view too (Harel, 2026-11-10): the viewer is told which
@@ -261,9 +270,10 @@ export function BomView({
     return m;
   }, [optimistic, merges]);
   const bulkIds = useMemo(() => {
+    if (mode === "naming") return namingState.ids;
     if (mode !== "bulk") return null;
     return [...selected].flatMap((id) => (isMergeId(id) ? (merges.find((m) => `${MERGE_PREFIX}${m.id}` === id)?.partIds ?? []) : [id]));
-  }, [mode, selected, merges]);
+  }, [mode, selected, merges, namingState.ids]);
   const bulkRef = useRef(bulkIds);
   useEffect(() => {
     bulkRef.current = bulkIds;
@@ -274,10 +284,22 @@ export function BomView({
     window.addEventListener(BULK_ASK_EVENT, onAsk);
     return () => window.removeEventListener(BULK_ASK_EVENT, onAsk);
   }, []);
+  // The 3D view's taps reach the panel's latest state (its open section changes).
+  const namingPick = useRef(namingState);
   useEffect(() => {
-    if (mode !== "bulk") return;
+    namingPick.current = namingState;
+  });
+  useEffect(() => {
+    if (mode !== "bulk" && mode !== "naming") return;
     const onToggle = (e: Event) => {
       const { partId, set } = (e as CustomEvent<BulkToggleDetail>).detail;
+      if (mode === "naming") {
+        const n = namingPick.current;
+        if (set === true) n.add([partId]);
+        else if (set === false) n.drop([partId]);
+        else n.pick(partId);
+        return;
+      }
       const row = rowOf.get(partId);
       if (!row) return;
       setSelected((s) => {
@@ -327,7 +349,7 @@ export function BomView({
   return (
     <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareMade }}>
     {/* With the sticky toolbar, a card jumped to (#part-…) lands below both bars. */}
-    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} ref={boxRef}>
+    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${mode === "naming" ? "max-sm:pb-[56vh] sm:pr-[24.5rem]" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} ref={boxRef}>
       <div
         className={`flex flex-wrap items-center gap-3 ${
           // Sticks right under the top bar (whatever its height); the strip bleeds into main's padding so cards scroll
@@ -411,6 +433,11 @@ export function BomView({
               Spare
             </button>
           )}
+          {naming && canDraw && view !== "kanban" && (
+            <button className={mode === "naming" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "naming" ? null : "naming"))} title="Number this system's parts: 1690-yy-3xx-nnA">
+              Naming
+            </button>
+          )}
           {edit && toolbar}
           {/* Cards / List / Table / Kanban as a dropdown at the toolbar's right end (Harel, 2026-11-13). */}
           <div className="ml-auto">
@@ -451,6 +478,7 @@ export function BomView({
         cards(shown, showSystem)
       )}
 
+      {mode === "naming" && naming && <NamingPanel parts={optimisticParts} setup={naming} state={namingState} onClose={() => setMode(null)} />}
       {mode === "bulk" && (
         <BulkEditBar
           count={selected.size}

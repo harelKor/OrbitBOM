@@ -146,7 +146,9 @@ export function screwOf(list: Inst[], i: number): Screw | null {
 }
 
 // Every screw against the holes it goes through, and which parts each screw holds together.
-export function screwChecks(list: Inst[], boxes: THREE.Box3[]): { findings: DesignFinding[]; screws: Screw[] } {
+// `held`: each pair of parts (list indexes) screws or rivets hold together, and how many (Suggest in
+// the Naming panel reads it, plan/part-naming.md).
+export function screwChecks(list: Inst[], boxes: THREE.Box3[]): { findings: DesignFinding[]; screws: Screw[]; held: { a: number; b: number; screws: number }[] } {
   const out: DesignFinding[] = [];
   const screws: Screw[] = [];
   const joints = new Map<string, { a: number; b: number; screws: number; at: THREE.Vector3 }>();
@@ -236,7 +238,7 @@ export function screwChecks(list: Inst[], boxes: THREE.Box3[]): { findings: Desi
       copies: 1,
     });
   }
-  return { findings: merge(out), screws };
+  return { findings: merge(out), screws, held: [...joints.values()].map(({ a, b, screws }) => ({ a, b, screws })) };
 }
 
 // One finding per id, counting the places it happens.

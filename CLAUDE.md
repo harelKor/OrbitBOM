@@ -38,7 +38,7 @@ last full audit and what's still open: `plan/audit-2026-11-14.md` §0.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0122. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0123. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -293,6 +293,17 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   copy uses its part's) and its drawing's dimensions / notes marked QA (`part_drawings.edits.qa`,
   final QA only). Rules `src/lib/qa/checklist.ts`, load / save `src/lib/qa/qa.ts` (`qa_checks`
   keeps each QA with its lines as checked).
+- Part naming (plan/part-naming.md, 2026-12-19): codes `1690-<yy>-<system><group><sub>-<nn><letter>`
+  (`src/lib/naming/code.ts`; the system digit comes from the system's name, "300"). The system page's
+  Naming panel (`components/naming/NamingPanel.tsx`, BomView mode "naming", `naming-actions.ts`
+  `applyNaming`) holds picked parts as cards (drag any card, drag group heads to renumber, typed
+  numbers, words after the code); Suggest groups them from the 3D model (`naming/graph.ts` in the
+  browser, `lib/naming/suggest.ts`). Names change in OrbitParts first, then `RenameWindow` (any
+  rename, `announceRenames`) or "To Onshape" (`RenameInOnshape`, `lib/onshape/rename.ts`, 1 call a part)
+  writes them to the part's workspace and keeps `parts.pushed_name`, so the next BOM check matches the
+  renamed part (`sync/merge.ts` step 4) instead of removed + added. Admins and CAD name parts
+  (`draw`). Robot A's letter bump: `lib/naming/bump.ts` (after Update BOM and daily) suggests the next
+  letter in To Review for a part changed since Robot B's copy was made; ✕ keeps `bump_declined_sig`.
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
 - Work the user needn't wait for: `afterResponse` (`src/lib/later.ts`).
 - Installed app / offline (2026-11-13): `public/sw.js` (plain JS, production only, registered by
