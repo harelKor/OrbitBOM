@@ -26,7 +26,8 @@ export function Assembly({
   builtAt,
   canEdit,
   canTick,
-  modelUrl = `/api/robots/${robotId}/model?model=bom`,
+  // spread: a Prototypes entry's standalone prototypes beside its mains (Harel, 2026-12-20).
+  modelUrl = `/api/robots/${robotId}/model?model=bom&spread=1`,
 }: {
   robotId: string;
   robotName: string;

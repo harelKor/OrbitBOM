@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseCode, draftFromCodes, formatCode, guessSystemNumber, letterFor, nextLetter, parseCode, placeDraft, swapCode, systemDigit, textOf, withText, yearCode } from "./code";
+import { baseCode, draftFromCodes, formatCode, formatPrototypeCode, guessSystemNumber, letterFor, nextLetter, parseCode, parsePrototypeCode, placeDraft, prototypeDraftFromCodes, prototypeTextOf, prototypeToken, swapCode, systemDigit, textOf, withText, yearCode } from "./code";
 
 describe("part codes", () => {
   it("formats and reads 1690-27-311-01A", () => {
@@ -67,5 +67,32 @@ describe("part codes", () => {
     );
     expect(draft.loose).toEqual(["y"]);
     expect(draft.groups.map((g) => [g.parts, g.subs.map((s) => s.parts)])).toEqual([[["z"], [[], ["x"]]]]);
+  });
+});
+
+describe("prototype codes (Harel, 2026-12-20)", () => {
+  it("formats 1690-27-<name>-nn with no letter and the name in one word", () => {
+    expect(prototypeToken("Intake Roller v2")).toBe("IntakeRollerv2");
+    expect(prototypeToken("אינטייק 2")).toBe("אינטייק2");
+    expect(formatPrototypeCode("27", "Intake", 3)).toBe("1690-27-Intake-03");
+    expect(formatPrototypeCode("27", "Intake", 104)).toBe("1690-27-Intake-104");
+  });
+
+  it("reads a prototype code and the words beside it, not a season code", () => {
+    expect(parsePrototypeCode("1690-27-Intake-03 Side plate")).toEqual({ year: "27", token: "Intake", n: 3 });
+    expect(prototypeTextOf("1690-27-Intake-03 Side plate")).toBe("Side plate");
+    expect(parsePrototypeCode("1690-27-311-01A")).toBeNull();
+    expect(parseCode("1690-27-Intake-03")).toBeNull();
+    expect(prototypeTextOf("Side plate")).toBe("Side plate");
+  });
+
+  it("lists this prototype's coded parts by count", () => {
+    const parts = [
+      { id: "a", name: "1690-27-Intake-02" },
+      { id: "b", name: "1690-27-Shooter-01" },
+      { id: "c", name: "1690-27-intake-01 Plate" },
+      { id: "d", name: "Bracket" },
+    ];
+    expect(prototypeDraftFromCodes(parts, "Intake")).toEqual({ loose: ["c", "a"], groups: [] });
   });
 });

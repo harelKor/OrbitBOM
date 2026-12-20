@@ -10,7 +10,25 @@ import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { usePhone } from "@/components/ui/usePhone";
-import { draftFromCodes, formatCode, guessSystemNumber, letterFor, MAX_GROUPS, parseCode, placeDraft, systemDigit, textOf, withText, yearCode, type NamingDraft } from "@/lib/naming/code";
+import {
+  draftFromCodes,
+  formatCode,
+  formatPrototypeCode,
+  guessSystemNumber,
+  letterFor,
+  MAX_GROUPS,
+  parseCode,
+  parsePrototypeCode,
+  placeDraft,
+  prototypeDraftFromCodes,
+  prototypeTextOf,
+  prototypeToken,
+  systemDigit,
+  textOf,
+  withText,
+  yearCode,
+  type NamingDraft,
+} from "@/lib/naming/code";
 import { addGroup, addSub, allIds, insertParts, keepKnown, LOOSE, moveGroup, moveSub, partsOf, removeParts, removeSection, togglePart, type SectionKey } from "@/lib/naming/draft";
 import { suggestDraft } from "@/lib/naming/suggest";
 import { safeAction } from "@/lib/safeAction";
@@ -25,13 +43,18 @@ import { announceRenames } from "./RenameWindow";
 // by any part of the card; groups and sub-groups drag by their heads, which renumbers them. ✓ sets
 // the names in OrbitParts; a window then offers to rename them in Onshape.
 
-export type NamingSetup = { systemId: string; year: number; systemName: string };
+// `prototype`: a Prototypes entry's prototype (Harel, 2026-12-20): its codes are simpler,
+// 1690-<yy>-<prototype name>-<nn>, no letter, no groups.
+export type NamingSetup = { systemId: string; year: number; systemName: string; prototype?: boolean };
 
 const storeKey = (systemId: string) => `orbit-naming:${systemId}`;
 type Kept = { draft: NamingDraft; letters?: Record<string, string>; nums?: Record<string, number>; texts?: Record<string, string> };
 
 // The name a part had before it got a code: the words beside its code, from Onshape's name first.
-const originalName = (p: CardPart) => textOf(p.onshapeName) || textOf(p.displayName) || null;
+const originalName = (p: CardPart, prototype = false) => {
+  const words = prototype ? prototypeTextOf : textOf;
+  return words(p.onshapeName) || words(p.displayName) || null;
+};
 
 // The panel's state, kept in BomView so the page's taps reach it.
 export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined, open: boolean) {
@@ -64,16 +87,18 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
       setTexts(kept.texts ?? {});
     } else {
       const named = parts.map((p) => ({ id: p.id, name: partTitle(p) }));
-      const next = number ? draftFromCodes(named, number) : { loose: [], groups: [] };
+      const proto = !!setup.prototype;
+      const next = proto ? prototypeDraftFromCodes(named, prototypeToken(setup.systemName)) : number ? draftFromCodes(named, number) : { loose: [], groups: [] };
       // Numbers that don't follow on from their place, and words beside the codes, stay as they are.
       const byId = new Map(named.map((p) => [p.id, p.name]));
       const n: Record<string, number> = {};
       const t: Record<string, string> = {};
       for (const p of placeDraft(next)) {
         const name = byId.get(p.partId);
-        const c = parseCode(name);
+        const c = proto ? parsePrototypeCode(name) : parseCode(name);
         if (c && c.n !== p.n) n[p.partId] = c.n;
-        if (textOf(name)) t[p.partId] = textOf(name);
+        const words = proto ? prototypeTextOf(name) : textOf(name);
+        if (words) t[p.partId] = words;
       }
       setDraft(next);
       setLetters({});
@@ -123,6 +148,8 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
   const { draft, setDraft, active, setActive, number, letters, setLetters, nums, setNums, texts, setTexts } = state;
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   const yy = yearCode(setup.year);
+  const proto = !!setup.prototype;
+  const token = prototypeToken(setup.systemName);
   const sys = number ?? "?";
   const [busy, setBusy] = useState<"apply" | "suggest" | null>(null);
   const [suggestNote, setSuggestNote] = useState<string | null>(null);
@@ -138,6 +165,10 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     const seen = new Map<string, number>();
     for (const p of placed) seen.set(`${p.group}${p.sub}-${p.n}`, (seen.get(`${p.group}${p.sub}-${p.n}`) ?? 0) + 1);
     for (const p of placed) {
+      if (proto) {
+        m.set(p.partId, { name: withText(formatPrototypeCode(yy, token, p.n), texts[p.partId]), section: `1690-${yy}-${token}`, n: p.n, typed: p.typed, letter: "", clash: seen.get(`${p.group}${p.sub}-${p.n}`)! > 1 });
+        continue;
+      }
       const at = { year: yy, system: number ?? 0, group: p.group, sub: p.sub, n: p.n };
       const letter = letters[p.partId] || letterFor(partTitle(byId.get(p.partId) ?? { displayName: null, onshapeName: null }), { team: "1690", ...at });
       m.set(p.partId, {
@@ -150,7 +181,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
       });
     }
     return m;
-  }, [placed, letters, texts, byId, yy, number, sys]);
+  }, [placed, letters, texts, byId, yy, number, sys, proto, token]);
   const changes = placed.filter((p) => {
     const part = byId.get(p.partId);
     return part && partTitle(part) !== codeOf.get(p.partId)!.name;
@@ -159,7 +190,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
   const waiting = parts.filter((p) => state.ids.includes(p.id));
 
   const apply = async () => {
-    if (!number) return toast(`Name the system by its number (300, 200…) to number its parts: "${setup.systemName}" has none.`, true);
+    if (proto ? !token : !number) return toast(proto ? "Give the prototype a name to number its parts." : `Name the system by its number (300, 200…) to number its parts: "${setup.systemName}" has none.`, true);
     if (clashes) return toast("Two parts share a number: change one.", true);
     if (!changes.length) return toast("Nothing to rename: every part already has this name.");
     // Drawings are matched to Onshape drawing tabs by code (drawing/drawingMatch.ts).
@@ -204,15 +235,18 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     if (!graph) return toast("The 3D model couldn't be read. Try again.", true);
     const seen = new Set(graph.parts.map((p) => p.id));
     const missing = candidates.filter((p) => !seen.has(p.id));
-    const next = suggestDraft(
+    const grouped = suggestDraft(
       graph.parts.map((p) => ({ ...p, name: partTitle(byId.get(p.id)!) })),
       graph.links,
     );
+    // A prototype has no groups: one list, in the order the groups put the parts (near ones together).
+    const next = proto ? { loose: [...grouped.loose, ...grouped.groups.flatMap((g) => [...g.parts, ...g.subs.flatMap((s) => s.parts)])], groups: [] } : grouped;
     // Parts the 3D model doesn't have go at the end, to place by hand.
     setDraft({ ...next, loose: [...next.loose, ...missing.map((p) => p.id)] });
     setLetters({});
     setNums({});
     setActive(LOOSE);
+    if (proto) return toast(`Numbered ${next.loose.length} parts by where they sit${missing.length ? `; ${missing.length} not in the 3D model are at the end` : ""}. Drag to fix.`);
     toast(`Suggested ${next.groups.length || 1} group${next.groups.length === 1 ? "" : "s"}${missing.length ? `; ${missing.length} part${missing.length === 1 ? "" : "s"} not in the 3D model are at the top` : ""}. Drag to fix.`);
   };
 
@@ -328,7 +362,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     const part = byId.get(id);
     if (!part) return null;
     const c = codeOf.get(id)!;
-    const original = originalName(part);
+    const original = originalName(part, proto);
     const text = texts[id];
     const before = partTo?.key === key && partTo.index === index;
     const after = partTo?.key === key && partTo.index === count && index === count - 1;
@@ -354,14 +388,17 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
             title={c.typed ? "Typed: clear it to number by place" : "By place: type to set it"}
             className={`${field} w-7 ${c.typed ? "text-accent" : ""} ${c.clash ? "border-rose-500 text-rose-500" : ""}`}
           />
-          <input
-            aria-label="Version letter"
-            value={c.letter}
-            maxLength={2}
-            onFocus={(e) => e.target.select()}
-            onChange={(e) => setLetters((l) => ({ ...l, [id]: e.target.value.toUpperCase().replace(/[^A-Z]/g, "") }))}
-            className={`${field} w-6 uppercase`}
-          />
+          {/* Prototype codes have no letter (Harel, 2026-12-20). */}
+          {!proto && (
+            <input
+              aria-label="Version letter"
+              value={c.letter}
+              maxLength={2}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => setLetters((l) => ({ ...l, [id]: e.target.value.toUpperCase().replace(/[^A-Z]/g, "") }))}
+              className={`${field} w-6 uppercase`}
+            />
+          )}
         </div>
         <div className="relative flex h-14 items-center justify-center overflow-hidden rounded bg-white/90">
           {part.thumbUrl ? (
@@ -443,7 +480,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
   const sections = (
     <>
       <div data-name-loose="" className={line(groupTo === 0, "top")}>
-        {head(LOOSE, `${sys}00`, draft.loose.length, null)}
+        {head(LOOSE, proto ? token || "?" : `${sys}00`, draft.loose.length, null)}
         {grid(LOOSE)}
       </div>
       {groups.map((g, gi) => {
@@ -561,35 +598,49 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
         </button>
       </div>
       <div className="shrink-0 space-y-2 border-b border-line px-3 py-2">
-        <div className="font-mono text-sm tabular-nums" title={`The system's number comes from its name, "${setup.systemName}"`}>
-          <span className="text-subtle">1690-{yy}-</span>
-          <span className="font-semibold">{sys}</span>
-          <span className="text-subtle">xx-nnA</span>
-        </div>
-        {!number && <p className="text-xs text-rose-500">Name this system by its number (300, 200…) to number its parts.</p>}
+        {proto ? (
+          <div className="truncate font-mono text-sm tabular-nums" title={`The code uses the prototype's name, "${setup.systemName}", without spaces`}>
+            <span className="text-subtle">1690-{yy}-</span>
+            <span className="font-semibold">{token || "?"}</span>
+            <span className="text-subtle">-nn</span>
+          </div>
+        ) : (
+          <div className="font-mono text-sm tabular-nums" title={`The system's number comes from its name, "${setup.systemName}"`}>
+            <span className="text-subtle">1690-{yy}-</span>
+            <span className="font-semibold">{sys}</span>
+            <span className="text-subtle">xx-nnA</span>
+          </div>
+        )}
+        {!proto && !number && <p className="text-xs text-rose-500">Name this system by its number (300, 200…) to number its parts.</p>}
         <div className="flex gap-2">
           <button type="button" className="btn h-8 flex-1 justify-center text-xs" onClick={suggest} disabled={!!busy}>
             <Icon name="spark" className="h-3.5 w-3.5" />
             {busy === "suggest" ? (suggestNote ?? "Suggesting…") : "Suggest"}
           </button>
-          <button
-            type="button"
-            className="btn h-8 flex-1 justify-center text-xs"
-            disabled={draft.groups.length >= MAX_GROUPS}
-            onClick={() => {
-              const r = addGroup(draft);
-              setDraft(r.draft);
-              if (r.key) setActive(r.key);
-            }}
-          >
-            + Group
-          </button>
+          {!proto && (
+            <button
+              type="button"
+              className="btn h-8 flex-1 justify-center text-xs"
+              disabled={draft.groups.length >= MAX_GROUPS}
+              onClick={() => {
+                const r = addGroup(draft);
+                setDraft(r.draft);
+                if (r.key) setActive(r.key);
+              }}
+            >
+              + Group
+            </button>
+          )}
         </div>
       </div>
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto pb-1 select-none">
         {sections}
         <p className="px-3 py-3 text-xs text-subtle">
-          {state.ids.length ? "Tap parts on the page or in the 3D view to add them to the highlighted section. Drag a part or a group's head to move it." : "Tap parts on the page or in the 3D view, in order, or press Suggest."}
+          {state.ids.length
+            ? proto
+              ? "Tap parts on the page or in the 3D view to add them. Drag a part to move it."
+              : "Tap parts on the page or in the 3D view to add them to the highlighted section. Drag a part or a group's head to move it."
+            : "Tap parts on the page or in the 3D view, in order, or press Suggest."}
         </p>
       </div>
       <div className="shrink-0 space-y-1.5 border-t border-line px-3 py-2">

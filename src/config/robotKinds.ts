@@ -1,11 +1,14 @@
 // What a project is (Harel, 2026-12-13). "+ New project" picks one. Only Robot A, the competition
 // robot, keeps spares; a Project has no systems of its own (its parts sit in one hidden system,
-// lib/projects.ts).
+// lib/projects.ts). Prototypes (Harel, 2026-12-20) holds a season's prototypes: each one is a system
+// standing on its own, and the entry's main assemblies (robots.prototype_mains) combine some of them
+// into big prototypes.
 export const ROBOT_KINDS = [
   { key: "robot_a", label: "Robot A" },
   { key: "robot_b", label: "Robot B" },
   { key: "project", label: "Project" },
   { key: "practice", label: "Practice" },
+  { key: "prototypes", label: "Prototypes" },
 ] as const;
 
 export type RobotKind = (typeof ROBOT_KINDS)[number]["key"];
@@ -27,6 +30,10 @@ export const versionPrefix = (kind: string | null | undefined): string => {
 export const hasSpares = (kind: string | null | undefined) => kind === "robot_a";
 // A Project's parts are straight in it: no systems shown.
 export const isProject = (kind: string | null | undefined) => kind === "project";
+// A season's prototypes: its systems are the prototypes (Harel, 2026-12-20).
+export const isPrototypes = (kind: string | null | undefined) => kind === "prototypes";
+// Prototypes are quick and easy: no phases (Harel, 2026-12-20). Their dashboard is the FAB one.
+export const hasPhases = (kind: string | null | undefined) => !isPrototypes(kind);
 
 // The season's phase, set by an admin in the robot's settings (Harel, 2026-12-13). It changes the
 // dashboard: CAD dims the manufacturing boxes; Assembly and Playing show the Assembly box in place
@@ -42,4 +49,6 @@ export type RobotPhase = (typeof ROBOT_PHASES)[number]["key"];
 
 export const isRobotPhase = (v: unknown): v is RobotPhase => ROBOT_PHASES.some((p) => p.key === v);
 export const robotPhaseOf = (v: string | null | undefined): RobotPhase => (isRobotPhase(v) ? v : "fab");
+// The phase the dashboard shows: a kind without phases is always in FAB.
+export const shownPhase = (robot: { kind: string | null | undefined; phase: string | null | undefined }): RobotPhase => (hasPhases(robot.kind) ? robotPhaseOf(robot.phase) : "fab");
 export const assemblyPhase = (v: string | null | undefined) => v === "assembly" || v === "playing";

@@ -34,7 +34,7 @@ GitHub Actions, or by hand when Actions minutes run out (see `CLAUDE.md`).
 
 | Word | Meaning |
 |------|---------|
-| Robot / project | One season's robot (e.g. "Blitzer"). Has systems. Its **kind** (`robots.kind`): Robot A (the competition robot; only one with spares), Robot B, Practice, or **Project** (no systems shown: its parts sit in one hidden system, `src/lib/projects.ts`). Its **phase** (`robots.phase`, set in its settings): CAD (manufacturing boxes dimmed), FAB, Assembly and Playing (an Assembly box replaces Factory Fab and 3D Printing). `src/config/robotKinds.ts`. |
+| Robot / project | One season's robot (e.g. "Blitzer"). Has systems. Its **kind** (`robots.kind`): Robot A (the competition robot; only one with spares), Robot B, Practice, **Project** (no systems shown: its parts sit in one hidden system, `src/lib/projects.ts`), or **Prototypes** (a season's prototypes: each system is a prototype of its own; **main assemblies**, set in its settings, combine some into big prototypes, and the whole 3D view puts the others beside them; no phases). Its **phase** (`robots.phase`, set in its settings): CAD (manufacturing boxes dimmed), FAB, Assembly and Playing (an Assembly box replaces Factory Fab and 3D Printing). `src/config/robotKinds.ts`. |
 | System | A subsystem (drivetrain, intake…) linked to an Onshape assembly. |
 | Final / Basepart | A system's two Onshape models. **Final** = the assembly the BOM comes from. **Basepart** = an earlier Part Studio / assembly used only for 3D and comments. |
 | Part | A BOM row: made in-house, or **COTS** (bought). Has quantity, material, machines (process 1/2), counters of how many are done, and a **status**. |

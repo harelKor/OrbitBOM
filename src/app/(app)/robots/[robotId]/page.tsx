@@ -26,7 +26,7 @@ import { getMode } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 import { processBreakdown } from "@/lib/stats";
 import { storageTotal } from "@/lib/storage/usage";
-import { assemblyPhase, hasSpares, isProject, robotPhaseOf } from "@/config/robotKinds";
+import { assemblyPhase, hasSpares, isProject, shownPhase } from "@/config/robotKinds";
 import { inRobotOf, isInRobot } from "@/lib/assembly/inRobot";
 import { ProjectBom } from "./ProjectBom";
 
@@ -59,7 +59,7 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
   ]);
   if (!data) notFound();
   const { robot, breakdown } = data;
-  const phase = robotPhaseOf(robot.phase);
+  const phase = shownPhase(robot);
   const dim = phase === "cad";
   const assembling = assemblyPhase(phase);
   const projectSystem = isProject(robot.kind) ? data.systems[0] : undefined;

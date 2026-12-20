@@ -17,7 +17,7 @@ import type { RobotReview } from "@/lib/data/cadReview";
 import type { Draft } from "@/lib/versions/detect";
 import { rememberModel, startModel, type ModelKind } from "@/components/dashboard/ModelToggle";
 import { safeAction } from "@/lib/safeAction";
-import { branchRobotLabel } from "@/config/robotKinds";
+import { branchRobotLabel, isPrototypes } from "@/config/robotKinds";
 import { robotScope, scopedMessage, scopedTitle } from "@/lib/robotScope";
 
 export type IsolatedExtras = {
@@ -84,7 +84,11 @@ export function CadReview({
       rememberModel(k);
     },
   };
-  const modelUrl = `/api/robots/${robotId}/model${kind === "basepart" ? "?model=basepart" : ""}`;
+  // The whole robot is spread (a Prototypes entry's standalone prototypes beside its mains, Harel
+  // 2026-12-20); an isolated system is read where Onshape puts it, so its versions and Compare line
+  // up with it. Other kinds keep one address, so Isolate doesn't load the model again.
+  const modelBase = `/api/robots/${robotId}/model${kind === "basepart" ? "?model=basepart" : ""}`;
+  const modelUrl = (whole: boolean) => (whole && isPrototypes(robotKind) ? `${modelBase}${kind === "basepart" ? "&" : "?"}spread=1` : modelBase);
   // The isolated system: set at once on a tap, then kept in step with the address (Back, links).
   const [iso, setIso] = useState(isolatedId);
   const [seen, setSeen] = useState(isolatedId);
@@ -150,7 +154,7 @@ export function CadReview({
         robotId={robotId}
         title={sys.name}
         back={{ label: `${robotName} · whole robot`, onClick: () => isolate(null) }}
-        modelUrl={modelUrl}
+        modelUrl={modelUrl(false)}
         builtAt={builtAt[kind]}
         parts={sysParts}
         comments={comments}
@@ -219,7 +223,7 @@ export function CadReview({
       models={models}
       robotId={robotId}
       title={robotName}
-      modelUrl={modelUrl}
+      modelUrl={modelUrl(true)}
       builtAt={builtAt[kind]}
       parts={parts}
       comments={review.comments}
