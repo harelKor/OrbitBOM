@@ -83,13 +83,13 @@ export function CategoryBoxes({
           {cat ? (
             <>
               <button type="button" onClick={() => onCategory?.(null)} className={crumb}>
-                {g.label}
+                <span translate="no">{g.label}</span>
               </button>
               <span>/</span>
-              <span className="px-1 font-semibold text-fg">{cat.label}</span>
+              <span translate="no" className="px-1 font-semibold text-fg">{cat.label}</span>
             </>
           ) : (
-            <span className="px-1 font-semibold text-fg">{g.label}</span>
+            <span translate="no" className="px-1 font-semibold text-fg">{g.label}</span>
           )}
         </nav>
       )}
@@ -121,7 +121,7 @@ export function CategoryBoxes({
                 )}
               </span>
               <span className="min-w-0">
-                <span className="block text-xs leading-tight font-bold whitespace-nowrap text-fg">{b.label}</span>
+                <span translate="no" className="block text-xs leading-tight font-bold whitespace-nowrap text-fg">{b.label}</span>
                 <span className="flex items-center gap-1 text-[0.6875rem]">
                   {number}
                   {shortPill}
@@ -145,7 +145,7 @@ export function CategoryBoxes({
               {shortPill && <span className="absolute top-2 right-2.5">{shortPill}</span>}
               <span className="relative z-10 mt-auto flex min-h-9 w-full min-w-0 items-center bg-[#111318]/78 px-2 py-1.5 backdrop-blur-md sm:px-3">
                 <span className={`min-w-0 truncate leading-tight font-semibold text-white group-hover:text-sky-300 ${b.label.length > 16 ? "text-[0.6875rem] sm:text-xs" : "text-xs sm:text-sm"}`}>
-                  {b.label}
+                  <span translate="no">{b.label}</span>
                 </span>
               </span>
               {/* The rim sits over the picture, so each box's edge stays crisp against its neighbours. */}
@@ -159,7 +159,7 @@ export function CategoryBoxes({
               </span>
               {b.icon && <Icon name={b.icon} className="pointer-events-none absolute right-4 bottom-4 h-10 w-10 text-sky-400/40" />}
               <span className="min-w-0 pr-14">
-                <span className="block text-base font-semibold text-fg group-hover:text-accent">{b.label}</span>
+                <span translate="no" className="block text-base font-semibold text-fg group-hover:text-accent">{b.label}</span>
                 {b.text && <span className="block text-xs text-muted">{b.text}</span>}
               </span>
             </>

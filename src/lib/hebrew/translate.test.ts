@@ -30,7 +30,7 @@ describe("Hebrew mode matcher", () => {
     expect(t("12 parts")).toBe("12 חלקים");
     expect(t("1 part")).toBe("חלק אחד");
     expect(t("Moved Spacer to Not Started")).toBe("Spacer הועבר ללא התחיל");
-    expect(t("Moved Spacer to Nowhere")).toBe("Spacer הועבר לNowhere");
+    expect(t("Moved Spacer to Nowhere")).toBeNull();
     expect(t("3 of 7")).toBe("3 מתוך 7");
     expect(t("parts")).toBeNull();
   });

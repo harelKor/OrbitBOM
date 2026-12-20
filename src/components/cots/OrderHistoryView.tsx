@@ -169,11 +169,12 @@ function HistoryCard({ card, onDismiss, onText }: { card: OrderHistoryCard; onDi
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
               className="text-sky-500 underline-offset-2 hover:underline dark:text-sky-400"
+              translate="no"
             >
               {card.name}
             </a>
           ) : (
-            <span className="text-fg">{card.name}</span>
+            <span translate="no" className="text-fg">{card.name}</span>
           )}
         </div>
         <div className="flex items-center gap-1.5 font-mono text-xs font-bold whitespace-nowrap text-fg-2 tabular-nums">

@@ -788,3 +788,9 @@ body {
 html[data-he-wait] body {
   visibility: hidden;
 }
+
+/* Hebrew mode: an empty field reads its Hebrew placeholder from the right, so a long one shows its
+   start on a phone; once something is typed the field is left-to-right again. */
+html[data-lang="he"] :is(input, textarea):placeholder-shown {
+  direction: rtl;
+}

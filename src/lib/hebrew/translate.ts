@@ -85,11 +85,16 @@ export function createTranslator(list: WordList) {
     for (const c of tries) {
       const m = c.re.exec(core);
       if (!m) continue;
+      // {t} must itself be in the list, or the pattern doesn't apply (no half-English sentences).
       const values = new Map<string, string>();
+      let ok = true;
       c.names.forEach((name, i) => {
         const v = m[i + 1];
-        values.set(name, name === "t" ? (phrase(v) ?? v) : v);
+        const he = name === "t" ? phrase(v) : v;
+        if (he == null) ok = false;
+        else values.set(name, he);
       });
+      if (!ok) continue;
       return c.he.replace(PLACEHOLDER, (all, name: string) => values.get(name) ?? all);
     }
     return null;

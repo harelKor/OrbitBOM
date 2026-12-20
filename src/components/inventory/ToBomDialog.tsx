@@ -29,7 +29,7 @@ export function ToBomDialog({ item, targets, onClose }: { item: Item | null; tar
           }}
         >
           <p className="text-sm text-muted">
-            Put <span className="text-fg">{item.name}</span> on a system&apos;s BOM as an ordinary part. Its stock
+            Put <span translate="no" className="text-fg">{item.name}</span> on a system&apos;s BOM as an ordinary part. Its stock
             is allocated to the new part automatically.
           </p>
           {targets.length === 0 ? (
