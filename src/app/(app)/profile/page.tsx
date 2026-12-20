@@ -56,7 +56,7 @@ export default async function ProfilePage({
       <div>
         <NameForm name={member.name} />
         <p className="text-sm text-muted">
-          {member.email}
+          <span translate="no">{member.email}</span>
           {member.isAdmin && " · Admin"}
         </p>
       </div>
@@ -131,7 +131,7 @@ function TeamBadges({ team, system }: { team: string | null; system: { name: str
       </span>
       {team === "cad" && system && (
         <span className="rounded-full border border-line px-2.5 py-0.5 text-fg-2">
-          {system.robotName} · {system.name}
+          <span translate="no">{system.robotName} · {system.name}</span>
         </span>
       )}
       <span className="w-full text-xs text-muted">An admin sets your team on the Members page.</span>

@@ -15,6 +15,9 @@ const NUMBER = "([-−]?\\d[\\d,.]*(?:\\s?%)?)";
 // Kept text never runs across a comma, "·", ":" or ";", so "{x} released" can't swallow
 // "3 in process, 2 released".
 const TEXT = "([^,·:;]+?)";
+// Kept text that ends the pattern after words of its own may hold commas: a list ("Only for
+// Electrical, Computers & Devices").
+const TAIL = "([^·:;]+?)";
 
 type Compiled = { re: RegExp; names: string[]; he: string; literal: number };
 
@@ -36,7 +39,8 @@ function compile(en: string, he: string): Compiled {
   let last = 0;
   for (const m of en.matchAll(PLACEHOLDER)) {
     src += escape(en.slice(last, m.index)).replace(/ /g, "\\s+");
-    src += isNumber(m[1]) ? NUMBER : TEXT;
+    const tail = m.index > 0 && m.index + m[0].length === en.length;
+    src += isNumber(m[1]) ? NUMBER : tail ? TAIL : TEXT;
     names.push(m[1]);
     last = m.index + m[0].length;
   }
@@ -104,6 +108,13 @@ export function createTranslator(list: WordList) {
   function phrase(core: string): string | null {
     const hit = word(core) ?? pattern(core);
     if (hit != null) return hit;
+    // Pieces joined with " · " ("Made parts · Laser, CNC"): each piece on its own, the ones the
+    // list doesn't know (names) kept.
+    if (core.includes(" · ")) {
+      const parts = core.split(" · ");
+      const he = parts.map((p) => (/[A-Za-z]/.test(p) ? phrase(p) : null));
+      return he.some((p) => p != null) ? parts.map((p, i) => he[i] ?? p).join(" · ") : null;
+    }
     const m = /^([^A-Za-z0-9{(]*?)([A-Za-z0-9(][\s\S]*?[A-Za-z0-9)]|[A-Za-z])([^A-Za-z0-9)]*)$/.exec(core);
     if (!m || (!m[1] && !m[3])) return null;
     const inner = word(m[2]) ?? pattern(m[2]);

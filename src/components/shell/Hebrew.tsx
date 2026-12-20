@@ -249,6 +249,9 @@ export function HebrewMode() {
     return () => {
       window.removeEventListener(LANG_EVENT, sync);
       clearTimeout(retry);
+      // A word list still loading must not start a second translator after an unmount (React
+      // runs effects twice in development).
+      on = false;
       observer?.disconnect();
     };
   }, []);

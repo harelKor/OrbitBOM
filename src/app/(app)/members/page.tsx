@@ -51,8 +51,8 @@ export default async function MembersPage() {
             {requests.map((r) => (
               <li key={r.userId} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
-                  <div dir="auto" className="truncate font-medium">{r.name}</div>
-                  <div className="truncate text-sm text-muted">{r.email}</div>
+                  <div dir="auto" translate="no" className="truncate font-medium">{r.name}</div>
+                  <div translate="no" className="truncate text-sm text-muted">{r.email}</div>
                 </div>
                 <form action={approveRequest.bind(null, r.userId)}>
                   <button className="btn">Approve</button>
@@ -77,7 +77,7 @@ export default async function MembersPage() {
             <>
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">
-                  <bdi>{m.name}</bdi>
+                  <bdi translate="no">{m.name}</bdi>
                   {m.isAdmin && (
                     <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[0.6875rem] text-white">
                       Admin
@@ -87,7 +87,7 @@ export default async function MembersPage() {
                 </div>
                 {/* Emails are for admins only (audit, 2026-11-20): members see each other's team. */}
                 {me.isAdmin ? (
-                  <div className="truncate text-sm text-muted">{m.email}</div>
+                  <div translate="no" className="truncate text-sm text-muted">{m.email}</div>
                 ) : (
                   m.team && (
                     <div className="truncate text-sm text-muted">

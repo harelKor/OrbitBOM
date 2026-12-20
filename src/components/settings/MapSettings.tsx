@@ -301,7 +301,7 @@ function ZoneEditor({ zones, selId, onSelect, run, pending }: { zones: Place[]; 
             className={`press flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold active:scale-[0.98] ${z.id === selId ? "border-accent bg-accent/10 text-fg" : "border-line-strong text-fg-2"}`}
           >
             <span className="h-2.5 w-2.5 rounded-full" style={{ background: zoneColor(z, i) }} />
-            {z.name}
+            <span translate="no">{z.name}</span>
             {!z.outline?.length && <span className="text-rose-500">· not drawn</span>}
           </button>
         ))}
@@ -520,7 +520,7 @@ function ZonePanel({ zone, places, run, onDeleted }: { zone: Place; places: Plac
           </div>
           {picked && (
             <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line p-2 text-xs">
-              <span className="font-semibold">{picked.name}</span>
+              <span translate="no" className="font-semibold">{picked.name}</span>
               <span className="flex-1" />
               {picked.kind === "zone" && (
                 // The zone this door leads to (Harel, 2026-11-20): tapped on the map, you walk there.
@@ -536,7 +536,7 @@ function ZonePanel({ zone, places, run, onDeleted }: { zone: Place; places: Plac
                     {places
                       .filter((p) => !p.parentId && p.id !== zone.id)
                       .map((p) => (
-                        <option key={p.id} value={p.id}>
+                        <option key={p.id} value={p.id} translate="no">
                           {p.name}
                           {p.imageUrl ? "" : " (no picture yet)"}
                         </option>
@@ -587,8 +587,8 @@ function SystemDrawers({ places, systems, run }: { places: Place[]; systems: Dra
             {systems.map((s) => (
               <tr key={s.id} className="border-t border-line">
                 <td className="p-2 whitespace-nowrap">
-                  <span className="text-muted">{s.robot} · </span>
-                  {s.name}
+                  <span translate="no" className="text-muted">{s.robot} · </span>
+                  <span translate="no">{s.name}</span>
                 </td>
                 {DRAWER_STATUSES.map((status) => {
                   const placeId = s.drawers[status] ?? null;

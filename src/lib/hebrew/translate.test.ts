@@ -3,7 +3,7 @@ import { createTranslator, listProblems, stripIsolates } from "./translate";
 
 const t = createTranslator({
   exact: { Save: "שמור", Add: "הוסף", "Not Started": "לא התחיל", Name: "שם" },
-  patterns: { "{n} parts": "{n} חלקים", "1 part": "חלק אחד", "Moved {x} to {t}": "{x} הועבר ל{t}", "{x} of {y}": "{x} מתוך {y}" },
+  patterns: { "{n} parts": "{n} חלקים", "1 part": "חלק אחד", "Moved {x} to {t}": "{x} הועבר ל{t}", "{x} of {y}": "{x} מתוך {y}", "Only for {x}": "רק עבור {x}" },
 });
 
 describe("Hebrew mode matcher", () => {
@@ -33,6 +33,14 @@ describe("Hebrew mode matcher", () => {
     expect(t("Moved Spacer to Nowhere")).toBeNull();
     expect(t("3 of 7")).toBe("3 מתוך 7");
     expect(t("parts")).toBeNull();
+    // A list at the end keeps its commas; one at the start can't swallow a sentence.
+    expect(t("Only for Electrical, Computers & Devices")).toBe("רק עבור Electrical, Computers & Devices");
+    expect(t("Spacer, plate of 4")).toBeNull();
+  });
+
+  it("translates pieces joined with a dot, keeping the names", () => {
+    expect(t("Save · Spacer plate")).toBe("שמור · Spacer plate");
+    expect(t("Spacer · plate")).toBeNull();
   });
 
   it("strips the reading-order marks it adds", () => {

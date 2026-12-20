@@ -37,7 +37,7 @@ function RobotRow({ robot }: { robot: RobotLayoutsDoc }) {
   return (
     <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center">
       <div className="w-40 shrink-0 font-semibold">
-        {robot.name} <span className="font-mono text-xs text-subtle tabular-nums">{robot.year}</span>
+        <span translate="no">{robot.name}</span> <span className="font-mono text-xs text-subtle tabular-nums">{robot.year}</span>
       </div>
       <input
         value={link}
