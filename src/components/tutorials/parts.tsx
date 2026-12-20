@@ -43,8 +43,8 @@ export function TutorialRow({ t, showCategory = false }: { t: Tutorial; showCate
         <Icon name={cat?.icon ?? "book"} className="h-5 w-5" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-semibold text-fg group-hover:text-accent dark:group-hover:text-[#8aa0ff]">{t.title}</span>
-        <span className="mt-0.5 line-clamp-2 block text-sm text-muted">{t.summary}</span>
+        <span className="block font-semibold text-fg group-hover:text-accent dark:group-hover:text-[#8aa0ff]" translate="no">{t.title}</span>
+        <span translate="no" className="mt-0.5 line-clamp-2 block text-sm text-muted">{t.summary}</span>
         <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle">
           {showCategory && cat && <span>{cat.title}</span>}
           <span className="tabular-nums">{t.steps.length} steps</span>

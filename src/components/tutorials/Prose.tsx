@@ -5,8 +5,10 @@ import { Fragment } from "react";
 // content files stay plain strings and every tutorial looks the same. No HTML, nothing clever.
 export function Prose({ text, className = "" }: { text: string; className?: string }) {
   const blocks = text.trim().split(/\n\s*\n/);
+  // English only for now: Hebrew mode leaves the tutorials whole rather than half-translated
+  // (their Markdown splits sentences around bold words, which a word list can't follow).
   return (
-    <div className={`space-y-3 text-[0.9375rem] leading-relaxed text-fg-2 ${className}`}>
+    <div translate="no" className={`space-y-3 text-[0.9375rem] leading-relaxed text-fg-2 ${className}`}>
       {blocks.map((block, i) => {
         const lines = block.split("\n").map((l) => l.trim());
         if (lines.every((l) => /^[-*] /.test(l)))

@@ -6,6 +6,7 @@ import { deleteAssemblyStep, renameAssemblySub, reorderAssemblySteps, tickAssemb
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Icon } from "@/components/ui/Icon";
+import { he } from "@/components/shell/Hebrew";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { toast } from "@/components/ui/Toaster";
 import { subColor, systemColor, type Place } from "@/lib/assembly/groups";
@@ -109,7 +110,7 @@ export function StepSlides({
     const sub = place.sub;
     const systemId = place.systemId;
     if (!sub || !systemId) return;
-    const name = prompt("Sub-assembly name:", title);
+    const name = prompt(he("Sub-assembly name:"), title);
     if (name === null || !name.trim()) return;
     const r = await safeAction(() => renameAssemblySub(robotId, systemId, sub, name));
     // The action's reply already carries the page drawn again (it revalidates).

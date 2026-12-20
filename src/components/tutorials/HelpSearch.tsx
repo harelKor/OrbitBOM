@@ -56,8 +56,14 @@ export function HelpSearch() {
                 >
                   <Icon name={categoryById(h.item.category)?.icon ?? "book"} className="mt-0.5 h-5 w-5 shrink-0 text-accent dark:text-[#8aa0ff]" />
                   <span className="min-w-0">
-                    <span className="block font-semibold text-fg">{h.item.title}</span>
-                    <span className="block truncate text-sm text-muted">{step ? `Step ${h.section! + 1}: ${step.title}` : h.item.summary}</span>
+                    <span translate="no" className="block font-semibold text-fg">{h.item.title}</span>
+                    <span className="block truncate text-sm text-muted">{step ? (
+                        <>
+                          Step {h.section! + 1}: <span translate="no">{step.title}</span>
+                        </>
+                      ) : (
+                        <span translate="no">{h.item.summary}</span>
+                      )}</span>
                   </span>
                 </FastLink>
               );

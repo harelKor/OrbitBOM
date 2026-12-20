@@ -60,8 +60,8 @@ export default function HelpWindow({ open, onClose }: { open: boolean; onClose: 
                 {cat.title}
               </div>
             )}
-            <h3 className="display text-2xl leading-tight text-accent dark:text-[#8aa0ff]">{t.title}</h3>
-            <p className="text-fg-2">{t.summary}</p>
+            <h3 translate="no" className="display text-2xl leading-tight text-accent dark:text-[#8aa0ff]">{t.title}</h3>
+            <p translate="no" className="text-fg-2">{t.summary}</p>
             <AudienceChips who={t.who} minutes={t.minutes} />
             {clip?.video && <TutorialVideo id={clip.video.id} w={clip.video.w} h={clip.video.h} phone={clip.phone} />}
           </div>
@@ -71,7 +71,7 @@ export default function HelpWindow({ open, onClose }: { open: boolean; onClose: 
               <li key={i}>
                 <button type="button" onClick={() => go(tutorialHref(t, i + 1))} className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-raised pointer-coarse:min-h-11">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/12 text-xs font-bold text-accent tabular-nums dark:text-[#8aa0ff]">{i + 1}</span>
-                  <span className="min-w-0 flex-1 text-fg-2">{inline(s.title)}</span>
+                  <span translate="no" className="min-w-0 flex-1 text-fg-2">{inline(s.title)}</span>
                   {videoOf(s.video) && <Icon name="play" className="h-4 w-4 shrink-0 text-subtle" />}
                 </button>
               </li>

@@ -67,7 +67,8 @@ type Found = { text: string; file: string; line: number };
 const found: Found[] = [];
 const add = (text: string, sf: ts.SourceFile, node: ts.Node, fromJsx = false) => {
   const t = (fromJsx ? decode(text) : text).replace(/\s+/g, " ").trim();
-  if (!t || !looksLikeText(t, fromJsx)) return;
+  // A template's {n} / {x} stand for values, not code: judge the words around them.
+  if (!t || !looksLikeText(t.replace(/\{[nx]\}/g, "Zq"), fromJsx)) return;
   found.push({ text: t, file: relative(SRC, sf.fileName).split(sep).join("/"), line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1 });
 };
 

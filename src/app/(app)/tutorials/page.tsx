@@ -56,7 +56,7 @@ export default async function TutorialsPage() {
                       <li key={t.slug}>
                         <FastLink href={tutorialHref(t)} className="flex items-center gap-2 rounded-md px-1.5 py-1 text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-9">
                           <Icon name="book" className="h-3.5 w-3.5 shrink-0 text-subtle" />
-                          <span className="truncate">{t.title}</span>
+                          <span translate="no" className="truncate">{t.title}</span>
                         </FastLink>
                       </li>
                     ))}
