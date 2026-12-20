@@ -439,14 +439,15 @@ body {
   /* Part card grids follow the card size slider (left menu, Appearance). Pass the default card width in
      --card-min; the 220px default matches Inventory's item cards, so a slider position shows as many
      part cards per row as item cards. A card never grows past its column (min-width: 0), so small cards can't overlap.
-     Cards are exactly the slider's width (not stretched to fill the row), so resizing is smooth
-     instead of jumping each time a column comes or goes (Harel, 2026-11-08). The one exception:
-     where not even two fit (a phone), the one card fills the width. BatchCard's placeOf follows. */
+     The cards fill the row (Harel, 2026-12-20: no blank strip on the right): as many columns as
+     fit at 85% of the slider's width, stretched to share what's left, so they stay near the size
+     set. When the number of columns changes, GridGlide.tsx glides the cards to their new places.
+     A phone (not even two fit) gets one card the full width. BatchCard's placeOf follows. */
   .card-grid {
     @apply grid gap-3;
     /* × --ui: shrinks with the rest of the app on a small PC screen (boot-scripts.ts). */
     --card-w: max(calc(var(--card-min, 220px) * var(--card-scale, 1) * var(--ui, 1)), calc(110px * var(--ui, 1)));
-    grid-template-columns: repeat(auto-fill, min(max(var(--card-w), calc((2 * var(--card-w) + 0.75rem - 100%) * 1000)), 100%));
+    grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--card-w) * 0.85), 100%), 1fr));
   }
   .card-grid > * {
     @apply w-full max-w-full min-w-0;
@@ -467,12 +468,12 @@ body {
   .list-stack > * {
     @apply min-w-0;
   }
-  /* Category picture boxes (Inventory, COTS): never under 135px, else 210px at 100%; exact widths
-     like .card-grid's. */
+  /* Category picture boxes (Inventory, COTS): never under 135px, else 210px at 100%; filling the
+     row like .card-grid's. */
   .category-grid {
     @apply grid gap-3;
     --card-w: max(calc(135px * var(--ui, 1)), calc(210px * var(--card-scale, 1) * var(--ui, 1)));
-    grid-template-columns: repeat(auto-fill, min(max(var(--card-w), calc((2 * var(--card-w) + 0.75rem - 100%) * 1000)), 100%));
+    grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--card-w) * 0.85), 100%), 1fr));
   }
   /* Shift + wheel over cards sets their text size (Appearance.tsx): Tailwind's text sizes read
      these, so every text-xs … text-4xl inside a card follows (Harel, 2026-11-08). */
