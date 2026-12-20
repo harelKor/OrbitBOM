@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { isActive } from "@/lib/reviews/status";
 import { notFound, redirect } from "next/navigation";
-import { branchRobotLabel, hasSpares, isProject } from "@/config/robotKinds";
+import { branchRobotLabel, hasSpares, isProject, isPrototypes } from "@/config/robotKinds";
 import { robotScope } from "@/lib/robotScope";
 import { Suspense } from "react";
 import { RecentActions } from "@/components/actions/RecentActions";
@@ -144,7 +144,7 @@ export default async function SystemPage({
         )}
       </div>
 
-      <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease versions={versions} stickyToolbar spares={hasSpares(robot.kind)} toolbar={<ManualPartButton key="manual-part" systemId={system.id} />} naming={{ systemId: system.id, year: robot.year, systemName: system.name }} />
+      <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease versions={versions} stickyToolbar spares={hasSpares(robot.kind)} toolbar={<ManualPartButton key="manual-part" systemId={system.id} />} naming={{ systemId: system.id, year: robot.year, systemName: system.name, prototype: isPrototypes(robot.kind) }} />
       {parts.length === 0 && (
         <p className="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-muted">
           {system.assemblyUrl

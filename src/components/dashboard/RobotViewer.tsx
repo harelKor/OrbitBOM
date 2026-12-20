@@ -218,8 +218,9 @@ export function RobotViewer({
   useEffect(() => {
     if (!version) return;
     let cancelled = false;
-    // The BOM model: each system as its BOM version has it (Harel, 2026-11-18).
-    fetch(`/api/robots/${robotId}/model?model=bom${systemId ? `&system=${systemId}` : ""}`)
+    // The BOM model: each system as its BOM version has it (Harel, 2026-11-18). The whole robot is
+    // spread: a Prototypes entry's standalone prototypes stand beside its mains (Harel, 2026-12-20).
+    fetch(`/api/robots/${robotId}/model?model=bom${systemId ? `&system=${systemId}` : "&spread=1"}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((d: { model: ViewerModel | null }) => {
         if (cancelled) return;

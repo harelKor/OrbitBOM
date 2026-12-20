@@ -165,3 +165,42 @@ export function draftFromCodes(partsInOrder: { id: string; name: string | null }
   }
   return draft;
 }
+
+// Prototype codes (Harel, 2026-12-20): a Prototypes entry's parts are simpler,
+// 1690-<yy>-<prototype name>-<nn>, no letter, no groups or sections. The name goes in without spaces
+// or signs ("Intake Roller" → "IntakeRoller"), so the code stays one word.
+export const prototypeToken = (name: string | null | undefined) => (name ?? "").replace(/[^\p{L}\p{N}]+/gu, "");
+
+export const formatPrototypeCode = (year: string, token: string, n: number) => `${TEAM_PREFIX}-${year}-${token}-${String(n).padStart(2, "0")}`;
+
+// The prototype code in a name: where it sits, its year, word and count; null when there's none.
+const PROTO = /(?<![\p{L}\p{N}])(\d{3,4})-(\d{2})-([\p{L}\p{N}]+)-(\d{2,3})(?![\p{L}\p{N}])/u;
+function prototypeSpan(name: string): { at: number; length: number; year: string; token: string; n: number } | null {
+  const m = name.match(PROTO);
+  // A season code's middle is digits (311); a prototype's is its name.
+  if (!m || m.index === undefined || /^\d{3}$/.test(m[3])) return null;
+  return { at: m.index, length: m[0].length, year: m[2], token: m[3], n: Number(m[4]) };
+}
+
+export function parsePrototypeCode(name: string | null | undefined): { year: string; token: string; n: number } | null {
+  const s = name ? prototypeSpan(name) : null;
+  return s && { year: s.year, token: s.token, n: s.n };
+}
+
+// The words a name carries beside its prototype code; a name with none is all words.
+export function prototypeTextOf(name: string | null | undefined): string {
+  if (!name) return "";
+  const s = prototypeSpan(name);
+  const rest = s ? name.slice(0, s.at) + " " + name.slice(s.at + s.length) : name;
+  return rest.replace(/\s+/g, " ").trim();
+}
+
+// The panel's list from the codes the prototype's parts already have (this prototype's word only),
+// in their count order.
+export function prototypeDraftFromCodes(partsInOrder: { id: string; name: string | null }[], token: string): NamingDraft {
+  const placed = partsInOrder
+    .map((p) => ({ id: p.id, c: parsePrototypeCode(p.name) }))
+    .filter((x): x is { id: string; c: { year: string; token: string; n: number } } => !!x.c && x.c.token.toLowerCase() === token.toLowerCase())
+    .sort((a, b) => a.c.n - b.c.n);
+  return { loose: placed.map((x) => x.id), groups: [] };
+}

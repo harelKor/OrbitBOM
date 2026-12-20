@@ -33,6 +33,9 @@ export type ViewerModel = {
   // 2026-11-12). `sketchesHidden`: drawn only after Shift+H (the Final model).
   sketches?: { url: string | null; key: string; t: number[]; g?: number; owner: string }[];
   sketchesHidden?: boolean;
+  // A Prototypes entry's whole view (Harel, 2026-12-20): how far each group was moved to stand
+  // beside the main assemblies (metres, by group; lib/model/spread.ts).
+  shifts?: (number[] | null)[];
 };
 
 // status: parts in their BOM status colours; cad: as Onshape draws them; tint: Onshape's look with

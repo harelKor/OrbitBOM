@@ -16,7 +16,7 @@ export function NewRobotForm() {
       <div>
         <div className="label">Kind *</div>
         <input type="hidden" name="kind" value={kind} />
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
           {ROBOT_KINDS.map((k) => (
             <button
               key={k.key}
@@ -30,7 +30,11 @@ export function NewRobotForm() {
           ))}
         </div>
         <p className="mt-1 text-xs text-subtle">
-          {project ? "A project has no systems: its parts come straight from its Onshape assembly." : kind === "robot_a" ? "The competition robot: its parts can need spares." : "A robot with systems, like Robot A, without spares."}
+          {project
+            ? "A project has no systems: its parts come straight from its Onshape assembly."
+            : kind === "prototypes"
+              ? "A season's prototypes: each prototype is a system of its own; main assemblies (in its settings) combine some into a big prototype."
+              : kind === "robot_a" ? "The competition robot: its parts can need spares." : "A robot with systems, like Robot A, without spares."}
         </p>
       </div>
       <div>

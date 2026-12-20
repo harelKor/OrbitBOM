@@ -140,8 +140,13 @@ export const robots = pgTable("robots", {
   // Design check (plan/design-check.md): the season's weight and size limits, the systems left
   // out (bumpers) and each system's weight budget. Set on the CAD page in Edit mode.
   checkLimits: jsonb("check_limits").$type<CheckLimits>().notNull().default({}),
+  // A Prototypes entry's main assemblies (Harel, 2026-12-20): each combines the prototypes that tick
+  // it (`systems.prototype_main`) into one big prototype in the 3D view. Other kinds leave it empty.
+  prototypeMains: jsonb("prototype_mains").$type<PrototypeMain[]>().notNull().default([]),
   createdAt: createdAt(),
 });
+
+export type PrototypeMain = { id: string; name: string };
 
 export const systems = pgTable(
   "systems",
@@ -183,6 +188,9 @@ export const systems = pgTable(
     // the Basepart assembly in the same document. 3D views and comments only: the BOM is read
     // from `assembly_url`, the system's Final assembly.
     ...basepartColumns(),
+    // On a Prototypes entry (Harel, 2026-12-20): the main assembly (robots.prototype_mains id) this
+    // prototype is part of; null = it stands alone, beside the mains in the 3D view.
+    prototypeMain: text("prototype_main"),
     createdAt: createdAt(),
   },
   (t) => [index("systems_robot_idx").on(t.robotId)],

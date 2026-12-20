@@ -11,7 +11,7 @@ import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { safeAction } from "@/lib/safeAction";
 import { addRobotFolder, deleteRobotFolder, moveRobotFolder, renameRobotFolder } from "@/app/(app)/robots/folderActions";
-import { isProject, robotKindLabel } from "@/config/robotKinds";
+import { isProject, isPrototypes, robotKindLabel } from "@/config/robotKinds";
 import { NewSystemButton } from "@/app/(app)/robots/[robotId]/NewSystemButton";
 import { RobotSettings } from "@/app/(app)/robots/[robotId]/RobotSettings";
 import { SystemSettings } from "@/app/(app)/robots/[robotId]/systems/[systemId]/SystemSettings";
@@ -71,17 +71,19 @@ export function RobotSwitcher({ robots, folders, lastRobotId, isAdmin, onClose }
       {expanded && !isProject(expanded.kind) && (
         <div className="border-t border-line p-2">
           <div className="flex items-center justify-between gap-2 px-1 pt-1 pb-2">
-            <span className="truncate text-xs font-semibold text-muted">{expanded.name} systems</span>
+            <span className="truncate text-xs font-semibold text-muted">
+              {expanded.name} {isPrototypes(expanded.kind) ? "prototypes" : "systems"}
+            </span>
             <EditOnly>
-              <NewSystemButton robotId={expanded.id} small />
+              <NewSystemButton robotId={expanded.id} small prototype={isPrototypes(expanded.kind)} />
             </EditOnly>
           </div>
           <div className="grid grid-cols-2 gap-2">
             {expanded.systems.map((s) => (
-              <SystemTile key={s.id} robotId={expanded.id} system={s} active={s.id === systemId} isAdmin={isAdmin} pathname={pathname} />
+              <SystemTile key={s.id} robotId={expanded.id} system={s} mains={isPrototypes(expanded.kind) ? expanded.mains : undefined} active={s.id === systemId} isAdmin={isAdmin} pathname={pathname} />
             ))}
           </div>
-          {expanded.systems.length === 0 && <p className="px-2 text-xs text-subtle">No systems yet.</p>}
+          {expanded.systems.length === 0 && <p className="px-2 text-xs text-subtle">{isPrototypes(expanded.kind) ? "No prototypes yet." : "No systems yet."}</p>}
         </div>
       )}
 
@@ -303,7 +305,9 @@ function RobotCard({
 // Where a system tile leads (Harel, 2026-11-09): from a CAD page to the system's CAD page, from a
 // BOM page (a robot's dashboard or a system) to its BOM page; anywhere else it asks which.
 const BOM_PAGE = /^\/robots\/[0-9a-f-]{36}(?:\/systems\/[0-9a-f-]{36})?\/?$/;
-function SystemTile({ robotId, system, active, isAdmin, pathname }: { robotId: string; system: ShellSystem; active: boolean; isAdmin: boolean; pathname: string }) {
+// `mains`: on a Prototypes entry, its main assemblies: the tile names the one this prototype is in.
+function SystemTile({ robotId, system, mains, active, isAdmin, pathname }: { robotId: string; system: ShellSystem; mains?: ShellRobot["mains"]; active: boolean; isAdmin: boolean; pathname: string }) {
+  const main = mains?.find((m) => m.id === system.main);
   const [asking, setAsking] = useState(false);
   const bom = `/robots/${robotId}/systems/${system.id}`;
   const cad = `${bom}/cad-review`;
@@ -358,6 +362,7 @@ function SystemTile({ robotId, system, active, isAdmin, pathname }: { robotId: s
           </span>
         </span>
         <span className={`block truncate px-2 py-1.5 text-xs font-medium ${active ? "text-accent" : "text-fg-2"}`}>{system.name}</span>
+        {main && <span className="-mt-1 block truncate px-2 pb-1.5 text-[0.625rem] text-subtle">In {main.name}</span>}
       </FastLink>
       {system.sync.outdated && (
         <FastLink
@@ -374,7 +379,7 @@ function SystemTile({ robotId, system, active, isAdmin, pathname }: { robotId: s
       )}
       <EditOnly>
         <span className="absolute top-1.5 right-1.5">
-          <SystemSettings robotId={robotId} system={system} isAdmin={isAdmin} small />
+          <SystemSettings robotId={robotId} system={system} mains={mains} isAdmin={isAdmin} small />
         </span>
       </EditOnly>
     </div>

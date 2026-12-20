@@ -38,7 +38,7 @@ last full audit and what's still open: `plan/audit-2026-11-14.md` §0.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0123. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0124. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -284,6 +284,18 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   select bars in `bom/AssemblyBar.tsx`, chips in `bom/AssemblyTags.tsx`. Robot A spares: `spareQty`
   (admins), "Fabricate spare?" = `src/lib/parts/spares.ts` (a manual copy with `spare_of`, released;
   its pictures and files are its part's; left out of completion and the 3D colours).
+- Prototypes (2026-12-20): `robots.kind` "prototypes" holds a season's prototypes, each a system
+  standing on its own (side panel "prototypes", "Add prototype"); no phases (`hasPhases` /
+  `shownPhase`: always the FAB dashboard). `robots.prototype_mains` (jsonb `[{ id, name }]`, the
+  entry's gear) are its main assemblies; `systems.prototype_main` (the prototype's gear, one main
+  at most, null = alone) puts a prototype in one. Mains' prototypes are designed in place. The whole
+  views (dashboard, CAD not isolated, Assembly) ask `/api/robots/<id>/model?spread=1`:
+  `robotModel(…, spread)` moves standalone prototypes beside the mains (`src/lib/model/layout.ts`
+  maths, `spread.ts`: part sizes from the R2 mesh files, kept as `<file>.box.json`; no rebuild, no
+  Onshape calls); the answer's `shifts` let `ReviewScreen` keep comment points in Onshape's frame.
+  An isolated prototype, versions and pictures are never moved. Part codes
+  `1690-<yy>-<PrototypeName>-<nn>` (no letter, no groups): `prototypeToken` etc. in
+  `lib/naming/code.ts`, the Naming panel's `prototype` mode.
 - QA checklists (2026-12-17): approving a Ready for QA part opens its checklist
   (`src/components/qa/QaChecklist.tsx`, from the big check, and the part window's QA row); every
   line must pass (strict; `qa: "approve"` anywhere else is refused in `statusChangeDeniedFor`), a

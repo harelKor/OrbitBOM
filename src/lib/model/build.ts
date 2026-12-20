@@ -14,6 +14,7 @@ import { imageUrl, objectExists, putObject, StorageNotConfiguredError, storageCo
 import { flattenAssembly, partKey, type AssemblyDefinition, type StudioRef } from "./assembly";
 import { applyLimits, readMates, type GroupMates, type Joint, type LimitAsk, type ReadMates, type Relation } from "./mates";
 import { saveSnapshot } from "./snapshotStore";
+import { applyShifts, prototypeShifts } from "./spread";
 import { encodeMeshes, lookOf, meshesFromTessellation, type Appearance, type Mesh, type Tessellation } from "./mesh";
 
 const { robots, systems, systemVersions, onshapeCache } = schema;
@@ -184,12 +185,16 @@ export async function robotModelsBuiltAt(robotId: string): Promise<Record<ModelK
 // `sketches`: the Geometry sketch files (sketch.ts) and where they sit. The Final model shows the
 // Basepart's sketches too, hidden until Shift+H (`sketchesHidden`; Harel, 2026-11-12).
 export type ModelSketches = { url: string | null; key: string; t: number[]; g?: number; owner: string };
-export type RobotModel = { builtAt: string; studios: (string | null)[]; keys: string[]; placements: ModelPlacement[]; groups: ModelGroup[]; sketches: ModelSketches[]; sketchesHidden?: boolean; joints?: ModelJoint[]; relations?: Relation[]; fixed?: number[] };
+// `shifts`: on a Prototypes entry's whole view, how far each group was moved (metres, by group;
+// spread.ts), so a page can keep comment points in Onshape's own frame.
+export type RobotModel = { builtAt: string; studios: (string | null)[]; keys: string[]; placements: ModelPlacement[]; groups: ModelGroup[]; sketches: ModelSketches[]; sketchesHidden?: boolean; joints?: ModelJoint[]; relations?: Relation[]; fixed?: number[]; shifts?: ([number, number, number] | null)[] };
 // `bom`: the BOM model, or the Final while the BOM model isn't built yet; it shows the Basepart's
-// sketches like the Final.
-export async function robotModel(robotId: string, systemId?: string, kind: BuildKind = "final"): Promise<RobotModel | null> {
+// sketches like the Final. `spread`: the whole model of a Prototypes entry with its standalone
+// prototypes beside the main assemblies (Harel, 2026-12-20; spread.ts); a system's own view and other
+// kinds are never moved.
+export async function robotModel(robotId: string, systemId?: string, kind: BuildKind = "final", spread = false): Promise<RobotModel | null> {
   const { built, basepart } = kind === "basepart" ? { built: await loadBuilt(robotId, kind), basepart: undefined } : await loadWithSketches(robotId, kind);
-  if (kind === "bom" && !built) return robotModel(robotId, systemId, "final");
+  if (kind === "bom" && !built) return robotModel(robotId, systemId, "final", spread);
   if (!built || !storageConfigured()) return null;
   const groups = built.groups ?? [];
   const own = (g: number | undefined) => !systemId || !groups.length || (g !== undefined && !!groups[g]?.systemIds.includes(systemId));
@@ -210,17 +215,32 @@ export async function robotModel(robotId: string, systemId?: string, kind: Build
   const jointIndex = new Map<number, number>();
   const joints = (built.joints ?? []).filter((j, i) => own(j.g) && jointIndex.set(i, jointIndex.size));
   const relations = (built.relations ?? []).flatMap((r) => (jointIndex.has(r.from) && jointIndex.has(r.to) ? [{ ...r, from: jointIndex.get(r.from)!, to: jointIndex.get(r.to)! }] : []));
+  let shifts: ([number, number, number] | null)[] | null = null;
+  let movedJoints = joints;
+  if (spread && !systemId) {
+    shifts = await prototypeShifts(robotId, cacheKey(robotId, kind), built).catch((err) => {
+      console.warn("Prototypes layout skipped", err instanceof Error ? err.message : err);
+      return null;
+    });
+    if (shifts) {
+      const moved = applyShifts(shifts, { placements, sketches, joints });
+      placements = moved.placements;
+      sketches = moved.sketches;
+      movedJoints = moved.joints ?? joints;
+    }
+  }
   return {
     builtAt: built.builtAt,
     studios: await Promise.all(studios.map((key) => (key ? imageUrl(key) : null))),
     keys: studios.map((k) => k ?? ""),
     placements,
     groups,
+    ...(shifts ? { shifts } : {}),
     sketches: await Promise.all(sketches.map(async (s) => ({ ...s, url: await imageUrl(s.key) }))),
     ...(kind !== "basepart" ? { sketchesHidden: true } : {}),
-    ...(joints.length ? { joints } : {}),
+    ...(movedJoints.length ? { joints: movedJoints } : {}),
     ...(relations.length ? { relations } : {}),
-    ...(joints.length && built.fixed?.length ? { fixed: built.fixed } : {}),
+    ...(movedJoints.length && built.fixed?.length ? { fixed: built.fixed } : {}),
   };
 }
 

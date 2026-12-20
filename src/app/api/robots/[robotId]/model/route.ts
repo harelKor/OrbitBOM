@@ -21,6 +21,9 @@ export const maxDuration = 300;
 
 // The robot's 3D model for the dashboard viewer: placements plus short-lived mesh links.
 // ?system= (a system page) sends only that subsystem's part; ?model=basepart the Basepart model.
+// ?spread=1: a whole view; on a Prototypes entry its standalone prototypes stand beside the main
+// assemblies (Harel, 2026-12-20, lib/model/spread.ts). Views that line the model up with saved
+// versions or pictures leave it out.
 // Reads the database only; Onshape is called by POST.
 export async function GET(request: Request, { params }: { params: Promise<{ robotId: string }> }) {
   if (!(await getMember())) return new NextResponse("Sign in first.", { status: 401 });
@@ -30,7 +33,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ robo
   const system = url.searchParams.get("system");
   // ?parts=1: also the BOM parts by model key, for a view with no cards on its page.
   const [model, parts] = await Promise.all([
-    robotModel(robotId, system && isUuid(system) ? system : undefined, kindOf(url)),
+    robotModel(robotId, system && isUuid(system) ? system : undefined, kindOf(url), url.searchParams.get("spread") === "1"),
     url.searchParams.get("parts") ? modelPartsOfRobot(robotId) : undefined,
   ]);
   return NextResponse.json({ model, parts });
