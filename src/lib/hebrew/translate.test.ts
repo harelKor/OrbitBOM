@@ -36,6 +36,8 @@ describe("Hebrew mode matcher", () => {
     // A list at the end keeps its commas; one at the start can't swallow a sentence.
     expect(t("Only for Electrical, Computers & Devices")).toBe("רק עבור Electrical, Computers & Devices");
     expect(t("Spacer, plate of 4")).toBeNull();
+    // Kept text that reads as a sentence isn't a name.
+    expect(t("Only for the robot")).toBeNull();
   });
 
   it("translates pieces joined with a dot, keeping the names", () => {

@@ -10,7 +10,7 @@ export function AreaBoxes({ robotName, title, text, base, icon, boxes, page }: {
   return (
     <div className="flex min-h-[calc(100dvh-var(--topbar-h,2.75rem)-2rem)] flex-col gap-5 pb-4 md:min-h-[calc(100dvh-var(--topbar-h,2.75rem)-3rem)]">
       <div>
-        <div className="text-xs font-semibold tracking-wide text-subtle uppercase">{robotName}</div>
+        <div translate="no" className="text-xs font-semibold tracking-wide text-subtle uppercase">{robotName}</div>
         <h1 className="display text-3xl text-accent">{title}</h1>
         <p className="mt-1 max-w-3xl text-sm text-muted">{text}</p>
       </div>

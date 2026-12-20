@@ -661,7 +661,7 @@ export function FabHeading({ robotName }: { robotName: string }) {
   const machine = useFabMachine();
   return (
     <div>
-      <div className="text-xs font-semibold tracking-wide text-subtle uppercase">{robotName}</div>
+      <div translate="no" className="text-xs font-semibold tracking-wide text-subtle uppercase">{robotName}</div>
       <h1 className="display text-3xl text-accent">Shop Fab{machine && ` · ${getMachine(machine)!.name}`}</h1>
     </div>
   );

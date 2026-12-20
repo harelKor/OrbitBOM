@@ -87,7 +87,7 @@ export default async function SystemPage({
           </Link>
           {/* Versions and Update system sit on the name's line. */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <h1 className="min-w-0 truncate display text-3xl text-accent">{system.name}</h1>
+            <h1 translate="no" className="min-w-0 truncate display text-3xl text-accent">{system.name}</h1>
             {system.assemblyUrl && (
               <div className="flex flex-wrap items-center gap-3">
                 <Suspense>

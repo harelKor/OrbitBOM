@@ -19,6 +19,10 @@ const TEXT = "([^,·:;]+?)";
 // Electrical, Computers & Devices").
 const TAIL = "([^·:;]+?)";
 
+// Kept text is a name or a value. One that starts with a small English word ("Remove the part",
+// "In the system") is a sentence the list doesn't know, so the pattern doesn't apply.
+const SENTENCE = /^(the|a|an|this|that|these|those|it|its|their|them|from|to|on|in|at|by|with|of|for|and|or|but|all|every|each|some|any|no|more|less|is|are|was|were|be|has|have|not|only|just|still|already)\b/;
+
 type Compiled = { re: RegExp; names: string[]; he: string; literal: number };
 
 // Hebrew runs read right to left inside an isolate (U+2067 … U+2069), so "3 חלקים" or "שמור:" read
@@ -94,7 +98,7 @@ export function createTranslator(list: WordList) {
       let ok = true;
       c.names.forEach((name, i) => {
         const v = m[i + 1];
-        const he = name === "t" ? phrase(v) : v;
+        const he = name === "t" ? phrase(v) : !isNumber(name) && SENTENCE.test(v) ? null : v;
         if (he == null) ok = false;
         else values.set(name, he);
       });

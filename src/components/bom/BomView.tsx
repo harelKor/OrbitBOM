@@ -385,7 +385,7 @@ export function BomView({
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="input w-auto rounded-full py-1 text-xs" aria-label="Status">
             <option value="">All statuses</option>
             {STATUSES.filter((s) => role !== "build" || BUILD_STATUSES.includes(s.name)).map((s) => (
-              <option key={s.name}>{s.name}</option>
+              <option translate="no" key={s.name}>{s.name}</option>
             ))}
           </select>
           {allowRelease && canWork && view !== "kanban" && (

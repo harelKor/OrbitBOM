@@ -160,6 +160,7 @@ for (const f of files(SRC)) {
 }
 
 const translate = createTranslator(HEBREW);
+const KEEP = new Set(["CAD", "BOM", "Onshape", "COTS", "CNC", "Fab", "OrbitParts", "Basepart", "Final", "STEP", "DXF", "STL", "PDF", "CSV", "Gemini", "Claude", "MCP", "Robot", "Shift", "Ctrl", "Enter", "Esc", "JPEG", "PNG", "JSON", "Serper", "Lens", "Google", "Chrome", "Safari", "Edge", "Markdown", "zip"]);
 // A pattern's sample: placeholders filled in, so the list's own patterns are what's tested.
 // Text with placeholders counts only when a pattern of its own shape is listed: a looser one
 // ("{x} released") could match it on screen with the wrong words.
@@ -169,7 +170,12 @@ const covered = (text: string) => {
   if (HEBREW.exact[text] != null || HEBREW.patterns[text] != null) return true;
   if (text.includes("{")) return shapes.has(shape(text));
   const sample = text.replace(/\{n\}/g, "3").replace(/\{x\}/g, "Zq");
-  return translate(sample) != null;
+  const out = translate(sample);
+  if (out == null) return false;
+  // Matched only by a loose pattern that kept its own English ("Already on the shelf" by
+  // "{x} on the shelf"): not really covered. Words kept English on purpose don't count.
+  const kept = (out.match(/[A-Za-z]{3,}/g) ?? []).filter((w) => !KEEP.has(w) && w !== "Zq");
+  return kept.length === 0 || /[A-Z]{2}|\d/.test(text);
 };
 
 const byText = new Map<string, { area: string; where: string; count: number }>();

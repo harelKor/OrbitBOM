@@ -195,11 +195,18 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 
 ## Work in progress
 
-- **Hebrew mode** (plan/hebrew-mode.md, planned 2026-12-20, not built yet): an English / עברית
-  switch in Appearance that turns all of the app's own text Hebrew (Harel: "switch everything to
-  hebrew in that mode"). It uses one word list (`src/config/hebrew.ts`) and a translator that edits
-  text nodes in place after hydration. Team data (part names, items, notes) is marked
-  `translate="no"` and never translated; the layout stays LTR. Read that note before touching it.
+- **Hebrew mode** (plan/hebrew-mode.md, built 2026-12-20): an English / עברית switch in
+  Appearance that turns all of the app's own text Hebrew (Harel: "switch everything to hebrew in
+  that mode"). One word list (`src/config/hebrew.ts`, `exact` + `patterns`, matcher
+  `src/lib/hebrew/translate.ts`) and a translator (`src/components/shell/Hebrew.tsx`) that edits
+  text nodes and title / placeholder / aria-label in place once React has hydrated them, and puts
+  the English back when it's turned off. Team data (part, item, system, robot, category, zone and
+  people's names, notes, comments, steps) is marked `translate="no"` and never translated; the
+  layout stays LTR. Tutorial bodies stay English for now. Text that never reaches the DOM
+  (`prompt()`, `window.confirm`) goes through `he()`. Read that note before touching it.
+  **A new UI string → add its Hebrew to `src/config/hebrew.ts`** (a sentence with a number or name
+  is a pattern: `{n}` number, `{x}` kept, `{t}` looked up); a new place that shows team data →
+  `translate="no"`. `npm run hebrew:missing` lists what's left.
 - **CAD 3D viewer rework** (2026-11-10/11): done. Mates (S8, 2026-11-18, plan/cad-mates.md): the
   model build reads Onshape's mates, groups and limits (`src/lib/model/mates.ts`), the browser moves
   them (`kinematics.ts`, `motion.ts`: left-drag a part; each mechanism's base is the part Onshape
