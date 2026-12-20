@@ -10,7 +10,7 @@ import type { GeometrySketch } from "@/db/schema";
 import { syncSystem } from "@/app/(app)/parts-actions";
 import { requireCapability } from "@/lib/mode";
 import { saveLayoutsDocument } from "@/lib/fab/layoutsDocument";
-import { buildRobotModelFully } from "@/lib/model/build";
+import { buildRobotModelFully, dropModelIfEmpty } from "@/lib/model/build";
 import { refreshPartData } from "@/lib/onshape/thumbnails";
 import { pinModelToVersion } from "@/lib/versions/cad";
 import { onshapeUrl, parseOnshapeUrl } from "@/lib/onshape/url";
@@ -238,4 +238,61 @@ export async function setBatchLayoutsDocument(documentUrl: string, _: { error?: 
   const r = await saveLayoutsDocument(String(formData.get("robotId") ?? ""), documentUrl, member);
   if (!r.error) revalidatePath("/", "layout");
   return r;
+}
+
+// ---------- Unsync (Harel, 2026-12-20) ----------
+
+const NO_BASEPART = { basepartUrl: null, basepartKind: null, basepartStudioUrl: null, basepartSketches: [], basepartModelRef: null };
+
+// Unsync: the Onshape tab the panel is open on stops being the system's (or the robot's) Final or
+// Basepart. Nothing else goes: the BOM's parts, their history and the committed versions stay, so
+// the tab can be synced again (or another one linked) and pick up where it was. A Final's waiting
+// draft goes, since it was read from this tab. The 3D model is built again without it, from the
+// plans it keeps (a microversion call per document, no new Part Studio files). A robot's own Final
+// or Basepart is an admin's, as syncing it is.
+export async function unsyncFromOnshape(target: { systemId: string } | { robotId: string }, model: "final" | "basepart", query: string): Promise<{ error?: string }> {
+  const member = await requireCapability("sync");
+  const id = z.uuid().safeParse("systemId" in target ? target.systemId : target.robotId);
+  if (!id.success) return { error: "Unknown system." };
+  let robotId: string;
+  if ("systemId" in target) {
+    const [s] = await db.select({ robotId: schema.systems.robotId }).from(schema.systems).where(eq(schema.systems.id, id.data));
+    if (!s) return { error: "Unknown system." };
+    robotId = s.robotId;
+    await db.transaction(async (tx) => {
+      if (model === "basepart") {
+        await tx.update(schema.systems).set(NO_BASEPART).where(eq(schema.systems.id, id.data));
+        return;
+      }
+      await tx
+        .update(schema.systems)
+        .set({ assemblyUrl: null, finalKind: null, docMicroversions: {}, followedVersionId: null, modelRef: null })
+        .where(eq(schema.systems.id, id.data));
+      await tx.delete(schema.systemVersions).where(and(eq(schema.systemVersions.systemId, id.data), eq(schema.systemVersions.state, "draft")));
+      // A project's assembly is the project's too (linkFinal).
+      await tx.update(schema.robots).set({ mainAssemblyUrl: null }).where(and(eq(schema.robots.id, robotId), eq(schema.robots.kind, "project")));
+    });
+  } else {
+    if (!member.isAdmin) return { error: `Only an admin can unsync the robot's ${model === "basepart" ? "Basepart" : "Final"}.` };
+    robotId = id.data;
+    const [r] = await db
+      .update(schema.robots)
+      .set(model === "basepart" ? NO_BASEPART : { mainAssemblyUrl: null })
+      .where(eq(schema.robots.id, robotId))
+      .returning({ id: schema.robots.id });
+    if (!r) return { error: "Unknown robot." };
+  }
+  const left = await dropModelIfEmpty(robotId, model);
+  if (left && member.onshapeConnected) {
+    after(async () => {
+      try {
+        await buildRobotModelFully(robotId, member.id, 10 * 60_000, model);
+        revalidatePath("/robots", "layout");
+      } catch (err) {
+        console.error("3D after unsync failed", err);
+      }
+    });
+  }
+  revalidatePath("/", "layout");
+  redirect(`/onshape/panel?${query}`);
 }

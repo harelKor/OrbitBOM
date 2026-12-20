@@ -156,6 +156,15 @@ export async function deleteRobotModel(robotId: string) {
   await db.delete(onshapeCache).where(inArray(onshapeCache.key, [cacheKey(robotId, "final"), cacheKey(robotId, "basepart"), cacheKey(robotId, "bom")]));
 }
 
+// After an unsync (Onshape panel): a model with nothing left to draw is dropped, so the unsynced
+// parts don't stay on screen (a build with no sources can't run). True when something is left.
+export async function dropModelIfEmpty(robotId: string, kind: ModelKind): Promise<boolean> {
+  if ((await modelSources(robotId, kind)).length) return true;
+  const keys = kind === "basepart" ? [cacheKey(robotId, "basepart")] : [cacheKey(robotId, "final"), cacheKey(robotId, "bom")];
+  await db.delete(onshapeCache).where(inArray(onshapeCache.key, keys));
+  return false;
+}
+
 // When the robot's model was last built, for the dashboard. A database read only.
 export async function robotModelBuiltAt(robotId: string, kind: ModelKind = "final"): Promise<string | null> {
   const [row] = await db

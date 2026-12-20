@@ -149,6 +149,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   replaced by the assembly in the same document. Two models per robot: `buildRobotModel(…, kind)`
   (`robot-model:<id>` and `robot-model:<id>:basepart`), `?model=basepart` on `/api/robots/<id>/model`
   and on pages (Basepart | Final toggle, `ModelToggle.tsx`). Comments carry `model`.
+  The panel home's Unsync (`unsyncFromOnshape` in `panel/actions.ts`, 2026-12-20) clears a Final or
+  Basepart link (a robot's own: admins); parts, history and versions stay, the 3D is rebuilt
+  without it, or dropped when nothing is left (`dropModelIfEmpty`).
 - Geometry sketches: chosen in the panel (`GET /api/onshape/sketches`), fetched per Part Studio
   revision into R2 (`src/lib/onshape/sketches.ts`, format `src/lib/model/sketch.ts`), drawn by
   `src/components/viewer/sketches.ts` as face-less PartMeshes (Shift+H, isolate, measure; picked by
