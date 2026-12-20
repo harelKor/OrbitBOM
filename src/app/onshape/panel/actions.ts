@@ -14,7 +14,7 @@ import { buildRobotModelFully } from "@/lib/model/build";
 import { refreshPartData } from "@/lib/onshape/thumbnails";
 import { pinModelToVersion } from "@/lib/versions/cad";
 import { onshapeUrl, parseOnshapeUrl } from "@/lib/onshape/url";
-import { isProject } from "@/config/robotKinds";
+import { isProject, isPrototypes } from "@/config/robotKinds";
 import { projectSystemId } from "@/lib/projects";
 
 // A new system ("new" and its name) or one the robot already has.
@@ -43,26 +43,41 @@ async function intoProject<T extends { robotId: string; systemId: string | null 
 // the panel's own home (Update system, Comment…), not the whole site (Harel, 2026-11-13).
 // `query`: the panel's place (place.ts).
 export async function linkAssembly(assemblyUrl: string, query: string, _: { error?: string } | undefined, formData: FormData) {
+  return linkFinal(assemblyUrl, query, formData, null);
+}
+
+// Sync as prototype (Harel, 2026-12-20): a Part Studio becomes a prototype of a Prototypes entry,
+// new or one with no Onshape link yet. Its BOM is every solid part in it, one of each
+// (studioBom.ts), and its 3D the Part Studio as it is.
+export async function linkPrototypeStudio(studioUrl: string, query: string, _: { error?: string } | undefined, formData: FormData) {
+  const robotId = z.uuid().safeParse(formData.get("robotId"));
+  if (!robotId.success) return { error: "Pick the prototypes entry." };
+  const [robot] = await db.select({ kind: schema.robots.kind }).from(schema.robots).where(eq(schema.robots.id, robotId.data));
+  if (!isPrototypes(robot?.kind)) return { error: "A Part Studio's BOM can only be synced as a prototype." };
+  return linkFinal(studioUrl, query, formData, "partstudio");
+}
+
+async function linkFinal(url: string, query: string, formData: FormData, finalKind: "partstudio" | null) {
   const member = await requireCapability("sync");
-  const ref = parseOnshapeUrl(assemblyUrl);
+  const ref = parseOnshapeUrl(url);
   const asked = parseSystem(formData);
-  if (!ref?.eid) return { error: "Open this panel from an Onshape assembly." };
+  if (!ref?.eid) return { error: finalKind ? "Open this panel from an Onshape Part Studio." : "Open this panel from an Onshape assembly." };
   if ("error" in asked) return { error: asked.error };
   const parsed = await intoProject(asked);
   let system: { id: string } | undefined;
   if (parsed.systemId) {
     [system] = await db
       .update(schema.systems)
-      .set({ assemblyUrl: onshapeUrl(ref) })
+      .set({ assemblyUrl: onshapeUrl(ref), finalKind })
       .where(and(eq(schema.systems.id, parsed.systemId), eq(schema.systems.robotId, parsed.robotId), isNull(schema.systems.assemblyUrl)))
       .returning({ id: schema.systems.id });
-    if (!system) return { error: "That system already has its Final assembly. Pick another, or a new system." };
+    if (!system) return { error: finalKind ? "That prototype is already linked to Onshape. Pick another, or a new prototype." : "That system already has its Final assembly. Pick another, or a new system." };
     // A project's assembly is the project's too.
     await db.update(schema.robots).set({ mainAssemblyUrl: onshapeUrl(ref) }).where(and(eq(schema.robots.id, parsed.robotId), eq(schema.robots.kind, "project")));
   } else {
     [system] = await db
       .insert(schema.systems)
-      .values({ robotId: parsed.robotId, name: parsed.name, assemblyUrl: onshapeUrl(ref) })
+      .values({ robotId: parsed.robotId, name: parsed.name, assemblyUrl: onshapeUrl(ref), finalKind })
       .returning({ id: schema.systems.id });
   }
   // A failed first sync still links; the system page shows Update System to retry.
@@ -84,6 +99,8 @@ export async function linkAssembly(assemblyUrl: string, query: string, _: { erro
       }
     });
   }
+  // The panel's own page shows the new link's home, not the form it was sent from.
+  revalidatePath("/onshape/panel");
   redirect(`/onshape/panel?${query}`);
 }
 

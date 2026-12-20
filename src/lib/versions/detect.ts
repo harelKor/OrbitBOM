@@ -6,6 +6,8 @@ import type { VersionChange, VersionRef } from "@/db/schema";
 import { parseBom, partKey, type BomRow, type OnshapeBom } from "@/lib/onshape/bom";
 import { onshapeClient, OnshapeError, type OnshapeClient } from "@/lib/onshape/client";
 import { takePeek } from "@/lib/onshape/peek";
+import { partsList } from "@/lib/onshape/partsList";
+import { studioBomOf, type StudioMetadata } from "@/lib/onshape/studioBom";
 import { studioPath } from "@/lib/onshape/parts";
 import { apiPath, parseOnshapeUrl } from "@/lib/onshape/url";
 import { applyBomRows, sigKey } from "@/lib/sync/applyBom";
@@ -106,9 +108,10 @@ export async function checkSystem(systemId: string, memberId: string, { force = 
   }
 
   // 2. The BOM: the one the update popup's exact count just read at this state, if it did.
-  const bomPath = bomPathOf(ref);
-  const peeked = takePeek<OnshapeBom>(bomPeekKey(bomPath, microversion));
-  const bom = peeked ?? (await client.json<OnshapeBom>(bomPath));
+  // A prototype synced from a Part Studio reads its parts instead (studioBom.ts).
+  const studio = system.finalKind === "partstudio";
+  const peeked = takePeek<OnshapeBom>(bomPeekKey(bomPathOf(ref, studio), microversion));
+  const bom = peeked ?? (await readBom(client, ref, studio));
   const parsed = parseBom(bom);
   const existing = await db.select().from(parts).where(eq(parts.systemId, systemId));
   const byId = new Map(existing.map((p) => [p.id, p]));
@@ -283,7 +286,14 @@ export async function checkSystem(systemId: string, memberId: string, { force = 
 
 // The BOM's API path, and its key in the update popup's kept answers (peek.ts): a workspace BOM
 // only at the microversion read just before it, a version's as it is.
-export const bomPathOf = (ref: Parameters<typeof apiPath>[0]) => `assemblies/${apiPath(ref)}/bom?indented=false&multiLevel=false&generateIfAbsent=true`;
+export const bomPathOf = (ref: Parameters<typeof apiPath>[0], studio = false) =>
+  studio ? `metadata/${apiPath(ref)}/p` : `assemblies/${apiPath(ref)}/bom?indented=false&multiLevel=false&generateIfAbsent=true`;
+// The BOM at `ref`: the assembly's (1 call), or a Part Studio's parts with their properties (2).
+export async function readBom(client: OnshapeClient, ref: Parameters<typeof apiPath>[0], studio: boolean): Promise<OnshapeBom> {
+  if (!studio) return client.json<OnshapeBom>(bomPathOf(ref));
+  const [meta, list] = await Promise.all([client.json<StudioMetadata>(bomPathOf(ref, true)), partsList(client, apiPath(ref), null)]);
+  return studioBomOf(meta, list, { did: ref.did, eid: ref.eid ?? "", wvm: ref.wvm, wvmid: ref.wvmid });
+}
 export const bomPeekKey = (path: string, microversion: string | null) => `bom:${path}@${microversion ?? ""}`;
 // A workspace read at `microversion`: its Part Studio list is read (and kept) at that microversion.
 export const pinnedOf = (ref: { did: string; wvm: string; wvmid: string }, microversion: string | null): Record<string, string> =>

@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import type { ModelKind } from "@/db/schema";
 import { MEMBER_DAILY_CALLS, YEARLY_CALLS } from "@/config/onshapeBudget";
 import { comparePlans } from "./cadDiff";
-import { parseBom, type OnshapeBom } from "@/lib/onshape/bom";
+import { parseBom } from "@/lib/onshape/bom";
 import { logCalls, onshapeClient, OnshapeError, teamUsage } from "@/lib/onshape/client";
 import { studioPath } from "@/lib/onshape/parts";
 import { keepPeek } from "@/lib/onshape/peek";
@@ -14,7 +14,7 @@ import { keptGroupPlan, peekGroupNow, type ModelOwner } from "@/lib/model/build"
 import { objectExists, storageConfigured } from "@/lib/storage/r2";
 import { branchOf } from "./branches";
 import { ownerLink } from "./cad";
-import { bomPathOf, bomPeekKey, fingerprintStudios, newestVersion, pinnedOf, versionsToName } from "./detect";
+import { bomPathOf, bomPeekKey, readBom, fingerprintStudios, newestVersion, pinnedOf, versionsToName } from "./detect";
 import { pendingFingerprints } from "./shape";
 import { bomCheckCost, exactWhy, modelCheckCost, type UpdateCost } from "./updateCostMath";
 
@@ -46,7 +46,7 @@ const studioOf = (path: string) => {
 
 export async function bomUpdateCost(systemId: string, memberId: string, exact: boolean): Promise<UpdateCost> {
   const [system] = await db
-    .select({ url: systems.assemblyUrl, follows: systems.followVersions, robotId: systems.robotId, seenMvs: systems.docMicroversions, followedVersionId: systems.followedVersionId })
+    .select({ url: systems.assemblyUrl, finalKind: systems.finalKind, follows: systems.followVersions, robotId: systems.robotId, seenMvs: systems.docMicroversions, followedVersionId: systems.followedVersionId })
     .from(systems)
     .where(eq(systems.id, systemId));
   if (!system) throw new OnshapeError("System not found.");
@@ -85,7 +85,7 @@ export async function bomUpdateCost(systemId: string, memberId: string, exact: b
     if (s.context.wvm === "w") workspaces.add(contextKey(s.context));
     else linkedDocs.add(s.context.did);
   }
-  const free = bomCheckCost({ follows: system.follows, fixed: linked.wvm !== "w", branched: !!branch, studios: studios.size, workspaceContexts: workspaces.size, linkedDocs: linkedDocs.size });
+  const free = bomCheckCost({ follows: system.follows, fixed: linked.wvm !== "w", branched: !!branch, studios: studios.size, workspaceContexts: workspaces.size, linkedDocs: linkedDocs.size, studio: system.finalKind === "partstudio" });
   if (!exact) return { ...free, exact: false, left };
 
   // Exact: the check's first steps, kept for it.
@@ -102,9 +102,9 @@ export async function bomUpdateCost(systemId: string, memberId: string, exact: b
     const seen = followed
       ? system.followedVersionId === followed.id || draft?.ref?.vid === followed.id
       : ref.wvm !== "w" || system.seenMvs[ref.did] === microversion || draft?.ref?.mv === microversion;
-    const path = bomPathOf(ref);
-    const bom = await client.json<OnshapeBom>(path);
-    keepPeek(bomPeekKey(path, microversion), bom);
+    const studio = system.finalKind === "partstudio";
+    const bom = await readBom(client, ref, studio);
+    keepPeek(bomPeekKey(bomPathOf(ref, studio), microversion), bom);
     const rows = parseBom(bom).rows;
     const { fresh, old } = fingerprintStudios(rows, existing);
     const masses = (await pendingFingerprints(client, fresh, pinnedOf(ref, microversion))) + (await pendingFingerprints(client, old));

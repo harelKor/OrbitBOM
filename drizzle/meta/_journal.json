@@ -869,6 +869,13 @@
       "when": 1797773805025,
       "tag": "0123_prototypes",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1797783659522,
+      "tag": "0124_prototype_part_studios",
+      "breakpoints": true
     }
   ]
 }

@@ -20,7 +20,7 @@ export function SystemSettings({
   small = false,
 }: {
   robotId: string;
-  system: { id: string; name: string; assemblyUrl: string | null; followVersions?: boolean; main?: string | null };
+  system: { id: string; name: string; assemblyUrl: string | null; studio?: boolean; followVersions?: boolean; main?: string | null };
   mains?: { id: string; name: string }[];
   isAdmin: boolean;
   small?: boolean;
@@ -49,7 +49,7 @@ export function SystemSettings({
               Name
             </label>
             <input id="system-name" name="name" defaultValue={system.name} required className="input" />
-            <OnshapeLinkField id="system-assembly" name="assemblyUrl" label="Onshape assembly" value={system.assemblyUrl} />
+            <OnshapeLinkField id="system-assembly" name="assemblyUrl" label={system.studio ? "Onshape Part Studio" : "Onshape assembly"} value={system.assemblyUrl} />
             <input type="hidden" name="followVersions" value={follow ? "1" : ""} />
             <Checkbox checked={follow} onChange={setFollow}>
               <span>

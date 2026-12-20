@@ -325,14 +325,14 @@ function sketchOf(studioUrl: string | null, chosen: GeometrySketch[], owner: str
 }
 
 // The model's sources. Final: every system's (Final) assembly, as FRCBOM's Onshape panel links
-// them (subsystems are drawn where their own assembly puts them); a robot without linked systems
+// them (subsystems are drawn where their own assembly puts them), or a prototype's Part Studio; a robot without linked systems
 // falls back to its main (Final) assembly. Basepart (Harel, 2026-11-12): every system's Basepart,
 // Part Studio or assembly, read on its workspace; the robot's own Basepart when no system has one,
 // else just its Geometry sketches.
 export async function modelSources(robotId: string, kind: BuildKind = "final"): Promise<ModelSource[]> {
   if (kind === "basepart") return basepartSources(robotId);
   const rows = await db
-    .select({ id: systems.id, name: systems.name, url: systems.assemblyUrl, follow: systems.followVersions, seen: systems.followedVersionId, pinned: systems.modelRef, ref: systemVersions.onshapeRef })
+    .select({ id: systems.id, name: systems.name, url: systems.assemblyUrl, finalKind: systems.finalKind, follow: systems.followVersions, seen: systems.followedVersionId, pinned: systems.modelRef, ref: systemVersions.onshapeRef })
     .from(systems)
     .leftJoin(systemVersions, eq(systemVersions.id, systems.currentVersionId))
     .where(eq(systems.robotId, robotId))
@@ -352,7 +352,7 @@ export async function modelSources(robotId: string, kind: BuildKind = "final"): 
     if (same) {
       same.group.systemIds.push(r.id);
       same.group.name += `, ${r.name}`;
-    } else sources.push({ ...ref, kind: "assembly", group: { systemIds: [r.id], name: r.name } });
+    } else sources.push({ ...ref, kind: r.finalKind === "partstudio" ? "partstudio" : "assembly", group: { systemIds: [r.id], name: r.name } });
   }
   if (sources.length) return sources;
   const [robot] = await db.select({ name: robots.name, url: robots.mainAssemblyUrl }).from(robots).where(eq(robots.id, robotId));

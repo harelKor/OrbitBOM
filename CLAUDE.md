@@ -38,7 +38,7 @@ last full audit and what's still open: `plan/audit-2026-11-14.md` §0.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0124. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0125. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -293,7 +293,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `robotModel(…, spread)` moves standalone prototypes beside the mains (`src/lib/model/layout.ts`
   maths, `spread.ts`: part sizes from the R2 mesh files, kept as `<file>.box.json`; no rebuild, no
   Onshape calls); the answer's `shifts` let `ReviewScreen` keep comment points in Onshape's frame.
-  An isolated prototype, versions and pictures are never moved. Part codes
+  An isolated prototype, versions and pictures are never moved. A prototype can be synced from a
+  Part Studio (panel "Sync as prototype", `systems.final_kind` "partstudio"): its BOM is every solid
+  part once (`onshape/studioBom.ts`, metadata + parts list, 2 calls; `readBom` in `versions/detect.ts`)
+  and its 3D the Part Studio (`modelSources`). Part codes
   `1690-<yy>-<PrototypeName>-<nn>` (no letter, no groups): `prototypeToken` etc. in
   `lib/naming/code.ts`, the Naming panel's `prototype` mode.
 - QA checklists (2026-12-17): approving a Ready for QA part opens its checklist

@@ -157,6 +157,9 @@ export const systems = pgTable(
       .references(() => robots.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     assemblyUrl: text("assembly_url"),
+    // What `assembly_url` is: null = an assembly (its BOM), "partstudio" = a prototype synced from
+    // a Part Studio (Harel, 2026-12-20): every solid part in it, one of each.
+    finalKind: text("final_kind").$type<BasepartKind>(),
     subassemblyUrls: text("subassembly_urls").array().notNull().default(sql`'{}'::text[]`),
     partstudioUrls: text("partstudio_urls").array().notNull().default(sql`'{}'::text[]`),
     pushNamesToOnshape: boolean("push_names_to_onshape").notNull().default(false),
