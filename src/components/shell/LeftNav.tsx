@@ -198,7 +198,7 @@ export function LeftNav({
                             active ? SUB_ACTIVE : "text-fg-2 hover:bg-raised hover:text-fg"
                           }`}
                         >
-                          <span className="truncate">{g.label}</span>
+                          <span translate="no" className="truncate">{g.label}</span>
                           {children.length > 0 && <Count n={children.length} className="ml-auto" />}
                         </ShallowLink>
                         {children.length > 0 && (
@@ -226,6 +226,7 @@ export function LeftNav({
                               className={`press block truncate rounded-md px-2 py-0.5 text-[0.6875rem] pointer-coarse:py-2.5 pointer-coarse:text-xs ${
                                 shownCategory?.id === c.id ? SUB_ACTIVE : "text-muted hover:bg-raised hover:text-fg"
                               }`}
+                              translate="no"
                             >
                               {c.label}
                             </FastLink>
@@ -278,7 +279,7 @@ export function LeftNav({
             </Item>
           )}
           <div className="px-3 pt-2 @max-[10rem]:hidden">
-            <div className="truncate text-xs font-medium text-fg-2">{member.name}</div>
+            <div translate="no" className="truncate text-xs font-medium text-fg-2">{member.name}</div>
             <div className="truncate text-[0.6875rem] text-subtle">
               {member.email}
               {member.isAdmin && ", admin"}

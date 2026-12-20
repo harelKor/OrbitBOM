@@ -204,7 +204,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
               <>
                 {thumb(p.thumbUrl)}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">{p.name}</span>
+                  <span translate="no" className="block truncate text-sm font-semibold">{p.name}</span>
                   {p.partNumber && <span className="block truncate text-xs text-subtle tabular-nums">{p.partNumber}</span>}
                 </span>
                 <StatusPill status={p.status} size="sm" />
@@ -225,7 +225,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
               peekProps(it.name, it.thumbUrl, `${s.label} · ${formatStock(it.inStock)} on the shelf`),
               <>
                 {thumb(it.thumbUrl)}
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold">{it.name}</span>
+                <span translate="no" className="min-w-0 flex-1 truncate text-sm font-semibold">{it.name}</span>
                 <span className="shrink-0 text-xs text-muted tabular-nums">{formatStock(it.inStock)} on the shelf</span>
               </>,
             ),

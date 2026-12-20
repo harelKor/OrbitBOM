@@ -14,8 +14,10 @@
 }
 
 @theme inline {
-  --font-sans: var(--font-jost);
-  --font-display: var(--font-jost);
+  /* Rubik holds only the Hebrew letters (its unicode-range), so Latin text stays Jost and the
+     Hebrew file loads only when Hebrew shows (Hebrew mode, plan/hebrew-mode.md). */
+  --font-sans: var(--font-hebrew), var(--font-jost);
+  --font-display: var(--font-hebrew), var(--font-jost);
   --font-mono: var(--font-geist-mono);
 }
 
@@ -779,4 +781,10 @@ body {
   select {
     font-size: max(16px, 1em);
   }
+}
+
+/* Hebrew mode: the page waits, hidden, for the translator's first pass so it never flashes English
+   (the boot script shows it anyway after 1 s). */
+html[data-he-wait] body {
+  visibility: hidden;
 }
