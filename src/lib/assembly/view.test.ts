@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
-import { earlierKeys, makeBook, REF_COLORS, stepKeys, stepRefsOf, subModel, wholeKeys } from "./view";
+import { ROBOT } from "./groups";
+import { childOf, earlierKeys, makeBook, piecesModel, REF_COLORS, stepKeys, stepRefsOf, stepTitle, subModel, wholeKeys } from "./view";
 
 const SYS = "0b5c2a4e-1111-4222-8333-944455556666";
 const step = (over: Partial<AssemblyStep>): AssemblyStep => ({
@@ -10,6 +11,7 @@ const step = (over: Partial<AssemblyStep>): AssemblyStep => ({
   position: 0,
   kind: "step",
   subRef: null,
+  systemRef: null,
   title: "Step",
   body: "",
   critical: false,
@@ -32,13 +34,13 @@ function data(steps: AssemblyStep[]): AssemblyData {
       { key: "c", id: "3", systemId: SYS, name: "Tube", number: "1690-26-401-01", qty: 1, sub: null, cots: false, thumbUrl: null },
       { key: "d", id: "4", systemId: SYS, name: "Bolt", number: null, qty: 8, sub: null, cots: false, thumbUrl: null },
     ],
-    subNames: { [`${SYS}:42`]: "Roller arm" },
+    subs: [{ systemId: SYS, code: "42", name: "Roller arm" }],
     steps,
   };
 }
 
 describe("makeBook", () => {
-  it("groups parts into sub-assemblies by code, with names", () => {
+  it("groups parts into the team's sub-assemblies, with names", () => {
     const book = makeBook(data([]));
     expect(book.systems[0].subs).toEqual([{ code: "42", name: "Roller arm", keys: ["a", "b"] }]);
     expect(book.subOfKey.get("b")).toEqual({ systemId: SYS, sub: "42" });
@@ -67,6 +69,28 @@ describe("makeBook", () => {
     expect(book.done(sub)).toBe(false);
     sub.tick = tick;
     expect(book.done(sub)).toBe(true);
+  });
+});
+
+describe("the robot's column", () => {
+  it("has system steps that stand for a whole system and are done when its steps are", () => {
+    const own = step({ position: 0, tick });
+    const sysStep = step({ systemId: null, kind: "system", systemRef: SYS, title: "" });
+    const plain = step({ systemId: null, position: 1, title: "Bolt the intake on", partKeys: ["d"] });
+    const book = makeBook(data([own, sysStep, plain]));
+    expect(book.steps(ROBOT).map((s) => s.id)).toEqual([sysStep.id, plain.id]);
+    expect(stepTitle(book, sysStep)).toBe("Intake");
+    expect(stepKeys(book, sysStep)).toEqual(["a", "b", "c", "d"]);
+    expect(book.done(sysStep)).toBe(true);
+    expect(book.progress(ROBOT)).toEqual({ done: 1, total: 2 });
+    expect(book.keys(ROBOT)).toEqual(["a", "b", "c", "d"]);
+  });
+  it("finds the child place holding a part", () => {
+    const book = makeBook(data([]));
+    expect(childOf(book, ROBOT, "c")).toEqual({ systemId: SYS, sub: null });
+    expect(childOf(book, { systemId: SYS, sub: null }, "a")).toEqual({ systemId: SYS, sub: "42" });
+    expect(childOf(book, { systemId: SYS, sub: null }, "c")).toBeNull();
+    expect(childOf(book, { systemId: SYS, sub: "42" }, "a")).toBeNull();
   });
 });
 
@@ -114,5 +138,32 @@ describe("subModel", () => {
     };
     expect(subModel(model, ["bolt"], "drive").placements).toEqual([{ s: 0, k: "bolt", t: [], g: 1 }]);
     expect(subModel(model, ["bolt"]).placements).toHaveLength(2);
+  });
+});
+
+describe("piecesModel", () => {
+  it("takes each piece's parts from its own system, or from every system", () => {
+    const model = {
+      studios: ["bolts"],
+      placements: [
+        { s: 0, k: "bolt", t: [], g: 0 },
+        { s: 0, k: "bolt", t: [], g: 1 },
+        { s: 0, k: "nut", t: [], g: 0 },
+        { s: 0, k: "nut", t: [], g: 1 },
+      ],
+      groups: [
+        { systemIds: ["intake"], name: "Intake" },
+        { systemIds: ["drive"], name: "Drivetrain" },
+      ],
+    };
+    const m = piecesModel(model, [
+      { keys: ["bolt"], systemId: "drive" },
+      { keys: ["nut"], systemId: null },
+    ]);
+    expect(m.placements).toEqual([
+      { s: 0, k: "bolt", t: [], g: 1 },
+      { s: 0, k: "nut", t: [], g: 0 },
+      { s: 0, k: "nut", t: [], g: 1 },
+    ]);
   });
 });

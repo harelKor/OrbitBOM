@@ -1,9 +1,10 @@
 import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/components/assembly/StepSlides.tsx (Edit steps / Done editing, + Step, + Sub-assembly
-// step, + Step here, ↑ ↓ Edit Delete, Rename, "CAD changed…", countUnused), StepEditor.tsx (New step
-// window: tap parts, PartSearch, Title, What to do, Critical step, Bring in earlier steps, Save step),
-// src/app/(app)/robots/[robotId]/assembly/actions.ts (instruct), src/lib/assembly/groups.ts.
+// step, + System step, + Step here, ↑ ↓ Edit Delete, Rename, Sub-assemblies, "CAD changed…",
+// countUnused), StepEditor.tsx (New step window: tap parts, PartSearch, Title, What to do, Critical
+// step, Bring in earlier steps, Save step), SubsPanel.tsx (making sub-assemblies),
+// src/app/(app)/robots/[robotId]/assembly/actions.ts (instruct), src/lib/assembly/subs.ts.
 export default tutorial({
   slug: "assembly-write",
   category: "assembly",
@@ -30,7 +31,7 @@ export default tutorial({
   open: { href: "/robots/{robot}/assembly", label: "Open Assembly" },
   intro: `Writing steps is for the CAD Team (and admins). Each step adds some parts, shows them from a good angle and says what to do. A system's own column lists its loose parts' steps and places its sub-assemblies in order; each sub-assembly gets its own steps on its own page.
 
-> Sub-assemblies come from part numbers (*1690-26-**42**1-01* → sub-assembly 42), so name parts in Onshape with the right numbers first.`,
+> The robot has its own steps too: **+ System step** there stands for a whole system, so the robot's page says in which order systems are built and joined.`,
   steps: [
     {
       title: "Open a system and press Edit steps",
@@ -62,19 +63,31 @@ Press **Save step**.`,
       shot: `PC as CAD. In the New step window rotate the view, type "Press bearings into the side plates" as Title and two lines in What to do, tick Critical step, click Step 1 under Bring in earlier steps, press Save step; the new slide appears.`,
     },
     {
-      title: "Place sub-assemblies in the system's order",
-      body: `On a system's page, **+ Sub-assembly step** adds a step that stands for a whole sub-assembly: pick it in **Sub-assembly** (already placed ones say so), optionally give it a title, set the view, and save. Builders tap it to open that sub-assembly's own steps.
+      title: "Make sub-assemblies",
+      body: `On a system's page press **Sub-assemblies**. **+ New sub-assembly** adds one; type its name. Then put parts in it:
 
-On a sub-assembly's page in **Edit steps**, **Rename** changes its name (blank goes back to *Sub-assembly 420*).`,
+- Tap a sub-assembly's heading, then tap parts in the 3D on top (or drag a box over them): they go into it. Tapping one already in it takes it out.
+- Or tap part cards (or drag a box over them) and pick **Move to…**.
+- Or drag a card onto another sub-assembly (on a phone: hold it first).
+
+**↑ ↓** set their order, **✕** deletes one (if it has steps, it says how many go with it; its parts go back to the system). Press **Save**; **Cancel** drops the changes.`,
       video: "assembly-write/4",
-      shot: "PC as CAD. Intake system in Edit steps: click + Sub-assembly step, pick 'Sub-assembly 230', Save step; open that sub-assembly, click Rename, type 'Roller arm', OK.",
+      shot: "PC as CAD. Intake system: click Sub-assemblies, + New sub-assembly, type 'Roller arm', click four parts in the 3D, select two cards and Move to… Roller arm, Save.",
+    },
+    {
+      title: "Place sub-assemblies and systems in order",
+      body: `On a system's page, **+ Sub-assembly step** adds a step that stands for a whole sub-assembly: pick it in **Sub-assembly** (already placed ones say so), optionally give it a title, set the view, and save. Builders tap it to open that sub-assembly's own steps. On the robot's page, **+ System step** does the same for a whole system.
+
+On a sub-assembly's page in **Edit steps**, **Rename** changes its name.`,
+      video: "assembly-write/5",
+      shot: "PC as CAD. Intake system in Edit steps: click + Sub-assembly step, pick 'Roller arm', Save step; open that sub-assembly, click Rename, type 'Roller arm v2', OK.",
     },
     {
       title: "Reorder, edit, and finish",
       body: `Use **↑** and **↓** to move a step, **Edit** to change it, **Delete** to remove it (it asks first; it can't be undone). Press **Done editing** when you're finished.
 
 When the CAD changes and a step's parts leave the BOM, the slide says *CAD changed: some of its parts left the BOM. Edit it to check.*`,
-      video: "assembly-write/5",
+      video: "assembly-write/6",
       shot: "PC as CAD. In Edit steps, move a step up with ↑, open Edit on it and close, then click Done editing.",
     },
   ],
@@ -89,7 +102,7 @@ When the CAD changes and a step's parts leave the BOM, the slide says *CAD chang
     },
     {
       problem: "“Give the step a title.” / “Pick a sub-assembly.”",
-      fix: "A normal step needs a title; a sub-assembly step needs its sub-assembly picked.",
+      fix: "A normal step needs a title; a sub-assembly step needs its sub-assembly picked (make one first with **Sub-assemblies**).",
     },
     {
       problem: "“No 3D model yet: the step saves without a view.”",

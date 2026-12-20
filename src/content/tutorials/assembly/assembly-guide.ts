@@ -1,9 +1,9 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/app/(app)/robots/[robotId]/assembly/ (page.tsx, Assembly.tsx: TopView, Overview,
-// StepCard, phone Branches), src/components/assembly/StepSlides.tsx (Finished, slides, Tap to show in
-// 3D, Brings in, Parts in this step, Back to step N), Branches.tsx, src/lib/assembly/groups.ts
-// (subCodeOf: 1690-26-421-01 → "42"), src/lib/assembly/view.ts (done, progress).
+// Sources: src/app/(app)/robots/[robotId]/assembly/ (page.tsx, Assembly.tsx: TopView, phone
+// Branches), src/components/assembly/StepSlides.tsx (the robot's column, Finished, slides, Tap to show
+// in 3D, Brings in, Parts in this step, Back to step N, not in a step yet), Branches.tsx,
+// SubsPanel.tsx (sub-assemblies made by the team), src/lib/assembly/view.ts (done, progress).
 export default tutorial({
   slug: "assembly-guide",
   category: "assembly",
@@ -36,23 +36,23 @@ export default tutorial({
   help: ["/robots/*/assembly"],
   intro: `The **Assembly** page tells the Build Team how to put the robot together, one step at a time. The CAD Team writes the steps; everyone reads them and ticks them off.
 
-**Sub-assemblies come from the part number.** In *1690-26-421-01*, the *4* is the system and *42* is the sub-assembly, so every part numbered 42x lands in the same sub-assembly. A part numbered 40x sits straight in the system; parts with no number (most screws) belong to no sub-assembly.`,
+It's a tree: the **robot** has its own steps, some of which stand for a whole **system**; a system has its steps, some of which stand for a whole **sub-assembly**. The CAD Team makes each system's sub-assemblies and puts parts in them; a part in none sits straight in the system.`,
   steps: [
     {
       title: "Open Assembly and look at the robot",
-      body: `In the left panel press **Assembly**. On top, the robot in 3D, each sub-assembly in its own colour. Hover a part to light up its whole sub-assembly with its name; click or tap it to open that sub-assembly.
+      body: `In the left panel press **Assembly**. It opens on the whole robot: on top the robot in 3D, each system in its own colour (inside a system, each sub-assembly). Hover a part to light up its system with its name; click or tap it to jump to the step that uses it.
 
-**CAD colours** shows the robot in Onshape's colours instead; **Assembly** brings the sub-assembly colours back.`,
+**CAD colours** shows the robot in Onshape's colours instead; **Assembly** brings the system colours back.`,
       video: "assembly-guide/1",
-      shot: "PC. Left panel: click Assembly; the 3D robot in sub-assembly colours; hover one part so its sub-assembly lights with its name; switch to CAD colours and back to Assembly.",
+      shot: "PC. Left panel: click Assembly; the 3D robot in system colours; hover one part so its system lights with its name; switch to CAD colours and back to Assembly.",
     },
     {
       title: "Pick a system or a sub-assembly",
-      body: `Under the 3D, each system is a column of its steps in order, with a progress count. A step with the layers icon stands for a whole sub-assembly: tap it to open it. Sub-assemblies no step places yet come last, dashed.
+      body: `Under the 3D are the robot's own steps. A step with the cube icon stands for a whole system, one with the layers icon for a whole sub-assembly: **Open** goes into it. Systems or sub-assemblies no step stands for yet are listed under the steps, dashed; tap one to open it.
 
-Tap a system's name to open all of its steps.`,
+**Branches** (on the right on a PC) goes straight to any system or sub-assembly.`,
       video: "assembly-guide/2",
-      shot: "PC. Assembly page: point at the system columns and their progress, click a sub-assembly step (layers icon) so its page opens.",
+      shot: "PC. Assembly page: point at the robot's steps and a system step (cube icon), click Open Intake so its page opens.",
     },
     {
       title: "Read the steps as slides",
@@ -70,7 +70,7 @@ Tap the picture (**Tap for 3D**) to turn the step in 3D (the step in the middle 
 - Tap a part in the 3D on top to jump to the next step that uses it.
 - **Branches** (on the right on a PC, a button on a phone) shows the robot, its systems and their sub-assemblies like a tree: tap any row to go there. On a phone the path at the top (*Robot › System › Sub-assembly*) goes back up.`,
       video: "assembly-guide/4",
-      shot: "Phone. Opened system: tap Branches, tap another sub-assembly; then scroll down and tap ↓ Back to step N; tap the robot's name in the path to go back to the overview.",
+      shot: "Phone. Opened system: tap Branches, tap another sub-assembly; then scroll down and tap ↓ Back to step N; tap the robot's name in the path to go back to the robot's steps.",
       phone: true,
     },
   ],
@@ -85,7 +85,7 @@ Tap the picture (**Tap for 3D**) to turn the step in 3D (the step in the middle 
     },
     {
       problem: "A part is in the wrong sub-assembly, or in none",
-      fix: "Sub-assemblies come from the part number. Ask the CAD Team to fix the part's number in Onshape and sync the system.",
+      fix: "The CAD Team puts parts in sub-assemblies: on the system's page, **Sub-assemblies**, then move the part (see [Write assembly steps](/tutorials/assembly/assembly-write)).",
     },
     {
       problem: "“No steps written here yet.”",

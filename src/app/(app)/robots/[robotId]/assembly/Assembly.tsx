@@ -4,21 +4,20 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Branches } from "@/components/assembly/Branches";
 import { LOOSE, OLD_PART } from "@/components/assembly/colors";
-import { Progress } from "@/components/assembly/Progress";
 import { StepCanvas } from "@/components/assembly/StepCanvas";
 import { StepSlides } from "@/components/assembly/StepSlides";
+import { draftOf, moveInto, SubsPanel, type SubsDraft, type SubsEditor } from "@/components/assembly/SubsPanel";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
-import { Icon } from "@/components/ui/Icon";
-import { ScrollRow } from "@/components/ui/ScrollRow";
-import { parsePlace, placeKey, subColor, type Place } from "@/lib/assembly/groups";
-import { makeBook, subModel, type Book } from "@/lib/assembly/view";
-import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
+import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
+import { childOf, makeBook, subModel, type Book } from "@/lib/assembly/view";
+import type { AssemblyData } from "@/lib/data/assembly";
 
-// The Assembly page (plan/assembly-guides.md, Harel 2026-11-10). Robot level: the robot in 3D
-// coloured by sub-assembly (hover lights one up, a click opens it) over a column of steps per
-// system. A system or sub-assembly opened (?at=<systemId>[:<code>]): its 3D on top, its steps as
-// slides, and the branches on the right to jump anywhere.
+// The Assembly page (plan/assembly-guides.md, Harel 2026-11-10). Opens on the robot's own column
+// (Harel, 2026-12-20: no page of system boxes any more): the robot works like a system, its steps
+// normal steps or system steps that stand for a whole system. A system or sub-assembly opened
+// (?at=<systemId>[:<code>]): its 3D on top, its steps as slides, and the branches on the right to
+// jump anywhere. CAD makes a system's sub-assemblies in the Sub-assemblies panel.
 export function Assembly({
   robotId,
   robotName,
@@ -43,19 +42,22 @@ export function Assembly({
   const urlAt = useMemo(() => {
     const p = parsePlace(params.get("at"));
     const sys = p && book.systems.find((s) => s.id === p.systemId);
-    return sys && (!p.sub || sys.subs.some((x) => x.code === p.sub)) ? p : null;
+    return sys && (!p.sub || sys.subs.some((x) => x.code === p.sub)) ? p : ROBOT;
   }, [params, book]);
   // Set at once on a tap, then kept in step with the address (Back, links).
-  const [at, setAt] = useState<Place | null>(urlAt);
+  const [at, setAt] = useState<Place>(urlAt);
   const [seen, setSeen] = useState(urlAt);
-  if (seen !== urlAt) {
+  if (placeKey(seen) !== placeKey(urlAt)) {
     setSeen(urlAt);
     setAt(urlAt);
   }
+  const [subsEdit, setSubsEdit] = useState<{ systemId: string; draft: SubsDraft; active: string; selected: Set<string> } | null>(null);
   const go = useCallback(
     (p: Place | null, stepId?: string) => {
-      setAt(p);
-      router.push(p ? `${pathname}?at=${placeKey(p)}${stepId ? `#step-${stepId}` : ""}` : pathname, { scroll: false });
+      const to = p ?? ROBOT;
+      setAt(to);
+      setSubsEdit(null);
+      router.push(to.systemId ? `${pathname}?at=${placeKey(to)}${stepId ? `#step-${stepId}` : ""}` : `${pathname}${stepId ? `#step-${stepId}` : ""}`, { scroll: false });
       if (!stepId) window.scrollTo({ top: 0 });
     },
     [router, pathname],
@@ -75,133 +77,187 @@ export function Assembly({
   }, [modelUrl, builtAt]);
 
   const [branches, setBranches] = useState(false);
-  // A part tapped in the top 3D of an opened system or sub-assembly: the slides go to its next step.
+  // A part tapped in the top 3D: the slides go to its next step.
   const [jump, setJump] = useState<{ key: string; n: number } | null>(null);
-  const sys = at && book.systems.find((s) => s.id === at.systemId);
+  const sys = at.systemId ? book.systems.find((s) => s.id === at.systemId) : undefined;
+  const editor: SubsEditor | null = subsEdit && {
+    systemId: subsEdit.systemId,
+    draft: subsEdit.draft,
+    setDraft: (fn) => setSubsEdit((e) => e && { ...e, draft: fn(e.draft) }),
+    active: subsEdit.active,
+    setActive: (code) => setSubsEdit((e) => e && { ...e, active: code }),
+    selected: subsEdit.selected,
+    setSelected: (s) => setSubsEdit((e) => e && { ...e, selected: s }),
+  };
+  const openSubs = (systemId: string) => setSubsEdit({ systemId, draft: draftOf(book, systemId), active: "", selected: new Set() });
 
   return (
     <div className="mx-auto w-full max-w-[100rem] space-y-4 p-3 sm:p-4">
-      <TopView key={at ? placeKey(at) : "robot"} model={model} book={book} data={data} at={at} onOpen={go} onPart={(key) => setJump((j) => ({ key, n: (j?.n ?? 0) + 1 }))} />
-      {!at || !sys ? (
-        <Overview book={book} robotName={robotName} onOpen={go} canEdit={canEdit} />
-      ) : (
-        <>
-          {/* Phones: where you are, and the branches behind a button. */}
-          <div className="sticky top-[var(--topbar-h)] z-20 -mx-3 flex items-center gap-2 border-b border-line bg-bg/95 px-3 py-2 backdrop-blur lg:hidden">
-            <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-sm whitespace-nowrap">
-              <button className="press text-muted hover:text-fg pointer-coarse:min-h-9" onClick={() => go(null)}>
-                {robotName}
-              </button>
+      <TopView key={placeKey(at)} model={model} book={book} data={data} at={at} editor={editor} onPart={(key) => setJump((j) => ({ key, n: (j?.n ?? 0) + 1 }))} />
+      {/* Phones: where you are, and the branches behind a button. */}
+      <div className="sticky top-[var(--topbar-h)] z-20 -mx-3 flex items-center gap-2 border-b border-line bg-bg/95 px-3 py-2 backdrop-blur lg:hidden">
+        <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-sm whitespace-nowrap">
+          <button className={`press pointer-coarse:min-h-9 ${sys ? "text-muted hover:text-fg" : "font-semibold text-fg"}`} onClick={() => go(null)}>
+            {robotName}
+          </button>
+          {sys && (
+            <>
               <span className="text-subtle">›</span>
               <button className={`press pointer-coarse:min-h-9 ${at.sub ? "text-muted hover:text-fg" : "font-semibold text-fg"}`} onClick={() => go({ systemId: sys.id, sub: null })}>
                 {sys.name}
               </button>
-              {at.sub && (
-                <>
-                  <span className="text-subtle">›</span>
-                  <span className="font-semibold text-fg">{book.subName(sys.id, at.sub)}</span>
-                </>
-              )}
-            </nav>
-            <button className="btn h-9 shrink-0 px-3 text-sm" onClick={() => setBranches(true)}>
-              Branches
-            </button>
-          </div>
-          <Dialog open={branches} onClose={() => setBranches(false)} title="Branches" sheet compact>
-            <Branches
-              book={book}
-              robotName={robotName}
-              at={at}
-              onOpen={(p) => {
-                setBranches(false);
-                go(p);
-              }}
-            />
-          </Dialog>
-          <div className="gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_18.75rem]">
-            <StepSlides key={placeKey(at)} robotId={robotId} book={book} data={data} place={at} model={model ?? null} canEdit={canEdit} canTick={canTick} onOpen={go} jump={jump} />
-            <aside className="sticky top-[calc(var(--topbar-h)+1rem)] max-h-[calc(100vh-var(--topbar-h)-2rem)] self-start overflow-y-auto rounded-lg border border-line bg-surface p-3 max-lg:hidden">
-              <Branches book={book} robotName={robotName} at={at} onOpen={go} />
-            </aside>
-          </div>
-        </>
-      )}
+            </>
+          )}
+          {sys && at.sub && (
+            <>
+              <span className="text-subtle">›</span>
+              <span className="font-semibold text-fg">{book.subName(sys.id, at.sub)}</span>
+            </>
+          )}
+        </nav>
+        <button className="btn h-9 shrink-0 px-3 text-sm" onClick={() => setBranches(true)}>
+          Branches
+        </button>
+      </div>
+      <Dialog open={branches} onClose={() => setBranches(false)} title="Branches" sheet compact>
+        <Branches
+          book={book}
+          robotName={robotName}
+          at={at}
+          onOpen={(p) => {
+            setBranches(false);
+            go(p);
+          }}
+        />
+      </Dialog>
+      <div className="gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_18.75rem]">
+        {editor ? (
+          <SubsPanel robotId={robotId} book={book} data={data} editor={editor} onClose={() => setSubsEdit(null)} />
+        ) : (
+          <StepSlides
+            key={placeKey(at)}
+            robotId={robotId}
+            robotName={robotName}
+            book={book}
+            data={data}
+            place={at}
+            model={model ?? null}
+            canEdit={canEdit}
+            canTick={canTick}
+            onOpen={go}
+            onSubs={canEdit && at.systemId ? () => openSubs(at.systemId!) : undefined}
+            jump={jump}
+          />
+        )}
+        <aside className="sticky top-[calc(var(--topbar-h)+1rem)] max-h-[calc(100vh-var(--topbar-h)-2rem)] self-start overflow-y-auto rounded-lg border border-line bg-surface p-3 max-lg:hidden">
+          <Branches book={book} robotName={robotName} at={at} onOpen={go} />
+        </aside>
+      </div>
     </div>
   );
 }
 
-// The 3D on top: the robot (or the opened system) coloured by sub-assembly, or the opened
-// sub-assembly in Onshape's colours. Hovering a part lights its whole sub-assembly; a click opens it.
+// The 3D on top: the robot coloured by system, an opened system by sub-assembly, an opened
+// sub-assembly in Onshape's colours. Hovering a part lights up its system or sub-assembly; a click
+// goes to the part's next step. While the Sub-assemblies panel is open, a tap or a box puts parts
+// into the sub-assembly picked in the panel.
 function TopView({
   model,
   book,
   data,
   at,
-  onOpen,
+  editor,
   onPart,
 }: {
   model: ViewerModel | null | undefined;
   book: Book;
   data: AssemblyData;
-  at: Place | null;
-  onOpen: (p: Place) => void;
-  onPart: (key: string) => void; // an opened system or sub-assembly: a part tapped, to find its step
+  at: Place;
+  editor: SubsEditor | null;
+  onPart: (key: string) => void; // a part tapped, to find its step
 }) {
   const [look, setLook] = useState<"assembly" | "cad">("assembly");
-  const [hover, setHover] = useState<string | null>(null); // the hovered sub-assembly's place key
-  const keys = useMemo(() => (at ? book.keys(at) : null), [at, book]);
-  const shown = useMemo(() => (model && keys ? subModel(model, keys, at?.systemId) : model), [model, keys, at?.systemId]);
-  const partByKey = useMemo(() => new Map(data.parts.map((p) => [p.key, p])), [data.parts]);
-  const inSub = !!at?.sub;
+  const [hover, setHover] = useState<string | null>(null); // the hovered child's place key
+  const place = useMemo<Place>(() => (editor ? { systemId: editor.systemId, sub: null } : at), [editor, at]);
+  const keys = useMemo(() => (place.systemId ? book.keys(place) : null), [place, book]);
+  const shown = useMemo(() => (model && keys ? subModel(model, keys, place.systemId) : model), [model, keys, place.systemId]);
+  const inSub = !!place.sub;
+  const sysIndex = useMemo(() => new Map(book.systems.map((s, i) => [s.id, i])), [book]);
+  // A part's colour group here: its system (robot), its sub-assembly (a system), none (a sub-assembly).
+  const groupOf = useCallback(
+    (key: string): { k: string; color: string } | null => {
+      if (editor) {
+        const code = editor.draft.of[key];
+        return code ? { k: code, color: subColor(code) } : null;
+      }
+      const child = childOf(book, place, key);
+      if (!child?.systemId) return null;
+      return { k: placeKey(child), color: child.sub ? subColor(child.sub) : systemColor(sysIndex.get(child.systemId) ?? 0) };
+    },
+    [editor, book, place, sysIndex],
+  );
   const colors = useMemo(() => {
     const m = new Map<string, string>();
     for (const p of data.parts) {
-      const place = book.subOfKey.get(p.key);
-      const k = place && placeKey(place);
-      m.set(p.key, !place ? LOOSE : hover && k !== hover ? OLD_PART : subColor(place.sub!));
+      const g = groupOf(p.key);
+      m.set(p.key, !g ? LOOSE : hover && g.k !== hover ? OLD_PART : g.color);
     }
     return m;
-  }, [data.parts, book, hover]);
+  }, [data.parts, groupOf, hover]);
+  const childName = useCallback(
+    (key: string) => {
+      if (editor) {
+        const code = editor.draft.of[key];
+        return code ? (editor.draft.subs.find((x) => x.code === code)?.name ?? null) : null;
+      }
+      const child = childOf(book, place, key);
+      if (!child?.systemId) return null;
+      return child.sub ? book.subName(child.systemId, child.sub) : book.systemName(child.systemId);
+    },
+    [editor, book, place],
+  );
   const names = useMemo(() => {
     const m = new Map<string, string>();
     for (const p of data.parts) {
-      const place = book.subOfKey.get(p.key);
-      m.set(p.key, place && !inSub ? `${book.subName(place.systemId, place.sub!)} · ${p.name}` : p.name);
+      const c = childName(p.key);
+      m.set(p.key, c ? `${c} · ${p.name}` : p.name);
     }
     return m;
-  }, [data.parts, book, inSub]);
-  const onHover = useCallback(
-    (key: string | null) => {
-      const place = key ? book.subOfKey.get(key) : undefined;
-      setHover(place && !inSub ? placeKey(place) : null);
-    },
-    [book, inSub],
-  );
+  }, [data.parts, childName]);
+  const onHover = useCallback((key: string | null) => setHover(key && !editor ? (groupOf(key)?.k ?? null) : null), [groupOf, editor]);
   const onPick = useCallback(
     (key: string | null) => {
       if (!key) return;
-      // Opened: the part's next step to do (Harel, 2026-11-11).
-      if (at) return onPart(key);
-      const place = book.subOfKey.get(key);
-      if (place) return onOpen(place);
-      const part = partByKey.get(key);
-      if (part) onOpen({ systemId: part.systemId, sub: null });
+      if (editor) {
+        // A part already in the picked sub-assembly comes out of it again.
+        const to = editor.draft.of[key] === editor.active ? "" : editor.active;
+        return editor.setDraft((d) => moveInto(d, [key], to));
+      }
+      onPart(key);
     },
-    [book, partByKey, at, onOpen, onPart],
+    [editor, onPart],
   );
-  const hovered = hover ? book.systems.flatMap((s) => s.subs.map((x) => ({ s, x }))).find(({ s, x }) => `${s.id}:${x.code}` === hover) : null;
-  const mode = inSub || look === "cad" ? "cad" : "status";
+  const onBox = useCallback(
+    (picked: string[], drop: boolean) => {
+      if (!editor) return;
+      const own = new Set(keys ?? []);
+      editor.setDraft((d) => moveInto(d, picked.filter((k) => own.has(k)), drop ? "" : editor.active));
+    },
+    [editor, keys],
+  );
+  const hoveredName = hover && data.parts.find((p) => groupOf(p.key)?.k === hover);
+  const mode = !editor && (inSub || look === "cad") ? "cad" : "status";
 
   return (
     <section className="relative h-[42vh] min-h-72 overflow-hidden rounded-lg border border-line bg-surface lg:h-[48vh]">
       {shown ? (
-        <StepCanvas model={shown} colors={colors} mode={mode} names={names} onPick={onPick} onHover={onHover} />
+        <StepCanvas model={shown} colors={colors} mode={mode} names={names} selected={editor ? [...editor.selected] : null} onPick={onPick} onHover={onHover} onBox={editor ? onBox : undefined} />
       ) : (
         <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted">
           {shown === undefined ? "Loading the 3D view…" : "The 3D view shows here once the robot's 3D model is exported (Update 3D model on the robot page)."}
         </div>
       )}
-      {!inSub && (
+      {!inSub && !editor && (
         <div className="absolute top-3 right-3 z-10 flex rounded-md border border-line bg-surface/95 p-0.5 text-xs font-semibold shadow-sm backdrop-blur">
           {(["assembly", "cad"] as const).map((v) => (
             <button
@@ -214,83 +270,21 @@ function TopView({
           ))}
         </div>
       )}
-      {hovered && (
+      {editor && (
+        <div className="pointer-events-none absolute top-3 left-3 z-10 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-md border border-line bg-surface/95 px-2.5 py-1.5 text-sm shadow-sm backdrop-blur">
+          <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: editor.active ? subColor(editor.active) : LOOSE }} />
+          <span className="truncate">
+            Tap parts to put them in <span className="font-semibold">{editor.active ? (editor.draft.subs.find((x) => x.code === editor.active)?.name ?? "") : "no sub-assembly"}</span>
+          </span>
+        </div>
+      )}
+      {hoveredName && hover && !editor && (
         <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-md border border-line bg-surface/95 px-2.5 py-1.5 text-sm shadow-sm backdrop-blur">
-          <span className="h-3 w-3 rounded-full" style={{ background: subColor(hovered.x.code) }} />
-          <span className="font-semibold">{hovered.x.name}</span>
-          <span className="text-muted">· {hovered.s.name} · {at ? "click for its step" : "click to open"}</span>
+          <span className="h-3 w-3 rounded-full" style={{ background: groupOf(hoveredName.key)?.color }} />
+          <span className="font-semibold">{childName(hoveredName.key)}</span>
+          <span className="text-muted">· click for its step</span>
         </div>
       )}
     </section>
   );
 }
-
-// Robot level: one column per system, its steps in order; a sub-assembly step stands for the whole
-// sub-assembly and opens it. Sub-assemblies no step places yet come last, dashed.
-function Overview({ book, robotName, onOpen, canEdit }: { book: Book; robotName: string; onOpen: (p: Place | null, stepId?: string) => void; canEdit: boolean }) {
-  if (!book.systems.length) return <p className="text-sm text-muted">{robotName} has no systems yet.</p>;
-  return (
-    <section className="space-y-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <h1 className="display text-2xl text-accent">Assembly</h1>
-        <p className="text-xs text-muted">{canEdit ? "Open a system to write its steps." : "Open a system or a sub-assembly to see its steps."}</p>
-      </div>
-      <ScrollRow className="-mx-3 flex snap-x gap-3 overflow-x-auto px-3 pb-2 sm:mx-0 sm:px-0">
-        {book.systems.map((s) => {
-          const place = { systemId: s.id, sub: null };
-          const list = book.steps(place);
-          const placed = new Set(list.flatMap((st) => (st.kind === "sub" && st.subRef ? [st.subRef] : [])));
-          const loose = s.subs.filter((x) => !placed.has(x.code));
-          const pr = book.progress(place);
-          return (
-            <div key={s.id} className="flex w-64 shrink-0 snap-start flex-col rounded-lg border border-line bg-surface">
-              <button onClick={() => onOpen(place)} className="press flex items-center justify-between gap-2 border-b border-line px-3 py-2.5 text-left hover:bg-raised">
-                <span className="truncate font-semibold">{s.name}</span>
-                <Progress {...pr} />
-              </button>
-              <ol className="flex-1 space-y-1.5 p-2">
-                {list.map((st, i) => (
-                  <li key={st.id}>
-                    <StepCard book={book} step={st} n={i + 1} onClick={() => (st.kind === "sub" && st.subRef ? onOpen({ systemId: s.id, sub: st.subRef }) : onOpen(place, st.id))} />
-                  </li>
-                ))}
-                {loose.map((x) => (
-                  <li key={x.code}>
-                    <button
-                      onClick={() => onOpen({ systemId: s.id, sub: x.code })}
-                      className="press flex w-full items-center gap-2 rounded-md border border-dashed border-line px-2.5 py-2 text-left text-sm text-fg-2 hover:bg-raised pointer-coarse:min-h-11"
-                      title="This sub-assembly isn't placed in the system's steps yet"
-                    >
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: subColor(x.code) }} />
-                      <span className="min-w-0 flex-1 truncate">{x.name}</span>
-                      <Progress {...book.progress({ systemId: s.id, sub: x.code })} />
-                    </button>
-                  </li>
-                ))}
-                {!list.length && !loose.length && <li className="px-1 py-2 text-xs text-subtle">No steps yet.</li>}
-              </ol>
-            </div>
-          );
-        })}
-      </ScrollRow>
-    </section>
-  );
-}
-
-function StepCard({ book, step, n, onClick }: { book: Book; step: AssemblyStep; n: number; onClick: () => void }) {
-  const done = book.done(step);
-  const sub = step.kind === "sub" && step.subRef;
-  return (
-    <button
-      onClick={onClick}
-      className={`press flex w-full items-center gap-2 rounded-md border px-2.5 py-2 text-left text-sm hover:bg-raised pointer-coarse:min-h-11 ${done ? "border-line text-muted" : "border-line text-fg"} ${step.critical ? "border-l-4 border-l-rose-500" : ""}`}
-      style={sub ? { borderLeft: `4px solid ${subColor(sub)}` } : undefined}
-    >
-      <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[0.6875rem] font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : "bg-raised text-fg-2"}`}>{done ? "✓" : n}</span>
-      {sub && <Icon name="layers" className="h-4 w-4 shrink-0 text-fg-2" />}
-      <span className="min-w-0 flex-1 truncate">{sub ? step.title || book.subName(step.systemId, sub) : step.title}</span>
-      {sub && <Progress {...book.progress({ systemId: step.systemId, sub })} />}
-    </button>
-  );
-}
-

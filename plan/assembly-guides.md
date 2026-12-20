@@ -1,5 +1,12 @@
 # Assembly page (plan v2, 2026-11-10; shipped the same day)
 
+> **2026-12-20 (Harel):** sub-assemblies are no longer read from part numbers (§1 is history). The
+> team makes them in the system page's Sub-assemblies panel (`assembly_subs` + `assembly_sub_parts`,
+> migration 0124, `src/lib/assembly/subs.ts`, `SubsPanel.tsx`, MCP `edit_sub_assemblies`). The page
+> of system boxes (§2a) is gone: the page opens on the robot's own step column, where a system step
+> (kind `system`) stands for a whole system. Deleting a sub-assembly deletes its steps after a
+> confirm that counts them. One level of sub-assemblies, as before.
+
 Built: `src/app/(app)/robots/[robotId]/assembly/`, `src/components/assembly/`, `src/lib/assembly/`,
 `src/lib/data/assembly.ts`, migration 0079. `/dev/assembly` shows it on the 3D sandbox's robot.
 Harel's answers: sub-assembly 2 is ignored; tens digit 0 = loose system parts; any member with a

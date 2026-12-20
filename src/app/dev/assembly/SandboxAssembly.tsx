@@ -8,8 +8,8 @@ import type { AssemblyData, AssemblyPart, AssemblyStep } from "@/lib/data/assemb
 const ROBOT = "00000000-0000-4000-8000-000000000000";
 const sysId = (g: number) => `00000000-0000-4000-8000-00000000000${g + 1}`;
 
-// Made-up parts, sub-assemblies and steps over the sandbox robot: each system's parts get part
-// numbers by name, so some fall in two sub-assemblies and some sit straight in the system.
+// Made-up parts, sub-assemblies and steps over the sandbox robot: each system's parts fall in two
+// sub-assemblies by name, some sit straight in the system; the robot's column places each system.
 function fake(model: ViewerModel, names: Record<string, string>): AssemblyData {
   const systems = (model.groups ?? []).map((g, i) => ({ id: sysId(i), name: g.name }));
   const seen = new Map<string, AssemblyPart>();
@@ -35,6 +35,7 @@ function fake(model: ViewerModel, names: Record<string, string>): AssemblyData {
     position: 0,
     kind: "step",
     subRef: null,
+    systemRef: null,
     title: "",
     body: "",
     critical: false,
@@ -59,7 +60,13 @@ function fake(model: ViewerModel, names: Record<string, string>): AssemblyData {
     steps.push(step({ systemId: s.id, subCode: `${g + 1}1`, position: 1, title: "The rest of the tubes", body: "Torque to 4 N·m, blue Loctite.", critical: true, partKeys: a.slice(1) }));
     steps.push(step({ systemId: s.id, subCode: `${g + 1}1`, position: 2, title: "Check square", body: "Measure both diagonals; they must match within 1 mm.", partKeys: [], stepRefs: [first.id] }));
   });
-  return { systems, parts, subNames: { [`${sysId(0)}:11`]: "Frame box" }, steps };
+  systems.forEach((s, g) => steps.push(step({ systemId: null, position: g + 1, kind: "system", systemRef: s.id })));
+  steps.push(step({ systemId: null, position: 0, title: "Clear the bench", body: "Every system is built on its own first, then joined here." }));
+  const subs = systems.flatMap((s, g) => [
+    { systemId: s.id, code: `${g + 1}1`, name: g === 0 ? "Frame box" : `Tubes ${g + 1}` },
+    { systemId: s.id, code: `${g + 1}2`, name: `Gussets ${g + 1}` },
+  ]);
+  return { systems, parts, subs, steps };
 }
 
 export function SandboxAssembly() {

@@ -18,6 +18,7 @@ export function StepCanvas({
   onPick,
   onHover,
   onTools,
+  onBox,
   cube = true,
 }: {
   model: ViewerModel;
@@ -29,6 +30,7 @@ export function StepCanvas({
   onPick?: (key: string | null) => void;
   onHover?: (key: string | null) => void;
   onTools?: (tools: SceneTools | null) => void;
+  onBox?: (keys: string[], drop: boolean) => void; // box select (the Sub-assemblies panel)
   cube?: boolean;
 }) {
   const [tools, setTools] = useState<SceneTools | null>(null);
@@ -55,6 +57,7 @@ export function StepCanvas({
       onHover={onHover}
       onTools={take}
       onHidden={noop}
+      onBox={onBox}
       cube={cube}
     />
   );
