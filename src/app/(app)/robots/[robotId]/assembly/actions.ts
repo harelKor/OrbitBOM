@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { deleteStep, nameSub, reorderSteps, saveStep, StepError, tickStep, type StepInput } from "@/lib/assembly/steps";
+import { deleteStep, reorderSteps, saveStep, StepError, tickStep, type StepInput } from "@/lib/assembly/steps";
+import { renameSub } from "@/lib/assembly/subs";
 import { requireCapability } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 
@@ -26,15 +27,15 @@ async function run(robotId: string, fn: () => Promise<{ id?: string } | void>): 
 export async function saveAssemblyStep(robotId: string, input: StepInput): Promise<StepResult> {
   return run(robotId, async () => {
     const member = await requireCapability("instruct");
-    if (!isUuid(input?.systemId) || (input.id && !isUuid(input.id)) || (input.before && !isUuid(input.before))) throw new StepError("Unknown step.");
+    if ((input?.systemId !== null && !isUuid(input?.systemId)) || (input.id && !isUuid(input.id)) || (input.before && !isUuid(input.before))) throw new StepError("Unknown step.");
     return saveStep(robotId, member.id, input);
   });
 }
 
-export async function reorderAssemblySteps(robotId: string, systemId: string, subCode: string | null, ids: string[]): Promise<StepResult> {
+export async function reorderAssemblySteps(robotId: string, systemId: string | null, subCode: string | null, ids: string[]): Promise<StepResult> {
   return run(robotId, async () => {
     await requireCapability("instruct");
-    if (!isUuid(systemId) || !Array.isArray(ids) || !ids.every(isUuid)) throw new StepError("Unknown step.");
+    if ((systemId !== null && !isUuid(systemId)) || (subCode !== null && typeof subCode !== "string") || !Array.isArray(ids) || !ids.every(isUuid)) throw new StepError("Unknown step.");
     await reorderSteps(robotId, systemId, subCode, ids);
   });
 }
@@ -47,11 +48,11 @@ export async function deleteAssemblyStep(robotId: string, id: string): Promise<S
   });
 }
 
-export async function nameAssemblySub(robotId: string, systemId: string, code: string, name: string): Promise<StepResult> {
+export async function renameAssemblySub(robotId: string, systemId: string, code: string, name: string): Promise<StepResult> {
   return run(robotId, async () => {
     await requireCapability("instruct");
-    if (!isUuid(systemId) || typeof name !== "string") throw new StepError("Unknown sub-assembly.");
-    await nameSub(robotId, systemId, code, name);
+    if (!isUuid(systemId) || typeof code !== "string" || typeof name !== "string") throw new StepError("Unknown sub-assembly.");
+    await renameSub(robotId, systemId, code, name);
   });
 }
 

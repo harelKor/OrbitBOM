@@ -9,22 +9,21 @@ import { usePermissions } from "@/components/shell/ModeContext";
 import { Icon } from "@/components/ui/Icon";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { toast } from "@/components/ui/Toaster";
-import { defaultSubName, subCodeOf } from "@/lib/assembly/groups";
 import { IN_ROBOT, inRobotOf, isInRobot, neededInRobot } from "@/lib/assembly/inRobot";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { safeAction } from "@/lib/safeAction";
 
-type Group = { key: string; name: string; parts: CardPart[] };
+type Group = { key: string; name: string; position: number; parts: CardPart[] };
 
 // The Assembly parts page's body (Harel, 2026-12-13): the parts sent to assembly, by system and
-// then by sub-assembly (from the part number; parts straight in the system first), each with its
+// then by sub-assembly (the team's, from the Assembly page; parts straight in the system first), each with its
 // In Robot count. Parts all in the robot sink to the bottom of their group, checked. A Project's
 // parts (`flat`) skip the system heading. A tap on a part opens its window.
 export function AssemblyParts({
   robotId,
   parts,
   systems,
-  subNames,
+  subOf,
   flat,
   inventory,
   isAdmin,
@@ -32,7 +31,7 @@ export function AssemblyParts({
   robotId: string;
   parts: CardPart[];
   systems: { id: string; name: string }[];
-  subNames: Record<string, string>;
+  subOf: Record<string, { code: string; name: string; position: number }>; // part id → its sub-assembly
   flat: boolean;
   inventory: InventoryName[];
   isAdmin: boolean;
@@ -57,19 +56,19 @@ export function AssemblyParts({
       if (!own.length) continue;
       const groups = new Map<string, Group>();
       for (const p of own) {
-        const code = subCodeOf(p.partNumber, p.displayName, p.onshapeName);
-        const key = code ?? "";
-        if (!groups.has(key)) groups.set(key, { key, name: code ? (subNames[`${s.id}:${code}`] ?? defaultSubName(code)) : "In the system", parts: [] });
+        const sub = subOf[p.id];
+        const key = sub?.code ?? "";
+        if (!groups.has(key)) groups.set(key, { key, name: sub?.name ?? "In the system", position: sub?.position ?? -1, parts: [] });
         groups.get(key)!.parts.push(p);
       }
-      // Parts straight in the system first, then the sub-assemblies by code; in each, what's left
-      // to build first.
-      const sorted = [...groups.values()].sort((a, b) => (a.key === "" ? -1 : b.key === "" ? 1 : a.key.localeCompare(b.key)));
+      // Parts straight in the system first, then the sub-assemblies in the team's order; in each,
+      // what's left to build first.
+      const sorted = [...groups.values()].sort((a, b) => a.position - b.position || a.key.localeCompare(b.key));
       for (const g of sorted) g.parts.sort((a, b) => Number(isInRobot(a)) - Number(isInRobot(b)) || (a.partNumber ?? partTitle(a)).localeCompare(b.partNumber ?? partTitle(b)));
       out.push({ id: s.id, name: s.name, groups: sorted, total: own.length, done: own.filter((p) => isInRobot(p)).length });
     }
     return out;
-  }, [listed, systems, subNames]);
+  }, [listed, systems, subOf]);
 
   const total = listed.length;
   const done = listed.filter((p) => isInRobot(p)).length;

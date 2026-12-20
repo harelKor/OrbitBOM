@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openPartWindow } from "@/components/bom/PartDetailsHost";
-import { deleteAssemblyStep, nameAssemblySub, reorderAssemblySteps, tickAssemblyStep } from "@/app/(app)/robots/[robotId]/assembly/actions";
+import { deleteAssemblyStep, renameAssemblySub, reorderAssemblySteps, tickAssemblyStep } from "@/app/(app)/robots/[robotId]/assembly/actions";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { toast } from "@/components/ui/Toaster";
-import { subColor, type Place } from "@/lib/assembly/groups";
-import { earlierKeys, stepKeys, stepRefsOf, subModel, wholeKeys, type Book } from "@/lib/assembly/view";
+import { subColor, systemColor, type Place } from "@/lib/assembly/groups";
+import { childOf, earlierKeys, earlierPieces, piecesModel, standsFor, stepKeys, stepPiece, stepRefsOf, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { NEW_PART, OLD_PART } from "./colors";
 import { Thumb } from "./PartSearch";
@@ -19,12 +19,13 @@ import { StepEditor, type EditorTarget } from "./StepEditor";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { safeAction } from "@/lib/safeAction";
 
-// A system's or sub-assembly's steps as slides down the page (Harel, 2026-11-10). Each has a done
+// The robot's, a system's or a sub-assembly's steps as slides down the page (Harel, 2026-11-10). Each has a done
 // box; steps already done when the page opened sit in a folded Finished section on top, ones ticked
 // now stay where they are. When the first step still to do is off screen, an arrow brings it back.
 // Only the slide nearest the middle of the screen draws live 3D; the others show their still.
 export function StepSlides({
   robotId,
+  robotName,
   book,
   data,
   place,
@@ -35,6 +36,7 @@ export function StepSlides({
   jump,
 }: {
   robotId: string;
+  robotName: string;
   book: Book;
   data: AssemblyData;
   place: Place;
@@ -45,13 +47,26 @@ export function StepSlides({
   jump: { key: string; n: number } | null; // a part tapped in the top 3D: go to its next step
 }) {
   const list = book.steps(place);
-  const sys = book.systems.find((s) => s.id === place.systemId)!;
-  const title = place.sub ? book.subName(place.systemId, place.sub) : sys.name;
+  const sys = place.systemId ? book.systems.find((s) => s.id === place.systemId) : undefined;
+  const title = sys ? (place.sub ? book.subName(sys.id, place.sub) : sys.name) : robotName;
+  // What this column's steps can stand for: the robot's systems, a system's sub-assemblies.
+  const children = !sys
+    ? book.systems.map((s, i) => ({ id: s.id, name: s.name, color: systemColor(i), place: { systemId: s.id, sub: null } as Place }))
+    : place.sub
+      ? []
+      : sys.subs.map((x) => ({ id: x.code, name: x.name, color: subColor(x.code), place: { systemId: sys.id, sub: x.code } as Place }));
+  const placed = new Set(list.flatMap((s) => (s.kind === "system" && s.systemRef ? [s.systemRef] : s.kind === "sub" && s.subRef ? [s.subRef] : [])));
+  const unplaced = children.filter((c) => !placed.has(c.id));
+  // What "+ … here" makes besides a plain step: a new sub-assembly in a system's column, a step for
+  // a system not placed yet in the robot's (Harel, 2026-12-20: sub-assemblies are made as steps).
+  const branchKind: EditorTarget["kind"] | null = place.sub ? null : sys ? "sub" : unplaced.length ? "system" : null;
+  const branchLabel = branchKind === "sub" ? "Sub-assembly" : "System";
 
   // Ticks shown at once, before the server answers.
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
   const isDone = (s: AssemblyStep) => {
-    if (s.kind === "sub" && s.subRef && book.steps({ systemId: s.systemId, sub: s.subRef }).length) return book.done(s);
+    const inner = standsFor(s);
+    if (inner && book.steps(inner).length) return book.done(s);
     return ticks[s.id] ?? !!s.tick;
   };
   // Done when the page opened: kept for the visit (the parent remounts this per place).
@@ -78,17 +93,25 @@ export function StepSlides({
     if (r.error) toast(r.error, true);
   };
   const remove = async (s: AssemblyStep) => {
-    if (!(await askConfirm({ title: `Delete step "${s.title || "Sub-assembly"}"?`, body: "This can't be undone.", confirm: "Delete", danger: true }))) return;
+    const inner = standsFor(s);
+    // A sub-assembly step is the sub-assembly: it goes with its steps (Harel, 2026-12-20).
+    const n = s.kind === "sub" && inner ? book.steps(inner).length : 0;
+    const body =
+      s.kind === "sub"
+        ? `This deletes the sub-assembly${n ? ` and its ${n} step${n === 1 ? "" : "s"}` : ""}; its parts go back to the system. This can't be undone.`
+        : "This can't be undone.";
+    if (!(await askConfirm({ title: `Delete ${s.kind === "sub" ? "sub-assembly" : "step"} "${stepTitle(book, s) || "Step"}"?`, body, confirm: "Delete", danger: true }))) return;
     const r = await safeAction(() => deleteAssemblyStep(robotId, s.id));
     // The action's reply already carries the page drawn again (it revalidates).
     if (r.error) toast(r.error, true);
   };
   const rename = async () => {
     const sub = place.sub;
-    if (!sub) return;
-    const name = prompt("Sub-assembly name (blank for the default):", title);
-    if (name === null) return;
-    const r = await safeAction(() => nameAssemblySub(robotId, place.systemId, sub, name));
+    const systemId = place.systemId;
+    if (!sub || !systemId) return;
+    const name = prompt("Sub-assembly name:", title);
+    if (name === null || !name.trim()) return;
+    const r = await safeAction(() => renameAssemblySub(robotId, systemId, sub, name));
     // The action's reply already carries the page drawn again (it revalidates).
     if (r.error) toast(r.error, true);
   };
@@ -142,7 +165,7 @@ export function StepSlides({
     };
   }, [next]);
 
-  // A link to one step (#step-<id>, from a robot-level card): scrolled to once it's drawn.
+  // A link to one step (#step-<id>): scrolled to once it's drawn.
   useEffect(() => {
     const id = location.hash.match(/^#step-([0-9a-f-]{36})$/)?.[1];
     if (!id) return;
@@ -154,7 +177,7 @@ export function StepSlides({
   }, [finished]);
 
   // The part's next step here: the first not done that has it, else the first that has it. A part
-  // of a sub-assembly no step here uses opens that sub-assembly.
+  // of a system or sub-assembly no step here uses opens that system or sub-assembly.
   const jumped = useRef(jump?.n ?? 0);
   useEffect(() => {
     if (!jump || jump.n === jumped.current) return;
@@ -162,8 +185,8 @@ export function StepSlides({
     const has = list.filter((s) => wholeKeys(book, s).includes(jump.key));
     const target = has.find((s) => !isDone(s)) ?? has[0];
     if (!target) {
-      const sub = book.subOfKey.get(jump.key);
-      if (!place.sub && sub && sub.systemId === place.systemId) return onOpen(sub);
+      const child = childOf(book, place, jump.key);
+      if (child) return onOpen(child);
       const name = data.parts.find((p) => p.key === jump.key)?.name ?? "That part";
       return toast(`${name} isn't in a step here yet.`);
     }
@@ -175,7 +198,7 @@ export function StepSlides({
     return () => clearTimeout(t);
   });
 
-  const used = useMemo(() => new Set(list.flatMap((s) => stepKeys(book, s))), [list, book]);
+  const used = new Set(list.flatMap((s) => stepKeys(book, s)));
   const done = list.filter(isDone).length;
   const slide = (s: AssemblyStep) => {
     const i = list.indexOf(s);
@@ -196,9 +219,12 @@ export function StepSlides({
         live={active === s.id}
         onLive={() => setActive(s.id)}
         done={isDone(s)}
-        canTick={canTick && !(s.kind === "sub" && s.subRef && book.steps({ systemId: s.systemId, sub: s.subRef }).length)}
+        canTick={canTick && !innerSteps(book, s)}
         onTick={(d) => tick(s, d)}
-        onOpenSub={() => s.subRef && onOpen({ systemId: s.systemId, sub: s.subRef })}
+        onOpenInner={() => {
+          const inner = standsFor(s);
+          if (inner) onOpen(inner);
+        }}
         edit={
           editing
             ? {
@@ -207,6 +233,8 @@ export function StepSlides({
                 onDown: i < list.length - 1 ? () => move(i, 1) : undefined,
                 onDelete: () => remove(s),
                 onInsert: () => setEditor({ kind: "step", before: s.id }),
+                onInsertBranch: branchKind ? () => setEditor({ kind: branchKind, before: s.id }) : undefined,
+                branchLabel,
               }
             : null
         }
@@ -221,7 +249,8 @@ export function StepSlides({
       <header className="flex flex-wrap items-center gap-3">
         {place.sub && <span className="h-4 w-4 rounded" style={{ background: subColor(place.sub) }} />}
         <h1 className="display min-w-0 truncate text-2xl text-accent">{title}</h1>
-        {place.sub && <span className="text-sm text-muted">in {sys.name}</span>}
+        {place.sub && sys && <span className="text-sm text-muted">in {sys.name}</span>}
+        {!sys && <span className="text-sm text-muted">whole robot</span>}
         <Progress done={done} total={list.length} />
         <span className="flex-1" />
         {canEdit && editing && place.sub && (
@@ -251,14 +280,32 @@ export function StepSlides({
 
       {!list.length && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
 
+      {/* What no step here stands for yet: a tap opens it (Harel, 2026-12-20: no system boxes page). */}
+      {unplaced.length > 0 && (
+        <section className="rounded-lg border border-dashed border-line p-2.5">
+          <p className="mb-1.5 text-xs text-subtle">{sys ? "Sub-assemblies not in a step here yet" : "Systems not in a step here yet"}</p>
+          <ul className="flex flex-wrap gap-1.5">
+            {unplaced.map((c) => (
+              <li key={c.id}>
+                <button onClick={() => onOpen(c.place)} className="press flex items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-sm text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-10">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: c.color }} />
+                  {c.name}
+                  <Progress {...book.progress(c.place)} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {editing && (
         <div className="flex flex-wrap gap-2">
           <button className="btn-primary h-10 px-4" onClick={() => setEditor({ kind: "step" })}>
             + Step
           </button>
-          {!place.sub && sys.subs.length > 0 && (
-            <button className="btn h-10 px-4" onClick={() => setEditor({ kind: "sub" })}>
-              + Sub-assembly step
+          {branchKind && (
+            <button className="btn h-10 px-4" onClick={() => setEditor({ kind: branchKind })}>
+              <Icon name={branchKind === "sub" ? "layers" : "cube"} className="h-4 w-4" /> + {branchLabel}
             </button>
           )}
         </div>
@@ -266,7 +313,7 @@ export function StepSlides({
 
       {editing && (
         <p className="text-xs text-subtle">
-          {sys.subs.length > 0 && !place.sub ? "A sub-assembly step stands for a whole sub-assembly; its own steps are written on its page. " : ""}
+          {!sys ? "A system step stands for a whole system; its own steps are written on its page. " : !place.sub ? "A sub-assembly is a step holding some of the system's parts; its own steps are written on its page. " : ""}
           {countUnused(book, place, used)}
         </p>
       )}
@@ -285,13 +332,20 @@ export function StepSlides({
   );
 }
 
+// How many steps the sub-assembly or system a step stands for has (0 for a plain step).
+function innerSteps(book: Book, s: AssemblyStep) {
+  const inner = standsFor(s);
+  return inner ? book.steps(inner).length : 0;
+}
+
 function countUnused(book: Book, place: Place, used: Set<string>) {
+  if (!place.systemId) return "";
   const all = book.keys(place).filter((k) => place.sub || !book.subOfKey.has(k));
   const left = all.filter((k) => !used.has(k)).length;
   return left ? `${left} part${left === 1 ? "" : "s"} here aren't in a step yet (not every part needs one).` : "";
 }
 
-type SlideEdit = { onEdit: () => void; onUp?: () => void; onDown?: () => void; onDelete: () => void; onInsert: () => void };
+type SlideEdit = { onEdit: () => void; onUp?: () => void; onDown?: () => void; onDelete: () => void; onInsert: () => void; onInsertBranch?: () => void; branchLabel: string };
 
 function Slide({
   ref,
@@ -307,7 +361,7 @@ function Slide({
   done,
   canTick,
   onTick,
-  onOpenSub,
+  onOpenInner,
   edit,
 }: {
   ref: (el: HTMLElement | null) => void;
@@ -323,23 +377,29 @@ function Slide({
   done: boolean;
   canTick: boolean;
   onTick: (done: boolean) => void;
-  onOpenSub: () => void;
+  onOpenInner: () => void;
   edit: SlideEdit | null;
 }) {
-  const sub = step.kind === "sub" ? step.subRef : null;
   const own = useMemo(() => stepKeys(book, step), [book, step]);
+  const inner = standsFor(step);
+  // A system step is drawn in its system's colour, a sub-assembly step in its sub-assembly's.
+  const innerColor = inner?.systemId ? (inner.sub ? subColor(inner.sub) : systemColor(book.systems.findIndex((s) => s.id === inner.systemId))) : null;
   // Earlier steps brought in whole: each in its own single colour (Harel, 2026-11-10).
   const refs = useMemo(() => stepRefsOf(book, list, step), [book, list, step]);
   const refKeys = useMemo(() => refs.flatMap((r) => r.keys), [refs]);
   const before = useMemo(() => earlierKeys(book, list, index).filter((k) => !own.includes(k) && !refKeys.includes(k)), [book, list, index, own, refKeys]);
-  const shown = useMemo(() => (model ? subModel(model, [...before, ...refKeys, ...own], step.systemId) : null), [model, before, refKeys, own, step.systemId]);
+  // Each part from its own system's copies (shared COTS keys are in every system).
+  const shown = useMemo(
+    () => (model ? piecesModel(model, [...earlierPieces(book, list, index), ...refs.flatMap((r) => r.pieces), stepPiece(book, step)]) : null),
+    [model, book, list, index, refs, step],
+  );
   const colors = useMemo(() => {
     const m = new Map<string, string>();
     for (const k of before) m.set(k, OLD_PART);
     for (const r of refs) for (const k of r.keys) m.set(k, r.color);
-    for (const k of own) m.set(k, sub ? subColor(sub) : NEW_PART);
+    for (const k of own) m.set(k, innerColor ?? NEW_PART);
     return m;
-  }, [before, refs, own, sub]);
+  }, [before, refs, own, innerColor]);
   const partByKey = useMemo(() => new Map(data.parts.map((p) => [p.key, p])), [data.parts]);
   const names = useMemo(() => new Map(data.parts.map((p) => [p.key, p.name])), [data.parts]);
   const ownParts = own.flatMap((k) => partByKey.get(k) ?? []);
@@ -352,14 +412,21 @@ function Slide({
     [partByKey],
   );
   const missing = step.kind === "step" && step.partKeys.some((k) => !partByKey.has(k));
-  const label = sub ? step.title || book.subName(step.systemId, sub) : step.title;
+  const label = stepTitle(book, step);
 
   return (
     <>
       {edit && (
-        <button onClick={edit.onInsert} className="press w-full rounded-md border border-dashed border-line py-1 text-xs font-semibold text-muted hover:bg-raised hover:text-fg pointer-coarse:min-h-9">
-          + Step here
-        </button>
+        <div className="flex gap-2">
+          <button onClick={edit.onInsert} className="press flex-1 rounded-md border border-dashed border-line py-1 text-xs font-semibold text-muted hover:bg-raised hover:text-fg pointer-coarse:min-h-9">
+            + Step here
+          </button>
+          {edit.onInsertBranch && (
+            <button onClick={edit.onInsertBranch} className="press flex-1 rounded-md border border-dashed border-line py-1 text-xs font-semibold text-muted hover:bg-raised hover:text-fg pointer-coarse:min-h-9">
+              + {edit.branchLabel} here
+            </button>
+          )}
+        </div>
       )}
       <article
         ref={ref}
@@ -370,7 +437,7 @@ function Slide({
           <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : "bg-raised text-fg"}`}>{n}</span>
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-lg font-semibold">
-              {sub && <Icon name="layers" className="mr-1.5 inline h-4 w-4 align-[-2px] text-fg-2" />}
+              {inner && <Icon name={inner.sub ? "layers" : "cube"} className="mr-1.5 inline h-4 w-4 align-[-2px] text-fg-2" />}
               {label}
             </h2>
             {step.critical && <p className="text-xs font-bold text-rose-600">⚠ Critical step</p>}
@@ -391,8 +458,8 @@ function Slide({
                 Delete
               </button>
             </div>
-          ) : sub && !canTick ? (
-            <Progress {...book.progress({ systemId: step.systemId, sub })} />
+          ) : inner && !canTick ? (
+            <Progress {...book.progress(inner)} />
           ) : (
             <span className="flex shrink-0 flex-col items-end">
               <Checkbox checked={done} onChange={onTick} label="Done">
@@ -427,9 +494,9 @@ function Slide({
           </div>
           <div className="space-y-3 p-3">
             {step.body && <p dir="auto" className="text-base leading-relaxed whitespace-pre-wrap text-fg">{step.body}</p>}
-            {sub && (
-              <button className="btn-primary h-10 px-4" onClick={onOpenSub}>
-                Open {book.subName(step.systemId, sub)} →
+            {inner?.systemId && (
+              <button className="btn-primary h-10 px-4" onClick={onOpenInner}>
+                Open {inner.sub ? book.subName(inner.systemId, inner.sub) : book.systemName(inner.systemId)} →
               </button>
             )}
             {refs.length > 0 && (
@@ -441,7 +508,7 @@ function Slide({
                       <a href={`#step-${r.step.id}`} className="press flex items-center gap-2 rounded px-1 py-0.5 hover:bg-raised pointer-coarse:min-h-9">
                         <span className="h-3.5 w-3.5 shrink-0 rounded-sm" style={{ background: r.color }} />
                         <span className="shrink-0 font-semibold tabular-nums">Step {r.n}</span>
-                        <span className="min-w-0 flex-1 truncate text-fg-2">{r.step.title || "Sub-assembly"}</span>
+                        <span className="min-w-0 flex-1 truncate text-fg-2">{stepTitle(book, r.step)}</span>
                         <span className="shrink-0 text-xs text-subtle tabular-nums">{r.keys.length} part{r.keys.length === 1 ? "" : "s"}</span>
                       </a>
                     </li>
@@ -449,7 +516,7 @@ function Slide({
                 </ul>
               </div>
             )}
-            {!sub && ownParts.length > 0 && (
+            {!inner && ownParts.length > 0 && (
               <div>
                 <p className="label mb-1">Parts in this step</p>
                 <ul className="space-y-1 text-[0.9375rem]">

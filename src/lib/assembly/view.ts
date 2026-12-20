@@ -2,7 +2,7 @@
 // each column's steps, what's done, and the model cut down to some parts.
 import type { ViewerModel } from "@/components/viewer/types";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
-import { defaultSubName, placeKey, type Place } from "./groups";
+import { placeKey, type Place } from "./groups";
 
 export type SubInfo = { code: string; name: string; keys: string[] };
 export type SystemInfo = { id: string; name: string; keys: string[]; subs: SubInfo[] };
@@ -10,28 +10,42 @@ export type SystemInfo = { id: string; name: string; keys: string[]; subs: SubIn
 export type Book = {
   systems: SystemInfo[];
   steps: (p: Place) => AssemblyStep[]; // a column's steps, in order
-  keys: (p: Place) => string[]; // the parts in a place (a system: all of its parts)
+  keys: (p: Place) => string[]; // the parts in a place (a system: all of its parts; the robot: every part)
   subOfKey: Map<string, Place>; // part key → its sub-assembly
+  systemOfKey: Map<string, string>; // part key → its system (the first, for COTS shared between systems)
   stepById: Map<string, AssemblyStep>;
   subName: (systemId: string, code: string) => string;
+  systemName: (systemId: string) => string;
   done: (s: AssemblyStep) => boolean;
   progress: (p: Place) => { done: number; total: number };
 };
 
+// The place a step stands for: a sub-assembly step's sub-assembly, a system step's system.
+export function standsFor(s: AssemblyStep): Place | null {
+  if (s.kind === "sub" && s.subRef && s.systemId) return { systemId: s.systemId, sub: s.subRef };
+  if (s.kind === "system" && s.systemRef) return { systemId: s.systemRef, sub: null };
+  return null;
+}
+
 export function makeBook(data: AssemblyData): Book {
-  const subName = (systemId: string, code: string) => data.subNames[`${systemId}:${code}`] ?? defaultSubName(code);
+  const names = new Map(data.subs.map((x) => [`${x.systemId}:${x.code}`, x.name]));
+  const subName = (systemId: string, code: string) => names.get(`${systemId}:${code}`) ?? "Sub-assembly";
   const subOfKey = new Map<string, Place>();
+  const systemOfKey = new Map<string, string>();
   const systems: SystemInfo[] = data.systems.map((s) => {
     const own = data.parts.filter((p) => p.systemId === s.id);
-    const codes = [...new Set(own.flatMap((p) => (p.sub ? [p.sub] : [])))].sort();
-    for (const p of own) if (p.sub) subOfKey.set(p.key, { systemId: s.id, sub: p.sub });
+    for (const p of own) {
+      if (p.sub && !subOfKey.has(p.key)) subOfKey.set(p.key, { systemId: s.id, sub: p.sub });
+      if (!systemOfKey.has(p.key)) systemOfKey.set(p.key, s.id);
+    }
     return {
       id: s.id,
       name: s.name,
       keys: [...new Set(own.map((p) => p.key))],
-      subs: codes.map((code) => ({ code, name: subName(s.id, code), keys: [...new Set(own.filter((p) => p.sub === code).map((p) => p.key))] })),
+      subs: data.subs.filter((x) => x.systemId === s.id).map((x) => ({ code: x.code, name: x.name, keys: [...new Set(own.filter((p) => p.sub === x.code).map((p) => p.key))] })),
     };
   });
+  const allKeys = [...new Set(data.parts.map((p) => p.key))];
   const byPlace = new Map<string, AssemblyStep[]>();
   for (const st of data.steps) {
     const k = placeKey({ systemId: st.systemId, sub: st.subCode });
@@ -40,15 +54,18 @@ export function makeBook(data: AssemblyData): Book {
   for (const list of byPlace.values()) list.sort((a, b) => a.position - b.position);
   const steps = (p: Place) => byPlace.get(placeKey(p)) ?? [];
   const keys = (p: Place) => {
+    if (!p.systemId) return allKeys;
     const sys = systems.find((s) => s.id === p.systemId);
     if (!sys) return [];
     return p.sub ? (sys.subs.find((x) => x.code === p.sub)?.keys ?? []) : sys.keys;
   };
-  // A sub-assembly step is done when its sub-assembly's steps all are; with none, by its own tick.
+  // A step that stands for a sub-assembly or a system is done when its steps all are; with none,
+  // by its own tick.
   const done = (s: AssemblyStep): boolean => {
-    if (s.kind === "sub" && s.subRef) {
-      const inner = steps({ systemId: s.systemId, sub: s.subRef });
-      if (inner.length) return inner.every(done);
+    const inner = standsFor(s);
+    if (inner) {
+      const list = steps(inner);
+      if (list.length) return list.every(done);
     }
     return !!s.tick;
   };
@@ -56,31 +73,68 @@ export function makeBook(data: AssemblyData): Book {
     const list = steps(p);
     return { done: list.filter(done).length, total: list.length };
   };
-  return { systems, steps, keys, subOfKey, stepById: new Map(data.steps.map((s) => [s.id, s])), subName, done, progress };
+  const systemName = (id: string) => systems.find((s) => s.id === id)?.name ?? "System";
+  return { systems, steps, keys, subOfKey, systemOfKey, stepById: new Map(data.steps.map((s) => [s.id, s])), subName, systemName, done, progress };
+}
+
+// A step's title as shown: a sub-assembly or system step with none is called what it stands for.
+export function stepTitle(book: Book, s: AssemblyStep): string {
+  if (s.title) return s.title;
+  const inner = standsFor(s);
+  if (!inner?.systemId) return s.title;
+  return inner.sub ? book.subName(inner.systemId, inner.sub) : book.systemName(inner.systemId);
+}
+
+// The child place of a place that holds a part: the robot → the part's system; a system → the
+// sub-assembly it's in. Null in a sub-assembly, or for a part in no sub-assembly.
+export function childOf(book: Book, place: Place, key: string): Place | null {
+  if (!place.systemId) {
+    const sys = book.systemOfKey.get(key);
+    return sys ? { systemId: sys, sub: null } : null;
+  }
+  if (place.sub) return null;
+  const sub = book.systems.find((s) => s.id === place.systemId)?.subs.find((x) => x.keys.includes(key));
+  return sub ? { systemId: place.systemId, sub: sub.code } : null;
 }
 
 // The colours of earlier steps brought into a step whole, one per step, in the order they were added.
 export const REF_COLORS = ["#14b8a6", "#a78bfa", "#facc15", "#f472b6", "#38bdf8", "#84cc16"];
 
-// Every part a step ends up with: its own and those of the earlier steps it brings in (and theirs).
-export function wholeKeys(book: Book, s: AssemblyStep, seen = new Set<string>()): string[] {
+// Some parts of one system's copies (systemId), or of every copy in the robot (null). COTS from a
+// shared document have the same key in every system, so a system's bolts are drawn only from it.
+export type Piece = { keys: string[]; systemId: string | null };
+
+// The system whose copies a step's parts are: a system step's system, else the step's own (null in
+// the robot's column, where a step may take parts of any system).
+export const stepSystem = (s: AssemblyStep) => (s.kind === "system" ? s.systemRef : s.systemId);
+
+export const stepPiece = (book: Book, s: AssemblyStep): Piece => ({ keys: stepKeys(book, s), systemId: stepSystem(s) });
+
+// A step's pieces with those of the earlier steps it brings in (and theirs).
+export function wholePieces(book: Book, s: AssemblyStep, seen = new Set<string>()): Piece[] {
   if (seen.has(s.id)) return [];
   seen.add(s.id);
   const refs = s.stepRefs.flatMap((id) => book.stepById.get(id) ?? []);
-  return [...new Set([...stepKeys(book, s), ...refs.flatMap((r) => wholeKeys(book, r, seen))])];
+  return [stepPiece(book, s), ...refs.flatMap((r) => wholePieces(book, r, seen))];
+}
+
+// Every part a step ends up with: its own and those of the earlier steps it brings in (and theirs).
+export function wholeKeys(book: Book, s: AssemblyStep): string[] {
+  return [...new Set(wholePieces(book, s).flatMap((p) => p.keys))];
 }
 
 // The earlier steps a step brings in whole: each with its number in the column, parts and colour.
 export function stepRefsOf(book: Book, list: AssemblyStep[], s: AssemblyStep) {
   return s.stepRefs.flatMap((id, i) => {
     const ref = book.stepById.get(id);
-    return ref ? [{ step: ref, n: list.indexOf(ref) + 1, keys: wholeKeys(book, ref), color: REF_COLORS[i % REF_COLORS.length] }] : [];
+    return ref ? [{ step: ref, n: list.indexOf(ref) + 1, keys: wholeKeys(book, ref), pieces: wholePieces(book, ref), color: REF_COLORS[i % REF_COLORS.length] }] : [];
   });
 }
 
-// The parts a step shows: the ones it adds (a sub-assembly step: the whole sub-assembly).
+// The parts a step shows: the ones it adds (a sub-assembly or system step: the whole of it).
 export function stepKeys(book: Book, s: AssemblyStep): string[] {
-  return s.kind === "sub" && s.subRef ? book.keys({ systemId: s.systemId, sub: s.subRef }) : s.partKeys;
+  const inner = standsFor(s);
+  return inner ? book.keys(inner) : s.partKeys;
 }
 
 // The parts of the steps before `index` in a column: drawn plain under the new ones.
@@ -88,14 +142,31 @@ export function earlierKeys(book: Book, list: AssemblyStep[], index: number): st
   return [...new Set(list.slice(0, index).flatMap((s) => stepKeys(book, s)))];
 }
 
+export function earlierPieces(book: Book, list: AssemblyStep[], index: number): Piece[] {
+  return list.slice(0, index).map((s) => stepPiece(book, s));
+}
+
 // The model with only these parts: the other placements dropped and the Part Studio files nothing
 // uses any more left out, so a sub-assembly or a step loads only its own files. `systemId`: only
-// that system's copies. COTS from a shared document have the same key in every system, so without
-// it a system would draw every system's bolts (Harel, 2026-11-11).
-export function subModel(model: ViewerModel, keys: Iterable<string>, systemId?: string): ViewerModel {
-  const want = new Set(keys);
-  const groups = systemId && model.groups ? new Set(model.groups.flatMap((g, i) => (g.systemIds.includes(systemId) ? [i] : []))) : null;
-  const placements = model.placements.filter((p) => want.has(p.k) && (!groups || groups.has(p.g ?? 0)));
+// that system's copies (Harel, 2026-11-11).
+export function subModel(model: ViewerModel, keys: Iterable<string>, systemId?: string | null): ViewerModel {
+  return piecesModel(model, [{ keys: [...keys], systemId: systemId ?? null }]);
+}
+
+export function piecesModel(model: ViewerModel, pieces: Piece[]): ViewerModel {
+  const anyCopy = new Set<string>();
+  const bySystem = new Map<string, Set<string>>();
+  for (const p of pieces) {
+    if (!p.systemId || !model.groups) {
+      for (const k of p.keys) anyCopy.add(k);
+      continue;
+    }
+    const set = bySystem.get(p.systemId) ?? new Set<string>();
+    for (const k of p.keys) set.add(k);
+    bySystem.set(p.systemId, set);
+  }
+  const groupSystems = model.groups?.map((g) => g.systemIds) ?? [];
+  const placements = model.placements.filter((p) => anyCopy.has(p.k) || (groupSystems[p.g ?? 0] ?? []).some((id) => bySystem.get(id)?.has(p.k)));
   const used = new Set(placements.map((p) => p.s));
   return { ...model, studios: model.studios.map((u, s) => (used.has(s) ? u : null)), placements };
 }

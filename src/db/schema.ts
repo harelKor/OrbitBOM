@@ -1676,8 +1676,9 @@ export const pageSeen = pgTable(
 );
 
 // ---------- Assembly page (plan/assembly-guides.md, Harel 2026-11-10) ----------
-// Sub-assemblies come from part numbers (src/lib/assembly/groups.ts); this only keeps the names
-// CAD gives them, per system and code ("42").
+// A system's sub-assemblies, made by the team on the Assembly page (Harel, 2026-12-20: not from
+// part numbers any more). `code` is what steps point at (assembly_steps.sub_code / sub_ref): "42"
+// for ones from the part-number days, "n1", "n2"… for new ones. `position`: the team's order.
 export const assemblySubs = pgTable(
   "assembly_subs",
   {
@@ -1686,26 +1687,44 @@ export const assemblySubs = pgTable(
       .references(() => systems.id, { onDelete: "cascade" }),
     code: text("code").notNull(),
     name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.systemId, t.code] })],
+);
+
+// Which sub-assembly a part of a system is in (at most one). `part_key`: the part's 3D model key
+// (did:eid:partId), or id:<part id> for a part not placed in the model, as steps keep them.
+// A row whose code has no sub-assembly any more counts for nothing.
+export const assemblySubParts = pgTable(
+  "assembly_sub_parts",
+  {
+    systemId: uuid("system_id")
+      .notNull()
+      .references(() => systems.id, { onDelete: "cascade" }),
+    partKey: text("part_key").notNull(),
+    code: text("code").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.systemId, t.partKey] })],
 );
 
 // The camera a step was saved with (the viewer's ViewPose).
 export type StepCamera = { target: [number, number, number]; dir: [number, number, number]; half: number; projection: "ortho" | "perspective" };
 
-// One assembly step, in a system's own column (sub_code null) or in one of its sub-assemblies.
+// One assembly step, in a system's own column (sub_code null) or in one of its sub-assemblies,
+// or in the robot's own column (system_id null, robot_id set; Harel, 2026-12-20).
 // kind "sub": a step that stands for a whole sub-assembly (sub_ref) in the system's column.
+// kind "system": a step in the robot's column that stands for a whole system (system_ref).
 export const assemblySteps = pgTable(
   "assembly_steps",
   {
     id: id(),
-    systemId: uuid("system_id")
-      .notNull()
-      .references(() => systems.id, { onDelete: "cascade" }),
+    systemId: uuid("system_id").references(() => systems.id, { onDelete: "cascade" }),
+    robotId: uuid("robot_id").references(() => robots.id, { onDelete: "cascade" }),
     subCode: text("sub_code"),
     position: integer("position").notNull().default(0),
-    kind: text("kind").$type<"step" | "sub">().notNull().default("step"),
+    kind: text("kind").$type<"step" | "sub" | "system">().notNull().default("step"),
     subRef: text("sub_ref"),
+    systemRef: uuid("system_ref").references(() => systems.id, { onDelete: "cascade" }),
     title: text("title").notNull().default(""),
     body: text("body").notNull().default(""),
     critical: boolean("critical").notNull().default(false),
@@ -1720,7 +1739,7 @@ export const assemblySteps = pgTable(
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("assembly_steps_place_idx").on(t.systemId, t.subCode, t.position)],
+  (t) => [index("assembly_steps_place_idx").on(t.systemId, t.subCode, t.position), index("assembly_steps_robot_idx").on(t.robotId, t.position)],
 );
 
 // A built step: one row per step (the robot is the step's system's), with who ticked it.

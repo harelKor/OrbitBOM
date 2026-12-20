@@ -38,7 +38,7 @@ last full audit and what's still open: `plan/audit-2026-11-14.md` §0.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0124. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0125. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -208,10 +208,18 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   in `src/lib/check/`, UI `src/components/check/`, saved in `design_checks`. Weight, frame
   perimeter, interference, connections, screw access, plates, printed parts, plate stress test,
   Gemini write-up; MCP `get_design_check`. Try it on `/dev/viewer`.
-- Assembly page (`/robots/<id>/assembly`, plan/assembly-guides.md): sub-assemblies come from the
-  part number (`src/lib/assembly/groups.ts`, 1690-26-421-01 → "42"), steps and ticks in
+- Assembly page (`/robots/<id>/assembly`, plan/assembly-guides.md): opens on the robot's own step
+  column (Harel, 2026-12-20: no page of system boxes); places are robot → system → sub-assembly
+  (`Place`, `src/lib/assembly/groups.ts`). Robot steps have `system_id` null + `robot_id`; kind
+  `system` (`system_ref`) stands for a whole system as kind `sub` does for a sub-assembly. Sub-
+  assemblies are made by the team as steps, not from part numbers (Harel, 2026-12-20): "+ Sub-assembly
+  here" in a system's column is a kind `sub` step whose editor holds the sub-assembly's name and parts
+  (`saveStep`'s `sub`); `assembly_subs` (code `n1`, `n2`…) + `assembly_sub_parts` (one per part key
+  per system, `src/lib/assembly/subs.ts`); deleting that step deletes the sub-assembly with its steps
+  (`dropSub`). MCP `edit_sub_assemblies` does the same. The top 3D's hover only names the group. Steps and ticks in
   `src/lib/assembly/steps.ts` (CAD writes with `instruct`, any team member ticks with `work`), page
-  logic in `src/lib/assembly/view.ts`, UI in `src/components/assembly/`. `/dev/assembly` = sandbox.
+  logic in `src/lib/assembly/view.ts` (`piecesModel`: each step's parts from its own system's
+  copies), UI in `src/components/assembly/`. `/dev/assembly` = sandbox.
 - Scan anything (plan/item-recognition.md): Inventory's Scan on phones (`ScanButton.tsx`) reads
   barcodes as before; a gear in the aim ring gets a live green lock (`scan/lock.ts`) with its count
   and a Use button (teeth counter `src/lib/recognize/teeth.ts` in a worker, `public/teeth-worker.js`
