@@ -12,7 +12,7 @@ else
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
     const { saveStep, reorderSteps, tickStep, deleteStep } = await import("./steps");
-    const { saveSubs, renameSub } = await import("./subs");
+    const { renameSub, moveSubParts, deleteSub } = await import("./subs");
     const { loadAssembly } = await import("@/lib/data/assembly");
 
     const userId = randomUUID();
@@ -29,17 +29,18 @@ else
       await db.delete(schema.members).where(eq(schema.members.id, member.id));
     });
     const base = { systemId: system.id as string | null, subCode: null as string | null, kind: "step" as "step" | "sub" | "system", subRef: null as string | null, body: "", critical: false, camera: null, imageKey: null };
-    // A sub-assembly "42" holding the plate, as the panel saves it.
-    await saveSubs(robot.id, system.id, { subs: [{ code: "42", name: "Arm", isNew: true }], parts: { "d:e:P1": "42", "d:e:nope": "42" } });
-    const order = async () => (await loadAssembly(robot.id)).steps.filter((s) => !s.subCode && s.systemId).map((s) => s.title);
+    // A sub-assembly "Arm" holding the plate, made by its step (a key not in the BOM is left out).
+    const armStep = await saveStep(robot.id, member.id, { ...base, kind: "sub", sub: { name: "Arm", partKeys: ["d:e:P1", "d:e:nope"] }, title: "", partKeys: [] });
+    const arm = (await loadAssembly(robot.id)).steps.find((s) => s.id === armStep.id)!.subRef!;
+    const order = async () => (await loadAssembly(robot.id)).steps.filter((s) => !s.subCode && s.systemId && s.kind === "step").map((s) => s.title);
 
     it("adds steps at the end or before another, and reorders them", async () => {
       const a = await saveStep(robot.id, member.id, { ...base, title: "A", partKeys: ["d:e:P2"] });
       const c = await saveStep(robot.id, member.id, { ...base, title: "C", partKeys: [] });
       await saveStep(robot.id, member.id, { ...base, title: "B", partKeys: [], before: c.id });
       expect(await order()).toEqual(["A", "B", "C"]);
-      const ids = (await loadAssembly(robot.id)).steps.filter((s) => !s.subCode && s.systemId).map((s) => s.id);
-      await reorderSteps(robot.id, system.id, null, [ids[2], ids[0], ids[1]]);
+      const ids = (await loadAssembly(robot.id)).steps.filter((s) => !s.subCode && s.systemId && s.kind === "step").map((s) => s.id);
+      await reorderSteps(robot.id, system.id, null, [armStep.id, ids[2], ids[0], ids[1]]);
       expect(await order()).toEqual(["C", "A", "B"]);
       await expect(reorderSteps(robot.id, system.id, null, [ids[0]])).rejects.toThrow("changed meanwhile");
 
@@ -56,7 +57,7 @@ else
       const a2 = (await loadAssembly(robot.id)).steps.find((s) => s.id === a.id)!;
       expect(a2.stepRefs).toEqual([b.id]);
       expect(a2.tick).toBeNull();
-      await expect(saveStep(robot.id, member.id, { ...base, subCode: "42", title: "X", partKeys: [], stepRefs: [b.id] })).rejects.toThrow("isn't in this column");
+      await expect(saveStep(robot.id, member.id, { ...base, subCode: arm, title: "X", partKeys: [], stepRefs: [b.id] })).rejects.toThrow("isn't in this column");
       await deleteStep(robot.id, c.id);
       expect(await order()).toEqual(["A2", "B"]);
 
@@ -70,17 +71,34 @@ else
       expect(a3.tick?.by).toBe("Noa");
     });
 
-    it("groups parts by the team's sub-assemblies, keeps names, and checks the robot", async () => {
-      await renameSub(robot.id, system.id, "42", "Roller arm");
-      await expect(renameSub(robot.id, system.id, "42", " ")).rejects.toThrow("name");
-      await saveStep(robot.id, member.id, { ...base, kind: "sub", subRef: "42", title: "", partKeys: [] });
+    it("makes sub-assemblies as steps, keeps names, and checks the robot", async () => {
+      expect(arm).toBe("n1");
+      await renameSub(robot.id, system.id, arm, "Roller arm");
+      await expect(renameSub(robot.id, system.id, arm, " ")).rejects.toThrow("name");
       const data = await loadAssembly(robot.id);
-      expect(data.subs).toEqual([{ systemId: system.id, code: "42", name: "Roller arm" }]);
-      expect(data.parts.map((p) => p.sub).sort()).toEqual(["42", null]);
-      await expect(saveStep(robot.id, member.id, { ...base, kind: "sub", subRef: "n9", title: "", partKeys: [] })).rejects.toThrow("gone");
+      expect(data.subs).toEqual([{ systemId: system.id, code: arm, name: "Roller arm" }]);
+      expect(data.parts.map((p) => p.sub).sort()).toEqual([arm, null]);
+      // Editing the step renames it and changes its parts (a part in another one moves).
+      const wrist = await saveStep(robot.id, member.id, { ...base, kind: "sub", sub: { name: "Wrist", partKeys: ["d:e:P1"] }, title: "Ignored", partKeys: ["d:e:P2"] });
+      const w = (await loadAssembly(robot.id)).steps.find((s) => s.id === wrist.id)!;
+      expect([w.subRef, w.title, w.partKeys]).toEqual(["n2", "", []]);
+      expect((await loadAssembly(robot.id)).parts.map((p) => [p.name, p.sub]).sort()).toEqual([
+        ["Plate", "n2"],
+        ["Tube", null],
+      ]);
+      await saveStep(robot.id, member.id, { ...base, id: armStep.id, kind: "sub", subRef: arm, sub: { name: "Arm", partKeys: ["d:e:P1", "d:e:P2"] }, title: "", partKeys: [] });
+      const again = await loadAssembly(robot.id);
+      expect(again.subs.map((x) => x.name)).toEqual(["Arm", "Wrist"]);
+      expect(again.parts.every((p) => p.sub === arm)).toBe(true);
+      await moveSubParts(robot.id, system.id, ["d:e:P2"], null);
+      expect((await loadAssembly(robot.id)).parts.find((p) => p.name === "Tube")?.sub).toBeNull();
+      await deleteSub(robot.id, system.id, "n2");
+      expect((await loadAssembly(robot.id)).steps.some((s) => s.id === wrist.id)).toBe(false);
+      await expect(saveStep(robot.id, member.id, { ...base, kind: "sub", sub: { name: " ", partKeys: [] }, title: "", partKeys: [] })).rejects.toThrow("name");
+      await expect(saveStep(robot.id, member.id, { ...base, kind: "sub", subRef: "n9", sub: { name: "X", partKeys: [] }, title: "", partKeys: [] })).rejects.toThrow("gone");
       await expect(saveStep(other.id, member.id, { ...base, title: "X", partKeys: [] })).rejects.toThrow("isn't on this robot");
       await expect(saveStep(robot.id, member.id, { ...base, title: "", partKeys: [] })).rejects.toThrow("title");
-      await expect(saveStep(robot.id, member.id, { ...base, subCode: "42", kind: "sub", subRef: "42", title: "", partKeys: [] })).rejects.toThrow("system's column");
+      await expect(saveStep(robot.id, member.id, { ...base, subCode: arm, kind: "sub", sub: { name: "X", partKeys: [] }, title: "", partKeys: [] })).rejects.toThrow("system's column");
     });
 
     it("keeps steps in the robot's own column, with system steps", async () => {
@@ -96,25 +114,18 @@ else
       expect((await loadAssembly(robot.id)).steps.filter((s) => !s.systemId).map((s) => s.title)).toEqual(["", "Bolt it on"]);
       await tickStep(robot.id, member.id, steps[0].id, true);
       await expect(tickStep(other.id, member.id, steps[0].id, true)).rejects.toThrow("gone");
-      await expect(saveStep(robot.id, member.id, { ...robotBase, kind: "sub", subRef: "42", title: "", partKeys: [] })).rejects.toThrow("system's column");
+      await expect(saveStep(robot.id, member.id, { ...robotBase, kind: "sub", sub: { name: "X", partKeys: [] }, title: "", partKeys: [] })).rejects.toThrow("system's column");
       await expect(saveStep(robot.id, member.id, { ...base, kind: "system", systemRef: system.id, title: "", partKeys: [] })).rejects.toThrow("robot's column");
       await deleteStep(robot.id, steps[0].id);
       expect((await loadAssembly(robot.id)).steps.filter((s) => !s.systemId)).toHaveLength(1);
     });
 
-    it("saves sub-assemblies whole: new, renamed, reordered, deleted with their steps", async () => {
-      await saveStep(robot.id, member.id, { ...base, subCode: "42", title: "Inside", partKeys: ["d:e:P1"] });
-      await expect(saveSubs(robot.id, system.id, { subs: [{ code: "42", name: "Arm", isNew: true }], parts: {} })).rejects.toThrow("meanwhile");
-      await expect(saveSubs(robot.id, system.id, { subs: [{ code: "n1", name: "  " , isNew: true }], parts: {} })).rejects.toThrow("name");
-      const r = await saveSubs(robot.id, system.id, { subs: [{ code: "n1", name: "Wrist", isNew: true }], parts: { "d:e:P2": "n1", "d:e:P1": "42" } });
-      // "42" left out: gone with its own step and the sub-assembly step that opened it.
-      expect(r).toEqual({ deletedSubs: 1, deletedSteps: 2 });
+    it("deletes a sub-assembly with its step, its steps and its parts list", async () => {
+      await saveStep(robot.id, member.id, { ...base, subCode: arm, title: "Inside", partKeys: ["d:e:P1"] });
+      await deleteStep(robot.id, armStep.id);
       const data = await loadAssembly(robot.id);
-      expect(data.subs.map((x) => x.name)).toEqual(["Wrist"]);
-      expect(data.steps.some((s) => s.subCode === "42" || s.subRef === "42")).toBe(false);
-      expect(data.parts.map((p) => [p.name, p.sub]).sort()).toEqual([
-        ["Plate", null],
-        ["Tube", "n1"],
-      ]);
+      expect(data.subs).toEqual([]);
+      expect(data.steps.some((s) => s.subCode === arm || s.subRef === arm)).toBe(false);
+      expect(data.parts.every((p) => p.sub === null)).toBe(true);
     });
   });

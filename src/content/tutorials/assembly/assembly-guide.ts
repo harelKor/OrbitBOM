@@ -3,7 +3,7 @@ import { tutorial } from "@/lib/tutorials/types";
 // Sources: src/app/(app)/robots/[robotId]/assembly/ (page.tsx, Assembly.tsx: TopView, phone
 // Branches), src/components/assembly/StepSlides.tsx (the robot's column, Finished, slides, Tap to show
 // in 3D, Brings in, Parts in this step, Back to step N, not in a step yet), Branches.tsx,
-// SubsPanel.tsx (sub-assemblies made by the team), src/lib/assembly/view.ts (done, progress).
+// StepEditor.tsx (sub-assemblies made as steps), src/lib/assembly/view.ts (done, progress).
 export default tutorial({
   slug: "assembly-guide",
   category: "assembly",
@@ -40,11 +40,11 @@ It's a tree: the **robot** has its own steps, some of which stand for a whole **
   steps: [
     {
       title: "Open Assembly and look at the robot",
-      body: `In the left panel press **Assembly**. It opens on the whole robot: on top the robot in 3D, each system in its own colour (inside a system, each sub-assembly). Hover a part to light up its system with its name; click or tap it to jump to the step that uses it.
+      body: `In the left panel press **Assembly**. It opens on the whole robot: on top the robot in 3D, each system in its own colour (inside a system, each sub-assembly). Hover a part to see which system it belongs to; click or tap it to jump to the step that uses it.
 
 **CAD colours** shows the robot in Onshape's colours instead; **Assembly** brings the system colours back.`,
       video: "assembly-guide/1",
-      shot: "PC. Left panel: click Assembly; the 3D robot in system colours; hover one part so its system lights with its name; switch to CAD colours and back to Assembly.",
+      shot: "PC. Left panel: click Assembly; the 3D robot in system colours; hover one part so its system's name shows; switch to CAD colours and back to Assembly.",
     },
     {
       title: "Pick a system or a sub-assembly",
@@ -85,7 +85,7 @@ Tap the picture (**Tap for 3D**) to turn the step in 3D (the step in the middle 
     },
     {
       problem: "A part is in the wrong sub-assembly, or in none",
-      fix: "The CAD Team puts parts in sub-assemblies: on the system's page, **Sub-assemblies**, then move the part (see [Write assembly steps](/tutorials/assembly/assembly-write)).",
+      fix: "The CAD Team edits the sub-assembly's step on the system's page and picks its parts again (see [Write assembly steps](/tutorials/assembly/assembly-write)).",
     },
     {
       problem: "“No steps written here yet.”",

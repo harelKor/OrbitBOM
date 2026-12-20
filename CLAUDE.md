@@ -212,10 +212,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   column (Harel, 2026-12-20: no page of system boxes); places are robot → system → sub-assembly
   (`Place`, `src/lib/assembly/groups.ts`). Robot steps have `system_id` null + `robot_id`; kind
   `system` (`system_ref`) stands for a whole system as kind `sub` does for a sub-assembly. Sub-
-  assemblies are made by the team, not from part numbers (Harel, 2026-12-20): `assembly_subs` (code
-  `n1`, `n2`…, `position`) + `assembly_sub_parts` (one per part key per system), saved whole by
-  `saveSubs` (`src/lib/assembly/subs.ts`; one left out goes with its steps) from the Sub-assemblies
-  panel (`components/assembly/SubsPanel.tsx`) or MCP `edit_sub_assemblies`. Steps and ticks in
+  assemblies are made by the team as steps, not from part numbers (Harel, 2026-12-20): "+ Sub-assembly
+  here" in a system's column is a kind `sub` step whose editor holds the sub-assembly's name and parts
+  (`saveStep`'s `sub`); `assembly_subs` (code `n1`, `n2`…) + `assembly_sub_parts` (one per part key
+  per system, `src/lib/assembly/subs.ts`); deleting that step deletes the sub-assembly with its steps
+  (`dropSub`). MCP `edit_sub_assemblies` does the same. The top 3D's hover only names the group. Steps and ticks in
   `src/lib/assembly/steps.ts` (CAD writes with `instruct`, any team member ticks with `work`), page
   logic in `src/lib/assembly/view.ts` (`piecesModel`: each step's parts from its own system's
   copies), UI in `src/components/assembly/`. `/dev/assembly` = sandbox.

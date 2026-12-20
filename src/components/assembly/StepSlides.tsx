@@ -33,7 +33,6 @@ export function StepSlides({
   canEdit,
   canTick,
   onOpen,
-  onSubs,
   jump,
 }: {
   robotId: string;
@@ -45,7 +44,6 @@ export function StepSlides({
   canEdit: boolean;
   canTick: boolean;
   onOpen: (p: Place | null, stepId?: string) => void;
-  onSubs?: () => void; // CAD: the system's Sub-assemblies panel
   jump: { key: string; n: number } | null; // a part tapped in the top 3D: go to its next step
 }) {
   const list = book.steps(place);
@@ -59,6 +57,10 @@ export function StepSlides({
       : sys.subs.map((x) => ({ id: x.code, name: x.name, color: subColor(x.code), place: { systemId: sys.id, sub: x.code } as Place }));
   const placed = new Set(list.flatMap((s) => (s.kind === "system" && s.systemRef ? [s.systemRef] : s.kind === "sub" && s.subRef ? [s.subRef] : [])));
   const unplaced = children.filter((c) => !placed.has(c.id));
+  // What "+ … here" makes besides a plain step: a new sub-assembly in a system's column, a step for
+  // a system not placed yet in the robot's (Harel, 2026-12-20: sub-assemblies are made as steps).
+  const branchKind: EditorTarget["kind"] | null = place.sub ? null : sys ? "sub" : unplaced.length ? "system" : null;
+  const branchLabel = branchKind === "sub" ? "Sub-assembly" : "System";
 
   // Ticks shown at once, before the server answers.
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
@@ -91,7 +93,14 @@ export function StepSlides({
     if (r.error) toast(r.error, true);
   };
   const remove = async (s: AssemblyStep) => {
-    if (!(await askConfirm({ title: `Delete step "${stepTitle(book, s) || "Step"}"?`, body: "This can't be undone.", confirm: "Delete", danger: true }))) return;
+    const inner = standsFor(s);
+    // A sub-assembly step is the sub-assembly: it goes with its steps (Harel, 2026-12-20).
+    const n = s.kind === "sub" && inner ? book.steps(inner).length : 0;
+    const body =
+      s.kind === "sub"
+        ? `This deletes the sub-assembly${n ? ` and its ${n} step${n === 1 ? "" : "s"}` : ""}; its parts go back to the system. This can't be undone.`
+        : "This can't be undone.";
+    if (!(await askConfirm({ title: `Delete ${s.kind === "sub" ? "sub-assembly" : "step"} "${stepTitle(book, s) || "Step"}"?`, body, confirm: "Delete", danger: true }))) return;
     const r = await safeAction(() => deleteAssemblyStep(robotId, s.id));
     // The action's reply already carries the page drawn again (it revalidates).
     if (r.error) toast(r.error, true);
@@ -224,6 +233,8 @@ export function StepSlides({
                 onDown: i < list.length - 1 ? () => move(i, 1) : undefined,
                 onDelete: () => remove(s),
                 onInsert: () => setEditor({ kind: "step", before: s.id }),
+                onInsertBranch: branchKind ? () => setEditor({ kind: branchKind, before: s.id }) : undefined,
+                branchLabel,
               }
             : null
         }
@@ -245,11 +256,6 @@ export function StepSlides({
         {canEdit && editing && place.sub && (
           <button className="btn h-9 px-3 text-sm" onClick={rename}>
             Rename
-          </button>
-        )}
-        {onSubs && (
-          <button className="btn h-9 px-3 text-sm" onClick={onSubs} title="Make sub-assemblies and put parts in them">
-            <Icon name="layers" className="h-4 w-4" /> Sub-assemblies
           </button>
         )}
         {canEdit && (
@@ -297,14 +303,9 @@ export function StepSlides({
           <button className="btn-primary h-10 px-4" onClick={() => setEditor({ kind: "step" })}>
             + Step
           </button>
-          {!place.sub && children.length > 0 && (
-            <button className="btn h-10 px-4" onClick={() => setEditor({ kind: sys ? "sub" : "system" })}>
-              {sys ? "+ Sub-assembly step" : "+ System step"}
-            </button>
-          )}
-          {sys && !place.sub && !children.length && onSubs && (
-            <button className="btn h-10 px-4" onClick={onSubs}>
-              Make sub-assemblies
+          {branchKind && (
+            <button className="btn h-10 px-4" onClick={() => setEditor({ kind: branchKind })}>
+              <Icon name={branchKind === "sub" ? "layers" : "cube"} className="h-4 w-4" /> + {branchLabel}
             </button>
           )}
         </div>
@@ -312,7 +313,7 @@ export function StepSlides({
 
       {editing && (
         <p className="text-xs text-subtle">
-          {!sys ? "A system step stands for a whole system; its own steps are written on its page. " : children.length > 0 && !place.sub ? "A sub-assembly step stands for a whole sub-assembly; its own steps are written on its page. " : ""}
+          {!sys ? "A system step stands for a whole system; its own steps are written on its page. " : !place.sub ? "A sub-assembly is a step holding some of the system's parts; its own steps are written on its page. " : ""}
           {countUnused(book, place, used)}
         </p>
       )}
@@ -344,7 +345,7 @@ function countUnused(book: Book, place: Place, used: Set<string>) {
   return left ? `${left} part${left === 1 ? "" : "s"} here aren't in a step yet (not every part needs one).` : "";
 }
 
-type SlideEdit = { onEdit: () => void; onUp?: () => void; onDown?: () => void; onDelete: () => void; onInsert: () => void };
+type SlideEdit = { onEdit: () => void; onUp?: () => void; onDown?: () => void; onDelete: () => void; onInsert: () => void; onInsertBranch?: () => void; branchLabel: string };
 
 function Slide({
   ref,
@@ -416,9 +417,16 @@ function Slide({
   return (
     <>
       {edit && (
-        <button onClick={edit.onInsert} className="press w-full rounded-md border border-dashed border-line py-1 text-xs font-semibold text-muted hover:bg-raised hover:text-fg pointer-coarse:min-h-9">
-          + Step here
-        </button>
+        <div className="flex gap-2">
+          <button onClick={edit.onInsert} className="press flex-1 rounded-md border border-dashed border-line py-1 text-xs font-semibold text-muted hover:bg-raised hover:text-fg pointer-coarse:min-h-9">
+            + Step here
+          </button>
+          {edit.onInsertBranch && (
+            <button onClick={edit.onInsertBranch} className="press flex-1 rounded-md border border-dashed border-line py-1 text-xs font-semibold text-muted hover:bg-raised hover:text-fg pointer-coarse:min-h-9">
+              + {edit.branchLabel} here
+            </button>
+          )}
+        </div>
       )}
       <article
         ref={ref}

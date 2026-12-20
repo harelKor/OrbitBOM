@@ -18,8 +18,9 @@ export type EditorTarget = { kind: "step" | "sub" | "system"; step?: AssemblySte
 
 // Writing a step (CAD): set up the 3D, tap the parts this step adds (or tick them in the list),
 // write a title and a few words. Saving keeps the camera and a still of the step as builders see it
-// (the parts it doesn't use left out). A sub-assembly step picks one of the system's sub-assemblies;
-// a system step (the robot's column) one of the robot's systems.
+// (the parts it doesn't use left out). A sub-assembly step is the sub-assembly itself (Harel,
+// 2026-12-20): its name and the parts in it, picked like a step's; a system step (the robot's
+// column) picks one of the robot's systems.
 export function StepEditor({
   robotId,
   book,
@@ -40,22 +41,19 @@ export function StepEditor({
   onClose: () => void;
 }) {
   const step = target.step;
-  // A step that stands for a whole sub-assembly or system.
-  const isSub = target.kind !== "step";
-  const options = useMemo(
-    () =>
-      target.kind === "system"
-        ? book.systems.map((s, i) => ({ id: s.id, name: s.name, color: systemColor(i), keys: s.keys }))
-        : (book.systems.find((s) => s.id === place.systemId)?.subs ?? []).map((x) => ({ id: x.code, name: x.name, color: subColor(x.code), keys: x.keys })),
-    [target.kind, book, place.systemId],
-  );
-  const placed = new Set(list.flatMap((s) => (s.id === step?.id ? [] : s.kind === "sub" && s.subRef ? [s.subRef] : s.kind === "system" && s.systemRef ? [s.systemRef] : [])));
-  const [subRef, setSubRef] = useState<string | null>(step?.subRef ?? step?.systemRef ?? options.find((x) => !placed.has(x.id))?.id ?? options[0]?.id ?? null);
+  // A system step stands for a whole system; a sub-assembly step picks the sub-assembly's parts.
+  const isSub = target.kind === "system";
+  const asSub = target.kind === "sub";
+  const subCode = asSub ? (step?.subRef ?? null) : null;
+  const options = useMemo(() => (target.kind === "system" ? book.systems.map((s, i) => ({ id: s.id, name: s.name, color: systemColor(i), keys: s.keys })) : []), [target.kind, book]);
+  const placed = new Set(list.flatMap((s) => (s.id === step?.id ? [] : s.kind === "system" && s.systemRef ? [s.systemRef] : [])));
+  const [subRef, setSubRef] = useState<string | null>(step?.systemRef ?? options.find((x) => !placed.has(x.id))?.id ?? options[0]?.id ?? null);
   const picked1 = useMemo(() => options.find((x) => x.id === subRef), [options, subRef]);
   const [title, setTitle] = useState(step?.title ?? "");
+  const [subName, setSubName] = useState(() => (subCode && place.systemId ? book.subName(place.systemId, subCode) : ""));
   const [body, setBody] = useState(step?.body ?? "");
   const [critical, setCritical] = useState(step?.critical ?? false);
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(step?.kind === "step" ? step.partKeys : []));
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(step?.kind === "step" ? step.partKeys : subCode && place.systemId ? book.keys({ systemId: place.systemId, sub: subCode }) : []));
   const [busy, setBusy] = useState(false);
   const [tools, setTools] = useState<SceneTools | null>(null);
   const area = useRef<HTMLDivElement>(null);
@@ -65,9 +63,9 @@ export function StepEditor({
   const before = useMemo(() => earlierKeys(book, list, index), [book, list, index]);
   const placeKeys = useMemo(() => {
     const all = book.keys(place);
-    // A system's own column: its loose parts and what earlier steps showed; sub-assemblies are placed whole.
-    return place.sub || !place.systemId ? all : all.filter((k) => !book.subOfKey.has(k) || before.includes(k));
-  }, [book, place, before]);
+    // A system's own column: its loose parts (and this sub-assembly's) and what earlier steps showed.
+    return place.sub || !place.systemId ? all : all.filter((k) => !book.subOfKey.has(k) || before.includes(k) || (!!subCode && book.subOfKey.get(k)?.sub === subCode));
+  }, [book, place, before, subCode]);
   const subKeys = useMemo(() => (isSub && picked1 ? picked1.keys : []), [isSub, picked1]);
   const own = useMemo(() => (isSub ? subKeys : [...picked]), [isSub, subKeys, picked]);
   const ownSet = useMemo(() => new Set(own), [own]);
@@ -96,9 +94,9 @@ export function StepEditor({
     for (const k of allKeys) m.set(k, REST_PART);
     for (const k of before) m.set(k, OLD_PART);
     for (const r of refInfo) for (const k of r.keys) m.set(k, r.color);
-    for (const k of own) m.set(k, isSub && picked1 ? picked1.color : NEW_PART);
+    for (const k of own) m.set(k, isSub && picked1 ? picked1.color : subCode ? subColor(subCode) : NEW_PART);
     return m;
-  }, [allKeys, before, refInfo, own, isSub, picked1]);
+  }, [allKeys, before, refInfo, own, isSub, picked1, subCode]);
   // Unused parts of this column stay see-through, so the new ones are easy to find and tap; the
   // rest of the system is hidden until the search picks one of its parts.
   const near = useMemo(() => new Set(placeKeys), [placeKeys]);
@@ -144,8 +142,9 @@ export function StepEditor({
   const chosen = [...picked].flatMap((k) => partByKey.get(k) ?? []);
 
   const save = async () => {
-    if (isSub && !subRef) return toast(target.kind === "system" ? "Pick a system." : "Pick a sub-assembly.", true);
-    if (!isSub && !title.trim()) return toast("Give the step a title.", true);
+    if (isSub && !subRef) return toast("Pick a system.", true);
+    if (asSub && !subName.trim()) return toast("Give the sub-assembly a name.", true);
+    if (target.kind === "step" && !title.trim()) return toast("Give the step a title.", true);
     setBusy(true);
     const camera = tools?.pose() ?? step?.camera ?? null;
     let imageKey = step?.imageKey ?? null;
@@ -163,12 +162,13 @@ export function StepEditor({
       systemId: place.systemId,
       subCode: place.sub,
       kind: target.kind,
-      subRef: target.kind === "sub" ? subRef : null,
+      subRef: subCode,
       systemRef: target.kind === "system" ? subRef : null,
-      title: title.trim(),
+      sub: asSub ? { name: subName.trim(), partKeys: [...picked] } : undefined,
+      title: asSub ? "" : title.trim(),
       body,
       critical,
-      partKeys: isSub ? [] : [...picked],
+      partKeys: target.kind === "step" ? [...picked] : [],
       stepRefs: refs,
       camera,
       imageKey,
@@ -181,7 +181,7 @@ export function StepEditor({
   };
 
   return (
-    <Dialog open onClose={onClose} title={step ? "Edit step" : target.kind === "sub" ? "New sub-assembly step" : target.kind === "system" ? "New system step" : "New step"} width="w-[min(75rem,96vw)]">
+    <Dialog open onClose={onClose} title={asSub ? (step ? "Edit sub-assembly" : "New sub-assembly") : step ? "Edit step" : target.kind === "system" ? "New system step" : "New step"} width="w-[min(75rem,96vw)]">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div>
           <div ref={area} className="relative aspect-[4/3] overflow-hidden rounded-md border border-line bg-surface">
@@ -192,13 +192,17 @@ export function StepEditor({
             )}
           </div>
           <p className="mt-1.5 text-xs text-subtle">
-            {isSub ? `Turn the view the way builders should see the ${target.kind === "system" ? "system" : "sub-assembly"}; Save keeps it.` : "Tap parts to add them to this step (orange). Grey: from earlier steps. Turn the view the way builders should see it; Save keeps it."}
+            {isSub
+              ? "Turn the view the way builders should see the system; Save keeps it."
+              : asSub
+                ? "Tap the parts that make up this sub-assembly (a part in another sub-assembly moves here). Turn the view the way builders should see it; Save keeps it."
+                : "Tap parts to add them to this step (orange). Grey: from earlier steps. Turn the view the way builders should see it; Save keeps it."}
           </p>
         </div>
         <div className="space-y-3">
           {isSub && (
             <label className="block">
-              <span className="label">{target.kind === "system" ? "System" : "Sub-assembly"}</span>
+              <span className="label">System</span>
               <select className="input mt-1 w-full" value={subRef ?? ""} onChange={(e) => setSubRef(e.target.value)}>
                 {options.map((x) => (
                   <option key={x.id} value={x.id}>
@@ -209,10 +213,17 @@ export function StepEditor({
               </select>
             </label>
           )}
-          <label className="block">
-            <span className="label">Title{isSub ? " (optional)" : ""}</span>
-            <input className="input mt-1 w-full" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder={isSub && picked1 ? picked1.name : "Press bearings into the side plates"} autoFocus />
-          </label>
+          {asSub ? (
+            <label className="block">
+              <span className="label">Sub-assembly name</span>
+              <input className="input mt-1 w-full" value={subName} onChange={(e) => setSubName(e.target.value)} maxLength={80} placeholder="Gearbox" autoFocus />
+            </label>
+          ) : (
+            <label className="block">
+              <span className="label">Title{isSub ? " (optional)" : ""}</span>
+              <input className="input mt-1 w-full" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder={isSub && picked1 ? picked1.name : "Press bearings into the side plates"} autoFocus />
+            </label>
+          )}
           <label className="block">
             <span className="label">What to do</span>
             <textarea className="input mt-1 min-h-28 w-full" value={body} onChange={(e) => setBody(e.target.value)} maxLength={4000} placeholder="Short and clear: order, orientation, torque, Loctite…" />
@@ -223,7 +234,7 @@ export function StepEditor({
           {!isSub && (
             <div>
               <p className="label mb-1">
-                Parts in this step <span className="text-subtle tabular-nums">· {picked.size}</span>
+                {asSub ? "Parts in this sub-assembly" : "Parts in this step"} <span className="text-subtle tabular-nums">· {picked.size}</span>
               </p>
               <PartSearch parts={systemParts} picked={picked} usedIn={usedIn} onToggle={toggle} />
               {chosen.length > 0 && (

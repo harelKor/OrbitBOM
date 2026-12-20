@@ -3,7 +3,9 @@ import { and, eq, inArray, isNull, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { assemblySteps, assemblySubs, assemblyTicks, systems, type StepCamera } from "@/db/schema";
 import { deleteObject } from "@/lib/storage/r2";
-import { SUB_CODE } from "./groups";
+import { systemPartKeys } from "@/lib/data/assembly";
+import { nextCode, SUB_CODE } from "./groups";
+import { dropSub, MAX_SUB_NAME, setSubParts } from "./subs";
 
 // Writing the Assembly page's steps (CAD, the action checks `instruct`) and ticking them (any
 // member with a team, `work`). Plan: plan/assembly-guides.md.
@@ -20,7 +22,8 @@ export type StepInput = {
   systemId: string | null; // null: the robot's own column (Harel, 2026-12-20)
   subCode: string | null; // the column it is in: the system's own (null) or a sub-assembly's
   kind: "step" | "sub" | "system";
-  subRef: string | null; // kind "sub": the sub-assembly it opens
+  subRef: string | null; // kind "sub": the sub-assembly it opens; null on a new one makes a new sub-assembly
+  sub?: { name: string; partKeys: string[] }; // kind "sub": the sub-assembly's name and parts (Harel, 2026-12-20)
   systemRef?: string | null; // kind "system" (the robot's column): the system it opens
   title: string;
   body: string;
@@ -68,9 +71,17 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
   else if (input.subCode !== null) throw new StepError("Unknown sub-assembly.");
   if (systemId && input.subCode !== null) await subOf(systemId, input.subCode);
   if (input.kind !== "step" && input.kind !== "sub" && input.kind !== "system") throw new StepError("Unknown step kind.");
+  // A sub-assembly step makes its sub-assembly (Harel, 2026-12-20): its name and parts come with it.
+  let sub: { name: string; keys: string[] } | null = null;
   if (input.kind === "sub") {
-    if (!systemId || input.subCode !== null || !input.subRef) throw new StepError("A sub-assembly step goes in its system's column.");
-    await subOf(systemId, input.subRef);
+    if (!systemId || input.subCode !== null) throw new StepError("A sub-assembly step goes in its system's column.");
+    if (input.subRef) await subOf(systemId, input.subRef);
+    else if (input.id) throw new StepError("Unknown sub-assembly.");
+    const name = String(input.sub?.name ?? "").trim().slice(0, MAX_SUB_NAME);
+    if (!name) throw new StepError("Give the sub-assembly a name.");
+    const inSystem = await systemPartKeys(systemId);
+    const keys = [...new Set((Array.isArray(input.sub?.partKeys) ? input.sub.partKeys : []).filter((k): k is string => typeof k === "string" && inSystem.has(k)))].slice(0, MAX_PARTS);
+    sub = { name, keys };
   }
   if (input.kind === "system") {
     if (systemId || !input.systemRef) throw new StepError("A system step goes in the robot's column.");
@@ -95,10 +106,10 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     kind: input.kind,
     subRef: input.kind === "sub" ? input.subRef : null,
     systemRef: input.kind === "system" ? (input.systemRef ?? null) : null,
-    title,
+    title: sub ? "" : title, // a sub-assembly step is called by its sub-assembly's name
     body,
     critical: !!input.critical,
-    partKeys,
+    partKeys: sub ? [] : partKeys,
     stepRefs,
     camera: cleanCamera(input.camera),
     imageKey: input.imageKey,
@@ -109,7 +120,12 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     return db.transaction(async (tx) => {
       const [old] = await tx.select().from(assemblySteps).where(and(eq(assemblySteps.id, input.id!), sameColumn(robotId, systemId, input.subCode))).for("update");
       if (!old) throw new StepError("That step is gone. Reload the page.");
+      if (sub && (old.kind !== "sub" || old.subRef !== input.subRef)) throw new StepError("That step changed meanwhile. Reload the page.");
       await tx.update(assemblySteps).set(values).where(eq(assemblySteps.id, old.id));
+      if (sub && old.subRef) {
+        await tx.update(assemblySubs).set({ name: sub.name }).where(and(eq(assemblySubs.systemId, systemId!), eq(assemblySubs.code, old.subRef)));
+        await setSubParts(tx, systemId!, old.subRef, sub.keys);
+      }
       // New parts make it a different step: it isn't built any more (Harel, 2026-11-10).
       const same = (a: string[], b: string[]) => [...a].sort().join("\n") === [...b].sort().join("\n");
       // A ref to a step deleted since doesn't count as a change.
@@ -136,6 +152,13 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
       const [m] = await tx.select({ p: max(assemblySteps.position) }).from(assemblySteps).where(column);
       position = (m?.p ?? -1) + 1;
     }
+    if (sub && !values.subRef) {
+      // A new sub-assembly (the column's lock keeps two from taking one code).
+      const codes = (await tx.select({ code: assemblySubs.code }).from(assemblySubs).where(eq(assemblySubs.systemId, systemId!))).map((r) => r.code);
+      values.subRef = nextCode(codes);
+      await tx.insert(assemblySubs).values({ systemId: systemId!, code: values.subRef, name: sub.name, position: codes.length });
+    } else if (sub && values.subRef) await tx.update(assemblySubs).set({ name: sub.name }).where(and(eq(assemblySubs.systemId, systemId!), eq(assemblySubs.code, values.subRef)));
+    if (sub && values.subRef) await setSubParts(tx, systemId!, values.subRef, sub.keys);
     const [row] = await tx
       .insert(assemblySteps)
       .values({ ...values, systemId, robotId: systemId ? null : robotId, subCode: input.subCode, position, createdBy: memberId })
@@ -158,12 +181,18 @@ export async function reorderSteps(robotId: string, systemId: string | null, sub
 
 export async function deleteStep(robotId: string, id: string) {
   const [s] = await db
-    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey })
+    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey, kind: assemblySteps.kind, subRef: assemblySteps.subRef, systemId: assemblySteps.systemId })
     .from(assemblySteps)
     .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
     .where(and(eq(assemblySteps.id, id), ofRobot(robotId)));
   if (!s) return;
+  const stills: string[] = [];
   await db.transaction(async (tx) => {
+    // A sub-assembly step takes its sub-assembly with it, steps and all (the page asks first).
+    if (s.kind === "sub" && s.subRef && s.systemId) {
+      stills.push(...(await dropSub(tx, s.systemId, s.subRef)).stills);
+      return;
+    }
     await tx.delete(assemblySteps).where(eq(assemblySteps.id, s.id));
     // Later steps that brought it in let go of it, so they can still be saved (ASM-4).
     await tx
@@ -171,7 +200,7 @@ export async function deleteStep(robotId: string, id: string) {
       .set({ stepRefs: sql`array_remove(${assemblySteps.stepRefs}, ${s.id}::uuid)` })
       .where(sql`${s.id}::uuid = any(${assemblySteps.stepRefs})`);
   });
-  if (s.imageKey) await deleteObject(s.imageKey).catch(() => {});
+  for (const key of new Set([...(s.imageKey ? [s.imageKey] : []), ...stills])) await deleteObject(key).catch(() => {});
 }
 
 export async function tickStep(robotId: string, memberId: string, id: string, done: boolean) {

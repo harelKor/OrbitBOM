@@ -1,9 +1,9 @@
 import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/components/assembly/StepSlides.tsx (Edit steps / Done editing, + Step, + Sub-assembly
-// step, + System step, + Step here, ↑ ↓ Edit Delete, Rename, Sub-assemblies, "CAD changed…",
+// step, + System step, + Step here, + Sub-assembly here, ↑ ↓ Edit Delete, Rename, "CAD changed…",
 // countUnused), StepEditor.tsx (New step window: tap parts, PartSearch, Title, What to do, Critical
-// step, Bring in earlier steps, Save step), SubsPanel.tsx (making sub-assemblies),
+// step, Bring in earlier steps, Save step; New sub-assembly: name and parts),
 // src/app/(app)/robots/[robotId]/assembly/actions.ts (instruct), src/lib/assembly/subs.ts.
 export default tutorial({
   slug: "assembly-write",
@@ -31,15 +31,15 @@ export default tutorial({
   open: { href: "/robots/{robot}/assembly", label: "Open Assembly" },
   intro: `Writing steps is for the CAD Team (and admins). Each step adds some parts, shows them from a good angle and says what to do. A system's own column lists its loose parts' steps and places its sub-assemblies in order; each sub-assembly gets its own steps on its own page.
 
-> The robot has its own steps too: **+ System step** there stands for a whole system, so the robot's page says in which order systems are built and joined.`,
+> It's a tree: the robot's steps, a system's steps, a sub-assembly's steps. A sub-assembly is made as a step of its system, and a system is placed as a step of the robot, so each page reads in build order.`,
   steps: [
     {
       title: "Open a system and press Edit steps",
-      body: `On **Assembly**, open the system or sub-assembly you want to write, and press **Edit steps** at the top. Every slide gets **↑ ↓**, **Edit** and **Delete**, a **+ Step here** line above it, and the bottom gets **+ Step** (and on a system's page with sub-assemblies, **+ Sub-assembly step**).
+      body: `On **Assembly**, open the system or sub-assembly you want to write, and press **Edit steps** at the top. Every slide gets **↑ ↓**, **Edit** and **Delete**, **+ Step here** above it (on a system's page also **+ Sub-assembly here**, on the robot's **+ System here**), and the bottom gets **+ Step** and **+ Sub-assembly** (or **+ System**).
 
 The note at the bottom says how many parts here aren't in a step yet (not every part needs one).`,
       video: "assembly-write/1",
-      shot: "PC as CAD. Assembly page: open the Intake system, click Edit steps; point at the ↑ ↓ Edit Delete buttons, + Step here, and the + Step / + Sub-assembly step buttons at the bottom.",
+      shot: "PC as CAD. Assembly page: open the Intake system, click Edit steps; point at the ↑ ↓ Edit Delete buttons, + Step here / + Sub-assembly here, and the + Step / + Sub-assembly buttons at the bottom.",
     },
     {
       title: "Add a step: pick its parts",
@@ -64,23 +64,19 @@ Press **Save step**.`,
     },
     {
       title: "Make sub-assemblies",
-      body: `On a system's page press **Sub-assemblies**. **+ New sub-assembly** adds one; type its name. Then put parts in it:
+      body: `On a system's page, **+ Sub-assembly here** (or **+ Sub-assembly** at the bottom) makes a sub-assembly as a step of the system. Type its **Sub-assembly name**, then pick its parts like a step's: tap them in the 3D or search for them. A part already in another sub-assembly moves into this one. Set the view and **Save step**.
 
-- Tap a sub-assembly's heading, then tap parts in the 3D on top (or drag a box over them): they go into it. Tapping one already in it takes it out.
-- Or tap part cards (or drag a box over them) and pick **Move to…**.
-- Or drag a card onto another sub-assembly (on a phone: hold it first).
-
-**↑ ↓** set their order, **✕** deletes one (if it has steps, it says how many go with it; its parts go back to the system). Press **Save**; **Cancel** drops the changes.`,
+Builders tap **Open** on that step to see the sub-assembly's own steps; write those on its page the same way. **Edit** on the step renames it or changes its parts; **Delete** deletes the sub-assembly with its steps (it says how many), and its parts go back to the system.`,
       video: "assembly-write/4",
-      shot: "PC as CAD. Intake system: click Sub-assemblies, + New sub-assembly, type 'Roller arm', click four parts in the 3D, select two cards and Move to… Roller arm, Save.",
+      shot: "PC as CAD. Intake system in Edit steps: click + Sub-assembly here, type 'Roller arm', click four parts in the 3D, Save step; click Open Roller arm.",
     },
     {
-      title: "Place sub-assemblies and systems in order",
-      body: `On a system's page, **+ Sub-assembly step** adds a step that stands for a whole sub-assembly: pick it in **Sub-assembly** (already placed ones say so), optionally give it a title, set the view, and save. Builders tap it to open that sub-assembly's own steps. On the robot's page, **+ System step** does the same for a whole system.
+      title: "Place systems on the robot's page",
+      body: `The robot's page has its own steps too. **+ System here** adds a step that stands for a whole system: pick it in **System**, optionally give it a title, set the view, and save. That's how the robot's page says in which order systems are built and joined.
 
 On a sub-assembly's page in **Edit steps**, **Rename** changes its name.`,
       video: "assembly-write/5",
-      shot: "PC as CAD. Intake system in Edit steps: click + Sub-assembly step, pick 'Roller arm', Save step; open that sub-assembly, click Rename, type 'Roller arm v2', OK.",
+      shot: "PC as CAD. Robot's page in Edit steps: click + System here, pick 'Intake', Save step.",
     },
     {
       title: "Reorder, edit, and finish",
@@ -101,8 +97,8 @@ When the CAD changes and a step's parts leave the BOM, the slide says *CAD chang
       fix: "Writing is for the CAD Team and admins. Build members read and tick steps.",
     },
     {
-      problem: "“Give the step a title.” / “Pick a sub-assembly.”",
-      fix: "A normal step needs a title; a sub-assembly step needs its sub-assembly picked (make one first with **Sub-assemblies**).",
+      problem: "“Give the step a title.” / “Give the sub-assembly a name.”",
+      fix: "A normal step needs a title; a sub-assembly needs a name; a system step needs its system picked.",
     },
     {
       problem: "“No 3D model yet: the step saves without a view.”",
