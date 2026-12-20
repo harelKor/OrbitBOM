@@ -17,6 +17,7 @@ import { RobotSettings } from "@/app/(app)/robots/[robotId]/RobotSettings";
 import { SystemSettings } from "@/app/(app)/robots/[robotId]/systems/[systemId]/SystemSettings";
 import type { ShellRobot, ShellSystem } from "@/lib/data/shell";
 import { EditOnly, useManage } from "./ModeContext";
+import { CloseColumn } from "./LeftNav";
 import { selectRobot, useRobotContext } from "./useRobotContext";
 
 // Robots, and the active robot's systems, one click away on every page. In Edit mode each
@@ -25,7 +26,7 @@ import { selectRobot, useRobotContext } from "./useRobotContext";
 // once (Harel, 2026-11-04); elsewhere (a system, a page without a robot) it selects the robot (side
 // links and its systems follow it, the page stays). Clicking the selected one opens its dashboard.
 const ROBOT_PAGE = /^\/robots\/[0-9a-f-]{36}((?:\/(?:fab|review|cad-review|assembly|assembly-parts|inventory|main|(?:factory|printing)(?:\/[\w-]+)?))?)\/?$/;
-export function RobotSwitcher({ robots, folders, lastRobotId, isAdmin }: { robots: ShellRobot[]; folders: FolderRow[]; lastRobotId: string | null; isAdmin: boolean }) {
+export function RobotSwitcher({ robots, folders, lastRobotId, isAdmin, onClose }: { robots: ShellRobot[]; folders: FolderRow[]; lastRobotId: string | null; isAdmin: boolean; onClose?: () => void }) {
   const { pathname, robot: current, systemId } = useRobotContext(robots, lastRobotId);
   const query = useSearchParams().toString();
   const page = pathname.match(ROBOT_PAGE);
@@ -53,11 +54,14 @@ export function RobotSwitcher({ robots, folders, lastRobotId, isAdmin }: { robot
     <div className="flex h-full flex-col overflow-y-auto">
       <div data-wco-bar="" data-wco-robots="" className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 bg-bar px-4 text-white">
         <span className="text-sm font-semibold">Robots</span>
-        <EditOnly>
-          <Link href="/robots/new" className="press rounded-md border border-white/40 px-2 py-1 text-xs font-semibold hover:bg-white/10">
-            + New project
-          </Link>
-        </EditOnly>
+        <span className="flex items-center gap-1">
+          <EditOnly>
+            <Link href="/robots/new" className="press rounded-md border border-white/40 px-2 py-1 text-xs font-semibold hover:bg-white/10">
+              + New project
+            </Link>
+          </EditOnly>
+          {onClose && <CloseColumn label="Hide the robots" onClick={onClose} />}
+        </span>
       </div>
       <div className="space-y-2 p-2">
         {robots.length === 0 && <p className="px-2 py-4 text-sm text-subtle">No robots yet.</p>}
