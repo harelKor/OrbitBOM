@@ -288,7 +288,7 @@ function MadePartCard({
             {part.spareOf && <SparePill />}
             <div dir="auto" className={`min-w-0 flex-1 truncate text-[0.8125rem] font-semibold text-fg ${checked ? "line-through" : ""}`} title={part.displayName ?? part.onshapeName ?? undefined}>
               {edit ? <NameField part={part} save={save} bare /> : <BumpedName name={part.displayName ?? part.onshapeName ?? "Unnamed part"} to={part.pendingName} />}
-              {showSystem && <span className="ml-1.5 text-[0.6875rem] font-normal text-subtle">{part.systemName}</span>}
+              {showSystem && <span translate="no" className="ml-1.5 text-[0.6875rem] font-normal text-subtle">{part.systemName}</span>}
               {nameNote && <span className="ml-1.5 text-[0.6875rem] font-normal text-muted">{nameNote}</span>}
             </div>
             {/* Factory and 3D Printing cards show no material row: the infill still shows (Harel, 2026-12-14). */}

@@ -587,7 +587,7 @@ export function PersonField({
 export function NoteField({ part, save }: Props) {
   const locked = !useCan("work");
   return (
-    <Popover locked={locked} trigger={part.note ? <span dir="auto" className="line-clamp-2 max-w-48">{part.note}</span> : <Empty text="Add a note" />}>
+    <Popover locked={locked} trigger={part.note ? <span dir="auto" translate="no" className="line-clamp-2 max-w-48">{part.note}</span> : <Empty text="Add a note" />}>
       {(close) => (
         <InputEditor
           multiline

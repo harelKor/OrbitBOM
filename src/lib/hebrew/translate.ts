@@ -12,9 +12,11 @@ export type WordList = { exact: Record<string, string>; patterns: Record<string,
 const PLACEHOLDER = /\{([a-z][a-z0-9]*)\}/g;
 const isNumber = (name: string) => name === "n" || name === "m";
 const NUMBER = "([-−]?\\d[\\d,.]*(?:\\s?%)?)";
-const TEXT = "(.+?)";
+// Kept text never runs across a comma, "·", ":" or ";", so "{x} released" can't swallow
+// "3 in process, 2 released".
+const TEXT = "([^,·:;]+?)";
 
-type Compiled = { re: RegExp; names: string[]; he: string };
+type Compiled = { re: RegExp; names: string[]; he: string; literal: number };
 
 // Hebrew runs read right to left inside an isolate (U+2067 … U+2069), so "3 חלקים" or "שמור:" read
 // the right way round while the page itself stays left-to-right (Harel, 2026-12-20).
@@ -39,7 +41,7 @@ function compile(en: string, he: string): Compiled {
     last = m.index + m[0].length;
   }
   src += escape(en.slice(last)).replace(/ /g, "\\s+");
-  return { re: new RegExp(`^${src}$`, "s"), names, he };
+  return { re: new RegExp(`^${src}$`, "s"), names, he, literal: en.replace(PLACEHOLDER, "").length };
 }
 
 // A pattern's anchor: its first literal word (lower case), or its last when it starts with a
@@ -73,11 +75,13 @@ export function createTranslator(list: WordList) {
     else loose.push(c);
   }
 
-  const word = (s: string) => exact.get(s) ?? lower.get(s.toLowerCase());
+  // Any case ("save" finds "Save"), except capitals, which are a logo or a code ("PARTS").
+  const word = (s: string) => exact.get(s) ?? (/[a-z]/.test(s) ? lower.get(s.toLowerCase()) : undefined);
 
   function pattern(core: string): string | null {
     const w = words(core);
-    const tries = [...(byFirst.get(w[0]) ?? []), ...(byLast.get(w[w.length - 1]) ?? []), ...loose];
+    // The most specific pattern (most words of its own) first.
+    const tries = [...(byFirst.get(w[0]) ?? []), ...(byLast.get(w[w.length - 1]) ?? []), ...loose].sort((a, b) => b.literal - a.literal);
     for (const c of tries) {
       const m = c.re.exec(core);
       if (!m) continue;

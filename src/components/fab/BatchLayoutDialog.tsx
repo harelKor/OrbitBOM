@@ -295,7 +295,11 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
       onClose={onClose}
       width="w-[min(64rem,calc(100vw-2rem))]"
       sheet
-      title={<span>Auto Layout · {name}</span>}
+      title={
+        <span>
+          Auto Layout · <span translate="no">{name}</span>
+        </span>
+      }
       actions={
         data && (
           <>
@@ -436,7 +440,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
               width="w-[min(30rem,calc(100vw-2rem))]"
               title={
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="truncate">{previewPart.name}</span>
+                  <span translate="no" className="truncate">{previewPart.name}</span>
                   <span className="shrink-0 font-mono text-xs font-normal text-muted tabular-nums">
                     {mm(previewPart.w)} × {mm(previewPart.h)} × {Math.round(previewPart.thickness * 10) / 10}mm
                   </span>
@@ -488,7 +492,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
               <ul className="flex flex-col gap-0.5">
                 {data.missing.map((m) => (
                   <li key={m.partId}>
-                    <span className="font-medium text-fg">{m.name}</span> <span className="text-muted">{m.reason}</span>
+                    <span translate="no" className="font-medium text-fg">{m.name}</span> <span className="text-muted">{m.reason}</span>
                   </li>
                 ))}
               </ul>
@@ -508,7 +512,7 @@ function Advisor({ data, advice }: { data: BatchLayout; advice: ReturnType<typeo
       <div className="rounded-lg border border-line bg-surface p-3 text-sm text-muted">
         {data.material ? (
           <>
-            No inventory item is linked for <span className="font-medium text-fg">{data.material}</span>, so there&apos;s no stock plate to suggest.
+            No inventory item is linked for <span translate="no" className="font-medium text-fg">{data.material}</span>, so there&apos;s no stock plate to suggest.
           </>
         ) : (
           "These parts have no material, so there's no stock plate to suggest."
@@ -519,7 +523,7 @@ function Advisor({ data, advice }: { data: BatchLayout; advice: ReturnType<typeo
   if (!data.stock.pieces.length) {
     return (
       <div className="rounded-lg border border-line bg-surface p-3 text-sm text-muted">
-        <span className="font-medium text-fg">{data.stock.name}</span> has no plate sizes on the shelf (give it a size like 500×900 to get a suggestion).
+        <span translate="no" className="font-medium text-fg">{data.stock.name}</span> has no plate sizes on the shelf (give it a size like 500×900 to get a suggestion).
       </div>
     );
   }
@@ -532,7 +536,7 @@ function Advisor({ data, advice }: { data: BatchLayout; advice: ReturnType<typeo
         </span>
         <span className="text-muted">
           {" "}
-          — <span className="font-mono tabular-nums">{advice.piece.count}</span> available {where} · {data.stock.name}
+          — <span className="font-mono tabular-nums">{advice.piece.count}</span> available {where} · <span translate="no">{data.stock.name}</span>
         </span>
       </div>
     );
@@ -549,7 +553,9 @@ function Advisor({ data, advice }: { data: BatchLayout; advice: ReturnType<typeo
       ) : biggest ? (
         <span className="text-muted">A part is bigger than the largest piece ({biggest.label}mm).</span>
       ) : (
-        <span className="text-muted">{data.stock.name} is out of stock.</span>
+        <span className="text-muted">
+          <span translate="no">{data.stock.name}</span> is out of stock.
+        </span>
       )}
     </div>
   );
@@ -571,7 +577,7 @@ function PartList({ parts }: { parts: FlatPart[] }) {
           }
         >
           <span className="h-2 w-2 rounded-full bg-slate-400" />
-          <span className="max-w-[12rem] truncate font-medium">{p.name}</span>
+          <span translate="no" className="max-w-[12rem] truncate font-medium">{p.name}</span>
           <span className="font-mono tabular-nums text-muted">×{p.quantity}</span>
           <span className="font-mono tabular-nums text-subtle">
             {mm(p.w)}×{mm(p.h)}×{p.thickness.toFixed(1)}

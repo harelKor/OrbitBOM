@@ -160,8 +160,13 @@ for (const f of files(SRC)) {
 
 const translate = createTranslator(HEBREW);
 // A pattern's sample: placeholders filled in, so the list's own patterns are what's tested.
+// Text with placeholders counts only when a pattern of its own shape is listed: a looser one
+// ("{x} released") could match it on screen with the wrong words.
+const shape = (s: string) => s.replace(/\{[a-z][a-z0-9]*\}/g, "{}");
+const shapes = new Set(Object.keys(HEBREW.patterns).map(shape));
 const covered = (text: string) => {
   if (HEBREW.exact[text] != null || HEBREW.patterns[text] != null) return true;
+  if (text.includes("{")) return shapes.has(shape(text));
   const sample = text.replace(/\{n\}/g, "3").replace(/\{x\}/g, "Zq");
   return translate(sample) != null;
 };

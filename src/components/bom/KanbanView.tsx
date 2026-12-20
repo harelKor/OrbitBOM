@@ -91,7 +91,7 @@ function KanbanCard({ part, save, showSystem }: { part: CardPart; save: SaveFn; 
         <span dir="auto" className="flex-1 font-semibold text-accent-soft">{partTitle(part)}</span>
         <span className="text-muted">×{part.quantity}</span>
       </div>
-      {showSystem && <div className="text-subtle">{part.systemName}</div>}
+      {showSystem && <div translate="no" className="text-subtle">{part.systemName}</div>}
       <div className="mt-1 flex flex-wrap items-center gap-1">
         <TypeField part={part} save={save} />
         {machines.map((m) => (
@@ -100,12 +100,12 @@ function KanbanCard({ part, save, showSystem }: { part: CardPart; save: SaveFn; 
       </div>
       {part.material && (
         <div className="mt-1 flex items-center gap-1 text-muted">
-          {part.material}
+          <span translate="no">{part.material}</span>
           <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={part.material} />
         </div>
       )}
       <div className="mt-1"><StatusPill status={computeStatus(part)} /></div>
-      {part.note && <div dir="auto" className="mt-1 line-clamp-2 text-subtle">{part.note}</div>}
+      {part.note && <div dir="auto" translate="no" className="mt-1 line-clamp-2 text-subtle">{part.note}</div>}
     </div>
   );
 }
