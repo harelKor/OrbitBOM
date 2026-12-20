@@ -1,0 +1,110 @@
+# Hebrew mode (planned 2026-12-20, not built yet)
+
+Harel asked for a "Hebrew mode": first for buttons and important things, then, after he saw the
+size, "switch everything to hebrew in that mode not just important stuff" (Harel, 2026-12-20).
+This note is the agreed design and the brief for the session that builds it. Once it's built,
+update the Progress section at the bottom and the "Hebrew mode" bullet in `CLAUDE.md`.
+
+## What the member sees
+
+- A switch in the left menu's Appearance section (`src/components/shell/Appearance.tsx`):
+  English / עברית. It's kept per browser like card size and colour: stored in the
+  `orbit-appearance` localStorage object (`APPEARANCE_KEY` in `src/components/shell/boot-scripts.ts`),
+  so it's ready before the first paint. Not stored per member in the database.
+- With Hebrew on, every piece of the app's own text is Hebrew:
+  - the menus and the top bar;
+  - page titles and headings;
+  - buttons, tabs, filters and dropdown items;
+  - statuses, machines and other fixed lists from `src/config/`;
+  - windows, confirms and toasts;
+  - empty states, tooltips (`title`), placeholders and `aria-label`s;
+  - the help tutorials, if they're reachable.
+- **Stays exactly as typed** (team data and CAD): part names and codes, Onshape names, system and
+  robot names, inventory items, categories and locations (edited on /settings), people's names,
+  comments, notes, steps, chat/AI answers, numbers and units, file names.
+- **Stays English on purpose:**
+  - drawings (engineering sheets that leave the app);
+  - the Onshape panel (`/onshape/panel`, it lives inside Onshape);
+  - MCP tool text (`src/lib/mcp/`), since members' own Claude reads it;
+  - server logs and the database.
+- Direction: the page stays left-to-right and only the words change. Recommended in chat and not
+  objected to (2026-12-20). Flipping the layout to RTL would move every panel and the 3D tools and
+  make English part codes awkward. Hebrew runs read right-to-left inside their own element
+  (`dir="auto"` where a label is a whole Hebrew sentence, if needed). Ask Harel before doing RTL.
+- `<html lang>` becomes "he" in Hebrew mode (screen readers, fonts); the app's font must have Hebrew
+  glyphs. Check, and fall back to a system Hebrew font if not.
+
+## How: one word list, translated in the page
+
+Don't wrap 800+ buttons in `t()` calls across hundreds of files. Instead:
+
+1. **Word list:** `src/config/hebrew.ts`.
+   - `exact`: English phrase → Hebrew, matched on the whole trimmed text of a text node or attribute.
+   - `patterns`: sentences built around numbers or names, e.g. `"{n} parts"` → `"{n} חלקים"`,
+     `"Rename {n} parts in OrbitParts"`. `{n}` is a number and `{x}` is any text, which is kept
+     untranslated. Plurals: separate entries for 1 and many where the English differs
+     ("1 part" / "{n} parts").
+   - The session writes the Hebrew itself: short, the words a high-school FRC shop uses. Keep
+     English for terms the team says in English: CAD, BOM, Onshape, COTS, CNC, QA, Fab when it's
+     a name. Add a short glossary at the top of the file so the same word is always translated
+     the same way.
+2. **Translator:** `src/components/shell/Hebrew.tsx`, a client component mounted once in the root
+   layout, next to `GridGlide`.
+   - When Hebrew is on, it walks `document.body` and translates every text node and the
+     `title` / `placeholder` / `aria-label` / `alt` attributes (and `value` on button inputs).
+   - Then it watches with a MutationObserver (childList, characterData, subtree, those attributes)
+     and translates what React adds or changes. Each frame it batches the work and translates only
+     what changed.
+   - **Change `node.nodeValue` in place.** Never replace, wrap or move nodes: that is what breaks
+     React under Google Translate. React later sets `nodeValue` back to English on a re-render; the
+     observer sees it and translates again. Remember the English per node (a WeakMap), so turning
+     Hebrew off restores it without a reload.
+   - Skip anything inside `[translate="no"]`, `input`, `textarea`, `[contenteditable]`, `code`,
+     `pre`, `svg text` and `canvas`.
+   - Skip anything that matches no entry. That's what keeps team data safe in most cases.
+3. **Team data is marked `translate="no"`** (the standard HTML attribute). Even with exact matching,
+   a part named "Spacer" or an item named "Bearings" could match a UI word. Put it on the shared
+   places that render team text: part name / code cells and cards, item names, system / robot
+   names, category names, comments, notes, step text, people's names. Find them through the
+   shared components (`src/components/bom/`, `inventory/`, `assembly/`, `shell/`), not page by page.
+4. **No hydration trouble:** translate only after React has hydrated (the component's effect
+   runs after), never from a boot script before. React 19 throws away server HTML on a text
+   mismatch.
+   - To avoid a flash of English on load, the boot script may add `data-he` to `<html>` and
+     globals.css hides `main` and the nav (`visibility: hidden`) until the translator's first
+     pass removes it.
+   - Keep a 1 s safety timeout that shows the page anyway.
+5. **Dates:** `LocalTime` (`src/components/ui/LocalTime.tsx`) can format with `he-IL` in Hebrew
+   mode (day / month names). Numbers stay as they are.
+6. **Missing words:** a script `npm run hebrew:missing`, in `scripts/`, lists English text the list
+   doesn't cover. It pulls JSX text, string attributes, `toast.*("…")` and template literals from
+   `src/` with a simple parser or regex, as in the rough count below.
+   - A unit test checks the list: no empty values, no duplicate keys, every `{n}` / `{x}` kept in
+     the Hebrew.
+   - Missing words are not a failing check: new features may ship in English and be added later.
+   - Add a CLAUDE.md rule: "a new UI string → add its Hebrew to `src/config/hebrew.ts`".
+
+Rough size (2026-12-20 count):
+- about 800 distinct fixed labels and attributes in `.tsx` files;
+- about 630 toasts and template strings with variables;
+- messages from server actions (`src/app/**/actions.ts`, `src/lib/**`) that reach the screen.
+
+That's about 2,000–3,000 entries in all. Do it in passes: shell and nav, then statuses and
+config lists, then BOM / system pages, To Fab, Inventory, COTS and orders, Assembly, CAD,
+Settings, then windows and toasts. Commit after each pass.
+
+## Checks
+
+- Typecheck, lint, the word-list test and touched tests. No database changes are expected.
+- On the local site (README "Local development", Dev sign-in), with Hebrew on, walk every page in
+  the left menu at desktop and phone width (375 px).
+- Look for: English left over, team data wrongly translated, overflow from longer Hebrew labels
+  (buttons must not wrap badly; touch targets stay ≥ 36 px), console errors (hydration, React
+  "removeChild" errors), and typing in fields still working.
+- Check performance on a long BOM or inventory page: the observer must not make scrolling or
+  filtering slow. Measure a filter change with Hebrew on and off.
+- Turn Hebrew off without a reload: everything is English again.
+
+## Progress
+
+- 2026-12-20: planned (this note). Nothing built.
