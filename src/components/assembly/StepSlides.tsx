@@ -248,7 +248,7 @@ export function StepSlides({
     <main className="min-w-0 space-y-4">
       <header className="flex flex-wrap items-center gap-3">
         {place.sub && <span className="h-4 w-4 rounded" style={{ background: subColor(place.sub) }} />}
-        <h1 className="display min-w-0 truncate text-2xl text-accent">{title}</h1>
+        <h1 translate="no" className="display min-w-0 truncate text-2xl text-accent">{title}</h1>
         {place.sub && sys && <span className="text-sm text-muted">in {sys.name}</span>}
         {!sys && <span className="text-sm text-muted">whole robot</span>}
         <Progress done={done} total={list.length} />
@@ -493,7 +493,7 @@ function Slide({
             )}
           </div>
           <div className="space-y-3 p-3">
-            {step.body && <p dir="auto" className="text-base leading-relaxed whitespace-pre-wrap text-fg">{step.body}</p>}
+            {step.body && <p translate="no" dir="auto" className="text-base leading-relaxed whitespace-pre-wrap text-fg">{step.body}</p>}
             {inner?.systemId && (
               <button className="btn-primary h-10 px-4" onClick={onOpenInner}>
                 Open {inner.sub ? book.subName(inner.systemId, inner.sub) : book.systemName(inner.systemId)} →

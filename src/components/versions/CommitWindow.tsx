@@ -204,7 +204,7 @@ export function CommitWindow({
                     className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--color-accent)]"
                   />
                   <span className="min-w-0 flex-1 text-sm">
-                    <span className={`block whitespace-pre-wrap break-words ${tick.has(c.id) ? "text-muted line-through" : "text-fg"}`}>{c.body}</span>
+                    <span translate="no" className={`block whitespace-pre-wrap break-words ${tick.has(c.id) ? "text-muted line-through" : "text-fg"}`}>{c.body}</span>
                     <span className="mt-0.5 block text-[0.6875rem] text-subtle">
                       {c.partName && <span className="font-semibold text-fg-2">{c.partName} · </span>}
                       {c.author ?? "Someone"} · <LocalTime at={c.createdAt} />
