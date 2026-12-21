@@ -29,7 +29,7 @@ import {
   yearCode,
   type NamingDraft,
 } from "@/lib/naming/code";
-import { addGroup, addSub, allIds, insertParts, keepKnown, LOOSE, moveGroup, moveSub, partsOf, removeParts, removeSection, togglePart, type SectionKey } from "@/lib/naming/draft";
+import { addGroup, addSub, allIds, insertParts, keepKnown, LOOSE, moveGroup, moveSub, partsOf, removeParts, removeSection, sectionParts, togglePart, type SectionKey } from "@/lib/naming/draft";
 import { suggestDraft } from "@/lib/naming/suggest";
 import { safeAction } from "@/lib/safeAction";
 import { isDone } from "@/lib/status";
@@ -41,13 +41,17 @@ import { announceRenames } from "./RenameWindow";
 // bottom sheet on a phone). While it's open a tap on a card, a row or a part in the 3D view adds
 // the part to the open section (or takes it out). Parts are small cards with their pictures, dragged
 // by any part of the card; groups and sub-groups drag by their heads, which renumbers them. ✓ sets
-// the names in OrbitParts; a window then offers to rename them in Onshape.
+// the names in OrbitParts; a window then offers to rename them in Onshape. A tap on a card or a
+// section's head lights that part or section orange in the page's 3D view (Harel, 2026-12-20); the
+// rest of the panel's parts stay green.
 
 // `prototype`: a Prototypes entry's prototype (Harel, 2026-12-20): its codes are simpler,
 // 1690-<yy>-<prototype name>-<nn>, no letter, no groups.
 export type NamingSetup = { systemId: string; year: number; systemName: string; prototype?: boolean };
 
 const storeKey = (systemId: string) => `orbit-naming:${systemId}`;
+// What the 3D view lights orange: one part, or a section's parts.
+type Focus = { part: string } | { section: SectionKey } | null;
 type Kept = { draft: NamingDraft; letters?: Record<string, string>; nums?: Record<string, number>; texts?: Record<string, string> };
 
 // The name a part had before it got a code: the words beside its code, from Onshape's name first.
@@ -67,6 +71,7 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
   const [letters, setLetters] = useState<Record<string, string>>({});
   const [nums, setNums] = useState<Record<string, number>>({});
   const [texts, setTexts] = useState<Record<string, string>>({});
+  const [focus, setFocus] = useState<Focus>(null);
   const loaded = useRef(false);
   // Opening: what this browser kept, else the codes the parts already have.
   useEffect(() => {
@@ -106,11 +111,19 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
       setTexts(t);
     }
     setActive(LOOSE);
+    setFocus(null);
   }, [open, setup, known, parts, number]);
   useEffect(() => {
     if (open && setup && loaded.current) localStorage.setItem(storeKey(setup.systemId), JSON.stringify({ draft, letters, nums, texts } satisfies Kept));
   }, [open, setup, draft, letters, nums, texts]);
   const ids = useMemo(() => allIds(draft), [draft]);
+  // Follows the draft: a part added to the lit section lights too; a part taken out goes dark.
+  const focusIds = useMemo(() => {
+    if (!focus) return null;
+    if ("part" in focus) return ids.includes(focus.part) ? [focus.part] : null;
+    const list = sectionParts(draft, focus.section);
+    return list.length ? list : null;
+  }, [focus, draft, ids]);
   return {
     draft,
     setDraft,
@@ -124,6 +137,9 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
     texts,
     setTexts,
     ids,
+    focus,
+    setFocus,
+    focusIds,
     pick: (id: string) => setDraft((d) => togglePart(d, active, id)),
     add: (list: string[]) => setDraft((d) => insertParts(d, active, list.filter((id) => !allIds(d).includes(id)))),
     drop: (list: string[]) => setDraft((d) => removeParts(d, list)),
@@ -233,12 +249,9 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     setSuggestNote(null);
     if (graph === undefined) return toast("Suggest reads the 3D view above: wait for it to load (or build it), then try again.", true);
     if (!graph) return toast("The 3D model couldn't be read. Try again.", true);
-    const seen = new Set(graph.parts.map((p) => p.id));
+    const seen = new Set(graph.copies.filter((c) => c.made).map((c) => c.part));
     const missing = candidates.filter((p) => !seen.has(p.id));
-    const grouped = suggestDraft(
-      graph.parts.map((p) => ({ ...p, name: partTitle(byId.get(p.id)!) })),
-      graph.links,
-    );
+    const grouped = suggestDraft(graph);
     // A prototype has no groups: one list, in the order the groups put the parts (near ones together).
     const next = proto ? { loose: [...grouped.loose, ...grouped.groups.flatMap((g) => [...g.parts, ...g.subs.flatMap((s) => s.parts)])], groups: [] } : grouped;
     // Parts the 3D model doesn't have go at the end, to place by hand.
@@ -246,6 +259,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     setLetters({});
     setNums({});
     setActive(LOOSE);
+    state.setFocus(null);
     if (proto) return toast(`Numbered ${next.loose.length} parts by where they sit${missing.length ? `; ${missing.length} not in the 3D model are at the end` : ""}. Drag to fix.`);
     toast(`Suggested ${next.groups.length || 1} group${next.groups.length === 1 ? "" : "s"}${missing.length ? `; ${missing.length} part${missing.length === 1 ? "" : "s"} not in the 3D model are at the top` : ""}. Drag to fix.`);
   };
@@ -362,6 +376,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     const part = byId.get(id);
     if (!part) return null;
     const c = codeOf.get(id)!;
+    const lit = !!state.focus && "part" in state.focus && state.focus.part === id;
     const original = originalName(part, proto);
     const text = texts[id];
     const before = partTo?.key === key && partTo.index === index;
@@ -374,8 +389,12 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
         data-key={key}
         data-index={index}
         onPointerDown={press({ kind: "part", id })}
+        onClick={(e) => {
+          if (moved.current || (e.target as Element).closest("input, button")) return;
+          state.setFocus(lit ? null : { part: id });
+        }}
         title={partTitle(part)}
-        className={`relative flex min-w-0 cursor-grab flex-col gap-1 rounded-md border bg-raised p-1 active:cursor-grabbing ${c.clash ? "border-rose-500" : "border-line"} ${drag?.what.id === id ? "opacity-40" : ""} ${
+        className={`relative flex min-w-0 cursor-grab flex-col gap-1 rounded-md border bg-raised p-1 active:cursor-grabbing ${c.clash ? "border-rose-500" : lit ? "border-orange-500 ring-1 ring-orange-500" : "border-line"} ${drag?.what.id === id ? "opacity-40" : ""} ${
           before ? "shadow-[-3px_0_0_0_var(--color-accent)]" : after ? "shadow-[3px_0_0_0_var(--color-accent)]" : ""
         }`}
       >
@@ -457,15 +476,20 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
 
   const head = (key: SectionKey, code: string, count: number, actions: React.ReactNode, dragged?: Dragged) => {
     const on = active === key;
+    const lit = !!state.focus && "section" in state.focus && state.focus.section === key;
     return (
       <div
         onPointerDown={dragged ? press(dragged) : undefined}
-        onClick={() => !moved.current && setActive(key)}
+        onClick={() => {
+          if (moved.current) return;
+          setActive(key);
+          state.setFocus(lit ? null : { section: key });
+        }}
         className={`flex h-9 items-center gap-1.5 border-l-[3px] pr-2 pl-1.5 text-sm ${dragged ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${on ? "border-accent bg-accent/10" : "border-transparent bg-raised/60 hover:bg-raised"}`}
         title={on ? "Picked parts go here" : "Tap to pick parts into this section"}
       >
         {dragged && <span className="text-xs text-subtle">⠿</span>}
-        <span className="font-mono text-xs font-semibold tabular-nums">{code}</span>
+        <span className={`font-mono text-xs font-semibold tabular-nums ${lit ? "rounded bg-orange-500 px-1 text-white" : ""}`}>{code}</span>
         <span className="min-w-0 flex-1 truncate text-[0.6875rem] text-subtle tabular-nums">
           {count} part{count === 1 ? "" : "s"}
         </span>

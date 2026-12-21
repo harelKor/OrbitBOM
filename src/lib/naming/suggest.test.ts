@@ -1,58 +1,127 @@
 import { describe, expect, it } from "vitest";
-import { cluster, buildGraph, order, suggestDraft, type Link, type SuggestPart } from "./suggest";
+import type { NamingDraft } from "./code";
+import system400 from "./fixtures/system-400.json";
+import { buildGraph, mirrorTwins, order, suggestDraft, type NamingInput } from "./suggest";
 
-const part = (id: string, x: number, size = 1, extra: Partial<SuggestPart> = {}): SuggestPart => ({ id, name: `Part ${id}`, size, pos: [x, 0, 0], ...extra });
+type Copy = NamingInput["copies"][number];
+// A made part's copy: a box `w` m wide at x, on the floor.
+const box = (part: string, x: number, w = 0.05, extra: Partial<Copy> = {}): Copy => ({ part, name: "", made: true, min: [x, 0, 0], max: [x + w, 0.05, 0.01], ...extra });
+const groupsOf = (d: NamingDraft) => d.groups.map((g) => [...g.parts, ...g.subs.flatMap((s) => s.parts)].sort());
+const all = (d: NamingDraft) => [...d.loose, ...groupsOf(d).flat()];
 
 describe("Suggest (naming)", () => {
-  it("keeps parts that bolt together in one group", () => {
-    // Two clumps far apart: a–b–c screwed together, d–e–f touching.
-    const parts = [part("a", 0, 5), part("b", 0.01), part("c", 0.02), part("d", 1, 3), part("e", 1.01), part("f", 1.02)];
-    const links: Link[] = [
-      { a: "a", b: "b", kind: "screw", n: 2 },
-      { a: "b", b: "c", kind: "screw" },
-      { a: "d", b: "e", kind: "touch" },
-      { a: "e", b: "f", kind: "touch" },
-      { a: "c", b: "d", kind: "touch" },
+  it("keeps parts that share faces together, apart from what they only graze", () => {
+    // a–b–c bolted face to face, d–e–f the same, c and d only meeting along an edge.
+    // Different sizes: equal boxes evenly spaced would read as left and right twins.
+    const copies = ["a", "b", "c", "d", "e", "f"].map((p, i) => box(p, i * 0.06, 0.03 + i * 0.004));
+    const touches: NamingInput["touches"] = [
+      [0, 1, 5e-4],
+      [1, 2, 5e-4],
+      [3, 4, 5e-4],
+      [4, 5, 5e-4],
+      [2, 3, 0],
     ];
-    const groups = cluster(parts.map((p) => p.id), buildGraph(parts, links), 2).map((g) => [...g].sort());
-    expect(groups).toEqual([["a", "b", "c"], ["d", "e", "f"]]);
+    const d = suggestDraft({ copies, touches, screws: [[0, 1, 2]] });
+    expect(groupsOf(d).sort()).toEqual([
+      ["a", "b", "c"],
+      ["d", "e", "f"],
+    ]);
+  });
+
+  it("finds left and right copies and numbers them one after the other", () => {
+    const copies = [box("plateL", -0.2, 0.01), box("plateR", 0.19, 0.01), box("spacer", -0.1, 0.2)];
+    const twins = mirrorTwins({ copies, touches: [], screws: [] });
+    expect(twins.get("plateL")).toBe("plateR");
+    expect(twins.has("spacer")).toBe(false);
   });
 
   it("orders a group from its biggest part outward", () => {
-    const parts = [part("bracket", 0.1), part("plate", 0, 9), part("spacer", 0.2)];
-    const g = buildGraph(parts, [
-      { a: "plate", b: "bracket", kind: "screw" },
-      { a: "bracket", b: "spacer", kind: "touch" },
-    ]);
-    expect(order(["bracket", "spacer", "plate"], g, (id) => parts.find((p) => p.id === id)!.size)).toEqual(["plate", "bracket", "spacer"]);
+    const input: NamingInput = {
+      copies: [box("bracket", 0.1, 0.02), box("plate", 0, 0.3), box("spacer", 0.2, 0.01)],
+      touches: [
+        [1, 0, 4e-4],
+        [0, 2, 1e-4],
+      ],
+      screws: [],
+    };
+    const g = buildGraph(input);
+    const size = (id: string) => ({ plate: 3, bracket: 2, spacer: 1 })[id] ?? 0;
+    expect(order(["bracket", "spacer", "plate"], g, size)).toEqual(["plate", "bracket", "spacer"]);
   });
 
-  it("makes groups with sub-groups for a bigger system, every part once", () => {
-    const parts: SuggestPart[] = [];
-    const links: Link[] = [];
-    // 4 assemblies of 3 clumps of 4 parts each.
-    for (let a = 0; a < 4; a++) {
-      for (let c = 0; c < 3; c++) {
-        for (let i = 0; i < 4; i++) {
-          const id = `${a}${c}${i}`;
-          parts.push(part(id, a * 10 + c + i * 0.01, i === 0 ? 5 : 1, { body: `${a}${c}` }));
-          if (i) links.push({ a: `${a}${c}0`, b: id, kind: "rigid" });
+  it("ties made parts through the bought part between them", () => {
+    // Two plates that don't touch, both on one bearing.
+    const input: NamingInput = {
+      copies: [box("plateA", 0, 0.05), box("plateB", 0.2, 0.05), { ...box("bearing", 0.1, 0.05), made: false, name: "Bearing" }],
+      touches: [
+        [0, 2, 3e-4],
+        [1, 2, 2e-4],
+      ],
+      screws: [],
+    };
+    expect(buildGraph(input).get("plateA")?.get("plateB")).toBeGreaterThan(0);
+  });
+
+  it("numbers every made part once and never a bought one", () => {
+    const input = system400 as unknown as NamingInput;
+    const d = suggestDraft(input);
+    const made = new Set(input.copies.filter((c) => c.made).map((c) => c.part));
+    const placed = all(d);
+    expect(placed.length).toBe(made.size);
+    expect(new Set(placed)).toEqual(made);
+    expect(d.groups.length).toBeLessThanOrEqual(9);
+    // As the team numbers: every part in a sub-group (411-01, never 410-01).
+    expect(d.groups.every((g) => g.parts.length === 0 && g.subs.length > 0)).toBe(true);
+  });
+
+  // The real check: system 400, numbered by the team, read from its STEP (fixtures/system-400.json).
+  // The old Suggest scored 0.00 here (a random split); this one 0.78 / 84% by group and 0.75 / 83% by
+  // sub-group (2026-12-21). Raise these when Suggest improves.
+  it("groups system 400 the way the team did", () => {
+    const input = system400 as unknown as NamingInput;
+    const truth = system400.truth as Record<string, string>;
+    const d = suggestDraft(input);
+    const group = new Map<string, string>();
+    const sub = new Map<string, string>();
+    for (const g of d.groups)
+      for (const s of g.subs)
+        for (const p of s.parts) {
+          group.set(p, g.id);
+          sub.set(p, s.id);
         }
-        if (c) links.push({ a: `${a}${c - 1}0`, b: `${a}${c}0`, kind: "touch" });
-      }
-    }
-    const draft = suggestDraft(parts, links);
-    expect(draft.groups).toHaveLength(4);
-    const all = draft.groups.flatMap((g) => [...g.parts, ...g.subs.flatMap((s) => s.parts)]);
-    expect(new Set(all).size).toBe(parts.length);
-    for (const g of draft.groups) {
-      expect(new Set(g.subs.flatMap((s) => s.parts).map((id) => id[0])).size).toBe(1);
-      for (const s of g.subs) expect(new Set(s.parts.map((id) => id.slice(0, 2))).size).toBe(1);
-    }
-  });
-
-  it("puts a small system's parts straight in the system", () => {
-    const draft = suggestDraft([part("a", 0, 2), part("b", 1)], []);
-    expect(draft).toEqual({ loose: ["a", "b"], groups: [] });
+    const byGroup = score(group, (p) => truth[p]?.slice(0, 2));
+    const bySub = score(sub, (p) => truth[p]);
+    expect(byGroup.ari).toBeGreaterThanOrEqual(0.75);
+    expect(byGroup.placed).toBeGreaterThanOrEqual(0.82);
+    expect(bySub.ari).toBeGreaterThanOrEqual(0.7);
+    expect(bySub.placed).toBeGreaterThanOrEqual(0.8);
   });
 });
+
+// How well found groups match the team's: the adjusted Rand index (1 = the same split, 0 = no
+// better than chance) and the share of parts in the found group that best stands for their own
+// (each found group standing for one of the team's at most).
+function score(found: Map<string, string>, truth: (p: string) => string | undefined) {
+  const parts = [...found.keys()].filter((p) => truth(p));
+  const pairs = (n: number) => (n * (n - 1)) / 2;
+  const count = (key: (p: string) => string) => {
+    const m = new Map<string, number>();
+    for (const p of parts) m.set(key(p), (m.get(key(p)) ?? 0) + 1);
+    return m;
+  };
+  const both = count((p) => `${found.get(p)}|${truth(p)}`);
+  const sum = (m: Map<string, number>) => [...m.values()].reduce((s, n) => s + pairs(n), 0);
+  const [ij, a, b] = [sum(both), sum(count((p) => found.get(p)!)), sum(count((p) => truth(p)!))];
+  const expected = (a * b) / pairs(parts.length);
+  const used = new Set<string>();
+  const usedTruth = new Set<string>();
+  let right = 0;
+  for (const [k, n] of [...both].sort((x, y) => y[1] - x[1])) {
+    const [f, t] = k.split("|");
+    if (used.has(f) || usedTruth.has(t)) continue;
+    used.add(f);
+    usedTruth.add(t);
+    right += n;
+  }
+  return { ari: (ij - expected) / ((a + b) / 2 - expected), placed: right / parts.length };
+}

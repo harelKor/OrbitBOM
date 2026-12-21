@@ -274,13 +274,15 @@ export function BomView({
     if (mode !== "bulk") return null;
     return [...selected].flatMap((id) => (isMergeId(id) ? (merges.find((m) => `${MERGE_PREFIX}${m.id}` === id)?.partIds ?? []) : [id]));
   }, [mode, selected, merges, namingState.ids]);
-  const bulkRef = useRef(bulkIds);
+  // The Naming panel's pressed part or section, lit orange in the 3D view (Harel, 2026-12-20).
+  const focusIds = mode === "naming" ? namingState.focusIds : null;
+  const bulkRef = useRef<BulkSelectionDetail>({ ids: bulkIds, focus: focusIds });
   useEffect(() => {
-    bulkRef.current = bulkIds;
-    window.dispatchEvent(new CustomEvent<BulkSelectionDetail>(BULK_SELECTION_EVENT, { detail: { ids: bulkIds } }));
-  }, [bulkIds]);
+    bulkRef.current = { ids: bulkIds, focus: focusIds };
+    window.dispatchEvent(new CustomEvent<BulkSelectionDetail>(BULK_SELECTION_EVENT, { detail: bulkRef.current }));
+  }, [bulkIds, focusIds]);
   useEffect(() => {
-    const onAsk = () => window.dispatchEvent(new CustomEvent<BulkSelectionDetail>(BULK_SELECTION_EVENT, { detail: { ids: bulkRef.current } }));
+    const onAsk = () => window.dispatchEvent(new CustomEvent<BulkSelectionDetail>(BULK_SELECTION_EVENT, { detail: bulkRef.current }));
     window.addEventListener(BULK_ASK_EVENT, onAsk);
     return () => window.removeEventListener(BULK_ASK_EVENT, onAsk);
   }, []);

@@ -4,7 +4,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { describe, expect, it } from "vitest";
 import { sandboxStudio } from "@/lib/model/sandbox";
 import { topology } from "@/lib/model/topology";
-import { contacts, floating, holeOffsets, screwChecks, worldBoxes, type Inst } from "./connections";
+import { contacts, floating, holeOffsets, screwChecks, touchArea, worldBoxes, type Inst } from "./connections";
 import { cylinders } from "./features";
 import { accessChecks } from "./access";
 
@@ -32,6 +32,21 @@ describe("round features", () => {
     const so = cylinders(STANDOFF);
     expect(so.find((c) => c.hole)?.r).toBeCloseTo(0.0025, 4);
     expect(so.find((c) => !c.hole)?.r).toBeCloseTo(0.00635, 4);
+  });
+});
+
+describe("touch area", () => {
+  it("measures the faces two parts share", () => {
+    // Stacked face to face: the plate's face less its 24 holes; end to end: one 90 × 4 mm end.
+    const face = 0.24 * 0.09 - 24 * Math.PI * 0.008 ** 2;
+    const stacked = [inst("a", "Plate A", PLATE, at(0, 0, 0)), inst("b", "Plate B", PLATE, at(0, 0, 0.004))];
+    expect(touchArea(stacked, 0, 1) / face).toBeGreaterThan(0.85);
+    expect(touchArea(stacked, 0, 1) / face).toBeLessThan(1.15);
+    const ends = [inst("a", "Plate A", PLATE, at(0, 0, 0)), inst("b", "Plate B", PLATE, at(0.24, 0, 0))];
+    expect(touchArea(ends, 0, 1)).toBeGreaterThan(0.5 * 0.09 * 0.004);
+    expect(touchArea(ends, 0, 1)).toBeLessThan(2 * 0.09 * 0.004);
+    const apart = [inst("a", "Plate A", PLATE, at(0, 0, 0)), inst("b", "Plate B", PLATE, at(0, 0, 0.01))];
+    expect(touchArea(apart, 0, 1)).toBe(0);
   });
 });
 

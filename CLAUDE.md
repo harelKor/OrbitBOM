@@ -330,7 +330,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   Naming panel (`components/naming/NamingPanel.tsx`, BomView mode "naming", `naming-actions.ts`
   `applyNaming`) holds picked parts as cards (drag any card, drag group heads to renumber, typed
   numbers, words after the code); Suggest groups them from the 3D model (`naming/graph.ts` in the
-  browser, `lib/naming/suggest.ts`). Names change in OrbitParts first, then `RenameWindow` (any
+  browser reads shared face area, screws and bodies through `lib/naming/read.ts`; `lib/naming/suggest.ts`
+  clusters them: frame plates apart, mirrored pairs together, Louvain). Scored against system 400 as
+  the team numbered it (`fixtures/system-400.json` in `suggest.test.ts`): change Suggest only with
+  that test passing. Pressing a card or a group head lights it orange in the 3D view. Names change in OrbitParts first, then `RenameWindow` (any
   rename, `announceRenames`) or "To Onshape" (`RenameInOnshape`, `lib/onshape/rename.ts`, 1 call a part)
   writes them to the part's workspace and keeps `parts.pushed_name`, so the next BOM check matches the
   renamed part (`sync/merge.ts` step 4) instead of removed + added. Admins and CAD name parts

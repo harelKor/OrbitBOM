@@ -39,6 +39,7 @@ export function ModelCanvas({
   onLocated,
   hidden,
   selectedKey,
+  focusKeys,
   onPick,
   onOpen,
   onBox,
@@ -61,6 +62,7 @@ export function ModelCanvas({
   onLocated: (found: boolean) => void;
   hidden?: Set<number>; // subsystem groups not drawn
   selectedKey?: string | readonly string[] | null; // a part picked with a click (or Bulk edit's parts): drawn in bright green
+  focusKeys?: readonly string[] | null; // the Naming panel's pressed part or section: drawn orange over the green
   onPick?: (key: string | null) => void; // a click on a part (its key) or on empty space (null)
   onOpen?: (key: string) => void; // a double-click on a part
   // Box select while no faces are being picked (a BOM page's Bulk edit): the parts' keys the box
@@ -88,7 +90,7 @@ export function ModelCanvas({
   const scene = useRef<{
     paint: Paint;
     hide: (hidden: Set<number>) => void;
-    select: (keys: string | readonly string[] | null) => void;
+    select: (keys: string | readonly string[] | null, focus?: readonly string[] | null) => void;
     show: (gone: Gone[]) => void;
     hideCopy: (g: Gone) => void;
     tools: SceneTools;
@@ -212,15 +214,17 @@ export function ModelCanvas({
     if (loaded) scene.current?.tools.statusOpacity(statusOpacity);
   }, [loaded, statusOpacity]);
   const selectedKeyRef = useRef(selectedKey);
+  const focusRef = useRef(focusKeys);
   useEffect(() => {
     if (!loaded) return;
     if (hidden) scene.current?.hide(hidden);
-    scene.current?.select(selectedKeyRef.current ?? null);
+    scene.current?.select(selectedKeyRef.current ?? null, focusRef.current ?? null);
   }, [loaded, hidden]);
   useEffect(() => {
     selectedKeyRef.current = selectedKey;
-    if (loaded) scene.current?.select(selectedKey ?? null);
-  }, [loaded, selectedKey]);
+    focusRef.current = focusKeys;
+    if (loaded) scene.current?.select(selectedKey ?? null, focusKeys ?? null);
+  }, [loaded, selectedKey, focusKeys]);
 
   // On the CAD page's phones: into the bottom stack (bottomHost) instead of over the view.
   const inStack = (c: React.ReactNode) => (bottomHost ? createPortal(c, bottomHost) : c);

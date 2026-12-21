@@ -16,21 +16,22 @@ export const OPEN_PART_PENDING = "orbit:open-part";
 // with the selected part ids whenever they change (null when Bulk edit ends), and the viewer draws
 // them in green; while it's on, a click on a part in the viewer fires BULK_TOGGLE_EVENT with its
 // id, which adds it to or takes it out of the selection. A viewer that mounts later asks with
-// BULK_ASK_EVENT, and BomView fires the selection again.
+// BULK_ASK_EVENT, and BomView fires the selection again. `focus`: the Naming panel's pressed part
+// or section (Harel, 2026-12-20), drawn orange over the green.
 export const BULK_SELECTION_EVENT = "orbit:bulk-selection";
-export type BulkSelectionDetail = { ids: string[] | null };
+export type BulkSelectionDetail = { ids: string[] | null; focus?: string[] | null };
 export const BULK_TOGGLE_EVENT = "orbit:bulk-toggle";
 // `set`: a box select's part, added (true) or taken off with Ctrl (false) rather than toggled.
 export type BulkToggleDetail = { partId: string; set?: boolean };
 export const BULK_ASK_EVENT = "orbit:bulk-ask";
 
 // Naming panel → Suggest (plan/part-naming.md): BomView asks the page's 3D view for how its parts
-// sit together (rigid bodies, screws, touching faces). A viewer with the model loaded sets `taken`
-// and later calls `resolve` (null when it couldn't read them).
+// sit together (shared faces, screws, rigid bodies; lib/naming/read.ts). A viewer with the model
+// loaded sets `taken` and later calls `resolve` (null when it couldn't read them).
 export const NAMING_GRAPH_EVENT = "orbit:naming-graph";
 export type NamingGraphDetail = {
   partIds: string[];
   taken: boolean;
-  resolve: (graph: import("@/lib/naming/suggest").SuggestGraph | null) => void;
+  resolve: (graph: import("@/lib/naming/suggest").NamingInput | null) => void;
   progress?: (text: string) => void;
 };
