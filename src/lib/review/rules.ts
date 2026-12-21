@@ -516,6 +516,13 @@ const names = (s: ProcessSet) =>
 
 // What the rules would set on a part, and why, or null when they can't tell. Only what's missing
 // is filled: a material someone picked and processes someone set stay.
+// A hex shaft by its shape or name, worked out as if it had no material or item yet. Suggest asks
+// this before matching the name to a bought product or an inventory item (Harel, 2026-12-21:
+// shafts were suggested as COTS to buy).
+export function isShaft(part: SetupInput, stock: StockItem[]): boolean {
+  return planFor({ ...part, material: null, inventoryItemId: null }, stock, undefined)?.kind === "hex";
+}
+
 export function suggestSetup(part: SetupInput, stock: StockItem[]): { changes: SetupChanges; reason: string } | null {
   if (part.classification === "external") return null;
   const changes: SetupChanges = {};
@@ -526,8 +533,9 @@ export function suggestSetup(part: SetupInput, stock: StockItem[]): { changes: S
   const named = !part.inventoryItemId && part.material && part.classification !== "cots" ? stock.find((i) => i.name === part.material) : undefined;
   const settled = !!part.inventoryItemId || !!named || (part.classification === "cots" && !!part.material && stock.some((i) => i.name === part.material));
   const plan = planFor(part, stock, linked ?? named);
-  // A part someone marked COTS is only turned in-house for clear Raw Stock: plates and prints.
-  if (part.classification === "cots" && plan && !["print", "plate", "bent"].includes(plan.kind)) return null;
+  // A part someone marked COTS is only turned in-house for clear Raw Stock: plates, prints and
+  // shafts (a shaft is cut and lathed from hex stock, never bought: Harel, 2026-12-21).
+  if (part.classification === "cots" && plan && !["print", "plate", "bent", "hex"].includes(plan.kind)) return null;
 
   let item = linked ?? named;
   let material = settled ? part.material : null;

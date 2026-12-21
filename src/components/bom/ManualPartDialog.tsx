@@ -9,10 +9,11 @@ import { MaterialPicker } from "./fields";
 import { pickMaterial } from "./options";
 import { safeAction } from "@/lib/safeAction";
 
-// FRCBOM's "Add Manual Part" dialog (ref §2b).
-export function ManualPartButton({ systemId }: { systemId: string }) {
+// FRCBOM's "Add Manual Part" dialog (ref §2b), opened from the BOM's right-click menu (Harel,
+// 2026-12-21: no button on the toolbar).
+export function ManualPartDialog({ systemId, open, onClose }: { systemId: string; open: boolean; onClose: () => void }) {
   const materials = useMaterials();
-  const [open, setOpen] = useState(false);
+  const setOpen = (o: boolean) => !o && onClose();
   const [formKey, setFormKey] = useState(0);
   const [material, setMaterial] = useState<string | null>(null);
   const picked = pickMaterial(materials, material);
@@ -43,9 +44,6 @@ export function ManualPartButton({ systemId }: { systemId: string }) {
 
   return (
     <>
-      <button className="btn" onClick={() => setOpen(true)}>
-        + Manual part
-      </button>
       <Dialog open={open} onClose={() => setOpen(false)} title="Add Manual Part">
         <form key={formKey} action={action} className="space-y-3">
           <input name="name" required placeholder="Part Name *" className="input" />

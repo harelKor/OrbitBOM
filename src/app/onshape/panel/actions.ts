@@ -13,6 +13,7 @@ import { saveLayoutsDocument } from "@/lib/fab/layoutsDocument";
 import { buildRobotModelFully } from "@/lib/model/build";
 import { refreshPartData } from "@/lib/onshape/thumbnails";
 import { suggestSystemParts } from "@/lib/review/review";
+import { drawFabricatedParts } from "@/lib/drawing/make";
 import { pinModelToVersion } from "@/lib/versions/cad";
 import { onshapeUrl, parseOnshapeUrl } from "@/lib/onshape/url";
 import { isProject } from "@/config/robotKinds";
@@ -91,6 +92,14 @@ export async function linkAssembly(assemblyUrl: string, query: string, _: { erro
         console.error("First sync's Suggest failed", err);
       }
       revalidatePath("/robots", "layout");
+      // Then a drawing for every part Suggest made a machined one (Harel, 2026-12-21).
+      try {
+        const d = await drawFabricatedParts(systemId, member.id, Date.now() + 10 * 60_000);
+        console.log(`first sync drawings system=${systemId} made=${d.made.length} skipped=${d.skipped.length} left=${d.left.length}`);
+        if (d.made.length) revalidatePath("/robots", "layout");
+      } catch (err) {
+        console.error("First sync's drawings failed", err);
+      }
     });
   }
   redirect(`/onshape/panel?${query}`);

@@ -17,7 +17,7 @@ import { listCategories } from "@/lib/data/categories";
 import { listRawStock } from "@/lib/data/materials";
 import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { PRINT_MATERIALS } from "@/config/autoSetup";
-import { sizeOf, suggestSetup, wallThickness } from "./rules";
+import { isShaft, sizeOf, suggestSetup, wallThickness } from "./rules";
 import { isDescriptiveName, looksLikeProduct, matchByName, nameMatchSetup, productSetup, type NameMatchItem, type NameMatchPart } from "./nameMatch";
 import { analyzeShape } from "./shape";
 import { keepFilled } from "./fill";
@@ -336,10 +336,12 @@ function freshEdit(
   named: ReturnType<Awaited<ReturnType<typeof nameMatcher>>>,
   stockNames: Set<string>,
 ): { id: string; changes: PartChanges; reason: string } | null {
-  const hit = named.get(p.id);
+  // A shaft is made from hex stock whatever its name says or what it was linked to.
+  const shaft = isShaft(p, stock);
+  const hit = shaft ? undefined : named.get(p.id);
   const byItem = hit && nameMatchSetup(p, hit);
   if (byItem) return { id: p.id, ...byItem };
-  if (!isPrinted(p) && (looksLikeProduct(p.displayName ?? p.onshapeName) || looksBought(p))) {
+  if (!shaft && !isPrinted(p) && (looksLikeProduct(p.displayName ?? p.onshapeName) || looksBought(p))) {
     const product = productSetup(p);
     return product ? { id: p.id, ...product } : null;
   }
@@ -382,6 +384,30 @@ export async function partReview(partId: string) {
     itemNames: Object.fromEntries(items.map((i) => [i.id, i.name])) as Record<string, string>,
     pendingItem,
   };
+}
+
+// What waits for many parts at once (the Approve deck), keyed by part id. Same shape as partReview.
+export async function partReviewsFor(partIds: string[]) {
+  if (!partIds.length) return {};
+  const rows = await db.select().from(partReviews).where(inArray(partReviews.partId, partIds));
+  const itemIds = [...new Set(rows.flatMap((r) => [r.pending.inventoryItemId, r.changes.inventoryItemId?.to, r.changes.inventoryItemId?.from]).filter((v): v is string => typeof v === "string"))];
+  const items = itemIds.length
+    ? await db.select({ id: schema.inventoryItems.id, name: schema.inventoryItems.name }).from(schema.inventoryItems).where(inArray(schema.inventoryItems.id, itemIds))
+    : [];
+  const itemNames = Object.fromEntries(items.map((i) => [i.id, i.name])) as Record<string, string>;
+  const out: Record<string, NonNullable<Awaited<ReturnType<typeof partReview>>>> = {};
+  for (const r of rows) {
+    out[r.partId] = {
+      source: r.source,
+      aiName: r.aiName,
+      reason: r.reason,
+      fields: Object.keys(r.changes),
+      changes: r.changes as Record<string, { from: unknown; to: unknown }>,
+      itemNames,
+      pendingItem: typeof r.pending.inventoryItemId === "string" ? (itemNames[r.pending.inventoryItemId] ?? "an inventory item") : null,
+    };
+  }
+  return out;
 }
 
 // ---------- review ----------

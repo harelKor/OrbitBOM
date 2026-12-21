@@ -8,7 +8,6 @@ import { RecentActions } from "@/components/actions/RecentActions";
 import { AutoRefresh } from "@/components/bom/AutoRefresh";
 import { REFRESH } from "@/config/refresh";
 import { BomView } from "@/components/bom/BomView";
-import { ManualPartButton } from "@/components/bom/ManualPartButton";
 import { TwinSetup } from "@/components/bom/TwinSetup";
 import { partTitle } from "@/components/bom/types";
 import { RobotViewer } from "@/components/dashboard/RobotViewer";
@@ -144,7 +143,7 @@ export default async function SystemPage({
         )}
       </div>
 
-      <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease versions={versions} stickyToolbar spares={hasSpares(robot.kind)} toolbar={<ManualPartButton key="manual-part" systemId={system.id} />} naming={{ systemId: system.id, year: robot.year, systemName: system.name, prototype: isPrototypes(robot.kind) }} />
+      <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease versions={versions} stickyToolbar spares={hasSpares(robot.kind)} naming={{ systemId: system.id, year: robot.year, systemName: system.name, prototype: isPrototypes(robot.kind) }} />
       {parts.length === 0 && (
         <p className="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-muted">
           {system.assemblyUrl

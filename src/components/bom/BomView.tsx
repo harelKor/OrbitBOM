@@ -19,6 +19,9 @@ import { DrawingsBar } from "./DrawingsBar";
 import { MergeBar, type MergeInfo } from "./MergeBar";
 import { RELEASED_STATUS, ReleaseBar } from "./ReleaseBar";
 import { SuggestBar } from "./SuggestBar";
+import { ApproveButton } from "./ApproveDeck";
+import { useBomMenu, type BomMenuItem } from "./BomMenu";
+import { ManualPartDialog } from "./ManualPartDialog";
 import { AssemblyBar, type AssemblyMode } from "./AssemblyBar";
 import { isDone } from "@/lib/status";
 import { MERGE_PREFIX, fanOutChanges, isMergeId, mergedRow } from "@/lib/merges/merge";
@@ -68,7 +71,6 @@ export function BomView({
   merges = [],
   mergeSystemId,
   robotId,
-  toolbar,
   groupBySystem = false,
   allowRelease = false,
   versions,
@@ -84,7 +86,6 @@ export function BomView({
   merges?: MergeInfo[];
   mergeSystemId?: string; // set on a system page: enables Merge parts
   robotId?: string; // enables Locate on the cards
-  toolbar?: React.ReactNode;
   groupBySystem?: boolean; // card view: one collapsible section per system
   stickyToolbar?: boolean; // a system page: the toolbar stays under the top bar while scrolling
   allowRelease?: boolean; // a system page: the Release button (View and Edit mode)
@@ -341,6 +342,22 @@ export function BomView({
     );
   };
 
+  // The right-click menu (BomMenu.tsx): these tools left the toolbar (Harel, 2026-12-21). Picked on
+  // a part card, the mode starts with that part picked.
+  const [manualOpen, setManualOpen] = useState(false);
+  const startMode = (m: "bulk" | "merge" | "drawings", partId: string | null) => {
+    setMode(m);
+    setSelected(new Set(partId && shownIds.has(partId) ? [partId] : []));
+  };
+  const menuItems: BomMenuItem[] = [
+    ...(edit && allowBulkEdit && view !== "kanban" ? [{ key: "bulk", label: "Bulk edit", icon: "pencil" as const, onPick: (id: string | null) => startMode("bulk", id) }] : []),
+    ...(edit && mergeSystemId && view !== "kanban" ? [{ key: "merge", label: "Merge parts", icon: "layers" as const, onPick: (id: string | null) => startMode("merge", id) }] : []),
+    ...(canDraw && mergeSystemId && view !== "kanban" ? [{ key: "drawings", label: "Drawings", icon: "drawing" as const, onPick: (id: string | null) => startMode("drawings", id) }] : []),
+    ...(naming && canDraw && view !== "kanban" ? [{ key: "naming", label: "Naming", icon: "list" as const, hint: "1690-yy-…", onPick: () => setMode("naming") }] : []),
+    ...(edit && mergeSystemId ? [{ key: "manual", label: "Manual part", icon: "wrench" as const, onPick: () => setManualOpen(true) }] : []),
+  ];
+  const bomMenu = useBomMenu(menuItems);
+
   // All / COTS / In-house / In Factory as one dropdown, with each type's count (Harel, 2026-11-21).
   const typeCount = (t: PartType) => optimistic.filter((p) => matchesType(p, t)).length;
   const chipClass = (on: boolean) =>
@@ -349,7 +366,11 @@ export function BomView({
   return (
     <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareMade }}>
     {/* With the sticky toolbar, a card jumped to (#part-…) lands below both bars. */}
-    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${mode === "naming" ? "max-sm:pb-[56vh] sm:pr-[24.5rem]" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} ref={boxRef}>
+    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${mode === "naming" ? "max-sm:pb-[56vh] sm:pr-[24.5rem]" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} onContextMenu={(e) => {
+        // A long press (phones) owns its own menu; otherwise the BOM's right-click menu.
+        hold.onContextMenu(e);
+        if (!e.defaultPrevented) bomMenu.onContextMenu(e);
+      }} ref={boxRef}>
       <div
         className={`flex flex-wrap items-center gap-3 ${
           // Sticks right under the top bar (whatever its height); the strip bleeds into main's padding so cards scroll
@@ -359,6 +380,8 @@ export function BomView({
             : ""
         }`}
       >
+        {/* First, so a phone's sideways-scrolling toolbar shows it. */}
+        {canReview && <ApproveButton parts={optimisticParts} />}
         <div className="flex gap-1.5">
           <Popover
             triggerClassName={chipClass(type !== "all")}
@@ -393,21 +416,6 @@ export function BomView({
               Release
             </button>
           )}
-          {edit && allowBulkEdit && view !== "kanban" && (
-            <button className={mode === "bulk" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "bulk" ? null : "bulk"))}>
-              Bulk edit
-            </button>
-          )}
-          {edit && mergeSystemId && view !== "kanban" && (
-            <button className={mode === "merge" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "merge" ? null : "merge"))}>
-              Merge parts
-            </button>
-          )}
-          {canDraw && mergeSystemId && view !== "kanban" && (
-            <button className={mode === "drawings" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "drawings" ? null : "drawings"))}>
-              Drawings
-            </button>
-          )}
           {canReview && mergeSystemId && view !== "kanban" && (
             <button
               className={`${mode === "suggest" ? "btn-primary" : "btn"} inline-flex items-center gap-1.5`}
@@ -433,12 +441,12 @@ export function BomView({
               Spare
             </button>
           )}
-          {naming && canDraw && view !== "kanban" && (
-            <button className={mode === "naming" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "naming" ? null : "naming"))} title="Number this system's parts: 1690-yy-3xx-nnA">
-              Naming
+          {/* Phones and tablets have no right click: ⋯ opens the same menu. */}
+          {menuItems.length > 0 && (
+            <button type="button" className="btn hidden px-2.5 pointer-coarse:inline-flex" aria-label="More tools" onClick={(e) => bomMenu.openFrom(e.currentTarget)}>
+              <Icon name="more" className="h-4 w-4" />
             </button>
           )}
-          {edit && toolbar}
           {/* Cards / List / Table / Kanban as a dropdown at the toolbar's right end (Harel, 2026-11-13). */}
           <div className="ml-auto">
             <ViewPicker
@@ -478,6 +486,8 @@ export function BomView({
         cards(shown, showSystem)
       )}
 
+      {bomMenu.menu}
+      {mergeSystemId && edit && <ManualPartDialog systemId={mergeSystemId} open={manualOpen} onClose={() => setManualOpen(false)} />}
       {mode === "naming" && naming && <NamingPanel parts={optimisticParts} setup={naming} state={namingState} onClose={() => setMode(null)} />}
       {mode === "bulk" && (
         <BulkEditBar

@@ -23,7 +23,7 @@ export type MakeSummary = { made: string[]; skipped: { id: string; reason: strin
 // Studio (its exact geometry), then each part is read and saved. A part whose drawing is
 // already from its current revision (and this reader) is skipped unless `force` (Regenerate); its
 // edits are kept when it's made again. Runs until `deadline`; the browser calls again with what's left.
-export async function makeDrawings(systemId: string, partIds: string[], memberId: string, deadline: number, force = false): Promise<MakeSummary> {
+export async function makeDrawings(systemId: string, partIds: string[], memberId: string, deadline: number, force = false, { background = false } = {}): Promise<MakeSummary> {
   const summary: MakeSummary = { made: [], skipped: [], left: [] };
   if (!partIds.length) return summary;
   const [system] = await db.select({ assemblyUrl: systems.assemblyUrl }).from(systems).where(eq(systems.id, systemId));
@@ -44,7 +44,8 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
   }
   if (!byStudio.size) return summary;
 
-  const client = onshapeClient(memberId, ref!.baseUrl);
+  // Automatic drawings (drawFabricatedParts) yield to members' own calls when the budget runs low.
+  const client = onshapeClient(memberId, ref!.baseUrl, { background });
   // Part Studios are read STUDIOS_AT_ONCE at a time: each is two Onshape answers that are mostly
   // waiting on Onshape, so one after another took a minute on a system of many studios.
   const queue = [...byStudio];
@@ -107,6 +108,27 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
   };
   await Promise.all(Array.from({ length: Math.min(STUDIOS_AT_ONCE, queue.length) }, worker));
   return summary;
+}
+
+// A drawing for every part of the system that's made here by a machine (not bought, not printed),
+// after a first sync's Suggest has set them up (Harel, 2026-12-21: "every fabricated part gets a
+// drawing when suggested, it happens when everything is synced"). Parts with a current drawing
+// are skipped (makeDrawings); background calls, until `deadline`.
+export async function drawFabricatedParts(systemId: string, memberId: string, deadline: number): Promise<MakeSummary> {
+  const rows = await db
+    .select({ id: parts.id, process1: parts.process1 })
+    .from(parts)
+    .where(and(eq(parts.systemId, systemId), isNull(parts.removedFromCadAt), eq(parts.classification, "inhouse"), eq(parts.isManual, false)));
+  const ids = rows.filter((r) => r.process1 && r.process1 !== COTS_PROCESS && getMachine(r.process1)?.kind !== "print").map((r) => r.id);
+  const all: MakeSummary = { made: [], skipped: [], left: ids };
+  while (all.left.length && Date.now() < deadline) {
+    const s = await makeDrawings(systemId, all.left, memberId, deadline, false, { background: true });
+    all.made.push(...s.made);
+    all.skipped.push(...s.skipped);
+    if (s.left.length === all.left.length) break;
+    all.left = s.left;
+  }
+  return all;
 }
 
 // A part's saved drawing with its BOM block filled from the part as it is now, and the system's

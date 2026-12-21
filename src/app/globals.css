@@ -476,19 +476,30 @@ body {
     grid-template-columns: repeat(auto-fill, minmax(min(calc(var(--card-w) * 0.85), 100%), 1fr));
   }
   /* Shift + wheel over cards sets their text size (Appearance.tsx): Tailwind's text sizes read
-     these, so every text-xs … text-4xl inside a card follows (Harel, 2026-11-08). */
+     these, so every text-xs … text-4xl inside a card follows (Harel, 2026-11-08). In card grids the
+     text also grows and shrinks with the card size itself, continuously as the zoom moves, not in
+     steps with the columns, and a little bigger than before (Harel, 2026-12-21: "the text is small
+     for some people"): 108% at the default size, 84% at half, 156% at double. Lists already zoom
+     as a whole (.list-stack), so only --card-text there. */
+  .card-grid,
+  .category-grid {
+    --card-font: calc(clamp(0.8, 0.6 + 0.48 * var(--card-scale, 1), 1.7) * var(--card-text, 1));
+  }
+  .list-stack {
+    --card-font: var(--card-text, 1);
+  }
   .card-grid,
   .category-grid,
   .list-stack {
-    font-size: calc(1rem * var(--card-text, 1));
-    --text-xs: calc(0.75rem * var(--card-text, 1));
-    --text-sm: calc(0.875rem * var(--card-text, 1));
-    --text-base: calc(1rem * var(--card-text, 1));
-    --text-lg: calc(1.125rem * var(--card-text, 1));
-    --text-xl: calc(1.25rem * var(--card-text, 1));
-    --text-2xl: calc(1.5rem * var(--card-text, 1));
-    --text-3xl: calc(1.875rem * var(--card-text, 1));
-    --text-4xl: calc(2.25rem * var(--card-text, 1));
+    font-size: calc(1rem * var(--card-font));
+    --text-xs: calc(0.75rem * var(--card-font));
+    --text-sm: calc(0.875rem * var(--card-font));
+    --text-base: calc(1rem * var(--card-font));
+    --text-lg: calc(1.125rem * var(--card-font));
+    --text-xl: calc(1.25rem * var(--card-font));
+    --text-2xl: calc(1.5rem * var(--card-font));
+    --text-3xl: calc(1.875rem * var(--card-font));
+    --text-4xl: calc(2.25rem * var(--card-font));
   }
   .category-grid > * {
     @apply w-full max-w-full min-w-0 overflow-hidden;
@@ -779,4 +790,16 @@ body {
   select {
     font-size: max(16px, 1em);
   }
+}
+
+/* The BOM toolbar's Approve (ApproveDeck.tsx): a slow green glow while suggestions wait. */
+@keyframes approve-glow {
+  0%, 100% { box-shadow: 0 0 6px 0 rgba(16, 185, 129, 0.45); }
+  50% { box-shadow: 0 0 18px 4px rgba(16, 185, 129, 0.75); }
+}
+.approve-glow {
+  animation: approve-glow 1.8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .approve-glow { animation: none; box-shadow: 0 0 12px 2px rgba(16, 185, 129, 0.6); }
 }

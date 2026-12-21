@@ -1,6 +1,6 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/components/bom/ManualPartButton.tsx (Add Manual Part), MergeBar.tsx (Merge, the
+// Sources: src/components/bom/ManualPartDialog.tsx (Add Manual Part), MergeBar.tsx (Merge, the
 // different-names warning), PartCard.tsx (MergedBadge → Unmerge, EditMenu → Delete part),
 // BomView.tsx (toolbar for manage, or shape on a system page), PartDetails.tsx (Delete part),
 // src/components/shell/mode.ts (shape).
@@ -30,14 +30,14 @@ export default tutorial({
   open: { href: "/robots/{robot}", label: "Open the robot, then a system" },
   intro: `Most parts come from Onshape. Two tools on a system page fix the rest:
 
-- **+ Manual part** adds a part by hand.
+- **Manual part** adds a part by hand.
 - **Merge parts** turns several rows that are the same part into one.
 
 > Both are in the bar above the parts, for the CAD Team and admins.`,
   steps: [
     {
       title: "Add a manual part",
-      body: `On the system page press **+ Manual part**. In the **Add Manual Part** window fill in:
+      body: `On the system page right-click the parts (on a phone, tap **⋯** at the end of the bar above them) and pick **Manual part**. In the **Add Manual Part** window fill in:
 
 - **Part Name** (needed) and the quantity.
 - **Material** (optional): the same list as a part's material.
@@ -50,7 +50,7 @@ Press **Save**. The part shows with the others, marked *Manual part* where its p
     },
     {
       title: "Merge rows that are the same part",
-      body: `Press **Merge parts**, then tap two or more cards. The bar shows how many you picked and their **total quantity**. Type the merged part's name (or keep the one suggested) and press **Merge**.
+      body: `Right-click the parts (on a phone, tap **⋯** at the end of the bar above them) and pick **Merge parts**, then tap two or more cards. The bar shows how many you picked and their **total quantity**. Type the merged part's name (or keep the one suggested) and press **Merge**.
 
 If the names differ, a window lists them and asks you to check they really are the same part; press **Merge anyway** if so.`,
       video: "manual-parts/2",
@@ -80,8 +80,8 @@ Tap the tag and press **Unmerge** to put each row back on its own card, with its
       fix: "Pick two or more parts.",
     },
     {
-      problem: "I don't see + Manual part or Merge parts",
-      fix: "They're on a system page (not the robot dashboard), for the CAD Team and admins. Merge parts hides in the Kanban view: switch to Cards or List.",
+      problem: "I don't see Manual part or Merge parts",
+      fix: "They're in the right-click menu (⋯ on a phone) of a system page (not the robot dashboard), for the CAD Team and admins. Merge parts hides in the Kanban view: switch to Cards or List.",
     },
   ],
   related: ["bulk-edit", "system-bom", "part-window"],
