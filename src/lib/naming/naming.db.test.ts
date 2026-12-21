@@ -84,7 +84,7 @@ else
       expect(onshape.map((c) => c.method)).toEqual(["POST"]);
     });
 
-    it("suggests Robot A's next letter when its part changed after Robot B's was made", async () => {
+    it("suggests Robot A's next letter once Robot B's copy is made, changed shape or not", async () => {
       const [made, notMade, sameShape] = await db
         .insert(schema.parts)
         .values([
@@ -102,10 +102,13 @@ else
           { systemId: sysA.id, onshapeName: "1690-91-311-03A", shapeSig: "same" },
         ])
         .returning();
-      expect(await suggestLetterBumps({ systemId: sysA.id })).toBe(1);
+      expect(await suggestLetterBumps({ systemId: sysA.id })).toBe(2);
       const [review] = await db.select().from(schema.partReviews).where(eq(schema.partReviews.partId, a1.id));
       expect(review).toMatchObject({ reason: BUMP_REASON, pending: { displayName: "1690-91-311-01B" } });
-      expect(await db.select().from(schema.partReviews).where(inArray(schema.partReviews.partId, [a2.id, a3.id]))).toEqual([]);
+      // The same shape moves too (Harel, 2026-12-21); a part Robot B hasn't made doesn't.
+      const [same] = await db.select().from(schema.partReviews).where(eq(schema.partReviews.partId, a3.id));
+      expect(same?.pending).toMatchObject({ displayName: "1690-91-311-03B" });
+      expect(await db.select().from(schema.partReviews).where(inArray(schema.partReviews.partId, [a2.id]))).toEqual([]);
       // Asked once: running again changes nothing.
       expect(await suggestLetterBumps({ systemId: sysA.id })).toBe(0);
 

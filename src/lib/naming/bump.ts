@@ -7,14 +7,14 @@ import { letterBump } from "./bumpRule";
 
 // Robot A's letter bumps (plan/part-naming.md §3, Harel 2026-12-19): after Robot A's Update BOM
 // commits (and each day with the keep-alive, so Robot B parts made later are caught too), every
-// Robot A part whose shape differs from Robot B's copy that was made gets a suggestion: the next
-// letter, waiting in To Review like the other suggestions (✓ applies it, ✕ drops it and isn't
+// named Robot A part whose Robot B copy was made gets a suggestion (Harel, 2026-12-21: changed
+// shape or not): the next letter, waiting in To Review like the other suggestions (✓ applies it, ✕ drops it and isn't
 // asked again for that shape). Database only, no Onshape calls: the shapes are the fingerprints
 // the BOM checks already keep.
 
 const { parts, systems, robots, partReviews } = schema;
 
-export const BUMP_REASON = "Changed since Robot B made it";
+export const BUMP_REASON = "Robot B's copy is made";
 
 // `systemId`: just that system's parts (after its commit); else every Robot A robot's.
 export async function suggestLetterBumps({ systemId }: { systemId?: string } = {}): Promise<number> {
