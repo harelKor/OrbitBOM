@@ -32,7 +32,10 @@ import { partTitle, type CardPart } from "./types";
 type State = NonNullable<PartReviewState>;
 type Decision = "approve" | "reject";
 
-const FLY_MS = 230;
+// A decided card holds still with its APPROVED / REJECTED stamp for HOLD_MS, then flies off in
+// FLY_MS (Harel, 2026-12-21: slower, so the stamp can be read). The next card is usable at once.
+const HOLD_MS = 180;
+const FLY_MS = 360;
 const THRESHOLD = 110; // px past which a released drag decides
 const FLICK = 0.6; // px/ms: a quick flick decides from less
 const KEEP = 10; // decisions Back can take back; older ones are sent
@@ -64,7 +67,8 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   const [states, setStates] = useState<Record<string, State> | null>(null);
   const [done, setDone] = useState<Record<string, Decision>>({});
-  const [flying, setFlying] = useState<{ id: string; dir: 1 | -1 } | null>(null);
+  // `from`: where a dragged card was let go, so it leaves from there instead of the middle.
+  const [flying, setFlying] = useState<{ id: string; dir: 1 | -1; from?: Drop } | null>(null);
   // The deck, in the page's order as it opened: a part still waiting and not decided here. One
   // approved in its window (Edit) drops out by itself.
   const live = useWaitingParts(useMemo(() => ids.flatMap((id) => byId.get(id) ?? []), [ids, byId]));
@@ -127,15 +131,15 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
   }, [flush]);
 
   const decide = useCallback(
-    (id: string, d: Decision) => {
-      setFlying({ id, dir: d === "approve" ? 1 : -1 });
+    (id: string, d: Decision, from?: Drop) => {
+      setFlying({ id, dir: d === "approve" ? 1 : -1, from });
       setReturning(null);
       setDone((all) => ({ ...all, [id]: d }));
       markDecided([id]);
       unsent.current = [...unsent.current, { id, d }];
       if (unsent.current.length > KEEP) void send(unsent.current.splice(0, unsent.current.length - KEEP));
       setBackable(unsent.current.length);
-      setTimeout(() => setFlying((f) => (f?.id === id ? null : f)), FLY_MS);
+      setTimeout(() => setFlying((f) => (f?.id === id ? null : f)), HOLD_MS + FLY_MS);
     },
     [send],
   );
@@ -274,13 +278,13 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
                 key={top.id}
                 part={top}
                 state={states[top.id]}
-                onDecide={(d) => decide(top.id, d)}
+                onDecide={(d, from) => decide(top.id, d, from)}
                 onDrag={setDrag}
                 enterFrom={returning?.id === top.id ? returning.dir : undefined}
                 edit={{ save: (key, changes) => edits.save(top.id, key, changes), reset: (key, fields) => edits.reset(top.id, key, fields), saving }}
               />
             )}
-            {flying && flyingPart && <DeckCard key={`fly-${flying.id}`} part={flyingPart} state={states[flying.id]} fly={flying.dir} />}
+            {flying && flyingPart && <DeckCard key={`fly-${flying.id}`} part={flyingPart} state={states[flying.id]} fly={flying.dir} flyFrom={flying.from} />}
           </>
         )}
       </div>
@@ -334,9 +338,12 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
 // The card on top: follows the finger or mouse, tilting, with APPROVE / REJECT showing as it goes.
 // Let go past the line (or flicked) and it decides; short of it, it springs back. A tap, with no
 // drag, opens the part's window.
+type Drop = { x: number; y: number };
+// A dragged card's place and tilt.
+const cardAt = (p: Drop) => `translate(${p.x}px, ${p.y * 0.25}px) rotate(${p.x / 18}deg)`;
 type Edit = { save: (key: string, changes: PartChanges) => void; reset: (key: string, fields: string[]) => void; saving: string | null };
 
-function TopCard({ part, state, onDecide, onDrag, enterFrom, edit }: { part: CardPart; state?: State; onDecide: (d: Decision) => void; onDrag: (x: number) => void; enterFrom?: 1 | -1; edit: Edit }) {
+function TopCard({ part, state, onDecide, onDrag, enterFrom, edit }: { part: CardPart; state?: State; onDecide: (d: Decision, from?: Drop) => void; onDrag: (x: number) => void; enterFrom?: 1 | -1; edit: Edit }) {
   // Brought back by Back: starts off the side it left by, then slides in.
   const [pos, setPos] = useState<{ x: number; y: number; held: boolean }>(() => ({ x: enterFrom ? enterFrom * 700 : 0, y: 0, held: !!enterFrom }));
   useEffect(() => {
@@ -376,7 +383,7 @@ function TopCard({ part, state, onDecide, onDrag, enterFrom, edit }: { part: Car
       void openPartWindow(part.id);
       return;
     }
-    if (Math.abs(x) > THRESHOLD || (Math.abs(speed) > FLICK && Math.abs(x) > 30 && Math.sign(speed) === Math.sign(x))) onDecide(x > 0 ? "approve" : "reject");
+    if (Math.abs(x) > THRESHOLD || (Math.abs(speed) > FLICK && Math.abs(x) > 30 && Math.sign(speed) === Math.sign(x))) onDecide(x > 0 ? "approve" : "reject", { x, y: e.clientY - s.y });
     else setPos({ x: 0, y: 0, held: false });
   };
   const p = Math.max(-1, Math.min(1, pos.x / THRESHOLD));
@@ -386,7 +393,7 @@ function TopCard({ part, state, onDecide, onDrag, enterFrom, edit }: { part: Car
       state={state}
       lean={p}
       style={{
-        transform: `translate(${pos.x}px, ${pos.y * 0.25}px) rotate(${pos.x / 18}deg)`,
+        transform: cardAt(pos),
         transition: pos.held ? "none" : "transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)",
         touchAction: "none",
         cursor: pos.held ? "grabbing" : "grab",
@@ -403,6 +410,7 @@ function DeckCard({
   style,
   behind = false,
   fly,
+  flyFrom,
   lean = 0,
   handlers,
   edit,
@@ -412,11 +420,12 @@ function DeckCard({
   style?: React.CSSProperties;
   behind?: boolean;
   fly?: 1 | -1;
+  flyFrom?: Drop;
   lean?: number;
   handlers?: React.HTMLAttributes<HTMLDivElement>;
   edit?: Edit;
 }) {
-  // Leaving: off the side it was sent, turning, in FLY_MS.
+  // Leaving: off the side it was sent, turning, after HOLD_MS.
   const [gone, setGone] = useState(false);
   useEffect(() => {
     if (!fly) return;
@@ -424,7 +433,7 @@ function DeckCard({
     return () => cancelAnimationFrame(f);
   }, [fly]);
   const flyStyle: React.CSSProperties | undefined = fly
-    ? { transform: gone ? `translate(${fly * 130}vw, 40px) rotate(${fly * 28}deg)` : "none", transition: `transform ${FLY_MS}ms ease-in`, pointerEvents: "none" }
+    ? { transform: gone ? `translate(${fly * 130}vw, 40px) rotate(${fly * 28}deg)` : flyFrom ? cardAt(flyFrom) : "none", transition: `transform ${FLY_MS}ms cubic-bezier(0.5, 0, 0.75, 0) ${HOLD_MS}ms`, pointerEvents: "none" }
     : undefined;
   const rows = state ? changeRows(state) : [];
   const shownLean = fly ? fly : lean;
@@ -447,13 +456,13 @@ function DeckCard({
               style={{ opacity: Math.max(0, shownLean) }}
               className="absolute top-4 left-4 -rotate-12 rounded-xl border-4 border-emerald-500 px-3 py-1 text-3xl font-black tracking-wide text-emerald-500"
             >
-              APPROVE
+              {fly ? "APPROVED" : "APPROVE"}
             </span>
             <span
               style={{ opacity: Math.max(0, -shownLean) }}
               className="absolute top-4 right-4 rotate-12 rounded-xl border-4 border-rose-500 px-3 py-1 text-3xl font-black tracking-wide text-rose-500"
             >
-              REJECT
+              {fly ? "REJECTED" : "REJECT"}
             </span>
           </>
         )}
