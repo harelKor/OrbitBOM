@@ -75,11 +75,11 @@ describe("suggestSetup", () => {
     expect(suggestSetup(part({ geometry: { onshapeMaterial: "PA-612 High" } }))?.changes).toMatchObject({ material: "PA612", process1: "3d-bambu" });
     expect(suggestSetup(part({ geometry: { onshapeMaterial: "Markforged" } }))?.changes).toMatchObject({ material: "Onyx", process1: "3d-markforged" });
     expect(suggestSetup(part({ geometry: { onshapeMaterial: "Nylon SLS" } }))?.changes).toMatchObject({ material: "SLS", process1: "3d-pcbway" });
-    // A print linked to a filament item gets the plain material instead (Harel, 2026-11-01).
-    expect(suggestSetup(part({ classification: "inhouse", material: "Bambu PLA – Black filament", inventoryItemId: "Bambu PLA – Black filament" }))?.changes).toMatchObject({
-      material: "PLA",
-      inventoryItemId: null,
-    });
+    // A print linked to a filament item of its own material stays as it is (Harel, 2026-12-21;
+    // it was swapped for the plain material since 2026-11-01).
+    expect(suggestSetup(part({ classification: "inhouse", material: "Bambu PLA – Black filament", inventoryItemId: "Bambu PLA – Black filament", process1: "3d-bambu", geometry: { onshapeMaterial: "PLA" } }))).toBeNull();
+    // Its printer is still filled in when missing.
+    expect(suggestSetup(part({ classification: "inhouse", material: "Bambu PLA – Black filament", inventoryItemId: "Bambu PLA – Black filament", geometry: { onshapeMaterial: "PLA" } }))?.changes).toEqual({ process1: "3d-bambu", process2: null });
   });
 
   it("only adds processes to a part that has a material, and keeps processes someone set", () => {

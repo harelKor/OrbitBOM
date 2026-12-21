@@ -539,8 +539,12 @@ export function suggestSetup(part: SetupInput, stock: StockItem[]): { changes: S
 
   let item = linked ?? named;
   let material = settled ? part.material : null;
-  // A print gets the plain material ("PLA"), also in place of a filament item it was linked to.
-  const print = plan?.kind === "print" && plan.material && (!settled || (linked ?? named)?.category === "filament") ? plan.material : null;
+  // A print gets the plain material ("PLA"), also in place of a filament item of another material.
+  // A filament of the print's own material stays: swapping "eSUN PLA – Black" for "PLA" changed
+  // nothing (Harel, 2026-12-21: "why doesnt it just directly link to PLA").
+  const filament = (linked ?? named)?.category === "filament" ? (linked ?? named) : undefined;
+  const sameFilament = !!filament && plan?.kind === "print" && PRINT_MATERIALS.find((m) => m.match.test(itemText(filament)))?.material === plan.material;
+  const print = plan?.kind === "print" && plan.material && !sameFilament && (!settled || filament) ? plan.material : null;
   if (print) {
     item = undefined;
     material = print;

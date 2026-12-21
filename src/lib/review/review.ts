@@ -391,8 +391,14 @@ function freshEdit(
   const guess = hit?.clash ? madeHere(p, hit, found) : found;
   if (!guess) return null;
   const changes = { ...guess.changes };
-  // A print gets the plain material and no filament item (Harel, 2026-11-01).
-  if (p.inventoryItemId && changes.material && !("inventoryItemId" in changes) && PRINT_MATERIALS.some((m) => m.material === changes.material)) changes.inventoryItemId = null;
+  // A print gets the plain material and no filament item (Harel, 2026-11-01), but a filament of
+  // that same material stays: "eSUN PLA – Black" → "PLA" changed nothing (Harel, 2026-12-21).
+  const own = p.inventoryItemId ? stock.find((i) => i.id === p.inventoryItemId) : undefined;
+  const ownPrint = own?.category === "filament" ? PRINT_MATERIALS.find((m) => m.match.test(`${own.specs.material ?? ""} ${own.name}`))?.material : undefined;
+  if (ownPrint && changes.material === ownPrint) {
+    delete changes.material;
+    delete changes.inventoryItemId;
+  } else if (p.inventoryItemId && changes.material && !("inventoryItemId" in changes) && PRINT_MATERIALS.some((m) => m.material === changes.material)) changes.inventoryItemId = null;
   // Processes are worked out fresh too: the setups on the robots so far are tests, not the
   // team's choices (Harel, 2026-11-06).
   for (const f of Object.keys(changes) as (keyof typeof changes)[]) if (same(changes[f], f === "process2" ? (p.addedProcesses[0]?.machine ?? null) : p[f as keyof Part])) delete changes[f];
