@@ -2564,6 +2564,14 @@ const exact: Record<string, string> = {
   "The team has used 75% or 90% of the year's Onshape calls.": "הצוות השתמש ב-75% או ב-90% מקריאות ה-Onshape של השנה.",
   "Parts arrived": "חלקים הגיעו",
   "Lend overdue": "השאלה באיחור",
+  // Members: Onshape panels (plan/panel-signin.md)
+  "Onshape panels": "חלוניות Onshape",
+  "Each member signs in to the OrbitParts panel inside Onshape on its own. Signing them all out makes everyone sign in there again, for a shared PC left signed in or a lost laptop.": "כל חבר צוות מתחבר לחלונית OrbitParts בתוך Onshape בנפרד. ניתוק כולן מחייב את כולם להתחבר שם מחדש, למחשב משותף שנשאר מחובר או למחשב נייד שאבד.",
+  "Sign out all Onshape panels": "ניתוק כל חלוניות Onshape",
+  "Sign out all Onshape panels?": "לנתק את כל חלוניות Onshape?",
+  "Everyone has to sign in to the OrbitParts panel in Onshape again. Signing in to this site isn't affected.": "כולם יצטרכו להתחבר שוב לחלונית OrbitParts ב-Onshape. ההתחברות לאתר הזה לא מושפעת.",
+  "Sign out all": "נתק הכול",
+  "Every Onshape panel is signed out.": "כל חלוניות Onshape נותקו.",
 };
 
 const patterns: Record<string, string> = {

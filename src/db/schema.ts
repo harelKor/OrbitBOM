@@ -54,6 +54,9 @@ export const members = pgTable("members", {
   // Which Web Push notifications the member gets (plan/web-push.md, config/push.ts); null = the
   // defaults for their role.
   pushKinds: text("push_kinds").array(),
+  // Inside every Onshape panel cookie (src/lib/panelSession.ts): bumped to sign out all of the
+  // member's panels (the panel's Sign out, an admin's "Sign out all Onshape panels").
+  panelEpoch: integer("panel_epoch").notNull().default(0),
   createdAt: createdAt(),
 });
 
@@ -1637,7 +1640,10 @@ export const syncJobs = pgTable(
 // One-time sign-in codes for the panel inside Onshape. Google sign-in can't run in Onshape's
 // iframe, so the panel opens a popup where the member approves its code, then collects the code.
 export const panelLogins = pgTable("panel_logins", {
+  // Hash of the panel's secret poll token.
   codeHash: text("code_hash").primaryKey(),
+  // The short code the panel shows and the member types on /onshape/connect (plan/panel-signin.md).
+  userCode: text("user_code").unique(),
   memberId: uuid("member_id").references(() => members.id, { onDelete: "cascade" }),
   createdAt: createdAt(),
 });
