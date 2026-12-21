@@ -22,10 +22,10 @@ export default async function HomePage() {
       href: robot ? `/robots/${robot.id}` : "/robots/new",
       title: "BOM",
       text: robot ? `${robot.name} · ${robot.percent}% complete` : "Create the first robot",
-      image: "/apps/bom.png",
+      image: "/apps/bom.webp",
     },
-    { href: "/inventory", title: "Inventory", text: null, image: "/apps/inventory.png" },
-    { href: "/cots", title: "Orders", text: null, image: "/apps/cots.png" },
+    { href: "/inventory", title: "Inventory", text: null, image: "/apps/inventory.webp" },
+    { href: "/cots", title: "Orders", text: null, image: "/apps/cots.webp" },
     // Harel's picture (2026-11-09): portrait, so the crop aims at the model on the screen.
     // The badge: comments waiting on you (a mentor: to approve; the CAD Team: open on your system).
     { href: robot ? `/robots/${robot.id}/cad-review` : "/robots/new", title: "CAD", text: waiting ? (member.isMentor ? `${waiting} to approve` : `${waiting} open on your system`) : null, image: "/apps/cad.webp", focus: "object-[center_30%]", badge: waiting },

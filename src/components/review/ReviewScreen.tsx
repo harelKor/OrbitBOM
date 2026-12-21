@@ -1067,7 +1067,7 @@ export function ReviewScreen({
           {/* The open Design Review, where new comments go: on a phone the Versions panel was the
             only place showing it (phone audit G9, Harel 2026-11-19). */}
           {openReview && (
-            <span className="rounded bg-accent/15 px-0.5 py-1 text-[0.625rem] font-bold text-accent-hover [writing-mode:vertical-rl]" title={`${openReview.name} is open: new comments join it`}>
+            <span translate="no" className="rounded bg-accent/15 px-0.5 py-1 text-[0.625rem] font-bold text-accent-hover [writing-mode:vertical-rl]" title={`${openReview.name} is open: new comments join it`}>
               {openReview.name}
             </span>
           )}
@@ -1213,7 +1213,7 @@ function BySystem({ rows, onIsolate, children }: { rows: Row[]; onIsolate?: (sys
   }
   const list = [...groups.values()].sort((a, b) => (a.id === null ? -1 : b.id === null ? 1 : a.name.localeCompare(b.name)));
   return list.map((g) => (
-    <SystemSection key={g.id ?? "robot"} name={g.name} count={g.list.filter((r) => !r.gone).length} onIsolate={g.id && onIsolate ? () => onIsolate(g.id!) : undefined}>
+    <SystemSection key={g.id ?? "robot"} name={g.name} team={!!g.id} count={g.list.filter((r) => !r.gone).length} onIsolate={g.id && onIsolate ? () => onIsolate(g.id!) : undefined}>
       {g.list.map(children)}
     </SystemSection>
   ));
@@ -1222,14 +1222,16 @@ function BySystem({ rows, onIsolate, children }: { rows: Row[]; onIsolate?: (sys
 // A section of the column (Harel, 2026-11-18): a bold name on a tinted band with an accent bar on
 // its left, easy to spot at a glance; the comment cards under it keep their own borders, so the
 // section has no outline of its own, only space before the next one.
-function SystemSection({ name, count, onIsolate, children }: { name: string; count: number; onIsolate?: () => void; children: React.ReactNode }) {
+function SystemSection({ name, team, count, onIsolate, children }: { name: string; team: boolean; count: number; onIsolate?: () => void; children: React.ReactNode }) {
   const [open, setOpen] = useState(true);
   return (
     <li className="mb-4 list-none last:mb-0">
       <div className="flex items-center overflow-hidden rounded-md border-l-[3px] border-accent bg-accent/10">
         <button onClick={() => setOpen(!open)} aria-expanded={open} className="press flex min-h-10 min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-[0.9375rem] font-bold text-fg hover:bg-accent/10">
           <span className={`text-xs text-subtle transition-transform ${open ? "" : "-rotate-90"}`}>▾</span>
-          <span className="min-w-0 flex-1 truncate">{name}</span>
+          <span translate={team ? "no" : undefined} className="min-w-0 flex-1 truncate">
+            {name}
+          </span>
           <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-fg-2 tabular-nums">{count}</span>
         </button>
         {onIsolate && (

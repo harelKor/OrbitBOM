@@ -41,7 +41,7 @@ export function ViewerToolbar({
             <ul className="max-h-48 overflow-y-auto border-t border-line p-1">
               {hidden.items.map((g) => (
                 <li key={g.id}>
-                  <button onClick={() => hidden.show(g.id)} title="Show it again" className="press block w-full truncate rounded px-2 py-1.5 text-left text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-9">
+                  <button onClick={() => hidden.show(g.id)} title="Show it again" translate="no" className="press block w-full truncate rounded px-2 py-1.5 text-left text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-9">
                     {g.name}
                   </button>
                 </li>

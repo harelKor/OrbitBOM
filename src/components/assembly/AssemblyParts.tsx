@@ -90,7 +90,7 @@ export function AssemblyParts({
           <section key={s.id} className="space-y-3">
             {!flat && (
               <h2 className="flex items-baseline gap-2 text-lg font-semibold">
-                {s.name}
+                <span translate="no">{s.name}</span>
                 <span className="text-sm font-normal text-subtle tabular-nums">
                   {s.done}/{s.total} in
                 </span>
@@ -100,7 +100,10 @@ export function AssemblyParts({
               {s.groups.map((g) => (
                 <div key={g.key} className="panel overflow-hidden">
                   <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-                    <span className="min-w-0 flex-1 truncate text-sm font-semibold text-fg-2">{g.name}</span>
+                    {/* A sub-assembly's name is the team's; "In the system" is the app's (Hebrew mode). */}
+                    <span translate={g.key ? "no" : undefined} className="min-w-0 flex-1 truncate text-sm font-semibold text-fg-2">
+                      {g.name}
+                    </span>
                     <span className="text-xs text-subtle tabular-nums">
                       {g.parts.filter((p) => isInRobot(p)).length}/{g.parts.length}
                     </span>
@@ -139,7 +142,7 @@ function PartRow({ part, save }: { part: CardPart; save: (c: PartChanges) => voi
           )}
         </span>
         <span className="min-w-0 flex-1">
-          <span dir="auto" className={`block truncate text-sm font-semibold ${all ? "text-muted" : "text-fg"}`}>
+          <span dir="auto" translate="no" className={`block truncate text-sm font-semibold ${all ? "text-muted" : "text-fg"}`}>
             {partTitle(part)}
           </span>
           <span className="block truncate text-xs text-subtle tabular-nums">

@@ -93,7 +93,7 @@ function StartWindow({ robotId, systems, onClose }: { robotId: string; systems: 
                         setChosen(next);
                       }}
                     />
-                    {s.name}
+                    <span translate="no">{s.name}</span>
                   </label>
                 </li>
               ))}
@@ -175,7 +175,7 @@ function ReviewCard({ dr }: { dr: { name: string; version: string | null; state:
   return (
     <div className="space-y-1.5 text-sm">
       <div className="flex items-center gap-2">
-        <span className="font-semibold text-fg">{dr.name}</span>
+        <span translate="no" className="font-semibold text-fg">{dr.name}</span>
         <span className="text-xs text-fg-2">· {dr.finishVersion !== undefined ? versionsOf({ version: dr.version, finishVersion: dr.finishVersion ?? null }) : versionText(dr.version)}</span>
         {dr.open && <span className="ml-auto rounded-full bg-accent/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-accent-hover">Open</span>}
       </div>
@@ -260,7 +260,7 @@ export function ReviewFilterMenu({ list, value, onChange }: { list: DesignReview
                 {d ? (
                   <>
                     <span className={`h-2 w-2 shrink-0 rounded-full ${d.open ? "bg-sky-500" : "bg-line-strong"}`} title={d.open ? "Open" : "Finished"} />
-                    <span className="shrink-0">{d.name}</span>
+                    <span translate="no" className="shrink-0">{d.name}</span>
                     <span className="min-w-0 flex-1 truncate text-xs text-subtle">{versionsOf(d)}</span>
                   </>
                 ) : (
@@ -307,7 +307,7 @@ export function AddToReviewWindow({ c, list, onClose }: { c: ReviewComment; list
                 className={`press flex min-h-11 w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm hover:bg-raised active:scale-[0.98] ${c.designReview?.id === d.id ? "border-accent/60 bg-accent/5" : "border-line"}`}
               >
                 <span className={`h-2 w-2 shrink-0 rounded-full ${d.open ? "bg-sky-500" : "bg-line-strong"}`} />
-                <span className="font-semibold text-fg">{d.name}</span>
+                <span translate="no" className="font-semibold text-fg">{d.name}</span>
                 <span className="text-xs text-fg-2">{versionsOf(d)}</span>
                 <span className="min-w-0 flex-1 truncate text-right text-xs text-subtle">{d.state}</span>
               </button>

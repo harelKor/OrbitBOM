@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Icon } from "@/components/ui/Icon";
-import type { BomGroup } from "@/lib/parts/bomGroups";
+import { teamGroupName, type BomGroup } from "@/lib/parts/bomGroups";
 import type { CardPart } from "./types";
 
 // The system page's group cards above the parts (Harel, 2026-11-21): Bearings, Screws, 3D prints,
@@ -25,7 +25,7 @@ export function GroupCards({ groups, picked, onPick }: { groups: BomGroup<CardPa
           className="press -ml-1 inline-flex min-h-8 items-center gap-1 rounded-md px-1 text-sm font-semibold text-fg-2 hover:text-fg pointer-coarse:min-h-9"
         >
           <Icon name="chevron" className="h-4 w-4 rotate-180" />
-          {open.name}
+          <span translate={teamGroupName(open.key) ? "no" : undefined}>{open.name}</span>
         </button>
       )}
       {/* Keyed by the open card so a drill in or out starts the phone row at its first card. */}
@@ -45,7 +45,9 @@ export function GroupCards({ groups, picked, onPick }: { groups: BomGroup<CardPa
             >
               <Collage parts={g.parts} />
               <span className="min-w-0 flex-1">
-                <span className="display line-clamp-2 text-lg leading-tight break-words text-fg">{g.name}</span>
+                <span translate={teamGroupName(g.key) ? "no" : undefined} className="display line-clamp-2 text-lg leading-tight break-words text-fg">
+                  {g.name}
+                </span>
                 <span className="mt-0.5 flex items-center gap-1 text-xs text-subtle tabular-nums">
                   {g.parts.length} {g.parts.length === 1 ? "part" : "parts"} · {g.pieces} pcs
                   {g.children && !open && <Icon name="chevron" className="ml-auto h-3.5 w-3.5 text-muted" />}

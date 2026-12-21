@@ -104,7 +104,7 @@ export function PartSearch({ parts, picked, usedIn, onToggle }: { parts: Assembl
               >
                 <Thumb url={p.thumbUrl} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">{p.name}</span>
+                  <span translate="no" className="block truncate text-sm font-semibold">{p.name}</span>
                   <span className="block truncate text-xs text-subtle tabular-nums">
                     {[p.number, `×${p.qty}`, step ? `in step ${step}` : null].filter(Boolean).join(" · ")}
                   </span>
