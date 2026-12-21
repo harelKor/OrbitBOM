@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { applyNaming } from "@/app/(app)/naming-actions";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { ISOLATE_PARTS_EVENT, NAMING_GRAPH_EVENT, type IsolatePartsDetail, type NamingGraphDetail } from "@/components/dashboard/modelEvents";
@@ -15,7 +15,7 @@ import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { usePhone } from "@/components/ui/usePhone";
 import { draftFromCodes, formatCode, guessSystemNumber, letterFor, MAX_GROUPS, parseCode, placeDraft, systemDigit, textOf, withText, yearCode, type NamingDraft } from "@/lib/naming/code";
-import { addGroup, addSub, allIds, insertParts, keepKnown, LOOSE, moveGroup, moveSub, partsOf, removeParts, removeSection, togglePart, type SectionKey } from "@/lib/naming/draft";
+import { addGroup, addSub, allIds, insertParts, keepKnown, LOOSE, moveGroup, moveSub, partsOf, placeParts, removeParts, removeSection, togglePart, type SectionKey } from "@/lib/naming/draft";
 import { homeSection, type Closeness } from "@/lib/naming/home";
 import { buildGraph, suggestDraft, type SuggestGraph } from "@/lib/naming/suggest";
 import { safeAction } from "@/lib/safeAction";
@@ -189,7 +189,8 @@ function askGraph(partIds: string[], progress: (text: string) => void): Promise<
 }
 
 // What's being dragged and where it would land.
-type Dragged = { kind: "part"; id: string } | { kind: "group"; id: string } | { kind: "sub"; id: string };
+// A dragged card carries the other picked cards with it (`ids`, the dragged one among them).
+type Dragged = { kind: "part"; id: string; ids?: string[] } | { kind: "group"; id: string } | { kind: "sub"; id: string };
 type Target = { key: SectionKey; index: number } | { group: number } | { groupId: string; index: number };
 type Drag = { what: Dragged; to: Target | null };
 
@@ -269,8 +270,18 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
   const [folded, setFolded] = useState<ReadonlySet<SectionKey>>(new Set());
   const fold = (key: SectionKey) => setFolded((f) => (f.has(key) ? new Set([...f].filter((k) => k !== key)) : new Set([...f, key])));
 
-  // Each part's new name, as placed now.
-  const placed = useMemo(() => placeDraft(draft, nums), [draft, nums]);
+  // While cards are dragged the panel shows the drop's result live (Harel, 2026-12-21): the other
+  // cards make room, the dragged ones sit faded where they'd land, with the numbers they'd get.
+  // The drop keeps exactly this; Esc or letting go outside the list puts everything back.
+  // Set when the drag begins (begin() in press), so the same array all through the drag.
+  const dragged = drag?.what;
+  const dragIds = useMemo(() => (dragged?.kind === "part" ? (dragged.ids ?? [dragged.id]) : null), [dragged]);
+  const dropAt = drag?.what.kind === "part" && drag.to && "key" in drag.to ? drag.to : null;
+  const view = useMemo(() => (dragIds && dropAt ? placeParts(draft, dropAt.key, dragIds, dropAt.index) : draft), [draft, dragIds, dropAt]);
+  const lifted = useMemo(() => new Set(dragIds ?? []), [dragIds]);
+
+  // Each part's new name, as placed now (or as the drag would place it).
+  const placed = useMemo(() => placeDraft(view, nums), [view, nums]);
   const codeOf = useMemo(() => {
     const m = new Map<string, { name: string; section: string; n: number; typed: boolean; letter: string; clash: boolean }>();
     const seen = new Map<string, number>();
@@ -359,13 +370,22 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     const under = document.elementFromPoint(x, y);
     if (!under || !listRef.current?.contains(under)) return null;
     if (what.kind === "part") {
+      const was = dragRef.current?.to ?? null;
       const card = under.closest<HTMLElement>("[data-name-card]");
+      // Over the gap itself (the dragged cards where they'd land): it stays put, so the cards that
+      // made room don't slide back under the pointer.
+      if (card?.dataset.gap !== undefined && card) return was;
       if (card) {
         const r = card.getBoundingClientRect();
         return { key: card.dataset.key!, index: Number(card.dataset.index) + (x > r.left + r.width / 2 ? 1 : 0) };
       }
       const section = under.closest<HTMLElement>("[data-name-section]");
-      return section ? { key: section.dataset.key!, index: partsOf(draft, section.dataset.key!).length } : null;
+      if (!section) return null;
+      const key = section.dataset.key!;
+      // Between cards of the section the gap is already in: it stays; else the section's end.
+      if (was && "key" in was && was.key === key) return was;
+      const ids = what.ids ?? [what.id];
+      return { key, index: partsOf(draft, key).filter((id) => !ids.includes(id)).length };
     }
     if (what.kind === "group") {
       const g = under.closest<HTMLElement>("[data-name-group]");
@@ -385,8 +405,9 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
   };
 
   // A press on a card or a section head: a mouse drags once it moves, a finger once it holds still.
-  const press = (what: Dragged) => (e: React.PointerEvent) => {
+  const press = (pressed: Dragged) => (e: React.PointerEvent) => {
     if (e.button !== 0 || (e.target as Element).closest("input, button, select, textarea")) return;
+    let what = pressed;
     const x0 = e.clientX;
     const y0 = e.clientY;
     const touch = e.pointerType === "touch";
@@ -401,7 +422,10 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     const begin = () => {
       started = true;
       moved.current = true;
-      if (source instanceof HTMLElement) ghost = liftGhost(source, x0, y0);
+      // A picked card takes the other picked cards with it.
+      if (what.kind === "part") what = { ...what, ids: pickedRef.current.includes(what.id) ? pickedRef.current : [what.id] };
+      if (source instanceof HTMLElement) ghost = liftGhost(source, x0, y0, what.kind === "part" ? what.ids!.length : 1);
+      window.addEventListener("keydown", esc, true);
       ghost?.move(px, py);
       dragRef.current = { what, to: null };
       setDrag(dragRef.current);
@@ -427,8 +451,16 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
       dragRef.current = { what, to: targetAt(what, ev.clientX, ev.clientY) };
       setDrag(dragRef.current);
     };
+    // Esc drops nothing and puts everything back.
+    const esc = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      end(false);
+    };
     const end = (drop?: boolean) => {
       window.clearTimeout(hold);
+      window.removeEventListener("keydown", esc, true);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
@@ -443,9 +475,8 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
       }
       if (!drop || !d?.to) return;
       const to = d.to;
-      // A picked card takes the other picked cards with it.
-      const many = pickedRef.current.includes(d.what.id) ? pickedRef.current : [d.what.id];
-      if (d.what.kind === "part" && "key" in to) setDraft((x) => insertParts(x, to.key, many, to.index));
+      // Exactly what the drag showed: the cards settle into the gap.
+      if (d.what.kind === "part" && "key" in to) setDraft((x) => placeParts(x, to.key, d.what.kind === "part" ? (d.what.ids ?? [d.what.id]) : [], to.index));
       else if (d.what.kind === "group" && "group" in to) setDraft((x) => moveGroup(x, d.what.id, to.group));
       else if (d.what.kind === "sub" && "groupId" in to) setDraft((x) => moveSub(x, d.what.id, to.groupId, to.index));
     };
@@ -467,18 +498,41 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     return () => list.removeEventListener("touchmove", stop);
   }, []);
 
-  const partTo = drag?.what.kind === "part" && drag.to && "key" in drag.to ? drag.to : null;
+  // Cards slide to their new places (a drag making room, a drop, Move to, folding) instead of
+  // jumping: each card's place in the list is kept, and one that moved animates from where it was
+  // seen (mid-slide included) to where it is now. offsetLeft / offsetTop: its place in the list
+  // (the list is their offset parent), not moved by scrolling or by a running slide.
+  const spots = useRef(new Map<string, { x: number; y: number }>());
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const next = new Map<string, { x: number; y: number }>();
+    for (const el of list.querySelectorAll<HTMLElement>("[data-name-card]")) {
+      const id = el.dataset.part!;
+      const now = { x: el.offsetLeft, y: el.offsetTop };
+      next.set(id, now);
+      const was = spots.current.get(id);
+      if (calm || !was || (was.x === now.x && was.y === now.y)) continue;
+      const seen = new DOMMatrixReadOnly(getComputedStyle(el).transform === "none" ? undefined : getComputedStyle(el).transform);
+      el.getAnimations().forEach((a) => a.cancel());
+      el.animate([{ transform: `translate(${was.x - now.x + seen.m41}px, ${was.y - now.y + seen.m42}px)` }, { transform: "none" }], { duration: 180, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+    }
+    spots.current = next;
+  });
+
   const groupTo = drag?.what.kind === "group" && drag.to && "group" in drag.to ? drag.to.group : null;
   const subTo = drag?.what.kind === "sub" && drag.to && "groupId" in drag.to ? drag.to : null;
 
-  const card = (id: string, key: SectionKey, index: number, count: number) => {
+  // `index`: the card's place in its section counted without the dragged cards (what a drop
+  // aims at); null for a dragged card, drawn as the gap where it would land.
+  const card = (id: string, key: SectionKey, index: number | null) => {
     const part = byId.get(id);
     if (!part) return null;
     const c = codeOf.get(id)!;
     const original = originalName(part);
     const text = texts[id];
-    const before = partTo?.key === key && partTo.index === index;
-    const after = partTo?.key === key && partTo.index === count && index === count - 1;
+    const gap = index === null;
     const field = "h-6 rounded border border-line bg-surface text-center font-mono text-[0.6875rem] font-semibold tabular-nums focus:border-accent focus:outline-none pointer-coarse:h-7";
     return (
       <div
@@ -486,7 +540,8 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
         data-name-card=""
         data-part={id}
         data-key={key}
-        data-index={index}
+        data-index={index ?? undefined}
+        data-gap={gap ? "" : undefined}
         onPointerDown={press({ kind: "part", id })}
         onClick={(e) => {
           if (moved.current || (e.target as Element).closest("input, button")) return;
@@ -494,9 +549,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
           setPicked((p) => (add ? (p.has(id) ? new Set([...p].filter((x) => x !== id)) : new Set([...p, id])) : p.has(id) && p.size === 1 ? new Set() : new Set([id])));
         }}
         title={partTitle(part)}
-        className={`relative flex min-w-0 cursor-grab flex-col gap-1 rounded-md border bg-raised p-1 active:cursor-grabbing ${c.clash ? "border-rose-500" : "border-line"} ${picked.has(id) ? "ring-2 ring-accent" : ""} ${drag?.what.id === id || (drag?.what.kind === "part" && picked.has(drag.what.id) && picked.has(id)) ? "opacity-40" : ""} ${
-          before ? "shadow-[-3px_0_0_0_var(--color-accent)]" : after ? "shadow-[3px_0_0_0_var(--color-accent)]" : ""
-        }`}
+        className={`relative flex min-w-0 cursor-grab flex-col gap-1 rounded-md border bg-raised p-1 active:cursor-grabbing ${gap ? "border-dashed border-accent opacity-50" : c.clash ? "border-rose-500" : "border-line"} ${picked.has(id) && !gap ? "ring-2 ring-accent" : ""}`}
       >
         {/* The name on top: its section, then the number and the letter, both typed over. */}
         <div className="flex min-w-0 items-center gap-0.5 font-mono text-[0.6875rem] tabular-nums">
@@ -561,11 +614,12 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
   };
 
   const grid = (key: SectionKey) => {
-    const list = partsOf(draft, key);
+    const list = partsOf(view, key);
     const empty = !list.length;
+    let at = 0;
     return (
-      <div data-name-section="" data-key={key} className={`grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1.5 p-1.5 ${empty && partTo?.key === key ? "rounded ring-2 ring-inset ring-accent" : ""}`}>
-        {list.map((id, i) => card(id, key, i, list.length))}
+      <div data-name-section="" data-key={key} className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1.5 p-1.5">
+        {list.map((id) => card(id, key, lifted.has(id) ? null : at++))}
         {empty && <p className="col-span-full py-1.5 text-center text-[0.6875rem] text-subtle">{active === key ? "Tap parts to add them here" : "Empty"}</p>}
       </div>
     );
@@ -580,7 +634,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
         {...(shut && { "data-name-section": "", "data-key": key })}
         onPointerDown={dragged ? press(dragged) : undefined}
         onClick={() => !moved.current && setActive(key)}
-        className={`flex h-9 items-center gap-1.5 border-l-[3px] pr-2 pl-1.5 text-sm ${dragged ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${on ? "border-accent bg-accent/10" : "border-transparent bg-raised/60 hover:bg-raised"} ${shut && partTo?.key === key ? "ring-2 ring-inset ring-accent" : ""}`}
+        className={`flex h-9 items-center gap-1.5 border-l-[3px] pr-2 pl-1.5 text-sm ${dragged ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${on ? "border-accent bg-accent/10" : "border-transparent bg-raised/60 hover:bg-raised"} ${dropAt?.key === key ? "bg-accent/20 ring-2 ring-inset ring-accent" : ""}`}
         title={on ? "Picked parts go here" : "Tap to pick parts into this section"}
       >
         <button
@@ -607,11 +661,11 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
 
   const smallBtn = "flex h-7 shrink-0 items-center justify-center rounded px-1.5 text-xs text-subtle hover:bg-surface hover:text-fg active:scale-[0.98] pointer-coarse:h-8";
   const line = (on: boolean, side: "top" | "bottom") => (on ? (side === "top" ? "shadow-[inset_0_3px_0_0_var(--color-accent)]" : "shadow-[inset_0_-3px_0_0_var(--color-accent)]") : "");
-  const groups = draft.groups.slice(0, MAX_GROUPS);
+  const groups = view.groups.slice(0, MAX_GROUPS);
   const sections = (
     <>
       <div data-name-loose="" className={line(groupTo === 0, "top")}>
-        {head(LOOSE, `${sys}00`, draft.loose.length, null)}
+        {head(LOOSE, `${sys}00`, view.loose.length, null)}
         {!folded.has(LOOSE) && grid(LOOSE)}
       </div>
       {groups.map((g, gi) => {
@@ -800,7 +854,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
           </button>
         </div>
       </div>
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto pb-1 select-none">
+      <div ref={listRef} className="relative min-h-0 flex-1 overflow-y-auto pb-1 select-none">
         {sections}
         <p className="px-3 py-3 text-xs text-subtle">
           {state.ids.length ? "Tap parts on the page or in the 3D view to add them to the highlighted section. Drag a part or a group's head to move it." : "Tap parts on the page or in the 3D view, in order, or press Suggest."}
@@ -848,7 +902,7 @@ function NumberInput({ n, onChange, title, className }: { n: number; onChange: (
 // was grabbed by, like dragging anywhere else (Harel, 2026-12-19). The original stays in place,
 // faded, and the accent line shows where it lands.
 type Ghost = { move: (x: number, y: number) => void; remove: () => void };
-function liftGhost(source: HTMLElement, grabX: number, grabY: number): Ghost {
+function liftGhost(source: HTMLElement, grabX: number, grabY: number, count = 1): Ghost {
   const r = source.getBoundingClientRect();
   const dx = grabX - r.left;
   const dy = grabY - r.top;
@@ -875,11 +929,20 @@ function liftGhost(source: HTMLElement, grabX: number, grabY: number): Ghost {
     willChange: "transform",
   });
   copy.setAttribute("aria-hidden", "true");
+  // Several picked cards ride along: their count on the lifted one.
+  if (count > 1) {
+    const badge = document.createElement("span");
+    badge.textContent = String(count);
+    Object.assign(badge.style, { position: "absolute", top: "-0.5rem", right: "-0.5rem", minWidth: "1.5rem", height: "1.5rem", padding: "0 0.375rem", borderRadius: "9999px", background: "var(--color-accent)", color: "#fff", fontSize: "0.75rem", fontWeight: "700", display: "flex", alignItems: "center", justifyContent: "center" });
+    copy.style.overflow = "visible";
+    copy.appendChild(badge);
+  }
   // Inside the panel, so its colours and fonts are the panel's.
   (source.closest("aside") ?? document.body).appendChild(copy);
   return {
     move: (x, y) => {
-      copy.style.transform = `translate(${x - dx}px, ${y - dy}px) rotate(1.5deg)`;
+      // Lifted: a little bigger, tilted, with its shadow.
+      copy.style.transform = `translate(${x - dx}px, ${y - dy}px) rotate(1.5deg) scale(1.04)`;
     },
     remove: () => copy.remove(),
   };

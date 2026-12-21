@@ -42,6 +42,10 @@ export function insertParts(draft: NamingDraft, key: SectionKey, ids: string[], 
   return mapLists(removeParts(draft, ids), (k, list) => (k === target ? [...list.slice(0, at), ...ids, ...list.slice(at)] : list));
 }
 
+// Parts dropped at `index` of a section counted without them: what a drag shows while it moves
+// and what the drop keeps (Harel, 2026-12-21: the cards make room as you drag).
+export const placeParts = (draft: NamingDraft, key: SectionKey, ids: string[], index: number): NamingDraft => insertParts(removeParts(draft, ids), key, ids, index);
+
 // A tap on a part: in the draft, it comes out; else it joins the open section.
 export const togglePart = (draft: NamingDraft, key: SectionKey, id: string): NamingDraft => (allIds(draft).includes(id) ? removeParts(draft, [id]) : insertParts(draft, key, [id]));
 
