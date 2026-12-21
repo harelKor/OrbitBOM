@@ -10,6 +10,8 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { formatStock } from "@/lib/inventory/stock";
 import type { SearchResults } from "@/lib/data/search";
 import type { HelpResult } from "@/lib/tutorials/help";
+import { loadHebrewTutorials } from "@/lib/tutorials/hebrew";
+import { useLang } from "./Hebrew";
 import { useMode } from "./ModeContext";
 import { ROBOT_COOKIE } from "./mode";
 
@@ -36,6 +38,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
   const peek = usePeek();
   const router = useRouter();
   const { mode } = useMode();
+  const lang = useLang();
   const [help, setHelp] = useState<{ q: string; pages: HelpResult[]; tutorials: HelpResult[] } | null>(null);
 
   // A short pause after typing, and the last search dropped once the text changes.
@@ -61,13 +64,14 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
   useEffect(() => {
     if (query.length < 2) return;
     let live = true;
-    void import("@/lib/tutorials/help").then((m) => {
-      if (live) setHelp({ q: query, ...m.helpResults(query, mode, robotNow()) });
+    // In Hebrew mode the tutorials' Hebrew copies are searched and shown too.
+    void Promise.all([import("@/lib/tutorials/help"), lang === "he" ? loadHebrewTutorials() : undefined]).then(([m, he]) => {
+      if (live) setHelp({ q: query, ...m.helpResults(query, mode, robotNow(), he) });
     });
     return () => {
       live = false;
     };
-  }, [query, mode]);
+  }, [query, mode, lang]);
   const helpNow = help && help.q === query ? help : null;
 
   const hits: Hit[] = [
@@ -155,7 +159,8 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
         <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${kind === "page" ? "bg-accent text-white" : "bg-accent/12 text-accent dark:text-[#8aa0ff]"}`}>
           <Icon name={r.icon} className="h-4.5 w-4.5" />
         </span>
-        <span className="min-w-0 flex-1">
+        {/* A tutorial's title and step are already in the member's language (its Hebrew copy). */}
+        <span className="min-w-0 flex-1" translate={kind === "tutorial" ? "no" : undefined}>
           <span className="block truncate text-sm font-semibold">{r.title}</span>
           <span className="block truncate text-xs text-subtle">{r.sub}</span>
         </span>

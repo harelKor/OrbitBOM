@@ -789,6 +789,19 @@ html[data-he-wait] body {
   visibility: hidden;
 }
 
+/* Tutorials carry an English and a Hebrew copy (src/components/tutorials/Dual.tsx): show the one for
+   the page's language. A tutorial with a Hebrew copy reads right to left in Hebrew mode. */
+html[data-lang="he"] [data-only-en],
+html:not([data-lang="he"]) [data-only-he] {
+  display: none !important;
+}
+html[data-lang="he"] .he-rtl {
+  direction: rtl;
+}
+html[data-lang="he"] .he-rtl .he-flip {
+  transform: scaleX(-1);
+}
+
 /* Hebrew mode: an empty field reads its Hebrew placeholder from the right, so a long one shows its
    start on a phone; once something is typed the field is left-to-right again. */
 html[data-lang="he"] :is(input, textarea):placeholder-shown {

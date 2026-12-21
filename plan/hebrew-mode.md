@@ -142,6 +142,17 @@ Settings, then windows and toasts. Commit after each pass.
     title, summary, steps and tips are `translate="no"`. Their Markdown splits sentences around
     bold words, which a word list can't follow, so they stay whole in English rather than
     half-translated. A Hebrew copy of the 92 tutorials (~435 KB) would be its own job.
+  - Tutorials in Hebrew (2026-12-21, Harel approved the design): each of the 71 tutorials has a
+    `<slug>.he.ts` beside it (`hebrew({...})`, type `TutorialHe` in `src/lib/tutorials/types.ts`),
+    listed per category in `<category>/he.ts` and all in `src/content/tutorials/he.ts`. A missing
+    field falls back to the English. Tutorial pages are server-rendered and don't know the
+    language, so they render both copies (`components/tutorials/Dual.tsx`, `Prose only=…`) and
+    CSS on `html[data-lang]` shows one; the article and rows read RTL in Hebrew (`.he-rtl`). The
+    help window, the top-bar search and the help search load the Hebrew as its own chunk, only in
+    Hebrew mode (`loadHebrewTutorials`, `useHebrewTutorials`). Search indexes both languages
+    (`search.ts`: Hebrew prefixes and plurals matched loosely). The Onshape panel stays English,
+    so panel buttons and messages stay English in those copies. `he.test.ts` checks every
+    tutorial has a copy with the same steps, tips, links and keys.
 - Checked on the local site at desktop and 375 px: every page in the left menu, Settings tabs,
   members, profile, tutorials, a confirm window; typing in fields; turning Hebrew off without a
   reload; no hydration or React errors. 5,000 rows translate in about 0.1 s and 5,000 changed

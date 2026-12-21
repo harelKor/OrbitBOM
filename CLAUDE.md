@@ -202,7 +202,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   text nodes and title / placeholder / aria-label in place once React has hydrated them, and puts
   the English back when it's turned off. Team data (part, item, system, robot, category, zone and
   people's names, notes, comments, steps) is marked `translate="no"` and never translated; the
-  layout stays LTR. Tutorial bodies stay English for now. Text that never reaches the DOM
+  layout stays LTR. Each tutorial has a Hebrew copy beside it (`<slug>.he.ts`): **a new or
+  edited tutorial → update its `.he.ts`** (and its category's `he.ts`; `he.test.ts` checks). Text that never reaches the DOM
   (`prompt()`, `window.confirm`) goes through `he()`. Read that note before touching it.
   **A new UI string → add its Hebrew to `src/config/hebrew.ts`** (a sentence with a number or name
   is a pattern: `{n}` number, `{x}` kept, `{t}` looked up); a new place that shows team data →

@@ -306,7 +306,7 @@ export function StepSlides({
           </button>
           {branchKind && (
             <button className="btn h-10 px-4" onClick={() => setEditor({ kind: branchKind })}>
-              <Icon name={branchKind === "sub" ? "layers" : "cube"} className="h-4 w-4" /> + {branchLabel}
+              <Icon name={branchKind === "sub" ? "layers" : "cube"} className="h-4 w-4" /> {`+ ${branchLabel}`}
             </button>
           )}
         </div>
@@ -424,7 +424,7 @@ function Slide({
           </button>
           {edit.onInsertBranch && (
             <button onClick={edit.onInsertBranch} className="press flex-1 rounded-md border border-dashed border-line py-1 text-xs font-semibold text-muted hover:bg-raised hover:text-fg pointer-coarse:min-h-9">
-              + {edit.branchLabel} here
+              {`+ ${edit.branchLabel} here`}
             </button>
           )}
         </div>

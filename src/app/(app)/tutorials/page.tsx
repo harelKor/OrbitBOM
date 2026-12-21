@@ -1,4 +1,6 @@
 import { HelpSearch } from "@/components/tutorials/HelpSearch";
+import { TUTORIALS_HE } from "@/content/tutorials/he";
+import { Dual } from "@/components/tutorials/Dual";
 import { TutorialRow } from "@/components/tutorials/parts";
 import { FastLink } from "@/components/ui/FastLink";
 import { Icon } from "@/components/ui/Icon";
@@ -28,7 +30,7 @@ export default async function TutorialsPage() {
           <h2 className="mb-3 text-lg font-semibold text-fg">New here? Start with these</h2>
           <div className="grid gap-2 md:grid-cols-2">
             {start.map((t) => (
-              <TutorialRow key={t.slug} t={t} />
+              <TutorialRow key={t.slug} t={t} he={TUTORIALS_HE[t.slug]} />
             ))}
           </div>
         </section>
@@ -56,7 +58,7 @@ export default async function TutorialsPage() {
                       <li key={t.slug}>
                         <FastLink href={tutorialHref(t)} className="flex items-center gap-2 rounded-md px-1.5 py-1 text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-9">
                           <Icon name="book" className="h-3.5 w-3.5 shrink-0 text-subtle" />
-                          <span translate="no" className="truncate">{t.title}</span>
+                          <Dual className="truncate" en={t.title} he={TUTORIALS_HE[t.slug]?.title} />
                         </FastLink>
                       </li>
                     ))}

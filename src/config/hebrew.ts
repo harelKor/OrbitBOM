@@ -256,6 +256,7 @@ const exact: Record<string, string> = {
   "Secondary Production": "ייצור משני",
   "Reproduction": "ייצור מחדש",
   "In Stock": "במלאי",
+  "In Robot": "ברובוט",
   "Ordered": "הוזמן",
   "Build In Queue": "בתור לבנייה",
   "Ready for Process 2": "מוכן לתהליך 2",
@@ -2387,6 +2388,9 @@ const exact: Record<string, string> = {
   "Already on the shelf": "כבר על המדף",
   // Phrases a loose pattern was catching
   "+ Step here": "+ שלב כאן",
+  "+ Sub-assembly here": "+ תת-הרכבה כאן",
+  "+ System here": "+ מערכת כאן",
+  "+ Sub-assembly": "+ תת-הרכבה",
   "In the system": "במערכת",
   "In the robot": "ברובוט",
   "item short": "פריט חסר",
@@ -2456,6 +2460,14 @@ const exact: Record<string, string> = {
   "Sketch": "סקיצה",
   "Angle": "זווית",
   "Screws": "ברגים",
+  // The system page's group cards (src/lib/parts/bomGroups.ts)
+  "Bearings": "מיסבים",
+  "Gears": "גלגלי שיניים",
+  "Belts": "רצועות",
+  "Shafts": "צירים",
+  "Tubes": "צינורות",
+  "Box tubes": "פרופילים",
+  "Not set up": "לא הוגדר",
   "3D prints": "הדפסות תלת-ממד",
   "Standing": "עומד",
   // Last phrases

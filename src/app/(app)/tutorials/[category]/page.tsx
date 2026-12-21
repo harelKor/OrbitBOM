@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { TUTORIALS_HE } from "@/content/tutorials/he";
 import { TutorialRow } from "@/components/tutorials/parts";
 import { Icon } from "@/components/ui/Icon";
 import { requireMember } from "@/lib/auth";
@@ -25,7 +26,7 @@ export default async function TutorialCategoryPage({ params }: { params: Promise
       {list.length ? (
         <div className="grid gap-2">
           {list.map((t) => (
-            <TutorialRow key={t.slug} t={t} />
+            <TutorialRow key={t.slug} t={t} he={TUTORIALS_HE[t.slug]} />
           ))}
         </div>
       ) : (

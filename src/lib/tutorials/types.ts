@@ -74,3 +74,24 @@ export type Feature = {
 };
 
 export const tutorial = (t: Tutorial) => t;
+
+// A tutorial's Hebrew copy, for Hebrew mode (Harel, 2026-12-20): `<slug>.he.ts` beside the
+// English file, the same fields in the same order (steps, tips and problems one for one). A field
+// left out shows in English. Kept apart from the English so it's its own download, fetched only by
+// browsers in Hebrew mode. Write it in the voice and glossary of `src/config/hebrew.ts`, with
+// buttons and statuses named as the Hebrew screens show them.
+export type TutorialHe = {
+  slug: string;
+  title?: string;
+  summary?: string;
+  // Hebrew search words, added to the English ones in Hebrew mode.
+  keywords?: string[];
+  open?: string; // the "Open this page" button's label
+
+  intro?: string;
+  steps?: { title?: string; body?: string }[];
+  tips?: string[];
+  troubleshoot?: { problem: string; fix: string }[];
+};
+
+export const hebrew = (t: TutorialHe) => t;

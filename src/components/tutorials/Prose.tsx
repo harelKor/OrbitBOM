@@ -1,19 +1,21 @@
 import Link from "next/link";
 import { Fragment } from "react";
+import { onlyEn, onlyHe } from "./Dual";
 
 // A tutorial's text: a small Markdown subset (see `Step.body` in src/lib/tutorials/types.ts), so
 // content files stay plain strings and every tutorial looks the same. No HTML, nothing clever.
-export function Prose({ text, className = "" }: { text: string; className?: string }) {
+// `only`: one language's copy on a page that carries both (`Dual.tsx`). The word list never touches
+// tutorial text (its Markdown splits sentences around bold words): Hebrew mode shows the tutorial's
+// own Hebrew copy instead.
+export function Prose({ text, className = "", only }: { text: string; className?: string; only?: "en" | "he" }) {
   const blocks = text.trim().split(/\n\s*\n/);
-  // English only for now: Hebrew mode leaves the tutorials whole rather than half-translated
-  // (their Markdown splits sentences around bold words, which a word list can't follow).
   return (
-    <div translate="no" className={`space-y-3 text-[0.9375rem] leading-relaxed text-fg-2 ${className}`}>
+    <div translate="no" {...(only === "en" ? onlyEn : only === "he" ? onlyHe : {})} className={`space-y-3 text-[0.9375rem] leading-relaxed text-fg-2 ${className}`}>
       {blocks.map((block, i) => {
         const lines = block.split("\n").map((l) => l.trim());
         if (lines.every((l) => /^[-*] /.test(l)))
           return (
-            <ul key={i} className="list-disc space-y-1 pl-5 marker:text-subtle">
+            <ul key={i} className="list-disc space-y-1 ps-5 marker:text-subtle">
               {lines.map((l, j) => (
                 <li key={j}>{inline(l.slice(2))}</li>
               ))}
@@ -21,7 +23,7 @@ export function Prose({ text, className = "" }: { text: string; className?: stri
           );
         if (lines.every((l) => /^\d+\. /.test(l)))
           return (
-            <ol key={i} className="list-decimal space-y-1 pl-5 marker:font-semibold marker:text-subtle">
+            <ol key={i} className="list-decimal space-y-1 ps-5 marker:font-semibold marker:text-subtle">
               {lines.map((l, j) => (
                 <li key={j}>{inline(l.replace(/^\d+\. /, ""))}</li>
               ))}
