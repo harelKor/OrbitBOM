@@ -11,6 +11,24 @@ import { statusTint, tint } from "@/components/ui/statusTint";
 // Cards (the default) or List: horizontal rows, batches folding open below their row.
 export type FabLayout = "cards" | "list";
 
+// Finished shows this week's batches and parts; the rest folds under "Earlier" (FAB-12, audit
+// 2026-12-20). The shop's week starts on Sunday, in Israel's time on every device and the server.
+const israelDay = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit", weekday: "short" }).formatToParts(d);
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// The day this week started ("2026-12-20"), as YYYY-MM-DD in Israel.
+export function weekStartDay(now = new Date()): string {
+  const parts = Object.fromEntries(israelDay(now).map((p) => [p.type, p.value]));
+  const back = WEEKDAYS.indexOf(parts.weekday);
+  return new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day) - Math.max(back, 0))).toISOString().slice(0, 10);
+}
+const dayOf = (d: Date) => {
+  const parts = Object.fromEntries(israelDay(d).map((p) => [p.type, p.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+};
+// Finished this week: made since `week` (weekStartDay). A part with no time (made before the time
+// was kept) is earlier.
+export const finishedSince = (p: Pick<CardPart, "fabFinishedAt">, week: string) => !!p.fabFinishedAt && dayOf(new Date(p.fabFinishedAt)) >= week;
+
 export type Batch = {
   id: string;
   name: string;

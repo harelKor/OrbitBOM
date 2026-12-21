@@ -25,7 +25,7 @@ import { usePhone } from "@/components/ui/usePhone";
 import { computeStatus, isDone, qaNext } from "@/lib/status";
 import { QaChecklist } from "@/components/qa/QaChecklist";
 import { inRobotOf, neededInRobot } from "@/lib/assembly/inRobot";
-import { FabricateSpare, SparePill } from "./AssemblyTags";
+import { FabricateSpare, SparePill, useSparesShort } from "./AssemblyTags";
 import { SystemDrawerButton } from "@/components/map/SystemDrawerButton";
 import { getMachine, machineName } from "@/config/machines";
 import { FabVersionBadge, PartVersionsButton } from "@/components/versions/PartVersionsWindow";
@@ -406,16 +406,17 @@ function QaButton({ part }: { part: CardPart }) {
 // once it is in stock. A spare copy's own tag is in the title.
 function SpareRow({ part, save }: { part: CardPart; save: SaveFn }) {
   const { canManage } = usePermissions();
-  const { spares, spareMade } = useBom();
+  const { spares } = useBom();
+  const short = useSparesShort(part);
   if (!spares || part.memberIds || part.spareOf) return null;
   const done = isDone(part);
   return (
     <Row label="Spares">
       <span className="flex flex-wrap items-center gap-2">
         {canManage ? <SpareCount part={part} save={save} /> : <span className="font-mono tabular-nums">{part.spareQty || "None"}</span>}
-        {part.spareQty > 0 && done && !spareMade?.has(part.id) && <FabricateSpare part={part} big />}
-        {part.spareQty > 0 && spareMade?.has(part.id) && <span className="text-xs text-subtle">Spares made or on their way</span>}
-        {part.spareQty > 0 && !done && <span className="text-xs text-subtle">Fabricate spare? shows once it&apos;s in stock</span>}
+        {part.spareQty > 0 && done && short > 0 && <FabricateSpare part={part} big />}
+        {part.spareQty > 0 && short === 0 && <span className="text-xs text-subtle">Spares made or on their way</span>}
+        {part.spareQty > 0 && short > 0 && !done && <span className="text-xs text-subtle">Fabricate spare? shows once it&apos;s in stock</span>}
       </span>
     </Row>
   );
