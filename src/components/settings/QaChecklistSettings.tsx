@@ -199,12 +199,12 @@ function RuleButton({ rule, categories, label, onSave }: { rule: QaRule; categor
               return (
                 <div key={g.id} className="space-y-1">
                   <button type="button" className={chip(!!rule.groups?.includes(g.id))} onClick={() => set({ groups: toggle(rule.groups, g.id) })}>
-                    All {g.label}
+                    All <span translate="no">{g.label}</span>
                   </button>
                   <div className="ml-3 flex flex-wrap gap-1.5">
                     {inGroup.map((c) => (
                       <button key={c.id} type="button" className={chip(!!rule.categories?.includes(c.id))} onClick={() => set({ categories: toggle(rule.categories, c.id) })}>
-                        {c.label}
+                        <span translate="no">{c.label}</span>
                       </button>
                     ))}
                   </div>

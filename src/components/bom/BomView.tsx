@@ -7,7 +7,6 @@ import { useProgressive } from "@/components/ui/useProgressive";
 import { STATUSES } from "@/config/statuses";
 import { planPartUpdate, resolveCounterAdds, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus } from "@/lib/status";
-import { updatePart, updateParts } from "@/app/(app)/parts-actions";
 import { BulkEditBar } from "./BulkEditBar";
 import { useFilters } from "@/components/shell/FilterContext";
 import { usePermissions } from "@/components/shell/ModeContext";
@@ -29,7 +28,7 @@ import { useRouter } from "next/navigation";
 import { askOpen3d } from "@/components/dashboard/open3d";
 import { MERGE_PREFIX, fanOutChanges, isMergeId, mergedRow } from "@/lib/merges/merge";
 import type { VersionTags } from "@/lib/versions/tags";
-import { BomProvider, type InventoryName } from "./BomContext";
+import { BomProvider, type InventoryName, type SpareCopy } from "./BomContext";
 import { matchesPills, matchesTopBar } from "./filter";
 import { FilterPills } from "./FilterPills";
 import { GroupCards } from "./GroupCards";
@@ -48,8 +47,8 @@ import { partTitle, type CardPart } from "./types";
 import { toast } from "@/components/ui/Toaster";
 import { Icon } from "@/components/ui/Icon";
 import { SuggestIcon } from "@/components/ui/SuggestIcon";
-import { safeAction } from "@/lib/safeAction";
 import { NamingPanel, useNamingDraft, type NamingSetup } from "@/components/naming/NamingPanel";
+import { usePartSave } from "@/components/bom/usePartSave";
 
 // Parts grouped by system, systems in name order.
 function bySystem(parts: CardPart[]): [string, CardPart[]][] {
@@ -158,13 +157,14 @@ export function BomView({
     return out;
   }, [optimisticParts, merges]);
   const [, startTransition] = useTransition();
+  const savePart = usePartSave();
 
   // A failed save says which part, in a toast that stays until tapped: the old box at the top of
   // the page was off screen while you counted parts further down.
   function save(ids: string[], changes: PartChanges) {
     startTransition(async () => {
       addOptimistic({ ids, changes });
-      const result = ids.length === 1 ? await safeAction(() => updatePart(ids[0], changes)) : await safeAction(() => updateParts(ids, changes));
+      const result = await savePart(ids, changes);
       if (result.error) {
         const part = ids.length === 1 ? parts.find((p) => p.id === ids[0]) : undefined;
         toast(`Couldn't save ${part ? partTitle(part) : `${ids.length} parts`}: ${result.error}`, true);
@@ -185,8 +185,12 @@ export function BomView({
     (chosenMode === "spare" ? canManage && spares : edit) || (chosenMode === "release" && canWork) || (assemblyMode && canWork) || (chosenMode === "drawings" && canDraw) || (chosenMode === "suggest" && canReview) || (chosenMode === "naming" && canDraw && !!naming)
       ? chosenMode
       : null;
-  // Spare copies sit with their parts on the same pages: a part with one doesn't offer another.
-  const spareMade = useMemo(() => new Set(parts.flatMap((p) => (p.spareOf ? [p.spareOf] : []))), [parts]);
+  // Spare copies sit with their parts on the same pages: a part offers only the spares it lacks.
+  const spareCopies = useMemo(() => {
+    const out = new Map<string, SpareCopy[]>();
+    for (const p of parts) if (p.spareOf) out.set(p.spareOf, [...(out.get(p.spareOf) ?? []), { quantity: p.quantity, inRobot: p.inRobot ?? 0 }]);
+    return out;
+  }, [parts]);
   // Send to assembly and In Robot show once some part is made (or bought) and on the shelf.
   const anyDone = useMemo(() => optimistic.some((p) => isDone(p) && !p.spareOf), [optimistic]);
   const selecting = mode !== null;
@@ -278,13 +282,15 @@ export function BomView({
     if (mode !== "bulk") return null;
     return [...selected].flatMap((id) => (isMergeId(id) ? (merges.find((m) => `${MERGE_PREFIX}${m.id}` === id)?.partIds ?? []) : [id]));
   }, [mode, selected, merges, namingState.ids]);
-  const bulkRef = useRef(bulkIds);
+  // The Naming panel's pressed part or section, lit orange in the 3D view (Harel, 2026-12-20).
+  const focusIds = mode === "naming" ? namingState.focusIds : null;
+  const bulkRef = useRef<BulkSelectionDetail>({ ids: bulkIds, focus: focusIds });
   useEffect(() => {
-    bulkRef.current = bulkIds;
-    window.dispatchEvent(new CustomEvent<BulkSelectionDetail>(BULK_SELECTION_EVENT, { detail: { ids: bulkIds } }));
-  }, [bulkIds]);
+    bulkRef.current = { ids: bulkIds, focus: focusIds };
+    window.dispatchEvent(new CustomEvent<BulkSelectionDetail>(BULK_SELECTION_EVENT, { detail: bulkRef.current }));
+  }, [bulkIds, focusIds]);
   useEffect(() => {
-    const onAsk = () => window.dispatchEvent(new CustomEvent<BulkSelectionDetail>(BULK_SELECTION_EVENT, { detail: { ids: bulkRef.current } }));
+    const onAsk = () => window.dispatchEvent(new CustomEvent<BulkSelectionDetail>(BULK_SELECTION_EVENT, { detail: bulkRef.current }));
     window.addEventListener(BULK_ASK_EVENT, onAsk);
     return () => window.removeEventListener(BULK_ASK_EVENT, onAsk);
   }, []);
@@ -438,7 +444,7 @@ export function BomView({
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="input w-auto rounded-full py-1 text-xs" aria-label="Status">
             <option value="">All statuses</option>
             {STATUSES.filter((s) => role !== "build" || BUILD_STATUSES.includes(s.name)).map((s) => (
-              <option key={s.name}>{s.name}</option>
+              <option translate="no" key={s.name}>{s.name}</option>
             ))}
           </select>
     ),
@@ -454,7 +460,7 @@ export function BomView({
   const overflow = hiddenFilters.length ? <div className="flex flex-wrap items-center gap-2 p-1.5">{hiddenFilters.map((k) => <Fragment key={k}>{filterNodes[k]}</Fragment>)}</div> : null;
 
   return (
-    <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareMade }}>
+    <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareCopies }}>
     {/* With the sticky toolbar, a card jumped to (#part-…) lands below both bars. */}
     <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${mode === "naming" ? "max-sm:pb-[56vh] sm:pr-[24.5rem]" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} onContextMenu={(e) => {
         // A long press (phones) owns its own menu; otherwise the BOM's right-click menu.

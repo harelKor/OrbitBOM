@@ -3,7 +3,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 // Write tools preview first and apply only with the confirm_token from that preview (plan §6).
 // The token is an HMAC over the member, the tool and its exact arguments, so it can't be reused
-// for a different change, and it expires after 15 minutes. Stateless: nothing is stored.
+// for a different change, and it expires after 15 minutes. A token applies once: the ones used
+// are kept in this server's memory until they expire (one server process, so a restart inside
+// the 15 minutes is the only gap; audit 2026-12-20 Q1).
 
 const TTL_MS = 15 * 60 * 1000;
 
@@ -41,4 +43,25 @@ export function checkConfirmToken(token: string, memberId: string, tool: string,
   const expected = Buffer.from(mac(memberId, tool, args, exp));
   const given = Buffer.from(sig);
   return expected.length === given.length && timingSafeEqual(expected, given);
+}
+
+// Tokens already applied, with their expiry. Pruned on each claim and capped, so a flood of
+// applies can't grow it without bound (the oldest ones go first; they expire first anyway).
+const used = new Map<string, number>();
+const MAX_USED = 5000;
+
+// Marks the token as used. False when it was already used and hasn't expired yet. Runs with no
+// await between the check and the mark, so two applies at once can't both claim it.
+export function claimConfirmToken(token: string, now = Date.now()) {
+  for (const [t, exp] of used) if (exp < now) used.delete(t);
+  if (used.has(token)) return false;
+  while (used.size >= MAX_USED) used.delete(used.keys().next().value!);
+  used.set(token, Number(token.split(".")[0]) || now + TTL_MS);
+  return true;
+}
+
+// The apply threw (its writes roll back with their transaction): the member may retry the same
+// token, which plans again from what is there now.
+export function releaseConfirmToken(token: string) {
+  used.delete(token);
 }

@@ -7,10 +7,12 @@ import { FastLink } from "@/components/ui/FastLink";
 import { Icon } from "@/components/ui/Icon";
 import { categoryById, tutorialHref, videoOf } from "@/lib/tutorials";
 import { topics } from "@/lib/tutorials/help";
+import { inHebrew } from "@/lib/tutorials/hebrew";
 import { useWindowTopic } from "./helpTopic";
 import { AudienceChips } from "./parts";
 import { inline } from "./Prose";
 import { TutorialVideo } from "./TutorialVideo";
+import { useHebrewTutorials } from "./useHebrewTutorials";
 
 // The "?" window: the tutorial for what's on screen, short: what it's for, who does it, its first
 // clip, its steps. A tap anywhere on it opens the whole tutorial (a step: at that step); the
@@ -20,7 +22,12 @@ export default function HelpWindow({ open, onClose }: { open: boolean; onClose: 
   const router = useRouter();
   const windowTopic = useWindowTopic();
   // Read when it opens: the page's query (?machine=…) picks the tutorial too.
-  const t = useMemo(() => (open ? topics.topic(pathname, window.location.search, windowTopic) : null), [open, pathname, windowTopic]);
+  const found = useMemo(() => (open ? topics.topic(pathname, window.location.search, windowTopic) : null), [open, pathname, windowTopic]);
+  // Hebrew mode: the tutorial's Hebrew copy, read right to left.
+  const he = useHebrewTutorials();
+  const heCopy = found && he?.[found.slug];
+  const t = found && heCopy ? inHebrew(found, heCopy) : found;
+  const dir = heCopy ? "rtl" : undefined;
   const go = (href: string) => {
     onClose();
     router.push(href);
@@ -52,6 +59,7 @@ export default function HelpWindow({ open, onClose }: { open: boolean; onClose: 
             onKeyDown={(e) => {
               if (e.key === "Enter") go(tutorialHref(t));
             }}
+            dir={dir}
             className="group -m-2 cursor-pointer space-y-3 rounded-xl p-2 transition-colors hover:bg-raised active:scale-[0.99]"
           >
             {cat && (
@@ -60,18 +68,18 @@ export default function HelpWindow({ open, onClose }: { open: boolean; onClose: 
                 {cat.title}
               </div>
             )}
-            <h3 className="display text-2xl leading-tight text-accent dark:text-[#8aa0ff]">{t.title}</h3>
-            <p className="text-fg-2">{t.summary}</p>
+            <h3 translate="no" className="display text-2xl leading-tight text-accent dark:text-[#8aa0ff]">{t.title}</h3>
+            <p translate="no" className="text-fg-2">{t.summary}</p>
             <AudienceChips who={t.who} minutes={t.minutes} />
             {clip?.video && <TutorialVideo id={clip.video.id} w={clip.video.w} h={clip.video.h} phone={clip.phone} />}
           </div>
 
-          <ol className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+          <ol dir={dir} className="divide-y divide-line overflow-hidden rounded-xl border border-line">
             {t.steps.map((s, i) => (
               <li key={i}>
-                <button type="button" onClick={() => go(tutorialHref(t, i + 1))} className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-raised pointer-coarse:min-h-11">
+                <button type="button" onClick={() => go(tutorialHref(t, i + 1))} className="flex w-full items-center gap-3 px-3 py-2 text-start text-sm hover:bg-raised pointer-coarse:min-h-11">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/12 text-xs font-bold text-accent tabular-nums dark:text-[#8aa0ff]">{i + 1}</span>
-                  <span className="min-w-0 flex-1 text-fg-2">{inline(s.title)}</span>
+                  <span translate="no" className="min-w-0 flex-1 text-fg-2">{inline(s.title)}</span>
                   {videoOf(s.video) && <Icon name="play" className="h-4 w-4 shrink-0 text-subtle" />}
                 </button>
               </li>

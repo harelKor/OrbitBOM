@@ -676,7 +676,7 @@ function PcNote({ device: d, work, onSave, lead }: { device: Device; work: boole
       </>
     );
   if (d.note) {
-    const mark = <mark className="box-decoration-clone rounded-sm bg-amber-300/40 px-1 text-base leading-relaxed text-fg dark:bg-amber-400/25">{d.note}</mark>;
+    const mark = <mark translate="no" className="box-decoration-clone rounded-sm bg-amber-300/40 px-1 text-base leading-relaxed text-fg dark:bg-amber-400/25">{d.note}</mark>;
     return (
       <>
         {leadRow}

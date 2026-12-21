@@ -51,6 +51,12 @@ export const members = pgTable("members", {
   isMentor: boolean("is_mentor").notNull().default(false),
   // CAD Team only: the robot system the member designs.
   systemId: uuid("system_id").references((): AnyPgColumn => systems.id, { onDelete: "set null" }),
+  // Which Web Push notifications the member gets (plan/web-push.md, config/push.ts); null = the
+  // defaults for their role.
+  pushKinds: text("push_kinds").array(),
+  // Inside every Onshape panel cookie (src/lib/panelSession.ts): bumped to sign out all of the
+  // member's panels (the panel's Sign out, an admin's "Sign out all Onshape panels").
+  panelEpoch: integer("panel_epoch").notNull().default(0),
   createdAt: createdAt(),
 });
 
@@ -157,6 +163,9 @@ export const systems = pgTable(
       .references(() => robots.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     assemblyUrl: text("assembly_url"),
+    // What `assembly_url` is: null = an assembly (its BOM), "partstudio" = a prototype synced from
+    // a Part Studio (Harel, 2026-12-20): every solid part in it, one of each.
+    finalKind: text("final_kind").$type<BasepartKind>(),
     subassemblyUrls: text("subassembly_urls").array().notNull().default(sql`'{}'::text[]`),
     partstudioUrls: text("partstudio_urls").array().notNull().default(sql`'{}'::text[]`),
     pushNamesToOnshape: boolean("push_names_to_onshape").notNull().default(false),
@@ -564,7 +573,26 @@ export const partDrawings = pgTable("part_drawings", {
   edits: jsonb("edits").$type<DrawingEdits>().notNull().default({}),
   updatedBy: uuid("updated_by").references(() => members.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  // Locked at release (plan/drawing-lock.md, DRW-1): while the part is released the drawing is
+  // what the shop prints. Unlocking keeps that copy here (`released`) for the shop while CAD edits;
+  // `lock` holds the unlock and the "changed after release" flag. Both null while locked.
+  released: jsonb("released").$type<ReleasedDrawing>(),
+  lock: jsonb("lock").$type<DrawingLock>(),
 });
+
+// The drawing as released, kept while it's unlocked (src/lib/drawing/lock.ts).
+export type ReleasedDrawing = { rev: string | null; part: DrawingPart; edits: DrawingEdits; updatedAt: string };
+// `unlockedAt` set = unlocked by `unlockedBy` for `reason`; `changedAt` = saved since, which the shop
+// sees until `seenAt` is newer (Got it) or the part is released again.
+export type DrawingLock = {
+  unlockedAt?: string;
+  unlockedBy?: string | null;
+  unlockedByName?: string | null;
+  reason?: string;
+  changedAt?: string;
+  seenAt?: string;
+  seenBy?: string | null;
+};
 
 // QA checklists (Harel, 2026-12-17, src/lib/qa/): the team's lines, each for the parts its rule
 // picks; a part's own extra lines; and every QA done, with the lines as they were checked.
@@ -1616,7 +1644,10 @@ export const syncJobs = pgTable(
 // One-time sign-in codes for the panel inside Onshape. Google sign-in can't run in Onshape's
 // iframe, so the panel opens a popup where the member approves its code, then collects the code.
 export const panelLogins = pgTable("panel_logins", {
+  // Hash of the panel's secret poll token.
   codeHash: text("code_hash").primaryKey(),
+  // The short code the panel shows and the member types on /onshape/connect (plan/panel-signin.md).
+  userCode: text("user_code").unique(),
   memberId: uuid("member_id").references(() => members.id, { onDelete: "cascade" }),
   createdAt: createdAt(),
 });
@@ -1635,6 +1666,35 @@ export const mcpTokens = pgTable("mcp_tokens", {
   createdAt: createdAt(),
 });
 
+// ---------- Web Push (plan/web-push.md) ----------
+
+// One device a member turned notifications on for: the browser's push endpoint and its keys.
+// Deleted when the push service says it's gone (404 / 410) or the device turns them off.
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: id(),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => members.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    // The device's language (Hebrew mode is per device): notifications are written in it.
+    lang: text("lang").notNull().default("en"),
+    createdAt: createdAt(),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
+  },
+  (t) => [index("push_subscriptions_member_idx").on(t.memberId)],
+);
+
+// What was sent, by the event's key (lib/push/events.ts), so the same thing is never sent twice.
+export const pushSent = pgTable("push_sent", {
+  key: text("key").primaryKey(),
+  sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // ---------- Recently deleted ----------
 
 // What a delete removed, kept 30 days so an admin can bring it back (lib/trash.ts): the row and
@@ -1644,12 +1704,14 @@ export const mcpTokens = pgTable("mcp_tokens", {
 export type DeletedRows = {
   tables: { table: string; rows: Record<string, unknown>[] }[];
   links: { table: string; column: string; value: unknown; ids: Record<string, unknown>[] }[];
+  // Values taken out of array columns (assembly_steps.step_refs), with their index (lib/trash.ts).
+  arrays?: { table: string; column: string; value: unknown; at: number; ids: Record<string, unknown> }[];
 };
 export const deletedRecords = pgTable(
   "deleted_records",
   {
     id: id(),
-    kind: text("kind").$type<"robot" | "system" | "part" | "item">().notNull(),
+    kind: text("kind").$type<"robot" | "system" | "part" | "item" | "step" | "sub">().notNull(),
     label: text("label").notNull(),
     rows: jsonb("rows").$type<DeletedRows>().notNull(),
     fileKeys: text("file_keys").array().notNull().default(sql`'{}'::text[]`),

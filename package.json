@@ -22,6 +22,7 @@
     "tutorials:record": "tsx scripts/tutorials/record.ts",
     "tutorials:upload": "tsx scripts/tutorials/upload.ts",
     "tutorials:manifest": "tsx scripts/tutorials/videos.ts",
+    "hebrew:missing": "tsx scripts/hebrew-missing.ts",
     "tutorials:setup": "npm i --no-save ffmpeg-static@5.3.0"
   },
   "dependencies": {
@@ -41,6 +42,7 @@
     "server-only": "^0.0.1",
     "three": "^0.186.1",
     "three-mesh-bvh": "^0.9.16",
+    "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

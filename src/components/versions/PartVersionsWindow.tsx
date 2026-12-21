@@ -32,7 +32,7 @@ export function FabVersionBadge({ lock }: { lock: FabLock }) {
     >
       <Icon name="lock" className="h-3 w-3" />
       <span className="max-w-[8rem] shrink-0 truncate font-mono tabular-nums">Fab: {label}</span>
-      {lock.name && lock.name !== lock.label && <span className="max-w-[10rem] min-w-0 truncate">· {lock.name}</span>}
+      {lock.name && lock.name !== lock.label && <span translate="no" className="max-w-[10rem] min-w-0 truncate">· {lock.name}</span>}
       {lock.bomLabel && <span className="max-w-[8rem] shrink-0 truncate font-mono tabular-nums">(BOM: {lock.bomLabel})</span>}
     </span>
   );

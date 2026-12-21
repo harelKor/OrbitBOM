@@ -157,7 +157,7 @@ export function ItemTable({
                 </td>
                 {!hideCategory && (
                   <td className="text-xs whitespace-nowrap text-muted">
-                    {category?.label}
+                    <span translate="no">{category?.label}</span>
                   </td>
                 )}
                 <td onClick={stop}>

@@ -12,7 +12,7 @@ import { linkNotes } from "@/lib/drawing/layout";
 import { drawingSvg } from "@/lib/drawing/svg";
 import { linkTargets, useFitItems, useOpenFitLink } from "./fit";
 import { syncOnshapeDrawings } from "./syncOnshape";
-import { DrawingEditor } from "./DrawingEditor";
+import { LazyDrawingEditor as DrawingEditor } from "./LazyDrawingEditor";
 import { Notice } from "@/components/ui/Notice";
 import { ZoomStage } from "./ZoomStage";
 import { askConfirm } from "@/components/ui/useConfirm";
@@ -22,6 +22,17 @@ export type DrawingFile = { id: string; filename: string; onshape?: boolean };
 // The amber dot on a drawing button whose drawing is older than the part in Onshape.
 export function OutdatedDot() {
   return <span aria-hidden className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-white bg-amber-500" />;
+}
+// The red dot on a drawing button whose drawing changed after the part was released and the shop
+// hasn't pressed Got it (plan/drawing-lock.md). Wins over the amber one.
+export function ChangedDot() {
+  return <span aria-hidden className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-white bg-red-600" />;
+}
+// The drawing button's name and hover text.
+export function drawingButtonLabel(part: { drawingChanged?: boolean; drawingOutdated?: boolean }): { label: string; title: string } {
+  if (part.drawingChanged) return { label: "View drawing (changed after release)", title: "View drawing: it changed after the part was released" };
+  if (part.drawingOutdated) return { label: "View drawing (out of date)", title: "View drawing: the part changed in Onshape since it was made" };
+  return { label: "View drawing", title: "View drawing" };
 }
 type Source = "file" | "app";
 
@@ -52,6 +63,10 @@ export function DrawingPreview({
 }) {
   const router = useRouter();
   const canDraw = useCan("draw");
+  const canWork = useCan("work");
+  // After release the shop sees the drawing as released (plan/drawing-lock.md); "See the new
+  // drawing" shows CAD's working copy instead, to read only.
+  const [showNew, setShowNew] = useState(false);
   const [picked, setPicked] = useState<Source>(file ? "file" : "app");
   // What it has now: after a Delete the page refreshes and the other one shows, or the window closes.
   const source: Source | null = picked === "file" ? (file ? "file" : hasDrawing ? "app" : null) : hasDrawing ? "app" : file ? "file" : null;
@@ -73,13 +88,15 @@ export function DrawingPreview({
   useEffect(() => {
     if (!wantApp) return;
     let live = true;
-    fetchDrawing(partId)
+    fetchDrawing(partId, { live: showNew })
       .then((d) => live && setData(d))
       .catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
     };
-  }, [partId, wantApp, loads]);
+  }, [partId, wantApp, loads, showNew]);
+  const lock = data?.lock;
+  const locked = lock?.state === "locked";
   const drawing = useMemo(() => (data ? drawingFromResponse(data) : null), [data]);
   const svg = useMemo(() => (drawing && data ? drawingSvg(linkNotes(drawing, linkTargets(data.fitParts ?? [], items)), { live: true }) : null), [drawing, data, items]);
 
@@ -112,6 +129,12 @@ export function DrawingPreview({
       setPicked("file");
     });
   };
+  const gotIt = () =>
+    run("Saving…", async () => {
+      const res = await fetch(`/api/parts/${partId}/drawing/lock`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "seen" }) });
+      if (!res.ok) return (await res.json().catch(() => ({}))).error ?? "Couldn't save that.";
+      setData((d) => (d?.lock ? { ...d, lock: { ...d.lock, changed: false } } : d));
+    });
   const resync = () =>
     run("Syncing…", async () => {
       if (!systemId) return "Open it from its system to sync it.";
@@ -136,12 +159,16 @@ export function DrawingPreview({
             <button className="btn h-8 text-xs" onClick={() => setEditing(true)} disabled={!!busy || !data} title="Move, retype or hide its notes and dimensions, add new ones">
               Edit
             </button>
-            <button className="btn h-8 text-xs" onClick={regenerate} disabled={!!busy} title="Make it again from Onshape (keeps saved notes and dimensions)">
-              Regenerate
-            </button>
-            <button className="btn h-8 text-xs text-rose-600" onClick={deleteApp} disabled={!!busy}>
-              Delete
-            </button>
+            {!locked && (
+              <>
+                <button className="btn h-8 text-xs" onClick={regenerate} disabled={!!busy} title="Make it again from Onshape (keeps saved notes and dimensions)">
+                  Regenerate
+                </button>
+                <button className="btn h-8 text-xs text-rose-600" onClick={deleteApp} disabled={!!busy}>
+                  Delete
+                </button>
+              </>
+            )}
           </>
         ) : (
           <>
@@ -192,10 +219,31 @@ export function DrawingPreview({
           </div>
         )}
         {error && <p className="mb-2 text-sm text-rose-700">{error}</p>}
+        {source === "app" && lock?.changed && (
+          // CAD changed the drawing after the part was released: the shop should know before cutting.
+          <Notice tone="warning" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              Drawing changed after release{lock.reason ? <>: <span translate="no">{lock.reason}</span></> : ""}
+              {lock.by ? <> (<span translate="no">{lock.by}</span>)</> : ""}.{" "}
+              {showNew ? "This is the new drawing." : data?.kept ? "This is the drawing as released." : ""}
+            </span>
+            {(data?.kept || showNew) && (
+              <button className="underline" onClick={() => (setData(null), setShowNew((v) => !v))}>
+                {showNew ? "Back to the released drawing" : "See the new drawing"}
+              </button>
+            )}
+            {canWork && (
+              <button className="btn h-7 text-xs" onClick={gotIt} disabled={!!busy}>
+                Got it
+              </button>
+            )}
+          </Notice>
+        )}
         {source === "app" && data?.outdated && (
           // At the machine this matters most: the part was changed after this drawing was made.
           <Notice tone="warning" className="mb-2">
-            The part changed in Onshape since this drawing was made, so it may be out of date.{canDraw ? " Regenerate it to update." : " Ask the CAD team to regenerate it."}
+            The part changed in Onshape since this drawing was made, so it may be out of date.
+            {lock?.state === "locked" ? " It's locked as released: the CAD team can unlock it to update it." : canDraw ? " Regenerate it to update." : " Ask the CAD team to regenerate it."}
           </Notice>
         )}
         {source === "file" && file ? (

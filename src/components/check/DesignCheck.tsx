@@ -740,7 +740,7 @@ function LimitsDialog({ limits, systems, onClose, onSave }: { limits: CheckLimit
                       setExclude(next);
                     }}
                   />
-                  <span className="truncate">{s.name}</span>
+                  <span translate="no" className="truncate">{s.name}</span>
                 </label>
                 <input className="input h-8 w-20 tabular-nums" inputMode="decimal" placeholder="Budget" value={budgets[s.id] ?? ""} onChange={(e) => setBudgets({ ...budgets, [s.id]: e.target.value })} aria-label={`${s.name} weight budget, kg`} />
                 <span className="text-xs text-muted">kg</span>

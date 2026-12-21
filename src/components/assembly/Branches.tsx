@@ -23,7 +23,7 @@ export function Branches({ book, robotName, at, onOpen }: { book: Book; robotNam
     <section>
       <h2 className="label mb-2">Branches</h2>
       <Row here={here === placeKey(ROBOT)} trail={!!at.systemId} onClick={() => onOpen(null)}>
-        <span className="min-w-0 flex-1 truncate font-semibold">{robotName}</span>
+        <span translate="no" className="min-w-0 flex-1 truncate font-semibold">{robotName}</span>
         <Progress {...book.progress(ROBOT)} />
       </Row>
       <ol className="relative ml-[13px] border-l-2 border-line">
@@ -38,7 +38,7 @@ export function Branches({ book, robotName, at, onOpen }: { book: Book; robotNam
               {/* the branch off the trunk */}
               <span className="absolute top-[19px] left-0 h-0.5 w-3 bg-line" />
               <Row here={isHere} trail={inside && !isHere} onClick={() => onOpen(sysPlace)}>
-                <span className="min-w-0 flex-1 truncate font-semibold">{s.name}</span>
+                <span translate="no" className="min-w-0 flex-1 truncate font-semibold">{s.name}</span>
                 <Progress {...book.progress(sysPlace)} />
               </Row>
               {listed.length > 0 && (

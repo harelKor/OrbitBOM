@@ -115,7 +115,7 @@ export function QaBox({
             {systems.map((s) => (
               <li key={s.id}>
                 <button type="button" onClick={() => setSystem(s)} className="card-interactive group flex w-full items-center gap-3 px-4 py-3 text-left active:scale-[0.98]">
-                  <span className="min-w-0 flex-1 truncate font-semibold">{s.name}</span>
+                  <span translate="no" className="min-w-0 flex-1 truncate font-semibold">{s.name}</span>
                   <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-sm font-bold text-amber-500 tabular-nums">{s.count}</span>
                   <Icon name="arrow" className="h-4 w-4 text-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-fg" />
                 </button>

@@ -39,6 +39,7 @@ export function ModelCanvas({
   onLocated,
   hidden,
   selectedKey,
+  focusKeys,
   onPick,
   onOpen,
   onBox,
@@ -61,6 +62,7 @@ export function ModelCanvas({
   onLocated: (found: boolean) => void;
   hidden?: Set<number>; // subsystem groups not drawn
   selectedKey?: string | readonly string[] | null; // a part picked with a click (or Bulk edit's parts): drawn in bright green
+  focusKeys?: readonly string[] | null; // the Naming panel's pressed part or section: drawn orange over the green
   onPick?: (key: string | null) => void; // a click on a part (its key) or on empty space (null)
   onOpen?: (key: string) => void; // a double-click on a part
   // Box select while no faces are being picked (a BOM page's Bulk edit): the parts' keys the box
@@ -88,7 +90,7 @@ export function ModelCanvas({
   const scene = useRef<{
     paint: Paint;
     hide: (hidden: Set<number>) => void;
-    select: (keys: string | readonly string[] | null) => void;
+    select: (keys: string | readonly string[] | null, focus?: readonly string[] | null) => void;
     show: (gone: Gone[]) => void;
     hideCopy: (g: Gone) => void;
     tools: SceneTools;
@@ -132,6 +134,9 @@ export function ModelCanvas({
     locatedRef.current = onLocated;
   }, [onLocated]);
   const [error, setError] = useState<string | null>(null);
+  // The browser took the 3D view's WebGL context back: Reload view makes a new viewer (`fresh`).
+  const [lost, setLost] = useState(false);
+  const [fresh, setFresh] = useState(0);
   // Some files didn't load: "N failed · Retry" over the view, the rest of the model shown.
   const [partial, setPartial] = useState<{ failed: number; retry: () => void } | null>(null);
   const [cube, setCube] = useState<SceneTools | null>(null); // the view cube's tools, once loaded
@@ -173,6 +178,7 @@ export function ModelCanvas({
         isolatedRef.current?.(keys);
       },
       hover: (key) => hoverRef.current?.(key),
+      lost: () => setLost(true),
     });
     scene.current = viewer;
     return () => {
@@ -185,8 +191,9 @@ export function ModelCanvas({
       setCube(null);
       setSection(null);
       setMotion(null);
+      setLost(false);
     };
-  }, [model]);
+  }, [model, fresh]);
 
   // The hidden parts, handed to a page that lists them itself; null when none are hidden.
   const hiddenRef = useRef(onHidden);
@@ -212,15 +219,17 @@ export function ModelCanvas({
     if (loaded) scene.current?.tools.statusOpacity(statusOpacity);
   }, [loaded, statusOpacity]);
   const selectedKeyRef = useRef(selectedKey);
+  const focusRef = useRef(focusKeys);
   useEffect(() => {
     if (!loaded) return;
     if (hidden) scene.current?.hide(hidden);
-    scene.current?.select(selectedKeyRef.current ?? null);
+    scene.current?.select(selectedKeyRef.current ?? null, focusRef.current ?? null);
   }, [loaded, hidden]);
   useEffect(() => {
     selectedKeyRef.current = selectedKey;
-    if (loaded) scene.current?.select(selectedKey ?? null);
-  }, [loaded, selectedKey]);
+    focusRef.current = focusKeys;
+    if (loaded) scene.current?.select(selectedKey ?? null, focusKeys ?? null);
+  }, [loaded, selectedKey, focusKeys]);
 
   // On the CAD page's phones: into the bottom stack (bottomHost) instead of over the view.
   const inStack = (c: React.ReactNode) => (bottomHost ? createPortal(c, bottomHost) : c);
@@ -244,6 +253,14 @@ export function ModelCanvas({
       )}
       {cube && motion && (motion.panel || motion.moving || motion.moved) && inStack(<MotionPanel view={motion} tools={cube} stacked={!!bottomHost} />)}
       {error && <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted">{error}</div>}
+      {lost && (
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-surface/90 p-6 text-center text-sm text-muted backdrop-blur-sm" role="alert">
+          <p>The 3D view stopped (the device ran out of graphics memory).</p>
+          <button type="button" onClick={() => setFresh((n) => n + 1)} className="press rounded-md bg-accent px-3 py-1.5 font-semibold text-white hover:bg-accent-hover active:scale-[0.98] pointer-coarse:min-h-9">
+            Reload view
+          </button>
+        </div>
+      )}
       {partial &&
         !error &&
         !progress &&

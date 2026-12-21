@@ -1,3 +1,4 @@
+import { type HebrewTutorials, inHebrew } from "./hebrew";
 import type { Feature, Tutorial } from "./types";
 
 // The help search behind the top bar's "Pages & features" and "Tutorials" sections and the
@@ -12,9 +13,31 @@ const STOP = new Set(
   "a an and are as at be by can do does did doing for from get got how i if in into is it its me my of on or our so the this that to us we what when which why will with you your should would could want need please".split(" "),
 );
 
+// Hebrew mode searches the Hebrew copies too (Harel, 2026-12-20). A Hebrew word is kept whole
+// (final letters made plain: ם → מ) and matched loosely instead (`hebrewForms`), since its prefixes
+// and endings can't be cut off reliably.
+const HEBREW = /[\u05d0-\u05ea]/;
+const FINALS: Record<string, string> = { ך: "כ", ם: "מ", ן: "נ", ף: "פ", ץ: "צ" };
+const stemHebrew = (word: string) => word.replace(/[ךםןףץ]/g, (c) => FINALS[c]);
+// The forms a Hebrew word may stand for: without up to two one-letter prefixes (ו ה ב ל מ ש כ:
+// "והחלקים", "בחלק") and without a plural ending (ים / ות), keeping three letters at least. Two
+// words match when they share a form.
+const formsCache = new Map<string, string[]>();
+function hebrewForms(w: string) {
+  let forms = formsCache.get(w);
+  if (forms) return forms;
+  const bare = [w];
+  for (let i = 0, x = w; i < 2 && x.length > 3 && "והבלמשכ".includes(x[0]); i++) bare.push((x = x.slice(1)));
+  forms = [...new Set(bare.flatMap((x) => (x.length > 4 && /(ימ|ות)$/.test(x) ? [x, x.slice(0, -2)] : [x])))];
+  formsCache.set(w, forms);
+  return forms;
+}
+const HEBREW_STOP = new Set("של את על עם איך מה זה זו זאת אני אתה יש אין אם או כי גם הוא היא הם אל כל לי לו לה רוצה רוצים צריך צריכים אפשר".split(" ").map(stemHebrew));
+
 // Cuts a word to a stem, the same way for the text and the query, so the two only need to agree
 // with each other (not be real English roots).
 export function stem(word: string) {
+  if (HEBREW.test(word)) return stemHebrew(word);
   let w = word.toLowerCase();
   if (w.length <= 3) return w;
   if (w.endsWith("ies") && w.length > 4) w = `${w.slice(0, -3)}y`;
@@ -32,13 +55,19 @@ export function stem(word: string) {
   return w;
 }
 
-export function words(text: string) {
-  return text
+// Text → its words, English and Hebrew ("ה-CAD" is "cad": one letter alone is a prefix).
+const split = (text: string) =>
+  text
     .toLowerCase()
-    .replace(/[’']/g, "")
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w && !STOP.has(w))
-    .map(stem);
+    .replace(/[’'׳״"]/g, "")
+    .split(/[^a-z0-9\u05d0-\u05ea]+/)
+    .filter((w) => w && !(w.length === 1 && HEBREW.test(w)));
+
+export function words(text: string) {
+  return split(text)
+    .filter((w) => !STOP.has(w))
+    .map(stem)
+    .filter((w) => !HEBREW_STOP.has(w));
 }
 
 // Words that mean the same thing here. Each line is one group; a query word matches any word of
@@ -73,6 +102,22 @@ const SYNONYMS = [
   "move transfer",
   "add new create",
   "edit change modify rename",
+  // Hebrew
+  "סנכרון סנכרן עדכון עדכן",
+  "ייצור לייצר ייצר",
+  "הזמנה הזמין קנייה לקנות ספק",
+  "מלאי מדף",
+  "מציאת למצוא איפה חיפוש",
+  "מחיקה למחוק מחק אשפה",
+  "ביטול לבטל שחזור",
+  "תגובה הערה",
+  "תמונה צילום",
+  "שרטוט שרטוטים",
+  "סריקה לסרוק ברקוד מצלמה",
+  "חבר משתמש",
+  "טלפון נייד",
+  "הוספה להוסיף חדש ליצור",
+  "עריכה לערוך שינוי לשנות",
 ].map((line) => new Set(line.split(" ").map(stem)));
 
 const synonymsOf = new Map<string, Set<string>>();
@@ -107,7 +152,7 @@ function oneTypo(a: string, b: string) {
 type Field = { words: Set<string>; weight: number };
 // A phrase as stems with nothing dropped, to find a keyword phrase inside a question as a whole
 // ("what is this part" asks for Scan, though each of its words alone says little).
-const phraseOf = (text: string) => text.toLowerCase().replace(/[’']/g, "").split(/[^a-z0-9]+/).filter(Boolean).map(stem);
+const phraseOf = (text: string) => split(text).map(stem);
 const contains = (hay: string[], needle: string[]) => {
   for (let i = 0; i + needle.length <= hay.length; i++) if (needle.every((w, j) => hay[i + j] === w)) return true;
   return false;
@@ -117,11 +162,15 @@ type Doc<T> = { item: T; fields: Field[]; sections: { title: Set<string>; body: 
 
 export type Index<T> = { docs: Doc<T>[] };
 
-// How well one query word matches a set of text words: 1 the same, 0.85 a stem of a word being
-// typed, 0.7 a synonym, 0.6 one typo.
+// How well one query word matches a set of text words: 1 the same, 0.9 a Hebrew word with another
+// prefix or ending, 0.85 a stem of a word being typed, 0.7 a synonym, 0.6 one typo.
 function wordMatch(q: string, set: Set<string>, typing: boolean) {
   if (set.has(q)) return 1;
   let best = 0;
+  if (HEBREW.test(q)) {
+    const forms = hebrewForms(q);
+    for (const w of set) if (HEBREW.test(w) && hebrewForms(w).some((f) => forms.includes(f))) return 0.9;
+  }
   const syn = synonymsOf.get(q);
   if (syn) for (const s of syn) if (set.has(s)) best = Math.max(best, 0.7);
   for (const w of set) {
@@ -198,18 +247,27 @@ export function search<T>(index: Index<T>, query: string, limit = 5): Hit<T>[] {
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
-export function tutorialIndex(tutorials: Tutorial[]) {
-  return makeIndex(tutorials, (t) => ({
-    title: t.title,
-    fields: [
-      { text: t.keywords.join(" "), weight: 8 },
-      { text: t.summary, weight: 4 },
-      { text: t.steps.map((s) => s.title).join(" "), weight: 4 },
-      { text: [t.intro ?? "", ...t.steps.map((s) => s.body), ...(t.tips ?? []), ...(t.troubleshoot ?? []).map((x) => `${x.problem} ${x.fix}`)].join(" "), weight: 1.5 },
-    ],
-    sections: t.steps.map((s) => ({ title: s.title, body: s.body })),
-    phrases: t.keywords,
-  }));
+// With `he` (Hebrew mode) each tutorial is found by its Hebrew copy as well as its English, so
+// "סנכרון מערכת" and "sync a system" both work.
+export function tutorialIndex(tutorials: Tutorial[], he?: HebrewTutorials) {
+  const text = (t: Tutorial) => [t.intro ?? "", ...t.steps.map((s) => s.body), ...(t.tips ?? []), ...(t.troubleshoot ?? []).map((x) => `${x.problem} ${x.fix}`)].join(" ");
+  return makeIndex(tutorials, (en) => {
+    const h = he?.[en.slug];
+    const t = inHebrew(en, h);
+    const both = (f: (x: Tutorial) => string) => (h ? `${f(t)} ${f(en)}` : f(en));
+    const keywords = [...(h?.keywords ?? []), ...en.keywords];
+    return {
+      title: both((x) => x.title),
+      fields: [
+        { text: keywords.join(" "), weight: 8 },
+        { text: both((x) => x.summary), weight: 4 },
+        { text: both((x) => x.steps.map((s) => s.title).join(" ")), weight: 4 },
+        { text: both(text), weight: 1.5 },
+      ],
+      sections: en.steps.map((s, i) => (h ? { title: `${t.steps[i].title} ${s.title}`, body: `${t.steps[i].body} ${s.body}` } : { title: s.title, body: s.body })),
+      phrases: keywords,
+    };
+  });
 }
 
 export function featureIndex(features: Feature[]) {

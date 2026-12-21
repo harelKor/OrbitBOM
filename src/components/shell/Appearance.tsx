@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { ShadeSlider } from "./ShadeSlider";
 import { APPEARANCE_KEY as KEY, DEFAULT_HUE } from "./boot-scripts";
 import { CARD_SCALE_EVENT } from "./GridGlide";
+import { setLang, type Lang } from "./Hebrew";
+import { Segmented } from "@/components/ui/Segmented";
 
 // Card size and site colour, set from the left menu's Appearance section (it was at the bottom of
 // the robots panel until Harel moved it, 2026-12-16) and kept in this browser, so every page
@@ -14,8 +16,9 @@ import { CARD_SCALE_EVENT } from "./GridGlide";
 // wheel over cards sets their text size (--card-text, Harel 2026-11-08). Wheel notches glide to
 // the new size instead of jumping.
 
-type Prefs = { scale: number; hue: number; text: number };
-const DEFAULTS: Prefs = { scale: 1, hue: DEFAULT_HUE, text: 1 };
+// `lang`: Hebrew mode (plan/hebrew-mode.md), kept per browser like the rest (Harel, 2026-12-20).
+type Prefs = { scale: number; hue: number; text: number; lang: Lang };
+const DEFAULTS: Prefs = { scale: 1, hue: DEFAULT_HUE, text: 1, lang: "en" };
 const MIN_SCALE = 0.3;
 const MAX_SCALE = 2.5;
 const MIN_TEXT = 0.7;
@@ -31,8 +34,9 @@ const clamp = (n: number, lo: number, hi: number) => Math.round(Math.min(hi, Mat
 const clampScale = (n: number) => clamp(n, MIN_SCALE, MAX_SCALE);
 const clampText = (n: number) => clamp(n, MIN_TEXT, MAX_TEXT);
 
-function apply({ scale, hue, text }: Prefs) {
+function apply({ scale, hue, text, lang }: Prefs) {
   const root = document.documentElement;
+  if ((root.dataset.lang === "he") !== (lang === "he")) setLang(lang);
   root.style.setProperty("--card-scale", String(scale));
   // The card grids' columns may have changed: GridGlide glides the cards to their new places.
   window.dispatchEvent(new Event(CARD_SCALE_EVENT));
@@ -157,6 +161,19 @@ export function AppearanceControls({ className = "space-y-3 border-t border-line
 
   return (
     <div className={className}>
+      <div className="block">
+        <span className="mb-1 block text-xs font-semibold text-muted">Language</span>
+        {/* "English" is left out of the word list on purpose, so each choice shows in its own language. */}
+        <Segmented
+          label="Language"
+          value={prefs.lang}
+          onChange={(lang) => update({ lang })}
+          options={[
+            { value: "en", label: "English" },
+            { value: "he", label: "עברית" },
+          ]}
+        />
+      </div>
       <label className="block">
         <span className="mb-1 flex items-center justify-between text-xs font-semibold text-muted">
           Card size

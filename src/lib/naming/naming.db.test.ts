@@ -27,6 +27,8 @@ else
     const { approveReviews, rejectReviews } = await import("@/lib/review/review");
 
     const onshape: { method: string; path: string; body?: unknown }[] = [];
+    // Set to a number: the POSTs after that many answer 402 (the Onshape plan's calls are used up).
+    let quotaAfter: number | null = null;
     vi.stubGlobal("fetch", async (input: string | Request, init?: RequestInit) => {
       const req = new Request(input, init);
       const path = new URL(req.url).pathname.replace(/^\/api\/v\d+\//, "");
@@ -35,7 +37,10 @@ else
       const json = (b: unknown) => new Response(JSON.stringify(b));
       if (path === `documents/${LINKED}`) return json({ defaultWorkspace: { id: LINKED_WS } });
       if (path.startsWith("metadata/") && req.method === "GET") return json({ properties: [{ name: "Part number", propertyId: "pn" }, { name: "Name", propertyId: "name-prop" }] });
-      if (path.startsWith("metadata/") && req.method === "POST") return json({});
+      if (path.startsWith("metadata/") && req.method === "POST") {
+        if (quotaAfter !== null && onshape.filter((c) => c.method === "POST").length > quotaAfter) return new Response("quota", { status: 402 });
+        return json({});
+      }
       return new Response("not found", { status: 404 });
     });
 
@@ -82,6 +87,26 @@ else
       await db.update(schema.parts).set({ displayName: "1690-91-310-02B" }).where(eq(schema.parts.id, linked.id));
       await renameInOnshape(member.id, [linked.id]);
       expect(onshape.map((c) => c.method)).toEqual(["POST"]);
+    });
+
+    it("stops when Onshape's calls run out and answers how many were renamed", async () => {
+      const made = await db
+        .insert(schema.parts)
+        .values(["04", "05", "06"].map((n) => ({ systemId: sysA.id, sourceDid: DID, sourceWid: WID, sourceWvm: "w", sourceEid: STUDIO, onshapePartId: `J${n}`, onshapeName: "Part", displayName: `1690-91-310-${n}A` })))
+        .returning();
+      onshape.length = 0;
+      quotaAfter = 1;
+      try {
+        const r = await renameInOnshape(member.id, made.map((p) => p.id));
+        expect(r).toMatchObject({ renamed: 1, failed: [] });
+        expect(r.stopped).toMatch(/Onshape/);
+        // The third part was never tried: the rest would fail the same way.
+        expect(onshape.map((c) => c.method)).toEqual(["POST", "POST"]);
+        const rows = await db.select({ pushedName: schema.parts.pushedName }).from(schema.parts).where(inArray(schema.parts.id, made.map((p) => p.id)));
+        expect(rows.filter((x) => x.pushedName)).toHaveLength(1);
+      } finally {
+        quotaAfter = null;
+      }
     });
 
     it("suggests Robot A's next letter once Robot B's copy is made, changed shape or not", async () => {

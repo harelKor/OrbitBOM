@@ -60,6 +60,63 @@ export async function contacts(list: Inst[], boxes: THREE.Box3[], opts: Opts = {
   return out;
 }
 
+// How much of two touching copies' surfaces meet (m²): the area of the smaller one's surface that
+// lies within GAP of the other, sampled at four points a triangle (a coarse triangle half on the
+// contact counts half). Two plates bolted face to face share far more than an edge resting on a
+// face, which is what the Naming panel's Suggest weighs (plan/part-naming.md).
+const surface = new WeakMap<THREE.BufferGeometry, number>();
+function surfaceOf(g: THREE.BufferGeometry): number {
+  const kept = surface.get(g);
+  if (kept !== undefined) return kept;
+  const pos = g.attributes.position;
+  const idx = g.index;
+  const t = new THREE.Triangle();
+  let s = 0;
+  const n = idx ? idx.count : pos.count;
+  for (let k = 0; k + 2 < n; k += 3) {
+    const [a, b, c] = idx ? [idx.getX(k), idx.getX(k + 1), idx.getX(k + 2)] : [k, k + 1, k + 2];
+    t.a.fromBufferAttribute(pos, a);
+    t.b.fromBufferAttribute(pos, b);
+    t.c.fromBufferAttribute(pos, c);
+    s += t.getArea();
+  }
+  surface.set(g, s);
+  return s;
+}
+export function touchArea(list: Inst[], i: number, j: number): number {
+  // Sample the copy with less surface: its touching faces are the contact. (The other's big
+  // triangles would count whole when their middle happens to touch.)
+  const [s, o] = surfaceOf(list[i].geometry) <= surfaceOf(list[j].geometry) ? [list[i], list[j]] : [list[j], list[i]];
+  const bvh = o.geometry.boundsTree as MeshBVH | undefined;
+  if (!bvh) return 0;
+  if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+  const near = o.geometry.boundingBox!.clone().expandByScalar(GAP);
+  const toOther = new THREE.Matrix4().copy(o.matrix).invert().multiply(s.matrix);
+  const pos = s.geometry.attributes.position;
+  const idx = s.geometry.index;
+  const t = new THREE.Triangle();
+  const box = new THREE.Box3();
+  const g = new THREE.Vector3();
+  const p = new THREE.Vector3();
+  const hit = { point: new THREE.Vector3(), distance: 0, faceIndex: 0 };
+  const within = (q: THREE.Vector3) => !!bvh.closestPointToPoint(q, hit, 0, GAP);
+  let area = 0;
+  const n = idx ? idx.count : pos.count;
+  for (let k = 0; k + 2 < n; k += 3) {
+    const [a, b, c] = idx ? [idx.getX(k), idx.getX(k + 1), idx.getX(k + 2)] : [k, k + 1, k + 2];
+    t.a.fromBufferAttribute(pos, a).applyMatrix4(toOther);
+    t.b.fromBufferAttribute(pos, b).applyMatrix4(toOther);
+    t.c.fromBufferAttribute(pos, c).applyMatrix4(toOther);
+    if (!near.intersectsBox(box.setFromPoints([t.a, t.b, t.c]))) continue;
+    const quarter = t.getArea() / 4;
+    if (!quarter) continue;
+    t.getMidpoint(g);
+    if (within(g)) area += quarter;
+    for (const v of [t.a, t.b, t.c]) if (within(p.copy(g).add(v).multiplyScalar(0.5))) area += quarter;
+  }
+  return area;
+}
+
 // Groups of parts that touch each other; every group but the biggest is "not attached".
 export function floating(list: Inst[], boxes: THREE.Box3[], touching: [number, number][]): DesignFinding[] {
   const parent = list.map((_, i) => i);

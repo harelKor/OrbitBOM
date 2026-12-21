@@ -23,6 +23,7 @@ import { imageUrl } from "@/lib/storage/r2";
 import { cachedQuery, cachedRows } from "./cache";
 import { robotNotOld } from "@/lib/robotFolders";
 import { releasedQuantity } from "@/lib/parts/released";
+import { changeFlag, isReleased } from "@/lib/drawing/lock";
 
 const { parts, partVersions, systems, systemVersions, robots, members, partFiles, merges, mergeMembers, partDrawings, inventoryItems, partReviews } = schema;
 
@@ -54,6 +55,7 @@ export type BomPart = Omit<typeof parts.$inferSelect, "systemId" | ServerOnly> &
   groups: { id: string; name: string; color: string | null }[];
   hasDrawing: boolean;
   drawingOutdated: boolean; // the part changed in Onshape since its drawing was made
+  drawingChanged: boolean; // its drawing changed after release and the shop hasn't seen it (lib/drawing/lock.ts)
   shelf: Shelf | null;
   shelfSuggestion: ShelfSuggestion | null;
   review: boolean; // a suggestion waits in To Review: the card shows ✓ / ✕
@@ -82,7 +84,7 @@ export type FabLock = {
 };
 
 const partXmin = sql<string>`"parts"."xmin"::text`;
-const partColumns = { part: parts, xmin: partXmin, systemName: systems.name, lastModifiedByName: members.name, drawingOf: partDrawings.partId, drawingRev: partDrawings.rev, reviewOf: partReviews.partId, reviewRounded: sql<boolean>`coalesce(${partReviews.reason} like '%Rounded to nearest:%', false)`, reviewName: sql<string | null>`${partReviews.pending}->>'displayName'` };
+const partColumns = { part: parts, xmin: partXmin, systemName: systems.name, lastModifiedByName: members.name, drawingOf: partDrawings.partId, drawingRev: partDrawings.rev, drawingLock: partDrawings.lock, reviewOf: partReviews.partId, reviewRounded: sql<boolean>`coalesce(${partReviews.reason} like '%Rounded to nearest:%', false)`, reviewName: sql<string | null>`${partReviews.pending}->>'displayName'` };
 
 async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): Promise<BomPart[]> {
   const order = [asc(parts.partNumber), asc(parts.displayName), asc(parts.onshapeName)];
@@ -163,6 +165,7 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
     lastModifiedByName: r.lastModifiedByName,
     hasDrawing: r.drawingOf !== null,
     drawingOutdated: r.drawingOf !== null && !!r.part.thumbnailRev && r.drawingRev !== r.part.thumbnailRev,
+    drawingChanged: r.drawingOf !== null && changeFlag(isReleased(r.part), r.drawingLock),
     review: r.reviewOf !== null,
     rounded: r.reviewOf !== null && !!r.reviewRounded,
     pendingName: r.reviewName ?? null,

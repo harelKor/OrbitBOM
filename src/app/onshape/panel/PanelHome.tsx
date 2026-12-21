@@ -3,10 +3,12 @@ import { db, schema } from "@/db";
 import type { ModelKind } from "@/db/schema";
 import { branchRobotLabel } from "@/config/robotKinds";
 import { robotScope } from "@/lib/robotScope";
+import { getMember } from "@/lib/auth";
 import { TwinSetup } from "@/components/bom/TwinSetup";
 import { BasepartTile } from "./BasepartTile";
 import { FirstPictures } from "./FirstPictures";
 import { Tile } from "./tiles";
+import { UnsyncButton } from "./UnsyncButton";
 import { UpdateTile } from "./UpdateTile";
 
 const { reviewComments, robots, systems } = schema;
@@ -16,15 +18,16 @@ const { reviewComments, robots, systems } = schema;
 // the BOM and the CAD page need more room, so they open in a new tab. A robot's main assembly
 // has no Update system. On a Basepart (Harel, 2026-11-12) there's no BOM to update: Update 3D view
 // rebuilds the Basepart model, Geometry chooses its sketches, and comments and View CAD go on the
-// Basepart model.
+// Basepart model. Unsync at the bottom takes the link away.
 export async function PanelHome({ robotId, systemId, query, model }: { robotId: string; systemId: string | null; query: string; model: ModelKind }) {
-  const [[robot], [system], [open]] = await Promise.all([
+  const [[robot], [system], [open], member] = await Promise.all([
     db.select({ name: robots.name, kind: robots.kind }).from(robots).where(eq(robots.id, robotId)),
-    systemId ? db.select({ name: systems.name }).from(systems).where(eq(systems.id, systemId)) : Promise.resolve([]),
+    systemId ? db.select({ name: systems.name, finalKind: systems.finalKind }).from(systems).where(eq(systems.id, systemId)) : Promise.resolve([]),
     db
       .select({ n: count() })
       .from(reviewComments)
       .where(and(systemId ? eq(reviewComments.systemId, systemId) : and(eq(reviewComments.robotId, robotId), isNull(reviewComments.systemId)), inArray(reviewComments.state, ["open", "on_it"]))),
+    getMember(),
   ]);
   const basepart = model === "basepart";
   const base = systemId ? `/robots/${robotId}/systems/${systemId}` : `/robots/${robotId}`;
@@ -40,7 +43,7 @@ export async function PanelHome({ robotId, systemId, query, model }: { robotId: 
   // Big tiles that fill the panel's height (Harel, 2026-11-10): the panel is tall and narrow,
   // so they stack, and side by side once it's dragged wider.
   return (
-    <div className="flex min-h-[calc(100dvh-2rem)] flex-col gap-3">
+    <div className="flex min-h-[calc(100dvh-3.5rem)] flex-col gap-3">
       <div>
         <p className="text-xs text-muted">
           {robot?.name ?? "Robot"}
@@ -62,6 +65,16 @@ export async function PanelHome({ robotId, systemId, query, model }: { robotId: 
         <Tile href={cadHref} icon="◈" title="View CAD" sub="Opens in a new tab" tone="violet" external />
         <Tile href={`/onshape/panel/insert?${query}&robotId=${robotId}`} icon="⤓" title="Insert" sub="Parts from a robot or the shelf, at a version" tone="sky" />
       </div>
+      {/* Unsync (Harel, 2026-12-20): a robot's own link is an admin's, as syncing it is. */}
+      {(systemId || member?.isAdmin) && (
+        <UnsyncButton
+          target={systemId ? { systemId } : { robotId }}
+          model={model}
+          query={query}
+          what={basepart ? "Basepart" : system?.finalKind === "partstudio" ? "Part Studio" : "Final assembly"}
+          owner={`${robotLabel ? `${robotLabel}'s ` : ""}${systemName ?? robot?.name ?? "the robot"}`}
+        />
+      )}
     </div>
   );
 }

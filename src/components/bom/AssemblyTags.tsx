@@ -7,6 +7,7 @@ import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { inRobotOf, isInRobot, neededInRobot } from "@/lib/assembly/inRobot";
 import { safeAction } from "@/lib/safeAction";
+import { sparesShort } from "@/lib/parts/spareCount";
 import { isDone } from "@/lib/status";
 import { useBom } from "./BomContext";
 import { partTitle, type CardPart } from "./types";
@@ -19,13 +20,15 @@ export function SparePill({ className = "" }: { className?: string }) {
 
 // The card's assembly and spare chips: "+2 spare" (the part needs spares), "At assembly" or
 // "2/4 in robot" (sent to assembly, not all in yet), and Robot A's "Fabricate spare?" once the
-// part is in stock and its spares aren't made yet.
+// part is in stock and its spares aren't made yet ("Fabricate N more?" once some are, but fewer
+// than it needs are left unused: audit 2026-12-20 §2.5).
 export function AssemblyChips({ part }: { part: CardPart }) {
-  const { spares, spareMade } = useBom();
+  const { spares } = useBom();
+  const short = useSparesShort(part);
   if (part.spareOf) return null;
   const count = inRobotOf(part);
   const atAssembly = !!part.assemblySentAt && !isInRobot(part);
-  const offerSpare = spares && part.spareQty > 0 && isDone(part) && !spareMade?.has(part.id);
+  const offerSpare = spares && part.spareQty > 0 && isDone(part) && short > 0;
   if (!part.spareQty && !atAssembly && !offerSpare) return null;
   return (
     <>
@@ -44,11 +47,21 @@ export function AssemblyChips({ part }: { part: CardPart }) {
   );
 }
 
-// "Fabricate spare?": releases a spare copy of the part to its fab, with the spares as its amount.
+// The spares a part still lacks: spare_qty less its copies' pieces not in the robot.
+export function useSparesShort(part: CardPart) {
+  const { spareCopies } = useBom();
+  return sparesShort(part.spareQty, spareCopies?.get(part.id) ?? []);
+}
+
+// "Fabricate spare?": releases a spare copy of the part to its fab, with the spares it lacks as its
+// amount; "Fabricate N more?" once it has some (a spare used, or more needed).
 export function FabricateSpare({ part, big = false }: { part: CardPart; big?: boolean }) {
   const { canWork } = usePermissions();
+  const { spareCopies } = useBom();
   const [pending, start] = useTransition();
-  if (!canWork) return <span className="rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[0.625rem] font-semibold text-amber-600 tabular-nums">{part.spareQty} spare to make</span>;
+  const n = useSparesShort(part);
+  const more = !!spareCopies?.get(part.id)?.length;
+  if (!canWork) return <span className="rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[0.625rem] font-semibold text-amber-600 tabular-nums">{`${n} spare to make`}</span>;
   return (
     <button
       type="button"
@@ -57,8 +70,10 @@ export function FabricateSpare({ part, big = false }: { part: CardPart; big?: bo
         e.stopPropagation();
         start(async () => {
           const ok = await askConfirm({
-            title: `Fabricate ${part.spareQty} spare${part.spareQty === 1 ? "" : "s"}?`,
-            body: `A spare copy of ${partTitle(part)} ×${part.spareQty} is released to its fab, with a Spare tag. The part itself stays as it is.`,
+            title: more ? `Fabricate ${n} more spare${n === 1 ? "" : "s"}?` : `Fabricate ${n} spare${n === 1 ? "" : "s"}?`,
+            body: more
+              ? `${partTitle(part)} needs ${part.spareQty} spare${part.spareQty === 1 ? "" : "s"} and has ${part.spareQty - n} unused. A new spare copy ×${n} is released to its fab, with a Spare tag.`
+              : `A spare copy of ${partTitle(part)} ×${n} is released to its fab, with a Spare tag. The part itself stays as it is.`,
             confirm: "Fabricate spare",
           });
           if (!ok) return;
@@ -69,7 +84,7 @@ export function FabricateSpare({ part, big = false }: { part: CardPart; big?: bo
       }}
       className={`press inline-flex items-center rounded-full bg-amber-400 font-bold text-[#111318] shadow-sm hover:bg-amber-300 active:scale-[0.98] disabled:opacity-60 pointer-coarse:min-h-9 ${big ? "h-9 px-3 text-sm" : "px-2 py-0.5 text-[0.6875rem]"}`}
     >
-      Fabricate spare?
+      {more ? `Fabricate ${n} more?` : "Fabricate spare?"}
     </button>
   );
 }

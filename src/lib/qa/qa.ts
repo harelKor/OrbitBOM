@@ -29,7 +29,10 @@ const sourceOf = (p: Part) => p.spareOf ?? p.id;
 
 // The words the drawing shows at each marked dimension or note, as the editor lays it out.
 async function drawingLines(exec: Exec, partId: string): Promise<DrawingLine[]> {
-  const [row] = await exec.select({ part: partDrawings.part, edits: partDrawings.edits }).from(partDrawings).where(eq(partDrawings.partId, partId));
+  const [found] = await exec.select({ part: partDrawings.part, edits: partDrawings.edits, released: partDrawings.released }).from(partDrawings).where(eq(partDrawings.partId, partId));
+  // The drawing the shop works from: while it's unlocked after release, the copy kept at unlock
+  // (plan/drawing-lock.md).
+  const row = found?.released ?? found;
   const marked = row?.edits.qa ?? [];
   if (!row || !marked.length) return [];
   let shown: ReturnType<typeof applyEdits> | null = null;

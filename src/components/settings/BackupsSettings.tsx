@@ -60,7 +60,7 @@ export function BackupsSettings({ backups, scopes, isAdmin }: { backups: BackupF
                 <LocalTime at={b.at} style="full" />
                 {isSafetyCopy(b) && <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-amber-600 dark:text-amber-300">Before a restore</span>}
               </span>
-              <span className="block truncate font-mono text-xs text-subtle tabular-nums">
+              <span translate="no" className="block truncate font-mono text-xs text-subtle tabular-nums">
                 {b.name} · {size(b.bytes)}
               </span>
             </span>

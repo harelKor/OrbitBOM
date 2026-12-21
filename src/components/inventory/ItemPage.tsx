@@ -236,10 +236,10 @@ export function ItemPage({
                       }
                     />
                     <span className="min-w-0 flex-1 truncate">
-                      <span className="text-muted">
+                      <span translate="no" className="text-muted">
                         {m.robotName} › {m.systemName} ›{" "}
                       </span>
-                      {m.name} <span className="font-mono text-xs tabular-nums">×{m.quantity}</span>
+                      <span translate="no">{m.name}</span> <span className="font-mono text-xs tabular-nums">×{m.quantity}</span>
                     </span>
                     <span className="shrink-0 text-xs text-subtle">{REASONS[m.reason]}</span>
                   </label>

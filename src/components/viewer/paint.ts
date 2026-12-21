@@ -16,6 +16,7 @@ const TINT = 0.3;
 const NOT_STARTED = new THREE.Color("#cbd5e1"); // statuses.ts; not tinted, like UNKNOWN
 export const LOCATED = "#22ff5e"; // the located part: bright green, through a see-through robot
 export const HOVER = "#6f9bff"; // a light blue wash over the part under the mouse, like Onshape's
+export const FOCUS = "#ff8a1f"; // the Naming panel's pressed part or section: Onshape's picked orange
 export const EDGE = "#15171d"; // Onshape's dark face borders
 
 // Onshape's six render modes gave way to one Edges box and a Quality slider, so the menu is short
@@ -128,6 +129,8 @@ export type Looks = {
   outlineLook: THREE.ShaderMaterial; // silhouettes
   ghost: THREE.MeshStandardMaterial; // the see-through robot while locating
   glow: THREE.MeshStandardMaterial; // located / selected parts
+  focus: THREE.MeshStandardMaterial; // the Naming panel's pressed part or section (picking.ts createSelection)
+  focusBehind: THREE.MeshBasicMaterial; // the same, faint through the parts in front of it
   seeThrough: (opacity: number) => THREE.MeshStandardMaterial; // Onshape's see-through appearances
   dispose: () => void;
 };
@@ -141,6 +144,8 @@ export function createLooks(): Looks {
   const outlineLook = outlineMaterial();
   const ghost = new THREE.MeshStandardMaterial({ roughness: 0.6, transparent: true, opacity: 0.14, depthWrite: false });
   const glow = new THREE.MeshStandardMaterial({ color: LOCATED, emissive: LOCATED, emissiveIntensity: 0.55, roughness: 0.4 });
+  const focus = new THREE.MeshStandardMaterial({ color: FOCUS, emissive: FOCUS, emissiveIntensity: 0.55, roughness: 0.4 });
+  const focusBehind = new THREE.MeshBasicMaterial({ color: FOCUS, transparent: true, opacity: 0.28, depthTest: false, depthWrite: false });
   // Onshape's see-through appearances, one material per opacity.
   const clear = new Map<number, THREE.MeshStandardMaterial>();
   const seeThrough = (opacity: number) => {
@@ -158,6 +163,8 @@ export function createLooks(): Looks {
     outlineLook,
     ghost,
     glow,
+    focus,
+    focusBehind,
     seeThrough,
     dispose: () => {
       material.dispose();
@@ -167,6 +174,8 @@ export function createLooks(): Looks {
       clear.forEach((m) => m.dispose());
       ghost.dispose();
       glow.dispose();
+      focus.dispose();
+      focusBehind.dispose();
     },
   };
 }

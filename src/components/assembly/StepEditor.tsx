@@ -205,7 +205,8 @@ export function StepEditor({
               <span className="label">System</span>
               <select className="input mt-1 w-full" value={subRef ?? ""} onChange={(e) => setSubRef(e.target.value)}>
                 {options.map((x) => (
-                  <option key={x.id} value={x.id}>
+                  // A name alone is left as typed in Hebrew mode; with its note, "{x} (already placed)" keeps it.
+                  <option key={x.id} value={x.id} translate={placed.has(x.id) ? undefined : "no"}>
                     {x.name}
                     {placed.has(x.id) ? " (already placed)" : ""}
                   </option>
@@ -242,7 +243,7 @@ export function StepEditor({
                   {chosen.map((p) => (
                     <li key={p.key} className="flex max-w-full items-center gap-1.5 rounded-md border border-line bg-raised py-0.5 pr-1 pl-0.5 text-sm">
                       <Thumb url={p.thumbUrl} small />
-                      <span className="min-w-0 truncate">{p.name}</span>
+                      <span translate="no" className="min-w-0 truncate">{p.name}</span>
                       {p.cots && <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[0.625rem] font-bold text-amber-600">COTS</span>}
                       <button onClick={() => toggle(p.key)} className="press flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted hover:bg-surface hover:text-fg" aria-label={`Remove ${p.name}`}>
                         ✕

@@ -12,6 +12,8 @@ import { type Body, type BodyDetails, readBodies, type TessellatedEdges } from "
 import { READER, readPart } from "./read";
 import { saveBody } from "./bodyStore";
 import type { TitleBlock } from "./types";
+import { isReleased, lockInfo, MADE_AFTER_RELEASE, shopCopy } from "./lock";
+import { lockedDrawings } from "./lockDb";
 
 const { parts, systems, partDrawings } = schema;
 
@@ -30,15 +32,25 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
   const ref = system?.assemblyUrl ? parseOnshapeUrl(system.assemblyUrl) : null;
   const rows = await db
     // The saved drawing's reader version only, not the drawing itself (its outlines are large).
-    .select({ part: parts, drawingRev: partDrawings.rev, reader: sql<number | null>`(${partDrawings.part}->>'reader')::int` })
+    .select({
+      part: parts,
+      drawingOf: partDrawings.partId,
+      drawingRev: partDrawings.rev,
+      reader: sql<number | null>`(${partDrawings.part}->>'reader')::int`,
+      lock: partDrawings.lock,
+      hasCopy: sql<boolean>`${partDrawings.released} is not null`,
+    })
     .from(parts)
     .leftJoin(partDrawings, eq(partDrawings.partId, parts.id))
     .where(and(eq(parts.systemId, systemId), inArray(parts.id, partIds)));
 
+  // A released part's drawing is what the shop prints: left alone until CAD unlocks it (plan/drawing-lock.md).
+  const locked = lockedDrawings(rows.map((r) => ({ part: r.part, lock: r.lock, hasDrawing: r.drawingOf !== null })));
   const byStudio = new Map<string, typeof rows>();
   for (const r of rows) {
     const path = studioPath(r.part);
-    if (!path || !ref) summary.skipped.push({ id: r.part.id, reason: "Not from Onshape" });
+    if (locked.has(r.part.id)) summary.skipped.push({ id: r.part.id, reason: "Released: unlock its drawing first" });
+    else if (!path || !ref) summary.skipped.push({ id: r.part.id, reason: "Not from Onshape" });
     else if (!force && r.drawingRev && r.drawingRev === r.part.thumbnailRev && r.reader === READER) summary.made.push(r.part.id);
     else byStudio.set(path, [...(byStudio.get(path) ?? []), r]);
   }
@@ -75,7 +87,18 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
       const read = body && readPart(body);
       if (!read) summary.skipped.push({ id: r.part.id, reason: body ? "Not a plate, tube or shaft" : "Not found in its Part Studio" });
       else {
-        rowsToSave.push({ partId: r.part.id, rev: r.part.thumbnailRev, part: read, updatedBy: memberId, updatedAt: new Date() });
+        const now = new Date();
+        // A first drawing of a part already released starts unlocked, for CAD to tidy and lock; a
+        // remade unlocked one with a released copy is flagged for the shop like a save.
+        const lock =
+          r.drawingOf === null
+            ? isReleased(r.part)
+              ? { unlockedAt: now.toISOString(), unlockedBy: memberId, reason: MADE_AFTER_RELEASE }
+              : null
+            : r.hasCopy && r.lock?.unlockedAt
+              ? { ...r.lock, changedAt: now.toISOString() }
+              : r.lock;
+        rowsToSave.push({ partId: r.part.id, rev: r.part.thumbnailRev, part: read, lock, updatedBy: memberId, updatedAt: now });
         kept.push([r.part.id, body]);
       }
     }
@@ -89,7 +112,7 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
         .values(rowsToSave)
         .onConflictDoUpdate({
           target: partDrawings.partId,
-          set: { rev: sql`excluded.rev`, part: sql`excluded.part`, updatedBy: sql`excluded.updated_by`, updatedAt: sql`excluded.updated_at` },
+          set: { rev: sql`excluded.rev`, part: sql`excluded.part`, lock: sql`excluded.lock`, updatedBy: sql`excluded.updated_by`, updatedAt: sql`excluded.updated_at` },
         });
       summary.made.push(...rowsToSave.map((r) => r.partId));
     }
@@ -132,8 +155,10 @@ export async function drawFabricatedParts(systemId: string, memberId: string, de
 }
 
 // A part's saved drawing with its BOM block filled from the part as it is now, and the system's
-// other part names (for "fit for <part>" notes). A database read only.
-export async function loadDrawing(partId: string) {
+// other part names (for "fit for <part>" notes). A database read only. While the part is released
+// and its drawing unlocked, the shop's copy (the one kept at unlock) unless `live` (the editor).
+// A released part's block shows the quantity, material and version it was released at, as To Fab.
+export async function loadDrawing(partId: string, { live = false }: { live?: boolean } = {}) {
   const [row] = await db
     .select({ drawing: schema.partDrawings, part: schema.parts, system: schema.systems.name, robot: schema.robots.name })
     .from(schema.partDrawings)
@@ -142,7 +167,11 @@ export async function loadDrawing(partId: string) {
     .innerJoin(schema.robots, eq(schema.robots.id, schema.systems.robotId))
     .where(eq(schema.partDrawings.partId, partId));
   if (!row) return null;
-  const { part, drawing } = row;
+  const { part } = row;
+  const released = isReleased(part);
+  const copy = live ? { ...shopCopy(row.drawing, false), kept: false } : shopCopy(row.drawing, released);
+  const drawing = { ...row.drawing, rev: copy.rev, part: copy.part, edits: copy.edits, updatedAt: copy.updatedAt };
+  const rel = released ? part.releasedSnapshot : null;
   // Process 1, then the added processes (Harel, 2026-11-20).
   const processes = [part.process1, ...part.addedProcesses.map((p) => p.machine)]
     .filter((p): p is string => !!p)
@@ -157,19 +186,23 @@ export async function loadDrawing(partId: string) {
   ]);
   const title: TitleBlock = {
     name: part.displayName ?? part.onshapeName ?? "Unnamed part",
-    ...(part.material ? { material: part.material, ...(part.inventoryItemId ? { stocked: true } : {}) } : {}),
+    ...((rel ? rel.material : part.material) ? { material: (rel ? rel.material : part.material)!, ...(part.inventoryItemId ? { stocked: true } : {}) } : {}),
     processes,
-    quantity: part.quantity,
+    quantity: rel?.quantity ?? part.quantity,
     system: row.system,
     robot: row.robot,
-    ...(version ? { revision: version } : {}),
+    ...((rel?.versionLabel ?? version) ? { revision: (rel?.versionLabel ?? version)! } : {}),
     date: drawing.updatedAt.toISOString().slice(0, 10),
   };
   return {
     drawing,
     part,
     title,
-    outdated: !!part.thumbnailRev && drawing.rev !== part.thumbnailRev,
+    // The kept copy is of the released shape: "out of date" is about the working copy only.
+    outdated: !copy.kept && !!part.thumbnailRev && drawing.rev !== part.thumbnailRev,
+    lock: lockInfo(released, row.drawing.lock),
+    // Unlocked and a released copy kept: the shop sees the copy, `live` the working one.
+    kept: copy.kept || (live && released && !!row.drawing.released),
     others: [...new Set(others.map((o) => o.displayName ?? o.onshapeName).filter((n): n is string => !!n))].sort(),
     // The same parts with their ids and thumbnails, for the editor's Fit picker.
     fitParts: async () => {

@@ -132,6 +132,9 @@ versions) are listed in `CLAUDE.md` → "Where to make a change".
 
 ## Audits
 
-- `plan/audit-2026-11-14.md`: full code and live-site audit, with a status section saying what
-  has been fixed since (most of it) and what's still open.
+- `plan/audit-2026-12-20.md`: the latest review: where the 25 Nov audit's top 20 stand, what's new
+  since, page-by-page suggestions, Harel's open decisions, and (§5) the current work brief.
+- `plan/audit-2026-11-25.md`: full audit of every area (219 entries), ranked "20 to build next".
+- `plan/audit-2026-11-14.md`: the first full code and live-site audit, with a status section saying
+  what has been fixed since (most of it) and what's still open.
 - `docs/external-audit-prompt.md`: the brief given to outside AI reviewers.

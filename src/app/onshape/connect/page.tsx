@@ -1,35 +1,13 @@
-import { and, eq, gt, isNull } from "drizzle-orm";
-import { redirect } from "next/navigation";
-import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
-import { hashPanelCode } from "@/lib/panelSession";
 import { CloseWindow } from "./CloseWindow";
+import { CodeForm } from "./CodeForm";
 
-// The popup the Onshape panel opens: the member, signed in here as usual, approves the panel's code.
-export default async function ConnectPanelPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ code?: string; done?: string }>;
-}) {
+// The window the Onshape panel opens: the member, signed in here with Google as usual, types the
+// code the panel shows (plan/panel-signin.md). The link carries no code, so a link someone else
+// sends can't sign them in.
+export default async function ConnectPanelPage({ searchParams }: { searchParams: Promise<{ done?: string }> }) {
   const member = await requireMember();
-  const { code, done } = await searchParams;
-
-  async function approve() {
-    "use server";
-    const approver = await requireMember();
-    const { panelLogins } = schema;
-    await db
-      .update(panelLogins)
-      .set({ memberId: approver.id })
-      .where(
-        and(
-          eq(panelLogins.codeHash, hashPanelCode(code ?? "")),
-          isNull(panelLogins.memberId),
-          gt(panelLogins.createdAt, new Date(Date.now() - 10 * 60_000)),
-        ),
-      );
-    redirect("/onshape/connect?done=1");
-  }
+  const { done } = await searchParams;
 
   return (
     <main className="mx-auto max-w-sm space-y-4 p-8 text-center">
@@ -39,16 +17,14 @@ export default async function ConnectPanelPage({
           <p className="text-sm text-fg-2">Signed in. You can close this window.</p>
           <CloseWindow />
         </>
-      ) : code ? (
-        <form action={approve} className="space-y-4">
-          <p className="text-sm text-fg-2">
-            Sign in to the OrbitParts panel in Onshape as <b>{member.name}</b>? Only continue if you opened this
-            window from that panel.
-          </p>
-          <button className="btn-primary w-full">Sign in to the panel</button>
-        </form>
       ) : (
-        <p className="text-sm text-fg-2">Open this from the OrbitParts panel in Onshape.</p>
+        <>
+          <p className="text-sm text-fg-2">
+            Type the code the OrbitParts panel in Onshape shows to sign it in as <b translate="no">{member.name}</b>.
+          </p>
+          <CodeForm />
+          <p className="text-xs text-muted">Only type a code your own Onshape panel shows on this screen. Never one someone sent you.</p>
+        </>
       )}
     </main>
   );

@@ -9,7 +9,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
       <span className={`items-center gap-2.5 ${compact ? "hidden sm:flex" : "flex"}`}>
         {/* The team's 1690 lettering (white with a soft shadow). */}
         <Image src="/logo-1690.png" alt="1690" width={85} height={26} className="h-[1.625rem] w-auto shrink-0" priority />
-        <span className="leading-tight">
+        <span translate="no" className="leading-tight">
           <span className="block text-[0.8125rem] font-semibold tracking-[0.12em]">ORBIT</span>
           <span className="block text-[0.6875rem] tracking-[0.12em] text-white/75">PARTS</span>
         </span>

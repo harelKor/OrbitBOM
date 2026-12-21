@@ -116,7 +116,7 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
           {activeStatuses.map((s) => (
             <li key={s.name} className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.color }} />
-              <span className="min-w-0 flex-1 truncate text-fg-2">{s.name}</span>
+              <span translate="no" className="min-w-0 flex-1 truncate text-fg-2">{s.name}</span>
               <span className="font-semibold tabular-nums">{s.count}</span>
               <span className="w-10 text-right text-xs text-subtle tabular-nums">{s.percent}%</span>
             </li>
@@ -154,7 +154,7 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
   return (
     <div className="@container/dash space-y-5">
       {/* No name and year on top: the robot is picked in the side panel (Harel, 2026-11-07). */}
-      <h1 className="sr-only">{robot.name}</h1>
+      <h1 translate="no" className="sr-only">{robot.name}</h1>
 
       {/* With room for it, the launch boxes and the row below fill the screen so the Inventory box's
           bottom sits a little above the screen's bottom, whatever the screen's height (8rem: main's

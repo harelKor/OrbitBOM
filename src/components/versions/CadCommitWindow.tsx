@@ -109,7 +109,9 @@ export function CadCommitWindow({
               return (
                 <li key={`${c.change}:${c.key}`} className="panel overflow-hidden">
                   <button type="button" onClick={() => setExpanded(isOpen ? null : c.key)} aria-expanded={isOpen} className="press flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-raised pointer-coarse:min-h-11">
-                    <span className="min-w-0 flex-1 truncate text-sm font-semibold">{c.name}</span>
+                    <span translate="no" className="min-w-0 flex-1 truncate text-sm font-semibold">
+                      {c.name}
+                    </span>
                     {c.count && (
                       <span className="text-xs text-subtle tabular-nums">
                         ×{c.count.from} → ×{c.count.to}

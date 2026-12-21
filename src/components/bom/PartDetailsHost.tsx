@@ -1,14 +1,21 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { OPEN_PART_EVENT, OPEN_PART_PENDING, type OpenPartDetail } from "@/components/dashboard/modelEvents";
 import { updatePart, type loadPartWindow } from "@/app/(app)/parts-actions";
 import { read } from "@/lib/reads";
 import { BomProvider, useBom } from "./BomContext";
 import type { SaveFn } from "./fields";
-import { PartDetails } from "./PartDetails";
-import { partIds, type CardPart } from "./types";
+import { partIds, partTitle, type CardPart } from "./types";
+import { Dialog } from "@/components/Dialog";
+import { warmUp } from "@/components/ui/warmUp";
 import { toast } from "@/components/ui/Toaster";
+
+// The window's body (with the drawing editor and three.js under it) loads the first time a part
+// window opens, not with every page (audit 2026-11-25 X-5); a page with part cards warms it in idle
+// time, so the first open rarely waits and every later one is instant.
+const loadDetails = () => import("./PartDetails");
+const PartDetails = lazy(() => loadDetails().then((m) => ({ default: m.PartDetails })));
 
 type Bom = ReturnType<typeof useBom>;
 type Open = { part: CardPart; save: SaveFn; bom: Bom };
@@ -130,7 +137,17 @@ export function PartDetailsProvider({ children }: { children: React.ReactNode })
 function StackedWindow({ part, saves, onClose }: { part: CardPart; saves: React.RefObject<Map<string, SaveFn>>; onClose: () => void }) {
   const id = part.id;
   const save: SaveFn = (changes) => saves.current.get(id)?.(changes);
-  return <PartDetails part={part} save={save} onClose={onClose} />;
+  return (
+    <Suspense
+      fallback={
+        <Dialog open onClose={onClose} title={<span translate="no">{partTitle(part)}</span>} compact width="w-[min(74rem,calc(100vw-2rem))]">
+          <p className="py-8 text-center text-sm text-muted">Loading…</p>
+        </Dialog>
+      }
+    >
+      <PartDetails part={part} save={save} onClose={onClose} />
+    </Suspense>
+  );
 }
 
 // A card's way to open its part's window; while it's open the card hands it every new version of
@@ -140,6 +157,7 @@ export function usePartDetails(part: CardPart, save: SaveFn) {
   const { openIds, open, sync } = useContext(Ctx);
   const bom = useBom();
   const isOpen = openIds.includes(part.id);
+  useEffect(() => warmUp(loadDetails), []);
   const show = useRef(() => open({ part, save, bom }));
   useEffect(() => {
     show.current = () => open({ part, save, bom });

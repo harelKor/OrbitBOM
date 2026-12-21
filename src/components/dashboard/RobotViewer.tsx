@@ -98,10 +98,12 @@ export function RobotViewer({
   // The page's Bulk edit selection (part ids), while it's on: drawn in green, and a click on a
   // part adds it or takes it out instead of picking it (Harel, 2026-11-10).
   const [bulk, setBulk] = useState<string[] | null>(null);
+  const [focus, setFocus] = useState<string[] | null>(null); // the Naming panel's pressed part or section
   useEffect(() => {
     const onBulk = (e: Event) => {
-      const { ids } = (e as CustomEvent<BulkSelectionDetail>).detail;
+      const { ids, focus } = (e as CustomEvent<BulkSelectionDetail>).detail;
       setBulk(ids);
+      setFocus(ids && focus?.length ? focus : null);
       if (ids) setSelected(null);
     };
     window.addEventListener(BULK_SELECTION_EVENT, onBulk);
@@ -113,6 +115,11 @@ export function RobotViewer({
     const keyOf = new Map(parts.map((p) => [p.id, p.key]));
     return bulk.flatMap((id) => keyOf.get(id) ?? []);
   }, [bulk, parts]);
+  const focusKeys = useMemo(() => {
+    if (!focus) return null;
+    const keyOf = new Map(parts.map((p) => [p.id, p.key]));
+    return focus.flatMap((id) => keyOf.get(id) ?? []);
+  }, [focus, parts]);
   // Points, edges and faces pick and measure as on the CAD page; Bulk edit takes whole parts.
   const picks = useMeasurePicks(!bulk);
   // The Naming panel's Suggest asks how the parts sit together (plan/part-naming.md): read here,
@@ -399,6 +406,7 @@ export function RobotViewer({
               onLocated={onLocated}
               hidden={hidden}
               selectedKey={bulkKeys}
+              focusKeys={focusKeys}
               onPick={onPick}
               onBox={bulk ? onBox : undefined}
               onTools={picks.setTools}

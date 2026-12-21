@@ -72,7 +72,7 @@ export function RobotSwitcher({ robots, folders, lastRobotId, isAdmin, onClose }
         <div className="border-t border-line p-2">
           <div className="flex items-center justify-between gap-2 px-1 pt-1 pb-2">
             <span className="truncate text-xs font-semibold text-muted">
-              {expanded.name} {isPrototypes(expanded.kind) ? "prototypes" : "systems"}
+              <span translate="no">{expanded.name}</span> {isPrototypes(expanded.kind) ? "prototypes" : "systems"}
             </span>
             <EditOnly>
               <NewSystemButton robotId={expanded.id} small prototype={isPrototypes(expanded.kind)} />
@@ -138,7 +138,7 @@ function FolderSection({ folder, label, count, holdsCurrent, edit, children }: {
       <div className="flex items-center gap-1">
         <button type="button" onClick={toggle} aria-expanded={open} className="press flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left text-xs font-semibold text-muted hover:text-fg active:scale-[0.98]">
           <Icon name="chevron" className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-          <span className="min-w-0 flex-1 truncate">{label}</span>
+          <span translate="no" className="min-w-0 flex-1 truncate">{label}</span>
           <span className="font-normal tabular-nums text-subtle">{count}</span>
         </button>
         {edit}
@@ -286,7 +286,7 @@ function RobotCard({
       >
         <Picture url={robot.thumbUrl} className="h-12 w-12" />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold">{robot.name}</div>
+          <div translate="no" className="truncate text-sm font-semibold">{robot.name}</div>
           <div className="text-xs text-subtle tabular-nums">
             {robot.year}
             {robot.kind !== "robot_a" && `, ${robotKindLabel(robot.kind)}`}, {robot.percent}% done
@@ -361,8 +361,12 @@ function SystemTile({ robotId, system, mains, active, isAdmin, pathname }: { rob
             {system.percent}%
           </span>
         </span>
-        <span className={`block truncate px-2 py-1.5 text-xs font-medium ${active ? "text-accent" : "text-fg-2"}`}>{system.name}</span>
-        {main && <span className="-mt-1 block truncate px-2 pb-1.5 text-[0.625rem] text-subtle">In {main.name}</span>}
+        <span translate="no" className={`block truncate px-2 py-1.5 text-xs font-medium ${active ? "text-accent" : "text-fg-2"}`}>{system.name}</span>
+        {main && (
+          <span className="-mt-1 block truncate px-2 pb-1.5 text-[0.625rem] text-subtle">
+            In <span translate="no">{main.name}</span>
+          </span>
+        )}
       </FastLink>
       {system.sync.outdated && (
         <FastLink

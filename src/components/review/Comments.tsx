@@ -336,7 +336,7 @@ function ReplyItem({ r, onFocus }: { r: CommentReply; onFocus?: (key: string) =>
         {editing ? (
           <TextBox initial={r.body} action="Save" pending={pending} onCancel={() => setEditing(false)} onSave={(t) => run(() => editReviewReply(r.id, t), () => setEditing(false))} />
         ) : (
-          <p dir="auto" className="text-sm whitespace-pre-wrap break-words text-fg-2">{r.body}</p>
+          <p translate="no" dir="auto" className="text-sm whitespace-pre-wrap break-words text-fg-2">{r.body}</p>
         )}
         {r.partKey && (
           <button
@@ -557,10 +557,10 @@ export function CommentRow({
           ) : (
             tappable ? (
               <button dir="auto" className={`${bodyClass} press`} onClick={() => ctx?.open?.(c)} title="Open the comment">
-                {c.body}
+                <span translate="no">{c.body}</span>
               </button>
             ) : (
-              <p dir="auto" className={bodyClass}>{c.body}</p>
+              <p translate="no" dir="auto" className={bodyClass}>{c.body}</p>
             )
           )}
           <CommentSnip c={c} />
@@ -603,8 +603,8 @@ export function TreeComment({ c, onFocus }: { c: ReviewComment; onFocus?: (key: 
       >
         <span className="mt-1 h-2 w-2 shrink-0 rounded-full" style={{ background: s.color }} />
         <span dir="auto" className={`min-w-0 flex-1 truncate ${isActive(c.state) ? "text-fg-2" : "text-muted line-through"}`}>
-          {c.partName && <span className="font-semibold">{c.partName}: </span>}
-          {c.body}
+          {c.partName && <span translate="no" className="font-semibold">{c.partName}: </span>}
+          <span translate="no">{c.body}</span>
           {c.snip && " 📷"}
           {c.replies.length > 0 && <span className="text-subtle"> · 💬 {c.replies.length}</span>}
         </span>
@@ -882,7 +882,7 @@ export function CommentBubble({ c, onClose, onOpen }: { c: ReviewComment; onClos
           ✕
         </button>
       </div>
-      <p dir="auto" className="mt-2 max-h-40 overflow-y-auto break-words whitespace-pre-wrap text-fg">{c.body}</p>
+      <p translate="no" dir="auto" className="mt-2 max-h-40 overflow-y-auto break-words whitespace-pre-wrap text-fg">{c.body}</p>
       <CommentSnip c={c} />
       <div className="mt-2 flex items-center gap-2 text-[0.6875rem] text-subtle">
         <When at={c.createdAt} edited={c.editedAt} />

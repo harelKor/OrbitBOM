@@ -13,7 +13,7 @@ import { isUuid } from "@/lib/uuid";
 // Part naming (plan/part-naming.md, Harel 2026-12-19): the Naming panel's Apply and the Rename in
 // Onshape button. Admins in Edit and the CAD Team (draw).
 
-export type NamingResult = { error?: string; message?: string; renamed?: number; failed?: { id: string; name: string; why: string }[]; calls?: number };
+export type NamingResult = { error?: string; message?: string; renamed?: number; failed?: { id: string; name: string; why: string }[]; calls?: number; stopped?: string };
 
 const applySchema = z.object({
   systemId: z.string().uuid(),
@@ -41,16 +41,17 @@ export async function applyNaming(input: unknown): Promise<NamingResult> {
   return { message: changed ? `Named ${changed} part${changed === 1 ? "" : "s"}.` : "No names changed." };
 }
 
-// Writes the parts' OrbitParts names to Onshape: 1 call each (src/lib/onshape/rename.ts).
+// Writes the parts' OrbitParts names to Onshape: 1 call each (src/lib/onshape/rename.ts). The
+// buttons send 25 at a time (`renameInChunks`), so other saves on the tab don't wait for a long
+// run; `stopped` says the rest can't go (out of calls, not connected).
 export async function renamePartsInOnshape(partIds: string[]): Promise<NamingResult> {
   const { member, error } = await checkCapability("draw");
   if (error !== undefined) return { error };
   if (!Array.isArray(partIds) || !partIds.length || partIds.length > 500 || !partIds.every(isUuid)) return { error: "Unknown part." };
   try {
     const result = await renameInOnshape(member.id, partIds);
-    revalidatePath("/robots", "layout");
-    const message = result.renamed ? `Renamed ${result.renamed} in Onshape. The BOM shows it after the next Update BOM.` : undefined;
-    return { ...result, message, ...(result.failed.length && !result.renamed ? { error: result.failed[0].why } : {}) };
+    if (result.renamed) revalidatePath("/robots", "layout");
+    return result;
   } catch (err) {
     if (err instanceof OnshapeError) return { error: err.message };
     throw err;

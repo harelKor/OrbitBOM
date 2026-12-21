@@ -5,6 +5,7 @@ import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { DENIED, hasCapability } from "@/lib/mode";
 import { loadDrawing, makeDrawings } from "@/lib/drawing/make";
+import { drawingWriteDenied, saveDrawingEdits } from "@/lib/drawing/lockDb";
 import { loadBody } from "@/lib/drawing/bodyStore";
 import { unpackBody } from "@/lib/drawing/bodyPack";
 import { extraViews as extraViews_, pictureKey } from "@/lib/drawing/extra";
@@ -18,14 +19,15 @@ export const maxDuration = 300;
 
 // A part's saved drawing with its BOM block filled from the part as it is now. The browser lays
 // it out and turns it into PNG or PDF. A database read only: drawings are made by POST.
-export async function GET(_: Request, { params }: { params: Promise<{ partId: string }> }) {
+// The shop's copy (plan/drawing-lock.md); `?live=1` the working copy of an unlocked drawing (the editor).
+export async function GET(request: Request, { params }: { params: Promise<{ partId: string }> }) {
   const member = await getMember();
   if (!member) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const { partId } = await params;
   if (!isUuid(partId)) return NextResponse.json({ error: "Unknown part." }, { status: 404 });
-  const loaded = await loadDrawing(partId);
+  const loaded = await loadDrawing(partId, { live: new URL(request.url).searchParams.get("live") === "1" });
   if (!loaded) return NextResponse.json({ error: "This part has no drawing yet." }, { status: 404 });
-  const { drawing, title, others, outdated } = loaded;
+  const { drawing, title, others, outdated, lock, kept } = loaded;
   // Added views: straight ones made from the kept geometry (one R2 read, only when there are
   // any), angled ones as their pictures' signed links. No Onshape calls.
   const extra = drawing.edits.extra ?? [];
@@ -34,7 +36,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ partId: st
     Promise.all(extra.filter((x) => x.pic).map(async (x) => [x.key, await imageUrl(pictureKey(partId, x.key)).catch(() => null)] as const)),
   ]);
   const extraViews = extraViews_(body ? unpackBody(body) : null, extra, Object.fromEntries(hrefs));
-  return NextResponse.json({ part: drawing.part, edits: drawing.edits, title, others, fitParts: await loaded.fitParts(), outdated, extraViews, rev: drawing.rev });
+  return NextResponse.json({ part: drawing.part, edits: drawing.edits, title, others, fitParts: await loaded.fitParts(), outdated, extraViews, rev: drawing.rev, lock, kept });
 }
 
 const Pt = z.tuple([z.number(), z.number()]);
@@ -94,12 +96,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ part
   if (!isUuid(partId)) return NextResponse.json({ error: "Unknown part." }, { status: 404 });
   const edits = Edits.safeParse(await request.json().catch(() => null));
   if (!edits.success) return NextResponse.json({ error: "Those edits don't look right." }, { status: 400 });
-  const saved = await db
-    .update(schema.partDrawings)
-    .set({ edits: edits.data, updatedBy: member.id, updatedAt: new Date() })
-    .where(eq(schema.partDrawings.partId, partId))
-    .returning({ partId: schema.partDrawings.partId });
-  if (!saved.length) return NextResponse.json({ error: "This part has no drawing yet." }, { status: 404 });
+  // Refused while the part is released and its drawing locked (lib/drawing/lockDb.ts).
+  const saved = await saveDrawingEdits(partId, edits.data, member.id);
+  if (saved.error) return NextResponse.json({ error: saved.error }, { status: saved.status ?? 400 });
+  revalidatePath("/robots", "layout");
   return NextResponse.json({ ok: true });
 }
 
@@ -142,6 +142,8 @@ export async function DELETE(_: Request, { params }: { params: Promise<{ partId:
   if (!(await hasCapability("draw"))) return NextResponse.json({ error: DENIED.draw }, { status: 403 });
   const { partId } = await params;
   if (!isUuid(partId)) return NextResponse.json({ error: "Unknown part." }, { status: 404 });
+  const denied = await drawingWriteDenied(partId);
+  if (denied) return NextResponse.json({ error: denied }, { status: 409 });
   await db.delete(schema.partDrawings).where(eq(schema.partDrawings.partId, partId));
   revalidatePath("/robots", "layout");
   return NextResponse.json({ ok: true });

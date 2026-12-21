@@ -14,8 +14,10 @@
 }
 
 @theme inline {
-  --font-sans: var(--font-jost);
-  --font-display: var(--font-jost);
+  /* Rubik holds only the Hebrew letters (its unicode-range), so Latin text stays Jost and the
+     Hebrew file loads only when Hebrew shows (Hebrew mode, plan/hebrew-mode.md). */
+  --font-sans: var(--font-hebrew), var(--font-jost);
+  --font-display: var(--font-hebrew), var(--font-jost);
   --font-mono: var(--font-geist-mono);
 }
 
@@ -797,6 +799,31 @@ body {
   select {
     font-size: max(16px, 1em);
   }
+}
+
+/* Hebrew mode: the page waits, hidden, for the translator's first pass so it never flashes English
+   (the boot script shows it anyway after 1 s). */
+html[data-he-wait] body {
+  visibility: hidden;
+}
+
+/* Tutorials carry an English and a Hebrew copy (src/components/tutorials/Dual.tsx): show the one for
+   the page's language. A tutorial with a Hebrew copy reads right to left in Hebrew mode. */
+html[data-lang="he"] [data-only-en],
+html:not([data-lang="he"]) [data-only-he] {
+  display: none !important;
+}
+html[data-lang="he"] .he-rtl {
+  direction: rtl;
+}
+html[data-lang="he"] .he-rtl .he-flip {
+  transform: scaleX(-1);
+}
+
+/* Hebrew mode: an empty field reads its Hebrew placeholder from the right, so a long one shows its
+   start on a phone; once something is typed the field is left-to-right again. */
+html[data-lang="he"] :is(input, textarea):placeholder-shown {
+  direction: rtl;
 }
 
 /* The BOM toolbar's Approve (ApproveDeck.tsx): a slow green glow while suggestions wait. */

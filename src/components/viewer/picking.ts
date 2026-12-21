@@ -151,32 +151,45 @@ export function createMarks(stage: Stage, meshes: PartMesh[], topo: Topo): Marks
 }
 
 // The selected part (a click on it): drawn solid in bright green over its instances (every copy).
-// A BOM page's Bulk edit selects many at once.
-export type Selection = { select: (keys: string | readonly string[] | null) => void; refresh: () => void };
+// A BOM page's Bulk edit selects many at once. `focus`: the Naming panel's pressed part or section
+// (Harel, 2026-12-20), drawn solid orange instead, and faintly through whatever hides it, so a part
+// inside the system still shows where it is.
+export type Selection = { select: (keys: string | readonly string[] | null, focus?: readonly string[] | null) => void; refresh: () => void };
 
 export function createSelection(stage: Stage, meshes: PartMesh[], looks: Looks): Selection {
   const picks = new THREE.Group();
   stage.root.add(picks);
   let selectedNow: string | readonly string[] | null = null;
-  const draw = (chosen: string | readonly string[] | null) => {
+  let focusNow: readonly string[] | null = null;
+  const draw = (chosen: string | readonly string[] | null, focus: readonly string[] | null) => {
     picks.clear();
     const want = new Set(chosen === null ? [] : typeof chosen === "string" ? [chosen] : chosen);
-    if (want.size) {
+    const lit = new Set(focus ?? []);
+    if (want.size || lit.size) {
+      const add = (mesh: THREE.InstancedMesh, i: number, look: THREE.Material, order = 0) => {
+        const copy = new THREE.Mesh(mesh.geometry, look);
+        mesh.getMatrixAt(i, copy.matrix);
+        copy.matrixAutoUpdate = false;
+        copy.visible = mesh.visible;
+        copy.renderOrder = order;
+        copy.userData.of = mesh;
+        picks.add(copy);
+      };
       for (const { mesh, keys } of meshes) {
         keys.forEach((k, i) => {
-          if (!want.has(k)) return;
-          const lit = new THREE.Mesh(mesh.geometry, looks.glow);
-          mesh.getMatrixAt(i, lit.matrix);
-          lit.matrixAutoUpdate = false;
-          lit.visible = mesh.visible;
-          lit.userData.of = mesh;
-          picks.add(lit);
+          if (lit.has(k)) {
+            add(mesh, i, looks.focus);
+            add(mesh, i, looks.focusBehind, 10);
+          } else if (want.has(k)) add(mesh, i, looks.glow);
         });
       }
     }
     stage.render();
   };
-  return { select: (keys) => draw((selectedNow = keys)), refresh: () => draw(selectedNow) };
+  return {
+    select: (keys, focus = null) => draw((selectedNow = keys), (focusNow = focus)),
+    refresh: () => draw(selectedNow, focusNow),
+  };
 }
 
 // Where a context menu opens (client px) and the part copy under it, if any.

@@ -28,7 +28,7 @@ else
       await db.delete(schema.robots).where(eq(schema.robots.id, robot.id));
     });
 
-    it("releases one spare copy of an in-stock part, and only one", async () => {
+    it("releases one spare copy of an in-stock part, with the spares it needs", async () => {
       const made = await fabricateSpare(part.id, null);
       expect("spareId" in made).toBe(true);
       if (!("spareId" in made)) return;
@@ -38,6 +38,29 @@ else
       const [original] = await db.select().from(schema.parts).where(eq(schema.parts.id, part.id));
       expect(original.designState).toBe("In Stock");
       expect(await fabricateSpare(part.id, null)).toEqual({ error: "Its spares are already made or on their way." });
+    });
+
+    it("tops up: more spares needed, or a spare used, makes only the shortfall", async () => {
+      // spare_qty raised from 2 to 3: one more.
+      await db.update(schema.parts).set({ spareQty: 3 }).where(eq(schema.parts.id, part.id));
+      const more = await fabricateSpare(part.id, null);
+      expect(more).toMatchObject({ quantity: 1 });
+      expect(await fabricateSpare(part.id, null)).toEqual({ error: "Its spares are already made or on their way." });
+      // One spare piece went into the robot (a part broke): one more again.
+      const [first] = await db.select().from(schema.parts).where(eq(schema.parts.spareOf, part.id)).orderBy(schema.parts.createdAt).limit(1);
+      // Counted in from the spare's part window, as any part's In robot counter.
+      await applyPartChanges([first.id], { status: "In Stock" }, { memberId: null, via: "ui" });
+      await applyPartChanges([first.id], { add: { inRobot: 1 } }, { memberId: null, via: "ui" });
+      const [used] = await db.select().from(schema.parts).where(eq(schema.parts.id, first.id));
+      expect(used.inRobot).toBe(1);
+      const again = await fabricateSpare(part.id, null);
+      expect(again).toMatchObject({ quantity: 1 });
+      if (!("spareId" in again)) return;
+      const [copy] = await db.select().from(schema.parts).where(eq(schema.parts.id, again.spareId));
+      expect(copy).toMatchObject({ spareOf: part.id, quantity: 1, designState: "Released" });
+      const copies = await db.select({ quantity: schema.parts.quantity, inRobot: schema.parts.inRobot }).from(schema.parts).where(eq(schema.parts.spareOf, part.id));
+      expect(copies.reduce((n, c) => n + c.quantity - c.inRobot, 0)).toBe(3);
+      await db.update(schema.parts).set({ spareQty: 2 }).where(eq(schema.parts.id, part.id));
     });
 
     const undo = async (batchId: string) => {

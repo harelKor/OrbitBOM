@@ -7,6 +7,7 @@ import type { DrawingEdits } from "@/db/schema";
 import { loadDrawing, makeDrawings } from "@/lib/drawing/make";
 import { MARGIN, partDrawing, sheetToRef } from "@/lib/drawing/layout";
 import { drawingSummary } from "@/lib/drawing/summary";
+import { LOCKED_MESSAGE, saveDrawingEdits } from "@/lib/drawing/lockDb";
 import { uuid, read, write, ToolError, nameOf } from "../registry";
 
 const { parts } = schema;
@@ -21,7 +22,8 @@ read(
   async ({ part_id }) => {
     const d = await loadDrawing(part_id);
     if (!d) throw new ToolError("This part has no drawing yet. Make one with create_drawings.");
-    return { part: d.title.name, outdated: d.outdated, ...drawingSummary(d.drawing.part, d.drawing.edits, d.title) };
+    // The drawing as the shop has it; `lock` says whether CAD unlocked it since release (plan/drawing-lock.md).
+    return { part: d.title.name, outdated: d.outdated, lock: d.lock, ...drawingSummary(d.drawing.part, d.drawing.edits, d.title) };
   },
 );
 
@@ -64,9 +66,10 @@ write(
     hide: z.array(z.string()).optional(),
     show: z.array(z.string()).optional(),
   }),
-  async ({ part_id, add, set_text, hide, show }) => {
-    const d = await loadDrawing(part_id);
+  async ({ part_id, add, set_text, hide, show }, ctx) => {
+    const d = await loadDrawing(part_id, { live: true });
     if (!d) throw new ToolError("This part has no drawing yet. Make one with create_drawings.");
+    if (d.lock.state === "locked") throw new ToolError(LOCKED_MESSAGE);
     const layout = partDrawing(d.drawing.part, d.title);
     const edits: DrawingEdits = structuredClone(d.drawing.edits ?? {});
     const hidden = new Set(edits.hidden ?? []);
@@ -99,7 +102,8 @@ write(
       summary: `Edited the drawing of ${d.title.name}`,
       preview: { part: d.title.name, notes_after: drawingSummary(d.drawing.part, edits, d.title).notes },
       apply: async () => {
-        await db.update(schema.partDrawings).set({ edits, updatedAt: new Date() }).where(eq(schema.partDrawings.partId, part_id));
+        const saved = await saveDrawingEdits(part_id, edits, ctx.member.id);
+        if (saved.error) throw new ToolError(saved.error);
         return { saved: true };
       },
     };

@@ -1,14 +1,15 @@
 import "server-only";
 import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { assemblySteps, assemblySubParts, assemblySubs, systems } from "@/db/schema";
-import { deleteObject } from "@/lib/storage/r2";
+import { assemblySteps, assemblySubParts, assemblySubs, deletedRecords, systems } from "@/db/schema";
+import { deleteToTrash } from "@/lib/trash";
 import { SUB_CODE } from "./groups";
 import { StepError } from "./steps";
 
 // A system's sub-assemblies, made by the team (Harel, 2026-12-20): each one is made by a
 // sub-assembly step in its system's column ("+ Sub-assembly here"), which holds its name and its
-// parts; deleting that step deletes the sub-assembly with its steps. A part is in at most one.
+// parts; deleting that step deletes the sub-assembly with its steps (into Recently deleted,
+// 2026-12-21). A part is in at most one.
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export const MAX_SUB_NAME = 80;
@@ -24,27 +25,48 @@ export async function setSubParts(tx: Tx, systemId: string, code: string, keys: 
       .onConflictDoUpdate({ target: [assemblySubParts.systemId, assemblySubParts.partKey], set: { code } });
 }
 
-// Deletes a sub-assembly: its own steps, the steps that open it, its parts list and itself.
-// Returns the stills to delete once the transaction is through and how many steps went.
-export async function dropSub(tx: Tx, systemId: string, code: string): Promise<{ stills: string[]; steps: number }> {
+// Deletes a sub-assembly: its own steps (their ticks with them), the steps that open it, its
+// parts list and itself, as one entry of Settings → Recently deleted (lib/trash.ts): Bring back
+// puts it all back, stills included; the stills leave R2 only when the entry is purged.
+export async function dropSub(tx: Tx, systemId: string, code: string, memberId: string | null): Promise<{ steps: number }> {
   const doomed = await tx
     .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey })
     .from(assemblySteps)
     .where(and(eq(assemblySteps.systemId, systemId), or(eq(assemblySteps.subCode, code), and(eq(assemblySteps.kind, "sub"), eq(assemblySteps.subRef, code)))));
   const ids = doomed.map((d) => d.id);
-  if (ids.length) {
-    await tx.delete(assemblySteps).where(inArray(assemblySteps.id, ids));
-    // Steps that brought them in let go of them (ASM-4).
-    for (const id of ids) {
-      await tx
-        .update(assemblySteps)
-        .set({ stepRefs: sql`array_remove(${assemblySteps.stepRefs}, ${id}::uuid)` })
-        .where(and(eq(assemblySteps.systemId, systemId), sql`${id}::uuid = any(${assemblySteps.stepRefs})`));
-    }
-  }
-  await tx.delete(assemblySubParts).where(and(eq(assemblySubParts.systemId, systemId), eq(assemblySubParts.code, code)));
-  await tx.delete(assemblySubs).where(and(eq(assemblySubs.systemId, systemId), eq(assemblySubs.code, code)));
-  return { stills: doomed.flatMap((d) => (d.imageKey ? [d.imageKey] : [])), steps: ids.length };
+  const [sub] = await tx
+    .select({ name: assemblySubs.name, system: systems.name })
+    .from(assemblySubs)
+    .innerJoin(systems, eq(systems.id, assemblySubs.systemId))
+    .where(and(eq(assemblySubs.systemId, systemId), eq(assemblySubs.code, code)));
+  const [sys] = sub ? [] : await tx.select({ name: systems.name }).from(systems).where(eq(systems.id, systemId));
+  await deleteToTrash(tx, {
+    kind: "sub",
+    label: `${sub?.name ?? code} · ${sub?.system ?? sys?.name ?? "system"}`,
+    root: assemblySubs,
+    where: and(eq(assemblySubs.systemId, systemId), eq(assemblySubs.code, code))!,
+    also: [
+      ...(ids.length ? [{ root: assemblySteps, where: inArray(assemblySteps.id, ids) }] : []),
+      { root: assemblySubParts, where: and(eq(assemblySubParts.systemId, systemId), eq(assemblySubParts.code, code))! },
+    ],
+    // Steps that brought them in let go of them (ASM-4), and get them back on restore.
+    arrays: [{ table: assemblySteps, column: assemblySteps.stepRefs, values: ids }],
+    memberId,
+    fileKeys: doomed.flatMap((d) => (d.imageKey ? [d.imageKey] : [])),
+  });
+  return { steps: ids.length };
+}
+
+// Codes of this system's sub-assemblies in Recently deleted: a new one never takes one, so Bring
+// back can't land on top of it.
+export async function trashedSubCodes(tx: Tx, systemId: string): Promise<string[]> {
+  const res = await tx.execute<{ code: string }>(sql`
+    select distinct r->>'code' as code
+    from ${deletedRecords} d
+    cross join lateral jsonb_array_elements(d.rows->'tables') t
+    cross join lateral jsonb_array_elements(t->'rows') r
+    where d.kind = 'sub' and t->>'table' = 'assembly_subs' and r->>'systemId' = ${systemId}`);
+  return res.rows.map((r) => r.code).filter(Boolean);
 }
 
 async function checkSystem(robotId: string, systemId: string) {
@@ -84,9 +106,8 @@ export async function moveSubParts(robotId: string, systemId: string, keys: stri
   });
 }
 
-// A sub-assembly with its steps (MCP; the page deletes its step, which does the same).
-export async function deleteSub(robotId: string, systemId: string, code: string) {
+// A sub-assembly with its steps, into Recently deleted (MCP; the page deletes its step, which does the same).
+export async function deleteSub(robotId: string, systemId: string, code: string, memberId: string | null) {
   await checkSystem(robotId, systemId);
-  const { stills } = await db.transaction((tx) => dropSub(tx, systemId, code));
-  for (const key of stills) await deleteObject(key).catch(() => {});
+  await db.transaction((tx) => dropSub(tx, systemId, code, memberId));
 }

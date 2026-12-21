@@ -264,6 +264,7 @@ function createPainter() {
       for (const m of materials.values()) m.dispose();
       lineMaterial.dispose();
       renderer.dispose();
+      renderer.forceContextLoss(); // dispose() keeps the WebGL context; browsers allow only ~16 at once
     },
   };
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "systems" ADD COLUMN "final_kind" text;

@@ -1,8 +1,10 @@
-import { desc, eq } from "drizzle-orm";
+import { count, desc, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
 import { YEARLY_CALLS } from "@/config/onshapeBudget";
+import { PUSH_KINDS, PUSH_KIND_INFO, canPick, kindsOf } from "@/config/push";
+import { vapidKeys } from "@/lib/push/vapid";
 import { DAILY_CALL_BUDGET, teamUsage } from "@/lib/onshape/client";
 import { TEAMS } from "@/config/teams";
 import { TeamPicker } from "@/components/teams/TeamPicker";
@@ -10,6 +12,7 @@ import { listTeamSystems } from "@/lib/teams";
 import { disconnectOnshape, setOwnTeam } from "./actions";
 import { McpTokens } from "./McpTokens";
 import { NameForm } from "./NameForm";
+import { Notifications } from "./Notifications";
 import { Notice } from "@/components/ui/Notice";
 
 const MESSAGES: Record<string, string> = {
@@ -27,7 +30,7 @@ export default async function ProfilePage({
 }) {
   const member = await requireMember();
   const { onshape } = await searchParams;
-  const [[token], mcpTokens, h, systems, team] = await Promise.all([
+  const [[token], mcpTokens, h, systems, team, [devices]] = await Promise.all([
     db
       .select({ callsToday: schema.onshapeTokens.callsToday, callsDay: schema.onshapeTokens.callsDay })
       .from(schema.onshapeTokens)
@@ -46,7 +49,9 @@ export default async function ProfilePage({
     headers(),
     listTeamSystems(),
     teamUsage(),
+    db.select({ n: count() }).from(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.memberId, member.id)),
   ]);
+  const pushOptions = PUSH_KINDS.filter((k) => canPick(k, member)).map((kind) => ({ kind, ...PUSH_KIND_INFO[kind] }));
   const today = new Date().toISOString().slice(0, 10);
   const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}`;
   const calls = token?.callsDay === today ? token.callsToday : 0;
@@ -56,7 +61,7 @@ export default async function ProfilePage({
       <div>
         <NameForm name={member.name} />
         <p className="text-sm text-muted">
-          {member.email}
+          <span translate="no">{member.email}</span>
           {member.isAdmin && " · Admin"}
         </p>
       </div>
@@ -70,6 +75,8 @@ export default async function ProfilePage({
       {onshape && MESSAGES[onshape] && (
         <Notice tone={onshape === "connected" ? "success" : "error"}>{MESSAGES[onshape]}</Notice>
       )}
+
+      <Notifications options={pushOptions} chosen={kindsOf(member)} ready={!!vapidKeys()} devices={devices?.n ?? 0} />
 
       <section className="panel space-y-3 p-5">
         <h2 className="font-semibold">Onshape</h2>
@@ -131,7 +138,7 @@ function TeamBadges({ team, system }: { team: string | null; system: { name: str
       </span>
       {team === "cad" && system && (
         <span className="rounded-full border border-line px-2.5 py-0.5 text-fg-2">
-          {system.robotName} · {system.name}
+          <span translate="no">{system.robotName} · {system.name}</span>
         </span>
       )}
       <span className="w-full text-xs text-muted">An admin sets your team on the Members page.</span>

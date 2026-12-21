@@ -52,7 +52,7 @@ export async function insertFromRobot(query: string, model: ModelKind, picks: Ro
   try {
     for (const pick of picks) {
       const [sys] = await db
-        .select({ name: systems.name, assemblyUrl: systems.assemblyUrl, basepartUrl: systems.basepartUrl, basepartKind: systems.basepartKind })
+        .select({ name: systems.name, assemblyUrl: systems.assemblyUrl, basepartUrl: systems.basepartUrl, basepartKind: systems.basepartKind, finalKind: systems.finalKind })
         .from(systems)
         .where(eq(systems.id, pick.systemId));
       const url = model === "basepart" ? sys?.basepartUrl : sys?.assemblyUrl;
@@ -68,7 +68,7 @@ export async function insertFromRobot(query: string, model: ModelKind, picks: Ro
         skipped.push(`${sys.name}: that version isn't one of its Onshape versions`);
         continue;
       }
-      const kind = model === "basepart" && sys.basepartKind === "partstudio" ? "partstudio" : "assembly";
+      const kind = (model === "basepart" ? sys.basepartKind : sys.finalKind) === "partstudio" ? "partstudio" : "assembly";
       const { parts, skipped: notFound } = await resolveSystemParts(client, { did: ref.did, eid: ref.eid, kind }, pick.versionId, pick.keys);
       skipped.push(...notFound.map((s) => `${sys.name} ${s}`));
       if (!parts.length) continue;
@@ -179,12 +179,12 @@ export async function updateInsert(query: string, insertId: string): Promise<Ins
   const newest = (await newestCadVersionsOf({ systemIds: [row.systemId] }, model)).get(row.systemId);
   if (!newest || newest.versionId === row.systemVersionId) return { message: "Already at the newest CAD update." };
   if (row.targetKind === "assembly") return { error: `In Onshape, right-click each of these instances → Change version… and pick ${newest.label}. OrbitParts can't switch an assembly instance's version yet.` };
-  const [sys] = await db.select({ name: systems.name, assemblyUrl: systems.assemblyUrl, basepartUrl: systems.basepartUrl, basepartKind: systems.basepartKind }).from(systems).where(eq(systems.id, row.systemId));
+  const [sys] = await db.select({ name: systems.name, assemblyUrl: systems.assemblyUrl, basepartUrl: systems.basepartUrl, basepartKind: systems.basepartKind, finalKind: systems.finalKind }).from(systems).where(eq(systems.id, row.systemId));
   const ref = parseOnshapeUrl((model === "basepart" ? sys?.basepartUrl : sys?.assemblyUrl) ?? "");
   if (!sys || !ref?.eid || !row.createdIds[0]) return { error: "That system isn't linked any more." };
   const client = onshapeClient(who.member.id, target.baseUrl);
   try {
-    const kind = model === "basepart" && sys.basepartKind === "partstudio" ? "partstudio" : "assembly";
+    const kind = (model === "basepart" ? sys.basepartKind : sys.finalKind) === "partstudio" ? "partstudio" : "assembly";
     const { parts } = await resolveSystemParts(client, { did: ref.did, eid: ref.eid, kind }, newest.versionId, row.partIds.map((p) => `${row.sourceDid}:${row.sourceEid}:${p}`));
     const [g] = groupParts(parts);
     if (!g) return { error: `Those parts aren't in ${sys.name} at ${newest.label} any more.` };
