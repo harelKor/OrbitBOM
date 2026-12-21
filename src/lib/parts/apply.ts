@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { BEFORE_IN_ROUTE, COTS_ARRIVED, COTS_DEFAULT_STATUS, COTS_IN_ROUTE, COTS_IN_STOCK, COTS_RELEASED, ORDER_STATUSES, cotsStatusOf } from "@/config/cots";
 import { restockShort, usageOf } from "@/lib/data/inventory";
@@ -8,7 +8,9 @@ import { isAreaInStock, isFabFinished } from "@/lib/fab";
 import { arrives } from "@/lib/seen";
 import { fillCardFromItem, pushCardToItem } from "@/lib/inventory/cotsSync";
 import { normName, onshapeKeyOf } from "@/lib/inventory/match";
-import { moveStock } from "@/lib/inventory/moves";
+import { createItem } from "@/lib/inventory/create";
+import { moveStock, type MoveCtx } from "@/lib/inventory/moves";
+import { cotsCategoryOf, groupSameCots, orderTitle } from "@/lib/cots";
 import { isBought, isMidQa, orderStatus, releasedAfterQa } from "@/lib/status";
 import { isReleaseMove, lockRelease } from "@/lib/versions/release";
 import { currentVisit } from "@/lib/visits";
@@ -84,6 +86,8 @@ export async function applyEachPartChanges(
     const now = new Date();
     const waiting = new Map<string, { values: Partial<typeof parts.$inferInsert>; ids: string[] }>();
     const waitingHistory: (typeof partHistory.$inferInsert)[] = [];
+    // Items made for arrivals in this run, so one card's parts (spread over systems) share one.
+    const madeHere: Made[] = [];
     const flush = async () => {
       for (const { values, ids } of waiting.values()) await tx.update(parts).set(values).where(inArray(parts.id, ids));
       waiting.clear();
@@ -107,6 +111,22 @@ export async function applyEachPartChanges(
         if (planned.classification === "cots" && planned.inventoryItemId && (to === COTS_IN_ROUTE || to === COTS_ARRIVED) && BEFORE_ORDER.has(cotsStatusOf(row.designState))) {
           await flush();
           plan = planPartUpdate(row, { ...input, orderQty: await amountToOrder(tx, planned) }, ctx.via);
+        }
+      }
+      // An order with no inventory item arrived (Harel, 2026-12-21: "once ordered and arrived its
+      // added to inventory"): the part becomes an item of its own (or joins the one its merged order
+      // line or spare family already has), linked in this same write so it's in part_history like
+      // any link, and what arrived is that item's stock (received below).
+      let linkedOnArrival = false;
+      if (!ctx.plan && ctx.receive !== false && !own.fromShelfPrompt && !own.fromStock && plan.set.designState === COTS_IN_STOCK && ORDERING.includes(cotsStatusOf(row.designState))) {
+        const planned = { ...row, ...plan.set };
+        if (planned.classification === "cots" && !planned.inventoryItemId) {
+          await flush();
+          const itemId = await itemForArrival(tx, planned, madeHere, { memberId: ctx.memberId, via: ctx.via, batchId });
+          if (itemId) {
+            plan = planPartUpdate(row, { ...input, inventoryItemId: itemId }, ctx.via);
+            linkedOnArrival = plan.set.inventoryItemId === itemId;
+          }
         }
       }
       const { set, history } = plan;
@@ -134,7 +154,8 @@ export async function applyEachPartChanges(
       ) {
         // What was ordered arrives (orderAmount in lib/cots.ts): the amount typed on the order
         // pages or kept when it went In Route, else what it would order now.
-        received = after.orderQty ?? (await amountToOrder(tx, after));
+        // A part that had no item ordered what its card showed then (orderAmount with no shelf).
+        received = after.orderQty ?? (linkedOnArrival ? Math.max(0, row.quantity - row.stockCount) : await amountToOrder(tx, after));
       }
       // Taken back out of In Stock to an ordering status within a day (a mis-tap): what it added
       // to the shelf goes back, so the real arrival later doesn't add it twice (ORD-4). Undo
@@ -195,6 +216,9 @@ export async function applyEachPartChanges(
         await tx.delete(groupMembers).where(and(eq(groupMembers.partId, row.id), inArray(groupMembers.groupId, batches)));
       }
       if (received) await moveStock(tx, { itemId: after.inventoryItemId!, delta: received, reason: "received", partId: row.id }, { memberId: ctx.memberId, via: ctx.via, batchId });
+      // The card's own stock count (what it had before the order) is on the shelf too now: a
+      // linked card reads its stock from the item. Counted, so a take-back (ORD-4) leaves it.
+      if (linkedOnArrival && row.stockCount > 0) await moveStock(tx, { itemId: after.inventoryItemId!, delta: row.stockCount, reason: "counted", partId: row.id }, { memberId: ctx.memberId, via: ctx.via, batchId });
       for (const m of takeBack) await moveStock(tx, { itemId: m.itemId, delta: -m.delta, reason: "counted", partId: row.id, variantId: m.variantId }, { memberId: ctx.memberId, via: ctx.via, batchId });
       if (set.inventoryItemId) {
         // A made part's material item (a plate it's cut from) isn't the part: only COTS links teach
@@ -223,6 +247,49 @@ async function amountToOrder(tx: Tx, part: typeof parts.$inferSelect): Promise<n
   const u = usage.get(itemId);
   if (part.restock) return items[0] ? restockShort(items[0], u?.need ?? 0, u?.onOrder ?? 0) : 0;
   return Math.max(0, part.quantity - (u?.coveredOf.get(part.id) ?? 0));
+}
+
+type Made = { part: typeof parts.$inferSelect; itemId: string };
+
+// The item a COTS part with no item becomes when its order arrives (Harel, 2026-12-21). Never the
+// nearest item on the shelf: the item its merged order line or its spare family (spare_of) already
+// has, else the one made for the same card earlier in this run, else a new item from the part
+// (its order name, product links, price, category and Onshape part, so auto-link links the same
+// part next time; with no photo of its own the item shows the part's picture). Null for Raw
+// Stock: a plate or tube is a material the team cuts parts from, never the part itself.
+async function itemForArrival(tx: Tx, part: typeof parts.$inferSelect, made: Made[], ctx: MoveCtx): Promise<string | null> {
+  const family = [
+    part.orderMerge ? eq(parts.orderMerge, part.orderMerge) : undefined,
+    part.spareOf ? eq(parts.id, part.spareOf) : undefined,
+    part.spareOf ? eq(parts.spareOf, part.spareOf) : undefined,
+    eq(parts.spareOf, part.id),
+  ].filter((w) => w !== undefined);
+  const [kin] = await tx
+    .select({ itemId: parts.inventoryItemId })
+    .from(parts)
+    .where(and(or(...family), ne(parts.id, part.id), eq(parts.classification, "cots"), isNotNull(parts.inventoryItemId)))
+    .limit(1);
+  if (kin?.itemId) return kin.itemId;
+  const same = made.find((m) => groupSameCots([m.part, part]).length === 1);
+  if (same) return same.itemId;
+  const cats = await tx.select({ id: inventoryCategories.id, group: inventoryCategories.group, sheet: inventoryCategories.sheet, defaultLocationId: inventoryCategories.defaultLocationId }).from(inventoryCategories);
+  const cat = cats.find((c) => c.id === cotsCategoryOf(part, cats.map((c) => c.id)));
+  if (cat && (cat.group === "consumables" || cat.sheet)) return null;
+  const itemId = await createItem(
+    tx,
+    {
+      name: orderTitle(part),
+      category: cat?.id ?? null,
+      cotsLinks: part.cotsLinks,
+      price: part.unitPrice,
+      onshapeKey: onshapeKeyOf(part),
+      locationId: cat?.defaultLocationId ?? null,
+    },
+    0,
+    ctx,
+  );
+  made.push({ part, itemId });
+  return itemId;
 }
 
 // The stock a part's arrival added: the "received" moves of the batch that last set its status

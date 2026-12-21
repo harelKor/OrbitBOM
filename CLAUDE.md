@@ -284,7 +284,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   quantity − covered; the vendor cart, Copy list, the item window's Ordering, order history and
   receiving read it. Raw-stock names carry their size there only (`stockSize`). No-vendor parts by
   stock kind (`StockKinds.tsx`, `groupParts(…, { stock: true })`); carts of parts with no link have
-  a member-given `cots_carts.name` and Copy list.
+  a member-given `cots_carts.name` and Copy list. A COTS part with no item whose order arrives
+  (In Stock from an ordering status) becomes an item of its own, linked in the same batch
+  (`itemForArrival` in `parts/apply.ts`; Raw Stock excepted; Harel, 2026-12-21).
 - Lending (2026-12-04): Inventory → Lent to teams (also in the side menu) (`/inventory/lending`, box at the bottom of the
   Inventory home). `lends` + `lend_items`; logic `src/lib/inventory/lends.ts` (stock leaves as
   "lent" moves through `moveStock`, comes back per item as "returned", on the variant it came off),
