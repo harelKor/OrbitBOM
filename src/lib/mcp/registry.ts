@@ -190,8 +190,16 @@ const machineNames = (v: unknown) => (Array.isArray(v) ? v.map((p: { machine?: s
 
 // ---------- MCP plumbing ----------
 
-export function listTools() {
-  return tools.map((t) => ({
+// With a member, only the tools their mode can use, so Claude doesn't offer what callTool would
+// refuse (audit 2026-12-20 Q3). A rule that depends on the arguments (update_parts, set_up_parts,
+// set_cots_info) needs at least work for any of them, so it's listed when the member can work.
+export function listTools(member?: Pick<Member, "isAdmin" | "team">) {
+  const usable = (t: Tool) => {
+    if (!member) return true;
+    if (typeof t.cap !== "function") return !capabilityDenied(t, {}, member);
+    return can(effectiveMode(member), "work");
+  };
+  return tools.filter(usable).map((t) => ({
     name: t.name,
     description: t.description,
     inputSchema: z.toJSONSchema(t.input, { io: "input" }),
