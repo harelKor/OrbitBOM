@@ -322,6 +322,7 @@ export type PartGeometry = {
   sheetMetal?: { flatPartId: string }; // an Onshape sheet metal part and its flat pattern body
   wallMm?: number; // wall thickness measured from the mesh when the part is a thin wall (flat or bent sheet)
   shape?: Shape; // the stock shape read from the mesh (src/lib/review/shape.ts)
+  color?: [number, number, number]; // Onshape's colour of the part, 0-1 (Suggest's colour check, review/color.ts)
 };
 
 // A COTS part's product page; the first is the one its name links to.

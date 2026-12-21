@@ -8,6 +8,7 @@
 import { bestLinks, type LinkItem, type LinkPart } from "@/lib/inventory/linkScore";
 import type { CotsLink } from "@/db/schema";
 import type { PartChanges } from "@/lib/parts/changes";
+import { colorClash, type Rgb } from "./color";
 
 // A team part number with optional prefix and suffix: 1690-26-411, 1690-26-411-01A, P1691-26-431B.
 const PART_NUMBER = /\b[a-z]{0,3}\d{3,4}-\d{2}-\d{3,4}(?:[-_.]?[a-z0-9]{1,4})*\b/gi;
@@ -62,19 +63,31 @@ export type NameMatchPart = {
   onshapeName: string | null;
   cotsLinks: CotsLink[];
   unitPrice: number | null;
+  color?: Rgb | null; // Onshape's colour of the part (geometry.color)
 };
 export type NameMatchItem = LinkItem & {
   group: string | null; // its category's group; "consumables" is Raw Stock
   categoryId: string | null;
   cotsLinks: CotsLink[];
   price: number | null;
+  colors?: { partId: string; rgb: Rgb }[]; // the colours of parts already linked to it
 };
-export type NameMatch = { item: NameMatchItem; why: string[] };
+// `clash`: the name matched this item, but the part's colour doesn't fit it (color.ts) and no
+// other item fits either: the name is probably wrong, so the part is set up as one the team makes.
+export type NameMatch = { item: NameMatchItem; why: string[]; clash?: string };
+
+// Why a part's colour doesn't fit an item, or null.
+export function itemColorClash(part: Pick<NameMatchPart, "id" | "color">, item: NameMatchItem): string | null {
+  const seen = (item.colors ?? []).filter((c) => c.partId !== part.id).map((c) => c.rgb);
+  return colorClash(part.color, [item.name, ...(item.aliases ?? [])], seen);
+}
 
 // Each descriptively named part's clearly best item, matched on its name with the part number
-// left out. `skip` leaves out pairs someone rejected before.
+// left out. `skip` leaves out pairs someone rejected before. An item whose colour doesn't fit the
+// part gives way to the next one that clears the bar; with none, the match comes back as a clash.
 export function matchByName(parts: NameMatchPart[], items: NameMatchItem[], skip: (partId: string, itemId: string) => boolean = () => false) {
   const byId = new Map(items.map((i) => [i.id, i]));
+  const partById = new Map(parts.map((p) => [p.id, p]));
   const linkParts: LinkPart[] = parts.flatMap((p) => {
     const name = p.displayName ?? p.onshapeName;
     if (!isDescriptiveName(name)) return [];
@@ -82,7 +95,22 @@ export function matchByName(parts: NameMatchPart[], items: NameMatchItem[], skip
     return [{ id: p.id, names, onshapeKey: null, docKey: null, urls: [], thumbHash: null }];
   });
   const out = new Map<string, NameMatch>();
-  for (const l of bestLinks(linkParts, items, skip)) out.set(l.partId, { item: byId.get(l.itemId)!, why: l.why });
+  const clashing = new Set<string>();
+  for (const l of bestLinks(linkParts, items, skip)) {
+    const item = byId.get(l.itemId)!;
+    const clash = itemColorClash(partById.get(l.partId)!, item);
+    out.set(l.partId, { item, why: l.why, ...(clash ? { clash } : {}) });
+    if (clash) clashing.add(l.partId);
+  }
+  if (clashing.size) {
+    const fits = (partId: string, itemId: string) => !itemColorClash(partById.get(partId)!, byId.get(itemId)!);
+    for (const l of bestLinks(
+      linkParts.filter((p) => clashing.has(p.id)),
+      items,
+      (p, i) => skip(p, i) || !fits(p, i),
+    ))
+      out.set(l.partId, { item: byId.get(l.itemId)!, why: l.why });
+  }
   return out;
 }
 

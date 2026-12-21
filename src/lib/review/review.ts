@@ -18,7 +18,7 @@ import { listRawStock } from "@/lib/data/materials";
 import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { PRINT_MATERIALS } from "@/config/autoSetup";
 import { isShaft, sizeOf, suggestSetup, wallThickness } from "./rules";
-import { isDescriptiveName, looksLikeProduct, matchByName, nameMatchSetup, productSetup, type NameMatchItem, type NameMatchPart } from "./nameMatch";
+import { isDescriptiveName, looksLikeProduct, matchByName, nameMatchSetup, productSetup, type NameMatch, type NameMatchItem, type NameMatchPart } from "./nameMatch";
 import { analyzeShape } from "./shape";
 import { keepFilled } from "./fill";
 
@@ -39,8 +39,9 @@ const MAX_SHAPE_TRIANGLES = 400_000;
 // Bumped when measuring learns something new, so parts measured before are measured again.
 // 3: the stock shape (shape.ts). 4: counterbores and steps make a plate pocketed. 5: plates are
 // read before tubes, gears aren't turned spacers. 6: a round part's bore shape (hex-bore spacers).
-// 7: a round surface lying along a plate isn't a plate (roundAlong).
-const SIZED_VERSION = 7;
+// 7: a round surface lying along a plate isn't a plate (roundAlong). 8: the part's colour, for
+// Suggest's colour check (color.ts).
+const SIZED_VERSION = 8;
 
 // Measures parts from the robot's built 3D model (R2 files only, no Onshape calls) and stores
 // the size in parts.geometry. A part is measured again only when its Part Studio file changed.
@@ -79,6 +80,8 @@ export async function measureParts<P extends Part>(robotId: string, rows: P[]): 
         else geometry.wallMm = wallMm;
         if (shape === undefined) delete geometry.shape;
         else geometry.shape = shape;
+        if (mesh.appearance) geometry.color = mesh.appearance.color.map((v) => Math.round(v * 1000) / 1000) as [number, number, number];
+        else delete geometry.color;
         sized.set(p.id, geometry);
       }
     }
@@ -191,7 +194,18 @@ export async function partsToSetUp(robotId: string, systemId?: string, opts: { u
 // Suggest's search by name (nameMatch.ts): every inventory item, and the links someone rejected,
 // read once; the returned function finds descriptively named parts' items.
 async function nameMatcher() {
-  const [items, rejected, cats] = await Promise.all([db.select().from(schema.inventoryItems), db.select().from(schema.inventoryLinkRejections), listCategories()]);
+  const [items, rejected, cats, colored] = await Promise.all([
+    db.select().from(schema.inventoryItems),
+    db.select().from(schema.inventoryLinkRejections),
+    listCategories(),
+    // The colours of parts already linked to an item: what its own parts look like (color.ts).
+    db
+      .select({ partId: parts.id, itemId: parts.inventoryItemId, rgb: sql<[number, number, number]>`${parts.geometry} -> 'color'` })
+      .from(parts)
+      .where(and(sql`${parts.inventoryItemId} is not null`, isNull(parts.removedFromCadAt), sql`${parts.geometry} ? 'color'`)),
+  ]);
+  const colorsOf = new Map<string, { partId: string; rgb: [number, number, number] }[]>();
+  for (const c of colored) if (c.itemId && Array.isArray(c.rgb)) colorsOf.set(c.itemId, [...(colorsOf.get(c.itemId) ?? []), { partId: c.partId, rgb: c.rgb }]);
   const list: NameMatchItem[] = items.map((i) => {
     const categoryId = categoryOf(i, cats);
     const cat = getCategory(cats, categoryId);
@@ -209,10 +223,18 @@ async function nameMatcher() {
       categoryId: cat ? categoryId : null,
       cotsLinks: i.cotsLinks,
       price: i.price,
+      colors: colorsOf.get(i.id),
     };
   });
   const no = new Set(rejected.map((r) => `${r.partId}:${r.itemId}`));
-  return (ps: NameMatchPart[]) => (ps.length && list.length ? matchByName(ps, list, (p, i) => no.has(`${p}:${i}`)) : new Map<string, never>());
+  return (ps: (NameMatchPart & { geometry?: Part["geometry"] })[]) =>
+    ps.length && list.length
+      ? matchByName(
+          ps.map((p) => ({ ...p, color: p.geometry?.color ?? null })),
+          list,
+          (p, i) => no.has(`${p}:${i}`),
+        )
+      : new Map<string, NameMatch>();
 }
 
 // A part's suggested setup: an inventory item its descriptive name matches (outside Raw Stock:
@@ -224,10 +246,22 @@ function guessSetup(
   named: ReturnType<Awaited<ReturnType<typeof nameMatcher>>>,
 ): { changes: PartChanges; reason: string } | null {
   const hit = named.get(p.id);
+  // Worked out as a made part: the rules leave most COTS parts alone.
+  if (hit?.clash) return madeHere(p, hit, suggestSetup({ ...p, classification: "undefined" }, stock));
   const byItem = hit && nameMatchSetup(p, hit);
   if (byItem) return byItem;
   if (!p.inventoryItemId && !isPrinted(p) && looksLikeProduct(p.displayName ?? p.onshapeName)) return productSetup(p);
   return suggestSetup(p, stock);
+}
+
+// A part named like an inventory item but coloured unlike it (color.ts): the name is probably
+// wrong, so it's set up as one the team makes, from its material and shape, saying why.
+function madeHere<E extends { changes: PartChanges; reason: string }>(p: Part, hit: NameMatch, guess: E | null): E | { changes: PartChanges; reason: string } | null {
+  const why = `named like ${hit.item.name}, but ${hit.clash}: made here`;
+  const changes: PartChanges = { ...(guess?.changes ?? {}) };
+  if (p.classification !== "inhouse" && !("classification" in changes)) changes.classification = "inhouse";
+  if (!Object.keys(changes).length) return null;
+  return { ...(guess ?? {}), changes, reason: guess?.reason ? `${why}; ${guess.reason}` : why };
 }
 
 // Onshape's material, or the part's, is a 3D printing material.
@@ -339,9 +373,10 @@ function freshEdit(
   // A shaft is made from hex stock whatever its name says or what it was linked to.
   const shaft = isShaft(p, stock);
   const hit = shaft ? undefined : named.get(p.id);
-  const byItem = hit && nameMatchSetup(p, hit);
+  const byItem = hit && !hit.clash && nameMatchSetup(p, hit);
   if (byItem) return { id: p.id, ...byItem };
-  if (!shaft && !isPrinted(p) && (looksLikeProduct(p.displayName ?? p.onshapeName) || looksBought(p))) {
+  // Its colour says the name is wrong: not bought, worked out from its shape below.
+  if (!shaft && !hit?.clash && !isPrinted(p) && (looksLikeProduct(p.displayName ?? p.onshapeName) || looksBought(p))) {
     const product = productSetup(p);
     return product ? { id: p.id, ...product } : null;
   }
@@ -349,8 +384,11 @@ function freshEdit(
   // a hint, an item's name doesn't.
   const blankProcesses = { process1: null, addedProcesses: [] };
   const material = p.material && !stockNames.has(p.material) ? p.material : null;
-  const fresh = suggestSetup({ ...p, ...blankProcesses, material, inventoryItemId: null }, stock);
-  const guess = fresh?.changes.material ? fresh : suggestSetup({ ...p, ...blankProcesses }, stock);
+  // A colour clash is worked out as a made part: the rules leave most COTS parts alone.
+  const q = hit?.clash ? { ...p, classification: "undefined" as const } : p;
+  const fresh = suggestSetup({ ...q, ...blankProcesses, material, inventoryItemId: null }, stock);
+  const found = fresh?.changes.material ? fresh : suggestSetup({ ...q, ...blankProcesses }, stock);
+  const guess = hit?.clash ? madeHere(p, hit, found) : found;
   if (!guess) return null;
   const changes = { ...guess.changes };
   // A print gets the plain material and no filament item (Harel, 2026-11-01).
