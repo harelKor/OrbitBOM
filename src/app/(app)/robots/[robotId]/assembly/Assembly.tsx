@@ -8,6 +8,7 @@ import { StepCanvas } from "@/components/assembly/StepCanvas";
 import { StepSlides } from "@/components/assembly/StepSlides";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
+import { itemKey, splitModel, withCopies } from "@/lib/assembly/copies";
 import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { childOf, makeBook, subModel, type Book } from "@/lib/assembly/view";
 import type { AssemblyData } from "@/lib/data/assembly";
@@ -70,7 +71,8 @@ export function Assembly({
     let cancelled = false;
     fetch(modelUrl)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { model: ViewerModel | null } | null) => !cancelled && setModel(d?.model ?? null))
+      // Every copy named once, on the whole model (copies.ts).
+      .then((d: { model: ViewerModel | null } | null) => !cancelled && setModel(d?.model ? withCopies(d.model) : null))
       .catch(() => !cancelled && setModel(null));
     return () => {
       cancelled = true;
@@ -161,7 +163,9 @@ function TopView({
   const [look, setLook] = useState<"assembly" | "cad">("assembly");
   const [hover, setHover] = useState<string | null>(null); // the hovered part's key
   const keys = useMemo(() => (at.systemId ? book.keys(at) : null), [at, book]);
-  const shown = useMemo(() => (model && keys ? subModel(model, keys, at.systemId) : model), [model, keys, at.systemId]);
+  // In a system or sub-assembly each copy is drawn on its own, so a copy shows the sub-assembly it's
+  // in and a tap finds its own step; the robot stays one mesh per part (thousands of copies).
+  const shown = useMemo(() => (model && keys ? splitModel(subModel(model, keys, at.systemId)) : model), [model, keys, at.systemId]);
   const inSub = !!at.sub;
   const sysIndex = useMemo(() => new Map(book.systems.map((s, i) => [s.id, i])), [book]);
   // A part's colour here: its system's (robot), its sub-assembly's (a system), none (a sub-assembly).
@@ -173,7 +177,7 @@ function TopView({
     },
     [book, at, sysIndex],
   );
-  const colors = useMemo(() => new Map(data.parts.map((p) => [p.key, colorOf(p.key) ?? LOOSE])), [data.parts, colorOf]);
+  const colors = useMemo(() => new Map((shown?.placements ?? []).map((p) => [p.k, colorOf(p.k) ?? LOOSE])), [shown, colorOf]);
   const childName = useCallback(
     (key: string) => {
       const child = childOf(book, at, key);
@@ -183,13 +187,15 @@ function TopView({
     [book, at],
   );
   const names = useMemo(() => {
+    const partName = new Map(data.parts.map((p) => [p.key, p.name]));
     const m = new Map<string, string>();
-    for (const p of data.parts) {
-      const c = childName(p.key);
-      m.set(p.key, c ? `${c} · ${p.name}` : p.name);
+    for (const { k } of shown?.placements ?? []) {
+      const name = partName.get(itemKey(k)) ?? "";
+      const c = childName(k);
+      m.set(k, c ? `${c} · ${name}` : name);
     }
     return m;
-  }, [data.parts, childName]);
+  }, [data.parts, shown, childName]);
   const onPick = useCallback((key: string | null) => key && onPart(key), [onPart]);
   const hoveredName = hover ? childName(hover) : null;
   const mode = inSub || look === "cad" ? "cad" : "status";

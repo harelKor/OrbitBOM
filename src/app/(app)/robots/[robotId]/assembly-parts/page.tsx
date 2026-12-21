@@ -6,6 +6,7 @@ import { isProject } from "@/config/robotKinds";
 import { AssemblyParts } from "@/components/assembly/AssemblyParts";
 import { requireMember } from "@/lib/auth";
 import { listInventoryNames } from "@/lib/data/inventory";
+import { itemKey } from "@/lib/assembly/copies";
 import { assemblyKey } from "@/lib/data/assembly";
 import { listRobotParts } from "@/lib/data/parts";
 import { getRobot } from "@/lib/data/robots";
@@ -29,7 +30,12 @@ export default async function AssemblyPartsPage({ params }: { params: Promise<{ 
       ])
     : [[], []];
   const subByCode = new Map(subs.map((s) => [`${s.systemId}|${s.code}`, s]));
-  const codeOf = new Map(members.map((m) => [`${m.systemId}|${m.partKey}`, m.code]));
+  // A part in whole wins; a part with only single copies in sub-assemblies goes with its first.
+  const codeOf = new Map<string, string>();
+  for (const m of members) {
+    const at = `${m.systemId}|${itemKey(m.partKey)}`;
+    if (m.partKey === itemKey(m.partKey) || !codeOf.has(at)) codeOf.set(at, m.code);
+  }
   // Each sent part's sub-assembly: its code, name and place in the team's order.
   const subOf: Record<string, { code: string; name: string; position: number }> = {};
   for (const p of parts) {

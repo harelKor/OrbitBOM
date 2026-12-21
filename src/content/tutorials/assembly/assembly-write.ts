@@ -45,7 +45,7 @@ The note at the bottom says how many parts here aren't in a step yet (not every 
       title: "Add a step: pick its parts",
       body: `Press **+ Step** (or **+ Step here** to put it before a slide). The **New step** window shows the system in 3D: parts not used yet are see-through, parts from earlier steps are grey.
 
-Tap the parts this step adds: they turn orange. Or search for them in **Parts in this step** (COTS hardware is there too); the list shows which step already uses a part. Tap **✕** to drop one.`,
+Tap the parts this step adds: they turn orange. A tap takes just that copy (one screw of twelve); **Shift**-click takes every copy. Or search for them in **Parts in this step** (COTS hardware is there too): the list shows how many copies this step has and how many other steps use, **+1** takes one more copy and **All** every copy. Tap **✕** to drop a part.`,
       video: "assembly-write/2",
       shot: "PC as CAD. Click + Step; in the New step window click three parts in the 3D (they turn orange), then search 'bearing' in Parts in this step and pick one; remove one with ✕.",
     },

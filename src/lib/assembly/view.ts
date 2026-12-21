@@ -2,8 +2,10 @@
 // each column's steps, what's done, and the model cut down to some parts.
 import type { ViewerModel } from "@/components/viewer/types";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
+import { copyItem, forCopy, itemKey } from "./copies";
 import { placeKey, type Place } from "./groups";
 
+// keys: items (part keys, or single copies "<key>#<copy>", copies.ts) throughout.
 export type SubInfo = { code: string; name: string; keys: string[] };
 export type SystemInfo = { id: string; name: string; keys: string[]; subs: SubInfo[] };
 
@@ -11,7 +13,7 @@ export type Book = {
   systems: SystemInfo[];
   steps: (p: Place) => AssemblyStep[]; // a column's steps, in order
   keys: (p: Place) => string[]; // the parts in a place (a system: all of its parts; the robot: every part)
-  subOfKey: Map<string, Place>; // part key → its sub-assembly
+  subOfKey: Map<string, Place>; // item (a part or one copy) → its sub-assembly; forCopy reads a copy's
   systemOfKey: Map<string, string>; // part key → its system (the first, for COTS shared between systems)
   stepById: Map<string, AssemblyStep>;
   subName: (systemId: string, code: string) => string;
@@ -32,17 +34,19 @@ export function makeBook(data: AssemblyData): Book {
   const subName = (systemId: string, code: string) => names.get(`${systemId}:${code}`) ?? "Sub-assembly";
   const subOfKey = new Map<string, Place>();
   const systemOfKey = new Map<string, string>();
+  const subItems = data.subItems ?? data.parts.flatMap((p) => (p.sub ? [{ systemId: p.systemId, item: p.key, code: p.sub }] : []));
   const systems: SystemInfo[] = data.systems.map((s) => {
     const own = data.parts.filter((p) => p.systemId === s.id);
-    for (const p of own) {
-      if (p.sub && !subOfKey.has(p.key)) subOfKey.set(p.key, { systemId: s.id, sub: p.sub });
-      if (!systemOfKey.has(p.key)) systemOfKey.set(p.key, s.id);
-    }
+    const keys = new Set(own.map((p) => p.key));
+    for (const p of own) if (!systemOfKey.has(p.key)) systemOfKey.set(p.key, s.id);
+    // Only items of parts still in the system's BOM.
+    const items = subItems.filter((x) => x.systemId === s.id && keys.has(itemKey(x.item)));
+    for (const x of items) if (!subOfKey.has(x.item)) subOfKey.set(x.item, { systemId: s.id, sub: x.code });
     return {
       id: s.id,
       name: s.name,
-      keys: [...new Set(own.map((p) => p.key))],
-      subs: data.subs.filter((x) => x.systemId === s.id).map((x) => ({ code: x.code, name: x.name, keys: [...new Set(own.filter((p) => p.sub === x.code).map((p) => p.key))] })),
+      keys: [...keys],
+      subs: data.subs.filter((x) => x.systemId === s.id).map((x) => ({ code: x.code, name: x.name, keys: [...new Set(items.filter((i) => i.code === x.code).map((i) => i.item))] })),
     };
   });
   const allKeys = [...new Set(data.parts.map((p) => p.key))];
@@ -87,14 +91,15 @@ export function stepTitle(book: Book, s: AssemblyStep): string {
 
 // The child place of a place that holds a part: the robot → the part's system; a system → the
 // sub-assembly it's in. Null in a sub-assembly, or for a part in no sub-assembly.
+// `key`: a part key or one copy of it (a split model's key).
 export function childOf(book: Book, place: Place, key: string): Place | null {
   if (!place.systemId) {
-    const sys = book.systemOfKey.get(key);
+    const sys = book.systemOfKey.get(itemKey(key));
     return sys ? { systemId: sys, sub: null } : null;
   }
   if (place.sub) return null;
-  const sub = book.systems.find((s) => s.id === place.systemId)?.subs.find((x) => x.keys.includes(key));
-  return sub ? { systemId: place.systemId, sub: sub.code } : null;
+  const sub = forCopy(book.subOfKey, key);
+  return sub && sub.systemId === place.systemId ? sub : null;
 }
 
 // The colours of earlier steps brought into a step whole, one per step, in the order they were added.
@@ -153,6 +158,7 @@ export function subModel(model: ViewerModel, keys: Iterable<string>, systemId?: 
   return piecesModel(model, [{ keys: [...keys], systemId: systemId ?? null }]);
 }
 
+// A piece's keys are items: a part (every copy) or one copy ("<key>#<copy>", the placement's `o`).
 export function piecesModel(model: ViewerModel, pieces: Piece[]): ViewerModel {
   const anyCopy = new Set<string>();
   const bySystem = new Map<string, Set<string>>();
@@ -166,7 +172,8 @@ export function piecesModel(model: ViewerModel, pieces: Piece[]): ViewerModel {
     bySystem.set(p.systemId, set);
   }
   const groupSystems = model.groups?.map((g) => g.systemIds) ?? [];
-  const placements = model.placements.filter((p) => anyCopy.has(p.k) || (groupSystems[p.g ?? 0] ?? []).some((id) => bySystem.get(id)?.has(p.k)));
+  const has = (set: Set<string> | undefined, p: ViewerModel["placements"][number]) => !!set && (set.has(p.k) || (!!p.o && set.has(copyItem(p.k, p.o))));
+  const placements = model.placements.filter((p) => has(anyCopy, p) || (groupSystems[p.g ?? 0] ?? []).some((id) => has(bySystem.get(id), p)));
   const used = new Set(placements.map((p) => p.s));
   return { ...model, studios: model.studios.map((u, s) => (used.has(s) ? u : null)), placements };
 }

@@ -5,6 +5,7 @@ import { db, schema } from "@/db";
 import { ROBOT } from "@/lib/assembly/groups";
 import { saveStep, StepError, tickStep } from "@/lib/assembly/steps";
 import { deleteSub, moveSubParts, renameSub } from "@/lib/assembly/subs";
+import { byPart } from "@/lib/assembly/copies";
 import { makeBook, stepKeys, stepRefsOf, stepTitle } from "@/lib/assembly/view";
 import { loadAssembly } from "@/lib/data/assembly";
 import { robotScope } from "@/lib/robotScope";
@@ -25,7 +26,8 @@ read(
     const data = await loadAssembly(robot_id);
     const book = makeBook(data);
     const partByKey = new Map(data.parts.map((p) => [p.key, p]));
-    const part = (k: string) => partByKey.get(k) ?? [];
+    // Parts with how many copies: every one, or the single copies picked (Harel, 2026-12-21).
+    const parts = (items: string[]) => byPart(items).flatMap(({ key, copies }) => (partByKey.get(key) ? [{ p: partByKey.get(key)!, n: copies ?? partByKey.get(key)!.qty }] : []));
     const steps = (systemId: string | null, sub: string | null) => {
       const list = book.steps({ systemId, sub });
       return list.map((s, i) => ({
@@ -40,7 +42,7 @@ read(
         sub_assembly: s.kind === "sub" ? s.subRef : undefined,
         system_id: s.kind === "system" ? s.systemRef : undefined,
         brings_in_steps: s.stepRefs.length ? stepRefsOf(book, list, s).map((r) => r.n) : undefined,
-        parts: s.kind !== "step" ? undefined : stepKeys(book, s).flatMap(part).map((p) => ({ id: p.id, name: p.name, part_number: p.number, quantity: p.qty, cots: p.cots })),
+        parts: s.kind !== "step" ? undefined : parts(stepKeys(book, s)).map(({ p, n }) => ({ id: p.id, name: p.name, part_number: p.number, quantity: n, cots: p.cots })),
       }));
     };
     const out = book.systems
@@ -53,7 +55,7 @@ read(
         sub_assemblies: s.subs.map((x) => ({
           code: x.code,
           name: x.name,
-          parts: x.keys.flatMap(part).map((p) => ({ id: p.id, name: p.name, part_number: p.number })),
+          parts: parts(x.keys).map(({ p, n }) => ({ id: p.id, name: p.name, part_number: p.number, quantity: n })),
           progress: book.progress({ systemId: s.id, sub: x.code }),
           steps: steps(s.id, x.code),
         })),

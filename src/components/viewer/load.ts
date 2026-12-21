@@ -87,9 +87,11 @@ export function loadModel(
   // Each studio's placements, grouped by (subsystem, part), ready for its file.
   const byStudio = new Map<number, Map<string, { partId: string; g: number; items: ViewerModel["placements"] }>>();
   for (const p of model.placements) {
-    const partId = p.k.slice(p.k.lastIndexOf(":") + 1);
+    // A split model's key is "<part key>#<copy>": the part id is before the "#".
+    const base = model.split ? p.k.split("#")[0] : p.k;
+    const partId = base.slice(base.lastIndexOf(":") + 1);
     const groups = byStudio.get(p.s) ?? new Map();
-    const id = `${p.g ?? 0}|${partId}`;
+    const id = model.split ? `${p.g ?? 0}|${p.k}` : `${p.g ?? 0}|${partId}`;
     const group = groups.get(id) ?? { partId, g: p.g ?? 0, items: [] };
     group.items.push(p);
     groups.set(id, group);

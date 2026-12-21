@@ -129,6 +129,21 @@ else
       expect((await loadAssembly(robot.id)).steps.filter((s) => !s.systemId)).toHaveLength(1);
     });
 
+    it("keeps single copies in sub-assemblies; a whole part takes them back", async () => {
+      const bolts = await saveStep(robot.id, member.id, { ...base, kind: "sub", sub: { name: "Bolts", partKeys: ["d:e:P2#a", "d:e:P2#b", "d:e:nope#a"] }, title: "", partKeys: [] });
+      const code = (await loadAssembly(robot.id)).steps.find((s) => s.id === bolts.id)!.subRef!;
+      const items = async (c: string) => ((await loadAssembly(robot.id)).subItems ?? []).filter((x) => x.code === c).map((x) => x.item).sort();
+      expect(await items(code)).toEqual(["d:e:P2#a", "d:e:P2#b"]);
+      // A step keeps one copy too.
+      const one = await saveStep(robot.id, member.id, { ...base, title: "One bolt", partKeys: ["d:e:P2#a"] });
+      expect((await loadAssembly(robot.id)).steps.find((s) => s.id === one.id)?.partKeys).toEqual(["d:e:P2#a"]);
+      await saveStep(robot.id, member.id, { ...base, id: armStep.id, kind: "sub", subRef: arm, sub: { name: "Arm", partKeys: ["d:e:P1", "d:e:P2"] }, title: "", partKeys: [] });
+      expect(await items(code)).toEqual([]);
+      expect(await items(arm)).toEqual(["d:e:P1", "d:e:P2"]);
+      await deleteStep(robot.id, member.id, bolts.id);
+      await deleteStep(robot.id, member.id, one.id);
+    });
+
     it("deletes a sub-assembly with its step, its steps and its parts list", async () => {
       await saveStep(robot.id, member.id, { ...base, subCode: arm, title: "Inside", partKeys: ["d:e:P1"] });
       await deleteStep(robot.id, member.id, armStep.id);

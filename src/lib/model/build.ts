@@ -37,7 +37,11 @@ const { robots, systems, systemVersions, onshapeCache } = schema;
 export const TESS_VERSION = "3"; // bump to re-export every mesh after changing the parameters below or the file format
 export const TESS_QUERY = "angleTolerance=0.35&chordTolerance=0.0005&outputFacetNormals=false&outputVertexNormals=false&outputFaceAppearances=true";
 
-export type ModelPlacement = { s: number; k: string; t: number[]; g?: number; b?: number }; // studio index, part key, transform, group, rigid body (mates.ts)
+// One copy of a part in its assembly: a short hash of its Onshape occurrence path (the instance
+// ids down the tree), which stays the same from version to version. The Assembly page keeps single
+// copies in steps by it (Harel, 2026-12-21).
+export const occurrenceId = (path: readonly string[]) => createHash("sha1").update(path.join("/")).digest("base64url").slice(0, 10);
+export type ModelPlacement = { s: number; k: string; t: number[]; g?: number; b?: number; o?: string }; // studio index, part key, transform, group, rigid body (mates.ts), occurrence id (occurrenceId)
 // A joint of the model (mates.ts) with its bodies numbered across the whole model and its group.
 export type ModelJoint = Joint & { g: number };
 // A group is one linked assembly: the systems that use it (usually one), for showing and
@@ -56,7 +60,7 @@ const SKETCH_VERSION = "1"; // bump to fetch every sketch file again after chang
 const PLAN_VERSION = "g5"; // g3: mates, g4: fixed parts, g5: mates to an assembly origin (2026-11-18) // bump when the plan's shape changes, so the next Update replans
 // One group's plan (a linked assembly or Part Studio), kept so a rebuild reads only the groups
 // that moved. `sketch`: its Geometry sketches' file (job j) and where they sit.
-export type GroupPlan = { rev: string; jobs: Job[]; placements: { j: number; k: string; t: number[] }[]; names: Record<string, string>; sketch?: { j: number; t: number[]; owner: string }; mates?: GroupMates };
+export type GroupPlan = { rev: string; jobs: Job[]; placements: { j: number; k: string; t: number[]; o?: string }[]; names: Record<string, string>; sketch?: { j: number; t: number[]; owner: string }; mates?: GroupMates };
 type State = { built?: Built; draft?: Draft; plans?: Record<string, GroupPlan> };
 
 // The robot's 3D models: the Final (the CAD page, at each system's CAD state: Update CAD moves it),
@@ -614,7 +618,7 @@ export async function planGroup(client: OnshapeClient, ref: ModelSource, rev: st
 
   for (const p of def) {
     const k = partKey(p.studio.did, p.studio.eid, p.partId);
-    placements.push({ j: jobFor(p.studio), k, t: p.transform });
+    placements.push({ j: jobFor(p.studio), k, t: p.transform, o: occurrenceId(p.path) });
     if (p.name) names[k] = p.name;
   }
   if (ref.kind === "partstudio") {
@@ -713,7 +717,7 @@ export function mergePlans(sources: { did: string; eid?: string; kind?: ModelSou
     const jointBase = joints.length;
     plan.placements.forEach((p, i) => {
       const b = m?.bodies[i] ?? -1;
-      placements.push({ s: global[p.j], k: p.k, t: p.t, g, ...(b >= 0 ? { b: bodyBase + b } : {}) });
+      placements.push({ s: global[p.j], k: p.k, t: p.t, g, ...(b >= 0 ? { b: bodyBase + b } : {}), ...(p.o ? { o: p.o } : {}) });
     });
     if (m) {
       for (const j of m.joints) joints.push({ ...j, a: bodyBase + j.a, b: bodyBase + j.b, g });
