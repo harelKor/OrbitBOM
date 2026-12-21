@@ -99,7 +99,7 @@ export function FitPicker({ parts, value, onPick }: { parts: FitPart[]; value: F
       <div className="flex items-center gap-2 rounded-lg border border-sky-400/40 bg-sky-500/10 p-1.5">
         <Thumb url={value.thumbUrl} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium" title={value.name}>
+          <span translate="no" className="block truncate text-sm font-medium" title={value.name}>
             {value.name}
           </span>
           <Badge t={value} />
@@ -153,7 +153,7 @@ export function FitPicker({ parts, value, onPick }: { parts: FitPart[]; value: F
             className={`flex w-full items-center gap-2 px-1.5 py-1 text-left transition-colors duration-150 hover:bg-white/10 active:scale-[0.98] ${value?.id === t.id ? "bg-sky-500/20" : ""}`}
           >
             <Thumb url={t.thumbUrl} />
-            <span className="min-w-0 flex-1 truncate text-xs" title={t.name}>
+            <span translate="no" className="min-w-0 flex-1 truncate text-xs" title={t.name}>
               {t.name}
             </span>
             <Badge t={t} />

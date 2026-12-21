@@ -5,7 +5,7 @@ import { Collage } from "@/components/bom/GroupCards";
 import type { CardPart } from "@/components/bom/types";
 import { Icon } from "@/components/ui/Icon";
 import { orderPicture } from "./CotsCard";
-import { findGroup, groupParts, type BomGroup, type GroupItem } from "@/lib/parts/bomGroups";
+import { findGroup, groupParts, teamGroupName, type BomGroup, type GroupItem } from "@/lib/parts/bomGroups";
 
 // The order pages' parts with no vendor, by stock kind (Harel, 2026-11-24): the system page's
 // automatic groups (lib/parts/bomGroups.ts: plates by material with every thickness inside, tubes,
@@ -46,7 +46,7 @@ export function StockKinds<R extends { key: string; part: CardPart }>({ rows, it
       aria-label={`Back from ${at ? kindName(at) : ""}`}
     >
       <span className="text-3xl leading-none text-accent">‹</span>
-      {at && kindName(at)}
+      {at && <span translate={teamKind(at) ? "no" : undefined}>{kindName(at)}</span>}
     </button>
   );
   if (at && !at.children) {
@@ -76,7 +76,9 @@ export function StockKinds<R extends { key: string; part: CardPart }>({ rows, it
             </span>
             <span className="mt-auto flex items-end gap-2">
               <span className="min-w-0 flex-1">
-                <span className="display block text-xl leading-tight break-words text-fg sm:text-2xl">{kindName(g)}</span>
+                <span translate={teamKind(g) ? "no" : undefined} className="display block text-xl leading-tight break-words text-fg sm:text-2xl">
+                  {kindName(g)}
+                </span>
                 <span className="mt-0.5 block text-xs text-subtle sm:text-sm">
                   {g.children ? `${g.children.length} sizes` : `${g.parts.length} to order`}
                 </span>
@@ -89,6 +91,10 @@ export function StockKinds<R extends { key: string; part: CardPart }>({ rows, it
     </div>
   );
 }
+
+// A kind shown by the team's own name alone (an item, a material), left as typed in Hebrew mode;
+// "Aluminum plates" goes through the "{x} plates" pattern, which keeps the material.
+const teamKind = (g: BomGroup<CardPart>) => teamGroupName(g.key) && kindName(g) === g.name;
 
 // What a kind is called here: the system page's names, in shop words (a sheet is a plate).
 function kindName(g: BomGroup<CardPart>): string {

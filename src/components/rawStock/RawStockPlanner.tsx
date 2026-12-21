@@ -333,7 +333,7 @@ function PlannerWindow({ group, plan, size, extra, flats, onSize, onClose }: { g
             ))}
             {group.missing.map((m) => (
               <div key={m.partId}>
-                <button type="button" onClick={() => openPart(m.partId)} className="font-semibold hover:text-accent">
+                <button type="button" onClick={() => openPart(m.partId)} translate="no" className="font-semibold hover:text-accent">
                   {m.name}
                 </button>{" "}
                 <span className="text-muted">{m.reason}</span>
@@ -353,8 +353,8 @@ function PlannerWindow({ group, plan, size, extra, flats, onSize, onClose }: { g
                 <button type="button" onClick={() => openPart(p.partId)} className="flex min-h-10 w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-raised active:scale-[0.98]">
                   <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: p.color }} />
                   <span className="min-w-0 flex-1 truncate">
-                    <span className="text-muted">{p.systemName} › </span>
-                    <span className="font-medium">{p.name}</span>
+                    <span translate="no" className="text-muted">{p.systemName} › </span>
+                    <span translate="no" className="font-medium">{p.name}</span>
                     {p.approx && <span className="text-xs text-subtle"> · size from its bounding box</span>}
                   </span>
                   <span className="shrink-0 text-xs text-subtle max-sm:hidden">{p.status}</span>

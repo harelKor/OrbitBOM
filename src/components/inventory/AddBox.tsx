@@ -318,7 +318,7 @@ export function AddBox({
         <Section title={onPick ? `On the shelf · ${pickHint}` : "Already on the shelf"} bodyClassName="h-52 overflow-y-auto overscroll-contain rounded-xl border border-line">
           {onShelf.length ? (
             onShelf.map((i) => (
-              <Row key={i.id} onClick={() => (onPick ? onPick(i.id) : openItem(i.id, i))} img={i.thumbUrl} icon="box" title={i.name} detail={`${formatStock(i.inStock, i.sheet)} ${i.sheet ? "sheets" : "in stock"}`} />
+              <Row key={i.id} onClick={() => (onPick ? onPick(i.id) : openItem(i.id, i))} img={i.thumbUrl} icon="box" title={i.name} team detail={`${formatStock(i.inStock, i.sheet)} ${i.sheet ? "sheets" : "in stock"}`} />
             ))
           ) : (
             <p className="px-2 py-3 text-xs text-muted">Nothing on the shelf matches.</p>
@@ -453,7 +453,7 @@ export function AddBox({
         >
           <div className="flex items-center gap-2">
             <span className="min-w-0 flex-1">
-              Added <span className="font-semibold">{saved.name}</span>.{saved.message && ` ${saved.message}`}
+              Added <span translate="no" className="font-semibold">{saved.name}</span>.{saved.message && ` ${saved.message}`}
             </span>
             {onAdded && (
               <button
@@ -622,7 +622,8 @@ function Section({ title, children, bodyClassName = "" }: { title: string; child
   );
 }
 
-function Row({ onClick, icon, img, title, detail }: { onClick: () => void; icon: "box" | "download" | "spark"; img?: string | null; title: string; detail: string }) {
+// `team`: the title is a shelf item's name, left as typed in Hebrew mode.
+function Row({ onClick, icon, img, title, detail, team }: { onClick: () => void; icon: "box" | "download" | "spark"; img?: string | null; title: string; detail: string; team?: boolean }) {
   return (
     <button type="button" onClick={onClick} {...peekProps(title, img, detail)} className="press flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left hover:bg-raised">
       <span className="thumb-well flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
@@ -634,7 +635,9 @@ function Row({ onClick, icon, img, title, detail }: { onClick: () => void; icon:
         )}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-fg">{title}</span>
+        <span translate={team ? "no" : undefined} className="block truncate text-sm font-semibold text-fg">
+          {title}
+        </span>
         <span className="block truncate text-xs text-muted">{detail}</span>
       </span>
     </button>

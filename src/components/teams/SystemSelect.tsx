@@ -29,7 +29,7 @@ export function SystemSelect({
       {robots.map((r) => (
         <optgroup key={r} label={r}>
           {systems.filter((s) => s.robotName === r).map((s) => (
-            <option key={s.id} value={s.id}>
+            <option key={s.id} value={s.id} translate="no">
               {s.name}
             </option>
           ))}

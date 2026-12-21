@@ -128,7 +128,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
                 <tbody>
                   {parsed.slice(0, 50).map((r, i) => (
                     <tr key={i}>
-                      <td>{r.name}</td>
+                      <td translate="no">{r.name}</td>
                       <td className="font-mono tabular-nums">{r.inStock ?? ""}</td>
                       <td>{r.location}</td>
                       <td>{r.groupPath.join(" › ")}</td>

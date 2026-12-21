@@ -2861,6 +2861,8 @@ const patterns: Record<string, string> = {
   "{n}/{m} on shelf": "{n}/{m} על המדף",
   "{x} on the shelf / everything needed": "{x} על המדף / כל מה שצריך",
   "{n} plates": "{n} פלטות",
+  "{x} plates": "פלטות {x}",
+  "{x} (already placed)": "{x} (כבר הוצב)",
   "{x}: on the shelf / needed": "{x}: על המדף / נדרש",
   "{x}'s site has no link that fills a cart: open each part's own link": "לאתר של {x} אין קישור שממלא עגלה: פתחו את הקישור של כל חלק",
   "Added {x} to Released.": "{x} נוסף לששוחררו.",

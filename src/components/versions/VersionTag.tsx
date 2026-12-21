@@ -51,7 +51,7 @@ export function VersionTag({ partId, tags, manual = false }: { partId: string; t
                 <p className="text-muted">Added by hand, not from Onshape</p>
               ) : tag ? (
                 <>
-                  <p className="text-fg">{versionLabel(tag)}</p>
+                  <p translate="no" className="text-fg">{versionLabel(tag)}</p>
                   <p className="text-muted tabular-nums">
                     {when(tag.at)}
                     {tag.by && <> by {tag.by}</>}
@@ -104,7 +104,7 @@ function OutdatedTag({ partId, tag, tags, outdated }: { partId: string; tag: Par
             <p className="text-fg tabular-nums">
               {tag ? (
                 <>
-                  {when(tag.at)} <span className="text-subtle">· {versionLabel(tag)}</span>
+                  {when(tag.at)} <span translate="no" className="text-subtle">· {versionLabel(tag)}</span>
                 </>
               ) : (
                 "Before version control"
