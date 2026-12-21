@@ -34,6 +34,9 @@ export type AssemblyData = {
   systems: { id: string; name: string }[];
   parts: AssemblyPart[];
   subs: AssemblySub[]; // per system, in the team's order
+  // What each sub-assembly holds: parts and single copies ("<key>#<copy>", src/lib/assembly/copies.ts).
+  // Left out (sandbox, tests): from the parts' `sub`.
+  subItems?: { systemId: string; item: string; code: string }[];
   steps: AssemblyStep[];
 };
 export type AssemblySub = { systemId: string; code: string; name: string };
@@ -53,7 +56,7 @@ export async function systemPartKeys(systemId: string): Promise<Set<string>> {
 export async function loadAssembly(robotId: string): Promise<AssemblyData> {
   const sysRows = await db.select({ id: systems.id, name: systems.name }).from(systems).where(eq(systems.robotId, robotId)).orderBy(asc(systems.name));
   const ids = sysRows.map((s) => s.id);
-  if (!ids.length) return { systems: [], parts: [], subs: [], steps: [] };
+  if (!ids.length) return { systems: [], parts: [], subs: [], subItems: [], steps: [] };
   const [partRows, subRows, memberRows, stepRows] = await Promise.all([
     db
       .select({
@@ -83,7 +86,9 @@ export async function loadAssembly(robotId: string): Promise<AssemblyData> {
   ]);
   // A membership counts only while its sub-assembly is there.
   const codes = new Set(subRows.map((r) => `${r.systemId}|${r.code}`));
-  const subOf = new Map(memberRows.filter((r) => codes.has(`${r.systemId}|${r.code}`)).map((r) => [`${r.systemId}|${r.partKey}`, r.code]));
+  const held = memberRows.filter((r) => codes.has(`${r.systemId}|${r.code}`));
+  // `sub`: the sub-assembly holding the whole part (single copies are in subItems).
+  const subOf = new Map(held.map((r) => [`${r.systemId}|${r.partKey}`, r.code]));
   // Thumbnail links are signed locally (no network), so every part gets one.
   const partsOut: AssemblyPart[] = (
     await Promise.all(
@@ -120,6 +125,7 @@ export async function loadAssembly(robotId: string): Promise<AssemblyData> {
     systems: sysRows,
     parts: partsOut,
     subs: subRows.map((r) => ({ systemId: r.systemId, code: r.code, name: r.name })),
+    subItems: held.map((r) => ({ systemId: r.systemId, item: r.partKey, code: r.code })),
     steps,
   };
 }

@@ -14,10 +14,16 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export const MAX_SUB_NAME = 80;
 
-// The sub-assembly's parts become exactly `keys`: its others go back to the system, and a key
-// in another sub-assembly moves into this one.
+// The sub-assembly's parts become exactly `keys` (items: a part, or one copy "<key>#<copy>"): its
+// others go back to the system, and one in another sub-assembly moves into this one. A whole part
+// takes its single copies from wherever they were; a single copy outranks a whole part elsewhere.
 export async function setSubParts(tx: Tx, systemId: string, code: string, keys: string[]) {
   await tx.delete(assemblySubParts).where(and(eq(assemblySubParts.systemId, systemId), eq(assemblySubParts.code, code), keys.length ? notInArray(assemblySubParts.partKey, keys) : undefined));
+  const wholes = keys.filter((k) => !k.includes("#"));
+  if (wholes.length)
+    await tx
+      .delete(assemblySubParts)
+      .where(and(eq(assemblySubParts.systemId, systemId), sql`${assemblySubParts.partKey} like '%#%'`, sql`split_part(${assemblySubParts.partKey}, '#', 1) in (${sql.join(wholes.map((w) => sql`${w}`), sql`, `)})`));
   if (keys.length)
     await tx
       .insert(assemblySubParts)

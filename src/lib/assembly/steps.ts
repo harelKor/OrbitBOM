@@ -5,6 +5,7 @@ import { assemblySteps, assemblySubs, assemblyTicks, robots, systems, type StepC
 import { deleteObject } from "@/lib/storage/r2";
 import { systemPartKeys } from "@/lib/data/assembly";
 import { deleteToTrash } from "@/lib/trash";
+import { itemKey } from "./copies";
 import { nextCode, SUB_CODE } from "./groups";
 import { dropSub, MAX_SUB_NAME, setSubParts, trashedSubCodes } from "./subs";
 
@@ -81,7 +82,7 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     const name = String(input.sub?.name ?? "").trim().slice(0, MAX_SUB_NAME);
     if (!name) throw new StepError("Give the sub-assembly a name.");
     const inSystem = await systemPartKeys(systemId);
-    const keys = [...new Set((Array.isArray(input.sub?.partKeys) ? input.sub.partKeys : []).filter((k): k is string => typeof k === "string" && inSystem.has(k)))].slice(0, MAX_PARTS);
+    const keys = [...new Set((Array.isArray(input.sub?.partKeys) ? input.sub.partKeys : []).filter((k): k is string => typeof k === "string" && k.length < 300 && inSystem.has(itemKey(k))))].slice(0, MAX_PARTS);
     sub = { name, keys };
   }
   if (input.kind === "system") {

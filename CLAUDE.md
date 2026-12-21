@@ -235,7 +235,12 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   here" in a system's column is a kind `sub` step whose editor holds the sub-assembly's name and parts
   (`saveStep`'s `sub`); `assembly_subs` (code `n1`, `n2`…) + `assembly_sub_parts` (one per part key
   per system, `src/lib/assembly/subs.ts`); deleting that step deletes the sub-assembly with its steps
-  (`dropSub`). MCP `edit_sub_assemblies` does the same. The top 3D's hover only names the group. Steps and ticks in
+  (`dropSub`). MCP `edit_sub_assemblies` does the same. The top 3D's hover only names the group.
+  Single copies (Harel, 2026-12-21): a step's `part_keys` / an `assembly_sub_parts.part_key` is a part
+  (every copy) or `<key>#<copy>` (one copy), the copy being the placement's occurrence id `o` (hash of
+  its Onshape path, `occurrenceId` in `model/build.ts`; numbered `n1`… in a model built before it).
+  Helpers `src/lib/assembly/copies.ts`; step views draw a `splitModel` (a mesh per copy, `split` in
+  `viewer/load.ts`): a tap takes one copy, Shift-click / the list's All every copy, "+1" the next. Steps and ticks in
   `src/lib/assembly/steps.ts` (CAD writes with `instruct`, any team member ticks with `work`), page
   logic in `src/lib/assembly/view.ts` (`piecesModel`: each step's parts from its own system's
   copies), UI in `src/components/assembly/`. `/dev/assembly` = sandbox.

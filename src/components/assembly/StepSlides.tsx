@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { toast } from "@/components/ui/Toaster";
+import { byPart, holds, itemKey, perCopy, splitModel } from "@/lib/assembly/copies";
 import { subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { childOf, earlierKeys, earlierPieces, piecesModel, standsFor, stepKeys, stepPiece, stepRefsOf, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
@@ -189,12 +190,12 @@ export function StepSlides({
   useEffect(() => {
     if (!jump || jump.n === jumped.current) return;
     jumped.current = jump.n;
-    const has = list.filter((s) => wholeKeys(book, s).includes(jump.key));
+    const has = list.filter((s) => wholeKeys(book, s).some((i) => holds(i, jump.key)));
     const target = has.find((s) => !isDone(s)) ?? has[0];
     if (!target) {
       const child = childOf(book, place, jump.key);
       if (child) return onOpen(child);
-      const name = data.parts.find((p) => p.key === jump.key)?.name ?? "That part";
+      const name = data.parts.find((p) => p.key === itemKey(jump.key))?.name ?? "That part";
       return toast(`${name} isn't in a step here yet.`);
     }
     const t = setTimeout(() => {
@@ -366,8 +367,10 @@ function innerSteps(book: Book, s: AssemblyStep) {
 
 function countUnused(book: Book, place: Place, used: Set<string>) {
   if (!place.systemId) return "";
+  // By part: one with some copies in a step counts as in one.
+  const usedKeys = new Set([...used].map(itemKey));
   const all = book.keys(place).filter((k) => place.sub || !book.subOfKey.has(k));
-  const left = all.filter((k) => !used.has(k)).length;
+  const left = all.filter((k) => !usedKeys.has(k)).length;
   return left ? `${left} part${left === 1 ? "" : "s"} here aren't in a step yet (not every part needs one).` : "";
 }
 
@@ -415,8 +418,9 @@ function Slide({
   const refKeys = useMemo(() => refs.flatMap((r) => r.keys), [refs]);
   const before = useMemo(() => earlierKeys(book, list, index).filter((k) => !own.includes(k) && !refKeys.includes(k)), [book, list, index, own, refKeys]);
   // Each part from its own system's copies (shared COTS keys are in every system).
+  // Every copy on its own, so a step holding one screw of many draws just that one in its colour.
   const shown = useMemo(
-    () => (model ? piecesModel(model, [...earlierPieces(book, list, index), ...refs.flatMap((r) => r.pieces), stepPiece(book, step)]) : null),
+    () => (model ? splitModel(piecesModel(model, [...earlierPieces(book, list, index), ...refs.flatMap((r) => r.pieces), stepPiece(book, step)])) : null),
     [model, book, list, index, refs, step],
   );
   const colors = useMemo(() => {
@@ -424,20 +428,23 @@ function Slide({
     for (const k of before) m.set(k, OLD_PART);
     for (const r of refs) for (const k of r.keys) m.set(k, r.color);
     for (const k of own) m.set(k, innerColor ?? NEW_PART);
-    return m;
-  }, [before, refs, own, innerColor]);
+    return shown ? perCopy(shown, m) : m;
+  }, [before, refs, own, innerColor, shown]);
   const partByKey = useMemo(() => new Map(data.parts.map((p) => [p.key, p])), [data.parts]);
-  const names = useMemo(() => new Map(data.parts.map((p) => [p.key, p.name])), [data.parts]);
-  const ownParts = own.flatMap((k) => partByKey.get(k) ?? []);
+  const names = useMemo(() => {
+    const m = new Map(data.parts.map((p) => [p.key, p.name]));
+    return shown ? perCopy(shown, m) : m;
+  }, [data.parts, shown]);
+  const ownParts = byPart(own).flatMap(({ key, copies }) => (partByKey.get(key) ? [{ ...partByKey.get(key)!, qty: copies ?? partByKey.get(key)!.qty }] : []));
   // A part tapped in the step's 3D opens its window (Harel, 2026-11-11).
   const openPart = useCallback(
     (key: string | null) => {
-      const p = key ? partByKey.get(key) : undefined;
+      const p = key ? partByKey.get(itemKey(key)) : undefined;
       if (p) void openPartWindow(p.id);
     },
     [partByKey],
   );
-  const missing = step.kind === "step" && step.partKeys.some((k) => !partByKey.has(k));
+  const missing = step.kind === "step" && step.partKeys.some((k) => !partByKey.has(itemKey(k)));
   const label = stepTitle(book, step);
 
   return (
