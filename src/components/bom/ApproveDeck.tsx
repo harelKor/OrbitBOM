@@ -2,13 +2,19 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { approveParts, rejectParts, type PartReviewState } from "@/app/(app)/robots/[robotId]/review/actions";
+import { approveParts, editSuggestion, rejectParts, rejectSuggestionFields, type PartReviewState } from "@/app/(app)/robots/[robotId]/review/actions";
+import { COTS_PROCESS, machineName } from "@/config/machines";
+import type { PartChanges } from "@/lib/parts/changes";
+import { useMaterials } from "@/components/shell/MaterialColors";
+import { useCan } from "@/components/shell/ModeContext";
 import { CheckIcon } from "@/components/ui/CheckBadge";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { read } from "@/lib/reads";
 import { markDecided, markWaiting, useWaitingParts } from "./CardSuggest";
 import { openPartWindow } from "./PartDetailsHost";
+import { machineOptions, materialOptions, materialValue, pickMaterial, TYPE_OPTIONS } from "./options";
+import { OptionList, Popover, type Option } from "./Popover";
 import { formatReviewValue, reviewFieldLabel } from "./reviewFormat";
 import { partTitle, type CardPart } from "./types";
 
@@ -19,6 +25,9 @@ import { partTitle, type CardPart } from "./types";
 // part's window to edit it first. Back brings the last card back to decide again (Harel,
 // 2026-12-21): the newest KEEP decisions stay in this browser until the deck closes, so taking one
 // back touches nothing on the server; older ones go in batches as the deck moves on.
+// The top card's suggested values are edited in place (Harel, 2026-12-21): a tap on one opens its
+// picker, and the ✕ at a row's end puts just that field back as it was. Both save at once (the
+// part changes, the suggestion follows), so the card shows what Approve will keep.
 
 type State = NonNullable<PartReviewState>;
 type Decision = "approve" | "reject";
@@ -143,6 +152,27 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
     setReturning({ id: last.id, dir: last.d === "approve" ? 1 : -1 });
   }, []);
 
+  // The card's own edits, saved now (not with the decisions): the page refreshes with the part,
+  // and the card reads its suggestion again.
+  const [saving, setSaving] = useState<string | null>(null);
+  const edits = useMemo(() => {
+    const run = async (key: string, call: () => Promise<{ error?: string }>) => {
+      setSaving(key);
+      try {
+        const r = await call();
+        if (r.error) toast(r.error, true);
+      } catch (err) {
+        toast(`Couldn't save: ${(err as Error).message}`, true);
+      } finally {
+        setSaving(null);
+      }
+    };
+    return {
+      save: (partId: string, key: string, changes: PartChanges) => run(key, () => editSuggestion(partId, changes)),
+      reset: (partId: string, key: string, fields: string[]) => run(key, () => rejectSuggestionFields(partId, fields)),
+    };
+  }, []);
+
   const close = useCallback(() => {
     flush();
     onClose();
@@ -152,6 +182,8 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) return;
+      // A picker open on the card keeps its keys (its Escape closes only it).
+      if (e.defaultPrevented || (e.target as HTMLElement | null)?.closest?.("input, textarea, select") || document.querySelector('[aria-haspopup="dialog"][aria-expanded="true"]')) return;
       if (e.key === "Escape") return close();
       // Back: Backspace, or Ctrl / ⌘ + Z.
       if (e.key === "Backspace" || ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z"))) {
@@ -237,7 +269,17 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
                   />
                 );
               })}
-            {top && <TopCard key={top.id} part={top} state={states[top.id]} onDecide={(d) => decide(top.id, d)} onDrag={setDrag} enterFrom={returning?.id === top.id ? returning.dir : undefined} />}
+            {top && (
+              <TopCard
+                key={top.id}
+                part={top}
+                state={states[top.id]}
+                onDecide={(d) => decide(top.id, d)}
+                onDrag={setDrag}
+                enterFrom={returning?.id === top.id ? returning.dir : undefined}
+                edit={{ save: (key, changes) => edits.save(top.id, key, changes), reset: (key, fields) => edits.reset(top.id, key, fields), saving }}
+              />
+            )}
             {flying && flyingPart && <DeckCard key={`fly-${flying.id}`} part={flyingPart} state={states[flying.id]} fly={flying.dir} />}
           </>
         )}
@@ -292,7 +334,9 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
 // The card on top: follows the finger or mouse, tilting, with APPROVE / REJECT showing as it goes.
 // Let go past the line (or flicked) and it decides; short of it, it springs back. A tap, with no
 // drag, opens the part's window.
-function TopCard({ part, state, onDecide, onDrag, enterFrom }: { part: CardPart; state?: State; onDecide: (d: Decision) => void; onDrag: (x: number) => void; enterFrom?: 1 | -1 }) {
+type Edit = { save: (key: string, changes: PartChanges) => void; reset: (key: string, fields: string[]) => void; saving: string | null };
+
+function TopCard({ part, state, onDecide, onDrag, enterFrom, edit }: { part: CardPart; state?: State; onDecide: (d: Decision) => void; onDrag: (x: number) => void; enterFrom?: 1 | -1; edit: Edit }) {
   // Brought back by Back: starts off the side it left by, then slides in.
   const [pos, setPos] = useState<{ x: number; y: number; held: boolean }>(() => ({ x: enterFrom ? enterFrom * 700 : 0, y: 0, held: !!enterFrom }));
   useEffect(() => {
@@ -348,6 +392,7 @@ function TopCard({ part, state, onDecide, onDrag, enterFrom }: { part: CardPart;
         cursor: pos.held ? "grabbing" : "grab",
       }}
       handlers={{ onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up }}
+      edit={edit}
     />
   );
 }
@@ -360,6 +405,7 @@ function DeckCard({
   fly,
   lean = 0,
   handlers,
+  edit,
 }: {
   part: CardPart;
   state?: State;
@@ -368,6 +414,7 @@ function DeckCard({
   fly?: 1 | -1;
   lean?: number;
   handlers?: React.HTMLAttributes<HTMLDivElement>;
+  edit?: Edit;
 }) {
   // Leaving: off the side it was sent, turning, in FLY_MS.
   const [gone, setGone] = useState(false);
@@ -422,12 +469,28 @@ function DeckCard({
         ) : (
           <dl className="min-h-0 space-y-2.5 overflow-y-auto">
             {rows.map((r) => (
-              <div key={r.label}>
+              <div key={r.key} className={edit?.saving === r.key ? "animate-pulse" : ""}>
                 <dt className="text-xs font-semibold tracking-wide text-subtle uppercase">{r.label}</dt>
-                <dd className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-base text-muted line-through decoration-rose-400/80">{r.from}</span>
-                  <span className="text-lg text-muted">→</span>
-                  <span className="rounded-lg bg-sky-500/10 px-2 py-0.5 text-xl font-bold text-fg ring-2 ring-sky-400/70 shadow-[0_0_14px_rgba(56,189,248,0.35)]">{r.to}</span>
+                <dd className="flex items-center gap-x-2">
+                  <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                    <span className="text-base text-muted line-through decoration-rose-400/80">{r.from}</span>
+                    <span className="text-lg text-muted">→</span>
+                    {edit ? <RowEditor row={r} part={part} save={(changes) => edit.save(r.key, changes)} /> : <span className={NEW_VALUE}>{r.to}</span>}
+                  </span>
+                  {edit && (
+                    <button
+                      type="button"
+                      // The card's drag and tap don't start from here.
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => edit.reset(r.key, r.fields)}
+                      disabled={!!edit.saving}
+                      aria-label={`Put back ${r.label.toLowerCase()}`}
+                      title={`Put back the old ${r.label.toLowerCase()} (${r.from}); the rest of the suggestion stays`}
+                      className="press flex h-9 w-9 shrink-0 items-center justify-center self-center rounded-full border border-line text-subtle hover:border-rose-400 hover:bg-rose-500 hover:text-white active:scale-[0.95] disabled:opacity-40"
+                    >
+                      <Icon name="close" className="h-4 w-4" />
+                    </button>
+                  )}
                 </dd>
               </div>
             ))}
@@ -439,11 +502,84 @@ function DeckCard({
   );
 }
 
-// The fields a suggestion changes, as "old → new" (the part window's rows, big).
-function changeRows(state: State): { label: string; from: string; to: string }[] {
+const NEW_VALUE = "rounded-lg bg-sky-500/10 px-2 py-0.5 text-xl font-bold text-fg ring-2 ring-sky-400/70 shadow-[0_0_14px_rgba(56,189,248,0.35)]";
+
+// One row per thing the suggestion changes, as "old → new" (the part window's rows, big). `fields`:
+// what the row's ✕ puts back. A material and its inventory item are one row (one picker sets both).
+type Row = { key: string; fields: string[]; label: string; from: string; to: string };
+function changeRows(state: State): Row[] {
+  const has = (f: string) => f in state.changes;
   const rows = Object.entries(state.changes)
-    .filter(([field]) => field !== "inventoryItemId" || !state.pendingItem)
-    .map(([field, c]) => ({ label: reviewFieldLabel(field), from: formatReviewValue(field, c.from, state.itemNames), to: formatReviewValue(field, c.to, state.itemNames) }));
-  if (state.pendingItem) rows.push({ label: "Inventory item", from: formatReviewValue("inventoryItemId", state.changes.inventoryItemId?.from ?? null, state.itemNames), to: state.pendingItem });
+    .filter(([field]) => field !== "inventoryItemId" || (!state.pendingItem && !has("material")))
+    .map(([field, c]) => ({
+      key: field,
+      fields: field === "material" && has("inventoryItemId") && !state.pendingItem ? ["material", "inventoryItemId"] : [field],
+      label: reviewFieldLabel(field),
+      from: formatReviewValue(field, c.from, state.itemNames),
+      to: formatReviewValue(field, c.to, state.itemNames),
+    }));
+  if (state.pendingItem)
+    rows.push({
+      key: "pending:inventoryItemId",
+      fields: ["pending:inventoryItemId"],
+      label: "Inventory item",
+      from: formatReviewValue("inventoryItemId", state.changes.inventoryItemId?.from ?? null, state.itemNames),
+      to: state.pendingItem,
+    });
   return rows;
+}
+
+const PROCESS1_OPTIONS = (): Option[] => [...machineOptions("Process"), { value: COTS_PROCESS, label: "COTS" }];
+
+// The new value as a picker: the same lists as the part's fields (fields.tsx), shown big. Fields
+// with no picker here (links, price…) stay as text; the part window edits those.
+function RowEditor({ row, part, save }: { row: Row; part: CardPart; save: (changes: PartChanges) => void }) {
+  const materials = useMaterials();
+  const canWork = useCan("work");
+  const canClassify = useCan("classify");
+  const pick = (options: Option[], value: string | null, onPick: (v: string | null) => void, locked: boolean, shown = row.to) => (
+    // The card's drag and tap don't start from the picker (nor from its panel, which React bubbles here).
+    <span onPointerDown={(e) => e.stopPropagation()} className="min-w-0">
+      <Popover locked={locked} triggerClassName={`${NEW_VALUE} hover:text-fg pointer-coarse:min-h-9`} trigger={<span className="truncate">{shown}</span>}>
+        {(close) => (
+          <OptionList
+            options={options}
+            value={value}
+            placeholder="Search…"
+            onPick={(v) => {
+              onPick(v);
+              close();
+            }}
+          />
+        )}
+      </Popover>
+    </span>
+  );
+  switch (row.key) {
+    case "classification":
+      return pick(TYPE_OPTIONS, part.classification, (v) => v && save({ classification: v as "inhouse" | "cots" | "undefined" }), !canClassify);
+    case "material":
+    case "inventoryItemId":
+      return pick(materialOptions(materials), materialValue(part), (v) => save(pickMaterial(materials, v)), !canWork);
+    case "process1":
+      return pick(PROCESS1_OPTIONS(), part.process1, (v) => save({ process1: v }), !canWork);
+    case "addedProcesses": {
+      // Each added process its own picker; "— Remove this process —" takes it away.
+      const list = (part.addedProcesses ?? []).map((p, from) => ({ machine: p.machine, qa: p.qa, from }));
+      if (!list.length) return <span className={NEW_VALUE}>{row.to}</span>;
+      const options = machineOptions("Process").map((o) => (o.value === null ? { ...o, label: "— Remove this process —" } : o));
+      return (
+        <span className="flex flex-wrap items-center gap-1.5">
+          {list.map((p, i) => (
+            <span key={i} className="inline-flex items-center gap-1.5">
+              {i > 0 && <span className="text-muted">→</span>}
+              {pick(options, p.machine, (v) => save({ addedProcesses: v ? list.map((q, j) => (j === i ? { ...q, machine: v } : q)) : list.filter((_, j) => j !== i) }), !canWork, machineName(p.machine))}
+            </span>
+          ))}
+        </span>
+      );
+    }
+    default:
+      return <span className={NEW_VALUE}>{row.to}</span>;
+  }
 }

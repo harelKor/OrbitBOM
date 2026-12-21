@@ -707,6 +707,79 @@ export async function rejectReviews(partIds: string[], memberId: string) {
   });
 }
 
+// The Approve deck's card, edited in place (Harel, 2026-12-21): the part takes the new values like
+// any edit, and its review keeps them as the suggestion's "new" side with the old "before", so
+// Approve keeps what was set here and Reject still puts the part back as it was. A field set back
+// to its old value leaves the suggestion. A part no longer waiting just takes the edit.
+export async function editSuggestedPart(partId: string, changes: PartChanges, memberId: string) {
+  return applyEachPartChanges([{ id: partId, changes }], {
+    memberId,
+    via: "ui",
+    afterEach: async (tx, row, plan) => {
+      const [existing] = await tx.select().from(partReviews).where(eq(partReviews.partId, row.id)).for("update");
+      if (!existing) return;
+      const next = { ...existing.changes };
+      for (const h of plan.history) {
+        if (!(REVIEW_FIELDS as readonly string[]).includes(h.field)) continue;
+        const from = h.field in next ? next[h.field].from : h.oldValue;
+        if (same(from, h.newValue)) delete next[h.field];
+        else next[h.field] = { from, to: h.newValue };
+      }
+      const added = (plan.set.overriddenFields ?? []).filter((f) => !row.overriddenFields.includes(f));
+      if (!Object.keys(next).length && !Object.keys(existing.pending).length) await tx.delete(partReviews).where(eq(partReviews.partId, row.id));
+      else await tx.update(partReviews).set({ changes: next, addedOverrides: [...new Set([...existing.addedOverrides, ...added])] }).where(eq(partReviews.partId, row.id));
+    },
+  });
+}
+
+// The deck card's ✕ beside one suggested row (Harel, 2026-12-21): just those fields go back to
+// their old values (as Reject would), and leave the suggestion; the rest of it still waits.
+// "pending:inventoryItemId" drops a link waiting for Approve. A rejected link isn't suggested again.
+export async function rejectReviewFields(partId: string, fields: string[], memberId: string) {
+  const visit = await currentVisit();
+  const batchId = randomUUID();
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ review: partReviews, part: parts })
+      .from(partReviews)
+      .innerJoin(parts, eq(parts.id, partReviews.partId))
+      .where(eq(partReviews.partId, partId))
+      .for("update");
+    if (!row) return false;
+    const { review, part } = row;
+    const changes = { ...review.changes };
+    const pending = { ...review.pending };
+    const dropLink = fields.includes("pending:inventoryItemId") && typeof pending.inventoryItemId === "string";
+    const reverted = Object.entries(changes).filter(([f]) => fields.includes(f));
+    const live = await liveItems([pending.inventoryItemId, changes.inventoryItemId?.to, changes.inventoryItemId?.from], tx);
+    const noLinks = [dropLink ? pending.inventoryItemId : null, fields.includes("inventoryItemId") ? changes.inventoryItemId?.to : null].filter(
+      (id): id is string => typeof id === "string" && live.has(id),
+    );
+    if (noLinks.length) await tx.insert(schema.inventoryLinkRejections).values(noLinks.map((itemId) => ({ partId, itemId, memberId }))).onConflictDoNothing();
+    if (dropLink) delete pending.inventoryItemId;
+    if (reverted.length) {
+      const set = new Set(reverted.map(([f]) => f));
+      const current = part as unknown as Record<string, unknown>;
+      await tx
+        .update(parts)
+        .set({
+          ...Object.fromEntries(reverted.map(([f, c]) => [f, restorable(f, c.from, live)])),
+          overriddenFields: part.overriddenFields.filter((f) => !(set.has(f) && review.addedOverrides.includes(f))),
+          lastModifiedAt: new Date(),
+          lastModifiedBy: memberId,
+        })
+        .where(eq(parts.id, partId));
+      await tx.insert(partHistory).values(
+        reverted.map(([field, c]) => ({ partId, field, oldValue: current[field] ?? null, newValue: restorable(field, c.from, live), memberId, via: "ui" as const, batchId, visitId: visit?.id, page: visit?.page })),
+      );
+      for (const f of set) delete changes[f];
+    }
+    if (!Object.keys(changes).length && !Object.keys(pending).length) await tx.delete(partReviews).where(eq(partReviews.partId, partId));
+    else await tx.update(partReviews).set({ changes, pending }).where(eq(partReviews.partId, partId));
+    return true;
+  });
+}
+
 // Revert change on the AI logs page (and undo_batch): everything one AI run changed goes back.
 // Part fields and item fields edited again since are kept; stock moves are reversed; items and
 // categories the run added are removed; its To Review entries go.

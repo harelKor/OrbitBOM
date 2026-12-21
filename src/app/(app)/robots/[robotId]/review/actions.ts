@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireCapability } from "@/lib/mode";
+import { checkCapability, requireCapability, statusChangeDenied } from "@/lib/mode";
+import { partChangesCapability } from "@/components/shell/mode";
+import { partChangesSchema } from "@/lib/parts/changes";
 import { approveInventoryReviews, dismissInventoryReviews, rejectInventoryReviews } from "@/lib/review/inventory";
-import { approveReviews, dismissReviews, partReview, partReviewsFor, rejectReviews, suggestOnePart, suggestRobotSetups } from "@/lib/review/review";
+import { approveReviews, dismissReviews, editSuggestedPart, partReview, partReviewsFor, rejectReviewFields, rejectReviews, suggestOnePart, suggestRobotSetups } from "@/lib/review/review";
 import { isUuid } from "@/lib/uuid";
 
 export type ActionResult = { error?: string; message?: string };
@@ -110,5 +112,31 @@ export async function suggestPart(partId: string): Promise<ActionResult> {
   if (!r) return { error: "Unknown part." };
   refresh();
   if (!r.setUp && !r.linked) return { message: "Nothing to change: the part's material and processes are already what Suggest would pick, and no inventory item clearly matches it." };
+  return {};
+}
+
+// ---------- the Approve deck's card, edited in place (Harel, 2026-12-21) ----------
+
+// A suggested field changed on the card: the same checks as any part edit (updatePart), and the
+// new value becomes the suggestion's.
+export async function editSuggestion(partId: string, changes: unknown): Promise<ActionResult> {
+  if (!isUuid(partId)) return { error: "Unknown part." };
+  const parsed = partChangesSchema.safeParse(changes);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { member, error } = await checkCapability(partChangesCapability(parsed.data));
+  if (error !== undefined) return { error };
+  const denied = await statusChangeDenied([partId], parsed.data);
+  if (denied) return { error: denied };
+  await editSuggestedPart(partId, parsed.data, member.id);
+  refresh();
+  return {};
+}
+
+// The ✕ beside one suggested row: those fields back to their old values, off the suggestion.
+export async function rejectSuggestionFields(partId: string, fields: string[]): Promise<ActionResult> {
+  const member = await requireCapability("review");
+  if (!isUuid(partId) || !Array.isArray(fields) || fields.length > 20 || fields.some((f) => typeof f !== "string")) return { error: "Unknown part." };
+  await rejectReviewFields(partId, fields, member.id);
+  refresh();
   return {};
 }
