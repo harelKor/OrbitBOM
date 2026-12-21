@@ -41,17 +41,20 @@ export async function lendingPage() {
 export async function lendingSummary(shelf: Shelf): Promise<LendingSummary> {
   const open: Lend[] = (await listLends()).filter(lendOpen);
   const lends = open.filter((l) => l.direction === "out");
-  const borrowed = open.length - lends.length;
+  const borrows = open.filter((l) => l.direction === "in");
   const byId = new Map(shelf.items.map((i) => [i.id, i]));
   const today = new Date().toISOString().slice(0, 10);
+  const late = (l: Lend) => !!l.returnBy && l.returnBy < today;
   const out = lends.flatMap((l) => l.items.filter((i) => !i.returnedAt));
   const photos = await customPhotos(lends);
   const thumbs = [...new Set(out.map((i) => (i.itemId ? pictureOf(byId.get(i.itemId), shelf) : (photos.get(i.id) ?? null))).filter((u): u is string => !!u))];
   return {
     open: lends.length,
     parts: out.reduce((n, i) => n + i.count, 0),
-    overdue: lends.filter((l) => l.returnBy && l.returnBy < today).length,
+    overdue: lends.filter(late).length,
     thumbs: thumbs.slice(0, 4),
-    borrowed,
+    borrowed: borrows.length,
+    // Borrows whose give-back day has passed with items still here (Q8, audit 2026-12-20).
+    giveBack: borrows.filter(late).length,
   };
 }

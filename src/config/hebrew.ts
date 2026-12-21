@@ -1037,6 +1037,7 @@ const exact: Record<string, string> = {
   "Give back": "החזרה",
   "Give back all": "החזרת הכל",
   "Give back by": "להחזיר עד",
+  "to give back": "להחזרה",
   "Given back": "הוחזר",
   "Global Bore list": "רשימת הקדחים הכללית",
   "Go to item": "מעבר לפריט",
@@ -2555,6 +2556,7 @@ const patterns: Record<string, string> = {
   // Inventory, raw stock, shop map, lending, storage
   "· {x} on shelf": "· {x} על המדף",
   "· {x} overdue": "· {x} באיחור",
+  "· {n} to give back": "· {n} להחזרה",
   "· {x} short": "· חסרים {x}",
   "(was {x})": "(היה {x})",
   "{n} items to import{x}.": "{n} פריטים לייבוא{x}.",

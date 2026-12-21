@@ -354,7 +354,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
               <>
                 {" · "}
                 <span className={overdue ? "font-semibold text-rose-600 dark:text-rose-400" : ""}>
-                  {overdue ? "Overdue since " : "Back by "}
+                  {inward ? "Give back by " : overdue ? "Overdue since " : "Back by "}
                   <span className="font-semibold tabular-nums">{dayLabel(lend.returnBy)}</span>
                 </span>
               </>
