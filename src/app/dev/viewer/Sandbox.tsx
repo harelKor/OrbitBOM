@@ -8,6 +8,7 @@ import { MeasureBox } from "@/components/viewer/MeasureBox";
 import { DesignCheck } from "@/components/check/DesignCheck";
 import { markFinding, showOverlap } from "@/components/check/showOverlap";
 import { Segmented } from "@/components/ui/Segmented";
+import { Dialog } from "@/components/Dialog";
 
 const ModelCanvas = dynamic(() => import("@/components/dashboard/ModelCanvas").then((m) => m.ModelCanvas), { ssr: false });
 
@@ -30,6 +31,9 @@ export function Sandbox() {
   const [locate, setLocate] = useState<string | null>(null);
   const [located, setLocated] = useState<boolean | null>(null);
   const [picked, setPicked] = useState<string | null>(null); // for the Design check's stress test
+  // A part window's own 3D view (its own WebGL context), opened and closed from the part menu: opening
+  // it 20+ times must not run out of contexts (audit 2026-12-20 Q5).
+  const [partWindow, setPartWindow] = useState<string | null>(null);
 
   useEffect(() => {
     // ?big=1: the big robot for the loading check (plan/cad-3d-viewer.md S2).
@@ -61,10 +65,11 @@ export function Sandbox() {
   }, [names]);
   // `window.viewerTools` lets a check in the browser console drive the pins and views.
   // `window.designCheck()` runs the CAD page's Design check (plan/design-check.md) on the sandbox
-  // robot, with no limits and no materials known.
+  // robot, with no limits and no materials known. `window.partWindow(key | null)` opens / closes the part window.
   useEffect(() => {
-    const w = window as unknown as { viewerTools?: SceneTools | null; designCheck?: () => Promise<unknown>; checkProgress?: unknown; checkLib?: unknown };
+    const w = window as unknown as { viewerTools?: SceneTools | null; designCheck?: () => Promise<unknown>; checkProgress?: unknown; checkLib?: unknown; partWindow?: (key: string | null) => void };
     w.viewerTools = tools;
+    w.partWindow = setPartWindow;
     w.designCheck = async () => {
       if (!tools || !data) return null;
       const { runCheck } = await import("@/components/check/runCheck");
@@ -103,7 +108,7 @@ export function Sandbox() {
           onPick={setPicked}
           onMeasure={setMeasured}
           onHidden={setHidden}
-          menu={(keys) => (keys.length === 1 ? [{ label: "Open part (sandbox: no BOM)", run: () => alert(names.get(keys[0]) ?? keys[0]) }] : [])}
+          menu={(keys) => (keys.length === 1 ? [{ label: "Open part window (sandbox)", run: () => setPartWindow(keys[0]) }] : [])}
         />
       ) : (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-muted">{failed ? "The sandbox robot couldn't load." : "Loading the sandbox…"}</div>
@@ -140,6 +145,14 @@ export function Sandbox() {
       <p className="absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded-md max-sm:hidden border border-line bg-surface/95 px-2.5 py-1.5 text-xs font-semibold text-muted shadow-sm">3D sandbox · not real data</p>
 
       <MeasureBox measured={measured} />
+
+      {data && (
+        <Dialog open={!!partWindow} onClose={() => setPartWindow(null)} title={<span translate="no">{partWindow ? (names.get(partWindow) ?? partWindow) : ""}</span>}>
+          <div className="relative h-72">
+            {partWindow && <ModelCanvas model={data.model} colors={colors} mode="cad" locateKey={partWindow} onLocated={onLocated} names={names} cube />}
+          </div>
+        </Dialog>
+      )}
 
       <ViewerToolbar tools={tools} hidden={hidden} childrenOnPhone>
         <Segmented

@@ -55,8 +55,16 @@ export type StageTools = {
   snapshot: (rect: { x: number; y: number; w: number; h: number }, background: string) => Snip | null;
 };
 
-export function createStage(el: HTMLElement): Stage {
+// `lost`: the browser took the WebGL context back (too many open, the GPU reset, a phone short of
+// memory). The view can't draw again by itself: the page offers to make a new one (ModelCanvas).
+export function createStage(el: HTMLElement, { lost }: { lost?: () => void } = {}): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true }); // stencil: section caps (S4)
+  let disposed = false;
+  const onLost = (e: Event) => {
+    e.preventDefault(); // lets the browser hand the context back, instead of the canvas staying blank for good
+    if (!disposed) lost?.();
+  };
+  renderer.domElement.addEventListener("webglcontextlost", onLost);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   // Onshape's soft background (S9): near white at the top to a light blue-grey at the bottom. Made
   // from the page's own colours, so the dark mode (and the greyscale slider) keeps a dark one.
@@ -89,6 +97,7 @@ export function createStage(el: HTMLElement): Stage {
   let held = 0;
   let wanted = false;
   const render = () => {
+    if (disposed) return;
     if (held) {
       wanted = true;
       return;
@@ -130,9 +139,14 @@ export function createStage(el: HTMLElement): Stage {
     batch,
     beforeRender,
     dispose: () => {
+      disposed = true;
       observer.disconnect();
+      renderer.domElement.removeEventListener("webglcontextlost", onLost);
       studio.dispose();
       renderer.dispose();
+      // dispose() keeps the WebGL context alive until garbage collection, and browsers allow only
+      // ~16 at once: opening and closing part windows ran out (audit 2026-12-20 Q5).
+      renderer.forceContextLoss();
       renderer.domElement.remove();
     },
   };
