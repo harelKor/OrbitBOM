@@ -12,6 +12,7 @@ import { requireCapability } from "@/lib/mode";
 import { saveLayoutsDocument } from "@/lib/fab/layoutsDocument";
 import { buildRobotModelFully } from "@/lib/model/build";
 import { refreshPartData } from "@/lib/onshape/thumbnails";
+import { suggestSystemParts } from "@/lib/review/review";
 import { pinModelToVersion } from "@/lib/versions/cad";
 import { onshapeUrl, parseOnshapeUrl } from "@/lib/onshape/url";
 import { isProject } from "@/config/robotKinds";
@@ -72,16 +73,24 @@ export async function linkAssembly(assemblyUrl: string, query: string, _: { erro
     // A first sync is Update BOM and Update CAD at once: after the system page is on its way, the
     // parts' sheet metal and body types, and the system's 3D at the state the BOM was read at.
     // The pictures are drawn from it by the next CAD member's browser that opens a 3D view.
+    // Then Suggest on all its parts by itself, read from that model's shapes (Harel, 2026-12-21);
+    // it still runs from names and materials when the 3D failed.
     after(async () => {
       try {
         await refreshPartData(systemId, member.id);
         const [s] = await db.select({ v: schema.systems.currentVersionId }).from(schema.systems).where(eq(schema.systems.id, systemId));
         if (s?.v) await pinModelToVersion(systemId, s.v);
         await buildRobotModelFully(parsed.robotId, member.id);
-        revalidatePath("/robots", "layout");
       } catch (err) {
         console.error("First sync's 3D failed", err);
       }
+      try {
+        const r = await suggestSystemParts(systemId, member.id);
+        console.log(`first sync suggest system=${systemId} checked=${r.checked} suggested=${r.suggested} linked=${r.linked}`);
+      } catch (err) {
+        console.error("First sync's Suggest failed", err);
+      }
+      revalidatePath("/robots", "layout");
     });
   }
   redirect(`/onshape/panel?${query}`);

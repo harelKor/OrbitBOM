@@ -315,6 +315,17 @@ export async function suggestPickedParts(partIds: string[], memberId: string) {
   return { checked: measured.length, suggested: changed, linked, blind: measured.filter((p) => blind(p) && !edits.some((e) => e.id === p.id)).length };
 }
 
+// Suggest on every part of a system, run by itself once its first sync's 3D model is built
+// (Harel, 2026-12-21: "suggest all ... automatically right when a system is synced"). Rules
+// only, no AI or Onshape calls; everything waits in To Review like the system page's Suggest.
+export async function suggestSystemParts(systemId: string, memberId: string) {
+  const rows = await db
+    .select({ id: parts.id })
+    .from(parts)
+    .where(and(eq(parts.systemId, systemId), isNull(parts.removedFromCadAt), sql`${parts.classification} <> 'external'`));
+  return suggestPickedParts(rows.map((r) => r.id), memberId);
+}
+
 // A fresh setup for one part, set up or not, with only the fields that change. Its material and
 // item are worked out as if it had none (classification stays, so a COTS part only turns in-house
 // for plates and prints; a part named like a product stays COTS); when the rules find no Raw Stock
