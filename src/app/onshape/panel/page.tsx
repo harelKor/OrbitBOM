@@ -3,12 +3,13 @@ import Link from "next/link";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { onshapeUrl, parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url";
-import { branchRobotLabel } from "@/config/robotKinds";
+import { branchRobotLabel, isPrototypes } from "@/config/robotKinds";
 import { branchOf, branchVersions } from "@/lib/versions/branches";
 import { keptDocVersions } from "@/lib/versions/docVersions";
 import { ReplaceBasepartForm, SyncBasepartForm } from "./BasepartForms";
 import { LinkAssemblyForm } from "./LinkAssemblyForm";
 import { PanelHome } from "./PanelHome";
+import { PrototypeStudioForm } from "./PrototypeStudioForm";
 import { panelPlace } from "./place";
 import { PanelSignIn } from "./PanelSignIn";
 
@@ -22,7 +23,9 @@ const { robots, systems } = schema;
 // (the older ...&workspaceId={$workspaceId} still works), with &kind=partstudio from the Part
 // Studio extension. Linked, it shows Update system, Comment, View BOM and View CAD (Harel,
 // 2026-11-09); a Basepart shows its own home (Harel, 2026-11-12). Otherwise (Harel, 2026-11-12):
-//   - a Part Studio: Sync as system Basepart (admins: also Sync as robot Basepart);
+//   - a Part Studio: Sync as prototype when there is a Prototypes entry (Harel, 2026-12-20: its BOM
+//     and 3D straight from the Part Studio), and Sync as system Basepart (admins: also Sync as
+//     robot Basepart);
 //   - an assembly in the same document as a system's Basepart Part Studio: only Replace as system
 //     Basepart; in the robot's Basepart document admins get Replace as robot Basepart, with the
 //     robot's Final below it (the robot Final lives in that document too);
@@ -146,8 +149,8 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
     : undefined;
   const url = onshapeUrl(ref);
 
-  if (kind === "partstudio")
-    return (
+  if (kind === "partstudio") {
+    const basepart = (
       <SyncBasepartForm
         studioUrl={url}
         query={query}
@@ -157,6 +160,22 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
         onshapeConnected={member.onshapeConnected}
       />
     );
+    const entries = active.filter((r) => isPrototypes(r.kind)).map(({ id, name }) => ({ id, name }));
+    if (!entries.length) return basepart;
+    const entryIds = new Set(entries.map((e) => e.id));
+    return (
+      <div className="space-y-6">
+        <PrototypeStudioForm
+          studioUrl={url}
+          query={query}
+          entries={entries}
+          prototypes={systemRows.filter((s) => entryIds.has(s.robotId) && !s.assemblyUrl).map(({ id, name, robotId }) => ({ id, name, robotId }))}
+          onshapeConnected={member.onshapeConnected}
+        />
+        {basepart}
+      </div>
+    );
+  }
 
   const replaceSystems = systemRows
     .filter((s) => activeIds.has(s.robotId) && s.basepartKind === "partstudio" && inDoc(s.basepartUrl, ref))

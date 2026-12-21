@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0127. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0128. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -152,6 +152,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   replaced by the assembly in the same document. Two models per robot: `buildRobotModel(…, kind)`
   (`robot-model:<id>` and `robot-model:<id>:basepart`), `?model=basepart` on `/api/robots/<id>/model`
   and on pages (Basepart | Final toggle, `ModelToggle.tsx`). Comments carry `model`.
+  The panel home's Unsync (`unsyncFromOnshape` in `panel/actions.ts`, 2026-12-20) clears a Final or
+  Basepart link (a robot's own: admins); parts, history and versions stay, the 3D is rebuilt
+  without it, or dropped when nothing is left (`dropModelIfEmpty`).
 - Geometry sketches: chosen in the panel (`GET /api/onshape/sketches`), fetched per Part Studio
   revision into R2 (`src/lib/onshape/sketches.ts`, format `src/lib/model/sketch.ts`), drawn by
   `src/components/viewer/sketches.ts` as face-less PartMeshes (Shift+H, isolate, measure; picked by
@@ -317,7 +320,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `robotModel(…, spread)` moves standalone prototypes beside the mains (`src/lib/model/layout.ts`
   maths, `spread.ts`: part sizes from the R2 mesh files, kept as `<file>.box.json`; no rebuild, no
   Onshape calls); the answer's `shifts` let `ReviewScreen` keep comment points in Onshape's frame.
-  An isolated prototype, versions and pictures are never moved. Part codes
+  An isolated prototype, versions and pictures are never moved. A prototype can be synced from a
+  Part Studio (panel "Sync as prototype", `systems.final_kind` "partstudio"): its BOM is every solid
+  part once (`onshape/studioBom.ts`, metadata + parts list, 2 calls; `readBom` in `versions/detect.ts`)
+  and its 3D the Part Studio (`modelSources`). Part codes
   `1690-<yy>-<PrototypeName>-<nn>` (no letter, no groups): `prototypeToken` etc. in
   `lib/naming/code.ts`, the Naming panel's `prototype` mode.
 - QA checklists (2026-12-17): approving a Ready for QA part opens its checklist

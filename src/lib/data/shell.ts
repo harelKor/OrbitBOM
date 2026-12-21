@@ -35,7 +35,7 @@ const shellStatusColumns = {
 const { robots, systems, parts, partReviews } = schema;
 
 // `main`: on a Prototypes entry, the main assembly the prototype is part of (null: stands alone).
-export type ShellSystem = { id: string; name: string; assemblyUrl: string | null; followVersions: boolean; main: string | null; percent: number; total: number; thumbUrl: string | null; sync: SystemSync };
+export type ShellSystem = { id: string; name: string; assemblyUrl: string | null; studio: boolean; followVersions: boolean; main: string | null; percent: number; total: number; thumbUrl: string | null; sync: SystemSync };
 export type ShellRobot = {
   id: string;
   name: string;
@@ -133,6 +133,7 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
         id: s.id,
         name: s.name,
         assemblyUrl: s.assemblyUrl,
+        studio: s.finalKind === "partstudio",
         followVersions: s.followVersions,
         main: s.prototypeMain,
         percent: b.percent,
@@ -183,7 +184,7 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
         mains: isPrototypes(r.kind) ? r.prototypeMains : [],
         percent: statusBreakdown(rows).percent,
         thumbUrl: r.thumbnailPath ? await imageUrl(r.thumbnailPath) : (own.find((s) => s.thumbUrl)?.thumbUrl ?? null),
-        systems: own.map((s) => ({ id: s.id, name: s.name, assemblyUrl: s.assemblyUrl, followVersions: s.followVersions, main: isPrototypes(r.kind) ? s.main : null, percent: s.percent, total: s.total, thumbUrl: s.thumbUrl, sync: s.sync })),
+        systems: own.map((s) => ({ id: s.id, name: s.name, assemblyUrl: s.assemblyUrl, studio: s.studio, followVersions: s.followVersions, main: isPrototypes(r.kind) ? s.main : null, percent: s.percent, total: s.total, thumbUrl: s.thumbUrl, sync: s.sync })),
       };
     }),
   );
