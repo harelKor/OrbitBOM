@@ -12,7 +12,7 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 
 export type BomMenuItem = { key: string; label: string; icon: IconName; hint?: string; section?: boolean; onPick: (partId: string | null) => void };
 
-type Open = { x: number; y: number; partId: string | null };
+type Open = { x: number; y: number; partId: string | null; extra?: React.ReactNode };
 
 const NATIVE = "input, textarea, select, [contenteditable], a[href], dialog, [role=dialog]";
 
@@ -25,9 +25,10 @@ export function useBomMenu(items: BomMenuItem[]) {
     const partId = t.closest?.('[id^="part-"]')?.id.slice("part-".length) ?? null;
     setOpen({ x: e.clientX, y: e.clientY, partId });
   };
-  const openFrom = (el: HTMLElement) => {
+  // From the toolbar's ⋯: `extra` (the toolbar's filters that didn't fit) shows above the items.
+  const openFrom = (el: HTMLElement, extra?: React.ReactNode) => {
     const r = el.getBoundingClientRect();
-    setOpen({ x: r.right, y: r.bottom + 4, partId: null });
+    setOpen({ x: r.right, y: r.bottom + 4, partId: null, extra });
   };
   const menu = open ? <Menu at={open} items={items} onClose={() => setOpen(null)} /> : null;
   return { onContextMenu, openFrom, menu };
@@ -47,7 +48,10 @@ function Menu({ at, items, onClose }: { at: Open; items: BomMenuItem[]; onClose:
     el.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
   }, [at]);
   useEffect(() => {
-    const away = (e: Event) => !ref.current?.contains(e.target as Node) && onClose();
+    // A filter's own dropdown (a portalled Popover panel, role=dialog) belongs to the menu too.
+    const inside = (t: EventTarget | null) => ref.current?.contains(t as Node) || !!(t as Element | null)?.closest?.("[role=dialog]");
+    const away = (e: Event) => !inside(e.target) && onClose();
+    const scrolled = (e: Event) => !inside(e.target) && onClose();
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -64,13 +68,13 @@ function Menu({ at, items, onClose }: { at: Open; items: BomMenuItem[]; onClose:
     window.addEventListener("contextmenu", away, true);
     window.addEventListener("keydown", key, true);
     window.addEventListener("resize", onClose);
-    window.addEventListener("scroll", onClose, true);
+    window.addEventListener("scroll", scrolled, true);
     return () => {
       window.removeEventListener("pointerdown", away, true);
       window.removeEventListener("contextmenu", away, true);
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("resize", onClose);
-      window.removeEventListener("scroll", onClose, true);
+      window.removeEventListener("scroll", scrolled, true);
     };
   }, [onClose]);
   return createPortal(
@@ -81,6 +85,12 @@ function Menu({ at, items, onClose }: { at: Open; items: BomMenuItem[]; onClose:
       onContextMenu={(e) => e.preventDefault()}
       className="fixed z-[60] min-w-52 rounded-xl border border-line-strong bg-surface p-1.5 text-sm text-fg shadow-[0_16px_40px_-12px_rgba(17,19,24,0.45)]"
     >
+      {at.extra && (
+        <>
+          {at.extra}
+          {items.length > 0 && <div role="separator" className="mx-2 my-1 border-t border-line" />}
+        </>
+      )}
       {items.map((it, i) => (
         <Fragment key={it.key}>
         {/* A line before each group of items (modes, tools, 3D). */}

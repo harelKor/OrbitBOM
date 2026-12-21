@@ -1,7 +1,8 @@
 "use client";
 
+import { useFitRow } from "@/components/ui/useFitRow";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { useProgressive } from "@/components/ui/useProgressive";
 import { STATUSES } from "@/config/statuses";
 import { planPartUpdate, resolveCounterAdds, type PartChanges } from "@/lib/parts/changes";
@@ -386,31 +387,29 @@ export function BomView({
     ...(robotId ? [{ key: "robot3d", label: "Open robot 3D", icon: "cube" as const, section: !(mergeSystemId && naming), onPick: openRobot3d }] : []),
   ];
   const bomMenu = useBomMenu(menuItems);
+  // Which shows first when room is short (lower first): the tool that's on, Approve, Type, the
+  // tools with something to do, Status, Material / Process (Harel, 2026-12-21).
+  const fitItems = [
+    { key: "approve", prio: 1 },
+    { key: "type", prio: 2 },
+    { key: "release", prio: mode === "release" ? 0 : 3 },
+    { key: "suggest", prio: mode === "suggest" ? 0 : 4 },
+    { key: "assembly", prio: mode === "assembly" ? 0 : 5 },
+    { key: "inrobot", prio: mode === "inrobot" ? 0 : 6 },
+    { key: "spare", prio: 0 },
+    { key: "status", prio: 7 },
+    { key: "material", prio: 8 },
+  ];
+  const { attach: fitRow, hidden: fitHidden } = useFitRow(fitItems);
 
   // All / COTS / In-house / In Factory as one dropdown, with each type's count (Harel, 2026-11-21).
   const typeCount = (t: PartType) => optimistic.filter((p) => matchesType(p, t)).length;
   const chipClass = (on: boolean) =>
     `press rounded-full border px-3 py-1 text-xs font-medium ${on ? "border-accent bg-accent text-white hover:text-white" : "border-line-strong text-fg-2 hover:border-accent/50 hover:bg-raised hover:text-fg"}`;
 
-  return (
-    <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareMade }}>
-    {/* With the sticky toolbar, a card jumped to (#part-…) lands below both bars. */}
-    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${mode === "naming" ? "max-sm:pb-[56vh] sm:pr-[24.5rem]" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} onContextMenu={(e) => {
-        // A long press (phones) owns its own menu; otherwise the BOM's right-click menu.
-        hold.onContextMenu(e);
-        if (!e.defaultPrevented) bomMenu.onContextMenu(e);
-      }} ref={boxRef}>
-      <div
-        className={`flex flex-wrap items-center gap-3 ${
-          // Sticks right under the top bar (whatever its height); the strip bleeds into main's padding so cards scroll
-          // under it cleanly. On phones it stays one row that scrolls sideways, so it doesn't cover the cards.
-          stickyToolbar
-            ? "sticky top-[var(--topbar-h)] z-10 -mx-4 border-b border-line bg-ink/95 px-4 py-2.5 backdrop-blur max-md:flex-nowrap max-md:overflow-x-auto max-md:[&>*]:shrink-0 md:-mx-6 md:px-6"
-            : ""
-        }`}
-      >
-        {/* First, so a phone's sideways-scrolling toolbar shows it. */}
-        {canReview && <ApproveButton parts={optimisticParts} />}
+  // The toolbar's filters, as nodes: in the line while they fit, else at the top of the ⋯ menu.
+  const filterNodes = {
+    type: (
         <div className="flex gap-1.5">
           <Popover
             triggerClassName={chipClass(type !== "all")}
@@ -433,18 +432,60 @@ export function BomView({
             )}
           </Popover>
         </div>
-          <FilterPills parts={optimisticParts} />
+    ),
+    material: <FilterPills parts={optimisticParts} />,
+    status: (
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="input w-auto rounded-full py-1 text-xs" aria-label="Status">
             <option value="">All statuses</option>
             {STATUSES.filter((s) => role !== "build" || BUILD_STATUSES.includes(s.name)).map((s) => (
               <option key={s.name}>{s.name}</option>
             ))}
           </select>
+    ),
+  };
+  const fitClass = (k: string) => (fitHidden.has(k) ? "hidden" : "shrink-0 empty:hidden");
+  const toolbarFilters = {
+    type: <div data-fit="type" className={fitClass("type")}>{filterNodes.type}</div>,
+    material: <div data-fit="material" className={fitClass("material")}>{filterNodes.material}</div>,
+    status: <div data-fit="status" className={fitClass("status")}>{filterNodes.status}</div>,
+  };
+  // The filters that didn't fit, at the top of the ⋯ menu (the hidden tools are in it already).
+  const hiddenFilters = (["type", "material", "status"] as const).filter((k) => fitHidden.has(k));
+  const overflow = hiddenFilters.length ? <div className="flex flex-wrap items-center gap-2 p-1.5">{hiddenFilters.map((k) => <Fragment key={k}>{filterNodes[k]}</Fragment>)}</div> : null;
+
+  return (
+    <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareMade }}>
+    {/* With the sticky toolbar, a card jumped to (#part-…) lands below both bars. */}
+    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${mode === "naming" ? "max-sm:pb-[56vh] sm:pr-[24.5rem]" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} onContextMenu={(e) => {
+        // A long press (phones) owns its own menu; otherwise the BOM's right-click menu.
+        hold.onContextMenu(e);
+        if (!e.defaultPrevented) bomMenu.onContextMenu(e);
+      }} ref={boxRef}>
+      <div
+        ref={fitRow}
+        className={`flex flex-nowrap items-center gap-3 overflow-x-clip ${
+          // Always one line (Harel, 2026-12-21): what doesn't fit goes under ⋯ (useFitRow). Sticks right
+          // under the top bar (whatever its height); the strip bleeds into main's padding so cards scroll under it cleanly.
+          stickyToolbar
+            ? "sticky top-[var(--topbar-h)] z-10 -mx-4 border-b border-line bg-ink/95 px-4 py-2.5 backdrop-blur md:-mx-6 md:px-6"
+            : ""
+        }`}
+      >
+        {/* In the order they stand; which show depends on room (fitItems). */}
+        <div data-fit="approve" className={fitClass("approve")}>
+          {canReview && <ApproveButton parts={optimisticParts} />}
+        </div>
+        {toolbarFilters.type}
+        {toolbarFilters.material}
+        {toolbarFilters.status}
+        <div data-fit="release" className={fitClass("release")}>
           {canRelease && (releaseUseful || mode === "release") && (
             <button className={mode === "release" ? "btn-primary" : "btn"} onClick={() => toggleMode("release")}>
               Release
             </button>
           )}
+        </div>
+        <div data-fit="suggest" className={fitClass("suggest")}>
           {canSuggest && (suggestUseful || mode === "suggest") && (
             <button
               className={`${mode === "suggest" ? "btn-primary" : "btn"} inline-flex items-center gap-1.5`}
@@ -455,36 +496,42 @@ export function BomView({
               Suggest
             </button>
           )}
+        </div>
+        <div data-fit="assembly" className={fitClass("assembly")}>
           {canAssembly && (assemblyUseful || mode === "assembly") && (
             <button className={mode === "assembly" ? "btn-primary" : "btn"} onClick={() => toggleMode("assembly")} title="Pick parts in stock to send to the robot's Assembly page">
               Send to assembly
             </button>
           )}
+        </div>
+        <div data-fit="inrobot" className={fitClass("inrobot")}>
           {canAssembly && (inRobotUseful || mode === "inrobot") && (
             <button className={mode === "inrobot" ? "btn-primary" : "btn"} onClick={() => toggleMode("inrobot")} title="Pick parts that are built into the robot">
               In Robot
             </button>
           )}
-          {/* Spare is in the right-click menu; here only while it's on. */}
+        </div>
+        <div data-fit="spare" className={fitClass("spare")}>
           {canSpare && mode === "spare" && (
             <button className="btn-primary" onClick={() => toggleMode("spare")} title="Pick parts that need spares, and how many">
               Spare
             </button>
           )}
-          {/* Phones and tablets have no right click: ⋯ opens the same menu. */}
-          {menuItems.length > 0 && (
-            <button type="button" className="btn hidden px-2.5 pointer-coarse:inline-flex" aria-label="More tools" onClick={(e) => bomMenu.openFrom(e.currentTarget)}>
+        </div>
+        {/* ⋯ (the right-click menu, with whatever didn't fit) and Cards / List / Table / Kanban always
+            show, at the line's right end (Harel, 2026-11-13). */}
+        <div data-fit-end className="ml-auto flex shrink-0 items-center gap-2">
+          {(menuItems.length > 0 || fitHidden.size > 0) && (
+            <button type="button" className="btn px-2.5" aria-label="More tools" title="More tools (or right-click the parts)" onClick={(e) => bomMenu.openFrom(e.currentTarget, overflow)}>
               <Icon name="more" className="h-4 w-4" />
             </button>
           )}
-          {/* Cards / List / Table / Kanban as a dropdown at the toolbar's right end (Harel, 2026-11-13). */}
-          <div className="ml-auto">
             <ViewPicker
               value={view}
               onChange={setView}
               options={(edit ? (["card", "list", "table", "kanban"] as const) : LOOKS).map((v) => ({ value: v, label: VIEW_LABELS[v] }))}
             />
-          </div>
+        </div>
       </div>
 
       {(groupKey || anySetUp(groups)) && <GroupCards groups={groups} picked={groupKey} onPick={setGroupKey} />}
