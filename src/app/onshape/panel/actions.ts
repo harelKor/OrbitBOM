@@ -69,11 +69,15 @@ export async function linkAssembly(assemblyUrl: string, query: string, _: { erro
   }
   // A failed first sync still links; the system page shows Update System to retry.
   const systemId = system.id;
+  // The panel draws the new parts' pictures once the model below is saved (FirstPictures).
+  let pictures = "";
   if (member.onshapeConnected) {
     await syncSystem(systemId);
+    pictures = `&pictures=${Date.now()}`;
     // A first sync is Update BOM and Update CAD at once: after the system page is on its way, the
     // parts' sheet metal and body types, and the system's 3D at the state the BOM was read at.
-    // The pictures are drawn from it by the next CAD member's browser that opens a 3D view.
+    // The pictures are drawn from it by this panel (FirstPictures), else by the next CAD member's
+    // browser that opens a 3D view.
     // Then Suggest on all its parts by itself, read from that model's shapes (Harel, 2026-12-21);
     // it still runs from names and materials when the 3D failed.
     after(async () => {
@@ -102,7 +106,7 @@ export async function linkAssembly(assemblyUrl: string, query: string, _: { erro
       }
     });
   }
-  redirect(`/onshape/panel?${query}`);
+  redirect(`/onshape/panel?${query}${pictures}`);
 }
 
 // ---------- Basepart (Harel, 2026-11-12) ----------

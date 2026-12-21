@@ -6,7 +6,7 @@ import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { imageHash } from "@/lib/images/dhash";
 import { hasCapability } from "@/lib/mode";
-import { robotModel } from "@/lib/model/build";
+import { robotModel, robotModelBuiltAt } from "@/lib/model/build";
 import { partKey } from "@/lib/model/assembly";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { cachedPayloads, keepPayload } from "@/lib/onshape/studioRevs";
@@ -78,7 +78,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ robo
   const { robotId } = await params;
   const denied = await allowed(robotId);
   if (denied) return denied;
-  const system = new URL(request.url).searchParams.get("system");
+  const search = new URL(request.url).searchParams;
+  const system = search.get("system");
+  // `after` (ms): the Onshape panel right after a first sync waits for the model the server is
+  // building in the background; until it's saved, a one-field read answers "wait" instead of
+  // planning against the model from before (Harel, 2026-12-21: pictures sooner).
+  const after = Number(search.get("after"));
+  if (after > 0) {
+    const built = await robotModelBuiltAt(robotId, "bom");
+    if (!built || Date.parse(built) <= after) return NextResponse.json({ wait: true });
+  }
   const p = await plan(robotId, system && isUuid(system) ? system : null);
   return NextResponse.json(p?.jobs ?? null);
 }
@@ -107,6 +116,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ rob
   const drawn = { ...p.drawn };
   let stored = 0;
 
+  // Part pictures are stored six at a time (each an R2 upload and a row update), the rest in order.
+  const partJobs: { id: string; rev: string; bytes: Uint8Array; file: string }[] = [];
   for (const [name, value] of form) {
     const [kind, id, rev] = name.split(":");
     const bytes = typeof value === "string" ? null : new Uint8Array(await value.arrayBuffer());
@@ -117,10 +128,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ rob
       if (file) drawn[id] = file;
     } else if (kind === "part" && isUuid(id) && REV.test(rev ?? "") && bytes) {
       const file = fileOf(id);
-      if (!file) continue;
-      await storePartPicture(id, rev, bytes);
-      drawn[id] = file;
-      stored++;
+      if (file) partJobs.push({ id, rev, bytes, file });
     } else if (kind === "system" && isUuid(id) && PATH_REV.test(rev ?? "") && bytes) {
       if (!p.jobs.systems.some((s) => s.id === id)) continue;
       const path = `thumbs/systems/${id}/${rev}.png`;
@@ -138,6 +146,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ rob
       stored++;
     }
   }
+  const worker = async () => {
+    for (let job = partJobs.shift(); job; job = partJobs.shift()) {
+      await storePartPicture(job.id, job.rev, job.bytes);
+      drawn[job.id] = job.file;
+      stored++;
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
   await keepPayload(drawnKey(robotId), drawn);
   if (stored) revalidatePath("/robots", "layout");
   return NextResponse.json({ stored });

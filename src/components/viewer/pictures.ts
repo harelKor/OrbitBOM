@@ -28,14 +28,25 @@ const BATCH = 12;
 // at this size anyway, and quicker without.
 const EDGE_LIMIT = 400;
 
-// Draws and uploads what the server asks for. Returns how many pictures were stored. Never
-// throws: pictures are a nicety, the 3D model is already built.
-export async function drawPictures(robotId: string, systemId?: string, onProgress?: (done: number, total: number) => void): Promise<number> {
+// Draws and uploads what the server asks for. Returns how many pictures were stored, or null when
+// `after` was given and the model built after it isn't saved yet (ask again later). Never throws:
+// pictures are a nicety, the 3D model is already built. Each batch uploads while the next ones
+// are drawn; `onStored` hears after each so a page can show them as they come.
+export async function drawPictures(
+  robotId: string,
+  systemId?: string,
+  onProgress?: (done: number, total: number) => void,
+  opts: { after?: number; onStored?: (stored: number) => void } = {},
+): Promise<number | null> {
   try {
-    const res = await fetch(`/api/robots/${robotId}/pictures${systemId ? `?system=${systemId}` : ""}`);
+    const q = new URLSearchParams();
+    if (systemId) q.set("system", systemId);
+    if (opts.after) q.set("after", String(opts.after));
+    const res = await fetch(`/api/robots/${robotId}/pictures${q.size ? `?${q}` : ""}`);
     if (!res.ok) return 0;
-    const jobs = (await res.json()) as PictureJobs | null;
+    const jobs = (await res.json()) as PictureJobs | { wait: true } | null;
     if (!jobs) return 0;
+    if ("wait" in jobs) return null;
     const total = jobs.parts.length + jobs.systems.length + (jobs.robot ? 1 : 0);
     if (!total) return 0;
     const painter = createPainter();
@@ -43,12 +54,20 @@ export async function drawPictures(robotId: string, systemId?: string, onProgres
     let stored = 0;
     let batch = new FormData();
     let inBatch = 0;
-    const flush = async () => {
-      if (!inBatch) return;
-      const r = await fetch(`/api/robots/${robotId}/pictures`, { method: "POST", body: batch }).catch(() => null);
-      if (r?.ok) stored += ((await r.json().catch(() => null)) as { stored?: number } | null)?.stored ?? 0;
+    // One upload at a time, in order; drawing goes on meanwhile.
+    let uploading: Promise<void> = Promise.resolve();
+    const flush = () => {
+      if (!inBatch) return uploading;
+      const body = batch;
       batch = new FormData();
       inBatch = 0;
+      uploading = uploading.then(async () => {
+        const r = await fetch(`/api/robots/${robotId}/pictures`, { method: "POST", body }).catch(() => null);
+        const n = r?.ok ? (((await r.json().catch(() => null)) as { stored?: number } | null)?.stored ?? 0) : 0;
+        stored += n;
+        if (n) opts.onStored?.(stored);
+      });
+      return uploading;
     };
     const add = async (name: string, png: Blob | null) => {
       if (png) {
@@ -56,7 +75,7 @@ export async function drawPictures(robotId: string, systemId?: string, onProgres
         inBatch++;
       }
       onProgress?.(++done, total);
-      if (inBatch >= BATCH) await flush();
+      if (inBatch >= BATCH) void flush();
     };
     let done = 0;
     try {

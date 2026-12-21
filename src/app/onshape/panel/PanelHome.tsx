@@ -5,6 +5,7 @@ import { branchRobotLabel } from "@/config/robotKinds";
 import { robotScope } from "@/lib/robotScope";
 import { TwinSetup } from "@/components/bom/TwinSetup";
 import { BasepartTile } from "./BasepartTile";
+import { FirstPictures } from "./FirstPictures";
 import { Tile } from "./tiles";
 import { UpdateTile } from "./UpdateTile";
 
@@ -50,6 +51,7 @@ export async function PanelHome({ robotId, systemId, query, model }: { robotId: 
           {systemName ?? "Whole robot"}
         </h1>
       </div>
+      {!basepart && systemId && <FirstPictures robotId={robotId} systemId={systemId} />}
       {!basepart && systemId && <TwinSetup systemId={systemId} />}
       <div className="grid flex-1 auto-rows-fr grid-cols-1 gap-3 min-[520px]:grid-cols-2">
         {!basepart && systemId && <UpdateTile systemId={systemId} robotId={robotId} robotLabel={robotLabel} scope={scope} />}

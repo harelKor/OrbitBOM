@@ -265,6 +265,14 @@ export function RobotViewer({
     return () => window.removeEventListener(MODEL_STALE_EVENT, onStale);
   }, []);
 
+  // While pictures are stored, the page shows them every few seconds instead of all at the end.
+  const lastRefresh = useRef(0);
+  function refreshSoon() {
+    if (performance.now() - lastRefresh.current < 4000) return;
+    lastRefresh.current = performance.now();
+    router.refresh();
+  }
+
   async function build() {
     setMessage(null);
     setBuilding("Checking Onshape…");
@@ -280,7 +288,7 @@ export function RobotViewer({
       if (!r.unchanged) setVersion(new Date().toISOString());
       // The pictures the new model changed, drawn from it (no Onshape calls).
       setBuilding("Drawing the pictures…");
-      if (await drawPictures(robotId, systemId)) router.refresh();
+      if (await drawPictures(robotId, systemId, undefined, { onStored: refreshSoon })) router.refresh();
     } finally {
       setBuilding(null);
     }
@@ -292,7 +300,9 @@ export function RobotViewer({
   useEffect(() => {
     if (!edit || !model || pictured.current) return;
     pictured.current = true;
-    void drawPictures(robotId, systemId).then((n) => n && router.refresh());
+    void drawPictures(robotId, systemId, undefined, { onStored: refreshSoon }).then((n) => n && router.refresh());
+    // refreshSoon only calls the router.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [edit, model, robotId, systemId, router]);
 
   return (

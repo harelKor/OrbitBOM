@@ -157,7 +157,7 @@ export async function deleteRobotModel(robotId: string) {
 }
 
 // When the robot's model was last built, for the dashboard. A database read only.
-export async function robotModelBuiltAt(robotId: string, kind: ModelKind = "final"): Promise<string | null> {
+export async function robotModelBuiltAt(robotId: string, kind: BuildKind = "final"): Promise<string | null> {
   const [row] = await db
     .select({ builtAt: sql<string | null>`${onshapeCache.payload} -> 'built' ->> 'builtAt'` })
     .from(onshapeCache)
