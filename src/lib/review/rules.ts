@@ -219,11 +219,15 @@ export function hexShaftFor(flats: number, thunder: boolean, stock: StockItem[])
   return shafts.find((i) => has(i, want)) ?? shafts.find((i) => has(i, other));
 }
 
+// Stock for a solid part: of the part's material, or of any but carbon fibre when it names none
+// (carbon fibre only comes as plain tube: Harel, 2026-12-21).
+const solidFamily = (i: StockItem, fam: string | undefined) => (fam ? itemFamily(i) === fam : itemFamily(i) !== "carbon");
+
 // Lathe stock: the thinnest cylinder of the part's material at least as thick as it; else the
 // material's cylinder that names no size ("Brass cylinder").
 export function cylinderFor(d: number, fam: string | undefined, stock: StockItem[]) {
   const cylinders = stock
-    .filter((i) => i.category === "cylinders-blocks" && !/block/i.test(i.specs.shape ?? i.name) && (!fam || itemFamily(i) === fam))
+    .filter((i) => i.category === "cylinders-blocks" && !/block/i.test(i.specs.shape ?? i.name) && solidFamily(i, fam))
     .map((i) => ({ i, od: num(i.specs.od) ?? (/Ø\s*(\d+(?:\.\d+)?)/.exec(i.name) ? Number(/Ø\s*(\d+(?:\.\d+)?)/.exec(i.name)![1]) : undefined) }));
   const sized = cylinders
     .filter((c): c is { i: StockItem; od: number } => c.od !== undefined && c.od >= d - 0.1 && c.od <= d + 10)
@@ -241,7 +245,7 @@ export function cylinderFor(d: number, fam: string | undefined, stock: StockItem
 // that names no size ("Aluminum block": the shop cuts it to size).
 export function blockFor(size: [number, number, number], fam: string | undefined, stock: StockItem[]) {
   const blocks = stock
-    .filter((i) => i.category === "cylinders-blocks" && /block/i.test(i.specs.shape ?? i.name) && (!fam || itemFamily(i) === fam))
+    .filter((i) => i.category === "cylinders-blocks" && /block/i.test(i.specs.shape ?? i.name) && solidFamily(i, fam))
     .map((i) => {
       const xyz = [num(i.specs.x), num(i.specs.y), num(i.specs.z)];
       const s = xyz.every((v) => v !== undefined) ? (xyz as number[]) : dims(i.name).slice(0, 3);
@@ -372,18 +376,26 @@ function shapePlan(part: SetupInput, stock: StockItem[], linked: StockItem | und
       const od = (s.d1 + s.d2) / 2;
       // A short or thick-walled round metal part (a flanged bushing, a spacer), or one in a metal
       // the shop has no tube of (brass, steel), is turned from a cylinder (Harel, 2026-11-06).
-      const turned = (metal || fam === "delrin") && (fam !== "aluminum" || (s.length !== undefined && s.length < 3 * od) || (s.wall ?? 0) > od * 0.2);
+      const turned = (metal || fam === "delrin") && (s.stepped || fam !== "aluminum" || (s.length !== undefined && s.length < 3 * od) || (s.wall ?? 0) > od * 0.2);
+      const steps = s.stepped ? ", stepped" : "";
       if (turned) {
         const item = cylinderFor(od, fam, stock);
-        return { kind: "spacer", item, set: { process1: SHAPE_MACHINES.turned }, fixed: true, why: `${om}, round part Ø${fmt(od)} mm${s.length ? `, ${fmt(s.length)} mm long` : ""}` };
+        return { kind: "spacer", item, set: { process1: SHAPE_MACHINES.turned }, fixed: true, why: `${om}, round part Ø${fmt(od)} mm${s.length ? `, ${fmt(s.length)} mm long` : ""}${steps}` };
       }
       // A hex bore, a spacer's name or a short length: a printed spacer, unless Onshape says the
-      // part is carbon or poly tube.
+      // part is carbon or poly tube. A stepped part (a collar, a shoulder) is no tube whatever
+      // Onshape says: "carbon fiber cant have non tube shapes" (Harel, 2026-12-21: a shoulder
+      // spacer was suggested as the carbon 10x1 tube).
       const short = s.length !== undefined && s.length <= PRINTED_SPACER.maxLengthPerOd * od;
       const named = PRINTED_SPACER.name.exec(name)?.[0];
-      if (fam !== "carbon" && fam !== "poly" && (s.bore || named || short)) {
+      if ((s.stepped || (fam !== "carbon" && fam !== "poly")) && (s.bore || named || short)) {
         const what = s.bore ? `${s.bore === "hex" ? "hex" : "non-round"} bore${s.boreFlats ? ` ${fmt(s.boreFlats)} mm` : ""}` : named ? `named "${named}"` : `${fmt(s.length!)} mm long`;
-        return printedSpacer(`round spacer Ø${fmt(od)} mm, ${what}`);
+        return printedSpacer(`round spacer Ø${fmt(od)} mm${steps}, ${what}`);
+      }
+      // A longer stepped part is turned, from aluminium unless Onshape names a metal.
+      if (s.stepped) {
+        const item = cylinderFor(od, metal ? fam : "aluminum", stock);
+        return { kind: "spacer", item, set: { process1: SHAPE_MACHINES.turned }, fixed: true, why: `${om}, stepped round part Ø${fmt(od)} mm${s.length ? `, ${fmt(s.length)} mm long` : ""}, not a plain tube` };
       }
       // No material in Onshape: whichever stock tube has the size (the carbon 16×1).
       const item = roundTubeFor(od, s.wall, fam === "carbon" || fam === "poly" ? fam : text ? "aluminum" : undefined, stock);
