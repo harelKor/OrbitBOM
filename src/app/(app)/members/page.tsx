@@ -9,6 +9,7 @@ import {
   revokeInvite,
   setAdmin,
   setMentor,
+  signOutAllPanels,
 } from "./actions";
 import { TEAMS } from "@/config/teams";
 import { listTeamSystems } from "@/lib/teams";
@@ -16,6 +17,7 @@ import { CopyLink } from "./CopyLink";
 import { MemberSearch } from "./MemberSearch";
 import { MemberTeam } from "./MemberTeam";
 import { RemoveMember } from "./RemoveMember";
+import { SignOutPanels } from "./SignOutPanels";
 
 export default async function MembersPage() {
   const me = await requireMember();
@@ -149,6 +151,16 @@ export default async function MembersPage() {
               ))}
             </ul>
           )}
+        </section>
+      )}
+
+      {me.isAdmin && (
+        <section>
+          <h2 className="mb-2 font-medium">Onshape panels</h2>
+          <p className="mb-2 text-sm text-muted">
+            Each member signs in to the OrbitParts panel inside Onshape on its own. Signing them all out makes everyone sign in there again, for a shared PC left signed in or a lost laptop.
+          </p>
+          <SignOutPanels action={signOutAllPanels} />
         </section>
       )}
     </div>

@@ -1,10 +1,11 @@
 import "server-only";
 import { eq } from "drizzle-orm";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db, schema } from "@/db";
-import { PANEL_COOKIE, readPanelSession } from "@/lib/panelSession";
+import { PANEL_SCOPE_HEADER } from "@/lib/panelScope";
+import { isPanelScope, PANEL_COOKIE, readPanelSession } from "@/lib/panelSession";
 import { createClient } from "@/lib/supabase/server";
 
 export type SignedInUser = { id: string; email: string; name: string; avatarUrl: string | null };
@@ -27,18 +28,32 @@ export const getUser = cache(async (): Promise<SignedInUser | null> => {
   };
 });
 
-// The member signed in with Google or, inside the Onshape panel, with the panel cookie.
+// The member signed in with Google or, inside the Onshape panel, with the panel cookie. The panel
+// cookie counts only on the panel's own paths (the proxy marks them) and only while its epoch is
+// the member's (plan/panel-signin.md).
 export const getMember = cache(async (): Promise<Member | null> => {
   const user = await getUser();
-  const panelMemberId = user ? null : readPanelSession((await cookies()).get(PANEL_COOKIE)?.value);
-  if (!user && !panelMemberId) return null;
+  const panel = user ? null : await panelSession();
+  if (!user && !panel) return null;
   const [member] = await db
     .select()
     .from(schema.members)
-    .where(user ? eq(schema.members.userId, user.id) : eq(schema.members.id, panelMemberId!))
+    .where(user ? eq(schema.members.userId, user.id) : eq(schema.members.id, panel!.memberId))
     .limit(1);
-  return member ?? null;
+  if (!member || (panel && member.panelEpoch !== panel.epoch)) return null;
+  return member;
 });
+
+// The panel cookie's member and epoch, on a panel path only.
+export async function panelSession() {
+  if (!isPanelScope((await headers()).get(PANEL_SCOPE_HEADER))) return null;
+  return readPanelSession((await cookies()).get(PANEL_COOKIE)?.value);
+}
+
+// True when this request is signed in through the Onshape panel's cookie, not Google.
+export async function viaPanelCookie(): Promise<boolean> {
+  return !(await getUser()) && !!(await getMember());
+}
 
 // For pages and actions that need a team member. Signed-out users go to /login, signed-in
 // users who are not members yet go to /pending.

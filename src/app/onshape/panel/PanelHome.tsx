@@ -39,7 +39,7 @@ export async function PanelHome({ robotId, systemId, query, model }: { robotId: 
   // Big tiles that fill the panel's height (Harel, 2026-11-10): the panel is tall and narrow,
   // so they stack, and side by side once it's dragged wider.
   return (
-    <div className="flex min-h-[calc(100dvh-2rem)] flex-col gap-3">
+    <div className="flex min-h-[calc(100dvh-3.5rem)] flex-col gap-3">
       <div>
         <p className="text-xs text-muted">
           {robot?.name ?? "Robot"}

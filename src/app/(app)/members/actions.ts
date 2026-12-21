@@ -7,6 +7,7 @@ import { db, schema } from "@/db";
 import type { Team } from "@/config/teams";
 import { requireAdmin } from "@/lib/auth";
 import { approveJoinRequest, INVITE_TTL_DAYS } from "@/lib/membership";
+import { signOutPanels } from "@/lib/panelLogin";
 import { saveTeam } from "@/lib/teams";
 import { isUuid } from "@/lib/uuid";
 
@@ -57,11 +58,19 @@ export async function setMentor(memberId: string, isMentor: boolean) {
   revalidatePath("/members");
 }
 
+// Deleting the row also ends their Onshape panel sessions: a panel cookie needs its member row,
+// and a member who rejoins gets a new id.
 export async function removeMember(memberId: string) {
   const admin = await requireAdmin();
   if (memberId === admin.id) throw new Error("You can't remove yourself.");
   await db.delete(schema.members).where(eq(schema.members.id, memberId));
   revalidatePath("/members");
+}
+
+// Every member's Onshape panel must sign in again (a shared PC left signed in, a lost laptop).
+export async function signOutAllPanels() {
+  await requireAdmin();
+  await signOutPanels("all");
 }
 
 export async function setMemberTeam(memberId: string, team: Team | null, systemId: string | null) {
