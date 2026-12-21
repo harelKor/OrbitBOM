@@ -3,9 +3,11 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
+import { PUSH_KINDS, canPick } from "@/config/push";
 import type { Team } from "@/config/teams";
 import { requireMember } from "@/lib/auth";
 import { createMcpToken } from "@/lib/mcp/tokens";
+import { sendPush } from "@/lib/push/send";
 import { disconnect } from "@/lib/onshape/client";
 import { saveTeam } from "@/lib/teams";
 import { isUuid } from "@/lib/uuid";
@@ -50,4 +52,22 @@ export async function setOwnTeam(team: Team | null, systemId: string | null) {
   await saveTeam(member.id, team, systemId);
   // The team is the member's mode, so every page's controls change with it.
   revalidatePath("/", "layout");
+}
+
+// The notifications the member gets (Profile → Notifications, plan/web-push.md). Kinds they can't
+// pick are dropped, so a stale page can't turn on another role's.
+export async function setPushKinds(kinds: string[]): Promise<{ error?: string }> {
+  const member = await requireMember();
+  const chosen = PUSH_KINDS.filter((k) => kinds.includes(k) && canPick(k, member));
+  await db.update(schema.members).set({ pushKinds: chosen }).where(eq(schema.members.id, member.id));
+  revalidatePath("/profile");
+  return {};
+}
+
+// A test notification to every device of the member's own.
+export async function sendTestPush(): Promise<{ error?: string; sent?: number }> {
+  const member = await requireMember();
+  const r = await sendPush({ member: member.id }, { title: "OrbitParts", body: "Notifications work on this device", url: "/profile", tag: "test" });
+  if (!r.sent) return { error: r.failed ? "The push service refused it. Turn notifications off and on again." : "No device of yours has notifications on." };
+  return { sent: r.sent };
 }

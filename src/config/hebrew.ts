@@ -2479,6 +2479,41 @@ const exact: Record<string, string> = {
   "Link to": "קישור ל",
   // Import
   "Import items": "ייבוא פריטים",
+  // Notifications (Web Push, plan/web-push.md): Profile and what the notifications say
+  "Notifications": "התראות",
+  "Turn on for this device": "הפעלה במכשיר הזה",
+  "Turn off": "כיבוי",
+  "Send a test": "שליחת בדיקה",
+  "Checking this device": "בודק את המכשיר הזה",
+  "This browser can't show notifications.": "הדפדפן הזה לא יכול להציג התראות.",
+  "On iPhone, notifications work in the installed app: Share → Add to Home Screen, then open it from there.": "באייפון, התראות עובדות באפליקציה המותקנת: שיתוף ← הוספה למסך הבית, ואז פתחו אותה משם.",
+  "Notifications work in the installed app or in Chrome on the live site, not here.": "התראות עובדות באפליקציה המותקנת או ב-Chrome באתר החי, לא כאן.",
+  "Notifications are blocked for OrbitParts in this browser's settings.": "ההתראות של OrbitParts חסומות בהגדרות הדפדפן הזה.",
+  "Off on this device.": "כבוי במכשיר הזה.",
+  "On for this device.": "פועל במכשיר הזה.",
+  "Notifications aren't set up on the server yet.": "ההתראות עוד לא הוגדרו בשרת.",
+  "Nothing to be told about yet: your team sets what you can get.": "עוד אין על מה להתריע לך: הצוות שלך קובע מה אפשר לקבל.",
+  "On iPhone, add OrbitParts to the Home Screen first and turn them on from there.": "באייפון, הוסיפו קודם את OrbitParts למסך הבית והפעילו אותן משם.",
+  "1 device of yours has them on.": "הן פועלות במכשיר אחד שלך.",
+  "Notifications weren't allowed.": "ההתראות לא אושרו.",
+  "Not saved. Check the connection and try again.": "לא נשמר. בדקו את החיבור ונסו שוב.",
+  "This browser refused to turn notifications on.": "הדפדפן הזה סירב להפעיל התראות.",
+  "Sent to 1 device.": "נשלח למכשיר אחד.",
+  "The push service refused it. Turn notifications off and on again.": "שירות ההתראות סירב. כבו והפעילו מחדש את ההתראות.",
+  "No device of yours has notifications on.": "אין לך מכשיר עם התראות פעילות.",
+  "Notifications work on this device": "ההתראות עובדות במכשיר הזה",
+  "QA waiting": "ממתין ל-QA",
+  "A part is ready for QA.": "חלק מוכן ל-QA.",
+  "Comments to approve": "תגובות לאישור",
+  "A CAD comment is set To check.": "תגובת CAD הועברה ל\"לבדיקה\".",
+  "Your system's parts arrived": "חלקי המערכת שלך הגיעו",
+  "An order for your system arrived.": "הזמנה למערכת שלך הגיעה.",
+  "Lends overdue": "השאלות באיחור",
+  "Parts lent out or borrowed are past their return date.": "חלקים שהשאלנו או ששאלנו עברו את תאריך ההחזרה.",
+  "Onshape year running low": "מכסת Onshape השנתית אוזלת",
+  "The team has used 75% or 90% of the year's Onshape calls.": "הצוות השתמש ב-75% או ב-90% מקריאות ה-Onshape של השנה.",
+  "Parts arrived": "חלקים הגיעו",
+  "Lend overdue": "השאלה באיחור",
 };
 
 const patterns: Record<string, string> = {
@@ -3118,6 +3153,20 @@ const patterns: Record<string, string> = {
   "The whole BOM and inventory as JSON, saved every night; the last {n} days are kept.": "כל ה-BOM והמלאי כ-JSON, נשמרים כל לילה; נשמרים {n} הימים האחרונים.",
   // Last phrases
   "The {x} hole in {y} and the {z} hole in {w} are {n} mm off each other: a screw won't go through both.": "החור {x} ב-{y} והחור {z} ב-{w} רחוקים {n} מ\"מ זה מזה: בורג לא יעבור דרך שניהם.",
+  // Notifications (Web Push): Profile and what the notifications say
+  "{n} devices of yours have them on.": "הן פועלות ב-{n} מכשירים שלך.",
+  "Sent to {n} devices.": "נשלח ל-{n} מכשירים.",
+  "{x} is ready for QA": "{x} מוכן ל-QA",
+  "{n} parts are ready for QA": "{n} חלקים מוכנים ל-QA",
+  "{x} arrived for {y}": "{x} הגיע עבור {y}",
+  "{n} parts arrived for {x}": "{n} חלקים הגיעו עבור {x}",
+  "A comment on {x} is waiting for approval": "תגובה על {x} מחכה לאישור",
+  "{n} comments on {x} are waiting for approval": "{n} תגובות על {x} מחכות לאישור",
+  "Parts borrowed from {x} were due back yesterday": "חלקים ששאלנו מ-{x} היו צריכים לחזור אתמול",
+  "Parts borrowed from {x} were due back {n} days ago": "חלקים ששאלנו מ-{x} היו צריכים לחזור לפני {n} ימים",
+  "{x} was due to return our parts yesterday": "{x} היו צריכים להחזיר את החלקים שלנו אתמול",
+  "{x} was due to return our parts {n} days ago": "{x} היו צריכים להחזיר את החלקים שלנו לפני {n} ימים",
+  "The team has used {n}% of the year's Onshape calls ({m} left)": "הצוות השתמש ב-{n}% מקריאות ה-Onshape של השנה (נשארו {m})",
 };
 
 export const HEBREW: WordList = { exact, patterns };

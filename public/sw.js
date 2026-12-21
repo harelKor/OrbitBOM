@@ -12,10 +12,14 @@
 // - Saved pages hold team data, and the shop's phones are shared: any visit to /login (signing out
 //   ends there, and so does an expired session) deletes them.
 //
+// - Web Push (plan/web-push.md, Harel 2026-12-21): shows the notifications the server sends
+//   (lib/push/send.ts) and opens their page on a tap. Signing out (/login) turns them off for the
+//   device too, so a shared shop phone doesn't keep getting the last member's.
+//
 // Plain JS on purpose: served as-is from /public, no build step. Bump VERSION to drop every cache
 // this file made.
 
-const VERSION = "v2";
+const VERSION = "v3";
 const STATIC = `orbit-static-${VERSION}`;
 const PAGES = `orbit-pages-${VERSION}`;
 const OURS = [STATIC, PAGES];
@@ -58,6 +62,89 @@ self.addEventListener("message", (event) => {
   }
 });
 
+// ---------- Web Push ----------
+
+// { title, body, url, tag, dir } from lib/push/send.ts.
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || "OrbitParts", {
+      body: data.body || "",
+      tag: data.tag || undefined,
+      dir: data.dir || "auto",
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      data: { url: ourPath(data.url) },
+    }),
+  );
+});
+
+// A tap opens the notification's page: in an OrbitParts window already open, else a new one.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(ourPath(event.notification.data && event.notification.data.url), self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of windows) {
+        if (new URL(client.url).origin !== self.location.origin) continue;
+        await client.focus();
+        if ("navigate" in client) return client.navigate(target).catch(() => self.clients.openWindow(target));
+        return;
+      }
+      return self.clients.openWindow(target);
+    })(),
+  );
+});
+
+// The browser replaced the subscription (keys rotated, expired): subscribe again with the
+// server's key and hand the new one over, so notifications keep coming.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      const old = event.oldSubscription;
+      const res = await fetch("/api/push/key", { credentials: "same-origin" });
+      if (!res.ok) return;
+      const { key } = await res.json();
+      if (!key) return;
+      const sub = event.newSubscription || (await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromBase64Url(key) }));
+      await fetch("/api/push/subscription", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ subscription: sub.toJSON(), replaces: old ? old.endpoint : null }),
+      });
+    })().catch(() => {}),
+  );
+});
+
+// Only our own pages open from a notification.
+function ourPath(url) {
+  return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") ? url : "/";
+}
+
+async function dropPushSubscription() {
+  try {
+    const sub = await self.registration.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+  } catch {
+    // nothing to drop
+  }
+}
+
+function fromBase64Url(s) {
+  const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4);
+  const raw = atob(b64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -66,8 +153,9 @@ self.addEventListener("fetch", (event) => {
 
   if (request.mode === "navigate") {
     if (url.pathname === "/login") {
-      // Signed out (or the session ran out): the next person on this device mustn't see these.
-      event.waitUntil(caches.delete(PAGES));
+      // Signed out (or the session ran out): the next person on this device mustn't see these,
+      // nor get the last member's notifications (the server drops the row at its next send).
+      event.waitUntil(Promise.all([caches.delete(PAGES), dropPushSubscription()]));
       return;
     }
     if (NOT_SAVED.test(url.pathname)) return;

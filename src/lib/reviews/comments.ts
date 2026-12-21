@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import { can, type Mode } from "@/components/shell/mode";
 import { db, schema } from "@/db";
+import { pushCommentsLater } from "@/lib/push/events";
 import type { ModelKind } from "@/db/schema";
 import type { Member } from "@/lib/auth";
 import { cleanView, type ViewState } from "@/components/viewer/viewState";
@@ -132,6 +133,9 @@ export async function tickComments(member: Member, mode: Mode, systemId: string 
     .set({ state: "to_check", doneAt: new Date(), doneBy: member.id, doneVersionId: versionId })
     .where(and(systemId ? eq(reviewComments.systemId, systemId) : undefined, inArray(reviewComments.id, ids), inArray(reviewComments.state, ["open", "on_it"])))
     .returning({ id: reviewComments.id });
+  // Mentors are asked to approve them (Web Push), once the answer went out: inside a commit's
+  // transaction the comments are read again then, so a rolled-back commit tells nobody.
+  pushCommentsLater(rows.map((r) => r.id), member.id);
   return rows.length;
 }
 
@@ -171,6 +175,7 @@ export async function setCommentStatus(member: Member, mode: Mode, id: string, t
   if (!rows.length) throw new CommentError("Someone changed it just now. Look again.");
   // The why goes in the thread too, where the conversation is (Harel, 2026-11-13).
   if (why) await db.insert(reviewCommentReplies).values({ commentId: id, authorId: member.id, body: why.slice(0, MAX_BODY) });
+  if (to === "to_check") pushCommentsLater([id], member.id);
   return c;
 }
 

@@ -142,6 +142,9 @@ Supabase dashboard, then check the timer on the server: `systemctl list-timers o
   typed hidden), then Actions → "Server env" (database URL from `PRODUCTION_DIRECT_URL`) and
   Actions → "Deploy". `CRON_SECRET`, `MCP_SECRET` and `ONSHAPE_TOKEN_KEY` are just random
   (`set-env KEY --generate`); a new `ONSHAPE_TOKEN_KEY` makes everyone connect Onshape again.
+  `PUSH_VAPID_SECRET` is random too (`set-env PUSH_VAPID_SECRET --generate`): the Web Push key pair
+  is derived from it (`src/lib/push/vapid.ts`), so nothing goes into GitHub; a new one makes every
+  device turn notifications on again in Profile. Without it notifications are off.
 - Database URLs (`DATABASE_URL`, `DIRECT_URL` in `.env`, and the `PRODUCTION_DIRECT_URL` secret
   they come from) end in `?sslmode=require`, so every connection to Supabase is TLS (2026-12-16).
   The app turns that into TLS itself (`src/db/index.ts`); the Deploy workflow's migrate step adds

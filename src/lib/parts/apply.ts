@@ -12,6 +12,8 @@ import { moveStock } from "@/lib/inventory/moves";
 import { isBought, isMidQa, orderStatus, releasedAfterQa } from "@/lib/status";
 import { isReleaseMove, lockRelease } from "@/lib/versions/release";
 import { currentVisit } from "@/lib/visits";
+import { partEvents, type PartEvent } from "@/lib/push/partEvents";
+import { pushPartEventsLater } from "@/lib/push/events";
 import { planPartUpdate, type PartChanges, type Plan } from "./changes";
 import { recordOrderHistory } from "./orderHistory";
 
@@ -69,6 +71,8 @@ export async function applyEachPartChanges(
   const fromItem = ctx.via === "sync" ? new Map<string, PartChanges>() : await linkedItemSetup(edits.map((e) => e.changes));
   // Changes made from a page belong to that page visit (Recent actions on the dashboard).
   const visit = ctx.via === "ui" ? await currentVisit() : null;
+  // Parts that reached Ready for QA or whose order arrived: notifications once it's saved.
+  const events: PartEvent[] = [];
 
   const run = async (tx: Tx) => {
     // Locked in id order, so two bulk edits over the same parts wait for each other instead of deadlocking.
@@ -111,6 +115,8 @@ export async function applyEachPartChanges(
       // An order arrived: a linked COTS part going from the Order List to In Stock adds what the
       // shelf was missing for it to its item's stock (nothing when the shelf already had it).
       const after = { ...row, ...set };
+      // Undo puts back what was; it tells nobody anything new.
+      if (!ctx.plan) events.push(...partEvents(row, after, { counted: !!(own.fromStock || own.fromShelfPrompt) }));
       // Approved at QA for its next process: it leaves its Shop Fab batch (Harel, 2026-11-20).
       const backFromQa = isMidQa(row) && releasedAfterQa(after);
       const plain = !ctx.afterEach && !backFromQa && !isBought(row) && !isBought(after) && !set.inventoryItemId && !isReleaseMove(row, after);
@@ -203,7 +209,9 @@ export async function applyEachPartChanges(
     await flush();
     return { batchId, changed };
   };
-  return ctx.tx ? run(ctx.tx) : db.transaction(run);
+  const result = await (ctx.tx ? run(ctx.tx) : db.transaction(run));
+  pushPartEventsLater(events, ctx.memberId);
+  return result;
 }
 
 // How many a linked COTS card orders right now (orderAmount in lib/cots.ts without a typed
