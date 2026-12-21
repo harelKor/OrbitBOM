@@ -106,7 +106,7 @@ const change = z.discriminatedUnion("action", [
 write(
   "edit_sub_assemblies",
   { cap: "instruct", destructive: true },
-  "Make, rename or delete a system's sub-assemblies on the Assembly page, and put parts in them. A sub-assembly is a step in its system's column (Harel, 2026-12-20): create adds that step at the end of the column (move it on the page), delete deletes the step, the sub-assembly and its own steps (the preview counts them); its parts go back to the system. As the page's Edit steps: the CAD Team (or admins in Edit). Changes apply in order. A sub-assembly is named by its code or name (from list_assembly_steps); a part by its id (list_assembly_steps or list_parts), and is in at most one sub-assembly (moving it takes it out of the other).",
+  "Make, rename or delete a system's sub-assemblies on the Assembly page, and put parts in them. A sub-assembly is a step in its system's column (Harel, 2026-12-20): create adds that step at the end of the column (move it on the page), delete deletes the step, the sub-assembly and its own steps (the preview counts them; an admin can bring them back from Settings → Recently deleted for 30 days); its parts go back to the system. As the page's Edit steps: the CAD Team (or admins in Edit). Changes apply in order. A sub-assembly is named by its code or name (from list_assembly_steps); a part by its id (list_assembly_steps or list_parts), and is in at most one sub-assembly (moving it takes it out of the other).",
   z.object({ robot_id: uuid, system_id: uuid, changes: z.array(change).min(1).max(50) }),
   async ({ robot_id, system_id, changes }, { member }) => {
     const data = await loadAssembly(robot_id);
@@ -155,7 +155,7 @@ write(
         const n = x.code ? book.steps({ systemId: system_id, sub: x.code }).length : 0;
         plan.push({
           text: `Delete "${x.name}"${n ? ` and its ${n} step${n === 1 ? "" : "s"}` : ""}`,
-          run: (made) => deleteSub(robot_id, system_id, codeOf(x, made)),
+          run: (made) => deleteSub(robot_id, system_id, codeOf(x, made), member.id),
         });
       } else {
         const to = c.to === null ? null : find(c.to);
