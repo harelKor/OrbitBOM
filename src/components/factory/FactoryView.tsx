@@ -2,7 +2,6 @@
 
 import { useMemo, useOptimistic, useState, useTransition } from "react";
 import { createFabBatch, moveToFabBatch } from "@/app/(app)/groups/actions";
-import { updatePart, updateParts } from "@/app/(app)/parts-actions";
 import { BomProvider, type InventoryName } from "@/components/bom/BomContext";
 import { matchesTopBar } from "@/components/bom/filter";
 import { PartCard } from "@/components/bom/PartCard";
@@ -24,6 +23,7 @@ import { useArrivalHalo } from "@/components/shell/Arrivals";
 import { arrivalPage } from "@/lib/seen";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
+import { usePartSave } from "@/components/bom/usePartSave";
 
 const IN_STOCK_MS = FACTORY_IN_STOCK_DAYS * 24 * 60 * 60 * 1000;
 const inStock = (p: CardPart) => computeStatus(p) === "In Stock";
@@ -64,12 +64,13 @@ export function FactoryView({
     state.map((p) => (ids.includes(p.id) ? { ...p, ...planPartUpdate(p, changes, "ui").set } : p)),
   );
   const [pending, startTransition] = useTransition();
+  const savePart = usePartSave();
   const [error, setError] = useState<string | null>(null);
   const save = (ids: string[], changes: PartChanges) => {
     setError(null);
     startTransition(async () => {
       addOptimistic({ ids, changes });
-      const r = ids.length === 1 ? await safeAction(() => updatePart(ids[0], changes)) : await safeAction(() => updateParts(ids, changes));
+      const r = await savePart(ids, changes);
       if (r.error) setError(r.error);
     });
   };

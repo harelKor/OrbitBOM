@@ -15,7 +15,7 @@ import { areaOf } from "@/lib/status";
 import { OnshapeError } from "@/lib/onshape/client";
 import { MERGE_PREFIX, fanOutChanges, isMergeId, mergedRow } from "@/lib/merges/merge";
 import { applyEachPartChanges, applyPartChanges } from "@/lib/parts/apply";
-import { partChangesSchema, resolveCounterAdds, type PartChanges } from "@/lib/parts/changes";
+import { isCounterOnly, partChangesSchema, resolveCounterAdds, type PartChanges } from "@/lib/parts/changes";
 import { settleSuggestedLink, suggestPickedParts } from "@/lib/review/review";
 import { refreshSystem } from "@/lib/sync/refresh";
 import { updateBomFromOnshape } from "@/lib/sync/updateBom";
@@ -37,7 +37,10 @@ export async function loadPartWindow(partId: string) {
   return found && { part: found.part, robotId: found.robotId, isAdmin: member.isAdmin };
 }
 
-export async function updatePart(partId: string, changes: unknown): Promise<ActionResult> {
+// `opts.quiet`: the page shows the change itself and refreshes after a burst of taps
+// (usePartSave), so a counter-only save skips the re-render. Other members read fresh data on their
+// next navigation or refresh either way (the data cache follows `data_versions`).
+export async function updatePart(partId: string, changes: unknown, opts?: { quiet?: boolean }): Promise<ActionResult> {
   await requireMember();
   const parsed = partChangesSchema.safeParse(changes);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
@@ -50,6 +53,7 @@ export async function updatePart(partId: string, changes: unknown): Promise<Acti
   if (isMergeId(partId)) return updateMergedRow(partId.slice(MERGE_PREFIX.length), parsed.data, member.id);
   if (!isUuid(partId)) return { error: "Unknown part." };
   await applyPartChanges([partId], parsed.data, { memberId: member.id, via: "ui" });
+  if (opts?.quiet === true && isCounterOnly(parsed.data)) return {};
   revalidatePath("/robots", "layout");
   return {};
 }
