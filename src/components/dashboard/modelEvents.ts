@@ -39,3 +39,17 @@ export type NamingGraphDetail = {
 // the view's own Isolate does. A viewer with the model loaded sets `taken`.
 export const ISOLATE_PARTS_EVENT = "orbit:isolate-parts";
 export type IsolatePartsDetail = { partIds: string[]; taken: boolean };
+
+// Naming panel ↔ the page's 3D view (Harel, 2026-12-21: "a 3D view so I can check against it"):
+// while the panel is open on a big screen, the page's own 3D view (same model, nothing loaded twice)
+// moves into a slot at the panel's top, `rect` in window px, colours each part by its section
+// (`colors`, part id → colour; parts not in the panel fade) and shows the picked cards (`picked`)
+// as selected. null: back in the page. The latest one is kept for a viewer that mounts later.
+export const NAMING_DOCK_EVENT = "orbit:naming-dock";
+export type NamingDockDetail = { rect: { left: number; top: number; width: number; height: number }; colors: Record<string, string>; picked: string[] } | null;
+let dock: NamingDockDetail = null;
+export function setNamingDock(next: NamingDockDetail) {
+  dock = next;
+  window.dispatchEvent(new CustomEvent<NamingDockDetail>(NAMING_DOCK_EVENT, { detail: next }));
+}
+export const namingDock = () => dock;

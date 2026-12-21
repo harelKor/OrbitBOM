@@ -22,6 +22,9 @@ import {
   type NamingGraphDetail,
   ISOLATE_PARTS_EVENT,
   type IsolatePartsDetail,
+  NAMING_DOCK_EVENT,
+  namingDock,
+  type NamingDockDetail,
   MODEL_STALE_EVENT,
   OPEN_PART_EVENT,
   OPEN_PART_PENDING,
@@ -116,6 +119,26 @@ export function RobotViewer({
   }, [bulk, parts]);
   // Points, edges and faces pick and measure as on the CAD page; Bulk edit takes whole parts.
   const picks = useMeasurePicks(!bulk);
+  // Docked in the Naming panel (modelEvents NAMING_DOCK_EVENT): the same view moves into the panel's
+  // slot, so the model isn't loaded twice. Sections: each part in its section's colour, the rest
+  // faded; CAD: Onshape's colours. Picked cards are the selected parts.
+  const [dock, setDock] = useState<NamingDockDetail>(null);
+  useEffect(() => {
+    const onDock = (e: Event) => setDock((e as CustomEvent<NamingDockDetail>).detail);
+    window.addEventListener(NAMING_DOCK_EVENT, onDock);
+    // The panel may be open already (this view mounted later).
+    if (namingDock()) window.dispatchEvent(new CustomEvent<NamingDockDetail>(NAMING_DOCK_EVENT, { detail: namingDock() }));
+    return () => window.removeEventListener(NAMING_DOCK_EVENT, onDock);
+  }, []);
+  const docked = !!dock && !large;
+  const [dockView, setDockView] = useState<"sections" | "cad">("sections");
+  const sectionColors = useMemo(() => (dock ? new Map(parts.map((p) => [p.key, dock.colors[p.id] ?? UNNAMED])) : null), [dock, parts]);
+  const pickedKeys = useMemo(() => {
+    if (!dock) return null;
+    const wanted = new Set(dock.picked);
+    return parts.filter((p) => wanted.has(p.id)).map((p) => p.key);
+  }, [dock, parts]);
+  const bySection = docked && dockView === "sections";
   // The Naming panel's Suggest asks how the parts sit together (plan/part-naming.md): read here,
   // where the meshes are, in the browser.
   const pickTools = picks.tools;
@@ -301,11 +324,14 @@ export function RobotViewer({
           className="fixed inset-y-0 right-[var(--shell-right)] left-[var(--shell-left)] z-[29] cursor-default modal-backdrop"
         />
       )}
+      {/* Its place on the page while it's docked in the Naming panel. */}
+      {docked && <div className="stage-frame flex min-h-80 flex-1 items-center justify-center p-6 text-center text-sm text-muted">The 3D view is in the Naming panel.</div>}
       <section
         id="viewer"
-        tabIndex={large ? undefined : 0}
-        aria-label={large ? undefined : "3D view: open large"}
-        title={large ? undefined : "Open large"}
+        tabIndex={large || docked ? undefined : 0}
+        aria-label={large ? undefined : docked ? "3D view" : "3D view: open large"}
+        title={large || docked ? undefined : "Open large"}
+        style={docked ? { left: dock.rect.left, top: dock.rect.top, width: dock.rect.width, height: dock.rect.height } : undefined}
         onPointerUpCapture={(e) => {
           if (e.button === 0 && (e.target as HTMLElement).tagName === "CANVAS") lastTap.current = performance.now();
         }}
@@ -313,25 +339,42 @@ export function RobotViewer({
           // The canvas reports its own clicks (onPick) so a drag can turn the model; the controls
           // keep theirs.
           const target = e.target as HTMLElement;
-          if (large || target.tagName === "CANVAS" || target.closest("button, a, input, label, [role=radiogroup], [role=status]")) return;
+          if (large || docked || target.tagName === "CANVAS" || target.closest("button, a, input, label, [role=radiogroup], [role=status]")) return;
           if (picked) clearPicks();
           else openLarge();
         }}
         onKeyDown={(e) => {
-          if (!large && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+          if (!large && !docked && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
             openLarge();
           }
         }}
         className={
-          large
+          docked
+            ? "fixed z-[31] flex flex-col overflow-hidden border-b border-line bg-surface"
+            : large
             ? "fixed inset-y-6 right-[calc(var(--shell-right)+1.5rem)] left-[calc(var(--shell-left)+1.5rem)] z-30 modal flex flex-col overflow-hidden"
             : "stage-frame stage-glow flex min-h-80 flex-1 cursor-pointer flex-col overflow-hidden"
         }
       >
-        <div className={`flex cursor-auto flex-wrap items-center gap-3 px-4 py-3 ${large ? "border-b border-line" : ""}`}>
+        <div className={`flex cursor-auto flex-wrap items-center gap-3 ${docked ? "px-3 py-1.5" : "px-4 py-3"} ${large ? "border-b border-line" : ""}`}>
           <Icon name="cube" className="h-4 w-4 text-accent-hover" />
           <h2 className="text-sm font-semibold">{systemId ? "3D View" : "3D Assembly Status View"}</h2>
+          {docked ? (
+            <div className="ml-auto">
+              {model && (
+                <Segmented
+                  label="Part colours"
+                  value={dockView}
+                  onChange={setDockView}
+                  options={[
+                    { value: "sections", label: "Sections" },
+                    { value: "cad", label: "CAD" },
+                  ]}
+                />
+              )}
+            </div>
+          ) : (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             {edit && hasAssembly && (
               <button className="btn h-8 text-xs" onClick={build} disabled={!!building} {...costHint(CALL_COSTS.update3d)}>
@@ -375,17 +418,18 @@ export function RobotViewer({
               </button>
             )}
           </div>
+          )}
         </div>
-        <div className="relative min-h-72 flex-1 overflow-hidden">
+        <div className={`relative flex-1 overflow-hidden ${docked ? "min-h-0" : "min-h-72"}`}>
           {model ? (
             <ModelCanvas
               model={model}
-              colors={colorMap}
-              mode={colors}
+              colors={bySection ? sectionColors! : colorMap}
+              mode={bySection ? "status" : docked ? "cad" : colors}
               locateKey={null}
               onLocated={onLocated}
               hidden={hidden}
-              selectedKey={bulkKeys}
+              selectedKey={docked ? pickedKeys : bulkKeys}
               onPick={onPick}
               onBox={bulk ? onBox : undefined}
               onTools={picks.setTools}
@@ -393,7 +437,7 @@ export function RobotViewer({
               menu={pageMenu}
               names={nameByKey}
               cube // the view cube and its menu, as on CAD's pages (Harel, 2026-11-11)
-              statusOpacity={view === "status" ? opacity : null}
+              statusOpacity={bySection ? 0.85 : !docked && view === "status" ? opacity : null}
             />
           ) : (
             <>
@@ -439,7 +483,7 @@ export function RobotViewer({
           )}
           {bulk ? (
             <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 animate-pop rounded-md border border-accent/40 bg-surface/95 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-fg-2 shadow-sm backdrop-blur">
-              Bulk edit: tap parts to select them
+              {docked ? "Tap a part to add it to the panel or take it out" : "Bulk edit: tap parts to select them"}
             </div>
           ) : null}
           {/* Over the colour legend, which stays readable beside it on a wide view. */}
@@ -495,7 +539,8 @@ export function RobotViewer({
               )}
             </div>
           )}
-          {legend.length > 0 && (
+          {/* Docked in the Naming panel, the section heads' dots are the legend. */}
+          {legend.length > 0 && !docked && (
             <div
               className={`pointer-events-none absolute right-3 bottom-3 left-3 flex flex-wrap gap-x-3 gap-y-1 text-[0.6875rem] text-fg-2`}
             >
@@ -513,6 +558,8 @@ export function RobotViewer({
   );
 }
 
+// A part not in the Naming panel: the "no status" grey, so the Status look fades it.
+const UNNAMED = "#cbd5e1";
 const VIEW_KEY = "orbit-bom-3d-view";
 const OPACITY_KEY = "orbit-bom-3d-opacity";
 

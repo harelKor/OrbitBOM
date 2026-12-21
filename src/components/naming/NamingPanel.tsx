@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { applyNaming } from "@/app/(app)/naming-actions";
 import { partTitle, type CardPart } from "@/components/bom/types";
-import { ISOLATE_PARTS_EVENT, NAMING_GRAPH_EVENT, type IsolatePartsDetail, type NamingGraphDetail } from "@/components/dashboard/modelEvents";
+import { ISOLATE_PARTS_EVENT, NAMING_GRAPH_EVENT, setNamingDock, type IsolatePartsDetail, type NamingGraphDetail } from "@/components/dashboard/modelEvents";
 import { CheckIcon } from "@/components/ui/CheckBadge";
 import { uiScale } from "@/components/shell/boot-scripts";
 import { ColumnResizer, type ResizePlan } from "@/components/ui/ColumnResizer";
@@ -169,6 +169,19 @@ export type NamingState = ReturnType<typeof useNamingDraft>;
 // kept in px as on a full-size screen and shrunk with the app on a small PC screen (--ui), as the
 // shell's columns are.
 const WIDTH_KEY = "orbit-naming-width";
+// The 3D view in the panel, on or off, per browser.
+const VIEW3D_KEY = "orbit-naming-3d";
+
+// Section colours for the docked 3D view and the heads' dots: one hue a group, its sub-groups
+// lighter and lighter; x00 slate.
+const HUES = ["#3b82f6", "#f59e0b", "#10b981", "#ef4444", "#a855f7", "#06b6d4", "#ec4899", "#84cc16", "#f97316"];
+const LOOSE_COLOR = "#64748b";
+const lighten = (hex: string, t: number) => {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) => Math.round(v + (255 - v) * t).toString(16).padStart(2, "0");
+  return `#${ch(n >> 16)}${ch((n >> 8) & 255)}${ch(n & 255)}`;
+};
+const sectionColor = (gi: number | null, si: number | null) => (gi === null ? LOOSE_COLOR : si === null ? HUES[gi % HUES.length] : lighten(HUES[gi % HUES.length], Math.min(0.6, 0.2 * (si + 1))));
 const WIDTH_DEFAULT = 384; // 24rem
 const WIDTH_SMALLEST = 320;
 // It can cover nearly the whole screen, over the page and the pages column, leaving this much of
@@ -523,6 +536,61 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     spots.current = next;
   });
 
+  // The page's 3D view, docked in a slot at the panel's top (Harel, 2026-12-21: "a 3D view so I
+  // can check against it"): the panel tells it where the slot is, each part's section colour and
+  // the picked cards (modelEvents NAMING_DOCK_EVENT). Not on a phone, where the page's view shows
+  // above the sheet.
+  const [show3d, setShow3d] = useState(true);
+  // Only on a page with a 3D view (a system with no Onshape assembly has none).
+  const [hasViewer, setHasViewer] = useState(false);
+  useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect -- browser-only preference and page check */
+    if (localStorage.getItem(VIEW3D_KEY) === "off") setShow3d(false);
+    setHasViewer(!!document.getElementById("viewer"));
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
+  const dock3d = !phone && hasViewer && show3d;
+  const toggle3d = () =>
+    setShow3d((on) => {
+      try {
+        localStorage.setItem(VIEW3D_KEY, on ? "off" : "on");
+      } catch {}
+      return !on;
+    });
+  const slotRef = useRef<HTMLDivElement>(null);
+  const dockColors = useMemo(() => {
+    const out: Record<string, string> = {};
+    view.loose.forEach((id) => (out[id] = sectionColor(null, null)));
+    view.groups.slice(0, MAX_GROUPS).forEach((g, gi) => {
+      g.parts.forEach((id) => (out[id] = sectionColor(gi, null)));
+      g.subs.slice(0, MAX_GROUPS).forEach((sub, si) => sub.parts.forEach((id) => (out[id] = sectionColor(gi, si))));
+    });
+    return out;
+  }, [view]);
+  const pickedKey = pickedIds.join(",");
+  useEffect(() => {
+    const slot = slotRef.current;
+    if (!dock3d || !slot) return;
+    const picked = pickedKey ? pickedKey.split(",") : [];
+    const send = () => {
+      const r = slot.getBoundingClientRect();
+      setNamingDock({ rect: { left: r.left, top: r.top, width: r.width, height: r.height }, colors: dockColors, picked });
+    };
+    send();
+    const watch = new ResizeObserver(send);
+    watch.observe(slot);
+    window.addEventListener("resize", send);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", send);
+    };
+  }, [dock3d, dockColors, pickedKey]);
+  // Back to the page when the panel closes or the view is turned off.
+  useEffect(() => {
+    if (!dock3d) return;
+    return () => setNamingDock(null);
+  }, [dock3d]);
+
   const groupTo = drag?.what.kind === "group" && drag.to && "group" in drag.to ? drag.to.group : null;
   const subTo = drag?.what.kind === "sub" && drag.to && "groupId" in drag.to ? drag.to : null;
 
@@ -627,7 +695,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     );
   };
 
-  const head = (key: SectionKey, code: string, count: number, actions: React.ReactNode, dragged?: Dragged) => {
+  const head = (key: SectionKey, code: string, count: number, actions: React.ReactNode, dragged?: Dragged, color?: string) => {
     const on = active === key;
     const shut = folded.has(key);
     return (
@@ -652,6 +720,8 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
           <Icon name="chevron" className={`h-3.5 w-3.5 transition-transform ${shut ? "" : "rotate-90"}`} />
         </button>
         {dragged && <span className="text-xs text-subtle">⠿</span>}
+        {/* Its colour in the panel's 3D view. */}
+        {color && dock3d && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />}
         <span className="font-mono text-xs font-semibold tabular-nums">{code}</span>
         <span className="min-w-0 flex-1 truncate text-[0.6875rem] text-subtle tabular-nums">
           {count} part{count === 1 ? "" : "s"}
@@ -667,7 +737,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
   const sections = (
     <>
       <div data-name-loose="" className={line(groupTo === 0, "top")}>
-        {head(LOOSE, `${sys}00`, view.loose.length, null)}
+        {head(LOOSE, `${sys}00`, view.loose.length, null, undefined, sectionColor(null, null))}
         {!folded.has(LOOSE) && grid(LOOSE)}
       </div>
       {groups.map((g, gi) => {
@@ -716,6 +786,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
                 </button>
               </>,
               { kind: "group", id: g.id },
+              sectionColor(gi, null),
             )}
             {!folded.has(gk) && grid(gk)}
             {!folded.has(gk) && subs.map((s, si) => {
@@ -745,6 +816,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
                       <Icon name="close" className="h-3.5 w-3.5" />
                     </button>,
                     { kind: "sub", id: s.id },
+                    sectionColor(gi, si),
                   )}
                   {!folded.has(sk) && grid(sk)}
                 </div>
@@ -816,13 +888,25 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
         <span className="font-semibold">Naming</span>
         <span className="text-xs text-subtle tabular-nums">{state.ids.length} parts</span>
+        {!phone && hasViewer && (
+          <button
+            type="button"
+            onClick={toggle3d}
+            aria-pressed={show3d}
+            title={show3d ? "Hide the 3D view (back on the page)" : "Show the 3D view here"}
+            className={`ml-auto flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-semibold active:scale-[0.98] ${show3d ? "border-accent bg-accent/10 text-fg" : "border-line-strong text-fg-2 hover:bg-raised"}`}
+          >
+            <Icon name="cube" className="h-3.5 w-3.5" />
+            3D
+          </button>
+        )}
         <button
           type="button"
           onClick={apply}
           disabled={!!busy}
           title={changes.length ? `Rename ${changes.length} part${changes.length === 1 ? "" : "s"} in OrbitParts` : "Every part already has this name"}
           aria-label="Apply names"
-          className="ml-auto flex h-8 w-9 items-center justify-center rounded-md bg-emerald-600 text-white hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 pointer-coarse:h-9"
+          className={`${phone || !hasViewer ? "ml-auto " : ""}flex h-8 w-9 items-center justify-center rounded-md bg-emerald-600 text-white hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 pointer-coarse:h-9`}
         >
           {busy === "apply" ? <Icon name="clock" className="h-4 w-4" /> : <CheckIcon className="h-4 w-4" />}
         </button>
@@ -830,6 +914,8 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
           <Icon name="close" className="h-4 w-4" />
         </button>
       </div>
+      {/* The page's 3D view sits over this slot (RobotViewer, docked). */}
+      {dock3d && <div ref={slotRef} aria-hidden className="h-[40%] min-h-48 shrink-0 border-b border-line bg-raised/40" />}
       <div className="shrink-0 space-y-2 border-b border-line px-3 py-2">
         <div className="font-mono text-sm tabular-nums" title={`The system's number comes from its name, "${setup.systemName}"`}>
           <span className="text-subtle">1690-{yy}-</span>
