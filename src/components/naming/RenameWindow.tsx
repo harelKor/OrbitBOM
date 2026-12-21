@@ -9,6 +9,7 @@ import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { costHint, renameCost } from "@/config/callCosts";
 import { safeAction } from "@/lib/safeAction";
+import { renameInChunks, renameSummary } from "./renameInChunks";
 
 // Once a part is renamed in OrbitParts, a window in the middle offers to rename it in Onshape too,
 // each part's old and new names listed (Harel, 2026-12-19). Nothing reaches Onshape until it's
@@ -37,6 +38,7 @@ export function RenameWindowHost() {
   const router = useRouter();
   const [list, setList] = useState<Renamed[]>([]);
   const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<number | null>(null);
   useEffect(() => {
     const on = (e: Event) => {
       const more = (e as CustomEvent<Renamed[]>).detail;
@@ -50,12 +52,14 @@ export function RenameWindowHost() {
   const n = list.length;
   const run = async () => {
     setBusy(true);
-    const r = await safeAction(() => renamePartsInOnshape(list.map((p) => p.id)));
+    const result = await renameInChunks(list.map((p) => p.id), (chunk) => safeAction(() => renamePartsInOnshape(chunk)), setDone);
     setBusy(false);
-    if (r.error) return toast(r.error, true);
-    toast(r.failed?.length ? `${r.message ?? ""} ${r.failed.length} couldn't be renamed: ${r.failed[0].why}`.trim() : (r.message ?? "Renamed in Onshape."), !!r.failed?.length);
-    setList([]);
-    router.refresh();
+    setDone(null);
+    const { text, bad } = renameSummary(result);
+    toast(text, bad);
+    if (result.renamed) router.refresh();
+    // Stopped before anything was renamed (offline, out of calls): the list stays to try again.
+    if (!result.stopped || result.renamed) setList([]);
   };
   return (
     <Dialog open={n > 0} onClose={() => !busy && setList([])} title={`Rename ${n === 1 ? "it" : `${n} parts`} in Onshape too?`} compact>
@@ -79,7 +83,7 @@ export function RenameWindowHost() {
         </button>
         <button type="button" className="btn-primary h-9 gap-2 px-4" onClick={run} disabled={busy} {...costHint(renameCost(n))}>
           <Icon name={busy ? "clock" : "link"} className="h-4 w-4" />
-          {busy ? "Renaming…" : `Rename ${n === 1 ? "" : `${n} `}in Onshape`}
+          {busy ? (done !== null && done < n ? `Renamed ${done} of ${n}…` : "Renaming…") : `Rename ${n === 1 ? "" : `${n} `}in Onshape`}
         </button>
       </div>
     </Dialog>
