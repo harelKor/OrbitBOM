@@ -32,6 +32,7 @@ export type ViewerHost = {
   ready: (tools: SceneTools) => void; // the first parts are drawn (the rest follow as they arrive)
   located?: (found: boolean) => void; // Locate's answer changed once the later parts arrived
   failed: () => void;
+  lost?: () => void; // the browser took the WebGL context back: nothing draws until a new viewer is made
   // Some mesh files didn't load (the rest did): how many, and a Retry for just those. 0 once a retry got them all.
   partial?: (failed: number, retry: () => void) => void;
   menu: (m: MenuTarget) => void; // right-click / long press: the context menu
@@ -52,7 +53,7 @@ export type Viewer = {
 
 export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHost): Viewer {
   let disposed = false;
-  const stage = createStage(el);
+  const stage = createStage(el, { lost: () => host.lost?.() });
   const meshes: PartMesh[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   const looks = createLooks();

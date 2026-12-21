@@ -225,6 +225,7 @@ export function PartFaceViewer({ meshUrl, onshapePartId, down, onPick, busy }: {
       renderer.domElement.removeEventListener("pointerup", onUp);
       mesh?.geometry.dispose();
       renderer.dispose();
+      renderer.forceContextLoss(); // dispose() keeps the WebGL context; browsers allow only ~16 at once
       el.removeChild(renderer.domElement);
     };
     // The face down changes through `current`, without reloading the file.
