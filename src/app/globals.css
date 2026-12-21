@@ -488,9 +488,16 @@ body {
   .list-stack {
     --card-font: var(--card-text, 1);
   }
+  /* What sits on a card's picture (✓ / ✕, download, counts, tags) changes much less with the card
+     size than the text under it (Harel, 2026-12-21): 96% at half, 106% at double. Its own zoom
+     (below) still shrinks it on small cards. */
+  :is(.card-grid, .category-grid) .thumb-well {
+    --card-font: calc(clamp(0.9, 0.86 + 0.1 * var(--card-scale, 1), 1.15) * var(--card-text, 1));
+  }
   .card-grid,
   .category-grid,
-  .list-stack {
+  .list-stack,
+  :is(.card-grid, .category-grid) .thumb-well {
     font-size: calc(1rem * var(--card-font));
     --text-xs: calc(0.75rem * var(--card-font));
     --text-sm: calc(0.875rem * var(--card-font));
@@ -803,3 +810,12 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .approve-glow { animation: none; box-shadow: 0 0 12px 2px rgba(16, 185, 129, 0.6); }
 }
+
+/* The small fixed text sizes the cards' lower part uses (status, material and machine chips, the
+   name, the tags) follow the card text size (--card-font, above) like text-xs … do, so they grow
+   and shrink with the card zoom; on the picture they read the picture's gentler --card-font (Harel, 2026-12-21: "mainly the text size of
+   status/material/machine should change, less the buttons on the thumbnail"). Unlayered, so it
+   wins over Tailwind's utilities. */
+:is(.card-grid, .category-grid) .text-\[0\.625rem\] { font-size: calc(0.625rem * var(--card-font)); }
+:is(.card-grid, .category-grid) .text-\[0\.6875rem\] { font-size: calc(0.6875rem * var(--card-font)); }
+:is(.card-grid, .category-grid) .text-\[0\.8125rem\] { font-size: calc(0.8125rem * var(--card-font)); }

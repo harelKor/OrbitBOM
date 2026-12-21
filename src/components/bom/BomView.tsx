@@ -17,13 +17,15 @@ import { useBoxSelect } from "@/components/ui/useBoxSelect";
 import { BULK_ASK_EVENT, BULK_SELECTION_EVENT, BULK_TOGGLE_EVENT, type BulkSelectionDetail, type BulkToggleDetail } from "@/components/dashboard/modelEvents";
 import { DrawingsBar } from "./DrawingsBar";
 import { MergeBar, type MergeInfo } from "./MergeBar";
-import { RELEASED_STATUS, ReleaseBar } from "./ReleaseBar";
+import { RELEASED_STATUS, ReleaseBar, missingFabSetup, unlinkedCots } from "./ReleaseBar";
 import { SuggestBar } from "./SuggestBar";
 import { ApproveButton } from "./ApproveDeck";
 import { useBomMenu, type BomMenuItem } from "./BomMenu";
 import { ManualPartDialog } from "./ManualPartDialog";
 import { AssemblyBar, type AssemblyMode } from "./AssemblyBar";
-import { isDone } from "@/lib/status";
+import { isDone, isInRobot, isUnreleased } from "@/lib/status";
+import { useRouter } from "next/navigation";
+import { askOpen3d } from "@/components/dashboard/open3d";
 import { MERGE_PREFIX, fanOutChanges, isMergeId, mergedRow } from "@/lib/merges/merge";
 import type { VersionTags } from "@/lib/versions/tags";
 import { BomProvider, type InventoryName } from "./BomContext";
@@ -345,16 +347,43 @@ export function BomView({
   // The right-click menu (BomMenu.tsx): these tools left the toolbar (Harel, 2026-12-21). Picked on
   // a part card, the mode starts with that part picked.
   const [manualOpen, setManualOpen] = useState(false);
-  const startMode = (m: "bulk" | "merge" | "drawings", partId: string | null) => {
+  const startMode = (m: "bulk" | "merge" | "drawings" | "release" | "suggest" | AssemblyMode, partId: string | null) => {
     setMode(m);
     setSelected(new Set(partId && shownIds.has(partId) ? [partId] : []));
   };
+  // Which tools have something to do now. The toolbar shows only those (and the one that's on),
+  // the right-click menu has them all (Harel, 2026-12-21: "it should be the useful features bar").
+  const live = optimistic.filter((p) => !p.spareOf);
+  const releaseUseful = live.some((p) => isUnreleased(p) && !missingFabSetup(p) && !unlinkedCots(p));
+  const suggestUseful = live.some((p) => p.classification === "undefined" || missingFabSetup(p) || unlinkedCots(p));
+  const assemblyUseful = live.some((p) => isDone(p) && !p.assemblySentAt);
+  const inRobotUseful = live.some((p) => isDone(p) && !isInRobot(p));
+  const toggleMode = (m: NonNullable<typeof chosenMode>) => setMode((cur) => (cur === m ? null : m));
+  const canRelease = allowRelease && canWork && view !== "kanban";
+  const canSuggest = canReview && !!mergeSystemId && view !== "kanban";
+  const canAssembly = canWork && anyDone && view !== "kanban";
+  const canSpare = spares && canManage && view !== "kanban";
+  const router = useRouter();
+  const openSystem3d = () => {
+    if (askOpen3d("system") || askOpen3d("robot")) return;
+    if (robotId && mergeSystemId) router.push(`/robots/${robotId}/cad-review?system=${mergeSystemId}`);
+  };
+  const openRobot3d = () => {
+    if (!askOpen3d("robot") && robotId) router.push(`/robots/${robotId}#3d`);
+  };
   const menuItems: BomMenuItem[] = [
-    ...(edit && allowBulkEdit && view !== "kanban" ? [{ key: "bulk", label: "Bulk edit", icon: "pencil" as const, onPick: (id: string | null) => startMode("bulk", id) }] : []),
+    ...(canRelease ? [{ key: "release", label: "Release", icon: "fab" as const, onPick: (id: string | null) => startMode("release", id) }] : []),
+    ...(canSuggest ? [{ key: "suggest", label: "Suggest", icon: "spark" as const, onPick: (id: string | null) => startMode("suggest", id) }] : []),
+    ...(canAssembly ? [{ key: "assembly", label: "Send to assembly", icon: "box" as const, onPick: (id: string | null) => startMode("assembly", id) }] : []),
+    ...(canAssembly ? [{ key: "inrobot", label: "In Robot", icon: "bolt" as const, onPick: (id: string | null) => startMode("inrobot", id) }] : []),
+    ...(canSpare ? [{ key: "spare", label: "Spare", icon: "gears" as const, onPick: (id: string | null) => startMode("spare", id) }] : []),
+    ...(edit && allowBulkEdit && view !== "kanban" ? [{ key: "bulk", label: "Bulk edit", icon: "pencil" as const, section: true, onPick: (id: string | null) => startMode("bulk", id) }] : []),
     ...(edit && mergeSystemId && view !== "kanban" ? [{ key: "merge", label: "Merge parts", icon: "layers" as const, onPick: (id: string | null) => startMode("merge", id) }] : []),
     ...(canDraw && mergeSystemId && view !== "kanban" ? [{ key: "drawings", label: "Drawings", icon: "drawing" as const, onPick: (id: string | null) => startMode("drawings", id) }] : []),
     ...(naming && canDraw && view !== "kanban" ? [{ key: "naming", label: "Naming", icon: "list" as const, hint: "1690-yy-…", onPick: () => setMode("naming") }] : []),
     ...(edit && mergeSystemId ? [{ key: "manual", label: "Manual part", icon: "wrench" as const, onPick: () => setManualOpen(true) }] : []),
+    ...(robotId && mergeSystemId && naming ? [{ key: "system3d", label: "Open system 3D", icon: "cube" as const, section: true, onPick: openSystem3d }] : []),
+    ...(robotId ? [{ key: "robot3d", label: "Open robot 3D", icon: "cube" as const, section: !(mergeSystemId && naming), onPick: openRobot3d }] : []),
   ];
   const bomMenu = useBomMenu(menuItems);
 
@@ -411,33 +440,34 @@ export function BomView({
               <option key={s.name}>{s.name}</option>
             ))}
           </select>
-          {allowRelease && canWork && view !== "kanban" && (
-            <button className={mode === "release" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "release" ? null : "release"))}>
+          {canRelease && (releaseUseful || mode === "release") && (
+            <button className={mode === "release" ? "btn-primary" : "btn"} onClick={() => toggleMode("release")}>
               Release
             </button>
           )}
-          {canReview && mergeSystemId && view !== "kanban" && (
+          {canSuggest && (suggestUseful || mode === "suggest") && (
             <button
               className={`${mode === "suggest" ? "btn-primary" : "btn"} inline-flex items-center gap-1.5`}
-              onClick={() => setMode((m) => (m === "suggest" ? null : "suggest"))}
+              onClick={() => toggleMode("suggest")}
               title="Pick parts, set up or not, and get fresh setup and inventory suggestions for AI review"
             >
               <SuggestIcon className="h-4 w-4 text-amber-500" />
               Suggest
             </button>
           )}
-          {canWork && anyDone && view !== "kanban" && (
-            <>
-              <button className={mode === "assembly" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "assembly" ? null : "assembly"))} title="Pick parts in stock to send to the robot's Assembly page">
-                Send to assembly
-              </button>
-              <button className={mode === "inrobot" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "inrobot" ? null : "inrobot"))} title="Pick parts that are built into the robot">
-                In Robot
-              </button>
-            </>
+          {canAssembly && (assemblyUseful || mode === "assembly") && (
+            <button className={mode === "assembly" ? "btn-primary" : "btn"} onClick={() => toggleMode("assembly")} title="Pick parts in stock to send to the robot's Assembly page">
+              Send to assembly
+            </button>
           )}
-          {spares && canManage && view !== "kanban" && (
-            <button className={mode === "spare" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "spare" ? null : "spare"))} title="Pick parts that need spares, and how many">
+          {canAssembly && (inRobotUseful || mode === "inrobot") && (
+            <button className={mode === "inrobot" ? "btn-primary" : "btn"} onClick={() => toggleMode("inrobot")} title="Pick parts that are built into the robot">
+              In Robot
+            </button>
+          )}
+          {/* Spare is in the right-click menu; here only while it's on. */}
+          {canSpare && mode === "spare" && (
+            <button className="btn-primary" onClick={() => toggleMode("spare")} title="Pick parts that need spares, and how many">
               Spare
             </button>
           )}

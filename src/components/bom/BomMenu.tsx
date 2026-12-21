@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "@/components/ui/Icon";
 
@@ -10,7 +10,7 @@ import { Icon, type IconName } from "@/components/ui/Icon";
 // toolbar's ⋯ opens the same menu. Fields, links, selected text and Shift + right click keep the
 // browser's own menu.
 
-export type BomMenuItem = { key: string; label: string; icon: IconName; hint?: string; onPick: (partId: string | null) => void };
+export type BomMenuItem = { key: string; label: string; icon: IconName; hint?: string; section?: boolean; onPick: (partId: string | null) => void };
 
 type Open = { x: number; y: number; partId: string | null };
 
@@ -81,9 +81,11 @@ function Menu({ at, items, onClose }: { at: Open; items: BomMenuItem[]; onClose:
       onContextMenu={(e) => e.preventDefault()}
       className="fixed z-[60] min-w-52 rounded-xl border border-line-strong bg-surface p-1.5 text-sm text-fg shadow-[0_16px_40px_-12px_rgba(17,19,24,0.45)]"
     >
-      {items.map((it) => (
+      {items.map((it, i) => (
+        <Fragment key={it.key}>
+        {/* A line before each group of items (modes, tools, 3D). */}
+        {it.section && i > 0 && <div role="separator" className="mx-2 my-1 border-t border-line" />}
         <button
-          key={it.key}
           type="button"
           role="menuitem"
           onClick={() => {
@@ -96,6 +98,7 @@ function Menu({ at, items, onClose }: { at: Open; items: BomMenuItem[]; onClose:
           <span className="flex-1">{it.label}</span>
           {it.hint && <span className="text-xs text-subtle">{it.hint}</span>}
         </button>
+        </Fragment>
       ))}
     </div>,
     document.body,
