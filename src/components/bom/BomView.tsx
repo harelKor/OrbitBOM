@@ -22,7 +22,7 @@ import { AssemblyBar, type AssemblyMode } from "./AssemblyBar";
 import { isDone } from "@/lib/status";
 import { MERGE_PREFIX, fanOutChanges, isMergeId, mergedRow } from "@/lib/merges/merge";
 import type { VersionTags } from "@/lib/versions/tags";
-import { BomProvider, type InventoryName } from "./BomContext";
+import { BomProvider, type InventoryName, type SpareCopy } from "./BomContext";
 import { matchesPills, matchesTopBar } from "./filter";
 import { FilterPills } from "./FilterPills";
 import { GroupCards } from "./GroupCards";
@@ -181,8 +181,12 @@ export function BomView({
     (chosenMode === "spare" ? canManage && spares : edit) || (chosenMode === "release" && canWork) || (assemblyMode && canWork) || (chosenMode === "drawings" && canDraw) || (chosenMode === "suggest" && canReview) || (chosenMode === "naming" && canDraw && !!naming)
       ? chosenMode
       : null;
-  // Spare copies sit with their parts on the same pages: a part with one doesn't offer another.
-  const spareMade = useMemo(() => new Set(parts.flatMap((p) => (p.spareOf ? [p.spareOf] : []))), [parts]);
+  // Spare copies sit with their parts on the same pages: a part offers only the spares it lacks.
+  const spareCopies = useMemo(() => {
+    const out = new Map<string, SpareCopy[]>();
+    for (const p of parts) if (p.spareOf) out.set(p.spareOf, [...(out.get(p.spareOf) ?? []), { quantity: p.quantity, inRobot: p.inRobot ?? 0 }]);
+    return out;
+  }, [parts]);
   // Send to assembly and In Robot show once some part is made (or bought) and on the shelf.
   const anyDone = useMemo(() => optimistic.some((p) => isDone(p) && !p.spareOf), [optimistic]);
   const selecting = mode !== null;
@@ -349,7 +353,7 @@ export function BomView({
     `press rounded-full border px-3 py-1 text-xs font-medium ${on ? "border-accent bg-accent text-white hover:text-white" : "border-line-strong text-fg-2 hover:border-accent/50 hover:bg-raised hover:text-fg"}`;
 
   return (
-    <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareMade }}>
+    <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareCopies }}>
     {/* With the sticky toolbar, a card jumped to (#part-…) lands below both bars. */}
     <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${mode === "naming" ? "max-sm:pb-[56vh] sm:pr-[24.5rem]" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} ref={boxRef}>
       <div

@@ -27,7 +27,7 @@ import { arrivalPage } from "@/lib/seen";
 // Cards (the default) or List: horizontal rows, batches folding open below their row.
 const LAYOUTS = ["cards", "list"] as const;
 
-import { type FabLayout, DRAG_TYPE, SECTION_STATUS, partStage, batchStage, POST_PROCESSING, isPostProcessing, fabTint, common, materialKeyOf, inheritFromBatch, fabState, batchStatus, atProcess, canBatch, countsCleared, type Batch, type Stage, type DragLoad } from "./fabModel";
+import { type FabLayout, DRAG_TYPE, SECTION_STATUS, partStage, batchStage, POST_PROCESSING, isPostProcessing, fabTint, common, materialKeyOf, inheritFromBatch, fabState, batchStatus, atProcess, canBatch, countsCleared, finishedSince, weekStartDay, type Batch, type Stage, type DragLoad } from "./fabModel";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { MachineBox, MobileMachines, MaterialFilters } from "./MachineFilters";
 import { OpenBatchContext, BatchCard } from "./BatchCard";
@@ -203,6 +203,10 @@ export function FabView({
     return q.size ? `${base}?${q}` : base;
   };
 
+  // Finished folds to this week (FAB-12, audit 2026-12-20): Sunday in Israel, once per page load.
+  const [week] = useState(() => weekStartDay());
+  const thisWeek = (p: CardPart) => finishedSince(p, week);
+  const [showEarlier, setShowEarlier] = useState(false);
   const view = useMemo(() => {
     const shownBatches = batches
       .map((b) => ({ ...b, members: optimistic.filter((p) => p.groups.some((g) => g.id === b.id)) }))
@@ -224,14 +228,21 @@ export function FabView({
     // Each part shows once per section: in its batch, or in the section of its status.
     return {
       post,
-      batches: { readyToFab: batchesIn("readyToFab"), inProcess: batchesIn("inProcess"), finished: batchesIn("finished") },
+      batches: { readyToFab: batchesIn("readyToFab"), inProcess: batchesIn("inProcess"), finished: batchesIn("finished").filter((b) => b.members.some(thisWeek)) },
       ready: mine ? [] : loose.filter((p) => partStage(p) === "ready"),
       inProcess: mine ? [] : loose.filter((p) => partStage(p) === "inProcess"),
-      finished: mine ? [] : loose.filter((p) => partStage(p) === "finished"),
+      finished: mine ? [] : loose.filter((p) => partStage(p) === "finished" && thisWeek(p)),
+      // Finished before this week: under the Earlier fold (FAB-12).
+      earlier: {
+        batches: batchesIn("finished").filter((b) => !b.members.some(thisWeek)),
+        parts: mine ? [] : loose.filter((p) => partStage(p) === "finished" && !thisWeek(p)),
+      },
       other: machine && !mine ? loose.filter((p) => !partStage(p)) : [],
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- onMachine and matchesMat only read `machine` and `mat`
-  }, [optimistic, batches, filters, machine, mat, mine, me, postChecked]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onMachine, matchesMat and thisWeek only read `machine`, `mat` and `week`
+  }, [optimistic, batches, filters, machine, mat, mine, me, postChecked, week]);
+
+  const earlierCount = view.earlier.batches.length + view.earlier.parts.length;
 
   // While picking a fab: the machine every pick is at now. Picks of several stocks make one batch
   // per stock (createFabBatch); a part with no material can't be batched (audit 2026-11-20).
@@ -579,12 +590,28 @@ export function FabView({
         </Section>
         <Section layout={layout}
           title="Finished"
-          count={view.batches.finished.length + view.finished.length}
+          count={view.batches.finished.length + view.finished.length + earlierCount}
           empty="Parts land here once all of them are made."
           onDropParts={fab || !work ? undefined : drop("finished")}
         >
           {view.batches.finished.map(batchCard)}
           {view.finished.map((p) => card(p))}
+          {earlierCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowEarlier((o) => !o)}
+              aria-expanded={showEarlier}
+              style={{ gridColumn: "1 / -1" }}
+              className="press flex min-h-9 w-full items-center gap-2 text-left text-sm font-semibold text-fg-2 hover:text-fg active:scale-[0.98]"
+            >
+              <Chevron open={showEarlier} small />
+              <span className="tabular-nums">{`Earlier · ${earlierCount}`}</span>
+              {!view.batches.finished.length && !view.finished.length && <span className="font-normal text-subtle">Nothing finished this week yet.</span>}
+              <span className="h-px flex-1 bg-line" />
+            </button>
+          )}
+          {showEarlier && view.earlier.batches.map(batchCard)}
+          {showEarlier && view.earlier.parts.map((p) => card(p))}
         </Section>
         {machine && view.other.length > 0 && (
           <Section layout={layout} title={`Other parts on ${getMachine(machine)?.name ?? "this machine"}`} count={view.other.length} small defaultOpen={false}>

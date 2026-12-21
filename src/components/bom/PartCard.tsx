@@ -35,6 +35,7 @@ import { LinkTag } from "@/components/cots/ShelfPill";
 import { CardSuggest } from "./CardSuggest";
 import { safeAction } from "@/lib/safeAction";
 import { InfillTag } from "./InfillTag";
+import { MadeCountWindow, useHoldToType } from "@/components/fab/MadeCount";
 
 export { NoteCloud };
 
@@ -106,10 +107,14 @@ function MadePartCard({
   const { canManage: edit, canWork: work, canClassify, canReview } = usePermissions();
   const { versions } = useBom();
   const { count, prompt: qaPrompt } = useMoveToQa(part, save);
-  const { machines, current, at: working, gate, counted, finished, made, takeBack, addOne } = fabSteps(part, save, count);
+  const { machines, current, at: working, gate, counted, finished, made, full, takeBack, addOne, setMade } = fabSteps(part, save, count);
   const showCounter = !!current && part.classification !== "cots" && fabStage(part) !== null;
   const at = currentSlotN(part);
   const fabControls = fabCounter && work && part.classification !== "cots" && machines.length > 0;
+  // Count by typing: a held "+" or a tap on the footer's "3/24" (audit 2026-12-20 §2.8).
+  const [typing, setTyping] = useState(false);
+  const typeCount = fabControls && current ? () => setTyping(true) : undefined;
+  const holdPlus = useHoldToType(() => setTyping(true), !!typeCount);
   const format = cadFormat(part);
   const showDetails = usePartDetails(part, save);
   const openDetails = (e: React.MouseEvent) => {
@@ -271,17 +276,22 @@ function MadePartCard({
             <button
               type="button"
               onClick={addOne}
+              {...holdPlus}
               disabled={!current}
-              className="overlay-btn absolute right-2 bottom-2 text-lg font-bold disabled:opacity-30"
+              className="overlay-btn hold-area absolute right-2 bottom-2 text-lg font-bold disabled:opacity-30"
               aria-label="One more made"
+              title="One more made (hold to type how many)"
             >
               +
             </button>
           </>
         )}
+        {typing && current && (
+          <MadeCountWindow made={made} full={full} machine={current.machine ? machineName(current.machine) : null} title={partTitle(part)} onSave={setMade} onClose={() => setTyping(false)} />
+        )}
       </div>
       {fabCounter ? (
-        <FabFooter part={part} save={save} current={working ?? machines.at(-1)} gate={gate} made={made} editStatus={fabStatusEditable && work} />
+        <FabFooter part={part} save={save} current={working ?? machines.at(-1)} gate={gate} made={made} editStatus={fabStatusEditable && work} onType={typeCount} />
       ) : (
         <div className="flex min-w-0 flex-col gap-1.5 px-2.5 py-2">
           <div className="flex min-w-0 items-center gap-1">
@@ -328,14 +338,23 @@ export function fabSteps(part: CardPart, save: SaveFn, count: SaveFn = save) {
   const machines = all.filter((s) => s.machine);
   const takeBack = () => save(c.takeBack);
   const addOne = () => c.addOne && count(c.addOne);
+  // Count by typing (audit 2026-12-20 §2.8): the typed number made at the process being worked on,
+  // sent as the difference from what the card shows (an `add`, never a total, so a second phone's
+  // taps still count). Only while a process takes counts, as "+".
+  const full = statusQuantity(part);
+  const setMade = (n: number) => {
+    if (!c.current) return;
+    const d = Math.min(Math.max(n, 0), full) - c.made;
+    if (d) (d > 0 ? count : save)(countAt(c.current.n, d));
+  };
   // While the next process waits for QA, the part is still at the one before (the one counted).
   const at = c.current ?? (c.gate ? c.counted : undefined);
-  return { machines, current: slot(c.current), at: slot(at), gate: c.gate, counted: slot(c.counted), finished: c.finished, made: c.made, takeBack, addOne };
+  return { machines, current: slot(c.current), at: slot(at), gate: c.gate, counted: slot(c.counted), finished: c.finished, made: c.made, full, takeBack, addOne, setMade };
 }
 
 // To Fab's rows: the status (its own menu inside a batch, else read-only) and how many are made of
 // the amount, then the material and the machine it's at.
-function FabFooter({ part, save, current, gate, made, editStatus }: { part: CardPart; save: SaveFn; current: Slot | undefined; gate: number | null; made: number; editStatus: boolean }) {
+function FabFooter({ part, save, current, gate, made, editStatus, onType }: { part: CardPart; save: SaveFn; current: Slot | undefined; gate: number | null; made: number; editStatus: boolean; onType?: () => void }) {
   const { inventory } = useBom();
   const linked = part.inventoryItemId ? inventory.find((i) => i.id === part.inventoryItemId) : undefined;
   const material = linked?.name ?? part.material;
@@ -352,9 +371,22 @@ function FabFooter({ part, save, current, gate, made, editStatus }: { part: Card
       <div className="flex min-w-0 items-center gap-1.5">
         {editStatus ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={displayStatus(part)} label={partStatusLabel(part)} />}
         {gate && <QaGateChip n={gate} />}
-        <span className="ml-auto font-mono text-xs font-semibold text-fg tabular-nums" title={machine ? `Made at ${machine} of the amount` : "Amount"}>
-          {made}/{statusQuantity(part)}
-        </span>
+        {onType ? (
+          // Tap to type how many are made (audit 2026-12-20 §2.8).
+          <button
+            type="button"
+            onClick={onType}
+            className="press -my-1 ml-auto flex h-7 min-w-12 items-center justify-center rounded-full border border-line-strong bg-ink px-2 font-mono text-xs font-semibold text-fg tabular-nums hover:border-accent/60 active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:text-sm"
+            title={machine ? `Made at ${machine} of the amount: tap to type` : "Made of the amount: tap to type"}
+            aria-label="Type how many are made"
+          >
+            {made}/{statusQuantity(part)}
+          </button>
+        ) : (
+          <span className="ml-auto font-mono text-xs font-semibold text-fg tabular-nums" title={machine ? `Made at ${machine} of the amount` : "Amount"}>
+            {made}/{statusQuantity(part)}
+          </span>
+        )}
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-1">
         <span className={`${pill} min-w-0`} title="Material">

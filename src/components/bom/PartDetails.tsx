@@ -25,7 +25,7 @@ import { usePhone } from "@/components/ui/usePhone";
 import { computeStatus, isDone, qaNext } from "@/lib/status";
 import { QaChecklist } from "@/components/qa/QaChecklist";
 import { inRobotOf, neededInRobot } from "@/lib/assembly/inRobot";
-import { FabricateSpare, SparePill } from "./AssemblyTags";
+import { FabricateSpare, SparePill, useSparesShort } from "./AssemblyTags";
 import { SystemDrawerButton } from "@/components/map/SystemDrawerButton";
 import { getMachine, machineName } from "@/config/machines";
 import { FabVersionBadge, PartVersionsButton } from "@/components/versions/PartVersionsWindow";
@@ -342,21 +342,25 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
 // Assembly in the part window sits on the Status line, compact (Harel, 2026-12-14): once the part
 // is in stock, "Assembly" sends it; once sent, − n/q + counts copies into the robot (All fills it),
 // and × takes it off assembly while none are in. Any team member (work).
+// A spare copy shows only the counter (Harel, 2026-12-21): the pit marks a spare used when it goes
+// into the robot, and its part offers "Fabricate N more". No Send to assembly: spares stay off the
+// Assembly pages.
 function AssemblyInline({ part, save }: { part: CardPart; save: SaveFn }) {
   const { canWork } = usePermissions();
-  if (part.memberIds || part.spareOf || !isDone(part)) return null; // merged rows go one by one
+  if (part.memberIds || !isDone(part)) return null; // merged rows go one by one
+  const spare = !!part.spareOf;
   const needed = neededInRobot(part);
   const count = inRobotOf(part);
   const all = count >= needed;
   const btn = "btn h-7 min-w-7 justify-center px-1.5 text-xs active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:min-w-9";
-  if (!part.assemblySentAt)
+  if (!part.assemblySentAt && !spare)
     return canWork ? (
       <button type="button" className={btn} onClick={() => save({ sendToAssembly: true })} title="Send to assembly">
         <Icon name="wrench" className="h-3.5 w-3.5" /> Assembly
       </button>
     ) : null;
   return (
-    <span className="inline-flex items-center gap-1 rounded-md bg-purple-500/10 px-1 py-0.5 text-xs" title="In the robot">
+    <span className="inline-flex items-center gap-1 rounded-md bg-purple-500/10 px-1 py-0.5 text-xs" title={spare ? "Spares used: in the robot" : "In the robot"}>
       {canWork && (
         <button type="button" className={btn} disabled={count === 0} onClick={() => save({ add: { inRobot: -1 } })} aria-label="One less in the robot">
           −
@@ -375,7 +379,7 @@ function AssemblyInline({ part, save }: { part: CardPart; save: SaveFn }) {
           All
         </button>
       )}
-      {canWork && count === 0 && (
+      {canWork && count === 0 && !spare && (
         <button type="button" className={btn} onClick={() => save({ sendToAssembly: false })} aria-label="Take off assembly" title="Take off assembly">
           ×
         </button>
@@ -406,16 +410,17 @@ function QaButton({ part }: { part: CardPart }) {
 // once it is in stock. A spare copy's own tag is in the title.
 function SpareRow({ part, save }: { part: CardPart; save: SaveFn }) {
   const { canManage } = usePermissions();
-  const { spares, spareMade } = useBom();
+  const { spares } = useBom();
+  const short = useSparesShort(part);
   if (!spares || part.memberIds || part.spareOf) return null;
   const done = isDone(part);
   return (
     <Row label="Spares">
       <span className="flex flex-wrap items-center gap-2">
         {canManage ? <SpareCount part={part} save={save} /> : <span className="font-mono tabular-nums">{part.spareQty || "None"}</span>}
-        {part.spareQty > 0 && done && !spareMade?.has(part.id) && <FabricateSpare part={part} big />}
-        {part.spareQty > 0 && spareMade?.has(part.id) && <span className="text-xs text-subtle">Spares made or on their way</span>}
-        {part.spareQty > 0 && !done && <span className="text-xs text-subtle">Fabricate spare? shows once it&apos;s in stock</span>}
+        {part.spareQty > 0 && done && short > 0 && <FabricateSpare part={part} big />}
+        {part.spareQty > 0 && short === 0 && <span className="text-xs text-subtle">Spares made or on their way</span>}
+        {part.spareQty > 0 && short > 0 && !done && <span className="text-xs text-subtle">Fabricate spare? shows once it&apos;s in stock</span>}
       </span>
     </Row>
   );
