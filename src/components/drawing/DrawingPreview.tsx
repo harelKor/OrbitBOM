@@ -12,7 +12,7 @@ import { linkNotes } from "@/lib/drawing/layout";
 import { drawingSvg } from "@/lib/drawing/svg";
 import { linkTargets, useFitItems, useOpenFitLink } from "./fit";
 import { syncOnshapeDrawings } from "./syncOnshape";
-import { DrawingEditor } from "./DrawingEditor";
+import { LazyDrawingEditor as DrawingEditor } from "./LazyDrawingEditor";
 import { Notice } from "@/components/ui/Notice";
 import { ZoomStage } from "./ZoomStage";
 import { askConfirm } from "@/components/ui/useConfirm";

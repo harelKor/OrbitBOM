@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { partChangesSchema, planPartUpdate, type PartRow } from "./changes";
+import { isCounterOnly, partChangesSchema, planPartUpdate, type PartRow } from "./changes";
 import { computeStatus } from "@/lib/status";
 
 const part: PartRow = {
@@ -245,5 +245,21 @@ describe("assembly and In Robot (Harel, 2026-12-13)", () => {
   it("taking it off the Assembly page clears its count", () => {
     const inRobot: PartRow = { ...inStock, inRobot: 1, assemblySentAt: new Date() };
     expect(planPartUpdate(inRobot, { sendToAssembly: false }, "ui").set).toMatchObject({ inRobot: 0, assemblySentAt: null });
+  });
+});
+
+// A − / + tap that only steps counts skips the per-tap re-render (PERF-7); anything else doesn't.
+describe("isCounterOnly", () => {
+  it("is true for steps alone", () => {
+    expect(isCounterOnly({ add: { doneProcess1: 1 } })).toBe(true);
+    expect(isCounterOnly({ addAt: { process: 2, delta: -1 } })).toBe(true);
+    expect(isCounterOnly({ add: { stockCount: 1, inRobot: 1 } })).toBe(true);
+  });
+  it("is false with a status, another field or nothing", () => {
+    expect(isCounterOnly({ add: { stockCount: 1 }, status: "In Stock", fromStock: true })).toBe(false);
+    expect(isCounterOnly({ add: { postDone: 1 }, qaHeld: true })).toBe(false);
+    expect(isCounterOnly({ doneProcess1: 2 })).toBe(false);
+    expect(isCounterOnly({})).toBe(false);
+    expect(isCounterOnly({ add: { doneProcess1: 1 }, status: undefined })).toBe(true);
   });
 });

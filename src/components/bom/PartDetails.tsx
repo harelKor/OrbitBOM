@@ -9,7 +9,7 @@ import type { inventoryPicker } from "@/app/(app)/inventory/actions";
 import { approveParts, rejectParts, suggestPart, type PartReviewState } from "@/app/(app)/robots/[robotId]/review/actions";
 import { read } from "@/lib/reads";
 import { PartModel, PartStage, type StageView } from "@/components/dashboard/PartStage";
-import { DrawingEditor } from "@/components/drawing/DrawingEditor";
+import { LazyDrawingEditor as DrawingEditor } from "@/components/drawing/LazyDrawingEditor";
 import { DrawingPreview } from "@/components/drawing/DrawingPreview";
 import { syncOnshapeDrawings } from "@/components/drawing/syncOnshape";
 import { AddBox } from "@/components/inventory/AddBox";

@@ -125,6 +125,14 @@ export const partChangesSchema = z
 
 export type PartChanges = z.infer<typeof partChangesSchema>;
 
+// A − / + tap and nothing else (a count stepped from the saved one): the page already shows it, so
+// the save needn't re-render the page each tap; the page refreshes once after the burst
+// (usePartSave, audit 2026-11-25 PERF-7). A tap that also moves the status isn't one.
+export function isCounterOnly(changes: PartChanges): boolean {
+  const keys = Object.keys(changes).filter((k) => changes[k as keyof PartChanges] !== undefined);
+  return keys.length > 0 && keys.every((k) => k === "add" || k === "addAt");
+}
+
 // Fields Onshape fills in on sync; FRCBOM's overridden_fields names (ref §6) map to these.
 export const ONSHAPE_FIELDS = [
   "description",

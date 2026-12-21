@@ -6,7 +6,6 @@ import { useProgressive } from "@/components/ui/useProgressive";
 import { STATUSES } from "@/config/statuses";
 import { planPartUpdate, resolveCounterAdds, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus } from "@/lib/status";
-import { updatePart, updateParts } from "@/app/(app)/parts-actions";
 import { BulkEditBar } from "./BulkEditBar";
 import { useFilters } from "@/components/shell/FilterContext";
 import { usePermissions } from "@/components/shell/ModeContext";
@@ -42,8 +41,8 @@ import { partTitle, type CardPart } from "./types";
 import { toast } from "@/components/ui/Toaster";
 import { Icon } from "@/components/ui/Icon";
 import { SuggestIcon } from "@/components/ui/SuggestIcon";
-import { safeAction } from "@/lib/safeAction";
 import { NamingPanel, useNamingDraft, type NamingSetup } from "@/components/naming/NamingPanel";
+import { usePartSave } from "@/components/bom/usePartSave";
 
 // Parts grouped by system, systems in name order.
 function bySystem(parts: CardPart[]): [string, CardPart[]][] {
@@ -154,13 +153,14 @@ export function BomView({
     return out;
   }, [optimisticParts, merges]);
   const [, startTransition] = useTransition();
+  const savePart = usePartSave();
 
   // A failed save says which part, in a toast that stays until tapped: the old box at the top of
   // the page was off screen while you counted parts further down.
   function save(ids: string[], changes: PartChanges) {
     startTransition(async () => {
       addOptimistic({ ids, changes });
-      const result = ids.length === 1 ? await safeAction(() => updatePart(ids[0], changes)) : await safeAction(() => updateParts(ids, changes));
+      const result = await savePart(ids, changes);
       if (result.error) {
         const part = ids.length === 1 ? parts.find((p) => p.id === ids[0]) : undefined;
         toast(`Couldn't save ${part ? partTitle(part) : `${ids.length} parts`}: ${result.error}`, true);

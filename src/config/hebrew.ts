@@ -480,6 +480,7 @@ const exact: Record<string, string> = {
   "links on Approve": "מקושר באישור",
   "Loading the 3D view…": "טוען את תצוגת התלת-ממד…",
   "Loading the checklist…": "טוען את רשימת הבדיקה…",
+  "Loading the editor…": "טוען את העורך…",
   "Loading the flat pattern…": "טוען את הפריסה…",
   "Loading the part…": "טוען את החלק…",
   "Loading the robot": "טוען את הרובוט",

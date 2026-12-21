@@ -33,6 +33,7 @@ import { MachineBox, MobileMachines, MaterialFilters } from "./MachineFilters";
 import { OpenBatchContext, BatchCard } from "./BatchCard";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
+import { usePartSave } from "@/components/bom/usePartSave";
 
 // To Fab: machine boxes, then To Post Process (batches with parts in Post Processing), Released
 // (loose parts), Ready to Fab (batches), In process and Finished (batches first, then parts), and
@@ -74,12 +75,13 @@ export function FabView({
     }),
   );
   const [pending, startTransition] = useTransition();
+  const savePart = usePartSave();
   const [error, setError] = useState<string | null>(null);
   const save = (ids: string[], changes: PartChanges) => {
     setError(null);
     startTransition(async () => {
       addOptimistic({ ids, changes });
-      const r = ids.length === 1 ? await safeAction(() => updatePart(ids[0], changes)) : await safeAction(() => updateParts(ids, changes));
+      const r = await savePart(ids, changes);
       if (r.error) setError(r.error);
     });
   };

@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useOptimistic, useTransition } from "react";
-import { updatePart } from "@/app/(app)/parts-actions";
 import { BomProvider, type InventoryName } from "@/components/bom/BomContext";
 import { usePartDetails } from "@/components/bom/PartDetailsHost";
 import { partTitle, type CardPart } from "@/components/bom/types";
@@ -11,7 +10,7 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { toast } from "@/components/ui/Toaster";
 import { IN_ROBOT, inRobotOf, isInRobot, neededInRobot } from "@/lib/assembly/inRobot";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
-import { safeAction } from "@/lib/safeAction";
+import { usePartSave } from "@/components/bom/usePartSave";
 
 type Group = { key: string; name: string; position: number; parts: CardPart[] };
 
@@ -40,10 +39,11 @@ export function AssemblyParts({
     state.map((p) => (p.id === id ? { ...p, ...planPartUpdate(p, changes, "ui").set } : p)),
   );
   const [, start] = useTransition();
+  const savePart = usePartSave();
   const save = (id: string) => (changes: PartChanges) =>
     start(async () => {
       addOptimistic({ id, changes });
-      const r = await safeAction(() => updatePart(id, changes));
+      const r = await savePart([id], changes);
       if (r.error) toast(`Couldn't save: ${r.error}`, true);
     });
 
