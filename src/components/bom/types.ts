@@ -52,6 +52,7 @@ export type CardPart = PartRow & {
   stageAt?: Date | string | null; // when it last arrived in a page's list (src/lib/seen.ts)
   hasDrawing?: boolean; // a fabrication drawing was made for it (system page → Drawings)
   drawingOutdated?: boolean; // the part changed in Onshape since that drawing was made
+  drawingChanged?: boolean; // the drawing changed after release, not yet seen by the shop (lib/drawing/lock.ts)
   shelf?: Shelf | null;
   shelfSuggestion?: ShelfSuggestion | null;
   review?: boolean; // a suggestion (Suggest, auto-link, a member's Claude) waits in To Review
