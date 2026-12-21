@@ -1,7 +1,7 @@
 import "server-only";
 import { bomModelRef } from "@/lib/model/build";
 import { randomUUID } from "node:crypto";
-import { and, count, eq, isNull } from "drizzle-orm";
+import { and, count, eq, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { ModelKind } from "@/db/schema";
 import { adoptGroupPlan, planGroupNow, runJobs, type GroupPlan, type ModelOwner } from "@/lib/model/build";
@@ -119,8 +119,26 @@ export type CadCommitResult = { label: string; robotId: string; calls: number };
 // newer check replaces it.
 export async function commitModelUpdate(kind: ModelKind, owner: ModelOwner, draftId: string, memberId: string, { makeVersion, name }: { makeVersion: boolean; name?: string }): Promise<CadCommitResult> {
   const key = draftKey(kind, owner);
-  const draft = (await cachedPayloads<CadDraft>([key])).get(key);
-  if (!draft || draft.id !== draftId) throw new OnshapeError("This check was replaced by a newer one. Check again.");
+  // Claimed before anything else, so a double click or two members committing the same check make
+  // one version, not two (audit 2026-12-20 Q4): only the commit whose delete returns the draft goes on.
+  const [claimed] = await db
+    .delete(onshapeCache)
+    .where(and(eq(onshapeCache.key, key), sql`${onshapeCache.payload}->>'id' = ${draftId}`))
+    .returning({ payload: onshapeCache.payload });
+  if (!claimed) throw new OnshapeError("This check was already committed or replaced. Check again.");
+  const draft = claimed.payload as CadDraft;
+  // Until the change is made (Onshape's version, or the sub-version row), a failure puts the draft
+  // back so the member can press Commit again; a newer check stored meanwhile wins.
+  let made = false;
+  try {
+    return await commitDraft(draft, kind, owner, memberId, { makeVersion, name }, () => (made = true));
+  } catch (err) {
+    if (!made) await db.insert(onshapeCache).values({ key, payload: draft }).onConflictDoNothing();
+    throw err;
+  }
+}
+
+async function commitDraft(draft: CadDraft, kind: ModelKind, owner: ModelOwner, memberId: string, { makeVersion, name }: { makeVersion: boolean; name?: string }, onMade: () => void): Promise<CadCommitResult> {
   const { did, wvmid, baseUrl } = draft.workspace;
   const client = onshapeClient(memberId, baseUrl, { priority: true });
   const ownerCols = "systemId" in owner ? { systemId: owner.systemId } : { robotId: owner.robotId };
@@ -140,6 +158,7 @@ export async function commitModelUpdate(kind: ModelKind, owner: ModelOwner, draf
         method: "POST",
         body: JSON.stringify({ documentId: did, workspaceId: wvmid, name: wanted, microversionId: draft.microversion }),
       });
+      onMade();
       label = made.name ?? wanted;
       await addKeptVersion(did, { ...made, name: label }, wvmid);
       await db.insert(cadUpdates).values({ ...ownerCols, model: kind, did, microversion: draft.microversion, onshapeVersionId: made.id, label, memberId });
@@ -148,12 +167,18 @@ export async function commitModelUpdate(kind: ModelKind, owner: ModelOwner, draf
       kept = await keptDocVersions(did, branch);
       const parent = newestOf(kept?.versions ?? []);
       if (!parent) throw new OnshapeError("This document has no Onshape version yet: tick Create version for the first one.");
-      const [{ n }] = await db
-        .select({ n: count() })
-        .from(cadUpdates)
-        .where(and(ownerWhere(owner), eq(cadUpdates.model, kind), eq(cadUpdates.parentVersionId, parent.id), isNull(cadUpdates.onshapeVersionId)));
-      label = `${parent.name} v${n + 1}`;
-      await db.insert(cadUpdates).values({ ...ownerCols, model: kind, did, microversion: draft.microversion, parentVersionId: parent.id, label, memberId });
+      // Counted and written under one lock per model, so two sub-versions never both get "V12 v1".
+      label = await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`cad-sub:${draftKey(kind, owner)}`}))`);
+        const [{ n }] = await tx
+          .select({ n: count() })
+          .from(cadUpdates)
+          .where(and(ownerWhere(owner), eq(cadUpdates.model, kind), eq(cadUpdates.parentVersionId, parent.id), isNull(cadUpdates.onshapeVersionId)));
+        const sub = `${parent.name} v${n + 1}`;
+        await tx.insert(cadUpdates).values({ ...ownerCols, model: kind, did, microversion: draft.microversion, parentVersionId: parent.id, label: sub, memberId });
+        return sub;
+      });
+      onMade();
       pin = { wvm: "m", wvmid: draft.microversion };
     }
     await pinModel(kind, owner, pin);
@@ -164,7 +189,6 @@ export async function commitModelUpdate(kind: ModelKind, owner: ModelOwner, draf
       await saveSnapshot(draft.robotId, kind, src, draft.plan);
       if (pin.wvm === "v") await saveSnapshot(draft.robotId, kind, src, draft.plan, pin);
     }
-    await db.delete(onshapeCache).where(eq(onshapeCache.key, key));
     return { label, robotId: draft.robotId, calls: client.calls };
   } finally {
     logCalls(kind === "final" ? "commit-cad" : "commit-basepart", client);
