@@ -31,9 +31,12 @@ describe("proxy: the panel cookie's scope", () => {
     expect(page.headers.get("location")).toContain("/login");
   });
 
-  it("hands /api/panel/x/<route> to the route when it's on the list, marked", async () => {
+  it("lets /api/panel/x/<route> through when it's on the list, marked", async () => {
     const res = await run("/api/panel/x/robots/r1/model?model=basepart");
-    expect(res.headers.get("x-middleware-rewrite")).toBe("https://orbit.test/api/robots/r1/model?model=basepart");
+    // Passed on, never rewritten here: a proxy rewrite went out to https://localhost:3000 behind
+    // Caddy and failed (2026-12-21). next.config.ts maps the path inside the server.
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+    expect(res.headers.get("x-middleware-rewrite")).toBeNull();
     expect(scopeOf(res)).toBe(panelScopeToken());
     expect((await run("/api/panel/x/search?q=a")).status).toBe(404);
     // The route itself, asked directly, isn't marked.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { inPanelScope, panelApiTarget, viaPanel } from "./panelScope";
+import nextConfig from "../../next.config";
+import { inPanelScope, panelApiTarget, PANEL_VIA, viaPanel } from "./panelScope";
 
 describe("panel cookie scope", () => {
   it("covers the panel's pages and its own API only", () => {
@@ -23,5 +24,13 @@ describe("panel cookie scope", () => {
     expect(viaPanel("/api/panel/login")).toBe("/api/panel/login");
     expect(viaPanel("/api/search?q=x")).toBe("/api/search?q=x");
     expect(viaPanel("/onshape/panel?x=1")).toBe("/onshape/panel?x=1");
+  });
+
+  it("is mapped to the real route inside the server, by next.config.ts", async () => {
+    // A beforeFiles rewrite, after the proxy has checked the list (2026-12-21: the proxy's own
+    // rewrite left the server behind Caddy).
+    const rewrites = await nextConfig.rewrites!();
+    const before = Array.isArray(rewrites) ? [] : rewrites.beforeFiles;
+    expect(before).toContainEqual({ source: `${PANEL_VIA}:path*`, destination: "/api/:path*" });
   });
 });

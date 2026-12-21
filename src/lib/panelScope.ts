@@ -4,7 +4,8 @@
 // The panel's pages (server actions post to them too) and its own API.
 export const PANEL_COOKIE_PATHS = ["/onshape/panel", "/api/panel"] as const;
 // The panel reaches the shared API routes its components call through here:
-// /api/panel/x/robots/<id>/model → /api/robots/<id>/model (rewritten by the proxy).
+// /api/panel/x/robots/<id>/model → /api/robots/<id>/model (the proxy checks the list,
+// next.config.ts rewrites it).
 export const PANEL_VIA = "/api/panel/x/";
 // The scope mark the proxy sets on panel requests (value: `panelScopeToken()`).
 export const PANEL_SCOPE_HEADER = "x-orbit-panel-scope";

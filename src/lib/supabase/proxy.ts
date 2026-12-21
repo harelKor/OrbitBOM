@@ -18,22 +18,20 @@ export async function updateSession(request: NextRequest) {
   request.headers.delete(PANEL_SCOPE_HEADER);
   const scope = inPanelScope(path) ? panelScopeToken() : null;
   if (scope) request.headers.set(PANEL_SCOPE_HEADER, scope);
-  // The shared API routes the panel calls, reached under /api/panel/x/ where its cookie goes.
-  const via = path.startsWith(PANEL_VIA) ? panelApiTarget(path) : null;
-  if (path.startsWith(PANEL_VIA) && !via) return NextResponse.json({ error: "Not found." }, { status: 404 });
-  const pass = () => {
-    if (!via) return NextResponse.next({ request });
-    const url = request.nextUrl.clone();
-    url.pathname = via;
-    return NextResponse.rewrite(url, { request });
-  };
+  // The shared API routes the panel calls, reached under /api/panel/x/ where its cookie goes. Only
+  // the listed ones pass; next.config.ts's beforeFiles rewrite then maps them to /api/<route>
+  // inside the server. Not NextResponse.rewrite here: behind Caddy request.nextUrl says
+  // https://localhost:3000 while Next listens on 127.0.0.1, so Next took the rewrite for another
+  // site and proxied it over HTTPS to its own plain-HTTP port, and every panel call failed with
+  // a 500 (Harel, 2026-12-21).
+  if (path.startsWith(PANEL_VIA) && !panelApiTarget(path)) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
   // Local dev tools (the 3D sandbox, /dev/viewer) need no sign-in and no Supabase at all; in
   // production they answer 404 themselves and go through the sign-in check like everything else.
   const devTool = /^\/(api\/)?dev\//.test(request.nextUrl.pathname);
   if (devTool && process.env.NODE_ENV !== "production") return NextResponse.next({ request });
 
-  let response = pass();
+  let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -43,7 +41,7 @@ export async function updateSession(request: NextRequest) {
         getAll: () => request.cookies.getAll(),
         setAll(cookiesToSet, headers) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-          response = pass();
+          response = NextResponse.next({ request });
           cookiesToSet.forEach(({ name, value, options }) =>
             response.cookies.set(name, value, options),
           );
