@@ -9,6 +9,7 @@ import { db, schema } from "@/db";
 import type { GeometrySketch } from "@/db/schema";
 import { syncSystem } from "@/app/(app)/parts-actions";
 import { requireCapability } from "@/lib/mode";
+import type { Member } from "@/lib/auth";
 import { saveLayoutsDocument } from "@/lib/fab/layoutsDocument";
 import { buildRobotModelFully, dropModelIfEmpty } from "@/lib/model/build";
 import { refreshPartData } from "@/lib/onshape/thumbnails";
@@ -45,22 +46,25 @@ async function intoProject<T extends { robotId: string; systemId: string | null 
 // the panel's own home (Update system, Comment…), not the whole site (Harel, 2026-11-13).
 // `query`: the panel's place (place.ts).
 export async function linkAssembly(assemblyUrl: string, query: string, _: { error?: string } | undefined, formData: FormData) {
-  return linkFinal(assemblyUrl, query, formData, null);
+  const member = await requireCapability("sync");
+  return linkFinal(member, assemblyUrl, query, formData, null);
 }
 
 // Sync as prototype (Harel, 2026-12-20): a Part Studio becomes a prototype of a Prototypes entry,
 // new or one with no Onshape link yet. Its BOM is every solid part in it, one of each
 // (studioBom.ts), and its 3D the Part Studio as it is.
 export async function linkPrototypeStudio(studioUrl: string, query: string, _: { error?: string } | undefined, formData: FormData) {
+  // The role check comes before anything is read (src/lib/guards.test.ts).
+  const member = await requireCapability("sync");
   const robotId = z.uuid().safeParse(formData.get("robotId"));
   if (!robotId.success) return { error: "Pick the prototypes entry." };
   const [robot] = await db.select({ kind: schema.robots.kind }).from(schema.robots).where(eq(schema.robots.id, robotId.data));
   if (!isPrototypes(robot?.kind)) return { error: "A Part Studio's BOM can only be synced as a prototype." };
-  return linkFinal(studioUrl, query, formData, "partstudio");
+  return linkFinal(member, studioUrl, query, formData, "partstudio");
 }
 
-async function linkFinal(url: string, query: string, formData: FormData, finalKind: "partstudio" | null) {
-  const member = await requireCapability("sync");
+// The member comes from the caller's own requireCapability("sync").
+async function linkFinal(member: Member, url: string, query: string, formData: FormData, finalKind: "partstudio" | null) {
   const ref = parseOnshapeUrl(url);
   const asked = parseSystem(formData);
   if (!ref?.eid) return { error: finalKind ? "Open this panel from an Onshape Part Studio." : "Open this panel from an Onshape assembly." };
