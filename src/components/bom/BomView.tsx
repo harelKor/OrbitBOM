@@ -41,7 +41,6 @@ import { partTitle, type CardPart } from "./types";
 import { toast } from "@/components/ui/Toaster";
 import { Icon } from "@/components/ui/Icon";
 import { SuggestIcon } from "@/components/ui/SuggestIcon";
-import { safeAction } from "@/lib/safeAction";
 import { NamingPanel, useNamingDraft, type NamingSetup } from "@/components/naming/NamingPanel";
 import { usePartSave } from "@/components/bom/usePartSave";
 

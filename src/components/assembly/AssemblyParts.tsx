@@ -10,7 +10,6 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { toast } from "@/components/ui/Toaster";
 import { IN_ROBOT, inRobotOf, isInRobot, neededInRobot } from "@/lib/assembly/inRobot";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
-import { safeAction } from "@/lib/safeAction";
 import { usePartSave } from "@/components/bom/usePartSave";
 
 type Group = { key: string; name: string; position: number; parts: CardPart[] };
