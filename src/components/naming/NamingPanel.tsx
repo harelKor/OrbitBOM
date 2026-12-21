@@ -171,8 +171,10 @@ export type NamingState = ReturnType<typeof useNamingDraft>;
 const WIDTH_KEY = "orbit-naming-width";
 const WIDTH_DEFAULT = 384; // 24rem
 const WIDTH_SMALLEST = 320;
-// The page beside it keeps at least this much.
-const PAGE_LEFT = 360;
+// It can cover nearly the whole screen, over the page and the pages column, leaving this much of
+// the window's left showing (Harel, 2026-12-21: "almost full screen"). The page keeps its own
+// 22rem and goes under the panel past that (BomView's padding).
+const LEFT_MARGIN = 48;
 const setWidth = (host: HTMLElement | null, w: number | null) => {
   if (!host) return;
   if (w === null) host.style.removeProperty("--naming-w");
@@ -234,7 +236,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     return {
       from: Math.round(box.width / ui),
       min: WIDTH_SMALLEST,
-      max: Math.max(WIDTH_DEFAULT, Math.round((box.right - host.getBoundingClientRect().left) / ui - PAGE_LEFT)),
+      max: Math.max(WIDTH_DEFAULT, Math.round(box.right / ui - LEFT_MARGIN)),
       scale: ui,
       show: (w) => setWidth(host, w),
     };
@@ -806,7 +808,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
       data-no-box=""
       // Beside the Robots column when it's docked (--shell-right), never under it.
       className={`fixed z-30 flex flex-col border-line-strong bg-surface shadow-2xl ${
-        phone ? "inset-x-0 bottom-0 max-h-[55vh] rounded-t-xl border-t" : "right-[var(--shell-right,0px)] bottom-0 top-[var(--topbar-h)] w-[var(--naming-w,24rem)] border-l"
+        phone ? "inset-x-0 bottom-0 max-h-[55vh] rounded-t-xl border-t" : "right-[var(--shell-right,0px)] bottom-0 top-[var(--topbar-h)] w-[min(var(--naming-w,24rem),calc(100vw-var(--shell-right,0px)-3rem))] border-l"
       }`}
     >
       {!phone && <ColumnResizer edge="left" label="Drag to resize the Naming panel" begin={beginResize} onDone={saveWidth} onReset={() => saveWidth(null)} />}
