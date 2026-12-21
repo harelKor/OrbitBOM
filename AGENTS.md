@@ -7,7 +7,9 @@ Read in this order:
 1. `docs/overview.md`: what the app is, the words it uses, roles, every page, where the code lives.
 2. `CLAUDE.md`: the detailed engineering rules, shared helpers, gotchas and hosting. It is named
    for Claude but applies to every agent and contributor; skip its first line (it includes this file).
-3. `plan/audit-2026-11-14.md` §0: what the last full audit found, what's fixed and what's open.
+3. `plan/audit-2026-12-20.md`: the latest review (what's open, page by page) and, in §5, the
+   current work brief with its status table. The full audits before it: `plan/audit-2026-11-25.md`,
+   `plan/audit-2026-11-14.md`.
 4. `docs/runbook.md` for operations; `plan/<feature>.md` for design notes (historical: the code wins).
 
 Hard rules, in short: everything stays on free tiers; never change production data or settings

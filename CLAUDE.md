@@ -9,7 +9,8 @@ Harel. Live: https://orbitparts.duckdns.org. Next.js 16 (App Router, Cache Compo
 Always Free VM in Mumbai (see Hosting below; not Vercel any more), vitest.
 Everything must stay on free tiers. Members also drive it from their own Claude through the MCP
 server (`/api/mcp/<token>`). New to the code: `docs/overview.md` (glossary, roles, page map);
-last full audit and what's still open: `plan/audit-2026-11-14.md` §0.
+latest review, what's still open and the current work brief: `plan/audit-2026-12-20.md` (§5);
+the full audit before it: `plan/audit-2026-11-25.md`.
 
 ## Working with Harel
 
@@ -71,9 +72,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   build time, so they are also GitHub secrets. Writing GitHub secrets is blocked for Claude: hand
   Harel the `gh secret set` command. The DB URL comes from `PRODUCTION_DIRECT_URL` via Actions →
   "Server env".
-- Scheduled work: systemd timers on the VM (`vercel.json` is deleted). The old Vercel project still
-  exists, paused until 2026-12-06; it should be disconnected before then or it deploys and runs
-  keep-alive again next to the server. Daily `orbitparts-keep-alive.timer` (06:00 UTC) calls
+- Scheduled work: systemd timers on the VM (`vercel.json` is deleted). The old Vercel project
+  `orbit-bom` is emptied (no env vars, no Git link, no deployment since 2026-11-06; checked
+  2026-12-20) and only waits to be deleted. Daily `orbitparts-keep-alive.timer` (06:00 UTC) calls
   `/api/cron/keep-alive` (JSON backup, storage recount, prunes; 500 when a step failed);
   `orbitparts-backup.timer` (01:30 UTC) runs `deploy/backup.sh`: `pg_dump` 17 of the whole
   database → R2 `backups/sql/` (14 daily + 8 weekly). A new cron = a new timer in
