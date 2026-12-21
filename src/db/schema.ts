@@ -51,6 +51,9 @@ export const members = pgTable("members", {
   isMentor: boolean("is_mentor").notNull().default(false),
   // CAD Team only: the robot system the member designs.
   systemId: uuid("system_id").references((): AnyPgColumn => systems.id, { onDelete: "set null" }),
+  // Which Web Push notifications the member gets (plan/web-push.md, config/push.ts); null = the
+  // defaults for their role.
+  pushKinds: text("push_kinds").array(),
   createdAt: createdAt(),
 });
 
@@ -1651,6 +1654,35 @@ export const mcpTokens = pgTable("mcp_tokens", {
   label: text("label"),
   lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
   createdAt: createdAt(),
+});
+
+// ---------- Web Push (plan/web-push.md) ----------
+
+// One device a member turned notifications on for: the browser's push endpoint and its keys.
+// Deleted when the push service says it's gone (404 / 410) or the device turns them off.
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: id(),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => members.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    // The device's language (Hebrew mode is per device): notifications are written in it.
+    lang: text("lang").notNull().default("en"),
+    createdAt: createdAt(),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
+  },
+  (t) => [index("push_subscriptions_member_idx").on(t.memberId)],
+);
+
+// What was sent, by the event's key (lib/push/events.ts), so the same thing is never sent twice.
+export const pushSent = pgTable("push_sent", {
+  key: text("key").primaryKey(),
+  sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 // ---------- Recently deleted ----------

@@ -343,6 +343,13 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   renamed part (`sync/merge.ts` step 4) instead of removed + added. Admins and CAD name parts
   (`draw`). Robot A's letter bump: `lib/naming/bump.ts` (after Update BOM and daily) suggests the next
   letter in To Review for a part changed since Robot B's copy was made; ✕ keeps `bump_declined_sig`.
+- Web Push (plan/web-push.md, 2026-12-21): kinds, who picks them and defaults in `src/config/push.ts`
+  (Profile → Notifications, `members.push_kinds`); devices in `push_subscriptions` (gone on 404 / 410);
+  `src/lib/push/` sends (`send.ts`, Hebrew per device), detects (`partEvents.ts` from
+  `applyEachPartChanges`; comments To check), de-dupes by key (`push_sent`, `claimKeys`) and runs the
+  daily part from keep-alive (`pushDaily`: overdue lends, Onshape year). Key from env `PUSH_VAPID_SECRET`,
+  public half at `/api/push/key`; `public/sw.js` shows them. A new kind: config, a message in
+  `messages.ts` (+ its Hebrew), a sender in `events.ts`.
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
 - Work the user needn't wait for: `afterResponse` (`src/lib/later.ts`).
 - Installed app / offline (2026-11-13): `public/sw.js` (plain JS, production only, registered by

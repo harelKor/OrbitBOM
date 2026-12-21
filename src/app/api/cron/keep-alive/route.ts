@@ -7,6 +7,7 @@ import { cleanUpStorage, recountStorage } from "@/lib/storage/usage";
 import { purgeTrash } from "@/lib/trash";
 import { suggestLetterBumps } from "@/lib/naming/bump";
 import { pruneOnshapeCache } from "@/lib/onshape/cachePrune";
+import { pushDaily } from "@/lib/push/events";
 
 export const maxDuration = 300;
 
@@ -15,7 +16,8 @@ export const maxDuration = 300;
 // line, frees space (src/config/storage.ts), and forgets Recent actions members closed more than
 // two weeks ago (the list only shows the last 7 days), sync log rows older than two weeks,
 // Recently deleted entries older than 30 days (with their files) and Onshape answers about old
-// Part Studio revisions (90 days, lib/onshape/cachePrune.ts), and suggests Robot A's letter bumps. First it saves the nightly backup of the
+// Part Studio revisions (90 days, lib/onshape/cachePrune.ts), suggests Robot A's letter bumps and
+// sends the day's notifications (overdue lends, Onshape year). First it saves the nightly backup of the
 // BOM and inventory to R2 (src/lib/storage/backup.ts). Any step that fails makes the answer a
 // 500, so the timer's curl -f fails and `systemctl --failed` shows it; the others still run.
 const failed = (err: unknown) => ({ error: err instanceof Error ? err.message : String(err) });
@@ -45,7 +47,10 @@ export async function GET(request: NextRequest) {
   // Robot A parts changed since Robot B made them (plan/part-naming.md): Robot B parts made since
   // Robot A's last commit are caught here. A few small reads, no Onshape calls.
   const letterBumps = await suggestLetterBumps().catch(failed);
-  const steps = { backup, storage, dismissedPruned: dismissed, syncJobsPruned: syncJobs, trashPurged, onshapeCachePruned, letterBumps };
+  // Web Push (plan/web-push.md): lends past their return date, the Onshape year running low, and
+  // forgetting sent keys older than 60 days.
+  const push = await pushDaily().catch(failed);
+  const steps = { backup, storage, dismissedPruned: dismissed, syncJobsPruned: syncJobs, trashPurged, onshapeCachePruned, letterBumps, push };
   const errors = Object.entries(steps).filter(([, v]) => !!v && typeof v === "object" && "error" in v).map(([k]) => k);
   if (errors.length) console.error("keep-alive: failed steps", errors.join(", "), JSON.stringify(steps));
   return NextResponse.json(
