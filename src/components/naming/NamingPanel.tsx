@@ -4,11 +4,13 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyNaming } from "@/app/(app)/naming-actions";
 import { partTitle, type CardPart } from "@/components/bom/types";
-import { NAMING_GRAPH_EVENT, type NamingGraphDetail } from "@/components/dashboard/modelEvents";
+import { ISOLATE_PARTS_EVENT, NAMING_GRAPH_EVENT, type IsolatePartsDetail, type NamingGraphDetail } from "@/components/dashboard/modelEvents";
 import { CheckIcon } from "@/components/ui/CheckBadge";
 import { uiScale } from "@/components/shell/boot-scripts";
 import { ColumnResizer, type ResizePlan } from "@/components/ui/ColumnResizer";
 import { Icon } from "@/components/ui/Icon";
+import { swallowNextClick } from "@/components/ui/longPress";
+import { PopupMenu, type MenuItem } from "@/components/ui/PopupMenu";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { usePhone } from "@/components/ui/usePhone";
@@ -246,6 +248,26 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
   const dragRef = useRef<Drag | null>(null);
   const moved = useRef(false); // the press became a drag: its click doesn't pick a section
   const listRef = useRef<HTMLDivElement>(null);
+  // Picked cards (Harel, 2026-12-21): a click picks one, Ctrl+click adds or drops one. The panel's
+  // right-click menu (a long press on touch) acts on them; dragging a picked card moves them all.
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const pickedIds = state.ids.filter((id) => picked.has(id));
+  const pickedRef = useRef<string[]>([]);
+  useEffect(() => {
+    pickedRef.current = pickedIds;
+  });
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  // A right-click or long press on a card not picked picks just that card.
+  const openMenu = (x: number, y: number, card: string | null) => {
+    if (card) setPicked((p) => (p.has(card) ? p : new Set([card])));
+    setMenu({ x, y });
+  };
+  const lastPointer = useRef("mouse");
+  // Folded sections show only their head and count (Harel, 2026-12-21); they still take drops
+  // and Move to. Kept while the panel is open.
+  const [folded, setFolded] = useState<ReadonlySet<SectionKey>>(new Set());
+  const fold = (key: SectionKey) => setFolded((f) => (f.has(key) ? new Set([...f].filter((k) => k !== key)) : new Set([...f, key])));
 
   // Each part's new name, as placed now.
   const placed = useMemo(() => placeDraft(draft, nums), [draft, nums]);
@@ -372,6 +394,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     const source = what.kind === "part" ? e.currentTarget : e.currentTarget.parentElement;
     moved.current = false;
     let started = false;
+    let wandered = false; // moved since the drag began (a held finger let go in place opens the menu)
     let px = x0;
     let py = y0;
     let ghost: Ghost | null = null;
@@ -393,6 +416,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
         if (touch) return end(); // moved before the hold: it's a scroll
         begin();
       }
+      if (Math.hypot(px - x0, py - y0) >= MOVE_PX) wandered = true;
       ghost?.move(px, py);
       const list = listRef.current;
       if (list) {
@@ -412,9 +436,16 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
       const d = dragRef.current;
       dragRef.current = null;
       setDrag(null);
+      if (touch && started && !wandered && what.kind === "part") {
+        swallowNextClick();
+        openMenu(x0, y0, what.id);
+        return;
+      }
       if (!drop || !d?.to) return;
       const to = d.to;
-      if (d.what.kind === "part" && "key" in to) setDraft((x) => insertParts(x, to.key, [d.what.id], to.index));
+      // A picked card takes the other picked cards with it.
+      const many = pickedRef.current.includes(d.what.id) ? pickedRef.current : [d.what.id];
+      if (d.what.kind === "part" && "key" in to) setDraft((x) => insertParts(x, to.key, many, to.index));
       else if (d.what.kind === "group" && "group" in to) setDraft((x) => moveGroup(x, d.what.id, to.group));
       else if (d.what.kind === "sub" && "groupId" in to) setDraft((x) => moveSub(x, d.what.id, to.groupId, to.index));
     };
@@ -453,11 +484,17 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
       <div
         key={id}
         data-name-card=""
+        data-part={id}
         data-key={key}
         data-index={index}
         onPointerDown={press({ kind: "part", id })}
+        onClick={(e) => {
+          if (moved.current || (e.target as Element).closest("input, button")) return;
+          const add = e.ctrlKey || e.metaKey;
+          setPicked((p) => (add ? (p.has(id) ? new Set([...p].filter((x) => x !== id)) : new Set([...p, id])) : p.has(id) && p.size === 1 ? new Set() : new Set([id])));
+        }}
         title={partTitle(part)}
-        className={`relative flex min-w-0 cursor-grab flex-col gap-1 rounded-md border bg-raised p-1 active:cursor-grabbing ${c.clash ? "border-rose-500" : "border-line"} ${drag?.what.id === id ? "opacity-40" : ""} ${
+        className={`relative flex min-w-0 cursor-grab flex-col gap-1 rounded-md border bg-raised p-1 active:cursor-grabbing ${c.clash ? "border-rose-500" : "border-line"} ${picked.has(id) ? "ring-2 ring-accent" : ""} ${drag?.what.id === id || (drag?.what.kind === "part" && picked.has(drag.what.id) && picked.has(id)) ? "opacity-40" : ""} ${
           before ? "shadow-[-3px_0_0_0_var(--color-accent)]" : after ? "shadow-[3px_0_0_0_var(--color-accent)]" : ""
         }`}
       >
@@ -536,13 +573,28 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
 
   const head = (key: SectionKey, code: string, count: number, actions: React.ReactNode, dragged?: Dragged) => {
     const on = active === key;
+    const shut = folded.has(key);
     return (
       <div
+        // Folded, the head takes the cards dropped on it.
+        {...(shut && { "data-name-section": "", "data-key": key })}
         onPointerDown={dragged ? press(dragged) : undefined}
         onClick={() => !moved.current && setActive(key)}
-        className={`flex h-9 items-center gap-1.5 border-l-[3px] pr-2 pl-1.5 text-sm ${dragged ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${on ? "border-accent bg-accent/10" : "border-transparent bg-raised/60 hover:bg-raised"}`}
+        className={`flex h-9 items-center gap-1.5 border-l-[3px] pr-2 pl-1.5 text-sm ${dragged ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${on ? "border-accent bg-accent/10" : "border-transparent bg-raised/60 hover:bg-raised"} ${shut && partTo?.key === key ? "ring-2 ring-inset ring-accent" : ""}`}
         title={on ? "Picked parts go here" : "Tap to pick parts into this section"}
       >
+        <button
+          type="button"
+          aria-label={shut ? `Unfold ${code}` : `Fold ${code}`}
+          aria-expanded={!shut}
+          onClick={(e) => {
+            e.stopPropagation();
+            fold(key);
+          }}
+          className="-ml-0.5 flex h-7 w-6 shrink-0 items-center justify-center rounded text-subtle hover:bg-surface hover:text-fg active:scale-[0.98] pointer-coarse:h-8 pointer-coarse:w-8"
+        >
+          <Icon name="chevron" className={`h-3.5 w-3.5 transition-transform ${shut ? "" : "rotate-90"}`} />
+        </button>
         {dragged && <span className="text-xs text-subtle">⠿</span>}
         <span className="font-mono text-xs font-semibold tabular-nums">{code}</span>
         <span className="min-w-0 flex-1 truncate text-[0.6875rem] text-subtle tabular-nums">
@@ -560,7 +612,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     <>
       <div data-name-loose="" className={line(groupTo === 0, "top")}>
         {head(LOOSE, `${sys}00`, draft.loose.length, null)}
-        {grid(LOOSE)}
+        {!folded.has(LOOSE) && grid(LOOSE)}
       </div>
       {groups.map((g, gi) => {
         const gk = `g:${g.id}`;
@@ -609,8 +661,8 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
               </>,
               { kind: "group", id: g.id },
             )}
-            {grid(gk)}
-            {subs.map((s, si) => {
+            {!folded.has(gk) && grid(gk)}
+            {!folded.has(gk) && subs.map((s, si) => {
               const sk = `s:${s.id}`;
               return (
                 <div
@@ -638,7 +690,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
                     </button>,
                     { kind: "sub", id: s.id },
                   )}
-                  {grid(sk)}
+                  {!folded.has(sk) && grid(sk)}
                 </div>
               );
             })}
@@ -648,10 +700,54 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     </>
   );
 
+  // The panel's right-click menu (Harel, 2026-12-21): Isolate the picked parts in the 3D view, then
+  // a line for every section to move them there.
+  const menuGroups = (): MenuItem[][] => {
+    const ids = pickedIds;
+    if (!ids.length) return [];
+    const isolate: MenuItem = {
+      label: "Isolate",
+      run: () => {
+        const detail: IsolatePartsDetail = { partIds: ids, taken: false };
+        window.dispatchEvent(new CustomEvent<IsolatePartsDetail>(ISOLATE_PARTS_EVENT, { detail }));
+        if (!detail.taken) toast("Isolate works on the 3D view above: wait for it to load (or build it), then try again.", true);
+      },
+    };
+    const places: [SectionKey, string][] = [[LOOSE, `${sys}00`]];
+    groups.forEach((g, gi) => {
+      places.push([`g:${g.id}`, `${sys}${gi + 1}0`]);
+      g.subs.slice(0, MAX_GROUPS).forEach((s, si) => places.push([`s:${s.id}`, `${sys}${gi + 1}${si + 1}`]));
+    });
+    const moves = places
+      .filter(([key]) => !ids.every((id) => partsOf(draft, key).includes(id)))
+      .map(([key, code]): MenuItem => ({ label: `Move to ${code}`, run: () => setDraft((d) => insertParts(d, key, ids)) }));
+    return [[isolate], moves];
+  };
+  const menuTitle = () => {
+    if (!pickedIds.length) return "Pick cards first (Ctrl+click for more)";
+    if (pickedIds.length > 1) return `${pickedIds.length} picked parts`;
+    const p = byId.get(pickedIds[0]);
+    return p ? partTitle(p) : "1 part";
+  };
+
   return (
     <aside
       ref={asideRef}
       aria-label="Naming"
+      onPointerDownCapture={(e) => {
+        lastPointer.current = e.pointerType;
+      }}
+      // Over the panel, its own menu instead of the browser's and the BOM's (Harel, 2026-12-21);
+      // text fields keep the browser's (paste). A finger's long press is handled by the card
+      // itself, as a drag that didn't move.
+      onContextMenu={(e) => {
+        const target = e.target as Element;
+        e.stopPropagation();
+        if (target.closest("input, textarea")) return;
+        e.preventDefault();
+        if (dragRef.current || lastPointer.current === "touch" || target.closest("[role=menu]")) return;
+        openMenu(e.clientX, e.clientY, target.closest<HTMLElement>("[data-name-card]")?.dataset.part ?? null);
+      }}
       // Not a box-select start: dragging a card here moves the card (Harel, 2026-12-19).
       data-no-box=""
       // Beside the Robots column when it's docked (--shell-right), never under it.
@@ -718,6 +814,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
         )}
         <RenameInOnshape parts={waiting} label />
       </div>
+      {menu && <PopupMenu x={menu.x} y={menu.y} label="Naming" title={menuTitle()} groups={menuGroups()} onClose={closeMenu} />}
     </aside>
   );
 }

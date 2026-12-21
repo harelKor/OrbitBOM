@@ -20,6 +20,8 @@ import {
   BULK_TOGGLE_EVENT,
   NAMING_GRAPH_EVENT,
   type NamingGraphDetail,
+  ISOLATE_PARTS_EVENT,
+  type IsolatePartsDetail,
   MODEL_STALE_EVENT,
   OPEN_PART_EVENT,
   OPEN_PART_PENDING,
@@ -130,6 +132,20 @@ export function RobotViewer({
     window.addEventListener(NAMING_GRAPH_EVENT, onAsk);
     return () => window.removeEventListener(NAMING_GRAPH_EVENT, onAsk);
   }, [pickTools, partByKey]);
+  // The Naming panel's Isolate: its picked cards' parts, as the menu's Isolate would.
+  useEffect(() => {
+    if (!pickTools) return;
+    const onIsolate = (e: Event) => {
+      const d = (e as CustomEvent<IsolatePartsDetail>).detail;
+      const wanted = new Set(d.partIds);
+      const keys = parts.filter((p) => wanted.has(p.id)).map((p) => p.key);
+      if (d.taken || !keys.length) return;
+      d.taken = true;
+      pickTools.isolate(keys);
+    };
+    window.addEventListener(ISOLATE_PARTS_EVENT, onIsolate);
+    return () => window.removeEventListener(ISOLATE_PARTS_EVENT, onIsolate);
+  }, [pickTools, parts]);
   const lastTap = useRef(0); // a left click on the canvas, to tell it from a pick cleared by code
   const openLarge = () => setLarge(true);
   // A click picks a point, edge or face (its part is `selected`: the newest pick's); Open part and

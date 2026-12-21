@@ -34,3 +34,8 @@ export type NamingGraphDetail = {
   resolve: (graph: import("@/lib/naming/suggest").SuggestGraph | null) => void;
   progress?: (text: string) => void;
 };
+
+// Naming panel → Isolate (Harel, 2026-12-21): shows only these BOM parts in the page's 3D view, as
+// the view's own Isolate does. A viewer with the model loaded sets `taken`.
+export const ISOLATE_PARTS_EVENT = "orbit:isolate-parts";
+export type IsolatePartsDetail = { partIds: string[]; taken: boolean };
