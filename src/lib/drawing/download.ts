@@ -8,6 +8,7 @@ import { applyEdits, partDrawing, turnViews } from "./layout";
 import type { Part } from "./read";
 import { drawingSvg } from "./svg";
 import type { TitleBlock } from "./types";
+import type { LockInfo } from "./lock";
 
 const DPI = 300;
 const PX_PER_MM = DPI / 25.4;
@@ -15,10 +16,24 @@ const PX_PER_MM = DPI / 25.4;
 export type FitPart = { id: string; name: string; thumbUrl: string | null };
 // `extraViews`: the added views made from the kept geometry and pictures (extra.ts); `rev` the
 // drawing's, which an angled view's picture was drawn from.
-export type DrawingResponse = { part: Part; edits: DrawingEdits; title: TitleBlock; outdated: boolean; others: string[]; fitParts: FitPart[]; extraViews?: ExtraView[]; rev?: string | null };
+// `lock`: locked at release (plan/drawing-lock.md); `kept`: this is (or, live, there is) the copy kept
+// for the shop at unlock.
+export type DrawingResponse = {
+  part: Part;
+  edits: DrawingEdits;
+  title: TitleBlock;
+  outdated: boolean;
+  others: string[];
+  fitParts: FitPart[];
+  extraViews?: ExtraView[];
+  rev?: string | null;
+  lock?: LockInfo;
+  kept?: boolean;
+};
 
-export async function fetchDrawing(partId: string): Promise<DrawingResponse> {
-  const res = await fetch(`/api/parts/${partId}/drawing`);
+// The shop's copy, or with `live` the working copy of an unlocked drawing (the editor).
+export async function fetchDrawing(partId: string, { live = false }: { live?: boolean } = {}): Promise<DrawingResponse> {
+  const res = await fetch(`/api/parts/${partId}/drawing${live ? "?live=1" : ""}`);
   const body = await res.json();
   if (!res.ok) throw new Error(body.error ?? "Couldn't load the drawing.");
   return body;

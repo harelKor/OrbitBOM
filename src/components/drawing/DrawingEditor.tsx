@@ -238,6 +238,11 @@ async function meshOf(model: ViewerModel): Promise<Mesh> {
   return mesh;
 }
 
+async function postLock(partId: string, action: "unlock" | "lock", reason?: string) {
+  const res = await fetch(`/api/parts/${partId}/drawing/lock`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, reason }) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Couldn't change the drawing's lock.");
+}
+
 // The drawing editor (plan/auto-drawings.md): small on purpose. Every automatic note and
 // dimension can be retyped, hidden or moved; members add notes (a fit, a tapped screw, plain
 // words) and dimensions (Onshape-style: points or an edge, or a hole's Ø). Nothing else.
@@ -245,8 +250,9 @@ async function meshOf(model: ViewerModel): Promise<Mesh> {
 export function DrawingEditor({
   partId,
   onClose,
-  load = fetchDrawing,
+  load = (id) => fetchDrawing(id, { live: true }),
   store,
+  setLock = postLock,
   loadBody = fetchBody,
   loadModel = fetchModel,
   savePicture = uploadPicture,
@@ -255,6 +261,8 @@ export function DrawingEditor({
   onClose: () => void;
   load?: (partId: string) => Promise<DrawingResponse>;
   store?: (edits: DrawingEdits) => Promise<void>;
+  // Unlock / Lock again (plan/drawing-lock.md); /dev/drawing passes a stand-in.
+  setLock?: (partId: string, action: "unlock" | "lock", reason?: string) => Promise<void>;
   // Add view's geometry, 3D model and picture upload; /dev/drawing passes stand-ins.
   loadBody?: (partId: string) => Promise<Body>;
   loadModel?: (partId: string) => Promise<ViewerModel>;
@@ -287,6 +295,11 @@ export function DrawingEditor({
   const [addBusy, setAddBusy] = useState(false);
   useEffect(() => frame.current?.showModal(), []);
   const router = useRouter();
+  // Released and locked: read-only, the drawing the shop prints (plan/drawing-lock.md).
+  const locked = data?.lock?.state === "locked";
+  const unlockedLock = data?.lock?.state === "open" ? data.lock : null;
+  const [reason, setReason] = useState<string | null>(null); // the Unlock form, open
+  const [lockBusy, setLockBusy] = useState(false);
 
   const { reset } = h;
   useEffect(() => {
@@ -937,6 +950,23 @@ export function DrawingEditor({
     }
   }
 
+  async function lockAction(action: "unlock" | "lock") {
+    if (action === "unlock" && !reason?.trim()) return setError("Say why it's being unlocked.");
+    if (action === "lock" && h.dirty) return setError("Save first, then lock it again.");
+    setLockBusy(true);
+    setError(null);
+    try {
+      await setLock(partId, action, reason ?? undefined);
+      setReason(null);
+      setLoads((n) => n + 1);
+      router.refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLockBusy(false);
+    }
+  }
+
   const close = async () => {
     if (!h.dirty || (await askConfirm({ title: "Close without saving your changes?", body: "Your unsaved edits are lost.", confirm: "Discard", danger: true }))) onClose();
   };
@@ -944,6 +974,7 @@ export function DrawingEditor({
   // Keys: Esc steps back, D or N the Dimension / Note tool, Delete hides / deletes, Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z), Ctrl+S.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   const onKey = (e: KeyboardEvent) => {
+    if (locked) return; // read-only: only the dialog's own Esc
     const t = e.target as HTMLElement | null;
     const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
     const mod = e.ctrlKey || e.metaKey;
@@ -1103,26 +1134,57 @@ export function DrawingEditor({
       className="modal-enter m-0 h-dvh max-h-none w-screen max-w-none flex-col border-0 bg-[#07090E]/95 p-3 text-fg backdrop-blur open:flex sm:p-5"
     >
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="min-w-0 basis-full truncate text-lg font-semibold text-white sm:flex-1 sm:basis-auto">{data?.title.name ?? "Drawing"}</h2>
-        <button className="btn" onClick={regenerate} disabled={!data || !!busy} title="Make it again from Onshape (keeps saved notes and dimensions)">
+        <h2 translate="no" className="min-w-0 basis-full truncate text-lg font-semibold text-white sm:flex-1 sm:basis-auto">{data?.title.name ?? "Drawing"}</h2>
+        {locked ? (
+          reason === null ? (
+            <>
+              <span className="rounded-md bg-sky-500/15 px-2 py-1 text-xs font-medium text-sky-200">Released</span>
+              <button className="btn" onClick={() => setReason("")} title="Only admins and the CAD Team. The shop keeps printing the drawing as released until it's locked again.">
+                Unlock to edit
+              </button>
+            </>
+          ) : (
+            <form
+              className="flex flex-wrap items-center gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void lockAction("unlock");
+              }}
+            >
+              <input autoFocus className="input h-9 w-64 max-w-full" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="Why? (e.g. hole moved to 6.5)" aria-label="Why it's being unlocked" />
+              <button className="btn-primary" disabled={lockBusy || !reason.trim()}>
+                {lockBusy ? "Unlocking…" : "Unlock"}
+              </button>
+              <button type="button" className="btn" onClick={() => setReason(null)}>
+                Cancel
+              </button>
+            </form>
+          )
+        ) : null}
+        {unlockedLock && (
+          <button className="btn" onClick={() => lockAction("lock")} disabled={lockBusy || h.dirty} title={h.dirty ? "Save first" : "This drawing becomes the one the shop prints"}>
+            {lockBusy ? "Locking…" : "Lock again"}
+          </button>
+        )}
+        {!locked && <button className="btn" onClick={regenerate} disabled={!data || !!busy} title="Make it again from Onshape (keeps saved notes and dimensions)">
           {busy === "regenerate" ? "Regenerating…" : "Regenerate"}
-        </button>
-        <button className="btn text-rose-600" onClick={deleteDrawing} disabled={!data || !!busy}>
+        </button>}
+        {!locked && <button className="btn text-rose-600" onClick={deleteDrawing} disabled={!data || !!busy}>
           {busy === "delete" ? "Deleting…" : "Delete"}
-        </button>
+        </button>}
         <button className="btn" onClick={() => downloadDrawing(partId, "pdf").catch((e: Error) => setError(e.message))} disabled={!drawing || h.dirty} title={h.dirty ? "Save first" : undefined}>
           PDF
         </button>
-        <button className="btn-primary" onClick={save} disabled={!h.dirty || saving} title="Ctrl+S">
+        {!locked && <button className="btn-primary" onClick={save} disabled={!h.dirty || saving} title="Ctrl+S">
           {saving ? "Saving…" : "Save"}
-        </button>
+        </button>}
         <button className="press rounded-md p-2 text-white/70 hover:text-white" onClick={close} aria-label="Close">
           <Icon name="close" />
         </button>
       </div>
 
       {/* The tools, as in Onshape's drawing toolbar: only the few this editor has. */}
-      <div className="mb-2 flex flex-wrap items-center gap-1.5 text-sm">
+      <div inert={locked} className={`mb-2 flex flex-wrap items-center gap-1.5 text-sm ${locked ? "opacity-40" : ""}`}>
         <ToolButton on={mode.kind === "idle"} onClick={() => (closePop(), setMode({ kind: "idle" }))} title="Select and move (Esc)">
           Select
         </ToolButton>
@@ -1154,7 +1216,19 @@ export function DrawingEditor({
         )}
       </div>
       {error && <Notice tone="error" className="mb-2">{error}</Notice>}
-      {data?.outdated && <Notice tone="warning" className="mb-2">The part changed in Onshape since this drawing was made. Regenerate it to update.</Notice>}
+      {locked && (
+        <Notice tone="info" className="mb-2">
+          Released · Unlock to edit. This is the drawing the shop prints for this part.
+        </Notice>
+      )}
+      {unlockedLock && (
+        <Notice tone="warning" className="mb-2">
+          Unlocked{unlockedLock.reason ? <>: <span translate="no">{unlockedLock.reason}</span></> : ""}
+          {unlockedLock.by ? <> (<span translate="no">{unlockedLock.by}</span>)</> : ""}.{" "}
+          {data?.kept ? "The shop still prints the drawing as released. Lock it again to send them this one." : "The shop sees this drawing as it is. Lock it when it's done."}
+        </Notice>
+      )}
+      {data?.outdated && <Notice tone="warning" className="mb-2">{locked ? "The part changed in Onshape since this drawing was made. Unlock it to regenerate." : "The part changed in Onshape since this drawing was made. Regenerate it to update."}</Notice>}
       {!data?.outdated && stalePictures.length > 0 && (
         <Notice tone="warning" className="mb-2">
           {stalePictures.length > 1 ? "Some angled views show" : "An angled view shows"} an older version of the part.{" "}
@@ -1170,17 +1244,18 @@ export function DrawingEditor({
           <ZoomStage aspect={drawing.sheet.w / drawing.sheet.h} className="min-h-[55dvh] flex-1 rounded-lg lg:h-[calc(100dvh-9rem)] lg:min-h-0">
             <div
               ref={sheet}
-              onClick={onSheetClick}
+              onClick={locked ? (e) => openFitLink.fromTarget(e.target) : onSheetClick}
               onDoubleClick={(e) => {
+                if (locked) return;
                 // A dimension or note double-clicked: its popup (tolerance, words, Fit, Screw).
                 const p = sheetPoint(e);
                 const hit = p && mode.kind === "idle" && !pop ? itemAt(p) : null;
                 if (hit && hit.type !== "view") openPop(hit.id, hit.type, framePt(e), false);
               }}
-              onPointerDown={onSheetPointerDown}
-              onPointerMove={onSheetPointerMove}
-              onPointerUp={onSheetPointerUp}
-              onPointerCancel={onSheetPointerUp}
+              onPointerDown={locked ? undefined : onSheetPointerDown}
+              onPointerMove={locked ? undefined : onSheetPointerMove}
+              onPointerUp={locked ? undefined : onSheetPointerUp}
+              onPointerCancel={locked ? undefined : onSheetPointerUp}
               onPointerLeave={() => {
                 if (!drag.current) setHover(null);
                 setPointer(null);
@@ -1229,7 +1304,7 @@ export function DrawingEditor({
           <div className="min-h-0 flex-1">{!error && <p className="text-sm text-white/60">Loading the drawing…</p>}</div>
         )}
 
-        <aside className="w-full shrink-0 space-y-3 overflow-auto rounded-lg border border-white/10 bg-[#0D111A] p-3 text-sm text-white lg:w-80">
+        <aside inert={locked} className={`${locked ? "opacity-60 " : ""}w-full shrink-0 space-y-3 overflow-auto rounded-lg border border-white/10 bg-[#0D111A] p-3 text-sm text-white lg:w-80`}>
           <p className="text-xs text-white/50">
             Dimension / Note (D): click points or edges to dimension them, the edge of a hole for its Ø (then another hole, a point or a line: the distance from its centre), inside a hole or on empty paper for a note, an edge then empty paper for a note pointing at it (Shift: its length); its box sets the tolerance (+ / −, 0.05 steps), the words, a fit or a tapped screw. Drag any note, arrow tip or dimension to move it; double-click to edit it. Click a view to select it, then drag it, a corner to resize or the round handle to turn it (Shift: 15° steps). The wheel or a pinch zooms; drag empty paper to pan.
           </p>

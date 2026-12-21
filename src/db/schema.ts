@@ -563,7 +563,26 @@ export const partDrawings = pgTable("part_drawings", {
   edits: jsonb("edits").$type<DrawingEdits>().notNull().default({}),
   updatedBy: uuid("updated_by").references(() => members.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  // Locked at release (plan/drawing-lock.md, DRW-1): while the part is released the drawing is
+  // what the shop prints. Unlocking keeps that copy here (`released`) for the shop while CAD edits;
+  // `lock` holds the unlock and the "changed after release" flag. Both null while locked.
+  released: jsonb("released").$type<ReleasedDrawing>(),
+  lock: jsonb("lock").$type<DrawingLock>(),
 });
+
+// The drawing as released, kept while it's unlocked (src/lib/drawing/lock.ts).
+export type ReleasedDrawing = { rev: string | null; part: DrawingPart; edits: DrawingEdits; updatedAt: string };
+// `unlockedAt` set = unlocked by `unlockedBy` for `reason`; `changedAt` = saved since, which the shop
+// sees until `seenAt` is newer (Got it) or the part is released again.
+export type DrawingLock = {
+  unlockedAt?: string;
+  unlockedBy?: string | null;
+  unlockedByName?: string | null;
+  reason?: string;
+  changedAt?: string;
+  seenAt?: string;
+  seenBy?: string | null;
+};
 
 // QA checklists (Harel, 2026-12-17, src/lib/qa/): the team's lines, each for the parts its rule
 // picks; a part's own extra lines; and every QA done, with the lines as they were checked.
