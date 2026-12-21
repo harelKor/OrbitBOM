@@ -1643,12 +1643,14 @@ export const mcpTokens = pgTable("mcp_tokens", {
 export type DeletedRows = {
   tables: { table: string; rows: Record<string, unknown>[] }[];
   links: { table: string; column: string; value: unknown; ids: Record<string, unknown>[] }[];
+  // Values taken out of array columns (assembly_steps.step_refs), with their index (lib/trash.ts).
+  arrays?: { table: string; column: string; value: unknown; at: number; ids: Record<string, unknown> }[];
 };
 export const deletedRecords = pgTable(
   "deleted_records",
   {
     id: id(),
-    kind: text("kind").$type<"robot" | "system" | "part" | "item">().notNull(),
+    kind: text("kind").$type<"robot" | "system" | "part" | "item" | "step" | "sub">().notNull(),
     label: text("label").notNull(),
     rows: jsonb("rows").$type<DeletedRows>().notNull(),
     fileKeys: text("file_keys").array().notNull().default(sql`'{}'::text[]`),

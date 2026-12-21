@@ -125,8 +125,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   = the item in several conditions; `in_stock` is the counting ones' sum (a condition with
   `uncounted`, Defective, counts toward nothing); moves carry `variant_id`. None on Raw Stock or PC
   stations. Conditions' `only_for` (groups / categories) limits pickers (`conditionsFor`).
-- Deleting a robot, system, manual part or item: `deleteToTrash` (`src/lib/trash.ts`) so it shows
-  in Settings → Recently deleted for 30 days.
+- Deleting a robot, system, manual part, item, assembly step or sub-assembly: `deleteToTrash`
+  (`src/lib/trash.ts`) so it shows in Settings → Recently deleted for 30 days (`also`: rows of other
+  tables in the same entry; `arrays`: ids taken out of a uuid[] like `step_refs`, put back on
+  restore; R2 files in `fileKeys` go only at the purge).
 - Onshape: `onshapeClient(memberId, baseUrl, { background })` (`src/lib/onshape/client.ts`) counts
   every call against the team budget (`src/config/onshapeBudget.ts`, `onshape_usage`); automatic
   work (thumbnails, previews) passes `background: true` so it stops first.

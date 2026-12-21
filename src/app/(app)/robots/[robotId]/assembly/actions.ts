@@ -42,9 +42,9 @@ export async function reorderAssemblySteps(robotId: string, systemId: string | n
 
 export async function deleteAssemblyStep(robotId: string, id: string): Promise<StepResult> {
   return run(robotId, async () => {
-    await requireCapability("instruct");
+    const member = await requireCapability("instruct");
     if (!isUuid(id)) throw new StepError("Unknown step.");
-    await deleteStep(robotId, id);
+    await deleteStep(robotId, member.id, id);
   });
 }
 

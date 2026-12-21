@@ -1,11 +1,12 @@
 import "server-only";
 import { and, eq, inArray, isNull, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { assemblySteps, assemblySubs, assemblyTicks, systems, type StepCamera } from "@/db/schema";
+import { assemblySteps, assemblySubs, assemblyTicks, robots, systems, type StepCamera } from "@/db/schema";
 import { deleteObject } from "@/lib/storage/r2";
 import { systemPartKeys } from "@/lib/data/assembly";
+import { deleteToTrash } from "@/lib/trash";
 import { nextCode, SUB_CODE } from "./groups";
-import { dropSub, MAX_SUB_NAME, setSubParts } from "./subs";
+import { dropSub, MAX_SUB_NAME, setSubParts, trashedSubCodes } from "./subs";
 
 // Writing the Assembly page's steps (CAD, the action checks `instruct`) and ticking them (any
 // member with a team, `work`). Plan: plan/assembly-guides.md.
@@ -155,7 +156,7 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     if (sub && !values.subRef) {
       // A new sub-assembly (the column's lock keeps two from taking one code).
       const codes = (await tx.select({ code: assemblySubs.code }).from(assemblySubs).where(eq(assemblySubs.systemId, systemId!))).map((r) => r.code);
-      values.subRef = nextCode(codes);
+      values.subRef = nextCode([...codes, ...(await trashedSubCodes(tx, systemId!))]);
       await tx.insert(assemblySubs).values({ systemId: systemId!, code: values.subRef, name: sub.name, position: codes.length });
     } else if (sub && values.subRef) await tx.update(assemblySubs).set({ name: sub.name }).where(and(eq(assemblySubs.systemId, systemId!), eq(assemblySubs.code, values.subRef)));
     if (sub && values.subRef) await setSubParts(tx, systemId!, values.subRef, sub.keys);
@@ -179,28 +180,33 @@ export async function reorderSteps(robotId: string, systemId: string | null, sub
   });
 }
 
-export async function deleteStep(robotId: string, id: string) {
+// Into Settings → Recently deleted (lib/trash.ts), with its tick; its still stays in R2 until the
+// entry is purged (Harel, 2026-12-21: written guides are hours of work).
+export async function deleteStep(robotId: string, memberId: string | null, id: string) {
   const [s] = await db
-    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey, kind: assemblySteps.kind, subRef: assemblySteps.subRef, systemId: assemblySteps.systemId })
+    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey, kind: assemblySteps.kind, subRef: assemblySteps.subRef, systemId: assemblySteps.systemId, title: assemblySteps.title, place: systems.name })
     .from(assemblySteps)
     .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
     .where(and(eq(assemblySteps.id, id), ofRobot(robotId)));
   if (!s) return;
-  const stills: string[] = [];
   await db.transaction(async (tx) => {
     // A sub-assembly step takes its sub-assembly with it, steps and all (the page asks first).
     if (s.kind === "sub" && s.subRef && s.systemId) {
-      stills.push(...(await dropSub(tx, s.systemId, s.subRef)).stills);
+      await dropSub(tx, s.systemId, s.subRef, memberId);
       return;
     }
-    await tx.delete(assemblySteps).where(eq(assemblySteps.id, s.id));
-    // Later steps that brought it in let go of it, so they can still be saved (ASM-4).
-    await tx
-      .update(assemblySteps)
-      .set({ stepRefs: sql`array_remove(${assemblySteps.stepRefs}, ${s.id}::uuid)` })
-      .where(sql`${s.id}::uuid = any(${assemblySteps.stepRefs})`);
+    const [robot] = s.place ? [] : await tx.select({ name: robots.name }).from(robots).where(eq(robots.id, robotId));
+    await deleteToTrash(tx, {
+      kind: "step",
+      label: `${s.title || "Step"} · ${s.place ?? robot?.name ?? "robot"}`,
+      root: assemblySteps,
+      where: eq(assemblySteps.id, s.id),
+      // Later steps that brought it in let go of it, so they can still be saved (ASM-4).
+      arrays: [{ table: assemblySteps, column: assemblySteps.stepRefs, values: [s.id] }],
+      memberId,
+      fileKeys: s.imageKey ? [s.imageKey] : [],
+    });
   });
-  for (const key of new Set([...(s.imageKey ? [s.imageKey] : []), ...stills])) await deleteObject(key).catch(() => {});
 }
 
 export async function tickStep(robotId: string, memberId: string, id: string, done: boolean) {

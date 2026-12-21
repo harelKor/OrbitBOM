@@ -6,7 +6,8 @@ import * as schema from "@/db/schema";
 import type { DeletedRows } from "@/db/schema";
 import { deleteObjects } from "@/lib/storage/cleanup";
 
-// Recently deleted (2026-11-03): deleting a robot, system, manual part or inventory item first
+// Recently deleted (2026-11-03): deleting a robot, system, manual part, inventory item, assembly
+// step or sub-assembly (2026-12-21) first
 // saves it and everything the database would cascade with it, so an admin can bring it all back
 // for 30 days. Generic over the schema's foreign keys, so a new table that hangs off a part is
 // kept without changes here.
@@ -40,13 +41,14 @@ const FKS = TABLES.flatMap((table) =>
   }),
 );
 
-// The rows `ids` of `root` and everything that cascades from them, parent-first, and the links
-// that "set null" would empty.
-async function collect(exec: Exec, root: PgTable, where: SQL): Promise<DeletedRows> {
+// The rows `where` picks from each `root` and everything that cascades from them, parent-first,
+// and the links that "set null" would empty.
+async function collect(exec: Exec, picks: { root: PgTable; where: SQL }[]): Promise<DeletedRows> {
   const tables: DeletedRows["tables"] = [];
   const links: DeletedRows["links"] = [];
   const seen = new Map<string, Set<string>>();
-  const queue: { table: PgTable; rows: Row[] }[] = [{ table: root, rows: (await exec.select().from(root).where(where)) as Row[] }];
+  const queue: { table: PgTable; rows: Row[] }[] = [];
+  for (const { root, where } of picks) queue.push({ table: root, rows: (await exec.select().from(root).where(where)) as Row[] });
   while (queue.length) {
     const { table, rows } = queue.shift()!;
     const name = getTableName(table);
@@ -102,15 +104,54 @@ function parentFirst(tables: DeletedRows["tables"]) {
   return out;
 }
 
-// Saves what deleting `where` from `root` will remove, then deletes it, in the caller's transaction.
+// An array column that names rows with no foreign key (assembly_steps.step_refs, uuid[]): the
+// deleted rows' ids (`values`) are taken out of it, and put back where they were on restore.
+export type ArrayRef = { table: PgTable; column: PgColumn; values: unknown[] };
+const elementType = (c: PgColumn) => sql.raw(c.getSQLType().replace(/\[\]$/, ""));
+
+// Saves what deleting `where` from `root` will remove, then deletes it, in the caller's
+// transaction. `also`: more rows of other tables that go in the same entry (a sub-assembly's
+// steps and parts list, which no foreign key ties to it).
 export async function deleteToTrash(
   tx: Tx,
-  { kind, label, root, where, memberId, fileKeys = [] }: { kind: Kind; label: string; root: PgTable; where: SQL; memberId: string | null; fileKeys?: string[] },
+  {
+    kind,
+    label,
+    root,
+    where,
+    also = [],
+    arrays = [],
+    memberId,
+    fileKeys = [],
+  }: { kind: Kind; label: string; root: PgTable; where: SQL; also?: { root: PgTable; where: SQL }[]; arrays?: ArrayRef[]; memberId: string | null; fileKeys?: string[] },
 ) {
-  const rows = await collect(tx, root, where);
+  const picks = [{ root, where }, ...also];
+  const rows: DeletedRows = await collect(tx, picks);
   if (!rows.tables.length) return 0;
-  await tx.insert(schema.deletedRecords).values({ kind, label, rows: rows as DeletedRows, fileKeys, deletedBy: memberId });
-  return ((await tx.delete(root).where(where)).rowCount ?? 0) as number;
+  let deleted = 0;
+  for (const p of picks) deleted += (await tx.delete(p.root).where(p.where)).rowCount ?? 0;
+  for (const a of arrays) {
+    const values = [...new Set(a.values)];
+    if (!values.length) continue;
+    const type = elementType(a.column);
+    const list = sql`array[${sql.join(
+      values.map((v) => sql`${v}`),
+      sql`, `,
+    )}]::${type}[]`;
+    const name = getTableName(a.table);
+    const column = keyOf(a.table, a.column.name);
+    const keys = keyColumns(a.table);
+    const hits = (await tx.select().from(a.table).where(sql`${a.column} && ${list}`)) as Row[];
+    for (const r of hits) {
+      const ids = Object.fromEntries(keys.map((k) => [k, r[k]]));
+      (r[column] as unknown[]).forEach((value, at) => {
+        if (values.includes(value)) (rows.arrays ??= []).push({ table: name, column, value, at, ids });
+      });
+    }
+    for (const v of values) await tx.update(a.table).set({ [column]: sql`array_remove(${a.column}, ${v}::${type})` }).where(sql`${v}::${type} = any(${a.column})`);
+  }
+  await tx.insert(schema.deletedRecords).values({ kind, label, rows, fileKeys, deletedBy: memberId });
+  return deleted;
 }
 
 // JSON turned dates into text.
@@ -185,6 +226,22 @@ export async function restoreFromTrash(id: string): Promise<{ restored: number; 
           .set({ [link.column]: link.value })
           .where(and(isNull(cols[link.column]), ...Object.entries(ids).map(([k, v]) => eq(cols[k], v))));
       }
+    }
+    // Array entries back at their places, lowest first so a row that lost several gets its order
+    // back; a row that has the value again (or is gone) is left alone.
+    for (const a of [...(entry.rows.arrays ?? [])].sort((x, y) => x.at - y.at)) {
+      const table = tableByName.get(a.table);
+      if (!table) continue;
+      const cols = columnsOf(table);
+      const col = cols[a.column];
+      if (!col) continue;
+      const type = elementType(col);
+      const at = sql.raw(String(Math.max(0, Math.floor(Number(a.at) || 0))));
+      const after = sql.raw(String(Math.max(0, Math.floor(Number(a.at) || 0)) + 1));
+      await tx
+        .update(table)
+        .set({ [a.column]: sql`(${col}[:${at}] || ${a.value}::${type}) || ${col}[${after}:]` })
+        .where(and(sql`not (${a.value}::${type} = any(${col}))`, ...Object.entries(a.ids).map(([k, v]) => eq(cols[k], v))));
     }
     await tx.delete(schema.deletedRecords).where(eq(schema.deletedRecords.id, id));
     return { restored, label: entry.label };

@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Branches } from "@/components/assembly/Branches";
 import { LOOSE } from "@/components/assembly/colors";
@@ -35,8 +35,6 @@ export function Assembly({
   canTick: boolean;
   modelUrl?: string; // the /dev/assembly sandbox's made-up robot
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
   const params = useSearchParams();
   const book = useMemo(() => makeBook(data), [data]);
   const urlAt = useMemo(() => {
@@ -51,15 +49,20 @@ export function Assembly({
     setSeen(urlAt);
     setAt(urlAt);
   }
-  const go = useCallback(
-    (p: Place | null, stepId?: string) => {
-      const to = p ?? ROBOT;
-      setAt(to);
-      router.push(to.systemId ? `${pathname}?at=${placeKey(to)}${stepId ? `#step-${stepId}` : ""}` : `${pathname}${stepId ? `#step-${stepId}` : ""}`, { scroll: false });
-      if (!stepId) window.scrollTo({ top: 0 });
-    },
-    [router, pathname],
-  );
+  // Moving inside the page is the browser's own history (ASM-2): no server render, and a phone's
+  // Back steps back to the place before instead of leaving the page. Next keeps useSearchParams in
+  // step with pushState, so Back lands in urlAt above.
+  const go = useCallback((p: Place | null, stepId?: string) => {
+    const to = p ?? ROBOT;
+    setAt(to);
+    const { pathname, search } = window.location;
+    const query = to.systemId ? `?at=${placeKey(to)}` : "";
+    const url = `${pathname}${query}${stepId ? `#step-${stepId}` : ""}`;
+    // The same place again (a step of it) replaces the entry rather than stacking another.
+    if (query === search) window.history.replaceState(null, "", url);
+    else window.history.pushState(null, "", url);
+    if (!stepId) window.scrollTo({ top: 0 });
+  }, []);
 
   const [model, setModel] = useState<ViewerModel | null | undefined>(builtAt ? undefined : null);
   useEffect(() => {

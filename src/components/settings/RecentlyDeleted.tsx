@@ -6,11 +6,12 @@ import { LocalTime } from "@/components/ui/LocalTime";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
 
-export type DeletedEntry = { id: string; kind: "robot" | "system" | "part" | "item"; label: string; deletedAt: string; by: string | null; rows: number };
+export type DeletedEntry = { id: string; kind: "robot" | "system" | "part" | "item" | "step" | "sub"; label: string; deletedAt: string; by: string | null; rows: number };
 
-const KIND = { robot: "Robot", system: "System", part: "Part", item: "Inventory item" } as const;
-// Settings → Recently deleted: robots, systems, manual parts and inventory items deleted in the
-// last 30 days, each with what went with it (parts, history, versions, stock moves). An admin's
+const KIND = { robot: "Robot", system: "System", part: "Part", item: "Inventory item", step: "Assembly step", sub: "Sub-assembly" } as const;
+// Settings → Recently deleted: robots, systems, manual parts, inventory items, assembly steps and
+// sub-assemblies deleted in the last 30 days, each with what went with it (parts, history,
+// versions, stock moves, a sub-assembly's steps and pictures). An admin's
 // Bring back puts it all back as it was.
 export function RecentlyDeleted({ entries, isAdmin, keepDays }: { entries: DeletedEntry[]; isAdmin: boolean; keepDays: number }) {
   const [pending, start] = useTransition();
@@ -29,7 +30,7 @@ export function RecentlyDeleted({ entries, isAdmin, keepDays }: { entries: Delet
     <div className="space-y-4">
       <p className="max-w-3xl text-sm text-muted">
         What was deleted in the last {keepDays} days, with everything that went with it: a robot&apos;s systems and parts, their history, versions and files, an
-        item&apos;s stock moves and the parts that were linked to it. After {keepDays} days it&apos;s gone for good.
+        item&apos;s stock moves and the parts that were linked to it, a sub-assembly&apos;s steps and their pictures. After {keepDays} days it&apos;s gone for good.
       </p>
       {result.error && <Notice tone="error">{result.error}</Notice>}
       {result.message && (

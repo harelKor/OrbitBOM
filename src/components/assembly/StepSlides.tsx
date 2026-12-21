@@ -6,7 +6,6 @@ import { deleteAssemblyStep, renameAssemblySub, reorderAssemblySteps, tickAssemb
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Icon } from "@/components/ui/Icon";
-import { he } from "@/components/shell/Hebrew";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { toast } from "@/components/ui/Toaster";
 import { subColor, systemColor, type Place } from "@/lib/assembly/groups";
@@ -18,6 +17,7 @@ import { Progress } from "./Progress";
 import { StepCanvas } from "./StepCanvas";
 import { StepEditor, type EditorTarget } from "./StepEditor";
 import { askConfirm } from "@/components/ui/useConfirm";
+import { Dialog } from "@/components/Dialog";
 import { safeAction } from "@/lib/safeAction";
 
 // The robot's, a system's or a sub-assembly's steps as slides down the page (Harel, 2026-11-10). Each has a done
@@ -97,24 +97,30 @@ export function StepSlides({
     const inner = standsFor(s);
     // A sub-assembly step is the sub-assembly: it goes with its steps (Harel, 2026-12-20).
     const n = s.kind === "sub" && inner ? book.steps(inner).length : 0;
+    // Kept in Settings → Recently deleted for 30 days, stills and all (2026-12-21).
     const body =
       s.kind === "sub"
-        ? `This deletes the sub-assembly${n ? ` and its ${n} step${n === 1 ? "" : "s"}` : ""}; its parts go back to the system. This can't be undone.`
-        : "This can't be undone.";
+        ? `This deletes the sub-assembly${n ? (n === 1 ? " and its step" : ` and its ${n} steps`) : ""}; its parts go back to the system. It stays in Settings → Recently deleted for 30 days.`
+        : "It stays in Settings → Recently deleted for 30 days.";
     if (!(await askConfirm({ title: `Delete ${s.kind === "sub" ? "sub-assembly" : "step"} "${stepTitle(book, s) || "Step"}"?`, body, confirm: "Delete", danger: true }))) return;
     const r = await safeAction(() => deleteAssemblyStep(robotId, s.id));
     // The action's reply already carries the page drawn again (it revalidates).
     if (r.error) toast(r.error, true);
   };
+  // The sub-assembly's name, asked in an Orbit window (not the browser's prompt(): Q7, 2026-12-21).
+  const [naming, setNaming] = useState<string | null>(null);
+  const [savingName, setSavingName] = useState(false);
   const rename = async () => {
     const sub = place.sub;
     const systemId = place.systemId;
-    if (!sub || !systemId) return;
-    const name = prompt(he("Sub-assembly name:"), title);
-    if (name === null || !name.trim()) return;
+    const name = naming?.trim();
+    if (!sub || !systemId || !name) return;
+    setSavingName(true);
     const r = await safeAction(() => renameAssemblySub(robotId, systemId, sub, name));
+    setSavingName(false);
     // The action's reply already carries the page drawn again (it revalidates).
     if (r.error) toast(r.error, true);
+    else setNaming(null);
   };
 
   // The slide nearest the middle of the screen gets the live 3D.
@@ -255,7 +261,7 @@ export function StepSlides({
         <Progress done={done} total={list.length} />
         <span className="flex-1" />
         {canEdit && editing && place.sub && (
-          <button className="btn h-9 px-3 text-sm" onClick={rename}>
+          <button className="btn h-9 px-3 text-sm" onClick={() => setNaming(title)}>
             Rename
           </button>
         )}
@@ -318,6 +324,25 @@ export function StepSlides({
           {countUnused(book, place, used)}
         </p>
       )}
+
+      <Dialog open={naming !== null} onClose={() => setNaming(null)} title="Sub-assembly name">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void rename();
+          }}
+        >
+          <input translate="no" className="input w-full" value={naming ?? ""} onChange={(e) => setNaming(e.target.value)} maxLength={80} placeholder="Gearbox" aria-label="Sub-assembly name" autoFocus />
+          <div className="mt-5 flex justify-end gap-2">
+            <button type="button" className="btn min-h-10" onClick={() => setNaming(null)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary min-h-10" disabled={savingName || !naming?.trim()}>
+              {savingName ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      </Dialog>
 
       {editor && <StepEditor robotId={robotId} book={book} data={data} place={place} list={list} model={model} target={editor} onClose={() => setEditor(null)} />}
 
