@@ -28,6 +28,12 @@ export function materialOptions(materials: MaterialGroup[]): Option[] {
   ];
 }
 
+// A material typed in that no item or general material is called (Harel, 2026-12-21: "allow free
+// writing the material of a part if we dont have that material"): saved as its name, no item.
+export const freeMaterial = (typed: string) => GENERAL + typed.trim();
+// What a material option value reads as when the list has no such option (a typed-in material).
+export const materialText = (value: string | null | undefined) => (value?.startsWith(GENERAL) ? value.slice(GENERAL.length) : null);
+
 // The option value a part's material shows as picked.
 export const materialValue = (part: { material: string | null; inventoryItemId: string | null }) =>
   part.inventoryItemId ?? (part.material ? GENERAL + part.material : null);

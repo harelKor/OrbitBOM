@@ -161,20 +161,24 @@ export function focusIfMouse(el: HTMLInputElement | null) {
 // group header; `searchOnly` options appear only once something is typed (general materials).
 export type Option = { value: string | null; label: string; color?: string; group?: string; hint?: string; divider?: boolean; searchOnly?: boolean };
 
-// A searchable list, like FRCBOM's status and material menus.
+// A searchable list, like FRCBOM's status and material menus. `freeText`: what typed text that no
+// option is called saves as, offered as 'Use "…"' below the matches (and on Enter).
 export function OptionList({
   options,
   value,
   onPick,
   placeholder = "Search…",
+  freeText,
 }: {
   options: Option[];
   value: string | null;
   onPick: (value: string | null) => void;
   placeholder?: string;
+  freeText?: (typed: string) => string;
 }) {
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
+  const typed = freeText && needle && !options.some((o) => o.label.trim().toLowerCase() === needle) ? q.trim() : null;
   const matches = options.filter((o) =>
     o.searchOnly ? !!needle && o.label.toLowerCase().includes(needle) : o.label.toLowerCase().includes(needle) || (!!needle && !!o.group?.toLowerCase().includes(needle)),
   );
@@ -184,7 +188,19 @@ export function OptionList({
   const divided = new Set(options.filter((o) => o.divider).map((o) => o.group));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <input ref={focusIfMouse} value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} className="input mb-1.5 py-2" />
+      <input
+        ref={focusIfMouse}
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && typed && freeText) {
+            e.preventDefault();
+            onPick(freeText(typed));
+          }
+        }}
+        placeholder={placeholder}
+        className="input mb-1.5 py-2"
+      />
       <ul className="min-h-0 flex-1 overflow-y-auto text-sm">
         {filtered.map((o, i) => {
           const header = o.group && (i === 0 || filtered[i - 1].group !== o.group) ? o.group : null;
@@ -213,7 +229,17 @@ export function OptionList({
             </li>
           );
         })}
-        {filtered.length === 0 && <li className="px-2 py-1 text-subtle">No matches</li>}
+        {typed && freeText && (
+          <li className={filtered.length ? "mt-1.5 border-t border-line pt-1.5" : ""}>
+            <button type="button" onClick={() => onPick(freeText(typed))} className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-fg-2 hover:bg-raised">
+              <span className="min-w-0 flex-1 truncate">
+                Use <span className="font-semibold text-fg">&ldquo;{typed}&rdquo;</span>
+              </span>
+              <span className="shrink-0 text-xs text-subtle">not in the inventory</span>
+            </button>
+          </li>
+        )}
+        {filtered.length === 0 && !typed && <li className="px-2 py-1 text-subtle">No matches</li>}
       </ul>
     </div>
   );

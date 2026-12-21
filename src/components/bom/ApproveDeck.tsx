@@ -13,7 +13,7 @@ import { toast } from "@/components/ui/Toaster";
 import { read } from "@/lib/reads";
 import { markDecided, markWaiting, useWaitingParts } from "./CardSuggest";
 import { openPartWindow } from "./PartDetailsHost";
-import { machineOptions, materialOptions, materialValue, pickMaterial, TYPE_OPTIONS } from "./options";
+import { freeMaterial, machineOptions, materialOptions, materialValue, pickMaterial, TYPE_OPTIONS } from "./options";
 import { OptionList, Popover, type Option } from "./Popover";
 import { formatReviewValue, reviewFieldLabel } from "./reviewFormat";
 import { partTitle, type CardPart } from "./types";
@@ -537,7 +537,7 @@ function RowEditor({ row, part, save }: { row: Row; part: CardPart; save: (chang
   const materials = useMaterials();
   const canWork = useCan("work");
   const canClassify = useCan("classify");
-  const pick = (options: Option[], value: string | null, onPick: (v: string | null) => void, locked: boolean, shown = row.to) => (
+  const pick = (options: Option[], value: string | null, onPick: (v: string | null) => void, locked: boolean, shown = row.to, freeText?: (typed: string) => string) => (
     // The card's drag and tap don't start from the picker (nor from its panel, which React bubbles here).
     <span onPointerDown={(e) => e.stopPropagation()} className="min-w-0">
       <Popover locked={locked} triggerClassName={`${NEW_VALUE} hover:text-fg pointer-coarse:min-h-9`} trigger={<span className="truncate">{shown}</span>}>
@@ -546,6 +546,7 @@ function RowEditor({ row, part, save }: { row: Row; part: CardPart; save: (chang
             options={options}
             value={value}
             placeholder="Search…"
+            freeText={freeText}
             onPick={(v) => {
               onPick(v);
               close();
@@ -560,7 +561,7 @@ function RowEditor({ row, part, save }: { row: Row; part: CardPart; save: (chang
       return pick(TYPE_OPTIONS, part.classification, (v) => v && save({ classification: v as "inhouse" | "cots" | "undefined" }), !canClassify);
     case "material":
     case "inventoryItemId":
-      return pick(materialOptions(materials), materialValue(part), (v) => save(pickMaterial(materials, v)), !canWork);
+      return pick(materialOptions(materials), materialValue(part), (v) => save(pickMaterial(materials, v)), !canWork, row.to, freeMaterial);
     case "process1":
       return pick(PROCESS1_OPTIONS(), part.process1, (v) => save({ process1: v }), !canWork);
     case "addedProcesses": {

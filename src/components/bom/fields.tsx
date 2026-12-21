@@ -19,7 +19,9 @@ import { Dialog } from "@/components/Dialog";
 import {
   COTS_STATUS_OPTIONS,
   findMaterial,
+  freeMaterial,
   materialOptions,
+  materialText,
   materialValue,
   pickMaterial,
   PRIORITY_COLORS,
@@ -240,7 +242,8 @@ export function MaterialField({ part, save, className, noOpen = false, placehold
           <OptionList
             options={options}
             value={materialValue(part)}
-            placeholder="Search material…"
+            placeholder="Search or type a material…"
+            freeText={freeMaterial}
             onPick={(v) => {
               save(pickMaterial(materials, v));
               close();
@@ -262,14 +265,15 @@ export function MaterialField({ part, save, className, noOpen = false, placehold
 // Material field, keeping the picked option value; pickMaterial() turns it into what to save.
 export function MaterialPicker({ value, onChange, placeholder = "Material", className = "input w-auto" }: { value: string | null; onChange: (value: string | null) => void; placeholder?: string; className?: string }) {
   const options = materialOptions(useMaterials());
-  const picked = value ? options.find((o) => o.value === value) : undefined;
+  const picked = value ? (options.find((o) => o.value === value)?.label ?? materialText(value)) : undefined;
   return (
-    <Popover triggerClassName={className} trigger={<span className={`truncate ${picked ? "" : "text-subtle"}`}>{picked?.label ?? placeholder}</span>}>
+    <Popover triggerClassName={className} trigger={<span className={`truncate ${picked ? "" : "text-subtle"}`}>{picked ?? placeholder}</span>}>
       {(close) => (
         <OptionList
           options={options}
           value={value}
-          placeholder="Search material…"
+          placeholder="Search or type a material…"
+          freeText={freeMaterial}
           onPick={(v) => {
             onChange(v);
             close();
