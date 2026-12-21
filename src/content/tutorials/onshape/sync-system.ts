@@ -59,7 +59,7 @@ The first time, press **Sign in**. The panel shows a code like *K7PQ-4XWM* and a
 2. If the robot has a system that so far has only its Basepart, a **System** list shows: pick that system, or **New system…**. For a new system, type the **System name** (for example *Intake*).
 3. Press **Sync as system Final**. It says *Linking and syncing…* while it works.
 
-OrbitParts reads the assembly's BOM right away and the panel switches to the system's home: **Update system**, **Comment**, **View BOM**, **View CAD** and **Insert**. The 3D views follow by themselves within a minute or two; part pictures appear once a CAD member next opens a 3D view.
+OrbitParts reads the assembly's BOM right away and the panel switches to the system's home: **Update system**, **Comment**, **View BOM**, **View CAD** and **Insert**. The 3D views follow by themselves within a minute or two; part pictures appear once a CAD member next opens a 3D view. Right after the 3D, OrbitParts suggests a setup (material, machines, inventory item) for every part by itself; the suggestions wait in **To Review** for Approve or Reject. Every part it sets up to be machined (not bought or printed) also gets its drawing.
 
 > Admins see **Is this the whole robot's Final?** first: that links the assembly with every system in it to the robot itself. For one system, use the form below it.`,
       video: "sync-system/3",

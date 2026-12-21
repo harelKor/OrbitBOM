@@ -1,5 +1,6 @@
 "use client";
 
+import { OPEN_3D_EVENT, OPEN_3D_HASH, type Open3dDetail } from "./open3d";
 import { CALL_COSTS, costHint } from "@/config/callCosts";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -139,6 +140,23 @@ export function RobotViewer({
   }, [pickTools, partByKey]);
   const lastTap = useRef(0); // a left click on the canvas, to tell it from a pick cleared by code
   const openLarge = () => setLarge(true);
+  // The BOM's right-click menu asks for this view large (open3d.ts): the system page's view answers
+  // "system", the robot dashboard's "robot"; a page opened with #3d opens it at once.
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const { scope } = (e as CustomEvent<Open3dDetail>).detail;
+      if ((scope === "system") !== !!systemId) return;
+      e.preventDefault();
+      setLarge(true);
+    };
+    window.addEventListener(OPEN_3D_EVENT, onAsk);
+    if (window.location.hash === OPEN_3D_HASH) {
+      history.replaceState(history.state, "", window.location.pathname + window.location.search);
+      // After this render: the page has only just opened.
+      requestAnimationFrame(() => setLarge(true));
+    }
+    return () => window.removeEventListener(OPEN_3D_EVENT, onAsk);
+  }, [systemId]);
   // A click picks a point, edge or face (its part is `selected`: the newest pick's); Open part and
   // Open system are in the right-click / long-press menu, as on CAD (Harel, 2026-11-17). With
   // nothing picked, a click beside the small model opens it large (Harel, 2026-11-07).

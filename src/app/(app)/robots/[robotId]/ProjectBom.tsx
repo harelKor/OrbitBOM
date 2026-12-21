@@ -3,7 +3,6 @@ import { Suspense } from "react";
 import { AutoRefresh } from "@/components/bom/AutoRefresh";
 import { BomView } from "@/components/bom/BomView";
 import type { InventoryName } from "@/components/bom/BomContext";
-import { ManualPartButton } from "@/components/bom/ManualPartButton";
 import type { CardPart } from "@/components/bom/types";
 import { UpdateSystem } from "@/components/versions/UpdateSystem";
 import { VersionsWindow } from "@/components/versions/VersionsWindow";
@@ -62,7 +61,7 @@ export async function ProjectBom({
         )}
       </div>
       {system.assemblyUrl && REFRESH.openPages && <AutoRefresh systemId={system.id} />}
-      <BomView parts={parts} inventory={inventory} isAdmin={isAdmin} merges={merges} mergeSystemId={system.id} robotId={robotId} allowRelease versions={versions} spares={spares} toolbar={<ManualPartButton key="manual-part" systemId={system.id} />} />
+      <BomView parts={parts} inventory={inventory} isAdmin={isAdmin} merges={merges} mergeSystemId={system.id} robotId={robotId} allowRelease versions={versions} spares={spares} />
       {parts.length === 0 && (
         <p className="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-muted">
           {system.assemblyUrl ? "No parts yet. The CAD Team clicks Update System to pull this project\u2019s parts from Onshape." : "No parts yet. Give the project its Onshape assembly in its settings (the gear on its card, Edit mode), or add manual parts."}

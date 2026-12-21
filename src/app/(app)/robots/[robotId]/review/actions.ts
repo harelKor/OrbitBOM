@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireCapability } from "@/lib/mode";
 import { approveInventoryReviews, dismissInventoryReviews, rejectInventoryReviews } from "@/lib/review/inventory";
-import { approveReviews, dismissReviews, partReview, rejectReviews, suggestOnePart, suggestRobotSetups } from "@/lib/review/review";
+import { approveReviews, dismissReviews, partReview, partReviewsFor, rejectReviews, suggestOnePart, suggestRobotSetups } from "@/lib/review/review";
 import { isUuid } from "@/lib/uuid";
 
 export type ActionResult = { error?: string; message?: string };
@@ -91,6 +91,15 @@ export async function partReviewState(partId: string): Promise<PartReviewState> 
   await requireCapability("work");
   if (!isUuid(partId)) return null;
   return partReview(partId);
+}
+
+// The Approve deck: what waits for each of the page's suggested parts, in one read. The ids come
+// comma-separated: GET reads (src/lib/reads.ts) take text arguments only.
+export async function partReviewStates(ids: string): Promise<Record<string, NonNullable<PartReviewState>>> {
+  await requireCapability("review");
+  const partIds = String(ids ?? "").split(",").filter(Boolean);
+  if (partIds.length > 2000 || partIds.some((id) => !isUuid(id))) return {};
+  return partReviewsFor(partIds);
 }
 
 // The part window's Suggest: setup rules plus auto-link on that one part, into To Review.

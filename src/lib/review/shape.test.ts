@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { analyzeShape } from "./shape";
-import { suggestSetup, type SetupInput, type StockItem } from "./rules";
+import { isShaft, suggestSetup, type SetupInput, type StockItem } from "./rules";
 
 type P = [number, number];
 type V = [number, number, number];
@@ -321,7 +321,7 @@ describe("suggestSetup with shapes", () => {
 
   it("links a hex shaft to its shaft item before any plate rule", () => {
     const g = { onshapeMaterial: "Steel", shape: shapeOf(prism(hexagon(12.7), 200)) };
-    expect(setup(g)?.changes).toMatchObject({ material: '1/2" Hex shaft', process1: "manual-mill" });
+    expect(setup(g)?.changes).toMatchObject({ material: '1/2" Hex shaft', process1: "lathe" });
     expect(setup({ onshapeMaterial: "Aluminum - 7075", shape: { kind: "hex", d1: 12.7, d2: 13.8, thunder: true, turned: true } })?.changes).toMatchObject({
       material: '1/2" ThunderHex shaft',
       process1: "lathe",
@@ -360,8 +360,9 @@ describe("suggestSetup with shapes", () => {
     expect(p?.changes).toMatchObject({ material: "Aluminum plate 6061 4mm", process1: "cnc" });
   });
 
-  it("leaves COTS parts' hex shafts and rods alone", () => {
-    expect(setup({ onshapeMaterial: "Steel", shape: { kind: "hex", d1: 12.7, d2: 14.6 } }, { classification: "cots" })).toBeNull();
+  // Hex shafts marked COTS are made here now (Harel, 2026-12-21: shafts are lathed, never bought).
+  it("turns a COTS part's hex shaft in-house", () => {
+    expect(setup({ onshapeMaterial: "Steel", shape: { kind: "hex", d1: 12.7, d2: 14.6 } }, { classification: "cots" })?.changes).toMatchObject({ classification: "inhouse", process1: "lathe" });
   });
 
   // Harel, 2026-11-06: what the replay on the live robots got wrong.
@@ -376,7 +377,7 @@ describe("suggestSetup with shapes", () => {
   });
 
   it("knows hex stock and tubes from a bounding box alone", () => {
-    expect(setup({ onshapeMaterial: "Aluminum - 6061", bbox: [12.7, 14.67, 721.6] })?.changes).toMatchObject({ material: '1/2" Hex shaft', process1: "manual-mill" });
+    expect(setup({ onshapeMaterial: "Aluminum - 6061", bbox: [12.7, 14.67, 721.6] })?.changes).toMatchObject({ material: '1/2" Hex shaft', process1: "lathe" });
     const tube = setup({ onshapeMaterial: "Aluminum - 6061", bbox: [25, 50, 600], wallMm: 1.5 });
     expect(tube?.changes.material).toMatch(/25×50×1.5mm|50x25mm 1.5mm wall/);
     expect(tube?.changes.process2 ?? null).toBeNull();
@@ -423,6 +424,12 @@ describe("suggestSetup with shapes", () => {
   });
 
   it("reads hex stock from the name when nothing was measured", () => {
-    expect(setup({ onshapeMaterial: "7075 Aluminum" }, { onshapeName: '1/2" Hex (8.087 in)' })?.changes).toMatchObject({ material: '1/2" Hex shaft', process1: "manual-mill" });
+    expect(setup({ onshapeMaterial: "7075 Aluminum" }, { onshapeName: '1/2" Hex (8.087 in)' })?.changes).toMatchObject({ material: '1/2" Hex shaft', process1: "lathe" });
+  });
+
+  it("makes a shaft marked COTS in-house, lathed from hex stock (Harel, 2026-12-21)", () => {
+    expect(setup({ onshapeMaterial: "7075 Aluminum" }, { classification: "cots", onshapeName: '1/2" Hex (8.087 in)' })?.changes).toMatchObject({ material: '1/2" Hex shaft', process1: "lathe", classification: "inhouse" });
+    expect(isShaft({ classification: "cots", material: null, process1: null, addedProcesses: [], onshapeName: '1/2" Hex (8.087 in)', geometry: { onshapeMaterial: "7075 Aluminum" } }, STOCK)).toBe(true);
+    expect(isShaft({ classification: "undefined", material: null, process1: null, addedProcesses: [], onshapeName: "18T Hex Bore Pulley", geometry: null }, STOCK)).toBe(false);
   });
 });

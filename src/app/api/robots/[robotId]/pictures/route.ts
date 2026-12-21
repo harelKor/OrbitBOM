@@ -24,7 +24,7 @@ const { parts, partDrawings, robots, systems } = schema;
 
 type Drawn = Record<string, string>; // part id → the Part Studio file its picture was checked against
 const drawnKey = (robotId: string) => `pictures:${robotId}`;
-const pictureRev = (lines: string[]) => createHash("sha1").update(`pic1|${lines.join("\n")}`).digest("hex").slice(0, 16);
+const pictureRev = (lines: string[]) => createHash("sha1").update(`pic2|${lines.join("\n")}`).digest("hex").slice(0, 16);
 
 async function plan(robotId: string, systemId: string | null) {
   // Pictures show the parts as the BOM has them (Harel, 2026-11-18).
@@ -45,7 +45,8 @@ async function plan(robotId: string, systemId: string | null) {
     if (!r.did || !r.eid || !r.partId) continue;
     const s = studioOf.get(partKey(r.did, r.eid, r.partId));
     if (s === undefined) continue;
-    if (r.rev && drawn[r.id] === model.keys[s]) continue;
+    // A "g…" picture still has the old drawn background: drawn again (pictures.ts meshRev).
+    if (r.rev && !r.rev.startsWith("g") && drawn[r.id] === model.keys[s]) continue;
     jobs.parts.push({ id: r.id, s, partId: r.partId, rev: r.rev });
   }
   const lines = (keep: (g: number | undefined) => boolean) =>
@@ -82,7 +83,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ robo
   return NextResponse.json(p?.jobs ?? null);
 }
 
-const REV = /^g[0-9a-f]{16}$/;
+const REV = /^[gh][0-9a-f]{16}$/;
+// The same part state under a new picture name: a first picture drawn here replacing Onshape's
+// (named by its microversion, not "g…" / "h…"), or the background-less "h<hash>" replacing the
+// "g<hash>" of the same mesh. Its drawing and fab lock move to the new name instead of all turning
+// out of date at once.
+const sameState = (old: string | null, rev: string): old is string => !!old && (!REV.test(old) || (old[0] === "g" && rev[0] === "h" && old.slice(1) === rev.slice(1)));
 const PATH_REV = /^[0-9a-f]{16}$/;
 
 export async function POST(request: Request, { params }: { params: Promise<{ robotId: string }> }) {
@@ -147,10 +153,7 @@ async function storePartPicture(partId: string, rev: string, bytes: Uint8Array) 
   await db.transaction(async (tx) => {
     // Its fingerprint, for auto-link's "same picture" ("-" when the image can't be read).
     await tx.update(parts).set({ thumbnailRev: rev, thumbHash: imageHash(bytes) ?? "-" }).where(eq(parts.id, partId));
-    // The first picture drawn here replaces one from Onshape (named by the part's Onshape
-    // microversion, not "g…"). The part is the same state, so its drawing and its fab lock
-    // move to the new name instead of all turning out of date at once.
-    if (old && !REV.test(old)) {
+    if (sameState(old, rev)) {
       await tx.update(partDrawings).set({ rev }).where(and(eq(partDrawings.partId, partId), eq(partDrawings.rev, old)));
       if (part.releasedSnapshot?.thumbnailRev === old) {
         await tx
@@ -161,6 +164,6 @@ async function storePartPicture(partId: string, rev: string, bytes: Uint8Array) 
     }
   });
   // The picture a released part was locked with stays for To Fab (plan/fab-version-lock.md).
-  const locked = old && !REV.test(old) && part.releasedSnapshot?.thumbnailRev === old ? rev : part.releasedSnapshot?.thumbnailRev;
+  const locked = sameState(old, rev) && part.releasedSnapshot?.thumbnailRev === old ? rev : part.releasedSnapshot?.thumbnailRev;
   if (old && old !== locked) await deleteObject(thumbKey(partId, old)).catch(() => {});
 }

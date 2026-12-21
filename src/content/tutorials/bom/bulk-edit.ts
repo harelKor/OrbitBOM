@@ -39,7 +39,7 @@ export default tutorial({
   steps: [
     {
       title: "Turn on Bulk edit",
-      body: `On a system page, press **Bulk edit** in the bar above the parts (Cards, List or Table view). A bar opens at the bottom of the screen.
+      body: `On a system page, right-click the parts (on a phone, tap **⋯** at the end of the bar above them) and pick **Bulk edit** (Cards, List or Table view). Right-clicking a part starts with that part picked. A bar opens at the bottom of the screen.
 
 On a phone, **press and hold a part card** instead: Bulk edit starts with that part already picked.`,
       video: "bulk-edit/1",

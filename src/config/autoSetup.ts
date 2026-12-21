@@ -2,7 +2,7 @@
 // item ("PLA" in "Bambu PLA – Black filament") or, failing that, its inventory category id; values
 // are machine ids from machines.ts. Edit here; there is no settings UI.
 // The part's shape decides first (src/lib/review/rules.ts): 3D printed parts, pocketed plates
-// (CNC), hex shafts (Manual Mill, LATHE when turned), rods, spacers and other turned parts
+// (CNC), hex shafts (LATHE, from 1/2" or 3/8" hex stock; never COTS: Harel, 2026-12-21), rods, spacers and other turned parts
 // (LATHE), and solid metal blocks (CNC). Suggest no longer copies what other parts of the same
 // material got (Harel, 2026-11-06).
 
@@ -25,7 +25,7 @@ export const DEFAULT_PROCESSES: Record<string, ProcessSet> = {
 // Machines Suggest setup picks from the part's shape.
 export const SHAPE_MACHINES = {
   pocketedPlate: "cnc",
-  hexShaft: "manual-mill",
+  hexShaft: "lathe", // was the Manual Mill; shafts are lathed (Harel, 2026-12-21)
   turned: "lathe", // rods, pins, spacers, bushings, turned hex ends, other round metal parts
   block: "cnc", // other solid metal parts
 };

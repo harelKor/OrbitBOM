@@ -27,7 +27,7 @@ import { QaChecklist } from "@/components/qa/QaChecklist";
 import { inRobotOf, neededInRobot } from "@/lib/assembly/inRobot";
 import { FabricateSpare, SparePill, useSparesShort } from "./AssemblyTags";
 import { SystemDrawerButton } from "@/components/map/SystemDrawerButton";
-import { getMachine, machineName } from "@/config/machines";
+import { getMachine } from "@/config/machines";
 import { FabVersionBadge, PartVersionsButton } from "@/components/versions/PartVersionsWindow";
 import { cotsTotal, siteOf } from "@/lib/cots";
 import { fabStage } from "@/lib/fab";
@@ -37,6 +37,7 @@ import { AddProcessField, MachineField, MaterialField, NameField, QaNeededField,
 import { processMachines } from "@/lib/status";
 import { DownloadMenu, MergedBadge, cadFormat } from "./PartCard";
 import { ownerPartId, partTitle, type CardPart } from "./types";
+import { formatReviewValue } from "./reviewFormat";
 import { GoToButton } from "@/components/ui/GoToButton";
 import { ProductName } from "@/components/ui/ProductName";
 import { askConfirm } from "@/components/ui/useConfirm";
@@ -826,17 +827,7 @@ function InventoryLink({ part, save, diff }: { part: CardPart; save: SaveFn; dif
 
 type InventoryDiff = { was: string; pending: string | null } | null;
 
-// A field's value as the "before" of a suggestion: machine names, COTS / In-House, item names.
-function formatOld(field: string, value: unknown, itemNames: Record<string, string>): string {
-  if (value === null || value === undefined || value === "") return field === "inventoryItemId" ? "Unlinked" : "None";
-  if (field === "classification") return value === "cots" ? "COTS" : value === "undefined" ? "Undefined" : "In-House";
-  if (field === "preProcess" || field === "process1" || field === "process2") return machineName(String(value));
-  if (field === "addedProcesses" && Array.isArray(value)) return value.map((p: { machine?: string }) => machineName(String(p.machine))).join(" → ") || "None";
-  if (field === "inventoryItemId") return itemNames[String(value)] ?? "Inventory item";
-  if (Array.isArray(value)) return value.length ? `${value.length} ${value.length === 1 ? "link" : "links"}` : "None";
-  if (typeof value === "object") return "—";
-  return String(value);
-}
+const formatOld = formatReviewValue;
 
 // Suggest runs the site's setup rules and auto-link on this one part. Whatever waits in To Review
 // for it (from Suggest, Suggest setup, auto-link or a member's Claude) shows on the rows it changed
