@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { effectiveMode, partChangesCapability } from "@/components/shell/mode";
@@ -8,7 +9,7 @@ import { autoLink, fastenerLinkProblems, findLinks } from "@/lib/inventory/autol
 import { listRawStock } from "@/lib/data/materials";
 import { applyPartChanges } from "@/lib/parts/apply";
 import { planPartUpdate } from "@/lib/parts/changes";
-import { planUndo } from "@/lib/parts/undo";
+import { CREATED, planUndo } from "@/lib/parts/undo";
 import { applySuggestions, partsToSetUp, revertAiBatch } from "@/lib/review/review";
 import { cotsLinkDenied } from "@/lib/parts/cotsLink";
 import { fabSetupDenied } from "@/lib/parts/fabSetup";
@@ -220,8 +221,15 @@ write(
       summary: `Added ${a.name} to ${where}`,
       preview: { ...values, system: where },
       apply: async () => {
-        const [p] = await db.insert(parts).values(values).returning({ id: parts.id });
-        return { part_id: p.id };
+        // Recorded like the app's + Manual part (addManualPart): a CREATED history row in its own
+        // batch, so undo_batch and AI logs' Revert move the part to Recently deleted.
+        const batchId = randomUUID();
+        const id = await db.transaction(async (tx) => {
+          const [p] = await tx.insert(parts).values(values).returning({ id: parts.id });
+          await tx.insert(schema.partHistory).values({ partId: p.id, field: CREATED, oldValue: null, newValue: a.name, memberId: member.id, via: "mcp", batchId });
+          return p.id;
+        });
+        return { part_id: id, batch_id: batchId };
       },
     };
   },

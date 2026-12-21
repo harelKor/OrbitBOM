@@ -83,6 +83,15 @@ jobs:
           DIRECT_URL: ${{ env.TEST_DATABASE_URL }}
       - run: npm test
 
+      # Next's build cache: a build that changed a few files reuses the rest, which saves Actions
+      # minutes (audit 2026-12-20 Q12). Free: GitHub keeps 10 GB of caches per repository.
+      - name: Restore the build cache
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('src/**') }}
+          restore-keys: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+
       - name: Build
         env:
           # Public values (they reach every browser); the server's secrets stay on the server.

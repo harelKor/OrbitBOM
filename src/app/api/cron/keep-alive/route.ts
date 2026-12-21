@@ -6,14 +6,16 @@ import { saveNightlyBackup } from "@/lib/storage/backup";
 import { cleanUpStorage, recountStorage } from "@/lib/storage/usage";
 import { purgeTrash } from "@/lib/trash";
 import { suggestLetterBumps } from "@/lib/naming/bump";
+import { pruneOnshapeCache } from "@/lib/onshape/cachePrune";
 
 export const maxDuration = 300;
 
 // Daily, from the server's orbitparts-keep-alive timer (deploy/setup.sh). Supabase pauses a free project after 7 days without
 // activity; one query a day keeps it awake. It also recounts R2 storage and, above the clean-up
 // line, frees space (src/config/storage.ts), and forgets Recent actions members closed more than
-// two weeks ago (the list only shows the last 7 days), sync log rows older than two weeks and
-// Recently deleted entries older than 30 days (with their files), and suggests Robot A's letter bumps. First it saves the nightly backup of the
+// two weeks ago (the list only shows the last 7 days), sync log rows older than two weeks,
+// Recently deleted entries older than 30 days (with their files) and Onshape answers about old
+// Part Studio revisions (90 days, lib/onshape/cachePrune.ts), and suggests Robot A's letter bumps. First it saves the nightly backup of the
 // BOM and inventory to R2 (src/lib/storage/backup.ts). Any step that fails makes the answer a
 // 500, so the timer's curl -f fails and `systemctl --failed` shows it; the others still run.
 const failed = (err: unknown) => ({ error: err instanceof Error ? err.message : String(err) });
@@ -39,10 +41,11 @@ export async function GET(request: NextRequest) {
     .then((r) => r.rowCount ?? 0)
     .catch(failed);
   const trashPurged = await purgeTrash().catch(failed);
+  const onshapeCachePruned = await pruneOnshapeCache().catch(failed);
   // Robot A parts changed since Robot B made them (plan/part-naming.md): Robot B parts made since
   // Robot A's last commit are caught here. A few small reads, no Onshape calls.
   const letterBumps = await suggestLetterBumps().catch(failed);
-  const steps = { backup, storage, dismissedPruned: dismissed, syncJobsPruned: syncJobs, trashPurged, letterBumps };
+  const steps = { backup, storage, dismissedPruned: dismissed, syncJobsPruned: syncJobs, trashPurged, onshapeCachePruned, letterBumps };
   const errors = Object.entries(steps).filter(([, v]) => !!v && typeof v === "object" && "error" in v).map(([k]) => k);
   if (errors.length) console.error("keep-alive: failed steps", errors.join(", "), JSON.stringify(steps));
   return NextResponse.json(

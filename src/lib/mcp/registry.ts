@@ -9,7 +9,7 @@ import { logAiAction } from "@/lib/review/review";
 import { DENIED } from "@/lib/mode";
 import { isDone, partStatusLabel, releasedQuantityOf } from "@/lib/status";
 import { partInfill } from "@/config/printMaterials";
-import { checkConfirmToken, confirmToken } from "./confirm";
+import { checkConfirmToken, claimConfirmToken, confirmToken, releaseConfirmToken } from "./confirm";
 
 // The MCP tools (plan §6). They run as the member who owns the token, with the same rules and
 // history as the UI (via = "mcp"). Every write previews first and applies only with the
@@ -84,7 +84,17 @@ export function write<S extends z.ZodObject>(
       if (planned.count > LARGE && !args.confirm_large) {
         throw new ToolError(`This changes ${planned.count} parts. Confirm with the member, then pass confirm_large: true.`);
       }
-      const result = await planned.apply();
+      // A token applies once: a second call with it (a retry, a double send) changes nothing.
+      if (!claimConfirmToken(args.confirm_token)) {
+        throw new ToolError("This change was already applied. Preview again for another.");
+      }
+      let result: unknown;
+      try {
+        result = await planned.apply();
+      } catch (err) {
+        releaseConfirmToken(args.confirm_token);
+        throw err;
+      }
       // Every applied change shows on the AI logs page.
       const batchId = (result as { batch_id?: unknown } | null)?.batch_id;
       await logAiAction({
@@ -180,8 +190,16 @@ const machineNames = (v: unknown) => (Array.isArray(v) ? v.map((p: { machine?: s
 
 // ---------- MCP plumbing ----------
 
-export function listTools() {
-  return tools.map((t) => ({
+// With a member, only the tools their mode can use, so Claude doesn't offer what callTool would
+// refuse (audit 2026-12-20 Q3). A rule that depends on the arguments (update_parts, set_up_parts,
+// set_cots_info) needs at least work for any of them, so it's listed when the member can work.
+export function listTools(member?: Pick<Member, "isAdmin" | "team">) {
+  const usable = (t: Tool) => {
+    if (!member) return true;
+    if (typeof t.cap !== "function") return !capabilityDenied(t, {}, member);
+    return can(effectiveMode(member), "work");
+  };
+  return tools.filter(usable).map((t) => ({
     name: t.name,
     description: t.description,
     inputSchema: z.toJSONSchema(t.input, { io: "input" }),

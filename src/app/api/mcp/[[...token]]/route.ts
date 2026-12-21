@@ -12,7 +12,7 @@ export const maxDuration = 300;
 
 const PROTOCOL = "2025-06-18";
 const INSTRUCTIONS =
-  "OrbitParts is FRC team 1690's BOM and inventory. Use list_statuses, list_machines and list_materials for exact names. " +
+  "OrbitParts is FRC team 1690's BOM and inventory. whoami says who you act for and what they may change; the tool list holds only what they may use. Use list_statuses, list_machines and list_materials for exact names. " +
   "Write tools always preview first: show the member the preview and apply with the confirm_token only after they agree. " +
   "Every write tool needs ai_name: your own name (for example \"Claude Opus 5.5\"), which the team sees on To Review and AI logs. " +
   "Every applied change returns a batch_id that undo_batch can revert. " +
@@ -62,7 +62,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
       case "ping":
         return reply({});
       case "tools/list":
-        return reply({ tools: listTools() });
+        return reply({ tools: listTools(member) });
       case "tools/call": {
         const name = String(msg.params?.name ?? "");
         try {
