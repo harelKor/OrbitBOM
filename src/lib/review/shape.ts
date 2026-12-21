@@ -20,6 +20,9 @@ export type Shape = {
   // the flats, mm: a stock tube's bore is round, so this part is printed or machined.
   bore?: "hex" | "polygon";
   boreFlats?: number;
+  // A round tube whose outside or bore changes along its length (a collar, a shoulder, a
+  // counterbore): not a plain tube, so never cut from carbon fibre tube (Harel, 2026-12-21).
+  stepped?: boolean;
   t?: number; // plate thickness, mm
   pocketed?: boolean; // a plate with floors between its top and bottom faces (pockets, steps)
   turned?: boolean; // a hex shaft with ends turned round
@@ -257,6 +260,72 @@ function curvedAcross(tris: Tri[], thin: V, total: number) {
 }
 const ROUND_ALONG_SHARE = 0.2;
 
+// Material between two parallel outer faces, `ex` apart along N: a plate, however it is pocketed
+// (Harel, 2026-12-21: "a plate has pockets from both sides, it should still be able to understand
+// the general plate stock size"). Seen from either side along N, a plate shows flat faces only:
+// its outer face, pocket floors, steps. Its walls and holes don't show, and the rounds where a
+// pocket's walls meet its floor show only a little, however many pockets there are and whichever
+// face they're cut from. A cylinder lying in it shows its round side, so it stays no plate.
+const FLAT_SIDE = 0.6;
+function slab(tris: Tri[], N: V, ex: { lo: number; hi: number }, across: { d1: number; d2: number }) {
+  let up = 0;
+  let down = 0;
+  let upFlat = 0;
+  let downFlat = 0;
+  let top = 0;
+  let bottom = 0;
+  for (const tr of tris) {
+    const a = dot(tr.n, N);
+    const z = dot(tr.c, N);
+    if (a > 0) {
+      up += tr.area * a;
+      if (a > 0.995) {
+        upFlat += tr.area;
+        if (z > ex.hi - 0.05) top += tr.area;
+      }
+    } else if (a < 0) {
+      down -= tr.area * a;
+      if (a < -0.995) {
+        downFlat += tr.area;
+        if (z < ex.lo + 0.05) bottom += tr.area;
+      }
+    }
+  }
+  // Both outermost layers are flat faces, each side is mostly flat, and the part fills its
+  // outline enough not to be a thin ring.
+  return top > 0 && bottom > 0 && upFlat >= up * FLAT_SIDE && downFlat >= down * FLAT_SIDE && Math.min(up, down) >= across.d1 * across.d2 * 0.3;
+}
+
+// A plain tube has no faces across its axis but its two ends. A collar, a shoulder or a
+// counterbore adds a ring of them somewhere along it. A cross hole has a few facets facing along
+// the axis too, but only on one or two sides, so a shoulder must go most of the way round.
+function hasShoulder(tris: Tri[], axis: V, sec: { u: V; v: V; centre2: number[] }) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const t of tris) for (const p of t.v) {
+    const z = dot(p, axis);
+    if (z < lo) lo = z;
+    if (z > hi) hi = z;
+  }
+  const BINS = 12;
+  const levels = new Map<number, Set<number>>(); // height (0.1 mm) → angle bins it covers
+  for (const t of tris) {
+    if (Math.abs(dot(t.n, axis)) < 0.98) continue;
+    const z = dot(t.c, axis);
+    if (z - lo < 0.2 || hi - z < 0.2) continue;
+    const key = Math.round(z * 10);
+    const bins = levels.get(key) ?? new Set<number>();
+    for (const p of [t.c, ...t.v]) {
+      const x = dot(p, sec.u) - sec.centre2[0];
+      const y = dot(p, sec.v) - sec.centre2[1];
+      if (Math.hypot(x, y) < 1e-6) continue;
+      bins.add(Math.floor(((Math.atan2(y, x) + Math.PI) / (2 * Math.PI)) * BINS) % BINS);
+    }
+    levels.set(key, bins);
+  }
+  return [...levels.values()].some((b) => b.size >= BINS - 2);
+}
+
 // Turned parts measure 1.0 (cross holes bring it down a little); gears and pulleys 0.35–0.65.
 const TURNED_SHARE = 0.8;
 
@@ -297,7 +366,8 @@ export function analyzeShape(positions: ArrayLike<number>, indices: ArrayLike<nu
     const discRound = across.d2 / across.d1 < 1.05 && across.widest / across.d1 < 1.05;
     // A round part thick for its size (spacer, bushing, pulley) is turned; a thin disc is a plate.
     const spacer = discRound && t >= across.d1 / 6 && radialShare(tris, N, across) >= TURNED_SHARE;
-    const plate = t >= 0.5 && t <= 13 && across.d1 > 2.2 * t && planar / total > 0.2 && curvedAcross(tris, N, total) < ROUND_ALONG_SHARE;
+    const sized = t >= 0.5 && t <= 13 && across.d1 > 2.2 * t;
+    const plate = sized && ((planar / total > 0.2 && curvedAcross(tris, N, total) < ROUND_ALONG_SHARE) || slab(tris, N, ex, across));
     const floors = parallel.reduce((s, tr) => {
       const z = dot(tr.c, N) - ex.lo;
       return s + (z > 0.2 && z < t - 0.2 ? tr.area : 0);
@@ -360,7 +430,7 @@ export function analyzeShape(positions: ArrayLike<number>, indices: ArrayLike<nu
         const a = median(apothem);
         const f = a !== undefined && farthest ? a / farthest : undefined;
         const bore = f !== undefined && a !== undefined && f < 0.96 ? { bore: f >= 0.83 && f <= 0.9 ? ("hex" as const) : ("polygon" as const), boreFlats: r2(2 * a) } : {};
-        return { kind: "round-tube", ...base, ...(wall !== undefined && wall > 0.2 && { wall: r2(wall) }), ...bore };
+        return { kind: "round-tube", ...base, ...(wall !== undefined && wall > 0.2 && { wall: r2(wall) }), ...bore, ...(hasShoulder(tris, L, sec) && { stepped: true }) };
       }
       if (fill > 0.6) return { kind: "rod", ...base, axisymmetric: true };
     }
