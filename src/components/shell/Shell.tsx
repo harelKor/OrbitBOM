@@ -10,6 +10,7 @@ import { ConfirmHost } from "@/components/ui/useConfirm";
 import { RenameWindowHost } from "@/components/naming/RenameWindow";
 import { useEscape } from "@/components/ui/useEscape";
 import { ArrivalsProvider } from "./Arrivals";
+import { ColumnResizer, type ResizePlan } from "@/components/ui/ColumnResizer";
 import { uiScale } from "./boot-scripts";
 import { FilterProvider } from "./FilterContext";
 import { LeftNav } from "./LeftNav";
@@ -362,13 +363,13 @@ function NavResizer({
   nav: { w: number; z: number };
   onDone: (nav: { w: number; z: number }) => void;
 }) {
-  const start = (e: React.PointerEvent<HTMLDivElement>) => {
+  // Measured when the drag starts, read again on release.
+  const fit = useRef(NAV_DEFAULT);
+  const zoomFor = (w: number) => (w > fit.current ? w / fit.current : 1);
+  const begin = (handle: HTMLElement): ResizePlan | null => {
     const shell = root.current;
     const body = shell?.querySelector<HTMLElement>("[data-nav-body]");
-    if (!shell || !body || e.button !== 0) return;
-    e.preventDefault();
-    const handle = e.currentTarget;
-    handle.setPointerCapture(e.pointerId);
+    if (!shell || !body) return null;
     // The width the pages need with nothing cut off, measured with the folders open right now. The
     // column is made wide for the measurement, so names it hides when narrow are counted too.
     const aside = handle.parentElement!;
@@ -378,56 +379,28 @@ function NavResizer({
     aside.style.width = "100vw";
     // Widths are kept as on a full-size screen: what's measured on a shrunk one is ÷ ui.
     const ui = uiScale();
-    const fit = Math.max(NAV_DEFAULT, Math.ceil(body.getBoundingClientRect().width / ui) + 2);
+    fit.current = Math.max(NAV_DEFAULT, Math.ceil(body.getBoundingClientRect().width / ui) + 2);
     body.style.zoom = zoom;
     body.style.width = "";
     aside.style.width = "";
     // Half the screen as a column; as a drawer, the aside's own cap (3rem of page left showing).
     const room = (window.matchMedia(WIDE.left).matches ? window.innerWidth / 2 : window.innerWidth - 48) / ui;
-    const max = Math.max(NAV_DEFAULT, Math.min(room, fit * 1.8));
-    const x0 = e.clientX;
-    let next = nav;
-    let frame = 0;
-    const move = (ev: PointerEvent) => {
-      const w = Math.round(Math.min(max, Math.max(NAV_SMALLEST, nav.w + (ev.clientX - x0) / ui)));
-      next = { w, z: w > fit ? w / fit : 1 };
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        shell.style.setProperty("--nav-w", colWidth(next.w));
-        shell.style.setProperty("--nav-zoom", String(next.z));
-      });
+    return {
+      from: nav.w,
+      min: NAV_SMALLEST,
+      max: Math.max(NAV_DEFAULT, Math.min(room, fit.current * 1.8)),
+      scale: ui,
+      show: (w) => {
+        shell.style.setProperty("--nav-w", colWidth(w));
+        shell.style.setProperty("--nav-zoom", String(zoomFor(w)));
+      },
     };
-    const end = () => {
-      cancelAnimationFrame(frame);
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", end);
-      handle.removeEventListener("pointercancel", end);
-      document.body.classList.remove("select-none", "cursor-col-resize");
-      onDone(next);
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
-    document.body.classList.add("select-none", "cursor-col-resize");
   };
-  return (
-    <div
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Drag to resize the pages"
-      title="Drag to resize, double-click to reset"
-      onPointerDown={start}
-      onDoubleClick={() => onDone({ w: NAV_DEFAULT, z: 1 })}
-      className="group absolute inset-y-0 -right-1.5 z-10 w-3 cursor-col-resize touch-none pointer-coarse:-right-3 pointer-coarse:w-6"
-    >
-      <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-accent opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-active:opacity-100" />
-    </div>
-  );
+  return <ColumnResizer edge="right" label="Drag to resize the pages" begin={begin} onDone={(w) => onDone({ w, z: zoomFor(w) })} onReset={() => onDone({ w: NAV_DEFAULT, z: 1 })} />;
 }
 
-// The drag strip on the robots column's inner (left) edge, like the pages column's: it writes the
-// CSS variables straight onto the shell while dragging and saves on release. Wider than normal the
-// column's content zooms with it, narrower it only narrows. Double-click goes back to normal.
+// The drag strip on the robots column's inner (left) edge, like the pages column's. Wider than
+// normal the column's content zooms with it, narrower it only narrows.
 function RobotsResizer({
   root,
   side,
@@ -437,53 +410,23 @@ function RobotsResizer({
   side: { w: number; z: number };
   onDone: (side: { w: number; z: number }) => void;
 }) {
-  const start = (e: React.PointerEvent<HTMLDivElement>) => {
+  const zoomFor = (w: number) => (w > ROBOTS_DEFAULT ? w / ROBOTS_DEFAULT : 1);
+  const begin = (): ResizePlan | null => {
     const shell = root.current;
-    if (!shell || e.button !== 0) return;
-    e.preventDefault();
-    const handle = e.currentTarget;
-    handle.setPointerCapture(e.pointerId);
+    if (!shell) return null;
     // Half the screen as a column; as a drawer, the aside's own cap (3rem of page left showing).
     const ui = uiScale();
     const room = (window.matchMedia(WIDE.right).matches ? window.innerWidth / 2 : window.innerWidth - 48) / ui;
-    const max = Math.max(ROBOTS_DEFAULT, Math.min(room, ROBOTS_DEFAULT * 1.8));
-    const x0 = e.clientX;
-    let next = side;
-    let frame = 0;
-    const move = (ev: PointerEvent) => {
-      // The column grows leftwards: dragging left widens it.
-      const w = Math.round(Math.min(max, Math.max(ROBOTS_SMALLEST, side.w + (x0 - ev.clientX) / ui)));
-      next = { w, z: w > ROBOTS_DEFAULT ? w / ROBOTS_DEFAULT : 1 };
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        shell.style.setProperty("--robots-w", colWidth(next.w));
-        shell.style.setProperty("--robots-zoom", String(next.z));
-      });
+    return {
+      from: side.w,
+      min: ROBOTS_SMALLEST,
+      max: Math.max(ROBOTS_DEFAULT, Math.min(room, ROBOTS_DEFAULT * 1.8)),
+      scale: ui,
+      show: (w) => {
+        shell.style.setProperty("--robots-w", colWidth(w));
+        shell.style.setProperty("--robots-zoom", String(zoomFor(w)));
+      },
     };
-    const end = () => {
-      cancelAnimationFrame(frame);
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", end);
-      handle.removeEventListener("pointercancel", end);
-      document.body.classList.remove("select-none", "cursor-col-resize");
-      onDone(next);
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
-    document.body.classList.add("select-none", "cursor-col-resize");
   };
-  return (
-    <div
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Drag to resize the robots"
-      title="Drag to resize, double-click to reset"
-      onPointerDown={start}
-      onDoubleClick={() => onDone({ w: ROBOTS_DEFAULT, z: 1 })}
-      className="group absolute inset-y-0 -left-1.5 z-10 w-3 cursor-col-resize touch-none pointer-coarse:-left-3 pointer-coarse:w-6"
-    >
-      <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-accent opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-active:opacity-100" />
-    </div>
-  );
+  return <ColumnResizer edge="left" label="Drag to resize the robots" begin={begin} onDone={(w) => onDone({ w, z: zoomFor(w) })} onReset={() => onDone({ w: ROBOTS_DEFAULT, z: 1 })} />;
 }

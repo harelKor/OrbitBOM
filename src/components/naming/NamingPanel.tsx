@@ -6,6 +6,8 @@ import { applyNaming } from "@/app/(app)/naming-actions";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { NAMING_GRAPH_EVENT, type NamingGraphDetail } from "@/components/dashboard/modelEvents";
 import { CheckIcon } from "@/components/ui/CheckBadge";
+import { uiScale } from "@/components/shell/boot-scripts";
+import { ColumnResizer, type ResizePlan } from "@/components/ui/ColumnResizer";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
@@ -159,6 +161,22 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
 }
 export type NamingState = ReturnType<typeof useNamingDraft>;
 
+// The panel drags wider from its left edge, like the side columns, and remembers its width per
+// browser (Harel, 2026-12-21); its cards fill the room, more to a row. Not on a phone (a bottom
+// sheet). The width is the CSS variable --naming-w on the BOM view, which also pads the page by it;
+// kept in px as on a full-size screen and shrunk with the app on a small PC screen (--ui), as the
+// shell's columns are.
+const WIDTH_KEY = "orbit-naming-width";
+const WIDTH_DEFAULT = 384; // 24rem
+const WIDTH_SMALLEST = 320;
+// The page beside it keeps at least this much.
+const PAGE_LEFT = 360;
+const setWidth = (host: HTMLElement | null, w: number | null) => {
+  if (!host) return;
+  if (w === null) host.style.removeProperty("--naming-w");
+  else host.style.setProperty("--naming-w", `calc(${w}px * var(--ui, 1))`);
+};
+
 // Asks the page's 3D view (RobotViewer) for the graph; undefined when there's no 3D view.
 function askGraph(partIds: string[], progress: (text: string) => void): Promise<SuggestGraph | null | undefined> {
   return new Promise((resolve) => {
@@ -181,6 +199,43 @@ const MOVE_PX = 6; // a mouse moves this far before a press becomes a drag
 export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[]; setup: NamingSetup; state: NamingState; onClose: () => void }) {
   const router = useRouter();
   const phone = usePhone();
+  const asideRef = useRef<HTMLElement>(null);
+  const hostOf = () => asideRef.current?.closest<HTMLElement>("[data-naming-host]") ?? null;
+  const [width, setWidthState] = useState<number | null>(null);
+  useEffect(() => {
+    try {
+      const saved = Number(localStorage.getItem(WIDTH_KEY));
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only preference
+      if (saved >= WIDTH_SMALLEST) setWidthState(saved);
+    } catch {}
+  }, []);
+  useEffect(() => {
+    const host = asideRef.current?.closest<HTMLElement>("[data-naming-host]") ?? null;
+    setWidth(host, phone ? null : width);
+    return () => setWidth(host, null);
+  }, [width, phone]);
+  const saveWidth = (w: number | null) => {
+    setWidthState(w);
+    setWidth(hostOf(), w);
+    try {
+      if (w === null) localStorage.removeItem(WIDTH_KEY);
+      else localStorage.setItem(WIDTH_KEY, String(w));
+    } catch {}
+  };
+  const beginResize = (): ResizePlan | null => {
+    const aside = asideRef.current;
+    const host = hostOf();
+    if (!aside || !host) return null;
+    const box = aside.getBoundingClientRect();
+    const ui = uiScale();
+    return {
+      from: Math.round(box.width / ui),
+      min: WIDTH_SMALLEST,
+      max: Math.max(WIDTH_DEFAULT, Math.round((box.right - host.getBoundingClientRect().left) / ui - PAGE_LEFT)),
+      scale: ui,
+      show: (w) => setWidth(host, w),
+    };
+  };
   const { draft, setDraft, active, setActive, number, letters, setLetters, nums, setNums, texts, setTexts } = state;
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   const yy = yearCode(setup.year);
@@ -595,14 +650,16 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
 
   return (
     <aside
+      ref={asideRef}
       aria-label="Naming"
       // Not a box-select start: dragging a card here moves the card (Harel, 2026-12-19).
       data-no-box=""
       // Beside the Robots column when it's docked (--shell-right), never under it.
       className={`fixed z-30 flex flex-col border-line-strong bg-surface shadow-2xl ${
-        phone ? "inset-x-0 bottom-0 max-h-[55vh] rounded-t-xl border-t" : "right-[var(--shell-right,0px)] bottom-0 top-[var(--topbar-h)] w-[24rem] border-l"
+        phone ? "inset-x-0 bottom-0 max-h-[55vh] rounded-t-xl border-t" : "right-[var(--shell-right,0px)] bottom-0 top-[var(--topbar-h)] w-[var(--naming-w,24rem)] border-l"
       }`}
     >
+      {!phone && <ColumnResizer edge="left" label="Drag to resize the Naming panel" begin={beginResize} onDone={saveWidth} onReset={() => saveWidth(null)} />}
       {/* Onshape's feature dialog: the name, then ✓ and ✕ on the right. */}
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
         <span className="font-semibold">Naming</span>
