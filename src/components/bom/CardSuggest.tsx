@@ -33,6 +33,11 @@ export function markDecided(ids: string[], server = true) {
   listeners.forEach((l) => l());
 }
 
+// The deck's Back took a decision back before it was sent: the part's suggestion waits again.
+export function markWaiting(id: string) {
+  setOverride(id, true, true);
+}
+
 // The parts whose suggestion still waits, as this browser knows it (for the toolbar's Approve).
 export function useWaitingParts<P extends Pick<CardPart, "id" | "review" | "isManual">>(parts: P[]): P[] {
   const version = useSyncExternalStore(subscribe, () => overridesVersion, () => 0);

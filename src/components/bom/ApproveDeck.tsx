@@ -7,7 +7,7 @@ import { CheckIcon } from "@/components/ui/CheckBadge";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { read } from "@/lib/reads";
-import { markDecided, useWaitingParts } from "./CardSuggest";
+import { markDecided, markWaiting, useWaitingParts } from "./CardSuggest";
 import { openPartWindow } from "./PartDetailsHost";
 import { formatReviewValue, reviewFieldLabel } from "./reviewFormat";
 import { partTitle, type CardPart } from "./types";
@@ -16,8 +16,9 @@ import { partTitle, type CardPart } from "./types";
 // suggestion waiting, and opens the deck: the page blurs behind, the suggested parts come off a
 // stack one at a time, big, each with its changed setup as "old → new". Swipe (or drag) right to
 // approve, left to reject, like a dating app; ← / → on a keyboard. A tap on the card opens the
-// part's window to edit it first. Decisions go to the server in batches, so going through dozens
-// of parts quickly doesn't queue a save per swipe.
+// part's window to edit it first. Back brings the last card back to decide again (Harel,
+// 2026-12-21): the newest KEEP decisions stay in this browser until the deck closes, so taking one
+// back touches nothing on the server; older ones go in batches as the deck moves on.
 
 type State = NonNullable<PartReviewState>;
 type Decision = "approve" | "reject";
@@ -25,6 +26,7 @@ type Decision = "approve" | "reject";
 const FLY_MS = 230;
 const THRESHOLD = 110; // px past which a released drag decides
 const FLICK = 0.6; // px/ms: a quick flick decides from less
+const KEEP = 10; // decisions Back can take back; older ones are sent
 
 export function ApproveButton({ parts }: { parts: CardPart[] }) {
   const waiting = useWaitingParts(parts);
@@ -79,13 +81,14 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
     read("partReviewStates", top.id).then((s) => setStates((all) => ({ ...all, ...s }))).catch(() => {});
   }, [top?.id, topVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Decisions wait a moment and go in one call each for approve and reject.
-  const pending = useRef<{ approve: string[]; reject: string[] }>({ approve: [], reject: [] });
-  const timer = useRef(0);
-  const flush = useCallback(async () => {
-    clearTimeout(timer.current);
-    const { approve, reject } = pending.current;
-    pending.current = { approve: [], reject: [] };
+  // Decisions not sent yet, oldest first: Back takes the newest one back. Past KEEP the oldest are
+  // sent, one call each for approve and reject; the rest when the deck closes (or the tab goes).
+  const [returning, setReturning] = useState<{ id: string; dir: 1 | -1 } | null>(null);
+  const unsent = useRef<{ id: string; d: Decision }[]>([]);
+  const [backable, setBackable] = useState(0);
+  const send = useCallback(async (list: { id: string; d: Decision }[]) => {
+    const approve = list.filter((x) => x.d === "approve").map((x) => x.id);
+    const reject = list.filter((x) => x.d === "reject").map((x) => x.id);
     try {
       if (approve.length) {
         const r = await approveParts(approve);
@@ -100,23 +103,48 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
       toast(`Couldn't save: ${(err as Error).message}`, true);
     }
   }, []);
-  useEffect(() => () => void flush(), [flush]);
+  const flush = useCallback(() => {
+    const list = unsent.current;
+    unsent.current = [];
+    setBackable(0);
+    if (list.length) void send(list);
+  }, [send]);
+  useEffect(() => {
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [flush]);
 
   const decide = useCallback(
     (id: string, d: Decision) => {
       setFlying({ id, dir: d === "approve" ? 1 : -1 });
+      setReturning(null);
       setDone((all) => ({ ...all, [id]: d }));
       markDecided([id]);
-      pending.current[d].push(id);
-      clearTimeout(timer.current);
-      timer.current = window.setTimeout(flush, 800);
+      unsent.current = [...unsent.current, { id, d }];
+      if (unsent.current.length > KEEP) void send(unsent.current.splice(0, unsent.current.length - KEEP));
+      setBackable(unsent.current.length);
       setTimeout(() => setFlying((f) => (f?.id === id ? null : f)), FLY_MS);
     },
-    [flush],
+    [send],
   );
 
+  // Back: the last card decided comes back in from the side it went, to decide again.
+  const back = useCallback(() => {
+    const last = unsent.current.at(-1);
+    if (!last) return;
+    unsent.current = unsent.current.slice(0, -1);
+    setBackable(unsent.current.length);
+    setFlying((f) => (f?.id === last.id ? null : f));
+    setDone(({ [last.id]: _, ...rest }) => rest); // eslint-disable-line @typescript-eslint/no-unused-vars
+    markWaiting(last.id);
+    setReturning({ id: last.id, dir: last.d === "approve" ? 1 : -1 });
+  }, []);
+
   const close = useCallback(() => {
-    void flush();
+    flush();
     onClose();
   }, [flush, onClose]);
 
@@ -125,6 +153,11 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") return close();
+      // Back: Backspace, or Ctrl / ⌘ + Z.
+      if (e.key === "Backspace" || ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z"))) {
+        e.preventDefault();
+        return back();
+      }
       if (!top) return;
       if (e.key === "ArrowRight") decide(top.id, "approve");
       else if (e.key === "ArrowLeft") decide(top.id, "reject");
@@ -134,7 +167,7 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [top, decide, close]);
+  }, [top, decide, close, back]);
   // The page behind doesn't scroll.
   useEffect(() => {
     const html = document.documentElement;
@@ -172,9 +205,17 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
             <p className="text-lg text-white/80 tabular-nums">
               {approved} approved · {decided.length - approved} rejected
             </p>
-            <button type="button" autoFocus onClick={close} className="press mt-2 rounded-full bg-white px-8 py-3 text-lg font-semibold text-black active:scale-[0.98]">
-              Close
-            </button>
+            <div className="mt-2 flex items-center gap-3">
+              {backable > 0 && (
+                <button type="button" onClick={back} className="press inline-flex items-center gap-2 rounded-full border-2 border-white/60 px-6 py-3 text-lg font-semibold text-white hover:bg-white/10 active:scale-[0.98]">
+                  <Icon name="undo" className="h-5 w-5" />
+                  Back
+                </button>
+              )}
+              <button type="button" autoFocus onClick={close} className="press rounded-full bg-white px-8 py-3 text-lg font-semibold text-black active:scale-[0.98]">
+                Close
+              </button>
+            </div>
           </div>
         ) : (
           <>
@@ -196,14 +237,24 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
                   />
                 );
               })}
-            {top && <TopCard key={top.id} part={top} state={states[top.id]} onDecide={(d) => decide(top.id, d)} onDrag={setDrag} />}
+            {top && <TopCard key={top.id} part={top} state={states[top.id]} onDecide={(d) => decide(top.id, d)} onDrag={setDrag} enterFrom={returning?.id === top.id ? returning.dir : undefined} />}
             {flying && flyingPart && <DeckCard key={`fly-${flying.id}`} part={flyingPart} state={states[flying.id]} fly={flying.dir} />}
           </>
         )}
       </div>
 
       {top && states && (
-        <div className="flex w-full max-w-md items-center justify-center gap-6">
+        <div className="flex w-full max-w-md items-center justify-center gap-5">
+          <button
+            type="button"
+            onClick={back}
+            disabled={!backable}
+            aria-label="Back"
+            title="Back (Backspace): the last card again, to decide again"
+            className="press flex h-13 w-13 items-center justify-center rounded-full border-2 border-amber-300 bg-surface text-amber-500 shadow-lg hover:bg-amber-400 hover:text-white active:scale-[0.95] disabled:pointer-events-none disabled:opacity-35"
+          >
+            <Icon name="undo" className="h-6 w-6" />
+          </button>
           <button
             type="button"
             onClick={() => decide(top.id, "reject")}
@@ -241,8 +292,14 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
 // The card on top: follows the finger or mouse, tilting, with APPROVE / REJECT showing as it goes.
 // Let go past the line (or flicked) and it decides; short of it, it springs back. A tap, with no
 // drag, opens the part's window.
-function TopCard({ part, state, onDecide, onDrag }: { part: CardPart; state?: State; onDecide: (d: Decision) => void; onDrag: (x: number) => void }) {
-  const [pos, setPos] = useState<{ x: number; y: number; held: boolean }>({ x: 0, y: 0, held: false });
+function TopCard({ part, state, onDecide, onDrag, enterFrom }: { part: CardPart; state?: State; onDecide: (d: Decision) => void; onDrag: (x: number) => void; enterFrom?: 1 | -1 }) {
+  // Brought back by Back: starts off the side it left by, then slides in.
+  const [pos, setPos] = useState<{ x: number; y: number; held: boolean }>(() => ({ x: enterFrom ? enterFrom * 700 : 0, y: 0, held: !!enterFrom }));
+  useEffect(() => {
+    if (!enterFrom) return;
+    const f = requestAnimationFrame(() => requestAnimationFrame(() => setPos({ x: 0, y: 0, held: false })));
+    return () => cancelAnimationFrame(f);
+  }, [enterFrom]);
   const start = useRef<{ x: number; y: number; id: number; last: { x: number; t: number }[] } | null>(null);
   const moved = useRef(false);
   const down = (e: React.PointerEvent) => {
