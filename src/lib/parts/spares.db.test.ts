@@ -48,7 +48,11 @@ else
       expect(await fabricateSpare(part.id, null)).toEqual({ error: "Its spares are already made or on their way." });
       // One spare piece went into the robot (a part broke): one more again.
       const [first] = await db.select().from(schema.parts).where(eq(schema.parts.spareOf, part.id)).orderBy(schema.parts.createdAt).limit(1);
-      await db.update(schema.parts).set({ inRobot: 1 }).where(eq(schema.parts.id, first.id));
+      // Counted in from the spare's part window, as any part's In robot counter.
+      await applyPartChanges([first.id], { status: "In Stock" }, { memberId: null, via: "ui" });
+      await applyPartChanges([first.id], { add: { inRobot: 1 } }, { memberId: null, via: "ui" });
+      const [used] = await db.select().from(schema.parts).where(eq(schema.parts.id, first.id));
+      expect(used.inRobot).toBe(1);
       const again = await fabricateSpare(part.id, null);
       expect(again).toMatchObject({ quantity: 1 });
       if (!("spareId" in again)) return;

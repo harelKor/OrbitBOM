@@ -2400,6 +2400,7 @@ const exact: Record<string, string> = {
   "+ Sub-assembly": "+ תת-הרכבה",
   "In the system": "במערכת",
   "In the robot": "ברובוט",
+  "Spares used: in the robot": "ספיירים שנוצלו: ברובוט",
   "item short": "פריט חסר",
   "items short": "פריטים חסרים",
   "Items short": "פריטים חסרים",
