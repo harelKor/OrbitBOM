@@ -562,6 +562,51 @@ export async function setSeasonNeed(itemId: string, text: string, field: "season
   return {};
 }
 
+// ---------- A typed material that has to be bought (Harel, 2026-12-21) ----------
+// A part made from stock the shop doesn't keep (a carbon box tube to lathe) has its material typed
+// in, with no item. "Add to inventory and order" makes it a Raw Stock item at 0 in stock, links the
+// part to it, and sends what's missing to Released like an item card's cart: it is bought as
+// stock, arrives onto the shelf, and the part stays in-house and goes through To Fab as before.
+
+// The window's start: the typed name, the Raw Stock categories and the one its name suggests.
+export async function materialItemDraft(partId: string): Promise<{ error?: string; name?: string; categories?: { id: string; label: string }[]; guess?: string | null }> {
+  await requireCapability("work");
+  if (!isUuid(partId)) return { error: "Unknown part." };
+  const [part] = await db.select({ material: parts.material, inventoryItemId: parts.inventoryItemId }).from(parts).where(eq(parts.id, partId));
+  if (!part) return { error: "That part was deleted." };
+  if (part.inventoryItemId || !part.material) return { error: "This part's material is already an inventory item." };
+  const raw = (await listCategories()).filter((c) => c.group === "consumables");
+  return { name: part.material, categories: raw.map((c) => ({ id: c.id, label: c.label })), guess: guessCategory(part.material, raw.map((c) => c.id)) };
+}
+
+export async function addMaterialToInventory(partId: string, input: { name: string; category: string; order: boolean }): Promise<ActionResult & { href?: string }> {
+  const member = await requireCapability("work");
+  const name = input.name.trim().slice(0, 200);
+  if (!isUuid(partId)) return { error: "Unknown part." };
+  if (!name) return { error: "The item needs a name." };
+  const cats = await listCategories();
+  const cat = cats.find((c) => c.id === input.category && c.group === "consumables");
+  if (!cat) return { error: "Pick a Raw Stock category." };
+  const ctx = { memberId: member.id, via: "ui" as const };
+  const made = await db.transaction(async (tx) => {
+    const [part] = await tx.select({ material: parts.material, inventoryItemId: parts.inventoryItemId }).from(parts).where(eq(parts.id, partId)).for("update");
+    if (!part) return { error: "That part was deleted." };
+    if (part.inventoryItemId) return { error: "This part's material is already an inventory item." };
+    // The same name typed on another part already made it: link to that one.
+    const [same] = await tx.select({ id: inventoryItems.id }).from(inventoryItems).where(sql`lower(${inventoryItems.name}) = ${name.toLowerCase()}`).limit(1);
+    // A sheet's need comes from the fab layouts once parts are laid out, so a new one asks for one
+    // sheet for the season: without it nothing would show as missing to order.
+    const itemId = same?.id ?? (await createItem(tx, { name, category: cat.id, ...(cat.sheet && input.order && { seasonNeed: 1 }) }, 0, ctx));
+    await applyEachPartChanges([{ id: partId, changes: { material: name, inventoryItemId: itemId } }], { ...ctx, tx });
+    return { itemId };
+  });
+  if ("error" in made) return { error: made.error };
+  refresh({ robots: true, cots: true });
+  if (!input.order) return { message: `Added ${name} to the inventory.` };
+  const sent = await sendItemToReleased(made.itemId);
+  return sent.error ? { message: `Added ${name} to the inventory. ${sent.error}` } : { message: sent.message ?? `Added ${name} and sent it to orders.`, href: sent.href };
+}
+
 // The cart on a short item's card: a General COTS card for what's missing goes to Released,
 // List, what the shelf still misses (up to its quantity) goes on the shelf.
 // List its whole quantity goes on the shelf.

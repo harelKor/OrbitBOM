@@ -169,12 +169,14 @@ export function OptionList({
   onPick,
   placeholder = "Search…",
   freeText,
+  footer,
 }: {
   options: Option[];
   value: string | null;
   onPick: (value: string | null) => void;
   placeholder?: string;
   freeText?: (typed: string) => string;
+  footer?: React.ReactNode; // under the list, always shown
 }) {
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
@@ -241,6 +243,7 @@ export function OptionList({
         )}
         {filtered.length === 0 && !typed && <li className="px-2 py-1 text-subtle">No matches</li>}
       </ul>
+      {footer}
     </div>
   );
 }
