@@ -298,7 +298,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   Naming panel (`components/naming/NamingPanel.tsx`, BomView mode "naming", `naming-actions.ts`
   `applyNaming`) holds picked parts as cards (drag any card, drag group heads to renumber, typed
   numbers, words after the code); Suggest groups them from the 3D model (`naming/graph.ts` in the
-  browser, `lib/naming/suggest.ts`). Names change in OrbitParts first, then `RenameWindow` (any
+  browser, `lib/naming/suggest.ts`), read once when the panel opens; a picked part goes to the
+  section its 3D neighbours are in (`lib/naming/home.ts`, Harel 2026-12-21). Names change in OrbitParts first, then `RenameWindow` (any
   rename, `announceRenames`) or "To Onshape" (`RenameInOnshape`, `lib/onshape/rename.ts`, 1 call a part)
   writes them to the part's workspace and keeps `parts.pushed_name`, so the next BOM check matches the
   renamed part (`sync/merge.ts` step 4) instead of removed + added. Admins and CAD name parts

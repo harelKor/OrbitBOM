@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyNaming } from "@/app/(app)/naming-actions";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { NAMING_GRAPH_EVENT, type NamingGraphDetail } from "@/components/dashboard/modelEvents";
@@ -12,7 +12,8 @@ import { askConfirm } from "@/components/ui/useConfirm";
 import { usePhone } from "@/components/ui/usePhone";
 import { draftFromCodes, formatCode, guessSystemNumber, letterFor, MAX_GROUPS, parseCode, placeDraft, systemDigit, textOf, withText, yearCode, type NamingDraft } from "@/lib/naming/code";
 import { addGroup, addSub, allIds, insertParts, keepKnown, LOOSE, moveGroup, moveSub, partsOf, removeParts, removeSection, togglePart, type SectionKey } from "@/lib/naming/draft";
-import { suggestDraft } from "@/lib/naming/suggest";
+import { homeSection, type Closeness } from "@/lib/naming/home";
+import { buildGraph, suggestDraft, type SuggestGraph } from "@/lib/naming/suggest";
 import { safeAction } from "@/lib/safeAction";
 import { isDone } from "@/lib/status";
 import { RenameInOnshape } from "./RenameInOnshape";
@@ -86,6 +87,55 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
     if (open && setup && loaded.current) localStorage.setItem(storeKey(setup.systemId), JSON.stringify({ draft, letters, nums, texts } satisfies Kept));
   }, [open, setup, draft, letters, nums, texts]);
   const ids = useMemo(() => allIds(draft), [draft]);
+
+  // How the parts sit together in the 3D model (Suggest's graph, components/naming/graph.ts), read
+  // once in the background when the panel opens and shared with Suggest. A picked part goes to the
+  // section its neighbours are in (lib/naming/home.ts, Harel 2026-12-21). Undefined: no 3D view to
+  // ask yet, so the next pick asks again; null: the model couldn't be read.
+  const partsRef = useRef(parts);
+  useEffect(() => {
+    partsRef.current = parts;
+  });
+  const reading = useRef<Promise<SuggestGraph | null | undefined> | null>(null);
+  const progressTo = useRef<((text: string) => void) | null>(null);
+  // Kept with its system, so another system's page never uses it.
+  const [read, setRead] = useState<{ systemId: string; near: Closeness } | null>(null);
+  const systemId = setup?.systemId;
+  const near = open && read && read.systemId === systemId ? read.near : null;
+  const readGraph = useCallback((progress?: (text: string) => void) => {
+    // Suggest waits on it and shows its steps.
+    if (progress) progressTo.current = progress;
+    const forSystem = systemId;
+    if (!reading.current && forSystem) {
+      reading.current = askGraph(
+        partsRef.current.map((p) => p.id),
+        (text) => progressTo.current?.(text),
+      ).then((graph) => {
+        if (graph === undefined) reading.current = null;
+        else if (graph) {
+          const title = new Map(partsRef.current.map((p) => [p.id, partTitle(p)]));
+          setRead({ systemId: forSystem, near: buildGraph(graph.parts.map((p) => ({ ...p, name: title.get(p.id) ?? "" })), graph.links) });
+        }
+        progressTo.current = null;
+        return graph;
+      });
+    }
+    return reading.current ?? Promise.resolve(undefined);
+  }, [systemId]);
+  useEffect(() => {
+    reading.current = null;
+    if (open && systemId) void readGraph();
+  }, [open, systemId, readGraph]);
+  // The section a picked part goes to: beside its neighbours, else the highlighted one.
+  const homeOf = (d: NamingDraft, id: string) => {
+    if (!near && !reading.current) void readGraph();
+    const title = (other: string) => {
+      const p = partsRef.current.find((x) => x.id === other);
+      return p ? partTitle(p) : null;
+    };
+    return homeSection(id, d, near, title, number) ?? active;
+  };
+
   return {
     draft,
     setDraft,
@@ -99,13 +149,24 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
     texts,
     setTexts,
     ids,
-    pick: (id: string) => setDraft((d) => togglePart(d, active, id)),
-    add: (list: string[]) => setDraft((d) => insertParts(d, active, list.filter((id) => !allIds(d).includes(id)))),
+    readGraph,
+    pick: (id: string) => setDraft((d) => (allIds(d).includes(id) ? togglePart(d, active, id) : insertParts(d, homeOf(d, id), [id]))),
+    // A box of parts: each in turn, so the later ones can follow the earlier ones in.
+    add: (list: string[]) => setDraft((d) => list.reduce((x, id) => (allIds(x).includes(id) ? x : insertParts(x, homeOf(x, id), [id])), d)),
     drop: (list: string[]) => setDraft((d) => removeParts(d, list)),
     forget: () => setup && localStorage.removeItem(storeKey(setup.systemId)),
   };
 }
 export type NamingState = ReturnType<typeof useNamingDraft>;
+
+// Asks the page's 3D view (RobotViewer) for the graph; undefined when there's no 3D view.
+function askGraph(partIds: string[], progress: (text: string) => void): Promise<SuggestGraph | null | undefined> {
+  return new Promise((resolve) => {
+    const detail: NamingGraphDetail = { partIds, taken: false, resolve, progress };
+    window.dispatchEvent(new CustomEvent<NamingGraphDetail>(NAMING_GRAPH_EVENT, { detail }));
+    if (!detail.taken) resolve(undefined);
+  });
+}
 
 // What's being dragged and where it would land.
 type Dragged = { kind: "part"; id: string } | { kind: "group"; id: string } | { kind: "sub"; id: string };
@@ -193,11 +254,11 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     if (!candidates.length) return toast("No made parts to sort.", true);
     setBusy("suggest");
     setSuggestNote("Reading the 3D model…");
-    const graph = await new Promise<Parameters<NamingGraphDetail["resolve"]>[0] | undefined>((resolve) => {
-      const detail: NamingGraphDetail = { partIds: candidates.map((p) => p.id), taken: false, resolve, progress: setSuggestNote };
-      window.dispatchEvent(new CustomEvent<NamingGraphDetail>(NAMING_GRAPH_EVENT, { detail }));
-      if (!detail.taken) resolve(undefined);
-    });
+    // The graph the panel read when it opened (or is still reading): every part of the system, so
+    // here only the made ones and the links between them.
+    const all = await state.readGraph(setSuggestNote);
+    const wanted = new Set(candidates.map((p) => p.id));
+    const graph = all && { parts: all.parts.filter((p) => wanted.has(p.id)), links: all.links.filter((l) => wanted.has(l.a) && wanted.has(l.b)) };
     setBusy(null);
     setSuggestNote(null);
     if (graph === undefined) return toast("Suggest reads the 3D view above: wait for it to load (or build it), then try again.", true);
