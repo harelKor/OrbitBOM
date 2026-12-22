@@ -13,17 +13,20 @@ import { loadAxes, sections } from "../../src/lib/check/section";
 import { MATERIAL_LIST, materialOf, solveStress } from "../../src/lib/check/stress";
 import { meshVolume } from "../../src/lib/check/weight";
 import { assignCodes, type Sectioned } from "../../src/lib/naming/assign";
-import { parseCode, systemDigit, guessSystemNumber, yearCode } from "../../src/lib/naming/code";
+import { systemDigit, guessSystemNumber, yearCode } from "../../src/lib/naming/code";
 import { readNaming } from "../../src/lib/naming/read";
+import { score } from "../../src/lib/naming/score";
 import { mirrorTwins, suggestDraft } from "../../src/lib/naming/suggest";
 import { call } from "./client";
 import { colourOf, draw, hex, VIEW_NAMES } from "./draw";
-import { openSystem, readStep, readSystem, type Bom, type System } from "./system";
+import { blind, openSystem, readStep, readSystem, type Bom, type System } from "./system";
 
 const HELP = `npm run cad -- <command>
   systems                               robots and their systems, with ids
   read <system id> | --step <file>      get a system's CAD into cad-work/, and print its parts
-  show <folder> [--hide-codes]          print the parts again: size, weight, neighbours, screws, Suggest's draft
+  show <folder>                         print the parts again: size, weight, neighbours, screws, Suggest's draft
+  blind <folder>                        a copy for testing: codes hidden and parts shuffled (their order tells too)
+  score <blind folder>                  its groups.json ({"311": [3, 5], ...}) and Suggest's draft against the real codes
   picture <folder> [--parts 3,5] [--only] [--zoom] [--groups] [--views iso,front]
                                         PNGs in the folder. Views: ${VIEW_NAMES.join(", ")}
   part <folder> <n>                     one part up close: holes and what sits in them, walls, cuts
@@ -63,8 +66,7 @@ function materialText(p: Bom) {
   return [p.material, p.onshape_material && p.onshape_material !== p.material ? `Onshape: ${p.onshape_material}` : null].filter(Boolean).join(", ") || "no material";
 }
 
-async function show(sys: System, hide: boolean) {
-  const label = (n: number) => (hide && parseCode(sys.name(n)) ? "(code hidden)" : sys.name(n));
+async function show(sys: System) {
   const t0 = Date.now();
   const input = await readNaming(sys.insts.map((c) => ({ ...c, part: String(c.n), made: sys.made(c.n), body: c.b === undefined || c.b < 0 ? null : String(c.b) })));
   const near = new Map<number, Map<number, { cm2: number; screws: number }>>();
@@ -102,7 +104,7 @@ async function show(sys: System, hide: boolean) {
       ...(p.status ? [`status ${p.status}`] : []),
       ...(p.waiting_in_review ? ["WAITING IN TO REVIEW"] : []),
     ];
-    lines.push(`\n#${n} ${label(n)}: ${facts.join("; ")}`);
+    lines.push(`\n#${n} ${sys.name(n)}: ${facts.join("; ")}`);
     if (!made) return;
     const row = [...(near.get(n) ?? [])].sort((a, b) => b[1].cm2 + b[1].screws * 2 - (a[1].cm2 + a[1].screws * 2));
     const say = (list: typeof row) => list.slice(0, 12).map(([m, e]) => `#${m}${sys.made(m) ? "" : ` ${sys.name(m).slice(0, 40)}`} (${[e.cm2 >= 0.05 ? `${f(e.cm2, 1)} cm2` : "edge", e.screws ? `${e.screws} screws` : ""].filter(Boolean).join(", ")})`).join("; ") + (list.length > 12 ? `; and ${list.length - 12} more` : "");
@@ -123,9 +125,9 @@ async function show(sys: System, hide: boolean) {
     }
   }
   const text = lines.join("\n");
-  writeFileSync(join(sys.dir, hide ? "parts-hidden.txt" : "parts.txt"), text);
+  writeFileSync(join(sys.dir, "parts.txt"), text);
   console.log(text);
-  console.error(`(${f((Date.now() - t0) / 1000, 1)} s; also in ${hide ? "parts-hidden.txt" : "parts.txt"})`);
+  console.error(`(${f((Date.now() - t0) / 1000, 1)} s; also in parts.txt)`);
 }
 
 type SetupPart = { n: number; section?: string; words?: string; name?: string; type?: string; material_item_id?: string; material?: string; inventory_item_id?: string | null; process_1?: string | null; process_2?: string | null; reason: string };
@@ -308,6 +310,21 @@ async function compare(sys: System) {
   console.log(`Sent ${sent.at.slice(0, 10)}: ${same} of ${sent.parts.length} kept as sent, ${waiting} still waiting in To Review.`);
 }
 
+// Suggest's draft and a grouping made on a blind copy, against the codes the team gave.
+async function scoreGroups(sys: System) {
+  const truth = JSON.parse(readFileSync(join(sys.dir.replace(/-blind$/, ""), "answers.json"), "utf8")) as Record<string, string>;
+  const groups = JSON.parse(readFileSync(join(sys.dir, "groups.json"), "utf8")) as Record<string, number[]>;
+  const found = new Map(Object.entries(groups).flatMap(([s, list]) => list.map((n) => [String(n), s] as const)));
+  const text = readFileSync(join(sys.dir, "parts.txt"), "utf8");
+  const suggest = new Map([...text.matchAll(/\n#(\d+) [^\n]*(?:\n {3}[^\n]*)*?Suggest puts it in (\d+)/g)].map((m) => [m[1], m[2]] as const));
+  for (const [who, map] of [["groups.json", found], ["Suggest", suggest]] as const) {
+    const group = score(new Map([...map].map(([n, s]) => [n, s.length === 3 ? s[1] : s[0]])), (n) => truth[n]?.[1]);
+    const sub = score(map, (n) => truth[n]);
+    const placed = Object.keys(truth).filter((n) => map.has(n)).length;
+    console.log(`${who}: by group ${f(group.placed * 100)}% right (ARI ${f(group.ari, 2)}), by sub-group ${f(sub.placed * 100)}% (ARI ${f(sub.ari, 2)}); placed ${placed} of ${Object.keys(truth).length} coded parts`);
+  }
+}
+
 async function main() {
   const system = () => openSystem(words[0] ?? "");
   switch (command) {
@@ -318,9 +335,13 @@ async function main() {
       }
       return;
     case "read":
-      return show(openSystem(options.has("step") ? await readStep(options.get("step")!) : await readSystem(words[0] ?? "")), options.has("hide-codes"));
+      return show(openSystem(options.has("step") ? await readStep(options.get("step")!) : await readSystem(words[0] ?? "")));
     case "show":
-      return show(system(), options.has("hide-codes"));
+      return show(system());
+    case "blind":
+      return show(openSystem(blind(system())));
+    case "score":
+      return scoreGroups(system());
     case "picture":
       return pictures(system());
     case "part":

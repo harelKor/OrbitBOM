@@ -1,6 +1,7 @@
 // A system's CAD on this PC: `readSystem` (from OrbitParts) or `readStep` (a STEP file) writes a
 // folder in cad-work/ with the parts, where each copy sits and the meshes; `openSystem` loads it.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -9,6 +10,7 @@ import { MeshBVH } from "three-mesh-bvh";
 import { isConnector, type Inst } from "../../src/lib/check/connections";
 import { decodeMeshes, encodeMeshes, type Mesh } from "../../src/lib/model/mesh";
 import { topology } from "../../src/lib/model/topology";
+import { parseCode } from "../../src/lib/naming/code";
 import { looksLikeProduct } from "../../src/lib/review/nameMatch";
 import { call } from "./client";
 
@@ -104,6 +106,25 @@ export async function readStep(file: string): Promise<string> {
   const copies = got.meshes.map((m, i) => ({ part: titles.indexOf(m.name) + 1, mesh: `step#b${i}`, t: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] }));
   return save(`step-${name}`, { system: { id: null, name, robot: "STEP file", year: new Date().getFullYear(), kind: "step" }, parts, copies, joints: [] }, new Map([["step", encodeMeshes(meshes)]]));
 }
+
+// A copy of a system to test a grouping on: the made parts' names gone, everything shuffled (name order
+// is code order, 2026-12-22) and nothing that leads back to the part. The answers stay in the original's folder.
+export function blind(sys: System): string {
+  const order = sys.parts.map((_, i) => i + 1).sort((a, b) => hash(sys.parts[a - 1].id).localeCompare(hash(sys.parts[b - 1].id)));
+  const now = new Map(order.map((n, i) => [n, i + 1]));
+  const parts = order.map((n) => ({ ...sys.parts[n - 1], id: "", key: null, title: sys.made(n) ? "made part" : sys.parts[n - 1].title, type: sys.made(n) ? "inhouse" : "cots" }));
+  const copies = sys.copies.map((c) => ({ ...c, part: now.get(c.part)! })).sort((a, b) => a.part - b.part);
+  const answers = Object.fromEntries(sys.parts.flatMap((p, i) => {
+    const c = parseCode(p.title);
+    return c && c.group ? [[now.get(i + 1)!, `${c.system}${c.group}${c.sub}`]] : [];
+  }));
+  writeFileSync(join(sys.dir, "answers.json"), JSON.stringify(answers));
+  const dir = `${sys.dir}-blind`;
+  cpSync(join(sys.dir, "meshes"), join(dir, "meshes"), { recursive: true });
+  writeFileSync(join(dir, "system.json"), JSON.stringify({ system: { ...sys.system, id: null }, parts, copies, joints: sys.joints }));
+  return dir;
+}
+const hash = (s: string) => createHash("sha1").update(s).digest("hex");
 
 export function openSystem(dir: string): System {
   const at = existsSync(join(dir, "system.json")) ? dir : join(WORK, dir);
