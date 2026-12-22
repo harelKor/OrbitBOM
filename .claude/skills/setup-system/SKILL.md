@@ -86,7 +86,8 @@ prototype or project leave `section` out and give the whole `name` if it needs o
   reason replaces its reason, and Reject takes both back. Check its values against the CAD, and tell
   Harel. If a member or another Claude sent it, leave those parts out.
 - Each `reason` is one or two plain sentences for a student: why, with the number that decided it. Say
-  "Not sure:" first when you aren't.
+  "Not sure:" first when you aren't. Say what the part is and what it's made of even when that isn't
+  changing ("3D print, PLA: holds the motor off the plate"), not only its group. (Harel, 2026-12-22)
 - `npm run cad -- send <folder>` checks and previews. Read all of it. Then `--apply` sends it. The new
   values show in the app at once and wait in To Review; Reject puts the old ones back.
 - Tell Harel: what the system is, the groups, the materials you changed and why, what you aren't

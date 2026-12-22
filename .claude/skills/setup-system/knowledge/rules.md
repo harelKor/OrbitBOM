@@ -33,6 +33,8 @@ Rules with where they came from. Fix a rule that turns out wrong; don't pile exc
 - Aluminium plates: CNC. Polycarbonate, wood, square tubes: Laser.
 - Hex shafts: LATHE from hex stock, never bought. (Harel, 2026-12-21)
 - Spacers are printed, in PLA. (Harel, 2026-11-18)
+- Don't machine small round plugs from plate: the four 17 mm tube-end plugs sent as 6.7 mm plate, CNC, were
+  rejected (Cheezy B 400, 2026-12-22). What they should be isn't settled: ask.
 - PLA and PA612: Bambu. Onyx: Markforged. SLS nylon: PCBway, sent out.
 - Stock that doesn't match exactly: the nearest thicker plate within 20%, and the reason says
   "Rounded to nearest: 40 mm tube (part is 41.59 mm)".
