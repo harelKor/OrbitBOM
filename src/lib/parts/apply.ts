@@ -10,7 +10,8 @@ import { fillCardFromItem, pushCardToItem } from "@/lib/inventory/cotsSync";
 import { normName, onshapeKeyOf } from "@/lib/inventory/match";
 import { createItem } from "@/lib/inventory/create";
 import { moveStock, type MoveCtx } from "@/lib/inventory/moves";
-import { cotsCategoryOf, groupSameCots, orderTitle } from "@/lib/cots";
+import { groupSameCots, orderTitle } from "@/lib/cots";
+import { guessCategory } from "@/config/inventory";
 import { isBought, isMidQa, orderStatus, releasedAfterQa } from "@/lib/status";
 import { isReleaseMove, lockRelease } from "@/lib/versions/release";
 import { currentVisit } from "@/lib/visits";
@@ -273,7 +274,12 @@ async function itemForArrival(tx: Tx, part: typeof parts.$inferSelect, made: Mad
   const same = made.find((m) => groupSameCots([m.part, part]).length === 1);
   if (same) return same.itemId;
   const cats = await tx.select({ id: inventoryCategories.id, group: inventoryCategories.group, sheet: inventoryCategories.sheet, defaultLocationId: inventoryCategories.defaultLocationId }).from(inventoryCategories);
-  const cat = cats.find((c) => c.id === cotsCategoryOf(part, cats.map((c) => c.id)));
+  // Its own category, else one its name gives; never cotsCategoryOf's last-resort fallback (the
+  // last category, which put arrivals among the PC stations): unset, the shelf guesses it later.
+  const ids = cats.map((c) => c.id);
+  const named = [part.displayName, part.onshapeName, part.material].filter(Boolean).join(" ");
+  const catId = part.cotsCategory && ids.includes(part.cotsCategory) ? part.cotsCategory : guessCategory(named, ids);
+  const cat = cats.find((c) => c.id === catId);
   if (cat && (cat.group === "consumables" || cat.sheet)) return null;
   const itemId = await createItem(
     tx,
