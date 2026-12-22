@@ -352,10 +352,14 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   the team numbered it (`fixtures/system-400.json` in `suggest.test.ts`): change Suggest only with
   that test passing. The 3D model is read once when the panel opens (every part) and shared with
   Suggest; a picked part goes to the section its 3D neighbours are in (`lib/naming/home.ts`, Harel
-  2026-12-21). Picked cards (Ctrl+click for more) or a pressed group head light orange in the 3D
-  view. Naming is a near-full-screen window (Harel, 2026-12-22): the page's own 3D view docks over
-  its left pane, coloured by section (`NAMING_DOCK_EVENT`), a divider between it and the cards;
-  parts not in it yet are tapped under Other parts; a phone gets Cards | 3D tabs.
+  2026-12-21). Naming is a near-full-screen window (Harel, 2026-12-22): the page's own 3D view docks
+  over its left pane, coloured by section (`NAMING_DOCK_EVENT`), a divider between it and the cards;
+  parts not in it yet are under Other parts (search, Filter = `bomGroups.ts` groups); a phone gets
+  Cards | 3D tabs. Picks (Harel, 2026-12-22): a tap on a card or a 3D part picks it (no Ctrl), again
+  opens its part window, Ctrl+tap unpicks, a box picks, empty space clears; picked cards and a pressed
+  section head light orange, and with a head pressed 3D taps go into that section (`tap` / `boxed` in
+  `useNamingDraft`, 3D taps through `BULK_TOGGLE_EVENT`, its menu lines through `setNamingMenu`).
+  Typing a card's number moves it there; typing its section moves it after a confirm.
   Names change in OrbitParts first, then `RenameWindow` (any
   rename, `announceRenames`) or "To Onshape" (`RenameInOnshape`, `lib/onshape/rename.ts`, 1 call a part)
   writes them to the part's workspace and keeps `parts.pushed_name`, so the next BOM check matches the

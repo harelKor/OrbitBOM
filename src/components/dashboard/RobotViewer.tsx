@@ -25,6 +25,7 @@ import {
   type IsolatePartsDetail,
   NAMING_DOCK_EVENT,
   namingDock,
+  namingMenu,
   type NamingDockDetail,
   MODEL_STALE_EVENT,
   OPEN_PART_EVENT,
@@ -173,6 +174,7 @@ export function RobotViewer({
     return () => window.removeEventListener(ISOLATE_PARTS_EVENT, onIsolate);
   }, [pickTools, parts]);
   const lastTap = useRef(0); // a left click on the canvas, to tell it from a pick cleared by code
+  const ctrlTap = useRef(false); // that click had Ctrl (or ⌘) held: the Naming window unpicks
   const openLarge = () => setLarge(true);
   // The BOM's right-click menu asks for this view large (open3d.ts): the system page's view answers
   // "system", the robot dashboard's "robot"; a page opened with #3d opens it at once.
@@ -197,10 +199,15 @@ export function RobotViewer({
   const onPick = (key: string | null) => {
     if (bulk) {
       const part = key ? partByKey.get(key) : undefined;
-      if (part) window.dispatchEvent(new CustomEvent<BulkToggleDetail>(BULK_TOGGLE_EVENT, { detail: { partId: part.id } }));
       // Only a real click: turning Bulk edit on drops the measure picks, which reports an empty
       // pick, and that opened the view large by itself (Harel, 2026-11-21).
-      else if (!key && !large && performance.now() - lastTap.current < 500) openLarge();
+      const tapped = performance.now() - lastTap.current < 500;
+      if (part) window.dispatchEvent(new CustomEvent<BulkToggleDetail>(BULK_TOGGLE_EVENT, { detail: { partId: part.id, ctrl: ctrlTap.current } }));
+      // Docked in the Naming window, empty space drops its picks and never opens the view large
+      // (Harel, 2026-12-22).
+      else if (!key && docked) {
+        if (tapped) window.dispatchEvent(new CustomEvent<BulkToggleDetail>(BULK_TOGGLE_EVENT, { detail: { partId: null } }));
+      } else if (!key && !large && tapped) openLarge();
       return;
     }
     if (!key && !selected && !large && performance.now() - lastTap.current < 500) openLarge();
@@ -218,6 +225,9 @@ export function RobotViewer({
     const one = found.length === 1 ? found[0] : undefined;
     const systems = new Set(found.map((p) => p.systemId));
     const system = systems.size === 1 ? [...systems][0] : null;
+    // Docked in the Naming window: its Move to / Remove, on parts in it or not yet.
+    const naming = docked ? namingMenu() : null;
+    if (naming && found.length) return naming(found.map((p) => p.id));
     return [
       ...(one ? [{ label: "Open part", run: () => onOpen(one.key) }] : []),
       // The BOM's version in Onshape, not the workspace (Harel, 2026-11-19).
@@ -363,6 +373,9 @@ export function RobotViewer({
         aria-label={large ? undefined : docked ? "3D view" : "3D view: open large"}
         title={large || docked ? undefined : "Open large"}
         style={docked ? { left: dock.rect.left, top: dock.rect.top, width: dock.rect.width, height: dock.rect.height } : undefined}
+        onPointerDownCapture={(e) => {
+          ctrlTap.current = e.ctrlKey || e.metaKey;
+        }}
         onPointerUpCapture={(e) => {
           if (e.button === 0 && (e.target as HTMLElement).tagName === "CANVAS") lastTap.current = performance.now();
         }}
@@ -516,7 +529,7 @@ export function RobotViewer({
           )}
           {bulk ? (
             <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 animate-pop rounded-md border border-accent/40 bg-surface/95 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-fg-2 shadow-sm backdrop-blur">
-              {docked ? "Tap a part to add it or take it out" : "Bulk edit: tap parts to select them"}
+              {docked ? "Tap parts to add and pick them, again to open one" : "Bulk edit: tap parts to select them"}
             </div>
           ) : null}
           {/* Over the colour legend, which stays readable beside it on a wide view. */}

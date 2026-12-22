@@ -21,6 +21,9 @@ export type BoxSelectOptions = {
   selector: string; // what a row is (inside the area)
   keyOf: (el: HTMLElement) => string | null; // the row's selection key (null: not pickable)
   onBox: (keys: string[]) => void; // the rows the box crossed, each once, top first
+  // An area inside a window (the Naming window): only what's inside the area opts out, not the
+  // window around it.
+  within?: boolean;
 };
 
 // Returns a ref for the area (the element holding the rows).
@@ -146,7 +149,9 @@ export function attachBoxSelect(area: HTMLElement, get: () => BoxSelectOptions) 
 
   const down = (e: PointerEvent) => {
     if (!get().enabled || !e.isPrimary || e.button !== 0 || drag) return;
-    if (!(e.target instanceof Element) || e.target.closest(SKIP)) return;
+    if (!(e.target instanceof Element)) return;
+    const skip = e.target.closest(SKIP);
+    if (skip && (!get().within || area.contains(skip))) return;
     cancelPress();
     const touch = e.pointerType !== "mouse"; // a finger or a pen: held, not dragged straight away
     const p = { id: e.pointerId, x: e.clientX, y: e.clientY, touch, timer: 0 };

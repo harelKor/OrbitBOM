@@ -22,7 +22,9 @@ export const BULK_SELECTION_EVENT = "orbit:bulk-selection";
 export type BulkSelectionDetail = { ids: string[] | null; focus?: string[] | null };
 export const BULK_TOGGLE_EVENT = "orbit:bulk-toggle";
 // `set`: a box select's part, added (true) or taken off with Ctrl (false) rather than toggled.
-export type BulkToggleDetail = { partId: string; set?: boolean };
+// `ctrl`: the tap had Ctrl (or ⌘) held. `partId` null: a tap on empty space (the Naming window drops
+// its picks; Harel, 2026-12-22).
+export type BulkToggleDetail = { partId: string | null; set?: boolean; ctrl?: boolean };
 export const BULK_ASK_EVENT = "orbit:bulk-ask";
 
 // Naming panel → Suggest (plan/part-naming.md): BomView asks the page's 3D view for how its parts
@@ -54,3 +56,11 @@ export function setNamingDock(next: NamingDockDetail) {
   window.dispatchEvent(new CustomEvent<NamingDockDetail>(NAMING_DOCK_EVENT, { detail: next }));
 }
 export const namingDock = () => dock;
+
+// The Naming window's lines in the docked 3D view's right-click menu (Harel, 2026-12-22: "add the
+// right click menu to parts that aren't selected in the naming yet"): Move to, Remove, for the BOM
+// parts the menu is on. Set while the window is open.
+export type NamingMenu = (partIds: string[]) => import("@/components/ui/PopupMenu").MenuItem[];
+let namingMenuFn: NamingMenu | null = null;
+export const setNamingMenu = (fn: NamingMenu | null) => void (namingMenuFn = fn);
+export const namingMenu = () => namingMenuFn;

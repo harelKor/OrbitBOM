@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NamingDraft } from "./code";
-import { addGroup, addSub, allIds, insertParts, LOOSE, moveGroup, moveSub, removeSection, togglePart } from "./draft";
+import { addGroup, addSub, allIds, insertParts, LOOSE, moveGroup, moveSub, placeGroup, placeSub, removeSection, togglePart } from "./draft";
 
 const base = (): NamingDraft => ({ loose: ["a", "b"], groups: [{ id: "g1", parts: ["c"], subs: [{ id: "s1", parts: ["d", "e"] }] }] });
 
@@ -45,5 +45,15 @@ describe("naming draft edits", () => {
     expect(moveSub(d, "s2", "g1", 0).groups[0].subs.map((s) => s.id)).toEqual(["s2", "s1"]);
     const across = moveSub(d, "s1", "g2", 0);
     expect([across.groups[0].subs.map((s) => s.id), across.groups[1].subs.map((s) => s.id)]).toEqual([["s2"], ["s1"]]);
+  });
+
+  it("places a dragged group or sub-group among the others", () => {
+    const three: NamingDraft = { loose: [], groups: ["a", "b", "c"].map((id) => ({ id, parts: [], subs: [] })) };
+    expect(placeGroup(three, "c", 0).groups.map((g) => g.id)).toEqual(["c", "a", "b"]);
+    expect(placeGroup(three, "a", 2).groups.map((g) => g.id)).toEqual(["b", "c", "a"]);
+    const two: NamingDraft = { loose: [], groups: [{ id: "g1", parts: [], subs: [{ id: "s1", parts: [] }, { id: "s2", parts: [] }] }, { id: "g2", parts: [], subs: [] }] };
+    expect(placeSub(two, "s2", "g1", 0).groups[0].subs.map((s) => s.id)).toEqual(["s2", "s1"]);
+    const moved = placeSub(two, "s1", "g2", 0);
+    expect([moved.groups[0].subs.map((s) => s.id), moved.groups[1].subs.map((s) => s.id)]).toEqual([["s2"], ["s1"]]);
   });
 });
