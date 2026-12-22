@@ -81,9 +81,13 @@ Bought parts go in too: `type` "cots" and their `inventory_item_id`, with no sec
 prototype or project leave `section` out and give the whole `name` if it needs one.
 
 - **Leave out** parts that are already being made (their status in `parts.txt` is
-  past Not Started) and parts marked WAITING IN TO REVIEW, and tell Harel which.
+  past Not Started), and tell Harel which.
+- WAITING IN TO REVIEW is usually the app's own Suggest from the sync. Sending adds to it: its values stay, your
+  reason replaces its reason, and Reject takes both back. Check its values against the CAD, and tell
+  Harel. If a member or another Claude sent it, leave those parts out.
 - Each `reason` is one or two plain sentences for a student: why, with the number that decided it. Say
-  "Not sure:" first when you aren't.
+  "Not sure:" first when you aren't. Say what the part is and what it's made of even when that isn't
+  changing ("3D print, PLA: holds the motor off the plate"), not only its group. (Harel, 2026-12-22)
 - `npm run cad -- send <folder>` checks and previews. Read all of it. Then `--apply` sends it. The new
   values show in the app at once and wait in To Review; Reject puts the old ones back.
 - Tell Harel: what the system is, the groups, the materials you changed and why, what you aren't
@@ -110,6 +114,8 @@ prototype or project leave `section` out and give the whole `name` if it needs o
 
 ## Testing a change to this skill
 
-Never judge it on a system whose answer you've seen. Read a finished one with `--hide-codes`, set it up in a
-subagent that gets only that text and the pictures, then compare its groups with the real codes.
-Suggest scores 84% on system 400 (`src/lib/naming/suggest.test.ts`): beat that.
+Never judge it on a system whose answer you've seen. `read` a finished one, then `npm run cad -- blind <folder>`
+makes a copy with the codes gone and the parts shuffled. A subagent that gets only that copy (not
+`answers.json`, the original folder or `knowledge/systems/`) writes its `groups.json`; `score <blind folder>`
+compares it, and Suggest's draft, with the real codes. On Blitzer 400 (2026-12-22): Claude 92% by
+sub-group, Suggest 62%. `rules.md` already cites that system, so a new one is a fairer test.

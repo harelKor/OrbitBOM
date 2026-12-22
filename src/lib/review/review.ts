@@ -145,7 +145,13 @@ export async function applySuggestions(
         // A site rule (auto-link) adding to a part an AI just changed keeps the AI's run and name.
         const keep = existing && existing.source === "ai" && ctx.source === "rule";
         const reason = reasons.get(row.id) ?? null;
+        // Auto-link runs before a new part is known to be made here: its guess (a hex shaft → "1/2"
+        // Hex Bearing") goes when the part turns in-house or gets its own item (Harel, 2026-12-22).
+        const pending = { ...(existing?.pending ?? {}) };
+        const madeHere = (plan.set.classification ?? row.classification) === "inhouse";
+        if (madeHere && (row.classification !== "inhouse" || plan.set.inventoryItemId)) delete pending.inventoryItemId;
         const values = {
+          pending,
           source: keep ? existing.source : ctx.source,
           reason: keep ? [existing.reason, reason].filter(Boolean).join(" · ") || null : reason,
           changes,
@@ -156,7 +162,7 @@ export async function applySuggestions(
           createdAt: new Date(),
         };
         // A review holding a link that waits for Approve stays.
-        if (!Object.keys(changes).length && !Object.keys(existing?.pending ?? {}).length) await tx.delete(partReviews).where(eq(partReviews.partId, row.id));
+        if (!Object.keys(changes).length && !Object.keys(pending).length) await tx.delete(partReviews).where(eq(partReviews.partId, row.id));
         else await tx.insert(partReviews).values({ partId: row.id, ...values }).onConflictDoUpdate({ target: partReviews.partId, set: values });
       },
     },
@@ -642,13 +648,17 @@ export async function dismissReviews(partIds: string[]) {
 // while the link was never made).
 export async function approveReviews(partIds: string[], memberId: string | null = null) {
   if (!partIds.length) return 0;
+  const raw = new Set((await listRawStock()).map((i) => i.id));
   return db.transaction(async (tx) => {
     const rows = await tx.delete(partReviews).where(inArray(partReviews.partId, partIds)).returning({ id: partReviews.partId, pending: partReviews.pending });
+    // An in-house part's item is the stock it's made from: a waiting link to a bought item isn't made.
+    const linking = rows.filter((r) => r.pending.inventoryItemId).map((r) => r.id);
+    const inhouse = new Set(linking.length ? (await tx.select({ id: parts.id }).from(parts).where(and(inArray(parts.id, linking), eq(parts.classification, "inhouse")))).map((p) => p.id) : []);
     // A suggested link to an item deleted since can't be made; the rest of the review still is.
     const live = await liveItems(rows.flatMap((r) => [r.pending.inventoryItemId]), tx);
     const waiting = rows.flatMap((r) => {
       const changes = { ...r.pending } as PartChanges;
-      if (typeof changes.inventoryItemId === "string" && !live.has(changes.inventoryItemId)) delete changes.inventoryItemId;
+      if (typeof changes.inventoryItemId === "string" && (!live.has(changes.inventoryItemId) || (inhouse.has(r.id) && !raw.has(changes.inventoryItemId)))) delete changes.inventoryItemId;
       return Object.keys(changes).length ? [{ id: r.id, changes }] : [];
     });
     if (waiting.length) await applyEachPartChanges(waiting, { memberId, via: "ui", tx });

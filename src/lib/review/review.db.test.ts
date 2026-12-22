@@ -79,6 +79,29 @@ else
       expect(await listRobotReviews(robot.id)).toEqual([]);
     });
 
+    it("never links a made part to a bought item auto-link guessed", async () => {
+      const [bearing] = await db.insert(schema.inventoryItems).values({ name: `1/2" Hex Bearing ${randomUUID()}`, category: "bearings" }).returning();
+      const [shaft, tube] = await db
+        .insert(schema.parts)
+        .values([
+          { systemId: system.id, onshapeName: '1/2" Hex (1.878 in)', classification: "undefined" as const },
+          { systemId: system.id, onshapeName: "Tube", classification: "inhouse" as const },
+        ])
+        .returning();
+      const guess = { source: "rule" as const, changes: {}, pending: { inventoryItemId: bearing.id }, memberId: member.id };
+      await db.insert(schema.partReviews).values([{ partId: shaft.id, ...guess }, { partId: tube.id, ...guess }]);
+      await applySuggestions([{ id: shaft.id, changes: { classification: "inhouse", process1: "lathe" }, reason: "hex shaft" }], ctx);
+      const [r] = await db.select().from(schema.partReviews).where(eq(schema.partReviews.partId, shaft.id));
+      expect(r.pending).toEqual({});
+      // One that was already waiting on an in-house part: Approve leaves it out.
+      await approveReviews([shaft.id, tube.id], member.id);
+      expect((await get(shaft.id)).inventoryItemId).toBeNull();
+      expect((await get(tube.id)).inventoryItemId).toBeNull();
+      await db.delete(schema.parts).where(eq(schema.parts.id, shaft.id));
+      await db.delete(schema.parts).where(eq(schema.parts.id, tube.id));
+      await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, bearing.id));
+    });
+
     it("approves by keeping the change", async () => {
       await applySuggestions([{ id: b.id, changes: { process1: "laser" }, reason: "poly" }], { ...ctx, source: "rule", via: "ui" });
       expect(await approveReviews([b.id])).toBe(1);

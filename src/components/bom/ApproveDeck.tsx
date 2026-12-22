@@ -436,6 +436,7 @@ function DeckCard({
     ? { transform: gone ? `translate(${fly * 130}vw, 40px) rotate(${fly * 28}deg)` : flyFrom ? cardAt(flyFrom) : "none", transition: `transform ${FLY_MS}ms cubic-bezier(0.5, 0, 0.75, 0) ${HOLD_MS}ms`, pointerEvents: "none" }
     : undefined;
   const rows = state ? changeRows(state) : [];
+  const kept = state ? keptRows(part, state) : [];
   const shownLean = fly ? fly : lean;
   return (
     <div
@@ -503,6 +504,18 @@ function DeckCard({
                 </dd>
               </div>
             ))}
+            {kept.length > 0 && (
+              <div className="flex flex-wrap gap-x-6 gap-y-2">
+                {kept.map((k) => (
+                  <div key={k.label} className="min-w-0">
+                    <dt className="text-xs font-semibold tracking-wide text-subtle uppercase">{k.label}</dt>
+                    <dd className={`text-lg ${k.value ? "text-fg" : "text-amber-500"}`} translate={k.team ? "no" : undefined}>
+                      {k.value ?? "Not set"}
+                    </dd>
+                  </div>
+                ))}
+              </div>
+            )}
             {state.reason && <p className="text-sm text-muted">{state.reason}</p>}
           </dl>
         )}
@@ -535,6 +548,16 @@ function changeRows(state: State): Row[] {
       from: formatReviewValue("inventoryItemId", state.changes.inventoryItemId?.from ?? null, state.itemNames),
       to: state.pendingItem,
     });
+  return rows;
+}
+
+// What a made part is made of and on when the suggestion doesn't change it: a card with only a new
+// name looked as if nobody knew the part is a 3D print (Harel, 2026-12-22).
+function keptRows(part: CardPart, state: State): { label: string; value: string | null; team?: boolean }[] {
+  if (part.classification === "cots") return [];
+  const rows: { label: string; value: string | null; team?: boolean }[] = [];
+  if (!("material" in state.changes)) rows.push({ label: "Material", value: part.material || null, team: !!part.material });
+  if (!("process1" in state.changes)) rows.push({ label: "Process", value: part.process1 ? machineName(part.process1) : null });
   return rows;
 }
 

@@ -16,6 +16,16 @@ Rules with where they came from. Fix a rule that turns out wrong; don't pile exc
 - Parts bolted face to face usually belong together (93% of touching area is inside a group). Screws say
   less: 1 in 3 joins two groups. (system 400)
 - Bought parts get no code.
+- Names are the code alone, no words after it. (Blitzer 400, Cheezy B 700)
+- Every made part gets a code, down to 0.5 mm printed washers and spacers. (Cheezy B 700, newer than
+  Blitzer 400, where loose spacers were left without one)
+- What moves together is one section. A roller or pulley on the shaft another mechanism pivots on belongs
+  to the mechanism that pivots, even if it's also driven by its neighbour. (Blitzer 431)
+- A gearbox keeps everything bolted to its housing, down to the last gear, shaft and pulley, even
+  when that drives another group. (Blitzer 441)
+- Two sets of rollers that carry the ball along one path are one group in two sub-groups, not two
+  groups. (Blitzer 421 / 422)
+- In a section: the big plates or tubes first, then what bolts to them, small spacers last. (Blitzer 411)
 
 ## Materials and processes
 
@@ -23,6 +33,8 @@ Rules with where they came from. Fix a rule that turns out wrong; don't pile exc
 - Aluminium plates: CNC. Polycarbonate, wood, square tubes: Laser.
 - Hex shafts: LATHE from hex stock, never bought. (Harel, 2026-12-21)
 - Spacers are printed, in PLA. (Harel, 2026-11-18)
+- Don't machine small round plugs from plate: the four 17 mm tube-end plugs sent as 6.7 mm plate, CNC, were
+  rejected (Cheezy B 400, 2026-12-22). What they should be isn't settled: ask.
 - PLA and PA612: Bambu. Onyx: Markforged. SLS nylon: PCBway, sent out.
 - Stock that doesn't match exactly: the nearest thicker plate within 20%, and the reason says
   "Rounded to nearest: 40 mm tube (part is 41.59 mm)".
