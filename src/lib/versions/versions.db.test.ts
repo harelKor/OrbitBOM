@@ -24,6 +24,7 @@ else
     const { listVersions, revertSystem, updatePartToLatest } = await import("./history");
     const { listSystemSync } = await import("./sync");
     const { fabChanged, relockPart } = await import("./release");
+    const { listFabUpdateNotices, dismissFabUpdateNotice } = await import("./fabUpdates");
     const { releaseBomVersion } = await import("./onshapeName");
     const { listPartVersions } = await import("./history");
     const { applyPartChanges } = await import("@/lib/parts/apply");
@@ -292,8 +293,29 @@ else
         ["V1", [], false],
       ]);
 
+      // Releasing isn't announced on Shop Fab; an update from the BOM is, to everyone but its maker.
+      const otherId = randomUUID();
+      const [other] = await db.insert(schema.members).values({ userId: otherId, email: `${otherId}@t.org`, name: "Shop Member" }).returning();
+      expect(await listFabUpdateNotices(robot.id, other.id)).toEqual([]);
+
       await relockPart(b.id, member.id);
       [, locked] = await live();
       expect([locked.releasedSnapshot?.quantity, locked.releasedSnapshot?.versionLabel, fabChanged(locked)]).toEqual([9, "V6", false]);
+
+      const notices = await listFabUpdateNotices(robot.id, other.id);
+      expect(notices.map((n) => [n.partId, n.by])).toEqual([[b.id, "Version Tester"]]);
+      expect(await listFabUpdateNotices(robot.id, member.id)).toEqual([]);
+      // Closed for this member only.
+      await dismissFabUpdateNotice(notices[0].id, other.id);
+      await dismissFabUpdateNotice(notices[0].id, other.id);
+      expect(await listFabUpdateNotices(robot.id, other.id)).toEqual([]);
+      const [kept] = await db.select({ dismissedBy: schema.partReleases.dismissedBy }).from(schema.partReleases).where(eq(schema.partReleases.id, notices[0].id));
+      expect(kept.dismissedBy).toEqual([other.id]);
+
+      // An update pressed on Shop Fab itself replaces it with nothing to announce.
+      const [third] = await db.insert(schema.members).values({ userId: randomUUID(), email: `${randomUUID()}@t.org`, name: "Third" }).returning();
+      expect(await listFabUpdateNotices(robot.id, third.id)).toHaveLength(1);
+      await relockPart(b.id, other.id, "shop_fab");
+      expect(await listFabUpdateNotices(robot.id, third.id)).toEqual([]);
     });
   });

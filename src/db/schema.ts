@@ -1209,6 +1209,11 @@ export const partReleases = pgTable(
     memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
     batchId: uuid("batch_id"),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    // An "Update fab version" (not a release): where it was pressed, "shop_fab" or "bom" (Harel,
+    // 2026-12-22: Shop Fab tells its members when a part was updated from elsewhere).
+    via: text("via"),
+    // Members who closed Shop Fab's "this part was updated" notice for this update.
+    dismissedBy: uuid("dismissed_by").array().notNull().default(sql`'{}'::uuid[]`),
   },
   (t) => [index("part_releases_part_idx").on(t.partId), index("part_releases_version_idx").on(t.versionId)],
 );

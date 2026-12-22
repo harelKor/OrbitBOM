@@ -17,6 +17,8 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { computeStatus, partStatusLabel, statusQuantity } from "@/lib/status";
 import { InfillTag } from "@/components/bom/InfillTag";
 import { MadeCountWindow, useHoldToType } from "./MadeCount";
+import { FabChangedTag } from "@/components/versions/FabChanged";
+import { SecondaryNotes } from "./SecondaryNotes";
 
 // Clicks on a row's controls (and in windows they open) don't open the part's window.
 const stopAll = {
@@ -96,14 +98,7 @@ export function FabPartListRow({
             {!post && <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={material} />}
             {!post && <FabProcesses part={part} current={at} />}
             {gate && <QaGateChip n={gate} />}
-            {part.fabView?.changed && (
-              <span
-                className="rounded-full bg-red-600 px-2 py-0.5 text-[0.625rem] font-bold tracking-wide text-white uppercase shadow-[0_0_8px_1px_rgba(220,38,38,0.45)]"
-                title={`Changed in the BOM since it was released${part.fabLock?.label ? ` at ${part.fabLock.label}` : ""}. Shop Fab still shows the released version.`}
-              >
-                Changed
-              </span>
-            )}
+            <FabChangedTag part={part} size="sm" />
             {(part.hasDrawing || drawingFile) && (
               <button
                 type="button"
@@ -192,6 +187,8 @@ export function FabPartListRow({
         selected={selected}
         onToggleSelect={onToggleSelect}
       />
+      {/* A row has no note cloud: the part's own note goes in the box too. */}
+      <SecondaryNotes part={part} withNote className="mt-1 mb-1" />
       {checked && (
         // Checked off: a red line from the bottom-left corner to the top-right.
         <svg aria-hidden className="pointer-events-none absolute inset-0 z-10 h-full w-full" preserveAspectRatio="none" viewBox="0 0 100 100">

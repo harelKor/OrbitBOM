@@ -19,6 +19,8 @@ import { CheckBadge, CheckIcon } from "@/components/ui/CheckBadge";
 import { Icon } from "@/components/ui/Icon";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { VersionTag } from "@/components/versions/VersionTag";
+import { FabChangedTag, fabOutdated } from "@/components/versions/FabChanged";
+import { SecondaryNotes } from "@/components/fab/SecondaryNotes";
 import { useBom } from "./BomContext";
 import { PART_FILE_TYPES } from "@/config/fileTypes";
 import { MachineField, MaterialField, NameField, QuantityField, StatusField, TypeBadge, TypeField, currentSlotN, slotsOf, type SaveFn, type Slot } from "./fields";
@@ -240,16 +242,12 @@ function MadePartCard({
             {bottomDownload && <span className="dl-narrow"><DownloadMenu part={part} format={format} onOpenDrawing={() => setDrawing(true)} /></span>}
           </div>
         )}
-        {part.fabView?.changed && (
-          // To Fab only: the BOM moved past the state this part was released at. Above Post
-          // Processing's done count, which sits in the same bottom middle.
+        {fabOutdated(part) && (
+          // A committed version moved past the state this part was released at, while it is on
+          // Shop Fab: BOM and Shop Fab cards alike; a tap opens the warning with Update (Harel,
+          // 2026-12-22). Above Post Processing's done count, which sits in the same bottom middle.
           <div className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center ${post && work ? "bottom-12" : "bottom-2"}`}>
-            <span
-              className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase shadow-[0_0_10px_2px_rgba(220,38,38,0.45)]"
-              title={`Changed in the BOM since it was released${part.fabLock?.label ? ` at ${part.fabLock.label}` : ""}. Shop Fab still shows the released version.`}
-            >
-              Changed
-            </span>
+            <FabChangedTag part={part} />
           </div>
         )}
         {drawing && (
@@ -291,7 +289,10 @@ function MadePartCard({
         )}
       </div>
       {fabCounter ? (
-        <FabFooter part={part} save={save} current={working ?? machines.at(-1)} gate={gate} made={made} editStatus={fabStatusEditable && work} onType={typeCount} />
+        <>
+          <FabFooter part={part} save={save} current={working ?? machines.at(-1)} gate={gate} made={made} editStatus={fabStatusEditable && work} onType={typeCount} />
+          <SecondaryNotes part={part} className="mx-2 mb-2" />
+        </>
       ) : (
         <div className="flex min-w-0 flex-col gap-1.5 px-2.5 py-2">
           <div className="flex min-w-0 items-center gap-1">

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { DIM_LABELS, qaMarks } from "@/lib/drawing/checks";
 import { applyEdits, dimLabel, noteLabel, partDrawing } from "@/lib/drawing/layout";
@@ -101,6 +101,26 @@ export async function loadPartQa(partId: string): Promise<PartQa | null> {
     marked: drawing.length,
     last: history.map((h) => ({ at: h.at.toISOString(), outcome: h.outcome as QaOutcome, by: h.by, note: h.note, failed: h.items.filter((i) => !i.pass).map((i) => i.text) })),
   };
+}
+
+// Each part's newest QA when it failed (Shop Fab's Secondary Production notes, Harel 2026-12-22):
+// who failed it and when, the checker's note and the lines that failed, with the size found.
+export type QaFailNote = { at: string; by: string | null; note: string | null; failed: { text: string; value?: string; nominal?: string }[] };
+export async function lastQaFails(partIds: string[]): Promise<Map<string, QaFailNote>> {
+  const out = new Map<string, QaFailNote>();
+  if (!partIds.length) return out;
+  const rows = await db
+    .selectDistinctOn([qaChecks.partId], { partId: qaChecks.partId, at: qaChecks.createdAt, outcome: qaChecks.outcome, note: qaChecks.note, items: qaChecks.items, by: members.name })
+    .from(qaChecks)
+    .leftJoin(members, eq(members.id, qaChecks.memberId))
+    .where(inArray(qaChecks.partId, partIds))
+    .orderBy(qaChecks.partId, desc(qaChecks.createdAt));
+  for (const r of rows) {
+    if (r.outcome === "approved") continue;
+    const failed = r.items.filter((i) => !i.pass).map((i) => ({ text: i.text, ...(i.value && { value: i.value }), ...(i.nominal && { nominal: i.nominal }) }));
+    out.set(r.partId, { at: r.at.toISOString(), by: r.by, note: r.note, failed });
+  }
+  return out;
 }
 
 // Saves one QA: the answers against the checklist as it is now (re-read under the part's lock, so

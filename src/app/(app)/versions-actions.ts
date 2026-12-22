@@ -14,7 +14,8 @@ import type { CadChange } from "@/lib/versions/cadDiff";
 import type { ModelKind } from "@/db/schema";
 import { releaseBomVersion } from "@/lib/versions/onshapeName";
 import { listPartVersions, revertSystem, updatePartToLatest, type PartVersionEntry } from "@/lib/versions/history";
-import { relockPart } from "@/lib/versions/release";
+import { relockPart, type FabUpdateVia } from "@/lib/versions/release";
+import { dismissFabUpdateNotice } from "@/lib/versions/fabUpdates";
 import { robotLabelOf, systemScope } from "@/lib/data/robotScope";
 import { scopedMessage } from "@/lib/robotScope";
 
@@ -156,10 +157,20 @@ export async function partVersionHistory(partId: string): Promise<{ systemId?: s
 }
 
 // "Update fab version": To Fab takes the part's latest committed state, its status unchanged.
-export async function updateFabVersion(partId: string): Promise<CommitResult> {
-  const member = await requireCapability("sync");
+// Any team that works parts may press it, Shop Fab's Build members too: the warning on a changed
+// part offers it there (Harel, 2026-12-22). `via` says where, for Shop Fab's notice.
+export async function updateFabVersion(partId: string, via: FabUpdateVia = "bom"): Promise<CommitResult> {
+  const member = await requireCapability("work");
   if (!isUuid(partId)) return { error: "Unknown part." };
-  if (!(await relockPart(partId, member.id))) return { error: "That part is gone." };
+  if (!(await relockPart(partId, member.id, via === "shop_fab" ? "shop_fab" : "bom"))) return { error: "That part is gone." };
   revalidatePath("/robots", "layout");
   return { message: "Shop Fab now shows the part's latest version." };
+}
+
+// Shop Fab's "this part was updated" notice, closed for this member only.
+export async function dismissFabUpdate(id: string): Promise<{ error?: string }> {
+  const member = await requireMember();
+  if (!isUuid(id)) return { error: "Unknown notice." };
+  await dismissFabUpdateNotice(id, member.id);
+  return {};
 }

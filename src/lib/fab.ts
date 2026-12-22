@@ -10,7 +10,10 @@ import { areaOf, computeStatus, factoryOf, isCotsProcess, isDone, isMidQa, print
 // Released P2+ stays with In process, as Ready for Process 2 did: its batch is still being worked.
 export const IN_PROCESS_STATUSES: StatusName[] = ["Gcoded", "In Process 1", "Released P2+", "In Process 2+", "Post Processing"];
 export const READY_STATUS: StatusName = "Released";
-export const READY_STATUSES: StatusName[] = [READY_STATUS, "Reproduction"];
+// Secondary Production (a part QA sent back to be changed, not remade) waits there too, with its
+// notes on the card (Harel, 2026-12-22: "parts sent to secondary production need to appear in shop fab").
+export const SECONDARY_PRODUCTION: StatusName = "Secondary Production";
+export const READY_STATUSES: StatusName[] = [READY_STATUS, "Reproduction", SECONDARY_PRODUCTION];
 // The status a part dropped into the In process section gets.
 export const IN_PROCESS_STATUS: StatusName = "In Process 1";
 // The status a part dropped into the Finished section gets.

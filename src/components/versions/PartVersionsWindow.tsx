@@ -1,15 +1,13 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { partVersionHistory, updateFabVersion } from "@/app/(app)/versions-actions";
+import { useEffect, useState } from "react";
+import { partVersionHistory } from "@/app/(app)/versions-actions";
 import { Dialog } from "@/components/Dialog";
-import { useCan } from "@/components/shell/ModeContext";
 import { Icon } from "@/components/ui/Icon";
-import { toast } from "@/components/ui/Toaster";
 import type { FabLock } from "@/lib/data/parts";
 import type { PartVersionEntry } from "@/lib/versions/history";
 import { ChangeBox } from "./CommitWindow";
-import { safeAction } from "@/lib/safeAction";
+import { useFabUpdate } from "./FabChanged";
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
 
@@ -40,14 +38,14 @@ export function FabVersionBadge({ lock }: { lock: FabLock }) {
 
 // The part window's Versions button and window: only the versions that added, changed or removed
 // this part, newest first, each with its Before → After, and gold / red tags where it was released
-// or sent to reproduction. "Update fab version" (Edit, CAD) moves To Fab to the latest state.
+// or sent to reproduction. "Update fab version" moves To Fab to the latest state; here only for a
+// part released before fab locks existed: a changed locked part gets FabChangedBox's warning.
 export function PartVersionsButton({ partId, lock, released }: { partId: string; lock: FabLock | null | undefined; released: boolean }) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<{ systemId: string | null; entries: PartVersionEntry[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  const canSync = useCan("sync");
+  const { update, pending, can } = useFabUpdate(partId);
 
   useEffect(() => {
     if (!open) return;
@@ -64,12 +62,6 @@ export function PartVersionsButton({ partId, lock, released }: { partId: string;
     };
   }, [open, partId]);
 
-  const relock = () =>
-    start(async () => {
-      const r = await safeAction(() => updateFabVersion(partId));
-      toast(r.error ?? r.message ?? "Updated.", !!r.error);
-    });
-
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -77,8 +69,8 @@ export function PartVersionsButton({ partId, lock, released }: { partId: string;
           <Icon name="box" className="h-3.5 w-3.5" />
           Versions
         </button>
-        {canSync && released && (!lock || lock.bomLabel || lock.changed) && (
-          <button type="button" className="btn h-8 text-xs active:scale-[0.98]" disabled={pending} onClick={relock} title="Shop Fab takes this part's latest version; its status stays">
+        {can && released && !lock && (
+          <button type="button" className="btn h-8 text-xs active:scale-[0.98]" disabled={pending} onClick={() => update()} title="Shop Fab takes this part's latest version; its status stays">
             <Icon name="lock" className="h-3.5 w-3.5" />
             Update fab version
           </button>

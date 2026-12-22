@@ -1,5 +1,5 @@
 {
-  "id": "3f7a8039-7d07-4348-8623-7d95b11ea5ac",
+  "id": "ac3af910-bf38-443f-bd8a-3c09ba4639e9",
   "prevId": "c8cd6241-f849-4298-a36d-542aafed82bc",
   "version": "7",
   "dialect": "postgresql",
@@ -4727,12 +4727,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "checks_left": {
-          "name": "checks_left",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -5308,6 +5302,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "via": {
+          "name": "via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dismissed_by": {
+          "name": "dismissed_by",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::uuid[]"
         }
       },
       "indexes": {
@@ -6651,107 +6658,6 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.release_checks": {
-      "name": "release_checks",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "system_id": {
-          "name": "system_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version_id": {
-          "name": "version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "line": {
-          "name": "line",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "member_id": {
-          "name": "member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "release_checks_system_id_systems_id_fk": {
-          "name": "release_checks_system_id_systems_id_fk",
-          "tableFrom": "release_checks",
-          "tableTo": "systems",
-          "columnsFrom": [
-            "system_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "release_checks_version_id_system_versions_id_fk": {
-          "name": "release_checks_version_id_system_versions_id_fk",
-          "tableFrom": "release_checks",
-          "tableTo": "system_versions",
-          "columnsFrom": [
-            "version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "release_checks_member_id_members_id_fk": {
-          "name": "release_checks_member_id_members_id_fk",
-          "tableFrom": "release_checks",
-          "tableTo": "members",
-          "columnsFrom": [
-            "member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "release_checks_line_uq": {
-          "name": "release_checks_line_uq",
-          "nullsNotDistinct": true,
-          "columns": [
-            "system_id",
-            "version_id",
-            "line"
-          ]
-        }
-      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
