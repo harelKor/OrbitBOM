@@ -18,6 +18,7 @@ import { computeStatus, partStatusLabel, statusQuantity } from "@/lib/status";
 import { InfillTag } from "@/components/bom/InfillTag";
 import { MadeCountWindow, useHoldToType } from "./MadeCount";
 import { FabChangedTag } from "@/components/versions/FabChanged";
+import { SecondaryNotes } from "./SecondaryNotes";
 
 // Clicks on a row's controls (and in windows they open) don't open the part's window.
 const stopAll = {
@@ -186,6 +187,8 @@ export function FabPartListRow({
         selected={selected}
         onToggleSelect={onToggleSelect}
       />
+      {/* A row has no note cloud: the part's own note goes in the box too. */}
+      <SecondaryNotes part={part} withNote className="mt-1 mb-1" />
       {checked && (
         // Checked off: a red line from the bottom-left corner to the top-right.
         <svg aria-hidden className="pointer-events-none absolute inset-0 z-10 h-full w-full" preserveAspectRatio="none" viewBox="0 0 100 100">

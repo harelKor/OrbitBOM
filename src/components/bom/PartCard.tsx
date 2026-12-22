@@ -20,6 +20,7 @@ import { Icon } from "@/components/ui/Icon";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { VersionTag } from "@/components/versions/VersionTag";
 import { FabChangedTag, fabOutdated } from "@/components/versions/FabChanged";
+import { SecondaryNotes } from "@/components/fab/SecondaryNotes";
 import { useBom } from "./BomContext";
 import { PART_FILE_TYPES } from "@/config/fileTypes";
 import { MachineField, MaterialField, NameField, QuantityField, StatusField, TypeBadge, TypeField, currentSlotN, slotsOf, type SaveFn, type Slot } from "./fields";
@@ -288,7 +289,10 @@ function MadePartCard({
         )}
       </div>
       {fabCounter ? (
-        <FabFooter part={part} save={save} current={working ?? machines.at(-1)} gate={gate} made={made} editStatus={fabStatusEditable && work} onType={typeCount} />
+        <>
+          <FabFooter part={part} save={save} current={working ?? machines.at(-1)} gate={gate} made={made} editStatus={fabStatusEditable && work} onType={typeCount} />
+          <SecondaryNotes part={part} className="mx-2 mb-2" />
+        </>
       ) : (
         <div className="flex min-w-0 flex-col gap-1.5 px-2.5 py-2">
           <div className="flex min-w-0 items-center gap-1">

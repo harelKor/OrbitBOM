@@ -13,7 +13,7 @@ else
     process.env.DATABASE_URL = url;
     const { db, schema } = await import("@/db");
     const { eq, inArray } = await import("drizzle-orm");
-    const { loadPartQa, submitQa } = await import("./qa");
+    const { lastQaFails, loadPartQa, submitQa } = await import("./qa");
     const { computeStatus } = await import("@/lib/status");
 
     const tag = randomUUID().slice(0, 6);
@@ -72,5 +72,13 @@ else
       expect(qa?.last[0]).toMatchObject({ outcome: "Secondary Production", by: "Checker", note: "Burrs on the edge" });
       // The migrations' starter lines are on the list too, unanswered, so failed as well.
       expect(qa?.last[0].failed).toContain(`Deburred ${tag}`);
+    });
+
+    it("gives Shop Fab each part's newest failed QA, not an approved one", async () => {
+      const fails = await lastQaFails([other.id, plate.id]);
+      expect([...fails.keys()]).toEqual([other.id]);
+      expect(fails.get(other.id)).toMatchObject({ by: "Checker", note: "Burrs on the edge" });
+      expect(fails.get(other.id)!.failed.map((f) => f.text)).toContain(`Deburred ${tag}`);
+      expect(await lastQaFails([])).toEqual(new Map());
     });
   });
