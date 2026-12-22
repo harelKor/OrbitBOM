@@ -257,7 +257,7 @@ function VersionMenu({ item, pick, list, owner, did, onshape, current, bomVersio
         )}
       </Popover>
       {bom && systemId && (
-        <CommitWindow open onClose={() => setBom(null)} systemId={systemId} draft={bom} thumbs={{}} canCommit={false} committing={false} error={null} onCommit={() => {}} title={`Commit window · ${item.label}`} />
+        <CommitWindow open past onClose={() => setBom(null)} systemId={systemId} draft={bom} thumbs={{}} canCommit={false} committing={false} error={null} onCommit={() => {}} title={`Commit window · ${item.label}`} />
       )}
     </>
   );

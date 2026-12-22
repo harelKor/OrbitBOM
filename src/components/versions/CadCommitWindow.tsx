@@ -1,17 +1,13 @@
 "use client";
 
 import { commitCadCost, costHint, costLabel } from "@/config/callCosts";
-import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
-import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import type { CadChange } from "@/lib/versions/cadDiff";
-
-const ModelCanvas = dynamic(() => import("@/components/dashboard/ModelCanvas").then((m) => m.ModelCanvas), { ssr: false });
-const NO_COLORS = new Map<string, string>();
-const noop = () => {};
+import { ChangePreviews } from "./ChangePreviews";
+import { InFabCount, InFabWarning, useFabNow } from "./InFabWarning";
 
 const CHIP: Record<string, { label: string; className: string }> = {
   modified: { label: "Changed", className: "bg-sky-500/15 text-sky-600" },
@@ -51,6 +47,9 @@ export function CadCommitWindow({
   const [makeVersion, setMakeVersion] = useState(false);
   const [name, setName] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Not on a version's window shown again: what's in fab now has nothing to do with it.
+  const inFab = useFabNow({ robot: robotId }, open && !!onCommit && changes.length > 0);
+  const source = (at: CadChange["before"]) => (at ? { url: `/api/robots/${robotId}/cad-preview?${new URLSearchParams({ file: at.file, k: at.k })}` } : null);
   const counts = (["modified", "count", "added", "removed"] as const)
     .map((k) => ({ k, n: changes.filter((c) => chipOf(c) === CHIP[k]).length }))
     .filter((c) => c.n > 0);
@@ -67,6 +66,7 @@ export function CadCommitWindow({
           ) : (
             <span>{onCommit ? "No part changed since the last update." : "No part changed in this version."}</span>
           )}
+          <InFabCount n={changes.filter((c) => inFab.has(c.key)).length} />
         </div>
 
         {onCommit && (
@@ -106,8 +106,10 @@ export function CadCommitWindow({
             {changes.map((c) => {
               const isOpen = expanded === c.key;
               const chip = chipOf(c);
+              const fab = inFab.get(c.key);
               return (
-                <li key={`${c.change}:${c.key}`} className="panel overflow-hidden">
+                <li key={`${c.change}:${c.key}`} className={`panel overflow-hidden ${fab ? "border-2 border-red-600" : ""}`}>
+                  {fab && <InFabWarning fab={fab} next="Fab works from the BOM: this change gets there only after Update BOM." />}
                   <button type="button" onClick={() => setExpanded(isOpen ? null : c.key)} aria-expanded={isOpen} className="press flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-raised pointer-coarse:min-h-11">
                     <span translate="no" className="min-w-0 flex-1 truncate text-sm font-semibold">
                       {c.name}
@@ -123,18 +125,7 @@ export function CadCommitWindow({
                   {isOpen && (
                     <div className="space-y-2 border-t border-line px-3 py-3 text-sm">
                       {c.geometry && <p className="text-fg">{c.note ? "No shape was stored for this part before, so it can't be compared: check Before → After." : "The part’s shape changed."}</p>}
-                      {c.before && c.after ? (
-                        <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-                          <Preview robotId={robotId} file={c.before.file} k={c.before.k} label="Before" />
-                          <Icon name="arrow" className="h-5 w-5 text-accent max-sm:mx-auto max-sm:rotate-90" />
-                          <Preview robotId={robotId} file={c.after.file} k={c.after.k} label="After" />
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1">
-                          {c.before && <Preview robotId={robotId} file={c.before.file} k={c.before.k} label="Removed" />}
-                          {c.after && <Preview robotId={robotId} file={c.after.file} k={c.after.k} label="Added" />}
-                        </div>
-                      )}
+                      <ChangePreviews name={c.name} before={source(c.before)} after={source(c.after)} label={c.before ? "Removed" : "Added"} />
                     </div>
                   )}
                 </li>
@@ -144,43 +135,5 @@ export function CadCommitWindow({
         )}
       </div>
     </Dialog>
-  );
-}
-
-function Preview({ robotId, file, k, label }: { robotId: string; file: string; k: string; label: string }) {
-  const [model, setModel] = useState<ViewerModel | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/robots/${robotId}/cad-preview?${new URLSearchParams({ file, k })}`)
-      .then(async (res) => {
-        const r = (await res.json().catch(() => ({}))) as { model?: ViewerModel; error?: string };
-        if (cancelled) return;
-        if (r.model) setModel(r.model);
-        else setError(r.error ?? `The 3D preview failed (${res.status}).`);
-      })
-      .catch(() => !cancelled && setError("The 3D preview couldn't load."));
-    return () => {
-      cancelled = true;
-    };
-  }, [robotId, file, k]);
-  // Touch: a finger on the preview scrolls the window until the preview is tapped; then it turns
-  // the part (phone audit G8, Harel 2026-11-19: two live views caught every scroll).
-  const [live, setLive] = useState(false);
-  return (
-    <div className="relative h-44 overflow-hidden stage-frame">
-      <span className="absolute top-2 left-2 z-10 rounded-full bg-surface/90 px-2 py-0.5 text-[0.6875rem] font-semibold text-muted">{label}</span>
-      {model && (
-        <div className={`absolute inset-0 ${live ? "" : "pointer-coarse:pointer-events-none"}`}>
-          <ModelCanvas model={model} colors={NO_COLORS} mode="cad" locateKey={null} onLocated={noop} />
-        </div>
-      )}
-      {model && !live && (
-        <button type="button" onClick={() => setLive(true)} className="absolute inset-0 z-10 hidden items-end justify-center pb-2 pointer-coarse:flex" aria-label={`Turn the ${label.toLowerCase()} preview`}>
-          <span className="rounded-full bg-surface/90 px-2.5 py-1 text-[0.6875rem] font-semibold text-muted">Tap to turn it</span>
-        </button>
-      )}
-      {!model && <div className="absolute inset-0 flex items-center justify-center p-3 text-center text-xs text-muted">{error ?? "Loading…"}</div>}
-    </div>
   );
 }

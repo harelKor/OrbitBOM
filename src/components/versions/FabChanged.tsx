@@ -48,7 +48,7 @@ function changeLines(part: CardPart): Line[] {
   return lines;
 }
 
-function Triangle({ className = "h-4 w-4" }: { className?: string }) {
+export function Triangle({ className = "h-4 w-4" }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${className}`} aria-hidden>
       <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />

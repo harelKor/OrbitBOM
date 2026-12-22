@@ -44,7 +44,7 @@ export default hebrew({
     },
     {
       title: "בדיקת השינויים ואישור שלהם",
-      body: `כל שינוי מסומן **Added**, **Modified**, **Properties** או **Removed**; הקישו על אחד כדי לראות את הצורה שלו לפני ואחרי.
+      body: `כל שינוי מסומן **Added**, **Modified**, **Properties** או **Removed**; הקישו על אחד כדי לראות את הצורה שלו לפני ואחרי, ועל תצוגה כדי לפתוח אותה במסך מלא עם כלי התלת-ממד. פס אדום **עכשיו בייצור בסדנה** אומר שהחלק מיוצר ממש עכשיו: עדכנו את הסדנה.
 
 כתבו מה השתנה ב-**What changed** (רשות, למשל *זרוע intake קצרה יותר*), השאירו את **Update the 3D views and pictures too** מסומן, ולחצו **Commit changes**. ‏OrbitParts שומרת את גרסת ה-BOM החדשה ויוצרת גרסה תואמת ב-Onshape בשם *V… BOM release*.
 
