@@ -47,7 +47,7 @@ export function ContextMenu({
       ...(copy && shownOthers > 0 ? [{ label: "Hide other instances", run: () => tools.hideOthers(copy) }] : []),
       ...(copy && at.hiddenCopies > 0 ? [{ label: "Show other instances", run: () => tools.showOthers(copy) }] : []),
       // Onshape's items, without Hide others and Zoom to (Harel, 2026-11-11). Isolate shows only
-      // these parts; the ghosts come from the slider shown while isolated (GhostSlider).
+      // these parts; the ghosts come from the isolate popup's slider (IsolatePopup).
       { label: "Isolate", run: () => tools.isolate(keys) },
       { label: clear ? "Make opaque" : "Make transparent", run: () => tools.setClear(keys, !clear) },
       // Onshape's Move (triad): the copy under the pointer, or every picked part's shown copies (S7).

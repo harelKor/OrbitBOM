@@ -1739,6 +1739,7 @@ const exact: Record<string, string> = {
   "Holes that don't line up": "חורים שלא מתיישרים",
   "is on it": "עובד/ת על זה",
   "Isolated": "מבודד",
+  "Exit isolate": "יציאה מבידוד",
   "It's fine": "זה בסדר",
   "It's meant to be like this (a press fit, a thread): don't list it again": "זה אמור להיות כך (התאמת לחיצה, תבריג): לא להציג שוב",
   "It's meant to be like this: don't list it again": "זה אמור להיות כך: לא להציג שוב",

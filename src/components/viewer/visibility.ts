@@ -29,6 +29,9 @@ export type VisibilityTools = {
   isolate: (keys: string[] | null, opts?: { ghost?: number }) => void;
   ghosts: () => number;
   setGhosts: (s: number) => void; // the slider moved: no rebuild unless ghosts start or stop
+  // Every change of the ghost value (the slider, Isolate, a view put back): the isolate popup and
+  // the page's `#v=` view keep in step with it. Returns the unsubscribe.
+  watchGhosts: (f: (s: number) => void) => () => void;
   showAll: () => void; // every hidden copy back, and Isolate ended
   setClear: (keys: string[], clear: boolean) => void; // Make transparent / Make opaque
   isClear: (key: string) => boolean;
@@ -196,10 +199,17 @@ export function createVisibility(
     for (const { mesh, sketch } of meshes) if (!sketch) box.expandByObject(mesh);
     return box.isEmpty() ? 1 : box.getSize(new THREE.Vector3()).length();
   };
+  const ghostWatchers = new Set<(s: number) => void>();
+  const ghostMoved = () => ghostWatchers.forEach((f) => f(ghost));
+  const watchGhosts = (f: (s: number) => void) => {
+    ghostWatchers.add(f);
+    return () => void ghostWatchers.delete(f);
+  };
   const setGhosts = (s: number) => {
     const next = Math.min(1, Math.max(0, s));
     const rebuild = next > 0 !== ghost > 0;
     ghost = next;
+    ghostMoved();
     if (!isolated) return;
     if (rebuild) applyVisible();
     else if (ghost > 0) {
@@ -217,6 +227,7 @@ export function createVisibility(
     ghost = Math.min(1, Math.max(0, opts?.ghost ?? 0));
     applyVisible();
     on.isolated(isolated && [...isolated]);
+    ghostMoved();
     on.fit(shownBox());
   };
   const showAll = () => {
@@ -317,6 +328,7 @@ export function createVisibility(
     }
     applyVisible();
     on.isolated(isolated && [...isolated]);
+    ghostMoved();
   };
 
   const hasSketches = () => meshes.some((pm) => !!pm.sketch);
@@ -345,11 +357,12 @@ export function createVisibility(
       if (was) was.copy(at);
       else meshes[m].mesh.setMatrixAt(i, at);
     },
-    tools: { hideKey, hideOthers, showOthers, isolate, ghosts: () => ghost, setGhosts, showAll, setClear, isClear: (k) => clear.has(k), zoomTo, visibilityState, setVisibilityState, showSketches, sketchesShown: () => sketchesOn, hasSketches },
+    tools: { hideKey, hideOthers, showOthers, isolate, ghosts: () => ghost, setGhosts, watchGhosts, showAll, setClear, isClear: (k) => clear.has(k), zoomTo, visibilityState, setVisibilityState, showSketches, sketchesShown: () => sketchesOn, hasSketches },
     // Ghosts share their mesh's matrices: only dropped, never disposed (that would free the
     // shared buffer).
     dispose: () => {
       ghosts.clear();
+      ghostWatchers.clear();
       ghostLook.dispose();
       clones.forEach((c) => c.dispose());
     },
