@@ -330,11 +330,9 @@ export function ReviewScreen({
   // A Design check finding: its parts alone in the view (the rest see-through round them), framed.
   // Show on an overlap: the red stays until Isolate ends or changes (Show all, Esc, another Show).
   const overlapKeys = useRef<string[] | null>(null);
-  const [overlapOn, setOverlapOn] = useState(false);
   const endOverlap = () => {
     if (tools && overlapKeys.current) hideOverlap(tools, overlapKeys.current);
     overlapKeys.current = null;
-    setOverlapOn(false);
   };
   const onIsolatedChange = (keys: string[] | null) => {
     setIsolated(keys);
@@ -348,7 +346,6 @@ export function ReviewScreen({
     setFocus(null);
     overlapKeys.current = [...new Set([c.a, c.b])];
     showOverlap(tools, c);
-    setOverlapOn(true);
   };
   const markCheckFinding = (f: DesignFinding) => {
     if (!tools) return;
@@ -357,7 +354,6 @@ export function ReviewScreen({
     setFocus(null);
     overlapKeys.current = [...new Set(f.keys)];
     markFinding(tools, f);
-    setOverlapOn(true);
   };
   const showFinding = (f: Finding) => {
     if (!tools) return;
@@ -471,12 +467,14 @@ export function ReviewScreen({
     });
     const unWatch = tools.watch(() => writeHash.current?.());
     const unSection = tools.onSection(() => writeHash.current?.());
+    const unGhosts = tools.watchGhosts(() => writeHash.current?.()); // the isolate popup's slider
     return () => {
       live = false;
       clearTimeout(timer);
       writeHash.current = null;
       unWatch();
       unSection();
+      unGhosts();
     };
   }, [tools]);
 
@@ -1026,11 +1024,12 @@ export function ReviewScreen({
             </div>
           )}
           {/* No pop-up on a pick: the right-click / long-press menu does Isolate, Hide, Open part and
-              Open system, like Onshape (Harel, 2026-11-11). This chip stays while a part is shown or
-              parts are isolated: the quick way back on a phone. */}
-          {(focusName || isolated) && (
+              Open system, like Onshape (Harel, 2026-11-11). This chip stays while a part is shown:
+              the quick way back on a phone. Isolated parts have the 3D view's own isolate popup
+              (ghosts and Exit isolate, Harel 2026-12-22), so the chip no longer shows for them. */}
+          {focusName && (
             <div className="flex animate-pop items-center gap-2 rounded-full border border-emerald-500/50 bg-surface/95 px-3 py-1.5 text-xs shadow-sm backdrop-blur lg:absolute lg:top-3 lg:left-3 lg:z-20">
-              <span className="font-semibold whitespace-nowrap text-fg">{focusName ? `Showing ${focusName}` : overlapOn ? "Marked in red" : isolated && isolated.length > 1 ? `${isolated.length} parts isolated` : "Isolated"}</span>
+              <span className="font-semibold whitespace-nowrap text-fg">{`Showing ${focusName}`}</span>
               <button
                 onClick={() => {
                   setFocus(null);

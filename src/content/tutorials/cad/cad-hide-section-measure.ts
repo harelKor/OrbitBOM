@@ -1,7 +1,7 @@
 import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/components/viewer/ContextMenu.tsx (Hide, Isolate, Make transparent, Show all…),
-// picking.ts (Y / Shift+Y), GhostSlider.tsx, SectionDialog.tsx, MeasureBox.tsx,
+// picking.ts (Y / Shift+Y), IsolatePopup.tsx, SectionDialog.tsx, MeasureBox.tsx,
 // src/components/review/ViewerToolbar.tsx (Hidden · N ▾, Show all), ReviewScreen.tsx (isolate chip).
 export default tutorial({
   slug: "cad-hide-section-measure",
@@ -44,11 +44,11 @@ To bring one back, point where it was and press \`Shift Y\`. Bottom left, **Hidd
     },
     {
       title: "Isolate a few parts",
-      body: `Pick the parts, right-click → **Isolate**. Only they stay solid; the rest fade to ghosts. The **Ghosts** slider makes the rest fainter or clearer. To end it, right-click → **Show all** (or press \`Esc\`).
+      body: `Pick the parts, right-click → **Isolate**. Only they stay solid; the rest fade to ghosts. A small box top right, under the view cube, stays while they're isolated: its **Ghosts** slider makes the rest fainter or clearer, and **Exit isolate** ends it (so do right-click → **Show all** and \`Esc\`).
 
 **Make transparent** in the same menu lets you see through one part without hiding it.`,
       video: "cad-hide-section-measure/2",
-      shot: "PC. /dev/viewer: click two parts, right-click → Isolate; drag the Ghosts slider; press Show all on the chip. Then right-click a plate → Make transparent, and → Make opaque.",
+      shot: "PC. /dev/viewer: click two parts, right-click → Isolate; drag the Ghosts slider; press Exit isolate in the box top right. Then right-click a plate → Make transparent, and → Make opaque.",
     },
     {
       title: "Cut the robot open (Section view)",

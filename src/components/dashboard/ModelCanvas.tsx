@@ -12,7 +12,7 @@ import type { SectionView } from "@/components/viewer/section";
 import { SectionDialog } from "@/components/viewer/SectionDialog";
 import type { Gone, HiddenParts, SceneTools, ViewerMode, ViewerModel } from "@/components/viewer/types";
 import { ViewCube } from "@/components/viewer/ViewCube";
-import { GhostSlider } from "@/components/viewer/GhostSlider";
+import { IsolatePopup } from "@/components/viewer/IsolatePopup";
 import { createViewer } from "@/components/viewer/viewer";
 
 // The viewer itself lives in src/components/viewer/ (plan/cad-3d-viewer.md §3); this is its React
@@ -81,7 +81,7 @@ export function ModelCanvas({
   cube?: boolean;
   statusOpacity?: number | null; // "status" mode drawn see-through at about this opacity (the BOM pages' Status view)
   // The CAD page on a phone: one stack above + Add comment for every panel at the bottom (phone
-  // audit G2, Harel 2026-11-19). Move / Exploded view, files failed and Ghosts go in there.
+  // audit G2, Harel 2026-11-19). Move / Exploded view, files failed and the isolate popup go in there.
   bottomHost?: HTMLElement | null;
 }) {
   const withCube = cubeProp ?? !!onTools;
@@ -140,7 +140,7 @@ export function ModelCanvas({
   // Some files didn't load: "N failed · Retry" over the view, the rest of the model shown.
   const [partial, setPartial] = useState<{ failed: number; retry: () => void } | null>(null);
   const [cube, setCube] = useState<SceneTools | null>(null); // the view cube's tools, once loaded
-  const [isolatedKeys, setIsolatedKeys] = useState<string[] | null>(null); // for the ghost slider
+  const [isolatedKeys, setIsolatedKeys] = useState<string[] | null>(null); // for the isolate popup
   // The section lives in the viewer (its 3D handle, Shift+X and the menus change it); its panel
   // shows here, on every view with the cube, so the cube menu's Section view works everywhere.
   const [section, setSection] = useState<SectionView | null>(null);
@@ -189,6 +189,7 @@ export function ModelCanvas({
       setMenuAt(null);
       setLoaded(false);
       setCube(null);
+      setIsolatedKeys(null); // a new viewer starts with nothing isolated
       setSection(null);
       setMotion(null);
       setLost(false);
@@ -243,7 +244,7 @@ export function ModelCanvas({
       )}
       {menuAt && !progress && <ContextMenu {...menuAt} names={names} page={menu} onClose={closeMenu} />}
       {cube && withCube && <ViewCube tools={cube} />}
-      {cube && isolatedKeys && inStack(<GhostSlider key={isolatedKeys.join()} tools={cube} stacked={!!bottomHost} />)}
+      {cube && isolatedKeys && inStack(<IsolatePopup tools={cube} count={isolatedKeys.length} underCube={withCube} stacked={!!bottomHost} />)}
       {cube && withCube && section?.open && (
         // Past the page's own left panels (panelLeft); on narrow screens under the view cube, which
         // it would otherwise cover (R1's report).
