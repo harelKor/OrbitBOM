@@ -353,7 +353,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   that test passing. The 3D model is read once when the panel opens (every part) and shared with
   Suggest; a picked part goes to the section its 3D neighbours are in (`lib/naming/home.ts`, Harel
   2026-12-21). Picked cards (Ctrl+click for more) or a pressed group head light orange in the 3D
-  view; on a big screen that view docks in the panel, coloured by section (`NAMING_DOCK_EVENT`).
+  view. Naming is a near-full-screen window (Harel, 2026-12-22): the page's own 3D view docks over
+  its left pane, coloured by section (`NAMING_DOCK_EVENT`), a divider between it and the cards;
+  parts not in it yet are tapped under Other parts; a phone gets Cards | 3D tabs.
   Names change in OrbitParts first, then `RenameWindow` (any
   rename, `announceRenames`) or "To Onshape" (`RenameInOnshape`, `lib/onshape/rename.ts`, 1 call a part)
   writes them to the part's workspace and keeps `parts.pushed_name`, so the next BOM check matches the

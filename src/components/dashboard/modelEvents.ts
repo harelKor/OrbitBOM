@@ -41,9 +41,9 @@ export type NamingGraphDetail = {
 export const ISOLATE_PARTS_EVENT = "orbit:isolate-parts";
 export type IsolatePartsDetail = { partIds: string[]; taken: boolean };
 
-// Naming panel ↔ the page's 3D view (Harel, 2026-12-21: "a 3D view so I can check against it"):
-// while the panel is open on a big screen, the page's own 3D view (same model, nothing loaded twice)
-// moves into a slot at the panel's top, `rect` in window px, colours each part by its section
+// Naming window ↔ the page's 3D view (Harel, 2026-12-21: "a 3D view so I can check against it"):
+// while the window is open (on a phone, on its 3D tab), the page's own 3D view (same model, nothing
+// loaded twice) moves over the window's 3D pane, `rect` in window px, colours each part by its section
 // (`colors`, part id → colour; parts not in the panel fade); picked cards come as the bulk focus,
 // lit orange. null: back in the page. The latest one is kept for a viewer that mounts later.
 export const NAMING_DOCK_EVENT = "orbit:naming-dock";

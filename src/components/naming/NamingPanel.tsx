@@ -6,8 +6,6 @@ import { applyNaming } from "@/app/(app)/naming-actions";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { ISOLATE_PARTS_EVENT, NAMING_GRAPH_EVENT, setNamingDock, type IsolatePartsDetail, type NamingGraphDetail } from "@/components/dashboard/modelEvents";
 import { CheckIcon } from "@/components/ui/CheckBadge";
-import { uiScale } from "@/components/shell/boot-scripts";
-import { ColumnResizer, type ResizePlan } from "@/components/ui/ColumnResizer";
 import { Icon } from "@/components/ui/Icon";
 import { swallowNextClick } from "@/components/ui/longPress";
 import { PopupMenu, type MenuItem } from "@/components/ui/PopupMenu";
@@ -41,10 +39,12 @@ import { isDone } from "@/lib/status";
 import { RenameInOnshape } from "./RenameInOnshape";
 import { announceRenames } from "./RenameWindow";
 
-// The Naming panel (plan/part-naming.md, Harel 2026-12-19): a system's parts numbered
-// 1690-<yy>-<system><group><sub>-<nn><letter>, on the right like an Onshape feature dialog (a
-// bottom sheet on a phone). While it's open a tap on a card, a row or a part in the 3D view adds
-// the part to the open section (or takes it out). Parts are small cards with their pictures, dragged
+// The Naming window (plan/part-naming.md, Harel 2026-12-19): a system's parts numbered
+// 1690-<yy>-<system><group><sub>-<nn><letter>. A window over almost the whole screen (Harel,
+// 2026-12-22: "so the 3D view is big and everything is comfortable"): the page's 3D view on the
+// left, the section cards on the right, a divider between them; full screen on a phone, with
+// Cards | 3D tabs. While it's open a tap on a part in the 3D view, or on one in the window's
+// "Other parts" list, adds it to a section (or takes it out). Parts are small cards with their pictures, dragged
 // by any part of the card; groups and sub-groups drag by their heads, which renumbers them. ✓ sets
 // the names in OrbitParts; a window then offers to rename them in Onshape. A tap on a card or a
 // section's head lights that part or section orange in the page's 3D view (Harel, 2026-12-20); the
@@ -204,14 +204,6 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
 }
 export type NamingState = ReturnType<typeof useNamingDraft>;
 
-// The panel drags wider from its left edge, like the side columns, and remembers its width per
-// browser (Harel, 2026-12-21); its cards fill the room, more to a row. Not on a phone (a bottom
-// sheet). The width is the CSS variable --naming-w on the BOM view, which also pads the page by it;
-// kept in px as on a full-size screen and shrunk with the app on a small PC screen (--ui), as the
-// shell's columns are.
-const WIDTH_KEY = "orbit-naming-width";
-// The 3D view in the panel, on or off, per browser.
-const VIEW3D_KEY = "orbit-naming-3d";
 
 // Section colours for the docked 3D view and the heads' dots: one hue a group, its sub-groups
 // lighter and lighter; x00 slate.
@@ -223,17 +215,10 @@ const lighten = (hex: string, t: number) => {
   return `#${ch(n >> 16)}${ch((n >> 8) & 255)}${ch(n & 255)}`;
 };
 const sectionColor = (gi: number | null, si: number | null) => (gi === null ? LOOSE_COLOR : si === null ? HUES[gi % HUES.length] : lighten(HUES[gi % HUES.length], Math.min(0.6, 0.2 * (si + 1))));
-const WIDTH_DEFAULT = 384; // 24rem
-const WIDTH_SMALLEST = 320;
-// It can cover nearly the whole screen, over the page and the pages column, leaving this much of
-// the window's left showing (Harel, 2026-12-21: "almost full screen"). The page keeps its own
-// 22rem and goes under the panel past that (BomView's padding).
-const LEFT_MARGIN = 48;
-const setWidth = (host: HTMLElement | null, w: number | null) => {
-  if (!host) return;
-  if (w === null) host.style.removeProperty("--naming-w");
-  else host.style.setProperty("--naming-w", `calc(${w}px * var(--ui, 1))`);
-};
+// The 3D view's share of the window's width, dragged on the divider and kept per browser.
+const SPLIT_KEY = "orbit-naming-split";
+const SPLIT_DEFAULT = 0.55;
+const clampSplit = (f: number) => Math.min(0.75, Math.max(0.25, f));
 
 // Asks the page's 3D view (RobotViewer) for the graph; undefined when there's no 3D view.
 function askGraph(partIds: string[], progress: (text: string) => void): Promise<NamingInput | null | undefined> {
@@ -258,43 +243,6 @@ const MOVE_PX = 6; // a mouse moves this far before a press becomes a drag
 export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[]; setup: NamingSetup; state: NamingState; onClose: () => void }) {
   const router = useRouter();
   const phone = usePhone();
-  const asideRef = useRef<HTMLElement>(null);
-  const hostOf = () => asideRef.current?.closest<HTMLElement>("[data-naming-host]") ?? null;
-  const [width, setWidthState] = useState<number | null>(null);
-  useEffect(() => {
-    try {
-      const saved = Number(localStorage.getItem(WIDTH_KEY));
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only preference
-      if (saved >= WIDTH_SMALLEST) setWidthState(saved);
-    } catch {}
-  }, []);
-  useEffect(() => {
-    const host = asideRef.current?.closest<HTMLElement>("[data-naming-host]") ?? null;
-    setWidth(host, phone ? null : width);
-    return () => setWidth(host, null);
-  }, [width, phone]);
-  const saveWidth = (w: number | null) => {
-    setWidthState(w);
-    setWidth(hostOf(), w);
-    try {
-      if (w === null) localStorage.removeItem(WIDTH_KEY);
-      else localStorage.setItem(WIDTH_KEY, String(w));
-    } catch {}
-  };
-  const beginResize = (): ResizePlan | null => {
-    const aside = asideRef.current;
-    const host = hostOf();
-    if (!aside || !host) return null;
-    const box = aside.getBoundingClientRect();
-    const ui = uiScale();
-    return {
-      from: Math.round(box.width / ui),
-      min: WIDTH_SMALLEST,
-      max: Math.max(WIDTH_DEFAULT, Math.round(box.right / ui - LEFT_MARGIN)),
-      scale: ui,
-      show: (w) => setWidth(host, w),
-    };
-  };
   const { draft, setDraft, active, setActive, number, letters, setLetters, nums, setNums, texts, setTexts } = state;
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   const yy = yearCode(setup.year);
@@ -380,6 +328,9 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
   });
   const clashes = placed.filter((p) => codeOf.get(p.partId)!.clash).length;
   const waiting = parts.filter((p) => state.ids.includes(p.id));
+  // The system's parts not in the window yet: the page's rows are under it, so they're tapped here.
+  const others = parts.filter((p) => !state.ids.includes(p.id) && !p.removedFromCadAt);
+  const [othersOpen, setOthersOpen] = useState(true);
 
   const apply = async () => {
     if (proto ? !token : !number) return toast(proto ? "Give the prototype a name to number its parts." : `Name the system by its number (300, 200…) to number its parts: "${setup.systemName}" has none.`, true);
@@ -597,27 +548,52 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     spots.current = next;
   });
 
-  // The page's 3D view, docked in a slot at the panel's top (Harel, 2026-12-21: "a 3D view so I
-  // can check against it"): the panel tells it where the slot is, each part's section colour and
-  // (modelEvents NAMING_DOCK_EVENT); picked cards light orange through the bulk focus. Not on a phone, where the page's view shows
-  // above the sheet.
-  const [show3d, setShow3d] = useState(true);
-  // Only on a page with a 3D view (a system with no Onshape assembly has none).
+  // The page's own 3D view (one model loaded, not two) docks over the window's 3D pane (Harel,
+  // 2026-12-21: "a 3D view so I can check against it"): the window tells it where the pane is and
+  // each part's section colour (modelEvents NAMING_DOCK_EVENT); picked cards light orange through
+  // the bulk focus. A page with no 3D view (a system with no Onshape assembly) shows cards only.
   const [hasViewer, setHasViewer] = useState(false);
+  const [split, setSplit] = useState(SPLIT_DEFAULT);
   useEffect(() => {
-    /* eslint-disable react-hooks/set-state-in-effect -- browser-only preference and page check */
-    if (localStorage.getItem(VIEW3D_KEY) === "off") setShow3d(false);
+    /* eslint-disable react-hooks/set-state-in-effect -- page check and browser-only preference */
     setHasViewer(!!document.getElementById("viewer"));
+    const saved = Number(localStorage.getItem(SPLIT_KEY));
+    if (saved > 0) setSplit(clampSplit(saved));
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
-  const dock3d = !phone && hasViewer && show3d;
-  const toggle3d = () =>
-    setShow3d((on) => {
-      try {
-        localStorage.setItem(VIEW3D_KEY, on ? "off" : "on");
-      } catch {}
-      return !on;
-    });
+  // A phone shows one at a time.
+  const [tab, setTab] = useState<"cards" | "3d">("cards");
+  const dock3d = hasViewer && (!phone || tab === "3d");
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const saveSplit = (f: number) => {
+    setSplit(f);
+    try {
+      localStorage.setItem(SPLIT_KEY, String(f));
+    } catch {}
+  };
+  // The divider follows the pointer; a double-click puts it back.
+  const dragSplit = (e: React.PointerEvent) => {
+    const body = bodyRef.current;
+    if (!body || e.button !== 0) return;
+    e.preventDefault();
+    const box = body.getBoundingClientRect();
+    let f = split;
+    const move = (ev: PointerEvent) => {
+      f = clampSplit((ev.clientX - box.left) / box.width);
+      setSplit(f);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      document.body.style.removeProperty("cursor");
+      saveSplit(f);
+    };
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  };
   const slotRef = useRef<HTMLDivElement>(null);
   const dockColors = useMemo(() => {
     const out: Record<string, string> = {};
@@ -644,7 +620,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
       window.removeEventListener("resize", send);
     };
   }, [dock3d, dockColors]);
-  // Back to the page when the panel closes or the view is turned off.
+  // Back to the page when the window closes (or a phone switches to Cards).
   useEffect(() => {
     if (!dock3d) return;
     return () => setNamingDock(null);
@@ -789,7 +765,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
         </button>
         {dragged && <span className="text-xs text-subtle">⠿</span>}
         {/* Its colour in the panel's 3D view. */}
-        {color && dock3d && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />}
+        {color && hasViewer && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: color }} />}
         <span className={`font-mono text-xs font-semibold tabular-nums ${lit ? "rounded bg-orange-500 px-1 text-white" : ""}`}>{code}</span>
         <span className="min-w-0 flex-1 truncate text-[0.6875rem] text-subtle tabular-nums">
           {count} part{count === 1 ? "" : "s"}
@@ -926,67 +902,90 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     return p ? partTitle(p) : "1 part";
   };
 
-  return (
-    <aside
-      ref={asideRef}
-      aria-label="Naming"
-      onPointerDownCapture={(e) => {
-        lastPointer.current = e.pointerType;
-      }}
-      // Over the panel, its own menu instead of the browser's and the BOM's (Harel, 2026-12-21);
-      // text fields keep the browser's (paste). A finger's long press is handled by the card
-      // itself, as a drag that didn't move.
-      onContextMenu={(e) => {
-        const target = e.target as Element;
-        e.stopPropagation();
-        if (target.closest("input, textarea")) return;
-        e.preventDefault();
-        if (dragRef.current || lastPointer.current === "touch" || target.closest("[role=menu]")) return;
-        openMenu(e.clientX, e.clientY, target.closest<HTMLElement>("[data-name-card]")?.dataset.part ?? null);
-      }}
-      // Not a box-select start: dragging a card here moves the card (Harel, 2026-12-19).
-      data-no-box=""
-      // Beside the Robots column when it's docked (--shell-right), never under it.
-      className={`fixed z-30 flex flex-col border-line-strong bg-surface shadow-2xl ${
-        phone ? "inset-x-0 bottom-0 max-h-[55vh] rounded-t-xl border-t" : "right-[var(--shell-right,0px)] bottom-0 top-[var(--topbar-h)] w-[min(var(--naming-w,24rem),calc(100vw-var(--shell-right,0px)-3rem))] border-l"
-      }`}
-    >
-      {!phone && <ColumnResizer edge="left" label="Drag to resize the Naming panel" begin={beginResize} onDone={saveWidth} onReset={() => saveWidth(null)} />}
-      {/* Onshape's feature dialog: the name, then ✓ and ✕ on the right. */}
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
-        <span className="font-semibold">Naming</span>
-        <span className="text-xs text-subtle tabular-nums">{state.ids.length} parts</span>
-        {!phone && hasViewer && (
-          <button
-            type="button"
-            onClick={toggle3d}
-            aria-pressed={show3d}
-            title={show3d ? "Hide the 3D view (back on the page)" : "Show the 3D view here"}
-            className={`ml-auto flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-semibold active:scale-[0.98] ${show3d ? "border-accent bg-accent/10 text-fg" : "border-line-strong text-fg-2 hover:bg-raised"}`}
-          >
-            <Icon name="cube" className="h-3.5 w-3.5" />
-            3D
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={apply}
-          disabled={!!busy}
-          title={changes.length ? `Rename ${changes.length} part${changes.length === 1 ? "" : "s"} in OrbitParts` : "Every part already has this name"}
-          aria-label="Apply names"
-          className={`${phone || !hasViewer ? "ml-auto " : ""}flex h-8 w-9 items-center justify-center rounded-md bg-emerald-600 text-white hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50 pointer-coarse:h-9`}
-        >
-          {busy === "apply" ? <Icon name="clock" className="h-4 w-4" /> : <CheckIcon className="h-4 w-4" />}
-        </button>
-        <button type="button" onClick={onClose} aria-label="Close Naming" className="flex h-8 w-9 items-center justify-center rounded-md border border-line-strong text-fg-2 hover:bg-raised active:scale-[0.98] pointer-coarse:h-9">
-          <Icon name="close" className="h-4 w-4" />
-        </button>
-      </div>
-      {/* The page's 3D view sits over this slot (RobotViewer, docked). */}
-      {dock3d && <div ref={slotRef} aria-hidden className="h-[40%] min-h-48 shrink-0 border-b border-line bg-raised/40" />}
-      <div className="shrink-0 space-y-2 border-b border-line px-3 py-2">
+  const header = (
+    <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
+      <span className="font-semibold">Naming</span>
+      <span className="text-xs text-subtle tabular-nums">{state.ids.length} parts</span>
+      {phone && hasViewer && (
+        <div role="tablist" aria-label="Naming view" className="ml-2 flex rounded-md border border-line-strong p-0.5 text-xs font-semibold">
+          {(["cards", "3d"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={`h-8 rounded px-3 active:scale-[0.98] pointer-coarse:h-9 ${tab === t ? "bg-accent text-white" : "text-fg-2"}`}
+            >
+              {t === "cards" ? "Cards" : "3D"}
+            </button>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={apply}
+        disabled={!!busy}
+        title={changes.length ? `Rename ${changes.length} part${changes.length === 1 ? "" : "s"} in OrbitParts` : "Every part already has this name"}
+        aria-label="Apply names"
+        className="ml-auto flex h-9 items-center gap-1.5 rounded-md bg-emerald-600 px-3 text-sm font-semibold text-white hover:bg-emerald-700 active:scale-[0.98] disabled:opacity-50"
+      >
+        {busy === "apply" ? <Icon name="clock" className="h-4 w-4" /> : <CheckIcon className="h-4 w-4" />}
+        {!phone && "Apply"}
+      </button>
+      <button type="button" onClick={onClose} aria-label="Close Naming" title="Close (Esc)" className="flex h-9 w-9 items-center justify-center rounded-md border border-line-strong text-fg-2 hover:bg-raised active:scale-[0.98]">
+        <Icon name="close" className="h-4 w-4" />
+      </button>
+    </div>
+  );
+
+  // Parts not in the window yet, as small tiles: a tap adds one beside its 3D neighbours.
+  const otherList = others.length > 0 && (
+    <div className="border-t border-line">
+      <button
+        type="button"
+        onClick={() => setOthersOpen((o) => !o)}
+        aria-expanded={othersOpen}
+        className="flex h-9 w-full items-center gap-1.5 px-1.5 text-left text-sm hover:bg-raised active:scale-[0.99]"
+      >
+        <Icon name="chevron" className={`h-3.5 w-3.5 text-subtle transition-transform ${othersOpen ? "rotate-90" : ""}`} />
+        <span className="font-semibold">Other parts</span>
+        <span className="text-[0.6875rem] text-subtle tabular-nums">{others.length}</span>
+        <span className="ml-auto truncate text-[0.6875rem] text-subtle">Tap to add</span>
+      </button>
+      {othersOpen && (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-1.5 p-1.5">
+          {others.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => state.pick(p.id)}
+              title={`Add ${partTitle(p)}`}
+              className="flex min-w-0 flex-col gap-1 rounded-md border border-dashed border-line bg-raised/50 p-1 text-left hover:border-accent active:scale-[0.98]"
+            >
+              <span className="flex h-12 items-center justify-center overflow-hidden rounded bg-white/90">
+                {p.thumbUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- signed R2 links, unoptimized images
+                  <img src={p.thumbUrl} alt="" draggable={false} className="h-full w-full object-contain" />
+                ) : (
+                  <span className="px-1 text-center text-[0.625rem] leading-tight text-slate-500">No picture</span>
+                )}
+              </span>
+              <span translate="no" className="truncate text-[0.6875rem] text-fg-2">
+                {partTitle(p)}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const cards = (
+    <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${phone && tab !== "cards" ? "hidden" : ""}`}>
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-3 py-2">
         {proto ? (
-          <div className="truncate font-mono text-sm tabular-nums" title={`The code uses the prototype's name, "${setup.systemName}", without spaces`}>
+          <div className="min-w-0 truncate font-mono text-sm tabular-nums" title={`The code uses the prototype's name, "${setup.systemName}", without spaces`}>
             <span className="text-subtle">1690-{yy}-</span>
             <span className="font-semibold">{token || "?"}</span>
             <span className="text-subtle">-nn</span>
@@ -998,16 +997,15 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
             <span className="text-subtle">xx-nnA</span>
           </div>
         )}
-        {!proto && !number && <p className="text-xs text-rose-500">Name this system by its number (300, 200…) to number its parts.</p>}
-        <div className="flex gap-2">
-          <button type="button" className="btn h-8 flex-1 justify-center text-xs" onClick={suggest} disabled={!!busy}>
+        <div className="ml-auto flex gap-2">
+          <button type="button" className="btn h-8 justify-center text-xs" onClick={suggest} disabled={!!busy}>
             <Icon name="spark" className="h-3.5 w-3.5" />
             {busy === "suggest" ? (suggestNote ?? "Suggesting…") : "Suggest"}
           </button>
           {!proto && (
             <button
               type="button"
-              className="btn h-8 flex-1 justify-center text-xs"
+              className="btn h-8 justify-center text-xs"
               disabled={draft.groups.length >= MAX_GROUPS}
               onClick={() => {
                 const r = addGroup(draft);
@@ -1019,16 +1017,18 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
             </button>
           )}
         </div>
+        {!proto && !number && <p className="w-full text-xs text-rose-500">Name this system by its number (300, 200…) to number its parts.</p>}
       </div>
       <div ref={listRef} className="relative min-h-0 flex-1 overflow-y-auto pb-1 select-none">
         {sections}
         <p className="px-3 py-3 text-xs text-subtle">
           {state.ids.length
             ? proto
-              ? "Tap parts on the page or in the 3D view to add them. Drag a part to move it."
-              : "Tap parts on the page or in the 3D view to add them to the highlighted section. Drag a part or a group's head to move it."
-            : "Tap parts on the page or in the 3D view, in order, or press Suggest."}
+              ? "Tap parts in the 3D view or under Other parts to add them. Drag a part to move it."
+              : "Tap parts in the 3D view or under Other parts to add them beside their neighbours. Drag a part or a group's head to move it."
+            : "Tap parts in the 3D view or under Other parts, in order, or press Suggest."}
         </p>
+        {otherList}
       </div>
       <div className="shrink-0 space-y-1.5 border-t border-line px-3 py-2">
         {(changes.length > 0 || clashes > 0) && (
@@ -1038,8 +1038,58 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
         )}
         <RenameInOnshape parts={waiting} label />
       </div>
-      {menu && <PopupMenu x={menu.x} y={menu.y} label="Naming" title={menuTitle()} groups={menuGroups()} onClose={closeMenu} />}
-    </aside>
+    </div>
+  );
+
+  return (
+    <>
+      {/* Dims the page; the window closes only by ✕ or Esc, so a stray tap keeps the work open. */}
+      <div aria-hidden className="fixed inset-0 z-[45] bg-black/55" />
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label="Naming"
+        onPointerDownCapture={(e) => {
+          lastPointer.current = e.pointerType;
+        }}
+        // Over the window, its own menu instead of the browser's and the BOM's (Harel, 2026-12-21);
+        // text fields keep the browser's (paste). A finger's long press is handled by the card
+        // itself, as a drag that didn't move.
+        onContextMenu={(e) => {
+          const target = e.target as Element;
+          e.stopPropagation();
+          if (target.closest("input, textarea")) return;
+          e.preventDefault();
+          if (dragRef.current || lastPointer.current === "touch" || target.closest("[role=menu]")) return;
+          openMenu(e.clientX, e.clientY, target.closest<HTMLElement>("[data-name-card]")?.dataset.part ?? null);
+        }}
+        // Not a box-select start: dragging a card here moves the card (Harel, 2026-12-19).
+        data-no-box=""
+        // Over everything, the side columns too; the page's 3D view docks above it (z-46).
+        className={`fixed z-[45] flex flex-col overflow-hidden bg-surface shadow-2xl ${phone ? "inset-0" : "inset-3 rounded-xl border border-line-strong lg:inset-5"}`}
+      >
+        {header}
+        <div ref={bodyRef} className="flex min-h-0 flex-1">
+          {/* The page's 3D view sits over this pane (RobotViewer, docked). */}
+          {dock3d && <div ref={slotRef} aria-hidden className="h-full shrink-0 bg-raised/40" style={{ width: phone ? "100%" : `${split * 100}%` }} />}
+          {hasViewer && !phone && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Drag to resize the 3D view"
+              title="Drag to resize the 3D view (double-click to reset)"
+              onPointerDown={dragSplit}
+              onDoubleClick={() => saveSplit(SPLIT_DEFAULT)}
+              className="group relative w-1.5 shrink-0 cursor-col-resize bg-line hover:bg-accent/60"
+            >
+              <span className="absolute inset-y-0 -left-1.5 -right-1.5" />
+            </div>
+          )}
+          {cards}
+        </div>
+        {menu && <PopupMenu x={menu.x} y={menu.y} label="Naming" title={menuTitle()} groups={menuGroups()} onClose={closeMenu} />}
+      </aside>
+    </>
   );
 }
 

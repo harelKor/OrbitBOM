@@ -462,11 +462,11 @@ export function BomView({
   return (
     <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareCopies }}>
     {/* With the sticky toolbar, a card jumped to (#part-…) lands below both bars. */}
-    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${mode === "naming" ? "max-sm:pb-[56vh] sm:pr-[min(calc(var(--naming-w,24rem)+0.5rem),calc(100%-22rem))]" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} onContextMenu={(e) => {
+    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} onContextMenu={(e) => {
         // A long press (phones) owns its own menu; otherwise the BOM's right-click menu.
         hold.onContextMenu(e);
         if (!e.defaultPrevented) bomMenu.onContextMenu(e);
-      }} ref={boxRef} data-naming-host="">
+      }} ref={boxRef}>
       <div
         ref={fitRow}
         className={`flex flex-nowrap items-center gap-3 overflow-x-clip ${

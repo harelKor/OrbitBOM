@@ -127,8 +127,8 @@ export function RobotViewer({
   }, [focus, parts]);
   // Points, edges and faces pick and measure as on the CAD page; Bulk edit takes whole parts.
   const picks = useMeasurePicks(!bulk);
-  // Docked in the Naming panel (modelEvents NAMING_DOCK_EVENT): the same view moves into the panel's
-  // slot, so the model isn't loaded twice. Sections: each part in its section's colour, the rest
+  // Docked in the Naming window (modelEvents NAMING_DOCK_EVENT): the same view moves over the
+  // window's 3D pane, so the model isn't loaded twice. Sections: each part in its section's colour, the rest
   // faded; CAD: Onshape's colours. Picked cards are lit orange (focusKeys), as undocked.
   const [dock, setDock] = useState<NamingDockDetail>(null);
   useEffect(() => {
@@ -355,8 +355,8 @@ export function RobotViewer({
           className="fixed inset-y-0 right-[var(--shell-right)] left-[var(--shell-left)] z-[29] cursor-default modal-backdrop"
         />
       )}
-      {/* Its place on the page while it's docked in the Naming panel. */}
-      {docked && <div className="stage-frame flex min-h-80 flex-1 items-center justify-center p-6 text-center text-sm text-muted">The 3D view is in the Naming panel.</div>}
+      {/* Its place on the page while it's docked in the Naming window. */}
+      {docked && <div className="stage-frame flex min-h-80 flex-1 items-center justify-center p-6 text-center text-sm text-muted">The 3D view is in the Naming window.</div>}
       <section
         id="viewer"
         tabIndex={large || docked ? undefined : 0}
@@ -382,7 +382,7 @@ export function RobotViewer({
         }}
         className={
           docked
-            ? "fixed z-[31] flex flex-col overflow-hidden border-b border-line bg-surface"
+            ? "fixed z-[46] flex flex-col overflow-hidden bg-surface"
             : large
             ? "fixed inset-y-6 right-[calc(var(--shell-right)+1.5rem)] left-[calc(var(--shell-left)+1.5rem)] z-30 modal flex flex-col overflow-hidden"
             : "stage-frame stage-glow flex min-h-80 flex-1 cursor-pointer flex-col overflow-hidden"
@@ -516,7 +516,7 @@ export function RobotViewer({
           )}
           {bulk ? (
             <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 animate-pop rounded-md border border-accent/40 bg-surface/95 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-fg-2 shadow-sm backdrop-blur">
-              {docked ? "Tap a part to add it to the panel or take it out" : "Bulk edit: tap parts to select them"}
+              {docked ? "Tap a part to add it or take it out" : "Bulk edit: tap parts to select them"}
             </div>
           ) : null}
           {/* Over the colour legend, which stays readable beside it on a wide view. */}

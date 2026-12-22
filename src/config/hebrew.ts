@@ -2572,6 +2572,20 @@ const exact: Record<string, string> = {
   "Everyone has to sign in to the OrbitParts panel in Onshape again. Signing in to this site isn't affected.": "כולם יצטרכו להתחבר שוב לחלונית OrbitParts ב-Onshape. ההתחברות לאתר הזה לא מושפעת.",
   "Sign out all": "נתק הכול",
   "Every Onshape panel is signed out.": "כל חלוניות Onshape נותקו.",
+  // Naming window (2026-12-22)
+  "The 3D view is in the Naming window.": "תצוגת התלת-ממד נמצאת בחלון מתן השמות.",
+  "Tap a part to add it or take it out": "הקישו על חלק כדי להוסיף או להוציא אותו",
+  "Drag to resize the 3D view": "גררו כדי לשנות את גודל תצוגת התלת-ממד",
+  "Drag to resize the 3D view (double-click to reset)": "גררו כדי לשנות את גודל תצוגת התלת-ממד (לחיצה כפולה לאיפוס)",
+  "Naming view": "תצוגת מתן שמות",
+  "Sections": "מקטעים",
+  "Tap to add": "הקישו כדי להוסיף",
+  "Close (Esc)": "סגירה (Esc)",
+  "Tap parts in the 3D view or under Other parts to add them beside their neighbours. Drag a part or a group's head to move it.": "הקישו על חלקים בתצוגת התלת-ממד או תחת חלקים אחרים כדי להוסיף אותם ליד השכנים שלהם. גררו חלק או כותרת של קבוצה כדי להזיז אותם.",
+  "Tap parts in the 3D view or under Other parts to add them. Drag a part to move it.": "הקישו על חלקים בתצוגת התלת-ממד או תחת חלקים אחרים כדי להוסיף אותם. גררו חלק כדי להזיז אותו.",
+  "Tap parts in the 3D view or under Other parts, in order, or press Suggest.": "הקישו על חלקים בתצוגת התלת-ממד או תחת חלקים אחרים, לפי הסדר, או לחצו על הצעה.",
+  "Pick cards first (Ctrl+click for more)": "בחרו קודם כרטיסים (Ctrl+לחיצה לעוד)",
+  "Isolate works on the 3D view above: wait for it to load (or build it), then try again.": "הבידוד עובד על תצוגת התלת-ממד: חכו שתיטען (או בנו אותה) ונסו שוב.",
 };
 
 const patterns: Record<string, string> = {
@@ -3162,6 +3176,10 @@ const patterns: Record<string, string> = {
   "Unknown {x}.": "{x} לא ידוע.",
   "· last used {x}": "· שימוש אחרון {x}",
   // Naming and shell with values
+  "Fold {x}": "קיפול {x}",
+  "Unfold {x}": "פתיחת {x}",
+  "Move to {x}": "העברה ל-{x}",
+  "Add {x}": "הוספת {x}",
   "\"{x}\" is already on the list.": "\"{x}\" כבר ברשימה.",
   "{n} of them already has a drawing or is being made ({x}). Their Onshape drawing tabs keep the old code until someone renames them.": "ל-{n} מהם כבר יש שרטוט או שהוא בייצור ({x}). לשוניות השרטוט שלהם ב-Onshape שומרות את הקוד הישן עד שמישהו משנה את השם שלהן.",
   "{n} of them already have drawings or are being made ({x}). Their Onshape drawing tabs keep the old code until someone renames them.": "ל-{n} מהם כבר יש שרטוטים או שהם בייצור ({x}). לשוניות השרטוט שלהם ב-Onshape שומרות את הקוד הישן עד שמישהו משנה את השם שלהן.",
