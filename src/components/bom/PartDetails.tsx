@@ -19,7 +19,7 @@ import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { RESET_SPECS } from "@/components/shell/mode";
 import { formatPrice, useCurrency } from "@/components/cots/currency";
 import { ShelfPill } from "@/components/cots/ShelfPill";
-import { Icon } from "@/components/ui/Icon";
+import { Icon, type IconName } from "@/components/ui/Icon";
 import { SuggestIcon } from "@/components/ui/SuggestIcon";
 import { usePhone } from "@/components/ui/usePhone";
 import { computeStatus, isDone, qaNext } from "@/lib/status";
@@ -568,7 +568,7 @@ function NotesBox({ part, save }: { part: CardPart; save: SaveFn }) {
 // Make the part's drawing from Onshape, or open the one it has in the drawing editor. `compact` is
 // the part card's icon button. The editor goes on document.body, its clicks stopped there, so a
 // press inside doesn't reach the card it was opened from.
-export function DrawingAction({ partId, hasDrawing, compact = false }: { partId: string; hasDrawing: boolean; compact?: boolean }) {
+export function DrawingAction({ partId, hasDrawing, compact = false, icon = "spark" }: { partId: string; hasDrawing: boolean; compact?: boolean; icon?: IconName }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [making, setMaking] = useState(false);
@@ -586,7 +586,7 @@ export function DrawingAction({ partId, hasDrawing, compact = false }: { partId:
     <>
       {compact ? (
         <button type="button" onClick={onClick} disabled={making} className={`overlay-btn ${making ? "animate-pulse" : ""}`} aria-label={label} title={label}>
-          <Icon name="spark" />
+          <Icon name={icon} />
         </button>
       ) : (
         <button type="button" onClick={onClick} disabled={making} className={`btn h-8 gap-1.5 text-xs ${making ? "animate-pulse" : ""}`}>

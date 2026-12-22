@@ -220,7 +220,11 @@ export type MenuTarget = MenuAt & {
   isolated: { keys: string[]; ghost: number } | null;
 };
 
-export type Picking = { setHover: (h: { m: number; i: number } | null) => void; dispose: () => void };
+export type Picking = {
+  setHover: (h: { m: number; i: number } | null) => void;
+  partAt: (clientX: number, clientY: number) => string | null; // the part key under a screen point, or null on empty space
+  dispose: () => void;
+};
 
 const LONG_PRESS_MS = 500;
 const LABEL_MS = 400;
@@ -895,6 +899,7 @@ export function createPicking(
 
   return {
     setHover,
+    partAt: (clientX, clientY) => keyOf(hitAt({ clientX, clientY })),
     dispose: () => {
       ringOff();
       el.removeEventListener("pointerdown", onBoxDown, { capture: true });
