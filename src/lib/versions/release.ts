@@ -22,7 +22,7 @@ export const isReleaseMove = (before: Part, after: Part) =>
 
 // Locks the part's current state (`after`, already saved) as the one To Fab shows, and records
 // the release on its version history.
-export async function lockRelease(tx: Tx, after: Part, ctx: { memberId: string | null; batchId?: string; status?: string }) {
+export async function lockRelease(tx: Tx, after: Part, ctx: { memberId: string | null; batchId?: string; status?: string; via?: FabUpdateVia }) {
   const status = ctx.status ?? after.designState ?? "Released";
   const [row] = after.versionRowId
     ? await tx
@@ -55,8 +55,12 @@ export async function lockRelease(tx: Tx, after: Part, ctx: { memberId: string |
   if (was && was !== after.thumbnailRev) await deleteObject(thumbKey(after.id, was)).catch(() => {});
   // The drawing as it is now is the one the shop prints: locked, any unlock and flag cleared.
   await resetDrawingLock(tx, after.id);
-  await tx.insert(partReleases).values({ partId: after.id, versionId: row?.versionId ?? null, rowId: after.versionRowId, status, memberId: ctx.memberId, batchId: ctx.batchId });
+  await tx.insert(partReleases).values({ partId: after.id, versionId: row?.versionId ?? null, rowId: after.versionRowId, status, memberId: ctx.memberId, batchId: ctx.batchId, via: ctx.via ?? null });
 }
+
+// Where an "Update fab version" was pressed: on Shop Fab itself, or anywhere else (a BOM card or
+// part window). Shop Fab tells its members about the second kind (Harel, 2026-12-22).
+export type FabUpdateVia = "shop_fab" | "bom";
 
 // To Fab's red Changed tag: the BOM's latest committed state differs from what was released, in
 // shape or quantity.
@@ -67,11 +71,11 @@ export function fabChanged(p: Pick<Part, "releasedSnapshot" | "shapeSig" | "quan
 }
 
 // "Update fab version": the part's fab lock moves to its latest committed state, status unchanged.
-export async function relockPart(partId: string, memberId: string) {
+export async function relockPart(partId: string, memberId: string, via: FabUpdateVia = "bom") {
   return db.transaction(async (tx) => {
     const [part] = await tx.select().from(parts).where(eq(parts.id, partId)).for("update");
     if (!part) return false;
-    await lockRelease(tx, part, { memberId, status: part.designState ?? "Released" });
+    await lockRelease(tx, part, { memberId, status: part.designState ?? "Released", via });
     return true;
   });
 }

@@ -31,6 +31,7 @@ import { OnshapeLayoutButton } from "./OnshapeLayoutButton";
 import { FactoryStatusButton } from "@/components/factory/FactoryStatusButton";
 import { collageGrid, placeOf, type Place } from "./collage";
 import { type FabLayout, BATCH_PRIORITIES, priorityColor, rank, DRAG_TYPE, batchStage, FINISHED_COLOR, type Batch, type DragLoad } from "./fabModel";
+import { fabOutdated } from "@/components/versions/FabChanged";
 
 export { collageGrid };
 
@@ -777,6 +778,14 @@ export function BatchCard({
             )}
             <BatchDate at={batch.createdAt} overlay />
           </div>
+          {/* A part in it changed after release: open the batch for its Changed tag and Update (Harel, 2026-12-22). */}
+          {members.some(fabOutdated) && (
+            <span className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center">
+              <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase shadow-[0_0_10px_2px_rgba(220,38,38,0.45)]" title="A part in this batch changed after it was released">
+                Changed
+              </span>
+            </span>
+          )}
         </div>
         {cart ? (
           // A cart: its vendor a little bigger, then its order status and the cart button on one row.

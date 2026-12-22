@@ -89,14 +89,14 @@ Once linked, the part shows on that item's page under *Used in*, and the shelf's
       body: `Next to the part's name:
 
 - The **arrow** takes you to the part on its system page.
-- **Versions** lists the BOM versions that changed this part, with before and after. Once the part is released, a **Fab: V…** tag beside the name shows which version Shop Fab makes (red when the BOM has changed since). CAD members can press **Update fab version** to give Shop Fab the newest one.
+- **Versions** lists the BOM versions that changed this part, with before and after. Once the part is released, a **Fab: V…** tag beside the name shows which version Shop Fab makes (red when the BOM has changed since). While it's on Shop Fab, a red **Changed after release** box at the top of the window says what changed; **Update in Shop Fab** gives Shop Fab the newest version.
 - **Onshape** opens the part in Onshape at the BOM's version.
 - **View drawing** when the part has one, and for the CAD Team **Make drawing** (or **Open drawing**), **Find drawing** and **Add drawing file**.
 - The **map** button, when the system has a drawer for parts in this status, flies the shop map to it.
 
 On a phone the drawing buttons, Suggest and the map button are in the **⋮** menu.`,
       video: "part-window/5",
-      shot: "PC as CAD. Part window title bar: hover the arrow, click Versions (the Part versions window shows before / after), close; point at the Fab tag and Update fab version; hover Onshape and View drawing.",
+      shot: "PC as CAD. Part window title bar: hover the arrow, click Versions (the Part versions window shows before / after), close; point at the Fab tag and the Changed after release box; hover Onshape and View drawing.",
     },
     {
       title: "Start over or delete (CAD Team and admins)",

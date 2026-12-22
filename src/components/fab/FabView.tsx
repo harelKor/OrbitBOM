@@ -34,6 +34,8 @@ import { OpenBatchContext, BatchCard } from "./BatchCard";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
 import { usePartSave } from "@/components/bom/usePartSave";
+import { FabUpdates } from "./FabUpdates";
+import type { FabUpdateNotice } from "@/lib/versions/fabUpdates";
 
 // To Fab: machine boxes, then To Post Process (batches with parts in Post Processing), Released
 // (loose parts), Ready to Fab (batches), In process and Finished (batches first, then parts), and
@@ -51,6 +53,7 @@ export function FabView({
   buildNames = [],
   me,
   seenAt = null,
+  updates = [],
 }: {
   parts: CardPart[];
   batches: Batch[];
@@ -61,6 +64,7 @@ export function FabView({
   buildNames?: string[]; // the Build team, first and yellow in a batch's "who makes it" (Harel, 2026-12-17)
   me: string;
   seenAt?: string | null; // when this member last opened Shop Fab, before this visit (src/lib/seen.ts)
+  updates?: FabUpdateNotice[]; // parts updated from outside Shop Fab, this member's notices (FabUpdates)
 }) {
   // Any team works the To Fab page; without a team (read only) nothing moves or changes.
   const work = useCan("work");
@@ -480,6 +484,7 @@ export function FabView({
   return (
     <BomProvider value={{ inventory, isAdmin, robotId }}>
       <div className={`space-y-6 ${fab ? "hold-area" : ""}`} ref={boxRef}>
+        <FabUpdates parts={optimistic} notices={updates} />
         <div className="flex flex-wrap items-stretch gap-2">
           <MachineBox href={machineHref(null)} name="All machines" count={counts.total} active={!machine} className="hidden sm:flex" />
           {machinesWithParts.map((m) => (

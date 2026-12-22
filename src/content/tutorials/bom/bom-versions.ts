@@ -29,6 +29,8 @@ export default tutorial({
     "up to date",
     "part versions",
     "fab version",
+    "changed after release",
+    "update in shop fab",
     "changed tag",
   ],
   open: { href: "/robots/{robot}", label: "Open the robot, then a system" },
@@ -71,9 +73,9 @@ A red **Outdated** tag means the part missed an update (its change wasn't commit
     },
     {
       title: "One part's history and its fab version",
-      body: `In a part window, **Versions** shows only the versions that changed that part, each with before and after. A **Fab: V…** tag beside the name says which version Shop Fab makes it from: releasing a part locks its version, so later CAD changes don't surprise the shop (its Shop Fab card then shows a red **Changed** tag, and the **Fab** tag in the part window turns red). A CAD member presses **Update fab version** to give Shop Fab the latest one; the part keeps its status.`,
+      body: `In a part window, **Versions** shows only the versions that changed that part, each with before and after. A **Fab: V…** tag beside the name says which version Shop Fab makes it from: releasing a part locks its version, so later CAD changes don't surprise the shop (while it's on Shop Fab, its card there and on the BOM shows a red **Changed** tag, the part window a red **Changed after release** box, and the top of Shop Fab lists it). Tap **Changed** or use the box: **Update in Shop Fab** gives Shop Fab the latest version; the part keeps its status. When someone updates a part from outside Shop Fab, Shop Fab shows who and when until you close it with ×.`,
       video: "bom-versions/5",
-      shot: "PC as CAD. Open a released part with a Changed tag: point at Fab: V2 by the name, click Versions (Part versions window), close, click Update fab version; the tag updates.",
+      shot: "PC as CAD. Open a released part with a Changed tag: point at Fab: V2 by the name and the red Changed after release box, click Versions (Part versions window), close, click Update in Shop Fab; the box goes.",
     },
   ],
   tips: [

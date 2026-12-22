@@ -17,6 +17,7 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { computeStatus, partStatusLabel, statusQuantity } from "@/lib/status";
 import { InfillTag } from "@/components/bom/InfillTag";
 import { MadeCountWindow, useHoldToType } from "./MadeCount";
+import { FabChangedTag } from "@/components/versions/FabChanged";
 
 // Clicks on a row's controls (and in windows they open) don't open the part's window.
 const stopAll = {
@@ -96,14 +97,7 @@ export function FabPartListRow({
             {!post && <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={material} />}
             {!post && <FabProcesses part={part} current={at} />}
             {gate && <QaGateChip n={gate} />}
-            {part.fabView?.changed && (
-              <span
-                className="rounded-full bg-red-600 px-2 py-0.5 text-[0.625rem] font-bold tracking-wide text-white uppercase shadow-[0_0_8px_1px_rgba(220,38,38,0.45)]"
-                title={`Changed in the BOM since it was released${part.fabLock?.label ? ` at ${part.fabLock.label}` : ""}. Shop Fab still shows the released version.`}
-              >
-                Changed
-              </span>
-            )}
+            <FabChangedTag part={part} size="sm" />
             {(part.hasDrawing || drawingFile) && (
               <button
                 type="button"

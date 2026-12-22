@@ -107,7 +107,7 @@ export function inheritFromBatch(p: CardPart, batch: Batch, members: CardPart[])
 export function fabState(p: CardPart): CardPart {
   const lock = p.fabLock;
   if (!lock) return p;
-  return { ...p, quantity: lock.quantity, thumbUrl: lock.thumbUrl ?? p.thumbUrl, fabView: { changed: lock.changed } };
+  return { ...p, quantity: lock.quantity, thumbUrl: lock.thumbUrl ?? p.thumbUrl, fabView: { changed: lock.outdated, bomQuantity: p.quantity } };
 }
 
 // The status a part dragged onto a batch takes: the batch's least advanced unfinished status

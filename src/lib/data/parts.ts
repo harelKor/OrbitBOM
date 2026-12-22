@@ -79,7 +79,10 @@ export type FabLock = {
   thumbUrl: string | null;
   studio: string | null;
   bomLabel: string | null; // the BOM's version when it moved past the locked one: "Fab: V4 (BOM: V5)"
-  changed: boolean; // the BOM's latest state differs in shape or quantity: To Fab's red Changed tag
+  changed: boolean; // the BOM's latest state differs in shape or quantity
+  // A committed version changed the part after it was released (in shape, amount or anything
+  // else): the red Changed warning on its card, window and Shop Fab, with Update (Harel, 2026-12-22).
+  outdated: boolean;
   at: string;
 };
 
@@ -183,7 +186,9 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
 function fabLockOf(p: typeof parts.$inferSelect, thumbUrl: string | null, bomLabel: string | null): FabLock | null {
   const s = p.releasedSnapshot;
   if (!s) return null;
-  return { label: s.versionLabel, name: s.versionName, partName: s.name, quantity: s.quantity, material: s.material, thumbUrl, studio: s.studio, bomLabel: bomLabel !== s.versionLabel ? bomLabel : null, changed: fabChanged(p), at: s.at };
+  const bom = bomLabel !== s.versionLabel ? bomLabel : null;
+  const changed = fabChanged(p);
+  return { label: s.versionLabel, name: s.versionName, partName: s.name, quantity: s.quantity, material: s.material, thumbUrl, studio: s.studio, bomLabel: bom, changed, outdated: changed || !!bom, at: s.at };
 }
 
 // Where each system's BOM version was read (its assembly document's version or microversion, and
