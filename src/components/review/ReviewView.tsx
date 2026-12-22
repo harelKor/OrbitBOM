@@ -260,7 +260,7 @@ export function ReviewView({
                   <span aria-hidden className="inline-block text-sm text-muted transition-transform group-open:rotate-90">
                     ▸
                   </span>
-                  {sys.name}
+                  <span translate="no">{sys.name}</span>
                   <span className="rounded-full bg-raised px-2 py-0.5 font-mono text-xs font-semibold text-fg-2 tabular-nums">{sys.count}</span>
                 </h2>
                 <BulkButtons
@@ -603,7 +603,7 @@ function InventoryCard({ review, onDecide }: { review: InventoryReview; onDecide
       className={`card-interactive flex flex-col gap-2 p-3 text-sm ${review.itemId ? "cursor-pointer" : ""}`}
     >
       <div className="flex min-w-0 items-center gap-2">
-        <div className="min-w-0 flex-1 truncate font-semibold text-fg" title={review.name}>
+        <div translate="no" className="min-w-0 flex-1 truncate font-semibold text-fg" title={review.name}>
           {review.name}
         </div>
         {review.kind === "category" && <span className="shrink-0 rounded-full bg-gold/10 px-2 py-0.5 text-[0.625rem] font-bold tracking-wide text-gold">NEW CATEGORY</span>}

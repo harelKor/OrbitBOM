@@ -11,12 +11,13 @@ import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { safeAction } from "@/lib/safeAction";
 import { addRobotFolder, deleteRobotFolder, moveRobotFolder, renameRobotFolder } from "@/app/(app)/robots/folderActions";
-import { isProject, robotKindLabel } from "@/config/robotKinds";
+import { isProject, isPrototypes, robotKindLabel } from "@/config/robotKinds";
 import { NewSystemButton } from "@/app/(app)/robots/[robotId]/NewSystemButton";
 import { RobotSettings } from "@/app/(app)/robots/[robotId]/RobotSettings";
 import { SystemSettings } from "@/app/(app)/robots/[robotId]/systems/[systemId]/SystemSettings";
 import type { ShellRobot, ShellSystem } from "@/lib/data/shell";
 import { EditOnly, useManage } from "./ModeContext";
+import { CloseColumn } from "./LeftNav";
 import { selectRobot, useRobotContext } from "./useRobotContext";
 
 // Robots, and the active robot's systems, one click away on every page. In Edit mode each
@@ -25,7 +26,7 @@ import { selectRobot, useRobotContext } from "./useRobotContext";
 // once (Harel, 2026-11-04); elsewhere (a system, a page without a robot) it selects the robot (side
 // links and its systems follow it, the page stays). Clicking the selected one opens its dashboard.
 const ROBOT_PAGE = /^\/robots\/[0-9a-f-]{36}((?:\/(?:fab|review|cad-review|assembly|assembly-parts|inventory|main|(?:factory|printing)(?:\/[\w-]+)?))?)\/?$/;
-export function RobotSwitcher({ robots, folders, lastRobotId, isAdmin }: { robots: ShellRobot[]; folders: FolderRow[]; lastRobotId: string | null; isAdmin: boolean }) {
+export function RobotSwitcher({ robots, folders, lastRobotId, isAdmin, onClose }: { robots: ShellRobot[]; folders: FolderRow[]; lastRobotId: string | null; isAdmin: boolean; onClose?: () => void }) {
   const { pathname, robot: current, systemId } = useRobotContext(robots, lastRobotId);
   const query = useSearchParams().toString();
   const page = pathname.match(ROBOT_PAGE);
@@ -53,11 +54,14 @@ export function RobotSwitcher({ robots, folders, lastRobotId, isAdmin }: { robot
     <div className="flex h-full flex-col overflow-y-auto">
       <div data-wco-bar="" data-wco-robots="" className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 bg-bar px-4 text-white">
         <span className="text-sm font-semibold">Robots</span>
-        <EditOnly>
-          <Link href="/robots/new" className="press rounded-md border border-white/40 px-2 py-1 text-xs font-semibold hover:bg-white/10">
-            + New project
-          </Link>
-        </EditOnly>
+        <span className="flex items-center gap-1">
+          <EditOnly>
+            <Link href="/robots/new" className="press rounded-md border border-white/40 px-2 py-1 text-xs font-semibold hover:bg-white/10">
+              + New project
+            </Link>
+          </EditOnly>
+          {onClose && <CloseColumn label="Hide the robots" onClick={onClose} />}
+        </span>
       </div>
       <div className="space-y-2 p-2">
         {robots.length === 0 && <p className="px-2 py-4 text-sm text-subtle">No robots yet.</p>}
@@ -67,17 +71,19 @@ export function RobotSwitcher({ robots, folders, lastRobotId, isAdmin }: { robot
       {expanded && !isProject(expanded.kind) && (
         <div className="border-t border-line p-2">
           <div className="flex items-center justify-between gap-2 px-1 pt-1 pb-2">
-            <span className="truncate text-xs font-semibold text-muted">{expanded.name} systems</span>
+            <span className="truncate text-xs font-semibold text-muted">
+              <span translate="no">{expanded.name}</span> {isPrototypes(expanded.kind) ? "prototypes" : "systems"}
+            </span>
             <EditOnly>
-              <NewSystemButton robotId={expanded.id} small />
+              <NewSystemButton robotId={expanded.id} small prototype={isPrototypes(expanded.kind)} />
             </EditOnly>
           </div>
           <div className="grid grid-cols-2 gap-2">
             {expanded.systems.map((s) => (
-              <SystemTile key={s.id} robotId={expanded.id} system={s} active={s.id === systemId} isAdmin={isAdmin} pathname={pathname} />
+              <SystemTile key={s.id} robotId={expanded.id} system={s} mains={isPrototypes(expanded.kind) ? expanded.mains : undefined} active={s.id === systemId} isAdmin={isAdmin} pathname={pathname} />
             ))}
           </div>
-          {expanded.systems.length === 0 && <p className="px-2 text-xs text-subtle">No systems yet.</p>}
+          {expanded.systems.length === 0 && <p className="px-2 text-xs text-subtle">{isPrototypes(expanded.kind) ? "No prototypes yet." : "No systems yet."}</p>}
         </div>
       )}
 
@@ -132,7 +138,7 @@ function FolderSection({ folder, label, count, holdsCurrent, edit, children }: {
       <div className="flex items-center gap-1">
         <button type="button" onClick={toggle} aria-expanded={open} className="press flex min-h-9 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left text-xs font-semibold text-muted hover:text-fg active:scale-[0.98]">
           <Icon name="chevron" className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
-          <span className="min-w-0 flex-1 truncate">{label}</span>
+          <span translate="no" className="min-w-0 flex-1 truncate">{label}</span>
           <span className="font-normal tabular-nums text-subtle">{count}</span>
         </button>
         {edit}
@@ -280,7 +286,7 @@ function RobotCard({
       >
         <Picture url={robot.thumbUrl} className="h-12 w-12" />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold">{robot.name}</div>
+          <div translate="no" className="truncate text-sm font-semibold">{robot.name}</div>
           <div className="text-xs text-subtle tabular-nums">
             {robot.year}
             {robot.kind !== "robot_a" && `, ${robotKindLabel(robot.kind)}`}, {robot.percent}% done
@@ -299,7 +305,9 @@ function RobotCard({
 // Where a system tile leads (Harel, 2026-11-09): from a CAD page to the system's CAD page, from a
 // BOM page (a robot's dashboard or a system) to its BOM page; anywhere else it asks which.
 const BOM_PAGE = /^\/robots\/[0-9a-f-]{36}(?:\/systems\/[0-9a-f-]{36})?\/?$/;
-function SystemTile({ robotId, system, active, isAdmin, pathname }: { robotId: string; system: ShellSystem; active: boolean; isAdmin: boolean; pathname: string }) {
+// `mains`: on a Prototypes entry, its main assemblies: the tile names the one this prototype is in.
+function SystemTile({ robotId, system, mains, active, isAdmin, pathname }: { robotId: string; system: ShellSystem; mains?: ShellRobot["mains"]; active: boolean; isAdmin: boolean; pathname: string }) {
+  const main = mains?.find((m) => m.id === system.main);
   const [asking, setAsking] = useState(false);
   const bom = `/robots/${robotId}/systems/${system.id}`;
   const cad = `${bom}/cad-review`;
@@ -353,7 +361,12 @@ function SystemTile({ robotId, system, active, isAdmin, pathname }: { robotId: s
             {system.percent}%
           </span>
         </span>
-        <span className={`block truncate px-2 py-1.5 text-xs font-medium ${active ? "text-accent" : "text-fg-2"}`}>{system.name}</span>
+        <span translate="no" className={`block truncate px-2 py-1.5 text-xs font-medium ${active ? "text-accent" : "text-fg-2"}`}>{system.name}</span>
+        {main && (
+          <span className="-mt-1 block truncate px-2 pb-1.5 text-[0.625rem] text-subtle">
+            In <span translate="no">{main.name}</span>
+          </span>
+        )}
       </FastLink>
       {system.sync.outdated && (
         <FastLink
@@ -370,7 +383,7 @@ function SystemTile({ robotId, system, active, isAdmin, pathname }: { robotId: s
       )}
       <EditOnly>
         <span className="absolute top-1.5 right-1.5">
-          <SystemSettings robotId={robotId} system={system} isAdmin={isAdmin} small />
+          <SystemSettings robotId={robotId} system={system} mains={mains} isAdmin={isAdmin} small />
         </span>
       </EditOnly>
     </div>

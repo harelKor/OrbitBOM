@@ -82,6 +82,7 @@ export default function PanoramaCanvas({ src, pic, pano, box, onError }: { src: 
       material.dispose();
       geometry.dispose();
       renderer.dispose();
+      renderer.forceContextLoss(); // dispose() keeps the WebGL context; browsers allow only ~16 at once
       renderer.domElement.remove();
       gl.current = null;
     };

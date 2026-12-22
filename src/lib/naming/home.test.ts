@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { NamingDraft } from "./code";
-import { homeSection, sectionOfCode } from "./home";
-import { buildGraph, type Link, type SuggestPart } from "./suggest";
+import { closeness, homeSection, sectionOfCode } from "./home";
+import type { NamingInput } from "./suggest";
 
-const part = (id: string, x: number, name = `Part ${id}`): SuggestPart => ({ id, name, size: 1, pos: [x, 0, 0] });
+// One copy per part, a 1 m box at x along the X axis.
+const input = (ids: [string, number][], touches: [string, string, number][] = [], screws: [string, string, number][] = []): NamingInput => {
+  const at = new Map(ids.map(([id], i) => [id, i]));
+  return {
+    copies: ids.map(([id, x]) => ({ part: id, name: `Part ${id}`, made: true, min: [x, 0, 0], max: [x + 1, 1, 1] })),
+    touches: touches.map(([a, b, m2]) => [at.get(a)!, at.get(b)!, m2]),
+    screws: screws.map(([a, b, n]) => [at.get(a)!, at.get(b)!, n]),
+  };
+};
 
 describe("where a picked part goes", () => {
   const draft: NamingDraft = {
@@ -17,34 +25,31 @@ describe("where a picked part goes", () => {
   const nameOf = (id: string) => names[id] ?? null;
 
   it("goes to the sub-group its bolted and touching neighbours are in", () => {
-    const parts = [part("p", 0), part("b", 1), part("c", 2), part("d", 3), part("x", 50)];
-    const links: Link[] = [
-      { a: "p", b: "b", kind: "screw", n: 2 },
-      { a: "p", b: "c", kind: "touch" },
-      { a: "p", b: "d", kind: "touch" },
-    ];
-    expect(homeSection("p", draft, buildGraph(parts, links), nameOf, 3)).toBe("s:s1");
+    const g = closeness(
+      input(
+        [["p", 0], ["b", 1], ["c", 2], ["d", 3], ["x", 50]],
+        [["p", "c", 0.001], ["p", "d", 0.001]],
+        [["p", "b", 2]],
+      ),
+    );
+    expect(homeSection("p", draft, g, nameOf, 3)).toBe("s:s1");
   });
 
   it("counts a part already named with this system's code", () => {
-    const parts = [part("p", 0), part("coded", 1), part("b", 30)];
-    const links: Link[] = [
-      { a: "p", b: "coded", kind: "rigid" },
-      { a: "p", b: "b", kind: "touch" },
-    ];
-    expect(homeSection("p", draft, buildGraph(parts, links), nameOf, 3)).toBe("g:g2");
+    const g = closeness(input([["p", 0], ["coded", 1], ["b", 30]], [["p", "coded", 0.01], ["p", "b", 0.0001]]));
+    expect(homeSection("p", draft, g, nameOf, 3)).toBe("g:g2");
     // Another system's code counts for nothing.
-    expect(homeSection("p", draft, buildGraph(parts, links), nameOf, 4)).toBe("s:s1");
+    expect(homeSection("p", draft, g, nameOf, 4)).toBe("s:s1");
   });
 
   it("falls back on the nearest parts when nothing touches it", () => {
-    const parts = [part("p", 0), part("a", 1), part("l", 2), part("d", 90)];
-    expect(homeSection("p", draft, buildGraph(parts, []), nameOf, 3)).toBe("g:g1");
+    const g = closeness(input([["p", 0], ["a", 1.5], ["l", 2.5], ["d", 90]]));
+    expect(homeSection("p", draft, g, nameOf, 3)).toBe("g:g1");
   });
 
   it("leaves it to the highlighted section with no neighbour placed or no 3D", () => {
-    const parts = [part("p", 0), part("q", 1), part("r", 2)];
-    expect(homeSection("p", draft, buildGraph(parts, [{ a: "p", b: "q", kind: "rigid" }]), nameOf, 3)).toBeNull();
+    const g = closeness(input([["p", 0], ["q", 1], ["r", 2]], [["p", "q", 0.01]]));
+    expect(homeSection("p", draft, g, nameOf, 3)).toBeNull();
     expect(homeSection("p", draft, null, nameOf, 3)).toBeNull();
   });
 

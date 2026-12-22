@@ -6,7 +6,7 @@ import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { imageHash } from "@/lib/images/dhash";
 import { hasCapability } from "@/lib/mode";
-import { robotModel } from "@/lib/model/build";
+import { robotModel, robotModelBuiltAt } from "@/lib/model/build";
 import { partKey } from "@/lib/model/assembly";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { cachedPayloads, keepPayload } from "@/lib/onshape/studioRevs";
@@ -24,7 +24,7 @@ const { parts, partDrawings, robots, systems } = schema;
 
 type Drawn = Record<string, string>; // part id → the Part Studio file its picture was checked against
 const drawnKey = (robotId: string) => `pictures:${robotId}`;
-const pictureRev = (lines: string[]) => createHash("sha1").update(`pic1|${lines.join("\n")}`).digest("hex").slice(0, 16);
+const pictureRev = (lines: string[]) => createHash("sha1").update(`pic2|${lines.join("\n")}`).digest("hex").slice(0, 16);
 
 async function plan(robotId: string, systemId: string | null) {
   // Pictures show the parts as the BOM has them (Harel, 2026-11-18).
@@ -45,7 +45,8 @@ async function plan(robotId: string, systemId: string | null) {
     if (!r.did || !r.eid || !r.partId) continue;
     const s = studioOf.get(partKey(r.did, r.eid, r.partId));
     if (s === undefined) continue;
-    if (r.rev && drawn[r.id] === model.keys[s]) continue;
+    // A "g…" picture still has the old drawn background: drawn again (pictures.ts meshRev).
+    if (r.rev && !r.rev.startsWith("g") && drawn[r.id] === model.keys[s]) continue;
     jobs.parts.push({ id: r.id, s, partId: r.partId, rev: r.rev });
   }
   const lines = (keep: (g: number | undefined) => boolean) =>
@@ -77,12 +78,26 @@ export async function GET(request: Request, { params }: { params: Promise<{ robo
   const { robotId } = await params;
   const denied = await allowed(robotId);
   if (denied) return denied;
-  const system = new URL(request.url).searchParams.get("system");
+  const search = new URL(request.url).searchParams;
+  const system = search.get("system");
+  // `after` (ms): the Onshape panel right after a first sync waits for the model the server is
+  // building in the background; until it's saved, a one-field read answers "wait" instead of
+  // planning against the model from before (Harel, 2026-12-21: pictures sooner).
+  const after = Number(search.get("after"));
+  if (after > 0) {
+    const built = await robotModelBuiltAt(robotId, "bom");
+    if (!built || Date.parse(built) <= after) return NextResponse.json({ wait: true });
+  }
   const p = await plan(robotId, system && isUuid(system) ? system : null);
   return NextResponse.json(p?.jobs ?? null);
 }
 
-const REV = /^g[0-9a-f]{16}$/;
+const REV = /^[gh][0-9a-f]{16}$/;
+// The same part state under a new picture name: a first picture drawn here replacing Onshape's
+// (named by its microversion, not "g…" / "h…"), or the background-less "h<hash>" replacing the
+// "g<hash>" of the same mesh. Its drawing and fab lock move to the new name instead of all turning
+// out of date at once.
+const sameState = (old: string | null, rev: string): old is string => !!old && (!REV.test(old) || (old[0] === "g" && rev[0] === "h" && old.slice(1) === rev.slice(1)));
 const PATH_REV = /^[0-9a-f]{16}$/;
 
 export async function POST(request: Request, { params }: { params: Promise<{ robotId: string }> }) {
@@ -101,6 +116,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ rob
   const drawn = { ...p.drawn };
   let stored = 0;
 
+  // Part pictures are stored six at a time (each an R2 upload and a row update), the rest in order.
+  const partJobs: { id: string; rev: string; bytes: Uint8Array; file: string }[] = [];
   for (const [name, value] of form) {
     const [kind, id, rev] = name.split(":");
     const bytes = typeof value === "string" ? null : new Uint8Array(await value.arrayBuffer());
@@ -111,10 +128,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ rob
       if (file) drawn[id] = file;
     } else if (kind === "part" && isUuid(id) && REV.test(rev ?? "") && bytes) {
       const file = fileOf(id);
-      if (!file) continue;
-      await storePartPicture(id, rev, bytes);
-      drawn[id] = file;
-      stored++;
+      if (file) partJobs.push({ id, rev, bytes, file });
     } else if (kind === "system" && isUuid(id) && PATH_REV.test(rev ?? "") && bytes) {
       if (!p.jobs.systems.some((s) => s.id === id)) continue;
       const path = `thumbs/systems/${id}/${rev}.png`;
@@ -132,6 +146,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ rob
       stored++;
     }
   }
+  const worker = async () => {
+    for (let job = partJobs.shift(); job; job = partJobs.shift()) {
+      await storePartPicture(job.id, job.rev, job.bytes);
+      drawn[job.id] = job.file;
+      stored++;
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
   await keepPayload(drawnKey(robotId), drawn);
   if (stored) revalidatePath("/robots", "layout");
   return NextResponse.json({ stored });
@@ -147,10 +169,7 @@ async function storePartPicture(partId: string, rev: string, bytes: Uint8Array) 
   await db.transaction(async (tx) => {
     // Its fingerprint, for auto-link's "same picture" ("-" when the image can't be read).
     await tx.update(parts).set({ thumbnailRev: rev, thumbHash: imageHash(bytes) ?? "-" }).where(eq(parts.id, partId));
-    // The first picture drawn here replaces one from Onshape (named by the part's Onshape
-    // microversion, not "g…"). The part is the same state, so its drawing and its fab lock
-    // move to the new name instead of all turning out of date at once.
-    if (old && !REV.test(old)) {
+    if (sameState(old, rev)) {
       await tx.update(partDrawings).set({ rev }).where(and(eq(partDrawings.partId, partId), eq(partDrawings.rev, old)));
       if (part.releasedSnapshot?.thumbnailRev === old) {
         await tx
@@ -161,6 +180,6 @@ async function storePartPicture(partId: string, rev: string, bytes: Uint8Array) 
     }
   });
   // The picture a released part was locked with stays for To Fab (plan/fab-version-lock.md).
-  const locked = old && !REV.test(old) && part.releasedSnapshot?.thumbnailRev === old ? rev : part.releasedSnapshot?.thumbnailRev;
+  const locked = sameState(old, rev) && part.releasedSnapshot?.thumbnailRev === old ? rev : part.releasedSnapshot?.thumbnailRev;
   if (old && old !== locked) await deleteObject(thumbKey(partId, old)).catch(() => {});
 }

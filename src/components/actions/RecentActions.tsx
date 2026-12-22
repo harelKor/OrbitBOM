@@ -162,7 +162,7 @@ export function RecentActions({
                 >
                   <span className="flex shrink-0 -space-x-3">
                     {a.thumbs.slice(0, 3).map((t) => (
-                      <span key={t.id} className="thumb-well flex h-10 w-10 items-center justify-center rounded-md border border-line" title={t.name}>
+                      <span key={t.id} translate="no" className="thumb-well flex h-10 w-10 items-center justify-center rounded-md border border-line" title={t.name}>
                         {t.url && (
                           // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable
                           <img src={t.url} alt={t.name} loading="lazy" className="max-h-full max-w-full object-contain" />
@@ -172,7 +172,7 @@ export function RecentActions({
                   </span>
                   <span className="min-w-0 flex-1 text-sm">
                     <span className="block truncate">
-                      <span className="font-bold">{a.memberName ?? "Someone"}</span>
+                      <span className="font-bold">{a.memberName ? <span translate="no">{a.memberName}</span> : "Someone"}</span>
                       {a.kind === "system" ? (
                         <span className="text-sky-600"> · System update {a.label}</span>
                       ) : a.statusTo ? (
@@ -183,7 +183,12 @@ export function RecentActions({
                     </span>
                     <span className="block truncate text-xs text-subtle">
                       <span className="font-mono tabular-nums">{a.partCount}</span> {a.partCount === 1 ? "part" : "parts"}
-                      {a.robot && <span className="font-semibold text-fg-2"> · {a.robot}</span>}
+                      {a.robot && (
+                        <span className="font-semibold text-fg-2">
+                          {" · "}
+                          <span translate="no">{a.robot}</span>
+                        </span>
+                      )}
                     </span>
                   </span>
                   <TimePill at={a.at} now={now} />
@@ -240,7 +245,7 @@ export function RecentActions({
                     }}
                   >
                     {a.thumbs.map((t) => (
-                      <span key={t.id} className="flex items-center justify-center overflow-hidden" title={t.name}>
+                      <span key={t.id} translate="no" className="flex items-center justify-center overflow-hidden" title={t.name}>
                         {t.url ? (
                           // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable
                           <img src={t.url} alt={t.name} loading="lazy" className="max-h-full max-w-full object-contain p-1" />
@@ -260,11 +265,11 @@ export function RecentActions({
                     <div className="truncate font-semibold">
                       {a.kind === "system" ? (
                         <>
-                          <span className="text-sky-600">System update {a.label}</span> <span className="font-normal text-subtle">in</span> {placeOf(a)}
+                          <span className="text-sky-600">System update {a.label}</span> <span className="font-normal text-subtle">in</span> <Place a={a} />
                         </>
                       ) : (
                         <>
-                          {a.memberName ?? "Someone"} <span className="font-normal text-subtle">in</span> {placeOf(a)}
+                          {a.memberName ? <span translate="no">{a.memberName}</span> : "Someone"} <span className="font-normal text-subtle">in</span> <Place a={a} />
                         </>
                       )}
                     </div>
@@ -289,6 +294,22 @@ const SYSTEM_BOX = "border-sky-400/60 bg-sky-500/5 hover:border-sky-400";
 
 // Where an action was: "Robot B · Intake" on Robot A / Robot B (Harel, 2026-12-16), else the page.
 const placeOf = (a: RecentAction) => (a.robot ? `${a.robot} · ${a.pageName}` : a.pageName);
+// The same on the page, team names marked for Hebrew mode: the robot, and the page when it's a
+// system or an inventory category / place (fixed pages, "Shop Fab", are the app's own words).
+function Place({ a }: { a: RecentAction }) {
+  const team = a.kind === "system" || /^\/robots\/[^/]+\/systems\/|^\/inventory\/(c|location|condition)\//.test(a.page.split(/[?#]/)[0]);
+  return (
+    <>
+      {a.robot && (
+        <>
+          <span translate="no">{a.robot}</span>
+          {" · "}
+        </>
+      )}
+      {team ? <span translate="no">{a.pageName}</span> : a.pageName}
+    </>
+  );
+}
 
 // Revert on an action (Edit mode): a page visit's part edits go back (fields changed again since
 // are left alone and listed), or a System Update's system goes back to the version before it.

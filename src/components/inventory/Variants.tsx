@@ -85,7 +85,7 @@ export function useVariantStep(item: Pick<Item, "variants" | "sheet">, condition
                 <span className="rounded-full px-2 py-0.5 text-xs font-semibold" style={{ background: color, color: textOn(color) }}>
                   {labelOf(conditions ?? [], v.conditionId)}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-xs text-muted">{v.note}</span>
+                <span translate="no" className="min-w-0 flex-1 truncate text-xs text-muted">{v.note}</span>
                 <span className="font-mono font-semibold tabular-nums">{v.count}</span>
               </button>
             );
@@ -174,7 +174,7 @@ export function VariantsSection({
                 {work ? (
                   <NoteInput key={v.note ?? ""} value={v.note ?? ""} onSave={(note) => set({ set: { id: v.id, note } })} />
                 ) : (
-                  v.note && <span className="min-w-0 flex-1 truncate text-xs text-muted">{v.note}</span>
+                  v.note && <span translate="no" className="min-w-0 flex-1 truncate text-xs text-muted">{v.note}</span>
                 )}
                 {work && (
                   <button

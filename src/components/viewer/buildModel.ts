@@ -47,6 +47,6 @@ export async function buildModelAndPictures(robotId: string, systemId: string | 
   const built = await buildModel(robotId, onProgress);
   if (!built.ok) return built;
   onProgress?.("Drawing the pictures…");
-  const pictures = await drawPictures(robotId, systemId, (done, total) => onProgress?.(`Drawing the pictures ${done}/${total}…`));
+  const pictures = (await drawPictures(robotId, systemId, (done, total) => onProgress?.(`Drawing the pictures ${done}/${total}…`))) ?? 0;
   return { ...built, pictures };
 }

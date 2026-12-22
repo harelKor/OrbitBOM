@@ -1,11 +1,12 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { listCategories } from "@/lib/data/categories";
 import { imageHash } from "@/lib/images/dhash";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { logAiAction, type ReviewSource } from "@/lib/review/review";
+import { colorClash, type Rgb } from "@/lib/review/color";
 import { getObject, storageConfigured } from "@/lib/storage/r2";
 import { categoryOf, getCategory } from "./categories";
 import { bestLinks, type LinkItem, type LinkPart } from "./linkScore";
@@ -49,6 +50,7 @@ export async function findLinks(scope: { partIds?: string[]; itemIds?: string[] 
         cotsLinks: parts.cotsLinks,
         thumbnailRev: parts.thumbnailRev,
         thumbHash: parts.thumbHash,
+        color: sql<Rgb | null>`${parts.geometry} -> 'color'`,
       })
       .from(parts)
       .innerJoin(systems, eq(systems.id, parts.systemId))
@@ -64,7 +66,7 @@ export async function findLinks(scope: { partIds?: string[]; itemIds?: string[] 
       ),
     db.select().from(inventoryItems),
     db
-      .select({ id: parts.id, itemId: parts.inventoryItemId, displayName: parts.displayName, onshapeName: parts.onshapeName, sourceDid: parts.sourceDid, sourceEid: parts.sourceEid, thumbnailRev: parts.thumbnailRev, thumbHash: parts.thumbHash })
+      .select({ id: parts.id, itemId: parts.inventoryItemId, displayName: parts.displayName, onshapeName: parts.onshapeName, sourceDid: parts.sourceDid, sourceEid: parts.sourceEid, thumbnailRev: parts.thumbnailRev, thumbHash: parts.thumbHash, color: sql<Rgb | null>`${parts.geometry} -> 'color'` })
       .from(parts)
       .where(and(isNotNull(parts.inventoryItemId), isNull(parts.removedFromCadAt))),
     db.select({ partId: partReviews.partId, pending: partReviews.pending }).from(partReviews),
@@ -112,7 +114,17 @@ export async function findLinks(scope: { partIds?: string[]; itemIds?: string[] 
   }));
   const no = new Set(rejected.map((r) => `${r.partId}:${r.itemId}`));
   const names = new Map(items.map((i) => [i.id, i.name]));
-  const found = bestLinks(linkParts, linkItems, (p, i) => no.has(`${p}:${i}`)).filter((l) => inScope.has(l.itemId));
+  // A part coloured unlike the item (its name's colour, or its linked parts') isn't linked to it
+  // (Harel, 2026-12-21; src/lib/review/color.ts): Suggest sets such a part up as made here.
+  const colorOf = new Map(open.map((p) => [p.id, Array.isArray(p.color) ? p.color : null]));
+  const itemById = new Map(items.map((i) => [i.id, i]));
+  const clashes = (partId: string, itemId: string) => {
+    const item = itemById.get(itemId);
+    if (!item) return false;
+    const seen = (byItem.get(itemId) ?? []).flatMap((l) => (l.id !== partId && Array.isArray(l.color) ? [l.color] : []));
+    return !!colorClash(colorOf.get(partId), [item.name, ...item.aliases], seen);
+  };
+  const found = bestLinks(linkParts, linkItems, (p, i) => no.has(`${p}:${i}`) || clashes(p, i)).filter((l) => inScope.has(l.itemId));
   // Fallback (Harel, 2026-10-25): an item the run was for that got no new match may get back a
   // link someone rejected before, if it still clears the bar. Only for runs on given items (an
   // item added or edited, Find BOM parts), so an Onshape sync doesn't bring rejects back.
@@ -123,7 +135,7 @@ export async function findLinks(scope: { partIds?: string[]; itemIds?: string[] 
     const again = bestLinks(
       linkParts.filter((p) => !taken.has(p.id)),
       linkItems,
-      (p, i) => !no.has(`${p}:${i}`) && !lacking.some((x) => x.id === i),
+      (p, i) => (!no.has(`${p}:${i}`) && !lacking.some((x) => x.id === i)) || clashes(p, i),
     ).filter((l) => lacking.some((x) => x.id === l.itemId));
     found.push(...again.map((l) => ({ ...l, why: [...l.why, "rejected before"] })));
   }

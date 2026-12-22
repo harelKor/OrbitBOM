@@ -123,7 +123,7 @@ export function LendWindow({
                   )}
                 </span>
                 <span dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold text-fg" title={r.name}>
-                  {r.name}
+                  <span translate="no">{r.name}</span>
                   {r.custom && <span className="block text-[0.6875rem] font-normal text-muted">Custom part</span>}
                   {r.made && <span className="block text-[0.6875rem] font-normal text-muted">New item</span>}
                 </span>
@@ -167,7 +167,7 @@ export function LendWindow({
               <select id="lend-contact" value={contactId} onChange={(e) => setContactId(e.target.value)} className="input">
                 <option value="">Nobody yet</option>
                 {members.map((m) => (
-                  <option key={m.id} value={m.id}>
+                  <option key={m.id} value={m.id} translate="no">
                     {m.name}
                   </option>
                 ))}

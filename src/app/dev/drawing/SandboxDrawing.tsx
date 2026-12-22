@@ -9,6 +9,8 @@ import { type PackedBody, unpackBody } from "@/lib/drawing/bodyPack";
 import { extraViews } from "@/lib/drawing/extra";
 import type { Part } from "@/lib/drawing/read";
 import { encodeMeshes } from "@/lib/model/mesh";
+import type { DrawingLock } from "@/db/schema";
+import { lockInfo, relocked, unlocked } from "@/lib/drawing/lock";
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
@@ -33,10 +35,17 @@ export function SandboxDrawing({ parts }: { parts: { key: string; part: Part; bo
   const [open, setOpen] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, DrawingEdits>>({});
   const [pictures, setPictures] = useState<Record<string, string>>({});
+  // The part as released (plan/drawing-lock.md): its drawing opens locked; Unlock / Lock again here.
+  const [released, setReleased] = useState(false);
+  const [lock, setLock] = useState<DrawingLock | null>(null);
   const pick = parts.find((p) => p.key === open);
   return (
     <main className="space-y-3 p-6">
       <h1 className="text-lg font-semibold">Drawing editor sandbox</h1>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={released} onChange={(e) => (setReleased(e.target.checked), setLock(null))} />
+        Part released (drawing locked)
+      </label>
       <div className="flex flex-wrap gap-2">
         {parts.map((p) => (
           <button key={p.key} className="btn" onClick={() => setOpen(p.key)}>
@@ -57,7 +66,13 @@ export function SandboxDrawing({ parts }: { parts: { key: string; part: Part; bo
             fitParts: [],
             extraViews: extraViews(unpackBody(pick.body), saved[pick.key]?.extra, pictures),
             rev: "sandbox",
+            lock: lockInfo(released, lock),
+            kept: released && !!lock?.unlockedAt, // as the route says once a released copy is kept
           })}
+          setLock={async (_, action, reason) => {
+            const row = { rev: "sandbox", part: pick.part, edits: saved[pick.key] ?? {}, updatedAt: new Date(), released: null, lock };
+            setLock(action === "unlock" ? unlocked(row, { id: null, name: "Sandbox" }, reason ?? "", new Date().toISOString()).lock : relocked(lock));
+          }}
           store={async (edits) => setSaved((s) => ({ ...s, [pick.key]: edits }))}
           loadBody={async () => unpackBody(pick.body)}
           loadModel={() => boxModel(unpackBody(pick.body))}

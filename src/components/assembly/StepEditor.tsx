@@ -6,19 +6,22 @@ import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas
 import { Dialog } from "@/components/Dialog";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { toast } from "@/components/ui/Toaster";
-import { subColor, type Place } from "@/lib/assembly/groups";
-import { earlierKeys, stepKeys, stepRefsOf, subModel, type Book } from "@/lib/assembly/view";
+import { ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
+import { byPart, copiesIn, copyItem, countOf, dropAll, forCopy, itemKey, splitModel, toggleAll, toggleCopy } from "@/lib/assembly/copies";
+import { earlierKeys, earlierPieces, piecesModel, stepKeys, stepRefsOf, stepTitle, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { NEW_PART, OLD_PART, REST_PART } from "./colors";
 import { PartSearch, Thumb } from "./PartSearch";
 import { StepCanvas } from "./StepCanvas";
 import { safeAction } from "@/lib/safeAction";
 
-export type EditorTarget = { kind: "step" | "sub"; step?: AssemblyStep; before?: string };
+export type EditorTarget = { kind: "step" | "sub" | "system"; step?: AssemblyStep; before?: string };
 
 // Writing a step (CAD): set up the 3D, tap the parts this step adds (or tick them in the list),
 // write a title and a few words. Saving keeps the camera and a still of the step as builders see it
-// (the parts it doesn't use left out). A sub-assembly step picks one of the system's sub-assemblies.
+// (the parts it doesn't use left out). A sub-assembly step is the sub-assembly itself (Harel,
+// 2026-12-20): its name and the parts in it, picked like a step's; a system step (the robot's
+// column) picks one of the robot's systems.
 export function StepEditor({
   robotId,
   book,
@@ -39,14 +42,19 @@ export function StepEditor({
   onClose: () => void;
 }) {
   const step = target.step;
-  const isSub = target.kind === "sub";
-  const sys = book.systems.find((s) => s.id === place.systemId)!;
-  const placed = new Set(list.flatMap((s) => (s.kind === "sub" && s.subRef && s.id !== step?.id ? [s.subRef] : [])));
-  const [subRef, setSubRef] = useState<string | null>(step?.subRef ?? sys.subs.find((x) => !placed.has(x.code))?.code ?? sys.subs[0]?.code ?? null);
+  // A system step stands for a whole system; a sub-assembly step picks the sub-assembly's parts.
+  const isSub = target.kind === "system";
+  const asSub = target.kind === "sub";
+  const subCode = asSub ? (step?.subRef ?? null) : null;
+  const options = useMemo(() => (target.kind === "system" ? book.systems.map((s, i) => ({ id: s.id, name: s.name, color: systemColor(i), keys: s.keys })) : []), [target.kind, book]);
+  const placed = new Set(list.flatMap((s) => (s.id === step?.id ? [] : s.kind === "system" && s.systemRef ? [s.systemRef] : [])));
+  const [subRef, setSubRef] = useState<string | null>(step?.systemRef ?? options.find((x) => !placed.has(x.id))?.id ?? options[0]?.id ?? null);
+  const picked1 = useMemo(() => options.find((x) => x.id === subRef), [options, subRef]);
   const [title, setTitle] = useState(step?.title ?? "");
+  const [subName, setSubName] = useState(() => (subCode && place.systemId ? book.subName(place.systemId, subCode) : ""));
   const [body, setBody] = useState(step?.body ?? "");
   const [critical, setCritical] = useState(step?.critical ?? false);
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(step?.kind === "step" ? step.partKeys : []));
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(step?.kind === "step" ? step.partKeys : subCode && place.systemId ? book.keys({ systemId: place.systemId, sub: subCode }) : []));
   const [busy, setBusy] = useState(false);
   const [tools, setTools] = useState<SceneTools | null>(null);
   const area = useRef<HTMLDivElement>(null);
@@ -54,19 +62,12 @@ export function StepEditor({
   // Where the step sits: the steps before it give the parts already on.
   const index = step ? list.indexOf(step) : target.before ? Math.max(0, list.findIndex((s) => s.id === target.before)) : list.length;
   const before = useMemo(() => earlierKeys(book, list, index), [book, list, index]);
-  const placeKeys = useMemo(() => {
-    const all = book.keys(place);
-    // A system's own column: its loose parts and what earlier steps showed; sub-assemblies are placed whole.
-    return place.sub ? all : all.filter((k) => !book.subOfKey.has(k) || before.includes(k));
-  }, [book, place, before]);
-  const subKeys = useMemo(() => (isSub && subRef ? book.keys({ systemId: place.systemId, sub: subRef }) : []), [isSub, subRef, book, place.systemId]);
+  const subKeys = useMemo(() => (isSub && picked1 ? picked1.keys : []), [isSub, picked1]);
   const own = useMemo(() => (isSub ? subKeys : [...picked]), [isSub, subKeys, picked]);
-  const ownSet = useMemo(() => new Set(own), [own]);
   // The view holds the whole system (only its own copies), so picking parts never builds a new
   // model: that reloaded the 3D on every pick (Harel, 2026-11-11). Parts the step doesn't use are
   // see-through, and left out of the still.
-  const systemKeys = useMemo(() => book.keys({ systemId: place.systemId, sub: null }), [book, place.systemId]);
-  const rest = useMemo(() => (isSub ? [] : systemKeys.filter((k) => !ownSet.has(k) && !before.includes(k))), [isSub, systemKeys, ownSet, before]);
+  const systemKeys = useMemo(() => book.keys(place.systemId ? { systemId: place.systemId, sub: null } : ROBOT), [book, place.systemId]);
 
   // Earlier steps brought in whole, each drawn in one colour (Harel, 2026-11-10).
   // A ref to a step deleted since is dropped, so it can't block the save (ASM-4).
@@ -76,64 +77,114 @@ export function StepEditor({
   const toggleRef = (id: string) => setRefs((r) => (r.includes(id) ? r.filter((x) => x !== id) : [...r, id]));
 
   const allKeys = useMemo(() => [...new Set(isSub ? [...before, ...subKeys] : [...before, ...systemKeys])], [isSub, before, subKeys, systemKeys]);
-  const shown = useMemo(() => (model ? subModel(model, allKeys, place.systemId) : null), [model, allKeys, place.systemId]);
+  // The robot's column: earlier system steps from their own systems' copies, a picked system from
+  // its own. Every copy is a part of its own here (copies.ts), so one screw of many can be picked.
+  const shown = useMemo(() => {
+    if (!model) return null;
+    if (place.systemId) return splitModel(piecesModel(model, [{ keys: allKeys, systemId: place.systemId }]));
+    return splitModel(piecesModel(model, [...earlierPieces(book, list, index), target.kind === "system" ? { keys: subKeys, systemId: subRef } : { keys: systemKeys, systemId: null }]));
+  }, [model, allKeys, place.systemId, book, list, index, target.kind, subKeys, subRef, systemKeys]);
+  // The copies of each part this step can take (none without a 3D model: then only whole parts).
+  const copies = useMemo(() => (model ? copiesIn(model, place.systemId) : new Map<string, string[]>()), [model, place.systemId]);
+  const ownSet = useMemo(() => new Set(own), [own]);
+  const beforeSet = useMemo(() => new Set(before), [before]);
+  const has = (set: ReadonlySet<string>, c: string) => set.has(c) || set.has(itemKey(c));
+  // Each copy drawn: this step's, an earlier step's, or not used here (see-through).
+  const allCopies = useMemo(() => (shown?.placements ?? []).map((p) => p.k), [shown]);
+  const restCopies = useMemo(() => (isSub ? [] : allCopies.filter((c) => !has(ownSet, c) && !has(beforeSet, c))), [isSub, allCopies, ownSet, beforeSet]);
   const colors = useMemo(() => {
     const m = new Map<string, string>();
-    for (const k of allKeys) m.set(k, REST_PART);
-    for (const k of before) m.set(k, OLD_PART);
-    for (const r of refInfo) for (const k of r.keys) m.set(k, r.color);
-    for (const k of own) m.set(k, isSub && subRef ? subColor(subRef) : NEW_PART);
+    const refOf = new Map<string, string>();
+    for (const r of refInfo) for (const k of r.keys) refOf.set(k, r.color);
+    const mine = isSub && picked1 ? picked1.color : subCode ? subColor(subCode) : NEW_PART;
+    for (const c of allCopies) m.set(c, has(ownSet, c) ? mine : (forCopy(refOf, c) ?? (has(beforeSet, c) ? OLD_PART : REST_PART)));
     return m;
-  }, [allKeys, before, refInfo, own, isSub, subRef]);
-  // Unused parts of this column stay see-through, so the new ones are easy to find and tap; the
-  // rest of the system is hidden until the search picks one of its parts.
-  const near = useMemo(() => new Set(placeKeys), [placeKeys]);
+  }, [allCopies, refInfo, ownSet, beforeSet, isSub, picked1, subCode]);
+  // Unused copies of this column stay see-through, so the new ones are easy to find and tap; the
+  // rest of the system (other sub-assemblies' copies) is hidden until the search picks one of them.
+  const near = useMemo(() => {
+    if (place.sub || !place.systemId) return new Set(allCopies);
+    return new Set(allCopies.filter((c) => {
+      const sub = forCopy(book.subOfKey, c);
+      return !sub || has(beforeSet, c) || (!!subCode && sub.sub === subCode);
+    }));
+  }, [allCopies, place, book, beforeSet, subCode]);
   const applyView = useCallback(
     (t: SceneTools) => {
       t.showAll();
-      for (const k of rest) if (!near.has(k)) t.hideKey(k);
-      t.setClear(allKeys, false);
-      t.setClear(rest, true);
+      for (const c of restCopies) if (!near.has(c)) t.hideKey(c);
+      t.setClear(allCopies, false);
+      t.setClear(restCopies, true);
     },
-    [rest, near, allKeys],
+    [restCopies, near, allCopies],
   );
   useEffect(() => {
     if (tools) applyView(tools);
   }, [tools, applyView]);
-  const names = useMemo(() => new Map(data.parts.map((p) => [p.key, p.name])), [data.parts]);
-  const toggle = (key: string) =>
-    setPicked((p) => {
-      const next = new Set(p);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  const onPick = (key: string | null) => {
-    // Parts from earlier steps may join this one too (Harel, 2026-11-10).
-    if (!key || isSub) return;
-    toggle(key);
-  };
 
-  // The search: every part of the system, COTS included (Harel, 2026-11-10), marked with the step
-  // that already uses it.
+  // Which step here already uses each item: a copy shows it on hover, the list counts them, so a
+  // screw isn't put in two steps (Harel, 2026-12-21).
   const usedIn = useMemo(() => {
     const m = new Map<string, number>();
     list.forEach((s, i) => s.id !== step?.id && stepKeys(book, s).forEach((k) => !m.has(k) && m.set(k, i + 1)));
     return m;
   }, [list, step, book]);
-  const systemParts = useMemo(() => data.parts.filter((p) => p.systemId === place.systemId), [data.parts, place.systemId]);
   const partByKey = useMemo(() => new Map(data.parts.map((p) => [p.key, p])), [data.parts]);
-  const chosen = [...picked].flatMap((k) => partByKey.get(k) ?? []);
+  const names = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of allCopies) {
+      const n = forCopy(usedIn, c);
+      m.set(c, `${partByKey.get(itemKey(c))?.name ?? ""}${n ? ` · step ${n}` : ""}`);
+    }
+    return m;
+  }, [allCopies, usedIn, partByKey]);
+  // Shift-click takes every copy of the part.
+  const shift = useRef(false);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => (shift.current = e.shiftKey);
+    window.addEventListener("keydown", on);
+    window.addEventListener("keyup", on);
+    return () => {
+      window.removeEventListener("keydown", on);
+      window.removeEventListener("keyup", on);
+    };
+  }, []);
+  const toggleWhole = (key: string) => setPicked((p) => toggleAll(p, key));
+  const onPick = (c: string | null) => {
+    // Parts from earlier steps may join this one too (Harel, 2026-11-10).
+    if (!c || isSub) return;
+    const key = itemKey(c);
+    setPicked((p) => (shift.current ? toggleAll(p, key) : toggleCopy(p, c, copies.get(key) ?? [])));
+  };
+  // The list's "+1": the next copy no step here has yet (else any not picked).
+  const addOne = (key: string) =>
+    setPicked((p) => {
+      const all = copies.get(key) ?? [];
+      const free = all.map((o) => copyItem(key, o)).filter((c) => !has(p, c));
+      const next = free.find((c) => !forCopy(usedIn, c)) ?? free[0];
+      return next ? toggleCopy(p, next, all) : p;
+    });
+  const counts = (key: string) => {
+    const all = copies.get(key) ?? [];
+    return { total: all.length, picked: countOf(picked, key, all.length), used: all.filter((o) => forCopy(usedIn, copyItem(key, o))).length };
+  };
+  // The robot's column: every part of the robot, once per key.
+  const systemParts = useMemo(() => {
+    const mine = place.systemId ? data.parts.filter((p) => p.systemId === place.systemId) : data.parts;
+    return [...new Map(mine.map((p) => [p.key, p])).values()];
+  }, [data.parts, place.systemId]);
+  const chosen = byPart(picked).flatMap(({ key, copies: n }) => (partByKey.get(key) ? [{ p: partByKey.get(key)!, n }] : []));
 
   const save = async () => {
-    if (isSub && !subRef) return toast("Pick a sub-assembly.", true);
-    if (!isSub && !title.trim()) return toast("Give the step a title.", true);
+    if (isSub && !subRef) return toast("Pick a system.", true);
+    if (asSub && !subName.trim()) return toast("Give the sub-assembly a name.", true);
+    if (target.kind === "step" && !title.trim()) return toast("Give the step a title.", true);
     setBusy(true);
     const camera = tools?.pose() ?? step?.camera ?? null;
     let imageKey = step?.imageKey ?? null;
     if (tools && area.current) {
       // The still: as builders see it, without the parts it doesn't use.
-      rest.forEach((k) => tools.hideKey(k));
+      restCopies.forEach((c) => tools.hideKey(c));
       const bg = getComputedStyle(area.current).backgroundColor;
       const shot = tools.snapshot({ x: 0, y: 0, w: area.current.clientWidth, h: area.current.clientHeight }, bg);
       applyView(tools);
@@ -145,11 +196,13 @@ export function StepEditor({
       systemId: place.systemId,
       subCode: place.sub,
       kind: target.kind,
-      subRef: isSub ? subRef : null,
-      title: title.trim() || (isSub && subRef ? book.subName(place.systemId, subRef) : ""),
+      subRef: subCode,
+      systemRef: target.kind === "system" ? subRef : null,
+      sub: asSub ? { name: subName.trim(), partKeys: [...picked] } : undefined,
+      title: asSub ? "" : title.trim(),
       body,
       critical,
-      partKeys: isSub ? [] : [...picked],
+      partKeys: target.kind === "step" ? [...picked] : [],
       stepRefs: refs,
       camera,
       imageKey,
@@ -162,7 +215,7 @@ export function StepEditor({
   };
 
   return (
-    <Dialog open onClose={onClose} title={step ? "Edit step" : isSub ? "New sub-assembly step" : "New step"} width="w-[min(75rem,96vw)]">
+    <Dialog open onClose={onClose} title={asSub ? (step ? "Edit sub-assembly" : "New sub-assembly") : step ? "Edit step" : target.kind === "system" ? "New system step" : "New step"} width="w-[min(75rem,96vw)]">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div>
           <div ref={area} className="relative aspect-[4/3] overflow-hidden rounded-md border border-line bg-surface">
@@ -173,27 +226,39 @@ export function StepEditor({
             )}
           </div>
           <p className="mt-1.5 text-xs text-subtle">
-            {isSub ? "Turn the view the way builders should see the sub-assembly; Save keeps it." : "Tap parts to add them to this step (orange). Grey: from earlier steps. Turn the view the way builders should see it; Save keeps it."}
+            {isSub
+              ? "Turn the view the way builders should see the system; Save keeps it."
+              : asSub
+                ? "Tap the parts that make up this sub-assembly (a part in another sub-assembly moves here). Turn the view the way builders should see it; Save keeps it."
+                : "Tap parts to add them to this step (orange). Grey: from earlier steps. Turn the view the way builders should see it; Save keeps it."}
           </p>
         </div>
         <div className="space-y-3">
           {isSub && (
             <label className="block">
-              <span className="label">Sub-assembly</span>
+              <span className="label">System</span>
               <select className="input mt-1 w-full" value={subRef ?? ""} onChange={(e) => setSubRef(e.target.value)}>
-                {sys.subs.map((x) => (
-                  <option key={x.code} value={x.code}>
+                {options.map((x) => (
+                  // A name alone is left as typed in Hebrew mode; with its note, "{x} (already placed)" keeps it.
+                  <option key={x.id} value={x.id} translate={placed.has(x.id) ? undefined : "no"}>
                     {x.name}
-                    {placed.has(x.code) ? " (already placed)" : ""}
+                    {placed.has(x.id) ? " (already placed)" : ""}
                   </option>
                 ))}
               </select>
             </label>
           )}
-          <label className="block">
-            <span className="label">Title{isSub ? " (optional)" : ""}</span>
-            <input className="input mt-1 w-full" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder={isSub && subRef ? book.subName(place.systemId, subRef) : "Press bearings into the side plates"} autoFocus />
-          </label>
+          {asSub ? (
+            <label className="block">
+              <span className="label">Sub-assembly name</span>
+              <input className="input mt-1 w-full" value={subName} onChange={(e) => setSubName(e.target.value)} maxLength={80} placeholder="Gearbox" autoFocus />
+            </label>
+          ) : (
+            <label className="block">
+              <span className="label">Title{isSub ? " (optional)" : ""}</span>
+              <input className="input mt-1 w-full" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder={isSub && picked1 ? picked1.name : "Press bearings into the side plates"} autoFocus />
+            </label>
+          )}
           <label className="block">
             <span className="label">What to do</span>
             <textarea className="input mt-1 min-h-28 w-full" value={body} onChange={(e) => setBody(e.target.value)} maxLength={4000} placeholder="Short and clear: order, orientation, torque, Loctite…" />
@@ -204,24 +269,26 @@ export function StepEditor({
           {!isSub && (
             <div>
               <p className="label mb-1">
-                Parts in this step <span className="text-subtle tabular-nums">· {picked.size}</span>
+                {asSub ? "Parts in this sub-assembly" : "Parts in this step"} <span className="text-subtle tabular-nums">· {chosen.length}</span>
               </p>
-              <PartSearch parts={systemParts} picked={picked} usedIn={usedIn} onToggle={toggle} />
+              <PartSearch parts={systemParts} picked={picked} usedIn={usedIn} onToggle={toggleWhole} onOne={addOne} counts={counts} />
               {chosen.length > 0 && (
                 <ul className="mt-2 flex flex-wrap gap-1.5">
-                  {chosen.map((p) => (
+                  {chosen.map(({ p, n }) => (
                     <li key={p.key} className="flex max-w-full items-center gap-1.5 rounded-md border border-line bg-raised py-0.5 pr-1 pl-0.5 text-sm">
                       <Thumb url={p.thumbUrl} small />
-                      <span className="min-w-0 truncate">{p.name}</span>
+                      <span translate="no" className="min-w-0 truncate">{p.name}</span>
+                      {/* Single copies: how many of all; the whole part: every copy. */}
+                      <span className="shrink-0 text-xs text-fg-2 tabular-nums">{n === null ? `all ×${copies.get(p.key)?.length || p.qty}` : `×${n} of ${copies.get(p.key)?.length ?? p.qty}`}</span>
                       {p.cots && <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[0.625rem] font-bold text-amber-600">COTS</span>}
-                      <button onClick={() => toggle(p.key)} className="press flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted hover:bg-surface hover:text-fg" aria-label={`Remove ${p.name}`}>
+                      <button onClick={() => setPicked((x) => dropAll(x, p.key))} className="press flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted hover:bg-surface hover:text-fg" aria-label={`Remove ${p.name}`}>
                         ✕
                       </button>
                     </li>
                   ))}
                 </ul>
               )}
-              <p className="mt-1.5 text-xs text-subtle">Or tap parts in the 3D.</p>
+              <p className="mt-1.5 text-xs text-subtle">Or tap parts in the 3D: a tap takes that one copy, Shift-click every copy.</p>
             </div>
           )}
           {earlier.length > 0 && (
@@ -241,7 +308,7 @@ export function StepEditor({
                       >
                         <span className="h-3 w-3 shrink-0 rounded-sm border border-line" style={r ? { background: r.color, borderColor: r.color } : undefined} />
                         <span className="shrink-0 tabular-nums">Step {n}</span>
-                        <span className="min-w-0 truncate">{e.title || (e.subRef ? book.subName(e.systemId, e.subRef) : "")}</span>
+                        <span className="min-w-0 truncate">{stepTitle(book, e)}</span>
                       </button>
                     </li>
                   );

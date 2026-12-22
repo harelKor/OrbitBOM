@@ -32,6 +32,7 @@ else
     let versions = [{ id: "v12", name: "V12", createdAt: "2026-11-01T00:00:00Z" }];
     const bucket = new Map<string, string>();
     const calls: string[] = [];
+    let versionFails = false; // the next "create version" answers an error once
     vi.stubGlobal("fetch", async (input: string | Request, init?: RequestInit) => {
       const req = new Request(input, init);
       const u = new URL(req.url);
@@ -62,8 +63,12 @@ else
       }
       if (path.includes("/tessellatedfaces")) return json([]);
       if (path === `documents/d/${DID}/versions` && req.method === "POST") {
+        if (versionFails) {
+          versionFails = false;
+          return new Response("bad request", { status: 400 });
+        }
         const sent = (await req.json()) as { name: string; microversionId: string };
-        const made = { id: "v13", name: sent.name, createdAt: "2026-11-13T00:00:00Z" };
+        const made = { id: `v${12 + versions.length}`, name: sent.name, createdAt: `2026-11-${12 + versions.length}T00:00:00Z` };
         versions = [...versions, made];
         return json(made);
       }
@@ -94,7 +99,7 @@ else
       const [s] = await db.select().from(schema.systems).where(eq(schema.systems.id, system.id));
       expect(s.modelRef).toEqual({ wvm: "m", wvmid: "mv1" });
       // The check can't be committed twice.
-      await expect(commitModelUpdate("final", owner, d.id, member.id, { makeVersion: false })).rejects.toThrow(/newer one/);
+      await expect(commitModelUpdate("final", owner, d.id, member.id, { makeVersion: false })).rejects.toThrow(/already committed/);
     });
 
     it("leaves out a part of the same shape whose Part Studio changed, and makes a version", async () => {
@@ -103,6 +108,9 @@ else
       parts = { ...parts, mv2: ["A", "B"] };
       const d = await checkModelUpdate("final", owner, member.id);
       expect(d.changes.map((c) => [c.name, c.change])).toEqual([["Spacer", "added"]]);
+      // Onshape refuses the version: the check is kept, so Commit can be pressed again.
+      versionFails = true;
+      await expect(commitModelUpdate("final", owner, d.id, member.id, { makeVersion: true })).rejects.toThrow();
       calls.length = 0;
       const r = await commitModelUpdate("final", owner, d.id, member.id, { makeVersion: true });
       expect(r.label).toBe("V13");
@@ -120,5 +128,20 @@ else
       expect(v12?.subs.map((x) => x.label)).toEqual(["V12 v1"]);
       expect(review!.tree.some((n) => n.key === "v13")).toBe(true);
       expect(review!.basepart).toBeNull();
+    });
+
+    it("commits one check once when two commits arrive at once", async () => {
+      const d = await checkModelUpdate("final", owner, member.id);
+      const subsBefore = (await listCadUpdates(owner, "final")).subs.length;
+      const results = await Promise.allSettled([
+        commitModelUpdate("final", owner, d.id, member.id, { makeVersion: false }),
+        commitModelUpdate("final", owner, d.id, member.id, { makeVersion: false }),
+      ]);
+      const done = results.flatMap((r) => (r.status === "fulfilled" ? [r.value.label] : []));
+      const failed = results.flatMap((r) => (r.status === "rejected" ? [String(r.reason)] : []));
+      expect(done).toEqual(["V13 v1"]);
+      expect(failed).toHaveLength(1);
+      expect(failed[0]).toMatch(/already committed or replaced/);
+      expect((await listCadUpdates(owner, "final")).subs.length).toBe(subsBefore + 1);
     });
   });

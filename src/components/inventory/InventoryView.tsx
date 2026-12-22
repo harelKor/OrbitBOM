@@ -478,7 +478,7 @@ export function InventoryView({
         <option value="">Any condition</option>
         {conditions.map((c) => (
           <option key={c.id} value={c.id}>
-            {c.label}
+            <span translate="no">{c.label}</span>
           </option>
         ))}
       </select>
@@ -1189,7 +1189,7 @@ export function InventoryView({
                   <option value="">Category: keep</option>
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.label}
+                      <span translate="no">{c.label}</span>
                     </option>
                   ))}
                 </select>
@@ -1378,8 +1378,8 @@ function SpecFilterBar({
             title={`Remove ${g.label}: ${v.label}`}
             className="press inline-flex min-h-9 items-center gap-1.5 rounded-full border border-accent bg-accent px-3 text-xs font-semibold text-white"
           >
-            <span className="text-[0.625rem] tracking-wider uppercase opacity-75">{g.label}</span>
-            {v.label}
+            <span translate="no" className="text-[0.625rem] tracking-wider uppercase opacity-75">{g.label}</span>
+            <span translate="no">{v.label}</span>
             <Icon name="close" className="h-3 w-3" />
           </button>
         ))}
@@ -1391,7 +1391,7 @@ function SpecFilterBar({
           className="press inline-flex min-h-9 items-center gap-1.5 rounded-full border border-accent bg-accent px-3 text-xs font-semibold text-white"
         >
           <span className="text-[0.625rem] tracking-wider uppercase opacity-75">Condition</span>
-          {activeCond.label}
+          <span translate="no">{activeCond.label}</span>
           <Icon name="close" className="h-3 w-3" />
         </button>
       )}
@@ -1423,7 +1423,7 @@ function SpecFilterRows({ rows, picks, cond, onPick }: { rows: SpecGroup[]; pick
           <span className="w-full shrink-0 text-[0.625rem] font-semibold tracking-wider text-subtle uppercase sm:w-20">Condition</span>
           {cond.conditions.map((c) => (
             <SubPill key={c.id} on={cond.value === c.id} onClick={() => cond.onChange(cond.value === c.id ? "" : c.id)}>
-              {c.label}
+              <span translate="no">{c.label}</span>
               <span className="ml-1.5 font-mono text-[0.625rem] tabular-nums opacity-60">{cond.counts[c.id] ?? 0}</span>
             </SubPill>
           ))}
@@ -1442,15 +1442,15 @@ function SpecFilterRows({ rows, picks, cond, onPick }: { rows: SpecGroup[]; pick
                 aria-expanded={all}
                 className="press flex w-full shrink-0 items-center gap-0.5 text-left text-[0.625rem] font-semibold tracking-wider text-subtle uppercase hover:text-fg sm:w-20"
               >
-                {g.label}
+                <span translate="no">{g.label}</span>
                 <Icon name="chevron" className={`h-3 w-3 transition-transform duration-150 ${all ? "rotate-90" : ""}`} />
               </button>
             ) : (
-              <span className="w-full shrink-0 text-[0.625rem] font-semibold tracking-wider text-subtle uppercase sm:w-20">{g.label}</span>
+              <span translate="no" className="w-full shrink-0 text-[0.625rem] font-semibold tracking-wider text-subtle uppercase sm:w-20">{g.label}</span>
             )}
             {shown.map((v) => (
               <SubPill key={v.key} on={!!picks[g.field.id]?.includes(v.key)} onClick={() => onPick(g.field.id, v.key)}>
-                {v.label}
+                <span translate="no">{v.label}</span>
                 <span className="ml-1.5 font-mono text-[0.625rem] tabular-nums opacity-60">{v.count}</span>
               </SubPill>
             ))}

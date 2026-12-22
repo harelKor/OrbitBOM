@@ -28,6 +28,10 @@ export type BomGroup<P extends GroupPart = GroupPart> = {
   children?: BomGroup<P>[]; // tapping the card shows these (sheets by thickness, screws by size)
 };
 
+// A group named after the team's own data (an inventory item, a sheet material), which Hebrew mode
+// leaves as typed; the rest ("Bearings", "3D prints") are the app's words.
+export const teamGroupName = (key: string) => /^(item|sheets?):/.test(key);
+
 // Process 1 and the added processes (processMachines in lib/status.ts, without its full part type).
 const processMachines = (p: Pick<GroupPart, "process1" | "addedProcesses">) => [p.process1, ...p.addedProcesses.map((a) => a.machine)].filter((m): m is string => !!m);
 

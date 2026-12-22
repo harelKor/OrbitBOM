@@ -1,12 +1,12 @@
 "use client";
 
+import { useFitRow } from "@/components/ui/useFitRow";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { useProgressive } from "@/components/ui/useProgressive";
 import { STATUSES } from "@/config/statuses";
 import { planPartUpdate, resolveCounterAdds, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus } from "@/lib/status";
-import { updatePart, updateParts } from "@/app/(app)/parts-actions";
 import { BulkEditBar } from "./BulkEditBar";
 import { useFilters } from "@/components/shell/FilterContext";
 import { usePermissions } from "@/components/shell/ModeContext";
@@ -17,13 +17,18 @@ import { useBoxSelect } from "@/components/ui/useBoxSelect";
 import { BULK_ASK_EVENT, BULK_SELECTION_EVENT, BULK_TOGGLE_EVENT, type BulkSelectionDetail, type BulkToggleDetail } from "@/components/dashboard/modelEvents";
 import { DrawingsBar } from "./DrawingsBar";
 import { MergeBar, type MergeInfo } from "./MergeBar";
-import { RELEASED_STATUS, ReleaseBar } from "./ReleaseBar";
+import { RELEASED_STATUS, ReleaseBar, missingFabSetup, unlinkedCots } from "./ReleaseBar";
 import { SuggestBar } from "./SuggestBar";
+import { ApproveButton } from "./ApproveDeck";
+import { useBomMenu, type BomMenuItem } from "./BomMenu";
+import { ManualPartDialog } from "./ManualPartDialog";
 import { AssemblyBar, type AssemblyMode } from "./AssemblyBar";
-import { isDone } from "@/lib/status";
+import { isDone, isInRobot, isUnreleased } from "@/lib/status";
+import { useRouter } from "next/navigation";
+import { askOpen3d } from "@/components/dashboard/open3d";
 import { MERGE_PREFIX, fanOutChanges, isMergeId, mergedRow } from "@/lib/merges/merge";
 import type { VersionTags } from "@/lib/versions/tags";
-import { BomProvider, type InventoryName } from "./BomContext";
+import { BomProvider, type InventoryName, type SpareCopy } from "./BomContext";
 import { matchesPills, matchesTopBar } from "./filter";
 import { FilterPills } from "./FilterPills";
 import { GroupCards } from "./GroupCards";
@@ -42,8 +47,8 @@ import { partTitle, type CardPart } from "./types";
 import { toast } from "@/components/ui/Toaster";
 import { Icon } from "@/components/ui/Icon";
 import { SuggestIcon } from "@/components/ui/SuggestIcon";
-import { safeAction } from "@/lib/safeAction";
 import { NamingPanel, useNamingDraft, type NamingSetup } from "@/components/naming/NamingPanel";
+import { usePartSave } from "@/components/bom/usePartSave";
 
 // Parts grouped by system, systems in name order.
 function bySystem(parts: CardPart[]): [string, CardPart[]][] {
@@ -68,7 +73,6 @@ export function BomView({
   merges = [],
   mergeSystemId,
   robotId,
-  toolbar,
   groupBySystem = false,
   allowRelease = false,
   versions,
@@ -84,7 +88,6 @@ export function BomView({
   merges?: MergeInfo[];
   mergeSystemId?: string; // set on a system page: enables Merge parts
   robotId?: string; // enables Locate on the cards
-  toolbar?: React.ReactNode;
   groupBySystem?: boolean; // card view: one collapsible section per system
   stickyToolbar?: boolean; // a system page: the toolbar stays under the top bar while scrolling
   allowRelease?: boolean; // a system page: the Release button (View and Edit mode)
@@ -154,13 +157,14 @@ export function BomView({
     return out;
   }, [optimisticParts, merges]);
   const [, startTransition] = useTransition();
+  const savePart = usePartSave();
 
   // A failed save says which part, in a toast that stays until tapped: the old box at the top of
   // the page was off screen while you counted parts further down.
   function save(ids: string[], changes: PartChanges) {
     startTransition(async () => {
       addOptimistic({ ids, changes });
-      const result = ids.length === 1 ? await safeAction(() => updatePart(ids[0], changes)) : await safeAction(() => updateParts(ids, changes));
+      const result = await savePart(ids, changes);
       if (result.error) {
         const part = ids.length === 1 ? parts.find((p) => p.id === ids[0]) : undefined;
         toast(`Couldn't save ${part ? partTitle(part) : `${ids.length} parts`}: ${result.error}`, true);
@@ -181,8 +185,12 @@ export function BomView({
     (chosenMode === "spare" ? canManage && spares : edit) || (chosenMode === "release" && canWork) || (assemblyMode && canWork) || (chosenMode === "drawings" && canDraw) || (chosenMode === "suggest" && canReview) || (chosenMode === "naming" && canDraw && !!naming)
       ? chosenMode
       : null;
-  // Spare copies sit with their parts on the same pages: a part with one doesn't offer another.
-  const spareMade = useMemo(() => new Set(parts.flatMap((p) => (p.spareOf ? [p.spareOf] : []))), [parts]);
+  // Spare copies sit with their parts on the same pages: a part offers only the spares it lacks.
+  const spareCopies = useMemo(() => {
+    const out = new Map<string, SpareCopy[]>();
+    for (const p of parts) if (p.spareOf) out.set(p.spareOf, [...(out.get(p.spareOf) ?? []), { quantity: p.quantity, inRobot: p.inRobot ?? 0 }]);
+    return out;
+  }, [parts]);
   // Send to assembly and In Robot show once some part is made (or bought) and on the shelf.
   const anyDone = useMemo(() => optimistic.some((p) => isDone(p) && !p.spareOf), [optimistic]);
   const selecting = mode !== null;
@@ -201,15 +209,18 @@ export function BomView({
   // Every filter but the group cards; the cards are drawn from these parts, so a card counts
   // what the Type, process and status filters leave and an empty one hides. On a system page the
   // parts whose suggestion waits for review come first, each with its ✓ / ✕ (CardSuggest), instead
-  // of a To review filter (Harel, 2026-12-17).
+  // of a To review filter (Harel, 2026-12-17). The order is the one the page opened with: a part
+  // approved or rejected stays where it is on screen until the page is left and opened again
+  // (Harel, 2026-12-19).
+  const [reviewFirst] = useState(() => new Set(optimistic.filter((p) => p.review).map((p) => p.id)));
   const filtered = useMemo(() => {
     const list = optimistic.filter((p) => {
       if (!matchesType(p, type)) return false;
       if (status && computeStatus(p) !== status) return false;
       return matchesTopBar(p, filters) && matchesPills(p, filters);
     });
-    return mergeSystemId && list.some((p) => p.review) ? [...list.filter((p) => p.review), ...list.filter((p) => !p.review)] : list;
-  }, [optimistic, filters, type, status, mergeSystemId]);
+    return mergeSystemId && list.some((p) => reviewFirst.has(p.id)) ? [...list.filter((p) => reviewFirst.has(p.id)), ...list.filter((p) => !reviewFirst.has(p.id))] : list;
+  }, [optimistic, filters, type, status, mergeSystemId, reviewFirst]);
   // The group cards are a system page's (mergeSystemId), grouped by the parts' inventory items.
   const materials = useMaterials();
   const groups = useMemo(() => {
@@ -271,13 +282,15 @@ export function BomView({
     if (mode !== "bulk") return null;
     return [...selected].flatMap((id) => (isMergeId(id) ? (merges.find((m) => `${MERGE_PREFIX}${m.id}` === id)?.partIds ?? []) : [id]));
   }, [mode, selected, merges, namingState.ids]);
-  const bulkRef = useRef(bulkIds);
+  // The Naming panel's pressed part or section, lit orange in the 3D view (Harel, 2026-12-20).
+  const focusIds = mode === "naming" ? namingState.focusIds : null;
+  const bulkRef = useRef<BulkSelectionDetail>({ ids: bulkIds, focus: focusIds });
   useEffect(() => {
-    bulkRef.current = bulkIds;
-    window.dispatchEvent(new CustomEvent<BulkSelectionDetail>(BULK_SELECTION_EVENT, { detail: { ids: bulkIds } }));
-  }, [bulkIds]);
+    bulkRef.current = { ids: bulkIds, focus: focusIds };
+    window.dispatchEvent(new CustomEvent<BulkSelectionDetail>(BULK_SELECTION_EVENT, { detail: bulkRef.current }));
+  }, [bulkIds, focusIds]);
   useEffect(() => {
-    const onAsk = () => window.dispatchEvent(new CustomEvent<BulkSelectionDetail>(BULK_SELECTION_EVENT, { detail: { ids: bulkRef.current } }));
+    const onAsk = () => window.dispatchEvent(new CustomEvent<BulkSelectionDetail>(BULK_SELECTION_EVENT, { detail: bulkRef.current }));
     window.addEventListener(BULK_ASK_EVENT, onAsk);
     return () => window.removeEventListener(BULK_ASK_EVENT, onAsk);
   }, []);
@@ -338,24 +351,71 @@ export function BomView({
     );
   };
 
+  // The right-click menu (BomMenu.tsx): these tools left the toolbar (Harel, 2026-12-21). Picked on
+  // a part card, the mode starts with that part picked.
+  const [manualOpen, setManualOpen] = useState(false);
+  const startMode = (m: "bulk" | "merge" | "drawings" | "release" | "suggest" | AssemblyMode, partId: string | null) => {
+    setMode(m);
+    setSelected(new Set(partId && shownIds.has(partId) ? [partId] : []));
+  };
+  // Which tools have something to do now. The toolbar shows only those (and the one that's on),
+  // the right-click menu has them all (Harel, 2026-12-21: "it should be the useful features bar").
+  const live = optimistic.filter((p) => !p.spareOf);
+  const releaseUseful = live.some((p) => isUnreleased(p) && !missingFabSetup(p) && !unlinkedCots(p));
+  const suggestUseful = live.some((p) => p.classification === "undefined" || missingFabSetup(p) || unlinkedCots(p));
+  const assemblyUseful = live.some((p) => isDone(p) && !p.assemblySentAt);
+  const inRobotUseful = live.some((p) => isDone(p) && !isInRobot(p));
+  const toggleMode = (m: NonNullable<typeof chosenMode>) => setMode((cur) => (cur === m ? null : m));
+  const canRelease = allowRelease && canWork && view !== "kanban";
+  const canSuggest = canReview && !!mergeSystemId && view !== "kanban";
+  const canAssembly = canWork && anyDone && view !== "kanban";
+  const canSpare = spares && canManage && view !== "kanban";
+  const router = useRouter();
+  const openSystem3d = () => {
+    if (askOpen3d("system") || askOpen3d("robot")) return;
+    if (robotId && mergeSystemId) router.push(`/robots/${robotId}/cad-review?system=${mergeSystemId}`);
+  };
+  const openRobot3d = () => {
+    if (!askOpen3d("robot") && robotId) router.push(`/robots/${robotId}#3d`);
+  };
+  const menuItems: BomMenuItem[] = [
+    ...(canRelease ? [{ key: "release", label: "Release", icon: "fab" as const, onPick: (id: string | null) => startMode("release", id) }] : []),
+    ...(canSuggest ? [{ key: "suggest", label: "Suggest", icon: "spark" as const, onPick: (id: string | null) => startMode("suggest", id) }] : []),
+    ...(canAssembly ? [{ key: "assembly", label: "Send to assembly", icon: "box" as const, onPick: (id: string | null) => startMode("assembly", id) }] : []),
+    ...(canAssembly ? [{ key: "inrobot", label: "In Robot", icon: "bolt" as const, onPick: (id: string | null) => startMode("inrobot", id) }] : []),
+    ...(canSpare ? [{ key: "spare", label: "Spare", icon: "gears" as const, onPick: (id: string | null) => startMode("spare", id) }] : []),
+    ...(edit && allowBulkEdit && view !== "kanban" ? [{ key: "bulk", label: "Bulk edit", icon: "pencil" as const, section: true, onPick: (id: string | null) => startMode("bulk", id) }] : []),
+    ...(edit && mergeSystemId && view !== "kanban" ? [{ key: "merge", label: "Merge parts", icon: "layers" as const, onPick: (id: string | null) => startMode("merge", id) }] : []),
+    ...(canDraw && mergeSystemId && view !== "kanban" ? [{ key: "drawings", label: "Drawings", icon: "drawing" as const, onPick: (id: string | null) => startMode("drawings", id) }] : []),
+    ...(naming && canDraw && view !== "kanban" ? [{ key: "naming", label: "Naming", icon: "list" as const, hint: "1690-yy-…", onPick: () => setMode("naming") }] : []),
+    ...(edit && mergeSystemId ? [{ key: "manual", label: "Manual part", icon: "wrench" as const, onPick: () => setManualOpen(true) }] : []),
+    ...(robotId && mergeSystemId && naming ? [{ key: "system3d", label: "Open system 3D", icon: "cube" as const, section: true, onPick: openSystem3d }] : []),
+    ...(robotId ? [{ key: "robot3d", label: "Open robot 3D", icon: "cube" as const, section: !(mergeSystemId && naming), onPick: openRobot3d }] : []),
+  ];
+  const bomMenu = useBomMenu(menuItems);
+  // Which shows first when room is short (lower first): the tool that's on, Approve, Type, the
+  // tools with something to do, Status, Material / Process (Harel, 2026-12-21).
+  const fitItems = [
+    { key: "approve", prio: 1 },
+    { key: "type", prio: 2 },
+    { key: "release", prio: mode === "release" ? 0 : 3 },
+    { key: "suggest", prio: mode === "suggest" ? 0 : 4 },
+    { key: "assembly", prio: mode === "assembly" ? 0 : 5 },
+    { key: "inrobot", prio: mode === "inrobot" ? 0 : 6 },
+    { key: "spare", prio: 0 },
+    { key: "status", prio: 7 },
+    { key: "material", prio: 8 },
+  ];
+  const { attach: fitRow, hidden: fitHidden } = useFitRow(fitItems);
+
   // All / COTS / In-house / In Factory as one dropdown, with each type's count (Harel, 2026-11-21).
   const typeCount = (t: PartType) => optimistic.filter((p) => matchesType(p, t)).length;
   const chipClass = (on: boolean) =>
     `press rounded-full border px-3 py-1 text-xs font-medium ${on ? "border-accent bg-accent text-white hover:text-white" : "border-line-strong text-fg-2 hover:border-accent/50 hover:bg-raised hover:text-fg"}`;
 
-  return (
-    <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareMade }}>
-    {/* With the sticky toolbar, a card jumped to (#part-…) lands below both bars. */}
-    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${mode === "naming" ? "max-sm:pb-[56vh] sm:pr-[min(calc(var(--naming-w,24rem)+0.5rem),calc(100%-22rem))]" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} ref={boxRef} data-naming-host="">
-      <div
-        className={`flex flex-wrap items-center gap-3 ${
-          // Sticks right under the top bar (whatever its height); the strip bleeds into main's padding so cards scroll
-          // under it cleanly. On phones it stays one row that scrolls sideways, so it doesn't cover the cards.
-          stickyToolbar
-            ? "sticky top-[var(--topbar-h)] z-10 -mx-4 border-b border-line bg-ink/95 px-4 py-2.5 backdrop-blur max-md:flex-nowrap max-md:overflow-x-auto max-md:[&>*]:shrink-0 md:-mx-6 md:px-6"
-            : ""
-        }`}
-      >
+  // The toolbar's filters, as nodes: in the line while they fit, else at the top of the ⋯ menu.
+  const filterNodes = {
+    type: (
         <div className="flex gap-1.5">
           <Popover
             triggerClassName={chipClass(type !== "all")}
@@ -378,72 +438,106 @@ export function BomView({
             )}
           </Popover>
         </div>
-          <FilterPills parts={optimisticParts} />
+    ),
+    material: <FilterPills parts={optimisticParts} />,
+    status: (
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="input w-auto rounded-full py-1 text-xs" aria-label="Status">
             <option value="">All statuses</option>
             {STATUSES.filter((s) => role !== "build" || BUILD_STATUSES.includes(s.name)).map((s) => (
-              <option key={s.name}>{s.name}</option>
+              <option translate="no" key={s.name}>{s.name}</option>
             ))}
           </select>
-          {allowRelease && canWork && view !== "kanban" && (
-            <button className={mode === "release" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "release" ? null : "release"))}>
+    ),
+  };
+  const fitClass = (k: string) => (fitHidden.has(k) ? "hidden" : "shrink-0 empty:hidden");
+  const toolbarFilters = {
+    type: <div data-fit="type" className={fitClass("type")}>{filterNodes.type}</div>,
+    material: <div data-fit="material" className={fitClass("material")}>{filterNodes.material}</div>,
+    status: <div data-fit="status" className={fitClass("status")}>{filterNodes.status}</div>,
+  };
+  // The filters that didn't fit, at the top of the ⋯ menu (the hidden tools are in it already).
+  const hiddenFilters = (["type", "material", "status"] as const).filter((k) => fitHidden.has(k));
+  const overflow = hiddenFilters.length ? <div className="flex flex-wrap items-center gap-2 p-1.5">{hiddenFilters.map((k) => <Fragment key={k}>{filterNodes[k]}</Fragment>)}</div> : null;
+
+  return (
+    <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareCopies }}>
+    {/* With the sticky toolbar, a card jumped to (#part-…) lands below both bars. */}
+    <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${mode === "naming" ? "max-sm:pb-[56vh] sm:pr-[min(calc(var(--naming-w,24rem)+0.5rem),calc(100%-22rem))]" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} onContextMenu={(e) => {
+        // A long press (phones) owns its own menu; otherwise the BOM's right-click menu.
+        hold.onContextMenu(e);
+        if (!e.defaultPrevented) bomMenu.onContextMenu(e);
+      }} ref={boxRef} data-naming-host="">
+      <div
+        ref={fitRow}
+        className={`flex flex-nowrap items-center gap-3 overflow-x-clip ${
+          // Always one line (Harel, 2026-12-21): what doesn't fit goes under ⋯ (useFitRow). Sticks right
+          // under the top bar (whatever its height); the strip bleeds into main's padding so cards scroll under it cleanly.
+          stickyToolbar
+            ? "sticky top-[var(--topbar-h)] z-10 -mx-4 border-b border-line bg-ink/95 px-4 py-2.5 backdrop-blur md:-mx-6 md:px-6"
+            : ""
+        }`}
+      >
+        {/* In the order they stand; which show depends on room (fitItems). */}
+        <div data-fit="approve" className={fitClass("approve")}>
+          {canReview && <ApproveButton parts={optimisticParts} />}
+        </div>
+        {toolbarFilters.type}
+        {toolbarFilters.material}
+        {toolbarFilters.status}
+        <div data-fit="release" className={fitClass("release")}>
+          {canRelease && (releaseUseful || mode === "release") && (
+            <button className={mode === "release" ? "btn-primary" : "btn"} onClick={() => toggleMode("release")}>
               Release
             </button>
           )}
-          {edit && allowBulkEdit && view !== "kanban" && (
-            <button className={mode === "bulk" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "bulk" ? null : "bulk"))}>
-              Bulk edit
-            </button>
-          )}
-          {edit && mergeSystemId && view !== "kanban" && (
-            <button className={mode === "merge" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "merge" ? null : "merge"))}>
-              Merge parts
-            </button>
-          )}
-          {canDraw && mergeSystemId && view !== "kanban" && (
-            <button className={mode === "drawings" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "drawings" ? null : "drawings"))}>
-              Drawings
-            </button>
-          )}
-          {canReview && mergeSystemId && view !== "kanban" && (
+        </div>
+        <div data-fit="suggest" className={fitClass("suggest")}>
+          {canSuggest && (suggestUseful || mode === "suggest") && (
             <button
               className={`${mode === "suggest" ? "btn-primary" : "btn"} inline-flex items-center gap-1.5`}
-              onClick={() => setMode((m) => (m === "suggest" ? null : "suggest"))}
+              onClick={() => toggleMode("suggest")}
               title="Pick parts, set up or not, and get fresh setup and inventory suggestions for AI review"
             >
               <SuggestIcon className="h-4 w-4 text-amber-500" />
               Suggest
             </button>
           )}
-          {canWork && anyDone && view !== "kanban" && (
-            <>
-              <button className={mode === "assembly" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "assembly" ? null : "assembly"))} title="Pick parts in stock to send to the robot's Assembly page">
-                Send to assembly
-              </button>
-              <button className={mode === "inrobot" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "inrobot" ? null : "inrobot"))} title="Pick parts that are built into the robot">
-                In Robot
-              </button>
-            </>
+        </div>
+        <div data-fit="assembly" className={fitClass("assembly")}>
+          {canAssembly && (assemblyUseful || mode === "assembly") && (
+            <button className={mode === "assembly" ? "btn-primary" : "btn"} onClick={() => toggleMode("assembly")} title="Pick parts in stock to send to the robot's Assembly page">
+              Send to assembly
+            </button>
           )}
-          {spares && canManage && view !== "kanban" && (
-            <button className={mode === "spare" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "spare" ? null : "spare"))} title="Pick parts that need spares, and how many">
+        </div>
+        <div data-fit="inrobot" className={fitClass("inrobot")}>
+          {canAssembly && (inRobotUseful || mode === "inrobot") && (
+            <button className={mode === "inrobot" ? "btn-primary" : "btn"} onClick={() => toggleMode("inrobot")} title="Pick parts that are built into the robot">
+              In Robot
+            </button>
+          )}
+        </div>
+        <div data-fit="spare" className={fitClass("spare")}>
+          {canSpare && mode === "spare" && (
+            <button className="btn-primary" onClick={() => toggleMode("spare")} title="Pick parts that need spares, and how many">
               Spare
             </button>
           )}
-          {naming && canDraw && view !== "kanban" && (
-            <button className={mode === "naming" ? "btn-primary" : "btn"} onClick={() => setMode((m) => (m === "naming" ? null : "naming"))} title="Number this system's parts: 1690-yy-3xx-nnA">
-              Naming
+        </div>
+        {/* ⋯ (the right-click menu, with whatever didn't fit) and Cards / List / Table / Kanban always
+            show, at the line's right end (Harel, 2026-11-13). */}
+        <div data-fit-end className="ml-auto flex shrink-0 items-center gap-2">
+          {(menuItems.length > 0 || fitHidden.size > 0) && (
+            <button type="button" className="btn px-2.5" aria-label="More tools" title="More tools (or right-click the parts)" onClick={(e) => bomMenu.openFrom(e.currentTarget, overflow)}>
+              <Icon name="more" className="h-4 w-4" />
             </button>
           )}
-          {edit && toolbar}
-          {/* Cards / List / Table / Kanban as a dropdown at the toolbar's right end (Harel, 2026-11-13). */}
-          <div className="ml-auto">
             <ViewPicker
               value={view}
               onChange={setView}
               options={(edit ? (["card", "list", "table", "kanban"] as const) : LOOKS).map((v) => ({ value: v, label: VIEW_LABELS[v] }))}
             />
-          </div>
+        </div>
       </div>
 
       {(groupKey || anySetUp(groups)) && <GroupCards groups={groups} picked={groupKey} onPick={setGroupKey} />}
@@ -475,6 +569,8 @@ export function BomView({
         cards(shown, showSystem)
       )}
 
+      {bomMenu.menu}
+      {mergeSystemId && edit && <ManualPartDialog systemId={mergeSystemId} open={manualOpen} onClose={() => setManualOpen(false)} />}
       {mode === "naming" && naming && <NamingPanel parts={optimisticParts} setup={naming} state={namingState} onClose={() => setMode(null)} />}
       {mode === "bulk" && (
         <BulkEditBar

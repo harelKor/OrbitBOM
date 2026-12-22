@@ -1,0 +1,595 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { approveParts, editSuggestion, rejectParts, rejectSuggestionFields, type PartReviewState } from "@/app/(app)/robots/[robotId]/review/actions";
+import { COTS_PROCESS, machineName } from "@/config/machines";
+import type { PartChanges } from "@/lib/parts/changes";
+import { useMaterials } from "@/components/shell/MaterialColors";
+import { useCan } from "@/components/shell/ModeContext";
+import { CheckIcon } from "@/components/ui/CheckBadge";
+import { Icon } from "@/components/ui/Icon";
+import { toast } from "@/components/ui/Toaster";
+import { read } from "@/lib/reads";
+import { markDecided, markWaiting, useWaitingParts } from "./CardSuggest";
+import { openPartWindow } from "./PartDetailsHost";
+import { freeMaterial, machineOptions, materialOptions, materialValue, pickMaterial, TYPE_OPTIONS } from "./options";
+import { OptionList, Popover, type Option } from "./Popover";
+import { formatReviewValue, reviewFieldLabel } from "./reviewFormat";
+import { partTitle, type CardPart } from "./types";
+
+// The toolbar's glowing Approve (Harel, 2026-12-21): shows while any part on the page has a
+// suggestion waiting, and opens the deck: the page blurs behind, the suggested parts come off a
+// stack one at a time, big, each with its changed setup as "old → new". Swipe (or drag) right to
+// approve, left to reject, like a dating app; ← / → on a keyboard. A tap on the card opens the
+// part's window to edit it first. Back brings the last card back to decide again (Harel,
+// 2026-12-21): the newest KEEP decisions stay in this browser until the deck closes, so taking one
+// back touches nothing on the server; older ones go in batches as the deck moves on.
+// The top card's suggested values are edited in place (Harel, 2026-12-21): a tap on one opens its
+// picker, and the ✕ at a row's end puts just that field back as it was. Both save at once (the
+// part changes, the suggestion follows), so the card shows what Approve will keep.
+
+type State = NonNullable<PartReviewState>;
+type Decision = "approve" | "reject";
+
+// A decided card holds still with its APPROVED / REJECTED stamp for HOLD_MS, then flies off in
+// FLY_MS (Harel, 2026-12-21: slower, so the stamp can be read). The next card is usable at once.
+const HOLD_MS = 180;
+const FLY_MS = 360;
+const THRESHOLD = 110; // px past which a released drag decides
+const FLICK = 0.6; // px/ms: a quick flick decides from less
+const KEEP = 10; // decisions Back can take back; older ones are sent
+
+export function ApproveButton({ parts }: { parts: CardPart[] }) {
+  const waiting = useWaitingParts(parts);
+  const [open, setOpen] = useState<string[] | null>(null);
+  if (!waiting.length && !open) return null;
+  return (
+    <>
+      {waiting.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setOpen(waiting.map((p) => p.id))}
+          title="Go through the suggested parts: swipe right to approve, left to reject"
+          className="approve-glow press inline-flex items-center gap-1.5 rounded-full border border-emerald-400 bg-emerald-500 px-3.5 py-1.5 text-sm font-semibold text-white active:scale-[0.98] pointer-coarse:min-h-9"
+        >
+          <CheckIcon className="h-4 w-4" />
+          Approve
+          <span className="rounded-full bg-white/25 px-1.5 text-xs tabular-nums">{waiting.length}</span>
+        </button>
+      )}
+      {open && <ApproveDeck ids={open} parts={parts} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]; onClose: () => void }) {
+  const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
+  const [states, setStates] = useState<Record<string, State> | null>(null);
+  const [done, setDone] = useState<Record<string, Decision>>({});
+  // `from`: where a dragged card was let go, so it leaves from there instead of the middle.
+  const [flying, setFlying] = useState<{ id: string; dir: 1 | -1; from?: Drop } | null>(null);
+  // The deck, in the page's order as it opened: a part still waiting and not decided here. One
+  // approved in its window (Edit) drops out by itself.
+  const live = useWaitingParts(useMemo(() => ids.flatMap((id) => byId.get(id) ?? []), [ids, byId]));
+  const queue = live.filter((p) => !done[p.id] && p.id !== flying?.id);
+  const top = queue[0];
+  const decided = Object.values(done);
+
+  useEffect(() => {
+    let cancelled = false;
+    read("partReviewStates", ids.join(","))
+      .then((s) => !cancelled && setStates(s))
+      .catch(() => !cancelled && setStates({}));
+    return () => {
+      cancelled = true;
+    };
+  }, [ids]);
+  // Edited in its window: read what still waits for it again.
+  const topVersion = top?.lastModifiedAt.getTime();
+  const firstRead = useRef(true);
+  useEffect(() => {
+    if (!top || topVersion === undefined) return;
+    if (firstRead.current) return void (firstRead.current = false);
+    read("partReviewStates", top.id).then((s) => setStates((all) => ({ ...all, ...s }))).catch(() => {});
+  }, [top?.id, topVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Decisions not sent yet, oldest first: Back takes the newest one back. Past KEEP the oldest are
+  // sent, one call each for approve and reject; the rest when the deck closes (or the tab goes).
+  const [returning, setReturning] = useState<{ id: string; dir: 1 | -1 } | null>(null);
+  const unsent = useRef<{ id: string; d: Decision }[]>([]);
+  const [backable, setBackable] = useState(0);
+  const send = useCallback(async (list: { id: string; d: Decision }[]) => {
+    const approve = list.filter((x) => x.d === "approve").map((x) => x.id);
+    const reject = list.filter((x) => x.d === "reject").map((x) => x.id);
+    try {
+      if (approve.length) {
+        const r = await approveParts(approve);
+        if (r.error) toast(r.error, true);
+      }
+      if (reject.length) {
+        const r = await rejectParts(reject);
+        if (r.error) toast(r.error, true);
+        else if (r.message) toast(r.message);
+      }
+    } catch (err) {
+      toast(`Couldn't save: ${(err as Error).message}`, true);
+    }
+  }, []);
+  const flush = useCallback(() => {
+    const list = unsent.current;
+    unsent.current = [];
+    setBackable(0);
+    if (list.length) void send(list);
+  }, [send]);
+  useEffect(() => {
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [flush]);
+
+  const decide = useCallback(
+    (id: string, d: Decision, from?: Drop) => {
+      setFlying({ id, dir: d === "approve" ? 1 : -1, from });
+      setReturning(null);
+      setDone((all) => ({ ...all, [id]: d }));
+      markDecided([id]);
+      unsent.current = [...unsent.current, { id, d }];
+      if (unsent.current.length > KEEP) void send(unsent.current.splice(0, unsent.current.length - KEEP));
+      setBackable(unsent.current.length);
+      setTimeout(() => setFlying((f) => (f?.id === id ? null : f)), HOLD_MS + FLY_MS);
+    },
+    [send],
+  );
+
+  // Back: the last card decided comes back in from the side it went, to decide again.
+  const back = useCallback(() => {
+    const last = unsent.current.at(-1);
+    if (!last) return;
+    unsent.current = unsent.current.slice(0, -1);
+    setBackable(unsent.current.length);
+    setFlying((f) => (f?.id === last.id ? null : f));
+    setDone(({ [last.id]: _, ...rest }) => rest); // eslint-disable-line @typescript-eslint/no-unused-vars
+    markWaiting(last.id);
+    setReturning({ id: last.id, dir: last.d === "approve" ? 1 : -1 });
+  }, []);
+
+  // The card's own edits, saved now (not with the decisions): the page refreshes with the part,
+  // and the card reads its suggestion again.
+  const [saving, setSaving] = useState<string | null>(null);
+  const edits = useMemo(() => {
+    const run = async (key: string, call: () => Promise<{ error?: string }>) => {
+      setSaving(key);
+      try {
+        const r = await call();
+        if (r.error) toast(r.error, true);
+      } catch (err) {
+        toast(`Couldn't save: ${(err as Error).message}`, true);
+      } finally {
+        setSaving(null);
+      }
+    };
+    return {
+      save: (partId: string, key: string, changes: PartChanges) => run(key, () => editSuggestion(partId, changes)),
+      reset: (partId: string, key: string, fields: string[]) => run(key, () => rejectSuggestionFields(partId, fields)),
+    };
+  }, []);
+
+  const close = useCallback(() => {
+    flush();
+    onClose();
+  }, [flush, onClose]);
+
+  // Keyboard: → approve, ← reject, E edit, Esc close (a part window open on top keeps its keys).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open]")) return;
+      // A picker open on the card keeps its keys (its Escape closes only it).
+      if (e.defaultPrevented || (e.target as HTMLElement | null)?.closest?.("input, textarea, select") || document.querySelector('[aria-haspopup="dialog"][aria-expanded="true"]')) return;
+      if (e.key === "Escape") return close();
+      // Back: Backspace, or Ctrl / ⌘ + Z.
+      if (e.key === "Backspace" || ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z"))) {
+        e.preventDefault();
+        return back();
+      }
+      if (!top) return;
+      if (e.key === "ArrowRight") decide(top.id, "approve");
+      else if (e.key === "ArrowLeft") decide(top.id, "reject");
+      else if (e.key === "e" || e.key === "E") void openPartWindow(top.id);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [top, decide, close, back]);
+  // The page behind doesn't scroll.
+  useEffect(() => {
+    const html = document.documentElement;
+    const was = html.style.overflow;
+    html.style.overflow = "hidden";
+    return () => void (html.style.overflow = was);
+  }, []);
+
+  const flyingPart = flying ? byId.get(flying.id) : undefined;
+  const approved = decided.filter((d) => d === "approve").length;
+  const total = ids.length;
+  const [drag, setDrag] = useState(0); // the top card's x while dragged, for the cards behind
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex flex-col items-center bg-black/45 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-md" role="dialog" aria-modal aria-label="Approve suggestions">
+      <div className="flex w-full max-w-md items-center gap-3 text-white">
+        <span className="text-lg font-semibold tabular-nums">{top ? `${Math.min(decided.length + 1, total)} / ${total}` : `${total} / ${total}`}</span>
+        <span className="text-sm text-white/70 tabular-nums">
+          {approved} approved · {decided.length - approved} rejected
+        </span>
+        <button type="button" onClick={close} aria-label="Close" className="press ml-auto flex h-11 w-11 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 active:scale-[0.98]">
+          <Icon name="close" className="h-5 w-5" />
+        </button>
+      </div>
+
+      <div className="relative my-3 w-full max-w-md flex-1">
+        {!states ? (
+          <div className="flex h-full items-center justify-center text-lg text-white/80">Loading…</div>
+        ) : !top && !flying ? (
+          <div className="flex h-full flex-col items-center justify-center gap-4 text-center text-white">
+            <span className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500 shadow-[0_0_40px_rgba(16,185,129,0.6)]">
+              <CheckIcon className="h-10 w-10" />
+            </span>
+            <p className="text-2xl font-bold">All done</p>
+            <p className="text-lg text-white/80 tabular-nums">
+              {approved} approved · {decided.length - approved} rejected
+            </p>
+            <div className="mt-2 flex items-center gap-3">
+              {backable > 0 && (
+                <button type="button" onClick={back} className="press inline-flex items-center gap-2 rounded-full border-2 border-white/60 px-6 py-3 text-lg font-semibold text-white hover:bg-white/10 active:scale-[0.98]">
+                  <Icon name="undo" className="h-5 w-5" />
+                  Back
+                </button>
+              )}
+              <button type="button" autoFocus onClick={close} className="press rounded-full bg-white px-8 py-3 text-lg font-semibold text-black active:scale-[0.98]">
+                Close
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Behind: the next two, smaller and lower, coming forward as the top card leaves. */}
+            {queue
+              .slice(1, 3)
+              .reverse()
+              .map((p) => {
+                const k = queue.indexOf(p);
+                const lift = Math.min(1, Math.abs(drag) / THRESHOLD);
+                const depth = k - (k === 1 ? lift : 0);
+                return (
+                  <DeckCard
+                    key={p.id}
+                    part={p}
+                    state={states[p.id]}
+                    style={{ transform: `translateY(${depth * 22}px) scale(${1 - depth * 0.06})`, transformOrigin: "50% 100%", opacity: 1 - depth * 0.2, transition: drag ? "none" : "transform 200ms ease-out" }}
+                    behind
+                  />
+                );
+              })}
+            {top && (
+              <TopCard
+                key={top.id}
+                part={top}
+                state={states[top.id]}
+                onDecide={(d, from) => decide(top.id, d, from)}
+                onDrag={setDrag}
+                enterFrom={returning?.id === top.id ? returning.dir : undefined}
+                edit={{ save: (key, changes) => edits.save(top.id, key, changes), reset: (key, fields) => edits.reset(top.id, key, fields), saving }}
+              />
+            )}
+            {flying && flyingPart && <DeckCard key={`fly-${flying.id}`} part={flyingPart} state={states[flying.id]} fly={flying.dir} flyFrom={flying.from} />}
+          </>
+        )}
+      </div>
+
+      {top && states && (
+        <div className="flex w-full max-w-md items-center justify-center gap-5">
+          <button
+            type="button"
+            onClick={back}
+            disabled={!backable}
+            aria-label="Back"
+            title="Back (Backspace): the last card again, to decide again"
+            className="press flex h-13 w-13 items-center justify-center rounded-full border-2 border-amber-300 bg-surface text-amber-500 shadow-lg hover:bg-amber-400 hover:text-white active:scale-[0.95] disabled:pointer-events-none disabled:opacity-35"
+          >
+            <Icon name="undo" className="h-6 w-6" />
+          </button>
+          <button
+            type="button"
+            onClick={() => decide(top.id, "reject")}
+            aria-label="Reject"
+            title="Reject (←): put the old values back"
+            className="press flex h-18 w-18 items-center justify-center rounded-full border-2 border-rose-400 bg-surface text-rose-500 shadow-lg hover:bg-rose-500 hover:text-white active:scale-[0.95]"
+          >
+            <Icon name="close" className="h-9 w-9" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void openPartWindow(top.id)}
+            aria-label="Edit the part"
+            title="Edit (E): open the part's window"
+            className="press flex h-13 w-13 items-center justify-center rounded-full border-2 border-white/60 bg-surface text-fg-2 shadow-lg hover:bg-raised active:scale-[0.95]"
+          >
+            <Icon name="pencil" className="h-6 w-6" />
+          </button>
+          <button
+            type="button"
+            onClick={() => decide(top.id, "approve")}
+            aria-label="Approve"
+            title="Approve (→): keep the suggested values"
+            className="press flex h-18 w-18 items-center justify-center rounded-full border-2 border-emerald-400 bg-surface text-emerald-500 shadow-lg hover:bg-emerald-500 hover:text-white active:scale-[0.95]"
+          >
+            <CheckIcon className="h-9 w-9" />
+          </button>
+        </div>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
+// The card on top: follows the finger or mouse, tilting, with APPROVE / REJECT showing as it goes.
+// Let go past the line (or flicked) and it decides; short of it, it springs back. A tap, with no
+// drag, opens the part's window.
+type Drop = { x: number; y: number };
+// A dragged card's place and tilt.
+const cardAt = (p: Drop) => `translate(${p.x}px, ${p.y * 0.25}px) rotate(${p.x / 18}deg)`;
+type Edit = { save: (key: string, changes: PartChanges) => void; reset: (key: string, fields: string[]) => void; saving: string | null };
+
+function TopCard({ part, state, onDecide, onDrag, enterFrom, edit }: { part: CardPart; state?: State; onDecide: (d: Decision, from?: Drop) => void; onDrag: (x: number) => void; enterFrom?: 1 | -1; edit: Edit }) {
+  // Brought back by Back: starts off the side it left by, then slides in.
+  const [pos, setPos] = useState<{ x: number; y: number; held: boolean }>(() => ({ x: enterFrom ? enterFrom * 700 : 0, y: 0, held: !!enterFrom }));
+  useEffect(() => {
+    if (!enterFrom) return;
+    const f = requestAnimationFrame(() => requestAnimationFrame(() => setPos({ x: 0, y: 0, held: false })));
+    return () => cancelAnimationFrame(f);
+  }, [enterFrom]);
+  const start = useRef<{ x: number; y: number; id: number; last: { x: number; t: number }[] } | null>(null);
+  const moved = useRef(false);
+  const down = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, last: [{ x: e.clientX, t: e.timeStamp }] };
+    moved.current = false;
+    setPos({ x: 0, y: 0, held: true });
+  };
+  const move = (e: React.PointerEvent) => {
+    const s = start.current;
+    if (!s || s.id !== e.pointerId) return;
+    const x = e.clientX - s.x;
+    const y = e.clientY - s.y;
+    if (Math.hypot(x, y) > 6) moved.current = true;
+    s.last = [...s.last.filter((p) => e.timeStamp - p.t < 100), { x: e.clientX, t: e.timeStamp }];
+    setPos({ x, y, held: true });
+    onDrag(x);
+  };
+  const up = (e: React.PointerEvent) => {
+    const s = start.current;
+    if (!s || s.id !== e.pointerId) return;
+    start.current = null;
+    const first = s.last[0];
+    const speed = first && e.timeStamp > first.t ? (e.clientX - first.x) / (e.timeStamp - first.t) : 0;
+    const x = e.clientX - s.x;
+    onDrag(0);
+    if (!moved.current) {
+      setPos({ x: 0, y: 0, held: false });
+      void openPartWindow(part.id);
+      return;
+    }
+    if (Math.abs(x) > THRESHOLD || (Math.abs(speed) > FLICK && Math.abs(x) > 30 && Math.sign(speed) === Math.sign(x))) onDecide(x > 0 ? "approve" : "reject", { x, y: e.clientY - s.y });
+    else setPos({ x: 0, y: 0, held: false });
+  };
+  const p = Math.max(-1, Math.min(1, pos.x / THRESHOLD));
+  return (
+    <DeckCard
+      part={part}
+      state={state}
+      lean={p}
+      style={{
+        transform: cardAt(pos),
+        transition: pos.held ? "none" : "transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+        touchAction: "none",
+        cursor: pos.held ? "grabbing" : "grab",
+      }}
+      handlers={{ onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up }}
+      edit={edit}
+    />
+  );
+}
+
+function DeckCard({
+  part,
+  state,
+  style,
+  behind = false,
+  fly,
+  flyFrom,
+  lean = 0,
+  handlers,
+  edit,
+}: {
+  part: CardPart;
+  state?: State;
+  style?: React.CSSProperties;
+  behind?: boolean;
+  fly?: 1 | -1;
+  flyFrom?: Drop;
+  lean?: number;
+  handlers?: React.HTMLAttributes<HTMLDivElement>;
+  edit?: Edit;
+}) {
+  // Leaving: off the side it was sent, turning, after HOLD_MS.
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (!fly) return;
+    const f = requestAnimationFrame(() => setGone(true));
+    return () => cancelAnimationFrame(f);
+  }, [fly]);
+  const flyStyle: React.CSSProperties | undefined = fly
+    ? { transform: gone ? `translate(${fly * 130}vw, 40px) rotate(${fly * 28}deg)` : flyFrom ? cardAt(flyFrom) : "none", transition: `transform ${FLY_MS}ms cubic-bezier(0.5, 0, 0.75, 0) ${HOLD_MS}ms`, pointerEvents: "none" }
+    : undefined;
+  const rows = state ? changeRows(state) : [];
+  const shownLean = fly ? fly : lean;
+  return (
+    <div
+      {...handlers}
+      style={{ ...style, ...flyStyle }}
+      className={`absolute inset-x-0 top-0 bottom-12 flex select-none flex-col overflow-hidden rounded-3xl border border-line-strong bg-surface shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] ${behind ? "pointer-events-none" : ""}`}
+    >
+      <div className="thumb-well thumb-made relative flex h-[34%] min-h-28 shrink-0 items-center justify-center">
+        {part.thumbUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable
+          <img src={part.thumbUrl} alt="" draggable={false} className="thumb-edge h-full w-full object-contain p-4" />
+        ) : (
+          <span className="text-sm text-muted">{part.isManual ? "Manual part" : "No picture yet"}</span>
+        )}
+        {!behind && (
+          <>
+            <span
+              style={{ opacity: Math.max(0, shownLean) }}
+              className="absolute top-4 left-4 -rotate-12 rounded-xl border-4 border-emerald-500 px-3 py-1 text-3xl font-black tracking-wide text-emerald-500"
+            >
+              {fly ? "APPROVED" : "APPROVE"}
+            </span>
+            <span
+              style={{ opacity: Math.max(0, -shownLean) }}
+              className="absolute top-4 right-4 rotate-12 rounded-xl border-4 border-rose-500 px-3 py-1 text-3xl font-black tracking-wide text-rose-500"
+            >
+              {fly ? "REJECTED" : "REJECT"}
+            </span>
+          </>
+        )}
+        <span className="absolute right-3 bottom-3 rounded-full bg-black/60 px-2.5 py-0.5 text-base font-bold text-white tabular-nums">×{part.quantity}</span>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 sm:p-5">
+        <div className="min-w-0">
+          <h2 className="truncate text-2xl leading-tight font-bold sm:text-3xl">{partTitle(part)}</h2>
+          {part.systemName && <p className="truncate text-sm text-muted">{part.systemName}</p>}
+        </div>
+        {!state ? (
+          <p className="text-lg text-muted">Nothing waits for this part any more.</p>
+        ) : (
+          <dl className="min-h-0 space-y-2.5 overflow-y-auto">
+            {rows.map((r) => (
+              <div key={r.key} className={edit?.saving === r.key ? "animate-pulse" : ""}>
+                <dt className="text-xs font-semibold tracking-wide text-subtle uppercase">{r.label}</dt>
+                <dd className="flex items-center gap-x-2">
+                  <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                    <span className="text-base text-muted line-through decoration-rose-400/80">{r.from}</span>
+                    <span className="text-lg text-muted">→</span>
+                    {edit ? <RowEditor row={r} part={part} save={(changes) => edit.save(r.key, changes)} /> : <span className={NEW_VALUE}>{r.to}</span>}
+                  </span>
+                  {edit && (
+                    <button
+                      type="button"
+                      // The card's drag and tap don't start from here.
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => edit.reset(r.key, r.fields)}
+                      disabled={!!edit.saving}
+                      aria-label={`Put back ${r.label.toLowerCase()}`}
+                      title={`Put back the old ${r.label.toLowerCase()} (${r.from}); the rest of the suggestion stays`}
+                      className="press flex h-9 w-9 shrink-0 items-center justify-center self-center rounded-full border border-line text-subtle hover:border-rose-400 hover:bg-rose-500 hover:text-white active:scale-[0.95] disabled:opacity-40"
+                    >
+                      <Icon name="close" className="h-4 w-4" />
+                    </button>
+                  )}
+                </dd>
+              </div>
+            ))}
+            {state.reason && <p className="text-sm text-muted">{state.reason}</p>}
+          </dl>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const NEW_VALUE = "rounded-lg bg-sky-500/10 px-2 py-0.5 text-xl font-bold text-fg ring-2 ring-sky-400/70 shadow-[0_0_14px_rgba(56,189,248,0.35)]";
+
+// One row per thing the suggestion changes, as "old → new" (the part window's rows, big). `fields`:
+// what the row's ✕ puts back. A material and its inventory item are one row (one picker sets both).
+type Row = { key: string; fields: string[]; label: string; from: string; to: string };
+function changeRows(state: State): Row[] {
+  const has = (f: string) => f in state.changes;
+  const rows = Object.entries(state.changes)
+    .filter(([field]) => field !== "inventoryItemId" || (!state.pendingItem && !has("material")))
+    .map(([field, c]) => ({
+      key: field,
+      fields: field === "material" && has("inventoryItemId") && !state.pendingItem ? ["material", "inventoryItemId"] : [field],
+      label: reviewFieldLabel(field),
+      from: formatReviewValue(field, c.from, state.itemNames),
+      to: formatReviewValue(field, c.to, state.itemNames),
+    }));
+  if (state.pendingItem)
+    rows.push({
+      key: "pending:inventoryItemId",
+      fields: ["pending:inventoryItemId"],
+      label: "Inventory item",
+      from: formatReviewValue("inventoryItemId", state.changes.inventoryItemId?.from ?? null, state.itemNames),
+      to: state.pendingItem,
+    });
+  return rows;
+}
+
+const PROCESS1_OPTIONS = (): Option[] => [...machineOptions("Process"), { value: COTS_PROCESS, label: "COTS" }];
+
+// The new value as a picker: the same lists as the part's fields (fields.tsx), shown big. Fields
+// with no picker here (links, price…) stay as text; the part window edits those.
+function RowEditor({ row, part, save }: { row: Row; part: CardPart; save: (changes: PartChanges) => void }) {
+  const materials = useMaterials();
+  const canWork = useCan("work");
+  const canClassify = useCan("classify");
+  const pick = (options: Option[], value: string | null, onPick: (v: string | null) => void, locked: boolean, shown = row.to, freeText?: (typed: string) => string) => (
+    // The card's drag and tap don't start from the picker (nor from its panel, which React bubbles here).
+    <span onPointerDown={(e) => e.stopPropagation()} className="min-w-0">
+      <Popover locked={locked} triggerClassName={`${NEW_VALUE} hover:text-fg pointer-coarse:min-h-9`} trigger={<span className="truncate">{shown}</span>}>
+        {(close) => (
+          <OptionList
+            options={options}
+            value={value}
+            placeholder="Search…"
+            freeText={freeText}
+            onPick={(v) => {
+              onPick(v);
+              close();
+            }}
+          />
+        )}
+      </Popover>
+    </span>
+  );
+  switch (row.key) {
+    case "classification":
+      return pick(TYPE_OPTIONS, part.classification, (v) => v && save({ classification: v as "inhouse" | "cots" | "undefined" }), !canClassify);
+    case "material":
+    case "inventoryItemId":
+      return pick(materialOptions(materials), materialValue(part), (v) => save(pickMaterial(materials, v)), !canWork, row.to, freeMaterial);
+    case "process1":
+      return pick(PROCESS1_OPTIONS(), part.process1, (v) => save({ process1: v }), !canWork);
+    case "addedProcesses": {
+      // Each added process its own picker; "— Remove this process —" takes it away.
+      const list = (part.addedProcesses ?? []).map((p, from) => ({ machine: p.machine, qa: p.qa, from }));
+      if (!list.length) return <span className={NEW_VALUE}>{row.to}</span>;
+      const options = machineOptions("Process").map((o) => (o.value === null ? { ...o, label: "— Remove this process —" } : o));
+      return (
+        <span className="flex flex-wrap items-center gap-1.5">
+          {list.map((p, i) => (
+            <span key={i} className="inline-flex items-center gap-1.5">
+              {i > 0 && <span className="text-muted">→</span>}
+              {pick(options, p.machine, (v) => save({ addedProcesses: v ? list.map((q, j) => (j === i ? { ...q, machine: v } : q)) : list.filter((_, j) => j !== i) }), !canWork, machineName(p.machine))}
+            </span>
+          ))}
+        </span>
+      );
+    }
+    default:
+      return <span className={NEW_VALUE}>{row.to}</span>;
+  }
+}

@@ -33,7 +33,8 @@ type Part = "text" | "arrow" | "line" | "move" | "scale" | "rotate";
 // What a click on the sheet does next. The Dimension / Note tool (one tool, Harel 2026-12-17)
 // starts at dim1. Dimensions, like Onshape's: two points (corners, line ends, hole centres), or a
 // straight edge and then a parallel edge (the distance between them), a point (its distance to
-// the edge) or nothing (the edge's length); then where the dimension line goes, which also picks
+// the edge) or empty paper (a note with its arrow on the edge where it was picked, Harel
+// 2026-12-19; Shift: the edge's length); then where the dimension line goes, which also picks
 // horizontal or vertical. Slanted ones are aligned. A hole's edge gives its Ø (`text` with
 // `dia`: where its text goes). Inside a hole: a note with its arrow on the hole (`text`); empty
 // paper: a note right there. Each opens the popup (Pop) over the point pressed. `arrowFor`: the
@@ -44,7 +45,7 @@ type Mode =
   | { kind: "text"; leader?: Pt; hole?: Hole; preset?: { dia?: boolean } }
   | { kind: "dim1" }
   | { kind: "dim2"; a: Snap }
-  | { kind: "dimEdge"; edge: Edge }
+  | { kind: "dimEdge"; edge: Edge; pick: Pt }
   | { kind: "dimPlace"; a: Snap; b: Snap; dir?: DimDir };
 // A note or dimension being dragged: a note's text, its arrow tip, or a dimension's line. `off`
 // is where it was grabbed, from its anchor. `before`: the edits when the press started (one undo step).
@@ -73,6 +74,11 @@ function snapTurn(deg: number, fine: boolean) {
 // the edits before it opened (closing it is one undo step) and whether it was just made (a new
 // note left empty goes again).
 type Pop = { id: string; type: "dim" | "note"; x: number; y: number; before: DrawingEdits; fresh: boolean };
+type Added = NonNullable<DrawingEdits["added"]>[number];
+// The fit a note's words name ("light press fit for …"); the longest first, so "precise slip"
+// isn't read as "slip".
+const FITS_LONGEST = [...FITS].sort((a, b) => b.length - a.length);
+const fitOfWords = (words: string): Fit | null => FITS_LONGEST.find((f) => words.includes(`${f} fit for`)) ?? null;
 const TOL_STEP = 0.05;
 const round2 = (x: number) => Math.round(x * 100) / 100;
 
@@ -128,10 +134,10 @@ function chooseDir(a: Pt, b: Pt, p: Pt): "h" | "v" {
 const HINTS: Record<Mode["kind"], string | null> = {
   idle: null,
   arrowFor: "Click where the arrow points (a hole, or anywhere)",
-  text: "Click where the text goes",
+  text: "Click where the text goes (after a circle: another circle, a point or a line for the distance from its centre)",
   dim1: "Click a corner, a line end, a hole centre or an edge to dimension it (a hole's edge: its Ø), inside a hole or on empty paper for a note",
   dim2: "Click the second point",
-  dimEdge: "Click a parallel line (distance between them), a point (distance to the line), or where the line's length goes",
+  dimEdge: "Click a parallel line (distance between them), a point (distance to the line), or empty paper for a note pointing at it (Shift: the line's length)",
   dimPlace: "Click where the dimension goes (above / below: horizontal, beside: vertical)",
 };
 
@@ -232,6 +238,11 @@ async function meshOf(model: ViewerModel): Promise<Mesh> {
   return mesh;
 }
 
+async function postLock(partId: string, action: "unlock" | "lock", reason?: string) {
+  const res = await fetch(`/api/parts/${partId}/drawing/lock`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, reason }) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Couldn't change the drawing's lock.");
+}
+
 // The drawing editor (plan/auto-drawings.md): small on purpose. Every automatic note and
 // dimension can be retyped, hidden or moved; members add notes (a fit, a tapped screw, plain
 // words) and dimensions (Onshape-style: points or an edge, or a hole's Ø). Nothing else.
@@ -239,8 +250,9 @@ async function meshOf(model: ViewerModel): Promise<Mesh> {
 export function DrawingEditor({
   partId,
   onClose,
-  load = fetchDrawing,
+  load = (id) => fetchDrawing(id, { live: true }),
   store,
+  setLock = postLock,
   loadBody = fetchBody,
   loadModel = fetchModel,
   savePicture = uploadPicture,
@@ -249,6 +261,8 @@ export function DrawingEditor({
   onClose: () => void;
   load?: (partId: string) => Promise<DrawingResponse>;
   store?: (edits: DrawingEdits) => Promise<void>;
+  // Unlock / Lock again (plan/drawing-lock.md); /dev/drawing passes a stand-in.
+  setLock?: (partId: string, action: "unlock" | "lock", reason?: string) => Promise<void>;
   // Add view's geometry, 3D model and picture upload; /dev/drawing passes stand-ins.
   loadBody?: (partId: string) => Promise<Body>;
   loadModel?: (partId: string) => Promise<ViewerModel>;
@@ -272,6 +286,8 @@ export function DrawingEditor({
   const [selected, setSelected] = useState<Item | null>(null);
   const [dragging, setDragging] = useState<Part | null>(null); // what a drag in progress holds
   const [pointer, setPointer] = useState<Pt | null>(null);
+  // Shift held: after one edge, a click on empty paper gives its length instead of a note.
+  const [shift, setShift] = useState(false);
   const [focusId, setFocusId] = useState<string | null>(null); // a double-clicked item: focus its field
   // Added views as made (from the response, then as they're added); edits.extra says which show.
   const [extras, setExtras] = useState<ExtraView[]>([]);
@@ -279,6 +295,11 @@ export function DrawingEditor({
   const [addBusy, setAddBusy] = useState(false);
   useEffect(() => frame.current?.showModal(), []);
   const router = useRouter();
+  // Released and locked: read-only, the drawing the shop prints (plan/drawing-lock.md).
+  const locked = data?.lock?.state === "locked";
+  const unlockedLock = data?.lock?.state === "open" ? data.lock : null;
+  const [reason, setReason] = useState<string | null>(null); // the Unlock form, open
+  const [lockBusy, setLockBusy] = useState(false);
 
   const { reset } = h;
   useEffect(() => {
@@ -313,7 +334,7 @@ export function DrawingEditor({
     if (!box || !drawing) return null;
     return [((e.clientX - box.left) / box.width) * drawing.sheet.w, ((e.clientY - box.top) / box.height) * drawing.sheet.h];
   }
-  const holeAt = (p: Pt) => drawing?.holes.find((x) => dist(x.at, p) <= x.r + 3);
+  const holeAt = (p: Pt) => drawing?.holes.find((x) => !x.circle && dist(x.at, p) <= x.r + 3);
   const viewOf = (key?: string) => (key ? drawing?.views.find((v) => v.key === key) : undefined);
   // A sheet point as it sits on the view unturned, where the edits are kept.
   const toFlat = (key: string | undefined, p: Pt): Pt => {
@@ -348,7 +369,39 @@ export function DrawingEditor({
     return best;
   }
   const edgeAt = (p: Pt) => drawing?.edges.find((e) => segDist(p, e.a, e.b) < 1.2);
-  const holeEdgeAt = (p: Pt) => drawing?.holes.find((x) => Math.abs(dist(x.at, p) - x.r) < 1.5 && x.r > 1.5);
+  // The hole or circle whose rim is under p (the nearest), unless p is nearer a point to snap to
+  // (a small hole's centre wins only when clicked nearer the centre than the rim), as in Onshape
+  // (Harel, 2026-12-19).
+  function holeEdgeAt(p: Pt) {
+    let best: Hole | undefined;
+    let bestD = 1.2;
+    for (const x of drawing?.holes ?? []) {
+      const d = Math.abs(dist(x.at, p) - x.r);
+      if (d < bestD) [best, bestD] = [x, d];
+    }
+    if (!best) return undefined;
+    const snap = snapAt(p);
+    return snap && dist(snap.at, p) < bestD ? undefined : best;
+  }
+  // After a circle's rim (its Ø waiting to be placed), another circle, a point or a line in the
+  // same view dimensions from its centre instead, as in Onshape (Harel, 2026-12-19): centre to
+  // centre, centre to the point, or square to the line.
+  function fromRim(p: Pt): { a: Snap; b: Snap; dir?: DimDir; rim?: Hole; snap?: Snap; edge?: Edge } | null {
+    if (mode.kind !== "text" || !mode.preset?.dia || !mode.hole) return null;
+    const h = mode.hole;
+    const view = h.view;
+    const a = { at: h.at, view };
+    const rim = holeEdgeAt(p);
+    if (rim?.id === h.id) return null;
+    if (rim && rim.view === view) return { a, b: { at: rim.at, view }, rim };
+    const snap = snapAt(p, view);
+    if (snap && dist(snap.at, h.at) > 0.05) return { a, b: snap, snap };
+    const edge = edgeAt(p);
+    if (!edge || edge.view !== view) return null;
+    const b = project(h.at, edge.a, edge.b).at;
+    if (dist(b, h.at) < 0.05) return null;
+    return { a, b: { at: b, view }, edge, ...(axisAligned(toFlat(view, h.at), toFlat(view, b)) ? {} : { dir: "a" as const }) };
+  }
 
   // The note or dimension under a sheet point: arrow tips first (small, often inside a text's
   // reach), then texts, then dimensions.
@@ -447,6 +500,25 @@ export function DrawingEditor({
     const next = { ...edits, added: added.map((x) => (x.id === p.id ? { ...x, ...link, ...(x.dia ? {} : { text: t }) } : x)) };
     change(a.dia ? { ...next, after: t ? { ...edits.after, [p.id]: t } : without(edits.after, p.id) } : next, { record: false });
   }
+  // A fit note's fit and what it fits, changed from the side panel (Harel, 2026-12-19): its words'
+  // "<fit> fit for <name>" swapped for the new one (put first if the words no longer hold it).
+  function refit(a: Added, fit: Fit, target: FitTarget) {
+    const words = a.dia ? (edits.after?.[a.id] ?? "") : a.text;
+    const was = fitOfWords(words);
+    // The words may hold it on one line or two, whichever the popup wrote: kept as they were.
+    const sep = ["\n", " "].find((x) => was && words.includes(`${was} fit for${x}${a.fitTargetName}`)) ?? null;
+    const head = (x: string) => `${fit} fit for${x}${target.name}`;
+    const t = sep != null ? words.replace(`${was} fit for${sep}${a.fitTargetName}`, head(sep)) : words.trim() ? `${head("\n")}\n${words}` : head("\n");
+    const link = { fitTargetName: target.name, ...(target.kind === "part" ? { fitPartId: target.id, fitInventoryItemId: undefined } : { fitInventoryItemId: target.id, fitPartId: undefined }) };
+    const next = { ...edits, added: added.map((x) => (x.id === a.id ? { ...x, ...link, ...(a.dia ? {} : { text: t }) } : x)) };
+    change(a.dia ? { ...next, after: { ...edits.after, [a.id]: t } } : next);
+  }
+  const fitTargetOf = (a: Added): FitTarget | null => {
+    if (!a.fitTargetName) return null;
+    if (a.fitPartId) return { kind: "part", id: a.fitPartId, name: a.fitTargetName, thumbUrl: data?.fitParts.find((p) => p.id === a.fitPartId)?.thumbUrl ?? null };
+    if (a.fitInventoryItemId) return { kind: "item", id: a.fitInventoryItemId, name: a.fitTargetName, thumbUrl: items?.find((i) => i.id === a.fitInventoryItemId)?.thumbUrl ?? null };
+    return null;
+  };
   // The popup's Arrow: a note's arrow to the point clicked (onto a hole's edge over one), or off.
   function setArrow(id: string, p: Pt | null) {
     const n = drawing?.notes.find((x) => x.id === id);
@@ -475,6 +547,7 @@ export function DrawingEditor({
       return;
     }
     const at = sheetPoint(e);
+    const shiftDown = e.shiftKey;
     if (!at || !drawing) return;
     if (mode.kind === "arrowFor") {
       setArrow(mode.id, at);
@@ -497,6 +570,8 @@ export function DrawingEditor({
       return;
     }
     if (mode.kind === "text") {
+      const pair = fromRim(at);
+      if (pair) return setMode({ kind: "dimPlace", a: pair.a, b: pair.b, ...(pair.dir ? { dir: pair.dir } : {}) });
       const leader = mode.hole ? onEdge(mode.hole, at) : mode.leader;
       const id = addNote("", at, leader, mode.hole, mode.preset?.dia ? { dia: true } : {}, false);
       setMode({ kind: "dim1" });
@@ -504,12 +579,12 @@ export function DrawingEditor({
       return;
     }
     if (mode.kind === "dim1") {
-      const snap = snapAt(at);
-      if (snap) return setMode({ kind: "dim2", a: snap });
       const rim = holeEdgeAt(at);
       if (rim) return setMode({ kind: "text", hole: rim, preset: { dia: true } });
+      const snap = snapAt(at);
+      if (snap) return setMode({ kind: "dim2", a: snap });
       const edge = edgeAt(at);
-      if (edge) return setMode({ kind: "dimEdge", edge });
+      if (edge) return setMode({ kind: "dimEdge", edge, pick: project(at, edge.a, edge.b).at });
       // A dimension or note already there: its popup.
       const hit = itemAt(at);
       if (hit && hit.type !== "view") {
@@ -535,7 +610,13 @@ export function DrawingEditor({
         const dir: DimDir | undefined = axisAligned(toFlat(view, pair[0]), toFlat(view, pair[1])) ? undefined : "a";
         return setMode({ kind: "dimPlace", a: { at: pair[0], view }, b: { at: pair[1], view }, ...(dir ? { dir } : {}) });
       }
-      // Nothing to measure to: the edge's own length, placed here.
+      // Nothing to measure to: a note here pointing at the edge; Shift: the edge's own length.
+      if (!shiftDown) {
+        const id = addNote("", at, mode.pick, undefined, {}, false);
+        setMode({ kind: "dim1" });
+        if (id) openPop(id, "note", fp, true);
+        return;
+      }
       const [fa, fb] = [toFlat(view, e.a), toFlat(view, e.b)];
       const id = createDim({ at: e.a, view }, { at: e.b, view }, axisAligned(fa, fb) ? chooseDir(fa, fb, toFlat(view, at)) : "a", at);
       if (id) openPop(id, "dim", fp, true);
@@ -555,6 +636,13 @@ export function DrawingEditor({
 
   // Where a dimension's line goes for the pointer at p: y or x for horizontal / vertical, the
   // distance beside the a-b line for aligned (in dimFrame's own sense of beside).
+  // While placing, the text slides along the line with the pointer, as in Onshape (Harel,
+  // 2026-12-19): back home within 2 mm, as when dragged.
+  const slideFor = (dim: Dim, p: Pt) => {
+    const f = dimFrame(dim);
+    const t = f.local(p)[0] - f.home;
+    return Math.abs(t) < 2 ? 0 : t;
+  };
   const lineAtFor = (a: Pt, b: Pt, dir: DimDir, p: Pt) => (dir === "h" ? p[1] : dir === "v" ? p[0] : dimFrame({ id: "", a, b, dir, at: 0, text: "" }).local(p)[1]);
 
   // `dir` is in the view's own unturned frame, where the dimension is kept. Its popup opens next,
@@ -565,9 +653,11 @@ export function DrawingEditor({
     if (!ra || !rb) return;
     const id = `dim:${Date.now()}`;
     const [fa, fb] = [toFlat(a.view, a.at), toFlat(a.view, b.at)];
-    const lineAt = lineAtFor(fa, fb, dir, toFlat(a.view, p));
+    const fp = toFlat(a.view, p);
+    const lineAt = lineAtFor(fa, fb, dir, fp);
     const off = dir === "a" ? lineAt : dimOff(fa, fb, dir, lineAt);
-    change({ ...edits, dims: [...addedDims, { id, a: ra, b: rb, dir, off }] }, { record: false });
+    const tx = slideFor({ id, a: fa, b: fb, dir, at: lineAt, text: fmt(measure(drawing, a.view, fa, fb, dir)) }, fp);
+    change({ ...edits, dims: [...addedDims, { id, a: ra, b: rb, dir, off, ...(tx ? { tx } : {}) }] }, { record: false });
     setSelected({ id, type: "dim" });
     setMode({ kind: "dim1" }); // keep dimensioning, as Onshape does, until Esc
     return id;
@@ -682,6 +772,7 @@ export function DrawingEditor({
     const d = drag.current;
     if (!d || d.pointer !== e.pointerId) {
       setPointer(p);
+      if (e.shiftKey !== shift) setShift(e.shiftKey);
       if (mode.kind === "idle" && !e.buttons) {
         const hit = itemAt(p);
         if (hit?.id !== hover?.id || hit?.part !== hover?.part || hit?.corner !== hover?.corner) setHover(hit);
@@ -859,6 +950,23 @@ export function DrawingEditor({
     }
   }
 
+  async function lockAction(action: "unlock" | "lock") {
+    if (action === "unlock" && !reason?.trim()) return setError("Say why it's being unlocked.");
+    if (action === "lock" && h.dirty) return setError("Save first, then lock it again.");
+    setLockBusy(true);
+    setError(null);
+    try {
+      await setLock(partId, action, reason ?? undefined);
+      setReason(null);
+      setLoads((n) => n + 1);
+      router.refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLockBusy(false);
+    }
+  }
+
   const close = async () => {
     if (!h.dirty || (await askConfirm({ title: "Close without saving your changes?", body: "Your unsaved edits are lost.", confirm: "Discard", danger: true }))) onClose();
   };
@@ -866,6 +974,7 @@ export function DrawingEditor({
   // Keys: Esc steps back, D or N the Dimension / Note tool, Delete hides / deletes, Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z), Ctrl+S.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   const onKey = (e: KeyboardEvent) => {
+    if (locked) return; // read-only: only the dialog's own Esc
     const t = e.target as HTMLElement | null;
     const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
     const mod = e.ctrlKey || e.metaKey;
@@ -921,12 +1030,15 @@ export function DrawingEditor({
   // What follows the pointer while placing: the dimension being made, or the note's arrow and text.
   function preview(): string {
     if (!pointer || !drawing) return "";
-    // A first edge alone previews its own length, until the pointer is over something to measure to.
+    // A first edge alone previews a note pointing at it (Shift: its own length), until the pointer
+    // is over something to measure to.
+    if (mode.kind === "dimEdge" && !hoverTarget && !shift) return noteSvg({ id: "preview", kind: "custom", text: "Note", at: pointer, leader: mode.pick }, false);
     const fromEdge =
       mode.kind === "dimEdge" && !hoverTarget
         ? { a: { at: mode.edge.a, view: mode.edge.view }, b: { at: mode.edge.b, view: mode.edge.view }, dir: axisAligned(toFlat(mode.edge.view, mode.edge.a), toFlat(mode.edge.view, mode.edge.b)) ? undefined : ("a" as const) }
         : null;
-    const placing = mode.kind === "dimPlace" ? mode : fromEdge;
+    const fromCircle = fromRim(pointer);
+    const placing = mode.kind === "dimPlace" ? mode : (fromEdge ?? fromCircle);
     if (placing) {
       // Worked out on the view unturned, then turned with it.
       const v = placing.a.view;
@@ -934,6 +1046,7 @@ export function DrawingEditor({
       const dir = placing.dir ?? chooseDir(fa, fb, fp);
       const text = fmt(measure(drawing, v, fa, fb, dir));
       const dim: Dim = { id: "preview", a: fa, b: fb, dir, at: lineAtFor(fa, fb, dir, fp), text };
+      dim.tx = slideFor(dim, fp);
       const pv = viewOf(v);
       return dimension(pv ? turnDim(dim, viewXf(pv)) : dim);
     }
@@ -947,14 +1060,17 @@ export function DrawingEditor({
   // After a first edge: the parallel edge or the point under the pointer that the next click takes.
   const parallelShown =
     pointer && mode.kind === "dimEdge" ? drawing?.edges.find((f) => f.view === mode.edge.view && !sameEdge(mode.edge, f) && segDist(pointer, f.a, f.b) < 1.2 && parallelEdges(mode.edge, f)) : undefined;
+  // A rim under the pointer wins over a point, as the click does.
+  const rimPick = pointer ? fromRim(pointer) : null;
+  const rimShown = pointer && mode.kind === "dim1" ? holeEdgeAt(pointer) : rimPick?.rim;
   const snapShown =
-    pointer && (mode.kind === "dim1" || mode.kind === "dim2" || (mode.kind === "dimEdge" && !parallelShown))
+    rimPick?.snap ??
+    (pointer && !rimShown && (mode.kind === "dim1" || mode.kind === "dim2" || (mode.kind === "dimEdge" && !parallelShown))
       ? snapAt(pointer, mode.kind === "dim2" ? mode.a.view : mode.kind === "dimEdge" ? mode.edge.view : undefined)
-      : null;
+      : null);
   const pointShown = mode.kind === "dimEdge" && snapShown && segDist(snapShown.at, mode.edge.a, mode.edge.b) > 0.05 ? snapShown : null;
   const hoverTarget = parallelShown ?? pointShown;
-  const edgeShown = pointer && mode.kind === "dim1" && !snapShown ? (holeEdgeAt(pointer) ? null : edgeAt(pointer)) : (parallelShown ?? null);
-  const rimShown = pointer && mode.kind === "dim1" && !snapShown ? holeEdgeAt(pointer) : null;
+  const edgeShown = pointer && mode.kind === "dim1" && !snapShown ? (rimShown ? null : edgeAt(pointer)) : (parallelShown ?? rimPick?.edge ?? null);
 
   const outline = (it: Item | null, strong: boolean) => {
     if (!it || !drawing) return null;
@@ -1018,26 +1134,57 @@ export function DrawingEditor({
       className="modal-enter m-0 h-dvh max-h-none w-screen max-w-none flex-col border-0 bg-[#07090E]/95 p-3 text-fg backdrop-blur open:flex sm:p-5"
     >
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 className="min-w-0 basis-full truncate text-lg font-semibold text-white sm:flex-1 sm:basis-auto">{data?.title.name ?? "Drawing"}</h2>
-        <button className="btn" onClick={regenerate} disabled={!data || !!busy} title="Make it again from Onshape (keeps saved notes and dimensions)">
+        <h2 translate="no" className="min-w-0 basis-full truncate text-lg font-semibold text-white sm:flex-1 sm:basis-auto">{data?.title.name ?? "Drawing"}</h2>
+        {locked ? (
+          reason === null ? (
+            <>
+              <span className="rounded-md bg-sky-500/15 px-2 py-1 text-xs font-medium text-sky-200">Released</span>
+              <button className="btn" onClick={() => setReason("")} title="Only admins and the CAD Team. The shop keeps printing the drawing as released until it's locked again.">
+                Unlock to edit
+              </button>
+            </>
+          ) : (
+            <form
+              className="flex flex-wrap items-center gap-1.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void lockAction("unlock");
+              }}
+            >
+              <input autoFocus className="input h-9 w-64 max-w-full" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="Why? (e.g. hole moved to 6.5)" aria-label="Why it's being unlocked" />
+              <button className="btn-primary" disabled={lockBusy || !reason.trim()}>
+                {lockBusy ? "Unlocking…" : "Unlock"}
+              </button>
+              <button type="button" className="btn" onClick={() => setReason(null)}>
+                Cancel
+              </button>
+            </form>
+          )
+        ) : null}
+        {unlockedLock && (
+          <button className="btn" onClick={() => lockAction("lock")} disabled={lockBusy || h.dirty} title={h.dirty ? "Save first" : "This drawing becomes the one the shop prints"}>
+            {lockBusy ? "Locking…" : "Lock again"}
+          </button>
+        )}
+        {!locked && <button className="btn" onClick={regenerate} disabled={!data || !!busy} title="Make it again from Onshape (keeps saved notes and dimensions)">
           {busy === "regenerate" ? "Regenerating…" : "Regenerate"}
-        </button>
-        <button className="btn text-rose-600" onClick={deleteDrawing} disabled={!data || !!busy}>
+        </button>}
+        {!locked && <button className="btn text-rose-600" onClick={deleteDrawing} disabled={!data || !!busy}>
           {busy === "delete" ? "Deleting…" : "Delete"}
-        </button>
+        </button>}
         <button className="btn" onClick={() => downloadDrawing(partId, "pdf").catch((e: Error) => setError(e.message))} disabled={!drawing || h.dirty} title={h.dirty ? "Save first" : undefined}>
           PDF
         </button>
-        <button className="btn-primary" onClick={save} disabled={!h.dirty || saving} title="Ctrl+S">
+        {!locked && <button className="btn-primary" onClick={save} disabled={!h.dirty || saving} title="Ctrl+S">
           {saving ? "Saving…" : "Save"}
-        </button>
+        </button>}
         <button className="press rounded-md p-2 text-white/70 hover:text-white" onClick={close} aria-label="Close">
           <Icon name="close" />
         </button>
       </div>
 
       {/* The tools, as in Onshape's drawing toolbar: only the few this editor has. */}
-      <div className="mb-2 flex flex-wrap items-center gap-1.5 text-sm">
+      <div inert={locked} className={`mb-2 flex flex-wrap items-center gap-1.5 text-sm ${locked ? "opacity-40" : ""}`}>
         <ToolButton on={mode.kind === "idle"} onClick={() => (closePop(), setMode({ kind: "idle" }))} title="Select and move (Esc)">
           Select
         </ToolButton>
@@ -1069,7 +1216,19 @@ export function DrawingEditor({
         )}
       </div>
       {error && <Notice tone="error" className="mb-2">{error}</Notice>}
-      {data?.outdated && <Notice tone="warning" className="mb-2">The part changed in Onshape since this drawing was made. Regenerate it to update.</Notice>}
+      {locked && (
+        <Notice tone="info" className="mb-2">
+          Released · Unlock to edit. This is the drawing the shop prints for this part.
+        </Notice>
+      )}
+      {unlockedLock && (
+        <Notice tone="warning" className="mb-2">
+          Unlocked{unlockedLock.reason ? <>: <span translate="no">{unlockedLock.reason}</span></> : ""}
+          {unlockedLock.by ? <> (<span translate="no">{unlockedLock.by}</span>)</> : ""}.{" "}
+          {data?.kept ? "The shop still prints the drawing as released. Lock it again to send them this one." : "The shop sees this drawing as it is. Lock it when it's done."}
+        </Notice>
+      )}
+      {data?.outdated && <Notice tone="warning" className="mb-2">{locked ? "The part changed in Onshape since this drawing was made. Unlock it to regenerate." : "The part changed in Onshape since this drawing was made. Regenerate it to update."}</Notice>}
       {!data?.outdated && stalePictures.length > 0 && (
         <Notice tone="warning" className="mb-2">
           {stalePictures.length > 1 ? "Some angled views show" : "An angled view shows"} an older version of the part.{" "}
@@ -1085,17 +1244,18 @@ export function DrawingEditor({
           <ZoomStage aspect={drawing.sheet.w / drawing.sheet.h} className="min-h-[55dvh] flex-1 rounded-lg lg:h-[calc(100dvh-9rem)] lg:min-h-0">
             <div
               ref={sheet}
-              onClick={onSheetClick}
+              onClick={locked ? (e) => openFitLink.fromTarget(e.target) : onSheetClick}
               onDoubleClick={(e) => {
+                if (locked) return;
                 // A dimension or note double-clicked: its popup (tolerance, words, Fit, Screw).
                 const p = sheetPoint(e);
                 const hit = p && mode.kind === "idle" && !pop ? itemAt(p) : null;
                 if (hit && hit.type !== "view") openPop(hit.id, hit.type, framePt(e), false);
               }}
-              onPointerDown={onSheetPointerDown}
-              onPointerMove={onSheetPointerMove}
-              onPointerUp={onSheetPointerUp}
-              onPointerCancel={onSheetPointerUp}
+              onPointerDown={locked ? undefined : onSheetPointerDown}
+              onPointerMove={locked ? undefined : onSheetPointerMove}
+              onPointerUp={locked ? undefined : onSheetPointerUp}
+              onPointerCancel={locked ? undefined : onSheetPointerUp}
               onPointerLeave={() => {
                 if (!drag.current) setHover(null);
                 setPointer(null);
@@ -1134,6 +1294,8 @@ export function DrawingEditor({
                 {snapShown && <circle cx={snapShown.at[0]} cy={snapShown.at[1]} r={1.5} fill="rgba(14,165,233,0.3)" stroke="#0EA5E9" strokeWidth={0.3} />}
                 {edgeShown && <line x1={edgeShown.a[0]} y1={edgeShown.a[1]} x2={edgeShown.b[0]} y2={edgeShown.b[1]} stroke="#0EA5E9" strokeWidth={0.8} strokeLinecap="round" />}
                 {rimShown && <circle cx={rimShown.at[0]} cy={rimShown.at[1]} r={rimShown.r} fill="none" stroke="#0EA5E9" strokeWidth={0.8} />}
+                {/* The circle picked first, its Ø (or a distance from its centre) still to place. */}
+                {mode.kind === "text" && mode.preset?.dia && mode.hole && <circle cx={mode.hole.at[0]} cy={mode.hole.at[1]} r={mode.hole.r} fill="none" stroke="#F97316" strokeWidth={0.8} />}
                 <g opacity={0.75} fill="#0369A1" dangerouslySetInnerHTML={{ __html: preview() }} />
               </svg>
             </div>
@@ -1142,9 +1304,9 @@ export function DrawingEditor({
           <div className="min-h-0 flex-1">{!error && <p className="text-sm text-white/60">Loading the drawing…</p>}</div>
         )}
 
-        <aside className="w-full shrink-0 space-y-3 overflow-auto rounded-lg border border-white/10 bg-[#0D111A] p-3 text-sm text-white lg:w-80">
+        <aside inert={locked} className={`${locked ? "opacity-60 " : ""}w-full shrink-0 space-y-3 overflow-auto rounded-lg border border-white/10 bg-[#0D111A] p-3 text-sm text-white lg:w-80`}>
           <p className="text-xs text-white/50">
-            Dimension / Note (D): click points or edges to dimension them, the edge of a hole for its Ø, inside a hole or on empty paper for a note; its box sets the tolerance (+ / −, 0.05 steps), the words, a fit or a tapped screw. Drag any note, arrow tip or dimension to move it; double-click to edit it. Click a view to select it, then drag it, a corner to resize or the round handle to turn it (Shift: 15° steps). The wheel or a pinch zooms; drag empty paper to pan.
+            Dimension / Note (D): click points or edges to dimension them, the edge of a hole for its Ø (then another hole, a point or a line: the distance from its centre), inside a hole or on empty paper for a note, an edge then empty paper for a note pointing at it (Shift: its length); its box sets the tolerance (+ / −, 0.05 steps), the words, a fit or a tapped screw. Drag any note, arrow tip or dimension to move it; double-click to edit it. Click a view to select it, then drag it, a corner to resize or the round handle to turn it (Shift: 15° steps). The wheel or a pinch zooms; drag empty paper to pan.
           </p>
           {base && drawing && (
             <>
@@ -1232,12 +1394,29 @@ export function DrawingEditor({
                 ))}
                 {added.map((a) => {
                   const shown = drawing.notes.find((x) => x.id === a.id);
+                  const target = fitTargetOf(a);
+                  const fit = target ? (fitOfWords(a.dia ? (edits.after?.[a.id] ?? "") : a.text) ?? DEFAULT_FIT) : null;
                   return (
                     <ItemRow
                       key={a.id}
                       qa={qaMarks.has(a.id)}
                       onQa={() => toggleQa(a.id)}
-                      label={a.dia ? "Diameter" : "Added note"}
+                      extra={
+                        target && fit ? (
+                          // A fit note: its fit and the part or item it fits, changed here.
+                          <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex flex-wrap gap-1">
+                              {FITS.map((f) => (
+                                <button key={f} className={`${f === fit ? "btn-primary" : "btn"} h-7 px-2 text-xs active:scale-[0.98] pointer-coarse:h-9`} aria-pressed={f === fit} onClick={() => f !== fit && refit(a, f, target)}>
+                                  {f}
+                                </button>
+                              ))}
+                            </div>
+                            <FitPicker parts={data?.fitParts ?? []} value={target} onPick={(tg) => tg && refit(a, fit, tg)} />
+                          </div>
+                        ) : undefined
+                      }
+                      label={target ? (a.dia ? "Diameter · fit" : "Fit") : a.dia ? "Diameter" : "Added note"}
                       value={a.text}
                       placeholder={a.dia ? shown?.text.split("\n")[0] : undefined}
                       multiline={!a.dia}
@@ -1332,6 +1511,7 @@ function ItemRow(props: {
   onDelete?: () => void;
   qa?: boolean;
   onQa?: () => void;
+  extra?: React.ReactNode; // more to edit above the words (a fit note's fit and part)
 }) {
   const row = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
@@ -1381,6 +1561,7 @@ function ItemRow(props: {
           </button>
         )}
       </div>
+      {props.extra}
       {props.multiline ? (
         <textarea ref={field} value={props.value} placeholder={props.placeholder} onChange={(e) => props.onText(e.target.value)} rows={Math.max(1, props.value.split("\n").length)} className={`${cls} resize-none`} />
       ) : (

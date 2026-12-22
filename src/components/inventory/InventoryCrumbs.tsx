@@ -31,17 +31,17 @@ export function InventoryCrumbs({ categories }: { categories: { id: string; labe
           <span>/</span>
           {cat ? (
             <button type="button" onClick={() => pushQuery({ cat: null })} className={crumb}>
-              {group.label}
+              <span translate="no">{group.label}</span>
             </button>
           ) : (
-            <span className="px-1 text-fg">{group.label}</span>
+            <span translate="no" className="px-1 text-fg">{group.label}</span>
           )}
         </>
       )}
       {cat && (
         <>
           <span>/</span>
-          <span className="px-1 text-fg">{cat.label}</span>
+          <span translate="no" className="px-1 text-fg">{cat.label}</span>
         </>
       )}
     </nav>

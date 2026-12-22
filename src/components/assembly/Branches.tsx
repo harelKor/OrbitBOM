@@ -1,15 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { placeKey, subColor, type Place } from "@/lib/assembly/groups";
+import { placeKey, ROBOT, subColor, type Place } from "@/lib/assembly/groups";
 import type { Book } from "@/lib/assembly/view";
 import { Progress } from "./Progress";
 
 // The branches (Harel, 2026-11-10): the robot, its systems down a line, and each system's
 // sub-assemblies branching off it, like a version tree. Where you are is marked; a tap on any
-// row goes there. The open system's sub-assemblies are unfolded, the others fold.
+// row goes there. The open system's sub-assemblies are unfolded, the others fold. The robot is a
+// branch like the others, with its own steps (Harel, 2026-12-20).
 export function Branches({ book, robotName, at, onOpen }: { book: Book; robotName: string; at: Place; onOpen: (p: Place | null) => void }) {
-  const [open, setOpen] = useState<Set<string>>(() => new Set([at.systemId]));
+  const [open, setOpen] = useState<Set<string>>(() => new Set(at.systemId ? [at.systemId] : []));
   const toggle = (id: string) =>
     setOpen((o) => {
       const next = new Set(o);
@@ -21,24 +22,23 @@ export function Branches({ book, robotName, at, onOpen }: { book: Book; robotNam
   return (
     <section>
       <h2 className="label mb-2">Branches</h2>
-      <button onClick={() => onOpen(null)} className="press flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm font-semibold text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-10">
-        <span className="h-3.5 w-3.5 rounded-full border-2 border-line-strong bg-surface" />
-        {robotName}
-        <span className="text-xs font-normal text-subtle">· whole robot</span>
-      </button>
+      <Row here={here === placeKey(ROBOT)} trail={!!at.systemId} onClick={() => onOpen(null)}>
+        <span translate="no" className="min-w-0 flex-1 truncate font-semibold">{robotName}</span>
+        <Progress {...book.progress(ROBOT)} />
+      </Row>
       <ol className="relative ml-[13px] border-l-2 border-line">
         {book.systems.map((s) => {
           const sysPlace = { systemId: s.id, sub: null };
           const isHere = here === placeKey(sysPlace);
           const inside = at.systemId === s.id;
-          const listed = orderedSubs(book, s.id);
+          const listed = s.subs;
           const unfolded = open.has(s.id) || inside;
           return (
             <li key={s.id} className="relative pt-1.5 pl-4">
               {/* the branch off the trunk */}
               <span className="absolute top-[19px] left-0 h-0.5 w-3 bg-line" />
               <Row here={isHere} trail={inside && !isHere} onClick={() => onOpen(sysPlace)}>
-                <span className="min-w-0 flex-1 truncate font-semibold">{s.name}</span>
+                <span translate="no" className="min-w-0 flex-1 truncate font-semibold">{s.name}</span>
                 <Progress {...book.progress(sysPlace)} />
               </Row>
               {listed.length > 0 && (
@@ -72,15 +72,6 @@ export function Branches({ book, robotName, at, onOpen }: { book: Book; robotNam
       </ol>
     </section>
   );
-}
-
-// A system's sub-assemblies in the order its steps place them, then the ones not placed yet.
-function orderedSubs(book: Book, systemId: string) {
-  const sys = book.systems.find((s) => s.id === systemId);
-  if (!sys) return [];
-  const order = book.steps({ systemId, sub: null }).flatMap((st) => (st.kind === "sub" && st.subRef ? [st.subRef] : []));
-  const rank = (code: string) => (order.includes(code) ? order.indexOf(code) : order.length);
-  return [...sys.subs].sort((a, b) => rank(a.code) - rank(b.code) || a.code.localeCompare(b.code));
 }
 
 function Row({ here, trail = false, dot, onClick, children }: { here: boolean; trail?: boolean; dot?: string; onClick: () => void; children: React.ReactNode }) {

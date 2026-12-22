@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
-import { Geist_Mono, Jost } from "next/font/google";
+import { Geist_Mono, Jost, Rubik } from "next/font/google";
+import { GridGlide } from "@/components/shell/GridGlide";
+import { HebrewMode } from "@/components/shell/Hebrew";
 import { OfflineSupport } from "@/components/shell/OfflineSupport";
 import { CallCostHints } from "@/components/ui/CallCost";
 import { APPEARANCE_SCRIPT, SHADE_SCRIPT, UI_SCALE_SCRIPT } from "@/components/shell/boot-scripts";
@@ -11,6 +13,16 @@ const jost = Jost({
   subsets: ["latin"],
   style: ["normal", "italic"],
   weight: ["400", "500", "600", "700", "800", "900"],
+});
+
+// Hebrew letters for Hebrew mode: Jost has none. Hebrew subset only and no fallback face, so it
+// never stands in for Latin letters; the file downloads only when Hebrew is on the page.
+const rubik = Rubik({
+  variable: "--font-hebrew",
+  subsets: ["hebrew"],
+  preload: false,
+  fallback: [],
+  adjustFontFallback: false,
 });
 
 const geistMono = Geist_Mono({
@@ -39,7 +51,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${jost.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${jost.variable} ${rubik.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <head>
@@ -48,6 +60,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="flex min-h-dvh flex-col">
         {children}
         <OfflineSupport />
+        <GridGlide />
+        <HebrewMode />
         <CallCostHints />
       </body>
     </html>

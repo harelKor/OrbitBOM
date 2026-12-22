@@ -285,12 +285,12 @@ function ConditionScopeButton({ condition, categories, onSave }: { condition: Co
     >
       {() => (
         <div className="max-h-[60vh] space-y-2 overflow-y-auto p-2 text-sm">
-          <p className="text-xs text-muted">Offer &ldquo;{condition.label}&rdquo; only on items in:</p>
+          <p className="text-xs text-muted">Offer &ldquo;<span translate="no">{condition.label}</span>&rdquo; only on items in:</p>
           {CATEGORY_GROUPS.map((g) => (
             <div key={g.id} className="space-y-1">
               <label className="flex min-h-8 cursor-pointer items-center gap-2 font-semibold">
                 <input type="checkbox" checked={groups.includes(g.id)} onChange={() => onSave({ groups: toggle(groups, g.id), categories: cats })} />
-                {g.label}
+                <span translate="no">{g.label}</span>
               </label>
               <div className="ml-6 flex flex-wrap gap-x-3">
                 {categories
@@ -298,7 +298,7 @@ function ConditionScopeButton({ condition, categories, onSave }: { condition: Co
                   .map((c) => (
                     <label key={c.id} className={`flex min-h-8 cursor-pointer items-center gap-1.5 text-xs ${groups.includes(g.id) ? "opacity-50" : ""}`}>
                       <input type="checkbox" checked={cats.includes(c.id) || groups.includes(g.id)} disabled={groups.includes(g.id)} onChange={() => onSave({ groups, categories: toggle(cats, c.id) })} />
-                      {c.label}
+                      <span translate="no">{c.label}</span>
                     </label>
                   ))}
               </div>

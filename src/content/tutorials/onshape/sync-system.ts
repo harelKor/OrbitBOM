@@ -1,7 +1,7 @@
 import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/app/onshape/panel/ (page.tsx, LinkAssemblyForm, SystemChoice, PanelSignIn, UpdateTile,
-// actions.ts linkAssembly), src/app/onshape/connect/page.tsx, src/lib/panelSession.ts (60 days),
+// actions.ts linkAssembly), src/app/onshape/connect/page.tsx (typed code), src/lib/panelSession.ts (60 days),
 // src/components/versions/CommitWindow.tsx, UpdateSystem.tsx, src/app/(app)/profile/page.tsx.
 export default tutorial({
   slug: "sync-system",
@@ -47,7 +47,7 @@ Every member connects their own account: syncs you start count against your acco
       title: "Open the OrbitBOM panel in your assembly",
       body: `In Onshape, open the system's **Final** assembly (the one whose parts should be on the BOM) in its **workspace**, not a version. On the right edge of the screen, click the **OrbitBOM** icon. The panel opens beside the model.
 
-The first time, press **Sign in**. A small window opens: sign in with your team Google account if it asks, then press **Sign in to the panel**. When it says *Signed in. You can close this window*, close it; the panel reloads by itself and remembers you for 60 days.`,
+The first time, press **Sign in**. The panel shows a code like *K7PQ-4XWM* and a small window opens: sign in with your team Google account if it asks, type the panel's code and press **Sign in to the panel**. When it says *Signed in. You can close this window*, close it; the panel reloads by itself and remembers you for 60 days. Its top line says who it's signed in as; **Sign out** there signs out all your panels. Only ever type a code your own panel shows, never one someone sends you.`,
       video: "sync-system/2",
       shot: "onshape: an unlinked assembly in its workspace, already signed in to the panel (the sign-in popup is never filmed: it needs a Google sign-in); click the OrbitBOM icon on the right edge; the panel opens on the Sync forms; scroll them slowly; end there.",
     },
@@ -59,7 +59,7 @@ The first time, press **Sign in**. A small window opens: sign in with your team 
 2. If the robot has a system that so far has only its Basepart, a **System** list shows: pick that system, or **New system…**. For a new system, type the **System name** (for example *Intake*).
 3. Press **Sync as system Final**. It says *Linking and syncing…* while it works.
 
-OrbitParts reads the assembly's BOM right away and the panel switches to the system's home: **Update system**, **Comment**, **View BOM**, **View CAD** and **Insert**. The 3D views follow by themselves within a minute or two; part pictures appear once a CAD member next opens a 3D view.
+OrbitParts reads the assembly's BOM right away and the panel switches to the system's home: **Update system**, **Comment**, **View BOM**, **View CAD** and **Insert**. The 3D views follow by themselves within a minute or two; part pictures appear once a CAD member next opens a 3D view. Right after the 3D, OrbitParts suggests a setup (material, machines, inventory item) for every part by itself; the suggestions wait in **To Review** for Approve or Reject. Every part it sets up to be machined (not bought or printed) also gets its drawing.
 
 > Admins see **Is this the whole robot's Final?** first: that links the assembly with every system in it to the robot itself. For one system, use the form below it.`,
       video: "sync-system/3",

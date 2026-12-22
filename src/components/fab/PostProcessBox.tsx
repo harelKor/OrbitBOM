@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useMemo, useOptimistic, useState, useTransition } from "react";
-import { updatePart } from "@/app/(app)/parts-actions";
 import { Dialog } from "@/components/Dialog";
 import { BomProvider, type InventoryName } from "@/components/bom/BomContext";
 import { PartCard } from "@/components/bom/PartCard";
@@ -13,8 +12,8 @@ import { FINISHED_STATUS } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { POST_PROCESSING, fabState } from "./fabModel";
 import { Notice } from "@/components/ui/Notice";
-import { safeAction } from "@/lib/safeAction";
 import { statusQuantity } from "@/lib/status";
+import { usePartSave } from "@/components/bom/usePartSave";
 
 // The robot dashboard's Post Process box. A click opens every part in Post Processing in a window,
 // with To Fab's − / + and check, and a To Fab button (Harel, 2026-11-07). `glow`: Build Team,
@@ -33,12 +32,13 @@ export function PostProcessBox({ robotId, parts, inventory, isAdmin, glow = fals
     state.map((p) => (p.id === id ? { ...p, ...planPartUpdate(p, changes, "ui").set } : p)),
   );
   const [, startTransition] = useTransition();
+  const savePart = usePartSave();
   const [error, setError] = useState<string | null>(null);
   const save = (id: string, changes: PartChanges) => {
     setError(null);
     startTransition(async () => {
       addOptimistic({ id, changes });
-      const r = await safeAction(() => updatePart(id, changes));
+      const r = await savePart([id], changes);
       if (r.error) setError(r.error);
     });
   };

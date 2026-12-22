@@ -19,7 +19,9 @@ import { Dialog } from "@/components/Dialog";
 import {
   COTS_STATUS_OPTIONS,
   findMaterial,
+  freeMaterial,
   materialOptions,
+  materialText,
   materialValue,
   pickMaterial,
   PRIORITY_COLORS,
@@ -39,6 +41,7 @@ import { StatusPill } from "@/components/ui/StatusPill";
 export { StatusPill };
 import { useMaterials } from "@/components/shell/MaterialColors";
 import { InfillTag } from "./InfillTag";
+import { AddMaterialDialog } from "./AddMaterialDialog";
 import { partInfill } from "@/config/printMaterials";
 import { useBom } from "./BomContext";
 import { InputEditor, OptionList, Popover } from "./Popover";
@@ -216,6 +219,9 @@ export function MaterialField({ part, save, className, noOpen = false, placehold
   const openStock = linked ? () => openItem(linked.id) : part.material ? () => openMaterial(part.material!) : null;
   // "High" / "Low" beside a print in one of the team's infill materials (Harel, 2026-12-14).
   const infill = <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={part.material ?? linked?.name} />;
+  // A typed material no item is called: it can be added to the inventory and ordered.
+  const [adding, setAdding] = useState(false);
+  const typed = !part.inventoryItemId && !!part.material && !materials.some((g) => g.items.some((i) => i.name.toLowerCase() === part.material!.toLowerCase()));
   if (locked) {
     const shown = openStock ? (
       <button type="button" onClick={openStock} className={`press inline-flex items-center gap-1 rounded text-left hover:text-accent ${className ?? ""}`} title="See it in the inventory">
@@ -240,15 +246,37 @@ export function MaterialField({ part, save, className, noOpen = false, placehold
           <OptionList
             options={options}
             value={materialValue(part)}
-            placeholder="Search material…"
+            placeholder="Search or type a material…"
+            freeText={freeMaterial}
             onPick={(v) => {
               save(pickMaterial(materials, v));
               close();
             }}
+            footer={
+              typed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    setAdding(true);
+                  }}
+                  className="mt-1.5 flex min-h-9 w-full items-center gap-2 rounded-md border-t border-line px-2.5 pt-2 pb-1.5 text-left text-sm text-accent hover:bg-raised"
+                >
+                  <Icon name="cart" className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">Add &ldquo;{part.material}&rdquo; to inventory and order…</span>
+                </button>
+              )
+            }
           />
         )}
       </Popover>
       {infill}
+      {typed && !noOpen && (
+        <button type="button" onClick={() => setAdding(true)} className="press flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line text-subtle hover:border-accent hover:text-accent" aria-label="Add to inventory and order" title="Not in the inventory: add it and order">
+          <Icon name="cart" className="h-3.5 w-3.5" />
+        </button>
+      )}
+      {adding && <AddMaterialDialog partId={part.id} open={adding} onClose={() => setAdding(false)} />}
       {linked && openStock && !noOpen && (
         <button type="button" onClick={openStock} className="press flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line text-subtle hover:border-accent hover:text-accent" aria-label="See it in the inventory" title="See it in the inventory">
           <Icon name="box" className="h-3.5 w-3.5" />
@@ -262,14 +290,15 @@ export function MaterialField({ part, save, className, noOpen = false, placehold
 // Material field, keeping the picked option value; pickMaterial() turns it into what to save.
 export function MaterialPicker({ value, onChange, placeholder = "Material", className = "input w-auto" }: { value: string | null; onChange: (value: string | null) => void; placeholder?: string; className?: string }) {
   const options = materialOptions(useMaterials());
-  const picked = value ? options.find((o) => o.value === value) : undefined;
+  const picked = value ? (options.find((o) => o.value === value)?.label ?? materialText(value)) : undefined;
   return (
-    <Popover triggerClassName={className} trigger={<span className={`truncate ${picked ? "" : "text-subtle"}`}>{picked?.label ?? placeholder}</span>}>
+    <Popover triggerClassName={className} trigger={<span className={`truncate ${picked ? "" : "text-subtle"}`}>{picked ?? placeholder}</span>}>
       {(close) => (
         <OptionList
           options={options}
           value={value}
-          placeholder="Search material…"
+          placeholder="Search or type a material…"
+          freeText={freeMaterial}
           onPick={(v) => {
             onChange(v);
             close();
@@ -587,7 +616,7 @@ export function PersonField({
 export function NoteField({ part, save }: Props) {
   const locked = !useCan("work");
   return (
-    <Popover locked={locked} trigger={part.note ? <span dir="auto" className="line-clamp-2 max-w-48">{part.note}</span> : <Empty text="Add a note" />}>
+    <Popover locked={locked} trigger={part.note ? <span dir="auto" translate="no" className="line-clamp-2 max-w-48">{part.note}</span> : <Empty text="Add a note" />}>
       {(close) => (
         <InputEditor
           multiline

@@ -13,12 +13,15 @@ describe("Robot A letter bump", () => {
     expect(letterBump(a(), [b({ name: "1690-27-311-01B" })])).toBe("1690-27-311-01C");
   });
 
-  it("leaves it when nothing was made, the shape is the same or unknown, or it was rejected", () => {
+  it("moves every named part once Robot B's copy is made, same shape or not (Harel, 2026-12-21)", () => {
+    expect(letterBump(a({ shapeSig: "old" }), [b()])).toBe("1690-27-311-01B");
+    expect(letterBump(a({ shapeSig: null }), [b({ shapeSig: null })])).toBe("1690-27-311-01B");
+  });
+
+  it("leaves it when nothing was made, it was rejected, or it's another code", () => {
     expect(letterBump(a(), [b({ made: false })])).toBeNull();
-    expect(letterBump(a({ shapeSig: "old" }), [b()])).toBeNull();
-    expect(letterBump(a({ shapeSig: null }), [b()])).toBeNull();
-    expect(letterBump(a(), [b({ shapeSig: null })])).toBeNull();
     expect(letterBump(a({ bumpDeclinedSig: "new" }), [b()])).toBeNull();
+    expect(letterBump(a({ shapeSig: null, bumpDeclinedSig: "-" }), [b()])).toBeNull();
     expect(letterBump(a(), [b({ name: "1690-27-311-02A" })])).toBeNull();
   });
 

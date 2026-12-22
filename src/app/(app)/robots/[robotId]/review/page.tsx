@@ -50,7 +50,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ robotId
   return (
     <div className="space-y-5">
       <div>
-        <div className="text-xs font-semibold tracking-wide text-subtle uppercase">{data.robot.name}</div>
+        <div translate="no" className="text-xs font-semibold tracking-wide text-subtle uppercase">{data.robot.name}</div>
         <h1 className="display text-3xl text-accent">AI review</h1>
       </div>
       {typeWarnings.length > 0 && (

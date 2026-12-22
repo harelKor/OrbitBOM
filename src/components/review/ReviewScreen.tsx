@@ -47,6 +47,15 @@ const COMPARE = { shape: "#f59e0b", props: "#38bdf8", added: "#22c55e", same: "#
 const VCOMP = { newer: "#22c55e", older: "#eab308" };
 export type Changes = { label: string | null; list: { partId: string | null; change: string; geometry: boolean; name: string }[] };
 
+type V3 = [number, number, number];
+// A Prototypes entry's spread view (Harel, 2026-12-20): a point of a moved part, moved by its part's
+// shift (mm) to be drawn (sign 1), or back into Onshape's own frame to be saved (-1).
+function movePoint(shiftOf: Map<string, V3>, at: V3 | null, key: string | null | undefined, sign: 1 | -1): V3 | null {
+  const s = at && key ? shiftOf.get(key) : undefined;
+  return at && s ? [at[0] + sign * s[0], at[1] + sign * s[1], at[2] + sign * s[2]] : at;
+}
+const moveAnchorBy = (shiftOf: Map<string, V3>, a: Anchor | null, sign: 1 | -1): Anchor | null => (a ? { ...a, at: movePoint(shiftOf, a.at, a.key, sign)! } : null);
+
 // CAD's review screen for a system or the whole robot (Harel, 2026-11-08 and 2026-11-09). Wide
 // screens: the panel (title, + Add comment, Update system, the tree) on the left, the 3D view
 // beside it. Top right: open comments and, for mentors and Edit mode, those waiting for approval.
@@ -160,6 +169,16 @@ export function ReviewScreen({
     setAdding(false);
     setSnipDraft(null);
   };
+  // A Prototypes entry's spread view (Harel, 2026-12-20): each part's shift in mm. Comments keep
+  // their points in Onshape's own frame; they're moved by it to be drawn, and back to be saved.
+  const shiftOf = useMemo(() => {
+    const out = new Map<string, V3>();
+    if (model?.shifts) for (const p of model.placements) {
+      const s = model.shifts[p.g ?? 0];
+      if (s && !out.has(p.k)) out.set(p.k, [s[0] * 1000, s[1] * 1000, s[2] * 1000]);
+    }
+    return out;
+  }, [model]);
   // + Add comment: the window doesn't block the 3D view (Harel, 2026-11-18), so each new pick while
   // it's open becomes the comment's part and pin (the newest pick's point, S6); the 3D view is
   // kept as it is when the comment is saved.
@@ -178,7 +197,17 @@ export function ReviewScreen({
     setAddingBody(from?.body ?? "");
     setAdding(part);
   };
-  const addingAt = () => (tools ? { view: captureView(tools, changes ? colors : undefined), pin: addingPin, anchor: addingAnchors[0] ?? addingAnchor, anchors: addingAnchors } : null);
+  // Saved in Onshape's own frame: on a Prototypes entry's spread view a standalone prototype is drawn
+  // moved (Harel, 2026-12-20), and its comments must still sit on it once the layout changes.
+  const addingAt = () =>
+    tools
+      ? {
+          view: captureView(tools, changes ? colors : undefined),
+          pin: movePoint(shiftOf, addingPin, adding ? adding.key : null, -1),
+          anchor: moveAnchorBy(shiftOf, addingAnchors[0] ?? addingAnchor, -1),
+          anchors: addingAnchors.map((a) => moveAnchorBy(shiftOf, a, -1)!),
+        }
+      : null;
   const [hidden, setHidden] = useState<HiddenParts | null>(null);
   // null: as the screen suits (folded on a phone, open on wider screens) until toggled.
   // Wide screens: the comments column folds sideways to a thin strip (Harel, 2026-11-11).
@@ -505,11 +534,11 @@ export function ReviewScreen({
       setFocus(null);
       setDrawer(false);
       foldOnPhone();
-      if (c.anchors?.length && tools?.showAnchors(c.anchors)) return;
-      if (c.anchor && tools?.showAnchor(c.anchor)) return;
-      if (c.partKey && tools && !tools.showPartAt(c.partKey, c.pin)) toast("That part isn't in this 3D model.", true);
+      if (c.anchors?.length && tools?.showAnchors(c.anchors.map((a) => moveAnchorBy(shiftOf, a, 1)!))) return;
+      if (c.anchor && tools?.showAnchor(moveAnchorBy(shiftOf, c.anchor, 1)!)) return;
+      if (c.partKey && tools && !tools.showPartAt(c.partKey, movePoint(shiftOf, c.pin, c.partKey, 1))) toast("That part isn't in this 3D model.", true);
     },
-    [tools, models, foldOnPhone],
+    [tools, models, foldOnPhone, shiftOf],
   );
   // Comment tags in the 3D view (Harel, 2026-11-18): only while the box beside "Comments" is
   // ticked (kept in this browser), for the comments the column lists, on the model shown. A tag
@@ -544,10 +573,11 @@ export function ReviewScreen({
     if (!tools || !showTags || allIn < 0) return [];
     return listed.flatMap((c) => {
       if (c.model !== kind) return [];
-      const at = c.anchor ? (tools.anchorPoint(c.anchor) ?? c.anchor.at) : c.pin;
+      const anchor = moveAnchorBy(shiftOf, c.anchor, 1);
+      const at = anchor ? (tools.anchorPoint(anchor) ?? anchor.at) : movePoint(shiftOf, c.pin, c.partKey, 1);
       return at ? [{ c, at }] : [];
     });
-  }, [tools, showTags, listed, kind, allIn]);
+  }, [tools, showTags, listed, kind, allIn, shiftOf]);
   useEffect(() => {
     if (!tools) return;
     tools.pins(
@@ -572,8 +602,8 @@ export function ReviewScreen({
     if (!tools) return;
     tools.pinHot(hoverId ?? bubble);
     const hc = hoverId ? comments.find((c) => c.id === hoverId) : undefined;
-    tools.hoverAnchor(hc?.anchor && hc.model === kind ? hc.anchor : null);
-  }, [tools, hoverId, bubble, comments, kind]);
+    tools.hoverAnchor(hc?.anchor && hc.model === kind ? moveAnchorBy(shiftOf, hc.anchor, 1) : null);
+  }, [tools, hoverId, bubble, comments, kind, shiftOf]);
   const onLocated = useCallback(() => {}, []);
   const showPart = useCallback(
     (key: string) => {
@@ -1037,7 +1067,7 @@ export function ReviewScreen({
           {/* The open Design Review, where new comments go: on a phone the Versions panel was the
             only place showing it (phone audit G9, Harel 2026-11-19). */}
           {openReview && (
-            <span className="rounded bg-accent/15 px-0.5 py-1 text-[0.625rem] font-bold text-accent-hover [writing-mode:vertical-rl]" title={`${openReview.name} is open: new comments join it`}>
+            <span translate="no" className="rounded bg-accent/15 px-0.5 py-1 text-[0.625rem] font-bold text-accent-hover [writing-mode:vertical-rl]" title={`${openReview.name} is open: new comments join it`}>
               {openReview.name}
             </span>
           )}
@@ -1183,7 +1213,7 @@ function BySystem({ rows, onIsolate, children }: { rows: Row[]; onIsolate?: (sys
   }
   const list = [...groups.values()].sort((a, b) => (a.id === null ? -1 : b.id === null ? 1 : a.name.localeCompare(b.name)));
   return list.map((g) => (
-    <SystemSection key={g.id ?? "robot"} name={g.name} count={g.list.filter((r) => !r.gone).length} onIsolate={g.id && onIsolate ? () => onIsolate(g.id!) : undefined}>
+    <SystemSection key={g.id ?? "robot"} name={g.name} team={!!g.id} count={g.list.filter((r) => !r.gone).length} onIsolate={g.id && onIsolate ? () => onIsolate(g.id!) : undefined}>
       {g.list.map(children)}
     </SystemSection>
   ));
@@ -1192,14 +1222,16 @@ function BySystem({ rows, onIsolate, children }: { rows: Row[]; onIsolate?: (sys
 // A section of the column (Harel, 2026-11-18): a bold name on a tinted band with an accent bar on
 // its left, easy to spot at a glance; the comment cards under it keep their own borders, so the
 // section has no outline of its own, only space before the next one.
-function SystemSection({ name, count, onIsolate, children }: { name: string; count: number; onIsolate?: () => void; children: React.ReactNode }) {
+function SystemSection({ name, team, count, onIsolate, children }: { name: string; team: boolean; count: number; onIsolate?: () => void; children: React.ReactNode }) {
   const [open, setOpen] = useState(true);
   return (
     <li className="mb-4 list-none last:mb-0">
       <div className="flex items-center overflow-hidden rounded-md border-l-[3px] border-accent bg-accent/10">
         <button onClick={() => setOpen(!open)} aria-expanded={open} className="press flex min-h-10 min-w-0 flex-1 items-center gap-2 px-2.5 py-2 text-left text-[0.9375rem] font-bold text-fg hover:bg-accent/10">
           <span className={`text-xs text-subtle transition-transform ${open ? "" : "-rotate-90"}`}>▾</span>
-          <span className="min-w-0 flex-1 truncate">{name}</span>
+          <span translate={team ? "no" : undefined} className="min-w-0 flex-1 truncate">
+            {name}
+          </span>
           <span className="rounded-full bg-surface px-2 py-0.5 text-xs font-semibold text-fg-2 tabular-nums">{count}</span>
         </button>
         {onIsolate && (

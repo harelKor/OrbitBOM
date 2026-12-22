@@ -51,6 +51,12 @@ export const members = pgTable("members", {
   isMentor: boolean("is_mentor").notNull().default(false),
   // CAD Team only: the robot system the member designs.
   systemId: uuid("system_id").references((): AnyPgColumn => systems.id, { onDelete: "set null" }),
+  // Which Web Push notifications the member gets (plan/web-push.md, config/push.ts); null = the
+  // defaults for their role.
+  pushKinds: text("push_kinds").array(),
+  // Inside every Onshape panel cookie (src/lib/panelSession.ts): bumped to sign out all of the
+  // member's panels (the panel's Sign out, an admin's "Sign out all Onshape panels").
+  panelEpoch: integer("panel_epoch").notNull().default(0),
   createdAt: createdAt(),
 });
 
@@ -140,8 +146,13 @@ export const robots = pgTable("robots", {
   // Design check (plan/design-check.md): the season's weight and size limits, the systems left
   // out (bumpers) and each system's weight budget. Set on the CAD page in Edit mode.
   checkLimits: jsonb("check_limits").$type<CheckLimits>().notNull().default({}),
+  // A Prototypes entry's main assemblies (Harel, 2026-12-20): each combines the prototypes that tick
+  // it (`systems.prototype_main`) into one big prototype in the 3D view. Other kinds leave it empty.
+  prototypeMains: jsonb("prototype_mains").$type<PrototypeMain[]>().notNull().default([]),
   createdAt: createdAt(),
 });
+
+export type PrototypeMain = { id: string; name: string };
 
 export const systems = pgTable(
   "systems",
@@ -152,6 +163,9 @@ export const systems = pgTable(
       .references(() => robots.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     assemblyUrl: text("assembly_url"),
+    // What `assembly_url` is: null = an assembly (its BOM), "partstudio" = a prototype synced from
+    // a Part Studio (Harel, 2026-12-20): every solid part in it, one of each.
+    finalKind: text("final_kind").$type<BasepartKind>(),
     subassemblyUrls: text("subassembly_urls").array().notNull().default(sql`'{}'::text[]`),
     partstudioUrls: text("partstudio_urls").array().notNull().default(sql`'{}'::text[]`),
     pushNamesToOnshape: boolean("push_names_to_onshape").notNull().default(false),
@@ -183,6 +197,9 @@ export const systems = pgTable(
     // the Basepart assembly in the same document. 3D views and comments only: the BOM is read
     // from `assembly_url`, the system's Final assembly.
     ...basepartColumns(),
+    // On a Prototypes entry (Harel, 2026-12-20): the main assembly (robots.prototype_mains id) this
+    // prototype is part of; null = it stands alone, beside the mains in the 3D view.
+    prototypeMain: text("prototype_main"),
     createdAt: createdAt(),
   },
   (t) => [index("systems_robot_idx").on(t.robotId)],
@@ -314,6 +331,7 @@ export type PartGeometry = {
   sheetMetal?: { flatPartId: string }; // an Onshape sheet metal part and its flat pattern body
   wallMm?: number; // wall thickness measured from the mesh when the part is a thin wall (flat or bent sheet)
   shape?: Shape; // the stock shape read from the mesh (src/lib/review/shape.ts)
+  color?: [number, number, number]; // Onshape's colour of the part, 0-1 (Suggest's colour check, review/color.ts)
 };
 
 // A COTS part's product page; the first is the one its name links to.
@@ -555,7 +573,26 @@ export const partDrawings = pgTable("part_drawings", {
   edits: jsonb("edits").$type<DrawingEdits>().notNull().default({}),
   updatedBy: uuid("updated_by").references(() => members.id, { onDelete: "set null" }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  // Locked at release (plan/drawing-lock.md, DRW-1): while the part is released the drawing is
+  // what the shop prints. Unlocking keeps that copy here (`released`) for the shop while CAD edits;
+  // `lock` holds the unlock and the "changed after release" flag. Both null while locked.
+  released: jsonb("released").$type<ReleasedDrawing>(),
+  lock: jsonb("lock").$type<DrawingLock>(),
 });
+
+// The drawing as released, kept while it's unlocked (src/lib/drawing/lock.ts).
+export type ReleasedDrawing = { rev: string | null; part: DrawingPart; edits: DrawingEdits; updatedAt: string };
+// `unlockedAt` set = unlocked by `unlockedBy` for `reason`; `changedAt` = saved since, which the shop
+// sees until `seenAt` is newer (Got it) or the part is released again.
+export type DrawingLock = {
+  unlockedAt?: string;
+  unlockedBy?: string | null;
+  unlockedByName?: string | null;
+  reason?: string;
+  changedAt?: string;
+  seenAt?: string;
+  seenBy?: string | null;
+};
 
 // QA checklists (Harel, 2026-12-17, src/lib/qa/): the team's lines, each for the parts its rule
 // picks; a part's own extra lines; and every QA done, with the lines as they were checked.
@@ -1607,7 +1644,10 @@ export const syncJobs = pgTable(
 // One-time sign-in codes for the panel inside Onshape. Google sign-in can't run in Onshape's
 // iframe, so the panel opens a popup where the member approves its code, then collects the code.
 export const panelLogins = pgTable("panel_logins", {
+  // Hash of the panel's secret poll token.
   codeHash: text("code_hash").primaryKey(),
+  // The short code the panel shows and the member types on /onshape/connect (plan/panel-signin.md).
+  userCode: text("user_code").unique(),
   memberId: uuid("member_id").references(() => members.id, { onDelete: "cascade" }),
   createdAt: createdAt(),
 });
@@ -1626,6 +1666,35 @@ export const mcpTokens = pgTable("mcp_tokens", {
   createdAt: createdAt(),
 });
 
+// ---------- Web Push (plan/web-push.md) ----------
+
+// One device a member turned notifications on for: the browser's push endpoint and its keys.
+// Deleted when the push service says it's gone (404 / 410) or the device turns them off.
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: id(),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => members.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    // The device's language (Hebrew mode is per device): notifications are written in it.
+    lang: text("lang").notNull().default("en"),
+    createdAt: createdAt(),
+    lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
+  },
+  (t) => [index("push_subscriptions_member_idx").on(t.memberId)],
+);
+
+// What was sent, by the event's key (lib/push/events.ts), so the same thing is never sent twice.
+export const pushSent = pgTable("push_sent", {
+  key: text("key").primaryKey(),
+  sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // ---------- Recently deleted ----------
 
 // What a delete removed, kept 30 days so an admin can bring it back (lib/trash.ts): the row and
@@ -1635,12 +1704,14 @@ export const mcpTokens = pgTable("mcp_tokens", {
 export type DeletedRows = {
   tables: { table: string; rows: Record<string, unknown>[] }[];
   links: { table: string; column: string; value: unknown; ids: Record<string, unknown>[] }[];
+  // Values taken out of array columns (assembly_steps.step_refs), with their index (lib/trash.ts).
+  arrays?: { table: string; column: string; value: unknown; at: number; ids: Record<string, unknown> }[];
 };
 export const deletedRecords = pgTable(
   "deleted_records",
   {
     id: id(),
-    kind: text("kind").$type<"robot" | "system" | "part" | "item">().notNull(),
+    kind: text("kind").$type<"robot" | "system" | "part" | "item" | "step" | "sub">().notNull(),
     label: text("label").notNull(),
     rows: jsonb("rows").$type<DeletedRows>().notNull(),
     fileKeys: text("file_keys").array().notNull().default(sql`'{}'::text[]`),
@@ -1668,8 +1739,9 @@ export const pageSeen = pgTable(
 );
 
 // ---------- Assembly page (plan/assembly-guides.md, Harel 2026-11-10) ----------
-// Sub-assemblies come from part numbers (src/lib/assembly/groups.ts); this only keeps the names
-// CAD gives them, per system and code ("42").
+// A system's sub-assemblies, made by the team on the Assembly page (Harel, 2026-12-20: not from
+// part numbers any more). `code` is what steps point at (assembly_steps.sub_code / sub_ref): "42"
+// for ones from the part-number days, "n1", "n2"… for new ones. `position`: the team's order.
 export const assemblySubs = pgTable(
   "assembly_subs",
   {
@@ -1678,26 +1750,44 @@ export const assemblySubs = pgTable(
       .references(() => systems.id, { onDelete: "cascade" }),
     code: text("code").notNull(),
     name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.systemId, t.code] })],
+);
+
+// Which sub-assembly a part of a system is in (at most one). `part_key`: the part's 3D model key
+// (did:eid:partId), or id:<part id> for a part not placed in the model, as steps keep them.
+// A row whose code has no sub-assembly any more counts for nothing.
+export const assemblySubParts = pgTable(
+  "assembly_sub_parts",
+  {
+    systemId: uuid("system_id")
+      .notNull()
+      .references(() => systems.id, { onDelete: "cascade" }),
+    partKey: text("part_key").notNull(),
+    code: text("code").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.systemId, t.partKey] })],
 );
 
 // The camera a step was saved with (the viewer's ViewPose).
 export type StepCamera = { target: [number, number, number]; dir: [number, number, number]; half: number; projection: "ortho" | "perspective" };
 
-// One assembly step, in a system's own column (sub_code null) or in one of its sub-assemblies.
+// One assembly step, in a system's own column (sub_code null) or in one of its sub-assemblies,
+// or in the robot's own column (system_id null, robot_id set; Harel, 2026-12-20).
 // kind "sub": a step that stands for a whole sub-assembly (sub_ref) in the system's column.
+// kind "system": a step in the robot's column that stands for a whole system (system_ref).
 export const assemblySteps = pgTable(
   "assembly_steps",
   {
     id: id(),
-    systemId: uuid("system_id")
-      .notNull()
-      .references(() => systems.id, { onDelete: "cascade" }),
+    systemId: uuid("system_id").references(() => systems.id, { onDelete: "cascade" }),
+    robotId: uuid("robot_id").references(() => robots.id, { onDelete: "cascade" }),
     subCode: text("sub_code"),
     position: integer("position").notNull().default(0),
-    kind: text("kind").$type<"step" | "sub">().notNull().default("step"),
+    kind: text("kind").$type<"step" | "sub" | "system">().notNull().default("step"),
     subRef: text("sub_ref"),
+    systemRef: uuid("system_ref").references(() => systems.id, { onDelete: "cascade" }),
     title: text("title").notNull().default(""),
     body: text("body").notNull().default(""),
     critical: boolean("critical").notNull().default(false),
@@ -1712,7 +1802,7 @@ export const assemblySteps = pgTable(
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("assembly_steps_place_idx").on(t.systemId, t.subCode, t.position)],
+  (t) => [index("assembly_steps_place_idx").on(t.systemId, t.subCode, t.position), index("assembly_steps_robot_idx").on(t.robotId, t.position)],
 );
 
 // A built step: one row per step (the robot is the step's system's), with who ticked it.

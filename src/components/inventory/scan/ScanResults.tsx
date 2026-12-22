@@ -128,7 +128,7 @@ export function ScanResults({
             <button key={m.id} type="button" className="press flex min-h-14 w-full items-center gap-3 rounded-xl border border-line bg-raised/60 p-2 text-left active:scale-[0.98]" onClick={() => onOpenItem(m)}>
               {/* eslint-disable-next-line @next/next/no-img-element -- R2 thumbnails */}
               {m.thumbUrl ? <img src={m.thumbUrl} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" /> : <span className="h-11 w-11 shrink-0 rounded-lg bg-line" />}
-              <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
+              <span translate="no" className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
               <span className="shrink-0 text-sm tabular-nums text-muted">{`${formatStock(m.inStock, m.sheet)} ${m.sheet ? "sheets" : "in stock"}`}</span>
             </button>
           ))}

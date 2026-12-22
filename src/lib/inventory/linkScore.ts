@@ -95,6 +95,11 @@ export function scoreLink(part: LinkPart, item: LinkItem): { score: number; why:
   // every length, so an M5×35 button head was suggested as the "M5×10 כיפה" linked before).
   const fastener = fastenerMatch(partFastener(part.names), itemFastener({ name: item.name, specs: item.specs, categoryId: item.category?.id }));
   if (fastener.result === "clash") return { score: 0, why: [] };
+  // Sizes in the part's name must agree with the item's, checked before the same Onshape part too:
+  // a configurable library Part Studio is one Onshape part for every size, so a 62T gear was
+  // linked to the 54T gear linked before (Harel, 2026-12-21).
+  const sized = sizeAgreement(part, item);
+  if (sized === null || teethClash(part.names, item)) return { score: 0, why: [] };
   if (part.onshapeKey && part.onshapeKey === item.onshapeKey) return { score: CERTAIN, why: ["same Onshape part"] };
   const urls = new Set(part.urls.map(normUrl));
   if (urls.size && item.urls.some((u) => urls.has(normUrl(u)))) return { score: CERTAIN, why: ["same product link"] };
@@ -106,20 +111,8 @@ export function scoreLink(part: LinkPart, item: LinkItem): { score: number; why:
     why.push(fastener.why);
   }
 
-  // Sizes in the part's name must agree with the item's.
-  const agree: string[] = [];
+  const agree = sized;
   if (item.category) {
-    const specs = itemSpecs(item);
-    for (const n of part.names) {
-      const found = parseSpecs(n, item.category);
-      for (const [field, value] of Object.entries(found)) {
-        const mine = specs[field];
-        if (!mine) continue;
-        if (!sameValue(mine, value)) return { score: 0, why: [] };
-        if (!agree.includes(value)) agree.push(value);
-      }
-    }
-    if (hiddenClash(part.names, item)) return { score: 0, why: [] };
     if (agree.length) {
       score += 12 * agree.length + (agree.length >= FULL_SPECS ? FULL_SPECS_BONUS : 0);
       why.push(`${agree.join(", ")} match`);
@@ -153,6 +146,33 @@ export function scoreLink(part: LinkPart, item: LinkItem): { score: number; why:
     why.push("same Onshape library document");
   }
   return { score, why };
+}
+
+// The sizes in the part's names that agree with the item's specs, or null when one disagrees.
+function sizeAgreement(part: LinkPart, item: LinkItem): string[] | null {
+  const agree: string[] = [];
+  if (!item.category) return agree;
+  const specs = itemSpecs(item);
+  for (const n of part.names) {
+    const found = parseSpecs(n, item.category);
+    for (const [field, value] of Object.entries(found)) {
+      const mine = specs[field];
+      if (!mine) continue;
+      if (!sameValue(mine, value)) return null;
+      if (!agree.includes(value)) agree.push(value);
+    }
+  }
+  return hiddenClash(part.names, item) ? null : agree;
+}
+
+// Tooth counts ("62t", "54T", "36 teeth") in the part's names and the item's name or aliases that
+// share none: another gear, pulley or sprocket, whatever its category says.
+const TEETH = /(?:^|[^a-z0-9.])(\d{1,3})\s*(?:t|teeth|tooth)(?![a-z])/gi;
+const teethIn = (names: string[]) => new Set(names.flatMap((n) => [...n.matchAll(TEETH)].map((m) => Number(m[1]))));
+function teethClash(partNames: string[], item: LinkItem): boolean {
+  const mine = teethIn(partNames);
+  const theirs = teethIn([item.name, ...item.aliases]);
+  return mine.size > 0 && theirs.size > 0 && ![...mine].some((t) => theirs.has(t));
 }
 
 // Two items with the same name and specs are the same product entered twice ("24T 9mm HTD

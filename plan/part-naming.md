@@ -200,8 +200,8 @@ already in A.
 - B's part is found: same season (`robots.year`), kind `robot_b`, same code without its letter
   ("1690-27-311-01").
 - B's part has been made: some of it is done (`fabFinishedAt`, or any made counter above 0).
-- A's shape fingerprint differs from B's. Both already come from the BOM checks, so this costs
-  **no Onshape calls**. If either fingerprint is missing, nothing is suggested.
+- ~~A's shape fingerprint differs from B's.~~ Dropped 2026-12-21 (Harel: "all the named parts
+  should get B instead of A"): every named part whose B copy is made moves, changed or not.
 - A's letter is not already later than B's.
 - It isn't COTS, a spare copy, or a manual part.
 
@@ -209,7 +209,7 @@ already in A.
 C if B already went to B).
 
 **How it shows:** like the other suggestions, a `part_reviews` row with source "rule", reason
-"Changed since Robot B made it", and the new name in `pending` (Approve applies it, Reject drops
+"Robot B's copy is made" (until 2026-12-21 only for a changed shape), and the new name in `pending` (Approve applies it, Reject drops
 it). The existing Approve already applies any pending field.
 - The card and list row show ✓ / ✕, as for setup suggestions.
 - Where the name appears (card, part window, To Review), the old letter is crossed out, followed

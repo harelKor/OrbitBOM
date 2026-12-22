@@ -14,6 +14,7 @@ import { imageUrl, objectExists, putObject, StorageNotConfiguredError, storageCo
 import { flattenAssembly, partKey, type AssemblyDefinition, type StudioRef } from "./assembly";
 import { applyLimits, readMates, type GroupMates, type Joint, type LimitAsk, type ReadMates, type Relation } from "./mates";
 import { saveSnapshot } from "./snapshotStore";
+import { applyShifts, prototypeShifts } from "./spread";
 import { encodeMeshes, lookOf, meshesFromTessellation, type Appearance, type Mesh, type Tessellation } from "./mesh";
 
 const { robots, systems, systemVersions, onshapeCache } = schema;
@@ -36,7 +37,11 @@ const { robots, systems, systemVersions, onshapeCache } = schema;
 export const TESS_VERSION = "3"; // bump to re-export every mesh after changing the parameters below or the file format
 export const TESS_QUERY = "angleTolerance=0.35&chordTolerance=0.0005&outputFacetNormals=false&outputVertexNormals=false&outputFaceAppearances=true";
 
-export type ModelPlacement = { s: number; k: string; t: number[]; g?: number; b?: number }; // studio index, part key, transform, group, rigid body (mates.ts)
+// One copy of a part in its assembly: a short hash of its Onshape occurrence path (the instance
+// ids down the tree), which stays the same from version to version. The Assembly page keeps single
+// copies in steps by it (Harel, 2026-12-21).
+export const occurrenceId = (path: readonly string[]) => createHash("sha1").update(path.join("/")).digest("base64url").slice(0, 10);
+export type ModelPlacement = { s: number; k: string; t: number[]; g?: number; b?: number; o?: string }; // studio index, part key, transform, group, rigid body (mates.ts), occurrence id (occurrenceId)
 // A joint of the model (mates.ts) with its bodies numbered across the whole model and its group.
 export type ModelJoint = Joint & { g: number };
 // A group is one linked assembly: the systems that use it (usually one), for showing and
@@ -55,7 +60,7 @@ const SKETCH_VERSION = "1"; // bump to fetch every sketch file again after chang
 const PLAN_VERSION = "g5"; // g3: mates, g4: fixed parts, g5: mates to an assembly origin (2026-11-18) // bump when the plan's shape changes, so the next Update replans
 // One group's plan (a linked assembly or Part Studio), kept so a rebuild reads only the groups
 // that moved. `sketch`: its Geometry sketches' file (job j) and where they sit.
-export type GroupPlan = { rev: string; jobs: Job[]; placements: { j: number; k: string; t: number[] }[]; names: Record<string, string>; sketch?: { j: number; t: number[]; owner: string }; mates?: GroupMates };
+export type GroupPlan = { rev: string; jobs: Job[]; placements: { j: number; k: string; t: number[]; o?: string }[]; names: Record<string, string>; sketch?: { j: number; t: number[]; owner: string }; mates?: GroupMates };
 type State = { built?: Built; draft?: Draft; plans?: Record<string, GroupPlan> };
 
 // The robot's 3D models: the Final (the CAD page, at each system's CAD state: Update CAD moves it),
@@ -155,8 +160,17 @@ export async function deleteRobotModel(robotId: string) {
   await db.delete(onshapeCache).where(inArray(onshapeCache.key, [cacheKey(robotId, "final"), cacheKey(robotId, "basepart"), cacheKey(robotId, "bom")]));
 }
 
+// After an unsync (Onshape panel): a model with nothing left to draw is dropped, so the unsynced
+// parts don't stay on screen (a build with no sources can't run). True when something is left.
+export async function dropModelIfEmpty(robotId: string, kind: ModelKind): Promise<boolean> {
+  if ((await modelSources(robotId, kind)).length) return true;
+  const keys = kind === "basepart" ? [cacheKey(robotId, "basepart")] : [cacheKey(robotId, "final"), cacheKey(robotId, "bom")];
+  await db.delete(onshapeCache).where(inArray(onshapeCache.key, keys));
+  return false;
+}
+
 // When the robot's model was last built, for the dashboard. A database read only.
-export async function robotModelBuiltAt(robotId: string, kind: ModelKind = "final"): Promise<string | null> {
+export async function robotModelBuiltAt(robotId: string, kind: BuildKind = "final"): Promise<string | null> {
   const [row] = await db
     .select({ builtAt: sql<string | null>`${onshapeCache.payload} -> 'built' ->> 'builtAt'` })
     .from(onshapeCache)
@@ -184,12 +198,16 @@ export async function robotModelsBuiltAt(robotId: string): Promise<Record<ModelK
 // `sketches`: the Geometry sketch files (sketch.ts) and where they sit. The Final model shows the
 // Basepart's sketches too, hidden until Shift+H (`sketchesHidden`; Harel, 2026-11-12).
 export type ModelSketches = { url: string | null; key: string; t: number[]; g?: number; owner: string };
-export type RobotModel = { builtAt: string; studios: (string | null)[]; keys: string[]; placements: ModelPlacement[]; groups: ModelGroup[]; sketches: ModelSketches[]; sketchesHidden?: boolean; joints?: ModelJoint[]; relations?: Relation[]; fixed?: number[] };
+// `shifts`: on a Prototypes entry's whole view, how far each group was moved (metres, by group;
+// spread.ts), so a page can keep comment points in Onshape's own frame.
+export type RobotModel = { builtAt: string; studios: (string | null)[]; keys: string[]; placements: ModelPlacement[]; groups: ModelGroup[]; sketches: ModelSketches[]; sketchesHidden?: boolean; joints?: ModelJoint[]; relations?: Relation[]; fixed?: number[]; shifts?: ([number, number, number] | null)[] };
 // `bom`: the BOM model, or the Final while the BOM model isn't built yet; it shows the Basepart's
-// sketches like the Final.
-export async function robotModel(robotId: string, systemId?: string, kind: BuildKind = "final"): Promise<RobotModel | null> {
+// sketches like the Final. `spread`: the whole model of a Prototypes entry with its standalone
+// prototypes beside the main assemblies (Harel, 2026-12-20; spread.ts); a system's own view and other
+// kinds are never moved.
+export async function robotModel(robotId: string, systemId?: string, kind: BuildKind = "final", spread = false): Promise<RobotModel | null> {
   const { built, basepart } = kind === "basepart" ? { built: await loadBuilt(robotId, kind), basepart: undefined } : await loadWithSketches(robotId, kind);
-  if (kind === "bom" && !built) return robotModel(robotId, systemId, "final");
+  if (kind === "bom" && !built) return robotModel(robotId, systemId, "final", spread);
   if (!built || !storageConfigured()) return null;
   const groups = built.groups ?? [];
   const own = (g: number | undefined) => !systemId || !groups.length || (g !== undefined && !!groups[g]?.systemIds.includes(systemId));
@@ -210,17 +228,32 @@ export async function robotModel(robotId: string, systemId?: string, kind: Build
   const jointIndex = new Map<number, number>();
   const joints = (built.joints ?? []).filter((j, i) => own(j.g) && jointIndex.set(i, jointIndex.size));
   const relations = (built.relations ?? []).flatMap((r) => (jointIndex.has(r.from) && jointIndex.has(r.to) ? [{ ...r, from: jointIndex.get(r.from)!, to: jointIndex.get(r.to)! }] : []));
+  let shifts: ([number, number, number] | null)[] | null = null;
+  let movedJoints = joints;
+  if (spread && !systemId) {
+    shifts = await prototypeShifts(robotId, cacheKey(robotId, kind), built).catch((err) => {
+      console.warn("Prototypes layout skipped", err instanceof Error ? err.message : err);
+      return null;
+    });
+    if (shifts) {
+      const moved = applyShifts(shifts, { placements, sketches, joints });
+      placements = moved.placements;
+      sketches = moved.sketches;
+      movedJoints = moved.joints ?? joints;
+    }
+  }
   return {
     builtAt: built.builtAt,
     studios: await Promise.all(studios.map((key) => (key ? imageUrl(key) : null))),
     keys: studios.map((k) => k ?? ""),
     placements,
     groups,
+    ...(shifts ? { shifts } : {}),
     sketches: await Promise.all(sketches.map(async (s) => ({ ...s, url: await imageUrl(s.key) }))),
     ...(kind !== "basepart" ? { sketchesHidden: true } : {}),
-    ...(joints.length ? { joints } : {}),
+    ...(movedJoints.length ? { joints: movedJoints } : {}),
     ...(relations.length ? { relations } : {}),
-    ...(joints.length && built.fixed?.length ? { fixed: built.fixed } : {}),
+    ...(movedJoints.length && built.fixed?.length ? { fixed: built.fixed } : {}),
   };
 }
 
@@ -305,14 +338,14 @@ function sketchOf(studioUrl: string | null, chosen: GeometrySketch[], owner: str
 }
 
 // The model's sources. Final: every system's (Final) assembly, as FRCBOM's Onshape panel links
-// them (subsystems are drawn where their own assembly puts them); a robot without linked systems
+// them (subsystems are drawn where their own assembly puts them), or a prototype's Part Studio; a robot without linked systems
 // falls back to its main (Final) assembly. Basepart (Harel, 2026-11-12): every system's Basepart,
 // Part Studio or assembly, read on its workspace; the robot's own Basepart when no system has one,
 // else just its Geometry sketches.
 export async function modelSources(robotId: string, kind: BuildKind = "final"): Promise<ModelSource[]> {
   if (kind === "basepart") return basepartSources(robotId);
   const rows = await db
-    .select({ id: systems.id, name: systems.name, url: systems.assemblyUrl, follow: systems.followVersions, seen: systems.followedVersionId, pinned: systems.modelRef, ref: systemVersions.onshapeRef })
+    .select({ id: systems.id, name: systems.name, url: systems.assemblyUrl, finalKind: systems.finalKind, follow: systems.followVersions, seen: systems.followedVersionId, pinned: systems.modelRef, ref: systemVersions.onshapeRef })
     .from(systems)
     .leftJoin(systemVersions, eq(systemVersions.id, systems.currentVersionId))
     .where(eq(systems.robotId, robotId))
@@ -332,7 +365,7 @@ export async function modelSources(robotId: string, kind: BuildKind = "final"): 
     if (same) {
       same.group.systemIds.push(r.id);
       same.group.name += `, ${r.name}`;
-    } else sources.push({ ...ref, kind: "assembly", group: { systemIds: [r.id], name: r.name } });
+    } else sources.push({ ...ref, kind: r.finalKind === "partstudio" ? "partstudio" : "assembly", group: { systemIds: [r.id], name: r.name } });
   }
   if (sources.length) return sources;
   const [robot] = await db.select({ name: robots.name, url: robots.mainAssemblyUrl }).from(robots).where(eq(robots.id, robotId));
@@ -585,7 +618,7 @@ export async function planGroup(client: OnshapeClient, ref: ModelSource, rev: st
 
   for (const p of def) {
     const k = partKey(p.studio.did, p.studio.eid, p.partId);
-    placements.push({ j: jobFor(p.studio), k, t: p.transform });
+    placements.push({ j: jobFor(p.studio), k, t: p.transform, o: occurrenceId(p.path) });
     if (p.name) names[k] = p.name;
   }
   if (ref.kind === "partstudio") {
@@ -684,7 +717,7 @@ export function mergePlans(sources: { did: string; eid?: string; kind?: ModelSou
     const jointBase = joints.length;
     plan.placements.forEach((p, i) => {
       const b = m?.bodies[i] ?? -1;
-      placements.push({ s: global[p.j], k: p.k, t: p.t, g, ...(b >= 0 ? { b: bodyBase + b } : {}) });
+      placements.push({ s: global[p.j], k: p.k, t: p.t, g, ...(b >= 0 ? { b: bodyBase + b } : {}), ...(p.o ? { o: p.o } : {}) });
     });
     if (m) {
       for (const j of m.joints) joints.push({ ...j, a: bodyBase + j.a, b: bodyBase + j.b, g });

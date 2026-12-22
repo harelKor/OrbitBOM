@@ -23,6 +23,7 @@ import { imageUrl } from "@/lib/storage/r2";
 import { cachedQuery, cachedRows } from "./cache";
 import { robotNotOld } from "@/lib/robotFolders";
 import { releasedQuantity } from "@/lib/parts/released";
+import { changeFlag, isReleased } from "@/lib/drawing/lock";
 
 const { parts, partVersions, systems, systemVersions, robots, members, partFiles, merges, mergeMembers, partDrawings, inventoryItems, partReviews } = schema;
 
@@ -54,6 +55,7 @@ export type BomPart = Omit<typeof parts.$inferSelect, "systemId" | ServerOnly> &
   groups: { id: string; name: string; color: string | null }[];
   hasDrawing: boolean;
   drawingOutdated: boolean; // the part changed in Onshape since its drawing was made
+  drawingChanged: boolean; // its drawing changed after release and the shop hasn't seen it (lib/drawing/lock.ts)
   shelf: Shelf | null;
   shelfSuggestion: ShelfSuggestion | null;
   review: boolean; // a suggestion waits in To Review: the card shows ✓ / ✕
@@ -61,6 +63,8 @@ export type BomPart = Omit<typeof parts.$inferSelect, "systemId" | ServerOnly> &
   pendingName: string | null; // a new name waits in To Review (Robot A's letter bump, naming/bump.ts)
   // The state the part was released to fab at (plan/fab-version-lock.md); To Fab shows it.
   fabLock: FabLock | null;
+  // The BOM version the part is at ("V70"), on the part window's Last edited line (Harel, 2026-12-19).
+  versionLabel: string | null;
   // Data checks that only warn (lib/parts/dataChecks.ts, audit 2026-11-20).
   typeWarning: string | null; // a COTS-typed part that is really made
   nameCollision: boolean; // its part number is on a different shape in the same system too
@@ -80,7 +84,7 @@ export type FabLock = {
 };
 
 const partXmin = sql<string>`"parts"."xmin"::text`;
-const partColumns = { part: parts, xmin: partXmin, systemName: systems.name, lastModifiedByName: members.name, drawingOf: partDrawings.partId, drawingRev: partDrawings.rev, reviewOf: partReviews.partId, reviewRounded: sql<boolean>`coalesce(${partReviews.reason} like '%Rounded to nearest:%', false)`, reviewName: sql<string | null>`${partReviews.pending}->>'displayName'` };
+const partColumns = { part: parts, xmin: partXmin, systemName: systems.name, lastModifiedByName: members.name, drawingOf: partDrawings.partId, drawingRev: partDrawings.rev, drawingLock: partDrawings.lock, reviewOf: partReviews.partId, reviewRounded: sql<boolean>`coalesce(${partReviews.reason} like '%Rounded to nearest:%', false)`, reviewName: sql<string | null>`${partReviews.pending}->>'displayName'` };
 
 async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): Promise<BomPart[]> {
   const order = [asc(parts.partNumber), asc(parts.displayName), asc(parts.onshapeName)];
@@ -130,7 +134,7 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
         .filter((r) => r.part.releasedSnapshot?.thumbnailRev && r.part.releasedSnapshot.thumbnailRev !== r.part.thumbnailRev)
         .map(async (r) => [r.part.id, await imageUrl(thumbKey(own(r.part), r.part.releasedSnapshot!.thumbnailRev!))] as const),
     ).then((entries) => new Map(entries)),
-    bomLabels(rows.map((r) => r.part).filter((p) => p.releasedSnapshot && p.versionRowId && p.versionRowId !== p.releasedRowId).map((p) => p.versionRowId!)),
+    bomLabels(rows.map((r) => r.part.versionRowId).filter((id): id is string => !!id)),
     groupsOfParts(ids),
     shelfOfParts(rows.map((r) => r.part)),
     bomStates(rows.map((r) => r.part.systemId)),
@@ -161,13 +165,16 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
     lastModifiedByName: r.lastModifiedByName,
     hasDrawing: r.drawingOf !== null,
     drawingOutdated: r.drawingOf !== null && !!r.part.thumbnailRev && r.drawingRev !== r.part.thumbnailRev,
+    drawingChanged: r.drawingOf !== null && changeFlag(isReleased(r.part), r.drawingLock),
     review: r.reviewOf !== null,
     rounded: r.reviewOf !== null && !!r.reviewRounded,
     pendingName: r.reviewName ?? null,
     files: filesOf.get(own(r.part)) ?? [],
     shelf: shelf.shelf.get(r.part.id) ?? null,
     shelfSuggestion: shelf.suggestion.get(r.part.id) ?? null,
-    fabLock: fabLockOf(r.part, lockedThumbs.get(r.part.id) ?? thumbs.get(r.part.id) ?? null, labels.get(r.part.versionRowId ?? "") ?? null),
+    // The BOM's label only when it moved past the released state, as before.
+    fabLock: fabLockOf(r.part, lockedThumbs.get(r.part.id) ?? thumbs.get(r.part.id) ?? null, r.part.versionRowId !== r.part.releasedRowId ? (labels.get(r.part.versionRowId ?? "") ?? null) : null),
+    versionLabel: labels.get(r.part.versionRowId ?? "") ?? null,
     typeWarning: cotsTypeProblem(r.part, raw),
     nameCollision: colliding.has(sysNumber(r.part) ?? ""),
   }));
@@ -210,15 +217,16 @@ function onshapeOfPart(p: Pick<typeof parts.$inferSelect, "systemId" | "sourceDi
   return partOnshapeUrl(src, { ...state, docs: { ...state.docs, ...inserted } });
 }
 
-// The version labels ("V70") of these part version rows.
+// The version labels ("V70") of these part version rows. Each version's Onshape reference is read
+// once, not once per part (it's the big column: Supabase egress).
 async function bomLabels(rowIds: string[]): Promise<Map<string, string>> {
   if (!rowIds.length) return new Map();
-  const rows = await db
-    .select({ id: partVersions.id, seq: systemVersions.seq, onshapeRef: systemVersions.onshapeRef })
-    .from(partVersions)
-    .innerJoin(systemVersions, eq(systemVersions.id, partVersions.versionId))
-    .where(inArray(partVersions.id, rowIds));
-  return new Map(rows.map((r) => [r.id, versionLabel(r)]));
+  const rows = await db.select({ id: partVersions.id, versionId: partVersions.versionId }).from(partVersions).where(inArray(partVersions.id, [...new Set(rowIds)]));
+  const versionIds = [...new Set(rows.map((r) => r.versionId))];
+  if (!versionIds.length) return new Map();
+  const versions = await db.select({ id: systemVersions.id, seq: systemVersions.seq, onshapeRef: systemVersions.onshapeRef }).from(systemVersions).where(inArray(systemVersions.id, versionIds));
+  const label = new Map(versions.map((v) => [v.id, versionLabel(v)]));
+  return new Map(rows.flatMap((r) => (label.has(r.versionId) ? [[r.id, label.get(r.versionId)!] as const] : [])));
 }
 
 export function listSystemParts(systemId: string) {

@@ -288,7 +288,7 @@ export function Shell({
                     open === "left" ? "translate-x-0" : "-translate-x-full"
                   } transition-transform duration-150`}
                 >
-                  <LeftNav robots={robots} lastRobotId={lastRobotId} categories={categories} member={member} />
+                  <LeftNav robots={robots} lastRobotId={lastRobotId} categories={categories} member={member} onClose={() => toggle("left")} />
                   <NavResizer root={root} nav={nav} onDone={saveNav} />
                 </aside>
                 <div className="flex min-w-0 flex-1 flex-col">
@@ -311,7 +311,7 @@ export function Shell({
                   } transition-transform duration-150`}
                 >
                   <div className="h-full" style={{ zoom: "var(--robots-zoom, 1)" }}>
-                    <RobotSwitcher robots={robots} folders={folders} lastRobotId={lastRobotId} isAdmin={member.isAdmin} />
+                    <RobotSwitcher robots={robots} folders={folders} lastRobotId={lastRobotId} isAdmin={member.isAdmin} onClose={() => toggle("right")} />
                   </div>
                   <RobotsResizer root={root} side={robotsCol} onDone={saveSide} />
                 </aside>

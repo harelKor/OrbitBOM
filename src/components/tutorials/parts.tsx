@@ -1,7 +1,8 @@
 import { FastLink } from "@/components/ui/FastLink";
 import { Icon } from "@/components/ui/Icon";
 import { categoryById, tutorialHref, videoOf } from "@/lib/tutorials";
-import type { Audience, Tutorial } from "@/lib/tutorials/types";
+import type { Audience, Tutorial, TutorialHe } from "@/lib/tutorials/types";
+import { Dual } from "./Dual";
 
 // Small pieces shared by the Tutorials pages and the "?" popup.
 
@@ -30,21 +31,22 @@ export function AudienceChips({ who, minutes }: { who: Audience[]; minutes?: num
   );
 }
 
-// A tutorial as a row in a list: icon, title, summary, step count.
-export function TutorialRow({ t, showCategory = false }: { t: Tutorial; showCategory?: boolean }) {
+// A tutorial as a row in a list: icon, title, summary, step count. `he`: its Hebrew copy (server
+// pages pass it; this file stays free of the Hebrew so the "?" window doesn't download it).
+export function TutorialRow({ t, he, showCategory = false }: { t: Tutorial; he?: TutorialHe; showCategory?: boolean }) {
   const cat = categoryById(t.category);
   const videos = t.steps.filter((s) => videoOf(s.video)).length;
   return (
     <FastLink
       href={tutorialHref(t)}
-      className="group flex items-start gap-3 rounded-xl border border-line bg-surface p-3.5 transition-colors hover:border-accent/50 hover:bg-raised active:scale-[0.99]"
+      className={`group flex items-start gap-3 rounded-xl border border-line bg-surface p-3.5 transition-colors hover:border-accent/50 hover:bg-raised active:scale-[0.99] ${he ? "he-rtl" : ""}`}
     >
       <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent dark:text-[#8aa0ff]">
         <Icon name={cat?.icon ?? "book"} className="h-5 w-5" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-semibold text-fg group-hover:text-accent dark:group-hover:text-[#8aa0ff]">{t.title}</span>
-        <span className="mt-0.5 line-clamp-2 block text-sm text-muted">{t.summary}</span>
+        <Dual className="block font-semibold text-fg group-hover:text-accent dark:group-hover:text-[#8aa0ff]" en={t.title} he={he?.title} />
+        <Dual className="mt-0.5 line-clamp-2 block text-sm text-muted" en={t.summary} he={he?.summary} />
         <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle">
           {showCategory && cat && <span>{cat.title}</span>}
           <span className="tabular-nums">{t.steps.length} steps</span>
@@ -56,7 +58,7 @@ export function TutorialRow({ t, showCategory = false }: { t: Tutorial; showCate
           )}
         </span>
       </span>
-      <Icon name="chevron" className="mt-2 h-4 w-4 shrink-0 text-subtle" />
+      <Icon name="chevron" className="he-flip mt-2 h-4 w-4 shrink-0 text-subtle" />
     </FastLink>
   );
 }

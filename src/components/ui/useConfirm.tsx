@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/Dialog";
+import { he } from "@/components/shell/Hebrew";
 
 const CONFIRM_EVENT = "orbit:confirm";
 
@@ -23,7 +24,7 @@ let hosted = false;
 // (the Onshape panel, sign-in pages) it falls back to the browser's own box.
 export function askConfirm(options: ConfirmOptions | string): Promise<boolean> {
   const o = typeof options === "string" ? { title: options } : options;
-  if (!hosted) return Promise.resolve(window.confirm(o.body && typeof o.body === "string" ? `${o.title}\n\n${o.body}` : o.title));
+  if (!hosted) return Promise.resolve(window.confirm(o.body && typeof o.body === "string" ? `${he(o.title)}\n\n${he(o.body)}` : he(o.title)));
   return new Promise((answer) => window.dispatchEvent(new CustomEvent<Ask>(CONFIRM_EVENT, { detail: { ...o, answer } })));
 }
 

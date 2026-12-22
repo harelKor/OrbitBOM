@@ -1,13 +1,18 @@
 // Where a part picked into the Naming panel goes first (Harel, 2026-12-21): the group or sub-group
 // the parts beside it in the 3D model already belong to, not just the highlighted section. "Beside"
-// is Suggest's own graph (suggest.ts buildGraph: one body, screwed together, touching, nearest), so
+// is Suggest's own graph (suggest.ts buildGraph: shared faces, screws, bodies, else the nearest parts), so
 // a part bolted to two plates of 311 lands in 311. A neighbour counts when it's already in the panel,
 // or already named with a code of this system whose section the panel has. Null: no neighbour is
 // anywhere yet, so the highlighted section takes it, as before. The card can still be dragged.
 import { parseCode, type NamingDraft } from "./code";
 import { LOOSE, type SectionKey } from "./draft";
+import { buildGraph, type NamingInput } from "./suggest";
 
 export type Closeness = Map<string, Map<string, number>>;
+
+// Suggest's graph over every part the 3D view read (each one `made`, so COTS picked by hand count
+// too); a part touching nothing already leans on the two nearest (buildGraph).
+export const closeness = (input: NamingInput): Closeness => buildGraph(input);
 
 // The panel's section for a code of this system (300 → loose, 310 → the first group, 312 → its
 // second sub-group), or null when the panel has no such section.

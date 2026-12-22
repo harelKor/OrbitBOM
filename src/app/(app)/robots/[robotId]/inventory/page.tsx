@@ -20,7 +20,7 @@ export default async function RobotInventoryPage({ params }: { params: Promise<{
   return (
     <div className="space-y-5">
       <div>
-        <div className="text-xs font-semibold tracking-wide text-subtle uppercase">{data.robot.name}</div>
+        <div translate="no" className="text-xs font-semibold tracking-wide text-subtle uppercase">{data.robot.name}</div>
         <h1 className="display text-3xl text-accent">Inventory</h1>
       </div>
       {/* Open at first; its header folds it away (Harel, 2026-11-07). */}

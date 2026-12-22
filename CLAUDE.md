@@ -9,7 +9,8 @@ Harel. Live: https://orbitparts.duckdns.org. Next.js 16 (App Router, Cache Compo
 Always Free VM in Mumbai (see Hosting below; not Vercel any more), vitest.
 Everything must stay on free tiers. Members also drive it from their own Claude through the MCP
 server (`/api/mcp/<token>`). New to the code: `docs/overview.md` (glossary, roles, page map);
-last full audit and what's still open: `plan/audit-2026-11-14.md` §0.
+latest review, what's still open and the current work brief: `plan/audit-2026-12-20.md` (§5);
+the full audit before it: `plan/audit-2026-11-25.md`.
 
 ## Working with Harel
 
@@ -38,7 +39,7 @@ last full audit and what's still open: `plan/audit-2026-11-14.md` §0.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0123. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0128. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -71,9 +72,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   build time, so they are also GitHub secrets. Writing GitHub secrets is blocked for Claude: hand
   Harel the `gh secret set` command. The DB URL comes from `PRODUCTION_DIRECT_URL` via Actions →
   "Server env".
-- Scheduled work: systemd timers on the VM (`vercel.json` is deleted). The old Vercel project still
-  exists, paused until 2026-12-06; it should be disconnected before then or it deploys and runs
-  keep-alive again next to the server. Daily `orbitparts-keep-alive.timer` (06:00 UTC) calls
+- Scheduled work: systemd timers on the VM (`vercel.json` is deleted). The old Vercel project
+  `orbit-bom` is emptied (no env vars, no Git link, no deployment since 2026-11-06; checked
+  2026-12-20) and only waits to be deleted. Daily `orbitparts-keep-alive.timer` (06:00 UTC) calls
   `/api/cron/keep-alive` (JSON backup, storage recount, prunes; 500 when a step failed);
   `orbitparts-backup.timer` (01:30 UTC) runs `deploy/backup.sh`: `pg_dump` 17 of the whole
   database → R2 `backups/sql/` (14 daily + 8 weekly). A new cron = a new timer in
@@ -124,8 +125,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   = the item in several conditions; `in_stock` is the counting ones' sum (a condition with
   `uncounted`, Defective, counts toward nothing); moves carry `variant_id`. None on Raw Stock or PC
   stations. Conditions' `only_for` (groups / categories) limits pickers (`conditionsFor`).
-- Deleting a robot, system, manual part or item: `deleteToTrash` (`src/lib/trash.ts`) so it shows
-  in Settings → Recently deleted for 30 days.
+- Deleting a robot, system, manual part, item, assembly step or sub-assembly: `deleteToTrash`
+  (`src/lib/trash.ts`) so it shows in Settings → Recently deleted for 30 days (`also`: rows of other
+  tables in the same entry; `arrays`: ids taken out of a uuid[] like `step_refs`, put back on
+  restore; R2 files in `fileKeys` go only at the purge).
 - Onshape: `onshapeClient(memberId, baseUrl, { background })` (`src/lib/onshape/client.ts`) counts
   every call against the team budget (`src/config/onshapeBudget.ts`, `onshape_usage`); automatic
   work (thumbnails, previews) passes `background: true` so it stops first.
@@ -149,6 +152,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   replaced by the assembly in the same document. Two models per robot: `buildRobotModel(…, kind)`
   (`robot-model:<id>` and `robot-model:<id>:basepart`), `?model=basepart` on `/api/robots/<id>/model`
   and on pages (Basepart | Final toggle, `ModelToggle.tsx`). Comments carry `model`.
+  The panel home's Unsync (`unsyncFromOnshape` in `panel/actions.ts`, 2026-12-20) clears a Final or
+  Basepart link (a robot's own: admins); parts, history and versions stay, the 3D is rebuilt
+  without it, or dropped when nothing is left (`dropModelIfEmpty`).
 - Geometry sketches: chosen in the panel (`GET /api/onshape/sketches`), fetched per Part Studio
   revision into R2 (`src/lib/onshape/sketches.ts`, format `src/lib/model/sketch.ts`), drawn by
   `src/components/viewer/sketches.ts` as face-less PartMeshes (Shift+H, isolate, measure; picked by
@@ -195,6 +201,19 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 
 ## Work in progress
 
+- **Hebrew mode** (plan/hebrew-mode.md, built 2026-12-20): an English / עברית switch in
+  Appearance that turns all of the app's own text Hebrew (Harel: "switch everything to hebrew in
+  that mode"). One word list (`src/config/hebrew.ts`, `exact` + `patterns`, matcher
+  `src/lib/hebrew/translate.ts`) and a translator (`src/components/shell/Hebrew.tsx`) that edits
+  text nodes and title / placeholder / aria-label in place once React has hydrated them, and puts
+  the English back when it's turned off. Team data (part, item, system, robot, category, zone and
+  people's names, notes, comments, steps) is marked `translate="no"` and never translated; the
+  layout stays LTR. Each tutorial has a Hebrew copy beside it (`<slug>.he.ts`): **a new or
+  edited tutorial → update its `.he.ts`** (and its category's `he.ts`; `he.test.ts` checks). Text that never reaches the DOM
+  (`prompt()`, `window.confirm`) goes through `he()`. Read that note before touching it.
+  **A new UI string → add its Hebrew to `src/config/hebrew.ts`** (a sentence with a number or name
+  is a pattern: `{n}` number, `{x}` kept, `{t}` looked up); a new place that shows team data →
+  `translate="no"`. `npm run hebrew:missing` lists what's left.
 - **CAD 3D viewer rework** (2026-11-10/11): done. Mates (S8, 2026-11-18, plan/cad-mates.md): the
   model build reads Onshape's mates, groups and limits (`src/lib/model/mates.ts`), the browser moves
   them (`kinematics.ts`, `motion.ts`: left-drag a part; each mechanism's base is the part Onshape
@@ -208,10 +227,23 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   in `src/lib/check/`, UI `src/components/check/`, saved in `design_checks`. Weight, frame
   perimeter, interference, connections, screw access, plates, printed parts, plate stress test,
   Gemini write-up; MCP `get_design_check`. Try it on `/dev/viewer`.
-- Assembly page (`/robots/<id>/assembly`, plan/assembly-guides.md): sub-assemblies come from the
-  part number (`src/lib/assembly/groups.ts`, 1690-26-421-01 → "42"), steps and ticks in
+- Assembly page (`/robots/<id>/assembly`, plan/assembly-guides.md): opens on the robot's own step
+  column (Harel, 2026-12-20: no page of system boxes); places are robot → system → sub-assembly
+  (`Place`, `src/lib/assembly/groups.ts`). Robot steps have `system_id` null + `robot_id`; kind
+  `system` (`system_ref`) stands for a whole system as kind `sub` does for a sub-assembly. Sub-
+  assemblies are made by the team as steps, not from part numbers (Harel, 2026-12-20): "+ Sub-assembly
+  here" in a system's column is a kind `sub` step whose editor holds the sub-assembly's name and parts
+  (`saveStep`'s `sub`); `assembly_subs` (code `n1`, `n2`…) + `assembly_sub_parts` (one per part key
+  per system, `src/lib/assembly/subs.ts`); deleting that step deletes the sub-assembly with its steps
+  (`dropSub`). MCP `edit_sub_assemblies` does the same. The top 3D's hover only names the group.
+  Single copies (Harel, 2026-12-21): a step's `part_keys` / an `assembly_sub_parts.part_key` is a part
+  (every copy) or `<key>#<copy>` (one copy), the copy being the placement's occurrence id `o` (hash of
+  its Onshape path, `occurrenceId` in `model/build.ts`; numbered `n1`… in a model built before it).
+  Helpers `src/lib/assembly/copies.ts`; step views draw a `splitModel` (a mesh per copy, `split` in
+  `viewer/load.ts`): a tap takes one copy, Shift-click / the list's All every copy, "+1" the next. Steps and ticks in
   `src/lib/assembly/steps.ts` (CAD writes with `instruct`, any team member ticks with `work`), page
-  logic in `src/lib/assembly/view.ts`, UI in `src/components/assembly/`. `/dev/assembly` = sandbox.
+  logic in `src/lib/assembly/view.ts` (`piecesModel`: each step's parts from its own system's
+  copies), UI in `src/components/assembly/`. `/dev/assembly` = sandbox.
 - Scan anything (plan/item-recognition.md): Inventory's Scan on phones (`ScanButton.tsx`) reads
   barcodes as before; a gear in the aim ring gets a live green lock (`scan/lock.ts`) with its count
   and a Use button (teeth counter `src/lib/recognize/teeth.ts` in a worker, `public/teeth-worker.js`
@@ -257,7 +289,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   quantity − covered; the vendor cart, Copy list, the item window's Ordering, order history and
   receiving read it. Raw-stock names carry their size there only (`stockSize`). No-vendor parts by
   stock kind (`StockKinds.tsx`, `groupParts(…, { stock: true })`); carts of parts with no link have
-  a member-given `cots_carts.name` and Copy list.
+  a member-given `cots_carts.name` and Copy list. A COTS part with no item whose order arrives
+  (In Stock from an ordering status) becomes an item of its own, linked in the same batch
+  (`itemForArrival` in `parts/apply.ts`; Raw Stock excepted; Harel, 2026-12-21).
 - Lending (2026-12-04): Inventory → Lent to teams (also in the side menu) (`/inventory/lending`, box at the bottom of the
   Inventory home). `lends` + `lend_items`; logic `src/lib/inventory/lends.ts` (stock leaves as
   "lent" moves through `moveStock`, comes back per item as "returned", on the variant it came off),
@@ -284,6 +318,21 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   select bars in `bom/AssemblyBar.tsx`, chips in `bom/AssemblyTags.tsx`. Robot A spares: `spareQty`
   (admins), "Fabricate spare?" = `src/lib/parts/spares.ts` (a manual copy with `spare_of`, released;
   its pictures and files are its part's; left out of completion and the 3D colours).
+- Prototypes (2026-12-20): `robots.kind` "prototypes" holds a season's prototypes, each a system
+  standing on its own (side panel "prototypes", "Add prototype"); no phases (`hasPhases` /
+  `shownPhase`: always the FAB dashboard). `robots.prototype_mains` (jsonb `[{ id, name }]`, the
+  entry's gear) are its main assemblies; `systems.prototype_main` (the prototype's gear, one main
+  at most, null = alone) puts a prototype in one. Mains' prototypes are designed in place. The whole
+  views (dashboard, CAD not isolated, Assembly) ask `/api/robots/<id>/model?spread=1`:
+  `robotModel(…, spread)` moves standalone prototypes beside the mains (`src/lib/model/layout.ts`
+  maths, `spread.ts`: part sizes from the R2 mesh files, kept as `<file>.box.json`; no rebuild, no
+  Onshape calls); the answer's `shifts` let `ReviewScreen` keep comment points in Onshape's frame.
+  An isolated prototype, versions and pictures are never moved. A prototype can be synced from a
+  Part Studio (panel "Sync as prototype", `systems.final_kind` "partstudio"): its BOM is every solid
+  part once (`onshape/studioBom.ts`, metadata + parts list, 2 calls; `readBom` in `versions/detect.ts`)
+  and its 3D the Part Studio (`modelSources`). Part codes
+  `1690-<yy>-<PrototypeName>-<nn>` (no letter, no groups): `prototypeToken` etc. in
+  `lib/naming/code.ts`, the Naming panel's `prototype` mode.
 - QA checklists (2026-12-17): approving a Ready for QA part opens its checklist
   (`src/components/qa/QaChecklist.tsx`, from the big check, and the part window's QA row); every
   line must pass (strict; `qa: "approve"` anywhere else is refused in `statusChangeDeniedFor`), a
@@ -298,13 +347,26 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   Naming panel (`components/naming/NamingPanel.tsx`, BomView mode "naming", `naming-actions.ts`
   `applyNaming`) holds picked parts as cards (drag any card, drag group heads to renumber, typed
   numbers, words after the code); Suggest groups them from the 3D model (`naming/graph.ts` in the
-  browser, `lib/naming/suggest.ts`), read once when the panel opens; a picked part goes to the
-  section its 3D neighbours are in (`lib/naming/home.ts`, Harel 2026-12-21). Names change in OrbitParts first, then `RenameWindow` (any
+  browser reads shared face area, screws and bodies through `lib/naming/read.ts`; `lib/naming/suggest.ts`
+  clusters them: frame plates apart, mirrored pairs together, Louvain). Scored against system 400 as
+  the team numbered it (`fixtures/system-400.json` in `suggest.test.ts`): change Suggest only with
+  that test passing. The 3D model is read once when the panel opens (every part) and shared with
+  Suggest; a picked part goes to the section its 3D neighbours are in (`lib/naming/home.ts`, Harel
+  2026-12-21). Picked cards (Ctrl+click for more) or a pressed group head light orange in the 3D
+  view; on a big screen that view docks in the panel, coloured by section (`NAMING_DOCK_EVENT`).
+  Names change in OrbitParts first, then `RenameWindow` (any
   rename, `announceRenames`) or "To Onshape" (`RenameInOnshape`, `lib/onshape/rename.ts`, 1 call a part)
   writes them to the part's workspace and keeps `parts.pushed_name`, so the next BOM check matches the
   renamed part (`sync/merge.ts` step 4) instead of removed + added. Admins and CAD name parts
   (`draw`). Robot A's letter bump: `lib/naming/bump.ts` (after Update BOM and daily) suggests the next
   letter in To Review for a part changed since Robot B's copy was made; ✕ keeps `bump_declined_sig`.
+- Web Push (plan/web-push.md, 2026-12-21): kinds, who picks them and defaults in `src/config/push.ts`
+  (Profile → Notifications, `members.push_kinds`); devices in `push_subscriptions` (gone on 404 / 410);
+  `src/lib/push/` sends (`send.ts`, Hebrew per device), detects (`partEvents.ts` from
+  `applyEachPartChanges`; comments To check), de-dupes by key (`push_sent`, `claimKeys`) and runs the
+  daily part from keep-alive (`pushDaily`: overdue lends, Onshape year). Key from env `PUSH_VAPID_SECRET`,
+  public half at `/api/push/key`; `public/sw.js` shows them. A new kind: config, a message in
+  `messages.ts` (+ its Hebrew), a sender in `events.ts`.
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
 - Work the user needn't wait for: `afterResponse` (`src/lib/later.ts`).
 - Installed app / offline (2026-11-13): `public/sw.js` (plain JS, production only, registered by

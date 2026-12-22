@@ -6,6 +6,7 @@ import { thumbKey } from "@/lib/onshape/thumbnails";
 import { deleteObject } from "@/lib/storage/r2";
 import { versionLabel } from "./label";
 import { frozenStudio } from "./studio";
+import { resetDrawingLock } from "@/lib/drawing/lockDb";
 
 const { parts, partReleases, partVersions, systems, systemVersions } = schema;
 
@@ -52,6 +53,8 @@ export async function lockRelease(tx: Tx, after: Part, ctx: { memberId: string |
   // The picture of the state it was locked at before, kept only for To Fab, is no longer needed.
   const was = after.releasedSnapshot?.thumbnailRev;
   if (was && was !== after.thumbnailRev) await deleteObject(thumbKey(after.id, was)).catch(() => {});
+  // The drawing as it is now is the one the shop prints: locked, any unlock and flag cleared.
+  await resetDrawingLock(tx, after.id);
   await tx.insert(partReleases).values({ partId: after.id, versionId: row?.versionId ?? null, rowId: after.versionRowId, status, memberId: ctx.memberId, batchId: ctx.batchId });
 }
 

@@ -26,6 +26,17 @@ const nextConfig: NextConfig = {
   // The site is HTTPS only (Caddy), so browsers are told to never try plain HTTP. The camera stays
   // allowed on our own pages (Inventory's Scan); microphone, location and payment are never used.
   poweredByHeader: false,
+  // The Onshape panel reaches the shared API routes through /api/panel/x/<route>, where its cookie
+  // goes (src/lib/panelScope.ts). The proxy runs first: it answers 404 for routes not on the
+  // panel's list and marks the rest with the panel scope header, which carries through this
+  // rewrite. Done here, not in the proxy, so it never leaves the server (Harel, 2026-12-21).
+  async rewrites() {
+    return {
+      beforeFiles: [{ source: "/api/panel/x/:path*", destination: "/api/:path*" }],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
   async headers() {
     return [
       {

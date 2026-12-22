@@ -10,9 +10,9 @@ describe("MCP tool list", async () => {
   const names = listTools().map((t) => t.name);
 
   it("registers every tool once", () => {
-    expect(names).toHaveLength(45);
+    expect(names).toHaveLength(47);
     expect(new Set(names).size).toBe(names.length);
-    for (const n of ["list_statuses", "find_parts", "update_parts", "set_up_parts", "undo_batch", "adjust_stock", "set_inventory_info", "update_bom_from_onshape", "edit_drawing", "set_cots_info"]) {
+    for (const n of ["list_statuses", "find_parts", "update_parts", "set_up_parts", "undo_batch", "adjust_stock", "set_inventory_info", "update_bom_from_onshape", "edit_drawing", "set_cots_info", "whoami"]) {
       expect(names).toContain(n);
     }
   });
@@ -45,6 +45,20 @@ describe("MCP tool list", async () => {
     const args = { part_ids: ["00000000-0000-0000-0000-000000000002"], changes: { status: "Released" }, ai_name: "Test" };
     await expect(callTool("update_parts", args, { member })).rejects.toThrow("Ask an admin");
     await expect(callTool("adjust_stock", { item_id: "00000000-0000-0000-0000-000000000002", delta: 5, ai_name: "Test" }, { member })).rejects.toThrow("Ask an admin");
+  });
+
+  it("lists only the tools the member's mode can use", () => {
+    const listed = (m: { isAdmin: boolean; team: "cad" | "build" | null }) => new Set(listTools(m).map((t) => t.name));
+    expect(listed(admin).size).toBe(names.length);
+    // No team: reads and CAD Review comments only.
+    const comments = ["add_review_comment", "reply_to_review_comment", "set_review_comment_status", "set_comment_design_review"];
+    expect([...listed(none)].sort()).toEqual(tools.filter((t) => !t.write || comments.includes(t.name)).map((t) => t.name).sort());
+    expect(listed(none).has("whoami")).toBe(true);
+    expect(listed(none).has("update_parts")).toBe(false);
+    expect(listed(build).has("update_parts")).toBe(true);
+    expect(listed(build).has("add_manual_part")).toBe(false);
+    expect(listed(cad).has("add_manual_part")).toBe(true);
+    expect(listed(cad).has("undo_batch")).toBe(false);
   });
 
   it("asks the same capability as the app's buttons", () => {

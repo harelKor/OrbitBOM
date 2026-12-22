@@ -344,7 +344,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
           </button>
         )}
         <div className="flex min-w-0 flex-col gap-1 p-3">
-          <span dir="auto" className="display min-w-0 truncate text-2xl leading-tight font-bold text-fg" title={lend.team}>
+          <span dir="auto" translate="no" className="display min-w-0 truncate text-2xl leading-tight font-bold text-fg" title={lend.team}>
             {lend.team}
           </span>
           <span className="text-xs text-fg-2">
@@ -354,7 +354,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
               <>
                 {" · "}
                 <span className={overdue ? "font-semibold text-rose-600 dark:text-rose-400" : ""}>
-                  {overdue ? "Overdue since " : "Back by "}
+                  {inward ? "Give back by " : overdue ? "Overdue since " : "Back by "}
                   <span className="font-semibold tabular-nums">{dayLabel(lend.returnBy)}</span>
                 </span>
               </>
@@ -390,7 +390,7 @@ function LendDetails({ lend }: { lend: LendView }) {
         </span>
       )}
       {lend.note && (
-        <span dir="auto" className="min-w-0 flex-1 whitespace-pre-wrap text-fg-2">
+        <span dir="auto" translate="no" className="min-w-0 flex-1 whitespace-pre-wrap text-fg-2">
           <Icon name="note" className="mr-1 inline h-3.5 w-3.5 text-muted" />
           {lend.note}
         </span>

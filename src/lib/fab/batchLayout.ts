@@ -34,8 +34,24 @@ export type BatchLayout = {
   saved: LayoutData | null; // the window's last state and the batch's Onshape assembly
 };
 
-// Flat frames by mesh file and part id; a mesh file never changes once written.
+// Flat frames by mesh file and part id; a mesh file never changes once written. Least recently
+// used ones go past the cap, so a season of batches can't fill the server's memory (audit
+// 2026-12-20 Q6; a part's outline is a few KB).
 const flatCache = new Map<string, FlatGeom | null>();
+const FLAT_CACHE_MAX = 1000;
+// undefined: not kept yet.
+function flatGet(key: string): FlatGeom | null | undefined {
+  if (!flatCache.has(key)) return undefined;
+  const geom = flatCache.get(key) as FlatGeom | null;
+  flatCache.delete(key);
+  flatCache.set(key, geom);
+  return geom;
+}
+function flatSet(key: string, geom: FlatGeom | null) {
+  flatCache.set(key, geom);
+  while (flatCache.size > FLAT_CACHE_MAX) flatCache.delete(flatCache.keys().next().value!);
+  return geom;
+}
 
 const nameOf = (p: { displayName: string | null; onshapeName: string | null }) => p.displayName ?? p.onshapeName ?? "Unnamed part";
 
@@ -79,8 +95,8 @@ export async function batchFlatParts(
         }
         const face = faces[part.id] ?? null;
         const cacheKey = `${got.file}|${got.flatPartId}|${face?.map((n) => n.toFixed(4)).join(",") ?? "auto"}`;
-        if (!flatCache.has(cacheKey)) flatCache.set(cacheKey, flattenMesh(got.mesh.positions, got.mesh.indices, face));
-        const geom = flatCache.get(cacheKey);
+        let geom = flatGet(cacheKey);
+        if (geom === undefined) geom = flatSet(cacheKey, flattenMesh(got.mesh.positions, got.mesh.indices, face));
         if (!geom) missing.push({ partId: part.id, name: nameOf(part), reason: "Its flat pattern couldn't be read." });
         else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: statusQuantity(part), meshFile: got.file, onshapePartId: got.flatPartId, chosen: !!face, sheetMetal: true });
       } catch (err) {
@@ -130,7 +146,8 @@ export async function batchFlatParts(
       for (const part of waiting) {
         const face = faces[part.id] ?? null;
         const cacheKey = `${file}|${part.onshapePartId}|${face?.map((n) => n.toFixed(4)).join(",") ?? "auto"}`;
-        if (!flatCache.has(cacheKey)) {
+        let geom = flatGet(cacheKey);
+        if (geom === undefined) {
           if (!meshes) {
             const res = await getObject(file);
             if (!res) break;
@@ -138,9 +155,8 @@ export async function batchFlatParts(
             meshes = new Map(decodeMeshes(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)).map((m) => [m.partId, m]));
           }
           const mesh = meshes.get(part.onshapePartId!);
-          flatCache.set(cacheKey, mesh ? flattenMesh(mesh.positions, mesh.indices, face) : null);
+          geom = flatSet(cacheKey, mesh ? flattenMesh(mesh.positions, mesh.indices, face) : null);
         }
-        const geom = flatCache.get(cacheKey);
         if (!geom) missing.push({ partId: part.id, name: nameOf(part), reason: "Its saved 3D shape couldn't be read." });
         else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: statusQuantity(part), meshFile: file, onshapePartId: part.onshapePartId!, chosen: !!face });
       }

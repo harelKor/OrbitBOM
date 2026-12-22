@@ -168,7 +168,10 @@ function StorageWindow({ onClose }: { onClose: () => void }) {
               <details key={s.id} className="panel">
                 <summary className="flex cursor-pointer items-center gap-2 px-3 py-2">
                   <span className="min-w-0 flex-1 truncate font-semibold">
-                    {s.name} <span className="font-normal text-subtle">· {s.robotName}</span>
+                    <span translate="no">{s.name}</span>{" "}
+                    <span className="font-normal text-subtle">
+                      · <span translate="no">{s.robotName}</span>
+                    </span>
                   </span>
                   <span className="font-mono text-xs tabular-nums">{size(s.bytes)}</span>
                 </summary>
@@ -177,7 +180,7 @@ function StorageWindow({ onClose }: { onClose: () => void }) {
                     <li key={v.id} className="flex items-center gap-2 px-3 py-1.5">
                       <span className="rounded-md bg-accent/10 px-1.5 font-mono text-xs font-bold text-accent">{v.label}</span>
                       <span className="min-w-0 flex-1 truncate text-xs text-muted">
-                        {v.name && v.name !== v.label ? `${v.name} · ` : ""}
+                        {v.name && v.name !== v.label && <span translate="no">{v.name} · </span>}
                         {v.at ? new Date(v.at).toLocaleDateString(undefined, { dateStyle: "medium" }) : ""}
                         {v.protected && " · kept"}
                       </span>

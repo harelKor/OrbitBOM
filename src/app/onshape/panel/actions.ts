@@ -9,12 +9,15 @@ import { db, schema } from "@/db";
 import type { GeometrySketch } from "@/db/schema";
 import { syncSystem } from "@/app/(app)/parts-actions";
 import { requireCapability } from "@/lib/mode";
+import type { Member } from "@/lib/auth";
 import { saveLayoutsDocument } from "@/lib/fab/layoutsDocument";
-import { buildRobotModelFully } from "@/lib/model/build";
+import { buildRobotModelFully, dropModelIfEmpty } from "@/lib/model/build";
 import { refreshPartData } from "@/lib/onshape/thumbnails";
+import { suggestSystemParts } from "@/lib/review/review";
+import { drawFabricatedParts } from "@/lib/drawing/make";
 import { pinModelToVersion } from "@/lib/versions/cad";
 import { onshapeUrl, parseOnshapeUrl } from "@/lib/onshape/url";
-import { isProject } from "@/config/robotKinds";
+import { isProject, isPrototypes } from "@/config/robotKinds";
 import { projectSystemId } from "@/lib/projects";
 
 // A new system ("new" and its name) or one the robot already has.
@@ -44,47 +47,87 @@ async function intoProject<T extends { robotId: string; systemId: string | null 
 // `query`: the panel's place (place.ts).
 export async function linkAssembly(assemblyUrl: string, query: string, _: { error?: string } | undefined, formData: FormData) {
   const member = await requireCapability("sync");
-  const ref = parseOnshapeUrl(assemblyUrl);
+  return linkFinal(member, assemblyUrl, query, formData, null);
+}
+
+// Sync as prototype (Harel, 2026-12-20): a Part Studio becomes a prototype of a Prototypes entry,
+// new or one with no Onshape link yet. Its BOM is every solid part in it, one of each
+// (studioBom.ts), and its 3D the Part Studio as it is.
+export async function linkPrototypeStudio(studioUrl: string, query: string, _: { error?: string } | undefined, formData: FormData) {
+  // The role check comes before anything is read (src/lib/guards.test.ts).
+  const member = await requireCapability("sync");
+  const robotId = z.uuid().safeParse(formData.get("robotId"));
+  if (!robotId.success) return { error: "Pick the prototypes entry." };
+  const [robot] = await db.select({ kind: schema.robots.kind }).from(schema.robots).where(eq(schema.robots.id, robotId.data));
+  if (!isPrototypes(robot?.kind)) return { error: "A Part Studio's BOM can only be synced as a prototype." };
+  return linkFinal(member, studioUrl, query, formData, "partstudio");
+}
+
+// The member comes from the caller's own requireCapability("sync").
+async function linkFinal(member: Member, url: string, query: string, formData: FormData, finalKind: "partstudio" | null) {
+  const ref = parseOnshapeUrl(url);
   const asked = parseSystem(formData);
-  if (!ref?.eid) return { error: "Open this panel from an Onshape assembly." };
+  if (!ref?.eid) return { error: finalKind ? "Open this panel from an Onshape Part Studio." : "Open this panel from an Onshape assembly." };
   if ("error" in asked) return { error: asked.error };
   const parsed = await intoProject(asked);
   let system: { id: string } | undefined;
   if (parsed.systemId) {
     [system] = await db
       .update(schema.systems)
-      .set({ assemblyUrl: onshapeUrl(ref) })
+      .set({ assemblyUrl: onshapeUrl(ref), finalKind })
       .where(and(eq(schema.systems.id, parsed.systemId), eq(schema.systems.robotId, parsed.robotId), isNull(schema.systems.assemblyUrl)))
       .returning({ id: schema.systems.id });
-    if (!system) return { error: "That system already has its Final assembly. Pick another, or a new system." };
+    if (!system) return { error: finalKind ? "That prototype is already linked to Onshape. Pick another, or a new prototype." : "That system already has its Final assembly. Pick another, or a new system." };
     // A project's assembly is the project's too.
     await db.update(schema.robots).set({ mainAssemblyUrl: onshapeUrl(ref) }).where(and(eq(schema.robots.id, parsed.robotId), eq(schema.robots.kind, "project")));
   } else {
     [system] = await db
       .insert(schema.systems)
-      .values({ robotId: parsed.robotId, name: parsed.name, assemblyUrl: onshapeUrl(ref) })
+      .values({ robotId: parsed.robotId, name: parsed.name, assemblyUrl: onshapeUrl(ref), finalKind })
       .returning({ id: schema.systems.id });
   }
   // A failed first sync still links; the system page shows Update System to retry.
   const systemId = system.id;
+  // The panel draws the new parts' pictures once the model below is saved (FirstPictures).
+  let pictures = "";
   if (member.onshapeConnected) {
     await syncSystem(systemId);
+    pictures = `&pictures=${Date.now()}`;
     // A first sync is Update BOM and Update CAD at once: after the system page is on its way, the
     // parts' sheet metal and body types, and the system's 3D at the state the BOM was read at.
-    // The pictures are drawn from it by the next CAD member's browser that opens a 3D view.
+    // The pictures are drawn from it by this panel (FirstPictures), else by the next CAD member's
+    // browser that opens a 3D view.
+    // Then Suggest on all its parts by itself, read from that model's shapes (Harel, 2026-12-21);
+    // it still runs from names and materials when the 3D failed.
     after(async () => {
       try {
         await refreshPartData(systemId, member.id);
         const [s] = await db.select({ v: schema.systems.currentVersionId }).from(schema.systems).where(eq(schema.systems.id, systemId));
         if (s?.v) await pinModelToVersion(systemId, s.v);
         await buildRobotModelFully(parsed.robotId, member.id);
-        revalidatePath("/robots", "layout");
       } catch (err) {
         console.error("First sync's 3D failed", err);
       }
+      try {
+        const r = await suggestSystemParts(systemId, member.id);
+        console.log(`first sync suggest system=${systemId} checked=${r.checked} suggested=${r.suggested} linked=${r.linked}`);
+      } catch (err) {
+        console.error("First sync's Suggest failed", err);
+      }
+      revalidatePath("/robots", "layout");
+      // Then a drawing for every part Suggest made a machined one (Harel, 2026-12-21).
+      try {
+        const d = await drawFabricatedParts(systemId, member.id, Date.now() + 10 * 60_000);
+        console.log(`first sync drawings system=${systemId} made=${d.made.length} skipped=${d.skipped.length} left=${d.left.length}`);
+        if (d.made.length) revalidatePath("/robots", "layout");
+      } catch (err) {
+        console.error("First sync's drawings failed", err);
+      }
     });
   }
-  redirect(`/onshape/panel?${query}`);
+  // The panel's own page shows the new link's home, not the form it was sent from.
+  revalidatePath("/onshape/panel");
+  redirect(`/onshape/panel?${query}${pictures}`);
 }
 
 // ---------- Basepart (Harel, 2026-11-12) ----------
@@ -221,4 +264,61 @@ export async function setBatchLayoutsDocument(documentUrl: string, _: { error?: 
   const r = await saveLayoutsDocument(String(formData.get("robotId") ?? ""), documentUrl, member);
   if (!r.error) revalidatePath("/", "layout");
   return r;
+}
+
+// ---------- Unsync (Harel, 2026-12-20) ----------
+
+const NO_BASEPART = { basepartUrl: null, basepartKind: null, basepartStudioUrl: null, basepartSketches: [], basepartModelRef: null };
+
+// Unsync: the Onshape tab the panel is open on stops being the system's (or the robot's) Final or
+// Basepart. Nothing else goes: the BOM's parts, their history and the committed versions stay, so
+// the tab can be synced again (or another one linked) and pick up where it was. A Final's waiting
+// draft goes, since it was read from this tab. The 3D model is built again without it, from the
+// plans it keeps (a microversion call per document, no new Part Studio files). A robot's own Final
+// or Basepart is an admin's, as syncing it is.
+export async function unsyncFromOnshape(target: { systemId: string } | { robotId: string }, model: "final" | "basepart", query: string): Promise<{ error?: string }> {
+  const member = await requireCapability("sync");
+  const id = z.uuid().safeParse("systemId" in target ? target.systemId : target.robotId);
+  if (!id.success) return { error: "Unknown system." };
+  let robotId: string;
+  if ("systemId" in target) {
+    const [s] = await db.select({ robotId: schema.systems.robotId }).from(schema.systems).where(eq(schema.systems.id, id.data));
+    if (!s) return { error: "Unknown system." };
+    robotId = s.robotId;
+    await db.transaction(async (tx) => {
+      if (model === "basepart") {
+        await tx.update(schema.systems).set(NO_BASEPART).where(eq(schema.systems.id, id.data));
+        return;
+      }
+      await tx
+        .update(schema.systems)
+        .set({ assemblyUrl: null, finalKind: null, docMicroversions: {}, followedVersionId: null, modelRef: null })
+        .where(eq(schema.systems.id, id.data));
+      await tx.delete(schema.systemVersions).where(and(eq(schema.systemVersions.systemId, id.data), eq(schema.systemVersions.state, "draft")));
+      // A project's assembly is the project's too (linkFinal).
+      await tx.update(schema.robots).set({ mainAssemblyUrl: null }).where(and(eq(schema.robots.id, robotId), eq(schema.robots.kind, "project")));
+    });
+  } else {
+    if (!member.isAdmin) return { error: `Only an admin can unsync the robot's ${model === "basepart" ? "Basepart" : "Final"}.` };
+    robotId = id.data;
+    const [r] = await db
+      .update(schema.robots)
+      .set(model === "basepart" ? NO_BASEPART : { mainAssemblyUrl: null })
+      .where(eq(schema.robots.id, robotId))
+      .returning({ id: schema.robots.id });
+    if (!r) return { error: "Unknown robot." };
+  }
+  const left = await dropModelIfEmpty(robotId, model);
+  if (left && member.onshapeConnected) {
+    after(async () => {
+      try {
+        await buildRobotModelFully(robotId, member.id, 10 * 60_000, model);
+        revalidatePath("/robots", "layout");
+      } catch (err) {
+        console.error("3D after unsync failed", err);
+      }
+    });
+  }
+  revalidatePath("/", "layout");
+  redirect(`/onshape/panel?${query}`);
 }

@@ -219,11 +219,15 @@ export function hexShaftFor(flats: number, thunder: boolean, stock: StockItem[])
   return shafts.find((i) => has(i, want)) ?? shafts.find((i) => has(i, other));
 }
 
+// Stock for a solid part: of the part's material, or of any but carbon fibre when it names none
+// (carbon fibre only comes as plain tube: Harel, 2026-12-21).
+const solidFamily = (i: StockItem, fam: string | undefined) => (fam ? itemFamily(i) === fam : itemFamily(i) !== "carbon");
+
 // Lathe stock: the thinnest cylinder of the part's material at least as thick as it; else the
 // material's cylinder that names no size ("Brass cylinder").
 export function cylinderFor(d: number, fam: string | undefined, stock: StockItem[]) {
   const cylinders = stock
-    .filter((i) => i.category === "cylinders-blocks" && !/block/i.test(i.specs.shape ?? i.name) && (!fam || itemFamily(i) === fam))
+    .filter((i) => i.category === "cylinders-blocks" && !/block/i.test(i.specs.shape ?? i.name) && solidFamily(i, fam))
     .map((i) => ({ i, od: num(i.specs.od) ?? (/Ø\s*(\d+(?:\.\d+)?)/.exec(i.name) ? Number(/Ø\s*(\d+(?:\.\d+)?)/.exec(i.name)![1]) : undefined) }));
   const sized = cylinders
     .filter((c): c is { i: StockItem; od: number } => c.od !== undefined && c.od >= d - 0.1 && c.od <= d + 10)
@@ -241,7 +245,7 @@ export function cylinderFor(d: number, fam: string | undefined, stock: StockItem
 // that names no size ("Aluminum block": the shop cuts it to size).
 export function blockFor(size: [number, number, number], fam: string | undefined, stock: StockItem[]) {
   const blocks = stock
-    .filter((i) => i.category === "cylinders-blocks" && /block/i.test(i.specs.shape ?? i.name) && (!fam || itemFamily(i) === fam))
+    .filter((i) => i.category === "cylinders-blocks" && /block/i.test(i.specs.shape ?? i.name) && solidFamily(i, fam))
     .map((i) => {
       const xyz = [num(i.specs.x), num(i.specs.y), num(i.specs.z)];
       const s = xyz.every((v) => v !== undefined) ? (xyz as number[]) : dims(i.name).slice(0, 3);
@@ -372,18 +376,26 @@ function shapePlan(part: SetupInput, stock: StockItem[], linked: StockItem | und
       const od = (s.d1 + s.d2) / 2;
       // A short or thick-walled round metal part (a flanged bushing, a spacer), or one in a metal
       // the shop has no tube of (brass, steel), is turned from a cylinder (Harel, 2026-11-06).
-      const turned = (metal || fam === "delrin") && (fam !== "aluminum" || (s.length !== undefined && s.length < 3 * od) || (s.wall ?? 0) > od * 0.2);
+      const turned = (metal || fam === "delrin") && (s.stepped || fam !== "aluminum" || (s.length !== undefined && s.length < 3 * od) || (s.wall ?? 0) > od * 0.2);
+      const steps = s.stepped ? ", stepped" : "";
       if (turned) {
         const item = cylinderFor(od, fam, stock);
-        return { kind: "spacer", item, set: { process1: SHAPE_MACHINES.turned }, fixed: true, why: `${om}, round part Ø${fmt(od)} mm${s.length ? `, ${fmt(s.length)} mm long` : ""}` };
+        return { kind: "spacer", item, set: { process1: SHAPE_MACHINES.turned }, fixed: true, why: `${om}, round part Ø${fmt(od)} mm${s.length ? `, ${fmt(s.length)} mm long` : ""}${steps}` };
       }
       // A hex bore, a spacer's name or a short length: a printed spacer, unless Onshape says the
-      // part is carbon or poly tube.
+      // part is carbon or poly tube. A stepped part (a collar, a shoulder) is no tube whatever
+      // Onshape says: "carbon fiber cant have non tube shapes" (Harel, 2026-12-21: a shoulder
+      // spacer was suggested as the carbon 10x1 tube).
       const short = s.length !== undefined && s.length <= PRINTED_SPACER.maxLengthPerOd * od;
       const named = PRINTED_SPACER.name.exec(name)?.[0];
-      if (fam !== "carbon" && fam !== "poly" && (s.bore || named || short)) {
+      if ((s.stepped || (fam !== "carbon" && fam !== "poly")) && (s.bore || named || short)) {
         const what = s.bore ? `${s.bore === "hex" ? "hex" : "non-round"} bore${s.boreFlats ? ` ${fmt(s.boreFlats)} mm` : ""}` : named ? `named "${named}"` : `${fmt(s.length!)} mm long`;
-        return printedSpacer(`round spacer Ø${fmt(od)} mm, ${what}`);
+        return printedSpacer(`round spacer Ø${fmt(od)} mm${steps}, ${what}`);
+      }
+      // A longer stepped part is turned, from aluminium unless Onshape names a metal.
+      if (s.stepped) {
+        const item = cylinderFor(od, metal ? fam : "aluminum", stock);
+        return { kind: "spacer", item, set: { process1: SHAPE_MACHINES.turned }, fixed: true, why: `${om}, stepped round part Ø${fmt(od)} mm${s.length ? `, ${fmt(s.length)} mm long` : ""}, not a plain tube` };
       }
       // No material in Onshape: whichever stock tube has the size (the carbon 16×1).
       const item = roundTubeFor(od, s.wall, fam === "carbon" || fam === "poly" ? fam : text ? "aluminum" : undefined, stock);
@@ -516,6 +528,13 @@ const names = (s: ProcessSet) =>
 
 // What the rules would set on a part, and why, or null when they can't tell. Only what's missing
 // is filled: a material someone picked and processes someone set stay.
+// A hex shaft by its shape or name, worked out as if it had no material or item yet. Suggest asks
+// this before matching the name to a bought product or an inventory item (Harel, 2026-12-21:
+// shafts were suggested as COTS to buy).
+export function isShaft(part: SetupInput, stock: StockItem[]): boolean {
+  return planFor({ ...part, material: null, inventoryItemId: null }, stock, undefined)?.kind === "hex";
+}
+
 export function suggestSetup(part: SetupInput, stock: StockItem[]): { changes: SetupChanges; reason: string } | null {
   if (part.classification === "external") return null;
   const changes: SetupChanges = {};
@@ -526,13 +545,18 @@ export function suggestSetup(part: SetupInput, stock: StockItem[]): { changes: S
   const named = !part.inventoryItemId && part.material && part.classification !== "cots" ? stock.find((i) => i.name === part.material) : undefined;
   const settled = !!part.inventoryItemId || !!named || (part.classification === "cots" && !!part.material && stock.some((i) => i.name === part.material));
   const plan = planFor(part, stock, linked ?? named);
-  // A part someone marked COTS is only turned in-house for clear Raw Stock: plates and prints.
-  if (part.classification === "cots" && plan && !["print", "plate", "bent"].includes(plan.kind)) return null;
+  // A part someone marked COTS is only turned in-house for clear Raw Stock: plates, prints and
+  // shafts (a shaft is cut and lathed from hex stock, never bought: Harel, 2026-12-21).
+  if (part.classification === "cots" && plan && !["print", "plate", "bent", "hex"].includes(plan.kind)) return null;
 
   let item = linked ?? named;
   let material = settled ? part.material : null;
-  // A print gets the plain material ("PLA"), also in place of a filament item it was linked to.
-  const print = plan?.kind === "print" && plan.material && (!settled || (linked ?? named)?.category === "filament") ? plan.material : null;
+  // A print gets the plain material ("PLA"), also in place of a filament item of another material.
+  // A filament of the print's own material stays: swapping "eSUN PLA – Black" for "PLA" changed
+  // nothing (Harel, 2026-12-21: "why doesnt it just directly link to PLA").
+  const filament = (linked ?? named)?.category === "filament" ? (linked ?? named) : undefined;
+  const sameFilament = !!filament && plan?.kind === "print" && PRINT_MATERIALS.find((m) => m.match.test(itemText(filament)))?.material === plan.material;
+  const print = plan?.kind === "print" && plan.material && !sameFilament && (!settled || filament) ? plan.material : null;
   if (print) {
     item = undefined;
     material = print;

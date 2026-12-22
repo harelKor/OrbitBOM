@@ -8,7 +8,7 @@ import { FabProcesses, fabSteps } from "@/components/bom/PartCard";
 import { StatusField, type SaveFn } from "@/components/bom/fields";
 import { usePartDetails } from "@/components/bom/PartDetailsHost";
 import { ownerPartId, partIds, partTitle, type CardPart } from "@/components/bom/types";
-import { DrawingPreview, OutdatedDot } from "@/components/drawing/DrawingPreview";
+import { ChangedDot, DrawingPreview, drawingButtonLabel, OutdatedDot } from "@/components/drawing/DrawingPreview";
 import { useCan } from "@/components/shell/ModeContext";
 import { CheckIcon } from "@/components/ui/CheckBadge";
 import { Icon } from "@/components/ui/Icon";
@@ -16,6 +16,7 @@ import { ListRow } from "@/components/ui/ListRow";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { computeStatus, partStatusLabel, statusQuantity } from "@/lib/status";
 import { InfillTag } from "@/components/bom/InfillTag";
+import { MadeCountWindow, useHoldToType } from "./MadeCount";
 
 // Clicks on a row's controls (and in windows they open) don't open the part's window.
 const stopAll = {
@@ -26,7 +27,7 @@ const stopAll = {
 };
 
 const pill = "inline-flex max-w-full min-w-0 items-center truncate rounded-full border border-line-strong bg-ink/60 px-2.5 py-0.5 text-[0.6875rem] font-medium text-fg-2";
-const stepBtn = "press flex h-8 w-8 items-center justify-center rounded-full border border-line-strong bg-surface text-lg leading-none font-bold text-fg-2 hover:border-sky-400/40 hover:text-accent active:scale-[0.98] disabled:opacity-30";
+const stepBtn = "press flex h-8 w-8 pointer-coarse:h-9 pointer-coarse:w-9 items-center justify-center rounded-full border border-line-strong bg-surface text-lg leading-none font-bold text-fg-2 hover:border-sky-400/40 hover:text-accent active:scale-[0.98] disabled:opacity-30";
 
 // A To Fab part in the List view: the card's controls in one row. The picture (with the red
 // Changed tag when the BOM moved past the released version), the name (no system: To Fab doesn't
@@ -65,7 +66,7 @@ export function FabPartListRow({
   const open = usePartDetails(part, save);
   const { inventory } = useBom();
   const { count, prompt: qaPrompt } = useMoveToQa(part, save, "row");
-  const { machines, current, at: working, gate, counted, finished, made, takeBack, addOne } = fabSteps(part, save, count);
+  const { machines, current, at: working, gate, counted, finished, made, full, takeBack, addOne, setMade } = fabSteps(part, save, count);
   const at = working ?? machines.at(-1);
   const machine = at?.machine ? machineName(at.machine) : null;
   const linked = part.inventoryItemId ? inventory.find((i) => i.id === part.inventoryItemId) : undefined;
@@ -73,6 +74,9 @@ export function FabPartListRow({
   const counter = work && part.classification !== "cots" && machines.length > 0 && !post;
   const drawingFile = part.files.find((f) => f.type === "drawing");
   const [drawing, setDrawing] = useState(false);
+  // Count by typing: a held "+" or a tap on "3/24" (audit 2026-12-20 §2.8).
+  const [typing, setTyping] = useState(false);
+  const holdPlus = useHoldToType(() => setTyping(true), counter && !!current);
   const title = partTitle(part);
 
   return (
@@ -105,11 +109,11 @@ export function FabPartListRow({
                 type="button"
                 onClick={() => setDrawing(true)}
                 className="overlay-btn relative h-6 w-6"
-                aria-label={part.drawingOutdated ? "View drawing (out of date)" : "View drawing"}
-                title={part.drawingOutdated ? "View drawing: the part changed in Onshape since it was made" : "View drawing"}
+                aria-label={drawingButtonLabel(part).label}
+                title={drawingButtonLabel(part).title}
               >
                 <Icon name="drawing" className="h-3.5 w-3.5" />
-                {part.drawingOutdated && <OutdatedDot />}
+                {part.drawingChanged ? <ChangedDot /> : part.drawingOutdated && <OutdatedDot />}
               </button>
             )}
           </span>
@@ -122,12 +126,22 @@ export function FabPartListRow({
                 <button type="button" onClick={takeBack} disabled={!counted && !finished} className={stepBtn} aria-label="One less made">
                   −
                 </button>
-                <span className="min-w-10 text-center font-mono text-sm font-bold text-fg tabular-nums" title={machine ? `Made at ${machine} of the amount` : "Amount"}>
+                <button
+                  type="button"
+                  onClick={() => setTyping(true)}
+                  disabled={!current}
+                  className="press h-8 min-w-12 rounded-full px-1.5 text-center font-mono text-sm font-bold text-fg tabular-nums hover:bg-raised active:scale-[0.98] disabled:opacity-100 pointer-coarse:h-9"
+                  title={machine ? `Made at ${machine} of the amount: tap to type` : "Made of the amount"}
+                  aria-label="Type how many are made"
+                >
                   {made}/{statusQuantity(part)}
-                </span>
-                <button type="button" onClick={addOne} disabled={!current} className={stepBtn} aria-label="One more made">
+                </button>
+                <button type="button" onClick={addOne} {...holdPlus} disabled={!current} className={`${stepBtn} hold-area`} aria-label="One more made" title="One more made (hold to type how many)">
                   +
                 </button>
+                {typing && current && (
+                  <MadeCountWindow made={made} full={full} machine={current.machine ? machineName(current.machine) : null} title={title} onSave={setMade} onClose={() => setTyping(false)} />
+                )}
               </>
             )}
             {!counter && !post && (

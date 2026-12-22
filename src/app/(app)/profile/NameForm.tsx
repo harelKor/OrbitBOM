@@ -13,7 +13,7 @@ export function NameForm({ name }: { name: string }) {
   if (!editing) {
     return (
       <div className="flex items-baseline gap-3">
-        <h1 className="text-2xl font-semibold">{name}</h1>
+        <h1 translate="no" className="text-2xl font-semibold">{name}</h1>
         <button type="button" onClick={() => setEditing(true)} className="press text-sm text-subtle hover:text-accent">
           Rename
         </button>

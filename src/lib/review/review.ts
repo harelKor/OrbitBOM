@@ -17,9 +17,10 @@ import { listCategories } from "@/lib/data/categories";
 import { listRawStock } from "@/lib/data/materials";
 import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { PRINT_MATERIALS } from "@/config/autoSetup";
-import { sizeOf, suggestSetup, wallThickness } from "./rules";
-import { isDescriptiveName, looksLikeProduct, matchByName, nameMatchSetup, productSetup, type NameMatchItem, type NameMatchPart } from "./nameMatch";
+import { isShaft, sizeOf, suggestSetup, wallThickness } from "./rules";
+import { isDescriptiveName, looksLikeProduct, matchByName, nameMatchSetup, productSetup, type NameMatch, type NameMatchItem, type NameMatchPart } from "./nameMatch";
 import { analyzeShape } from "./shape";
+import { declinedKey } from "@/lib/naming/bumpRule";
 import { keepFilled } from "./fill";
 
 const { parts, systems, partReviews, partHistory, members, aiLogs } = schema;
@@ -39,8 +40,9 @@ const MAX_SHAPE_TRIANGLES = 400_000;
 // Bumped when measuring learns something new, so parts measured before are measured again.
 // 3: the stock shape (shape.ts). 4: counterbores and steps make a plate pocketed. 5: plates are
 // read before tubes, gears aren't turned spacers. 6: a round part's bore shape (hex-bore spacers).
-// 7: a round surface lying along a plate isn't a plate (roundAlong).
-const SIZED_VERSION = 7;
+// 7: a round surface lying along a plate isn't a plate (roundAlong). 8: the part's colour, for
+// Suggest's colour check (color.ts). 9: plates pocketed from both faces, and stepped round parts (not plain tubes).
+const SIZED_VERSION = 9;
 
 // Measures parts from the robot's built 3D model (R2 files only, no Onshape calls) and stores
 // the size in parts.geometry. A part is measured again only when its Part Studio file changed.
@@ -79,6 +81,8 @@ export async function measureParts<P extends Part>(robotId: string, rows: P[]): 
         else geometry.wallMm = wallMm;
         if (shape === undefined) delete geometry.shape;
         else geometry.shape = shape;
+        if (mesh.appearance) geometry.color = mesh.appearance.color.map((v) => Math.round(v * 1000) / 1000) as [number, number, number];
+        else delete geometry.color;
         sized.set(p.id, geometry);
       }
     }
@@ -191,7 +195,18 @@ export async function partsToSetUp(robotId: string, systemId?: string, opts: { u
 // Suggest's search by name (nameMatch.ts): every inventory item, and the links someone rejected,
 // read once; the returned function finds descriptively named parts' items.
 async function nameMatcher() {
-  const [items, rejected, cats] = await Promise.all([db.select().from(schema.inventoryItems), db.select().from(schema.inventoryLinkRejections), listCategories()]);
+  const [items, rejected, cats, colored] = await Promise.all([
+    db.select().from(schema.inventoryItems),
+    db.select().from(schema.inventoryLinkRejections),
+    listCategories(),
+    // The colours of parts already linked to an item: what its own parts look like (color.ts).
+    db
+      .select({ partId: parts.id, itemId: parts.inventoryItemId, rgb: sql<[number, number, number]>`${parts.geometry} -> 'color'` })
+      .from(parts)
+      .where(and(sql`${parts.inventoryItemId} is not null`, isNull(parts.removedFromCadAt), sql`${parts.geometry} ? 'color'`)),
+  ]);
+  const colorsOf = new Map<string, { partId: string; rgb: [number, number, number] }[]>();
+  for (const c of colored) if (c.itemId && Array.isArray(c.rgb)) colorsOf.set(c.itemId, [...(colorsOf.get(c.itemId) ?? []), { partId: c.partId, rgb: c.rgb }]);
   const list: NameMatchItem[] = items.map((i) => {
     const categoryId = categoryOf(i, cats);
     const cat = getCategory(cats, categoryId);
@@ -209,10 +224,18 @@ async function nameMatcher() {
       categoryId: cat ? categoryId : null,
       cotsLinks: i.cotsLinks,
       price: i.price,
+      colors: colorsOf.get(i.id),
     };
   });
   const no = new Set(rejected.map((r) => `${r.partId}:${r.itemId}`));
-  return (ps: NameMatchPart[]) => (ps.length && list.length ? matchByName(ps, list, (p, i) => no.has(`${p}:${i}`)) : new Map<string, never>());
+  return (ps: (NameMatchPart & { geometry?: Part["geometry"] })[]) =>
+    ps.length && list.length
+      ? matchByName(
+          ps.map((p) => ({ ...p, color: p.geometry?.color ?? null })),
+          list,
+          (p, i) => no.has(`${p}:${i}`),
+        )
+      : new Map<string, NameMatch>();
 }
 
 // A part's suggested setup: an inventory item its descriptive name matches (outside Raw Stock:
@@ -224,10 +247,22 @@ function guessSetup(
   named: ReturnType<Awaited<ReturnType<typeof nameMatcher>>>,
 ): { changes: PartChanges; reason: string } | null {
   const hit = named.get(p.id);
+  // Worked out as a made part: the rules leave most COTS parts alone.
+  if (hit?.clash) return madeHere(p, hit, suggestSetup({ ...p, classification: "undefined" }, stock));
   const byItem = hit && nameMatchSetup(p, hit);
   if (byItem) return byItem;
   if (!p.inventoryItemId && !isPrinted(p) && looksLikeProduct(p.displayName ?? p.onshapeName)) return productSetup(p);
   return suggestSetup(p, stock);
+}
+
+// A part named like an inventory item but coloured unlike it (color.ts): the name is probably
+// wrong, so it's set up as one the team makes, from its material and shape, saying why.
+function madeHere<E extends { changes: PartChanges; reason: string }>(p: Part, hit: NameMatch, guess: E | null): E | { changes: PartChanges; reason: string } | null {
+  const why = `named like ${hit.item.name}, but ${hit.clash}: made here`;
+  const changes: PartChanges = { ...(guess?.changes ?? {}) };
+  if (p.classification !== "inhouse" && !("classification" in changes)) changes.classification = "inhouse";
+  if (!Object.keys(changes).length) return null;
+  return { ...(guess ?? {}), changes, reason: guess?.reason ? `${why}; ${guess.reason}` : why };
 }
 
 // Onshape's material, or the part's, is a 3D printing material.
@@ -315,6 +350,17 @@ export async function suggestPickedParts(partIds: string[], memberId: string) {
   return { checked: measured.length, suggested: changed, linked, blind: measured.filter((p) => blind(p) && !edits.some((e) => e.id === p.id)).length };
 }
 
+// Suggest on every part of a system, run by itself once its first sync's 3D model is built
+// (Harel, 2026-12-21: "suggest all ... automatically right when a system is synced"). Rules
+// only, no AI or Onshape calls; everything waits in To Review like the system page's Suggest.
+export async function suggestSystemParts(systemId: string, memberId: string) {
+  const rows = await db
+    .select({ id: parts.id })
+    .from(parts)
+    .where(and(eq(parts.systemId, systemId), isNull(parts.removedFromCadAt), sql`${parts.classification} <> 'external'`));
+  return suggestPickedParts(rows.map((r) => r.id), memberId);
+}
+
 // A fresh setup for one part, set up or not, with only the fields that change. Its material and
 // item are worked out as if it had none (classification stays, so a COTS part only turns in-house
 // for plates and prints; a part named like a product stays COTS); when the rules find no Raw Stock
@@ -325,10 +371,13 @@ function freshEdit(
   named: ReturnType<Awaited<ReturnType<typeof nameMatcher>>>,
   stockNames: Set<string>,
 ): { id: string; changes: PartChanges; reason: string } | null {
-  const hit = named.get(p.id);
-  const byItem = hit && nameMatchSetup(p, hit);
+  // A shaft is made from hex stock whatever its name says or what it was linked to.
+  const shaft = isShaft(p, stock);
+  const hit = shaft ? undefined : named.get(p.id);
+  const byItem = hit && !hit.clash && nameMatchSetup(p, hit);
   if (byItem) return { id: p.id, ...byItem };
-  if (!isPrinted(p) && (looksLikeProduct(p.displayName ?? p.onshapeName) || looksBought(p))) {
+  // Its colour says the name is wrong: not bought, worked out from its shape below.
+  if (!shaft && !hit?.clash && !isPrinted(p) && (looksLikeProduct(p.displayName ?? p.onshapeName) || looksBought(p))) {
     const product = productSetup(p);
     return product ? { id: p.id, ...product } : null;
   }
@@ -336,12 +385,21 @@ function freshEdit(
   // a hint, an item's name doesn't.
   const blankProcesses = { process1: null, addedProcesses: [] };
   const material = p.material && !stockNames.has(p.material) ? p.material : null;
-  const fresh = suggestSetup({ ...p, ...blankProcesses, material, inventoryItemId: null }, stock);
-  const guess = fresh?.changes.material ? fresh : suggestSetup({ ...p, ...blankProcesses }, stock);
+  // A colour clash is worked out as a made part: the rules leave most COTS parts alone.
+  const q = hit?.clash ? { ...p, classification: "undefined" as const } : p;
+  const fresh = suggestSetup({ ...q, ...blankProcesses, material, inventoryItemId: null }, stock);
+  const found = fresh?.changes.material ? fresh : suggestSetup({ ...q, ...blankProcesses }, stock);
+  const guess = hit?.clash ? madeHere(p, hit, found) : found;
   if (!guess) return null;
   const changes = { ...guess.changes };
-  // A print gets the plain material and no filament item (Harel, 2026-11-01).
-  if (p.inventoryItemId && changes.material && !("inventoryItemId" in changes) && PRINT_MATERIALS.some((m) => m.material === changes.material)) changes.inventoryItemId = null;
+  // A print gets the plain material and no filament item (Harel, 2026-11-01), but a filament of
+  // that same material stays: "eSUN PLA – Black" → "PLA" changed nothing (Harel, 2026-12-21).
+  const own = p.inventoryItemId ? stock.find((i) => i.id === p.inventoryItemId) : undefined;
+  const ownPrint = own?.category === "filament" ? PRINT_MATERIALS.find((m) => m.match.test(`${own.specs.material ?? ""} ${own.name}`))?.material : undefined;
+  if (ownPrint && changes.material === ownPrint) {
+    delete changes.material;
+    delete changes.inventoryItemId;
+  } else if (p.inventoryItemId && changes.material && !("inventoryItemId" in changes) && PRINT_MATERIALS.some((m) => m.material === changes.material)) changes.inventoryItemId = null;
   // Processes are worked out fresh too: the setups on the robots so far are tests, not the
   // team's choices (Harel, 2026-11-06).
   for (const f of Object.keys(changes) as (keyof typeof changes)[]) if (same(changes[f], f === "process2" ? (p.addedProcesses[0]?.machine ?? null) : p[f as keyof Part])) delete changes[f];
@@ -371,6 +429,30 @@ export async function partReview(partId: string) {
     itemNames: Object.fromEntries(items.map((i) => [i.id, i.name])) as Record<string, string>,
     pendingItem,
   };
+}
+
+// What waits for many parts at once (the Approve deck), keyed by part id. Same shape as partReview.
+export async function partReviewsFor(partIds: string[]) {
+  if (!partIds.length) return {};
+  const rows = await db.select().from(partReviews).where(inArray(partReviews.partId, partIds));
+  const itemIds = [...new Set(rows.flatMap((r) => [r.pending.inventoryItemId, r.changes.inventoryItemId?.to, r.changes.inventoryItemId?.from]).filter((v): v is string => typeof v === "string"))];
+  const items = itemIds.length
+    ? await db.select({ id: schema.inventoryItems.id, name: schema.inventoryItems.name }).from(schema.inventoryItems).where(inArray(schema.inventoryItems.id, itemIds))
+    : [];
+  const itemNames = Object.fromEntries(items.map((i) => [i.id, i.name])) as Record<string, string>;
+  const out: Record<string, NonNullable<Awaited<ReturnType<typeof partReview>>>> = {};
+  for (const r of rows) {
+    out[r.partId] = {
+      source: r.source,
+      aiName: r.aiName,
+      reason: r.reason,
+      fields: Object.keys(r.changes),
+      changes: r.changes as Record<string, { from: unknown; to: unknown }>,
+      itemNames,
+      pendingItem: typeof r.pending.inventoryItemId === "string" ? (itemNames[r.pending.inventoryItemId] ?? "an inventory item") : null,
+    };
+  }
+  return out;
 }
 
 // ---------- review ----------
@@ -641,7 +723,7 @@ export async function rejectReviews(partIds: string[], memberId: string) {
     if (noLinks.size) await tx.insert(schema.inventoryLinkRejections).values([...noLinks.values()]).onConflictDoNothing();
     // A rejected Robot A letter bump isn't suggested again for this shape (naming/bump.ts).
     const declined = rows.filter(({ review, part }) => typeof review.pending.displayName === "string" && part.shapeSig);
-    for (const { part } of declined) await tx.update(parts).set({ bumpDeclinedSig: part.shapeSig }).where(eq(parts.id, part.id));
+    for (const { part } of declined) await tx.update(parts).set({ bumpDeclinedSig: declinedKey(part.shapeSig) }).where(eq(parts.id, part.id));
     for (const { review, part } of rows) {
       const current = part as unknown as Record<string, unknown>;
       const reverted = Object.entries(review.changes).filter(([field, c]) => {
@@ -667,6 +749,79 @@ export async function rejectReviews(partIds: string[], memberId: string) {
     if (history.length) await tx.insert(partHistory).values(history);
     if (rows.length) await tx.delete(partReviews).where(inArray(partReviews.partId, rows.map((r) => r.part.id)));
     return { rejected: rows.length, keptEdits };
+  });
+}
+
+// The Approve deck's card, edited in place (Harel, 2026-12-21): the part takes the new values like
+// any edit, and its review keeps them as the suggestion's "new" side with the old "before", so
+// Approve keeps what was set here and Reject still puts the part back as it was. A field set back
+// to its old value leaves the suggestion. A part no longer waiting just takes the edit.
+export async function editSuggestedPart(partId: string, changes: PartChanges, memberId: string) {
+  return applyEachPartChanges([{ id: partId, changes }], {
+    memberId,
+    via: "ui",
+    afterEach: async (tx, row, plan) => {
+      const [existing] = await tx.select().from(partReviews).where(eq(partReviews.partId, row.id)).for("update");
+      if (!existing) return;
+      const next = { ...existing.changes };
+      for (const h of plan.history) {
+        if (!(REVIEW_FIELDS as readonly string[]).includes(h.field)) continue;
+        const from = h.field in next ? next[h.field].from : h.oldValue;
+        if (same(from, h.newValue)) delete next[h.field];
+        else next[h.field] = { from, to: h.newValue };
+      }
+      const added = (plan.set.overriddenFields ?? []).filter((f) => !row.overriddenFields.includes(f));
+      if (!Object.keys(next).length && !Object.keys(existing.pending).length) await tx.delete(partReviews).where(eq(partReviews.partId, row.id));
+      else await tx.update(partReviews).set({ changes: next, addedOverrides: [...new Set([...existing.addedOverrides, ...added])] }).where(eq(partReviews.partId, row.id));
+    },
+  });
+}
+
+// The deck card's ✕ beside one suggested row (Harel, 2026-12-21): just those fields go back to
+// their old values (as Reject would), and leave the suggestion; the rest of it still waits.
+// "pending:inventoryItemId" drops a link waiting for Approve. A rejected link isn't suggested again.
+export async function rejectReviewFields(partId: string, fields: string[], memberId: string) {
+  const visit = await currentVisit();
+  const batchId = randomUUID();
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .select({ review: partReviews, part: parts })
+      .from(partReviews)
+      .innerJoin(parts, eq(parts.id, partReviews.partId))
+      .where(eq(partReviews.partId, partId))
+      .for("update");
+    if (!row) return false;
+    const { review, part } = row;
+    const changes = { ...review.changes };
+    const pending = { ...review.pending };
+    const dropLink = fields.includes("pending:inventoryItemId") && typeof pending.inventoryItemId === "string";
+    const reverted = Object.entries(changes).filter(([f]) => fields.includes(f));
+    const live = await liveItems([pending.inventoryItemId, changes.inventoryItemId?.to, changes.inventoryItemId?.from], tx);
+    const noLinks = [dropLink ? pending.inventoryItemId : null, fields.includes("inventoryItemId") ? changes.inventoryItemId?.to : null].filter(
+      (id): id is string => typeof id === "string" && live.has(id),
+    );
+    if (noLinks.length) await tx.insert(schema.inventoryLinkRejections).values(noLinks.map((itemId) => ({ partId, itemId, memberId }))).onConflictDoNothing();
+    if (dropLink) delete pending.inventoryItemId;
+    if (reverted.length) {
+      const set = new Set(reverted.map(([f]) => f));
+      const current = part as unknown as Record<string, unknown>;
+      await tx
+        .update(parts)
+        .set({
+          ...Object.fromEntries(reverted.map(([f, c]) => [f, restorable(f, c.from, live)])),
+          overriddenFields: part.overriddenFields.filter((f) => !(set.has(f) && review.addedOverrides.includes(f))),
+          lastModifiedAt: new Date(),
+          lastModifiedBy: memberId,
+        })
+        .where(eq(parts.id, partId));
+      await tx.insert(partHistory).values(
+        reverted.map(([field, c]) => ({ partId, field, oldValue: current[field] ?? null, newValue: restorable(field, c.from, live), memberId, via: "ui" as const, batchId, visitId: visit?.id, page: visit?.page })),
+      );
+      for (const f of set) delete changes[f];
+    }
+    if (!Object.keys(changes).length && !Object.keys(pending).length) await tx.delete(partReviews).where(eq(partReviews.partId, partId));
+    else await tx.update(partReviews).set({ changes, pending }).where(eq(partReviews.partId, partId));
+    return true;
   });
 }
 

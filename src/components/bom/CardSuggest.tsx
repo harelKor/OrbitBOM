@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { approveParts, rejectParts, suggestPart } from "@/app/(app)/robots/[robotId]/review/actions";
 import { useCan } from "@/components/shell/ModeContext";
 import { CheckIcon } from "@/components/ui/CheckBadge";
@@ -14,16 +14,35 @@ import { partTitle, type CardPart } from "./types";
 // that came in since, from Claude or the Suggest bar). `server`: what the page said when it was
 // set. Kept outside the card so it survives the card re-mounting when the BOM re-sorts.
 const overrides = new Map<string, { on: boolean; server: boolean }>();
-const listeners = new Set<() => void>();
+const listeners = new Set<() => void>([() => void overridesVersion++]);
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
 };
+// Bumped on every change, so useWaitingParts sees one.
+let overridesVersion = 0;
 const setOverride = (id: string, on: boolean | null, server = false) => {
   if (on === null) overrides.delete(id);
   else overrides.set(id, { on, server });
   listeners.forEach((l) => l());
 };
+
+// The Approve deck decided these parts: their cards drop ✓ / ✕ at once, before the server answers.
+export function markDecided(ids: string[], server = true) {
+  for (const id of ids) overrides.set(id, { on: false, server });
+  listeners.forEach((l) => l());
+}
+
+// The deck's Back took a decision back before it was sent: the part's suggestion waits again.
+export function markWaiting(id: string) {
+  setOverride(id, true, true);
+}
+
+// The parts whose suggestion still waits, as this browser knows it (for the toolbar's Approve).
+export function useWaitingParts<P extends Pick<CardPart, "id" | "review" | "isManual">>(parts: P[]): P[] {
+  const version = useSyncExternalStore(subscribe, () => overridesVersion, () => 0);
+  return useMemo(() => parts.filter((p) => !p.isManual && (overrides.get(p.id)?.on ?? !!p.review)), [parts, version]); // eslint-disable-line react-hooks/exhaustive-deps
+}
 
 // Whether a part's suggestion still waits, as this browser knows it (its ✓ / ✕ just now count).
 export function useReviewWaiting(part: Pick<CardPart, "id" | "review">) {

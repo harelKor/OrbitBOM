@@ -4,14 +4,23 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 const url = process.env.TEST_DATABASE_URL;
+const deletedKeys: string[] = [];
+// R2 is a fake: stills deleted are noted, and their links are made up.
+vi.mock("@/lib/storage/r2", async (original) => ({
+  ...(await original<object>()),
+  deleteObject: async (key: string) => void deletedKeys.push(key),
+  imageUrl: async (key: string) => `https://r2.test/${key}`,
+}));
 
 if (!url) describe.skip("Assembly steps (database): set TEST_DATABASE_URL", () => {});
 else
   describe("Assembly steps (database)", async () => {
     process.env.DATABASE_URL = url;
     const { db, schema } = await import("@/db");
-    const { eq } = await import("drizzle-orm");
-    const { saveStep, reorderSteps, tickStep, deleteStep, nameSub } = await import("./steps");
+    const { eq, sql } = await import("drizzle-orm");
+    const { restoreFromTrash, purgeTrash } = await import("@/lib/trash");
+    const { saveStep, reorderSteps, tickStep, deleteStep } = await import("./steps");
+    const { renameSub, moveSubParts, deleteSub } = await import("./subs");
     const { loadAssembly } = await import("@/lib/data/assembly");
 
     const userId = randomUUID();
@@ -24,19 +33,23 @@ else
       { systemId: system.id, sourceDid: "d", sourceEid: "e", onshapePartId: "P2", onshapeName: "Tube", partNumber: "1690-26-401-01" },
     ]);
     afterAll(async () => {
+      await db.delete(schema.deletedRecords).where(eq(schema.deletedRecords.deletedBy, member.id));
       for (const r of [robot, other]) await db.delete(schema.robots).where(eq(schema.robots.id, r.id));
       await db.delete(schema.members).where(eq(schema.members.id, member.id));
     });
-    const base = { systemId: system.id, subCode: null, kind: "step" as const, subRef: null, body: "", critical: false, camera: null, imageKey: null };
-    const order = async () => (await loadAssembly(robot.id)).steps.filter((s) => !s.subCode).map((s) => s.title);
+    const base = { systemId: system.id as string | null, subCode: null as string | null, kind: "step" as "step" | "sub" | "system", subRef: null as string | null, body: "", critical: false, camera: null, imageKey: null };
+    // A sub-assembly "Arm" holding the plate, made by its step (a key not in the BOM is left out).
+    const armStep = await saveStep(robot.id, member.id, { ...base, kind: "sub", sub: { name: "Arm", partKeys: ["d:e:P1", "d:e:nope"] }, title: "", partKeys: [] });
+    const arm = (await loadAssembly(robot.id)).steps.find((s) => s.id === armStep.id)!.subRef!;
+    const order = async () => (await loadAssembly(robot.id)).steps.filter((s) => !s.subCode && s.systemId && s.kind === "step").map((s) => s.title);
 
     it("adds steps at the end or before another, and reorders them", async () => {
       const a = await saveStep(robot.id, member.id, { ...base, title: "A", partKeys: ["d:e:P2"] });
       const c = await saveStep(robot.id, member.id, { ...base, title: "C", partKeys: [] });
       await saveStep(robot.id, member.id, { ...base, title: "B", partKeys: [], before: c.id });
       expect(await order()).toEqual(["A", "B", "C"]);
-      const ids = (await loadAssembly(robot.id)).steps.map((s) => s.id);
-      await reorderSteps(robot.id, system.id, null, [ids[2], ids[0], ids[1]]);
+      const ids = (await loadAssembly(robot.id)).steps.filter((s) => !s.subCode && s.systemId && s.kind === "step").map((s) => s.id);
+      await reorderSteps(robot.id, system.id, null, [armStep.id, ids[2], ids[0], ids[1]]);
       expect(await order()).toEqual(["C", "A", "B"]);
       await expect(reorderSteps(robot.id, system.id, null, [ids[0]])).rejects.toThrow("changed meanwhile");
 
@@ -53,13 +66,13 @@ else
       const a2 = (await loadAssembly(robot.id)).steps.find((s) => s.id === a.id)!;
       expect(a2.stepRefs).toEqual([b.id]);
       expect(a2.tick).toBeNull();
-      await expect(saveStep(robot.id, member.id, { ...base, subCode: "42", title: "X", partKeys: [], stepRefs: [b.id] })).rejects.toThrow("isn't in this column");
-      await deleteStep(robot.id, c.id);
+      await expect(saveStep(robot.id, member.id, { ...base, subCode: arm, title: "X", partKeys: [], stepRefs: [b.id] })).rejects.toThrow("isn't in this column");
+      await deleteStep(robot.id, member.id, c.id);
       expect(await order()).toEqual(["A2", "B"]);
 
       // Deleting a step another brings in: the ref goes too, and a stale one is left out (ASM-4).
       await tickStep(robot.id, member.id, a.id, true);
-      await deleteStep(robot.id, b.id);
+      await deleteStep(robot.id, member.id, b.id);
       expect((await loadAssembly(robot.id)).steps.find((s) => s.id === a.id)?.stepRefs).toEqual([]);
       await saveStep(robot.id, member.id, { ...base, id: a.id, title: "A3", partKeys: ["d:e:P1"], stepRefs: [b.id] });
       const a3 = (await loadAssembly(robot.id)).steps.find((s) => s.id === a.id)!;
@@ -67,14 +80,120 @@ else
       expect(a3.tick?.by).toBe("Noa");
     });
 
-    it("groups parts by sub-assembly, keeps names, and checks the robot", async () => {
-      await nameSub(robot.id, system.id, "42", "Roller arm");
-      await saveStep(robot.id, member.id, { ...base, kind: "sub", subRef: "42", title: "", partKeys: [] });
+    it("makes sub-assemblies as steps, keeps names, and checks the robot", async () => {
+      expect(arm).toBe("n1");
+      await renameSub(robot.id, system.id, arm, "Roller arm");
+      await expect(renameSub(robot.id, system.id, arm, " ")).rejects.toThrow("name");
       const data = await loadAssembly(robot.id);
-      expect(data.subNames[`${system.id}:42`]).toBe("Roller arm");
-      expect(data.parts.map((p) => p.sub).sort()).toEqual(["42", null]);
+      expect(data.subs).toEqual([{ systemId: system.id, code: arm, name: "Roller arm" }]);
+      expect(data.parts.map((p) => p.sub).sort()).toEqual([arm, null]);
+      // Editing the step renames it and changes its parts (a part in another one moves).
+      const wrist = await saveStep(robot.id, member.id, { ...base, kind: "sub", sub: { name: "Wrist", partKeys: ["d:e:P1"] }, title: "Ignored", partKeys: ["d:e:P2"] });
+      const w = (await loadAssembly(robot.id)).steps.find((s) => s.id === wrist.id)!;
+      expect([w.subRef, w.title, w.partKeys]).toEqual(["n2", "", []]);
+      expect((await loadAssembly(robot.id)).parts.map((p) => [p.name, p.sub]).sort()).toEqual([
+        ["Plate", "n2"],
+        ["Tube", null],
+      ]);
+      await saveStep(robot.id, member.id, { ...base, id: armStep.id, kind: "sub", subRef: arm, sub: { name: "Arm", partKeys: ["d:e:P1", "d:e:P2"] }, title: "", partKeys: [] });
+      const again = await loadAssembly(robot.id);
+      expect(again.subs.map((x) => x.name)).toEqual(["Arm", "Wrist"]);
+      expect(again.parts.every((p) => p.sub === arm)).toBe(true);
+      await moveSubParts(robot.id, system.id, ["d:e:P2"], null);
+      expect((await loadAssembly(robot.id)).parts.find((p) => p.name === "Tube")?.sub).toBeNull();
+      await deleteSub(robot.id, system.id, "n2", member.id);
+      expect((await loadAssembly(robot.id)).steps.some((s) => s.id === wrist.id)).toBe(false);
+      await expect(saveStep(robot.id, member.id, { ...base, kind: "sub", sub: { name: " ", partKeys: [] }, title: "", partKeys: [] })).rejects.toThrow("name");
+      await expect(saveStep(robot.id, member.id, { ...base, kind: "sub", subRef: "n9", sub: { name: "X", partKeys: [] }, title: "", partKeys: [] })).rejects.toThrow("gone");
       await expect(saveStep(other.id, member.id, { ...base, title: "X", partKeys: [] })).rejects.toThrow("isn't on this robot");
       await expect(saveStep(robot.id, member.id, { ...base, title: "", partKeys: [] })).rejects.toThrow("title");
-      await expect(saveStep(robot.id, member.id, { ...base, subCode: "42", kind: "sub", subRef: "42", title: "", partKeys: [] })).rejects.toThrow("system's column");
+      await expect(saveStep(robot.id, member.id, { ...base, subCode: arm, kind: "sub", sub: { name: "X", partKeys: [] }, title: "", partKeys: [] })).rejects.toThrow("system's column");
+    });
+
+    it("keeps steps in the robot's own column, with system steps", async () => {
+      const robotBase = { ...base, systemId: null };
+      const sysStep = await saveStep(robot.id, member.id, { ...robotBase, kind: "system", systemRef: system.id, title: "", partKeys: [] });
+      await saveStep(robot.id, member.id, { ...robotBase, title: "Bolt it on", partKeys: ["d:e:P2"], before: sysStep.id });
+      const steps = (await loadAssembly(robot.id)).steps.filter((s) => !s.systemId);
+      expect(steps.map((s) => [s.title, s.kind, s.systemRef])).toEqual([
+        ["Bolt it on", "step", null],
+        ["", "system", system.id],
+      ]);
+      await reorderSteps(robot.id, null, null, [steps[1].id, steps[0].id]);
+      expect((await loadAssembly(robot.id)).steps.filter((s) => !s.systemId).map((s) => s.title)).toEqual(["", "Bolt it on"]);
+      await tickStep(robot.id, member.id, steps[0].id, true);
+      await expect(tickStep(other.id, member.id, steps[0].id, true)).rejects.toThrow("gone");
+      await expect(saveStep(robot.id, member.id, { ...robotBase, kind: "sub", sub: { name: "X", partKeys: [] }, title: "", partKeys: [] })).rejects.toThrow("system's column");
+      await expect(saveStep(robot.id, member.id, { ...base, kind: "system", systemRef: system.id, title: "", partKeys: [] })).rejects.toThrow("robot's column");
+      await deleteStep(robot.id, member.id, steps[0].id);
+      expect((await loadAssembly(robot.id)).steps.filter((s) => !s.systemId)).toHaveLength(1);
+    });
+
+    it("keeps single copies in sub-assemblies; a whole part takes them back", async () => {
+      const bolts = await saveStep(robot.id, member.id, { ...base, kind: "sub", sub: { name: "Bolts", partKeys: ["d:e:P2#a", "d:e:P2#b", "d:e:nope#a"] }, title: "", partKeys: [] });
+      const code = (await loadAssembly(robot.id)).steps.find((s) => s.id === bolts.id)!.subRef!;
+      const items = async (c: string) => ((await loadAssembly(robot.id)).subItems ?? []).filter((x) => x.code === c).map((x) => x.item).sort();
+      expect(await items(code)).toEqual(["d:e:P2#a", "d:e:P2#b"]);
+      // A step keeps one copy too.
+      const one = await saveStep(robot.id, member.id, { ...base, title: "One bolt", partKeys: ["d:e:P2#a"] });
+      expect((await loadAssembly(robot.id)).steps.find((s) => s.id === one.id)?.partKeys).toEqual(["d:e:P2#a"]);
+      await saveStep(robot.id, member.id, { ...base, id: armStep.id, kind: "sub", subRef: arm, sub: { name: "Arm", partKeys: ["d:e:P1", "d:e:P2"] }, title: "", partKeys: [] });
+      expect(await items(code)).toEqual([]);
+      expect(await items(arm)).toEqual(["d:e:P1", "d:e:P2"]);
+      await deleteStep(robot.id, member.id, bolts.id);
+      await deleteStep(robot.id, member.id, one.id);
+    });
+
+    it("deletes a sub-assembly with its step, its steps and its parts list", async () => {
+      await saveStep(robot.id, member.id, { ...base, subCode: arm, title: "Inside", partKeys: ["d:e:P1"] });
+      await deleteStep(robot.id, member.id, armStep.id);
+      const data = await loadAssembly(robot.id);
+      expect(data.subs).toEqual([]);
+      expect(data.steps.some((s) => s.subCode === arm || s.subRef === arm)).toBe(false);
+      expect(data.parts.every((p) => p.sub === null)).toBe(true);
+    });
+
+    it("keeps a deleted sub-assembly in Recently deleted: Bring back puts it all back, the purge takes its stills", async () => {
+      const [s1, s2, s3] = [1, 2, 3].map(() => `assembly-stills/${randomUUID()}.jpg`);
+      const gear = await saveStep(robot.id, member.id, { ...base, kind: "sub", sub: { name: "Gearbox", partKeys: ["d:e:P1"] }, title: "", partKeys: [], imageKey: s1 });
+      const code = (await loadAssembly(robot.id)).steps.find((s) => s.id === gear.id)!.subRef!;
+      const first = await saveStep(robot.id, member.id, { ...base, subCode: code, title: "Press bearings", partKeys: ["d:e:P1"], imageKey: s2 });
+      const second = await saveStep(robot.id, member.id, { ...base, subCode: code, title: "Close it", partKeys: [], stepRefs: [first.id], imageKey: s3 });
+      await tickStep(robot.id, member.id, first.id, true);
+      // A later step of the system's column brings the gearbox step in, after another one.
+      const keep = await saveStep(robot.id, member.id, { ...base, title: "Keep", partKeys: [] });
+      const mount = await saveStep(robot.id, member.id, { ...base, title: "Mount", partKeys: ["d:e:P2"], stepRefs: [gear.id, keep.id] });
+      const before = await loadAssembly(robot.id);
+
+      await deleteStep(robot.id, member.id, gear.id);
+      const gone = await loadAssembly(robot.id);
+      expect(gone.subs.some((x) => x.code === code)).toBe(false);
+      expect(gone.steps.some((s) => [gear.id, first.id, second.id].includes(s.id))).toBe(false);
+      expect(gone.steps.find((s) => s.id === mount.id)?.stepRefs).toEqual([keep.id]);
+      expect(deletedKeys).not.toContain(s2);
+      // A new sub-assembly doesn't take the code of the one in Recently deleted.
+      const other = await saveStep(robot.id, member.id, { ...base, kind: "sub", sub: { name: "Other", partKeys: [] }, title: "", partKeys: [] });
+      expect((await loadAssembly(robot.id)).steps.find((s) => s.id === other.id)?.subRef).not.toBe(code);
+      await deleteStep(robot.id, member.id, other.id);
+
+      const [entry] = await db.select().from(schema.deletedRecords).where(sql`${schema.deletedRecords.kind} = 'sub' and ${schema.deletedRecords.label} like 'Gearbox%'`);
+      expect(entry.label).toBe("Gearbox · Intake");
+      expect([...entry.fileKeys].sort()).toEqual([s1, s2, s3].sort());
+      await restoreFromTrash(entry.id);
+      const back = await loadAssembly(robot.id);
+      const pick = (d: typeof back) => ({
+        subs: d.subs.filter((x) => x.code === code),
+        parts: d.parts.filter((p) => p.sub === code).map((p) => p.name),
+        steps: d.steps.filter((s) => [gear.id, first.id, second.id, mount.id].includes(s.id)).map((s) => ({ id: s.id, title: s.title, stepRefs: s.stepRefs, imageKey: s.imageKey, tick: s.tick?.by ?? null })),
+      });
+      expect(pick(back)).toEqual(pick(before));
+      expect(back.steps.find((s) => s.id === mount.id)?.stepRefs).toEqual([gear.id, keep.id]);
+
+      // Deleted again and left past 30 days: the purge deletes its stills.
+      await deleteStep(robot.id, member.id, gear.id);
+      await db.update(schema.deletedRecords).set({ deletedAt: sql`now() - interval '31 days'` }).where(eq(schema.deletedRecords.deletedBy, member.id));
+      await purgeTrash();
+      expect(deletedKeys).toEqual(expect.arrayContaining([s1, s2, s3]));
+      expect(await db.select().from(schema.deletedRecords).where(eq(schema.deletedRecords.deletedBy, member.id))).toHaveLength(0);
     });
   });

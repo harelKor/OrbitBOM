@@ -124,3 +124,21 @@ describe("names from Onshape and vendors", () => {
     expect(scoreLink(part({ names: ["25-32-4"], thumbHash: "f0f0f0f0f0f0f0f0", docKey: "d:e" }), filament).score).toBe(0);
   });
 });
+
+// A configurable gear Part Studio is one Onshape part for every size (Harel, 2026-12-21).
+describe("configurable library parts", () => {
+  const key = "d:e:JHD";
+  it("doesn't link another tooth count through the same Onshape part", () => {
+    const p = part({ names: ['62t Aluminum Spur Gear (20 DP, 1/2" Hex Bore)'], onshapeKey: key });
+    expect(scoreLink(p, item({ name: '20DP 54T 1/2" Hex Gear', onshapeKey: key })).score).toBe(0);
+  });
+  it("still links the same tooth count, or a name with none", () => {
+    const p = part({ names: ["54t Aluminum Spur Gear"], onshapeKey: key });
+    expect(scoreLink(p, item({ name: '20DP 54T 1/2" Hex Gear', onshapeKey: key })).score).toBeGreaterThanOrEqual(100);
+    expect(scoreLink(part({ names: ["Spur gear"], onshapeKey: key }), item({ name: "20DP 54T Gear", onshapeKey: key })).score).toBeGreaterThanOrEqual(100);
+  });
+  it("doesn't read a thread or a length as teeth", () => {
+    const p = part({ names: ["M5x16 SHCS"], onshapeKey: key });
+    expect(scoreLink(p, item({ name: "M5x16 SHCS", onshapeKey: key })).score).toBeGreaterThanOrEqual(100);
+  });
+});

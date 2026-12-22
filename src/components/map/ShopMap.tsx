@@ -1147,7 +1147,7 @@ function Bar({
       {sel.kind === "spot" && !!stat?.items.length && (
         <ul className="mt-1.5 flex max-h-24 flex-wrap gap-1 overflow-y-auto">
           {stat.items.slice(0, 24).map((i) => (
-            <li key={i.id} className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[0.6875rem] text-slate-200">
+            <li key={i.id} translate="no" className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[0.6875rem] text-slate-200">
               {i.name}
             </li>
           ))}

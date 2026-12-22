@@ -15,6 +15,12 @@ export function partsOf(draft: NamingDraft, key: SectionKey): string[] {
   return [];
 }
 
+// A section's parts as the 3D view lights them: a group with its sub-groups' parts.
+export function sectionParts(draft: NamingDraft, key: SectionKey): string[] {
+  const g = draft.groups.find((x) => key === `g:${x.id}`);
+  return g ? [...g.parts, ...g.subs.flatMap((s) => s.parts)] : partsOf(draft, key);
+}
+
 export const allIds = (draft: NamingDraft): string[] => [...draft.loose, ...draft.groups.flatMap((g) => [...g.parts, ...g.subs.flatMap((s) => s.parts)])];
 
 export const hasSection = (draft: NamingDraft, key: SectionKey) => key === LOOSE || draft.groups.some((g) => `g:${g.id}` === key || g.subs.some((s) => `s:${s.id}` === key));

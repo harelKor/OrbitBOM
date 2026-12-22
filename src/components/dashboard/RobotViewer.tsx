@@ -1,5 +1,6 @@
 "use client";
 
+import { OPEN_3D_EVENT, OPEN_3D_HASH, type Open3dDetail } from "./open3d";
 import { CALL_COSTS, costHint } from "@/config/callCosts";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -102,10 +103,12 @@ export function RobotViewer({
   // The page's Bulk edit selection (part ids), while it's on: drawn in green, and a click on a
   // part adds it or takes it out instead of picking it (Harel, 2026-11-10).
   const [bulk, setBulk] = useState<string[] | null>(null);
+  const [focus, setFocus] = useState<string[] | null>(null); // the Naming panel's pressed part or section
   useEffect(() => {
     const onBulk = (e: Event) => {
-      const { ids } = (e as CustomEvent<BulkSelectionDetail>).detail;
+      const { ids, focus } = (e as CustomEvent<BulkSelectionDetail>).detail;
       setBulk(ids);
+      setFocus(ids && focus?.length ? focus : null);
       if (ids) setSelected(null);
     };
     window.addEventListener(BULK_SELECTION_EVENT, onBulk);
@@ -117,11 +120,16 @@ export function RobotViewer({
     const keyOf = new Map(parts.map((p) => [p.id, p.key]));
     return bulk.flatMap((id) => keyOf.get(id) ?? []);
   }, [bulk, parts]);
+  const focusKeys = useMemo(() => {
+    if (!focus) return null;
+    const keyOf = new Map(parts.map((p) => [p.id, p.key]));
+    return focus.flatMap((id) => keyOf.get(id) ?? []);
+  }, [focus, parts]);
   // Points, edges and faces pick and measure as on the CAD page; Bulk edit takes whole parts.
   const picks = useMeasurePicks(!bulk);
   // Docked in the Naming panel (modelEvents NAMING_DOCK_EVENT): the same view moves into the panel's
   // slot, so the model isn't loaded twice. Sections: each part in its section's colour, the rest
-  // faded; CAD: Onshape's colours. Picked cards are the selected parts.
+  // faded; CAD: Onshape's colours. Picked cards are lit orange (focusKeys), as undocked.
   const [dock, setDock] = useState<NamingDockDetail>(null);
   useEffect(() => {
     const onDock = (e: Event) => setDock((e as CustomEvent<NamingDockDetail>).detail);
@@ -133,11 +141,6 @@ export function RobotViewer({
   const docked = !!dock && !large;
   const [dockView, setDockView] = useState<"sections" | "cad">("sections");
   const sectionColors = useMemo(() => (dock ? new Map(parts.map((p) => [p.key, dock.colors[p.id] ?? UNNAMED])) : null), [dock, parts]);
-  const pickedKeys = useMemo(() => {
-    if (!dock) return null;
-    const wanted = new Set(dock.picked);
-    return parts.filter((p) => wanted.has(p.id)).map((p) => p.key);
-  }, [dock, parts]);
   const bySection = docked && dockView === "sections";
   // The Naming panel's Suggest asks how the parts sit together (plan/part-naming.md): read here,
   // where the meshes are, in the browser.
@@ -171,6 +174,23 @@ export function RobotViewer({
   }, [pickTools, parts]);
   const lastTap = useRef(0); // a left click on the canvas, to tell it from a pick cleared by code
   const openLarge = () => setLarge(true);
+  // The BOM's right-click menu asks for this view large (open3d.ts): the system page's view answers
+  // "system", the robot dashboard's "robot"; a page opened with #3d opens it at once.
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const { scope } = (e as CustomEvent<Open3dDetail>).detail;
+      if ((scope === "system") !== !!systemId) return;
+      e.preventDefault();
+      setLarge(true);
+    };
+    window.addEventListener(OPEN_3D_EVENT, onAsk);
+    if (window.location.hash === OPEN_3D_HASH) {
+      history.replaceState(history.state, "", window.location.pathname + window.location.search);
+      // After this render: the page has only just opened.
+      requestAnimationFrame(() => setLarge(true));
+    }
+    return () => window.removeEventListener(OPEN_3D_EVENT, onAsk);
+  }, [systemId]);
   // A click picks a point, edge or face (its part is `selected`: the newest pick's); Open part and
   // Open system are in the right-click / long-press menu, as on CAD (Harel, 2026-11-17). With
   // nothing picked, a click beside the small model opens it large (Harel, 2026-11-07).
@@ -257,8 +277,9 @@ export function RobotViewer({
   useEffect(() => {
     if (!version) return;
     let cancelled = false;
-    // The BOM model: each system as its BOM version has it (Harel, 2026-11-18).
-    fetch(`/api/robots/${robotId}/model?model=bom${systemId ? `&system=${systemId}` : ""}`)
+    // The BOM model: each system as its BOM version has it (Harel, 2026-11-18). The whole robot is
+    // spread: a Prototypes entry's standalone prototypes stand beside its mains (Harel, 2026-12-20).
+    fetch(`/api/robots/${robotId}/model?model=bom${systemId ? `&system=${systemId}` : "&spread=1"}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((d: { model: ViewerModel | null }) => {
         if (cancelled) return;
@@ -285,6 +306,14 @@ export function RobotViewer({
     return () => window.removeEventListener(MODEL_STALE_EVENT, onStale);
   }, []);
 
+  // While pictures are stored, the page shows them every few seconds instead of all at the end.
+  const lastRefresh = useRef(0);
+  function refreshSoon() {
+    if (performance.now() - lastRefresh.current < 4000) return;
+    lastRefresh.current = performance.now();
+    router.refresh();
+  }
+
   async function build() {
     setMessage(null);
     setBuilding("Checking Onshape…");
@@ -300,7 +329,7 @@ export function RobotViewer({
       if (!r.unchanged) setVersion(new Date().toISOString());
       // The pictures the new model changed, drawn from it (no Onshape calls).
       setBuilding("Drawing the pictures…");
-      if (await drawPictures(robotId, systemId)) router.refresh();
+      if (await drawPictures(robotId, systemId, undefined, { onStored: refreshSoon })) router.refresh();
     } finally {
       setBuilding(null);
     }
@@ -312,7 +341,9 @@ export function RobotViewer({
   useEffect(() => {
     if (!edit || !model || pictured.current) return;
     pictured.current = true;
-    void drawPictures(robotId, systemId).then((n) => n && router.refresh());
+    void drawPictures(robotId, systemId, undefined, { onStored: refreshSoon }).then((n) => n && router.refresh());
+    // refreshSoon only calls the router.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [edit, model, robotId, systemId, router]);
 
   return (
@@ -429,7 +460,9 @@ export function RobotViewer({
               locateKey={null}
               onLocated={onLocated}
               hidden={hidden}
-              selectedKey={docked ? pickedKeys : bulkKeys}
+              // Docked, the section colours stand for the panel's parts instead of the green.
+              selectedKey={docked ? null : bulkKeys}
+              focusKeys={focusKeys}
               onPick={onPick}
               onBox={bulk ? onBox : undefined}
               onTools={picks.setTools}

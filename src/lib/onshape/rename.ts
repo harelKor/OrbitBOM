@@ -14,13 +14,18 @@ import { parseOnshapeUrl } from "./url";
 // document, 1 for its workspace. No new Onshape version is made: the BOM sees the name at its
 // next check (at the next version for a system that follows versions), and the check pairs the
 // part by `pushed_name` (sync/merge.ts) instead of seeing a removed part and a new one.
+// One call per part, not per Part Studio: Onshape's API spec (checked 2026-12-21) has no write on
+// `metadata/…/e/{eid}/p` (GET only) and leaves the element-level POST's body untyped, so a
+// multi-part `items` write isn't documented. Revisit if Onshape documents one.
+// The caller sends 25 parts a call (RenameInOnshape, audit 2026-12-20 Q11); out of calls or not
+// connected, it stops and answers `stopped` with what was renamed before.
 
 const { parts, systems } = schema;
 
 const NAME_PROPERTY_KEY = "metadata:name-property";
 const workspaceKey = (did: string) => `default-workspace:${did}`;
 
-export type RenameResult = { renamed: number; failed: { id: string; name: string; why: string }[]; calls: number };
+export type RenameResult = { renamed: number; failed: { id: string; name: string; why: string }[]; calls: number; stopped?: string };
 
 type Meta = { properties?: { name?: string; propertyId?: string }[] };
 
@@ -72,8 +77,12 @@ export async function renameInOnshape(memberId: string, partIds: string[]): Prom
         result.renamed++;
       } catch (err) {
         if (!(err instanceof OnshapeError)) throw err;
-        // Out of calls or not connected: the rest would fail the same way.
-        if (err instanceof NotConnectedError || err instanceof BudgetError || err instanceof TeamBudgetError || err instanceof QuotaError || err instanceof RateLimitError || err instanceof UnreachableError || err.status === 401) throw err;
+        // Out of calls or not connected: the rest would fail the same way. The parts renamed so far
+        // keep their `pushed_name`, and the count goes back with why it stopped.
+        if (err instanceof NotConnectedError || err instanceof BudgetError || err instanceof TeamBudgetError || err instanceof QuotaError || err instanceof RateLimitError || err instanceof UnreachableError || err.status === 401) {
+          result.stopped = err.message;
+          break;
+        }
         fail(err.status === 403 ? "Your Onshape account can't edit that document." : err.status === 404 ? "Onshape couldn't find the part in its workspace." : err.message);
       }
     }

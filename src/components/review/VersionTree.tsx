@@ -72,7 +72,7 @@ export function VersionTree({
             <NodeHead node={top} list={list} owner={owner} did={did} onshape={onshape} current={current} big folded={folded.has(top.key)} onFold={() => toggle(top.key)} />
             {!folded.has(top.key) && (
               <>
-                {top.description && <p className="mt-1 text-xs whitespace-pre-wrap text-fg-2">{top.description}</p>}
+                {top.description && <p translate="no" className="mt-1 text-xs whitespace-pre-wrap text-fg-2">{top.description}</p>}
                 <NodeComments node={top} comments={comments} onFocus={onFocus} />
               </>
             )}
@@ -86,7 +86,7 @@ export function VersionTree({
                   <NodeHead node={n} list={list} owner={owner} did={did} onshape={onshape} current={current} folded={folded.has(n.key)} onFold={() => toggle(n.key)} />
                   {!folded.has(n.key) && (
                     <>
-                      {n.description && <p className="mt-1 text-xs whitespace-pre-wrap text-fg-2">{n.description}</p>}
+                      {n.description && <p translate="no" className="mt-1 text-xs whitespace-pre-wrap text-fg-2">{n.description}</p>}
                       <NodeComments node={n} comments={comments} onFocus={onFocus} />
                     </>
                   )}

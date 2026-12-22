@@ -91,7 +91,7 @@ export function ItemListRow({
       picture={item.thumbUrl ?? category?.imageUrl ?? null}
       dimPicture={!item.thumbUrl}
       hidePicture={rawStock}
-      title={item.name}
+      title={<span translate="no">{item.name}</span>}
       href={item.cotsLinks[0]?.url}
       detail={
         stepper && !item.station ? (

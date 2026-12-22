@@ -20,11 +20,13 @@ export function LeftNav({
   lastRobotId,
   categories,
   member,
+  onClose,
 }: {
   robots: ShellRobot[];
   lastRobotId: string | null;
   categories: ShellCategory[];
   member: { name: string; email: string; isAdmin: boolean };
+  onClose?: () => void; // hides the column, from the column itself (Harel, 2026-12-20)
 }) {
   const canManage = useManage();
   // New parts this member hasn't seen glow in their pages' links (src/lib/seen.ts).
@@ -52,6 +54,7 @@ export function LeftNav({
       {/* Narrower than the full mark, only the round logo stays. */}
       <div data-wco-bar="" className="flex min-h-11 items-center overflow-visible bg-bar px-3 @max-[13.5rem]:[&_a>span]:hidden">
         <Brand />
+        {onClose && <CloseColumn label="Hide the pages" onClick={onClose} />}
       </div>
       {/* The column's edge line starts under the blue bar, so it never runs through the logo. The
           links zoom when the column is dragged wider than they need (Shell's NavResizer); the
@@ -195,7 +198,7 @@ export function LeftNav({
                             active ? SUB_ACTIVE : "text-fg-2 hover:bg-raised hover:text-fg"
                           }`}
                         >
-                          <span className="truncate">{g.label}</span>
+                          <span translate="no" className="truncate">{g.label}</span>
                           {children.length > 0 && <Count n={children.length} className="ml-auto" />}
                         </ShallowLink>
                         {children.length > 0 && (
@@ -223,6 +226,7 @@ export function LeftNav({
                               className={`press block truncate rounded-md px-2 py-0.5 text-[0.6875rem] pointer-coarse:py-2.5 pointer-coarse:text-xs ${
                                 shownCategory?.id === c.id ? SUB_ACTIVE : "text-muted hover:bg-raised hover:text-fg"
                               }`}
+                              translate="no"
                             >
                               {c.label}
                             </FastLink>
@@ -275,7 +279,7 @@ export function LeftNav({
             </Item>
           )}
           <div className="px-3 pt-2 @max-[10rem]:hidden">
-            <div className="truncate text-xs font-medium text-fg-2">{member.name}</div>
+            <div translate="no" className="truncate text-xs font-medium text-fg-2">{member.name}</div>
             <div className="truncate text-[0.6875rem] text-subtle">
               {member.email}
               {member.isAdmin && ", admin"}
@@ -440,5 +444,15 @@ function AppearanceSection() {
       </summary>
       <AppearanceControls className="space-y-3 px-1 pt-2 pb-1" />
     </details>
+  );
+}
+
+// A column's own ✕ (the left pages, the Robots): the top bar's buttons can sit behind a 3D view
+// or a panel opened over the page, so each column closes from itself too (Harel, 2026-12-20).
+export function CloseColumn({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label} className="press ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/80 hover:bg-white/15 hover:text-white active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:w-9">
+      <Icon name="close" className="h-4 w-4" />
+    </button>
   );
 }

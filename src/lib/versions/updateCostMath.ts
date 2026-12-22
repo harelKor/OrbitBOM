@@ -2,7 +2,7 @@
 // confirm pop up with an accurate API calls cost"): what Update BOM / Update CAD / Update Basepart
 // will spend, worked out from what's stored, with no Onshape call. The one thing only Onshape knows
 // is which Part Studios changed since the last check, so it's a range: everything that's always
-// read, then a step per changed Part Studio up to all of them. "See exact count" asks Onshape
+// read, then a step per changed Part Studio up to all of them. "Exact count" asks Onshape
 // (updateCost.ts). Pure, so it's tested without a database. Counts follow detect.ts and cad.ts;
 // each flow logs its real count (`onshape calls flow=check-…`): adjust here against that.
 
@@ -16,7 +16,7 @@ export type UpdateCost = CostRange & {
   changed?: number;
   nothing?: boolean;
   spent?: number; // the calls the exact count itself used
-  // Free estimate only: what "See exact count" will spend.
+  // Free estimate only: what "Exact count" will spend.
   exactCost?: CostRange;
   left: { team: number; member: number }; // calls left today (Update may use the day's reserve)
 };
@@ -27,10 +27,13 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 // committed parts); `workspaceContexts`: the workspaces they're read in (a Part Studio list each,
 // every time); `linkedDocs`: documents they're inserted from by version (a newer version there =
 // its Part Studio list and its name, once).
-export function bomCheckCost(s: { follows: boolean; fixed: boolean; branched: boolean; studios: number; workspaceContexts: number; linkedDocs: number }): Pick<UpdateCost, "low" | "high" | "why" | "then" | "exactCost"> {
+// `studio`: a prototype synced from a Part Studio, whose BOM is its parts' properties and its parts
+// list (2 calls, studioBom.ts).
+export function bomCheckCost(s: { follows: boolean; fixed: boolean; branched: boolean; studios: number; workspaceContexts: number; linkedDocs: number; studio?: boolean }): Pick<UpdateCost, "low" | "high" | "why" | "then" | "exactCost"> {
   const state = s.follows || !s.fixed ? 1 : 0;
-  const low = state + 1 + s.workspaceContexts;
-  const what = [s.follows ? "the newest Onshape version" : state ? "the document's current state" : null, "the BOM", s.workspaceContexts ? "the Part Studio list" : null].filter(Boolean).join(", ");
+  const bom = s.studio ? 2 : 1;
+  const low = state + bom + s.workspaceContexts;
+  const what = [s.follows ? "the newest Onshape version" : state ? "the document's current state" : null, s.studio ? "the Part Studio's parts and their properties" : "the BOM", s.workspaceContexts ? "the Part Studio list" : null].filter(Boolean).join(", ");
   const why = [`${low} always: ${what}`];
   let high = low;
   if (s.fixed && !s.follows) why.push("Linked to a fixed Onshape version: nothing else can change");
@@ -53,7 +56,7 @@ export function bomCheckCost(s: { follows: boolean; fixed: boolean; branched: bo
     high,
     why,
     then: "Committing what it finds adds the BOM release version (1–3) and about 1 per changed Part Studio; the Commit window shows it.",
-    exactCost: { low: state + 1 + s.workspaceContexts, high: state + 1 + s.workspaceContexts + s.linkedDocs + (s.branched ? 1 : 0) },
+    exactCost: { low: state + bom + s.workspaceContexts, high: state + bom + s.workspaceContexts + s.linkedDocs + (s.branched ? 1 : 0) },
   };
 }
 

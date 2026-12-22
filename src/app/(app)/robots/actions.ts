@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -7,7 +8,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
 import type { RobotFolder } from "@/config/robotFolders";
-import { isProject, isRobotKind, isRobotPhase, type RobotKind, type RobotPhase } from "@/config/robotKinds";
+import { isProject, isPrototypes, isRobotKind, isRobotPhase, type RobotKind, type RobotPhase } from "@/config/robotKinds";
 import { becomeProject, ensureProjectSystem, syncProjectSystem } from "@/lib/projects";
 import { checkCapability, requireCapability } from "@/lib/mode";
 import { copyTwinSetup, dismissTwinOffer } from "@/lib/parts/twinSetup";
@@ -33,7 +34,7 @@ const optionalOnshapeUrl = optionalText.refine(
 const normaliseUrl = (v: string | null) => (v ? onshapeUrl(parseOnshapeUrl(v)!) : null);
 
 const robotForm = z.object({
-  kind: z.string().refine(isRobotKind, "Pick what it is: Robot A, Robot B, Project or Practice.").default("robot_a"),
+  kind: z.string().refine(isRobotKind, "Pick what it is: Robot A, Robot B, Project, Practice or Prototypes.").default("robot_a"),
   name: z.string().trim().min(1, "A name is required."),
   year: z.coerce.number().int().min(2000, "Competition year is required.").max(2100),
   mainAssemblyUrl: optionalOnshapeUrl,
@@ -116,6 +117,61 @@ export async function setRobotPhase(robotId: string, phase: RobotPhase): Promise
   await requireCapability("manage");
   if (!isRobotPhase(phase)) return { error: "Unknown phase." };
   await db.update(schema.robots).set({ phase }).where(eq(schema.robots.id, robotId));
+  revalidatePath("/", "layout");
+  return { saved: true };
+}
+
+// A Prototypes entry's main assemblies (Harel, 2026-12-20): each combines the prototypes that tick it
+// into one big prototype in the 3D view. Admins and Edit mode add, rename and remove them; a
+// removed main's prototypes stand alone again. The robot row is locked so two edits don't lose one.
+const mainName = z.string().trim().min(1, "Name the main assembly.").max(80);
+
+async function editMains(robotId: string, edit: (mains: { id: string; name: string }[], tx: Tx) => Promise<{ id: string; name: string }[] | string>): Promise<FormState> {
+  await requireCapability("manage");
+  const result = await db.transaction(async (tx) => {
+    const [robot] = await tx.select({ kind: schema.robots.kind, mains: schema.robots.prototypeMains }).from(schema.robots).where(eq(schema.robots.id, robotId)).for("update");
+    if (!robot) return "Unknown robot.";
+    if (!isPrototypes(robot.kind)) return "Only a Prototypes entry has main assemblies.";
+    const mains = await edit(robot.mains, tx);
+    if (typeof mains === "string") return mains;
+    await tx.update(schema.robots).set({ prototypeMains: mains }).where(eq(schema.robots.id, robotId));
+    return null;
+  });
+  if (result) return { error: result };
+  revalidatePath("/", "layout");
+  return { saved: true };
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function addPrototypeMain(robotId: string, name: string): Promise<FormState> {
+  const parsed = mainName.safeParse(name);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  return editMains(robotId, async (mains) => [...mains, { id: randomUUID(), name: parsed.data }]);
+}
+
+export async function renamePrototypeMain(robotId: string, mainId: string, name: string): Promise<FormState> {
+  const parsed = mainName.safeParse(name);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  return editMains(robotId, async (mains) => (mains.some((m) => m.id === mainId) ? mains.map((m) => (m.id === mainId ? { ...m, name: parsed.data } : m)) : "That main assembly is gone."));
+}
+
+export async function removePrototypeMain(robotId: string, mainId: string): Promise<FormState> {
+  return editMains(robotId, async (mains, tx) => {
+    await tx.update(schema.systems).set({ prototypeMain: null }).where(and(eq(schema.systems.robotId, robotId), eq(schema.systems.prototypeMain, mainId)));
+    return mains.filter((m) => m.id !== mainId);
+  });
+}
+
+// Which main assembly a prototype is part of (null: it stands alone). One at most: a prototype is
+// drawn once in the 3D view.
+export async function setPrototypeMain(systemId: string, mainId: string | null): Promise<FormState> {
+  await requireCapability("manage");
+  const [row] = await db.select({ kind: schema.robots.kind, mains: schema.robots.prototypeMains }).from(schema.systems).innerJoin(schema.robots, eq(schema.robots.id, schema.systems.robotId)).where(eq(schema.systems.id, systemId));
+  if (!row) return { error: "Unknown prototype." };
+  if (!isPrototypes(row.kind)) return { error: "Only a prototype can be part of a main assembly." };
+  if (mainId !== null && !row.mains.some((m) => m.id === mainId)) return { error: "That main assembly is gone." };
+  await db.update(schema.systems).set({ prototypeMain: mainId }).where(eq(schema.systems.id, systemId));
   revalidatePath("/", "layout");
   return { saved: true };
 }

@@ -1,14 +1,13 @@
 import Link from "next/link";
 import { isActive } from "@/lib/reviews/status";
 import { notFound, redirect } from "next/navigation";
-import { branchRobotLabel, hasSpares, isProject } from "@/config/robotKinds";
+import { branchRobotLabel, hasSpares, isProject, isPrototypes } from "@/config/robotKinds";
 import { robotScope } from "@/lib/robotScope";
 import { Suspense } from "react";
 import { RecentActions } from "@/components/actions/RecentActions";
 import { AutoRefresh } from "@/components/bom/AutoRefresh";
 import { REFRESH } from "@/config/refresh";
 import { BomView } from "@/components/bom/BomView";
-import { ManualPartButton } from "@/components/bom/ManualPartButton";
 import { TwinSetup } from "@/components/bom/TwinSetup";
 import { partTitle } from "@/components/bom/types";
 import { RobotViewer } from "@/components/dashboard/RobotViewer";
@@ -87,7 +86,7 @@ export default async function SystemPage({
           </Link>
           {/* Versions and Update system sit on the name's line. */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <h1 className="min-w-0 truncate display text-3xl text-accent">{system.name}</h1>
+            <h1 translate="no" className="min-w-0 truncate display text-3xl text-accent">{system.name}</h1>
             {system.assemblyUrl && (
               <div className="flex flex-wrap items-center gap-3">
                 <Suspense>
@@ -144,7 +143,7 @@ export default async function SystemPage({
         )}
       </div>
 
-      <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease versions={versions} stickyToolbar spares={hasSpares(robot.kind)} toolbar={<ManualPartButton key="manual-part" systemId={system.id} />} naming={{ systemId: system.id, year: robot.year, systemName: system.name }} />
+      <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease versions={versions} stickyToolbar spares={hasSpares(robot.kind)} naming={{ systemId: system.id, year: robot.year, systemName: system.name, prototype: isPrototypes(robot.kind) }} />
       {parts.length === 0 && (
         <p className="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-muted">
           {system.assemblyUrl

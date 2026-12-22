@@ -76,7 +76,7 @@ export function TableView({
                 )}
                 <td><Thumb part={p} size={44} /></td>
                 <td className="sheet-name"><PartName part={p} save={save} /></td>
-                {showSystem && <td className="text-muted">{p.systemName}</td>}
+                {showSystem && <td translate="no" className="text-muted">{p.systemName}</td>}
                 <td><TypeField part={p} save={save} /></td>
                 <td><QuantityField part={p} save={save} /></td>
                 <td><MaterialField part={p} save={save} /></td>

@@ -7,8 +7,25 @@ import type { AssemblyPart } from "@/lib/data/assembly";
 // Adding parts to a step (Harel, 2026-11-10): a search over every part of the system, COTS
 // included, with a dropdown of results and their pictures like the top bar's search. A pick adds or
 // removes the part and keeps the list open for the next one. ↑ ↓ move, Enter picks, Escape closes.
-// Matches every word typed against the name and part number.
-export function PartSearch({ parts, picked, usedIn, onToggle }: { parts: AssemblyPart[]; picked: Set<string>; usedIn: Map<string, number>; onToggle: (key: string) => void }) {
+// Matches every word typed against the name and part number. A part with several copies in the 3D
+// shows how many this step has and other steps use; the row takes or drops every copy, "+1" one
+// more (Harel, 2026-12-21).
+type Counts = { total: number; picked: number; used: number };
+export function PartSearch({
+  parts,
+  picked,
+  usedIn,
+  onToggle,
+  onOne,
+  counts,
+}: {
+  parts: AssemblyPart[];
+  picked: Set<string>; // items: parts or single copies (copies.ts)
+  usedIn: Map<string, number>;
+  onToggle: (key: string) => void;
+  onOne?: (key: string) => void;
+  counts?: (key: string) => Counts;
+}) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -86,8 +103,11 @@ export function PartSearch({ parts, picked, usedIn, onToggle }: { parts: Assembl
         >
           {!hits.length && <p className="px-2 py-3 text-sm text-subtle">No part in this system matches “{q.trim()}”.</p>}
           {hits.map((p, i) => {
-            const on = picked.has(p.key);
+            const c = counts?.(p.key);
+            const some = c ? c.picked : picked.has(p.key) ? 1 : 0;
+            const on = picked.has(p.key) || (!!c && c.total > 0 && c.picked === c.total);
             const step = usedIn.get(p.key);
+            const many = !!c && c.total > 1;
             return (
               <button
                 key={p.key}
@@ -104,14 +124,40 @@ export function PartSearch({ parts, picked, usedIn, onToggle }: { parts: Assembl
               >
                 <Thumb url={p.thumbUrl} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">{p.name}</span>
+                  <span translate="no" className="block truncate text-sm font-semibold">{p.name}</span>
                   <span className="block truncate text-xs text-subtle tabular-nums">
-                    {[p.number, `×${p.qty}`, step ? `in step ${step}` : null].filter(Boolean).join(" · ")}
+                    {[
+                      p.number,
+                      many ? `${some} of ${c.total} here` : `×${p.qty}`,
+                      many && c.used ? `${c.used} in other steps` : step ? `in step ${step}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
                 </span>
                 {p.cots && <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.625rem] font-bold text-amber-600">COTS</span>}
                 {!p.key.startsWith("id:") ? null : <span className="shrink-0 text-[0.625rem] text-subtle" title="Not placed in the 3D model: listed with the step, not drawn">no 3D</span>}
-                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-xs font-bold ${on ? "border-accent bg-accent text-white" : "border-line-strong text-muted"}`}>{on ? "✓" : "+"}</span>
+                {many && onOne && some < c.total && (
+                  <span
+                    role="button"
+                    tabIndex={-1}
+                    title="One more copy"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOne(p.key);
+                      input.current?.focus();
+                    }}
+                    className="flex h-6 shrink-0 items-center justify-center rounded-md border border-line-strong px-1.5 text-xs font-bold text-fg-2 hover:bg-raised pointer-coarse:h-9 pointer-coarse:px-2.5"
+                  >
+                    +1
+                  </span>
+                )}
+                <span
+                  title={many ? "Every copy" : undefined}
+                  className={`flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md border px-1 text-xs font-bold ${on ? "border-accent bg-accent text-white" : some ? "border-accent text-accent" : "border-line-strong text-muted"}`}
+                >
+                  {on ? "✓" : many ? "All" : "+"}
+                </span>
               </button>
             );
           })}

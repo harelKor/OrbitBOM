@@ -7,7 +7,8 @@ import { imageUrl } from "@/lib/storage/r2";
 import { areaQueue, fabStage, machinesOf } from "@/lib/fab";
 import { statusBreakdown } from "@/lib/stats";
 import type { FolderRow, RobotFolder } from "@/config/robotFolders";
-import { isRobotKind, robotPhaseOf, type RobotKind, type RobotPhase } from "@/config/robotKinds";
+import { isPrototypes, isRobotKind, shownPhase, type RobotKind, type RobotPhase } from "@/config/robotKinds";
+import type { PrototypeMain } from "@/db/schema";
 import { listSystemSync, type SystemSync } from "@/lib/versions/sync";
 import { countInventoryReviews } from "@/lib/review/inventory";
 import { cachedQuery, cachedRows } from "./cache";
@@ -33,7 +34,8 @@ const shellStatusColumns = {
 
 const { robots, systems, parts, partReviews } = schema;
 
-export type ShellSystem = { id: string; name: string; assemblyUrl: string | null; followVersions: boolean; percent: number; total: number; thumbUrl: string | null; sync: SystemSync };
+// `main`: on a Prototypes entry, the main assembly the prototype is part of (null: stands alone).
+export type ShellSystem = { id: string; name: string; assemblyUrl: string | null; studio: boolean; followVersions: boolean; main: string | null; percent: number; total: number; thumbUrl: string | null; sync: SystemSync };
 export type ShellRobot = {
   id: string;
   name: string;
@@ -43,6 +45,8 @@ export type ShellRobot = {
   folder: RobotFolder | null;
   kind: RobotKind;
   phase: RobotPhase;
+  // A Prototypes entry's main assemblies (Harel, 2026-12-20); empty on other kinds.
+  mains: PrototypeMain[];
   percent: number;
   thumbUrl: string | null;
   systems: ShellSystem[];
@@ -129,7 +133,9 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
         id: s.id,
         name: s.name,
         assemblyUrl: s.assemblyUrl,
+        studio: s.finalKind === "partstudio",
         followVersions: s.followVersions,
+        main: s.prototypeMain,
         percent: b.percent,
         total: b.total,
         thumbUrl: key ? await imageUrl(key) : null,
@@ -174,10 +180,11 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
         mainAssemblyUrl: r.mainAssemblyUrl,
         folder: r.folder,
         kind: isRobotKind(r.kind) ? r.kind : "robot_a",
-        phase: robotPhaseOf(r.phase),
+        phase: shownPhase(r),
+        mains: isPrototypes(r.kind) ? r.prototypeMains : [],
         percent: statusBreakdown(rows).percent,
         thumbUrl: r.thumbnailPath ? await imageUrl(r.thumbnailPath) : (own.find((s) => s.thumbUrl)?.thumbUrl ?? null),
-        systems: own.map((s) => ({ id: s.id, name: s.name, assemblyUrl: s.assemblyUrl, followVersions: s.followVersions, percent: s.percent, total: s.total, thumbUrl: s.thumbUrl, sync: s.sync })),
+        systems: own.map((s) => ({ id: s.id, name: s.name, assemblyUrl: s.assemblyUrl, studio: s.studio, followVersions: s.followVersions, main: isPrototypes(r.kind) ? s.main : null, percent: s.percent, total: s.total, thumbUrl: s.thumbUrl, sync: s.sync })),
       };
     }),
   );

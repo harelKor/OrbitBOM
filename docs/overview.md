@@ -34,7 +34,7 @@ GitHub Actions, or by hand when Actions minutes run out (see `CLAUDE.md`).
 
 | Word | Meaning |
 |------|---------|
-| Robot / project | One season's robot (e.g. "Blitzer"). Has systems. Its **kind** (`robots.kind`): Robot A (the competition robot; only one with spares), Robot B, Practice, or **Project** (no systems shown: its parts sit in one hidden system, `src/lib/projects.ts`). Its **phase** (`robots.phase`, set in its settings): CAD (manufacturing boxes dimmed), FAB, Assembly and Playing (an Assembly box replaces Factory Fab and 3D Printing). `src/config/robotKinds.ts`. |
+| Robot / project | One season's robot (e.g. "Blitzer"). Has systems. Its **kind** (`robots.kind`): Robot A (the competition robot; only one with spares), Robot B, Practice, **Project** (no systems shown: its parts sit in one hidden system, `src/lib/projects.ts`), or **Prototypes** (a season's prototypes: each system is a prototype of its own; **main assemblies**, set in its settings, combine some into big prototypes, and the whole 3D view puts the others beside them; no phases). Its **phase** (`robots.phase`, set in its settings): CAD (manufacturing boxes dimmed), FAB, Assembly and Playing (an Assembly box replaces Factory Fab and 3D Printing). `src/config/robotKinds.ts`. |
 | System | A subsystem (drivetrain, intake…) linked to an Onshape assembly. |
 | Final / Basepart | A system's two Onshape models. **Final** = the assembly the BOM comes from. **Basepart** = an earlier Part Studio / assembly used only for 3D and comments. |
 | Part | A BOM row: made in-house, or **COTS** (bought). Has quantity, material, machines (process 1/2), counters of how many are done, and a **status**. |
@@ -48,9 +48,9 @@ GitHub Actions, or by hand when Actions minutes run out (see `CLAUDE.md`).
 | Place / Shop map | Where an item lives: a zone on the workshop floor plan, or a spot (drawer, shelf, bin) in a zone's photo. The map never shows place names, on purpose. |
 | Version | A committed snapshot of a system's BOM, or of its CAD ("V12", "V12 v1"); made through Check → Commit. |
 | CAD page | The whole robot in 3D with comments pinned to parts, a version tree, Design check (weight, frame perimeter, interference…). |
-| Assembly page | Step-by-step build guide per sub-assembly, with pictures and ticks. |
+| Assembly page | Step-by-step build guide, with pictures and ticks: the robot's own steps, each system's, and each sub-assembly's (the team makes sub-assemblies on the page). |
 | QA checklist | What CAD checks before approving a part's QA: the team's lines (Settings → QA checklists, by machine and material), the sizes marked QA on its drawing and its own lines. Every line must pass; a fail sends it to Reproduction or Secondary Production. |
-| Assembly parts | Parts a member **sent to assembly** (`parts.assembly_sent_at`), by system and sub-assembly, each counted into the robot (In Robot). |
+| Assembly parts | Parts a member **sent to assembly** (`parts.assembly_sent_at`), by system and the team's sub-assemblies, each counted into the robot (In Robot). |
 | Spare (Robot A) | An admin sets how many spares a part needs (`parts.spare_qty`); once it is in stock its card offers **Fabricate spare?**, which releases a spare copy (a manual part with `spare_of`, `src/lib/parts/spares.ts`) wearing a SPARE tag. |
 | To Review / AI review | Changes made automatically (by "Suggest setup" or a member's Claude) waiting for a person to approve. |
 | AI logs | Every change a member's Claude made, with Revert. |
@@ -132,6 +132,9 @@ versions) are listed in `CLAUDE.md` → "Where to make a change".
 
 ## Audits
 
-- `plan/audit-2026-11-14.md`: full code and live-site audit, with a status section saying what
-  has been fixed since (most of it) and what's still open.
+- `plan/audit-2026-12-20.md`: the latest review: where the 25 Nov audit's top 20 stand, what's new
+  since, page-by-page suggestions, Harel's open decisions, and (§5) the current work brief.
+- `plan/audit-2026-11-25.md`: full audit of every area (219 entries), ranked "20 to build next".
+- `plan/audit-2026-11-14.md`: the first full code and live-site audit, with a status section saying
+  what has been fixed since (most of it) and what's still open.
 - `docs/external-audit-prompt.md`: the brief given to outside AI reviewers.
