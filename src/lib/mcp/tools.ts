@@ -9,5 +9,6 @@ import "./toolsets/drawings";
 import "./toolsets/cots";
 import "./toolsets/cadReview";
 import "./toolsets/assembly";
+import "./toolsets/cad";
 
 export { ToolError, callTool, listTools } from "./registry";

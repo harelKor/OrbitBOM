@@ -10,6 +10,7 @@ import { listRawStock } from "@/lib/data/materials";
 import { applyPartChanges } from "@/lib/parts/apply";
 import { planPartUpdate } from "@/lib/parts/changes";
 import { CREATED, planUndo } from "@/lib/parts/undo";
+import { baseCode } from "@/lib/naming/code";
 import { applySuggestions, partsToSetUp, revertAiBatch } from "@/lib/review/review";
 import { cotsLinkDenied } from "@/lib/parts/cotsLink";
 import { fabSetupDenied } from "@/lib/parts/fabSetup";
@@ -49,6 +50,13 @@ read(
 
 const setupInput = z.object({
   part_id: uuid,
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('The part\'s whole new name, for parts the team makes: its code and a few words, e.g. "1690-27-311-01A Roller plate". Two parts of a system can\'t get the same code. Leave it out to keep the name.'),
   type: z.enum(["inhouse", "cots", "external", "undefined"]).optional(),
   material_item_id: uuid.optional().describe("The inventory item the part is made from: an id from list_materials (or search_inventory). Sets the part's material to its name."),
   material: z.string().optional().describe("Instead of material_item_id: an exact item name from list_materials, when only one item has it."),
@@ -69,16 +77,34 @@ const setupInput = z.object({
     ),
 });
 
+// New names whose code another part of the same system has (or gets in the same call).
+async function codeClashes(rows: { id: string; systemId: string | null }[], names: Map<string, string>): Promise<string[]> {
+  const systemIds = [...new Set(rows.flatMap((p) => (names.has(p.id) && p.systemId ? [p.systemId] : [])))];
+  if (!systemIds.length) return [];
+  const all = await db
+    .select({ id: parts.id, systemId: parts.systemId, displayName: parts.displayName, onshapeName: parts.onshapeName })
+    .from(parts)
+    .where(and(inArray(parts.systemId, systemIds), isNull(parts.removedFromCadAt), isNull(parts.spareOf)));
+  const byCode = new Map<string, { id: string; name: string }[]>();
+  for (const p of all) {
+    const name = names.get(p.id) ?? p.displayName ?? p.onshapeName ?? "";
+    const code = baseCode(name);
+    if (code) byCode.set(`${p.systemId}|${code}`, [...(byCode.get(`${p.systemId}|${code}`) ?? []), { id: p.id, name }]);
+  }
+  return [...byCode.values()].filter((l) => l.length > 1 && l.some((p) => names.has(p.id))).map((l) => l.map((p) => `"${p.name}" (${p.id})`).join(" and "));
+}
+
 write(
   "set_up_parts",
-  { cap: ({ parts }) => parts.map((e) => partChangesCapability(e.type === undefined ? {} : { classification: e.type })), destructive: true },
-  "Set the material, processes, type and inventory item you worked out for parts (each part can differ). Always link each part to its inventory item too (inventory_item_id: COTS parts to the item they are, in-house parts to their Raw Stock item); parts you leave without one get auto-link's suggestion. The parts change at once and wait in To Review, where their designer approves or rejects each one; Reject puts the old values back. Use this, not update_parts, for setups you inferred yourself.",
+  { cap: ({ parts }) => parts.flatMap((e) => [partChangesCapability(e.type === undefined ? {} : { classification: e.type }), ...(e.name === undefined ? [] : [partChangesCapability({ displayName: e.name })])]), destructive: true },
+  "Set the material, processes, type, inventory item and name you worked out for parts (each part can differ). Always link each part to its inventory item too (inventory_item_id: COTS parts to the item they are, in-house parts to their Raw Stock item); parts you leave without one get auto-link's suggestion. The parts change at once and wait in To Review, where their designer approves or rejects each one; Reject puts the old values back. Use this, not update_parts, for setups you inferred yourself.",
   z.object({ parts: z.array(setupInput).min(1).max(500) }),
   async ({ parts: input }, { member, aiName }) => {
     const stock = await listRawStock();
     const wanted = input.flatMap((e) => [e.material_item_id, e.inventory_item_id].filter((id): id is string => !!id && !stock.some((i) => i.id === id)));
     const others = wanted.length ? await db.select({ id: inventoryItems.id, name: inventoryItems.name }).from(inventoryItems).where(inArray(inventoryItems.id, wanted)) : [];
-    const current = await db.select({ id: parts.id, classification: parts.classification }).from(parts).where(inArray(parts.id, input.map((e) => e.part_id)));
+    const current = await db.select({ id: parts.id, classification: parts.classification, displayName: parts.displayName, onshapeName: parts.onshapeName }).from(parts).where(inArray(parts.id, input.map((e) => e.part_id)));
+    const title = new Map(current.map((p) => [p.id, p.displayName ?? p.onshapeName ?? undefined]));
     const findItem = (id: string) => {
       const item = stock.find((i) => i.id === id) ?? others.find((i) => i.id === id);
       if (!item) throw new ToolError(`No inventory item ${id}. Use list_materials, search_inventory or inventory_to_link.`);
@@ -111,6 +137,8 @@ write(
         Object.fromEntries(
           Object.entries({
             classification: e.type,
+            // The name it already has isn't a change (it may just follow Onshape's).
+            displayName: e.name === title.get(e.part_id) ? undefined : e.name,
             material: item?.name,
             inventoryItemId: item ? item.id : e.inventory_item_id === null ? null : e.inventory_item_id ? findItem(e.inventory_item_id).id : undefined,
             process1: e.process_1,
@@ -130,6 +158,8 @@ write(
     }
     const rows = await db.select().from(parts).where(inArray(parts.id, ids));
     if (rows.length !== ids.length) throw new ToolError("Some part ids don't exist.");
+    const clashes = await codeClashes(rows, new Map(input.flatMap((e) => (e.name === undefined ? [] : [[e.part_id, e.name]]))));
+    if (clashes.length) throw new ToolError(`Two parts can't have one code: ${clashes.slice(0, 20).join("; ")}`);
     const wrong = await fastenerLinkProblems(edits.flatMap((e) => (e.changes.inventoryItemId ? [{ partId: e.id, itemId: e.changes.inventoryItemId }] : [])));
     if (wrong.length) throw new ToolError(`Fasteners link only to the same thread, length and head: ${wrong.slice(0, 20).join("; ")}`);
     const byId = new Map(edits.map((e) => [e.id, e]));

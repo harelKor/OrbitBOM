@@ -53,3 +53,6 @@ next-env.d.ts
 /scripts/tutorials/clips
 /public/tutorials-demo
 /scripts/tutorials/_tmp
+
+# Systems read by `npm run cad` (scripts/cad)
+/cad-work

@@ -362,6 +362,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   renamed part (`sync/merge.ts` step 4) instead of removed + added. Admins and CAD name parts
   (`draw`). Robot A's letter bump: `lib/naming/bump.ts` (after Update BOM and daily) suggests the next
   letter in To Review for a part changed since Robot B's copy was made; ✕ keeps `bump_declined_sig`.
+- Setting up a new system with Claude (plan/claude-setup.md, 2026-12-22): Harel runs `/setup-system`
+  (`.claude/skills/setup-system/`, its `knowledge/` notes grow with each system) in a session here;
+  `npm run cad` (`scripts/cad/`) reads the kept 3D model through MCP `get_system_model` (no Onshape
+  calls), draws it, checks strength (`check/section.ts`, `stress.ts`) and sends names, materials and
+  processes with `set_up_parts` to To Review (codes counted by `naming/assign.ts`).
 - Web Push (plan/web-push.md, 2026-12-21): kinds, who picks them and defaults in `src/config/push.ts`
   (Profile → Notifications, `members.push_kinds`); devices in `push_subscriptions` (gone on 404 / 410);
   `src/lib/push/` sends (`send.ts`, Hebrew per device), detects (`partEvents.ts` from

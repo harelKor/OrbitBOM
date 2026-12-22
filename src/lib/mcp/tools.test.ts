@@ -10,7 +10,7 @@ describe("MCP tool list", async () => {
   const names = listTools().map((t) => t.name);
 
   it("registers every tool once", () => {
-    expect(names).toHaveLength(47);
+    expect(names).toHaveLength(48);
     expect(new Set(names).size).toBe(names.length);
     for (const n of ["list_statuses", "find_parts", "update_parts", "set_up_parts", "undo_batch", "adjust_stock", "set_inventory_info", "update_bom_from_onshape", "edit_drawing", "set_cots_info", "whoami"]) {
       expect(names).toContain(n);
@@ -67,6 +67,10 @@ describe("MCP tool list", async () => {
     expect(capabilityDenied(tool("update_parts"), { changes: { classification: "cots" } }, build)).toMatch("CAD Team");
     expect(capabilityDenied(tool("update_parts"), { changes: { classification: "cots" } }, cad)).toBeNull();
     expect(capabilityDenied(tool("set_up_parts"), { parts: [{ type: "cots" }] }, build)).toMatch("CAD Team");
+    // A name with the setup (plan/claude-setup.md): naming is CAD's, with or without a type.
+    expect(capabilityDenied(tool("set_up_parts"), { parts: [{ name: "x" }] }, build)).not.toBeNull();
+    expect(capabilityDenied(tool("set_up_parts"), { parts: [{ name: "x", type: "inhouse" }] }, cad)).toBeNull();
+    expect(capabilityDenied(tool("set_up_parts"), { parts: [{}] }, build)).toBeNull();
     expect(capabilityDenied(tool("update_bom_from_onshape"), {}, build)).toMatch("CAD Team");
     expect(capabilityDenied(tool("update_bom_from_onshape"), {}, cad)).toBeNull();
     expect(capabilityDenied(tool("undo_batch"), {}, cad)).toMatch("admin");
