@@ -25,10 +25,10 @@ it("reads the test plate's thickness, holes and inner corners exactly", () => {
   expect(round(p.minInnerRadius!)).toBe(3.5);
 });
 
-it("notes only the M5 tap, the bearing fit and the max tool on a plate", () => {
+it("notes only the M5 tap, the bearing fit and the max tool on a plate, with its bounding sizes", () => {
   const d = partDrawing(part("plate")!, { name: "1690-101 Side plate", material: "6061 Aluminum 1/4in" });
   expect(d.notes.map((n) => n.text)).toEqual(["M5 tapped", "light press fit for\n1/2IN HEX Bearing\nØ28.7", "Max tool 6mm (inner corners R3.5)"]);
-  expect(d.dims.map((x) => x.text)).toEqual(["6.7"]);
+  expect(d.dims.map((x) => x.text)).toEqual(["6.7", "154.05", "89.72"]);
   const svg = drawingSvg(d);
   expect(svg).toContain("1690-101 Side plate");
   expect(svg).toContain("6.7 mm plate");
@@ -165,7 +165,7 @@ it("links a note added with the Fit picker to its part", () => {
 it("names every view and dimension, and offers snap points and edges", () => {
   const d = partDrawing(part("plate")!, { name: "Plate" });
   expect(d.views.map((v) => v.key)).toEqual(["front", "side"]);
-  expect(d.dims.map((x) => x.id)).toEqual(["dim:thickness"]);
+  expect(d.dims.map((x) => x.id)).toEqual(["dim:thickness", "dim:overall-x", "dim:overall-y"]);
   expect(d.holes.every((h) => h.view === "front")).toBe(true);
   expect(d.snaps.filter((s) => s.kind === "center")).toHaveLength(2);
   expect(d.edges.length).toBeGreaterThan(4);

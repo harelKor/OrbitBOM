@@ -1,8 +1,10 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { DIM_LABELS, qaMarks } from "@/lib/drawing/checks";
 import { applyEdits, dimLabel, noteLabel, partDrawing } from "@/lib/drawing/layout";
+import { partKind, type PartKind } from "@/lib/parts/kind";
 import { applyPartChanges } from "@/lib/parts/apply";
 import { computeStatus } from "@/lib/status";
 import { approveBlocker, checkedItems, checkedMachines, checklist, qaStage, type DrawingLine, type QaAnswer, type QaLine, type QaOutcome } from "./checklist";
@@ -12,12 +14,14 @@ import { approveBlocker, checkedItems, checkedMachines, checklist, qaStage, type
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Exec = typeof db | Tx;
 type Part = typeof schema.parts.$inferSelect;
-const { parts, qaChecklistItems, partQaItems, qaChecks, partDrawings, inventoryItems, inventoryCategories, members } = schema;
+const { parts, partFiles, qaChecklistItems, partQaItems, qaChecks, partDrawings, inventoryItems, inventoryCategories, members } = schema;
 
 export type LastQa = { at: string; outcome: QaOutcome; by: string | null; note: string | null; failed: string[] };
 export type PartQa = {
   waiting: boolean; // Ready for QA now
   stage: string;
+  kind: PartKind | null; // the part's type, naming its own section of the list
+  drawing: { app: boolean; file: { id: string; filename: string } | null }; // what View drawing opens
   lines: QaLine[];
   own: { id: string; text: string; measure: boolean }[];
   marked: number; // drawing lines marked, whether or not this QA checks them
@@ -28,13 +32,12 @@ export type PartQa = {
 const sourceOf = (p: Part) => p.spareOf ?? p.id;
 
 // The words the drawing shows at each marked dimension or note, as the editor lays it out.
-async function drawingLines(exec: Exec, partId: string): Promise<DrawingLine[]> {
+async function drawingLines(exec: Exec, partId: string): Promise<{ app: boolean; lines: DrawingLine[] }> {
   const [found] = await exec.select({ part: partDrawings.part, edits: partDrawings.edits, released: partDrawings.released }).from(partDrawings).where(eq(partDrawings.partId, partId));
   // The drawing the shop works from: while it's unlocked after release, the copy kept at unlock
   // (plan/drawing-lock.md).
   const row = found?.released ?? found;
-  const marked = row?.edits.qa ?? [];
-  if (!row || !marked.length) return [];
+  if (!row) return { app: false, lines: [] };
   let shown: ReturnType<typeof applyEdits> | null = null;
   try {
     shown = applyEdits(partDrawing(row.part, { name: "" }, row.edits.views), row.edits);
@@ -44,13 +47,15 @@ async function drawingLines(exec: Exec, partId: string): Promise<DrawingLine[]> 
   const texts = new Map<string, string>();
   for (const d of shown?.dims ?? []) texts.set(d.id, dimLabel(d));
   for (const n of shown?.notes ?? []) texts.set(n.id, noteLabel(n).replace(/\s*\n\s*/g, " "));
-  // A mark on something the drawing no longer has (an added view taken away) is left out.
-  return marked.filter((id) => texts.get(id)?.trim()).map((id) => ({ id, text: texts.get(id)!.trim() }));
+  // Marked by hand or by itself (overall sizes, tolerances, fits). A mark on something the drawing
+  // no longer has (an added view taken away) is left out.
+  const marked = shown ? qaMarks(shown, row.edits) : [];
+  return { app: true, lines: marked.filter((id) => texts.get(id)?.trim()).map((id) => ({ id, text: texts.get(id)!.trim(), name: DIM_LABELS[id] })) };
 }
 
 async function linesFor(exec: Exec, part: Part) {
   const source = sourceOf(part);
-  const [item, team, own, drawing] = await Promise.all([
+  const [item, team, own, { app, lines: drawing }, [file]] = await Promise.all([
     part.inventoryItemId
       ? exec
           .select({ category: inventoryItems.category, group: inventoryCategories.group })
@@ -62,16 +67,21 @@ async function linesFor(exec: Exec, part: Part) {
     exec.select().from(qaChecklistItems).orderBy(asc(qaChecklistItems.position), asc(qaChecklistItems.createdAt)),
     exec.select({ id: partQaItems.id, text: partQaItems.text, measure: partQaItems.measure }).from(partQaItems).where(eq(partQaItems.partId, source)).orderBy(asc(partQaItems.createdAt)),
     drawingLines(exec, source),
+    exec.select({ id: partFiles.id, filename: partFiles.filename }).from(partFiles).where(and(eq(partFiles.partId, source), eq(partFiles.type, "drawing"))).limit(1),
   ]);
   const stage = qaStage(part);
-  const ctx = { cots: part.classification === "cots", machines: checkedMachines(part), category: item?.category ?? null, group: item?.group ?? null };
-  return { stage, own, drawing, lines: checklist({ ctx, stage, team, own, drawing }) };
+  const cots = part.classification === "cots";
+  const machines = checkedMachines(part);
+  const category = item?.category ?? null;
+  const kind = partKind({ cots, machines, category });
+  const ctx = { cots, machines, category, group: item?.group ?? null, kind, final: stage !== "bought" && !stage.startsWith("before"), drawing: app || !!file };
+  return { stage, kind, own, drawing, shows: { app, file: file ?? null }, lines: checklist({ ctx, stage, team, own, drawing }) };
 }
 
 export async function loadPartQa(partId: string): Promise<PartQa | null> {
   const [part] = await db.select().from(parts).where(eq(parts.id, partId));
   if (!part) return null;
-  const [{ stage, own, drawing, lines }, history] = await Promise.all([
+  const [{ stage, kind, own, drawing, shows, lines }, history] = await Promise.all([
     linesFor(db, part),
     db
       .select({ at: qaChecks.createdAt, outcome: qaChecks.outcome, note: qaChecks.note, items: qaChecks.items, by: members.name })
@@ -84,6 +94,8 @@ export async function loadPartQa(partId: string): Promise<PartQa | null> {
   return {
     waiting: computeStatus(part) === "Ready for QA",
     stage,
+    kind,
+    drawing: shows,
     lines,
     own,
     marked: drawing.length,

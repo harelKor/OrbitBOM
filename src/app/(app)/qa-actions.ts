@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { requireCapability } from "@/lib/mode";
+import { PART_KINDS } from "@/lib/parts/kind";
 import { FAIL_OUTCOMES } from "@/lib/qa/checklist";
 import { submitQa } from "@/lib/qa/qa";
 import { isUuid } from "@/lib/uuid";
@@ -53,6 +54,9 @@ export async function deletePartQaLine(id: string): Promise<Result> {
 // The team's list.
 const Rule = z.object({
   type: z.enum(["made", "cots"]).optional(),
+  kinds: z.array(z.enum(PART_KINDS)).max(PART_KINDS.length).optional(),
+  final: z.boolean().optional(),
+  drawing: z.boolean().optional(),
   machines: z.array(z.string().max(40)).max(40).optional(),
   groups: z.array(z.string().max(40)).max(20).optional(),
   categories: z.array(z.string().max(60)).max(80).optional(),
@@ -100,14 +104,16 @@ export async function deleteQaLine(id: string): Promise<Result> {
   return {};
 }
 
-export async function moveQaLine(id: string, by: -1 | 1): Promise<Result> {
+// Puts a line in another's place (its neighbour in its section, which may be further off in the whole list).
+export async function moveQaLine(id: string, toId: string): Promise<Result> {
   await requireCapability("manage");
+  if (!isUuid(id) || !isUuid(toId)) return { error: "Unknown line." };
   await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('qa_checklist_items'))`);
     const ids = (await tx.select({ id: qaChecklistItems.id }).from(qaChecklistItems).orderBy(asc(qaChecklistItems.position), asc(qaChecklistItems.createdAt))).map((r) => r.id);
     const at = ids.indexOf(id);
-    const to = at + by;
-    if (at < 0 || to < 0 || to >= ids.length) return;
+    const to = ids.indexOf(toId);
+    if (at < 0 || to < 0) return;
     [ids[at], ids[to]] = [ids[to], ids[at]];
     for (const [i, k] of ids.entries()) await tx.update(qaChecklistItems).set({ position: i }).where(eq(qaChecklistItems.id, k));
   });

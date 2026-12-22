@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0128. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0129. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -333,15 +333,25 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   and its 3D the Part Studio (`modelSources`). Part codes
   `1690-<yy>-<PrototypeName>-<nn>` (no letter, no groups): `prototypeToken` etc. in
   `lib/naming/code.ts`, the Naming panel's `prototype` mode.
-- QA checklists (2026-12-17): approving a Ready for QA part opens its checklist
-  (`src/components/qa/QaChecklist.tsx`, from the big check, and the part window's QA row); every
-  line must pass (strict; `qa: "approve"` anywhere else is refused in `statusChangeDeniedFor`), a
-  fail goes to Reproduction or Secondary Production, the checker's choice. Lines: the team's
-  (`qa_checklist_items`, Settings → QA checklists, each with a rule: made / bought, machines done
-  by this QA, inventory category / group of its item), the part's own (`part_qa_items`, a spare
-  copy uses its part's) and its drawing's dimensions / notes marked QA (`part_drawings.edits.qa`,
-  final QA only). Rules `src/lib/qa/checklist.ts`, load / save `src/lib/qa/qa.ts` (`qa_checks`
-  keeps each QA with its lines as checked).
+- Checklists by part type (2026-12-22, from the season CAD briefing): a part's type is `partKind`
+  (`src/lib/parts/kind.ts`: plate / tube / turned / print / bought).
+  **Drawing**: `src/lib/drawing/checks.ts`, beside the sheet in the editor (`DrawingChecklist.tsx`);
+  the app ticks what the sheet shows, the rest by hand (`edits.checks`); Save is never blocked,
+  `part_drawings.checks_left` (null = not looked at yet) tells the Release window. Plates get their
+  overall X and Y by themselves (`dim:overall-x` / `-y` in `layout.ts`), dropped when a member draws them.
+  **Release**: `ReleaseChecklist.tsx`; the part lines are read, the system / whole robot / approval
+  lines (`src/config/checklists.ts`) ticked once per system's BOM version (`release_checks`,
+  `src/lib/releaseChecks.ts`). A lathe part with no drawing can't be released (`statusChangeDeniedFor`);
+  other machined parts only warn; prints and bought parts need none.
+  **QA**: approving a Ready for QA part opens its checklist (`src/components/qa/QaChecklist.tsx`, from
+  the big check, and the part window's QA row); every line must pass (strict; `qa: "approve"` anywhere
+  else is refused in `statusChangeDeniedFor`), a fail goes to Reproduction or Secondary Production, the
+  checker's choice. Lines: the team's (`qa_checklist_items`, Settings → QA checklists, each with a
+  rule: part type, made / bought, machines done by this QA, category / group of its item, last QA
+  only, has a drawing), the part's own (`part_qa_items`, a spare copy uses its part's) and its
+  drawing's (`qaMarks`: overall sizes, tolerances and fits by themselves, `edits.qaOff` takes one off,
+  `edits.qa` adds; final QA only). Rules `src/lib/qa/checklist.ts`, load / save `src/lib/qa/qa.ts`
+  (`qa_checks` keeps each QA with its lines as checked).
 - Part naming (plan/part-naming.md, 2026-12-19): codes `1690-<yy>-<system><group><sub>-<nn><letter>`
   (`src/lib/naming/code.ts`; the system digit comes from the system's name, "300"). The system page's
   Naming panel (`components/naming/NamingPanel.tsx`, BomView mode "naming", `naming-actions.ts`

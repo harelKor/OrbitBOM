@@ -49,7 +49,7 @@ GitHub Actions, or by hand when Actions minutes run out (see `CLAUDE.md`).
 | Version | A committed snapshot of a system's BOM, or of its CAD ("V12", "V12 v1"); made through Check → Commit. |
 | CAD page | The whole robot in 3D with comments pinned to parts, a version tree, Design check (weight, frame perimeter, interference…). |
 | Assembly page | Step-by-step build guide, with pictures and ticks: the robot's own steps, each system's, and each sub-assembly's (the team makes sub-assemblies on the page). |
-| QA checklist | What CAD checks before approving a part's QA: the team's lines (Settings → QA checklists, by machine and material), the sizes marked QA on its drawing and its own lines. Every line must pass; a fail sends it to Reproduction or Secondary Production. |
+| QA checklist | What CAD checks before approving a part's QA: the team's lines for its type (plate, tube, turned, print, bought; Settings → QA checklists), its drawing's overall sizes, tolerances and fits, and its own lines. Every line must pass; a fail sends it to Reproduction or Secondary Production. |
 | Assembly parts | Parts a member **sent to assembly** (`parts.assembly_sent_at`), by system and the team's sub-assemblies, each counted into the robot (In Robot). |
 | Spare (Robot A) | An admin sets how many spares a part needs (`parts.spare_qty`); once it is in stock its card offers **Fabricate spare?**, which releases a spare copy (a manual part with `spare_of`, `src/lib/parts/spares.ts`) wearing a SPARE tag. |
 | To Review / AI review | Changes made automatically (by "Suggest setup" or a member's Claude) waiting for a person to approve. |

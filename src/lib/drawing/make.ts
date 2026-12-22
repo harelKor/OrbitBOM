@@ -10,6 +10,8 @@ import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
 import { type Body, type BodyDetails, readBodies, type TessellatedEdges } from "./brep";
 import { READER, readPart } from "./read";
+import { processMachines } from "@/lib/status";
+import { checksLeft } from "./checks";
 import { saveBody } from "./bodyStore";
 import type { TitleBlock } from "./types";
 import { isReleased, lockInfo, MADE_AFTER_RELEASE, shopCopy } from "./lock";
@@ -38,6 +40,7 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
       drawingRev: partDrawings.rev,
       reader: sql<number | null>`(${partDrawings.part}->>'reader')::int`,
       lock: partDrawings.lock,
+      edits: partDrawings.edits,
       hasCopy: sql<boolean>`${partDrawings.released} is not null`,
     })
     .from(parts)
@@ -98,7 +101,7 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
             : r.hasCopy && r.lock?.unlockedAt
               ? { ...r.lock, changedAt: now.toISOString() }
               : r.lock;
-        rowsToSave.push({ partId: r.part.id, rev: r.part.thumbnailRev, part: read, lock, updatedBy: memberId, updatedAt: now });
+        rowsToSave.push({ partId: r.part.id, rev: r.part.thumbnailRev, part: read, lock, checksLeft: checksLeft(read, r.edits ?? {}, processMachines(r.part)), updatedBy: memberId, updatedAt: now });
         kept.push([r.part.id, body]);
       }
     }
@@ -112,7 +115,7 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
         .values(rowsToSave)
         .onConflictDoUpdate({
           target: partDrawings.partId,
-          set: { rev: sql`excluded.rev`, part: sql`excluded.part`, lock: sql`excluded.lock`, updatedBy: sql`excluded.updated_by`, updatedAt: sql`excluded.updated_at` },
+          set: { rev: sql`excluded.rev`, part: sql`excluded.part`, lock: sql`excluded.lock`, checksLeft: sql`excluded.checks_left`, updatedBy: sql`excluded.updated_by`, updatedAt: sql`excluded.updated_at` },
         });
       summary.made.push(...rowsToSave.map((r) => r.partId));
     }

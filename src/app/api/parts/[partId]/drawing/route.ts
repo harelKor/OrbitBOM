@@ -11,6 +11,7 @@ import { unpackBody } from "@/lib/drawing/bodyPack";
 import { extraViews as extraViews_, pictureKey } from "@/lib/drawing/extra";
 import { imageUrl } from "@/lib/storage/r2";
 import { OnshapeError } from "@/lib/onshape/client";
+import { processMachines } from "@/lib/status";
 import { isUuid } from "@/lib/uuid";
 import { z } from "zod";
 
@@ -36,7 +37,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ part
     Promise.all(extra.filter((x) => x.pic).map(async (x) => [x.key, await imageUrl(pictureKey(partId, x.key)).catch(() => null)] as const)),
   ]);
   const extraViews = extraViews_(body ? unpackBody(body) : null, extra, Object.fromEntries(hrefs));
-  return NextResponse.json({ part: drawing.part, edits: drawing.edits, title, others, fitParts: await loaded.fitParts(), outdated, extraViews, rev: drawing.rev, lock, kept });
+  return NextResponse.json({ part: drawing.part, edits: drawing.edits, title, others, fitParts: await loaded.fitParts(), outdated, extraViews, rev: drawing.rev, lock, kept, machines: processMachines(loaded.part) });
 }
 
 const Pt = z.tuple([z.number(), z.number()]);
@@ -85,6 +86,9 @@ const Edits = z.object({
     .optional(),
   // Dimensions and notes marked "Check at QA" (lib/qa/).
   qa: z.array(z.string().max(100)).max(200).optional(),
+  qaOff: z.array(z.string().max(100)).max(200).optional(),
+  // The drawing checklist's lines ticked by hand (lib/drawing/checks.ts).
+  checks: z.array(z.string().max(40)).max(40).optional(),
 });
 
 // Save the member's edits to the drawing's notes (the drawing editor).

@@ -10,6 +10,7 @@ import type { ViewState } from "../components/viewer/viewState";
 import type { CheckLimits, CheckResults } from "../lib/check/types";
 import type { Anchor } from "../lib/reviews/anchor";
 import type { AddedProcess } from "../lib/status";
+import type { PartKind } from "../lib/parts/kind";
 import {
   bigint,
   boolean,
@@ -25,6 +26,7 @@ import {
   smallint,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -514,7 +516,9 @@ export type ReleasedSnapshot = {
 export type DrawingRef = { v: string; p: [number, number]; hole?: string; ang?: number };
 // Which parts a QA checklist line is for (src/lib/qa/checklist.ts): every field set must match,
 // any one value of a field does. None set = every part.
-export type QaRule = { type?: "made" | "cots"; machines?: string[]; groups?: string[]; categories?: string[] };
+// `kinds`: part types (lib/parts/kind.ts). `final`: only the last QA, when the part is finished;
+// `drawing`: the same, and only a part that has a drawing.
+export type QaRule = { type?: "made" | "cots"; kinds?: PartKind[]; machines?: string[]; groups?: string[]; categories?: string[]; final?: boolean; drawing?: boolean };
 // One line of a QA as it was checked.
 export type QaCheckedItem = { key: string; text: string; measure?: boolean; nominal?: string; pass: boolean; value?: string };
 
@@ -558,6 +562,11 @@ export type DrawingEdits = {
   // Dimensions and notes CAD marked "Check at QA" (Harel, 2026-12-17): each is a line of the
   // part's QA checklist (src/lib/qa/), reading what the drawing shows there.
   qa?: string[];
+  // Overall sizes, toleranced sizes and fits go to QA by themselves; these were taken off
+  // (Harel, 2026-12-22, lib/drawing/checks.ts).
+  qaOff?: string[];
+  // The drawing checklist's lines ticked by hand (lib/drawing/checks.ts).
+  checks?: string[];
   // The Dimension / Note tool's popup (Harel, 2026-12-17), by dimension or Ø note id: its
   // tolerance in mm ([over, under], e.g. [0.05, -0.1]) and the words after its number.
   tol?: Record<string, [number, number]>;
@@ -578,6 +587,9 @@ export const partDrawings = pgTable("part_drawings", {
   // `lock` holds the unlock and the "changed after release" flag. Both null while locked.
   released: jsonb("released").$type<ReleasedDrawing>(),
   lock: jsonb("lock").$type<DrawingLock>(),
+  // Lines of its checklist still open when it was last made or saved (lib/drawing/checks.ts), for
+  // the release window. Null: not looked at since the checklist came (2026-12-22).
+  checksLeft: integer("checks_left"),
 });
 
 // The drawing as released, kept while it's unlocked (src/lib/drawing/lock.ts).
@@ -636,6 +648,23 @@ export const qaChecks = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("qa_checks_part_idx").on(t.partId, t.createdAt)],
+);
+
+// The release checklist's ticks (Harel, 2026-12-22, src/config/checklists.ts): each line once per
+// system's BOM version, with who ticked it. A new BOM version starts with none.
+export const releaseChecks = pgTable(
+  "release_checks",
+  {
+    id: id(),
+    systemId: uuid("system_id")
+      .notNull()
+      .references(() => systems.id, { onDelete: "cascade" }),
+    versionId: uuid("version_id").references((): AnyPgColumn => systemVersions.id, { onDelete: "cascade" }), // null: a system with no version yet
+    line: text("line").notNull(),
+    memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("release_checks_line_uq").on(t.systemId, t.versionId, t.line).nullsNotDistinct()],
 );
 
 export const partFileType = pgEnum("part_file_type", ["drawing", "gcode", "image", "flattened"]);

@@ -54,6 +54,7 @@ export type BomPart = Omit<typeof parts.$inferSelect, "systemId" | ServerOnly> &
   onshape: string | null; // the part in Onshape at its system's BOM version (null: not known)
   groups: { id: string; name: string; color: string | null }[];
   hasDrawing: boolean;
+  drawingChecksLeft: number | null; // its checklist's open lines; null = not checked yet
   drawingOutdated: boolean; // the part changed in Onshape since its drawing was made
   drawingChanged: boolean; // its drawing changed after release and the shop hasn't seen it (lib/drawing/lock.ts)
   shelf: Shelf | null;
@@ -84,7 +85,7 @@ export type FabLock = {
 };
 
 const partXmin = sql<string>`"parts"."xmin"::text`;
-const partColumns = { part: parts, xmin: partXmin, systemName: systems.name, lastModifiedByName: members.name, drawingOf: partDrawings.partId, drawingRev: partDrawings.rev, drawingLock: partDrawings.lock, reviewOf: partReviews.partId, reviewRounded: sql<boolean>`coalesce(${partReviews.reason} like '%Rounded to nearest:%', false)`, reviewName: sql<string | null>`${partReviews.pending}->>'displayName'` };
+const partColumns = { part: parts, xmin: partXmin, systemName: systems.name, lastModifiedByName: members.name, drawingOf: partDrawings.partId, drawingRev: partDrawings.rev, drawingLock: partDrawings.lock, drawingChecks: partDrawings.checksLeft, reviewOf: partReviews.partId, reviewRounded: sql<boolean>`coalesce(${partReviews.reason} like '%Rounded to nearest:%', false)`, reviewName: sql<string | null>`${partReviews.pending}->>'displayName'` };
 
 async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): Promise<BomPart[]> {
   const order = [asc(parts.partNumber), asc(parts.displayName), asc(parts.onshapeName)];
@@ -164,6 +165,7 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
     robotName: (r.part.systemId && robotOf.get(r.part.systemId)) || null,
     lastModifiedByName: r.lastModifiedByName,
     hasDrawing: r.drawingOf !== null,
+    drawingChecksLeft: r.drawingChecks,
     drawingOutdated: r.drawingOf !== null && !!r.part.thumbnailRev && r.drawingRev !== r.part.thumbnailRev,
     drawingChanged: r.drawingOf !== null && changeFlag(isReleased(r.part), r.drawingLock),
     review: r.reviewOf !== null,

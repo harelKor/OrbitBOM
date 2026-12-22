@@ -6,7 +6,7 @@ import { getStatus, statusLabel } from "@/config/statuses";
 import { StatusNoteDialog } from "@/components/bom/fields";
 import { textOn } from "@/components/bom/options";
 import { Popover } from "@/components/bom/Popover";
-import { ReleaseChecklist } from "@/components/bom/ReleaseBar";
+import { ReleaseChecklist } from "@/components/bom/ReleaseChecklist";
 import type { CardPart } from "@/components/bom/types";
 import { useCan, useMode } from "@/components/shell/ModeContext";
 import { NOTE_STATUSES, RELEASE_STATUS, pickableStatuses } from "@/components/shell/mode";

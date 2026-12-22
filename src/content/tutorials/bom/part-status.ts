@@ -1,7 +1,7 @@
 import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/components/bom/fields.tsx (StatusField, ConfirmReleaseDialog, StatusNoteDialog),
-// PartCard.tsx (DoneCounter), MoveToQa.tsx, ReleaseBar.tsx (ReleaseBar, ReleaseChecklist, CHECKS),
+// PartCard.tsx (DoneCounter), MoveToQa.tsx, ReleaseBar.tsx, ReleaseChecklist.tsx, config/checklists.ts,
 // src/components/shell/mode.ts (pickableStatuses, statusDenied, BUILD_STATUSES, NOTE_STATUSES),
 // src/lib/status.ts (computeStatus), src/lib/parts/fabSetup.ts, cotsLink.ts, src/config/statuses.ts,
 // src/components/qa/QaSection.tsx, QaBox.tsx, src/components/fab/PostProcessBox.tsx.
@@ -43,11 +43,11 @@ You can pick a status, but most of the time it **moves by itself** as pieces are
   steps: [
     {
       title: "Release parts so the shop can make them",
-      body: `On a system page press **Release**, tap the parts that are ready, and press **Release** in the bar at the bottom. A checklist opens: tick every question (reviewed by a mentor or CAD lead, checked against the rest of the robot, drill sizes and shop limits) and press **Confirm Release**.
+      body: `On a system page press **Release**, tap the parts that are ready, and press **Release** in the bar at the bottom. A checklist opens. Its top part fills in by itself: machine and material, drawings, inventory items. Under it is the system's own list (fits, distances and ratios, the whole robot, approvals): tick every line, the marked ones with a mentor or CAD lead, and press **Confirm Release**. The ticks stay for that BOM version with who made them, so the next release of the same version is already ticked.
 
-Released parts appear on [Shop Fab](/tutorials/fab/shop-fab-batches) (or 3D Printing, Factory Fab, the Order list). Parts already released, parts with no machine or material, and bought parts with no inventory item are left out, and the bar says why.`,
+Released parts appear on [Shop Fab](/tutorials/fab/shop-fab-batches) (or 3D Printing, Factory Fab, the Order list). Parts already released, parts with no machine or material, lathe parts with no drawing, and bought parts with no inventory item are left out, and the bar says why.`,
       video: "part-status/1",
-      shot: "PC as CAD. System page: click Release, tap three Not Started cards, press Release in the bottom bar; in the checklist tick the three boxes, press Confirm Release; the cards turn Released.",
+      shot: "PC as CAD. System page: click Release, tap three Not Started cards, press Release in the bottom bar; in the checklist tick the lines left, press Confirm Release; the cards turn Released.",
     },
     {
       title: "Pick a status from the pill",
@@ -81,7 +81,7 @@ On Shop Fab, a part with more processes shows **QA before P2** when the next pro
     },
     {
       title: "QA: check the parts off (CAD Team)",
-      body: `Parts in **Ready for QA** collect at the top of their system page and in the dashboard's **Ready for QA** box. A CAD member taps the big **check mark** to open the part's **QA checklist**: every line gets **✓ Pass** or **✗ Fail**, measured lines get the size found. **Approve** shows once every line passed: the part goes to **In Stock**, or on to its next process (tap the check again to undo). A failed line or a note offers **Reproduction** (make it again from zero) or **Secondary Production** (change it, then release again). The lines come from **Settings → QA checklists** (by machine and material), the sizes marked **QA** in the drawing editor, and lines added to the one part (its window → **QA**).
+      body: `Parts in **Ready for QA** collect at the top of their system page and in the dashboard's **Ready for QA** box. A CAD member taps the big **check mark** to open the part's **QA checklist**: every line gets **✓ Pass** or **✗ Fail**, measured lines get the size found. **Approve** shows once every line passed: the part goes to **In Stock**, or on to its next process (tap the check again to undo). A failed line or a note offers **Reproduction** (make it again from zero) or **Secondary Production** (change it, then release again). Each type of part has its own list: plates, tubes, shafts and turned parts, prints, bought parts. The lines come from **Settings → QA checklists**, the drawing (overall sizes, every tolerance and fit, and anything marked **QA** in the drawing editor), and lines added to the one part (its window → **QA**). **View drawing** opens the drawing beside the list.
 
 Parts in **Post Processing** wait in the dashboard's **Post Process** box, where anyone on a team counts them off.`,
       video: "part-status/5",
@@ -105,6 +105,10 @@ On a bought part, the same choice puts it back on the Order list.`,
     {
       problem: "“A part needs a machine and a material before it can be released.”",
       fix: "Open the part window and set its **Material** and **Process 1**, then release it.",
+    },
+    {
+      problem: "“A lathe part needs a drawing before it can be released.”",
+      fix: "In the part window press **Make drawing**, or upload the drawing file. A part with steps can't be drawn by the app: draw it in Onshape and use **Find drawing**.",
     },
     {
       problem: "“COTS parts must be linked to an Inventory item before releasing to COTS.”",

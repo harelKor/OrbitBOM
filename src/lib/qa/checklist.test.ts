@@ -14,7 +14,7 @@ const made = (over: Partial<StatusInput> = {}): StatusInput => ({
   ...over,
 });
 
-const ctx = (over: Partial<QaContext> = {}): QaContext => ({ cots: false, machines: ["laser"], category: "aluminum-plates", group: "consumables", ...over });
+const ctx = (over: Partial<QaContext> = {}): QaContext => ({ cots: false, machines: ["laser"], category: "aluminum-plates", group: "consumables", kind: "plate", final: true, drawing: false, ...over });
 
 describe("QA rules", () => {
   it("matches every set field, any value of one", () => {
@@ -64,5 +64,31 @@ describe("a part's checklist", () => {
       { key: "t:a", text: "Deburred", pass: true },
       { key: "d:d1", text: "120", measure: true, nominal: "120", pass: false, value: "118" },
     ]);
+  });
+});
+
+describe("checklists by part type (Harel, 2026-12-22)", () => {
+  const plate = { kinds: ["plate" as const] };
+  it("picks by type, at the last QA, and with a drawing", () => {
+    expect(ruleMatches(plate, ctx())).toBe(true);
+    expect(ruleMatches(plate, ctx({ kind: "turned" }))).toBe(false);
+    expect(ruleMatches(plate, ctx({ kind: null }))).toBe(false);
+    expect(ruleMatches({ ...plate, final: true }, ctx({ final: false }))).toBe(false);
+    expect(ruleMatches({ type: "made", drawing: true }, ctx())).toBe(false);
+    expect(ruleMatches({ type: "made", drawing: true }, ctx({ drawing: true }))).toBe(true);
+  });
+
+  it("asks a size the drawing also has once, with the drawing's number, general lines first", () => {
+    const team: TemplateLine[] = [
+      { id: "t", text: "Plate thickness", measure: true, rule: plate },
+      { id: "e", text: "No burrs or sharp corners", measure: false, rule: { type: "made" } },
+    ];
+    const drawing = [{ id: "dim:thickness", text: "6.35" }, { id: "dim:overall-x", text: "120", name: "Overall X" }];
+    const lines = checklist({ ctx: ctx(), stage: "final", team, own: [], drawing });
+    expect(lines.map((l) => l.key)).toEqual(["t:e", "t:t", "d:dim:overall-x"]);
+    expect(lines[1].nominal).toBe("6.35");
+    expect(lines[2]).toMatchObject({ text: "Overall X", nominal: "120", measure: true });
+    // Before a later process the drawing's sizes aren't checked yet, so the line stands alone.
+    expect(checklist({ ctx: ctx({ final: false }), stage: "before P2", team, own: [], drawing })[1].nominal).toBeUndefined();
   });
 });

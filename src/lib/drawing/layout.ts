@@ -324,7 +324,8 @@ export function partDrawing(part: Part, title: TitleBlock, views?: DrawingEdits[
   if (part.kind === "plate") {
     placed = at(arrange([part.front], part.side, true, { main: () => "front", beside: "side" }));
     const [front, side] = placed;
-    dims = [across("dim:thickness", side, fmt(part.thickness))];
+    // The bounding sizes too (Harel, 2026-12-22): X under the plate, Y on its right.
+    dims = [across("dim:thickness", side, fmt(part.thickness)), across("dim:overall-x", front, fmt(part.front.w), true), down("dim:overall-y", front, fmt(part.front.h))];
     notes = [...holeNotes([front], noter(placed, dims)), ...toolNote(part.minInnerRadius)];
     stock = `${fmt(part.thickness)} mm plate`;
   } else if (part.kind === "square-tube") {
@@ -583,6 +584,15 @@ export function dimOff(a: Pt, b: Pt, dir: "h" | "v", at: number): number {
 
 const plus = (a: Pt, b: Pt): Pt => [a[0] + b[0], a[1] + b[1]];
 
+// Whether a member already dimensioned the plate's whole X or Y by hand (drawings made before
+// 2026-12-22 had no automatic one): then the automatic one isn't drawn beside it.
+export function overallDrawn(d: Pick<Drawing, "views" | "holes" | "turned">, e: DrawingEdits, axis: "x" | "y"): boolean {
+  const v = d.views.find((x) => x.key === "front");
+  if (!v) return false;
+  const [i, size] = axis === "x" ? [0, v.w] : [1, v.h];
+  return (e.dims ?? []).some((m) => m.a.v === "front" && m.b.v === "front" && !e.hidden?.includes(m.id) && (m.dir === (axis === "x" ? "h" : "v") || (m.dir === "a" && Math.abs(m.a.p[1 - i] - m.b.p[1 - i]) < 0.05)) && Math.abs(Math.abs(m.a.p[i] - m.b.p[i]) - size) < 0.05);
+}
+
 // The member's edits on top of the automatic notes and dimensions: hidden, retyped or moved ones
 // (a note's text and arrow apart), and the notes and dimensions they added. Positions are kept
 // against the part (Ref) or as a shift from where the drawing put them, so they stay put when the
@@ -591,6 +601,7 @@ const plus = (a: Pt, b: Pt): Pt => [a[0] + b[0], a[1] + b[1]];
 // so it turns with the view (turnViews, after).
 export function applyEdits(d: Drawing, e: DrawingEdits): Drawing {
   const hidden = new Set(e.hidden ?? []);
+  for (const axis of ["x", "y"] as const) if (overallDrawn(d, e, axis)) hidden.add(`dim:overall-${axis}`);
   // A dimension's tolerance and the words after its number (the Dimension / Note popup).
   const extras = (id: string): Pick<Dim, "tol" | "after"> => {
     const [tol, after] = [e.tol?.[id], e.after?.[id]?.trim()];

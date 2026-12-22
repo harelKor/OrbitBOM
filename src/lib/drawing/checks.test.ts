@@ -1,0 +1,72 @@
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { expect, it } from "vitest";
+import type { DrawingEdits } from "@/db/schema";
+import { readBodies } from "./brep";
+import { checksLeft, drawingChecks, qaMarks, toggleQaMark } from "./checks";
+import { applyEdits, dimRect, noteBox, partDrawing } from "./layout";
+import { type Part, readPart } from "./read";
+
+const fixture = (name: string, kind: string) => JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/${name}.${kind}.json.gz`, import.meta.url))).toString());
+const part = (name: string) => readPart(readBodies(fixture(name, "bodydetails"), fixture(name, "tessellatededges"))[0])!;
+const open = (p: Part, edits: DrawingEdits, machines: string[]) => drawingChecks(p, edits, machines).filter((c) => !c.done).map((c) => c.id);
+
+it("ticks what a new plate drawing shows and leaves tolerances and fits to a member", () => {
+  const p = part("plate");
+  expect(open(p, {}, ["laser"])).toEqual(["tolerances", "fits"]);
+  expect(checksLeft(p, { checks: ["tolerances", "fits"] }, ["laser"])).toBe(0);
+});
+
+it("unticks a line when its dimension or note is hidden, and takes a hand tick instead", () => {
+  const p = part("plate");
+  const base = partDrawing(p, { name: "" });
+  const tap = base.notes.find((n) => n.kind === "tap")!.id;
+  expect(open(p, { hidden: ["dim:thickness", "dim:overall-y", "tool", tap] }, ["laser"])).toEqual(["thickness", "overall", "holes", "tool", "tolerances", "fits"]);
+  expect(open(p, { hidden: [tap], checks: ["holes"] }, ["laser"])).not.toContain("holes");
+  // A countersunk plate has to say so.
+  expect(open(p, {}, ["laser", "countersunk"])).toContain("holes");
+  expect(open(p, { after: { "dim:thickness": "countersunk both sides" } }, ["laser", "countersunk"])).not.toContain("holes");
+});
+
+it("each part type has its own lines", () => {
+  const ids = (p: Part, machines: string[]) => drawingChecks(p, {}, machines).map((c) => c.id);
+  expect(ids(part("square-tube"), ["laser"])).toEqual(["size", "length", "holes", "tool", "tolerances", "fits"]);
+  expect(open(part("square-tube"), {}, ["laser"])).toEqual(["tolerances", "fits"]);
+  expect(ids(part("hex-shaft"), ["lathe"])).toEqual(["step-diameters", "step-lengths", "caliper", "tolerances", "fits"]);
+  expect(ids(part("plate"), ["cots", "laser"]).at(-1)).toBe("original");
+});
+
+it("an overall size a member drew by hand isn't drawn twice", () => {
+  const p = part("plate");
+  if (p.kind !== "plate") throw new Error("not a plate");
+  const base = partDrawing(p, { name: "" });
+  const mine = { dims: [{ id: "d1", a: { v: "front", p: [0, 0] as [number, number] }, b: { v: "front", p: [p.front.w, 0] as [number, number] }, dir: "h" as const, off: 12 }] };
+  expect(applyEdits(base, mine).dims.map((d) => d.id)).toEqual(["dim:thickness", "dim:overall-y", "d1"]);
+  expect(open(p, mine, ["laser"])).not.toContain("overall");
+});
+
+it("the overall sizes sit clear of the notes and inside the sheet", () => {
+  const d = partDrawing(part("plate"), { name: "" });
+  for (const dim of d.dims) {
+    const r = dimRect(dim);
+    expect(r.x0 > 10 && r.x1 < d.sheet.w - 10 && r.y0 > 10 && r.y1 < d.sheet.h - 10).toBe(true);
+    for (const n of d.notes) {
+      const { rect: b } = noteBox(n.text, n.at);
+      expect(r.x0 < b.x1 && r.x1 > b.x0 && r.y0 < b.y1 && r.y1 > b.y0, `${dim.id} over ${n.id}`).toBe(false);
+    }
+  }
+});
+
+it("sends overall sizes, tolerances and fits to QA, and lets a member take one off", () => {
+  const p = part("plate");
+  const base = partDrawing(p, { name: "" });
+  const fit = base.notes.find((n) => n.kind === "fit")!.id;
+  const marks = (e: DrawingEdits) => qaMarks(applyEdits(base, e), e);
+  expect(marks({})).toEqual(["dim:thickness", "dim:overall-x", "dim:overall-y", fit]);
+  const off = toggleQaMark(applyEdits(base, {}), {}, "dim:overall-x");
+  expect(marks(off)).not.toContain("dim:overall-x");
+  expect(marks(toggleQaMark(applyEdits(base, off), off, "dim:overall-x"))).toContain("dim:overall-x");
+  const tap = base.notes.find((n) => n.kind === "tap")!.id;
+  expect(marks({ qa: [tap] })).toContain(tap);
+  expect(marks({ tol: { [tap]: [0.1, -0.1] } })).toContain(tap);
+});

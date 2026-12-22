@@ -29,6 +29,7 @@ export type DrawingResponse = {
   rev?: string | null;
   lock?: LockInfo;
   kept?: boolean;
+  machines?: string[]; // the part's processes in order, for the drawing checklist (checks.ts)
 };
 
 // The shop's copy, or with `live` the working copy of an unlocked drawing (the editor).

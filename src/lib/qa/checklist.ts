@@ -1,14 +1,16 @@
 // QA checklists (Harel, 2026-12-17): before a CAD member approves a part's QA, every line of its
 // checklist must pass. The lines come from three places:
 // - the team's list (Settings → QA checklists), each line with a rule saying which parts it is for:
-//   made or bought, the machines it went through, the inventory category of its material (made)
-//   or of the item it is (bought);
+//   its type (plate, tube, turned, print, bought: lib/parts/kind.ts), made or bought, the machines
+//   it went through, the inventory category of its material (made) or of the item it is (bought);
 // - lines added to the one part in its window;
-// - the dimensions and notes marked "Check at QA" on its drawing, reading what the drawing shows.
+// - its drawing's overall sizes, toleranced sizes and fits, and whatever else is marked "Check at
+//   QA" there (lib/drawing/checks.ts), reading what the drawing shows.
 // A failed QA sends the part to Reproduction (made again from zero) or Secondary Production
 // (changed, then released again), the checker's choice. Pure: the server and the window share it.
 
 import type { QaCheckedItem, QaRule } from "@/db/schema";
+import { KIND_LABELS, type PartKind } from "@/lib/parts/kind";
 import { processMachines, stageOf, type StatusInput } from "@/lib/status";
 
 export type QaOutcome = "approved" | "Reproduction" | "Secondary Production";
@@ -16,15 +18,16 @@ export const FAIL_OUTCOMES = ["Reproduction", "Secondary Production"] as const;
 
 export type TemplateLine = { id: string; text: string; measure: boolean; rule: QaRule };
 export type PartLine = { id: string; text: string; measure: boolean };
-export type DrawingLine = { id: string; text: string };
+export type DrawingLine = { id: string; text: string; name?: string };
 
-// One line to check. `nominal`: what the drawing says (a measured line's size to hit).
-export type QaLine = { key: string; text: string; measure: boolean; nominal?: string; from: "list" | "part" | "drawing" };
+// One line to check. `every`: a team line for more than this part's type. `nominal`: what the drawing says (a measured line's size to hit).
+export type QaLine = { key: string; text: string; measure: boolean; nominal?: string; from: "list" | "part" | "drawing"; every?: boolean };
 export type QaAnswer = { pass: boolean; value?: string };
 
 // What the rules look at: the part's type, the machines whose work this QA checks, and its
-// inventory item's category (and that category's group).
-export type QaContext = { cots: boolean; machines: string[]; category: string | null; group: string | null };
+// inventory item's category (and that category's group), whether it's the last QA, and whether it
+// has a drawing.
+export type QaContext = { cots: boolean; machines: string[]; category: string | null; group: string | null; kind: PartKind | null; final: boolean; drawing: boolean };
 
 // The QA a part is at: its final one, one before an added process ("before P3"), or a bought
 // part's arrival.
@@ -45,12 +48,22 @@ export function checkedMachines(part: StatusInput): string[] {
 export function ruleMatches(rule: QaRule, ctx: QaContext): boolean {
   if (rule.type === "made" && ctx.cots) return false;
   if (rule.type === "cots" && !ctx.cots) return false;
+  if (rule.kinds?.length && !(ctx.kind && rule.kinds.includes(ctx.kind))) return false;
+  if ((rule.final || rule.drawing) && !ctx.final) return false;
+  if (rule.drawing && !ctx.drawing) return false;
   if (rule.machines?.length && !rule.machines.some((m) => ctx.machines.includes(m))) return false;
   const kinds = [...(rule.groups ?? []), ...(rule.categories ?? [])];
   // Groups and categories are one field: a part in any of them matches.
   if (kinds.length && !((ctx.group && rule.groups?.includes(ctx.group)) || (ctx.category && rule.categories?.includes(ctx.category)))) return false;
   return true;
 }
+
+// A rule for some parts only (a type, a machine, a kind of item), not for every made or bought one.
+const narrow = (r: QaRule) => !!(r.kinds?.length || r.machines?.length || r.groups?.length || r.categories?.length);
+
+// A team line that measures the same thing as one of the drawing's own dimensions: it's asked once,
+// with the drawing's size beside it.
+const SAME_SIZE: Record<string, string> = { "Plate thickness": "dim:thickness", Length: "dim:length" };
 
 // The part's checklist: the team's lines its rules pick, in their order, then the part's own,
 // then its drawing's. A drawing's marked sizes are checked at the last QA only, when the part is
@@ -68,10 +81,22 @@ export function checklist({
   own: PartLine[];
   drawing: DrawingLine[];
 }): QaLine[] {
+  const sizes = new Map(stage === "final" ? drawing.map((d) => [d.id, d.text]) : []);
+  const taken = new Set<string>();
+  const lines = team
+    .filter((t) => ruleMatches(t.rule, ctx))
+    .map((t): QaLine => {
+      const dim = t.measure ? SAME_SIZE[t.text] : undefined;
+      const nominal = dim && sizes.get(dim);
+      if (nominal) taken.add(dim);
+      return { key: `t:${t.id}`, text: t.text, measure: t.measure, ...(nominal ? { nominal } : {}), from: "list", ...(narrow(t.rule) ? {} : { every: true }) };
+    });
   return [
-    ...team.filter((t) => ruleMatches(t.rule, ctx)).map((t): QaLine => ({ key: `t:${t.id}`, text: t.text, measure: t.measure, from: "list" })),
+    // The general lines first, then the part type's.
+    ...lines.filter((l) => l.every),
+    ...lines.filter((l) => !l.every),
     ...own.map((p): QaLine => ({ key: `p:${p.id}`, text: p.text, measure: p.measure, from: "part" })),
-    ...(stage === "final" ? drawing.map((d): QaLine => ({ key: `d:${d.id}`, text: d.text, measure: true, nominal: d.text, from: "drawing" })) : []),
+    ...(stage === "final" ? drawing.filter((d) => !taken.has(d.id)).map((d): QaLine => ({ key: `d:${d.id}`, text: d.name ?? d.text, measure: true, nominal: d.text, from: "drawing" })) : []),
   ];
 }
 
@@ -95,12 +120,14 @@ export function checkedItems(lines: QaLine[], answers: Record<string, QaAnswer |
   });
 }
 
-// How a rule reads on Settings: "Made · Laser, CNC · Aluminum plates".
+// How a rule reads on Settings, beyond the part type its section already names: "Laser, CNC · Belts".
 export function ruleText(rule: QaRule, names: { machine: (id: string) => string; group: (id: string) => string; category: (id: string) => string }): string {
   const parts = [
     rule.type === "made" ? "Made parts" : rule.type === "cots" ? "Bought parts" : null,
+    rule.kinds?.length ? rule.kinds.map((k) => KIND_LABELS[k]).join(", ") : null,
     rule.machines?.length ? rule.machines.map(names.machine).join(", ") : null,
     [...(rule.groups ?? []).map(names.group), ...(rule.categories ?? []).map(names.category)].join(", ") || null,
+    rule.drawing ? "With a drawing" : rule.final ? "Last QA" : null,
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : "Every part";
 }

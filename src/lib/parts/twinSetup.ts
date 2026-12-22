@@ -264,7 +264,7 @@ export async function copyTwinSetup(systemId: string, memberId: string): Promise
           if (copied.drawingAt && d) {
             // A fit note naming one of the twin's parts names its copy here.
             const edits: DrawingEdits = { ...d.edits, ...(d.edits.added && { added: d.edits.added.map((a) => (a.fitPartId && targetOf.has(a.fitPartId) ? { ...a, fitPartId: targetOf.get(a.fitPartId) } : a)) }) };
-            const made = await tx.insert(partDrawings).values({ partId: row.id, rev: d.rev, part: d.part, edits, updatedBy: memberId, updatedAt: stamp }).onConflictDoNothing().returning({ partId: partDrawings.partId });
+            const made = await tx.insert(partDrawings).values({ partId: row.id, rev: d.rev, part: d.part, edits, checksLeft: d.checksLeft, updatedBy: memberId, updatedAt: stamp }).onConflictDoNothing().returning({ partId: partDrawings.partId });
             if (made.length) madeDrawings.push({ partId: row.id, twinId: item.twinId, edits });
           }
           const fileRows = copies.get(row.id) ?? [];

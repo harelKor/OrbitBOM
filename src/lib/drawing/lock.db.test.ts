@@ -3,7 +3,11 @@
 // saved until it's unlocked; once unlocked the shop keeps the drawing as released and sees the
 // change flagged; Lock again or a new release makes the edited one the shop's.
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { readBodies } from "./brep";
+import { readPart } from "./read";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
@@ -31,7 +35,9 @@ else
     });
 
     const ctx = { memberId: member.id, via: "ui" as const };
-    const geometry = { reader: 1, kind: "plate", views: [], holes: [] } as never;
+    // Harel's test plate: Save lays the drawing out to count its checklist's open lines.
+    const fixture = (kind: string) => JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/plate.${kind}.json.gz`, import.meta.url))).toString());
+    const geometry = readPart(readBodies(fixture("bodydetails"), fixture("tessellatededges"))[0])!;
     const who = { id: member.id, name: member.name };
     const drawingOf = async (id: string) => (await db.select().from(schema.partDrawings).where(eq(schema.partDrawings.partId, id)))[0];
 
@@ -51,6 +57,7 @@ else
       expect(await saveDrawingEdits(id, { text: { n1: "late" } }, member.id)).toMatchObject({ status: 409 });
       expect(await drawingWriteDenied(id)).toMatch(/locked/);
       expect((await drawingOf(id)).edits).toEqual({ text: { n1: "draft" } });
+      expect((await drawingOf(id)).checksLeft).toBe(2); // tolerances and fits, for a member to tick
       expect((await loadDrawing(id))?.lock).toEqual({ state: "locked", changed: false });
     });
 

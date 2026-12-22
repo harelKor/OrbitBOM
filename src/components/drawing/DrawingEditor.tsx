@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { DEFAULT_FIT, FITS, SCREWS, type Fit } from "@/config/drawings";
 import type { DrawingEdits, DrawingRef } from "@/db/schema";
 import { downloadDrawing, fetchDrawing, type DrawingResponse, type FitPart } from "@/lib/drawing/download";
-import { applyEdits, dimFrame, dimHit, dimLine, dimOff, dimRect, fmt, linkNotes, measure, noteBox, partDrawing, sheetToRef, tolParts, tolWidth, turnDim, turnViews, viewCorners, viewXf } from "@/lib/drawing/layout";
+import { applyEdits, dimFrame, dimHit, dimLine, dimOff, dimRect, fmt, linkNotes, measure, noteBox, overallDrawn, partDrawing, sheetToRef, tolParts, tolWidth, turnDim, turnViews, viewCorners, viewXf } from "@/lib/drawing/layout";
 import { dimension, drawingSvg, note as noteSvg } from "@/lib/drawing/svg";
 import type { Dim, DimDir, Drawing, Note, PlacedView, Pt, Tol } from "@/lib/drawing/types";
 import { Icon } from "@/components/ui/Icon";
@@ -21,6 +21,8 @@ import { decodeMeshes, type Mesh } from "@/lib/model/mesh";
 import { FitPicker, linkTargets, useFitItems, useOpenFitLink, type FitTarget } from "./fit";
 import { Notice } from "@/components/ui/Notice";
 import { askConfirm } from "@/components/ui/useConfirm";
+import { DIM_LABELS, drawingChecks, drawingKind, qaMarks, toggleQaMark } from "@/lib/drawing/checks";
+import { DrawingChecklist } from "./DrawingChecklist";
 import { notSavedMessage } from "@/lib/safeAction";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
 
@@ -141,16 +143,6 @@ const HINTS: Record<Mode["kind"], string | null> = {
   dimPlace: "Click where the dimension goes (above / below: horizontal, beside: vertical)",
 };
 
-const DIM_LABELS: Record<string, string> = {
-  "dim:thickness": "Thickness",
-  "dim:length": "Length",
-  "dim:width": "Width",
-  "dim:height": "Height",
-  "dim:wall": "Wall",
-  "dim:flats": "Across flats",
-  "dim:od": "Outer Ø",
-  "dim:id": "Inner Ø",
-};
 const VIEW_LABELS: Record<string, string> = { front: "Front", side: "Side", end: "End", long: "Long side" };
 const NOTE_LABELS: Record<Note["kind"], string> = { tap: "Tap", fit: "Fit", bore: "Bore", tool: "Max tool", size: "Size", dia: "Diameter", custom: "Note" };
 
@@ -328,6 +320,8 @@ export function DrawingEditor({
   const added = edits.added ?? [];
   const addedDims = edits.dims ?? [];
   const hidden = new Set(edits.hidden ?? []);
+  // An overall size a member dimensioned by hand isn't drawn (or listed) twice.
+  const coveredByHand = (id: string) => !!base && ((id === "dim:overall-x" && overallDrawn(base, edits, "x")) || (id === "dim:overall-y" && overallDrawn(base, edits, "y")));
 
   function sheetPoint(e: { clientX: number; clientY: number }): Pt | null {
     const box = sheet.current?.getBoundingClientRect();
@@ -819,8 +813,12 @@ export function DrawingEditor({
   const toggle = (id: string) => change({ ...edits, hidden: hidden.has(id) ? [...hidden].filter((x) => x !== id) : [...hidden, id] });
   // "Check at QA" (Harel, 2026-12-17): a marked dimension or note is a line of the part's QA
   // checklist, reading what the drawing shows there (lib/qa/).
-  const qaMarks = new Set(edits.qa ?? []);
-  const toggleQa = (id: string) => change({ ...edits, qa: qaMarks.has(id) ? [...qaMarks].filter((x) => x !== id) : [...qaMarks, id] });
+  const marks = new Set(drawing ? qaMarks(drawing, edits) : []);
+  const toggleQa = (id: string) => drawing && change(toggleQaMark(drawing, edits, id));
+  // The drawing checklist (lib/drawing/checks.ts): ticked by the app as the sheet changes, or by hand.
+  const machines = data?.machines ?? [];
+  const checks = data ? drawingChecks(data.part, edits, machines) : [];
+  const tickCheck = (id: string, on: boolean) => change({ ...edits, checks: [...(edits.checks ?? []).filter((x) => x !== id), ...(on ? [id] : [])] });
   const retype = (it: Item, t: string) => {
     if (it.type === "note" && isAddedNote(it.id)) change({ ...edits, added: added.map((x) => (x.id === it.id ? { ...x, text: t } : x)) });
     else if (it.type === "dim" && isAddedDim(it.id)) change({ ...edits, dims: addedDims.map((x) => (x.id === it.id ? { ...x, text: t } : x)) });
@@ -1305,6 +1303,7 @@ export function DrawingEditor({
         )}
 
         <aside inert={locked} className={`${locked ? "opacity-60 " : ""}w-full shrink-0 space-y-3 overflow-auto rounded-lg border border-white/10 bg-[#0D111A] p-3 text-sm text-white lg:w-80`}>
+          {data && <DrawingChecklist kind={drawingKind(data.part, machines)} checks={checks} onTick={tickCheck} />}
           <p className="text-xs text-white/50">
             Dimension / Note (D): click points or edges to dimension them, the edge of a hole for its Ø (then another hole, a point or a line: the distance from its centre), inside a hole or on empty paper for a note, an edge then empty paper for a note pointing at it (Shift: its length); its box sets the tolerance (+ / −, 0.05 steps), the words, a fit or a tapped screw. Drag any note, arrow tip or dimension to move it; double-click to edit it. Click a view to select it, then drag it, a corner to resize or the round handle to turn it (Shift: 15° steps). The wheel or a pinch zooms; drag empty paper to pan.
           </p>
@@ -1327,10 +1326,10 @@ export function DrawingEditor({
                 </Section>
               )}
               <Section title="Dimensions">
-                {base.dims.map((d) => (
+                {base.dims.filter((d) => !coveredByHand(d.id)).map((d) => (
                   <ItemRow
                     key={d.id}
-                      qa={qaMarks.has(d.id)}
+                      qa={marks.has(d.id)}
                       onQa={() => toggleQa(d.id)}
                     label={DIM_LABELS[d.id] ?? "Dimension"}
                     value={edits.text?.[d.id] ?? ""}
@@ -1353,7 +1352,7 @@ export function DrawingEditor({
                   return (
                     <ItemRow
                       key={m.id}
-                      qa={qaMarks.has(m.id)}
+                      qa={marks.has(m.id)}
                       onQa={() => toggleQa(m.id)}
                       label="Added dimension"
                       value={m.text ?? ""}
@@ -1374,7 +1373,7 @@ export function DrawingEditor({
                 {base.notes.map((n) => (
                   <ItemRow
                     key={n.id}
-                      qa={qaMarks.has(n.id)}
+                      qa={marks.has(n.id)}
                       onQa={() => toggleQa(n.id)}
                     label={NOTE_LABELS[n.kind]}
                     value={edits.text?.[n.id] ?? n.text}
@@ -1399,7 +1398,7 @@ export function DrawingEditor({
                   return (
                     <ItemRow
                       key={a.id}
-                      qa={qaMarks.has(a.id)}
+                      qa={marks.has(a.id)}
                       onQa={() => toggleQa(a.id)}
                       extra={
                         target && fit ? (

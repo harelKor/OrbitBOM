@@ -8,7 +8,7 @@ import { announceRenames } from "@/components/naming/RenameWindow";
 import { COTS_PROCESS, machineName } from "@/config/machines";
 import type { PartChanges } from "@/lib/parts/changes";
 import { PART_TAG_LABELS, partTag, type PartTag } from "@/lib/partTag";
-import { IN_ROBOT, areaOf, buyingNow, computeStatus, isDone, isInRobot, numberedFor, partStatusLabel, stageOf, statusMachine } from "@/lib/status";
+import { IN_ROBOT, areaOf, buyingNow, computeStatus, isDone, isInRobot, isUnreleased, numberedFor, partStatusLabel, stageOf, statusMachine } from "@/lib/status";
 import { inRobotNext } from "@/lib/assembly/inRobot";
 import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, getStatus, processStatusName, processStatusOf, statusLabel } from "@/config/statuses";
 import { COTS_ORDERED } from "@/config/cots";
@@ -34,7 +34,8 @@ import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
 import { useCan, useManage, useMode } from "@/components/shell/ModeContext";
 import { formatCode, nextLetter, parseCode, swapCode } from "@/lib/naming/code";
 import { NOTE_STATUSES, RELEASE_STATUS, pickableStatuses } from "@/components/shell/mode";
-import { ReleaseChecklist } from "./ReleaseBar";
+import { latheWithoutDrawing, ReleaseChecklist } from "./ReleaseChecklist";
+import { LATHE_NEEDS_DRAWING } from "@/lib/parts/kind";
 import { FAB_SETUP_REQUIRED, missingFabSetup } from "@/lib/parts/fabSetup";
 import { Icon } from "@/components/ui/Icon";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -383,6 +384,7 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
               if (v && cots && !part.inventoryItemId && statusNeedsItem(mode === "cad" && NOTE_STATUSES.includes(v) ? COTS_ORDERED : v)) toast(COTS_LINK_REQUIRED, true);
               else if (v && NOTE_STATUSES.includes(v) && mode === "cad") setAsking(v);
               else if (v === RELEASE_STATUS && missingFabSetup(part)) toast(FAB_SETUP_REQUIRED, true);
+              else if (v === RELEASE_STATUS && isUnreleased(part) && latheWithoutDrawing(part)) toast(LATHE_NEEDS_DRAWING, true);
               else if (v === RELEASE_STATUS && mode === "cad") setChecking(true);
               // Edit mode releasing one made part outside the Release bar: confirm first, it locks the version for To Fab.
               else if (v === "Released" && mode === "edit" && !cots && status !== "Released") setReleasing(true);

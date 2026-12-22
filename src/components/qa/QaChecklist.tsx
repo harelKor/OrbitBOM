@@ -3,10 +3,13 @@
 import { useEffect, useState, useTransition } from "react";
 import { addPartQaLine, deletePartQaLine, submitPartQa } from "@/app/(app)/qa-actions";
 import { Dialog } from "@/components/Dialog";
-import { partTitle, type CardPart } from "@/components/bom/types";
+import { ownerPartId, partTitle, type CardPart } from "@/components/bom/types";
+import { DrawingPreview } from "@/components/drawing/DrawingPreview";
+import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { Notice } from "@/components/ui/Notice";
-import { approveBlocker, type QaAnswer, type QaOutcome } from "@/lib/qa/checklist";
+import { approveBlocker, type QaAnswer, type QaLine, type QaOutcome } from "@/lib/qa/checklist";
+import type { PartKind } from "@/lib/parts/kind";
 import type { PartQa } from "@/lib/qa/qa";
 import { safeAction } from "@/lib/safeAction";
 import { usePermissions } from "@/components/shell/ModeContext";
@@ -29,6 +32,7 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
   const [answers, setAnswers] = useState<Record<string, QaAnswer>>({});
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [viewing, setViewing] = useState(false);
   const [pending, start] = useTransition();
   const reload = () =>
     fetchPartQa(part.id)
@@ -55,6 +59,8 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
   // list it will be checked against and its earlier QAs (the part window's QA row).
   const { canReview } = usePermissions();
   const doing = !!qa?.waiting && canReview;
+  const checkedCount = lines.filter((l) => picked.has(l.key)).length;
+  const failed = lines.some((l) => picked.has(l.key) && !answers[l.key].pass);
   const blocker = qa ? approveBlocker(lines, answers) : "…";
   const send = (outcome: QaOutcome) =>
     start(async () => {
@@ -71,56 +77,45 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
         {!qa && !loadError && <p className="text-sm text-muted">Loading the checklist…</p>}
         {qa && (
           <>
-            <p className="text-sm text-muted">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="min-w-0 flex-1 basis-56 text-sm text-muted">
               {doing
                 ? `${qa.stage === "final" ? "Final QA" : qa.stage === "bought" ? "Arrival QA" : `QA ${qa.stage}`}, ×${part.quantity}. Every line must pass to approve it.`
                 : qa.waiting
                   ? "Waiting for CAD's QA. The lines it is checked against:"
-                  : "Not waiting for QA now. Its next QA checks these lines (a drawing's marks at the final QA):"}
-            </p>
+                  : "Not waiting for QA now. Its next QA checks these lines (its drawing's sizes at the final QA):"}
+              </p>
+              {(qa.drawing.app || qa.drawing.file) && (
+                <button type="button" className="btn h-9 gap-1.5 text-xs active:scale-[0.98] pointer-coarse:h-11" onClick={() => setViewing(true)}>
+                  <Icon name="drawing" className="h-4 w-4" /> View drawing
+                </button>
+              )}
+            </div>
+            {doing && lines.length > 0 && (
+              <div className="flex items-center gap-2">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-raised">
+                  <div className={`h-full rounded-full transition-[width] duration-200 ${failed ? "bg-rose-500" : "bg-emerald-500"}`} style={{ width: `${(checkedCount / lines.length) * 100}%` }} />
+                </div>
+                <span className="font-mono text-xs text-muted tabular-nums">
+                  {checkedCount}/{lines.length}
+                </span>
+              </div>
+            )}
             {lines.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-line-strong p-4 text-center text-sm text-muted">No checklist lines for this part yet. Settings → QA checklists, its drawing&apos;s &ldquo;Check at QA&rdquo; marks or a line of its own add them.</p>
+              <p className="rounded-lg border border-dashed border-line-strong p-4 text-center text-sm text-muted">No checklist lines for this part yet. Settings → QA checklists, its drawing&apos;s sizes or a line of its own add them.</p>
             ) : (
-              <ol className="space-y-2">
-                {lines.map((l, i) => {
-                  const a = answers[l.key];
-                  const state = picked.has(l.key) ? a.pass : null;
-                  return (
-                    <li key={l.key} className={`rounded-lg border p-2.5 transition-colors ${state === true ? "border-emerald-500/50 bg-emerald-500/5" : state === false ? "border-rose-500/50 bg-rose-500/5" : "border-line"}`}>
-                      <div className="flex items-start gap-2">
-                        <span className="mt-0.5 w-5 shrink-0 text-center font-mono text-xs text-subtle tabular-nums">{i + 1}</span>
-                        <span dir="auto" className="min-w-0 flex-1 text-sm font-medium text-fg">
-                          {l.text}
-                          {l.from !== "list" && <span className="ml-1.5 rounded-full bg-sky-500/10 px-1.5 py-0.5 align-middle text-[0.6875rem] font-semibold text-accent">{l.from === "drawing" ? "Drawing" : "This part"}</span>}
-                        </span>
-                      </div>
-                      {doing && (
-                      <div className="mt-2 flex flex-wrap items-center gap-2 pl-7">
-                        {l.measure && (
-                          <input
-                            value={a?.value ?? ""}
-                            onChange={(e) => set(l.key, { value: e.target.value })}
-                            placeholder={l.nominal ? `Measured (drawing ${l.nominal})` : "Measured"}
-                            inputMode="decimal"
-                            maxLength={60}
-                            aria-label={`What ${l.text} measured`}
-                            className="input h-9 w-48 max-w-full font-mono tabular-nums"
-                          />
-                        )}
-                        <span className="ml-auto inline-flex overflow-hidden rounded-lg border border-line">
-                          <button type="button" aria-pressed={state === true} onClick={() => set(l.key, { pass: true })} className={`press h-9 px-3 text-sm font-semibold active:scale-[0.98] ${state === true ? "bg-emerald-500 text-white" : "text-fg-2 hover:bg-raised"}`}>
-                            ✓ Pass
-                          </button>
-                          <button type="button" aria-pressed={state === false} onClick={() => set(l.key, { pass: false })} className={`press h-9 border-l border-line px-3 text-sm font-semibold active:scale-[0.98] ${state === false ? "bg-rose-500 text-white" : "text-fg-2 hover:bg-raised"}`}>
-                            ✗ Fail
-                          </button>
-                        </span>
-                      </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
+              <div className="space-y-4">
+                {sectionsOf(qa).map((sec) => (
+                  <section key={sec.title}>
+                    <h3 className="label mb-1">{sec.title}</h3>
+                    <ol className="space-y-1.5">
+                      {sec.lines.map((l) => (
+                        <LineRow key={l.key} line={l} answer={answers[l.key]} state={picked.has(l.key) ? answers[l.key].pass : null} doing={doing} onSet={(patch) => set(l.key, patch)} />
+                      ))}
+                    </ol>
+                  </section>
+                ))}
+              </div>
             )}
             {canReview && <AddLine partId={part.id} onAdded={reload} own={qa.own} />}
             {doing && (
@@ -132,7 +127,7 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
                 ✓ Approve: {checkTo}
               </button>
               {blocker && lines.length > 0 && <p className="text-center text-xs text-subtle">{blocker}</p>}
-              {(lines.some((l) => picked.has(l.key) && !answers[l.key].pass) || note.trim()) && (
+              {(failed || note.trim()) && (
                 <div className="grid grid-cols-2 gap-2">
                   <button type="button" className="btn h-11 flex-col justify-center gap-0 border-rose-500/50 text-rose-600 active:scale-[0.98]" disabled={pending} onClick={() => send("Reproduction")}>
                     <span className="text-sm font-semibold">Reproduction</span>
@@ -148,10 +143,59 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
               </>
             )}
             <LastQas last={qa.last} />
+            {viewing && <DrawingPreview partId={part.spareOf ?? ownerPartId(part)} systemId={part.systemId} title={partTitle(part)} hasDrawing={qa.drawing.app} file={qa.drawing.file} onClose={() => setViewing(false)} />}
           </>
         )}
       </div>
     </Dialog>
+  );
+}
+
+const SECTION: Record<PartKind, string> = { plate: "Plate", tube: "Tube", turned: "Shaft or turned part", print: "Print", bought: "Bought part" };
+
+// The list in the order it's worked: the general lines, the part type's, its drawing's, its own.
+function sectionsOf(qa: PartQa): { title: string; lines: QaLine[] }[] {
+  const team = qa.lines.filter((l) => l.from === "list");
+  return [
+    { title: "Every part", lines: team.filter((l) => l.every) },
+    { title: qa.kind ? SECTION[qa.kind] : "This type of part", lines: team.filter((l) => !l.every) },
+    { title: "From the drawing", lines: qa.lines.filter((l) => l.from === "drawing") },
+    { title: "This part only", lines: qa.lines.filter((l) => l.from === "part") },
+  ].filter((s) => s.lines.length);
+}
+
+// One line: what to check, the size found on a measured one, Pass or Fail.
+function LineRow({ line: l, answer, state, doing, onSet }: { line: QaLine; answer?: QaAnswer; state: boolean | null; doing: boolean; onSet: (patch: Partial<QaAnswer>) => void }) {
+  return (
+    <li className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-2.5 py-2 transition-colors ${state === true ? "border-emerald-500/50 bg-emerald-500/5" : state === false ? "border-rose-500/50 bg-rose-500/5" : "border-line"}`}>
+      <span dir="auto" className="min-w-0 flex-1 basis-40 text-sm font-medium text-fg">
+        {l.text}
+        {l.nominal && l.nominal !== l.text && <span className="ms-1.5 font-mono text-xs font-normal text-muted tabular-nums">{l.nominal}</span>}
+      </span>
+      {doing && (
+        <span className="ml-auto flex items-center gap-2">
+          {l.measure && (
+            <input
+              value={answer?.value ?? ""}
+              onChange={(e) => onSet({ value: e.target.value })}
+              placeholder="Measured"
+              inputMode="decimal"
+              maxLength={60}
+              aria-label={`What ${l.text} measured`}
+              className="input h-9 w-28 font-mono text-sm tabular-nums pointer-coarse:h-11"
+            />
+          )}
+          <span className="inline-flex overflow-hidden rounded-lg border border-line">
+            <button type="button" aria-pressed={state === true} aria-label={`Pass: ${l.text}`} onClick={() => onSet({ pass: true })} className={`press h-9 px-3 text-sm font-semibold active:scale-[0.98] pointer-coarse:h-11 ${state === true ? "bg-emerald-500 text-white" : "text-fg-2 hover:bg-raised"}`}>
+              Pass
+            </button>
+            <button type="button" aria-pressed={state === false} aria-label={`Fail: ${l.text}`} onClick={() => onSet({ pass: false })} className={`press h-9 border-l border-line px-3 text-sm font-semibold active:scale-[0.98] pointer-coarse:h-11 ${state === false ? "bg-rose-500 text-white" : "text-fg-2 hover:bg-raised"}`}>
+              Fail
+            </button>
+          </span>
+        </span>
+      )}
+    </li>
   );
 }
 

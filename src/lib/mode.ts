@@ -1,8 +1,9 @@
 import "server-only";
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { cookies } from "next/headers";
-import { can, effectiveMode, isSpecReset, MODE_COOKIE, statusDenied, type Capability, type Mode } from "@/components/shell/mode";
-import { areaOf, buyingNow } from "@/lib/status";
+import { can, effectiveMode, isSpecReset, MODE_COOKIE, RELEASE_STATUS, statusDenied, type Capability, type Mode } from "@/components/shell/mode";
+import { areaOf, buyingNow, isUnreleased, type StatusInput } from "@/lib/status";
+import { LATHE_NEEDS_DRAWING, mustHaveDrawing } from "@/lib/parts/kind";
 import { db, schema } from "@/db";
 import { getMember, requireMember, type Member } from "@/lib/auth";
 import { cotsLinkDenied } from "@/lib/parts/cotsLink";
@@ -76,6 +77,8 @@ export async function statusChangeDeniedFor(mode: Mode | (() => Promise<Mode>), 
   const rows = ids.length
     ? await db
         .select({
+          id: schema.parts.id,
+          spareOf: schema.parts.spareOf,
           classification: schema.parts.classification,
           inventoryItemId: schema.parts.inventoryItemId,
           designState: schema.parts.designState,
@@ -97,6 +100,7 @@ export async function statusChangeDeniedFor(mode: Mode | (() => Promise<Mode>), 
     if (denied) return denied;
   }
   if (!changes.status) return null;
+  if (changes.status === RELEASE_STATUS && (await latheDrawingMissing(rows))) return LATHE_NEEDS_DRAWING;
   const m = typeof mode === "function" ? await mode() : mode;
   // Each kind of part once: COTS, made at a Factory Fab factory, on a team printer, or in the shop.
   const kinds = new Map(
@@ -112,4 +116,17 @@ export async function statusChangeDeniedFor(mode: Mode | (() => Promise<Mode>), 
     if (denied) return denied;
   }
   return null;
+}
+
+// Whether any of these is a lathe part being released for the first time with no drawing: neither
+// one made here nor a file (Harel, 2026-12-22). A spare copy goes by its part's.
+async function latheDrawingMissing(rows: (StatusInput & { id: string; spareOf: string | null })[]): Promise<boolean> {
+  const ids = [...new Set(rows.filter((r) => mustHaveDrawing(r) && isUnreleased(r)).map((r) => r.spareOf ?? r.id))];
+  if (!ids.length) return false;
+  const [made, files] = await Promise.all([
+    db.select({ id: schema.partDrawings.partId }).from(schema.partDrawings).where(inArray(schema.partDrawings.partId, ids)),
+    db.select({ id: schema.partFiles.partId }).from(schema.partFiles).where(and(inArray(schema.partFiles.partId, ids), eq(schema.partFiles.type, "drawing"))),
+  ]);
+  const has = new Set([...made, ...files].map((r) => r.id));
+  return ids.some((id) => !has.has(id));
 }

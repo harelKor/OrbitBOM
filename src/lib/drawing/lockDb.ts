@@ -2,6 +2,8 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { DrawingEdits } from "@/db/schema";
+import { processMachines } from "@/lib/status";
+import { checksLeft } from "./checks";
 import { canEditDrawing, drawingState, isReleased, relocked, savedWhileOpen, seen, unlocked } from "./lock";
 
 // Drawings locked at release (plan/drawing-lock.md): every write to a part's drawing goes through
@@ -30,7 +32,7 @@ export async function saveDrawingEdits(partId: string, edits: DrawingEdits, memb
     if (!r?.drawing) return { error: "This part has no drawing yet.", status: 404 };
     if (!canEditDrawing(r.state)) return { error: LOCKED_MESSAGE, status: 409 };
     const lock = r.state === "open" ? savedWhileOpen(r.drawing.lock, !!r.drawing.released, new Date().toISOString()) : r.drawing.lock;
-    await tx.update(partDrawings).set({ edits, lock, updatedBy: memberId, updatedAt: new Date() }).where(eq(partDrawings.partId, partId));
+    await tx.update(partDrawings).set({ edits, lock, checksLeft: checksLeft(r.drawing.part, edits, processMachines(r.part)), updatedBy: memberId, updatedAt: new Date() }).where(eq(partDrawings.partId, partId));
     return {};
   });
 }

@@ -37,7 +37,7 @@ export default tutorial({
   steps: [
     {
       title: "Make the drawing",
-      body: `Open the part's window (tap the part on its system page) and press **Make drawing**. OrbitParts reads the part's shape from Onshape and lays out the views with their main dimensions, and the editor opens. Next time the button says **Open drawing**.
+      body: `Open the part's window (tap the part on its system page) and press **Make drawing**. OrbitParts reads the part's shape from Onshape and lays out the views with their main dimensions (a plate's thickness and overall X and Y, a tube's or shaft's size and length), and the editor opens. Next time the button says **Open drawing**.
 
 If the team made the drawing in Onshape instead, **Find drawing** brings in the Onshape drawing tab that has the part's number or name.`,
       video: "part-drawings/1",
@@ -73,6 +73,8 @@ Click a view to select it: drag it to move, a corner to resize, the round handle
     },
   ],
   tips: [
+    "The **Drawing checklist** beside the sheet follows the part's type. Lines marked **Auto** tick themselves when the drawing shows them; tick the others yourself. You can save with lines open, and the Release window then says **Check drawing**.",
+    "Overall sizes, tolerances and fits go to the part's QA checklist by themselves. Press **QA** beside one in the side list to take it off, or beside any other to add it.",
     "When the part changes in Onshape, the drawing is marked out of date (an amber dot on its icon). Press **Regenerate**: your notes, dimensions and moved views stay.",
     "Hole positions aren't dimensioned automatically on purpose: add the ones the shop needs with **Dimension**.",
     "Wheel or pinch zooms, dragging empty paper pans; the **Fit the whole sheet** button brings the whole page back.",

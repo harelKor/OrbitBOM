@@ -61,6 +61,7 @@ export function SandboxDrawing({ parts }: { parts: { key: string; part: Part; bo
             part: pick.part,
             edits: saved[pick.key] ?? {},
             title: { name: `1690-26-421-01 Test ${pick.key}`, material: "6061 Aluminum", processes: ["Router", "Tap"], quantity: 2, system: "Intake", robot: "R26", revision: "V12", date: "2026-11-17" },
+            machines: [/shaft/.test(pick.key) ? "lathe" : "laser"],
             outdated: false,
             others: [],
             fitParts: [],
