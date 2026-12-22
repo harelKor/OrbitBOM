@@ -12,17 +12,22 @@ import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { read } from "@/lib/reads";
 import { markDecided, markWaiting, useWaitingParts } from "./CardSuggest";
+import { PartStage, type StageView } from "@/components/dashboard/PartStage";
+import { ChangedDot, DrawingPreview, drawingButtonLabel, OutdatedDot } from "@/components/drawing/DrawingPreview";
+import { DrawingAction } from "./PartDetails";
+import { useBom } from "./BomContext";
 import { openPartWindow } from "./PartDetailsHost";
 import { freeMaterial, machineOptions, materialOptions, materialValue, pickMaterial, TYPE_OPTIONS } from "./options";
 import { OptionList, Popover, type Option } from "./Popover";
 import { formatReviewValue, reviewFieldLabel } from "./reviewFormat";
-import { partTitle, type CardPart } from "./types";
+import { ownerPartId, partTitle, type CardPart } from "./types";
 
 // The toolbar's glowing Approve (Harel, 2026-12-21): shows while any part on the page has a
 // suggestion waiting, and opens the deck: the page blurs behind, the suggested parts come off a
 // stack one at a time, big, each with its changed setup as "old → new". Swipe (or drag) right to
 // approve, left to reject, like a dating app; ← / → on a keyboard. A tap on the card opens the
-// part's window to edit it first. Back brings the last card back to decide again (Harel,
+// part's window to edit it first; a tap on its picture opens its 3D view straight away (Harel,
+// 2026-12-22). Back brings the last card back to decide again (Harel,
 // 2026-12-21): the newest KEEP decisions stay in this browser until the deck closes, so taking one
 // back touches nothing on the server; older ones go in batches as the deck moves on.
 // The top card's suggested values are edited in place (Harel, 2026-12-21): a tap on one opens its
@@ -216,6 +221,10 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
   const approved = decided.filter((d) => d === "approve").length;
   const total = ids.length;
   const [drag, setDrag] = useState(0); // the top card's x while dragged, for the cards behind
+  // The part's 3D window, opened from its card's picture. A <dialog> of its own, outside the card,
+  // so turning the part doesn't drag the card; the deck's keys wait while it's open.
+  const { robotId } = useBom();
+  const [stage, setStage] = useState<{ part: CardPart; view: StageView } | null>(null);
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex flex-col items-center bg-black/45 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-md" role="dialog" aria-modal aria-label="Approve suggestions">
@@ -280,6 +289,7 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
                 state={states[top.id]}
                 onDecide={(d, from) => decide(top.id, d, from)}
                 onDrag={setDrag}
+                onPicture={top.isManual ? undefined : () => setStage({ part: top, view: "part" })}
                 enterFrom={returning?.id === top.id ? returning.dir : undefined}
                 edit={{ save: (key, changes) => edits.save(top.id, key, changes), reset: (key, fields) => edits.reset(top.id, key, fields), saving }}
               />
@@ -288,6 +298,18 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
           </>
         )}
       </div>
+
+      {stage && (
+        <PartStage
+          partId={ownerPartId(stage.part)}
+          robotId={robotId ?? null}
+          modelKey={stage.part.modelKey}
+          name={partTitle(stage.part)}
+          view={stage.view}
+          onView={(view) => setStage((s) => s && { ...s, view })}
+          onClose={() => setStage(null)}
+        />
+      )}
 
       {top && states && (
         <div className="flex w-full max-w-md items-center justify-center gap-5">
@@ -343,7 +365,7 @@ type Drop = { x: number; y: number };
 const cardAt = (p: Drop) => `translate(${p.x}px, ${p.y * 0.25}px) rotate(${p.x / 18}deg)`;
 type Edit = { save: (key: string, changes: PartChanges) => void; reset: (key: string, fields: string[]) => void; saving: string | null };
 
-function TopCard({ part, state, onDecide, onDrag, enterFrom, edit }: { part: CardPart; state?: State; onDecide: (d: Decision, from?: Drop) => void; onDrag: (x: number) => void; enterFrom?: 1 | -1; edit: Edit }) {
+function TopCard({ part, state, onDecide, onDrag, onPicture, enterFrom, edit }: { part: CardPart; state?: State; onDecide: (d: Decision, from?: Drop) => void; onDrag: (x: number) => void; onPicture?: () => void; enterFrom?: 1 | -1; edit: Edit }) {
   // Brought back by Back: starts off the side it left by, then slides in.
   const [pos, setPos] = useState<{ x: number; y: number; held: boolean }>(() => ({ x: enterFrom ? enterFrom * 700 : 0, y: 0, held: !!enterFrom }));
   useEffect(() => {
@@ -353,8 +375,10 @@ function TopCard({ part, state, onDecide, onDrag, enterFrom, edit }: { part: Car
   }, [enterFrom]);
   const start = useRef<{ x: number; y: number; id: number; last: { x: number; t: number }[] } | null>(null);
   const moved = useRef(false);
+  const onPictureDown = useRef(false); // the press started on the picture: a tap opens the 3D view
   const down = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
+    onPictureDown.current = !!(e.target as HTMLElement).closest("[data-deck-picture]");
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, last: [{ x: e.clientX, t: e.timeStamp }] };
     moved.current = false;
@@ -380,7 +404,8 @@ function TopCard({ part, state, onDecide, onDrag, enterFrom, edit }: { part: Car
     onDrag(0);
     if (!moved.current) {
       setPos({ x: 0, y: 0, held: false });
-      void openPartWindow(part.id);
+      if (onPictureDown.current && onPicture) onPicture();
+      else void openPartWindow(part.id);
       return;
     }
     if (Math.abs(x) > THRESHOLD || (Math.abs(speed) > FLICK && Math.abs(x) > 30 && Math.sign(speed) === Math.sign(x))) onDecide(x > 0 ? "approve" : "reject", { x, y: e.clientY - s.y });
@@ -444,13 +469,14 @@ function DeckCard({
       style={{ ...style, ...flyStyle }}
       className={`absolute inset-x-0 top-0 bottom-12 flex select-none flex-col overflow-hidden rounded-3xl border border-line-strong bg-surface shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] ${behind ? "pointer-events-none" : ""}`}
     >
-      <div className="thumb-well thumb-made relative flex h-[34%] min-h-28 shrink-0 items-center justify-center">
+      <div data-deck-picture className={`thumb-well thumb-made relative flex h-[34%] min-h-28 shrink-0 items-center justify-center ${!behind && !fly && !part.isManual ? "cursor-zoom-in" : ""}`}>
         {part.thumbUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable
           <img src={part.thumbUrl} alt="" draggable={false} className="thumb-edge h-full w-full object-contain p-4" />
         ) : (
           <span className="text-sm text-muted">{part.isManual ? "Manual part" : "No picture yet"}</span>
         )}
+        {!behind && !fly && <DeckDrawing part={part} />}
         {!behind && (
           <>
             <span
@@ -615,4 +641,37 @@ function RowEditor({ row, part, save }: { row: Row; part: CardPart; save: (chang
     default:
       return <span className={NEW_VALUE}>{row.to}</span>;
   }
+}
+
+// The card's drawing button, top left of its picture (Harel, 2026-12-22): glows blue when the app
+// made the part's drawing, and opens it. A part with only a drawing file opens that; one with none
+// lets CAD make it. Presses stay off the card, so they never drag it or open the part's window.
+function DeckDrawing({ part }: { part: CardPart }) {
+  const canDraw = useCan("draw");
+  const [open, setOpen] = useState(false);
+  const file = part.files.find((f) => f.type === "drawing") ?? null;
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  const made = !!part.hasDrawing;
+  const cots = part.classification === "cots";
+  if (!made && !file && (!canDraw || cots || part.isManual)) return null;
+  const { label, title } = drawingButtonLabel(part);
+  return (
+    <div className="absolute top-3 left-3 z-10" onPointerDown={stop} onPointerUp={stop} onClick={stop}>
+      {made || file ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={label}
+          title={made ? `${title} (made in OrbitParts)` : title}
+          className={`overlay-btn relative ${made ? "ring-2 ring-sky-400 shadow-[0_0_14px_3px_rgba(56,189,248,0.65)]" : ""}`}
+        >
+          <Icon name="drawing" />
+          {part.drawingChanged ? <ChangedDot /> : part.drawingOutdated && <OutdatedDot />}
+        </button>
+      ) : (
+        <DrawingAction partId={ownerPartId(part)} hasDrawing={false} compact icon="drawing" />
+      )}
+      {open && <DrawingPreview partId={ownerPartId(part)} systemId={part.systemId} title={partTitle(part)} hasDrawing={made} file={file} onClose={() => setOpen(false)} />}
+    </div>
+  );
 }

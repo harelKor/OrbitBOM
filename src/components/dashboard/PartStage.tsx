@@ -101,7 +101,8 @@ export function PartModel({
   const [robotParts, setRobotParts] = useState<Map<string, ModelPart>>(() => new Map());
   const router = useRouter();
   // Every view measures (Harel, 2026-11-21). The part window's small preview (onExpand) opens big
-  // with a tap anywhere on it, like the other small 3D views; a drag still turns it (Harel, 2026-12-17).
+  // with a tap on its empty space; a tap on the part picks it for measuring, and a drag still turns
+  // it (Harel, 2026-12-17, 2026-12-22).
   const picks = useMeasurePicks();
   const press = useRef<{ x: number; y: number; id: number } | null>(null);
   const { picked, clear: clearPicks } = picks;
@@ -213,6 +214,7 @@ export function PartModel({
           press.current = null;
           if (!p || p.id !== e.pointerId || !model || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 6) return;
           if ((e.target as HTMLElement).closest("button, a, input, label, [role=menu], [role=dialog]")) return;
+          if (picks.tools?.partAt(e.clientX, e.clientY)) return;
           clearPicks();
           onExpand();
         },
