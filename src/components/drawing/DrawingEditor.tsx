@@ -1304,9 +1304,6 @@ export function DrawingEditor({
 
         <aside inert={locked} className={`${locked ? "opacity-60 " : ""}w-full shrink-0 space-y-3 overflow-auto rounded-lg border border-white/10 bg-[#0D111A] p-3 text-sm text-white lg:w-80`}>
           {data && <DrawingChecklist kind={drawingKind(data.part, machines)} checks={checks} onTick={tickCheck} />}
-          <p className="text-xs text-white/50">
-            Dimension / Note (D): click points or edges to dimension them, the edge of a hole for its Ø (then another hole, a point or a line: the distance from its centre), inside a hole or on empty paper for a note, an edge then empty paper for a note pointing at it (Shift: its length); its box sets the tolerance (+ / −, 0.05 steps), the words, a fit or a tapped screw. Drag any note, arrow tip or dimension to move it; double-click to edit it. Click a view to select it, then drag it, a corner to resize or the round handle to turn it (Shift: 15° steps). The wheel or a pinch zooms; drag empty paper to pan.
-          </p>
           {base && drawing && (
             <>
               {Object.keys(edits.views ?? {}).length > 0 && (
