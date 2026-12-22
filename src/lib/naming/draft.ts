@@ -115,3 +115,30 @@ export function moveSub(draft: NamingDraft, subId: string, toGroupId: string, in
 export function keepKnown(draft: NamingDraft, known: Set<string>): NamingDraft {
   return mapLists(draft, (_, list) => list.filter((id) => known.has(id)));
 }
+
+// A group dragged to `index` among the other groups: what a section drag shows live and what the
+// drop keeps (Harel, 2026-12-22: "improve the dragging of whole sections").
+export function placeGroup(draft: NamingDraft, groupId: string, index: number): NamingDraft {
+  const g = draft.groups.find((x) => x.id === groupId);
+  if (!g) return draft;
+  const groups = draft.groups.filter((x) => x !== g);
+  groups.splice(Math.max(0, Math.min(groups.length, index)), 0, g);
+  return { ...draft, groups };
+}
+
+// A sub-group dragged to `index` among the other sub-groups of a group (its own or another).
+export function placeSub(draft: NamingDraft, subId: string, toGroupId: string, index: number): NamingDraft {
+  const from = draft.groups.find((g) => g.subs.some((s) => s.id === subId));
+  const to = draft.groups.find((g) => g.id === toGroupId);
+  if (!from || !to || (to !== from && to.subs.length >= MAX_GROUPS)) return draft;
+  const sub = from.subs.find((s) => s.id === subId)!;
+  return {
+    ...draft,
+    groups: draft.groups.map((g) => {
+      if (g !== from && g !== to) return g;
+      const subs = g.subs.filter((s) => s.id !== subId);
+      if (g === to) subs.splice(Math.max(0, Math.min(subs.length, index)), 0, sub);
+      return { ...g, subs };
+    }),
+  };
+}

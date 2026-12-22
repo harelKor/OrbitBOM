@@ -302,14 +302,18 @@ export function BomView({
   useEffect(() => {
     if (mode !== "bulk" && mode !== "naming") return;
     const onToggle = (e: Event) => {
-      const { partId, set } = (e as CustomEvent<BulkToggleDetail>).detail;
+      const { partId, set, ctrl } = (e as CustomEvent<BulkToggleDetail>).detail;
       if (mode === "naming") {
+        // The window's picks (Harel, 2026-12-22): a tap adds and picks, again opens the part,
+        // Ctrl takes it off the picks; a box picks; empty space drops them.
         const n = namingPick.current;
-        if (set === true) n.add([partId]);
-        else if (set === false) n.drop([partId]);
-        else n.pick(partId);
+        if (partId === null) n.setFocus(null);
+        else if (set === true) n.boxed([partId]);
+        else if (set === false) n.unpick([partId]);
+        else n.tap(partId, !!ctrl);
         return;
       }
+      if (!partId) return;
       const row = rowOf.get(partId);
       if (!row) return;
       setSelected((s) => {
