@@ -22,6 +22,7 @@ export type ExistingPart = {
   onshapePartId: string | null;
   onshapeName: string | null;
   removedFromCadAt: Date | null;
+  dismissedAt?: Date | null; // in CAD but not used (lib/parts/dismiss.ts): never brought back
   overriddenFields: string[];
   description: string | null;
   material: string | null;
@@ -87,7 +88,7 @@ export function planMerge(existing: ExistingPart[], bom: BomRow[], sigOf: (row: 
       changes,
       identity: identity(row),
       onshapeMaterial: row.onshapeMaterial,
-      restore: part.removedFromCadAt !== null,
+      restore: part.removedFromCadAt !== null && !part.dismissedAt,
       relinked,
       ...(renamed ? { renamed } : {}),
     });

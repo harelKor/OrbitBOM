@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fabBatchProblems, fabBatchRefusal, fabCounts } from "./fab";
+import { fabBatchProblems, fabBatchRefusal, fabCounts, fabPlace } from "./fab";
 
 const part = {
   classification: "inhouse" as const,
@@ -85,5 +85,24 @@ describe("fabBatchProblems", () => {
   it("leaves a part that moved on to its next process alone", () => {
     const moved = plate("3mm 6061", "cnc", { doneProcess1: 4, addedProcesses: [{ machine: "laser", done: 0, qa: false }] });
     expect(fabBatchProblems("cnc", [moved])).toEqual([]);
+  });
+});
+
+// The Commit windows' red "In Shop Fab now" band (Harel, 2026-12-22).
+describe("fabPlace", () => {
+  it("names the page a part is being made on", () => {
+    expect(fabPlace({ ...part, designState: "Released" })).toBe("Shop Fab");
+    expect(fabPlace({ ...part, designState: "Secondary Production" })).toBe("Shop Fab");
+    expect(fabPlace({ ...part, doneProcess1: 1, designState: "Released" })).toBe("Shop Fab");
+    expect(fabPlace({ ...part, process1: "zivudim", designState: "In Factory" })).toBe("Factory Fab");
+    expect(fabPlace({ ...part, process1: "3d-bambu", designState: "Released" })).toBe("3D Printing");
+  });
+
+  it("is null before release, once made, and for bought parts", () => {
+    expect(fabPlace(part)).toBeNull();
+    expect(fabPlace({ ...part, designState: "In Stock" })).toBeNull();
+    expect(fabPlace({ ...part, designState: "Ready for QA" })).toBeNull();
+    expect(fabPlace({ ...part, process1: "zivudim", designState: "Ready for QA" })).toBeNull();
+    expect(fabPlace({ ...part, classification: "cots", designState: "Released" })).toBeNull();
   });
 });

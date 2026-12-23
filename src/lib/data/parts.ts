@@ -1,7 +1,7 @@
 import "server-only";
 import { listRawStock } from "@/lib/data/materials";
 import { collidingNumbers, cotsTypeProblem, numberOf } from "@/lib/parts/dataChecks";
-import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { COTS_PROCESS } from "@/config/machines";
 import { db, schema } from "@/db";
 import type { Shelf, ShelfSuggestion } from "@/components/bom/types";
@@ -238,6 +238,21 @@ async function bomLabels(rowIds: string[]): Promise<Map<string, string>> {
 
 export function listSystemParts(systemId: string) {
   return load(and(eq(parts.systemId, systemId), isNull(parts.removedFromCadAt)));
+}
+
+// The system's parts dismissed in the Name collision window: in CAD but not used.
+export function listDismissedParts(systemId: string) {
+  return load(and(eq(parts.systemId, systemId), isNotNull(parts.dismissedAt)));
+}
+
+// The made parts of its system that wear this part's number, dismissed ones too: the Name
+// collision window's cards.
+export async function listCollision(partId: string): Promise<BomPart[]> {
+  const [part] = await db.select({ systemId: parts.systemId, partNumber: parts.partNumber, onshapeName: parts.onshapeName }).from(parts).where(eq(parts.id, partId));
+  const number = part && numberOf(part);
+  if (!part?.systemId || !number) return [];
+  const all = (await Promise.all([listSystemParts(part.systemId), listDismissedParts(part.systemId)])).flat();
+  return all.filter((p) => !p.isManual && p.classification !== "cots" && numberOf(p) === number);
 }
 
 // One part, for its details window opened away from its BOM page (an inventory item's Used in),

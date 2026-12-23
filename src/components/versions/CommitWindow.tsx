@@ -1,19 +1,17 @@
 "use client";
 
 import { CALL_COSTS, commitBomCost, costHint, costLabel } from "@/config/callCosts";
-import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { machineName } from "@/config/machines";
 import type { VersionChange } from "@/db/schema";
-import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
+import type { FabNow } from "@/app/api/fab-now/route";
 import type { Draft } from "@/lib/versions/detect";
-
-const ModelCanvas = dynamic(() => import("@/components/dashboard/ModelCanvas").then((m) => m.ModelCanvas), { ssr: false });
-const NO_COLORS = new Map<string, string>();
+import { ChangePreviews } from "./ChangePreviews";
+import { InFabCount, InFabWarning, useFabNow } from "./InFabWarning";
 
 const CHANGE_CHIP: Record<VersionChange["change"] | "props", { label: string; className: string }> = {
   added: { label: "Added", className: "bg-emerald-500/15 text-emerald-600" },
@@ -73,6 +71,7 @@ export function CommitWindow({
   onCommit,
   comments = [],
   title = "Changes in Onshape",
+  past = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -85,7 +84,8 @@ export function CommitWindow({
   // `update3d`: the 3D views and pictures move to this version too (Harel, 2026-11-11).
   onCommit: (name: string, only?: string, tick?: string[], update3d?: boolean) => void;
   comments?: CommitComment[];
-  title?: string; // a committed version's window shown again from the CAD tree (Harel, 2026-11-17)
+  title?: string;
+  past?: boolean; // a committed version's window shown again from the CAD tree (Harel, 2026-11-17)
 }) {
   useHelpTopic("commit", open);
   const [tick, setTick] = useState<Set<string>>(() => new Set());
@@ -98,6 +98,8 @@ export function CommitWindow({
   // calls when the Build team only needs the right files (Harel, 2026-11-11).
   const [update3d, setUpdate3d] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const inFab = useFabNow({ system: systemId }, open && !past);
+  const fabOf = (c: VersionChange) => (c.partId && !past ? inFab.get(c.partId) : undefined);
   const counts = (["modified", "props", "added", "removed"] as const)
     .map((k) => ({ k, n: draft.changes.filter((c) => kindOf(c) === k).length }))
     .filter((c) => c.n > 0);
@@ -114,6 +116,7 @@ export function CommitWindow({
               <span className="font-mono">{n}</span> {CHANGE_CHIP[k].label.toLowerCase()}
             </span>
           ))}
+          <InFabCount n={draft.changes.filter(fabOf).length} />
         </div>
 
         {draft.collisions?.length > 0 && (
@@ -175,6 +178,7 @@ export function CommitWindow({
               onToggle={() => setExpanded(expanded === c.key ? null : c.key)}
               onCommit={canCommit ? () => onCommit(name, c.key, ticked, update3d) : undefined}
               committing={committing}
+              fab={fabOf(c)}
             />
           ))}
         </ul>
@@ -231,6 +235,7 @@ export function ChangeBox({
   onToggle,
   onCommit,
   committing,
+  fab,
 }: {
   systemId: string;
   before: PreviewReq | null;
@@ -241,11 +246,18 @@ export function ChangeBox({
   onToggle: () => void;
   onCommit?: () => void;
   committing: boolean;
+  fab?: FabNow; // it is being made right now: the red band
 }) {
   const chip = CHANGE_CHIP[kindOf(c)];
   const fields = Object.entries(c.fields);
   return (
-    <li className="panel overflow-hidden">
+    <li className={`panel overflow-hidden ${fab ? "border-2 border-red-600" : ""}`}>
+      {fab && (
+        <InFabWarning
+          fab={fab}
+          next={c.change === "removed" ? "This change takes it off the BOM: tell the shop to stop making it." : "After the commit, fab still makes the released version until it is updated there."}
+        />
+      )}
       <button type="button" onClick={onToggle} aria-expanded={open} className="press flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-raised">
         <span className="thumb-well flex h-10 w-12 shrink-0 items-center justify-center rounded">
           {/* eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable */}
@@ -293,58 +305,12 @@ export function ChangeBox({
   );
 }
 
+export type PreviewReq = { side: "before" | "after"; partId?: string; draftId?: string; key?: string; rowId?: string };
+
 // Before → After for a changed shape; one view for an added or removed part, or when only its
 // properties changed.
 function Previews({ systemId, before, after, change: c }: { systemId: string; before: PreviewReq | null; after: PreviewReq | null; change: VersionChange }) {
-  if (c.change === "modified" && !c.geometry)
-    return (
-      <div className="grid grid-cols-1">
-        {(before ?? after) && <Preview systemId={systemId} req={(before ?? after)!} label="Shape unchanged" />}
-      </div>
-    );
-  if (!before || !after)
-    return (
-      <div className="grid grid-cols-1">
-        {before && <Preview systemId={systemId} req={before} label="Removed" />}
-        {after && <Preview systemId={systemId} req={after} label="Added" />}
-      </div>
-    );
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-      <Preview systemId={systemId} req={before} label="Before" />
-      <Icon name="arrow" className="h-5 w-5 text-accent" />
-      <Preview systemId={systemId} req={after} label="After" />
-    </div>
-  );
+  const source = (req: PreviewReq | null) => req && { url: `/api/systems/${systemId}/preview`, body: JSON.stringify(req) };
+  if (c.change === "modified" && !c.geometry) return <ChangePreviews name={c.name} before={source(before ?? after)} after={null} label="Shape unchanged" />;
+  return <ChangePreviews name={c.name} before={source(before)} after={source(after)} label={before ? "Removed" : "Added"} />;
 }
-
-export type PreviewReq = { side: "before" | "after"; partId?: string; draftId?: string; key?: string; rowId?: string };
-
-function Preview({ systemId, req, label }: { systemId: string; req: PreviewReq; label: string }) {
-  const [model, setModel] = useState<ViewerModel | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const body = JSON.stringify(req);
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/systems/${systemId}/preview`, { method: "POST", headers: { "content-type": "application/json" }, body })
-      .then(async (res) => {
-        const r = (await res.json().catch(() => ({}))) as { model?: ViewerModel; error?: string };
-        if (cancelled) return;
-        if (r.model) setModel(r.model);
-        else setError(r.error ?? `The 3D preview failed (${res.status}).`);
-      })
-      .catch(() => !cancelled && setError("The 3D preview couldn't load."));
-    return () => {
-      cancelled = true;
-    };
-  }, [systemId, body]);
-  return (
-    <div className="relative h-44 overflow-hidden stage-frame">
-      <span className="absolute top-2 left-2 z-10 rounded-full bg-surface/90 px-2 py-0.5 text-[0.6875rem] font-semibold text-muted">{label}</span>
-      {model && <ModelCanvas model={model} colors={NO_COLORS} mode="cad" locateKey={null} onLocated={noop} />}
-      {!model && <div className="absolute inset-0 flex items-center justify-center p-3 text-center text-xs text-muted">{error ?? "Loading…"}</div>}
-    </div>
-  );
-}
-
-const noop = () => {};

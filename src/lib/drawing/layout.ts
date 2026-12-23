@@ -3,6 +3,7 @@
 
 import { BEARINGS, DEFAULT_FIT, HOLE_MATCH_MM, TAPS, TOOLS } from "@/config/drawings";
 import type { DrawingEdits } from "@/db/schema";
+import { cross, dot, type V3 } from "./brep";
 import type { ExtraView } from "./extra";
 import type { Hole, Part, View } from "./read";
 import type { Dim, DimDir, Drawing, Line, Note, PlacedView, Pt, Ref, TitleBlock, Tol } from "./types";
@@ -17,6 +18,8 @@ const GAP = 22;
 const AREA = { x0: MARGIN + 10, x1: SHEET.w - MARGIN - 12, y0: MARGIN + 22, y1: SHEET.h - MARGIN - TITLE.h - 10 };
 
 export const fmt = (n: number) => String(Math.round(n * 100) / 100);
+// Arrows one automatic note may have; with more holes than that they'd bury the part.
+const MAX_ARROWS = 8;
 const near = (a: number, b: number) => Math.abs(a - b) <= HOLE_MATCH_MM;
 
 type Placed = { key: string; view: View; x: number; y: number; s: number; r?: number; href?: string }; // top-left corner on the sheet
@@ -53,6 +56,8 @@ function arrange(main: View[], beside: View, besideLeft: boolean, keys: { main: 
 function viewLines(p: Placed): Line[] {
   const lines: Line[] = p.view.lines.map((l) => ({ pts: l.map((pt) => toSheet(p, pt)), stroke: "visible", view: p.key }));
   for (const h of p.view.holes) {
+    // A stepped hole has one centre mark, its widest step's.
+    if (p.view.holes.some((g) => g.d > h.d && Math.hypot(g.at[0] - h.at[0], g.at[1] - h.at[1]) < 0.05)) continue;
     const [cx, cy] = toSheet(p, h.at);
     const r = (h.d / 2) * p.s + 2;
     const stroke = r < 6 ? "thin" : "center"; // a chain line too short to show its dash is drawn plain
@@ -63,7 +68,32 @@ function viewLines(p: Placed): Line[] {
     const y = (b.y0 + b.y1) / 2;
     lines.push({ pts: [[b.x0 - 3, y], [b.x1 + 3, y]], stroke: "center", view: p.key });
   }
+  if (p.view.cut) lines.push(...hatch(p.view.cut.map((l) => l.map((pt) => toSheet(p, pt)))).map((pts): Line => ({ pts, stroke: "thin", view: p.key })));
   return lines;
+}
+
+// A section's cut faces hatched as ISO draws them: thin lines at 45°, HATCH mm apart on the sheet
+// whatever the scale, inside the outlines (a hole's outline among them takes its middle out).
+const HATCH = 2.2;
+export function hatch(loops: Pt[][]): Pt[][] {
+  const out: Pt[][] = [];
+  const all = loops.flat();
+  if (!all.length) return out;
+  const sums = all.map((q) => q[0] + q[1]);
+  const step = HATCH * Math.SQRT2;
+  // One line per constant x + y; a hair off a round number, so none runs through a corner.
+  for (let c = Math.floor(Math.min(...sums) / step) * step + 0.0137; c < Math.max(...sums); c += step) {
+    const xs: number[] = [];
+    for (const l of loops)
+      l.forEach((a, i) => {
+        const b = l[(i + 1) % l.length];
+        const [fa, fb] = [a[0] + a[1] - c, b[0] + b[1] - c];
+        if (fa < 0 !== fb < 0) xs.push(a[0] + ((b[0] - a[0]) * fa) / (fa - fb));
+      });
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > 0.05) out.push([[xs[i], c - xs[i]], [xs[i + 1], c - xs[i + 1]]]);
+  }
+  return out;
 }
 
 type Rect = { x0: number; y0: number; x1: number; y1: number };
@@ -229,63 +259,80 @@ function noter(views: Placed[], dims: Dim[]) {
   ];
   const text: Rect[] = dims.map(dimRect);
   const inSheet = (r: Rect) => r.x0 >= MARGIN + 3 && r.x1 <= SHEET.w - MARGIN - 3 && r.y0 >= MARGIN + 3 && r.y1 <= SHEET.h - MARGIN - 3;
-  return (p: Placed, h: Hole, words: string): { leader: Pt; at: Pt } => {
-    const c = toSheet(p, h.at);
-    const r = (h.d / 2) * p.s;
+  // One arrow to each hole's centre (Harel, 2026-12-23); past MAX_ARROWS only the first's, the
+  // "12×" says the rest.
+  return (p: Placed, holes: Hole[], words: string): Pick<Note, "leader" | "more" | "points" | "at"> => {
+    const pointed = holes.length > MAX_ARROWS ? holes.slice(0, 1) : holes;
+    const tips = pointed.map((h) => toSheet(p, h.at));
+    const c: Pt = [tips.reduce((t, q) => t + q[0], 0) / tips.length, tips.reduce((t, q) => t + q[1], 0) / tips.length];
+    const more = tips.length > 1 ? { more: tips.slice(1) } : {};
+    const points = pointed.map((h): Ref => ({ v: p.key, p: h.at, hole: h.faceId }));
     const b = box(p);
     const rows = words.split("\n");
     const width = Math.max(...rows.map((l) => l.length)) * CHAR;
     const height = rows.length * ROW;
     const prefer = c[1] <= (b.y0 + b.y1) / 2 ? -1 : 1;
-    const leaderTo = (at: Pt, toward: Pt): Pt => {
-      const [dx, dy] = [toward[0] - c[0], toward[1] - c[1]];
-      const l = Math.hypot(dx, dy) || 1;
-      return [c[0] + (dx / l) * r, c[1] + (dy / l) * r];
-    };
-    let first: { leader: Pt; at: Pt } | undefined;
+    let first: Pt | undefined;
     for (const side of [prefer, -prefer])
       for (let step = 0; step < 12; step++)
         for (const shift of [0, -12, 12, -24, 24, -40, 40, -60, 60]) {
           const x = Math.min(Math.max(c[0] - width / 2 + 8 + shift, MARGIN + 4), SHEET.w - MARGIN - 4 - width);
           const y = side < 0 ? b.y0 - 10 - height + 3.5 - step * 4 : b.y1 + 12 + step * 4;
           const at: Pt = [x, y];
-          const guess = noteBox(words, at, side < 0 ? [c[0], b.y1] : [c[0], b.y0]);
-          const leader = leaderTo(at, guess.end!);
-          const { rect, end } = noteBox(words, at, leader);
-          const option = { leader, at };
-          first ??= option;
-          if (!inSheet(rect) || solid.some((o) => hits(rect, o)) || text.some((o) => hits(rect, o) || crosses(end!, leader, o))) continue;
+          const { rect } = noteBox(words, at);
+          first ??= at;
+          if (!inSheet(rect) || solid.some((o) => hits(rect, o)) || text.some((o) => hits(rect, o) || tips.some((tip) => crosses(noteBox(words, at, tip).end!, tip, o)))) continue;
           text.push(rect);
-          return option;
+          return { leader: tips[0], ...more, points, at };
         }
-    text.push(noteBox(words, first!.at, first!.leader).rect);
-    return first!;
+    text.push(noteBox(words, first!).rect);
+    return { leader: tips[0], ...more, points, at: first! };
   };
 }
 
-// Tap and bearing fit notes for the holes seen in these views; every other hole gets none.
-function holeNotes(views: Placed[], place: ReturnType<typeof noter>, ends?: Placed): Note[] {
+// Tap and bearing fit notes for the holes seen in these views; every other hole gets none. Holes
+// of one kind in a view share one note with an arrow to each (Harel, 2026-12-23), a hole that
+// opens only on the back apart from the others. `apart`: bearing holes with a note of their own.
+function holeNotes(views: Placed[], place: ReturnType<typeof noter>, apart: Set<string>, ends?: Placed): Note[] {
   const notes: Note[] = [];
   const seen = new Set<string>();
+  const times = (holes: Hole[]) => (holes.length > 1 ? `${holes.length}× ` : "");
   for (const p of views) {
-    for (const tap of TAPS) {
-      const holes = p.view.holes.filter((h) => near(h.d, tap.drillMm) && !seen.has(h.faceId));
-      if (!holes.length) continue;
-      holes.forEach((h) => seen.add(h.faceId));
-      const both = holes.every((h) => h.both) ? (p === ends ? ", both ends" : ", both sides") : "";
-      const text = `${holes.length > 1 ? `${holes.length}× ` : ""}${tap.note}${both}`;
-      notes.push({ id: `tap:${tap.drillMm}:${holes[0].faceId}`, kind: "tap", text, view: p.key, ...place(p, holes[0], text) });
-    }
-    for (const h of p.view.holes) {
-      const bearing = BEARINGS.find((b) => near(h.d, b.boreMm));
-      if (!bearing || seen.has(h.faceId)) continue;
-      seen.add(h.faceId);
-      const text = `${DEFAULT_FIT} fit for\n${bearing.name}\nØ${fmt(h.d)}`;
-      notes.push({ id: `fit:${h.faceId}`, kind: "fit", text, view: p.key, ...place(p, h, text) });
+    const take = (d: number) => {
+      const found = p.view.holes.filter((h) => near(h.d, d) && !seen.has(h.faceId));
+      found.forEach((h) => seen.add(h.faceId));
+      return found;
+    };
+    const sides = (holes: Hole[]) => [holes.filter((h) => !h.back), holes.filter((h) => h.back)].filter((g) => g.length);
+    for (const tap of TAPS)
+      for (const holes of sides(take(tap.drillMm))) {
+        const both = holes.every((h) => h.both) ? (p === ends ? ", both ends" : ", both sides") : "";
+        const text = `${times(holes)}${tap.note}${both}${holes[0].back ? FROM_BACK : ""}`;
+        notes.push({ id: `tap:${tap.drillMm}:${holes[0].faceId}`, kind: "tap", text, view: p.key, ...place(p, holes, text) });
+      }
+    for (const bearing of BEARINGS) {
+      const found = take(bearing.boreMm);
+      const groups = [...sides(found.filter((h) => !apart.has(h.faceId))), ...found.filter((h) => apart.has(h.faceId)).map((h) => [h])];
+      for (const holes of groups) {
+        const text = `${times(holes)}${DEFAULT_FIT} fit for\n${bearing.name}\nØ${fmt(holes[0].d)}${holes[0].back ? FROM_BACK : ""}`;
+        const id = holes.length > 1 ? `fits:${bearing.boreMm}:${p.key}${holes[0].back ? ":back" : ""}` : `fit:${holes[0].faceId}`;
+        notes.push({ id, kind: "fit", text, view: p.key, ...place(p, holes, text) });
+      }
     }
   }
   return notes;
 }
+const FROM_BACK = ", from the back";
+
+// The bearing holes whose own note (`fit:<hole>`) a member changed before holes of a kind shared
+// one: each keeps its note, so one hole's fit never passes to the others.
+function notedApart(e: DrawingEdits): Set<string> {
+  const ids = [...(e.hidden ?? []), ...(e.qa ?? []), ...(e.qaOff ?? []), ...[e.text, e.moved, e.arrows, e.shift, e.tips, e.tol, e.after, e.points].flatMap((m) => Object.keys(m ?? {}))];
+  return new Set(ids.filter((id) => id.startsWith("fit:")).map((id) => id.slice(4)));
+}
+// A part's drawing laid out for its edits: its views where they were put and those holes apart. The
+// edits themselves go on after (applyEdits).
+export const layoutFor = (part: Part, title: TitleBlock, edits: DrawingEdits, extras?: ExtraView[]): Drawing => partDrawing(part, title, edits.views, extras, undefined, notedApart(edits));
 
 // The biggest shop endmill that fits the tightest inner corner (TOOLS); smaller than every one,
 // the corner's raw diameter, so the shop sees it needs a special tool.
@@ -309,7 +356,8 @@ const down = (id: string, p: Placed, text: string): Dim => {
 // `views`: where members put, sized and turned each view (edits.views). The views are laid out
 // there, unturned; turnViews turns them once the edits are on.
 // `extras`: views added with Add view (extra.ts), placed where `views` puts them.
-export function partDrawing(part: Part, title: TitleBlock, views?: DrawingEdits["views"], extras: ExtraView[] = [], image?: string): Drawing {
+// Callers with a member's edits use layoutFor.
+export function partDrawing(part: Part, title: TitleBlock, views?: DrawingEdits["views"], extras: ExtraView[] = [], image?: string, apart: Set<string> = new Set()): Drawing {
   let placed: Placed[];
   const at = (list: Placed[]) =>
     list.map((p): Placed => {
@@ -326,7 +374,7 @@ export function partDrawing(part: Part, title: TitleBlock, views?: DrawingEdits[
     const [front, side] = placed;
     // The bounding sizes too (Harel, 2026-12-22): X under the plate, Y on its right.
     dims = [across("dim:thickness", side, fmt(part.thickness)), across("dim:overall-x", front, fmt(part.front.w), true), down("dim:overall-y", front, fmt(part.front.h))];
-    notes = [...holeNotes([front], noter(placed, dims)), ...toolNote(part.minInnerRadius)];
+    notes = [...holeNotes([front], noter(placed, dims), apart), ...toolNote(part.minInnerRadius)];
     stock = `${fmt(part.thickness)} mm plate`;
   } else if (part.kind === "square-tube") {
     placed = at(arrange(part.long, part.end, false, { main: (i) => `long${i}`, beside: "end" }));
@@ -337,7 +385,7 @@ export function partDrawing(part: Part, title: TitleBlock, views?: DrawingEdits[
       const b = box(end);
       dims.push({ id: "dim:wall", a: [b.x0, b.y0], b: [b.x0 + part.wall * end.s, b.y0], at: b.y0 - 8, dir: "h", text: fmt(part.wall), view: end.key });
     }
-    notes = [...holeNotes(placed, noter(placed, dims), end), ...toolNote(part.minInnerRadius)];
+    notes = [...holeNotes(placed, noter(placed, dims), apart, end), ...toolNote(part.minInnerRadius)];
     // A solid bar is a bar, or plate stock when its BOM material is a plate (CNC'd from it).
     const [thin, wide] = [Math.min(x, y), Math.max(x, y)];
     stock = !part.solid
@@ -353,7 +401,7 @@ export function partDrawing(part: Part, title: TitleBlock, views?: DrawingEdits[
     if (bore) {
       const tap = TAPS.find((t) => near(bore.d, t.drillMm));
       const text = tap ? tap.note : `Ø${fmt(bore.d)}`;
-      notes = [{ id: `bore:${bore.faceId}`, kind: "bore", text, view: end.key, ...noter(placed, dims)(end, bore, text) }];
+      notes = [{ id: `bore:${bore.faceId}`, kind: "bore", text, view: end.key, ...noter(placed, dims)(end, [bore], text) }];
     }
     stock = `${fmt(part.acrossFlats)} hex, ${fmt(part.length)} long`;
   } else {
@@ -386,11 +434,30 @@ export function partDrawing(part: Part, title: TitleBlock, views?: DrawingEdits[
     ),
   ];
 
+  // A section view: its name under it, and its cutting line on the first view it shows in.
+  const cuts: Line[] = [];
+  const letters: NonNullable<Drawing["letters"]> = [];
+  for (const x of extras) {
+    const p = placed.find((q) => q.key === x.key);
+    if (!p || !x.section) continue;
+    const b = box(p);
+    const text = `Section ${x.section.name}-${x.section.name}`;
+    notes.push({ id: `section:${x.key}`, kind: "section", text, at: [(b.x0 + b.x1) / 2 - (text.length * CHAR) / 2, b.y1 + 8], view: p.key });
+    for (const q of placed) {
+      const line = q.key === p.key ? null : cuttingLine(q, x.section);
+      if (!line) continue;
+      cuts.push(...line.lines);
+      letters.push(...line.ends.map((at) => ({ at, text: x.section!.name, view: q.key })));
+      break;
+    }
+  }
+
   const picks = snapsOf(placed);
   return {
     kind: part.kind,
     sheet: SHEET,
-    lines: placed.flatMap(viewLines),
+    lines: [...placed.flatMap(viewLines), ...cuts],
+    ...(letters.length ? { letters } : {}),
     views: placed.map((p): PlacedView => ({ key: p.key, x: p.x, y: p.y, s: p.s, w: p.view.w, h: p.view.h, ...(p.r ? { r: p.r } : {}), ...(p.href ? { href: p.href } : {}) })),
     holes: [...placed.flatMap((p) => p.view.holes.map((h) => ({ id: h.faceId, view: p.key, at: toSheet(p, h.at), r: (h.d / 2) * p.s, d: h.d }))), ...picks.circles],
     snaps: picks.snaps,
@@ -401,6 +468,36 @@ export function partDrawing(part: Part, title: TitleBlock, views?: DrawingEdits[
     stock,
     ...(image ? { image: { href: image, x: MARGIN + 4, y: MARGIN + 4, w: 50, h: 38 } } : {}),
   };
+}
+
+// A section's cutting line on a view that sees its plane edge on: a chain line just past the view,
+// an arrow at each end the way the section looks, and where its letters go.
+function cuttingLine(p: Placed, cut: { w: V3; at: number }): { lines: Line[]; ends: Pt[] } | null {
+  const ax = p.view.axes;
+  if (!ax || Math.abs(dot(ax.w, cut.w)) > 1e-3) return null;
+  const n: Pt = [dot(cut.w, ax.h), dot(cut.w, cross(ax.w, ax.h))];
+  const c = cut.at - n[0] * ax.o[0] - n[1] * ax.o[1]; // n · (x, y) = c in the view's own mm
+  const pad = 5 / p.s;
+  // Where the line meets the view's box, a little outside it.
+  const [x0, y0, x1, y1] = [-pad, -pad, p.view.w + pad, p.view.h + pad];
+  const on: Pt[] = [];
+  if (Math.abs(n[1]) > 1e-9) for (const x of [x0, x1]) on.push([x, (c - n[0] * x) / n[1]]);
+  if (Math.abs(n[0]) > 1e-9) for (const y of [y0, y1]) on.push([(c - n[1] * y) / n[0], y]);
+  const inBox = on.filter((q) => q[0] >= x0 - 1e-6 && q[0] <= x1 + 1e-6 && q[1] >= y0 - 1e-6 && q[1] <= y1 + 1e-6);
+  const a = inBox[0];
+  const b = inBox.find((q) => Math.hypot(q[0] - a[0], q[1] - a[1]) > pad);
+  if (!a || !b) return null;
+  const [A, B] = [toSheet(p, a), toSheet(p, b)];
+  // The section looks along -w; the sheet's y runs down.
+  const look: Pt = [-n[0], n[1]];
+  const arrow = (q: Pt): Line[] => {
+    const tip: Pt = [q[0] + look[0] * 5, q[1] + look[1] * 5];
+    const wing = (s: number): Pt => [tip[0] - look[0] * 2.2 - look[1] * s, tip[1] - look[1] * 2.2 + look[0] * s];
+    return [{ pts: [q, tip], stroke: "visible", view: p.key }, { pts: [wing(0.9), tip, wing(-0.9)], stroke: "visible", view: p.key }];
+  };
+  // Past the arrow's tip: beside the line's end it would sit on an overall dimension's number.
+  const letter = (q: Pt): Pt => [q[0] + look[0] * 8, q[1] + look[1] * 8];
+  return { lines: [{ pts: [A, B], stroke: "center", view: p.key }, ...arrow(A), ...arrow(B)], ends: [letter(A), letter(B)] };
 }
 
 // What the editor's Dimension tool snaps to: each view's line ends and corners, its box corners,
@@ -461,14 +558,16 @@ function circleOf(l: [number, number][]): { at: Pt; r: number } | null {
 }
 
 // A view-relative point on the sheet, or null when its view is gone (the part was read as
-// another kind, or a tube lost a drilled face). On a hole's edge when the hole is still there.
+// another kind, or a tube lost a drilled face). On a hole's centre, or its edge with `ang`, when
+// the hole is still there.
 // Points on a turned drawing (Drawing.turned) are turned with their view; `ang` is kept unturned.
 export function refToSheet(d: Pick<Drawing, "views" | "holes" | "turned">, ref: Ref): Pt | null {
   const v = d.views.find((x) => x.key === ref.v);
   const xf = v && d.turned ? viewXf(v) : null;
-  if (ref.hole && ref.ang != null) {
-    const h = d.holes.find((x) => x.id === ref.hole);
-    const ang = ref.ang + (xf ? xf.rad : 0);
+  if (ref.hole) {
+    const h = d.holes.find((x) => x.id === ref.hole && x.view === ref.v) ?? d.holes.find((x) => x.id === ref.hole);
+    if (h && ref.ang == null) return h.at;
+    const ang = (ref.ang ?? 0) + (xf ? xf.rad : 0);
     if (h) return [h.at[0] + Math.cos(ang) * h.r, h.at[1] + Math.sin(ang) * h.r];
   }
   if (!v) return null;
@@ -517,7 +616,7 @@ export function turnNote(n: Note, xf: ViewXf): Note {
   if (!xf.turned) return n;
   const { rect } = noteBox(n.text, n.at);
   const c: Pt = [(rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2];
-  return { ...n, at: plus(n.at, minus2(xf.fwd(c), c)), ...(n.leader ? { leader: xf.fwd(n.leader) } : {}) };
+  return { ...n, at: plus(n.at, minus2(xf.fwd(c), c)), ...(n.leader ? { leader: xf.fwd(n.leader) } : {}), ...(n.more ? { more: n.more.map(xf.fwd) } : {}) };
 }
 
 // Each view's lines, holes, snaps, notes and dimensions turned with it, for drawing (the edits
@@ -537,6 +636,7 @@ export function turnViews(d: Drawing): Drawing {
     holes: d.holes.map((h) => (of(h.view) ? { ...h, at: of(h.view)!.fwd(h.at) } : h)),
     snaps: d.snaps.map((s) => (of(s.view) ? { ...s, at: of(s.view)!.fwd(s.at) } : s)),
     edges: d.edges.map((e) => (of(e.view) ? { ...e, a: of(e.view)!.fwd(e.a), b: of(e.view)!.fwd(e.b) } : e)),
+    ...(d.letters ? { letters: d.letters.map((l) => (of(l.view) ? { ...l, at: of(l.view)!.fwd(l.at) } : l)) } : {}),
     dims: d.dims.map((x) => (of(x.view) ? turnDim(x, of(x.view)!) : x)),
     notes: d.notes.map((n) => (of(n.view) ? turnNote(n, of(n.view)!) : n)),
   };
@@ -544,8 +644,9 @@ export function turnViews(d: Drawing): Drawing {
 const minus2 = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
 
 // The view a sheet point is on (or within 15 mm of, for notes placed beside a view), as a Ref.
-// `view` pins it to one view (a dimension's second point).
-export function sheetToRef(d: Pick<Drawing, "views" | "holes" | "turned">, at: Pt, opts: { view?: string; hole?: string } = {}): Ref | null {
+// `view` pins it to one view (a dimension's second point). `hole`: that hole's edge, facing the
+// point; with `centre`, its centre.
+export function sheetToRef(d: Pick<Drawing, "views" | "holes" | "turned">, at: Pt, opts: { view?: string; hole?: string; centre?: boolean } = {}): Ref | null {
   // On a turned drawing, the point as it would sit on each view unturned.
   const flat = (v: PlacedView) => (d.turned ? viewXf(v).inv(at) : at);
   const dist = (v: PlacedView) => {
@@ -558,7 +659,8 @@ export function sheetToRef(d: Pick<Drawing, "views" | "holes" | "turned">, at: P
   if (!v || (!opts.view && dist(v) > 15)) return null;
   const p = flat(v);
   const ref: Ref = { v: v.key, p: [(p[0] - v.x) / v.s, v.h - (p[1] - v.y) / v.s] };
-  const h = opts.hole ? d.holes.find((x) => x.id === opts.hole) : undefined;
+  const h = opts.hole ? (d.holes.find((x) => x.id === opts.hole && x.view === v.key) ?? d.holes.find((x) => x.id === opts.hole)) : undefined;
+  if (h && opts.centre) return { ...ref, hole: h.id };
   const turn = d.turned ? viewXf(v).rad : 0;
   return h ? { ...ref, hole: h.id, ang: Math.atan2(at[1] - h.at[1], at[0] - h.at[0]) - turn } : ref;
 }
@@ -607,10 +709,24 @@ export function applyEdits(d: Drawing, e: DrawingEdits): Drawing {
     const [tol, after] = [e.tol?.[id], e.after?.[id]?.trim()];
     return { ...(tol ? { tol } : {}), ...(after ? { after } : {}) };
   };
+  // Where a note's arrow points, on its own view's unturned frame (an arrow can reach another view,
+  // turned another way).
+  const tipOn = (ref: Ref, view?: string): Pt | null => {
+    const p = refToSheet(d, ref);
+    const [from, to] = [d.views.find((v) => v.key === ref.v), d.views.find((v) => v.key === view)];
+    return p && from && to && from !== to ? viewXf(to).inv(viewXf(from).fwd(p)) : p;
+  };
+  // A note's other arrows as a member left them (`edits.points`), in place of the drawing's own.
+  const others = (id: string, view?: string): Pick<Note, "more" | "points"> => {
+    const points = e.points?.[id];
+    if (!points) return {};
+    const more = points.map((r) => tipOn(r, view)).filter((q): q is Pt => !!q);
+    return { more: more.length ? more : undefined, points: undefined };
+  };
   const notes: Note[] = d.notes
     .filter((n) => !hidden.has(n.id))
     .map((n) => {
-      const tip = e.tips?.[n.id] ? refToSheet(d, e.tips[n.id]) : null;
+      const tip = e.tips?.[n.id] ? tipOn(e.tips[n.id], n.view) : null;
       const shift = e.shift?.[n.id];
       return {
         ...n,
@@ -618,21 +734,35 @@ export function applyEdits(d: Drawing, e: DrawingEdits): Drawing {
         ...(e.tol?.[n.id] ? { tol: e.tol[n.id] } : {}),
         ...(shift ? { at: plus(n.at, shift) } : e.moved?.[n.id] ? { at: e.moved[n.id] } : {}),
         ...(tip ? { leader: tip } : e.arrows?.[n.id] ? { leader: e.arrows[n.id] } : {}),
+        ...others(n.id, n.view),
       };
     });
   for (const a of e.added ?? []) {
     if (hidden.has(a.id)) continue;
     const link = a.fitTargetName && (a.fitPartId || a.fitInventoryItemId) ? { name: a.fitTargetName, ...(a.fitPartId ? { partId: a.fitPartId } : { itemId: a.fitInventoryItemId }) } : undefined;
     const tip = a.ref ? refToSheet(d, a.ref) : null;
-    const leader = tip ?? a.leader;
     const at = tip && a.off ? plus(tip, a.off) : a.at;
-    const hole = a.dia && a.ref?.hole ? d.holes.find((h) => h.id === a.ref!.hole) : undefined;
+    const hole = a.dia && a.ref?.hole ? (d.holes.find((h) => h.id === a.ref!.hole && h.view === a.ref!.v) ?? d.holes.find((h) => h.id === a.ref!.hole)) : undefined;
+    let leader = tip ?? a.leader;
+    const extra = leader ? others(a.id, tip && a.ref ? a.ref.v : undefined) : {};
     // A Ø note reads the hole's size, the sign before the number; the popup's words go below it.
-    const size = a.dia && !a.text.trim() ? (hole ? `Ø${fmt(hole.d)}` : "Ø") : a.text;
+    const times = a.dia && extra.more ? `${extra.more.length + 1}× ` : "";
+    const size = a.dia && !a.text.trim() ? (hole ? `${times}Ø${fmt(hole.d)}` : "Ø") : a.text;
     const after = a.dia ? e.after?.[a.id]?.trim() : "";
     const text = after ? `${size}\n${after}` : size;
     const tol = e.tol?.[a.id];
-    notes.push({ id: a.id, kind: a.dia ? "dia" : "custom", text, at, added: true, ...(leader ? { leader } : {}), ...(link ? { link } : {}), ...(tip && a.ref ? { view: a.ref.v } : {}), ...(tol ? { tol } : {}) });
+    // Its arrows stop on the edge and run at the centre, wherever the text goes.
+    if (a.dia) {
+      const aim = (h: Drawing["holes"][number] | undefined, p: Pt): Pt => {
+        if (!h || h.view !== a.ref?.v) return p;
+        const to = noteBox(text, at, h.at, tolWidth(tol)).end!;
+        const l = Math.hypot(to[0] - h.at[0], to[1] - h.at[1]) || 1;
+        return [h.at[0] + ((to[0] - h.at[0]) / l) * h.r, h.at[1] + ((to[1] - h.at[1]) / l) * h.r];
+      };
+      if (leader) leader = aim(hole, leader);
+      if (extra.more) extra.more = extra.more.map((p) => aim(d.holes.find((h) => h.view === a.ref?.v && Math.abs(Math.hypot(p[0] - h.at[0], p[1] - h.at[1]) - h.r) < 0.01), p));
+    }
+    notes.push({ id: a.id, kind: a.dia ? "dia" : "custom", text, at, added: true, ...(leader ? { leader } : {}), ...(link ? { link } : {}), ...(tip && a.ref ? { view: a.ref.v } : {}), ...(tol ? { tol } : {}), ...extra });
   }
   const dims: Dim[] = d.dims
     .filter((x) => !hidden.has(x.id))

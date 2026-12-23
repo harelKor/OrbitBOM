@@ -474,6 +474,10 @@ export const parts = pgTable(
     releasedRowId: uuid("released_row_id"),
     releasedSnapshot: jsonb("released_snapshot").$type<ReleasedSnapshot>(),
     removedFromCadAt: timestamp("removed_from_cad_at", { withTimezone: true }),
+    // Dismissed in the Name collision window (Harel, 2026-12-23): the part is still in CAD but isn't
+    // used. removed_from_cad_at is set with it, so every list, count and need leaves it out, and
+    // Update BOM doesn't bring it back (lib/parts/dismiss.ts); only its system page shows it, dimmed.
+    dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
 
     lastModifiedAt: timestamp("last_modified_at", { withTimezone: true }).notNull().defaultNow(),
     lastModifiedBy: uuid("last_modified_by").references(() => members.id, { onDelete: "set null" }),
@@ -522,6 +526,19 @@ export type QaRule = { type?: "made" | "cots"; kinds?: PartKind[]; machines?: st
 // One line of a QA as it was checked.
 export type QaCheckedItem = { key: string; text: string; measure?: boolean; nominal?: string; pass: boolean; value?: string };
 
+// A section view as kept: its name (A, B…), where it cuts, and its lines, holes and cut outlines in
+// view mm (src/lib/drawing/section.ts); `rev` the drawing's it was cut from.
+export type DrawingSection = {
+  name: string;
+  at: number;
+  rev?: string | null;
+  w: number;
+  h: number;
+  o: [number, number];
+  lines: [number, number][][];
+  cut: [number, number][][];
+  holes: { faceId: string; at: [number, number]; d: number }[];
+};
 export type DrawingEdits = {
   hidden?: string[]; // note and dimension ids
   text?: Record<string, string>; // note and dimension ids → the words shown instead
@@ -531,6 +548,9 @@ export type DrawingEdits = {
   arrows?: Record<string, [number, number]>;
   shift?: Record<string, [number, number]>; // sheet mm an automatic note's text, or a dimension's line, moved by
   tips?: Record<string, DrawingRef>; // where an automatic note's arrow points instead
+  // A note's arrows after its first, by note id (Add arrow, Harel 2026-12-23); set on an automatic
+  // note, they replace the ones the drawing gave it.
+  points?: Record<string, DrawingRef[]>;
   // A fit note can name the BOM part or inventory item it fits, so the drawing opens its window.
   // `ref` + `off`: the arrow's tip on the part and the text's place from it (`at` and `leader`
   // stay as they were drawn, for when the view is gone). `dia`: a diameter dimension, reading
@@ -557,8 +577,9 @@ export type DrawingEdits = {
   // Views added with Add view (src/lib/drawing/extra.ts), each placed through `views`: the camera's
   // direction (target → camera) and its right, in the Part Studio's axes. Straight ones are made
   // from the part's kept geometry (measured); angled ones are a picture in R2 (`pic`: its size in
-  // view mm, and the drawing's rev it was drawn from).
-  extra?: { key: string; dir: [number, number, number]; right: [number, number, number]; pic?: { w: number; h: number; rev?: string | null } }[];
+  // view mm, and the drawing's rev it was drawn from). `sec`: a section (Harel, 2026-12-23), cut at
+  // `at` mm along `dir`, worked out from the 3D model in the browser and kept as it was measured.
+  extra?: { key: string; dir: [number, number, number]; right: [number, number, number]; pic?: { w: number; h: number; rev?: string | null }; sec?: DrawingSection }[];
   // Dimensions and notes CAD marked "Check at QA" (Harel, 2026-12-17): each is a line of the
   // part's QA checklist (src/lib/qa/), reading what the drawing shows there.
   qa?: string[];

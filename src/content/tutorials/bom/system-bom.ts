@@ -117,7 +117,7 @@ The **3D View** above the list shows only this system; right-click a part there 
     },
   ],
   tips: [
-    "Parts with a red **Name collision** tag share a part number with a different shape: rename one in Onshape. An amber **Type?** tag means a part marked COTS looks like it's really made.",
+    "Parts with a red **Name collision** tag share a part number with a different shape. Tap it to see them side by side and **Dismiss** the one that isn't used (admins and the CAD Team): it's dimmed at the end of the page, counts nowhere, and **Use again** brings it back. Or rename one in Onshape. An amber **Type?** tag means a part marked COTS looks like it's really made.",
     "A link to a part (`#part-…` at the end of the address) scrolls to its card and outlines it.",
     "**Recent actions** beside the 3D View lists the latest changes to this system: the arrow in its title switches between To Fab changes and every change.",
   ],

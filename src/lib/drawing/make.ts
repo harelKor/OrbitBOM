@@ -12,7 +12,8 @@ import { type Body, type BodyDetails, readBodies, type TessellatedEdges } from "
 import { READER, readPart } from "./read";
 import { processMachines } from "@/lib/status";
 import { checksLeft } from "./checks";
-import { saveBody } from "./bodyStore";
+import { loadBody, saveBody } from "./bodyStore";
+import { unpackBody } from "./bodyPack";
 import type { TitleBlock } from "./types";
 import { isReleased, lockInfo, MADE_AFTER_RELEASE, shopCopy } from "./lock";
 import { lockedDrawings } from "./lockDb";
@@ -134,6 +135,25 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
   };
   await Promise.all(Array.from({ length: Math.min(STUDIOS_AT_ONCE, queue.length) }, worker));
   return summary;
+}
+
+// A saved drawing made by an older reader (one that missed holes in pockets, say), read again from
+// the geometry kept with it: no Onshape call. Its edits stay. A released part's locked drawing is
+// what the shop prints, so it's left as it is.
+export async function rereadDrawing(partId: string): Promise<void> {
+  const [row] = await db
+    .select({ part: parts, rev: partDrawings.rev, lock: partDrawings.lock, edits: partDrawings.edits })
+    .from(partDrawings)
+    .innerJoin(parts, eq(parts.id, partDrawings.partId))
+    .where(and(eq(partDrawings.partId, partId), sql`coalesce((${partDrawings.part}->>'reader')::int, 0) < ${READER}`));
+  if (!row || lockedDrawings([{ part: row.part, lock: row.lock, hasDrawing: true }]).has(partId)) return;
+  const body = await loadBody(partId).catch(() => null);
+  const read = body && readPart(unpackBody(body));
+  if (!read) return;
+  await db
+    .update(partDrawings)
+    .set({ part: read, checksLeft: checksLeft(read, row.edits ?? {}, processMachines(row.part)) })
+    .where(and(eq(partDrawings.partId, partId), row.rev === null ? isNull(partDrawings.rev) : eq(partDrawings.rev, row.rev)));
 }
 
 // A drawing for every part of the system that's made here by a machine (not bought, not printed),

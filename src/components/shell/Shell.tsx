@@ -5,6 +5,7 @@ import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ShellCategory, ShellRobot } from "@/lib/data/shell";
 import { InventoryPopupProvider } from "@/components/inventory/InventoryPopup";
 import { PartDetailsProvider } from "@/components/bom/PartDetailsHost";
+import { CollisionHost } from "@/components/bom/Collision";
 import { Toaster } from "@/components/ui/Toaster";
 import { ConfirmHost } from "@/components/ui/useConfirm";
 import { RenameWindowHost } from "@/components/naming/RenameWindow";
@@ -337,6 +338,7 @@ export function Shell({
                   <button ref={backdrop} aria-label="Close" onClick={() => setDrawer(null)} className="fixed inset-0 z-30 bg-black/50 xl:hidden" />
                 )}
               </div>
+              <CollisionHost />
             </PartDetailsProvider>
             <Toaster />
             <ConfirmHost />

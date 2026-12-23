@@ -50,7 +50,9 @@ The tile says *Checking Onshape for changes…* while OrbitParts compares the as
 - **Count**: only how many there are changed (×4 → ×6).
 - **Added** / **Removed**: new in the assembly, or gone from it.
 
-Tap a row to see its **Before → After** in 3D. On a phone, tap a preview once before turning it.`,
+Tap a row to see its **Before → After** in 3D. Tap a view to open it full screen, with measuring, the section view and a **Before | After** switch.
+
+A red **In Shop Fab now** band means the part is being made right now: tell the shop before you commit.`,
       video: "update-cad/2",
       shot: "onshape: Tutorial Demo document only (a CAD change waiting). After Update CAD, the Commit window opens; point at the chips at the top, tap one Changed row to show Before → After, turn the After preview a little; end there.",
     },

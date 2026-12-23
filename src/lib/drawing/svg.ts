@@ -101,8 +101,11 @@ export function note(nt: Note, live: boolean): string {
   if (!nt.leader) body = text(nt.at, nt.text, opts) + tol;
   else {
     // The leader leaves from the text's lower edge (above the view) or upper edge (below it).
-    const { end } = noteBox(nt.text, nt.at, nt.leader, tw);
-    body = thin([end!, nt.leader]) + arrow(nt.leader, end!) + text(nt.at, nt.text, opts) + tol;
+    const lead = (tip: Pt) => {
+      const { end } = noteBox(nt.text, nt.at, tip, tw);
+      return thin([end!, tip]) + arrow(tip, end!);
+    };
+    body = [nt.leader, ...(nt.more ?? [])].map(lead).join("") + text(nt.at, nt.text, opts) + tol;
   }
   if (!link) return body;
   const { rect } = noteBox(nt.text, nt.at, undefined, tw);
@@ -140,7 +143,7 @@ export function drawingSvg(d: Drawing, { live = false }: { live?: boolean } = {}
   if (d.image) out.push(`<image href="${esc(d.image.href)}" x="${d.image.x}" y="${d.image.y}" width="${d.image.w}" height="${d.image.h}" preserveAspectRatio="xMidYMid meet"/>`);
   out.push('<g fill="none" stroke-linecap="round" stroke-linejoin="round">');
   for (const l of d.lines) out.push(`<path d="${path(l.pts)}" ${STROKES[l.stroke]}/>`);
-  out.push("</g>", ...d.dims.map(dimension), ...d.notes.map((nt) => note(nt, live)), titleBlock(d), "</svg>");
+  out.push("</g>", ...(d.letters ?? []).map((l) => text([l.at[0], l.at[1] + 1.6], l.text, { size: 4.5, anchor: "middle", bold: true })), ...d.dims.map(dimension), ...d.notes.map((nt) => note(nt, live)), titleBlock(d), "</svg>");
   return out.join("");
 }
 

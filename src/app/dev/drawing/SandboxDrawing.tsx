@@ -16,7 +16,8 @@ const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 // Add view's 3D model here: the part's bounding box as its mesh (the test parts have no mesh
 // file), in a gzipped file of the viewer's format. Enough to try straight and angled views.
-async function boxModel(body: Body): Promise<ViewerModel> {
+async function boxModel(body: Body, mesh?: { positions: number[]; indices: number[] }): Promise<ViewerModel> {
+  if (mesh) return modelOf(body.id, new Float32Array(mesh.positions), new Uint32Array(mesh.indices));
   const pts = body.edges.flat();
   const lo = [0, 1, 2].map((i) => Math.min(...pts.map((p) => p[i])) / 1000);
   const hi = [0, 1, 2].map((i) => Math.max(...pts.map((p) => p[i])) / 1000);
@@ -24,14 +25,17 @@ async function boxModel(body: Body): Promise<ViewerModel> {
   const positions = new Float32Array([0, 1, 2, 3, 4, 5, 6, 7].flatMap(corner));
   const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
   const indices = new Uint32Array(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]));
-  const raw = encodeMeshes([{ partId: body.id, positions, indices }]);
+  return modelOf(body.id, positions, indices);
+}
+async function modelOf(id: string, positions: Float32Array, indices: Uint32Array): Promise<ViewerModel> {
+  const raw = encodeMeshes([{ partId: id, positions, indices }]);
   const gz = await new Response(new Blob([raw as BlobPart]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
-  return { studios: [URL.createObjectURL(gz)], placements: [{ s: 0, k: `sandbox:${body.id}`, t: IDENTITY }] };
+  return { studios: [URL.createObjectURL(gz)], placements: [{ s: 0, k: `sandbox:${id}`, t: IDENTITY }] };
 }
 
 // Pick a test part, open its drawing in the real editor. Saves (and added views' pictures) are
 // kept in this tab only.
-export function SandboxDrawing({ parts }: { parts: { key: string; part: Part; body: PackedBody }[] }) {
+export function SandboxDrawing({ parts }: { parts: { key: string; part: Part; body: PackedBody; mesh?: { positions: number[]; indices: number[] } }[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [saved, setSaved] = useState<Record<string, DrawingEdits>>({});
   const [pictures, setPictures] = useState<Record<string, string>>({});
@@ -76,7 +80,7 @@ export function SandboxDrawing({ parts }: { parts: { key: string; part: Part; bo
           }}
           store={async (edits) => setSaved((s) => ({ ...s, [pick.key]: edits }))}
           loadBody={async () => unpackBody(pick.body)}
-          loadModel={() => boxModel(unpackBody(pick.body))}
+          loadModel={() => boxModel(unpackBody(pick.body), pick.mesh)}
           savePicture={async (_, key, blob) => {
             const href = URL.createObjectURL(blob);
             setPictures((p) => ({ ...p, [key]: href }));

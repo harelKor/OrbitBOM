@@ -5,7 +5,7 @@ import { db, schema } from "@/db";
 import { OnshapeError } from "@/lib/onshape/client";
 import type { DrawingEdits } from "@/db/schema";
 import { loadDrawing, makeDrawings } from "@/lib/drawing/make";
-import { MARGIN, partDrawing, sheetToRef } from "@/lib/drawing/layout";
+import { layoutFor, MARGIN, sheetToRef } from "@/lib/drawing/layout";
 import { drawingSummary } from "@/lib/drawing/summary";
 import { LOCKED_MESSAGE, saveDrawingEdits } from "@/lib/drawing/lockDb";
 import { uuid, read, write, ToolError, nameOf } from "../registry";
@@ -70,7 +70,7 @@ write(
     const d = await loadDrawing(part_id, { live: true });
     if (!d) throw new ToolError("This part has no drawing yet. Make one with create_drawings.");
     if (d.lock.state === "locked") throw new ToolError(LOCKED_MESSAGE);
-    const layout = partDrawing(d.drawing.part, d.title);
+    const layout = layoutFor(d.drawing.part, d.title, d.drawing.edits ?? {});
     const edits: DrawingEdits = structuredClone(d.drawing.edits ?? {});
     const hidden = new Set(edits.hidden ?? []);
     hide?.forEach((id) => hidden.add(id));
@@ -91,9 +91,9 @@ write(
       const at: [number, number] = hole
         ? [Math.min(hole.at[0] + hole.r + 14, layout.sheet.w - 60), Math.max(hole.at[1] - hole.r - 14, 16)]
         : [MARGIN + 5, MARGIN + 10 + 8 * n];
-      const leader: [number, number] | undefined = hole ? [hole.at[0] + hole.r * 0.7, hole.at[1] - hole.r * 0.7] : undefined;
+      const leader: [number, number] | undefined = hole?.at;
       // Kept against the hole, as the editor does, so it follows the part when the drawing is made again.
-      const ref = leader && hole ? sheetToRef(layout, leader, { hole: hole.id }) : null;
+      const ref = leader && hole ? sheetToRef(layout, leader, { view: hole.view, hole: hole.id, centre: true }) : null;
       edits.added = [...(edits.added ?? []), { id, text: a.text, at, ...(leader ? { leader } : {}), ...(ref && leader ? { ref, off: [at[0] - leader[0], at[1] - leader[1]] as [number, number] } : {}) }];
     }
     const changes = (add?.length ?? 0) + Object.keys(set_text ?? {}).length + (hide?.length ?? 0) + (show?.length ?? 0);

@@ -64,6 +64,15 @@ export function areaQueue(part: StatusInput, area: FabArea): string | null {
   return machine && QUEUE[area].includes(computeStatus(part)) ? machine : null;
 }
 export const factoryQueue = (part: StatusInput) => areaQueue(part, "factory");
+// Where a part is waiting to be made or being made right now, by its page's name; null when it isn't
+// released yet, or is already made (Ready for QA on).
+export type FabPlace = "Shop Fab" | "Factory Fab" | "3D Printing";
+export function fabPlace(part: StatusInput): FabPlace | null {
+  if (fabStage(part)) return "Shop Fab";
+  const area = areaOf(part);
+  if (!area || isDone(part) || !areaQueue(part, area)) return null;
+  return area === "factory" ? "Factory Fab" : "3D Printing";
+}
 // The statuses an area's page lists under Released (loose parts waiting to be packed).
 export const AREA_READY: Record<FabArea, readonly string[]> = { factory: ["Released"], print: ["Released", "Reproduction"] };
 // An area's part (or whole pack) stays under In Stock this long after it got there.

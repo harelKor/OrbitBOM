@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0130. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0131. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -413,6 +413,14 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   scale, turn); edits apply on the unturned views, `turnViews` turns them last. The read geometry
   is kept in R2 (`bodyStore.ts`); Add view (`AddViewWindow`, `extra.ts`): straight = a measured
   view from it, angled = a browser-drawn picture (`picture.ts`) in R2.
+  Section views (2026-12-23): Add view → Section view cuts the mesh in the browser (`section.ts`; round
+  faces at their true size from the kept geometry) and saves its lines in `edits.extra[].sec`, so it's
+  dimensioned like a measured view; re-cut when the part changes. One note may have several arrows
+  (`edits.points`; automatic up to `MAX_ARROWS`). A drawing made by an older `READER` is read again from
+  the kept geometry when a CAD member opens it (`rereadDrawing`, no Onshape call; not while locked).
+- Name collision (Harel, 2026-12-23): its tag opens `src/components/bom/Collision.tsx`; Dismiss
+  (`src/lib/parts/dismiss.ts`) sets `parts.dismissed_at` and `removed_from_cad_at`, so every count
+  leaves the part out and a BOM update doesn't bring it back; Use again undoes it.
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
 - Data loaders for pages: `src/lib/data/`. The `(app)` layout must stay light: it runs on every

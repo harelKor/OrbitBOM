@@ -57,6 +57,9 @@ export type SectionTools = {
   // cut yet); false: turn the section off.
   sectionShow: (open: boolean) => void;
   sectionEdit: () => void; // open the panel on the cut there is
+  // One cut at a time, each press moving it, and an edge pressed counts too: a round one is cut
+  // through its axis, a straight one square across its middle (the drawing's Add view, Harel 2026-12-23).
+  sectionSingle: (on: boolean) => void;
   sectionClose: () => void; // ✓: close the panel, keep the cut
   sectionPlane: (name: DefaultPlane) => void; // the default plane, when no face is picked
   sectionActive: (row: number) => void; // the row the 3D handle is on
@@ -70,7 +73,7 @@ export type SectionLayer = {
   tools: SectionTools;
   picked: (parts: string[], newest: Pick | null) => void; // the measure picks changed
   // A click on the model (picking.ts): taken while the panel is open, so it makes no measure pick.
-  tap: (e: MouseEvent) => boolean;
+  tap: (e: MouseEvent, edge?: () => Pick | null) => boolean;
   dispose: () => void;
 };
 
@@ -178,8 +181,19 @@ export function createSection(stage: Stage, meshes: PartMesh[], topo: Topo, look
   // The same face clicked again takes its cut off, like a second click on a selection in Onshape.
   const sameCut = (p: Cut, q: Cut) =>
     p.from === "face" && q.from === "face" && vec(p.normal).dot(vec(q.normal)) > 0.9999 && Math.abs(vec(q.origin).sub(vec(p.origin)).dot(vec(p.normal))) < 1e-6;
+  let single = false;
+  // Where a cut through a round face's axis faces: the viewer; for a drawing the part's own axis
+  // nearest to that, so the section isn't cut at the camera's odd angle.
+  const facing = (axis: V3) => {
+    const to = toViewer();
+    if (!single) return to;
+    const across = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)].filter((a) => Math.abs(a.dot(vec(axis))) < 1e-3);
+    const best = across.sort((a, b) => Math.abs(b.dot(to)) - Math.abs(a.dot(to)))[0];
+    return best ? best.multiplyScalar(best.dot(to) < 0 ? -1 : 1) : to;
+  };
   const addCut = (c: Cut) => {
     if (!state) return;
+    if (single) return setCuts([c], 0);
     const cuts = state.planes.filter((p) => !isDefault(p));
     const same = cuts.findIndex((p) => sameCut(p, c));
     if (same >= 0) return setCuts(cuts.filter((_, k) => k !== same), Math.max(0, cuts.length - 2));
@@ -227,10 +241,34 @@ export function createSection(stage: Stage, meshes: PartMesh[], topo: Topo, look
     return { ray: rayModel, hits, front: hits.find((h) => kept(h.point)) ?? null };
   };
 
+  // The cut an edge asks for (`single`), facing the viewer; null for a curve that is neither a line
+  // nor a circle.
+  const edgeCut = (pk: Pick): Cut | null => {
+    const ed = topo.topoOf(pk.m).edges[pk.n];
+    const at = topo.placeOf(pk.m, pk.i);
+    const point = (p: V3) => vec(p).applyMatrix4(at);
+    if (ed.kind === "circle" && ed.center && ed.normal) {
+      const c = point(ed.center).toArray() as V3;
+      const axis = vec(ed.normal).transformDirection(at).toArray() as V3;
+      return roundFacePlane(c, axis, c, facing(axis));
+    }
+    if (ed.kind !== "line") return null;
+    const [a, b] = [point(ed.points[0]), point(ed.points[ed.points.length - 1])];
+    const n = b.clone().sub(a).normalize();
+    if (n.dot(toViewer()) < 0) n.negate();
+    return facePlane(a.add(b).multiplyScalar(0.5).toArray() as V3, n.toArray() as V3);
+  };
+
   // While the panel is open: a flat face adds a plane on it (at the face's middle), a round one a
   // plane through its axis facing the viewer; anything else (or empty space) does nothing, and makes no pick either.
-  const tap = (e: MouseEvent) => {
+  const tap = (e: MouseEvent, edge?: () => Pick | null) => {
     if (!state?.open) return false;
+    const rim = single ? edge?.() : null;
+    const cut = rim?.kind === "edge" ? edgeCut(rim) : null;
+    if (cut) {
+      addCut(cut);
+      return true;
+    }
     const h = castAt(e.clientX, e.clientY).front;
     if (!h) return true;
     const t = topo.topoOf(h.m);
@@ -248,7 +286,7 @@ export function createSection(stage: Stage, meshes: PartMesh[], topo: Topo, look
     } else if (f.kind === "cylinder" && f.axis && f.point) {
       const axis = vec(f.axis).transformDirection(h.at);
       const p = vec(f.point).applyMatrix4(h.at);
-      addCut(roundFacePlane(p.toArray() as V3, axis.toArray() as V3, h.point.toArray() as V3, toViewer()));
+      addCut(roundFacePlane(p.toArray() as V3, axis.toArray() as V3, h.point.toArray() as V3, facing(axis.toArray() as V3)));
     }
     return true;
   };
@@ -434,6 +472,7 @@ export function createSection(stage: Stage, meshes: PartMesh[], topo: Topo, look
       sectionFromRound,
       sectionShow,
       sectionEdit: () => state && section({ ...state, open: true }),
+      sectionSingle: (on) => (single = on),
       sectionClose: () => state && section({ ...state, open: false }),
       sectionPlane,
       sectionActive: (row) => {

@@ -18,15 +18,19 @@ export type Dim = { id: string; a: Pt; b: Pt; at: number; dir: DimDir; text: str
 // A tolerance in mm: how far over and under the size may be (+0.05 / -0.10 is [0.05, -0.1]).
 export type Tol = [number, number];
 // "dia": a hole's diameter dimension, a leader to its edge reading Ø<d> (Onshape draws them so).
-export type NoteKind = "tap" | "fit" | "bore" | "tool" | "size" | "dia" | "custom";
+// "section": the name under a section view.
+export type NoteKind = "tap" | "fit" | "bore" | "tool" | "size" | "dia" | "section" | "custom";
 // What a fit note fits: a BOM part or an inventory item, shown by name on the note's line.
 export type NoteLink = { partId?: string; itemId?: string; name: string };
-// `tol`: a tolerance drawn after its first line (a Ø note's size).
-export type Note = { id: string; kind: NoteKind; text: string; at: Pt; leader?: Pt; link?: NoteLink; added?: boolean; view?: string; tol?: Tol };
+// `tol`: a tolerance drawn after its first line (a Ø note's size). `more`: where its other arrows
+// point, one note for every hole of a kind (Harel, 2026-12-23). `points`: the same places on the
+// part, for the editor to add to (`more` follows them).
+export type Note = { id: string; kind: NoteKind; text: string; at: Pt; leader?: Pt; more?: Pt[]; points?: Ref[]; link?: NoteLink; added?: boolean; view?: string; tol?: Tol };
 
 // A point on one view, in that view's own millimetres (origin bottom left, y up), so it stays on
 // the same spot of the part when the drawing is laid out again at another scale. `hole` (a hole's
-// face id) with `ang` (radians, sheet axes) puts it on that hole's edge wherever the hole is now.
+// face id) puts it on that hole's centre wherever the hole is now, or with `ang` (radians, sheet
+// axes) on its edge there.
 export type Ref = { v: string; p: Pt; hole?: string; ang?: number };
 
 // One view as placed on the sheet: `key` names it ("front", "side", "end", "long0"…), x / y its
@@ -67,6 +71,7 @@ export type Drawing = {
   snaps: { at: Pt; view: string; kind: "vertex" | "center" }[];
   edges: { a: Pt; b: Pt; view: string }[];
   image?: { href: string; x: number; y: number; w: number; h: number }; // the part's 3D thumbnail
+  letters?: { at: Pt; text: string; view: string }[]; // at the ends of a section's cutting line
   // Laid out with each view's lines, holes, notes and dimensions turned with it (turnViews).
   // Before that they sit unturned around the view's centre, where edits are applied.
   turned?: boolean;

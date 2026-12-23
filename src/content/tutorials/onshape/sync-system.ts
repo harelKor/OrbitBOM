@@ -76,7 +76,7 @@ OrbitParts reads the assembly's BOM right away and the panel switches to the sys
     },
     {
       title: "Check the changes and commit them",
-      body: `Each change is marked **Added**, **Modified**, **Properties** or **Removed**; tap one to see its shape before and after.
+      body: `Each change is marked **Added**, **Modified**, **Properties** or **Removed**; tap one to see its shape before and after, and tap a view to open it full screen with the 3D tools. A red **In Shop Fab now** band means the part is being made right now: tell the shop.
 
 Type what changed in **What changed** (optional, for example *Shorter intake arm*), keep **Update the 3D views and pictures too** ticked, and press **Commit changes**. OrbitParts saves the new BOM version and makes a matching Onshape version named *V… BOM release*.
 
