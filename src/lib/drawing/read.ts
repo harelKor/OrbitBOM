@@ -1,6 +1,6 @@
 // What kind of stock a part is cut from, and the views and sizes its drawing needs
-// (plan/auto-drawings.md): plates, square tubes, hex shafts and round tubes. Anything else
-// gets no drawing.
+// (plan/auto-drawings.md): plates, square tubes, hex shafts and round parts, with their turned steps. Anything
+// else is drawn from the 3D model (`readBlock`).
 
 import { type Body, type Face, type V3, cross, dot, parallel, sub, unit } from "./brep";
 
@@ -12,18 +12,25 @@ export type Hole = { faceId: string; at: [number, number]; d: number; both?: boo
 export type ViewAxes = { w: V3; h: V3; o: [number, number] };
 // One orthographic view in its own millimetres, origin bottom left, x right and y up. `cut`: a
 // section's cut faces (closed outlines, holes among them), hatched on the sheet.
-export type View = { w: number; h: number; lines: [number, number][][]; holes: Hole[]; axis?: boolean; axes?: ViewAxes; cut?: [number, number][][] };
+// `iso`: seen at an angle, so it can't be dimensioned.
+export type View = { w: number; h: number; lines: [number, number][][]; holes: Hole[]; axis?: boolean; axes?: ViewAxes; cut?: [number, number][][]; iso?: true };
 
 // Bumped when the reader changes, so drawings made by an older one are made again.
-export const READER = 5;
+export const READER = 6;
 
 export type Part = { reader?: number } & (
   | { kind: "plate"; thickness: number; front: View; side: View; minInnerRadius?: number }
   // `solid`: a square bar (no inner walls), drawn from its real outline.
   | { kind: "square-tube"; size: [number, number]; wall?: number; solid?: boolean; length: number; long: View[]; end: View; minInnerRadius?: number }
-  | { kind: "hex-shaft"; acrossFlats: number; length: number; bore?: number; side: View; end: View }
-  | { kind: "round-tube"; od: number; id?: number; length: number; side: View; end: View }
+  | { kind: "hex-shaft"; acrossFlats: number; length: number; bore?: number; boreBoth?: boolean; steps?: Step[]; side: View; end: View }
+  | { kind: "round-tube"; od: number; id?: number; boreBoth?: boolean; length: number; steps?: Step[]; side: View; end: View }
+  // Anything else (a cut gear, a hub, a bent sheet, a milled block), drawn from the 3D model
+  // (Harel, 2026-12-23): its face, its side and, unless it's round, its top. `size` is width,
+  // height, depth as the face shows it.
+  | { kind: "block"; size: [number, number, number]; round?: boolean; front: View; side: View; top?: View }
 );
+// A turned step: its diameter, from and to along the part (mm from the side view's left).
+export type Step = { d: number; from: number; to: number };
 
 const EPS = 0.01;
 const same = (a: V3, b: V3) => dot(unit(a), unit(b)) > 0.999;
@@ -48,8 +55,9 @@ function range(body: Body, a: V3): [number, number] {
 // lies flat in the view at any depth (a plate's outline even where it steps or thins); `box`
 // adds the silhouette. Holes on the near half are drawn, marked `both` when the far half has
 // one in the same place. `nearLoops` (with flat): a closed edge (a hole's rim) only on the
-// nearest face, so a hole on the far side isn't drawn as if it were seen.
-function view(body: Body, w: V3, h: V3, opts: { near?: boolean; flat?: boolean; nearLoops?: boolean; box?: boolean; holes?: Face[]; axis?: boolean }): View {
+// nearest face, so a hole on the far side isn't drawn as if it were seen. `until` (with flat): no
+// deeper than this along w, a turned part's widest place, which hides what's behind it.
+function view(body: Body, w: V3, h: V3, opts: { near?: boolean; flat?: boolean; nearLoops?: boolean; until?: number; box?: boolean; holes?: Face[]; axis?: boolean }): View {
   const v = cross(w, h);
   const [h0, h1] = range(body, h);
   const [v0, v1] = range(body, v);
@@ -61,7 +69,7 @@ function view(body: Body, w: V3, h: V3, opts: { near?: boolean; flat?: boolean; 
     const depth = dot(e[0], w);
     const closed = e.length > 2 && Math.hypot(...sub(e[0], e[e.length - 1])) < EPS;
     const keep = opts.flat
-      ? e.every((p) => Math.abs(dot(p, w) - depth) < EPS) && !(opts.nearLoops && closed && Math.abs(depth - d1) > EPS)
+      ? e.every((p) => Math.abs(dot(p, w) - depth) < EPS) && !(opts.nearLoops && closed && Math.abs(depth - d1) > EPS) && !(opts.until !== undefined && depth < opts.until - EPS)
       : opts.near && e.every((p) => Math.abs(dot(p, w) - d1) < EPS);
     if (!keep) continue;
     const line = e.map(at);
@@ -241,19 +249,61 @@ function readPlate(body: Body): Part | null {
   };
 }
 
+const onAxis = (f: Face, c: V3, axis: V3) => {
+  const d = sub(f.center, c);
+  const along = dot(d, axis);
+  return Math.hypot(d[0] - axis[0] * along, d[1] - axis[1] * along, d[2] - axis[2] * along) < 0.05;
+};
+// A whole round face's reach along its axis, from its area (its centre is its middle).
+function reach(f: Face, axis: V3): [number, number] {
+  const half = f.area / (4 * Math.PI * f.radius!);
+  const c = dot(f.center, axis);
+  return [c - half, c + half];
+}
+// The turned steps of a round or hex part, left to right; faces of one step in pieces joined.
+function stepsOf(faces: Face[], axis: V3, a0: number): Step[] {
+  const out: Step[] = [];
+  for (const { f, r } of faces.map((f) => ({ f, r: reach(f, axis) })).sort((a, b) => a.r[0] - b.r[0])) {
+    const s = { d: 2 * f.radius!, from: r[0] - a0, to: r[1] - a0 };
+    const last = out[out.length - 1];
+    if (last && Math.abs(last.d - s.d) < EPS && s.from - last.to < 0.05) last.to = Math.max(last.to, s.to);
+    else if (s.to - s.from > 0.3) out.push(s);
+  }
+  return out;
+}
+// Steps as the side view shows them, `r` its half height.
+const rects = (steps: Step[], r: number): [number, number][][] =>
+  steps.map(({ d, from, to }) => [[from, r - d / 2], [to, r - d / 2], [to, r + d / 2], [from, r + d / 2], [from, r - d / 2]]);
+// Whether a bore opens at both ends: right through, or one drilled from each (a chamfer allowed).
+const atBothEnds = (bores: Face[], axis: V3, a0: number, a1: number) =>
+  [a0, a1].every((end) => bores.some((f) => reach(f, axis).some((x) => Math.abs(x - end) < 1.5)));
+
 function readRound(body: Body, axis: V3): Part | null {
   const round = cylinders(body).filter((f) => parallel(f.dir!, axis));
   const outer = round.filter((f) => !f.concave).sort((a, b) => b.radius! - a.radius!)[0];
   if (!outer) return null;
   const inner = round.filter((f) => f.concave).sort((a, b) => b.radius! - a.radius!)[0];
   const across = anyAcross(axis);
+  // Wider than its biggest round face (a flange with lugs, part of a bent sheet): not a round part.
+  for (const a of [across, cross(axis, across)]) {
+    const [lo, hi] = range(body, a);
+    if (hi - lo > 2 * outer.radius! + 0.5) return null;
+  }
+  const [a0, a1] = range(body, axis);
+  const on = round.filter((f) => !f.concave && onAxis(f, outer.center, axis));
+  const steps = stepsOf(on.filter((f) => outer.radius! - f.radius! > EPS), axis, a0);
+  const bores = round.filter((f) => f.concave && onAxis(f, outer.center, axis));
+  const side = view(body, across, axis, { box: !steps.length, axis: true });
+  if (steps.length) side.lines.push(...rects([...steps, ...stepsOf(on.filter((f) => outer.radius! - f.radius! <= EPS), axis, a0)], outer.radius!));
   return {
     kind: "round-tube",
     od: 2 * outer.radius!,
     ...(inner ? { id: 2 * inner.radius! } : {}),
-    length: range(body, axis)[1] - range(body, axis)[0],
-    side: view(body, across, axis, { box: true, axis: true }),
-    end: view(body, axis, across, { near: true }),
+    ...(inner && atBothEnds(bores.filter((f) => Math.abs(f.radius! - inner.radius!) < EPS), axis, a0, a1) ? { boreBoth: true } : {}),
+    length: a1 - a0,
+    ...(steps.length ? { steps } : {}),
+    side,
+    end: view(body, axis, across, { ...(steps.length ? { flat: true, until: Math.max(...on.filter((f) => outer.radius! - f.radius! <= EPS).map((f) => reach(f, axis)[1])) } : { near: true }), holes: bores }),
   };
 }
 
@@ -262,14 +312,29 @@ function readHex(body: Body, axis: V3, sides: Face[]): Part {
   const [f0, f1] = range(body, flat);
   const bores = cylinders(body).filter((f) => f.concave && parallel(f.dir!, axis) && f.loops >= 2);
   const bore = bores[0];
+  const [a0, a1] = range(body, axis);
+  // Turned ends: the hex itself runs only as far as its flats do, the steps are drawn as they are.
+  const up = cross(flat, axis);
+  const mid = [0, 1, 2].map((i) => (flat[i] * (f0 + f1)) / 2 + (up[i] * range(body, up).reduce((a, b) => a + b, 0)) / 2) as V3;
+  const steps = stepsOf(cylinders(body).filter((f) => !f.concave && f.loops >= 2 && parallel(f.dir!, axis) && 2 * f.radius! < f1 - f0 - EPS && onAxis(f, mid, axis)), axis, a0);
+  const side = view(body, flat, axis, { near: true, box: !steps.length });
+  let hexEnd: number | undefined;
+  if (steps.length) {
+    const xs = body.edges.filter((e) => e.every((p) => Math.abs(dot(p, flat) - f1) < EPS)).flat().map((p) => dot(p, axis) - a0);
+    const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
+    hexEnd = a0 + x1;
+    side.lines.push([[x0, 0], [x1, 0], [x1, side.h], [x0, side.h], [x0, 0]], ...rects(steps, side.h / 2));
+  }
   return {
     kind: "hex-shaft",
     acrossFlats: f1 - f0,
-    length: range(body, axis)[1] - range(body, axis)[0],
+    length: a1 - a0,
     ...(bore ? { bore: 2 * bore.radius! } : {}),
-    side: view(body, flat, axis, { near: true, box: true }),
+    ...(bore && atBothEnds(bores.filter((f) => Math.abs(f.radius! - bore.radius!) < EPS), axis, a0, a1) ? { boreBoth: true } : {}),
+    ...(steps.length ? { steps } : {}),
+    side,
     // End on, flats top and bottom.
-    end: view(body, axis, cross(flat, axis), { near: true, holes: bores }),
+    end: view(body, axis, cross(flat, axis), { ...(hexEnd === undefined ? { near: true } : { flat: true, until: hexEnd }), holes: bores }),
   };
 }
 
@@ -342,6 +407,28 @@ export function straightView(body: Body, w: V3, h: V3): View {
   return view(body, unit(w), unit(h), faceOn ? { flat: true, holes } : { near: true, box: true, holes });
 }
 
+// A part that's none of the kinds above, seen from its face: along its biggest round or flat face,
+// the way that shows more of it. Its views come from the 3D model (`outline`, section.ts), since the
+// edges alone don't say which are hidden.
+export function readBlock(body: Body, outline: (w: V3, h: V3) => { w: number; h: number; o: [number, number]; lines: [number, number][][]; holes: Hole[] }): Part | null {
+  const biggest = body.faces.filter((f) => f.dir).reduce<Face | undefined>((a, b) => (!a || b.area > a.area ? b : a), undefined);
+  if (!biggest) return null;
+  const n = unit(biggest.dir!);
+  const h = plateAxis(body, n) ?? anyAcross(n);
+  const neg = (a: V3): V3 => [-a[0], -a[1], -a[2]];
+  const see = (w: V3, right: V3): View => {
+    const { o, ...v } = outline(w, right);
+    return { ...v, axes: { w, h: right, o } };
+  };
+  const [one, other] = [see(n, h), see(neg(n), neg(h))];
+  const front = other.lines.length > one.lines.length ? other : one;
+  const { w, h: right } = front.axes!;
+  const side = see(neg(right), w); // from the left, drawn on the right (first angle)
+  const across = Math.abs(front.w - front.h) < 0.2;
+  const round = across && cylinders(body).some((f) => !f.concave && parallel(f.dir!, w) && Math.abs(2 * f.radius! - front.w) < 0.2);
+  return { kind: "block", reader: READER, size: [front.w, front.h, side.w], ...(round ? { round } : {}), front, side, ...(across ? {} : { top: see(cross(w, right), right) }) };
+}
+
 export function readPart(body: Body): Part | null {
   const part = readKind(body);
   return part && { ...part, reader: READER };
@@ -350,7 +437,10 @@ export function readPart(body: Body): Part | null {
 function readKind(body: Body): Part | null {
   const biggest = body.faces.reduce<Face | undefined>((a, b) => (!a || b.area > a.area ? b : a), undefined);
   if (!biggest) return null;
-  if (biggest.type === "CYLINDER" && !biggest.concave) return readRound(body, unit(biggest.dir!));
+  if (biggest.type === "CYLINDER" && !biggest.concave) {
+    const round = readRound(body, unit(biggest.dir!));
+    if (round) return round;
+  }
   const plate = readPlate(body);
   if (plate) return plate;
   const axis = longestAcross(body);

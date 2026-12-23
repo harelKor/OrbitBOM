@@ -36,7 +36,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ part
   // any), angled ones as their pictures' signed links. No Onshape calls.
   const extra = drawing.edits.extra ?? [];
   const [body, hrefs] = await Promise.all([
-    extra.some((x) => !x.pic && !x.sec) ? loadBody(partId).catch(() => null) : null,
+    extra.some((x) => !x.pic && !x.sec && !x.out) ? loadBody(partId).catch(() => null) : null,
     Promise.all(extra.filter((x) => x.pic).map(async (x) => [x.key, await imageUrl(pictureKey(partId, x.key)).catch(() => null)] as const)),
   ]);
   const extraViews = extraViews_(body ? unpackBody(body) : null, extra, Object.fromEntries(hrefs));
@@ -95,6 +95,18 @@ const Edits = z.object({
           // As section.ts makes them at most.
           .refine((s) => [...s.lines, ...s.cut].reduce((t, l) => t + l.length, 0) <= 8000)
           .optional(),
+        out: z
+          .object({
+            iso: z.literal(true).optional(),
+            rev: z.string().max(100).nullable().optional(),
+            w: z.number().positive().max(5000),
+            h: z.number().positive().max(5000),
+            o: Pt,
+            lines: z.array(z.array(Pt).min(2).max(8000)).max(4000),
+            holes: z.array(z.object({ faceId: z.string().max(100), at: Pt, d: z.number().positive() })).max(500),
+          })
+          .refine((s) => s.lines.reduce((t, l) => t + l.length, 0) <= 8000)
+          .optional(),
         pic: z.object({ w: z.number().positive().max(5000), h: z.number().positive().max(5000), rev: z.string().max(100).nullable().optional() }).optional(),
       }),
     )
@@ -103,6 +115,10 @@ const Edits = z.object({
   views: z
     .record(z.string().max(20), z.object({ cx: z.number().finite(), cy: z.number().finite(), s: z.number().positive().max(100), r: z.number().finite().optional() }))
     .optional(),
+  // Tolerances and the words after a size (the Dimension / Note popup). Missing here until
+  // 2026-12-23, so a save dropped them.
+  tol: z.record(z.string().max(100), z.tuple([z.number().finite(), z.number().finite()])).optional(),
+  after: z.record(z.string().max(100), z.string().max(300)).optional(),
   // Dimensions and notes marked "Check at QA" (lib/qa/).
   qa: z.array(z.string().max(100)).max(200).optional(),
   qaOff: z.array(z.string().max(100)).max(200).optional(),

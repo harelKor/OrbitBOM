@@ -22,14 +22,17 @@ export const DIM_LABELS: Record<string, string> = {
   "dim:flats": "Across flats",
   "dim:od": "Outer Ø",
   "dim:id": "Inner Ø",
+  "dim:depth": "Depth",
 };
 
 export type DrawingCheck = { id: string; text: string; hint?: string; every?: boolean; seen: boolean; done: boolean };
 
-// The part type its drawing is checked as: how it's made first, then what was read.
-export function drawingKind(part: Pick<Part, "kind">, machines: string[]): Extract<PartKind, "plate" | "tube" | "turned"> {
+// The part type its drawing is checked as: how it's made first, then what was read. "other": a
+// milled block, a cut gear, a bent sheet.
+export type DrawingKind = Extract<PartKind, "plate" | "tube" | "turned"> | "other";
+export function drawingKind(part: Pick<Part, "kind">, machines: string[]): DrawingKind {
   if (machines.includes("lathe") || part.kind === "hex-shaft") return "turned";
-  return part.kind === "plate" ? "plate" : "tube";
+  return part.kind === "plate" ? "plate" : part.kind === "block" ? "other" : "tube";
 }
 
 const COUNTERSINK = /c.?sink|countersunk|countersink|csk|שיקוע/i;
@@ -64,9 +67,12 @@ export function drawingChecks(part: Part, edits: DrawingEdits, machines: string[
             line("holes", "Taps and countersinks noted", holes),
             line("tool", "Smallest endmill", tool),
           ]
+        : kind === "other"
+        ? [line("size", "Every size that was cut", false, { hint: "Such as a bore or a new length" }), line("holes", "Taps and countersinks noted", holes)]
         : [
-            line("step-diameters", "Diameter of every step", false, { hint: "Front view" }),
-            line("step-lengths", "Length of every step", false, { hint: "Right or top view" }),
+            // The app reads a shaft's or round part's steps and draws them (Harel, 2026-12-23).
+            line("step-diameters", "Diameter of every step", stepsShown(part, dim, "d"), { hint: "Front view" }),
+            line("step-lengths", "Length of every step", stepsShown(part, dim, "l"), { hint: "Right or top view" }),
             line("caliper", "Each size can be measured with a caliper"),
           ];
   return [
@@ -77,9 +83,15 @@ export function drawingChecks(part: Part, edits: DrawingEdits, machines: string[
   ];
 }
 
+// Every step's size on the drawing: only for drawings whose reader knew steps (6 on).
+function stepsShown(part: Part, dim: (...ids: string[]) => boolean, which: "d" | "l"): boolean {
+  if ((part.kind !== "hex-shaft" && part.kind !== "round-tube") || (part.reader ?? 0) < 6) return false;
+  return dim(which === "l" ? "dim:length" : part.kind === "hex-shaft" ? "dim:flats" : "dim:od", ...(part.steps ?? []).map((_, i) => `dim:step-${which}:${i}`));
+}
+
 function tubeSize(part: Part, shown: Drawing, dim: (...ids: string[]) => boolean, note: (id: string) => boolean) {
   if (part.kind === "square-tube") return dim("dim:width", "dim:height") && (!part.wall || dim("dim:wall"));
-  if (part.kind === "round-tube") return dim("dim:od") && (!part.id || dim("dim:id") || note("wall"));
+  if (part.kind === "round-tube") return dim("dim:od") && (!part.id || dim("dim:id") || note("wall") || shown.notes.some((n) => n.kind === "bore" && n.text.trim()));
   return false;
 }
 

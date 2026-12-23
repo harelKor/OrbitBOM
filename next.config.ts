@@ -12,6 +12,11 @@ const nextConfig: NextConfig = {
   // (Harel, 2026-11-07: part windows stopped opening after deploys). Unset locally.
   deploymentId: process.env.GITHUB_SHA || undefined,
   images: { unoptimized: true },
+  // What the server draws a drawing's sheet with for the MCP tools (src/lib/drawing/sheetPng.ts):
+  // read from disk while running, so the build has to be told to pack them.
+  outputFileTracingIncludes: {
+    "/api/mcp/*": ["./node_modules/@resvg/resvg-wasm/index_bg.wasm", "./node_modules/@fontsource/arimo/files/arimo-{latin,hebrew}-{400,700}-normal.woff2"],
+  },
   experimental: {
     // Keep pages the browser already loaded for 30 seconds, so going back to a system, robot or
     // To Fab you just saw is instant instead of a new server render. Saving anything (server

@@ -8,8 +8,8 @@ import type { MakeSummary } from "@/lib/drawing/make";
 import { partTitle, type CardPart } from "./types";
 
 // System page, Edit mode → Drawings: pick parts (or Select all) and make their fabrication
-// drawings from Onshape. Plates, square tubes, hex shafts and round tubes get one; the rest are
-// listed as skipped. Calls again while the server says some are left. Sync Onshape drawings pulls
+// drawings from Onshape. A part that's no plate, tube or shaft is drawn from the kept 3D model; one
+// that isn't in it is listed as skipped. Calls again while the server says some are left. Sync Onshape drawings pulls
 // the drawing tabs named like a part (all the system's parts, or the picked ones) as its drawing
 // file; only on that click, to keep Onshape calls down.
 export function DrawingsBar({

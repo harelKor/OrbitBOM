@@ -95,11 +95,15 @@ prototype or project leave `section` out and give the whole `name` if it needs o
 
 ## 5. Drawings (after names are approved, and Harel says go)
 
-- `call create_drawings` for plates, tubes and shafts: 2 Onshape calls per Part Studio, so say how
-  many first. It previews, then needs its `confirm_token`.
-- Check each with `call get_drawing`: every bearing bore and tapped hole should have its note. Compare
-  with what `part` says sits in each hole. Fix notes with `edit_drawing`. **Never type a dimension of
-  your own**: sizes come from the geometry.
+You make the drawings; the app's own is only the first draft (Harel, 2026-12-22). Read
+`knowledge/drawings.md` first: how the team draws, from the 40 drawings of a finished system.
+
+- `call create_drawings` for every part made here, cut bought parts too: 2 Onshape calls per Part
+  Studio, so say how many first. It previews, then needs its `confirm_token`.
+- For each part: `part <folder> <n>` for what sits in each hole, then `call get_drawing`, and **open the
+  picture it saves** (`cad-work/sheet.png`). Finish it with `edit_drawing`, whose preview is a picture too.
+  Done when `overlaps` is empty, the checklist is ticked and it looks like one of the team's.
+- **Never type a dimension of your own**: sizes come from the geometry (`add_dimensions` reads them).
 
 ## 6. Learn (when To Review is done, or "learn from system X")
 

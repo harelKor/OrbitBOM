@@ -2,7 +2,7 @@
 // (.claude/skills/setup-system, plan/claude-setup.md, Harel 2026-12-22). Reading costs no Onshape
 // calls: it uses the 3D model OrbitParts keeps. Commands: run it with none for the list.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import * as THREE from "three";
 import { screwChecks, touchArea, worldBoxes } from "../../src/lib/check/connections";
 import { densityOf } from "../../src/lib/check/density";
@@ -32,13 +32,15 @@ const HELP = `npm run cad -- <command>
   part <folder> <n>                     one part up close: holes and what sits in them, walls, cuts
   stress <folder> <n> --held 1,2 --load 3:500:90 [--material PLA] [--thickness 6]
                                         a plate held at holes 1 and 2, hole 3 pushed with 500 N at 90 degrees
-  call <tool> [json | @file]            any OrbitParts tool (list_materials, find_parts, get_part ...)
+  call <tool> [json | @file] [--out sheet.png]
+                                        any OrbitParts tool (list_materials, find_parts, get_part ...); a drawing
+                                        tool's picture of the sheet is saved to --out (cad-work/sheet.png)
   send <folder> [--apply]               the folder's setup.json: check and preview, or send to To Review
   compare <folder>                      what was sent against what OrbitParts has now`;
 
 const argv = process.argv.slice(2);
 const [command, ...rest] = argv;
-const TAKES = new Set(["step", "parts", "views", "held", "load", "material", "thickness"]);
+const TAKES = new Set(["step", "parts", "views", "held", "load", "material", "thickness", "out"]);
 const options = new Map<string, string>();
 const words: string[] = [];
 for (let i = 0; i < rest.length; i++) {
@@ -350,7 +352,16 @@ async function main() {
       return stress(system(), Number(words[1]));
     case "call": {
       const json = words[1]?.startsWith("@") ? readFileSync(words[1].slice(1), "utf8") : (words[1] ?? "{}");
-      return console.log(JSON.stringify(await call(words[0], JSON.parse(json)), null, 1));
+      const out = options.get("out") ?? join("cad-work", "sheet.png");
+      let saved = false;
+      const answer = await call(words[0], JSON.parse(json), (png) => {
+        mkdirSync(dirname(out), { recursive: true });
+        writeFileSync(out, png);
+        saved = true;
+      });
+      console.log(JSON.stringify(answer, null, 1));
+      if (saved) console.log(`Picture of the sheet: ${out}`);
+      return;
     }
     case "send":
       return send(system());

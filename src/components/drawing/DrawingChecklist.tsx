@@ -1,8 +1,7 @@
 import { CheckIcon } from "@/components/ui/CheckBadge";
-import type { DrawingCheck } from "@/lib/drawing/checks";
-import type { PartKind } from "@/lib/parts/kind";
+import type { DrawingCheck, DrawingKind } from "@/lib/drawing/checks";
 
-const TITLES: Record<Extract<PartKind, "plate" | "tube" | "turned">, string> = { plate: "Plate", tube: "Tube", turned: "Turned part" };
+const TITLES: Record<DrawingKind, string> = { plate: "Plate", tube: "Tube", turned: "Turned part", other: "This part" };
 
 // The drawing's checklist beside the sheet (Harel, 2026-12-22): the part type's lines, then the
 // ones for every drawing. A line the app sees on the drawing is ticked by itself and unticks when
