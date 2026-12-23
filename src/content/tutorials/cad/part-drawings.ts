@@ -40,7 +40,7 @@ export default tutorial({
   steps: [
     {
       title: "Make the drawing",
-      body: `Open the part's window (tap the part on its system page) and press **Make drawing**. OrbitParts reads the part's shape from Onshape and lays out the views with their main dimensions (a plate's thickness and overall X and Y, a tube's or shaft's size and length) and its hole notes, holes in pockets too. Holes of the same kind share one note with an arrow to each. Then the editor opens. Next time the button says **Open drawing**.
+      body: `Open the part's window (tap the part on its system page) and press **Make drawing**. OrbitParts reads the part's shape from Onshape and lays out the views with their main dimensions (a plate's thickness and overall X and Y, a tube's or shaft's size and length) and its hole notes, holes in pockets too. Holes of the same kind share one note with an arrow to each. A small isometric comes with it, and the back of a plate that's worked from its back. A gear, a hub or a bent sheet is drawn from the robot's 3D model with its overall sizes; add the rest yourself. Then the editor opens. Next time the button says **Open drawing**.
 
 If the team made the drawing in Onshape instead, **Find drawing** brings in the Onshape drawing tab that has the part's number or name.`,
       video: "part-drawings/1",

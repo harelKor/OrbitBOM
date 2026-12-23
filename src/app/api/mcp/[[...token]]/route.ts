@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { memberForToken } from "@/lib/mcp/tokens";
-import { ToolError, callTool, listTools } from "@/lib/mcp/tools";
+import { ToolError, WithPicture, callTool, listTools } from "@/lib/mcp/tools";
 
 // link_inventory_products reads up to 40 store pages and pictures.
 export const maxDuration = 300;
@@ -23,6 +23,9 @@ const INSTRUCTIONS =
   "New items are added at once and show in AI logs. set_inventory_info also renames items and moves them to another category or location, so you can clean up a messy inventory; those edits to existing items wait in To Review's Inventory section until a member approves (Reject puts the old values back). " +
   "When items fit no category, add one with add_inventory_category (it waits in To Review too). " +
   "The site suggests links from BOM parts to items (auto-link); like yours, they wait in To Review until a member approves. " +
+  // The team's drawing rules in short, for a member's own Claude, which can't read
+  // .claude/skills/setup-system/knowledge/drawings.md (Harel, 2026-12-23).
+  "Drawings: create_drawings makes a first draft; you finish it with edit_drawing, looking at the picture each time. Minimum information: every bearing bore, tube hole, tap and countersink has its note naming what goes there (never guess it: ask), a plate its thickness and overall X and Y, every turned step a diameter and a length, a cut bought part only what was changed. Several holes alike share one note with an arrow to each. Bearings are light press; a tube with 0.1 mm more is a precise slip, 0.2 a slip; a recess that only gives a real part room is clearance_for it. No hole positions, no plain clearance holes, no tolerances beyond the draft's unless a member says so. " +
   "Members can revert any of your runs from the AI logs page.";
 
 const MAX_BATCH = 10;
@@ -67,7 +70,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
         const name = String(msg.params?.name ?? "");
         try {
           const result = await callTool(name, msg.params?.arguments, { member });
-          return reply({ content: [{ type: "text", text: JSON.stringify(result, null, 1) }] });
+          const [words, png] = result instanceof WithPicture ? [result.result, result.png] : [result, null];
+          return reply({ content: [{ type: "text", text: JSON.stringify(words, null, 1) }, ...(png ? [{ type: "image", data: png.toString("base64"), mimeType: "image/png" }] : [])] });
         } catch (err) {
           if (err instanceof ToolError) return reply({ content: [{ type: "text", text: err.message }], isError: true });
           console.error(`MCP tool ${name} failed`, err);

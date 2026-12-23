@@ -17,7 +17,7 @@ import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import type { Body, V3 } from "@/lib/drawing/brep";
 import { unpackBody } from "@/lib/drawing/bodyPack";
 import { extraView, type Extra, type ExtraView } from "@/lib/drawing/extra";
-import { sectionRight, sectionView } from "@/lib/drawing/section";
+import { outlineView, sectionRight, sectionView } from "@/lib/drawing/section";
 import { decodeMeshes, type Mesh } from "@/lib/model/mesh";
 import { FitPicker, linkTargets, useFitItems, useOpenFitLink, type FitTarget } from "./fit";
 import { Notice } from "@/components/ui/Notice";
@@ -492,11 +492,13 @@ export function DrawingEditor({
   // What the popup edits. A dimension (and a hole's Ø note): its tolerance and the words after its
   // number. Any other note: its words.
   const isDiaNote = (id: string) => !!added.find((x) => x.id === id)?.dia;
-  const tolOf = (id: string): Tol => edits.tol?.[id] ?? [0, 0];
+  // The drawing gives a shaft's length ±0.1 by itself; zero there takes it off (Harel, 2026-12-23).
+  const ownTol = (id: string) => base?.dims.find((d) => d.id === id)?.tol;
+  const tolOf = (id: string): Tol => edits.tol?.[id] ?? ownTol(id) ?? [0, 0];
   const setTol = (id: string, t: Tol) => {
     const rest = without(edits.tol, id);
     const zero = Math.abs(t[0]) < 1e-9 && Math.abs(t[1]) < 1e-9;
-    change({ ...edits, tol: zero ? rest : { ...rest, [id]: [round2(t[0]), round2(t[1])] } }, { record: false });
+    change({ ...edits, tol: zero && !ownTol(id) ? rest : { ...rest, [id]: [round2(t[0]), round2(t[1])] } }, { record: false });
   };
   function wordsOf(p: Pop): string {
     if (p.type === "dim" || isDiaNote(p.id)) return edits.after?.[p.id] ?? "";
@@ -930,7 +932,7 @@ export function DrawingEditor({
   }
   // Angled views and sections drawn from an older version of the part: drawn again from the same
   // angle, or cut in the same place.
-  const stalePictures = (edits.extra ?? []).filter((x) => (x.pic ?? x.sec) && data?.rev && (x.pic ?? x.sec)!.rev !== data.rev);
+  const stalePictures = (edits.extra ?? []).filter((x) => (x.pic ?? x.sec ?? x.out) && data?.rev && (x.pic ?? x.sec ?? x.out)!.rev !== data.rev);
   async function redrawPictures() {
     if (!base) return;
     setAddBusy(true);
@@ -942,6 +944,11 @@ export function DrawingEditor({
       for (const x of stalePictures) {
         if (x.sec) {
           const again: Extra = { ...x, sec: { ...sectionView(mesh, body, x.dir, x.right, x.sec.at), name: x.sec.name, rev: data?.rev ?? null } };
+          redrawn.set(x.key, { x: again, view: extraView(body, again)! });
+          continue;
+        }
+        if (x.out) {
+          const again: Extra = { ...x, out: { ...outlineView(mesh, body, x.dir, x.right, x.out.iso), rev: data?.rev ?? null } };
           redrawn.set(x.key, { x: again, view: extraView(body, again)! });
           continue;
         }

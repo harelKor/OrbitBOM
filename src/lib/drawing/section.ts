@@ -6,7 +6,7 @@
 // Everything is in the part's own frame, mm. `w` points from the kept side to the side cut away
 // (towards the viewer), `h` to the right on the sheet, `at` is where along w it cuts.
 
-import type { DrawingSection } from "@/db/schema";
+import type { DrawingOutline, DrawingSection } from "@/db/schema";
 import { cross, dot, parallel, sub, unit, type Body, type V3 } from "./brep";
 import { holesOf } from "./read";
 
@@ -31,6 +31,29 @@ export function sectionRight(w: V3, camera: V3): V3 {
 }
 
 export function sectionView(mesh: Shape, body: Body, w: V3, h: V3, at: number): Omit<DrawingSection, "name" | "rev"> {
+  const { cut, ...view } = visible(mesh, body, w, h, at, 0.004);
+  return { at: round(at), ...view, cut };
+}
+
+// The whole part seen along -w from any direction, only the edges that can be seen: an isometric, the
+// back, a side of a part with steps (Harel, 2026-12-23). `iso`: seen at an angle, so nothing on it is
+// a true size. An isometric is drawn small, so it keeps fewer points.
+export function outlineView(mesh: Shape, body: Body, w: V3, h: V3, iso = false, fine = 0.004): Omit<DrawingOutline, "rev"> {
+  const xs = body.edges.flat();
+  const size = Math.max(...[0, 1, 2].map((i) => xs.reduce((m, p) => Math.max(m, p[i]), -Infinity) - xs.reduce((m, p) => Math.min(m, p[i]), Infinity)));
+  const { w: width, h: height, o, lines, holes } = visible(mesh, body, w, h, null, iso ? size / 600 : fine);
+  return { w: width, h: height, o, lines, holes: iso ? [] : holes, ...(iso ? { iso: true as const } : {}) };
+}
+// The isometric's direction and right for a part drawn face on along w with h to the right: from the
+// front, a little to the right and above.
+export function isoAxes(w: V3, h: V3): { dir: V3; right: V3 } {
+  const v = cross(w, h);
+  const mix = (a: number, b: number, c: number): V3 => unit([0, 1, 2].map((i) => w[i] * a + h[i] * b + v[i] * c) as V3);
+  return { dir: mix(1, 1, 1), right: mix(-1, 1, 0) };
+}
+
+// `at` null: nothing is cut away. `fine`: how far a kept point may sit from its line, mm.
+function visible(mesh: Shape, body: Body, w: V3, h: V3, at: number | null, fine: number): Omit<DrawingSection, "name" | "rev" | "at"> {
   const v = cross(w, h);
   const flat = (p: V3): P2 => [dot(p, h), dot(p, v)];
 
@@ -55,14 +78,14 @@ export function sectionView(mesh: Shape, body: Body, w: V3, h: V3, at: number): 
   }
   const depth = pts.map((p) => dot(p, w));
   const on = pts.map(flat);
-  const level = at - IN;
+  const level = at === null ? Infinity : at - IN;
 
   // The cut: where each triangle crosses the plane, joined into closed outlines through the mesh
   // edges two triangles share.
   const edgeKey = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
   const cutAt = new Map<string, P2>();
   const next = new Map<string, string[]>();
-  for (const t of tris) {
+  for (const t of at === null ? [] : tris) {
     const hit: string[] = [];
     for (let k = 0; k < 3; k++) {
       const [a, b] = [t[k], t[(k + 1) % 3]];
@@ -76,7 +99,7 @@ export function sectionView(mesh: Shape, body: Body, w: V3, h: V3, at: number): 
     }
     if (hit.length === 2) for (const [a, b] of [hit, [...hit].reverse()]) next.set(a, [...(next.get(a) ?? []), b]);
   }
-  const exact = roundSnap(body, w, h, v, level);
+  const exact = at === null ? (p: P2) => p : roundSnap(body, w, h, v, level);
   const cut: P2[][] = [];
   const used = new Set<string>();
   for (const start of next.keys()) {
@@ -86,14 +109,14 @@ export function sectionView(mesh: Shape, body: Body, w: V3, h: V3, at: number): 
       used.add(key);
       loop.push(exact(cutAt.get(key)!));
     }
-    const tidy = simplify([...loop, loop[0]]);
+    const tidy = simplify([...loop, loop[0]], fine);
     if (tidy.length > 3) cut.push(tidy);
   }
   const inCut = (p: P2) => cut.reduce((odd, loop) => odd !== inside(loop, p), false);
 
   // What covers a point of the kept part, seen from the cut: the cut faces, or a triangle between.
   const covers = coverage(tris, on, depth);
-  const hidden = (p: P2, d: number) => (d < level - 0.002 && inCut(p)) || covers(p, d + 0.01, level + 0.0005);
+  const hidden = (p: P2, d: number) => (d < level - 0.002 && inCut(p)) || covers(p, d + 0.01, level + 0.0005); // Infinity: any depth in front
 
   // The edges behind the cut, then the curved faces' outlines; each only where it can be seen.
   const lines: P2[][] = [];
@@ -103,7 +126,7 @@ export function sectionView(mesh: Shape, body: Body, w: V3, h: V3, at: number): 
     let run: P2[] = [];
     const end = () => {
       if (run.length > 1) {
-        const line = simplify(run);
+        const line = simplify(run, fine);
         const name = (l: P2[]) => l.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
         const key = [name(line), name([...line].reverse())].sort()[0];
         const long = line.some((p) => Math.hypot(p[0] - line[0][0], p[1] - line[0][1]) > 0.02);
@@ -153,14 +176,14 @@ export function sectionView(mesh: Shape, body: Body, w: V3, h: V3, at: number): 
   }
 
   const all = [...cut, ...lines].flat();
-  if (!cut.length || !all.length) throw new Error("The section doesn't cut the part.");
-  if (all.length > MAX_POINTS) throw new Error("This section has too many lines for a drawing.");
+  if (at !== null && !cut.length) throw new Error("The section doesn't cut the part.");
+  if (!all.length) throw new Error("There's nothing to see from there.");
+  if (all.length > MAX_POINTS) throw new Error("This view has too many lines for a drawing.");
   const x0 = Math.min(...all.map((p) => p[0]));
   const y0 = Math.min(...all.map((p) => p[1]));
   const place = ([x, y]: P2): P2 => [round(x - x0), round(y - y0)];
   const shown = [...cut, ...lines];
   return {
-    at: round(at),
     w: round(Math.max(...all.map((p) => p[0])) - x0),
     h: round(Math.max(...all.map((p) => p[1])) - y0),
     o: [round(x0), round(y0)],
@@ -285,7 +308,7 @@ function inside(loop: P2[], [x, y]: P2): boolean {
 
 // Points that lie on the line between their neighbours go (Ramer-Douglas-Peucker). A closed outline
 // starts at a corner of it, so no straight side is left in two halves.
-function simplify(line: P2[], tol = 0.004): P2[] {
+function simplify(line: P2[], tol: number): P2[] {
   const closed = line.length > 3 && Math.hypot(line[0][0] - line[line.length - 1][0], line[0][1] - line[line.length - 1][1]) < 1e-6;
   if (!closed) return rdp(line, tol);
   const ring = line.slice(0, -1);

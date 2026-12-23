@@ -539,6 +539,9 @@ export type DrawingSection = {
   cut: [number, number][][];
   holes: { faceId: string; at: [number, number]; d: number }[];
 };
+// A view from any direction with what can't be seen left out (section.ts), worked out from the 3D
+// model and kept. `iso`: at an angle, so it's to look at only, nothing on it is a true size.
+export type DrawingOutline = Pick<DrawingSection, "rev" | "w" | "h" | "o" | "lines" | "holes"> & { iso?: true };
 export type DrawingEdits = {
   hidden?: string[]; // note and dimension ids
   text?: Record<string, string>; // note and dimension ids → the words shown instead
@@ -579,7 +582,9 @@ export type DrawingEdits = {
   // from the part's kept geometry (measured); angled ones are a picture in R2 (`pic`: its size in
   // view mm, and the drawing's rev it was drawn from). `sec`: a section (Harel, 2026-12-23), cut at
   // `at` mm along `dir`, worked out from the 3D model in the browser and kept as it was measured.
-  extra?: { key: string; dir: [number, number, number]; right: [number, number, number]; pic?: { w: number; h: number; rev?: string | null }; sec?: DrawingSection }[];
+  // `out`: the back, an isometric or a side, worked out on the server for the MCP tools and a first
+  // drawing (Harel, 2026-12-23); its directions needn't be the Part Studio's axes.
+  extra?: { key: string; dir: [number, number, number]; right: [number, number, number]; pic?: { w: number; h: number; rev?: string | null }; sec?: DrawingSection; out?: DrawingOutline }[];
   // Dimensions and notes CAD marked "Check at QA" (Harel, 2026-12-17): each is a line of the
   // part's QA checklist (src/lib/qa/), reading what the drawing shows there.
   qa?: string[];
