@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { DENIED, hasCapability } from "@/lib/mode";
-import { loadDrawing, makeDrawings } from "@/lib/drawing/make";
+import { loadDrawing, makeDrawings, rereadDrawing } from "@/lib/drawing/make";
 import { drawingWriteDenied, saveDrawingEdits } from "@/lib/drawing/lockDb";
 import { loadBody } from "@/lib/drawing/bodyStore";
 import { unpackBody } from "@/lib/drawing/bodyPack";
@@ -26,14 +26,17 @@ export async function GET(request: Request, { params }: { params: Promise<{ part
   if (!member) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const { partId } = await params;
   if (!isUuid(partId)) return NextResponse.json({ error: "Unknown part." }, { status: 404 });
-  const loaded = await loadDrawing(partId, { live: new URL(request.url).searchParams.get("live") === "1" });
+  const live = new URL(request.url).searchParams.get("live") === "1";
+  // The editor opens a drawing an older reader made: read again from the kept geometry first.
+  if (live && (await hasCapability("draw"))) await rereadDrawing(partId).catch((err) => console.error("Drawing not read again", partId, err));
+  const loaded = await loadDrawing(partId, { live });
   if (!loaded) return NextResponse.json({ error: "This part has no drawing yet." }, { status: 404 });
   const { drawing, title, others, outdated, lock, kept } = loaded;
   // Added views: straight ones made from the kept geometry (one R2 read, only when there are
   // any), angled ones as their pictures' signed links. No Onshape calls.
   const extra = drawing.edits.extra ?? [];
   const [body, hrefs] = await Promise.all([
-    extra.some((x) => !x.pic) ? loadBody(partId).catch(() => null) : null,
+    extra.some((x) => !x.pic && !x.sec) ? loadBody(partId).catch(() => null) : null,
     Promise.all(extra.filter((x) => x.pic).map(async (x) => [x.key, await imageUrl(pictureKey(partId, x.key)).catch(() => null)] as const)),
   ]);
   const extraViews = extraViews_(body ? unpackBody(body) : null, extra, Object.fromEntries(hrefs));
@@ -49,6 +52,7 @@ const Edits = z.object({
   arrows: z.record(z.string().max(100), Pt).optional(),
   shift: z.record(z.string().max(100), Pt).optional(),
   tips: z.record(z.string().max(100), Ref).optional(),
+  points: z.record(z.string().max(100), z.array(Ref).max(60)).optional(),
   dims: z
     .array(z.object({ id: z.string().max(100), a: Ref, b: Ref, dir: z.enum(["h", "v", "a"]), off: z.number(), tx: z.number().optional(), text: z.string().max(100).optional() }))
     .max(100)
@@ -76,6 +80,21 @@ const Edits = z.object({
         key: z.string().regex(/^add[a-z0-9]{1,16}$/),
         dir: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]),
         right: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]),
+        sec: z
+          .object({
+            name: z.string().regex(/^[A-Z]$/),
+            at: z.number().finite(),
+            rev: z.string().max(100).nullable().optional(),
+            w: z.number().positive().max(5000),
+            h: z.number().positive().max(5000),
+            o: Pt,
+            lines: z.array(z.array(Pt).min(2).max(8000)).max(4000),
+            cut: z.array(z.array(Pt).min(4).max(8000)).min(1).max(1000),
+            holes: z.array(z.object({ faceId: z.string().max(100), at: Pt, d: z.number().positive() })).max(500),
+          })
+          // As section.ts makes them at most.
+          .refine((s) => [...s.lines, ...s.cut].reduce((t, l) => t + l.length, 0) <= 8000)
+          .optional(),
         pic: z.object({ w: z.number().positive().max(5000), h: z.number().positive().max(5000), rev: z.string().max(100).nullable().optional() }).optional(),
       }),
     )

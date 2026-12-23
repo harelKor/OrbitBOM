@@ -6,17 +6,18 @@ import { createPortal } from "react-dom";
 import { DEFAULT_FIT, FITS, SCREWS, type Fit } from "@/config/drawings";
 import type { DrawingEdits, DrawingRef } from "@/db/schema";
 import { downloadDrawing, fetchDrawing, type DrawingResponse, type FitPart } from "@/lib/drawing/download";
-import { applyEdits, dimFrame, dimHit, dimLine, dimOff, dimRect, fmt, linkNotes, measure, noteBox, overallDrawn, partDrawing, sheetToRef, tolParts, tolWidth, turnDim, turnViews, viewCorners, viewXf } from "@/lib/drawing/layout";
+import { applyEdits, dimFrame, dimHit, dimLine, dimOff, dimRect, fmt, linkNotes, measure, noteBox, overallDrawn, layoutFor, refToSheet, sheetToRef, tolParts, tolWidth, turnDim, turnViews, viewCorners, viewXf } from "@/lib/drawing/layout";
 import { dimension, drawingSvg, note as noteSvg } from "@/lib/drawing/svg";
-import type { Dim, DimDir, Drawing, Note, PlacedView, Pt, Tol } from "@/lib/drawing/types";
+import type { Dim, DimDir, Drawing, Note, PlacedView, Pt, Ref, Tol } from "@/lib/drawing/types";
 import { Icon } from "@/components/ui/Icon";
 import { ZoomStage } from "./ZoomStage";
-import { AddViewWindow } from "./AddViewWindow";
+import { AddViewWindow, type SectionCut } from "./AddViewWindow";
 import { drawPicture } from "./picture";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import type { Body, V3 } from "@/lib/drawing/brep";
 import { unpackBody } from "@/lib/drawing/bodyPack";
 import { extraView, type Extra, type ExtraView } from "@/lib/drawing/extra";
+import { sectionRight, sectionView } from "@/lib/drawing/section";
 import { decodeMeshes, type Mesh } from "@/lib/model/mesh";
 import { FitPicker, linkTargets, useFitItems, useOpenFitLink, type FitTarget } from "./fit";
 import { Notice } from "@/components/ui/Notice";
@@ -38,9 +39,10 @@ type Part = "text" | "arrow" | "line" | "move" | "scale" | "rotate";
 // the edge) or empty paper (a note with its arrow on the edge where it was picked, Harel
 // 2026-12-19; Shift: the edge's length); then where the dimension line goes, which also picks
 // horizontal or vertical. Slanted ones are aligned. A hole's edge gives its Ø (`text` with
-// `dia`: where its text goes). Inside a hole: a note with its arrow on the hole (`text`); empty
-// paper: a note right there. Each opens the popup (Pop) over the point pressed. `arrowFor`: the
-// popup's Arrow button, picking where a note's arrow points.
+// `dia`: where its text goes). Inside a hole: a note with its arrow at the hole's centre (`text`),
+// as a point followed by empty paper is (Harel, 2026-12-23); empty paper: a note right there. Each
+// opens the popup (Pop) over the point pressed. `arrowFor`: the popup's Add arrow, each press
+// pointing the note at one more place, or taking off the arrow already there, until Done.
 type Mode =
   | { kind: "idle" }
   | { kind: "arrowFor"; id: string; back: "idle" | "dim1" }
@@ -52,8 +54,9 @@ type Mode =
 // A note or dimension being dragged: a note's text, its arrow tip, or a dimension's line. `off`
 // is where it was grabbed, from its anchor. `before`: the edits when the press started (one undo step).
 // Resizing a view keeps its far corner `o` still; `diag` is the corner grabbed, from o, at scale `s`.
-type Drag = { item: Item; part: Part; off: Pt; pointer: number; moved: boolean; before: DrawingEdits; scale?: { o: Pt; diag: Pt; s: number } };
-type Hit = Item & { part: Part; corner?: number };
+type Drag = { item: Item; part: Part; off: Pt; pointer: number; moved: boolean; before: DrawingEdits; tip?: number; scale?: { o: Pt; diag: Pt; s: number } };
+// `tip`: which of a note's arrows.
+type Hit = Item & { part: Part; corner?: number; tip?: number };
 
 // Sheet mm around a view's corner or turn handle that grabs it: more on a phone, where the whole
 // sheet is a few hundred pixels wide.
@@ -94,6 +97,11 @@ const onEdge = (hole: Hole, toward: Pt): Pt => {
 const without = <T,>(m: Record<string, T> | undefined, id: string): Record<string, T> => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => k !== id));
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const minus = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
+const plus = (a: Pt, b: Pt): Pt => [a[0] + b[0], a[1] + b[1]];
+// Every arrow of a note.
+const tipsOf = (n: Note): Pt[] => (n.leader ? [n.leader, ...(n.more ?? [])] : []);
+// A sheet point as a place on the part, on the first view when it's near none.
+const refAt = (d: Drawing, p: Pt): Ref | null => sheetToRef(d, p) ?? (d.views[0] ? sheetToRef(d, p, { view: d.views[0].key }) : null);
 function segDist(p: Pt, a: Pt, b: Pt) {
   const [dx, dy] = minus(b, a);
   const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
@@ -135,16 +143,16 @@ function chooseDir(a: Pt, b: Pt, p: Pt): "h" | "v" {
 
 const HINTS: Record<Mode["kind"], string | null> = {
   idle: null,
-  arrowFor: "Click where the arrow points (a hole, or anywhere)",
+  arrowFor: "Click each place the note should point at (click an arrow's tip to take it off)",
   text: "Click where the text goes (after a circle: another circle, a point or a line for the distance from its centre)",
   dim1: "Click a corner, a line end, a hole centre or an edge to dimension it (a hole's edge: its Ø), inside a hole or on empty paper for a note",
-  dim2: "Click the second point",
+  dim2: "Click the second point or a line, or empty paper for a note pointing at the first",
   dimEdge: "Click a parallel line (distance between them), a point (distance to the line), or empty paper for a note pointing at it (Shift: the line's length)",
   dimPlace: "Click where the dimension goes (above / below: horizontal, beside: vertical)",
 };
 
 const VIEW_LABELS: Record<string, string> = { front: "Front", side: "Side", end: "End", long: "Long side" };
-const NOTE_LABELS: Record<Note["kind"], string> = { tap: "Tap", fit: "Fit", bore: "Bore", tool: "Max tool", size: "Size", dia: "Diameter", custom: "Note" };
+const NOTE_LABELS: Record<Note["kind"], string> = { tap: "Tap", fit: "Fit", bore: "Bore", tool: "Max tool", size: "Size", dia: "Diameter", section: "Section view", custom: "Note" };
 
 // A note's text box on the sheet; the tool note is drawn bigger (svg.ts).
 function textRect(n: Note) {
@@ -309,7 +317,7 @@ export function DrawingEditor({
   const openFitLink = useOpenFitLink();
   // The views where members put them; the edits go on unturned (`flat`), then each view turns.
   const shownExtras = useMemo(() => extras.filter((x) => edits.extra?.some((e) => e.key === x.key)), [extras, edits.extra]);
-  const base = useMemo(() => (data ? partDrawing(data.part, data.title, edits.views, shownExtras) : null), [data, edits.views, shownExtras]);
+  const base = useMemo(() => (data ? layoutFor(data.part, data.title, edits, shownExtras) : null), [data, edits, shownExtras]);
   const flat = useMemo(() => (base ? applyEdits(base, edits) : null), [base, edits]);
   const drawing = useMemo(() => (flat ? turnViews(flat) : null), [flat]);
   // Notes linked to a part or item (picked, or matched by name) open its window when clicked.
@@ -328,7 +336,13 @@ export function DrawingEditor({
     if (!box || !drawing) return null;
     return [((e.clientX - box.left) / box.width) * drawing.sheet.w, ((e.clientY - box.top) / box.height) * drawing.sheet.h];
   }
-  const holeAt = (p: Pt) => drawing?.holes.find((x) => !x.circle && dist(x.at, p) <= x.r + 3);
+  // The hole pressed: the smallest around the point (a stepped hole's rings share a centre), else
+  // the nearest rim.
+  const holeAt = (p: Pt): Hole | undefined => {
+    const near = (drawing?.holes ?? []).filter((x) => !x.circle && dist(x.at, p) <= x.r + 3);
+    const around = near.filter((x) => dist(x.at, p) <= x.r).sort((a, b) => a.r - b.r);
+    return around[0] ?? near.sort((a, b) => dist(a.at, p) - a.r - (dist(b.at, p) - b.r))[0];
+  };
   const viewOf = (key?: string) => (key ? drawing?.views.find((v) => v.key === key) : undefined);
   // A sheet point as it sits on the view unturned, where the edits are kept.
   const toFlat = (key: string | undefined, p: Pt): Pt => {
@@ -343,9 +357,7 @@ export function DrawingEditor({
       const q = viewXf(v).inv(p);
       return q[0] >= v.x - 1 && q[0] <= v.x + v.w * v.s + 1 && q[1] >= v.y - 1 && q[1] <= v.y + v.h * v.s + 1;
     });
-  const textCentre = (id: string): Pt | undefined => {
-    const n = drawing?.notes.find((x) => x.id === id);
-    if (!n) return undefined;
+  const boxCentre = (n: Note): Pt => {
     const { rect } = noteBox(n.text, n.at);
     return [(rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2];
   };
@@ -397,6 +409,15 @@ export function DrawingEditor({
     return { a, b: { at: b, view }, edge, ...(axisAligned(toFlat(view, h.at), toFlat(view, b)) ? {} : { dir: "a" as const }) };
   }
 
+  // After a first point: the line under p, for the distance square to it.
+  function fromPoint(a: Snap, p: Pt): { a: Snap; b: Snap; dir?: DimDir; edge: Edge } | null {
+    const edge = drawing?.edges.find((e) => e.view === a.view && segDist(p, e.a, e.b) < 1.2 && dist(project(a.at, e.a, e.b).at, a.at) > 0.05);
+    if (!edge) return null;
+    const b = project(a.at, edge.a, edge.b).at;
+    return { a, b: { at: b, view: a.view }, edge, ...(axisAligned(toFlat(a.view, a.at), toFlat(a.view, b)) ? {} : { dir: "a" as const }) };
+  }
+  const holeCentredAt = (s: Snap) => drawing?.holes.filter((x) => !x.circle && x.view === s.view && dist(x.at, s.at) < 0.05).sort((a, b) => a.r - b.r)[0];
+
   // The note or dimension under a sheet point: arrow tips first (small, often inside a text's
   // reach), then texts, then dimensions.
   function itemAt(p: Pt): Hit | null {
@@ -408,8 +429,10 @@ export function DrawingEditor({
       const corner = viewCorners(sel).findIndex((c) => dist(c, p) <= HANDLE);
       if (corner >= 0) return { id: sel.key, type: "view", part: "scale", corner };
     }
-    const tip = drawing.notes.find((n) => n.leader && dist(n.leader, p) <= 2.5);
-    if (tip) return { id: tip.id, type: "note", part: "arrow" };
+    for (const n of drawing.notes) {
+      const tip = tipsOf(n).findIndex((q) => dist(q, p) <= 2.5);
+      if (tip >= 0) return { id: n.id, type: "note", part: "arrow", tip };
+    }
     const box = [...drawing.notes].reverse().find((n) => inside(p, textRect(n)));
     if (box) return { id: box.id, type: "note", part: "text" };
     const dim = [...drawing.dims].reverse().find((d) => dimHit(d, p));
@@ -425,7 +448,7 @@ export function DrawingEditor({
   // `record: false` while its popup is open: closing the popup makes the undo step.
   function addNote(text: string, at: Pt, leader: Pt | undefined, hole: Hole | undefined, extra: Partial<NonNullable<DrawingEdits["added"]>[number]> = {}, record = true) {
     if (!drawing) return;
-    const ref = leader ? sheetToRef(drawing, leader, hole ? { hole: hole.id } : {}) : null;
+    const ref = leader ? sheetToRef(drawing, leader, hole ? { view: hole.view, hole: hole.id, centre: !extra.dia } : {}) : null;
     const id = `note:${Date.now()}`;
     const flatAt = ref ? toFlat(ref.v, at) : at;
     change(
@@ -513,26 +536,58 @@ export function DrawingEditor({
     if (a.fitInventoryItemId) return { kind: "item", id: a.fitInventoryItemId, name: a.fitTargetName, thumbUrl: items?.find((i) => i.id === a.fitInventoryItemId)?.thumbUrl ?? null };
     return null;
   };
-  // The popup's Arrow: a note's arrow to the point clicked (onto a hole's edge over one), or off.
-  function setArrow(id: string, p: Pt | null) {
+  // Where a note's arrows point, on the part: the first, then its others (edits.points, else the
+  // drawing's own).
+  function pointsOf(id: string): DrawingRef[] {
+    const n = flatNote(id);
+    if (!base || !n?.leader) return [];
+    const a = added.find((x) => x.id === id);
+    const own = base.notes.find((x) => x.id === id)?.points ?? [];
+    const first = a ? a.ref : (edits.tips?.[id] ?? (edits.arrows?.[id] ? undefined : own[0]));
+    return [first ?? refAt(base, n.leader), ...(edits.points?.[id] ?? own.slice(1))].filter((r): r is Ref => !!r);
+  }
+  // A place pressed for a note's arrow: a hole's centre (a Ø note: its edge), a line, or right there.
+  function pointAt(id: string, p: Pt): DrawingRef | null {
+    if (!drawing) return null;
+    const hole = isDiaNote(id) ? (holeEdgeAt(p) ?? holeAt(p)) : holeAt(p);
+    if (hole) return sheetToRef(drawing, p, { view: hole.view, hole: hole.id, centre: !isDiaNote(id) });
+    const edge = edgeAt(p);
+    return edge ? sheetToRef(drawing, project(p, edge.a, edge.b).at, { view: edge.view }) : refAt(drawing, p);
+  }
+  // A note pointing at these places instead; its text stays where it is. None: its arrow is off.
+  function setPoints(id: string, refs: DrawingRef[]) {
     const n = drawing?.notes.find((x) => x.id === id);
-    if (!drawing || !n) return;
-    if (!p) {
-      return change({ ...edits, added: added.map((x) => {
-        if (x.id !== id) return x;
-        const rest = { ...x, at: n.at };
-        delete rest.leader;
-        delete rest.ref;
-        delete rest.off;
-        return rest;
-      }) }, { record: false });
+    const fn = flatNote(id);
+    if (!base || !n || !fn) return;
+    const opts = { record: false };
+    const [first, ...rest] = refs;
+    const a = added.find((x) => x.id === id);
+    if (!a) {
+      const tips = first ? { ...edits.tips, [id]: first } : without(edits.tips, id);
+      return change({ ...edits, arrows: without(edits.arrows, id), tips, points: first ? { ...edits.points, [id]: rest } : without(edits.points, id) }, opts);
     }
-    const hole = holeAt(p);
-    const from = textCentre(id);
-    const tip = hole && from ? onEdge(hole, from) : p;
-    const ref = sheetToRef(drawing, tip, hole ? { hole: hole.id } : {});
-    const at = ref ? toFlat(ref.v, n.at) : n.at;
-    change({ ...edits, added: added.map((x) => (x.id === id ? { ...x, leader: tip, at, ...(ref ? { ref, off: minus(at, toFlat(ref.v, tip)) } : { ref: undefined, off: undefined }) } : x)) }, { record: false });
+    const kept = { ...a };
+    delete kept.leader;
+    delete kept.ref;
+    delete kept.off;
+    const tip = first && refToSheet(base, first);
+    // The text's place on the unturned view its first arrow is on.
+    const c = boxCentre(n);
+    const at: Pt = !tip ? n.at : first.v === fn.view ? fn.at : plus(n.at, minus(toFlat(first.v, c), c));
+    const next: Added = { ...kept, at, ...(tip ? { ref: first, leader: tip, off: minus(at, tip) } : {}) };
+    change({ ...edits, added: added.map((x) => (x.id === id ? next : x)), points: rest.length && tip ? { ...edits.points, [id]: rest } : without(edits.points, id) }, opts);
+  }
+  // Add arrow: one more place, or the arrow already there taken off (its last one stays: No arrow
+  // is for that).
+  function toggleArrow(id: string, p: Pt) {
+    const n = drawing?.notes.find((x) => x.id === id);
+    const ref = pointAt(id, p);
+    if (!n || !ref) return;
+    const refs = pointsOf(id);
+    const tips = tipsOf(n);
+    const i = refs.findIndex((r, k) => (ref.hole ? r.hole === ref.hole && r.v === ref.v : !!tips[k] && dist(tips[k], p) <= 2.5));
+    if (i < 0) setPoints(id, [...refs, ref]);
+    else if (refs.length > 1) setPoints(id, refs.filter((_, k) => k !== i));
   }
 
   function onSheetClick(e: React.MouseEvent) {
@@ -543,11 +598,7 @@ export function DrawingEditor({
     const at = sheetPoint(e);
     const shiftDown = e.shiftKey;
     if (!at || !drawing) return;
-    if (mode.kind === "arrowFor") {
-      setArrow(mode.id, at);
-      setMode({ kind: mode.back });
-      return;
-    }
+    if (mode.kind === "arrowFor") return toggleArrow(mode.id, at);
     // A press elsewhere closes the popup, then does what it would have done.
     if (closePop()) return;
     const fp = framePt(e);
@@ -566,7 +617,7 @@ export function DrawingEditor({
     if (mode.kind === "text") {
       const pair = fromRim(at);
       if (pair) return setMode({ kind: "dimPlace", a: pair.a, b: pair.b, ...(pair.dir ? { dir: pair.dir } : {}) });
-      const leader = mode.hole ? onEdge(mode.hole, at) : mode.leader;
+      const leader = mode.hole ? (mode.preset?.dia ? onEdge(mode.hole, at) : mode.hole.at) : mode.leader;
       const id = addNote("", at, leader, mode.hole, mode.preset?.dia ? { dia: true } : {}, false);
       setMode({ kind: "dim1" });
       if (id) openPop(id, "note", fp, true);
@@ -618,7 +669,16 @@ export function DrawingEditor({
     }
     if (mode.kind === "dim2") {
       const snap = snapAt(at, mode.a.view);
-      if (snap && dist(snap.at, mode.a.at) > 0.05) setMode({ kind: "dimPlace", a: mode.a, b: snap });
+      if (snap) {
+        if (dist(snap.at, mode.a.at) > 0.05) setMode({ kind: "dimPlace", a: mode.a, b: snap });
+        return;
+      }
+      const to = fromPoint(mode.a, at);
+      if (to) return setMode({ kind: "dimPlace", ...to });
+      // Empty paper: a note here pointing at the point, a hole's centre or a corner.
+      const id = addNote("", at, mode.a.at, holeCentredAt(mode.a), {}, false);
+      setMode({ kind: "dim1" });
+      if (id) openPop(id, "note", fp, true);
       return;
     }
     if (mode.kind === "dimPlace") {
@@ -688,24 +748,14 @@ export function DrawingEditor({
       const p = toFlat(fn?.view, sheetP);
       const at: Pt = [p[0] - d.off[0], p[1] - d.off[1]];
       const a = added.find((x) => x.id === id);
-      if (a) return change({ ...edits, added: added.map((x) => (x.id === id ? { ...x, at, ...(x.ref && x.leader ? { off: minus(at, fn?.leader ?? x.leader) } : {}) } : x)) }, opts);
+      if (a) return change({ ...edits, added: added.map((x) => (x.id === id ? { ...x, at, ...(x.ref && x.leader ? { off: minus(at, refToSheet(base, x.ref) ?? x.leader) } : {}) } : x)) }, opts);
       const auto = base.notes.find((x) => x.id === id);
       if (!auto) return;
       return change({ ...edits, moved: without(edits.moved, id), shift: { ...edits.shift, [id]: minus(at, auto.at) } }, opts);
     }
-    // The arrow tip, snapped onto a hole's edge when over one.
-    const hole = holeAt(sheetP);
-    const from = textCentre(id);
-    const tip = hole && from ? onEdge(hole, from) : sheetP;
-    const ref: DrawingRef | null = sheetToRef(drawing, tip, hole ? { hole: hole.id } : {});
-    const a = added.find((x) => x.id === id);
-    if (a) {
-      const at = fn?.at ?? a.at;
-      return change({ ...edits, added: added.map((x) => (x.id === id ? { ...x, leader: tip, at, ...(ref ? { ref, off: minus(at, toFlat(ref.v, tip)) } : { ref: undefined, off: undefined }) } : x)) }, opts);
-    }
-    const arrows = without(edits.arrows, id);
-    if (ref) change({ ...edits, arrows, tips: { ...edits.tips, [id]: ref } }, opts);
-    else change({ ...edits, arrows: { ...edits.arrows, [id]: tip } }, opts);
+    // An arrow's tip, onto a hole's centre when over one.
+    const ref = pointAt(id, sheetP);
+    if (ref) setPoints(id, pointsOf(id).map((r, i) => (i === (d.tip ?? 0) ? ref : r)));
   }
 
   // A view dragged by its middle, a corner (resize, proportions kept, the far corner still) or its
@@ -757,7 +807,7 @@ export function DrawingEditor({
       const o = cs[(hit.corner! + 2) % 4];
       scale = { o, diag: minus(cs[hit.corner!], o), s: v.s };
     }
-    drag.current = { item: { id: hit.id, type: hit.type }, part: hit.part, off, pointer: e.pointerId, moved: false, before: edits, ...(scale ? { scale } : {}) };
+    drag.current = { item: { id: hit.id, type: hit.type }, part: hit.part, off, pointer: e.pointerId, moved: false, before: edits, tip: hit.tip, ...(scale ? { scale } : {}) };
     setHover(hit);
   }
   function onSheetPointerMove(e: React.PointerEvent) {
@@ -769,7 +819,7 @@ export function DrawingEditor({
       if (e.shiftKey !== shift) setShift(e.shiftKey);
       if (mode.kind === "idle" && !e.buttons) {
         const hit = itemAt(p);
-        if (hit?.id !== hover?.id || hit?.part !== hover?.part || hit?.corner !== hover?.corner) setHover(hit);
+        if (hit?.id !== hover?.id || hit?.part !== hover?.part || hit?.tip !== hover?.tip || hit?.corner !== hover?.corner) setHover(hit);
       }
       return;
     }
@@ -794,7 +844,7 @@ export function DrawingEditor({
   // The edits with a dimension or note gone: an added one deleted, the drawing's own hidden.
   function removed(it: Item): DrawingEdits {
     if (it.type === "dim" && isAddedDim(it.id)) return { ...edits, dims: addedDims.filter((x) => x.id !== it.id), tol: without(edits.tol, it.id), after: without(edits.after, it.id) };
-    if (it.type === "note" && isAddedNote(it.id)) return { ...edits, added: added.filter((x) => x.id !== it.id), tol: without(edits.tol, it.id), after: without(edits.after, it.id) };
+    if (it.type === "note" && isAddedNote(it.id)) return { ...edits, added: added.filter((x) => x.id !== it.id), points: without(edits.points, it.id), tol: without(edits.tol, it.id), after: without(edits.after, it.id) };
     return { ...edits, hidden: [...new Set([...(edits.hidden ?? []), it.id])] };
   }
   const remove = (it: Item) => {
@@ -827,9 +877,9 @@ export function DrawingEditor({
   // Back to what the drawing made: its words and its place.
   const restore = (id: string) => {
     const strip = <T,>(m: Record<string, T> | undefined) => without(m, id);
-    change({ ...edits, text: strip(edits.text), shift: strip(edits.shift), moved: strip(edits.moved), arrows: strip(edits.arrows), tips: strip(edits.tips), tol: strip(edits.tol), after: strip(edits.after) });
+    change({ ...edits, text: strip(edits.text), shift: strip(edits.shift), moved: strip(edits.moved), arrows: strip(edits.arrows), tips: strip(edits.tips), points: strip(edits.points), tol: strip(edits.tol), after: strip(edits.after) });
   };
-  const edited = (id: string) => [edits.text, edits.shift, edits.moved, edits.arrows, edits.tips, edits.tol, edits.after].some((m) => m && id in m);
+  const edited = (id: string) => [edits.text, edits.shift, edits.moved, edits.arrows, edits.tips, edits.points, edits.tol, edits.after].some((m) => m && id in m);
 
   // Add view: the part's kept geometry and its 3D model, then the window.
   async function openAddView() {
@@ -845,7 +895,8 @@ export function DrawingEditor({
     }
   }
   // A straight view is made from the geometry; an angled one drawn as a picture and kept.
-  async function addView(dir: V3, right: V3) {
+  // A section is cut from the mesh and measured (section.ts), named with the next free letter.
+  async function addView(dir: V3, right: V3, cut?: SectionCut) {
     if (!adding || !base) return;
     setAddBusy(true);
     setError(null);
@@ -853,6 +904,12 @@ export function DrawingEditor({
       const key = `add${Date.now().toString(36)}`;
       const s = base.views[0]?.s ?? 1;
       let x: Extra = { key, dir, right };
+      if (cut) {
+        const h = sectionRight(cut.w, right);
+        const taken = new Set((edits.extra ?? []).map((e) => e.sec?.name));
+        const name = [..."ABCDEFGHJKLMNPQRSTUVWXYZ"].find((c) => !taken.has(c)) ?? "A";
+        x = { key, dir: cut.w, right: h, sec: { ...sectionView(await meshOf(adding.model), adding.body, cut.w, h, cut.at), name, rev: data?.rev ?? null } };
+      }
       let shown = extraView(adding.body, x);
       if (!shown) {
         const pic = await drawPicture(await meshOf(adding.model), adding.body, dir, right, s);
@@ -871,8 +928,9 @@ export function DrawingEditor({
       setAddBusy(false);
     }
   }
-  // Angled views drawn from an older version of the part: drawn again from the same angle.
-  const stalePictures = (edits.extra ?? []).filter((x) => x.pic && data?.rev && x.pic.rev !== data.rev);
+  // Angled views and sections drawn from an older version of the part: drawn again from the same
+  // angle, or cut in the same place.
+  const stalePictures = (edits.extra ?? []).filter((x) => (x.pic ?? x.sec) && data?.rev && (x.pic ?? x.sec)!.rev !== data.rev);
   async function redrawPictures() {
     if (!base) return;
     setAddBusy(true);
@@ -882,6 +940,11 @@ export function DrawingEditor({
       const mesh = await meshOf(model);
       const redrawn = new Map<string, { x: Extra; view: ExtraView }>();
       for (const x of stalePictures) {
+        if (x.sec) {
+          const again: Extra = { ...x, sec: { ...sectionView(mesh, body, x.dir, x.right, x.sec.at), name: x.sec.name, rev: data?.rev ?? null } };
+          redrawn.set(x.key, { x: again, view: extraView(body, again)! });
+          continue;
+        }
         const s = edits.views?.[x.key]?.s ?? base.views[0]?.s ?? 1;
         const pic = await drawPicture(mesh, body, x.dir, x.right, s);
         const href = await savePicture(partId, x.key, pic.blob);
@@ -976,22 +1039,27 @@ export function DrawingEditor({
     const t = e.target as HTMLElement | null;
     const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === "s") {
+    // The letter on the key, on a Hebrew keyboard too (Harel, 2026-12-23).
+    const letter = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : "";
+    if (mod && letter === "s") {
       e.preventDefault();
       if (h.dirty && !saving) void save();
       return;
     }
     if (typing || adding) return; // Add view's window has its own keys
-    if (mod && /^[zy]$/i.test(e.key)) setPop(null); // undo / redo past the popup's changes: it closes
-    if (mod && e.key.toLowerCase() === "z") {
+    if (mod && (letter === "z" || letter === "y")) setPop(null); // undo / redo past the popup's changes: it closes
+    if (mod && letter === "z") {
       e.preventDefault();
       if (e.shiftKey) h.redo();
       else h.undo();
-    } else if (mod && e.key.toLowerCase() === "y") {
+    } else if (mod && letter === "y") {
       e.preventDefault();
       h.redo();
     } else if (mod) return;
-    else if (e.key === "Escape") {
+    else if (e.key === "Enter" && mode.kind === "arrowFor") {
+      e.preventDefault();
+      setMode({ kind: mode.back });
+    } else if (e.key === "Escape") {
       // The dialog's own Esc (cancel) closes the editor only when nothing is in progress.
       if (mode.kind === "arrowFor") {
         e.preventDefault();
@@ -1004,7 +1072,7 @@ export function DrawingEditor({
         setMode({ kind: "idle" });
         setSelected(null);
       }
-    } else if (/^[dn]$/i.test(e.key)) {
+    } else if (letter === "d" || letter === "n") {
       closePop();
       setMode({ kind: "dim1" });
     }
@@ -1048,8 +1116,16 @@ export function DrawingEditor({
       const pv = viewOf(v);
       return dimension(pv ? turnDim(dim, viewXf(pv)) : dim);
     }
+    // A first point alone: a note pointing at it.
+    if (mode.kind === "dim2" && !snapShown && !pointEdge) return noteSvg({ id: "preview", kind: "custom", text: "Note", at: pointer, leader: mode.a.at }, false);
+    if (mode.kind === "arrowFor") {
+      const n = drawing.notes.find((x) => x.id === mode.id);
+      const ref = pointAt(mode.id, pointer);
+      const tip = ref && refToSheet(drawing, ref);
+      return n && tip ? noteSvg({ ...n, text: n.text, leader: tip, more: undefined, link: undefined, tol: undefined }, false) : "";
+    }
     if (mode.kind === "text") {
-      const leader = mode.hole ? onEdge(mode.hole, pointer) : mode.leader;
+      const leader = mode.hole ? (mode.preset?.dia ? onEdge(mode.hole, pointer) : mode.hole.at) : mode.leader;
       const text = mode.preset?.dia ? `Ø${fmt(mode.hole?.d ?? 0)}` : "Note";
       return noteSvg({ id: "preview", kind: "custom", text, at: pointer, ...(leader ? { leader } : {}) }, false);
     }
@@ -1068,7 +1144,8 @@ export function DrawingEditor({
       : null);
   const pointShown = mode.kind === "dimEdge" && snapShown && segDist(snapShown.at, mode.edge.a, mode.edge.b) > 0.05 ? snapShown : null;
   const hoverTarget = parallelShown ?? pointShown;
-  const edgeShown = pointer && mode.kind === "dim1" && !snapShown ? (rimShown ? null : edgeAt(pointer)) : (parallelShown ?? rimPick?.edge ?? null);
+  const pointEdge = pointer && mode.kind === "dim2" && !snapShown ? (fromPoint(mode.a, pointer)?.edge ?? null) : null;
+  const edgeShown = pointer && mode.kind === "dim1" && !snapShown ? (rimShown ? null : edgeAt(pointer)) : (parallelShown ?? rimPick?.edge ?? pointEdge);
 
   const outline = (it: Item | null, strong: boolean) => {
     if (!it || !drawing) return null;
@@ -1208,7 +1285,7 @@ export function DrawingEditor({
           <span className="flex items-center gap-2 text-sky-300">
             {hint}
             <button className="btn py-0.5 text-xs" onClick={() => (mode.kind === "arrowFor" ? setMode({ kind: mode.back }) : (closePop(), setMode({ kind: "idle" })))}>
-              Cancel
+              {mode.kind === "arrowFor" ? "Done" : "Cancel"}
             </button>
           </span>
         )}
@@ -1229,7 +1306,7 @@ export function DrawingEditor({
       {data?.outdated && <Notice tone="warning" className="mb-2">{locked ? "The part changed in Onshape since this drawing was made. Unlock it to regenerate." : "The part changed in Onshape since this drawing was made. Regenerate it to update."}</Notice>}
       {!data?.outdated && stalePictures.length > 0 && (
         <Notice tone="warning" className="mb-2">
-          {stalePictures.length > 1 ? "Some angled views show" : "An angled view shows"} an older version of the part.{" "}
+          {stalePictures.length > 1 ? "Some added views show" : "An added view shows"} an older version of the part.{" "}
           <button className="underline" onClick={redrawPictures} disabled={addBusy}>
             {addBusy ? "Drawing…" : "Draw again"}
           </button>
@@ -1262,21 +1339,15 @@ export function DrawingEditor({
             >
               <div className="h-full w-full [&>svg]:block [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
               <svg viewBox={`0 0 ${drawing.sheet.w} ${drawing.sheet.h}`} className="pointer-events-none absolute inset-0 h-full w-full">
-                {mode.kind === "idle" &&
-                  drawing.notes.map(
-                    (n) =>
-                      n.leader && (
-                        <circle
-                          key={n.id}
-                          cx={n.leader[0]}
-                          cy={n.leader[1]}
-                          r={hover?.id === n.id && hover.part === "arrow" ? 1.6 : 1.1}
-                          fill={hover?.id === n.id && hover.part === "arrow" ? "#0EA5E9" : "rgba(14,165,233,0.25)"}
-                          stroke="#0EA5E9"
-                          strokeWidth={0.25}
-                        />
-                      ),
-                  )}
+                {(mode.kind === "idle" || mode.kind === "arrowFor") &&
+                  drawing.notes
+                    .filter((n) => mode.kind === "idle" || n.id === mode.id)
+                    .flatMap((n) =>
+                      tipsOf(n).map((q, i) => {
+                        const on = hover?.id === n.id && hover.part === "arrow" && (hover.tip ?? 0) === i;
+                        return <circle key={`${n.id} ${i}`} cx={q[0]} cy={q[1]} r={on ? 1.6 : 1.1} fill={on ? "#0EA5E9" : "rgba(14,165,233,0.25)"} stroke="#0EA5E9" strokeWidth={0.25} />;
+                      }),
+                    )}
                 {mode.kind === "idle" && hover && hover.id !== selected?.id && outline(hover, false)}
                 {outline(selected, true)}
                 {handles()}
@@ -1433,7 +1504,7 @@ export function DrawingEditor({
         </aside>
       </div>
 
-      {adding && <AddViewWindow model={adding.model} busy={addBusy} onAdd={addView} onClose={() => setAdding(null)} />}
+      {adding && <AddViewWindow model={adding.model} busy={addBusy} error={error} onAdd={addView} onClose={() => setAdding(null)} />}
       {pop && mode.kind !== "arrowFor" && drawing && (() => {
         const dimLike = pop.type === "dim" || isDiaNote(pop.id);
         const shownNote = pop.type === "note" ? drawing.notes.find((n) => n.id === pop.id) : undefined;
@@ -1456,7 +1527,8 @@ export function DrawingEditor({
             holeD={onHole?.d}
             parts={data?.fitParts ?? []}
             onWords={(t, target) => (target !== undefined ? setWordsAndLink(pop, t, target) : setWords(pop, t))}
-            arrow={a && !a.dia ? { has: !!shownNote?.leader, toggle: () => (shownNote?.leader ? setArrow(pop.id, null) : setMode({ kind: "arrowFor", id: pop.id, back: mode.kind === "idle" ? "idle" : "dim1" })) } : undefined}
+            onAddArrow={shownNote && shownNote.kind !== "section" ? () => setMode({ kind: "arrowFor", id: pop.id, back: mode.kind === "idle" ? "idle" : "dim1" }) : undefined}
+            onNoArrow={a && !a.dia && shownNote?.leader ? () => setPoints(pop.id, []) : undefined}
             deleteLabel={a || isAddedDim(pop.id) ? "Delete" : "Hide"}
             onDelete={deletePop}
             onDone={() => void closePop()}
@@ -1569,7 +1641,7 @@ function ItemRow(props: {
 
 // The Dimension / Note tool's box (Harel, 2026-12-17), over the point pressed. Top: Fit and Screw,
 // each opening its own small menu that puts its words first in the text (a fit names the part or
-// item it fits), and a note's Arrow. Then one line: for a dimension (or a hole's Ø) its tolerance
+// item it fits), and Add arrow. Then one line: for a dimension (or a hole's Ø) its tolerance
 // buttons, + raising the upper and − lowering the lower limit by 0.05 (Shift: back a step), and
 // its number with the tolerance as the drawing shows it; then the text. Enter or Done closes it.
 function DimNotePopup(props: {
@@ -1583,7 +1655,8 @@ function DimNotePopup(props: {
   holeD?: number;
   parts: FitPart[];
   onWords: (t: string, target?: FitTarget | null) => void;
-  arrow?: { has: boolean; toggle: () => void };
+  onAddArrow?: () => void;
+  onNoArrow?: () => void;
   deleteLabel: string;
   onDelete: () => void;
   onDone: () => void;
@@ -1629,9 +1702,14 @@ function DimNotePopup(props: {
         <button className={chip(menu === "screw")} onClick={() => setMenu(menu === "screw" ? null : "screw")} aria-expanded={menu === "screw"}>
           Screw
         </button>
-        {props.arrow && (
-          <button className={chip(false)} onClick={props.arrow.toggle} title={props.arrow.has ? "Take the arrow off" : "Then click where the arrow points"}>
-            {props.arrow.has ? "No arrow" : "Arrow"}
+        {props.onAddArrow && (
+          <button className={chip(false)} onClick={props.onAddArrow} title="Then click every place this note should point at">
+            Add arrow
+          </button>
+        )}
+        {props.onNoArrow && (
+          <button className={chip(false)} onClick={props.onNoArrow} title="Take its arrows off">
+            No arrow
           </button>
         )}
         <span className="flex-1" />

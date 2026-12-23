@@ -4,13 +4,18 @@
 
 import { type Body, type Face, type V3, cross, dot, parallel, sub, unit } from "./brep";
 
-// `both`: the same hole is on the far side too (through both walls, or at both ends).
-export type Hole = { faceId: string; at: [number, number]; d: number; both?: boolean }; // view coordinates, mm
-// One orthographic view in its own millimetres, origin bottom left, x right and y up.
-export type View = { w: number; h: number; lines: [number, number][][]; holes: Hole[]; axis?: boolean };
+// `both`: the same hole is on the far side too (through both walls, or at both ends). `back`: it
+// opens only to the far side (a bearing seat cut from the back), so its note says so.
+export type Hole = { faceId: string; at: [number, number]; d: number; both?: boolean; back?: boolean }; // view coordinates, mm
+// How a view sits in the part: seen looking down -w with h to the right, `o` its bottom left (mm
+// along h and along up, w × h). A section's cutting line is drawn on a view through it.
+export type ViewAxes = { w: V3; h: V3; o: [number, number] };
+// One orthographic view in its own millimetres, origin bottom left, x right and y up. `cut`: a
+// section's cut faces (closed outlines, holes among them), hatched on the sheet.
+export type View = { w: number; h: number; lines: [number, number][][]; holes: Hole[]; axis?: boolean; axes?: ViewAxes; cut?: [number, number][][] };
 
 // Bumped when the reader changes, so drawings made by an older one are made again.
-export const READER = 4;
+export const READER = 5;
 
 export type Part = { reader?: number } & (
   | { kind: "plate"; thickness: number; front: View; side: View; minInnerRadius?: number }
@@ -72,15 +77,75 @@ function view(body: Body, w: V3, h: V3, opts: { near?: boolean; flat?: boolean; 
   const mid = (d0 + d1) / 2;
   const seen = (opts.holes ?? []).filter((f) => parallel(f.dir!, w));
   const far = seen.filter((f) => dot(f.center, w) < mid - EPS);
-  const holes = seen
-    .filter((f) => dot(f.center, w) >= mid - EPS)
-    .map((f) => {
-      const p = at(f.center);
-      const both = far.some((g) => Math.abs(g.radius! - f.radius!) < EPS && Math.hypot(at(g.center)[0] - p[0], at(g.center)[1] - p[1]) < 0.05);
-      return { faceId: f.id, at: p, d: 2 * f.radius!, ...(both ? { both: true } : {}) };
-    });
-  return { w: W, h: H, lines, holes, ...(opts.axis ? { axis: true } : {}) };
+  const near = seen.filter((f) => dot(f.center, w) >= mid - EPS);
+  const same = (f: Face, g: Face) => Math.abs(g.radius! - f.radius!) < EPS && Math.hypot(at(g.center)[0] - at(f.center)[0], at(g.center)[1] - at(f.center)[1]) < 0.05;
+  // A plate drawn face on shows every level of it, so a hole in the floor of a pocket counts too,
+  // though its middle is on the far half (Harel, 2026-12-23).
+  const deep = opts.flat && !opts.nearLoops ? far.filter((f) => !near.some((g) => same(f, g))) : [];
+  const holes = [...near, ...deep]
+    .filter((f, i, all) => all.findIndex((g) => same(f, g)) === i)
+    .map((f) => ({
+      faceId: f.id,
+      at: at(f.center),
+      d: 2 * f.radius!,
+      ...(near.includes(f) && far.some((g) => same(f, g)) ? { both: true } : {}),
+      ...(opts.flat && !opts.nearLoops && fromBack(body, f, w) ? { back: true } : {}),
+    }));
+  return { w: W, h: H, lines, holes, ...(opts.axis ? { axis: true } : {}), axes: { w, h, o: [h0, v0] } };
 }
+
+// Whether a hole seen along -w opens only on the far side: something at its near end closes it or
+// steps it down, a floor facing away from the viewer or a drill's cone.
+function fromBack(body: Body, f: Face, w: V3): boolean {
+  const depth = dot(f.center, w);
+  return body.faces.some((g) => {
+    if (g === f || dot(g.center, w) <= depth + EPS) return false;
+    const d = sub(g.center, f.center);
+    const along = dot(d, w);
+    if (Math.hypot(d[0] - w[0] * along, d[1] - w[1] * along, d[2] - w[2] * along) > 0.1) return false; // not on its axis
+    if (g.type === "CONE") return g.loops === 1;
+    return g.type === "PLANE" && !!g.out && dot(unit(g.out), w) < -0.999 && g.area <= Math.PI * f.radius! ** 2 * 1.01;
+  });
+}
+
+// The holes among some concave cylinders, and what's left (inner corners). A hole usually is one
+// face with a rim at each end, but one a pocket's wall cuts into, or one that came in as two
+// halves, has faces with a single border: those count when they go (nearly) all the way round.
+function sortRound(body: Body, cut: Face[]): { holes: Face[]; corners: Face[] } {
+  const holes = cut.filter((f) => f.loops >= 2);
+  let rest = cut.filter((f) => f.loops < 2);
+  const whole = (faces: Face[]): Face | null => {
+    const f = faces[0];
+    const axis = unit(f.dir!);
+    const c = [0, 1, 2].map((i) => faces.reduce((t, x) => t + x.center[i], 0) / faces.length) as V3;
+    const [e1, e2] = [anyAcross(axis), cross(axis, anyAcross(axis))];
+    const around = new Set<number>();
+    let [lo, hi] = [Infinity, -Infinity];
+    for (const e of body.edges)
+      for (const p of e) {
+        const d = sub(p, c);
+        const [x, y, z] = [dot(d, e1), dot(d, e2), dot(d, axis)];
+        if (Math.abs(Math.hypot(x, y) - f.radius!) > 0.02) continue;
+        around.add(Math.floor(((Math.atan2(y, x) + Math.PI) / (2 * Math.PI)) * 8) % 8);
+        [lo, hi] = [Math.min(lo, z), Math.max(hi, z)];
+      }
+    const area = faces.reduce((t, x) => t + x.area, 0);
+    return around.size === 8 && area > 0.75 * 2 * Math.PI * f.radius! * (hi - lo) ? { ...f, center: c, area, loops: 2 } : null;
+  };
+  for (const f of [...rest]) {
+    if (!rest.includes(f)) continue;
+    const alone = whole([f]);
+    // The other half of the same hole: their boxes' middles sit a radius apart.
+    const mate = alone ? undefined : rest.find((g) => g !== f && Math.abs(g.radius! - f.radius!) < EPS && parallel(g.dir!, f.dir!) && Math.abs(Math.hypot(...sub(g.center, f.center)) - f.radius!) < 0.5 * f.radius! && whole([f, g]));
+    const hole = alone ?? (mate && whole([f, mate]));
+    if (!hole) continue;
+    holes.push(hole);
+    rest = rest.filter((g) => g !== f && g !== mate);
+  }
+  return { holes, corners: rest };
+}
+// Every hole of a part, whichever way it goes.
+export const holesOf = (body: Body): Face[] => sortRound(body, cylinders(body).filter((f) => f.concave)).holes;
 
 // The direction of the longest straight edge across n, or any direction across n.
 function longestAcross(body: Body, n?: V3): V3 | undefined {
@@ -150,9 +215,8 @@ function convexHull(points: [number, number][]): [number, number][] {
 }
 
 const holesAndCorners = (body: Body, isAcross: (f: Face) => boolean) => {
-  const cut = cylinders(body).filter((f) => f.concave && isAcross(f));
-  const corners = cut.filter((f) => f.loops < 2).map((f) => f.radius!);
-  return { holes: cut.filter((f) => f.loops >= 2), ...(corners.length ? { minInnerRadius: Math.min(...corners) } : {}) };
+  const { holes, corners } = sortRound(body, cylinders(body).filter((f) => f.concave && isAcross(f)));
+  return { holes, ...(corners.length ? { minInnerRadius: Math.min(...corners.map((f) => f.radius!)) } : {}) };
 };
 
 function readPlate(body: Body): Part | null {
@@ -272,7 +336,7 @@ function readSquare(body: Body, axis: V3, sides: Face[]): Part {
 // the view (as its front view does); anything else the near face's edges and its outline. Holes
 // across the view are drawn, so the Dimension tool, hole notes and Ø leaders work on it.
 export function straightView(body: Body, w: V3, h: V3): View {
-  const holes = cylinders(body).filter((f) => f.concave && f.loops >= 2);
+  const holes = holesOf(body);
   const big = planes(body).reduce<Face | undefined>((a, b) => (!a || b.area > a.area ? b : a), undefined);
   const faceOn = !!big && parallel(big.dir!, w);
   return view(body, unit(w), unit(h), faceOn ? { flat: true, holes } : { near: true, box: true, holes });

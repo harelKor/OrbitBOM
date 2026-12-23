@@ -88,7 +88,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
     showHidden: (g) => visibility.show([g]),
     names: host.names,
     hovered: (key) => host.hover?.(key),
-    sectionTap: (e) => section.tap(e),
+    sectionTap: (e, edge) => section.tap(e, edge),
     kept: () => {
       const cuts = section.tools.sectionNow()?.planes;
       if (!cuts?.length) return null;

@@ -192,7 +192,8 @@ export async function checkSystem(systemId: string, memberId: string, { force = 
   // Bought parts are bought by name: a belt modelled at two lengths isn't a collision.
   for (const u of plan.update) {
     const part = byId.get(u.id)!;
-    if (part.classification === "cots") rowSig.set(partKey(u.identity), null);
+    // Nor is a part dismissed in the Name collision window: it isn't used.
+    if (part.classification === "cots" || part.dismissedAt) rowSig.set(partKey(u.identity), null);
     else if (!rowSig.get(partKey(u.identity))) rowSig.set(partKey(u.identity), committedSig(part));
   }
   const colliding = collidingNumbers(parsed.rows, numberOf, (r) => rowSig.get(partKey(r)));
@@ -300,7 +301,7 @@ export const pinnedOf = (ref: { did: string; wvm: string; wvmid: string }, micro
   ref.wvm === "w" && microversion ? { [`${ref.did}:w:${ref.wvmid}`]: microversion } : {};
 
 // The part columns fingerprintStudios and versionsToName read.
-export type CheckedPart = Pick<typeof parts.$inferSelect, "isManual" | "removedFromCadAt" | "shapeSig" | "sourceDid" | "sourceWvm" | "sourceWid" | "sourceEid" | "onshapePartId" | "onshapeName">;
+export type CheckedPart = Pick<typeof parts.$inferSelect, "isManual" | "removedFromCadAt" | "dismissedAt" | "shapeSig" | "sourceDid" | "sourceWvm" | "sourceWid" | "sourceEid" | "onshapePartId" | "onshapeName">;
 
 // Which Part Studios a check fingerprints (1 mass-properties call each, unless kept for their
 // revision). `fresh`: the BOM's parts in a Part Studio reference that may hold new geometry (a
@@ -308,7 +309,7 @@ export type CheckedPart = Pick<typeof parts.$inferSelect, "isManual" | "removedF
 // parts in them that have no fingerprint stored yet, at their old, frozen reference. Same shape =
 // same part, whatever its Onshape partId or version. Shared with the update popup's exact count.
 export function fingerprintStudios(rows: BomRow[], existing: CheckedPart[]): { fresh: Map<string, string[]>; old: Map<string, string[]> } {
-  const committedPaths = new Set(existing.filter((p) => !p.removedFromCadAt).map((p) => studioPath(p)));
+  const committedPaths = new Set(existing.filter((p) => !p.removedFromCadAt || p.dismissedAt).map((p) => studioPath(p)));
   const fresh = new Map<string, string[]>();
   for (const r of rows) {
     const path = studioPath(r);

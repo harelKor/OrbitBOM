@@ -4,7 +4,7 @@
 
 import type { DrawingEdits } from "@/db/schema";
 import type { ExtraView } from "./extra";
-import { applyEdits, partDrawing, turnViews } from "./layout";
+import { applyEdits, layoutFor, turnViews } from "./layout";
 import type { Part } from "./read";
 import { drawingSvg } from "./svg";
 import type { TitleBlock } from "./types";
@@ -40,7 +40,7 @@ export async function fetchDrawing(partId: string, { live = false }: { live?: bo
   return body;
 }
 
-export const drawingFromResponse = (r: DrawingResponse) => turnViews(applyEdits(partDrawing(r.part, r.title, r.edits.views, r.extraViews), r.edits));
+export const drawingFromResponse = (r: DrawingResponse) => turnViews(applyEdits(layoutFor(r.part, r.title, r.edits, r.extraViews), r.edits));
 
 async function canvasOf(svg: string, w: number, h: number) {
   const img = new Image();

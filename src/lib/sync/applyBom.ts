@@ -145,7 +145,7 @@ export async function applyBomRows(
     const same =
       !changed.length &&
       !reopen &&
-      !part.removedFromCadAt &&
+      (!part.removedFromCadAt || !!part.dismissedAt) &&
       (!sig || sig === part.shapeSig) &&
       (part.geometry?.onshapeMaterial ?? null) === (u.onshapeMaterial ?? null) &&
       Object.entries(u.identity).every(([k, v]) => (part as Record<string, unknown>)[k] === v);
@@ -156,7 +156,7 @@ export async function applyBomRows(
         ...set,
         ...u.identity,
         geometry,
-        removedFromCadAt: null,
+        removedFromCadAt: part.dismissedAt ? part.removedFromCadAt : null,
         ...(reopen ? { fabFinishedAt: null } : {}),
         ...(sig ? { shapeSig: sig } : {}),
         ...(changed.length ? { lastModifiedAt: now, lastModifiedBy: memberId } : {}),
@@ -167,6 +167,12 @@ export async function applyBomRows(
   // The whole sync's history in a few inserts, not one per part.
   for (let i = 0; i < history.length; i += 500) await tx.insert(partHistory).values(history.slice(i, i + 500));
 
+  // A dismissed part that left CAD is simply a removed one now.
+  if (!only) {
+    const inBom = new Set(plan.update.map((u) => u.id));
+    const gone = existing.filter((p) => p.dismissedAt && !inBom.has(p.id) && !skip?.has(p.id)).map((p) => p.id);
+    if (gone.length) await tx.update(parts).set({ dismissedAt: null }).where(inArray(parts.id, gone));
+  }
   if (plan.remove.length) {
     await tx
       .update(parts)

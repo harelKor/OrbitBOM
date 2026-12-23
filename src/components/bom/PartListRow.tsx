@@ -13,6 +13,7 @@ import { usePermissions } from "@/components/shell/ModeContext";
 import { usePartDetails } from "./PartDetailsHost";
 import { CardSuggest } from "./CardSuggest";
 import { DataBadges } from "./PartCard";
+import { CollisionTag } from "./Collision";
 import { partIds, partTitle, type CardPart } from "./types";
 import { InfillTag } from "./InfillTag";
 
@@ -84,6 +85,7 @@ export function PartListRow({
           >
             {!order?.item && (canClassify ? <TypeField part={part} save={save} badge /> : <TypeBadge part={part} />)}
             {!order?.item && <DataBadges part={part} />}
+            {!order?.item && part.nameCollision && <CollisionTag part={part} />}
             {!cots && (
               <>
                 {part.material || part.inventoryItemId ? (
@@ -114,6 +116,7 @@ export function PartListRow({
           <>
             {!order?.item && <TypeBadge part={part} />}
             {!order?.item && <DataBadges part={part} />}
+            {!order?.item && part.nameCollision && <CollisionTag part={part} />}
             {!cots && machine && <ListPill>{machine}</ListPill>}
             <ListPill color={statusColor}>{status}</ListPill>
             {order?.extra}

@@ -6,7 +6,7 @@
 import { COTS_PROCESS } from "@/config/machines";
 import type { DrawingEdits } from "@/db/schema";
 import type { PartKind } from "@/lib/parts/kind";
-import { applyEdits, overallDrawn, partDrawing } from "./layout";
+import { applyEdits, layoutFor, overallDrawn } from "./layout";
 import type { Part } from "./read";
 import type { Drawing } from "./types";
 
@@ -35,7 +35,7 @@ export function drawingKind(part: Pick<Part, "kind">, machines: string[]): Extra
 const COUNTERSINK = /c.?sink|countersunk|countersink|csk|שיקוע/i;
 
 export function drawingChecks(part: Part, edits: DrawingEdits, machines: string[]): DrawingCheck[] {
-  const base = partDrawing(part, { name: "" }, edits.views);
+  const base = layoutFor(part, { name: "" }, edits);
   const shown = applyEdits(base, edits);
   const dim = (...ids: string[]) => ids.every((id) => shown.dims.some((d) => d.id === id && d.text.trim()));
   const note = (id: string) => shown.notes.some((n) => n.id === id && n.text.trim());

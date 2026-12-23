@@ -20,7 +20,8 @@ import { requireMember } from "@/lib/auth";
 import { listRecentActions } from "@/lib/data/actions";
 import { listComments } from "@/lib/data/cadReview";
 import { listInventoryNames } from "@/lib/data/inventory";
-import { listSystemMerges, listSystemParts } from "@/lib/data/parts";
+import { listDismissedParts, listSystemMerges, listSystemParts } from "@/lib/data/parts";
+import { DismissedParts } from "@/components/bom/Collision";
 import { getSystem } from "@/lib/data/robots";
 import { fabStage } from "@/lib/fab";
 import { robotModelBuiltAt } from "@/lib/model/build";
@@ -42,7 +43,7 @@ export default async function SystemPage({
   if (!isUuid(robotId) || !isUuid(systemId)) notFound();
   // Everything in one parallel round: the page waits for the slowest query, not their sum.
   const member = await requireMember();
-  const [data, parts, merges, inventory, edit, modelBuiltAt, fabActions, systemActions, draft, versions, versionList, comments] = await Promise.all([
+  const [data, parts, merges, inventory, edit, modelBuiltAt, fabActions, systemActions, draft, versions, versionList, comments, dismissed] = await Promise.all([
     getSystem(robotId, systemId),
     listSystemParts(systemId),
     listSystemMerges(systemId),
@@ -55,6 +56,7 @@ export default async function SystemPage({
     loadVersionTags(systemId),
     listVersions(systemId),
     listComments(systemId),
+    listDismissedParts(systemId),
   ]);
   if (!data) notFound();
   const { system, robot, breakdown } = data;
@@ -144,6 +146,7 @@ export default async function SystemPage({
       </div>
 
       <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease versions={versions} stickyToolbar spares={hasSpares(robot.kind)} naming={{ systemId: system.id, year: robot.year, systemName: system.name, prototype: isPrototypes(robot.kind) }} />
+      <DismissedParts parts={dismissed} />
       {parts.length === 0 && (
         <p className="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-muted">
           {system.assemblyUrl

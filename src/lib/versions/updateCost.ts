@@ -58,6 +58,7 @@ export async function bomUpdateCost(systemId: string, memberId: string, exact: b
       .select({
         isManual: parts.isManual,
         removedFromCadAt: parts.removedFromCadAt,
+        dismissedAt: parts.dismissedAt,
         shapeSig: parts.shapeSig,
         sourceDid: parts.sourceDid,
         sourceWvm: parts.sourceWvm,

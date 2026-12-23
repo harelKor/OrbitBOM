@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { DIM_LABELS, qaMarks } from "@/lib/drawing/checks";
-import { applyEdits, dimLabel, noteLabel, partDrawing } from "@/lib/drawing/layout";
+import { applyEdits, dimLabel, layoutFor, noteLabel } from "@/lib/drawing/layout";
 import { partKind, type PartKind } from "@/lib/parts/kind";
 import { applyPartChanges } from "@/lib/parts/apply";
 import { computeStatus } from "@/lib/status";
@@ -40,7 +40,7 @@ async function drawingLines(exec: Exec, partId: string): Promise<{ app: boolean;
   if (!row) return { app: false, lines: [] };
   let shown: ReturnType<typeof applyEdits> | null = null;
   try {
-    shown = applyEdits(partDrawing(row.part, { name: "" }, row.edits.views), row.edits);
+    shown = applyEdits(layoutFor(row.part, { name: "" }, row.edits), row.edits);
   } catch (err) {
     console.error("qa: drawing layout failed", partId, err);
   }

@@ -108,7 +108,7 @@ async function pointPart(tx: Tx, part: typeof parts.$inferSelect, row: Row | nul
   if (!row || row.change === "removed") {
     await tx
       .update(parts)
-      .set({ removedFromCadAt: part.removedFromCadAt ?? now, versionRowId: row?.id ?? null })
+      .set({ removedFromCadAt: part.removedFromCadAt ?? now, dismissedAt: null, versionRowId: row?.id ?? null })
       .where(eq(parts.id, part.id));
     return;
   }
@@ -130,7 +130,7 @@ async function pointPart(tx: Tx, part: typeof parts.$inferSelect, row: Row | nul
       onshapeName: s.onshapeName,
       shapeSig: s.sig ?? part.shapeSig,
       geometry: { ...(part.geometry ?? {}), onshapeMaterial: s.onshapeMaterial ?? undefined },
-      removedFromCadAt: null,
+      removedFromCadAt: part.dismissedAt ? part.removedFromCadAt : null,
       versionRowId: row.id,
       ...(history.length ? { lastModifiedAt: now, lastModifiedBy: memberId } : {}),
     })

@@ -250,7 +250,7 @@ export function createPicking(
     names: () => Map<string, string> | undefined;
     menu: (at: MenuAt) => void; // right-click without a drag, or a long press
     hovered?: (key: string | null) => void; // the part under the mouse changed (the Assembly page lights its sub-assembly)
-    sectionTap?: (e: MouseEvent) => boolean; // a click, taken by the Section view panel while it is open (no pick then)
+    sectionTap?: (e: MouseEvent, edge?: () => Pick | null) => boolean; // a click, taken by the Section view panel while it is open (no pick then); `edge`: the edge under it
     // While a section is on: whether a hit point (world space) is on what the cut keeps. Hits on
     // the cut-away side are skipped, so hover, picks and measuring reach the surface that shows.
     kept?: () => ((p: THREE.Vector3) => boolean) | null;
@@ -715,8 +715,8 @@ export function createPicking(
       pressed = false;
       return;
     }
-    if (on.sectionTap?.(e)) return;
     const finger = e.pointerType !== "mouse";
+    if (on.sectionTap?.(e, () => pickAt(e, finger, "edge", 0))) return;
     const filter = measure().filter();
     if (finger) {
       const now = performance.now();

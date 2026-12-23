@@ -15,10 +15,12 @@ else
     process.env.DATABASE_URL = url;
     process.env.ONSHAPE_TOKEN_KEY = randomBytes(32).toString("base64");
     const { db, schema } = await import("@/db");
-    const { eq } = await import("drizzle-orm");
+    const { and, desc, eq } = await import("drizzle-orm");
     const { encrypt } = await import("@/lib/crypto");
     const { applyPartChanges } = await import("@/lib/parts/apply");
     const { updateBomFromOnshape } = await import("./updateBom");
+    const { dismissPart } = await import("@/lib/parts/dismiss");
+    const { applyUndo, planUndo } = await import("@/lib/parts/undo");
 
     const headers = [
       { id: "n", name: "Name" },
@@ -118,5 +120,42 @@ else
       const s = await updateBomFromOnshape(system.id, member.id);
       expect(s.version).toBe("#3");
       expect((await live()).every((p) => p.removedFromCadAt === null)).toBe(true);
+    });
+
+    // Name collision's Dismiss (Harel, 2026-12-23).
+    it("keeps a dismissed part out through syncs, until Use again or its undo", async () => {
+      const bolt = async () => (await live()).find((p) => p.onshapeName === "Bolt")!;
+      const id = (await bolt()).id;
+      expect(await dismissPart(id, true, member.id)).toBe(true);
+      expect(await dismissPart(id, true, member.id)).toBe(false); // already
+      expect((await bolt()).removedFromCadAt).not.toBeNull();
+
+      microversion = "mv4";
+      bomRows = [row("A", "Plate", 4), row("Z", "Tube", 1), row("B", "Bolt", 9, null)];
+      const s = await updateBomFromOnshape(system.id, member.id);
+      expect([s.added, s.removed]).toEqual([[], []]);
+      expect(await bolt()).toMatchObject({ id, quantity: 9 }); // follows CAD, still not used
+      expect((await bolt()).dismissedAt).not.toBeNull();
+      expect((await bolt()).removedFromCadAt).not.toBeNull();
+
+      expect(await dismissPart(id, false, member.id)).toBe(true);
+      expect(await bolt()).toMatchObject({ dismissedAt: null, removedFromCadAt: null });
+
+      await dismissPart(id, true, member.id);
+      const [last] = await db.select().from(schema.partHistory).where(and(eq(schema.partHistory.partId, id), eq(schema.partHistory.field, "dismissedAt"))).orderBy(desc(schema.partHistory.at)).limit(1);
+      const plan = await planUndo(last.batchId);
+      await applyUndo(plan!.reverts, member.id, "ui", plan!.batches);
+      expect(await bolt()).toMatchObject({ dismissedAt: null, removedFromCadAt: null });
+    });
+
+    it("a dismissed part that leaves CAD is just a removed one", async () => {
+      const id = (await live()).find((p) => p.onshapeName === "Bolt")!.id;
+      await dismissPart(id, true, member.id);
+      microversion = "mv5";
+      bomRows = [row("A", "Plate", 5), row("Z", "Tube", 1)];
+      await updateBomFromOnshape(system.id, member.id);
+      const bolt = (await live()).find((p) => p.id === id)!;
+      expect(bolt.dismissedAt).toBeNull();
+      expect(bolt.removedFromCadAt).not.toBeNull();
     });
   });

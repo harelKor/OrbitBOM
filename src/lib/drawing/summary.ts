@@ -3,7 +3,7 @@
 
 import { BEARINGS, HOLE_MATCH_MM, TAPS } from "@/config/drawings";
 import type { DrawingEdits } from "@/db/schema";
-import { applyEdits, dimLabel, fmt, noteLabel, partDrawing } from "./layout";
+import { applyEdits, dimLabel, fmt, layoutFor, noteLabel } from "./layout";
 import type { Part } from "./read";
 import type { TitleBlock } from "./types";
 
@@ -11,7 +11,7 @@ const near = (a: number, b: number) => Math.abs(a - b) <= HOLE_MATCH_MM;
 const mm = (n: number | undefined) => (n == null ? undefined : Number(fmt(n)));
 
 export function drawingSummary(part: Part, edits: DrawingEdits, title: TitleBlock) {
-  const base = partDrawing(part, title);
+  const base = layoutFor(part, title, edits);
   const shown = applyEdits(base, edits);
   const hidden = new Set(edits.hidden ?? []);
   const sizes =

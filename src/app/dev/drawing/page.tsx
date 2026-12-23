@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { readBodies } from "@/lib/drawing/brep";
 import { readPart } from "@/lib/drawing/read";
 import { packBody } from "@/lib/drawing/bodyPack";
+import { pocketPlate } from "@/lib/drawing/fixtures/pocketPlate";
 import { SandboxDrawing } from "./SandboxDrawing";
 
 const KINDS = ["plate", "square-tube", "hex-shaft", "round-tube"] as const;
@@ -19,5 +20,8 @@ export default function DevDrawingPage() {
     const body = readBodies(fixture(k, "bodydetails"), fixture(k, "tessellatededges"))[0];
     return { key: k, part: readPart(body)!, body: packBody(body) };
   });
-  return <SandboxDrawing parts={parts} />;
+  // A made-up one with its real mesh, for section views and holes in a pocket.
+  const { body, mesh } = pocketPlate();
+  const pocket = { key: "pocket-plate", part: readPart(body)!, body: packBody(body), mesh: { positions: [...mesh.positions], indices: [...mesh.indices] } };
+  return <SandboxDrawing parts={[...parts, pocket]} />;
 }

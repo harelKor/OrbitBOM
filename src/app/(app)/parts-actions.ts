@@ -22,6 +22,7 @@ import { updateBomFromOnshape } from "@/lib/sync/updateBom";
 import { fileKeysFor } from "@/lib/storage/cleanup";
 import { deleteToTrash } from "@/lib/trash";
 import { CREATED } from "@/lib/parts/undo";
+import { dismissPart } from "@/lib/parts/dismiss";
 import { currentVisit } from "@/lib/visits";
 import { randomUUID } from "node:crypto";
 import { isUuid } from "@/lib/uuid";
@@ -324,6 +325,16 @@ export async function mergeParts(systemId: string, name: string, ids: string[]):
   });
   revalidatePath("/robots", "layout");
   return { message: `Merged ${partIds.length} parts.` };
+}
+
+// The Name collision window's Dismiss / Use again (Harel, 2026-12-23): admins and the CAD Team.
+export async function setPartDismissed(partId: string, on: boolean): Promise<ActionResult> {
+  const { member, error } = await checkCapability("shape");
+  if (error !== undefined) return { error };
+  if (!isUuid(partId)) return { error: "Unknown part." };
+  if (!(await dismissPart(partId, on, member.id))) return { error: on ? "This part is already out of use." : "This part is already in use." };
+  revalidatePath("/robots", "layout");
+  return {};
 }
 
 export async function unmergeParts(mergeRowId: string): Promise<ActionResult> {
