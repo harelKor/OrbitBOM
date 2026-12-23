@@ -16,7 +16,7 @@ export type ViewAxes = { w: V3; h: V3; o: [number, number] };
 export type View = { w: number; h: number; lines: [number, number][][]; holes: Hole[]; axis?: boolean; axes?: ViewAxes; cut?: [number, number][][]; iso?: true };
 
 // Bumped when the reader changes, so drawings made by an older one are made again.
-export const READER = 6;
+export const READER = 7;
 
 export type Part = { reader?: number } & (
   | { kind: "plate"; thickness: number; front: View; side: View; minInnerRadius?: number }
@@ -249,11 +249,19 @@ function readPlate(body: Body): Part | null {
   };
 }
 
-const onAxis = (f: Face, c: V3, axis: V3) => {
+const onAxis = (f: Face, c: V3, axis: V3, off = 0.05) => {
   const d = sub(f.center, c);
   const along = dot(d, axis);
-  return Math.hypot(d[0] - axis[0] * along, d[1] - axis[1] * along, d[2] - axis[2] * along) < 0.05;
+  return Math.hypot(d[0] - axis[0] * along, d[1] - axis[1] * along, d[2] - axis[2] * along) < off;
 };
+// Turned from end to end in more than one diameter (a flanged ring), whatever its proportions: a
+// plate's thickness would be its flange's alone.
+function turnedAxis(body: Body): V3 | null {
+  const outer = cylinders(body).filter((f) => !f.concave).sort((a, b) => b.radius! - a.radius!);
+  if (!outer.length || outer[0].radius! - outer[outer.length - 1].radius! <= EPS) return null;
+  const axis = unit(outer[0].dir!);
+  return body.faces.every((f) => f.dir && parallel(f.dir, axis) && (f.type === "PLANE" || onAxis(f, outer[0].center, axis))) ? axis : null;
+}
 // A whole round face's reach along its axis, from its area (its centre is its middle).
 function reach(f: Face, axis: V3): [number, number] {
   const half = f.area / (4 * Math.PI * f.radius!);
@@ -313,10 +321,11 @@ function readHex(body: Body, axis: V3, sides: Face[]): Part {
   const bores = cylinders(body).filter((f) => f.concave && parallel(f.dir!, axis) && f.loops >= 2);
   const bore = bores[0];
   const [a0, a1] = range(body, axis);
+  // (Drawn a hair off centre in CAD, it's still turned on the hex's own axis.)
   // Turned ends: the hex itself runs only as far as its flats do, the steps are drawn as they are.
   const up = cross(flat, axis);
   const mid = [0, 1, 2].map((i) => (flat[i] * (f0 + f1)) / 2 + (up[i] * range(body, up).reduce((a, b) => a + b, 0)) / 2) as V3;
-  const steps = stepsOf(cylinders(body).filter((f) => !f.concave && f.loops >= 2 && parallel(f.dir!, axis) && 2 * f.radius! < f1 - f0 - EPS && onAxis(f, mid, axis)), axis, a0);
+  const steps = stepsOf(cylinders(body).filter((f) => !f.concave && f.loops >= 2 && parallel(f.dir!, axis) && 2 * f.radius! < f1 - f0 - EPS && onAxis(f, mid, axis, 0.2)), axis, a0);
   const side = view(body, flat, axis, { near: true, box: !steps.length });
   let hexEnd: number | undefined;
   if (steps.length) {
@@ -441,18 +450,42 @@ function readKind(body: Body): Part | null {
     const round = readRound(body, unit(biggest.dir!));
     if (round) return round;
   }
+  const turned = turnedAxis(body);
+  const ring = turned && readRound(body, turned);
+  if (ring) return ring;
   const plate = readPlate(body);
   if (plate) return plate;
+  const hex = hexAxis(body);
+  if (hex) return readHex(body, hex, outside(body, hex));
   const axis = longestAcross(body);
   if (!axis) return null;
+  const outward = outside(body, axis);
+  const dirs = directions(outward);
+  if (dirs.length === 6) return readHex(body, axis, outward);
+  if (dirs.length === 4) return readSquare(body, axis, outward);
+  return null;
+}
+
+// The flat faces along an axis that are the part's outside, and the ways they look.
+function outside(body: Body, axis: V3): Face[] {
   const sides = planes(body).filter((f) => perp(f.dir!, axis));
-  const outward = sides.filter((f) => {
+  return sides.filter((f) => {
     const [lo, hi] = range(body, unit(f.out!));
     return Math.abs(dot(f.center, unit(f.out!)) - hi) < EPS && hi > lo;
   });
+}
+function directions(faces: Face[]): V3[] {
   const dirs: V3[] = [];
-  for (const f of outward) if (!dirs.some((d) => same(d, f.out!))) dirs.push(unit(f.out!));
-  if (dirs.length === 6) return readHex(body, axis, outward);
-  if (dirs.length === 4) return readSquare(body, axis, outward);
+  for (const f of faces) if (!dirs.some((d) => same(d, f.out!))) dirs.push(unit(f.out!));
+  return dirs;
+}
+// The axis of a regular hex however short it is: on a short standoff the hex's own edges are longer
+// than its flats, so the longest edge lies across it.
+function hexAxis(body: Body): V3 | null {
+  for (const end of planes(body).filter((f) => f.loops >= 1)) {
+    const axis = unit(end.dir!);
+    const dirs = directions(outside(body, axis));
+    if (dirs.length === 6 && dirs.every((a) => dirs.every((b) => [0.5, 1].some((c) => Math.abs(Math.abs(dot(a, b)) - c) < 0.005)))) return axis;
+  }
   return null;
 }
