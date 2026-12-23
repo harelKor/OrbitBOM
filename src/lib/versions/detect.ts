@@ -1,8 +1,9 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { VersionChange, VersionRef } from "@/db/schema";
+import { cachedQuery } from "@/lib/data/cache";
 import { parseBom, partKey, type BomRow, type OnshapeBom } from "@/lib/onshape/bom";
 import { onshapeClient, OnshapeError, type OnshapeClient } from "@/lib/onshape/client";
 import { takePeek } from "@/lib/onshape/peek";
@@ -55,7 +56,7 @@ export type CheckResult = {
   calls: number;
 };
 
-export const draftOf = (row: typeof systemVersions.$inferSelect): Draft => ({
+export const draftOf = (row: Pick<typeof systemVersions.$inferSelect, "id" | "name" | "onshapeRef" | "detectedAt" | "changes" | "rows">): Draft => ({
   id: row.id,
   name: row.name,
   onshape: onshapeName(row.onshapeRef),
@@ -64,9 +65,18 @@ export const draftOf = (row: typeof systemVersions.$inferSelect): Draft => ({
   collisions: (row.rows as DraftRows | null)?.collisions ?? [...new Set(row.changes.filter((c) => c.collision).map((c) => numberOf({ partNumber: c.partNumber, onshapeName: c.name })!))],
 });
 
+// For pages: kept until a version row changes, without the draft's BOM rows (the big column, only
+// a commit reads them).
 export async function loadDraft(systemId: string): Promise<Draft | null> {
-  const row = await loadDraftRow(systemId);
-  return row ? draftOf(row) : null;
+  const v = systemVersions;
+  const [row] = await cachedQuery(
+    db
+      .select({ id: v.id, name: v.name, onshapeRef: v.onshapeRef, detectedAt: v.detectedAt, changes: v.changes, collisions: sql<string[] | null>`${v.rows}->'collisions'` })
+      .from(v)
+      .where(and(eq(v.systemId, systemId), eq(v.state, "draft"))),
+    ["system_versions"],
+  );
+  return row ? draftOf({ ...row, rows: row.collisions && { collisions: row.collisions } }) : null;
 }
 
 // Change detection (plan/system-versioning.md §4). Reads the Manufacture assembly's BOM and

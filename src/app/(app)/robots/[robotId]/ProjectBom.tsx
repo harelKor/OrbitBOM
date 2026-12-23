@@ -11,7 +11,6 @@ import { listComments } from "@/lib/data/cadReview";
 import { listSystemMerges } from "@/lib/data/parts";
 import { isActive } from "@/lib/reviews/status";
 import { loadDraft } from "@/lib/versions/detect";
-import { listVersions } from "@/lib/versions/history";
 import { loadVersionTags } from "@/lib/versions/tags";
 
 // A Project's parts on its dashboard (Harel, 2026-12-13): it has no systems, so the BOM of its one
@@ -32,7 +31,7 @@ export async function ProjectBom({
   isAdmin: boolean;
   spares: boolean;
 }) {
-  const [merges, draft, versions, versionList, comments] = await Promise.all([listSystemMerges(system.id), loadDraft(system.id), loadVersionTags(system.id), listVersions(system.id), listComments(system.id)]);
+  const [merges, draft, versions, comments] = await Promise.all([listSystemMerges(system.id), loadDraft(system.id), loadVersionTags(system.id), listComments(system.id)]);
   const thumbs = Object.fromEntries(parts.map((p) => [p.id, p.thumbUrl]));
   const open = comments.filter((c) => isActive(c.state));
   const waiting = comments.filter((c) => c.state === "to_check").length;
@@ -43,7 +42,7 @@ export async function ProjectBom({
         {system.assemblyUrl && (
           <>
             <Suspense>
-              <VersionsWindow systemId={system.id} list={versionList} thumbs={thumbs} />
+              <VersionsWindow systemId={system.id} tags={versions} thumbs={thumbs} />
               <UpdateSystem systemId={system.id} draft={draft} lastSyncedAt={system.lastSyncedAt} thumbs={thumbs} latest={versions.latest && { id: versions.latest.id, label: versions.latest.label }} comments={open} />
             </Suspense>
             <Link

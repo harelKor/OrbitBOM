@@ -1,34 +1,17 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { statusBreakdown, type Breakdown } from "@/lib/stats";
 import { isUuid } from "@/lib/uuid";
-import { cachedQuery } from "./cache";
+import { liveStatusRows } from "./liveStatus";
 import { robotNotOld } from "@/lib/robotFolders";
-import { releasedQuantity } from "@/lib/parts/released";
 
-const { robots, systems, parts } = schema;
-
-// The columns computeStatus needs.
-const statusColumns = {
-  systemId: parts.systemId,
-  classification: parts.classification,
-  quantity: parts.quantity,
-  releasedQuantity,
-  designState: parts.designState,
-  process1: parts.process1,
-  doneProcess1: parts.doneProcess1,
-  addedProcesses: parts.addedProcesses,
-  qaHeld: parts.qaHeld,
-  cotsQa: parts.cotsQa,
-  inRobot: parts.inRobot,
-  spareOf: parts.spareOf,
-};
+const { robots, systems } = schema;
 
 // Live BOM rows only: parts removed from CAD are kept but don't count.
 async function statusRows(systemIds: string[]) {
-  if (!systemIds.length) return [];
-  return cachedQuery(db.select(statusColumns).from(parts).where(and(inArray(parts.systemId, systemIds), isNull(parts.removedFromCadAt))), ["parts"]);
+  const want = new Set(systemIds);
+  return (await liveStatusRows()).filter((r) => r.systemId && want.has(r.systemId));
 }
 
 export type RobotSummary = typeof robots.$inferSelect & { breakdown: Breakdown };
@@ -49,18 +32,13 @@ export async function listRobots(): Promise<RobotSummary[]> {
 export async function getRobot(robotId: string) {
   if (!isUuid(robotId)) return null;
   // The robot, its systems and their parts' statuses in one parallel round.
-  const [[robot], robotSystems, rows] = await Promise.all([
+  const [[robot], robotSystems, live] = await Promise.all([
     db.select().from(robots).where(eq(robots.id, robotId)).limit(1),
     db.select().from(systems).where(eq(systems.robotId, robotId)).orderBy(asc(systems.name)),
-    cachedQuery(
-      db
-        .select(statusColumns)
-        .from(parts)
-        .innerJoin(systems, eq(systems.id, parts.systemId))
-        .where(and(eq(systems.robotId, robotId), isNull(parts.removedFromCadAt))),
-      ["parts", "systems"],
-    ),
+    liveStatusRows(),
   ]);
+  const own = new Set(robotSystems.map((s) => s.id));
+  const rows = live.filter((r) => r.systemId && own.has(r.systemId));
   if (!robot) return null;
   return {
     robot,

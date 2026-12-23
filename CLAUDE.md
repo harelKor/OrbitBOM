@@ -443,9 +443,12 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   in the server's memory until a watched table's counter in `data_versions` moves (deferred
   triggers, migration 0083). A new table to watch = its triggers in a migration + `Watched`.
   Never cache inside a transaction (`exec === db` only) or anything with signed URLs.
-  Big lists of one table use `cachedRows` (same file): when only that table's counter moved it
-  reads an (id, xmin) manifest and fetches just the changed rows (part lists, the shell's status
-  scan, the shelf, materials; audit 2026-11-25 PERF-9). The built 3D model is kept in memory per
+  Big lists use `cachedRows` (same file): when only the tables its row version covers moved, it
+  compares (id, version) in the database and fetches just the changed rows (part lists, stock use,
+  `liveStatusRows`, the shelf, materials; audit 2026-11-25 PERF-9). A column from a joined table must be
+  in that version (`partVersion` in `data/parts.ts`), or its change is missed. The Versions window's list
+  is read when it opens (`GET /api/systems/<id>/versions`); `FastLink` drops its full prefetch after 2 s,
+  or every save renders each hovered page again (2026-12-23). The built 3D model is kept in memory per
   row save time (`memoBuilt` in `model/build.ts`).
 - Egress meter (`src/lib/data/meter.ts`, hooked in `src/db/index.ts`): Postgres result bytes per
   query shape, in memory. Server log every 15 min and per UTC day (`journalctl -u orbitparts |

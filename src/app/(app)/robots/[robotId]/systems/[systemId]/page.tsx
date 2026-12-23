@@ -28,7 +28,6 @@ import { robotModelBuiltAt } from "@/lib/model/build";
 import { hasCapability } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 import { loadDraft } from "@/lib/versions/detect";
-import { listVersions } from "@/lib/versions/history";
 import { loadVersionTags } from "@/lib/versions/tags";
 
 // Update System checks Onshape in a server action; thumbnails follow from /api/systems/[id]/thumbnails.
@@ -43,7 +42,7 @@ export default async function SystemPage({
   if (!isUuid(robotId) || !isUuid(systemId)) notFound();
   // Everything in one parallel round: the page waits for the slowest query, not their sum.
   const member = await requireMember();
-  const [data, parts, merges, inventory, edit, modelBuiltAt, fabActions, systemActions, draft, versions, versionList, comments, dismissed] = await Promise.all([
+  const [data, parts, merges, inventory, edit, modelBuiltAt, fabActions, systemActions, draft, versions, comments, dismissed] = await Promise.all([
     getSystem(robotId, systemId),
     listSystemParts(systemId),
     listSystemMerges(systemId),
@@ -54,7 +53,6 @@ export default async function SystemPage({
     listRecentActions({ robotId, memberId: member.id, systemId }, 30),
     loadDraft(systemId),
     loadVersionTags(systemId),
-    listVersions(systemId),
     listComments(systemId),
     listDismissedParts(systemId),
   ]);
@@ -92,7 +90,7 @@ export default async function SystemPage({
             {system.assemblyUrl && (
               <div className="flex flex-wrap items-center gap-3">
                 <Suspense>
-                  <VersionsWindow systemId={system.id} list={versionList} thumbs={thumbs} scope={scope} />
+                  <VersionsWindow systemId={system.id} tags={versions} thumbs={thumbs} scope={scope} />
                   <UpdateSystem systemId={system.id} draft={draft} lastSyncedAt={system.lastSyncedAt} thumbs={thumbs} latest={versions.latest && { id: versions.latest.id, label: versions.latest.label }} comments={openComments} robotLabel={branchRobotLabel(robot.kind)} scope={scope} />
                 </Suspense>
                 <ReviewChip href={`/robots/${robot.id}/systems/${system.id}/cad-review`} open={openComments.length} waiting={waiting} />

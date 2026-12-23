@@ -5,6 +5,7 @@ import { listDesignReviews, reviewName, type DesignReview } from "@/lib/reviews/
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 import type { ViewState } from "@/components/viewer/viewState";
 import { db, schema } from "@/db";
+import { cachedQuery } from "@/lib/data/cache";
 import type { Member } from "@/lib/auth";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
 import type { CommentStatus } from "@/lib/reviews/status";
@@ -227,20 +228,23 @@ export async function loadSystemReview(systemId: string, opts: { comments?: Revi
   if (!system) return null;
   const [versions, comments, cad] = await Promise.all([
     // Only what the tree needs: each version's `changes` and `rows` JSON can be large, and only
-    // the current one's changes are shown (read below).
-    db
-      .select({ v: { id: systemVersions.id, seq: systemVersions.seq, onshapeRef: systemVersions.onshapeRef, committedAt: systemVersions.committedAt }, by: members.name })
-      .from(systemVersions)
-      .leftJoin(members, eq(members.id, systemVersions.committedBy))
-      .where(and(eq(systemVersions.systemId, systemId), eq(systemVersions.state, "committed")))
-      .orderBy(desc(systemVersions.seq)),
+    // the current one's changes are shown (read below). Both kept until a version changes.
+    cachedQuery(
+      db
+        .select({ v: { id: systemVersions.id, seq: systemVersions.seq, onshapeRef: systemVersions.onshapeRef, committedAt: systemVersions.committedAt }, by: members.name })
+        .from(systemVersions)
+        .leftJoin(members, eq(members.id, systemVersions.committedBy))
+        .where(and(eq(systemVersions.systemId, systemId), eq(systemVersions.state, "committed")))
+        .orderBy(desc(systemVersions.seq)),
+      ["system_versions", "members"],
+    ),
     opts.comments ?? listComments(systemId),
     listCadUpdates({ systemId }, "final"),
   ]);
   const currentId = system.currentVersionId ?? versions[0]?.v.id ?? null;
   const current = versions.find((x) => x.v.id === currentId)?.v ?? null;
   const changesRead =
-    current && opts.changes !== false ? db.select({ changes: systemVersions.changes }).from(systemVersions).where(eq(systemVersions.id, current.id)).then(([r]) => r?.changes ?? []) : Promise.resolve([]);
+    current && opts.changes !== false ? cachedQuery(db.select({ changes: systemVersions.changes }).from(systemVersions).where(eq(systemVersions.id, current.id)), ["system_versions"]).then(([r]) => r?.changes ?? []) : Promise.resolve([]);
   // The design's own document: the assembly's when the system follows its versions, else the
   // document most of its BOM comes from (the CAD document inserted in a Manufacture assembly).
   const asm = system.assemblyUrl ? parseOnshapeUrl(system.assemblyUrl) : null;

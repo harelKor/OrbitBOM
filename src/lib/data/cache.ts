@@ -1,4 +1,5 @@
 import "server-only";
+import { sql, type SQLWrapper } from "drizzle-orm";
 import { cache as perRender } from "react";
 import { db, schema } from "@/db";
 import { clone } from "./clone";
@@ -54,10 +55,15 @@ const versions = perRender(readVersions);
 type Entry = { stamp: string; value: unknown; bytes: number };
 const MAX_ENTRIES = 300;
 const MAX_BYTES = 200 * 2 ** 20;
-const store = new Map<string, Entry>();
-let storedBytes = 0;
-// Loads in flight, so a burst of requests (the layout and a page side by side) reads once.
-const loading = new Map<string, Promise<unknown>>();
+// One store for the whole process: the build puts this file in the pages' bundle and again in the
+// API routes', so a store in the module was two, each reading and keeping the same tables (2026-12-23).
+// Not in development, where an edited loader would go on answering with what it read before.
+type Kept = { store: Map<string, Entry>; bytes: number; loading: Map<string, Promise<unknown>> };
+const holder = globalThis as unknown as { orbitCache?: Kept };
+const kept: Kept = (process.env.NODE_ENV === "production" ? holder.orbitCache : undefined) ?? { store: new Map(), bytes: 0, loading: new Map() };
+if (process.env.NODE_ENV === "production") holder.orbitCache = kept;
+// `loading`: loads in flight, so a burst of requests (the layout and a page side by side) reads once.
+const { store, loading } = kept;
 
 function sizeOf(value: unknown): number {
   try {
@@ -71,7 +77,7 @@ function forget(key: string) {
   const old = store.get(key);
   if (!old) return;
   store.delete(key);
-  storedBytes -= old.bytes;
+  kept.bytes -= old.bytes;
 }
 
 function keep(key: string, stamp: string, value: unknown) {
@@ -79,8 +85,8 @@ function keep(key: string, stamp: string, value: unknown) {
   const bytes = sizeOf(value);
   if (bytes > MAX_BYTES / 4) return; // one read that big isn't worth pushing everything else out
   store.set(key, { stamp, value, bytes });
-  storedBytes += bytes;
-  while (store.size > MAX_ENTRIES || storedBytes > MAX_BYTES) forget(store.keys().next().value!);
+  kept.bytes += bytes;
+  while (store.size > MAX_ENTRIES || kept.bytes > MAX_BYTES) forget(store.keys().next().value!);
 }
 
 export async function cached<T>(key: string, tables: Watched[], load: () => Promise<T>): Promise<T> {
@@ -121,28 +127,31 @@ export function cachedQuery<T>(query: PromiseLike<T> & { toSQL(): { sql: string;
 }
 
 // A cached list of rows of one table (with joins) that reloads only the rows that changed when
-// only that table's counter moved (audit 2026-11-25 PERF-9): one To Fab "+" used to re-read every
-// column of every part of the robot. Postgres gives each row version a new `xmin`, so a manifest
-// of (id, xmin) in the list's own order (~60 B a row) tells which rows to fetch again; rows that
+// only `own` tables' counters moved (audit 2026-11-25 PERF-9): one To Fab "+" used to re-read every
+// column of every part of the robot. Postgres gives each row version a new `xmin`; the ids and
+// versions we hold go to the database, which answers with only what differs (traffic into Supabase
+// is free, out of it isn't; reading every id and xmin back was 65 KB a save, 2026-12-23). Rows that
 // left the list drop out, new ones come in. Any other watched table moving reloads it all.
-// `all` must return each row's id and xmin (`"parts"."xmin"::text`); `manifest` the same ids and
-// xmins under the same joins, filter and order; `some` the full rows of the given ids.
-type Versioned = { id: string; v: string };
+// `all` must return each row's id and version: its table's xmin (`"parts"."xmin"::text`), or with
+// several `own` tables a hash of everything the row shows or is sorted by (`partVersion` in
+// data/parts.ts). `manifest` selects { id, v } with the same ids and versions, one row per id, under
+// the same joins, filter and order; `some` the full rows of the given ids.
 export async function cachedRows<R>(
-  table: Watched,
+  own: Watched | Watched[],
   tables: Watched[],
   q: {
     all: PromiseLike<R[]> & { toSQL(): { sql: string; params: unknown[] } };
-    manifest: () => PromiseLike<Versioned[]>;
+    manifest: () => SQLWrapper;
     some: (ids: string[]) => PromiseLike<R[]>;
     idOf: (row: R) => string;
     vOf: (row: R) => string;
   },
 ): Promise<R[]> {
-  const { sql, params } = q.all.toSQL();
-  const key = `rows:${sql}:${JSON.stringify(params)}`;
+  const { sql: text, params } = q.all.toSQL();
+  const owned = Array.isArray(own) ? own : [own];
+  const key = `rows:${text}:${JSON.stringify(params)}`;
   const v = await versions();
-  if (!v || tables.some((t) => !v.has(t)) || !tables.includes(table)) return await q.all;
+  if (!v || tables.some((t) => !v.has(t)) || owned.some((t) => !tables.includes(t))) return await q.all;
   const stamp = tables.map((t) => v.get(t)).join(".");
   const hit = store.get(key);
   if (hit?.stamp === stamp) {
@@ -155,7 +164,7 @@ export async function cachedRows<R>(
   if (!pending) {
     const before = hit?.stamp.split(".");
     const now = stamp.split(".");
-    const onlyOurs = !!before && before.length === now.length && tables.every((t, i) => t === table || before[i] === now[i]);
+    const onlyOurs = !!before && before.length === now.length && tables.every((t, i) => owned.includes(t) || before[i] === now[i]);
     pending = (onlyOurs ? reloadChanged(hit!.value as R[], q) : Promise.resolve(q.all)).then((value) => {
       keep(key, stamp, value);
       return value;
@@ -170,44 +179,59 @@ export async function cachedRows<R>(
 }
 
 async function reloadChanged<R>(old: R[], q: Parameters<typeof cachedRows<R>>[2]): Promise<R[]> {
-  const manifest = await q.manifest();
-  const kept = new Map<string, R[]>();
+  const held = new Map<string, R[]>();
   for (const row of old) {
     const k = q.idOf(row);
-    const list = kept.get(k);
+    const list = held.get(k);
     if (list) list.push(row);
-    else kept.set(k, [row]);
+    else held.set(k, [row]);
   }
-  const changed = new Set(manifest.filter((m) => !kept.has(m.id) || q.vOf(kept.get(m.id)![0]) !== m.v).map((m) => m.id));
+  const ids = [...held.keys()];
+  const vs = ids.map((id) => q.vOf(held.get(id)![0]));
+  // What differs from the rows we hold: `pos` is the row's place in the list now, null when it left.
+  const { rows: diff } = await db.execute<{ id: string; pos: string | null }>(sql`
+    with now as (select m.id, m.v, row_number() over () as pos from ${q.manifest()} as m(id, v)),
+      held as (select * from unnest(${sql.param(ids)}::uuid[], ${sql.param(vs)}::text[]) as h(id, v))
+    select coalesce(now.id, held.id) as id, now.pos from now full join held on held.id = now.id
+    where now.id is null or held.id is null or now.v is distinct from held.v`);
+  const changed = diff.filter((d) => d.pos !== null).sort((a, b) => Number(a.pos) - Number(b.pos));
+  const moved = new Set(diff.map((d) => d.id));
+  const still = ids.filter((id) => !moved.has(id));
   // Most of the list changed (a bulk edit, a BOM update): one full read is cheaper.
-  if (changed.size > manifest.length / 3) return await q.all;
+  if (changed.length > (still.length + changed.length) / 3) return await q.all;
   const fresh = new Map<string, R[]>();
-  if (changed.size) {
-    for (const row of await q.some([...changed])) {
+  if (changed.length) {
+    for (const row of await q.some(changed.map((c) => c.id))) {
       const k = q.idOf(row);
       const list = fresh.get(k);
       if (list) list.push(row);
       else fresh.set(k, [row]);
     }
   }
+  // The rows that stayed keep their order; each changed one goes in at its place, first to last.
   const out: R[] = [];
-  const seen = new Set<string>();
-  for (const m of manifest) {
-    if (seen.has(m.id)) continue;
-    seen.add(m.id);
-    out.push(...((changed.has(m.id) ? fresh.get(m.id) : kept.get(m.id)) ?? []));
+  let next = 0;
+  let place = 0;
+  for (const c of changed) {
+    while (place < Number(c.pos) - 1 && next < still.length) {
+      out.push(...held.get(still[next++])!);
+      place++;
+    }
+    out.push(...(fresh.get(c.id) ?? []));
+    place++;
   }
+  while (next < still.length) out.push(...held.get(still[next++])!);
   return out;
 }
 
 // For tests.
 export function clearCache() {
   store.clear();
-  storedBytes = 0;
+  kept.bytes = 0;
   loading.clear();
 }
 
 // For tests: how much is kept.
 export function cacheStats() {
-  return { entries: store.size, bytes: storedBytes };
+  return { entries: store.size, bytes: kept.bytes };
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db, schema } from "@/db";
 import type { PartSnapshot, VersionChange } from "@/db/schema";
 import { planPartUpdate, ONSHAPE_FIELDS, type PartChanges } from "@/lib/parts/changes";
@@ -31,30 +32,29 @@ async function rowsOf(x: Exec, systemId: string): Promise<Row[]> {
 // part whose committed state differs from its newest one. Part id → its newest state. Checks
 // leave these parts alone, so a Revert sticks until the part is updated.
 export async function heldParts(x: Exec, systemId: string): Promise<Map<string, Row>> {
-  // Each part's newest row and the row it points at, not the system's whole history (every
-  // check and every Update System runs this).
-  const [newestRows, pointers] = await Promise.all([
-    x
-      .selectDistinctOn([partVersions.partId], rowColumns)
-      .from(partVersions)
-      .innerJoin(systemVersions, eq(systemVersions.id, partVersions.versionId))
-      .where(and(eq(systemVersions.systemId, systemId), eq(systemVersions.state, "committed")))
-      .orderBy(partVersions.partId, desc(systemVersions.seq)),
-    x.select({ id: parts.id, rowId: parts.versionRowId }).from(parts).where(and(eq(parts.systemId, systemId), eq(parts.isManual, false))),
-  ]);
-  const latest = new Map(newestRows.map((r) => [r.partId, { ...r, seq: r.seq ?? 0 }]));
-  const wanted = pointers.flatMap((p) => (p.rowId && latest.get(p.id)?.id !== p.rowId ? [p.rowId] : []));
-  const pointed = wanted.length ? await x.select(rowColumns).from(partVersions).innerJoin(systemVersions, eq(systemVersions.id, partVersions.versionId)).where(inArray(partVersions.id, wanted)) : [];
-  const byId = new Map(pointed.map((r) => [r.id, { ...r, seq: r.seq ?? 0 }]));
+  // Only the parts that aren't on their newest state, with both states: usually none. Every state
+  // of every part was sent before, on each system page too (0.13 MB a view, 2026-12-23).
+  const newest = x
+    .selectDistinctOn([partVersions.partId], { id: partVersions.id, partId: partVersions.partId })
+    .from(partVersions)
+    .innerJoin(systemVersions, eq(systemVersions.id, partVersions.versionId))
+    .where(and(eq(systemVersions.systemId, systemId), eq(systemVersions.state, "committed")))
+    .orderBy(partVersions.partId, desc(systemVersions.seq))
+    .as("newest");
+  const at = alias(partVersions, "at_row");
+  const behind = await x
+    .select({ row: rowColumns, at: { change: at.change, snapshot: at.snapshot } })
+    .from(newest)
+    .innerJoin(parts, and(eq(parts.id, newest.partId), eq(parts.systemId, systemId), eq(parts.isManual, false), sql`${parts.versionRowId} is distinct from ${newest.id}`))
+    .innerJoin(partVersions, eq(partVersions.id, newest.id))
+    .innerJoin(systemVersions, eq(systemVersions.id, partVersions.versionId))
+    .leftJoin(at, eq(at.id, parts.versionRowId));
   const held = new Map<string, Row>();
-  for (const p of pointers) {
-    const newest = latest.get(p.id);
-    if (!newest || newest.id === p.rowId) continue;
-    const at = p.rowId ? byId.get(p.rowId) : undefined;
+  for (const { row, at } of behind) {
     // A newer row exists only for a real change, so a shape unknown on either side counts as changed.
-    const unknownShape = !at?.snapshot.sig || !newest.snapshot.sig;
-    const differs = !at || at.change === "removed" || newest.change === "removed" || unknownShape || !sameState(at.snapshot, newest.snapshot);
-    if (differs) held.set(p.id, newest);
+    const unknownShape = !at?.snapshot.sig || !row.snapshot.sig;
+    const differs = !at || at.change === "removed" || row.change === "removed" || unknownShape || !sameState(at.snapshot, row.snapshot);
+    if (differs) held.set(row.partId, { ...row, seq: row.seq ?? 0 });
   }
   return held;
 }
@@ -71,17 +71,24 @@ export type VersionEntry = {
 
 export type VersionList = { versions: VersionEntry[]; currentId: string | null; latestId: string | null };
 
-// The Versions window: every committed version, newest first, with its parts' changes. A
-// database read only.
+// The Versions window: every committed version, newest first, with its parts' changes. A database
+// read only, made when the window opens (/api/systems/<id>/versions), not on every page view.
 export async function listVersions(systemId: string): Promise<VersionList> {
   const [versions, rows, [system]] = await Promise.all([
     db
-      .select({ v: systemVersions, by: members.name })
+      .select({
+        v: { id: systemVersions.id, seq: systemVersions.seq, name: systemVersions.name, onshapeRef: systemVersions.onshapeRef, committedAt: systemVersions.committedAt, changes: systemVersions.changes },
+        by: members.name,
+      })
       .from(systemVersions)
       .leftJoin(members, eq(members.id, systemVersions.committedBy))
       .where(and(eq(systemVersions.systemId, systemId), eq(systemVersions.state, "committed")))
       .orderBy(desc(systemVersions.seq)),
-    rowsOf(db, systemId),
+    db
+      .select({ id: partVersions.id, partId: partVersions.partId, versionId: partVersions.versionId })
+      .from(partVersions)
+      .innerJoin(systemVersions, eq(systemVersions.id, partVersions.versionId))
+      .where(and(eq(systemVersions.systemId, systemId), eq(systemVersions.state, "committed"))),
     db.select({ currentVersionId: systems.currentVersionId }).from(systems).where(eq(systems.id, systemId)),
   ]);
   const rowOf = new Map(rows.map((r) => [`${r.versionId}|${r.partId}`, r.id]));

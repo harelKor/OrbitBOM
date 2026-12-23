@@ -1,6 +1,6 @@
 import "server-only";
 import { cache as perRender } from "react";
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
@@ -11,26 +11,8 @@ import { isPrototypes, isRobotKind, shownPhase, type RobotKind, type RobotPhase 
 import type { PrototypeMain } from "@/db/schema";
 import { listSystemSync, type SystemSync } from "@/lib/versions/sync";
 import { countInventoryReviews } from "@/lib/review/inventory";
-import { cachedQuery, cachedRows } from "./cache";
-import { releasedQuantity } from "@/lib/parts/released";
-
-const partXmin = sql<string>`"parts"."xmin"::text`;
-const shellStatusColumns = {
-  id: schema.parts.id,
-  xmin: partXmin,
-  systemId: schema.parts.systemId,
-  classification: schema.parts.classification,
-  quantity: schema.parts.quantity,
-  releasedQuantity,
-  designState: schema.parts.designState,
-  process1: schema.parts.process1,
-  doneProcess1: schema.parts.doneProcess1,
-  addedProcesses: schema.parts.addedProcesses,
-  qaHeld: schema.parts.qaHeld,
-  cotsQa: schema.parts.cotsQa,
-  inRobot: schema.parts.inRobot,
-  spareOf: schema.parts.spareOf,
-};
+import { cachedQuery } from "./cache";
+import { liveStatusRows } from "./liveStatus";
 
 const { robots, systems, parts, partReviews } = schema;
 
@@ -78,21 +60,7 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
   const [robotRows, systemRows, statusRows, partThumbs, reviewRows, sync, inventoryReviews] = await Promise.all([
     cachedQuery(db.select().from(robots).orderBy(desc(robots.year), asc(robots.name)), ["robots"]),
     systemsRead,
-    // Every live part's status columns; a part write re-reads only the parts it changed (cachedRows).
-    cachedRows("parts", ["parts"], {
-      all: db
-        .select(shellStatusColumns)
-        .from(parts)
-        .where(isNull(parts.removedFromCadAt)),
-      manifest: () => db.select({ id: parts.id, v: partXmin }).from(parts).where(isNull(parts.removedFromCadAt)),
-      some: (ids) =>
-        db
-          .select(shellStatusColumns)
-          .from(parts)
-          .where(and(isNull(parts.removedFromCadAt), inArray(parts.id, ids))),
-      idOf: (r) => r.id,
-      vOf: (r) => r.xmin,
-    }),
+    liveStatusRows(),
     cachedQuery(
       db
         .selectDistinctOn([parts.systemId], { systemId: parts.systemId, id: parts.id, rev: parts.thumbnailRev })

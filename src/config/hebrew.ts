@@ -365,6 +365,7 @@ const exact: Record<string, string> = {
   "These parts have the same part number but different shapes. Dismiss the one that isn't used, or rename one in Onshape.": "לחלקים האלה יש אותו מספר חלק אבל צורות שונות. הוציאו משימוש את זה שלא צריך, או שנו את השם של אחד מהם ב-Onshape.",
   "Dismissed: not used": "הוצאו משימוש",
   "Use again": "החזרה לשימוש",
+  "Couldn't load the versions. Close this window and open it again.": "לא הצלחנו לטעון את הגרסאות. סגרו את החלון ופתחו אותו שוב.",
   "Couldn't load the parts.": "לא הצלחנו לטעון את החלקים.",
   "This part is already out of use.": "החלק הזה כבר לא בשימוש.",
   "This part is already in use.": "החלק הזה כבר בשימוש.",

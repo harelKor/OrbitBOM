@@ -8,6 +8,7 @@ import { useCan } from "@/components/shell/ModeContext";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { Icon } from "@/components/ui/Icon";
 import type { VersionEntry, VersionList } from "@/lib/versions/history";
+import type { VersionTags } from "@/lib/versions/tags";
 import { afterPartsUpdate } from "./afterUpdate";
 import { ChangeBox } from "./CommitWindow";
 import { CHECK_SYSTEM_EVENT, OPEN_VERSIONS_EVENT } from "./events";
@@ -22,8 +23,9 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefin
 // system's parts back on a version; the newer one stays on top, in green. Opens from the
 // Versions button, an Outdated tag's missed update, or ?versions=1 (the right panel's tag). On
 // phones Update system lives in its title bar instead of the page header. `scope` ("Robot B ·
-// Intake") names the robot on Robot A / Robot B (Harel, 2026-12-16).
-export function VersionsWindow({ systemId, list, thumbs, scope = null }: { systemId: string; list: VersionList; thumbs: Record<string, string | null>; scope?: string | null }) {
+// Intake") names the robot on Robot A / Robot B (Harel, 2026-12-16). The list is read when the window
+// opens, and again when the system's version changes under it.
+export function VersionsWindow({ systemId, tags, thumbs, scope = null }: { systemId: string; tags: VersionTags; thumbs: Record<string, string | null>; scope?: string | null }) {
   const [open, setOpen] = useState(false);
   useHelpTopic("versions", open);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -33,7 +35,25 @@ export function VersionsWindow({ systemId, list, thumbs, scope = null }: { syste
   const router = useRouter();
   const params = useSearchParams();
   const pathname = usePathname();
-  const reverted = list.currentId !== list.latestId;
+  const reverted = !!tags.latest;
+  const [list, setList] = useState<VersionList | null>(null);
+  const [failed, setFailed] = useState(false);
+  const stamp = `${tags.current?.seq} ${tags.current?.at} ${tags.latest?.id}`;
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    fetch(`/api/systems/${systemId}/versions`, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        const got = (await res.json()) as VersionList;
+        if (live) setList(got);
+        if (live) setFailed(false);
+      })
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, [open, systemId, stamp]);
 
   useEffect(() => {
     const onOpen = () => setOpen(true);
@@ -60,7 +80,7 @@ export function VersionsWindow({ systemId, list, thumbs, scope = null }: { syste
 
   return (
     <>
-      <button type="button" className="btn" onClick={() => setOpen(true)} disabled={!list.versions.length && !edit} title="Every time this system was updated from Onshape">
+      <button type="button" className="btn" onClick={() => setOpen(true)} disabled={!tags.current && !tags.latest && !edit} title="Every time this system was updated from Onshape">
         <Icon name="box" className="h-4 w-4" />
         Versions
         {reverted && <span className="rounded-full bg-rose-500 px-1.5 text-[0.625rem] font-bold text-white">Outdated</span>}
@@ -88,15 +108,16 @@ export function VersionsWindow({ systemId, list, thumbs, scope = null }: { syste
       >
         <div className="space-y-3">
           {message && <p className={`text-sm ${message.error ? "text-rose-600" : "text-emerald-600"}`}>{message.text}</p>}
-          {list.versions.length === 0 && <p className="text-sm text-muted">No versions yet. Update system checks Onshape for the first one.</p>}
+          {!list && <p className="text-sm text-muted">{failed ? "Couldn't load the versions. Close this window and open it again." : "Loading…"}</p>}
+          {list?.versions.length === 0 && <p className="text-sm text-muted">No versions yet. Update system checks Onshape for the first one.</p>}
           <ul className="max-h-[65dvh] space-y-2 overflow-y-auto pr-1">
-            {list.versions.map((v) => (
+            {list?.versions.map((v) => (
               <VersionBox
                 key={v.id}
                 systemId={systemId}
                 version={v}
                 current={v.id === list.currentId}
-                latestAhead={reverted && v.id === list.latestId}
+                latestAhead={list.currentId !== list.latestId && v.id === list.latestId}
                 open={expanded === v.id}
                 onToggle={() => setExpanded(expanded === v.id ? null : v.id)}
                 thumbs={thumbs}
