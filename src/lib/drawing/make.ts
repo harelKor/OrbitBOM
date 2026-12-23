@@ -95,6 +95,9 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
       return new Map<string, never>();
     });
     const rowsToSave: (typeof partDrawings.$inferInsert)[] = [];
+    // A first sync's pictures are drawn in a browser meanwhile: the name a part got since this started.
+    const unnamed = group.filter((r) => !r.part.thumbnailRev).map((r) => r.part.id);
+    const named = new Map(unnamed.length ? (await db.select({ id: parts.id, rev: parts.thumbnailRev }).from(parts).where(inArray(parts.id, unnamed))).map((p) => [p.id, p.rev]) : []);
     const kept: [string, Body][] = [];
     for (const r of group) {
       const body = bodies.find((b) => b.id === r.part.onshapePartId);
@@ -111,6 +114,7 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
       if (!part) summary.skipped.push({ id: r.part.id, reason: !body ? "Not found in its Part Studio" : mesh ? "Its shape has too many lines for a drawing" : "Not a plate, tube or shaft, and the 3D model doesn't have it yet (Update BOM with Update 3D views on)" });
       else {
         const now = new Date();
+        const rev = r.part.thumbnailRev ?? named.get(r.part.id) ?? null;
         // A first drawing of a part already released starts unlocked, for CAD to tidy and lock; a
         // remade unlocked one with a released copy is flagged for the shop like a save.
         const lock =
@@ -121,7 +125,7 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
             : r.hasCopy && r.lock?.unlockedAt
               ? { ...r.lock, changedAt: now.toISOString() }
               : r.lock;
-        rowsToSave.push({ partId: r.part.id, rev: r.part.thumbnailRev, part, lock, checksLeft: checksLeft(part, r.edits ?? {}, processMachines(r.part)), updatedBy: memberId, updatedAt: now, ...(r.drawingOf === null && mesh ? { edits: { extra: firstViews(part, body!, mesh, r.part.thumbnailRev) } } : {}) });
+        rowsToSave.push({ partId: r.part.id, rev, part, lock, checksLeft: checksLeft(part, r.edits ?? {}, processMachines(r.part)), updatedBy: memberId, updatedAt: now, ...(r.drawingOf === null && mesh ? { edits: { extra: firstViews(part, body!, mesh, rev) } } : {}) });
         kept.push([r.part.id, body!]);
       }
     }

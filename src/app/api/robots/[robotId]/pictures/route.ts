@@ -6,6 +6,7 @@ import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { imageHash } from "@/lib/images/dhash";
 import { hasCapability } from "@/lib/mode";
+import { drawingFollowsPicture } from "@/lib/drawing/rev";
 import { robotModel, robotModelBuiltAt } from "@/lib/model/build";
 import { partKey } from "@/lib/model/assembly";
 import { thumbKey } from "@/lib/onshape/thumbnails";
@@ -14,7 +15,7 @@ import { deleteObject, putObject, storageConfigured } from "@/lib/storage/r2";
 import { isUuid } from "@/lib/uuid";
 import type { PictureJobs } from "@/components/viewer/pictures";
 
-const { parts, partDrawings, robots, systems } = schema;
+const { parts, robots, systems } = schema;
 
 // The pictures drawn in a CAD member's browser from the 3D model (src/components/viewer/pictures.ts,
 // Harel 2026-11-11): GET says which are missing or out of date, POST stores them. No Onshape calls.
@@ -169,8 +170,8 @@ async function storePartPicture(partId: string, rev: string, bytes: Uint8Array) 
   await db.transaction(async (tx) => {
     // Its fingerprint, for auto-link's "same picture" ("-" when the image can't be read).
     await tx.update(parts).set({ thumbnailRev: rev, thumbHash: imageHash(bytes) ?? "-" }).where(eq(parts.id, partId));
+    if (old === null || sameState(old, rev)) await drawingFollowsPicture(tx, partId, old, rev);
     if (sameState(old, rev)) {
-      await tx.update(partDrawings).set({ rev }).where(and(eq(partDrawings.partId, partId), eq(partDrawings.rev, old)));
       if (part.releasedSnapshot?.thumbnailRev === old) {
         await tx
           .update(parts)
