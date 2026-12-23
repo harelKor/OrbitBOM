@@ -1,4 +1,6 @@
+import { existsSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { DEFAULT_CATEGORIES } from "@/config/inventory";
 import { categoryOf, rawSizeProblem, type InvCategory } from "./categories";
 
 const cat = (id: string, sheet = false): InvCategory => ({ id, label: id, noun: id, group: "consumables", sheet, image: null, defaultLocationId: null, fields: [] });
@@ -69,4 +71,12 @@ it("reads Settings' Size X / Size Y text fields as X and Y, not as an X×Y size"
   expect(rawSizeProblem(box, { "field-2": "40", "field-3": "20", wall: "2" })).toBeNull();
   expect(rawSizeProblem(box, { "field-2": "20", "field-3": "40", wall: "2" })).toContain("X 40, Y 20");
   expect(rawSizeProblem(box, { "field-2": "40", wall: "2" })).toContain("Fill in Size Y");
+});
+
+// Pages show a category's WebP in place of its PNG (categoryImageUrl), so one can't be without.
+it("every category picture has its WebP copy", () => {
+  const dir = "public/categories";
+  const missing = readdirSync(dir).filter((f) => f.endsWith(".png") && !existsSync(`${dir}/${f.replace(/png$/, "webp")}`));
+  expect(missing).toEqual([]);
+  expect(DEFAULT_CATEGORIES.filter((c) => c.image && !existsSync(`public${c.image}`)).map((c) => c.id)).toEqual([]);
 });

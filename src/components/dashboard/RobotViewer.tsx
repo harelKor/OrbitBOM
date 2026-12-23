@@ -10,7 +10,7 @@ import type { StatusCount } from "@/lib/stats";
 import { Icon } from "@/components/ui/Icon";
 import { Segmented } from "@/components/ui/Segmented";
 import { buildModel } from "@/components/viewer/buildModel";
-import { drawPictures } from "@/components/viewer/pictures";
+import type { drawPictures as Draw } from "@/components/viewer/pictures";
 import { MeasureBox } from "@/components/viewer/MeasureBox";
 import { openInOnshape } from "@/lib/onshape/partLink";
 import type { PageMenu, ViewerMode, ViewerModel } from "./ModelCanvas";
@@ -36,6 +36,8 @@ import {
   type OpenPartDetail,
 } from "./modelEvents";
 
+// It brings three.js: loaded when there are pictures to draw, not with the page.
+const drawPictures: typeof Draw = async (...args) => (await import("@/components/viewer/pictures")).drawPictures(...args);
 const ModelCanvas = dynamic(() => import("./ModelCanvas").then((m) => m.ModelCanvas), { ssr: false });
 
 // A BOM part as the viewer knows it: its key in the model, status colour, and where its card is.

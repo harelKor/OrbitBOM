@@ -79,7 +79,8 @@ export const isPostProcessing = (p: CardPart) => computeStatus(p) === POST_PROCE
 // Fab, finished parts and batches are painted green whatever their status.
 export const FINISHED_COLOR = "#16a34a";
 // On To Fab, Released parts are plain: leads hand them out as batches, and Ready to Fab takes the colour.
-export const fabTint = (p: CardPart) => (isFabFinished(p) ? tint(FINISHED_COLOR) : computeStatus(p) === READY_STATUS ? {} : statusTint(computeStatus(p)));
+const PLAIN: React.CSSProperties = {};
+export const fabTint = (p: CardPart) => (isFabFinished(p) ? tint(FINISHED_COLOR) : computeStatus(p) === READY_STATUS ? PLAIN : statusTint(computeStatus(p)));
 
 export const common = (lists: string[][]) => (lists.length ? lists.reduce((acc, l) => acc.filter((m) => l.includes(m))) : []);
 

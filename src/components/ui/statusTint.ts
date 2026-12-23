@@ -2,8 +2,14 @@ import { getCotsStatus } from "@/config/cots";
 import { DEFAULT_STATUS, getStatus } from "@/config/statuses";
 
 // A card washed in its status colour: a light fill and a stronger border, readable in both themes.
-export const tint = (color: string | undefined): React.CSSProperties | undefined =>
-  color ? { backgroundColor: `color-mix(in srgb, ${color} 14%, var(--color-surface))`, borderColor: `color-mix(in srgb, ${color} 60%, transparent)` } : undefined;
+// One object per colour, so a memoized card given the same tint stays as it is.
+const tints = new Map<string, React.CSSProperties>();
+export const tint = (color: string | undefined): React.CSSProperties | undefined => {
+  if (!color) return undefined;
+  let t = tints.get(color);
+  if (!t) tints.set(color, (t = { backgroundColor: `color-mix(in srgb, ${color} 14%, var(--color-surface))`, borderColor: `color-mix(in srgb, ${color} 60%, transparent)` }));
+  return t;
+};
 
 // Not Started keeps the plain card; COTS-only statuses use their COTS colour.
 const statusColor = (status: string | null) =>

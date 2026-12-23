@@ -13,6 +13,9 @@ import { useFilters } from "@/components/shell/FilterContext";
 import { useCan } from "@/components/shell/ModeContext";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
+import { Gradual } from "@/components/ui/Gradual";
+import { useById } from "@/components/ui/useById";
+import { useSame } from "@/components/ui/useSame";
 import { useEscape } from "@/components/ui/useEscape";
 import { useBoxSelect } from "@/components/ui/useBoxSelect";
 import { Segmented } from "@/components/ui/Segmented";
@@ -45,9 +48,9 @@ import type { FabUpdateNotice } from "@/lib/versions/fabUpdates";
 // batch does it too.
 export function FabView({
   parts,
-  batches,
+  batches: sentBatches,
   robotId,
-  inventory,
+  inventory: sentInventory,
   isAdmin,
   memberNames,
   buildNames = [],
@@ -68,7 +71,11 @@ export function FabView({
 }) {
   // Any team works the To Fab page; without a team (read only) nothing moves or changes.
   const work = useCan("work");
-  const locked = useMemo(() => parts.map(fabState), [parts]);
+  // A refresh after a save sends everything again: what didn't change stays the same objects.
+  const locked = useSame(useMemo(() => parts.map(fabState), [parts]));
+  const batches = useSame(sentBatches);
+  const inventory = useSame(sentInventory);
+  const bom = useMemo(() => ({ inventory, isAdmin, robotId }), [inventory, isAdmin, robotId]);
   // A change shows at once; `to` / `from` also move the parts between batches while the save runs.
   type Shown = { ids: string[]; changes: PartChanges; to?: CardPart["groups"][number]; from?: string | null };
   const [optimistic, addOptimistic] = useOptimistic(locked, (state, { ids, changes, to, from }: Shown) =>
@@ -89,6 +96,8 @@ export function FabView({
       if (r.error) setError(r.error);
     });
   };
+
+  const saveFor = useById((id, changes: PartChanges) => save([id], changes));
 
   const run = (task: () => Promise<{ error?: string }>) => {
     setError(null);
@@ -158,6 +167,8 @@ export function FabView({
       else next.add(id);
       return next;
     });
+
+  const toggleFor = useById(toggle);
 
   const onMachine = (p: CardPart) => !machine || machinesOf(p).includes(machine);
 
@@ -381,22 +392,22 @@ export function FabView({
         {layout === "list" ? (
           <FabPartListRow
             part={p}
-            save={(c) => save([p.id], c)}
+            save={saveFor(p.id)}
             editStatus={!!inBatch}
             style={fabTint(p)}
             selected={selected.has(p.id)}
-            onToggleSelect={pickable ? () => toggle(p.id) : undefined}
+            onToggleSelect={pickable ? toggleFor(p.id) : undefined}
             lead={spark || noStock}
           />
         ) : (
           <PartCard
             part={p}
-            save={(c) => save([p.id], c)}
+            save={saveFor(p.id)}
             fabCounter
             fabStatusEditable={!!inBatch}
             style={fabTint(p)}
             selected={selected.has(p.id)}
-            onToggleSelect={pickable ? () => toggle(p.id) : undefined}
+            onToggleSelect={pickable ? toggleFor(p.id) : undefined}
             thumbBadge={spark || noStock}
           />
         )}
@@ -482,7 +493,7 @@ export function FabView({
   };
 
   return (
-    <BomProvider value={{ inventory, isAdmin, robotId }}>
+    <BomProvider value={bom}>
       <div className={`space-y-6 ${fab ? "hold-area" : ""}`} ref={boxRef}>
         <FabUpdates parts={optimistic} notices={updates} />
         <div className="flex flex-wrap items-stretch gap-2">
@@ -754,9 +765,9 @@ function Section({
       ) : (
         <OpenBatchContext.Provider value={{ id: openBatch, set: setOpenBatch }}>
           {layout === "list" ? (
-            <div className="list-stack fab-grid">{children}</div>
+            <div className="list-stack fab-grid"><Gradual>{children}</Gradual></div>
           ) : (
-            <div className="card-grid fab-grid" style={{ "--card-min": small ? "150px" : "220px" } as React.CSSProperties}>{children}</div>
+            <div className="card-grid fab-grid" style={{ "--card-min": small ? "150px" : "220px" } as React.CSSProperties}><Gradual>{children}</Gradual></div>
           )}
         </OpenBatchContext.Provider>
       )}

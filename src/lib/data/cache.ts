@@ -1,6 +1,7 @@
 import "server-only";
 import { cache as perRender } from "react";
 import { db, schema } from "@/db";
+import { clone } from "./clone";
 
 // Reads the server keeps in memory until their tables change. Supabase Free allows 5 GB of
 // egress a month, and the app went to 9.4 GB re-reading the same small tables (the whole
@@ -94,7 +95,7 @@ export async function cached<T>(key: string, tables: Watched[], load: () => Prom
     store.delete(key);
     store.set(key, hit);
     // A copy: callers may change what they get (add a picture link, sort).
-    return structuredClone(hit.value) as T;
+    return clone(hit.value) as T;
   }
   const id = `${stamp}|${key}`;
   let pending = loading.get(id) as Promise<T> | undefined;
@@ -110,7 +111,7 @@ export async function cached<T>(key: string, tables: Watched[], load: () => Prom
     );
   }
   // Every caller gets its own copy, the stored value stays untouched.
-  return structuredClone(await pending);
+  return clone(await pending);
 }
 
 // A Drizzle select kept under its own SQL and parameters.
@@ -147,7 +148,7 @@ export async function cachedRows<R>(
   if (hit?.stamp === stamp) {
     store.delete(key);
     store.set(key, hit);
-    return structuredClone(hit.value) as R[];
+    return clone(hit.value) as R[];
   }
   const id = `${stamp}|${key}`;
   let pending = loading.get(id) as Promise<R[]> | undefined;
@@ -165,7 +166,7 @@ export async function cachedRows<R>(
       () => loading.delete(id),
     );
   }
-  return structuredClone(await pending);
+  return clone(await pending);
 }
 
 async function reloadChanged<R>(old: R[], q: Parameters<typeof cachedRows<R>>[2]): Promise<R[]> {

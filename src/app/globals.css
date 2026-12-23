@@ -454,6 +454,19 @@ body {
   .card-grid > * {
     @apply w-full max-w-full min-w-0;
   }
+  /* Cards far off screen aren't laid out, styled or painted until they come near. A page holds
+     hundreds, and every window that opened made the browser go over all of them: over a second on
+     a phone (speed check, 2026-12-23). The sizes stand for a card not drawn yet, close to the
+     real one so the page's length is right; once drawn, its own size is remembered. */
+  .card-grid .card-interactive:is([id^="part-"], [data-item]) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 240px auto 255px;
+  }
+  @media (max-width: 30rem) {
+    .card-grid .card-interactive:is([id^="part-"], [data-item]) {
+      contain-intrinsic-height: auto calc(75vw + 48px);
+    }
+  }
   /* Two fingers on cards set the card size (Appearance.tsx), not the page zoom. */
   .card-grid,
   .category-grid,

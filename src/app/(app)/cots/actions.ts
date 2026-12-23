@@ -9,7 +9,7 @@ import { requireMember } from "@/lib/auth";
 import { partChangesCapability } from "@/components/shell/mode";
 import { checkCapability, requireCapability, statusChangeDenied } from "@/lib/mode";
 import { applyEachPartChanges } from "@/lib/parts/apply";
-import { partChangesSchema, type PartChanges } from "@/lib/parts/changes";
+import { partChangesSchema, type PartChanges } from "@/lib/parts/changesSchema";
 import { MERGE_ITEMS_DIFFER, sameItemForMerge, siteOf } from "@/lib/cots";
 import { deleteToTrash } from "@/lib/trash";
 import { isUuid } from "@/lib/uuid";

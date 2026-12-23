@@ -2,8 +2,10 @@
 
 import { useFitRow } from "@/components/ui/useFitRow";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Fragment, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { Fragment, Suspense, lazy, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { useById } from "@/components/ui/useById";
 import { useProgressive } from "@/components/ui/useProgressive";
+import { useSame } from "@/components/ui/useSame";
 import { STATUSES } from "@/config/statuses";
 import { planPartUpdate, resolveCounterAdds, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus } from "@/lib/status";
@@ -21,7 +23,7 @@ import { missingFabSetup } from "@/lib/parts/fabSetup";
 import { RELEASED_STATUS, ReleaseBar } from "./ReleaseBar";
 import { unlinkedCots } from "./ReleaseChecklist";
 import { SuggestBar } from "./SuggestBar";
-import { ApproveButton } from "./ApproveDeck";
+import { ApproveButton } from "./ApproveButton";
 import { useBomMenu, type BomMenuItem } from "./BomMenu";
 import { ManualPartDialog } from "./ManualPartDialog";
 import { AssemblyBar, type AssemblyMode } from "./AssemblyBar";
@@ -37,7 +39,6 @@ import { GroupCards } from "./GroupCards";
 import { OptionList, Popover } from "./Popover";
 import { useMaterials } from "@/components/shell/MaterialColors";
 import { anySetUp, findGroup, groupParts, matchesType, type PartType } from "@/lib/parts/bomGroups";
-import { KanbanView } from "./KanbanView";
 import { PartCard } from "./PartCard";
 import { PartList, PartListRow } from "./PartListRow";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
@@ -49,7 +50,7 @@ import { partTitle, type CardPart } from "./types";
 import { toast } from "@/components/ui/Toaster";
 import { Icon } from "@/components/ui/Icon";
 import { SuggestIcon } from "@/components/ui/SuggestIcon";
-import { NamingPanel, useNamingDraft, type NamingSetup } from "@/components/naming/NamingPanel";
+import { useNamingDraft, type NamingSetup } from "@/components/naming/useNamingDraft";
 import { usePartSave } from "@/components/bom/usePartSave";
 
 // Parts grouped by system, systems in name order.
@@ -63,16 +64,24 @@ type View = "card" | "list" | "table" | "kanban";
 const LOOKS = ["card", "list"] as const; // the views every mode has, remembered by this browser
 const TYPE_LABELS: Record<PartType, string> = { all: "All", cots: "COTS", inhouse: "In-house", factory: "In Factory" };
 
+// Big, and opened now and then: they load when picked, not with every robot and system page.
+const KanbanView = lazy(() => import("./KanbanView").then((m) => ({ default: m.KanbanView })));
+const NamingPanel = lazy(() => import("@/components/naming/NamingPanel").then((m) => ({ default: m.NamingPanel })));
+
+const NO_INVENTORY: InventoryName[] = [];
+const NO_MERGES: MergeInfo[] = [];
+const LOADING = <p className="py-8 text-center text-sm text-muted">Loading…</p>;
+
 // The BOM page body (ref §3): the top bar's search, Material and Process pills, the Type dropdown, a Status select,
 // the Cards / List / Table / Kanban views, and (Edit mode) Bulk edit and Merge. Edits show at once and
 // roll back if the save fails.
 export function BomView({
-  parts,
-  inventory = [],
+  parts: sentParts,
+  inventory = NO_INVENTORY,
   isAdmin = false,
   showSystem = false,
   allowBulkEdit = true,
-  merges = [],
+  merges: sentMerges = NO_MERGES,
   mergeSystemId,
   robotId,
   groupBySystem = false,
@@ -97,6 +106,11 @@ export function BomView({
   spares?: boolean; // Robot A: Need spare (admins) and the cards' Fabricate spare? (Harel, 2026-12-13)
   naming?: NamingSetup; // a system page: the Naming panel (plan/part-naming.md)
 }) {
+  // A refresh after a save sends every part again: the unchanged ones stay the same objects.
+  const parts = useSame(sentParts);
+  const versionTags = useSame(versions);
+  const merges = useSame(sentMerges);
+  const inventoryNames = useSame(inventory);
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { canManage, canShape, canWork, canDraw, canReview, mode: role } = usePermissions();
@@ -173,7 +187,7 @@ export function BomView({
       }
     });
   }
-  const saveFor = (id: string) => (changes: PartChanges) => save([id], changes);
+  const saveFor = useById((id, changes: PartChanges) => save([id], changes));
 
   const { filters } = useFilters();
   const [type, setType] = useState<PartType>("all");
@@ -193,6 +207,8 @@ export function BomView({
     for (const p of parts) if (p.spareOf) out.set(p.spareOf, [...(out.get(p.spareOf) ?? []), { quantity: p.quantity, inRobot: p.inRobot ?? 0 }]);
     return out;
   }, [parts]);
+  // One object until something in it changes: every card reads it.
+  const bom = useMemo(() => ({ inventory: inventoryNames, isAdmin, robotId, versions: versionTags, spares, spareCopies }), [inventoryNames, isAdmin, robotId, versionTags, spares, spareCopies]);
   // Send to assembly and In Robot show once some part is made (or bought) and on the shelf.
   const anyDone = useMemo(() => optimistic.some((p) => isDone(p) && !p.spareOf), [optimistic]);
   const selecting = mode !== null;
@@ -247,6 +263,8 @@ export function BomView({
       else next.add(id);
       return next;
     });
+
+  const toggleFor = useById(toggle);
 
   // On a phone a long press on a part starts Bulk edit with that part picked (Harel, 2026-11-12);
   // taps then add more, as with the Bulk edit button.
@@ -337,7 +355,7 @@ export function BomView({
       <div className="hold-area">
       <PartList>
         {list.map((p) => (
-          <PartListRow key={p.id} part={p} save={saveFor(p.id)} selected={selected.has(p.id)} onToggleSelect={selecting ? () => toggle(p.id) : undefined} />
+          <PartListRow key={p.id} part={p} save={saveFor(p.id)} selected={selected.has(p.id)} onToggleSelect={selecting ? toggleFor(p.id) : undefined} />
         ))}
       </PartList>
       </div>
@@ -350,7 +368,7 @@ export function BomView({
           save={saveFor(p.id)}
           showSystem={withSystem}
           selected={selected.has(p.id)}
-          onToggleSelect={selecting ? () => toggle(p.id) : undefined}
+          onToggleSelect={selecting ? toggleFor(p.id) : undefined}
         />
       ))}
     </div>
@@ -466,7 +484,7 @@ export function BomView({
   const overflow = hiddenFilters.length ? <div className="flex flex-wrap items-center gap-2 p-1.5">{hiddenFilters.map((k) => <Fragment key={k}>{filterNodes[k]}</Fragment>)}</div> : null;
 
   return (
-    <BomProvider value={{ inventory, isAdmin, robotId, versions, spares, spareCopies }}>
+    <BomProvider value={bom}>
     {/* With the sticky toolbar, a card jumped to (#part-…) lands below both bars. */}
     <div className={`space-y-4 ${selecting ? "hold-area pb-20" : ""} ${stickyToolbar ? "[&_[id^=part-]]:scroll-mt-[calc(var(--topbar-h)+5rem)]" : ""}`} {...hold} onContextMenu={(e) => {
         // A long press (phones) owns its own menu; otherwise the BOM's right-click menu.
@@ -555,7 +573,9 @@ export function BomView({
       {view === "table" ? (
         <TableView parts={shown} saveFor={saveFor} showSystem={showSystem} selection={selecting ? { ids: selected, toggle } : undefined} />
       ) : view === "kanban" ? (
-        <KanbanView parts={shown} saveFor={saveFor} showSystem={showSystem} />
+        <Suspense fallback={LOADING}>
+          <KanbanView parts={shown} saveFor={saveFor} showSystem={showSystem} />
+        </Suspense>
       ) : groupBySystem ? (
         <div className="space-y-3">
           {bySystem(shown).map(([name, group], i, groups) => (
@@ -577,7 +597,11 @@ export function BomView({
 
       {bomMenu.menu}
       {mergeSystemId && edit && <ManualPartDialog systemId={mergeSystemId} open={manualOpen} onClose={() => setManualOpen(false)} />}
-      {mode === "naming" && naming && <NamingPanel parts={optimisticParts} setup={naming} state={namingState} onClose={() => setMode(null)} />}
+      {mode === "naming" && naming && (
+        <Suspense fallback={null}>
+          <NamingPanel parts={optimisticParts} setup={naming} state={namingState} onClose={() => setMode(null)} />
+        </Suspense>
+      )}
       {mode === "bulk" && (
         <BulkEditBar
           count={selected.size}

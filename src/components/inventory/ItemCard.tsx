@@ -3,7 +3,7 @@
 import { StepButton } from "@/components/ui/Stepper";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { memo, useState, useTransition } from "react";
 import { sendItemToReleased, setItemLocation } from "@/app/(app)/inventory/actions";
 import { textOn } from "@/components/bom/options";
 import { formatPrice, setCurrency, useCurrency } from "@/components/cots/currency";
@@ -22,7 +22,6 @@ import { useCan } from "@/components/shell/ModeContext";
 import { useInventoryPopup } from "./InventoryPopup";
 import { LocationPicker } from "./LocationPicker";
 import { FindButton } from "@/components/map/FindButton";
-import type { PlaceStats } from "@/components/map/ShopMap";
 import { SeasonTag } from "./SeasonTag";
 import type { Condition, InvCategory, Item, Location } from "./types";
 import { VariantDots, useVariantStep } from "./Variants";
@@ -97,14 +96,13 @@ export function ProductName({ item, className = "", wrap = false }: { item: Pick
 // card. The card is washed red, orange or green by its standing. Anywhere else on the card opens the
 // item's window; a linked name opens the product. With onToggleSelect (the page's Move / Delete),
 // a tap anywhere selects the card instead. hideCategory drops the category tag inside a category.
-export function ItemCard({
+export const ItemCard = memo(function ItemCard({
   item,
   categories,
   condition,
   conditions,
   location,
   locations,
-  placeStats,
   view = "any",
   onStep,
   onCount,
@@ -136,7 +134,6 @@ export function ItemCard({
   location?: { id: string; name: string };
   // With every place, the card's map icon opens the shop map and flies to it.
   locations?: Location[];
-  placeStats?: PlaceStats;
   onStep: (delta: number, size?: string, variantId?: string) => void;
   onCount: (amount: number) => void;
 }) {
@@ -224,7 +221,6 @@ export function ItemCard({
             <FindButton
               places={locations}
               placeId={location.id}
-              stats={placeStats}
               onFilter={(id) => pushQuery({ loc: id })}
               footer={(close) =>
                 work ? (
@@ -310,7 +306,7 @@ export function ItemCard({
       </div>
     </div>
   );
-}
+});
 
 // How many are out on lends to other teams; it opens that lend on the Lending page (Harel, 2026-12-04).
 // `borrowed`: how many of the shelf's are another team's, amber (Lend to us, Harel 2026-12-17).

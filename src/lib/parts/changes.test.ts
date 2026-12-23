@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isCounterOnly, partChangesSchema, planPartUpdate, type PartRow } from "./changes";
+import { isCounterOnly, planPartUpdate, type PartRow } from "./changes";
+import { partChangesSchema } from "./changesSchema";
 import { computeStatus } from "@/lib/status";
 
 const part: PartRow = {

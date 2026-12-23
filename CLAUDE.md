@@ -423,6 +423,14 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   leaves the part out and a BOM update doesn't bring it back; Use again undoes it.
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
+- Long lists of cards (speed check, 2026-12-23): `PartCard`, `PartListRow` and `ItemCard` are `memo`, so a
+  save or a tap redraws only the cards it changed. Keep it that way: server lists go through `useSame`,
+  a handler per card through `useById`, context values are memoized (no `() => …` or `{…}` made per card).
+  Long lists draw in batches (`Gradual`, `useProgressive`) and off-screen cards are skipped
+  (`content-visibility` on `.card-grid` in `globals.css`; its sizes stand for a card's height). Big
+  windows and three.js load when opened (`lazy` + `warmUp`); the zod schema of part edits is in
+  `parts/changesSchema.ts`, never imported by a client file. Pictures in `public/categories/` need a
+  `.webp` beside the `.png`. First-load JS per page: `node scripts/first-load-js.mjs .` after a build.
 - Data loaders for pages: `src/lib/data/`. The `(app)` layout must stay light: it runs on every
   navigation and every save.
 

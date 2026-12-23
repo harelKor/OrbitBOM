@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { OPEN_PART_EVENT, OPEN_PART_PENDING, type OpenPartDetail } from "@/components/dashboard/modelEvents";
 import { updatePart, type loadPartWindow } from "@/app/(app)/parts-actions";
 import { read } from "@/lib/reads";
@@ -38,7 +38,16 @@ export function openPartWindow(partId: string): Promise<boolean> {
   return new Promise((done) => window.dispatchEvent(new CustomEvent<OpenPartLoadDetail>(OPEN_PART_LOAD_EVENT, { detail: { partId, done } })));
 }
 
-const Ctx = createContext<{ openIds: string[]; open: (o: Open) => void; sync: (o: Open) => void }>({ openIds: [], open: () => {}, sync: () => {} });
+// The parts whose windows are open now, kept outside React so a card asks only about its own part:
+// as a context value, opening or closing one window redrew every card on the page.
+let openIds: ReadonlySet<string> = new Set();
+const openListeners = new Set<() => void>();
+const subscribeOpen = (l: () => void) => {
+  openListeners.add(l);
+  return () => void openListeners.delete(l);
+};
+
+const Ctx = createContext<{ open: (o: Open) => void; sync: (o: Open) => void }>({ open: () => {}, sync: () => {} });
 
 // The part details window lives here, once for the whole app, and not inside the card that opened
 // it: an edit that moves the card (a new status puts it in another column or section) re-creates
@@ -117,9 +126,11 @@ export function PartDetailsProvider({ children }: { children: React.ReactNode })
     return () => window.removeEventListener(OPEN_PART_LOAD_EVENT, onLoad);
   }, [open, sync]);
   const key = stack.map((o) => o.part.id).join(" ");
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the ids, not the array, decide
-  const openIds = useMemo(() => stack.map((o) => o.part.id), [key]);
-  const value = useMemo(() => ({ openIds, open, sync }), [openIds, open, sync]);
+  useLayoutEffect(() => {
+    openIds = new Set(key ? key.split(" ") : []);
+    openListeners.forEach((l) => l());
+  }, [key]);
+  const value = useMemo(() => ({ open, sync }), [open, sync]);
   return (
     <Ctx.Provider value={value}>
       {children}
@@ -154,9 +165,9 @@ function StackedWindow({ part, saves, onClose }: { part: CardPart; saves: React.
 // the part (and its save, which is bound to the page the card is on). A double-click on the part
 // in a 3D view opens it too (OPEN_PART_EVENT), also right after the viewer brought us to its page.
 export function usePartDetails(part: CardPart, save: SaveFn) {
-  const { openIds, open, sync } = useContext(Ctx);
+  const { open, sync } = useContext(Ctx);
   const bom = useBom();
-  const isOpen = openIds.includes(part.id);
+  const isOpen = useSyncExternalStore(subscribeOpen, () => openIds.has(part.id), () => false);
   useEffect(() => warmUp(loadDetails), []);
   const show = useRef(() => open({ part, save, bom }));
   useEffect(() => {

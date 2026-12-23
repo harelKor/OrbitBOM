@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { BumpedName } from "@/components/naming/BumpedName";
 import { getCotsStatus } from "@/config/cots";
 import { machineName } from "@/config/machines";
@@ -22,7 +23,7 @@ import { InfillTag } from "./InfillTag";
 // the status colour like its card. Type, material, machines and status edit in place like on a
 // card. A COTS part the shelf covers gets the In Stock? pill. Suggest (or ✓ / ✕ for a waiting
 // suggestion) sits at the end. A tap elsewhere opens the part's details window (or `onOpen`).
-export function PartListRow({
+export const PartListRow = memo(function PartListRow({
   part,
   save,
   selected,
@@ -129,7 +130,7 @@ export function PartListRow({
       onToggleSelect={onToggleSelect}
     />
   );
-}
+});
 
 // A field with nothing in it yet, waiting to be picked.
 const addPill = "max-w-full truncate rounded-full border border-dashed border-line-strong px-2.5 py-0.5 text-[0.6875rem] font-medium text-muted hover:border-sky-400/40 hover:text-accent";

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useState, useTransition } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, useTransition } from "react";
 import { Segmented } from "@/components/ui/Segmented";
 import { can, MODE_COOKIE, type AdminMode, type Capability, type Mode } from "./mode";
 
@@ -22,14 +22,15 @@ export function ModeProvider({ initial, isAdmin, children }: { initial: Mode; is
   }
   const router = useRouter();
   const [, startTransition] = useTransition();
-  const pick = (value: AdminMode) => {
+  const pick = useCallback((value: AdminMode) => {
     if (!isAdmin) return;
     setState(value);
     document.cookie = `${MODE_COOKIE}=${value}; path=/; max-age=31536000; samesite=lax`;
     // Server-rendered pages (the robot dashboard, Update BOM, delete buttons) read the cookie.
     startTransition(() => router.refresh());
-  };
-  return <ModeContext.Provider value={{ mode, isAdmin, pick }}>{children}</ModeContext.Provider>;
+  }, [isAdmin, router]);
+  const value = useMemo(() => ({ mode, isAdmin, pick }), [mode, isAdmin, pick]);
+  return <ModeContext.Provider value={value}>{children}</ModeContext.Provider>;
 }
 
 export const useMode = () => useContext(ModeContext);
