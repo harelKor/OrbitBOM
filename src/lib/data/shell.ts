@@ -6,7 +6,7 @@ import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
 import { areaQueue, fabStage, machinesOf } from "@/lib/fab";
 import { statusBreakdown } from "@/lib/stats";
-import type { FolderRow, RobotFolder } from "@/config/robotFolders";
+import { OLD_FOLDER } from "@/config/robotFolders";
 import { isPrototypes, isRobotKind, shownPhase, type RobotKind, type RobotPhase } from "@/config/robotKinds";
 import type { PrototypeMain } from "@/db/schema";
 import { listSystemSync, type SystemSync } from "@/lib/versions/sync";
@@ -40,9 +40,15 @@ export type ShellRobot = {
   id: string;
   name: string;
   year: number;
-  code: string | null;
   mainAssemblyUrl: string | null;
-  folder: RobotFolder | null;
+  folder: "old" | null;
+  // The Build Team's project (Harel, 2026-12-23), marked in its gear.
+  buildTeam: boolean;
+  // Set for a Build Team member once a project is marked (lib/projectAccess.ts): closed to them,
+  // asked for already, and the one the app opens by itself.
+  locked?: boolean;
+  requested?: boolean;
+  auto?: boolean;
   kind: RobotKind;
   phase: RobotPhase;
   // A Prototypes entry's main assemblies (Harel, 2026-12-20); empty on other kinds.
@@ -58,14 +64,6 @@ export type ShellRobot = {
   print: { total: number; byPrinter: Record<string, number> };
   review: number; // parts waiting in To Review
 };
-
-// The Robots panel's folders in their order (Harel, 2026-12-17).
-export const listRobotFolders = perRender(async (): Promise<FolderRow[]> =>
-  cachedQuery(
-    db.select({ key: schema.robotFolders.key, label: schema.robotFolders.label }).from(schema.robotFolders).orderBy(asc(schema.robotFolders.position), asc(schema.robotFolders.createdAt)),
-    ["robot_folders"],
-  ),
-);
 
 // The right sidebar: every robot with its systems, completion and a picture. A system's
 // picture is its stored thumbnail or, until one exists, one of its part thumbnails, so this
@@ -176,9 +174,9 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
         id: r.id,
         name: r.name,
         year: r.year,
-        code: r.code,
         mainAssemblyUrl: r.mainAssemblyUrl,
-        folder: r.folder,
+        folder: r.folder === OLD_FOLDER ? OLD_FOLDER : null,
+        buildTeam: r.buildTeam,
         kind: isRobotKind(r.kind) ? r.kind : "robot_a",
         phase: shownPhase(r),
         mains: isPrototypes(r.kind) ? r.prototypeMains : [],

@@ -92,7 +92,7 @@ hidden in the UI.
 | `/inventory` (+ `/c/<category>`, `/condition/<id>`, `/location/<id>`) | Inventory: cards / list / table, add box, Scan (phones), map | everyone |
 | `/inventory/lending` (+ `/pick`) | Parts lent to other teams: a card per lend, Return per item, Lend to team picks from the shelf | everyone (lending: work) |
 | `/ai-logs` | Changes made by members' Claude | admins |
-| `/members`, `/profile`, `/settings` | Team, own profile (MCP token, Onshape connect), app settings (categories, places, map, backups, recently deleted) | admins / everyone |
+| `/members`, `/profile`, `/settings` | Team and project requests, own profile (MCP token, Onshape connect), app settings (categories, places, map, backups, recently deleted) | admins / everyone |
 | `/onshape/panel` (+ `/comments`, `/geometry`) | Runs inside Onshape | CAD |
 | `/login`, `/pending`, `/invite/<token>` | Sign-in, waiting for approval, invites | new people |
 | `/dev/viewer`, `/dev/shop-map`, `/dev/assembly` | Sandboxes (local dev only; 404 in production) | developers |

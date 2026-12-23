@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0131. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0132. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -427,6 +427,13 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - Name collision (Harel, 2026-12-23): its tag opens `src/components/bom/Collision.tsx`; Dismiss
   (`src/lib/parts/dismiss.ts`) sets `parts.dismissed_at` and `removed_from_cad_at`, so every count
   leaves the part out and a BOM update doesn't bring it back; Use again undoes it.
+- Projects panel (Harel, 2026-12-23; was "Robots"): one folder, Old (`robots.folder` "old", left out of
+  pickers and background work). `robots.build_team` marks the Build Team's project (its gear): it opens by
+  itself for them, the others are dimmed until an admin approves their request on Members
+  (`project_access`, a tag there ends it). Rules `src/lib/projectAccess.ts`: every page under
+  `/robots/[robotId]` calls `requireProjectMember(robotId)`; a page that picks a project by itself uses
+  `listMyRobots` + `pickRobot`. Pages only: Orders, Inventory, search and MCP hold every project.
+  `robot_folders` and `robots.code` are no longer read: to drop in a later push.
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
 - Data loaders for pages: `src/lib/data/`. The `(app)` layout must stay light: it runs on every

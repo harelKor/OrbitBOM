@@ -8,6 +8,7 @@ import type { Team } from "@/config/teams";
 import { requireAdmin } from "@/lib/auth";
 import { approveJoinRequest, INVITE_TTL_DAYS } from "@/lib/membership";
 import { signOutPanels } from "@/lib/panelLogin";
+import { endAccess, grantAccess } from "@/lib/projectAccess";
 import { saveTeam } from "@/lib/teams";
 import { isUuid } from "@/lib/uuid";
 
@@ -65,6 +66,23 @@ export async function removeMember(memberId: string) {
   if (memberId === admin.id) throw new Error("You can't remove yourself.");
   await db.delete(schema.members).where(eq(schema.members.id, memberId));
   revalidatePath("/members");
+}
+
+// A Build Team member's request for another project (Harel, 2026-12-23): approve it, or refuse it /
+// end the access (both take the row away).
+export async function approveProjectAccess(memberId: string, robotId: string) {
+  await requireAdmin();
+  if (!isUuid(memberId) || !isUuid(robotId)) return;
+  await grantAccess(memberId, robotId);
+  revalidatePath("/members");
+}
+
+export async function endProjectAccess(memberId: string, robotId: string): Promise<{ error?: string }> {
+  await requireAdmin();
+  if (!isUuid(memberId) || !isUuid(robotId)) return {};
+  await endAccess(memberId, robotId);
+  revalidatePath("/members");
+  return {};
 }
 
 // Every member's Onshape panel must sign in again (a shared PC left signed in, a lost laptop).

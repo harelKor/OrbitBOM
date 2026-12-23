@@ -4,7 +4,7 @@ import { getMachine, isFactoryFabMachine, packsByMaterial } from "@/config/machi
 import { factoryOf } from "@/lib/status";
 import { FactoryView } from "@/components/factory/FactoryView";
 import { MarkSeen } from "@/components/shell/Arrivals";
-import { requireMember } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/projectAccess";
 import { getSeenAt } from "@/lib/data/seen";
 import { autoPackByMaterial } from "@/lib/factory/autoPack";
 import { listRobotGroups } from "@/lib/data/groups";
@@ -17,7 +17,7 @@ import { isUuid } from "@/lib/uuid";
 export default async function FactoryPage({ params }: { params: Promise<{ robotId: string; factoryId: string }> }) {
   const { robotId, factoryId } = await params;
   if (!isUuid(robotId) || !isFactoryFabMachine(factoryId)) notFound();
-  const member = await requireMember();
+  const member = await requireProjectMember(robotId);
   // Zivudim's Released parts go into packs by material before the page reads them.
   await autoPackByMaterial(robotId, factoryId);
   // The new parts glow: when this member last opened this factory's page, from before this visit.

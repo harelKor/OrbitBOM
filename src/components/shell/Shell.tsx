@@ -19,7 +19,6 @@ import { MaterialColorsProvider } from "./MaterialColors";
 import { ModeProvider, ReadOnlyNote } from "./ModeContext";
 import type { Mode } from "./mode";
 import { RobotSwitcher } from "./RobotSwitcher";
-import type { FolderRow } from "@/config/robotFolders";
 import { SidePanelsContext } from "./SidePanels";
 import { AppFullscreen } from "./AppFullscreen";
 import { Shortcuts } from "./Shortcuts";
@@ -67,7 +66,6 @@ function scrollsSideways(target: EventTarget | null, dx: number) {
 }
 export function Shell({
   robots,
-  folders,
   lastRobotId,
   categories,
   mode,
@@ -78,7 +76,6 @@ export function Shell({
   children,
 }: {
   robots: ShellRobot[];
-  folders: FolderRow[];
   lastRobotId: string | null;
   categories: ShellCategory[];
   mode: Mode;
@@ -312,7 +309,7 @@ export function Shell({
                   } transition-transform duration-150`}
                 >
                   <div className="h-full" style={{ zoom: "var(--robots-zoom, 1)" }}>
-                    <RobotSwitcher robots={robots} folders={folders} lastRobotId={lastRobotId} isAdmin={member.isAdmin} onClose={() => toggle("right")} />
+                    <RobotSwitcher robots={robots} lastRobotId={lastRobotId} isAdmin={member.isAdmin} onClose={() => toggle("right")} />
                   </div>
                   <RobotsResizer root={root} side={robotsCol} onDone={saveSide} />
                 </aside>
@@ -328,7 +325,7 @@ export function Shell({
                           type="button"
                           tabIndex={-1}
                           aria-hidden
-                          title={side === "left" ? "Open the pages" : "Open the robots"}
+                          title={side === "left" ? "Open the pages" : "Open the projects"}
                           onClick={() => toggle(side)}
                           className={`fixed inset-y-0 z-30 hidden w-3 transition-colors duration-150 hover:bg-accent/40 pointer-fine:block ${side === "left" ? "left-0" : "right-0"}`}
                         />
@@ -430,5 +427,5 @@ function RobotsResizer({
       },
     };
   };
-  return <ColumnResizer edge="left" label="Drag to resize the robots" begin={begin} onDone={(w) => onDone({ w, z: zoomFor(w) })} onReset={() => onDone({ w: ROBOTS_DEFAULT, z: 1 })} />;
+  return <ColumnResizer edge="left" label="Drag to resize the projects" begin={begin} onDone={(w) => onDone({ w, z: zoomFor(w) })} onReset={() => onDone({ w: ROBOTS_DEFAULT, z: 1 })} />;
 }

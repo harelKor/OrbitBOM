@@ -32,7 +32,7 @@ read("list_robots", "member", "Robots with their completion.", z.object({}), asy
     id: r.id,
     name: r.name,
     year: r.year,
-    folder: r.folder,
+    folder: r.folder === "old" ? "old" : null,
     // robot_a / robot_b share their Onshape documents as branches; project / practice (Harel, 2026-12-16).
     kind: r.kind,
     done: r.breakdown.done,

@@ -26,8 +26,8 @@ export default tutorial({
     "rename system",
     "delete robot",
     "delete system",
-    "robot code",
-    "robot folder",
+    "build team project",
+    "old projects",
     "follow onshape versions",
     "main assembly",
   ],
@@ -39,9 +39,9 @@ export default tutorial({
   steps: [
     {
       title: "Press + New project",
-      body: `In Edit mode, the **Robots** panel on the right has **+ New project** at its top. Press it: the **New project** page opens.`,
+      body: `In Edit mode, the **Projects** panel on the right has **+ New project** at its top. Press it: the **New project** page opens.`,
       video: "new-robot/1",
-      shot: "PC, admin in Edit mode. Robots panel open on the right: click + New robot at its top; the New robot page opens.",
+      shot: "PC, admin in Edit mode. Projects panel open on the right: click + New robot at its top; the New robot page opens.",
     },
     {
       title: "Name it and create it",
@@ -52,23 +52,23 @@ export default tutorial({
 - **Competition year** (next year is filled in for you).
 - **Main assembly URL** (optional): the robot's top Onshape assembly. You can leave it empty and add it later.
 
-Press **Create project**. It shows in the Robots panel, in the **CAD** phase.`,
+Press **Create project**. It shows in the Projects panel, in the **CAD** phase.`,
       video: "new-robot/2",
-      shot: `PC. New robot page: type "Demo Bot 2" in Robot name, leave the year, leave Main assembly URL empty, click Create robot; the robot appears in the Robots panel.`,
+      shot: `PC. New robot page: type "Demo Bot 2" in Robot name, leave the year, leave Main assembly URL empty, click Create robot; the robot appears in the Projects panel.`,
     },
     {
       title: "Add its systems",
-      body: `Pick the new robot in the Robots panel. Under it, beside its systems, press **+ Add system**. In the **New system** window type the **System name** (for example *Drivetrain*). Paste the **System assembly URL** if you have it, or leave it empty. Press **Create system**.
+      body: `Pick the new robot in the Projects panel. Under it, beside its systems, press **+ Add system**. In the **New system** window type the **System name** (for example *Drivetrain*). Paste the **System assembly URL** if you have it, or leave it empty. Press **Create system**.
 
 Most teams skip this step: the CAD Team creates a system straight from Onshape when they sync it the first time, with **New system…** in the OrbitBOM panel. See [Link and sync a system from Onshape](/tutorials/onshape/sync-system).`,
       video: "new-robot/3",
-      shot: `PC. Robots panel with the new robot picked: click + Add system, type "Drivetrain", click Create system; the system tile appears under the robot.`,
+      shot: `PC. Projects panel with the new robot picked: click + Add system, type "Drivetrain", click Create system; the system tile appears under the robot.`,
     },
     {
       title: "Change a robot or system later: the gear",
       body: `In Edit mode each robot card and each system tile has a small **gear** in its corner.
 
-- **Robot settings**: **Name**, **Year**, **Robot code** (a short letter, like *A*), the **Main assembly** link, the **Phase** (CAD, FAB, Assembly, Playing: it changes the dashboard's boxes), the **Kind**, **Move to folder** to tidy old robots away, and **Delete robot**.
+- **Robot settings**: **Name**, **Year**, the **Main assembly** link, the **Phase** (CAD, FAB, Assembly, Playing: it changes the dashboard's boxes), **Make it the Build Team's project**, the **Kind**, **Move to Old** to tidy old robots away, and **Delete robot**.
 - **System settings**: **Name**, the **Onshape assembly** link, and **Follow Onshape versions**: when ticked, the system's changes show up only when the CAD document gets a new Onshape version, not on every edit. Then **Delete system**.
 
 Press **Save** after changing a field.`,
@@ -78,7 +78,8 @@ Press **Save** after changing a field.`,
   ],
   tips: [
     "Deleting a robot or a system isn't forever: it stays in **Settings → Recently deleted** for 30 days, and an admin can bring it back from there.",
-    "Old seasons' robots can go into a folder with **Move to folder** so the Robots panel stays short. Each browser remembers which folders are open. In Edit mode, **+ New folder** at the bottom of the panel adds one, and the pencil on a folder renames, moves or deletes it (Old and Practice can only be renamed).",
+    "Old seasons' robots go into **Old**, at the bottom of the Projects panel, with **Move to Old** in their gear. They're left out of pickers and of the app's background work.",
+    "**Make it the Build Team's project** (one at a time): it opens by itself for the Build Team, and the other projects are dimmed for them. A member who needs another one asks for it there, and you answer on [Members](/tutorials/team/manage-members). Press it again to open every project to them.",
   ],
   troubleshoot: [
     {

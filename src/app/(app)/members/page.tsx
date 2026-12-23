@@ -2,9 +2,11 @@ import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
 import {
+  approveProjectAccess,
   approveRequest,
   createInvite,
   denyRequest,
+  endProjectAccess,
   removeMember,
   revokeInvite,
   setAdmin,
@@ -12,10 +14,12 @@ import {
   signOutAllPanels,
 } from "./actions";
 import { TEAMS } from "@/config/teams";
+import { listAccess } from "@/lib/projectAccess";
 import { listTeamSystems } from "@/lib/teams";
 import { CopyLink } from "./CopyLink";
 import { MemberSearch } from "./MemberSearch";
 import { MemberTeam } from "./MemberTeam";
+import { ProjectTag } from "./ProjectTag";
 import { RemoveMember } from "./RemoveMember";
 import { SignOutPanels } from "./SignOutPanels";
 
@@ -27,7 +31,7 @@ export default async function MembersPage() {
   ]);
   const systemName = new Map(systems.map((s) => [s.id, s.name]));
 
-  const [invites, requests] = me.isAdmin
+  const [invites, requests, access] = me.isAdmin
     ? await Promise.all([
         db
           .select()
@@ -39,8 +43,11 @@ export default async function MembersPage() {
           .from(schema.joinRequests)
           .where(eq(schema.joinRequests.status, "pending"))
           .orderBy(asc(schema.joinRequests.createdAt)),
+        listAccess(),
       ])
-    : [[], []];
+    : [[], [], []];
+  const memberName = new Map(members.map((m) => [m.id, m.name]));
+  const asked = access.filter((a) => !a.granted);
 
   return (
     <div className="max-w-3xl space-y-8">
@@ -60,6 +67,33 @@ export default async function MembersPage() {
                   <button className="btn">Approve</button>
                 </form>
                 <form action={denyRequest.bind(null, r.userId)}>
+                  <button className="btn">Deny</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {asked.length > 0 && (
+        <section>
+          <h2 className="mb-2 font-medium">Project requests</h2>
+          <ul className="panel divide-y divide-line">
+            {asked.map((a) => (
+              <li key={`${a.memberId}|${a.robotId}`} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <div dir="auto" translate="no" className="truncate font-medium">{memberName.get(a.memberId)}</div>
+                  <div translate="no" className="truncate text-sm text-muted">{a.robotName}</div>
+                </div>
+                <form action={approveProjectAccess.bind(null, a.memberId, a.robotId)}>
+                  <button className="btn">Approve</button>
+                </form>
+                <form
+                  action={async () => {
+                    "use server";
+                    await endProjectAccess(a.memberId, a.robotId);
+                  }}
+                >
                   <button className="btn">Deny</button>
                 </form>
               </li>
@@ -97,6 +131,16 @@ export default async function MembersPage() {
                       {m.team === "cad" && m.systemId && systemName.has(m.systemId) && `, ${systemName.get(m.systemId)}`}
                     </div>
                   )
+                )}
+                {/* The projects an admin opened for them besides the Build Team's; pressing one ends it. */}
+                {access.some((a) => a.granted && a.memberId === m.id) && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {access
+                      .filter((a) => a.granted && a.memberId === m.id)
+                      .map((a) => (
+                        <ProjectTag key={a.robotId} memberId={m.id} robotId={a.robotId} name={a.robotName} />
+                      ))}
+                  </div>
                 )}
               </div>
               {me.isAdmin && <MemberTeam memberId={m.id} team={m.team} systemId={m.systemId} systems={systems} />}

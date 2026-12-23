@@ -4,7 +4,7 @@ import { getMachine, isPrinter } from "@/config/machines";
 import { printerOf } from "@/lib/status";
 import { FactoryView } from "@/components/factory/FactoryView";
 import { MarkSeen } from "@/components/shell/Arrivals";
-import { requireMember } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/projectAccess";
 import { getSeenAt } from "@/lib/data/seen";
 import { listRobotGroups } from "@/lib/data/groups";
 import { listInventoryNames } from "@/lib/data/inventory";
@@ -17,7 +17,7 @@ import { isUuid } from "@/lib/uuid";
 export default async function PrinterPage({ params }: { params: Promise<{ robotId: string; printerId: string }> }) {
   const { robotId, printerId } = await params;
   if (!isUuid(robotId) || !isPrinter(printerId)) notFound();
-  const member = await requireMember();
+  const member = await requireProjectMember(robotId);
   // The new parts glow: when this member last opened this printer's page, from before this visit.
   const seenPage = `print:${robotId}:${printerId}`;
   const [data, parts, groups, inventory, seenAt] = await Promise.all([

@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { requireMember } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/projectAccess";
 import { can } from "@/components/shell/mode";
 import { loadRobotReview } from "@/lib/data/cadReview";
 import { listSystemParts, modelPartsOfRobot } from "@/lib/data/parts";
@@ -22,7 +22,7 @@ export default async function CadPage({ params, searchParams }: { params: Promis
   const [{ robotId }, sp] = await Promise.all([params, searchParams]);
   if (!isUuid(robotId)) notFound();
   const systemId = typeof sp.system === "string" && isUuid(sp.system) ? sp.system : null;
-  const [member, mode] = await Promise.all([requireMember(), getMode()]);
+  const [member, mode] = await Promise.all([requireProjectMember(robotId), getMode()]);
   const [robots, review, parts, builtAt, extras, hasBasepart] = await Promise.all([
     listShellRobots(),
     loadRobotReview(robotId),

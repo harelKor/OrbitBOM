@@ -41,13 +41,13 @@ export default tutorial({
   steps: [
     {
       title: "Pick the robot",
-      body: `The **Robots** panel on the right lists the team's robots. Tap one to pick it: the left panel's links (Robot Dashboard, Shop Fab, CAD, Assembly…) now open that robot's pages. Tap the robot you already picked to open its dashboard.
+      body: `The **Projects** panel on the right lists the team's robots. Tap one to pick it: the left panel's links (Robot Dashboard, Shop Fab, CAD, Assembly…) now open that robot's pages. Tap the robot you already picked to open its dashboard.
 
 Under the picked robot you see its **systems** (Drivetrain, Intake…). Tap a system to open its BOM page.
 
-On a phone, open it with the **Robots and systems** button in the top bar.`,
+On a phone, open it with the **Projects and systems** button in the top bar.`,
       video: "robot-dashboard/1",
-      shot: "PC. Any page with the Robots panel open on the right: click Demo Bot (it highlights, its systems list under it), click it again so its dashboard opens.",
+      shot: "PC. Any page with the Projects panel open on the right: click Demo Bot (it highlights, its systems list under it), click it again so its dashboard opens.",
     },
     {
       title: "The work boxes at the top",

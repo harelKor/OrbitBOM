@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { RawStockPlanner } from "@/components/rawStock/RawStockPlanner";
 import { can } from "@/components/shell/mode";
-import { requireMember } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/projectAccess";
 import { robotInventory } from "@/lib/data/inventory";
 import { robotRawStock } from "@/lib/data/rawStock";
 import { getRobot } from "@/lib/data/robots";
@@ -12,9 +12,9 @@ import { RobotInventory } from "../RobotInventory";
 // The robot's inventory: what its parts draw from the shelf every active robot shares, and the
 // raw stock its plate and tube parts take, laid out on stock pieces (Harel, 2026-11-07).
 export default async function RobotInventoryPage({ params }: { params: Promise<{ robotId: string }> }) {
-  await requireMember();
   const { robotId } = await params;
   if (!isUuid(robotId)) notFound();
+  await requireProjectMember(robotId);
   const [data, items, raw, mode] = await Promise.all([getRobot(robotId), robotInventory(robotId), robotRawStock(robotId), getMode()]);
   if (!data) notFound();
   return (

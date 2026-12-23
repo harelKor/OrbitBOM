@@ -123,7 +123,7 @@ export function TopBar({ onMenu, onRobots, navHidden, robotsHidden }: { onMenu: 
         <HelpButton className={`${square} ${narrow} flex`} />
         <ModeToggle />
         {/* Not a second ☰: this one opens the robots and systems, the left one the pages. */}
-        <button onClick={onRobots} className={`${square} ${narrow} flex`} aria-label="Robots and systems" title={robotsHidden ? "Show robots and systems" : "Robots and systems"}>
+        <button onClick={onRobots} className={`${square} ${narrow} flex`} aria-label="Projects and systems" title={robotsHidden ? "Show projects and systems" : "Projects and systems"}>
           <Icon name="layers" className="h-5 w-5" />
         </button>
       </div>

@@ -5,8 +5,8 @@ import { requireMember } from "@/lib/auth";
 import { listCategories } from "@/lib/data/categories";
 import { listMaterialColors } from "@/lib/data/materialColors";
 import { listNewest, listSeen } from "@/lib/data/seen";
-import { listRobotFolders, listShellRobots } from "@/lib/data/shell";
 import { getMode } from "@/lib/mode";
+import { listMyRobots } from "@/lib/projectAccess";
 
 // When this render happened: a new value on every server render of the layout.
 const renderStamp = () => Date.now();
@@ -20,10 +20,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Everything starts together: only the arrivals wait for the member row, the rest is read while
   // the sign-in is checked (a signed-out visitor is still sent away before anything renders).
   const signedIn = requireMember();
-  const [member, robots, folders, mode, jar, materialColors, categories, newest, seen] = await Promise.all([
+  const [member, robots, mode, jar, materialColors, categories, newest, seen] = await Promise.all([
     signedIn,
-    listShellRobots(),
-    listRobotFolders(),
+    listMyRobots(),
     getMode(),
     cookies(),
     listMaterialColors(),
@@ -37,7 +36,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <Shell
       robots={robots}
-      folders={folders}
       lastRobotId={jar.get(ROBOT_COOKIE)?.value ?? null}
       categories={categories.map((c) => ({ id: c.id, label: c.label, group: c.group }))}
       mode={mode}

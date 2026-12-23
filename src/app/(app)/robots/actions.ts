@@ -7,10 +7,11 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
-import type { RobotFolder } from "@/config/robotFolders";
+import { OLD_FOLDER } from "@/config/robotFolders";
 import { isProject, isPrototypes, isRobotKind, isRobotPhase, type RobotKind, type RobotPhase } from "@/config/robotKinds";
 import { becomeProject, ensureProjectSystem, syncProjectSystem } from "@/lib/projects";
 import { checkCapability, requireCapability } from "@/lib/mode";
+import { markBuildProject } from "@/lib/projectAccess";
 import { copyTwinSetup, dismissTwinOffer } from "@/lib/parts/twinSetup";
 import { applyUndo, planUndo } from "@/lib/parts/undo";
 import { isUuid } from "@/lib/uuid";
@@ -47,10 +48,10 @@ export async function createRobot(_: FormState, formData: FormData): Promise<For
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const kind = parsed.data.kind as RobotKind;
   const robot = await db.transaction(async (tx) => {
-    // A new project starts in CAD (Harel, 2026-12-13); a Practice robot sits in the Practice folder.
+    // A new project starts in CAD (Harel, 2026-12-13).
     const [row] = await tx
       .insert(schema.robots)
-      .values({ ...parsed.data, kind, phase: "cad", folder: kind === "practice" ? "practice" : null, mainAssemblyUrl: normaliseUrl(parsed.data.mainAssemblyUrl) })
+      .values({ ...parsed.data, kind, phase: "cad", mainAssemblyUrl: normaliseUrl(parsed.data.mainAssemblyUrl) })
       .returning();
     if (isProject(kind)) await ensureProjectSystem(tx, row);
     return row;
@@ -62,7 +63,6 @@ export async function createRobot(_: FormState, formData: FormData): Promise<For
 const robotDetails = z.object({
   name: z.string().trim().min(1, "Robot name is required.").optional(),
   year: z.coerce.number().int().min(2000, "Enter a competition year.").max(2100).optional(),
-  code: optionalText.optional(),
   deadline: optionalText
     .refine((v) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v), "Invalid date")
     .optional(),
@@ -103,7 +103,7 @@ export async function setRobotKind(robotId: string, kind: RobotKind): Promise<Fo
     if (own.length > 1) return { error: "A project has no systems: only a robot with one system or none can become a Project." };
   }
   await db.transaction(async (tx) => {
-    await tx.update(schema.robots).set({ kind, ...(kind === "practice" && !robot.folder ? { folder: "practice" } : {}) }).where(eq(schema.robots.id, robotId));
+    await tx.update(schema.robots).set({ kind }).where(eq(schema.robots.id, robotId));
     // Its one system keeps its own assembly (copied onto the robot); with none the project's
     // assembly makes one.
     if (isProject(kind)) await becomeProject(tx, robot);
@@ -176,13 +176,23 @@ export async function setPrototypeMain(systemId: string, mainId: string | null):
   return { saved: true };
 }
 
-// Moves a robot into a Robots-panel folder (ReBuilt / Practice / Old) or out of all of them (null).
-// "Old" robots are left out of pickers and background jobs (Harel, 2026-11-24).
-export async function setRobotFolder(robotId: string, folder: RobotFolder | null) {
+// Moves a project into the Projects panel's Old folder or back out. Old ones are left out of pickers
+// and background jobs (Harel, 2026-11-24), so one can't stay the Build Team's.
+export async function setRobotOld(robotId: string, old: boolean) {
   await requireCapability("manage");
-  if (folder !== null && !(await db.select({ key: schema.robotFolders.key }).from(schema.robotFolders).where(eq(schema.robotFolders.key, folder))).length) return;
-  await db.update(schema.robots).set({ folder }).where(eq(schema.robots.id, robotId));
+  await db.update(schema.robots).set(old ? { folder: OLD_FOLDER, buildTeam: false } : { folder: null }).where(eq(schema.robots.id, robotId));
   revalidatePath("/", "layout");
+}
+
+// The project the Build Team works on (Harel, 2026-12-23), one at a time, or none.
+export async function setBuildProject(robotId: string, on: boolean): Promise<FormState> {
+  await requireCapability("manage");
+  const [robot] = await db.select({ folder: schema.robots.folder }).from(schema.robots).where(eq(schema.robots.id, robotId));
+  if (!robot) return { error: "That project is gone." };
+  if (on && robot.folder === OLD_FOLDER) return { error: "Move it out of Old first." };
+  await markBuildProject(robotId, on);
+  revalidatePath("/", "layout");
+  return { saved: true };
 }
 
 // Deleting keeps a copy in Recently deleted (Settings) for 30 days, with its files and its

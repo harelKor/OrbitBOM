@@ -8,7 +8,7 @@ export default tutorial({
   category: "start",
   title: "The app in 2 minutes",
   summary:
-    "A quick tour of OrbitParts: the Home tiles, the pages panel on the left, the robots panel on the right and the top bar. Read this first.",
+    "A quick tour of OrbitParts: the Home tiles, the pages panel on the left, the projects panel on the right and the top bar. Read this first.",
   who: ["everyone"],
   minutes: 2,
   keywords: [
@@ -25,7 +25,7 @@ export default tutorial({
     "side panel",
     "menu",
     "pages",
-    "robots panel",
+    "projects panel",
     "systems",
     "switch robot",
     "card size",
@@ -71,16 +71,17 @@ At the bottom: **Tutorials**, **Members**, **Profile**, your name and **Sign out
       phone: true,
     },
     {
-      title: "The robots panel (right)",
-      body: `The button at the top right (the stacked squares) opens the **Robots** panel. Each robot card shows its year and how much is done.
+      title: "The projects panel (right)",
+      body: `The button at the top right (the stacked squares) opens the **Projects** panel. Each robot card shows its year and how much is done.
 
 - Tap a robot to work on it. On a robot's page (its dashboard, Shop Fab…) you jump to the same page of the other robot.
+- On the Build Team a project can be dimmed (*No access*): the team works on another one. Tap it and press **Request access**; it opens once an admin approves.
 - Under the robots are the chosen robot's **systems** (Intake, Drivetrain…), each with its % done. Tap one to open its parts.
 - A red **Outdated** badge on a system means its last update from Onshape wasn't finished. CAD members fix it from the system's Versions.
 
 The robot you pick here is the one every robot page (Dashboard, Shop Fab, CAD…) opens.`,
       video: "app-tour/3",
-      shot: "PC. Click the stacked-squares button at the top right; the Robots panel shows. Click Demo Bot's card, then a system tile (Intake) so its BOM page opens.",
+      shot: "PC. Click the stacked-squares button at the top right; the Projects panel shows. Click Demo Bot's card, then a system tile (Intake) so its BOM page opens.",
     },
     {
       title: "Make it comfortable: size, text and colours",
@@ -104,7 +105,7 @@ The robot you pick here is the one every robot page (Dashboard, Shop Fab, CAD…
 - **Undo** and **Redo**: take back your last change. See [Undo a mistake](/tutorials/start/undo-and-recent-actions).
 - **?**: help for the page you're on.
 - **Edit | CAD | Build**: only admins see this; it switches their mode. See [Your team and mode](/tutorials/start/modes-and-teams).
-- The stacked squares: the robots panel.`,
+- The stacked squares: the projects panel.`,
       video: "app-tour/5",
       shot: "PC. Point at each top bar control in turn, left to right (☰, search box with its Ctrl K hint, Undo, Redo, ?, the robots button), with a caption naming each. Signed in as a Build Team member, so no mode switch.",
     },
@@ -117,7 +118,7 @@ The robot you pick here is the one every robot page (Dashboard, Shop Fab, CAD…
   troubleshoot: [
     {
       problem: "Robot Dashboard, Shop Fab and CAD are grey and won't open",
-      fix: "They belong to a robot, and none is picked yet (or none exists). Open the robots panel and tap a robot. If the panel says *No robots yet*, ask an admin to create one.",
+      fix: "They belong to a robot, and none is picked yet (or none exists). Open the projects panel and tap a robot. If the panel says *No projects yet*, ask an admin to create one.",
     },
     {
       problem: "The cards are huge or tiny, or the page is grey",

@@ -16,7 +16,7 @@ import { StatusBar } from "@/components/StatusBar";
 import { UpdateSystem } from "@/components/versions/UpdateSystem";
 import { VersionsWindow } from "@/components/versions/VersionsWindow";
 import { STATUSES } from "@/config/statuses";
-import { requireMember } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/projectAccess";
 import { listRecentActions } from "@/lib/data/actions";
 import { listComments } from "@/lib/data/cadReview";
 import { listInventoryNames } from "@/lib/data/inventory";
@@ -42,7 +42,7 @@ export default async function SystemPage({
   const { robotId, systemId } = await params;
   if (!isUuid(robotId) || !isUuid(systemId)) notFound();
   // Everything in one parallel round: the page waits for the slowest query, not their sum.
-  const member = await requireMember();
+  const member = await requireProjectMember(robotId);
   const [data, parts, merges, inventory, edit, modelBuiltAt, fabActions, systemActions, draft, versions, versionList, comments, dismissed] = await Promise.all([
     getSystem(robotId, systemId),
     listSystemParts(systemId),

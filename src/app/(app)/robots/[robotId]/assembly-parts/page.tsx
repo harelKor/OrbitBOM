@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
 import { isProject } from "@/config/robotKinds";
 import { AssemblyParts } from "@/components/assembly/AssemblyParts";
-import { requireMember } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/projectAccess";
 import { listInventoryNames } from "@/lib/data/inventory";
 import { itemKey } from "@/lib/assembly/copies";
 import { assemblyKey } from "@/lib/data/assembly";
@@ -19,7 +19,7 @@ import { isUuid } from "@/lib/uuid";
 export default async function AssemblyPartsPage({ params }: { params: Promise<{ robotId: string }> }) {
   const { robotId } = await params;
   if (!isUuid(robotId)) notFound();
-  const member = await requireMember();
+  const member = await requireProjectMember(robotId);
   const [data, parts, inventory] = await Promise.all([getRobot(robotId), listRobotParts(robotId), listInventoryNames()]);
   if (!data) notFound();
   const systemIds = data.systems.map((s) => s.id);

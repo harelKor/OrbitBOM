@@ -1,6 +1,6 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/app/(app)/members/ (page.tsx: Join requests, member list, Invite links; actions.ts;
+// Sources: src/app/(app)/members/ (page.tsx: Join requests, Project requests, member list, Invite links; actions.ts; ProjectTag.tsx;
 // MemberTeam.tsx team + subsystem; RemoveMember.tsx; CopyLink.tsx; MemberSearch.tsx),
 // src/lib/membership.ts (INVITE_TTL_DAYS), src/app/invite/[token]/route.ts, src/app/pending/page.tsx.
 export default tutorial({
@@ -33,6 +33,8 @@ export default tutorial({
     "remove member",
     "kick",
     "who is on the team",
+    "project request",
+    "project access",
   ],
   open: { href: "/members", label: "Open Members" },
   help: ["/members"],
@@ -87,6 +89,7 @@ The team is what a member may change: see [Your team and mode](/tutorials/start/
   tips: [
     "Invite links are the safer way in: only the person you sent it to can use it, and only once.",
     "Members who aren't admins see the list with each person's team, so everyone knows who to ask.",
+    "**Project requests** at the top: a Build Team member asks for a project that isn't the team's. **Approve** opens it for that member only, and a tag with its name shows under theirs. Press the tag to end the access.",
   ],
   troubleshoot: [
     {

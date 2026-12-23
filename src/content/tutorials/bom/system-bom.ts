@@ -52,11 +52,11 @@ export default tutorial({
   steps: [
     {
       title: "Open a system",
-      body: `In the **Robots** panel, tap a system under the robot. Its page opens.
+      body: `In the **Projects** panel, tap a system under the robot. Its page opens.
 
 At the top: the system's name, how many parts are done with a coloured bar by status, **Open in Onshape ↗**, and, for systems linked to Onshape, **Versions**, the CAD chip (open comments on this system's CAD page), and for CAD members **Update System**.`,
       video: "system-bom/1",
-      shot: "PC. Robots panel: click the Intake tile under Demo Bot; the system page opens. Hover the progress bar, then the Versions button and the CAD chip.",
+      shot: "PC. Projects panel: click the Intake tile under Demo Bot; the system page opens. Hover the progress bar, then the Versions button and the CAD chip.",
     },
     {
       title: "Search with the top bar",

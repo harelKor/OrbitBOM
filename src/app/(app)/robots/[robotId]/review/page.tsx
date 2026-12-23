@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { partTitle } from "@/components/bom/types";
 import { ReviewView } from "@/components/review/ReviewView";
-import { requireMember } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/projectAccess";
 import { listInventoryNames } from "@/lib/data/inventory";
 import { listRobotParts } from "@/lib/data/parts";
 import { getRobot } from "@/lib/data/robots";
@@ -14,9 +14,9 @@ import { isUuid } from "@/lib/uuid";
 // or by a member's Claude, and suggested inventory links, waiting for their designer to approve
 // or reject; and a Claude's edits to inventory items and new categories (shared by every robot).
 export default async function ReviewPage({ params }: { params: Promise<{ robotId: string }> }) {
-  await requireMember();
   const { robotId } = await params;
   if (!isUuid(robotId)) notFound();
+  await requireProjectMember(robotId);
   // All in one round: the robot's own read only decides the 404.
   const [data, parts, reviews, inventory, inventoryReviews] = await Promise.all([
     getRobot(robotId),

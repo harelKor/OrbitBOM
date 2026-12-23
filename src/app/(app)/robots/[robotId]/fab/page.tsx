@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { areaOfMachine } from "@/config/machines";
 import { FabHeading, FabView } from "@/components/fab/FabView";
 import { MarkSeen } from "@/components/shell/Arrivals";
-import { requireMember } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/projectAccess";
 import { getSeenAt } from "@/lib/data/seen";
 import { listRobotGroups } from "@/lib/data/groups";
 import { listInventoryNames } from "@/lib/data/inventory";
@@ -24,7 +24,7 @@ export default async function FabPage({ params }: { params: Promise<{ robotId: s
   if (!isUuid(robotId)) notFound();
   // One round of queries in parallel; the machine filter (?machine=) runs on the client, so
   // switching machines doesn't come back here.
-  const member = await requireMember();
+  const member = await requireProjectMember(robotId);
   // The new parts glow: when this member last opened Shop Fab, from before this visit.
   const seenPage = `fab:${robotId}`;
   const [data, parts, batches, inventory, memberNames, seenAt, updates] = await Promise.all([

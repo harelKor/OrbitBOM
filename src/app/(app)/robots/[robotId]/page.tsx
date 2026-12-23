@@ -12,7 +12,7 @@ import { QaBox } from "@/components/qa/QaBox";
 import { PostProcessBox } from "@/components/fab/PostProcessBox";
 import { StorageBox } from "@/components/storage/StorageBox";
 import { Icon } from "@/components/ui/Icon";
-import { requireMember } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/projectAccess";
 import { listRecentActions } from "@/lib/data/actions";
 import { listRobotGroups } from "@/lib/data/groups";
 import { listInventoryNames, robotInventory } from "@/lib/data/inventory";
@@ -42,7 +42,7 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
   if (!isUuid(robotId)) notFound();
   // Everything in one parallel round: the page waits for the slowest query, not their sum.
   // The effective mode, so an admin previewing Build or CAD sees that team's glows.
-  const [member, mode] = await Promise.all([requireMember(), getMode()]);
+  const [member, mode] = await Promise.all([requireProjectMember(robotId), getMode()]);
   const build = mode === "build";
   const cad = mode === "cad";
   // Update 3D model is an Onshape sync: CAD Team and Edit.

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { can } from "@/components/shell/mode";
 import { db } from "@/db";
 import { robots } from "@/db/schema";
-import { requireMember } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/projectAccess";
 import { loadAssembly } from "@/lib/data/assembly";
 import { getMode } from "@/lib/mode";
 import { robotModelBuiltAt } from "@/lib/model/build";
@@ -16,7 +16,7 @@ import { Assembly } from "./Assembly";
 export default async function AssemblyPage({ params }: { params: Promise<{ robotId: string }> }) {
   const { robotId } = await params;
   if (!isUuid(robotId)) notFound();
-  const [, mode] = await Promise.all([requireMember(), getMode()]);
+  const [, mode] = await Promise.all([requireProjectMember(robotId), getMode()]);
   const [[robot], data, builtAt] = await Promise.all([
     db.select({ name: robots.name }).from(robots).where(eq(robots.id, robotId)),
     loadAssembly(robotId),

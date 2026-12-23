@@ -105,8 +105,7 @@ const basepartColumns = () => ({
   basepartModelRef: jsonb("basepart_model_ref").$type<{ wvm: "v" | "m"; wvmid: string }>(),
 });
 
-// The Robots panel's folders (Harel, 2026-12-17); `robots.folder` holds a key. "old" and
-// "practice" keep a meaning (config/robotFolders.ts) and can't be deleted.
+// No longer read (Harel, 2026-12-23): the Projects panel has one folder, Old. Dropped in a later push.
 export const robotFolders = pgTable("robot_folders", {
   key: text("key").primaryKey(),
   label: text("label").notNull(),
@@ -118,6 +117,7 @@ export const robots = pgTable("robots", {
   id: id(),
   name: text("name").notNull(),
   year: integer("year").notNull(),
+  // No longer read (Harel, 2026-12-23): dropped in a later push.
   code: text("code"),
   deadline: date("deadline"),
   mainAssemblyUrl: text("main_assembly_url"),
@@ -125,9 +125,12 @@ export const robots = pgTable("robots", {
   thumbnailPath: text("thumbnail_path"),
   // No longer read (Harel, 2026-11-24): replaced by `folder` = "old"; dropped in a later push.
   archived: boolean("archived").notNull().default(false),
-  // The Robots panel's folder: a `robot_folders` key ("old" and "practice" mean something,
-  // config/robotFolders.ts); null = none.
+  // "old" = in the Projects panel's Old folder, left out of pickers and background work; anything
+  // else = not (config/robotFolders.ts).
   folder: text("folder"),
+  // The project the Build Team works on (Harel, 2026-12-23): theirs opens by itself, the others need an
+  // admin's OK (`project_access`). No project marked = every project is open to them.
+  buildTeam: boolean("build_team").notNull().default(false),
   // What it is (config/robotKinds.ts, Harel 2026-12-13): Robot A (the competition robot: spares),
   // Robot B, Project (one hidden system: its parts sit straight in it) or Practice.
   kind: text("kind").notNull().default("robot_a"),
@@ -155,6 +158,24 @@ export const robots = pgTable("robots", {
 });
 
 export type PrototypeMain = { id: string; name: string };
+
+// A Build Team member's way into a project that isn't the team's (Harel, 2026-12-23,
+// lib/projectAccess.ts): asked for in the Projects panel, answered on Members. A refusal or an
+// ended access deletes the row, so they can ask again.
+export const projectAccess = pgTable(
+  "project_access",
+  {
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => members.id, { onDelete: "cascade" }),
+    robotId: uuid("robot_id")
+      .notNull()
+      .references(() => robots.id, { onDelete: "cascade" }),
+    granted: boolean("granted").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.memberId, t.robotId] })],
+);
 
 export const systems = pgTable(
   "systems",

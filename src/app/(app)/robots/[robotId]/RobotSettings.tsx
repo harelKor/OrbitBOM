@@ -4,27 +4,24 @@ import { useActionState, useState, useTransition } from "react";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Popover } from "@/components/bom/Popover";
 import { Icon } from "@/components/ui/Icon";
-import type { FolderRow, RobotFolder } from "@/config/robotFolders";
 import { ROBOT_KINDS, ROBOT_PHASES, hasPhases, isProject, isPrototypes, type RobotKind, type RobotPhase } from "@/config/robotKinds";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
-import { addPrototypeMain, deleteRobot, removePrototypeMain, renamePrototypeMain, setRobotFolder, setRobotKind, setRobotPhase, updateRobot, type FormState } from "../actions";
+import { addPrototypeMain, deleteRobot, removePrototypeMain, renamePrototypeMain, setBuildProject, setRobotKind, setRobotOld, setRobotPhase, updateRobot, type FormState } from "../actions";
 import { safeAction } from "@/lib/safeAction";
 
 // The small gear in the corner of a robot card or system tile in the side panel.
 export const GEAR_SMALL = "flex h-6 w-6 items-center justify-center rounded-md bg-surface/90 text-muted shadow-sm hover:text-fg";
 
-// Edit mode's gear menu on a robot card: name, year, code, main assembly (the 3D model's
-// source when no system is linked; a project's parts come from it), phase, kind, folder and delete.
+// Edit mode's gear menu on a robot card: name, year, main assembly (the 3D model's
+// source when no system is linked; a project's parts come from it), phase, whether it's the Build Team's, kind, Old and delete.
 // A Prototypes entry has no phase and lists its main assemblies instead (Harel, 2026-12-20).
 export function RobotSettings({
   robot,
-  folders,
   isAdmin,
   small = false,
 }: {
-  robot: { id: string; name: string; year: number; code: string | null; mainAssemblyUrl: string | null; folder: RobotFolder | null; kind: RobotKind; phase: RobotPhase; mains?: { id: string; name: string }[] };
-  folders: FolderRow[];
+  robot: { id: string; name: string; year: number; mainAssemblyUrl: string | null; folder: "old" | null; buildTeam: boolean; kind: RobotKind; phase: RobotPhase; mains?: { id: string; name: string }[] };
   isAdmin: boolean;
   small?: boolean;
 }) {
@@ -48,19 +45,11 @@ export function RobotSettings({
               Name
             </label>
             <input id="robot-name" name="name" defaultValue={robot.name} required className="input" />
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="label" htmlFor="robot-year">
-                  Year
-                </label>
-                <input id="robot-year" name="year" type="number" defaultValue={robot.year} required className="input tabular-nums" />
-              </div>
-              <div>
-                <label className="label" htmlFor="robot-code">
-                  Robot code
-                </label>
-                <input id="robot-code" name="code" defaultValue={robot.code ?? ""} placeholder="e.g. A" className="input" />
-              </div>
+            <div>
+              <label className="label" htmlFor="robot-year">
+                Year
+              </label>
+              <input id="robot-year" name="year" type="number" defaultValue={robot.year} required className="input tabular-nums" />
             </div>
             <OnshapeLinkField
               id="robot-assembly"
@@ -70,22 +59,16 @@ export function RobotSettings({
             />
             <SaveRow pending={pending} state={state} />
           </form>
+          <BuildTeamButton robotId={robot.id} on={robot.buildTeam} />
           {/* The season's phase changes the dashboard's boxes (Harel, 2026-12-13). */}
           {hasPhases(robot.kind) && <Choice label="Phase" options={ROBOT_PHASES} value={robot.phase} cols={4} onPick={(p) => setRobotPhase(robot.id, p)} />}
           {isPrototypes(robot.kind) && <MainAssemblies robotId={robot.id} mains={robot.mains ?? []} />}
           <Choice label="Kind" options={ROBOT_KINDS} value={robot.kind} cols={2} onPick={(k) => setRobotKind(robot.id, k)} />
-          <div>
-            <div className="label">Move to folder</div>
-            <div className="grid grid-cols-2 gap-1">
-              {[...folders, { key: null, label: "No folder" }].map((f) => (
-                <form key={f.key ?? "none"} action={setRobotFolder.bind(null, robot.id, f.key)}>
-                  <button className="btn h-9 w-full justify-center truncate text-xs" disabled={robot.folder === f.key} aria-pressed={robot.folder === f.key}>
-                    {f.label}
-                  </button>
-                </form>
-              ))}
-            </div>
-          </div>
+          <form action={setRobotOld.bind(null, robot.id, robot.folder !== "old")}>
+            <button className="btn h-9 w-full justify-center text-xs active:scale-[0.98]" title="Old projects are left out of pickers and background work">
+              {robot.folder === "old" ? "Move out of Old" : "Move to Old"}
+            </button>
+          </form>
           {isAdmin && (
             <ConfirmButton
               action={deleteRobot.bind(null, robot.id)}
@@ -99,6 +82,29 @@ export function RobotSettings({
         </div>
       )}
     </Popover>
+  );
+}
+
+// Marks the project the Build Team works on (Harel, 2026-12-23): it opens by itself for them and they
+// ask an admin for any other (lib/projectAccess.ts). One at a time; pressed again, all are open.
+function BuildTeamButton({ robotId, on }: { robotId: string; on: boolean }) {
+  const [pending, start] = useTransition();
+  return (
+    <button
+      type="button"
+      className={`${on ? "btn-primary" : "btn"} h-9 w-full justify-center text-xs active:scale-[0.98]`}
+      aria-pressed={on}
+      disabled={pending}
+      title={on ? "Press to open every project to the Build Team again" : "Opens by itself for the Build Team; they ask for the others"}
+      onClick={() =>
+        start(async () => {
+          const r = await safeAction(async () => (await setBuildProject(robotId, !on)) ?? {});
+          if (r?.error) toast(r.error, true);
+        })
+      }
+    >
+      {on ? "Build Team's project" : "Make it the Build Team's project"}
+    </button>
   );
 }
 

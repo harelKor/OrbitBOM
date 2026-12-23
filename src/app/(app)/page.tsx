@@ -1,10 +1,11 @@
 import { cookies } from "next/headers";
 import Image from "next/image";
 import { ROBOT_COOKIE } from "@/components/shell/mode";
+import { pickRobot } from "@/components/shell/pickRobot";
 import { FastLink } from "@/components/ui/FastLink";
 import { requireMember } from "@/lib/auth";
 import { waitingOnYou } from "@/lib/data/cadReview";
-import { listShellRobots } from "@/lib/data/shell";
+import { listMyRobots } from "@/lib/projectAccess";
 
 // The landing page: one full-height picture card per app. Robots are picked in the right sidebar. Every team
 // opens the app here, not on To Fab or a dashboard (Harel, 2026-11-07).
@@ -12,9 +13,8 @@ export default async function HomePage() {
   const member = await requireMember();
   // The robots and their completion come from the shell's read (the layout makes the same one in
   // this render, from the server's memory), not a read of their own.
-  const [robots, jar] = await Promise.all([listShellRobots(), cookies()]);
-  const last = jar.get(ROBOT_COOKIE)?.value;
-  const robot = robots.find((r) => r.id === last) ?? robots.find((r) => r.folder !== "old") ?? null;
+  const [robots, jar] = await Promise.all([listMyRobots(), cookies()]);
+  const robot = pickRobot(robots, jar.get(ROBOT_COOKIE)?.value);
   const waiting = await waitingOnYou(member, robot?.id ?? null);
 
   const tiles = [

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { AreaBoxes } from "@/components/factory/AreaBoxes";
-import { requireMember } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/projectAccess";
 import { countArea } from "@/lib/data/factory";
 import { getRobot } from "@/lib/data/robots";
 import { isUuid } from "@/lib/uuid";
@@ -10,7 +10,7 @@ import { isUuid } from "@/lib/uuid";
 export default async function PrintingPage({ params }: { params: Promise<{ robotId: string }> }) {
   const { robotId } = await params;
   if (!isUuid(robotId)) notFound();
-  const [, data, printers] = await Promise.all([requireMember(), getRobot(robotId), countArea(robotId, "print")]);
+  const [, data, printers] = await Promise.all([requireProjectMember(robotId), getRobot(robotId), countArea(robotId, "print")]);
   if (!data) notFound();
   return (
     <AreaBoxes

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { AreaBoxes } from "@/components/factory/AreaBoxes";
 import { FACTORY_FAB_MACHINES, packsByMaterial } from "@/config/machines";
-import { requireMember } from "@/lib/auth";
+import { requireProjectMember } from "@/lib/projectAccess";
 import { autoPackByMaterial } from "@/lib/factory/autoPack";
 import { countArea } from "@/lib/data/factory";
 import { getRobot } from "@/lib/data/robots";
@@ -11,7 +11,7 @@ import { isUuid } from "@/lib/uuid";
 export default async function FactoryFabPage({ params }: { params: Promise<{ robotId: string }> }) {
   const { robotId } = await params;
   if (!isUuid(robotId)) notFound();
-  await requireMember();
+  await requireProjectMember(robotId);
   // Factories that pack by material (Zivudim) do it first, so their boxes count packs, not loose parts.
   await Promise.all(FACTORY_FAB_MACHINES.filter((m) => packsByMaterial(m.id)).map((m) => autoPackByMaterial(robotId, m.id)));
   const [data, factories] = await Promise.all([getRobot(robotId), countArea(robotId, "factory")]);
