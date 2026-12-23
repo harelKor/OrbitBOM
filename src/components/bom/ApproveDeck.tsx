@@ -68,6 +68,7 @@ export function ApproveButton({ parts }: { parts: CardPart[] }) {
   );
 }
 
+const READ_AT_ONCE = 200;
 function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]; onClose: () => void }) {
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   const [states, setStates] = useState<Record<string, State> | null>(null);
@@ -83,8 +84,11 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
 
   useEffect(() => {
     let cancelled = false;
-    read("partReviewStates", ids.join(","))
-      .then((s) => !cancelled && setStates(s))
+    // The ids travel in the address, and Node refuses a request whose address and cookies pass 16 KB
+    // (about 330 parts), so a big deck reads in groups.
+    const groups = Array.from({ length: Math.ceil(ids.length / READ_AT_ONCE) }, (_, i) => ids.slice(i * READ_AT_ONCE, (i + 1) * READ_AT_ONCE));
+    Promise.all(groups.map((g) => read("partReviewStates", g.join(","))))
+      .then((all) => !cancelled && setStates(Object.assign({}, ...all)))
       .catch(() => !cancelled && setStates({}));
     return () => {
       cancelled = true;
