@@ -8,8 +8,9 @@ Action (`.github/workflows/deploy.yml`) is one ordered pipeline:
 
 1. lint, typecheck and every test (database ones included, on a Postgres 17 service), then
    `next build` once;
-2. upload the bundle to the server, then apply any migration production doesn't have yet
-   (secret `PRODUCTION_DIRECT_URL`);
+2. upload the bundle to the server, then apply any migration production doesn't have yet (the
+   server's `.env` says which database is live: Supabase through the secret
+   `PRODUCTION_DIRECT_URL`, or our own server's through an SSH tunnel);
 3. switch the server over (`deploy/release.sh`): a new folder per release, then wait for
    `/api/ready` (database answers, every migration the code needs applied). If it doesn't come up
    in 90 s, the release that was live comes back and the run fails.
@@ -70,6 +71,41 @@ workflow, which never worked.) Installed on the live server on 2026-12-16 (the f
 and `model_snapshots` (created empty on a restore; they refill from Onshape on the next read, and
 an old version's 3D is built again the first time someone opens it).
 
+## Move the database
+
+Moving the data from Supabase to Postgres on our own server, so page reads stop using Supabase's
+5 GB of traffic a month (Harel, 2026-12-23). Supabase keeps signing people in either way. Rehearsed
+2026-12-23 on live data: 75 tables and 25,408 rows identical, 28 MB, about 10 s of copying; a small
+query took 0.1 ms instead of 2.4 ms. **Not switched yet.** From Git Bash, repo root, with
+`S="ssh -i ~/.ssh/orbitparts_admin ubuntu@80.225.254.7"`:
+
+1. Once per server: `$S "sudo bash -s" < deploy/database.sh` (done 2026-12-23).
+2. Deploy a release that has `src/db/home.ts`. `switch` refuses without it: an older Deploy workflow
+   would migrate Supabase instead of the live database.
+3. `$S "sudo install -m 755 /dev/stdin /opt/orbitparts/bin/backup" < deploy/backup.sh`
+4. Optional: `$S "sudo bash -s rehearse" < deploy/move-db.sh` copies, compares and starts the live
+   release on the copy, without touching the site (28 MB of Supabase traffic).
+5. At a quiet moment: `$S "sudo bash -s switch" < deploy/move-db.sh`. The site stops while it copies
+   and compares; anything wrong puts it back on Supabase by itself.
+6. Check the site, `/api/cron/health`, then `$S "sudo systemctl start orbitparts-backup"`.
+
+**Back to Supabase:** `$S "sudo bash -s back" < deploy/move-db.sh` copies everything changed since,
+in one transaction, over Supabase's old copy. Keep that copy until the move has proved itself.
+
+After the move: `DATABASE_URL` / `DIRECT_URL` are `127.0.0.1`, `SUPABASE_DIRECT_URL` is the old
+address (its presence is what tells the app, backup and "Server env" that the data moved,
+`src/db/home.ts`). Keep-alive asks Supabase one small query a day so it isn't paused, and the health
+check also watches the server's disk and Supabase's sign-in. A psql: `sudo -u postgres psql orbitparts`.
+
+**More frequent backups:** nightly is enough until the season starts (Harel, 2026-12-23). Then make
+them hourly (the day's file is replaced each time); this is worth it only after the move, since each
+backup reads the whole database:
+
+```
+printf '[Timer]\nOnCalendar=\nOnCalendar=hourly\n' | sudo install -D -m 644 /dev/stdin /etc/systemd/system/orbitparts-backup.timer.d/hourly.conf
+sudo systemctl daemon-reload && sudo systemctl restart orbitparts-backup.timer
+```
+
 ## Restore the database
 
 **Drill (once a term, 10 minutes, on any PC with Docker):** proves the newest dump really restores.
@@ -105,6 +141,12 @@ download and the container's start; every count matched the live database.
    `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, run Actions → "Server env", then Actions → "Deploy"
    (the public values are baked into the build).
 
+**After the move, server lost:** a new VM (`deploy/setup.sh`, `deploy/database.sh`, secrets, Deploy),
+then with the newest dump on it, as `orbit`: drop and recreate database `orbitparts` the way
+`new_db` in `deploy/move-db.sh` does (same sorting as Supabase), `gzip -dc <file> | psql "$URL" -1 -v
+ON_ERROR_STOP=1`, and set `DATABASE_URL`, `DIRECT_URL` and `SUPABASE_DIRECT_URL`. `move-db.sh rehearse
+<file>` checks that a dump restores and that the live release runs on it, without touching the site.
+
 ## Alerts
 
 Two free UptimeRobot monitors email when something's wrong (Harel's account at uptimerobot.com,
@@ -112,7 +154,7 @@ free plan, nothing installed):
 
 - `https://orbitparts.duckdns.org/login`: the site is up.
 - `https://orbitparts.duckdns.org/api/cron/health`: answers 503 when the database is down or above
-  80% of its 500 MB, migrations don't match the live code, or the newest SQL or JSON backup is
+  80% of its 500 MB (5 GB on our own server, which also adds `disk` and `signIn`), migrations don't match the live code, or the newest SQL or JSON backup is
   older than 26 h. The answer names the failing checks (`{"ok":false,"failing":["sqlBackup"]}`)
   and nothing else. Details, on the server:
   `curl -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/health`

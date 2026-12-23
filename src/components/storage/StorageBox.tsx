@@ -6,7 +6,7 @@ import { backUpNow, deletePreviews, downloadLatestBackup, loadStorage, recountAn
 import { Dialog } from "@/components/Dialog";
 import { useManage } from "@/components/shell/ModeContext";
 import { Icon } from "@/components/ui/Icon";
-import { BACKUP_DAYS, DATABASE_LIMIT, STORAGE_CLEAN_UP, STORAGE_CLEAN_UP_TO, STORAGE_LIMIT, STORAGE_WARN } from "@/config/storage";
+import { BACKUP_DAYS, STORAGE_CLEAN_UP, STORAGE_CLEAN_UP_TO, STORAGE_LIMIT, STORAGE_WARN } from "@/config/storage";
 import type { StorageUsage } from "@/lib/storage/usage";
 import { safeAction } from "@/lib/safeAction";
 
@@ -103,7 +103,7 @@ function StorageWindow({ onClose }: { onClose: () => void }) {
                 Cloudflare R2 <span className="font-mono tabular-nums">{size(usage.total)}</span> <span className="text-subtle">/ {size(STORAGE_LIMIT)}</span>
               </span>
               <span className="text-xs text-subtle tabular-nums">
-                Database {size(usage.database)} / {size(DATABASE_LIMIT)}
+                Database {size(usage.database)} / {size(usage.databaseLimit)}
               </span>
             </div>
             <Bar used={usage.total} />

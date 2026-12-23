@@ -1,7 +1,8 @@
 import "server-only";
+import { statfs } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { DATABASE_LIMIT } from "@/config/storage";
+import { databaseLimit, ownDatabase } from "@/db/home";
 import journal from "../../../drizzle/meta/_journal.json";
 import { listObjects, storageConfigured } from "@/lib/storage/r2";
 import { ERROR_ALERT_COUNT, errorsLastHour } from "./appErrors";
@@ -44,6 +45,7 @@ export async function readiness() {
 
 export const BACKUP_MAX_AGE_HOURS = 26;
 export const DATABASE_ALERT_SHARE = 0.8;
+export const DISK_ALERT_SHARE = 0.85;
 // The server's nightly pg_dump (deploy/backup.sh) and the app's own JSON backup (keep-alive).
 export const SQL_BACKUP_PREFIX = "backups/sql/";
 const JSON_BACKUP_PREFIX = "backups/orbitparts-";
@@ -57,7 +59,8 @@ async function newestAgeHours(prefix: string) {
 
 type Check = { ok: boolean; detail: string };
 
-// Everything an alert should fire on: database down or nearly full, migrations out of step with
+// Everything an alert should fire on: database down or nearly full (on our own server also its disk
+// and Supabase's sign-in), migrations out of step with
 // the live code, a nightly backup missing, or server errors in the last hour.
 export async function statusChecks(): Promise<{ ok: boolean; checks: Record<string, Check> }> {
   const checks: Record<string, Check> = {};
@@ -66,9 +69,26 @@ export async function statusChecks(): Promise<{ ok: boolean; checks: Record<stri
   };
   await run("database", async () => {
     const { rows } = await db.execute<{ bytes: string }>(sql`select pg_database_size(current_database())::bigint as bytes`);
-    const share = Number(rows[0]?.bytes) / DATABASE_LIMIT;
-    return { ok: share < DATABASE_ALERT_SHARE, detail: `${Math.round(share * 1000) / 10}% of ${DATABASE_LIMIT / 1024 ** 2} MB` };
+    const share = Number(rows[0]?.bytes) / databaseLimit();
+    return { ok: share < DATABASE_ALERT_SHARE, detail: `${Math.round(share * 1000) / 10}% of ${databaseLimit() / 1024 ** 2} MB` };
   });
+  // With the data on our own server (src/db/home.ts): a full disk stops Postgres, and Supabase, now
+  // only the sign-in, could be paused without anything else here noticing.
+  if (ownDatabase()) {
+    await run("disk", async () => {
+      const d = await statfs("/");
+      const share = 1 - d.bavail / d.blocks;
+      return { ok: share < DISK_ALERT_SHARE, detail: `${Math.round(share * 100)}% used` };
+    });
+    await run("signIn", async () => {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/health`, {
+        headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      });
+      return { ok: res.ok, detail: `Supabase sign-in answered ${res.status}` };
+    });
+  }
   await run("migrations", async () => {
     const m = await migrationState();
     return { ok: m.inSync, detail: m.inSync ? `${m.applied} applied` : `missing ${m.missing.join(", ") || "none"}, ${m.ahead} newer than this code` };

@@ -144,13 +144,36 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Set up SSH
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
       # Only when production is behind drizzle/ (normally: this push added a migration). Checked
       # against the database rather than this push's diff, so a migration whose run was cancelled
       # by a newer push still goes out with that newer one.
       - name: Migrate production
         env:
           DIRECT_URL: ${{ secrets.PRODUCTION_DIRECT_URL }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
+          # The server says which database is live. Once the data is on the server itself
+          # (deploy/move-db.sh) its Postgres listens only there, so it's reached through SSH.
+          LIVE="$(ssh -i ~/.ssh/deploy "orbit@$HOST" "sed -n 's/^DIRECT_URL=//p' /opt/orbitparts/shared/.env")"
+          case "$LIVE" in
+            *@127.0.0.1:5432/*)
+              echo "::add-mask::$LIVE"
+              ssh -i ~/.ssh/deploy -f -N -o ExitOnForwardFailure=yes -L 127.0.0.1:54330:127.0.0.1:5432 "orbit@$HOST"
+              DIRECT_URL="$(printf '%s' "$LIVE" | sed 's#@127.0.0.1:5432/#@127.0.0.1:54330/#')"
+              echo "::add-mask::$DIRECT_URL"
+              echo "Database: on our own server." ;;
+            *supabase.com*) echo "Database: Supabase." ;;
+            *) echo "::error::The server's .env has no database address this step knows."; exit 1 ;;
+          esac
           if [ -z "$DIRECT_URL" ]; then echo "PRODUCTION_DIRECT_URL is not set; skipping."; exit 0; fi
           # The secret ends in ?sslmode=require (TLS, 2026-12-16). pg 8 reads that as verify-full,
           # and Supabase's CA isn't in the system roots, so ask for libpq's meaning (encrypted, chain
@@ -169,15 +192,6 @@ jobs:
             exit 1
           fi
 
-      - name: Set up SSH
-        env:
-          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-        run: |
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/deploy
-          chmod 600 ~/.ssh/deploy
-          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
       - name: Switch
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}

@@ -1,8 +1,9 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { databaseLimit } from "@/db/home";
 import { CATEGORY_GROUPS } from "@/config/inventory";
-import { BACKUP_DAYS, DATABASE_LIMIT, STORAGE_LIMIT } from "@/config/storage";
+import { BACKUP_DAYS, STORAGE_LIMIT } from "@/config/storage";
 import journal from "../../../drizzle/meta/_journal.json";
 import { listObjects, storageConfigured } from "@/lib/storage/r2";
 import { migrationState } from "./status";
@@ -130,7 +131,7 @@ export async function healthCheck() {
     indexes,
     migrations,
     counts: exact,
-    database: { bytes: Number(dbBytes.bytes), limit: DATABASE_LIMIT, percent: Math.round((Number(dbBytes.bytes) / DATABASE_LIMIT) * 1000) / 10 },
+    database: { bytes: Number(dbBytes.bytes), limit: databaseLimit(), percent: Math.round((Number(dbBytes.bytes) / databaseLimit()) * 1000) / 10 },
     tables: tableRows.slice(0, 15),
     inventory: { byGroup, byCategory },
     r2: {

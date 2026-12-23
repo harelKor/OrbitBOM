@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { databaseLimit } from "@/db/home";
 import { KEEP_PREVIEW_VERSIONS, STORAGE_CLEAN_UP, STORAGE_CLEAN_UP_TO } from "@/config/storage";
 import { partModelFile } from "@/lib/model/part";
 import { versionLabel } from "@/lib/versions/label";
@@ -35,6 +36,7 @@ export type StorageUsage = {
   total: number;
   byKind: Partial<Record<StoredKind, number>>;
   database: number;
+  databaseLimit: number;
   systems: SystemUsage[];
   unassigned: number; // previews of drafts that were replaced
   backups: BackupInfo;
@@ -79,6 +81,7 @@ export async function storageUsage(): Promise<StorageUsage> {
     total: kinds.reduce((n, k) => n + Number(k.bytes), 0),
     byKind,
     database: Number(dbSize?.size ?? 0),
+    databaseLimit: databaseLimit(),
     systems: [...out.values()].sort((a, b) => b.bytes - a.bytes),
     unassigned,
     backups,

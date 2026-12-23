@@ -1,6 +1,7 @@
 import { lt, sql } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { db, schema } from "@/db";
+import { wakeSupabase } from "@/db/home";
 import { cronAllowed } from "@/lib/cron";
 import { saveNightlyBackup } from "@/lib/storage/backup";
 import { cleanUpStorage, recountStorage } from "@/lib/storage/usage";
@@ -12,7 +13,8 @@ import { pushDaily } from "@/lib/push/events";
 export const maxDuration = 300;
 
 // Daily, from the server's orbitparts-keep-alive timer (deploy/setup.sh). Supabase pauses a free project after 7 days without
-// activity; one query a day keeps it awake. It also recounts R2 storage and, above the clean-up
+// activity; one query a day keeps it awake (its own query once the data is on our server,
+// src/db/home.ts). It also recounts R2 storage and, above the clean-up
 // line, frees space (src/config/storage.ts), and forgets Recent actions members closed more than
 // two weeks ago (the list only shows the last 7 days), sync log rows older than two weeks,
 // Recently deleted entries older than 30 days (with their files) and Onshape answers about old
@@ -50,7 +52,8 @@ export async function GET(request: NextRequest) {
   // Web Push (plan/web-push.md): lends past their return date, the Onshape year running low, and
   // forgetting sent keys older than 60 days.
   const push = await pushDaily().catch(failed);
-  const steps = { backup, storage, dismissedPruned: dismissed, syncJobsPruned: syncJobs, trashPurged, onshapeCachePruned, letterBumps, push };
+  const supabase = await wakeSupabase().catch(failed);
+  const steps = { supabase, backup, storage, dismissedPruned: dismissed, syncJobsPruned: syncJobs, trashPurged, onshapeCachePruned, letterBumps, push };
   const errors = Object.entries(steps).filter(([, v]) => !!v && typeof v === "object" && "error" in v).map(([k]) => k);
   if (errors.length) console.error("keep-alive: failed steps", errors.join(", "), JSON.stringify(steps));
   return NextResponse.json(

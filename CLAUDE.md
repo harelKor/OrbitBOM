@@ -72,6 +72,12 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   build time, so they are also GitHub secrets. Writing GitHub secrets is blocked for Claude: hand
   Harel the `gh secret set` command. The DB URL comes from `PRODUCTION_DIRECT_URL` via Actions →
   "Server env".
+- **Database move** (Harel, 2026-12-23: off Supabase's 5 GB of traffic a month, for free): Postgres 17
+  is installed on the live VM (`deploy/database.sh`, 127.0.0.1 only) and `deploy/move-db.sh`
+  (`rehearse` / `switch` / `back`) is rehearsed; **the site is still on Supabase** until he says
+  switch, after a deploy that has `src/db/home.ts`. Supabase then only signs people in. Steps, the way
+  back and hourly backups (only once the season starts): `docs/runbook.md` → "Move the database".
+  `SUPABASE_DIRECT_URL` in `.env` = moved.
 - Scheduled work: systemd timers on the VM (`vercel.json` is deleted). The old Vercel project
   `orbit-bom` is emptied (no env vars, no Git link, no deployment since 2026-11-06; checked
   2026-12-20) and only waits to be deleted. Daily `orbitparts-keep-alive.timer` (06:00 UTC) calls
