@@ -132,9 +132,18 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
     if (list.length) void send(list);
   }, [send]);
   useEffect(() => {
-    window.addEventListener("pagehide", flush);
+    // The page is going away and would take a server action's request with it.
+    const leave = () => {
+      const list = unsent.current;
+      if (!list.length) return;
+      unsent.current = [];
+      setBackable(0);
+      const of = (d: Decision) => list.filter((x) => x.d === d).map((x) => x.id);
+      void fetch("/api/parts/decisions", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approve: of("approve"), reject: of("reject") }) }).catch(() => {});
+    };
+    window.addEventListener("pagehide", leave);
     return () => {
-      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("pagehide", leave);
       flush();
     };
   }, [flush]);
