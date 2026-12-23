@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { approveParts, editSuggestion, rejectParts, rejectSuggestionFields, type PartReviewState } from "@/app/(app)/robots/[robotId]/review/actions";
 import { COTS_PROCESS, machineName } from "@/config/machines";
@@ -37,11 +37,11 @@ import { ownerPartId, partTitle, type CardPart } from "./types";
 type State = NonNullable<PartReviewState>;
 type Decision = "approve" | "reject";
 
-// A decided card holds still with its APPROVED / REJECTED stamp for HOLD_MS, then flies off in
-// FLY_MS (Harel, 2026-12-21: slower, so the stamp can be read). The next card is usable at once.
-const HOLD_MS = 180;
-const FLY_MS = 360;
-const THRESHOLD = 110; // px past which a released drag decides
+// A decided card slides off at once, over FLY_MS, wearing its APPROVED / REJECTED stamp: no hold
+// before it, the stamp is read as it slides (Harel, 2026-12-23). The next card is usable at once.
+const FLY_MS = 480;
+const THRESHOLD = 80; // px past which a released drag decides; the stamp is solid from there
+const SLOP = 8; // px a finger may wander and still be a tap
 const FLICK = 0.6; // px/ms: a quick flick decides from less
 const KEEP = 10; // decisions Back can take back; older ones are sent
 
@@ -73,11 +73,11 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
   const [states, setStates] = useState<Record<string, State> | null>(null);
   const [done, setDone] = useState<Record<string, Decision>>({});
   // `from`: where a dragged card was let go, so it leaves from there instead of the middle.
-  const [flying, setFlying] = useState<{ id: string; dir: 1 | -1; from?: Drop } | null>(null);
+  const [flying, setFlying] = useState<{ id: string; dir: 1 | -1; from?: Drop }[]>([]);
   // The deck, in the page's order as it opened: a part still waiting and not decided here. One
   // approved in its window (Edit) drops out by itself.
   const live = useWaitingParts(useMemo(() => ids.flatMap((id) => byId.get(id) ?? []), [ids, byId]));
-  const queue = live.filter((p) => !done[p.id] && p.id !== flying?.id);
+  const queue = live.filter((p) => !done[p.id]);
   const top = queue[0];
   const decided = Object.values(done);
 
@@ -137,14 +137,13 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
 
   const decide = useCallback(
     (id: string, d: Decision, from?: Drop) => {
-      setFlying({ id, dir: d === "approve" ? 1 : -1, from });
+      setFlying((f) => [...f.filter((c) => c.id !== id), { id, dir: d === "approve" ? 1 : -1, from }]);
       setReturning(null);
       setDone((all) => ({ ...all, [id]: d }));
       markDecided([id]);
       unsent.current = [...unsent.current, { id, d }];
       if (unsent.current.length > KEEP) void send(unsent.current.splice(0, unsent.current.length - KEEP));
       setBackable(unsent.current.length);
-      setTimeout(() => setFlying((f) => (f?.id === id ? null : f)), HOLD_MS + FLY_MS);
     },
     [send],
   );
@@ -155,7 +154,7 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
     if (!last) return;
     unsent.current = unsent.current.slice(0, -1);
     setBackable(unsent.current.length);
-    setFlying((f) => (f?.id === last.id ? null : f));
+    setFlying((f) => f.filter((c) => c.id !== last.id));
     setDone(({ [last.id]: _, ...rest }) => rest); // eslint-disable-line @typescript-eslint/no-unused-vars
     markWaiting(last.id);
     setReturning({ id: last.id, dir: last.d === "approve" ? 1 : -1 });
@@ -217,17 +216,16 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
     return () => void (html.style.overflow = was);
   }, []);
 
-  const flyingPart = flying ? byId.get(flying.id) : undefined;
+  const landed = useCallback((id: string) => setFlying((f) => f.filter((c) => c.id !== id)), []);
   const approved = decided.filter((d) => d === "approve").length;
   const total = ids.length;
-  const [drag, setDrag] = useState(0); // the top card's x while dragged, for the cards behind
   // The part's 3D window, opened from its card's picture. A <dialog> of its own, outside the card,
   // so turning the part doesn't drag the card; the deck's keys wait while it's open.
   const { robotId } = useBom();
   const [stage, setStage] = useState<{ part: CardPart; view: StageView } | null>(null);
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex flex-col items-center bg-black/45 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-md" role="dialog" aria-modal aria-label="Approve suggestions">
+    <div data-no-swipe="" className="fixed inset-0 z-50 flex touch-none flex-col items-center bg-black/45 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-md" role="dialog" aria-modal aria-label="Approve suggestions">
       <div className="flex w-full max-w-md items-center gap-3 text-white">
         <span className="text-lg font-semibold tabular-nums">{top ? `${Math.min(decided.length + 1, total)} / ${total}` : `${total} / ${total}`}</span>
         <span className="text-sm text-white/70 tabular-nums">
@@ -241,7 +239,7 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
       <div className="relative my-3 w-full max-w-md flex-1">
         {!states ? (
           <div className="flex h-full items-center justify-center text-lg text-white/80">Loading…</div>
-        ) : !top && !flying ? (
+        ) : !top && !flying.length ? (
           <div className="flex h-full flex-col items-center justify-center gap-4 text-center text-white">
             <span className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500 shadow-[0_0_40px_rgba(16,185,129,0.6)]">
               <CheckIcon className="h-10 w-10" />
@@ -270,14 +268,13 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
               .reverse()
               .map((p) => {
                 const k = queue.indexOf(p);
-                const lift = Math.min(1, Math.abs(drag) / THRESHOLD);
-                const depth = k - (k === 1 ? lift : 0);
+                const depth = k === 1 ? "(1 - var(--lift, 0))" : k; // --lift: how far the top card is dragged
                 return (
                   <DeckCard
                     key={p.id}
                     part={p}
                     state={states[p.id]}
-                    style={{ transform: `translateY(${depth * 22}px) scale(${1 - depth * 0.06})`, transformOrigin: "50% 100%", opacity: 1 - depth * 0.2, transition: drag ? "none" : "transform 200ms ease-out" }}
+                    style={{ transform: `translateY(calc(${depth} * 22px)) scale(calc(1 - ${depth} * 0.06))`, transformOrigin: "50% 100%", opacity: `calc(1 - ${depth} * 0.2)`, transition: "transform var(--deck-t, 220ms) ease-out" }}
                     behind
                   />
                 );
@@ -288,13 +285,15 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
                 part={top}
                 state={states[top.id]}
                 onDecide={(d, from) => decide(top.id, d, from)}
-                onDrag={setDrag}
                 onPicture={top.isManual ? undefined : () => setStage({ part: top, view: "part" })}
                 enterFrom={returning?.id === top.id ? returning.dir : undefined}
                 edit={{ save: (key, changes) => edits.save(top.id, key, changes), reset: (key, fields) => edits.reset(top.id, key, fields), saving }}
               />
             )}
-            {flying && flyingPart && <DeckCard key={`fly-${flying.id}`} part={flyingPart} state={states[flying.id]} fly={flying.dir} flyFrom={flying.from} />}
+            {flying.map((f) => {
+              const p = byId.get(f.id);
+              return p && <DeckCard key={`fly-${f.id}`} part={p} state={states[f.id]} fly={f.dir} flyFrom={f.from} onGone={landed} />;
+            })}
           </>
         )}
       </div>
@@ -359,71 +358,93 @@ function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]
 
 // The card on top: follows the finger or mouse, tilting, with APPROVE / REJECT showing as it goes.
 // Let go past the line (or flicked) and it decides; short of it, it springs back. A tap, with no
-// drag, opens the part's window.
+// drag, opens the part's window. The card is moved straight from the pointer events (its own
+// transform, and --lean / --lift for the stamps and the card behind): drawing the deck again on
+// every move lagged behind the finger on phones (Harel, 2026-12-23).
 type Drop = { x: number; y: number };
 // A dragged card's place and tilt.
 const cardAt = (p: Drop) => `translate(${p.x}px, ${p.y * 0.25}px) rotate(${p.x / 18}deg)`;
 type Edit = { save: (key: string, changes: PartChanges) => void; reset: (key: string, fields: string[]) => void; saving: string | null };
 
-function TopCard({ part, state, onDecide, onDrag, onPicture, enterFrom, edit }: { part: CardPart; state?: State; onDecide: (d: Decision, from?: Drop) => void; onDrag: (x: number) => void; onPicture?: () => void; enterFrom?: 1 | -1; edit: Edit }) {
-  // Brought back by Back: starts off the side it left by, then slides in.
-  const [pos, setPos] = useState<{ x: number; y: number; held: boolean }>(() => ({ x: enterFrom ? enterFrom * 700 : 0, y: 0, held: !!enterFrom }));
-  useEffect(() => {
-    if (!enterFrom) return;
-    const f = requestAnimationFrame(() => requestAnimationFrame(() => setPos({ x: 0, y: 0, held: false })));
-    return () => cancelAnimationFrame(f);
+function TopCard({ part, state, onDecide, onPicture, enterFrom, edit }: { part: CardPart; state?: State; onDecide: (d: Decision, from?: Drop) => void; onPicture?: () => void; enterFrom?: 1 | -1; edit: Edit }) {
+  const card = useRef<HTMLDivElement>(null);
+  // Brought back by Back: slides in from the side it left by.
+  useLayoutEffect(() => {
+    if (enterFrom) card.current?.animate([{ transform: cardAt({ x: enterFrom * 700, y: 0 }) }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
   }, [enterFrom]);
-  const start = useRef<{ x: number; y: number; id: number; last: { x: number; t: number }[] } | null>(null);
+  const start = useRef<{ x: number; y: number; id: number; on: "picture" | "control" | "card"; last: { x: number; t: number }[] } | null>(null);
   const moved = useRef(false);
-  const onPictureDown = useRef(false); // the press started on the picture: a tap opens the 3D view
+  const place = (at: Drop | null) => {
+    const el = card.current;
+    const deck = el?.parentElement;
+    if (!el || !deck) return;
+    const lean = at ? Math.max(-1, Math.min(1, at.x / THRESHOLD)) : 0;
+    deck.style.setProperty("--deck-t", at ? "0ms" : "220ms");
+    deck.style.setProperty("--lift", String(Math.abs(lean)));
+    el.style.setProperty("--lean", String(lean));
+    el.style.transform = at ? cardAt(at) : "";
+  };
   const down = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
-    onPictureDown.current = !!(e.target as HTMLElement).closest("[data-deck-picture]");
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, last: [{ x: e.clientX, t: e.timeStamp }] };
+    const t = e.target as HTMLElement;
+    // A second finger, and presses in a picker's panel (React bubbles them here), aren't the card's.
+    if (e.button !== 0 || !e.isPrimary || !card.current?.contains(t)) return;
+    // A swipe may start on a value or its ✕ too: they fill most of the card on a phone.
+    const on = t.closest("button, a") ? "control" : t.closest("[data-deck-picture]") ? "picture" : "card";
+    start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, on, last: [{ x: e.clientX, t: e.timeStamp }] };
     moved.current = false;
-    setPos({ x: 0, y: 0, held: true });
   };
   const move = (e: React.PointerEvent) => {
     const s = start.current;
     if (!s || s.id !== e.pointerId) return;
     const x = e.clientX - s.x;
     const y = e.clientY - s.y;
-    if (Math.hypot(x, y) > 6) moved.current = true;
+    if (!moved.current) {
+      if (Math.hypot(x, y) < SLOP) return;
+      moved.current = true;
+      card.current?.setPointerCapture(e.pointerId); // only now: a tap on a value stays its own
+    }
     s.last = [...s.last.filter((p) => e.timeStamp - p.t < 100), { x: e.clientX, t: e.timeStamp }];
-    setPos({ x, y, held: true });
-    onDrag(x);
+    place({ x, y });
   };
   const up = (e: React.PointerEvent) => {
     const s = start.current;
     if (!s || s.id !== e.pointerId) return;
     start.current = null;
+    if (!moved.current) {
+      if (s.on === "picture" && onPicture) onPicture();
+      else if (s.on !== "control") void openPartWindow(part.id);
+      return;
+    }
     const first = s.last[0];
     const speed = first && e.timeStamp > first.t ? (e.clientX - first.x) / (e.timeStamp - first.t) : 0;
     const x = e.clientX - s.x;
-    onDrag(0);
-    if (!moved.current) {
-      setPos({ x: 0, y: 0, held: false });
-      if (onPictureDown.current && onPicture) onPicture();
-      else void openPartWindow(part.id);
-      return;
-    }
+    place(null);
     if (Math.abs(x) > THRESHOLD || (Math.abs(speed) > FLICK && Math.abs(x) > 30 && Math.sign(speed) === Math.sign(x))) onDecide(x > 0 ? "approve" : "reject", { x, y: e.clientY - s.y });
-    else setPos({ x: 0, y: 0, held: false });
   };
-  const p = Math.max(-1, Math.min(1, pos.x / THRESHOLD));
+  // The browser took the touch over (scrolling the values up or down): never a tap or a decision.
+  const cancel = (e: React.PointerEvent) => {
+    if (start.current?.id !== e.pointerId) return;
+    start.current = null;
+    place(null);
+  };
   return (
     <DeckCard
+      cardRef={card}
       part={part}
       state={state}
-      lean={p}
-      style={{
-        transform: cardAt(pos),
-        transition: pos.held ? "none" : "transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)",
-        touchAction: "none",
-        cursor: pos.held ? "grabbing" : "grab",
+      style={{ transition: "transform var(--deck-t, 220ms) cubic-bezier(0.2, 0.8, 0.2, 1)", willChange: "transform" }}
+      handlers={{
+        onPointerDown: down,
+        onPointerMove: move,
+        onPointerUp: up,
+        onPointerCancel: cancel,
+        // A swipe that started on a button doesn't press it.
+        onClickCapture: (e) => {
+          if (!moved.current) return;
+          moved.current = false;
+          if (card.current?.contains(e.target as Node)) e.stopPropagation();
+        },
       }}
-      handlers={{ onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up }}
       edit={edit}
     />
   );
@@ -436,7 +457,8 @@ function DeckCard({
   behind = false,
   fly,
   flyFrom,
-  lean = 0,
+  onGone,
+  cardRef,
   handlers,
   edit,
 }: {
@@ -446,28 +468,33 @@ function DeckCard({
   behind?: boolean;
   fly?: 1 | -1;
   flyFrom?: Drop;
-  lean?: number;
+  onGone?: (id: string) => void;
+  cardRef?: React.RefObject<HTMLDivElement | null>;
   handlers?: React.HTMLAttributes<HTMLDivElement>;
   edit?: Edit;
 }) {
-  // Leaving: off the side it was sent, turning, after HOLD_MS.
-  const [gone, setGone] = useState(false);
-  useEffect(() => {
+  // Leaving: off the side it was sent, turning, from where it was let go.
+  const own = useRef<HTMLDivElement>(null);
+  const ref = cardRef ?? own;
+  const id = part.id;
+  const fromX = flyFrom?.x ?? 0;
+  const fromY = flyFrom?.y ?? 0;
+  useLayoutEffect(() => {
     if (!fly) return;
-    const f = requestAnimationFrame(() => setGone(true));
-    return () => cancelAnimationFrame(f);
-  }, [fly]);
-  const flyStyle: React.CSSProperties | undefined = fly
-    ? { transform: gone ? `translate(${fly * 130}vw, 40px) rotate(${fly * 28}deg)` : flyFrom ? cardAt(flyFrom) : "none", transition: `transform ${FLY_MS}ms cubic-bezier(0.5, 0, 0.75, 0) ${HOLD_MS}ms`, pointerEvents: "none" }
-    : undefined;
+    const out = `translate(calc(${fly} * (50vw + 20rem)), 40px) rotate(${fly * 24}deg)`;
+    const run = ref.current?.animate([{ transform: cardAt({ x: fromX, y: fromY }) }, { transform: out }], { duration: FLY_MS, easing: "cubic-bezier(0.3, 0.3, 0.7, 0.9)", fill: "forwards" });
+    if (!run) return;
+    run.onfinish = () => onGone?.(id);
+    return () => run.cancel();
+  }, [fly, fromX, fromY, id, onGone, ref]);
   const rows = state ? changeRows(state) : [];
   const kept = state ? keptRows(part, state) : [];
-  const shownLean = fly ? fly : lean;
   return (
     <div
       {...handlers}
-      style={{ ...style, ...flyStyle }}
-      className={`absolute inset-x-0 top-0 bottom-12 flex select-none flex-col overflow-hidden rounded-3xl border border-line-strong bg-surface shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] ${behind ? "pointer-events-none" : ""}`}
+      ref={ref}
+      style={{ ...style, ...(fly ? { "--lean": fly, pointerEvents: "none" } : undefined) } as React.CSSProperties}
+      className={`absolute inset-x-0 top-0 bottom-12 flex touch-none select-none flex-col overflow-hidden rounded-3xl border border-line-strong bg-surface shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] ${behind ? "pointer-events-none" : "cursor-grab [-webkit-touch-callout:none] active:cursor-grabbing"}`}
     >
       <div data-deck-picture className={`thumb-well thumb-made relative flex h-[34%] min-h-28 shrink-0 items-center justify-center ${!behind && !fly && !part.isManual ? "cursor-zoom-in" : ""}`}>
         {part.thumbUrl ? (
@@ -480,14 +507,14 @@ function DeckCard({
         {!behind && (
           <>
             <span
-              style={{ opacity: Math.max(0, shownLean) }}
-              className="absolute top-4 left-4 -rotate-12 rounded-xl border-4 border-emerald-500 px-3 py-1 text-3xl font-black tracking-wide text-emerald-500"
+              style={{ opacity: "clamp(0, var(--lean, 0), 1)" }}
+              className="pointer-events-none absolute top-4 left-4 z-20 -rotate-12 rounded-xl border-4 border-emerald-500 px-3 py-1 text-3xl font-black tracking-wide text-emerald-500"
             >
               {fly ? "APPROVED" : "APPROVE"}
             </span>
             <span
-              style={{ opacity: Math.max(0, -shownLean) }}
-              className="absolute top-4 right-4 rotate-12 rounded-xl border-4 border-rose-500 px-3 py-1 text-3xl font-black tracking-wide text-rose-500"
+              style={{ opacity: "clamp(0, -1 * var(--lean, 0), 1)" }}
+              className="pointer-events-none absolute top-4 right-4 z-20 rotate-12 rounded-xl border-4 border-rose-500 px-3 py-1 text-3xl font-black tracking-wide text-rose-500"
             >
               {fly ? "REJECTED" : "REJECT"}
             </span>
@@ -503,7 +530,7 @@ function DeckCard({
         {!state ? (
           <p className="text-lg text-muted">Nothing waits for this part any more.</p>
         ) : (
-          <dl className="min-h-0 space-y-2.5 overflow-y-auto">
+          <dl className="-mx-1 min-h-0 touch-pan-y space-y-2.5 overflow-y-auto px-1 pt-0.5">
             {rows.map((r) => (
               <div key={r.key} className={edit?.saving === r.key ? "animate-pulse" : ""}>
                 <dt className="text-xs font-semibold tracking-wide text-subtle uppercase">{r.label}</dt>
@@ -516,8 +543,6 @@ function DeckCard({
                   {edit && (
                     <button
                       type="button"
-                      // The card's drag and tap don't start from here.
-                      onPointerDown={(e) => e.stopPropagation()}
                       onClick={() => edit.reset(r.key, r.fields)}
                       disabled={!!edit.saving}
                       aria-label={`Put back ${r.label.toLowerCase()}`}
@@ -596,9 +621,8 @@ function RowEditor({ row, part, save }: { row: Row; part: CardPart; save: (chang
   const canWork = useCan("work");
   const canClassify = useCan("classify");
   const pick = (options: Option[], value: string | null, onPick: (v: string | null) => void, locked: boolean, shown = row.to, freeText?: (typed: string) => string) => (
-    // The card's drag and tap don't start from the picker (nor from its panel, which React bubbles here).
-    <span onPointerDown={(e) => e.stopPropagation()} className="min-w-0">
-      <Popover locked={locked} triggerClassName={`${NEW_VALUE} hover:text-fg pointer-coarse:min-h-9`} trigger={<span className="truncate">{shown}</span>}>
+    <span className="max-w-full min-w-0">
+      <Popover locked={locked} triggerClassName={`${NEW_VALUE} max-w-full hover:text-fg pointer-coarse:min-h-9`} trigger={<span className="truncate">{shown}</span>}>
         {(close) => (
           <OptionList
             options={options}

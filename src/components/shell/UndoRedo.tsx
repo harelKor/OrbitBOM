@@ -33,7 +33,7 @@ function save(s: Stacks) {
 // Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) in either mode, not while typing. Undo puts back this member's newest part
 // edit; it is a new change, so a field someone changed since is left alone and the toast says
 // so. This tab remembers what it undid (sessionStorage), so two tabs never fight.
-export function UndoRedo() {
+export function UndoRedo({ className = "" }: { className?: string }) {
   const edit = useCan("work");
   const [busy, setBusy] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
@@ -97,7 +97,7 @@ export function UndoRedo() {
 
   if (!edit) return null;
   // 36px on touch screens, like the top bar's panel buttons beside them.
-  const btn = "press flex h-8 w-8 items-center justify-center rounded-md border border-white/30 hover:bg-white/10 disabled:opacity-40 pointer-coarse:h-9 pointer-coarse:w-9";
+  const btn = `press flex h-8 w-8 items-center justify-center rounded-md border border-white/30 hover:bg-white/10 disabled:opacity-40 pointer-coarse:h-9 pointer-coarse:w-9 ${className}`;
   return (
     <div className="flex items-center gap-1">
       <button type="button" className={btn} disabled={busy} onClick={() => run("undo")} aria-label="Undo" title="Undo my last change (Ctrl+Z)">

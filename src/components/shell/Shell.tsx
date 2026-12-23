@@ -145,7 +145,7 @@ export function Shell({
       from = null;
       drag = null;
       const t = e.touches[0];
-      if (e.touches.length !== 1 || !t || document.querySelector("dialog[open]")) return;
+      if (e.touches.length !== 1 || !t || document.querySelector("dialog[open], [aria-modal=true]")) return;
       const el = e.target as Element | null;
       if (el?.closest?.("[role=separator]") || el?.closest?.(OWN_SWIPE)) return;
       from = { x: t.clientX, y: t.clientY, at: Date.now(), target: e.target };
