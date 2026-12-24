@@ -56,6 +56,7 @@ export function JobPage({
   const material = job?.material ?? gone.find((p) => p.material)?.material ?? null;
   const item = job?.parts.find((x) => x.part.inventoryItemId)?.part.inventoryItemId;
   const priority = batch && BATCH_PRIORITIES.find((p) => p.value === batch.priority);
+  const maker = batch?.madeBy ?? null;
   const free = !!job && !job.batch;
   const others = !!job?.maker && !job.mine;
   const waiting = !!job?.parts.some((x) => x.at.state === "todo");
@@ -79,7 +80,7 @@ export function JobPage({
           {material ?? "No material"}
         </h2>
         <div className="flex flex-wrap items-center gap-1.5">
-          {job?.mine ? <Tag tone="mine">Your job</Tag> : job?.maker ? <Tag data>{job.maker}</Tag> : <Tag>Nobody has it yet</Tag>}
+          {maker === me ? <Tag tone="mine">Your job</Tag> : maker ? <Tag data>{maker}</Tag> : <Tag>Nobody has it yet</Tag>}
           {priority && (
             <span className="rounded-full px-2 py-0.5 text-xs font-bold text-white" style={{ backgroundColor: priorityColor(batch.priority) }}>
               {`${priority.label} priority`}

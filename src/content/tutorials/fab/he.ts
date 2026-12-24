@@ -5,6 +5,7 @@ import autoLayout from "./auto-layout.he";
 import multiProcessParts from "./multi-process-parts.he";
 import printParts from "./print-parts.he";
 import factoryFab from "./factory-fab.he";
+import workAtAMachine from "./work-at-a-machine.he";
 
 // This category's Hebrew copies (Hebrew mode), one beside each tutorial.
-export const hebrew: TutorialHe[] = [shopFabBatches, countPartsMade, autoLayout, multiProcessParts, printParts, factoryFab];
+export const hebrew: TutorialHe[] = [workAtAMachine, shopFabBatches, countPartsMade, autoLayout, multiProcessParts, printParts, factoryFab];

@@ -58,7 +58,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   on 127.0.0.1:3000 as systemd service `orbitparts`. Admin SSH from Harel's PC:
   `ssh -i ~/.ssh/orbitparts_admin ubuntu@80.225.254.7`; logs `sudo journalctl -u orbitparts -f`.
 - Spare VM `orbitparts-micro`, 130.210.0.82 (free AMD E2.1.Micro, x86, 1 GB + 2 GB swap): the
-  first home, same setup, app still running but its daily timer disabled. To fall back, point
+  first home, same setup, app still running but its daily timer disabled. **Since the database moved
+  (2026-12-24) it can't simply take over**: the data is on the live VM's own Postgres, and Supabase's copy
+  is frozen at the move, so first restore the newest SQL backup there (`docs/runbook.md`). Then point
   DuckDNS and the `DEPLOY_HOST` / `DEPLOY_KNOWN_HOSTS` secrets at it and enable the timer.
 - Deploy: `.github/workflows/deploy.yml` runs `next build` on GitHub (the VM is too small), uploads
   the bundle, `deploy/release.sh` extracts it to its own `releases/<sha>.<time>`, swaps
@@ -446,6 +448,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `/robots/[robotId]` calls `requireProjectMember(robotId)`; a page that picks a project by itself uses
   `listMyRobots` + `pickRobot`. Pages only: Orders, Inventory, search and MCP hold every project.
   `robot_folders` and `robots.code` are no longer read: to drop in a later push.
+- Shop Fab has two views (plan/shop-fab-work.md, 2026-12-25): **Work** (`src/components/fab/work/`, the Build
+  Team's: jobs by the machine a part is at now, `workModel.ts`; Start / Take / Finish in `fab/job-actions.ts`,
+  `lib/fab/finish.ts`) and **Plan** (`FabView`, the queue by status). `ShopFab.tsx` switches them.
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
   Its "Create layout in Onshape" (`fab/onshapeLayout.ts`) places another document's parts only from a version:

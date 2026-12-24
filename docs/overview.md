@@ -80,7 +80,7 @@ hidden in the UI.
 | `/` | Home: tiles into BOM, Inventory, Orders, CAD | everyone |
 | `/robots/<id>` | Robot dashboard: To Fab counts, status breakdown, 3D status view, systems | everyone |
 | `/robots/<id>/systems/<id>` | A system's BOM: cards / list / table / Kanban, part window, bulk edit, Update from Onshape | CAD, Build |
-| `/robots/<id>/fab` | Shop Fab: parts and batches by machine; count parts made; Auto Layout | Build |
+| `/robots/<id>/fab` | Shop Fab: Work (jobs at your machine, drawings, counts) and Plan (parts and batches by status, Auto Layout) | Build |
 | `/robots/<id>/printing`, `/printing/<printer>` | 3D Printing per printer | Build |
 | `/robots/<id>/factory`, `/factory/<factory>` | Factory Fab per partner factory | Build, mentors |
 | `/robots/<id>/cad-review` | CAD page: 3D, comments, versions, Design check (`?system=` isolates one system) | CAD, mentors |

@@ -22,11 +22,14 @@ describe("Making parts (To Fab) tutorials", () => {
     expect(first("3d printing")).toBe("print-parts");
     expect(first("send parts to zivudim")).toBe("factory-fab");
     expect(first("factory fab")).toBe("factory-fab");
+    expect(first("what do i make now")).toBe("work-at-a-machine");
+    expect(first("finish a job")).toBe("work-at-a-machine");
   });
 
   it("puts every To Fab page and window behind the ?", () => {
     expect(topics.forPage(`/robots/${R}/fab`)?.slug).toBe("shop-fab-batches");
     expect(topics.forPage(`/robots/${R}/fab`, "?machine=cnc")?.slug).toBe("shop-fab-batches");
+    expect(topics.forPage(`/robots/${R}/fab`, "?machine=cnc&job=x")?.slug).toBeTruthy();
     expect(topics.forPage(`/robots/${R}/printing`)?.slug).toBe("print-parts");
     expect(topics.forPage(`/robots/${R}/printing/3d-bambu`)?.slug).toBe("print-parts");
     expect(topics.forPage(`/robots/${R}/factory`)?.slug).toBe("factory-fab");
