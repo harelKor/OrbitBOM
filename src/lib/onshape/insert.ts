@@ -1,11 +1,13 @@
 import "server-only";
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { ModelKind } from "@/db/schema";
 import { flattenAssembly, partKey, type AssemblyDefinition } from "@/lib/model/assembly";
 import type { OnshapeClient } from "@/lib/onshape/client";
-import type { OnshapeRef } from "@/lib/onshape/url";
+import { bomModelRef } from "@/lib/model/build";
+import { parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url";
 import { keptDocVersions } from "@/lib/versions/docVersions";
+import { versionLabel } from "@/lib/versions/label";
 import { MAX_INSERT_FEATURES, MAX_INSERT_PARTS, derivedFeature, groupParts, type InsertGroup, type InsertPart } from "./insertPlan";
 
 // Insert from the Onshape panel (Harel, 2026-11-21, like FRCDesignLib): parts go into the open
@@ -139,17 +141,36 @@ export async function updateDerived(client: OnshapeClient, target: { did: string
   await client.json(`partstudios/d/${target.did}/w/${target.wid}/e/${target.eid}/features/featureid/${featureId}`, { method: "POST", body: JSON.stringify({ ...body, feature: { ...body.feature, featureId } }) });
 }
 
-// The systems' newest CAD-updated Onshape version each (only CAD updates that made a version).
+// Where Insert takes a system's parts from. `bom`: its BOM version, not a CAD update.
+export type NewestVersion = { versionId: string; label: string; at: Date; bom: boolean };
+
+// The systems' newest CAD-updated Onshape version each (only CAD updates that made a version). A
+// system whose BOM was updated and its CAD never was: its current BOM version (Harel, 2026-12-24).
 export async function newestCadVersionsOf(where: { robotId: string } | { systemIds: string[] }, model: ModelKind) {
-  const { cadUpdates, systems } = schema;
-  if ("systemIds" in where && !where.systemIds.length) return new Map<string, { versionId: string; label: string; at: Date }>();
+  const { cadUpdates, systems, systemVersions } = schema;
+  const out = new Map<string, NewestVersion>();
+  if ("systemIds" in where && !where.systemIds.length) return out;
+  const scope = "robotId" in where ? eq(systems.robotId, where.robotId) : inArray(systems.id, where.systemIds);
   const rows = await db
     .selectDistinctOn([cadUpdates.systemId], { systemId: cadUpdates.systemId, versionId: cadUpdates.onshapeVersionId, label: cadUpdates.label, at: cadUpdates.createdAt })
     .from(cadUpdates)
     .innerJoin(systems, eq(systems.id, cadUpdates.systemId))
-    .where(and("robotId" in where ? eq(systems.robotId, where.robotId) : inArray(systems.id, where.systemIds), eq(cadUpdates.model, model), isNotNull(cadUpdates.onshapeVersionId)))
+    .where(and(scope, eq(cadUpdates.model, model), isNotNull(cadUpdates.onshapeVersionId)))
     .orderBy(cadUpdates.systemId, desc(cadUpdates.createdAt));
-  return new Map(rows.map((r) => [r.systemId!, { versionId: r.versionId!, label: r.label, at: r.at }]));
+  for (const r of rows) out.set(r.systemId!, { versionId: r.versionId!, label: r.label, at: r.at, bom: false });
+  if (model !== "final") return out;
+  const bom = await db
+    .select({ id: systems.id, url: systems.assemblyUrl, seq: systemVersions.seq, ref: systemVersions.onshapeRef, at: systemVersions.committedAt })
+    .from(systems)
+    .innerJoin(systemVersions, eq(systemVersions.id, systems.currentVersionId))
+    .where(and(scope, sql`not exists (select 1 from ${cadUpdates} where ${cadUpdates.systemId} = ${systems.id} and ${cadUpdates.model} = 'final')`));
+  for (const s of bom) {
+    const asm = s.url ? parseOnshapeUrl(s.url) : null;
+    const ref = asm ? bomModelRef(s.ref, asm.did) : null;
+    // Read at a microversion: Onshape has no version to insert from.
+    if (ref?.wvm === "v" && s.at) out.set(s.id, { versionId: ref.wvmid, label: versionLabel({ seq: s.seq, onshapeRef: s.ref }), at: s.at, bom: true });
+  }
+  return out;
 }
 
 export type InsertedRow = { id: string; label: string; parts: number; kind: "partstudio" | "assembly"; at: string; newer: string | null; fromShelf: boolean };

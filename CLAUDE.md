@@ -286,7 +286,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - Insert (2026-11-21, like FRCDesignLib): the Onshape panel's `/onshape/panel/insert` (From robot
   3D view, From shelf, Inserted here) puts parts into the open Part Studio (one Derived feature per
   source Part Studio and version) or assembly (instances), always at an Onshape version
-  (`src/lib/onshape/insert.ts`, actions `panel/insert-actions.ts`, table `onshape_inserts`).
+  (`src/lib/onshape/insert.ts`, actions `panel/insert-actions.ts`, table `onshape_inserts`). A system with
+  no CAD update is drawn and inserted at its BOM version (`newestCadVersionsOf`, `model/mix.ts`; 2026-12-24).
 - Order pages (`/cots/released`, `/cots/order-list`, 2026-11-24): an item Inventory sent there
   (`parts.restock`) shows as the item itself (picture, name, shelf stock, Remove from orders →
   trash). The amount to order is `orderAmount` (`src/lib/cots.ts`): `parts.order_qty` typed on a
@@ -299,7 +300,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   (`itemForArrival` in `parts/apply.ts`; Raw Stock excepted; Harel, 2026-12-21).
   A made part whose typed material is added and ordered ("Add and order") gets COTS as Process 1, its own
   processes after it (`parts/buyFirst.ts`, Harel 2026-12-24): the material's card orders, the part's orders 0,
-  and its "In Stock?" shows once the material is on the shelf.
+  and its "In Stock?" shows once the material is on the shelf. Picking a Raw Stock material that has run out does
+  the same (`applyMemberChanges` in `parts/runOut.ts`, for members' edits; orders through `inventory/restock.ts`).
 - Lending (2026-12-04): Inventory → Lent to teams (also in the side menu) (`/inventory/lending`, box at the bottom of the
   Inventory home). `lends` + `lend_items`; logic `src/lib/inventory/lends.ts` (stock leaves as
   "lent" moves through `moveStock`, comes back per item as "returned", on the variant it came off),

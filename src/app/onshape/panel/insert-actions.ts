@@ -61,9 +61,11 @@ export async function insertFromRobot(query: string, model: ModelKind, picks: Ro
         skipped.push(`${sys?.name ?? "A system"} has no ${model === "basepart" ? "Basepart" : "Final"} linked`);
         continue;
       }
-      // The version must be one of the system's own document (from its CAD updates or its kept
-      // version list); a sub-version "V12 v1" has no Onshape version to reference.
-      const v = await versionName(ref.did, pick.versionId);
+      // The version must be one of the system's own document (from its CAD updates, its BOM
+      // version or its kept version list); a sub-version "V12 v1" has no Onshape version to reference.
+      const newest = (await newestCadVersionsOf({ systemIds: [pick.systemId] }, model)).get(pick.systemId);
+      const bom = newest?.bom && newest.versionId === pick.versionId ? newest : null;
+      const v = bom ? { name: bom.label, cadUpdate: null } : await versionName(ref.did, pick.versionId);
       if (!v) {
         skipped.push(`${sys.name}: that version isn't one of its Onshape versions`);
         continue;
@@ -84,7 +86,7 @@ export async function insertFromRobot(query: string, model: ModelKind, picks: Ro
       skipped.push(...r.skipped.map((s) => `${sys.name} ${s}`));
       if (r.inserted) {
         total += r.inserted;
-        done.push(`${r.inserted} part${r.inserted === 1 ? "" : "s"} from ${sys.name} · ${modelName} · ${v.name}${v.cadUpdate ? ` (CAD update ${day(v.cadUpdate)})` : ""}`);
+        done.push(`${r.inserted} part${r.inserted === 1 ? "" : "s"} from ${sys.name} · ${modelName} · ${v.name}${v.cadUpdate ? ` (CAD update ${day(v.cadUpdate)})` : bom ? ` (BOM update ${day(bom.at)})` : ""}`);
       }
     }
   } catch (err) {
@@ -96,11 +98,12 @@ export async function insertFromRobot(query: string, model: ModelKind, picks: Ro
   return { message: `Inserted ${done.join("; ")}.`, skipped };
 }
 
-// The systems' newest CAD-updated Onshape version each (Harel's choice: the panel opens there).
+// The systems' newest CAD-updated Onshape version each (Harel's choice: the panel opens there), or
+// the BOM version of one with only BOM updates.
 export async function newestCadVersions(robotId: string, model: ModelKind) {
   if (!isUuid(robotId) || !(await getMember())) return {};
   const m = await newestCadVersionsOf({ robotId }, model);
-  return Object.fromEntries([...m].map(([id, v]) => [id, { versionId: v.versionId, label: v.label, at: v.at.toISOString() }]));
+  return Object.fromEntries([...m].map(([id, v]) => [id, { versionId: v.versionId, label: v.label, at: v.at.toISOString(), bom: v.bom }]));
 }
 
 // Insert from shelf (Harel, 2026-11-21): each item's linked library part (did:eid:partId) at the
@@ -177,7 +180,7 @@ export async function updateInsert(query: string, insertId: string): Promise<Ins
   if (!row?.systemId) return { error: "Only parts inserted from a system can be updated." };
   const model: ModelKind = row.model ?? "final";
   const newest = (await newestCadVersionsOf({ systemIds: [row.systemId] }, model)).get(row.systemId);
-  if (!newest || newest.versionId === row.systemVersionId) return { message: "Already at the newest CAD update." };
+  if (!newest || newest.versionId === row.systemVersionId) return { message: "Already at the newest update." };
   if (row.targetKind === "assembly") return { error: `In Onshape, right-click each of these instances → Change version… and pick ${newest.label}. OrbitParts can't switch an assembly instance's version yet.` };
   const [sys] = await db.select({ name: systems.name, assemblyUrl: systems.assemblyUrl, basepartUrl: systems.basepartUrl, basepartKind: systems.basepartKind, finalKind: systems.finalKind }).from(systems).where(eq(systems.id, row.systemId));
   const ref = parseOnshapeUrl((model === "basepart" ? sys?.basepartUrl : sys?.assemblyUrl) ?? "");
@@ -191,7 +194,7 @@ export async function updateInsert(query: string, insertId: string): Promise<Ins
     await updateDerived(client, { did: target.did, wid: target.wvmid, eid: target.eid }, row.createdIds[0], featureName(sys.name, model, newest.label), g);
     const label = `${sys.name} · ${model === "basepart" ? "Basepart" : "Final"} · ${newest.label}`;
     await db.update(onshapeInserts).set({ versionId: g.versionId, systemVersionId: newest.versionId, partIds: g.partIds, label, updatedAt: new Date() }).where(eq(onshapeInserts.id, row.id));
-    return { message: `Updated to ${label} (CAD update ${day(newest.at)}).` };
+    return { message: `Updated to ${label} (${newest.bom ? "BOM" : "CAD"} update ${day(newest.at)}).` };
   } catch (err) {
     return { error: err instanceof Error ? err.message : "Update failed." };
   } finally {

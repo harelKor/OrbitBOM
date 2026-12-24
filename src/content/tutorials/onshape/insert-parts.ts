@@ -47,7 +47,7 @@ Insert has three tabs: **From robot**, **From shelf** and **Inserted here**.`,
     },
     {
       title: "Pick the robot and the version",
-      body: `If there's more than one robot, pick it under **Which robot?**. The robot's 3D view opens, each system at its newest CAD update; the line under the buttons says what it shows (*Showing: V12 (CAD update Nov 20)*).
+      body: `If there's more than one robot, pick it under **Which robot?**. The robot's 3D view opens, each system at its newest CAD update; the line under the buttons says what it shows (*Showing: V12 (CAD update Nov 20)*). A system that only had its BOM updated shows, and inserts from, its BOM version (*V12 (BOM update Nov 20)*).
 
 - **Basepart | Final** picks which model to take parts from.
 - **Whole robot** list: pick a system to isolate it. Its version tree shows below the view: tap a version to insert from it instead. Sub-versions like *V12 v1* can't be inserted: pick a **V…** version.`,

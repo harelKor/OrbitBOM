@@ -6,19 +6,21 @@ import { ModelToggle, type ModelKind } from "@/components/dashboard/ModelToggle"
 import { VersionTree } from "@/components/review/VersionTree";
 import { useVersionModel, VersionContext, type VersionPick, type VersionTarget } from "@/components/review/versionView";
 import type { FrozenRef, TreeNode } from "@/lib/reviews/tree";
+import { mixModels } from "@/lib/model/mix";
 import { MAX_INSERT_PARTS, insertCalls } from "@/lib/onshape/insertPlan";
 import { insertFromRobot, type RobotPick } from "../insert-actions";
 
 type Sys = { id: string; name: string; tree: TreeNode[]; modelRef: FrozenRef | null; basepartTree: TreeNode[]; basepartRef: FrozenRef | null };
-type Newest = Record<string, { versionId: string; label: string; at: string }>;
+type Newest = Record<string, { versionId: string; label: string; at: string; bom: boolean }>;
 
 const NO_COLORS = new Map<string, string>();
 const NO_COMMENTS = new Map();
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const cameFrom = (n: Newest[string]) => `${n.label} (${n.bom ? "BOM" : "CAD"} update ${day(n.at)})`;
 
 // Insert from robot in the Onshape panel (Harel, 2026-11-21): the robot's 3D view with no
 // comments, review or design check, at Low quality (the panel is narrow). Each system shows at its
-// newest CAD update; with a system isolated, its version tree shows another version. Parts are
+// newest CAD update, or at its BOM version when only its BOM was updated (Harel, 2026-12-24); with a system isolated, its version tree shows another version. Parts are
 // picked by click (each click adds or drops one) or a box; right-click → Insert puts them in at the version shown.
 export function InsertFromRobot({
   query,
@@ -59,17 +61,23 @@ export function InsertFromRobot({
     return () => window.removeEventListener("keydown", esc);
   }, []);
 
+  const bomOnly = newest.final;
   useEffect(() => {
     if (!builtAt[kind]) return;
     let live = true;
-    fetch(`/api/robots/${robotId}/model${kind === "basepart" ? "?model=basepart" : ""}`)
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d: { model: ViewerModel | null }) => live && setModel(d?.model ?? null))
+    const load = (which: string) =>
+      fetch(`/api/robots/${robotId}/model${which}`)
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then((d: { model: ViewerModel | null }) => d?.model ?? null);
+    // Drawn where they'd be inserted from: the systems with only BOM updates come from the BOM model.
+    const fromBom = new Set(kind === "final" ? Object.keys(bomOnly).filter((id) => bomOnly[id].bom) : []);
+    Promise.all([load(kind === "basepart" ? "?model=basepart" : ""), fromBom.size ? load("?model=bom") : null])
+      .then(([m, bom]) => live && setModel(m && bom ? mixModels(m, bom, fromBom) : m))
       .catch(() => live && setModel(null));
     return () => {
       live = false;
     };
-  }, [robotId, kind, builtAt]);
+  }, [robotId, kind, builtAt, bomOnly]);
   // Low at first without changing what this device remembers for the CAD page.
   useEffect(() => tools?.setQuality(0, false), [tools]);
 
@@ -95,7 +103,7 @@ export function InsertFromRobot({
       return { versionId: e.ref.wvmid };
     }
     const n = newest[kind][sid];
-    return n ? { versionId: n.versionId } : { error: `${sysName(sid)} has no CAD update with an Onshape version yet (Update CAD in its panel makes one).` };
+    return n ? { versionId: n.versionId } : { error: `${sysName(sid)} has no Onshape version to insert from yet (Update CAD or Update BOM in its panel makes one).` };
   };
 
   async function insert(keys: string[]) {
@@ -148,16 +156,16 @@ export function InsertFromRobot({
       return e && e.ref.wvm === "v" ? { ok: true, text: vt.a.label } : { ok: false, text: e ? `${vt.a.label} (sub-version: can't insert)` : "not in this version" };
     }
     const n = newest[kind][sid];
-    return n ? { ok: true, text: `${n.label} (CAD update ${day(n.at)})` } : { ok: false, text: "no CAD update yet" };
+    return n ? { ok: true, text: cameFrom(n) } : { ok: false, text: "no Onshape version yet" };
   };
   const onBox = (keys: string[], drop: boolean) => setChosen((c) => (drop ? c.filter((k) => !keys.includes(k)) : [...new Set([...c, ...keys])]));
 
   const sys = systems.find((s) => s.id === isolated) ?? null;
   const tree = sys ? (kind === "basepart" ? sys.basepartTree : sys.tree) : [];
-  const ref = sys ? (kind === "basepart" ? sys.basepartRef : sys.modelRef) : null;
-  const current: VersionPick | null = sys && ref ? { key: "current", label: "Current", at: null, entries: [{ owner: sys.id, ref }] } : null;
   const newestOf = sys ? newest[kind][sys.id] : null;
-  const shownLabel = vt ? vt.a.label : newestOf ? `${newestOf.label} (CAD update ${day(newestOf.at)})` : sys ? "No CAD update yet" : "Each system at its newest CAD update";
+  const ref: FrozenRef | null = newestOf?.bom ? { wvm: "v", wvmid: newestOf.versionId } : sys ? (kind === "basepart" ? sys.basepartRef : sys.modelRef) : null;
+  const current: VersionPick | null = sys && ref ? { key: "current", label: "Current", at: null, entries: [{ owner: sys.id, ref }] } : null;
+  const shownLabel = vt ? vt.a.label : newestOf ? cameFrom(newestOf) : sys ? "No Onshape version yet" : Object.values(newest[kind]).some((n) => n.bom) ? "Each system at its newest CAD update, or BOM update when it has no CAD one" : "Each system at its newest CAD update";
   const cadHref = `/robots/${robotId}/cad-review?${isolated ? `system=${isolated}&` : ""}${kind === "basepart" ? "model=basepart" : ""}`;
   // A compare or Commit window from the tree's ⋮ just shows that version here.
   const show = (t: VersionTarget | null) => setVt(t ? { mode: "visit", a: t.a, b: null } : null);
