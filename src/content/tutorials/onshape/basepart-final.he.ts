@@ -28,7 +28,7 @@ export default hebrew({
     },
     {
       title: "לחצו Sync as system Basepart",
-      body: `לחצו **Sync as system Basepart** (כתוב *Syncing…*). החלונית עוברת לבית של ה-Basepart: בשורה הקטנה למעלה כתוב *Robot · Basepart*, עם האריחים **Update Basepart**, **Comment**, **Geometry**, **View CAD** ו-**Insert**.
+      body: `לחצו **Sync as system Basepart** (כתוב *Syncing…*). החלונית עוברת לבית של ה-Basepart: בשורה הקטנה למעלה כתוב *Robot · Basepart*, עם האריחים **Update Basepart**, **Comment**, **View CAD** ו-**Insert**, וכפתור קטן **Geometry** ליד השם.
 
 התלת-ממד של ה-Basepart מופיע בעמוד ה-CAD כשבוחרים **Basepart**.`,
     },

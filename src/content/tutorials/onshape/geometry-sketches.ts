@@ -1,7 +1,7 @@
 import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/app/onshape/panel/geometry/page.tsx, GeometryPicker.tsx, BasepartForms.tsx
-// (GeometryForm, Save Geometry), PanelHome.tsx (Geometry tile), actions.ts saveGeometry,
+// (GeometryForm, Save Geometry), PanelHome.tsx (Geometry button), actions.ts saveGeometry,
 // src/app/api/onshape/sketches/route.ts, CLAUDE.md "Geometry sketches" (Shift+H, hidden at first on
 // the Final model).
 export default tutorial({
@@ -30,11 +30,11 @@ export default tutorial({
   steps: [
     {
       title: "Open Geometry from the Basepart's panel",
-      body: `Open the Basepart's Part Studio (or its assembly) in Onshape and the **OrbitBOM** panel. On the Basepart's home (*Robot · Basepart* on top), press **Geometry** (*Choose the sketches the 3D views show*).
+      body: `Open the Basepart's Part Studio (or its assembly) in Onshape and the **OrbitBOM** panel. On the Basepart's home (*Robot · Basepart* on top), press the small **Geometry** button beside the name.
 
 The list of sketches loads from Onshape after a moment (*Loading the sketches…*).`,
       video: "geometry-sketches/1",
-      shot: "onshape: a linked Basepart's panel home; press the Geometry tile; the Geometry page opens (Basepart · Geometry, the system name, ← Back) and the sketch list loads; end on the list.",
+      shot: "onshape: a linked Basepart's panel home; press the small Geometry button beside the name; the Geometry page opens (Basepart · Geometry, the system name, ← Back) and the sketch list loads; end on the list.",
     },
     {
       title: "Tick the sketches to show",

@@ -10,7 +10,7 @@ export default hebrew({
   steps: [
     {
       title: "פתיחת Geometry מהחלונית של ה-Basepart",
-      body: `פתחו ב-Onshape את ה-Part Studio של ה-Basepart (או את ה-assembly שלו) ואת חלונית **OrbitBOM**. בבית של ה-Basepart (*Robot · Basepart* למעלה), לחצו **Geometry** (*Choose the sketches the 3D views show*).
+      body: `פתחו ב-Onshape את ה-Part Studio של ה-Basepart (או את ה-assembly שלו) ואת חלונית **OrbitBOM**. בבית של ה-Basepart (*Robot · Basepart* למעלה), לחצו על הכפתור הקטן **Geometry** ליד השם.
 
 רשימת הסקיצות נטענת מ-Onshape אחרי רגע (*Loading the sketches…*).`,
     },

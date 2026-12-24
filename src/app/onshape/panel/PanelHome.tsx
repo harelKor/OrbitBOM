@@ -1,4 +1,5 @@
 import { and, count, eq, inArray, isNull } from "drizzle-orm";
+import Link from "next/link";
 import { db, schema } from "@/db";
 import type { ModelKind } from "@/db/schema";
 import { branchRobotLabel } from "@/config/robotKinds";
@@ -49,10 +50,19 @@ export async function PanelHome({ robotId, systemId, query, model }: { robotId: 
           {robot?.name ?? "Robot"}
           {basepart ? " · Basepart" : ""}
         </p>
-        <h1 className="text-xl font-bold text-fg">
-          {robotLabel && <span className="mr-1.5 inline-block rounded-md bg-accent px-2 py-0.5 align-[0.1em] text-base text-white">{robotLabel}</span>}
-          {systemName ?? "Whole robot"}
-        </h1>
+        <div className="flex items-center gap-2">
+          <h1 className="min-w-0 flex-1 text-xl font-bold break-words text-fg">
+            {robotLabel && <span className="mr-1.5 inline-block rounded-md bg-accent px-2 py-0.5 align-[0.1em] text-base text-white">{robotLabel}</span>}
+            {systemName ?? "Whole robot"}
+          </h1>
+          {/* Used rarely, so a small button here and four big tiles below (Harel, 2026-12-24). */}
+          {basepart && (
+            <Link href={`/onshape/panel/geometry?${query}&${owner}`} className="btn h-9 shrink-0 gap-1.5 px-3 text-sm active:scale-[0.98]" title="Choose the sketches the 3D views show">
+              <span aria-hidden>✎</span>
+              Geometry
+            </Link>
+          )}
+        </div>
       </div>
       {!basepart && systemId && <FirstPictures robotId={robotId} systemId={systemId} />}
       {!basepart && systemId && <TwinSetup systemId={systemId} />}
@@ -60,7 +70,6 @@ export async function PanelHome({ robotId, systemId, query, model }: { robotId: 
         {!basepart && systemId && <UpdateTile systemId={systemId} robotId={robotId} robotLabel={robotLabel} scope={scope} />}
         {basepart && <BasepartTile robotId={robotId} robotLabel={robotLabel} scope={scope} systemId={systemId} />}
         <Tile href={commentHref} icon="💬" title="Comment" sub={n ? `${n} open comment${n === 1 ? "" : "s"}` : scope ? `On ${scope}: write a comment, snip the model` : "Write a comment, snip the model"} tone="amber" badge={n || null} />
-        {basepart && <Tile href={`/onshape/panel/geometry?${query}&${owner}`} icon="✎" title="Geometry" sub="Choose the sketches the 3D views show" tone="accent" />}
         {!basepart && <Tile href={base} icon="☰" title="View BOM" sub="Opens in a new tab" tone="sky" external />}
         <Tile href={cadHref} icon="◈" title="View CAD" sub="Opens in a new tab" tone="violet" external />
         <Tile href={`/onshape/panel/insert?${query}&robotId=${robotId}`} icon="⤓" title="Insert" sub="Parts from a robot or the shelf, at a version" tone="sky" />

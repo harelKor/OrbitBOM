@@ -55,11 +55,11 @@ Under **Geometry sketches**, tick the sketches the 3D views should draw (type a 
     },
     {
       title: "Press Sync as system Basepart",
-      body: `Press **Sync as system Basepart** (it says *Syncing…*). The panel switches to the Basepart's home: the small line on top says *Robot · Basepart*, with the tiles **Update Basepart**, **Comment**, **Geometry**, **View CAD** and **Insert**.
+      body: `Press **Sync as system Basepart** (it says *Syncing…*). The panel switches to the Basepart's home: the small line on top says *Robot · Basepart*, with the tiles **Update Basepart**, **Comment**, **View CAD** and **Insert**, and a small **Geometry** button beside the name.
 
 The Basepart's 3D shows on the CAD page with **Basepart** picked.`,
       video: "basepart-final/3",
-      shot: "onshape: Tutorial Demo document only. With the form filled in, press Sync as system Basepart; wait for the panel to switch to the Basepart home tiles (Update Basepart, Comment, Geometry, View CAD, Insert); end on the tiles. On the live team document, end with the pointer on the button instead.",
+      shot: "onshape: Tutorial Demo document only. With the form filled in, press Sync as system Basepart; wait for the panel to switch to the Basepart home tiles (Update Basepart, Comment, View CAD, Insert); end on the tiles. On the live team document, end with the pointer on the button instead.",
     },
     {
       title: "Later: replace it with the assembly",
