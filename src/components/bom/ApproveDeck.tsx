@@ -499,7 +499,9 @@ function DeckCard({
     run.onfinish = () => onGone?.(id);
     return () => run.cancel();
   }, [fly, fromX, fromY, id, onGone, ref]);
-  const rows = state ? changeRows(state) : [];
+  // A new name shows in the title itself, not as a row below (Harel, 2026-12-24).
+  const rows = state ? changeRows(state).filter((r) => r.key !== "displayName") : [];
+  const renamed = nameChange(part, state);
   const kept = state ? keptRows(part, state) : [];
   return (
     <div
@@ -536,7 +538,18 @@ function DeckCard({
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 sm:p-5">
         <div className="min-w-0">
-          <h2 className="truncate text-2xl leading-tight font-bold sm:text-3xl">{partTitle(part)}</h2>
+          {renamed ? (
+            <div className={`flex items-center gap-2 ${edit?.saving === "displayName" ? "animate-pulse" : ""}`}>
+              <h2 translate="no" className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1.5 leading-tight">
+                <s className="max-w-full truncate text-base font-medium text-muted decoration-rose-400/80">{renamed.from}</s>
+                <span className="text-lg font-medium text-muted">→</span>
+                <span className={`${NEW_VALUE} max-w-full wrap-anywhere sm:text-2xl`}>{renamed.to}</span>
+              </h2>
+              {edit && renamed.canPutBack && <PutBack label="name" from={renamed.from} busy={!!edit.saving} onClick={() => edit.reset("displayName", ["displayName"])} />}
+            </div>
+          ) : (
+            <h2 translate="no" className="truncate text-2xl leading-tight font-bold sm:text-3xl">{partTitle(part)}</h2>
+          )}
           {part.systemName && <p className="truncate text-sm text-muted">{part.systemName}</p>}
         </div>
         {!state ? (
@@ -552,18 +565,7 @@ function DeckCard({
                     <span className="text-lg text-muted">→</span>
                     {edit ? <RowEditor row={r} part={part} save={(changes) => edit.save(r.key, changes)} /> : <span className={NEW_VALUE}>{r.to}</span>}
                   </span>
-                  {edit && (
-                    <button
-                      type="button"
-                      onClick={() => edit.reset(r.key, r.fields)}
-                      disabled={!!edit.saving}
-                      aria-label={`Put back ${r.label.toLowerCase()}`}
-                      title={`Put back the old ${r.label.toLowerCase()} (${r.from}); the rest of the suggestion stays`}
-                      className="press flex h-9 w-9 shrink-0 items-center justify-center self-center rounded-full border border-line text-subtle hover:border-rose-400 hover:bg-rose-500 hover:text-white active:scale-[0.95] disabled:opacity-40"
-                    >
-                      <Icon name="close" className="h-4 w-4" />
-                    </button>
-                  )}
+                  {edit && <PutBack label={r.label.toLowerCase()} from={r.from} busy={!!edit.saving} onClick={() => edit.reset(r.key, r.fields)} />}
                 </dd>
               </div>
             ))}
@@ -588,6 +590,31 @@ function DeckCard({
 }
 
 const NEW_VALUE = "rounded-lg bg-sky-500/10 px-2 py-0.5 text-xl font-bold text-fg ring-2 ring-sky-400/70 shadow-[0_0_14px_rgba(56,189,248,0.35)]";
+
+// A changed field's ✕: just that field back as it was.
+function PutBack({ label, from, busy, onClick }: { label: string; from: string; busy: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      aria-label={`Put back ${label}`}
+      title={`Put back the old ${label} (${from}); the rest of the suggestion stays`}
+      className="press flex h-9 w-9 shrink-0 items-center justify-center self-center rounded-full border border-line text-subtle hover:border-rose-400 hover:bg-rose-500 hover:text-white active:scale-[0.95] disabled:opacity-40"
+    >
+      <Icon name="close" className="h-4 w-4" />
+    </button>
+  );
+}
+
+// The part's old and new name when the suggestion changes it. One made already (it can be put
+// back), or a letter bump that is made only on Approve. No name of its own: Onshape's is shown.
+function nameChange(part: CardPart, state?: State): { from: string; to: string; canPutBack: boolean } | null {
+  const shown = (v: unknown) => (typeof v === "string" && v ? v : (part.onshapeName ?? "Unnamed part"));
+  const c = state?.changes.displayName;
+  if (c) return { from: shown(c.from), to: shown(c.to), canPutBack: true };
+  return part.pendingName && part.pendingName !== partTitle(part) ? { from: partTitle(part), to: part.pendingName, canPutBack: false } : null;
+}
 
 // One row per thing the suggestion changes, as "old → new" (the part window's rows, big). `fields`:
 // what the row's ✕ puts back. A material and its inventory item are one row (one picker sets both).

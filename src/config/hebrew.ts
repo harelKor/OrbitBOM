@@ -1599,7 +1599,7 @@ const exact: Record<string, string> = {
   "App drawing": "שרטוט מהאפליקציה",
   "Approve: Done": "אישור: הושלם",
   "are each": "כל אחד",
-  "Click each place the note should point at (click an arrow's tip to take it off)": "לחצו על כל מקום שההערה צריכה להצביע עליו (לחיצה על קצה של חץ מסירה אותו)",
+  "Click each edge, hole or place the note should point at (click an arrow's tip to take it off)": "לחצו על כל קו, חור או מקום שההערה צריכה להצביע עליו (לחיצה על קצה של חץ מסירה אותו)",
   "Click the second point or a line, or empty paper for a note pointing at the first": "לחצו על הנקודה השנייה או על קו, או על נייר ריק בשביל הערה שמצביעה על הראשונה",
   "Drawing not read again": "השרטוט לא נקרא שוב",
   "In use": "בשימוש",

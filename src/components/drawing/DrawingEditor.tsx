@@ -61,6 +61,10 @@ type Hit = Item & { part: Part; corner?: number; tip?: number };
 // Sheet mm around a view's corner or turn handle that grabs it: more on a phone, where the whole
 // sheet is a few hundred pixels wide.
 const HANDLE = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches ? 7 : 2.6;
+// How near an edge a press for a note's arrow takes it, and how near an arrow's tip takes that
+// arrow off.
+const EDGE_REACH = HANDLE > 3 ? 2.5 : 1.5;
+const TIP_REACH = HANDLE > 3 ? 2.5 : 1.5;
 // The turn handle: on a short stick above the middle of the view's top edge, as in Google Docs.
 const knob = (v: PlacedView): { from: Pt; at: Pt } => {
   const xf = viewXf(v);
@@ -143,7 +147,7 @@ function chooseDir(a: Pt, b: Pt, p: Pt): "h" | "v" {
 
 const HINTS: Record<Mode["kind"], string | null> = {
   idle: null,
-  arrowFor: "Click each place the note should point at (click an arrow's tip to take it off)",
+  arrowFor: "Click each edge, hole or place the note should point at (click an arrow's tip to take it off)",
   text: "Click where the text goes (after a circle: another circle, a point or a line for the distance from its centre)",
   dim1: "Click a corner, a line end, a hole centre or an edge to dimension it (a hole's edge: its Ø), inside a hole or on empty paper for a note",
   dim2: "Click the second point or a line, or empty paper for a note pointing at the first",
@@ -548,13 +552,34 @@ export function DrawingEditor({
     const first = a ? a.ref : (edits.tips?.[id] ?? (edits.arrows?.[id] ? undefined : own[0]));
     return [first ?? refAt(base, n.leader), ...(edits.points?.[id] ?? own.slice(1))].filter((r): r is Ref => !!r);
   }
-  // A place pressed for a note's arrow: a hole's centre (a Ø note: its edge), a line, or right there.
-  function pointAt(id: string, p: Pt): DrawingRef | null {
-    if (!drawing) return null;
-    const hole = isDiaNote(id) ? (holeEdgeAt(p) ?? holeAt(p)) : holeAt(p);
-    if (hole) return sheetToRef(drawing, p, { view: hole.view, hole: hole.id, centre: !isDiaNote(id) });
-    const edge = edgeAt(p);
-    return edge ? sheetToRef(drawing, project(p, edge.a, edge.b).at, { view: edge.view }) : refAt(drawing, p);
+  // The drawn edge under p, straight or curved, on any view: its nearest point, and what to light up
+  // (a straight run, or the whole curve).
+  function lineAt(p: Pt): { at: Pt; d: number; pts: Pt[]; view: string } | null {
+    let best: { at: Pt; d: number; pts: Pt[]; view: string } | null = null;
+    for (const l of drawing?.lines ?? []) {
+      if (l.stroke !== "visible" || !l.view) continue; // not centre lines or hatching
+      for (let i = 1; i < l.pts.length; i++) {
+        const [a, b] = [l.pts[i - 1], l.pts[i]];
+        const d = segDist(p, a, b);
+        if (d >= (best?.d ?? EDGE_REACH)) continue;
+        const on = project(p, a, b);
+        best = { at: on.inside ? on.at : dist(p, a) < dist(p, b) ? a : b, d, pts: l.pts.length <= 5 ? [a, b] : l.pts, view: l.view };
+      }
+    }
+    return best;
+  }
+  // What a press for a note's arrow takes (Harel, 2026-12-24: edges too): a hole's edge, any drawn
+  // edge, a hole's centre (a Ø note: its edge), whichever is nearest; or right there.
+  function arrowPick(id: string, p: Pt): { ref: DrawingRef | null; rim?: Hole; centre?: Hole; edge?: Pt[] } {
+    if (!drawing) return { ref: null };
+    const rim = holeEdgeAt(p);
+    if (rim) return { ref: sheetToRef(drawing, p, { view: rim.view, hole: rim.id }), rim };
+    const hole = holeAt(p);
+    const line = lineAt(p);
+    if (line && (!hole || line.d < dist(hole.at, p))) return { ref: sheetToRef(drawing, line.at, { view: line.view }), edge: line.pts };
+    if (!hole) return { ref: refAt(drawing, p) };
+    const dia = isDiaNote(id);
+    return { ref: sheetToRef(drawing, p, { view: hole.view, hole: hole.id, centre: !dia }), ...(dia ? { rim: hole } : { centre: hole }) };
   }
   // A note pointing at these places instead; its text stays where it is. None: its arrow is off.
   function setPoints(id: string, refs: DrawingRef[]) {
@@ -583,11 +608,11 @@ export function DrawingEditor({
   // is for that).
   function toggleArrow(id: string, p: Pt) {
     const n = drawing?.notes.find((x) => x.id === id);
-    const ref = pointAt(id, p);
+    const { ref } = arrowPick(id, p);
     if (!n || !ref) return;
     const refs = pointsOf(id);
     const tips = tipsOf(n);
-    const i = refs.findIndex((r, k) => (ref.hole ? r.hole === ref.hole && r.v === ref.v : !!tips[k] && dist(tips[k], p) <= 2.5));
+    const i = refs.findIndex((r, k) => (!!tips[k] && dist(tips[k], p) <= TIP_REACH) || (!!ref.hole && ref.ang == null && r.hole === ref.hole && r.v === ref.v && r.ang == null));
     if (i < 0) setPoints(id, [...refs, ref]);
     else if (refs.length > 1) setPoints(id, refs.filter((_, k) => k !== i));
   }
@@ -755,8 +780,8 @@ export function DrawingEditor({
       if (!auto) return;
       return change({ ...edits, moved: without(edits.moved, id), shift: { ...edits.shift, [id]: minus(at, auto.at) } }, opts);
     }
-    // An arrow's tip, onto a hole's centre when over one.
-    const ref = pointAt(id, sheetP);
+    // An arrow's tip, onto the edge or the hole's centre under it.
+    const { ref } = arrowPick(id, sheetP);
     if (ref) setPoints(id, pointsOf(id).map((r, i) => (i === (d.tip ?? 0) ? ref : r)));
   }
 
@@ -1127,8 +1152,7 @@ export function DrawingEditor({
     if (mode.kind === "dim2" && !snapShown && !pointEdge) return noteSvg({ id: "preview", kind: "custom", text: "Note", at: pointer, leader: mode.a.at }, false);
     if (mode.kind === "arrowFor") {
       const n = drawing.notes.find((x) => x.id === mode.id);
-      const ref = pointAt(mode.id, pointer);
-      const tip = ref && refToSheet(drawing, ref);
+      const tip = arrowShown?.ref && refToSheet(drawing, arrowShown.ref);
       return n && tip ? noteSvg({ ...n, text: n.text, leader: tip, more: undefined, link: undefined, tol: undefined }, false) : "";
     }
     if (mode.kind === "text") {
@@ -1153,6 +1177,9 @@ export function DrawingEditor({
   const hoverTarget = parallelShown ?? pointShown;
   const pointEdge = pointer && mode.kind === "dim2" && !snapShown ? (fromPoint(mode.a, pointer)?.edge ?? null) : null;
   const edgeShown = pointer && mode.kind === "dim1" && !snapShown ? (rimShown ? null : edgeAt(pointer)) : (parallelShown ?? rimPick?.edge ?? pointEdge);
+
+  // Add arrow: what the next press points at, lit up.
+  const arrowShown = pointer && mode.kind === "arrowFor" ? arrowPick(mode.id, pointer) : null;
 
   const outline = (it: Item | null, strong: boolean) => {
     if (!it || !drawing) return null;
@@ -1369,6 +1396,9 @@ export function DrawingEditor({
                 )}
                 {snapShown && <circle cx={snapShown.at[0]} cy={snapShown.at[1]} r={1.5} fill="rgba(14,165,233,0.3)" stroke="#0EA5E9" strokeWidth={0.3} />}
                 {edgeShown && <line x1={edgeShown.a[0]} y1={edgeShown.a[1]} x2={edgeShown.b[0]} y2={edgeShown.b[1]} stroke="#0EA5E9" strokeWidth={0.8} strokeLinecap="round" />}
+                {arrowShown?.edge && <polyline points={arrowShown.edge.map((q) => q.join(",")).join(" ")} fill="none" stroke="#0EA5E9" strokeWidth={0.8} strokeLinecap="round" strokeLinejoin="round" />}
+                {arrowShown?.rim && <circle cx={arrowShown.rim.at[0]} cy={arrowShown.rim.at[1]} r={arrowShown.rim.r} fill="none" stroke="#0EA5E9" strokeWidth={0.8} />}
+                {arrowShown?.centre && <circle cx={arrowShown.centre.at[0]} cy={arrowShown.centre.at[1]} r={1.5} fill="rgba(14,165,233,0.3)" stroke="#0EA5E9" strokeWidth={0.3} />}
                 {rimShown && <circle cx={rimShown.at[0]} cy={rimShown.at[1]} r={rimShown.r} fill="none" stroke="#0EA5E9" strokeWidth={0.8} />}
                 {/* The circle picked first, its Ø (or a distance from its centre) still to place. */}
                 {mode.kind === "text" && mode.preset?.dia && mode.hole && <circle cx={mode.hole.at[0]} cy={mode.hole.at[1]} r={mode.hole.r} fill="none" stroke="#F97316" strokeWidth={0.8} />}

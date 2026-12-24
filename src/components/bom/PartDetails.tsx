@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { Dialog } from "@/components/Dialog";
 import { deleteManualPart } from "@/app/(app)/parts-actions";
 import type { inventoryPicker } from "@/app/(app)/inventory/actions";
@@ -546,7 +546,7 @@ function NotesBox({ part, save }: { part: CardPart; save: SaveFn }) {
     setText(part.note ?? "");
   }
   return (
-    <label className="block rounded-xl border-2 border-amber-400/70 bg-amber-50 px-2.5 py-1.5 shadow-[3px_4px_0_0_rgba(245,158,11,0.25)] focus-within:border-amber-500 dark:bg-amber-400/10">
+    <label data-notes-box="" className="block rounded-xl border-2 border-amber-400/70 bg-amber-50 px-2.5 py-1.5 shadow-[3px_4px_0_0_rgba(245,158,11,0.25)] focus-within:border-amber-500 dark:bg-amber-400/10">
       <span className="flex items-center gap-1.5 text-[0.6875rem] font-bold tracking-wide text-amber-700 uppercase sm:text-xs dark:text-amber-300">
         <Icon name="note" className="h-3.5 w-3.5" />
         Notes
@@ -758,11 +758,33 @@ function InventoryLink({ part, save, diff }: { part: CardPart; save: SaveFn; dif
   }, []);
   const itemId = part.inventoryItemId;
   const name = itemId ? (data?.items.find((i) => i.id === itemId)?.name ?? inventory.find((i) => i.id === itemId)?.name ?? part.shelf?.itemName ?? "Inventory item") : null;
-  // Folded at first so it takes less room (Harel, 2026-12-17); open while a suggestion changes it.
-  const [open, setOpen] = useState(!!diff);
+  // Open at first, unless that pushes the notes under it past the window's bottom (Harel,
+  // 2026-12-24). Watched while the window fills in, until it's first touched: after that only a
+  // press here folds it.
+  const [open, setOpen] = useState(true);
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const column = box.current?.parentElement;
+    const dialog = column?.closest("dialog");
+    if (!column || !dialog) return;
+    const fits = new ResizeObserver(() => {
+      const notes = column.querySelector("[data-notes-box]")?.getBoundingClientRect();
+      // flushSync: folded before the window is first painted, not a frame later.
+      if (notes?.height && notes.bottom + dialog.scrollTop > dialog.getBoundingClientRect().bottom) flushSync(() => setOpen(false));
+    });
+    fits.observe(column);
+    const stop = () => fits.disconnect();
+    dialog.addEventListener("pointerdown", stop, { once: true });
+    dialog.addEventListener("keydown", stop, { once: true });
+    return () => {
+      stop();
+      dialog.removeEventListener("pointerdown", stop);
+      dialog.removeEventListener("keydown", stop);
+    };
+  }, []);
 
   return (
-    <section className="space-y-1.5 sm:space-y-2">
+    <section ref={box} className="space-y-1.5 sm:space-y-2">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="press flex w-full min-w-0 items-center gap-1.5 text-left text-xs font-semibold tracking-wide text-subtle uppercase pointer-coarse:min-h-9">
         <Icon name="box" className="h-3.5 w-3.5 shrink-0" />
         <span className="shrink-0">Inventory</span>

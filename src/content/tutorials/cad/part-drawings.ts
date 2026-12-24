@@ -56,7 +56,7 @@ A box opens over the dimension: **+** and **−** add a tolerance in 0.05 steps 
     },
     {
       title: "Add a note",
-      body: `With **Dimension / Note** on, click empty paper for a note right there, or inside a hole for a note with its arrow on the hole. Type in the box, or press **Fit** or **Screw**; **Add arrow** makes one note point at several places: click each one, and click an arrow's tip to take it off. Double-click any dimension or note to open its box again.`,
+      body: `With **Dimension / Note** on, click empty paper for a note right there, or inside a hole for a note with its arrow on the hole. Type in the box, or press **Fit** or **Screw**; **Add arrow** makes one note point at several places: click each edge, hole or spot (what a click takes lights up blue), and click an arrow's tip to take it off. Double-click any dimension or note to open its box again.`,
       video: "part-drawings/3",
       shot: "PC. /dev/drawing editor in Dimension / Note: click inside a hole, click where the text goes, press Screw, pick M5 tapped, press Done; click empty paper, type a note, press Enter.",
     },
