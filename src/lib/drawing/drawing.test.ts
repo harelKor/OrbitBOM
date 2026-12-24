@@ -8,6 +8,7 @@ import { packBody, unpackBody } from "./bodyPack";
 import { extraViews, isStraight } from "./extra";
 import { drawingSvg } from "./svg";
 import { drawingSummary } from "./summary";
+import { sliced } from "./fixtures/turned";
 
 // Real Onshape answers from Harel's test document (2026-10-21), btType keys removed.
 const fixture = (name: string, kind: string) =>
@@ -394,4 +395,20 @@ it("draws a solid square bar to its real outline, as a bar or plate stock", () =
   expect(partDrawing(p, { name: "Bar" }).stock).toBe("10×10 bar, 100 long");
   expect(partDrawing(p, { name: "Bar", material: "10mm Aluminum plate" }).stock).toBe("10 mm plate, 10×100");
   expect(partDrawing(p, { name: "Bar" }).dims.map((d) => d.id)).not.toContain("dim:wall");
+});
+
+it("reads a flanged ring as turned, not as a plate as thick as its flange", () => {
+  const p = readPart(sliced([{ len: 0.8, d: 37.1 }, { len: 4.2, d: 33.1 }], 30.1).body);
+  if (p?.kind !== "round-tube") throw new Error(`ring read as ${p?.kind}`);
+  expect([p.od, p.id, p.length].map((n) => round(n!))).toEqual([37.1, 30.1, 5]);
+  expect(p.steps?.map((s) => [round(s.d), round(s.from), round(s.to)])).toEqual([[33.1, 0.8, 5]]);
+  // A flat washer is still cut from a plate.
+  expect(readPart(sliced([{ len: 1, d: 24 }], 5).body)?.kind).toBe("plate");
+});
+
+it("reads a hex standoff shorter than its hex is wide", () => {
+  const p = readPart(sliced([{ len: 4, hex: 12.7 }, { len: 12, d: 9.9 }], 4.2).body);
+  if (p?.kind !== "hex-shaft") throw new Error(`standoff read as ${p?.kind}`);
+  expect([p.acrossFlats, p.bore, p.length].map((n) => round(n!))).toEqual([12.7, 4.2, 16]);
+  expect(p.steps?.map((s) => [round(s.d), round(s.from), round(s.to)])).toEqual([[9.9, 4, 16]]);
 });

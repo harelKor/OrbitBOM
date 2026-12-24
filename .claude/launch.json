@@ -4,9 +4,22 @@
     {
       "name": "dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 3000,
       "url": "http://localhost:3000"
+    },
+    {
+      "name": "step-site",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "step-site"
+      ],
+      "port": 3410,
+      "url": "http://localhost:3410"
     }
   ]
 }

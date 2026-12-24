@@ -7,6 +7,7 @@ import { Dialog } from "@/components/Dialog";
 import { useCan } from "@/components/shell/ModeContext";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { Icon } from "@/components/ui/Icon";
+import { LocalTime } from "@/components/ui/LocalTime";
 import type { VersionEntry, VersionList } from "@/lib/versions/history";
 import { afterPartsUpdate } from "./afterUpdate";
 import { ChangeBox } from "./CommitWindow";
@@ -14,8 +15,6 @@ import { CHECK_SYSTEM_EVENT, OPEN_VERSIONS_EVENT } from "./events";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { safeAction } from "@/lib/safeAction";
 import { scopedTitle } from "@/lib/robotScope";
-
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
 
 // The system's Versions window (plan/system-versioning.md §7): every committed version, newest
 // first, as collapsible boxes with their parts' Before → After. Revert (Edit mode) puts the
@@ -147,7 +146,7 @@ function VersionBox({
           <span className="rounded-md bg-accent/10 px-2 py-0.5 font-mono text-sm font-bold text-accent">{v.label}</span>
           <span className="min-w-0 truncate text-sm font-semibold">{v.name && v.name !== v.label ? v.name : ""}</span>
           <span className="ml-auto shrink-0 text-xs text-subtle tabular-nums">
-            {when(v.at)}
+            {v.at ? <LocalTime at={v.at} /> : "—"}
             {v.by && ` · ${v.by}`}
           </span>
         </button>
