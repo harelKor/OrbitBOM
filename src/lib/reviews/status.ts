@@ -27,6 +27,13 @@ export function allowedStatuses(from: CommentStatus, who: Who): CommentStatus[] 
   return (["open", "on_it", "to_check"] as const).filter((k) => k !== from);
 }
 
+// The Onshape panel's one-press button beside the status (Harel, 2026-12-24): Open → On it → "Done",
+// which is Done for whoever may approve and To check, for a mentor, for everyone else.
+export function quickStatus(from: CommentStatus, who: Who): CommentStatus | null {
+  const to = from === "open" ? "on_it" : from === "on_it" ? (who.approver ? "done" : "to_check") : null;
+  return to && allowedStatuses(from, who).includes(to) ? to : null;
+}
+
 // A mentor sending a To check comment back writes why (it shows under the comment).
 export const needsNote = (from: CommentStatus, to: CommentStatus, who: { mentor: boolean }) => who.mentor && from === "to_check" && (to === "open" || to === "on_it");
 

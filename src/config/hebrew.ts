@@ -1610,6 +1610,8 @@ const exact: Record<string, string> = {
   "Another part in this BOM has the same part number but a different shape. Rename one in Onshape.": "לחלק אחר ב-BOM הזה יש אותו מספר חלק אבל צורה אחרת. שנו את השם של אחד מהם ב-Onshape.",
   "App drawing": "שרטוט מהאפליקציה",
   "Approve: Done": "אישור: הושלם",
+  "Take it: On it": "לקחת את זה: עובד/ת על זה",
+  "It's done: goes to To check, for a mentor": "זה מוכן: עובר ל״לבדיקה״, למנטור",
   "are each": "כל אחד",
   "Click each edge, hole or place the note should point at (click an arrow's tip to take it off)": "לחצו על כל קו, חור או מקום שההערה צריכה להצביע עליו (לחיצה על קצה של חץ מסירה אותו)",
   "Click the second point or a line, or empty paper for a note pointing at the first": "לחצו על הנקודה השנייה או על קו, או על נייר ריק בשביל הערה שמצביעה על הראשונה",

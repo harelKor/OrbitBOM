@@ -61,7 +61,7 @@ Press **Draw on it** to circle or mark the problem, then **Confirm**. **Remove s
       title: "Read, answer and tick off comments",
       body: `Comments are grouped by system, the whole robot first. Each group shows **N open** and **N to check**; done ones fold under **Done**. Use the two filter buttons to show one state or one Design Review.
 
-Tap a comment's text to open it and reply. Tap its status pill to move it along (**On it**, **To check**): the CAD Team and the comment's author can; a mentor sets **Done** or sends it back with a reason.`,
+Tap a comment's text to open it and reply. Press **On it** beside its status to take it, then **✓ Done** when it's fixed (it goes to **To check** for a mentor), or tap the status pill to pick any status: the CAD Team and the comment's author can; a mentor sets **Done** or sends it back with a reason.`,
       video: "panel-comments/5",
       shot: "onshape: the panel's Comments page with several comments; open the state filter and pick To check, then All again; tap one comment's text so its window opens; close it; tap a status pill to show its choices and press Esc; end there (don't pick a status unless it's the Tutorial Demo robot).",
     },

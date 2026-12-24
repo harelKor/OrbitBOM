@@ -114,7 +114,7 @@ export function PanelComments({
 
   return (
     <SnipMe.Provider value={me.id}>
-    <CommentContext.Provider value={{ me, canTick, canApprove, reviews: reviews.list, open: (c) => setWindowed(c.id) }}>
+    <CommentContext.Provider value={{ me, canTick, canApprove, quick: true, reviews: reviews.list, open: (c) => setWindowed(c.id) }}>
     <div className="space-y-5">
       {!adding ? (
         <button type="button" className="btn-primary h-10 w-full justify-center active:scale-[0.98]" onClick={() => setAdding(true)}>

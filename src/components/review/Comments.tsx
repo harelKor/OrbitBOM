@@ -7,7 +7,7 @@ import { textOn } from "@/components/bom/options";
 import { Dialog } from "@/components/Dialog";
 import { LocalTime } from "@/components/ui/LocalTime";
 import type { CommentReply, ReviewComment } from "@/lib/data/cadReview";
-import { allowedStatuses, isActive, needsNote, statusOf, type CommentStatus } from "@/lib/reviews/status";
+import { allowedStatuses, isActive, needsNote, quickStatus, statusOf, type CommentStatus } from "@/lib/reviews/status";
 import { anchorKindName } from "@/lib/reviews/anchor";
 import type { DesignReview } from "@/lib/reviews/designReviews";
 import { AddToReviewWindow, removeFromReview, ReviewTag } from "./DesignReviews";
@@ -28,6 +28,7 @@ export type CommentCtx = {
   // The comment under the mouse, in the column or as a 3D tag: both light up (Harel, 2026-11-18).
   hover?: { id: string | null; set: (id: string | null) => void };
   reviews?: DesignReview[]; // the robot's Design Reviews, for its menu's Add to DR… (Harel, 2026-11-18)
+  quick?: boolean; // the On it / Done button beside the status (the Onshape panel; Harel, 2026-12-24)
   reply?: ReplyAttach; // a snip and a linked part for the comment window's Reply box
 };
 
@@ -514,6 +515,7 @@ export function CommentRow({
     ...(mine ? [{ label: "Edit", run: () => setEditing(true) }] : []),
     ...(ctx && (ctx.me.isAdmin || (mine && c.state === "open")) ? [{ label: "Delete", danger: true, run: async () => (await askConfirm({ title: "Delete this comment and its replies?", confirm: "Delete", danger: true })) && run(() => deleteReviewComment(c.id)) }] : []),
   ];
+  const next = ctx?.quick ? quickStatus(c.state, { team: ctx.canTick, approver: ctx.canApprove, author: mine }) : null;
   void n;
   const lit = !!ctx?.hover && ctx.hover.id === c.id;
   const tappable = !full && !!ctx?.open;
@@ -532,10 +534,22 @@ export function CommentRow({
           <Avatar name={c.author} src={c.authorAvatar} id={c.authorId} />
         </div>
         <div className="min-w-0 flex-1 text-sm">
-          <div className="flex items-center gap-1.5">
+          {/* With the button too, a narrow panel gives the name and the status a line each. */}
+          <div className={`flex items-center gap-x-1.5 gap-y-1 ${next ? "flex-wrap" : ""}`}>
             <span dir="auto" className="min-w-0 truncate font-semibold text-fg">{c.author ?? "Someone"}</span>
             <When at={c.createdAt} edited={c.editedAt} />
             <span className="ml-auto flex shrink-0 items-center gap-1">
+              {next && (
+                <button
+                  type="button"
+                  className={`press rounded-full border px-2 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap active:scale-[0.98] disabled:opacity-50 pointer-coarse:min-h-9 ${next === "on_it" ? "border-blue-500/50 text-blue-600 hover:bg-blue-500/10 dark:text-blue-400" : "border-emerald-500/50 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"}`}
+                  disabled={pending}
+                  onClick={() => run(() => setReviewCommentStatus(c.id, next))}
+                  title={next === "on_it" ? "Take it: On it" : next === "done" ? "Approve: Done" : "It's done: goes to To check, for a mentor"}
+                >
+                  {next === "on_it" ? "On it" : "✓ Done"}
+                </button>
+              )}
               <StatusMenu c={c} />
               <MoreMenu items={items} />
             </span>
