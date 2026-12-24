@@ -314,7 +314,7 @@ function TextBox({ initial = "", placeholder, action, pending, onSave, onCancel,
   );
 }
 
-function ReplyItem({ r, onFocus }: { r: CommentReply; onFocus?: (key: string) => void }) {
+function ReplyItem({ c, r, onFocus }: { c: ReviewComment; r: CommentReply; onFocus?: (key: string) => void }) {
   const ctx = useContext(CommentContext);
   const { pending, error, run } = useCommentAction();
   const [editing, setEditing] = useState(false);
@@ -341,7 +341,7 @@ function ReplyItem({ r, onFocus }: { r: CommentReply; onFocus?: (key: string) =>
         )}
         {r.partKey && (
           <button
-            onClick={() => onFocus?.(r.partKey!)}
+            onClick={() => (onFocus ? onFocus(r.partKey!) : ctx?.focus?.({ ...c, partKey: r.partKey, partName: r.partName, anchor: null, anchors: null, pin: null }))}
             className="press mt-1 inline-flex max-w-full items-center gap-1 rounded-full bg-accent/10 px-2 py-0.5 text-[0.6875rem] font-semibold text-accent-hover hover:bg-accent/20 pointer-coarse:min-h-9"
             title="Show the part"
           >
@@ -436,7 +436,7 @@ function Thread({ c, full, onFocus }: { c: ReviewComment; full: boolean; onFocus
       {n > 0 && open && (
         <ul className="mt-1.5 space-y-2 border-l-2 border-line pl-2.5">
           {c.replies.map((r) => (
-            <ReplyItem key={r.id} r={r} onFocus={onFocus} />
+            <ReplyItem key={r.id} c={c} r={r} onFocus={onFocus} />
           ))}
         </ul>
       )}
@@ -630,6 +630,17 @@ export function TreeComment({ c, onFocus }: { c: ReviewComment; onFocus?: (key: 
 // The comment window (Harel, 2026-11-13): the comment's card with its whole thread and the Reply
 // box, and what happened to it.
 export function CommentWindow({ c, onClose, onFocus, onView, open = true }: { c: ReviewComment; onClose: () => void; onFocus?: (key: string) => void; onView?: (c: ReviewComment) => void; open?: boolean }) {
+  const ctx = useContext(CommentContext);
+  // Its part tag shows the edge in the 3D view, which this window covers: it closes (Harel, 2026-12-24).
+  const inWindow = ctx && {
+    ...ctx,
+    focus:
+      ctx.focus &&
+      ((x: ReviewComment) => {
+        onClose();
+        ctx.focus!(x);
+      }),
+  };
   const steps = [
     { label: "On it", by: c.onItBy, at: c.onItAt },
     { label: "To check", by: c.doneBy, at: c.doneAt },
@@ -639,6 +650,7 @@ export function CommentWindow({ c, onClose, onFocus, onView, open = true }: { c:
   return (
     <Dialog open={open} onClose={onClose} title={c.systemName ? `Comment · ${c.systemName}` : "Comment · whole robot"} sheet>
       <div className="space-y-3 p-4 text-sm">
+        <CommentContext.Provider value={inWindow}>
         <ul>
           <CommentRow
             c={c}
@@ -659,6 +671,7 @@ export function CommentWindow({ c, onClose, onFocus, onView, open = true }: { c:
             }
           />
         </ul>
+        </CommentContext.Provider>
         {steps.length > 0 && (
           <ul className="space-y-1 border-t border-line pt-2 text-xs text-muted">
             {steps.map((x) => (
@@ -690,6 +703,7 @@ export function AddCommentDialog({
   robotId,
   target,
   part,
+  links = [],
   onClearPart,
   snip,
   onSnip,
@@ -704,6 +718,7 @@ export function AddCommentDialog({
   robotId: string;
   target: CommentTarget;
   part: { key: string; name: string | null; systemId?: string | null } | null;
+  links?: { what: string; part: string | null }[]; // the edges, faces and corners it's linked to (`part`: another part's)
   onClearPart: () => void;
   snip: SnipDraft | null; // taken with Snip, uploaded on save
   onSnip: () => void; // take one (the window steps aside meanwhile)
@@ -797,7 +812,23 @@ export function AddCommentDialog({
         {part ? (
           <div className="flex items-center gap-2 rounded-md border border-accent/40 bg-accent/5 px-3 py-2 text-sm">
             <span className="h-2 w-2 rounded-full bg-accent" />
-            <span className="min-w-0 flex-1 truncate font-semibold text-fg">{part.name ?? "A part placed in CAD"}</span>
+            <span className="min-w-0 flex-1">
+              <span translate={part.name ? "no" : undefined} className="block truncate font-semibold text-fg">{part.name ?? "A part placed in CAD"}</span>
+              {/* What on it, so it's clear the very edge is linked (Harel, 2026-12-24). */}
+              <span className="flex flex-wrap gap-x-1.5 text-xs text-muted">
+                {links.length ? (
+                  links.map((l, k) => (
+                    <span key={k} className="max-w-full truncate">
+                      <span>{l.what}</span>
+                      {l.part && <span translate="no"> · {l.part}</span>}
+                      {k < links.length - 1 && ","}
+                    </span>
+                  ))
+                ) : (
+                  <span>The whole part</span>
+                )}
+              </span>
+            </span>
             <button type="button" onClick={onClearPart} aria-label="Not about a part" title="Not about a part" className="press -mr-1 flex h-7 w-7 items-center justify-center rounded text-base text-muted hover:bg-raised hover:text-fg pointer-coarse:h-9 pointer-coarse:w-9">
               ×
             </button>

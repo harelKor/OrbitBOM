@@ -204,6 +204,7 @@ export type MenuAt = {
   face: { point: V3; normal: V3 } | null; // a flat face under the pointer (model frame)
   axis: V3 | null; // a round face's axis, from its end nearer the camera (model frame): View normal to
   round: RoundFace | null; // the same round face, for a Section view through its axis
+  pick: Pick | null; // the edge, corner or face a click there would pick, on that part copy
   // Select other, like Onshape's: every part copy along the ray, front first; choosing one picks
   // it (in measuring, its face, edge or corner there), hovering one lights it.
   layers: Gone[];
@@ -566,6 +567,7 @@ export function createPicking(
       };
     }
     const gone = (l: Hit): Gone => ({ m: l.m, i: l.i, key: meshes[l.m].keys[l.i] });
+    const pk = h ? pickAt(pt, finger, measure().filter() ?? "any", 0) : null;
     on.menu({
       x,
       y,
@@ -573,6 +575,7 @@ export function createPicking(
       face,
       axis,
       round,
+      pick: pk && h && pk.m === h.m && pk.i === h.i ? pk : null,
       layers: layers.map(gone),
       choose: (k) => {
         setHover(null);

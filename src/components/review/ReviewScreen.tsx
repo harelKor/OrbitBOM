@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Anchor } from "@/lib/reviews/anchor";
+import { anchorKindName, type Anchor } from "@/lib/reviews/anchor";
 import { systemOfPart } from "@/lib/reviews/partSystem";
 import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import type { HiddenParts, MeasureInfo, PageMenu, SceneTools, ViewerModel, ViewerMode } from "@/components/dashboard/ModelCanvas";
@@ -185,15 +185,13 @@ export function ReviewScreen({
   // kept as it is when the comment is saved.
   const [addingPin, setAddingPin] = useState<[number, number, number] | null>(null);
   const [bubble, setBubble] = useState<string | null>(null); // the 3D comment tag whose popup is open
-  // The face / edge / corner picked with it (Harel, 2026-11-18).
-  const [addingAnchor, setAddingAnchor] = useState<Anchor | null>(null);
-  // Every pick, of any parts, while the window is open (Harel, 2026-11-18): the comment is about all of them.
+  // Every face / edge / corner picked, of any parts, while the window is open (Harel, 2026-11-18): the
+  // comment is about all of them, and linked to the first one on its part.
   const [addingAnchors, setAddingAnchors] = useState<Anchor[]>([]);
   const [addingBody, setAddingBody] = useState("");
   const startAdding = (part: { key: string; name: string | null; systemId: string | null } | null, from?: { body: string; pin: [number, number, number] | null }) => {
     setBubble(null);
     setAddingPin(from ? from.pin : (tools?.pickPoint() ?? null));
-    setAddingAnchor(from ? null : (tools?.pickAnchor() ?? null));
     setAddingAnchors(from ? [] : (tools?.pickAnchors() ?? []));
     setAddingBody(from?.body ?? "");
     setAdding(part);
@@ -205,7 +203,7 @@ export function ReviewScreen({
       ? {
           view: captureView(tools, changes ? colors : undefined),
           pin: movePoint(shiftOf, addingPin, adding ? adding.key : null, -1),
-          anchor: moveAnchorBy(shiftOf, addingAnchors[0] ?? addingAnchor, -1),
+          anchor: moveAnchorBy(shiftOf, (adding && addingAnchors.find((a) => a.key === adding.key)) || null, -1),
           anchors: addingAnchors.map((a) => moveAnchorBy(shiftOf, a, -1)!),
         }
       : null;
@@ -632,14 +630,23 @@ export function ReviewScreen({
       // The measure layer takes the pick in the same click: its point is ready on the next frame.
       requestAnimationFrame(() => {
         setAddingPin(tools?.pickPoint() ?? null);
-        setAddingAnchor(tools?.pickAnchor() ?? null);
         setAddingAnchors(tools?.pickAnchors() ?? []);
       });
     }
   };
   const pickedPart = selected ? partByKey.get(selected) : undefined;
   const picked = selected ? { key: selected, name: pickedPart?.name ?? null } : null;
-  const addToPicked = () => startAdding(picked && { ...picked, systemId: systemOf(picked.key) });
+  // With several picks, the first one's part, as when they're picked with the window open.
+  const addToPicked = () => {
+    const key = tools?.pickAnchors()[0]?.key ?? selected;
+    startAdding(key ? { key, name: partByKey.get(key)?.name ?? null, systemId: systemOf(key, tools?.pickedGroups().find((p) => p.key === key)?.g) } : null);
+  };
+  // Add comment here: about what's picked on that part, else the very edge, corner or face pressed
+  // (Harel, 2026-12-24).
+  const addHere = (key: string, here: Parameters<PageMenu>[1]) => {
+    if (!tools?.pickAnchors().some((a) => a.key === key)) here?.pick();
+    startAdding({ key, name: partByKey.get(key)?.name ?? null, systemId: systemOf(key, here?.g) });
+  };
   const replyAttach: ReplyAttach = {
     part: replyPart,
     snip: replySnip,
@@ -665,7 +672,7 @@ export function ReviewScreen({
   };
   // The 3D view's right-click / long-press menu: Open part, Open system (robot page), Add comment.
   const router = useRouter();
-  const pageMenu: PageMenu = (picks, g) => {
+  const pageMenu: PageMenu = (picks, here) => {
     const keys = [...new Set(picks.map(plainKey))];
     const one = keys.length === 1 ? partByKey.get(keys[0]) : undefined;
     const systems = new Set(keys.map((k) => partByKey.get(k)?.systemId ?? null));
@@ -678,7 +685,7 @@ export function ReviewScreen({
       // The robot's page scoped to that system (?system=), as its Isolate does.
       ...(system ? [{ label: "Open system", run: () => (onIsolate ? onIsolate(system) : router.push(`/robots/${robotId}/cad-review?system=${system}`)) }] : []),
       ...(onshapeLink ? [openInOnshape(onshapeLink)] : []),
-      ...(keys.length === 1 ? [{ label: "Add comment here", run: () => startAdding({ key: keys[0], name: one?.name ?? null, systemId: systemOf(picks[0], g) }) }] : []),
+      ...(keys.length === 1 ? [{ label: "Add comment here", run: () => addHere(picks[0], here) }] : []),
       // In the Changes tab: these parts over their copies in the version before (Harel, 2026-11-17).
       ...(!vt && compareLast && changes && colors === "compare" ? [{ label: "Compare to last version", run: () => showVersion({ mode: "compare", ...compareLast, only: keys }) }] : []),
     ];
@@ -986,7 +993,12 @@ export function ReviewScreen({
             robotId={robotId}
             target={target}
             part={adding}
-            onClearPart={() => setAdding(null)}
+            links={adding ? addingAnchors.map((a) => ({ what: anchorKindName(a), part: a.key === adding.key ? null : (nameByKey.get(a.key) ?? "Another part") })) : []}
+            onClearPart={() => {
+              setAdding(null);
+              setAddingAnchors([]);
+              setAddingPin(null);
+            }}
             snip={snipDraft}
             onSnip={() => {
               setSnipFor("comment");

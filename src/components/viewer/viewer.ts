@@ -153,6 +153,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
     // Each pick's part and the subsystem group it's drawn in (sketches too), oldest first.
     pickedGroups: () => [...(measure?.picks() ?? []), ...(measure?.copies() ?? [])].flatMap(({ m, i }) => (meshes[m]?.keys[i] ? [{ key: meshes[m].keys[i], g: meshes[m].g }] : [])),
     groupAt: (m) => meshes[m]?.g,
+    pickOnly: (pk) => measure?.only(pk), // this edge / face / corner (or part copy) picked, nothing else
     partAt: (x, y) => picking?.partAt(x, y) ?? null,
     ...pins.tools,
     ...createAnchors(stage, meshes, topo, () => measure, camera.tools.frameBox),

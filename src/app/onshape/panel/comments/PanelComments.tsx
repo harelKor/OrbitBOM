@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState, useTransition } from "react";
 import { addReviewComment } from "@/app/(app)/review-comments-actions";
 import { CommentContext, CommentRow, CommentWindow, TreeComment, useStickyList } from "@/components/review/Comments";
 import { inStateFilter, isActive, type StateFilter } from "@/lib/reviews/status";
@@ -14,6 +14,9 @@ import type { ModelKind } from "@/db/schema";
 import type { PanelPlace, PanelVersion } from "@/lib/reviews/panelVersion";
 import { SnipPaste, type Shot } from "./PanelSnip";
 import { safeAction } from "@/lib/safeAction";
+
+// three.js loads only when a part tag is pressed.
+const CommentView3D = lazy(() => import("./CommentView3D").then((m) => ({ default: m.CommentView3D })));
 
 type Part = { key: string; name: string; systemId: string };
 
@@ -87,6 +90,8 @@ export function PanelComments({
   const [windowed, setWindowed] = useState<string | null>(null);
   const windowComment = windowed ? comments.find((c) => c.id === windowed) : undefined;
 
+  const [in3d, setIn3d] = useState<ReviewComment | null>(null); // its part tag pressed
+
   const reset = () => {
     setBody("");
     setPartKey("");
@@ -114,7 +119,7 @@ export function PanelComments({
 
   return (
     <SnipMe.Provider value={me.id}>
-    <CommentContext.Provider value={{ me, canTick, canApprove, quick: true, reviews: reviews.list, open: (c) => setWindowed(c.id) }}>
+    <CommentContext.Provider value={{ me, canTick, canApprove, quick: true, reviews: reviews.list, open: (c) => setWindowed(c.id), focus: setIn3d }}>
     <div className="space-y-5">
       {!adding ? (
         <button type="button" className="btn-primary h-10 w-full justify-center active:scale-[0.98]" onClick={() => setAdding(true)}>
@@ -211,6 +216,11 @@ export function PanelComments({
       )}
     </div>
     {windowComment && <CommentWindow c={windowComment} onClose={() => setWindowed(null)} />}
+    {in3d && (
+      <Suspense fallback={null}>
+        <CommentView3D c={in3d} robotId={robotId} onClose={() => setIn3d(null)} />
+      </Suspense>
+    )}
     </CommentContext.Provider>
     </SnipMe.Provider>
   );

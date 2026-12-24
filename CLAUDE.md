@@ -192,7 +192,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   (`src/lib/reviews/anchor.ts` signatures, found again on newer meshes; `viewer/anchors.ts`), its
   part tag frames it close up and picks it; 3D tags are author bubbles (`viewer/pins.ts`, popup
   `CommentBubble`) shown by the ☐ beside "Comments". A comment on a picked part goes to
-  the system that copy is drawn in (`lib/reviews/partSystem.ts`; the BOM row only when the model can't say). Design Reviews: `design_reviews`,
+  the system that copy is drawn in (`lib/reviews/partSystem.ts`; the BOM row only when the model can't say). "Add comment here" links the very edge under the pointer (`MenuAt.pick`). In the Onshape
+  panel a part tag opens the system in 3D with it highlighted (`panel/comments/CommentView3D.tsx`, 2026-12-24). Design Reviews: `design_reviews`,
   `src/lib/reviews/designReviews.ts` (admins start / finish, one open per robot, new comments in
   its scope join it), UI `src/components/review/DesignReviews.tsx`. Sandbox: `/dev/cad-review`.
   The whole 3D view as data (camera, hidden / isolated, section, edges, colours):

@@ -10,8 +10,8 @@ export type { MenuItem };
 // A direction in Onshape's Z-up model frame, in the scene's Y-up frame (the model is turned -90°
 // about X): what the camera's `look` takes.
 const sceneDir = ([x, y, z]: [number, number, number]): [number, number, number] => [x, z, -y];
-// `g`: the subsystem group of the copy under the pointer.
-export type PageMenu = (keys: string[], g?: number) => MenuItem[];
+// `here`: the copy under the pointer: its subsystem group, and picking just the edge, corner or face there.
+export type PageMenu = (keys: string[], here?: { g: number | undefined; pick: () => void }) => MenuItem[];
 
 // The 3D view's right-click / long-press menu, like Onshape's: on the part under the pointer (or
 // every picked part when it's one of them), else on the view. No Select other (Harel, 2026-11-17).
@@ -68,7 +68,7 @@ export function ContextMenu({
       // On a round face: along its axis, as Onshape does.
       ...(at.axis ? [{ label: "View normal to", run: () => tools.look(sceneDir(at.axis!)) }] : []),
     ]);
-    const own = page?.(keys, under ? tools.groupAt(under.m) : undefined) ?? [];
+    const own = page?.(keys, under ? { g: tools.groupAt(under.m), pick: () => tools.pickOnly(at.pick ?? { m: under.m, i: under.i }) } : undefined) ?? [];
     if (own.length) groups.push(own);
   }
   const view: MenuItem[] = [];
