@@ -19,7 +19,7 @@
 // Plain JS on purpose: served as-is from /public, no build step. Bump VERSION to drop every cache
 // this file made.
 
-const VERSION = "v3";
+const VERSION = "v4";
 const STATIC = `orbit-static-${VERSION}`;
 const PAGES = `orbit-pages-${VERSION}`;
 const OURS = [STATIC, PAGES];
@@ -200,6 +200,9 @@ async function page(event, request, url) {
   // there is one (audit 2026-11-25, OFF-1); with none, the error page as before.
   const failed = quick && quick !== "slow" && quick.status >= 500;
   if (quick && quick !== "slow" && !(failed && saved)) return quick;
+  // Online, a copy whose styles are gone (its version was replaced on the server) is worse than a
+  // wait: it shows raw and huge (Harel, 2026-12-24).
+  if (saved && quick === "slow" && !(await styled(saved.clone()))) return (await network) || offlinePage();
   if (saved) {
     servedFromCache.set(url.href, Number(saved.headers.get(SAVED_AT)) || null);
     return saved;
@@ -212,6 +215,14 @@ async function page(event, request, url) {
     if (lastUrl) return Response.redirect(lastUrl, 302);
   }
   return offlinePage();
+}
+
+// Whether every stylesheet of a saved page is on the device or still on the server.
+async function styled(response) {
+  const html = await response.text();
+  const sheets = new Set([...html.matchAll(/<link[^>]+href="(\/_next\/static\/[^"]+\.css[^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&")));
+  const have = await Promise.all([...sheets].map((href) => cacheFirst(new Request(href)).then((r) => r.ok, () => false)));
+  return have.every(Boolean);
 }
 
 async function save(cache, key, response) {

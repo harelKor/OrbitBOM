@@ -22,6 +22,11 @@ export const APPEARANCE_SCRIPT = `try{var a=JSON.parse(localStorage.getItem("${A
 export const UI_SCALE_MIN_WIDTH = 1696;
 export const UI_SCALE_SCRIPT = `try{(function(){var r=document.documentElement,f=matchMedia("(pointer: fine)"),l,u=function(){var w=f.matches?innerWidth:0,s=w>=1024?Math.min(1,Math.max(.75,w/${UI_SCALE_MIN_WIDTH})):1;if(s===l)return;l=s;r.style.fontSize=s<1?16*s+"px":"";r.style.setProperty("--ui",String(s))};u();addEventListener("resize",u);f.addEventListener("change",u)})()}catch(e){}`;
 
+// A stylesheet that didn't arrive leaves the page raw and huge (Harel, 2026-12-24, just after a
+// deploy). Asks for it again past every saved copy; if that fails too, the page belongs to a version
+// that is gone, so the saved pages and code are dropped and it loads anew, once a minute at most.
+export const STYLES_SCRIPT = `try{(function(){var k="orbit-styles-reload",go=function(){var t=0;try{t=+sessionStorage.getItem(k)||0;if(Date.now()-t<6e4)return;sessionStorage.setItem(k,String(Date.now()))}catch(e){return}var r=function(){location.reload()};if(!window.caches)return r();caches.keys().then(function(n){return Promise.all(n.filter(function(x){return/^orbit-(static|pages)-/.test(x)}).map(function(x){return caches.delete(x)}))}).then(r,r)},fix=function(l){if(l.dataset.again!=null||!navigator.onLine)return;l.dataset.again="";var n=document.createElement("link"),u=new URL(l.href);u.searchParams.set("again",String(Date.now()));n.rel="stylesheet";n.dataset.again="";n.onerror=go;n.href=u.href;document.head.appendChild(n)},all=function(){document.querySelectorAll('link[rel="stylesheet"][href*="/_next/static/"]').forEach(function(l){if(!l.sheet||!l.sheet.cssRules.length)fix(l)})};addEventListener("error",function(e){var l=e.target;if(l&&l.tagName==="LINK"&&l.rel==="stylesheet"&&l.href.indexOf("/_next/static/")>0)fix(l)},true);addEventListener("load",all)})()}catch(e){}`;
+
 // The factor UI_SCALE_SCRIPT set: px measured on screen ÷ uiScale() = px as the app thinks of them.
 export function uiScale() {
   if (typeof document === "undefined") return 1;

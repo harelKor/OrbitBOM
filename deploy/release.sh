@@ -24,6 +24,14 @@ tar -xzf "$TARBALL" -C "$REL.new"
 test -f "$REL.new/server.js" || { echo "The bundle has no server.js." >&2; exit 1; }
 mv -T "$REL.new" "$REL"
 rm -f "$TARBALL"
+# The scripts and styles of earlier versions stay on the server for two weeks: a page still open, or
+# saved on a device, asks for its own version's files, and without its styles it shows raw and huge
+# (Harel, 2026-12-24). Names change with the contents, so nothing is overwritten. -p keeps each
+# file's build time, which is what ages it out.
+if [ -n "$PREV" ] && [ -d "$PREV/.next/static" ]; then
+  cp -rnp "$PREV/.next/static/." "$REL/.next/static/" || true
+  find "$REL/.next/static" -type f -mtime +14 -delete || true
+fi
 # Uploads of runs that were cancelled before switching.
 find "$ROOT/incoming" -maxdepth 1 -type f -mmin +1440 -delete 2>/dev/null || true
 
