@@ -446,6 +446,27 @@ export function layoutBox(parts: FlatPart[], placements: Placement[]): { x0: num
   return x0 === Infinity ? { x0: 0, y0: 0, x1: 0, y1: 0 } : { x0, y0, x1, y1 };
 }
 
+// A layout in short: every copy's place, and the face and shape of its part. Two alike are the same
+// layout, so there's nothing to update in Onshape. Rounded, so 0.001 mm of arithmetic isn't a change.
+export function layoutSig(parts: { partId: string; down: readonly number[]; rev?: string | null }[], placements: Placement[]): string {
+  const byId = new Map(parts.map((p) => [p.partId, p]));
+  const n = (v: number, unit: number) => Math.round(v * unit) / unit + 0; // + 0: no "-0"
+  const text = placements
+    .map((p) => {
+      const part = byId.get(p.partId);
+      return [p.partId, p.copy, n(p.x, 100), n(p.y, 100), n(((p.rotation % 360) + 360) % 360, 10), part?.down.map((d) => n(d, 1000)).join(",") ?? "", part?.rev ?? ""].join("|");
+    })
+    .sort()
+    .join("\n");
+  // FNV-1a, two of them: short to keep, and good enough to tell layouts of one batch apart.
+  let [a, b] = [0x811c9dc5, 0x1000193];
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 0x01000193);
+    b = Math.imul(b ^ text.charCodeAt(i), 0x5bd1e995);
+  }
+  return `${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+}
+
 // ---------- the stock plate advisor ----------
 
 export type StockPiece = { size: string; label: string; share: string; x: number; y: number; count: number };

@@ -329,6 +329,8 @@ export type OnshapeClient = {
   // The same calls by kind of endpoint ("bom", "massproperties", "tessellatedfaces"…), for the
   // log line each flow writes (logCalls), so we see where the yearly allowance goes.
   kinds: Record<string, number>;
+  // Seconds spent waiting for Onshape, by the same kinds.
+  waited: Record<string, number>;
 };
 
 // What kind of Onshape endpoint a path is: its last word that isn't an id or a wvm letter.
@@ -341,14 +343,16 @@ export function callKind(path: string, method = "GET"): string {
 // One line in the server log (journalctl -u orbitparts) per flow: how many calls, by kind.
 export function logCalls(flow: string, ...clients: (OnshapeClient | null | undefined)[]) {
   const kinds: Record<string, number> = {};
+  const waited: Record<string, number> = {};
   let total = 0;
   for (const c of clients) {
     if (!c) continue;
     total += c.calls;
     for (const [k, n] of Object.entries(c.kinds)) kinds[k] = (kinds[k] ?? 0) + n;
+    for (const [k, s] of Object.entries(c.waited)) waited[k] = (waited[k] ?? 0) + s;
   }
   if (!total) return;
-  const list = Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}=${n}`).join(" ");
+  const list = Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}=${n}${waited[k] >= 1 ? `(${waited[k].toFixed(1)}s)` : ""}`).join(" ");
   console.info(`onshape calls flow=${flow} total=${total} ${list}`);
 }
 
@@ -379,7 +383,9 @@ export function onshapeClient(memberId: string, baseUrl: string, { background = 
       };
       // Exports and thumbnails answer with a redirect, sometimes to another Onshape host. fetch drops
       // the token when following a redirect to another host, so follow Onshape redirects by hand.
-      let res = await reach(url, { ...init, headers, redirect: "manual" }, API_MS);
+      const at = performance.now();
+      const took = () => (client.waited[kind] = (client.waited[kind] ?? 0) + (performance.now() - at) / 1000);
+      let res = await reach(url, { ...init, headers, redirect: "manual" }, API_MS).finally(took);
       for (let hops = 0; hops < 3 && res.status >= 300 && res.status < 400; hops++) {
         const next = new URL(res.headers.get("location") ?? "", url);
         if (next.protocol !== "https:" || !/(^|\.)onshape\.com$/i.test(next.hostname)) {
@@ -426,6 +432,7 @@ export function onshapeClient(memberId: string, baseUrl: string, { background = 
   const client: OnshapeClient = {
     calls: 0,
     kinds: {},
+    waited: {},
     async json<T>(path: string, init: RequestInit = {}): Promise<T> {
       return (await call(path, init, "application/json")).json() as Promise<T>;
     },

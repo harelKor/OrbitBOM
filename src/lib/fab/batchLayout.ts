@@ -19,7 +19,9 @@ export type MissingPart = { partId: string; name: string; reason: string };
 // A part as the layout window gets it: flat, plus where its saved 3D mesh is (for the preview)
 // and whether a member chose its face (`chosen`). A sheet metal part is its flat pattern, and its
 // `onshapePartId` the flat body's.
-export type BatchPart = FlatPart & { meshUrl: string | null; onshapePartId: string; chosen: boolean };
+// `rev`: the shape it's made from, as released.
+export type BatchPart = FlatPart & { meshUrl: string | null; onshapePartId: string; chosen: boolean; rev: string | null };
+type FlatRow = FlatPart & { meshFile: string; onshapePartId: string; chosen: boolean; rev: string | null };
 type Member = { id: string; onshapeConnected: boolean };
 export type BatchStock = { itemId: string; name: string; locationId: string | null; pieces: StockPiece[] } | null;
 export type BatchLayout = {
@@ -54,6 +56,7 @@ function flatSet(key: string, geom: FlatGeom | null) {
 }
 
 const nameOf = (p: { displayName: string | null; onshapeName: string | null }) => p.displayName ?? p.onshapeName ?? "Unnamed part";
+const revOf = (p: typeof parts.$inferSelect) => p.releasedSnapshot?.thumbnailRev ?? p.thumbnailRev;
 
 // The batch's parts laid flat, from the 3D meshes already in R2 (the robot model's Part Studio
 // files, else the part's own preview file). No Onshape calls for those: a part with no cached mesh
@@ -64,7 +67,7 @@ const nameOf = (p: { displayName: string | null; onshapeName: string | null }) =
 export async function batchFlatParts(
   groupId: string,
   member: Member | null = null,
-): Promise<{ parts: (FlatPart & { meshFile: string; onshapePartId: string; chosen: boolean })[]; missing: MissingPart[] }> {
+): Promise<{ parts: FlatRow[]; missing: MissingPart[] }> {
   // The faces members chose in the layout window (the batch's saved layout).
   const [group] = await db.select({ saved: partGroups.layoutData }).from(partGroups).where(eq(partGroups.id, groupId));
   const faces = group?.saved?.faces ?? {};
@@ -76,7 +79,7 @@ export async function batchFlatParts(
     // A part removed from CAD stays in its batch but isn't cut (Auto Layout, Layout DXF, Onshape Layout).
     .where(and(eq(groupMembers.groupId, groupId), isNull(parts.removedFromCadAt)));
   const missing: MissingPart[] = [];
-  const out: (FlatPart & { meshFile: string; onshapePartId: string; chosen: boolean })[] = [];
+  const out: FlatRow[] = [];
   if (!storageConfigured()) {
     return { parts: [], missing: rows.map(({ part }) => ({ partId: part.id, name: nameOf(part), reason: "File storage isn't set up." })) };
   }
@@ -98,7 +101,7 @@ export async function batchFlatParts(
         let geom = flatGet(cacheKey);
         if (geom === undefined) geom = flatSet(cacheKey, flattenMesh(got.mesh.positions, got.mesh.indices, face));
         if (!geom) missing.push({ partId: part.id, name: nameOf(part), reason: "Its flat pattern couldn't be read." });
-        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: statusQuantity(part), meshFile: got.file, onshapePartId: got.flatPartId, chosen: !!face, sheetMetal: true });
+        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: statusQuantity(part), meshFile: got.file, onshapePartId: got.flatPartId, chosen: !!face, rev: revOf(part), sheetMetal: true });
       } catch (err) {
         if (!(err instanceof OnshapeError || err instanceof NeedsOnshapeError)) throw err;
         missing.push({ partId: part.id, name: nameOf(part), reason: `Sheet metal: ${err.message}` });
@@ -158,7 +161,7 @@ export async function batchFlatParts(
           geom = flatSet(cacheKey, mesh ? flattenMesh(mesh.positions, mesh.indices, face) : null);
         }
         if (!geom) missing.push({ partId: part.id, name: nameOf(part), reason: "Its saved 3D shape couldn't be read." });
-        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: statusQuantity(part), meshFile: file, onshapePartId: part.onshapePartId!, chosen: !!face });
+        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: statusQuantity(part), meshFile: file, onshapePartId: part.onshapePartId!, chosen: !!face, rev: revOf(part) });
       }
       for (const p of waiting) {
         if (!out.some((o) => o.partId === p.id) && !missing.some((m) => m.partId === p.id)) missing.push({ partId: p.id, name: nameOf(p), reason: "Its saved 3D shape is gone." });

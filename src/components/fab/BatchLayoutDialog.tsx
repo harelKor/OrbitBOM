@@ -13,6 +13,7 @@ import {
   cornerOf,
   footprint,
   layoutBox,
+  layoutSig,
   nestParts,
   placePoint,
   suggestRemoval,
@@ -103,6 +104,8 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
   // While Onshape Layout runs, the layout stays as it is.
   const [busy, setBusy] = useState(false);
   const [onshapeUrl, setOnshapeUrl] = useState<string | null>(null);
+  // The layout that's in Onshape (`layoutSig`).
+  const [pushedSig, setPushedSig] = useState<string | null>(null);
   // The part whose 3D view is open, and a face change on its way.
   const [preview, setPreview] = useState<string | null>(null);
   const [faceBusy, setFaceBusy] = useState(false);
@@ -133,6 +136,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
           setData(loaded);
           const saved = loaded.saved;
           setOnshapeUrl(saved?.onshape?.url ?? null);
+          setPushedSig(saved?.onshape?.sig ?? null);
           if (saved?.gap != null) setGapRaw(saved.gap);
           if (saved?.margin != null) setMarginRaw(saved.margin);
           if (saved?.sheetKey) setSheetRaw(sheetFrom(saved.sheetKey));
@@ -173,6 +177,9 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
 
   const nest = nested?.nest;
   const placements = useMemo(() => edited ?? nest?.placements ?? [], [edited, nest]);
+  const sigNow = useMemo(() => (data ? layoutSig(data.parts, placements) : null), [data, placements]);
+  // Put in Onshape before layouts were compared: taken as it is now, until something moves.
+  if (onshapeUrl && !pushedSig && sigNow) setPushedSig(sigNow);
   const setPlacements = (change: (all: Placement[]) => Placement[]) => {
     if (busy) return;
     touch();
@@ -379,6 +386,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
               groupId={groupId}
               placements={placements}
               url={onshapeUrl}
+              changed={!!pushedSig && pushedSig !== sigNow}
               where="dialog"
               onBusy={(on) => {
                 if (on) {
@@ -387,7 +395,10 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
                 }
                 setBusy(on);
               }}
-              onDone={(url) => setOnshapeUrl(url)}
+              onDone={(url, sig) => {
+                setOnshapeUrl(url);
+                setPushedSig(sig);
+              }}
             />
           </>
         )
@@ -742,9 +753,12 @@ function SheetPreview({
       className="relative overflow-hidden rounded-xl border border-white/10 bg-[#07090E] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]">
       {locked && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#07090E]/60 backdrop-blur-[1px]">
-          <span className="flex items-center gap-2 rounded-full border border-sky-400/40 bg-[#0D111A] px-4 py-2 text-sm font-semibold text-sky-300 shadow-[0_0_20px_rgba(56,189,248,0.25)]">
-            <span className="h-3 w-3 animate-spin rounded-full border-2 border-sky-400 border-t-transparent" />
-            Creating layout in Onshape…
+          <span className="mx-4 flex flex-col items-center gap-1 rounded-2xl border border-sky-400/40 bg-[#0D111A] px-5 py-3 text-center text-sm font-semibold text-sky-300 shadow-[0_0_20px_rgba(56,189,248,0.25)]">
+            <span className="flex items-center gap-2">
+              <span className="h-3 w-3 animate-spin rounded-full border-2 border-sky-400 border-t-transparent" />
+              Building the layout in Onshape…
+            </span>
+            <span className="text-xs font-normal text-slate-300">Onshape can take a minute or two. You can close this window; it carries on.</span>
           </span>
         </div>
       )}

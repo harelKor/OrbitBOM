@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { batchLayout } from "@/lib/fab/batchLayout";
 import type { Placement } from "@/lib/fab/layout";
-import { pushOnshapeLayout } from "@/lib/fab/onshapeLayout";
+import { pushOnshapeLayout, type LayoutPush } from "@/lib/fab/onshapeLayout";
 import { requireCapability } from "@/lib/mode";
 import { logCalls, onshapeClient, OnshapeError } from "@/lib/onshape/client";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
@@ -26,6 +26,10 @@ const body = z.object({
     .max(500)
     .optional(),
 });
+
+// The batches being laid out right now. Pressed again meanwhile (the window closed and reopened, a second
+// member), the same run answers both: two at once made two assemblies (2026-12-24).
+const running = new Map<string, Promise<LayoutPush>>();
 
 // Onshape Layout: build (or rebuild) the batch's "Batch - <name>" assembly in Onshape with every
 // copy flat at its nested place. Without placements, the batch's automatic layout is used.
@@ -51,14 +55,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ gro
     .where(eq(schema.groupMembers.groupId, groupId))
     .limit(1);
   const baseUrl = (host?.url && parseOnshapeUrl(host.url)?.baseUrl) || "https://cad.onshape.com";
-  const client = onshapeClient(member.id, baseUrl);
+  let job = running.get(groupId);
+  if (!job) {
+    const client = onshapeClient(member.id, baseUrl);
+    job = pushOnshapeLayout(client, groupId, placements as Placement[]).finally(() => {
+      running.delete(groupId);
+      logCalls("layout", client);
+    });
+    running.set(groupId, job);
+  }
   try {
-    const result = await pushOnshapeLayout(client, groupId, placements as Placement[]);
-    return NextResponse.json(result);
+    return NextResponse.json(await job);
   } catch (err) {
     if (err instanceof OnshapeError) return new NextResponse(err.message, { status: 502 });
     throw err;
-  } finally {
-    logCalls("layout", client);
   }
 }

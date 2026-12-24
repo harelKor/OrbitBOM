@@ -839,16 +839,16 @@ html[data-lang="he"] :is(input, textarea):placeholder-shown {
   direction: rtl;
 }
 
-/* Auto Layout's "Create layout in Onshape" (OnshapeLayoutButton.tsx): a slow blue glow that invites the press. */
+/* Auto Layout's next step (OnshapeLayoutButton.tsx): a slow glow that invites the press; --invite is its colour (blue unless set). */
 @keyframes invite-glow {
-  0%, 100% { box-shadow: 0 0 8px 1px rgba(56, 189, 248, 0.45); }
-  50% { box-shadow: 0 0 20px 5px rgba(56, 189, 248, 0.8); }
+  0%, 100% { box-shadow: 0 0 8px 1px rgb(var(--invite, 56 189 248) / 0.45); }
+  50% { box-shadow: 0 0 20px 5px rgb(var(--invite, 56 189 248) / 0.8); }
 }
 .invite-glow:not(:disabled) {
   animation: invite-glow 2s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .invite-glow:not(:disabled) { animation: none; box-shadow: 0 0 14px 2px rgba(56, 189, 248, 0.6); }
+  .invite-glow:not(:disabled) { animation: none; box-shadow: 0 0 14px 2px rgb(var(--invite, 56 189 248) / 0.6); }
 }
 
 /* The BOM toolbar's Approve (ApproveDeck.tsx): a slow green glow while suggestions wait. */

@@ -1,17 +1,17 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { OnshapeLayoutRef } from "@/db/schema";
 import { batchFlatParts } from "@/lib/fab/batchLayout";
-import { placementMatrix, type FlatPart, type Placement } from "@/lib/fab/layout";
+import { layoutSig, placementMatrix, type FlatPart, type Placement } from "@/lib/fab/layout";
 import { flatSource } from "@/lib/model/part";
 import { BudgetError, OnshapeError, QuotaError, TeamBudgetError, type OnshapeClient } from "@/lib/onshape/client";
 import { exportPart, importFile } from "@/lib/onshape/export";
 import { PartFileError, partFileTarget } from "@/lib/onshape/partFile";
 import { getObject, objectExists, putObject, storageConfigured } from "@/lib/storage/r2";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
-import { versionAt } from "@/lib/versions/versionAt";
+import { versionAt, versionOf } from "@/lib/versions/versionAt";
 
 // "Onshape Layout": a batch's nested parts as a "Batch - <name>" assembly in Onshape, every copy
 // lying flat on Z = 0 with its pockets up at its place on the sheet. The flat frames come from the
@@ -27,7 +27,7 @@ import { versionAt } from "@/lib/versions/versionAt";
 // part revision (export, upload, polls, its part: about 5-8 calls, the STEP kept in R2), then one
 // call per push to check the imported tab is still there.
 
-export type LayoutPush = { url: string; calls: number; copies: number; skipped: string[]; live: string[]; fellBack?: boolean };
+export type LayoutPush = { url: string; calls: number; copies: number; skipped: string[]; live: string[]; sig: string; fellBack?: boolean };
 
 type Ref = { did: string; wvm: "w" | "v" | "m"; wvmid: string; eid: string; partId: string };
 type Copy = { name: string; ref: Ref; transform: number[]; partId: string; sheet: boolean };
@@ -85,6 +85,13 @@ export async function pushOnshapeLayout(
     .innerJoin(schema.parts, eq(schema.parts.id, schema.groupMembers.partId))
     .leftJoin(schema.systems, eq(schema.systems.id, schema.parts.systemId))
     .where(and(eq(schema.groupMembers.groupId, groupId), isNull(schema.parts.removedFromCadAt))); // not cut once removed from CAD
+  // Each system's BOM version now, for parts that didn't change since they were released.
+  const current = await db
+    .select({ systemId: schema.systems.id, ref: schema.systemVersions.onshapeRef })
+    .from(schema.systems)
+    .innerJoin(schema.systemVersions, eq(schema.systemVersions.id, schema.systems.currentVersionId))
+    .where(inArray(schema.systems.id, [...new Set(rows.map((r) => r.part.systemId).filter((s): s is string => !!s))]));
+  const bomRef = new Map(current.map((c) => [c.systemId, c.ref]));
   const { parts: flats } = await batchFlatParts(groupId);
   const flatOf = new Map<string, FlatPart>(flats.map((f) => [f.partId, f]));
   const rowOf = new Map(rows.map((r) => [r.part.id, r]));
@@ -181,6 +188,16 @@ export async function pushOnshapeLayout(
 
   // Another document's parts go in from a version: Onshape refuses a microversion (400), which every
   // layout with released parts got (Harel, 2026-12-24). No rights to make a version there: left out.
+  // A part whose shape is still the one released goes in from its system's BOM version: no new version
+  // to make, and Onshape has that one worked out already (a new one took it over a minute, 2026-12-24).
+  for (const c of copies) {
+    const part = rowOf.get(c.partId)!.part;
+    const was = part.releasedSnapshot;
+    if (c.ref.did === did || c.ref.wvm !== "m" || part.sourceDid?.toLowerCase() !== c.ref.did || part.sourceEid?.toLowerCase() !== c.ref.eid) continue;
+    const same = !!was?.shapeSig && was.shapeSig === part.shapeSig && !!was.thumbnailRev && was.thumbnailRev === part.thumbnailRev && was.onshapePartId === part.onshapePartId;
+    const vid = same && part.systemId ? versionOf(bomRef.get(part.systemId), c.ref.did) : null;
+    if (vid) c.ref = { ...c.ref, wvm: "v", wvmid: vid };
+  }
   const states = new Map<string, Ref>();
   for (const c of copies) if (c.ref.did !== did && c.ref.wvm === "m") states.set(`${c.ref.did}|${c.ref.wvmid}`, c.ref);
   for (const [key, at] of states) {
@@ -258,12 +275,13 @@ export async function pushOnshapeLayout(
 
   const rev = createHash("sha1").update(JSON.stringify([eid, placed.map((c) => [c.ref, c.transform])])).digest("hex").slice(0, 16);
   const url = `${baseUrl}/documents/${did}/w/${wid}/e/${eid}`;
-  const ref: OnshapeLayoutRef = { baseUrl, did, wid, eid, url, rev, createdAt: new Date().toISOString() };
+  const sig = layoutSig(flats, placements);
+  const ref: OnshapeLayoutRef = { baseUrl, did, wid, eid, url, rev, createdAt: new Date().toISOString(), sig };
   await db
     .update(schema.partGroups)
     .set({ layoutData: sql`coalesce(${schema.partGroups.layoutData}, '{}'::jsonb) || ${JSON.stringify({ onshape: ref, flatImports: imports })}::jsonb` })
     .where(eq(schema.partGroups.id, groupId));
-  return { url, calls: client.calls, copies: placed.length, skipped, live };
+  return { url, calls: client.calls, copies: placed.length, skipped, live, sig };
 }
 
 // A sheet metal part's flat STEP (the same file as its Flat STEP download, kept in R2 per

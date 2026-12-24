@@ -25,6 +25,8 @@ else
     const [LDID, LWID, SEID] = [hex(), hex(), hex()];
     const A = { did: hex(), wid: hex(), mv: hex(), vid: hex() }; // Update BOM made a version at this state
     const B = { did: hex(), wid: hex(), mv: hex(), vid: hex() }; // no version there yet
+    const C = { did: hex(), wid: hex(), mv: hex(), vid: hex() }; // released before the BOM version, not changed since
+    const D = { did: hex(), wid: hex(), mv: hex(), vid: hex() }; // released before it, a new shape since
     const calls: string[] = [];
     let sent: { documentId: string; versionId?: string }[] = [];
     let canMakeVersions = true;
@@ -39,6 +41,7 @@ else
         expect(await req.json()).toMatchObject({ workspaceId: B.wid, microversionId: B.mv });
         return json({ id: B.vid, name: "Batch - CNC 1" });
       }
+      if (path === `documents/d/${D.did}/versions`) return json([{ id: "atRelease", microversion: D.mv }]);
       if (req.method === "POST" && path === `assemblies/d/${LDID}/w/${LWID}`) return json({ id: hex() });
       if (path.endsWith("/transformedinstances")) {
         const body = (await req.json()) as { transformGroups: { instances: { documentId: string; versionId?: string }[] }[] };
@@ -62,8 +65,20 @@ else
         .values({ systemId: system.id, sourceDid: d.did, sourceWvm: "w", sourceWid: d.wid, sourceEid: SEID, onshapePartId: "P", onshapeName: `Plate ${i}`, quantity: 1, releasedSnapshot: { studio: `d/${d.did}/m/${d.mv}/e/${SEID}`, onshapePartId: "P", quantity: 1 } as never })
         .returning();
       await db.insert(schema.groupMembers).values({ groupId: group.id, partId: part.id, keySnapshot: {} });
-      flats.push({ partId: part.id, w: 100, h: 50, quantity: 1, flatten: IDENTITY } as never);
+      flats.push({ partId: part.id, w: 100, h: 50, quantity: 1, down: [0, 0, -1], flatten: IDENTITY } as never);
     }
+    // Released at an older state than the system's BOM version now.
+    const older = async (d: typeof C, name: string, shapeNow: string) => {
+      const [system] = await db.insert(schema.systems).values({ robotId: robot.id, name, assemblyUrl: `https://cad.onshape.com/documents/${d.did}/w/${d.wid}/e/${hex()}` }).returning();
+      const [v] = await db.insert(schema.systemVersions).values({ systemId: system.id, state: "committed", seq: 2, onshapeRef: { did: d.did, mv: hex(), vid: d.vid } }).returning();
+      await db.update(schema.systems).set({ currentVersionId: v.id }).where(eq(schema.systems.id, system.id));
+      const [part] = await db
+        .insert(schema.parts)
+        .values({ systemId: system.id, sourceDid: d.did, sourceWvm: "w", sourceWid: d.wid, sourceEid: SEID, onshapePartId: "P", onshapeName: name, quantity: 1, shapeSig: shapeNow, thumbnailRev: `h${shapeNow}`, releasedSnapshot: { studio: `d/${d.did}/m/${d.mv}/e/${SEID}`, onshapePartId: "P", quantity: 1, shapeSig: "1", thumbnailRev: "h1" } as never })
+        .returning();
+      return part;
+    };
+    const [same, moved] = [await older(C, "Same", "1"), await older(D, "Moved", "2")];
     const placements = flats.map((f, i) => ({ partId: f.partId, copy: 0, x: 10, y: 10 + i * 60, rotation: 0 }));
     const push = () => pushOnshapeLayout(onshapeClient(member.id, "https://cad.onshape.com"), group.id, placements);
     beforeEach(() => void (calls.length = 0));
@@ -73,6 +88,7 @@ else
       await db.delete(schema.members).where(eq(schema.members.id, member.id));
       await db.delete(schema.onshapeCache).where(eq(schema.onshapeCache.key, `version-at:${B.did}:${B.mv}`));
       await db.delete(schema.onshapeCache).where(eq(schema.onshapeCache.key, `doc-versions:${B.did}`));
+      await db.delete(schema.onshapeCache).where(eq(schema.onshapeCache.key, `version-at:${D.did}:${D.mv}`));
     });
 
     it("leaves out the parts of a document it can't make a version in", async () => {
@@ -90,5 +106,17 @@ else
       calls.length = 0;
       await push();
       expect(calls.filter((c) => c.includes(B.did))).toEqual([]);
+    });
+
+    it("takes a part that hasn't changed since its release from the BOM version, a changed one from its release", async () => {
+      for (const p of [same, moved]) {
+        await db.insert(schema.groupMembers).values({ groupId: group.id, partId: p.id, keySnapshot: {} });
+        flats.push({ partId: p.id, w: 100, h: 50, quantity: 1, down: [0, 0, -1], flatten: IDENTITY } as never);
+      }
+      const out = await pushOnshapeLayout(onshapeClient(member.id, "https://cad.onshape.com"), group.id, [same, moved].map((p) => ({ partId: p.id, copy: 0, x: 0, y: 0, rotation: 0 })));
+      expect(sent.map((i) => i.versionId)).toEqual([C.vid, "atRelease"]);
+      expect(calls.filter((c) => c.includes(C.did))).toEqual([]);
+      const [g] = await db.select({ data: schema.partGroups.layoutData }).from(schema.partGroups).where(eq(schema.partGroups.id, group.id));
+      expect(g.data?.onshape?.sig).toBe(out.sig);
     });
   });

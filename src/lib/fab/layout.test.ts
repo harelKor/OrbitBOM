@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advisePlate, cornerOf, flattenMesh, footprint, nestParts, placementMatrix, sheetLoops, suggestRemoval, type FlatPart } from "./layout";
+import { advisePlate, cornerOf, flattenMesh, footprint, layoutSig, nestParts, placementMatrix, sheetLoops, suggestRemoval, type FlatPart } from "./layout";
 
 type V = [number, number, number];
 // A 200 × 100 × 6 plate with a 100 × 50 pocket 3mm deep in its top face, as triangles (mm).
@@ -161,6 +161,27 @@ describe("nesting", () => {
     const tooBig = advisePlate([part("x", 450, 450, 4)], pieces);
     expect(tooBig.advice.piece).toBeNull();
     expect(tooBig.advice.sheetsNeeded).toBe(4);
+  });
+});
+
+describe("layoutSig", () => {
+  const parts = [{ partId: "a", down: [0, 0, -1], rev: "h1" }, { partId: "b", down: [0, 0, -1], rev: "h2" }];
+  const at = [{ partId: "a", copy: 0, x: 10, y: 10, rotation: 0 }, { partId: "b", copy: 0, x: 200.0004, y: 10, rotation: -90 }];
+  const sig = layoutSig(parts, at);
+
+  it("is the same for the same layout, in any order", () => {
+    expect(layoutSig([...parts].reverse(), [{ ...at[1], x: 200, rotation: 270 }, at[0]])).toBe(sig);
+  });
+
+  it("changes with a move, a turn, a flip, a new shape or a part gone", () => {
+    const others = [
+      layoutSig(parts, [{ ...at[0], x: 11 }, at[1]]),
+      layoutSig(parts, [{ ...at[0], rotation: 5 }, at[1]]),
+      layoutSig([{ ...parts[0], down: [0, 0, 1] }, parts[1]], at),
+      layoutSig([{ ...parts[0], rev: "h9" }, parts[1]], at),
+      layoutSig(parts, [at[0]]),
+    ];
+    expect(new Set([sig, ...others]).size).toBe(6);
   });
 });
 

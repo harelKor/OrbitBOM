@@ -448,6 +448,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
   Its "Create layout in Onshape" (`fab/onshapeLayout.ts`) places another document's parts only from a version:
   Onshape answers 400 for a microversion, so `versions/versionAt.ts` finds or makes one (2026-12-24).
+  A new version is slow the first time (over a minute), so a part unchanged since its release goes in from its
+  system's current BOM version. `layoutSig` (`fab/layout.ts`) says whether Update layout is needed.
 - Long lists of cards (speed check, 2026-12-23): `PartCard`, `PartListRow` and `ItemCard` are `memo`, so a
   save or a tap redraws only the cards it changed. Keep it that way: server lists go through `useSame`,
   a handler per card through `useById`, context values are memoized (no `() => …` or `{…}` made per card).

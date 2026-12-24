@@ -784,8 +784,9 @@ export const partGroups = pgTable(
 
 // A copy's place on the sheet: its flat-frame origin (mm) and turn about Z (degrees, any angle).
 export type LayoutPlacement = { partId: string; copy: number; x: number; y: number; rotation: number };
-// `rev` names the layout last pushed, for the cached batch STEP.
-export type OnshapeLayoutRef = { baseUrl: string; did: string; wid: string; eid: string; url: string; rev: string; createdAt: string };
+// `rev` names the layout last pushed, for the cached batch STEP; `sig` is it as Auto Layout sees it
+// (`layoutSig`), so Update shows only once something moved.
+export type OnshapeLayoutRef = { baseUrl: string; did: string; wid: string; eid: string; url: string; rev: string; createdAt: string; sig?: string };
 export type LayoutData = {
   gap?: number;
   margin?: number;
