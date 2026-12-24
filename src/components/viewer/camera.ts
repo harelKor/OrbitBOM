@@ -33,6 +33,7 @@ export type CameraTools = {
   look: (dir: [number, number, number]) => void; // from a direction (scene frame), framed on what's shown: the view cube
   orbit: (right: number, up: number) => void; // turn the view about its centre, in degrees (camera moves right / up)
   frameBox: (box: THREE.Box3) => void; // frame a box (world space) from the current direction, animated
+  frameClose: (points: THREE.Vector3[]) => void; // close up on these (world space), filling the view, same direction
   projection: () => Projection;
   setProjection: (p: Projection) => void;
   pose: () => ViewPose;
@@ -79,6 +80,19 @@ export function fitPose(
   if (!d.lengthSq()) d.set(1, 0.7, 1).normalize();
   const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(fovDeg / 2)) * Math.min(1, aspect));
   return { target: center, position: center.clone().addScaledVector(d, radius / Math.sin(half)), radius };
+}
+
+// Close up on a few points (a comment's edge, face or corner; Harel, 2026-12-24): what they measure
+// across the screen in orientation `quat` fills the view, with a small margin, however long and thin.
+// `half` is half the view's height at their centre; never less than `minHalf`, so a tiny edge still
+// shows the part around it. `tanV`: a perspective view's, whose nearest point is drawn larger.
+export function closePose(points: THREE.Vector3[], quat: THREE.Quaternion, aspect: number, minHalf = 0.02, tanV = 0): { target: THREE.Vector3; half: number } | null {
+  if (!points.length) return null;
+  const toView = quat.clone().invert();
+  const box = new THREE.Box3().setFromPoints(points.map((p) => p.clone().applyQuaternion(toView)));
+  const size = box.getSize(new THREE.Vector3());
+  const half = Math.max((Math.max(size.y, size.x / aspect) / 2) * 1.2 + (size.z / 2) * tanV, minHalf / Math.min(1, aspect));
+  return { target: box.getCenter(new THREE.Vector3()).applyQuaternion(quat), half };
 }
 
 // `dir` turned about the vertical by `right` degrees (the camera moving right) and tilted `up`
@@ -261,8 +275,8 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
   const freeShift = (i: Inset | null) => (i ? { x: (i.left - i.right) / 2, y: (i.top - i.bottom) / 2 } : { x: 0, y: 0 });
   // The newest framing, done again when a sheet opens right after it (a comment opened: its part
   // is framed, then its window slides up over the view).
-  let lastFrame: { b: THREE.Box3; dir: THREE.Vector3; minRadius: number; t: number } | null = null;
-  const framing = (b: THREE.Box3, dir: THREE.Vector3, minRadius: number): Pose | null => {
+  let lastFrame: { b: THREE.Box3; dir: THREE.Vector3; minRadius: number; close?: THREE.Vector3[]; t: number } | null = null;
+  const framing = (b: THREE.Box3, dir: THREE.Vector3, minRadius: number, close?: THREE.Vector3[]): Pose | null => {
     // The view's own size, not camera.aspect: the resize that sets that may not have run yet.
     const W = el.clientWidth;
     const H = el.clientHeight;
@@ -273,8 +287,9 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     const pose = fitPose(b, dir, camera.fov, minRadius, aspect);
     if (!pose) return null;
     const quat = lookFrom(dir);
-    let half = camera.ortho ? pose.radius / Math.min(1, aspect) : pose.position.distanceTo(pose.target) * tanV();
-    const target = pose.target.clone();
+    const near = close && closePose(close, quat, aspect, 0.02, camera.ortho ? 0 : tanV());
+    let half = near ? near.half : camera.ortho ? pose.radius / Math.min(1, aspect) : pose.position.distanceTo(pose.target) * tanV();
+    const target = (near ?? pose).target.clone();
     if (inset && H) {
       half *= H / fh;
       const perPx = (2 * half) / H; // world units per CSS px at the target's depth
@@ -290,7 +305,7 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     if (same(was, next)) return;
     inset = next;
     if (lastFrame && performance.now() - lastFrame.t < 1200) {
-      const pose = framing(lastFrame.b, lastFrame.dir, lastFrame.minRadius);
+      const pose = framing(lastFrame.b, lastFrame.dir, lastFrame.minRadius, lastFrame.close);
       if (pose) animateTo(pose);
       return;
     }
@@ -316,9 +331,9 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     controls.update();
     moved();
   };
-  const frameTo = (b: THREE.Box3, dir: THREE.Vector3) => {
-    lastFrame = { b: b.clone(), dir: dir.clone(), minRadius: 0.02, t: performance.now() };
-    const pose = framing(b, dir, 0.02);
+  const frameTo = (b: THREE.Box3, dir: THREE.Vector3, close?: THREE.Vector3[]) => {
+    lastFrame = { b: b.clone(), dir: dir.clone(), minRadius: 0.02, close, t: performance.now() };
+    const pose = framing(b, dir, 0.02, close);
     if (pose) animateTo(pose);
   };
   const view = (name: ViewName | "fit") => frameTo(shown(), name === "fit" ? direction() : new THREE.Vector3(...VIEWS[name]));
@@ -328,6 +343,7 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     animateTo({ ...from, quat: lookFrom(orbitDir(BACK.clone().applyQuaternion(from.quat), right, up)) });
   };
   const frameBox = (b: THREE.Box3) => frameTo(b, direction());
+  const frameClose = (points: THREE.Vector3[]) => frameTo(new THREE.Box3().setFromPoints(points), direction(), points);
   // Keys: move the view a tenth of its height; zoom about the centre.
   const panBy = (right: number, up: number) => {
     const from = goal ?? current();
@@ -501,6 +517,7 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
       look,
       orbit,
       frameBox,
+      frameClose,
       projection: () => (camera.ortho ? "ortho" : "perspective"),
       setProjection: (p) => setProjection(p),
       pose,

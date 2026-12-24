@@ -156,7 +156,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
     pickOnly: (pk) => measure?.only(pk), // this edge / face / corner (or part copy) picked, nothing else
     partAt: (x, y) => picking?.partAt(x, y) ?? null,
     ...pins.tools,
-    ...createAnchors(stage, meshes, topo, () => measure, camera.tools.frameBox),
+    ...createAnchors(stage, meshes, topo, () => measure, camera.tools.frameBox, camera.tools.frameClose),
     ...createCheckTools(meshes, visibility.place),
     ...red.tools,
     whenLoaded: () => allIn, // every part file is in (a saved view's hidden parts can be found)

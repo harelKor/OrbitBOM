@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { clipPlanes, cubeMatrix, fitPose, keyCommand, lookFrom, orbitDir } from "./camera";
+import { clipPlanes, closePose, cubeMatrix, fitPose, keyCommand, lookFrom, orbitDir } from "./camera";
 
 const key = (code: string, mods: Partial<{ shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean; key: string }> = {}) =>
   keyCommand({ code, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...mods });
@@ -100,5 +100,20 @@ describe("fitPose on a tall screen", () => {
     const tall = fitPose(box, new THREE.Vector3(0, 0, 1), 40, 0.02, 0.5)!;
     expect(tall.position.z).toBeGreaterThan(wide.position.z * 1.5);
     expect(tall.radius).toBeCloseTo(Math.sqrt(3));
+  });
+});
+
+describe("closePose", () => {
+  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const front = lookFrom(v(0, 0, 1));
+  it("fills the view with a long thin edge, by its height or its width", () => {
+    const tall = closePose([v(1, 0, 0), v(1, 0.7, 0)], front, 0.5)!;
+    expect(tall.half).toBeCloseTo(0.42);
+    expect(tall.target.distanceTo(v(1, 0.35, 0))).toBeLessThan(1e-6);
+    expect(closePose([v(0, 0, 0), v(0.7, 0, 0)], front, 0.5)!.half).toBeCloseTo(0.84);
+  });
+  it("keeps some of the part around a tiny edge, and has nothing to frame without points", () => {
+    expect(closePose([v(0, 0, 0), v(0.002, 0, 0)], front, 2)!.half).toBeCloseTo(0.02);
+    expect(closePose([], front, 1)).toBeNull();
   });
 });

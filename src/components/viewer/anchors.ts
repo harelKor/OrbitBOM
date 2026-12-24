@@ -21,10 +21,10 @@ export type AnchorTools = {
   hoverAnchor: (a: Anchor | null) => void; // drawn in hover blue (a comment under the pointer)
 };
 
-// Never framed closer than this across (m): a single edge still shows what's around it.
+// An older comment's whole part is never framed closer than this across (m).
 const MIN_SPAN = 0.12;
 
-export function createAnchors(stage: Stage, meshes: PartMesh[], topo: Topo, measure: () => MeasureLayer | null, frameBox: (box: THREE.Box3) => void): AnchorTools {
+export function createAnchors(stage: Stage, meshes: PartMesh[], topo: Topo, measure: () => MeasureLayer | null, frameBox: (box: THREE.Box3) => void, frameClose: (points: THREE.Vector3[]) => void): AnchorTools {
   const arrays = (m: number) => {
     const g = meshes[m].mesh.geometry;
     return { pos: g.getAttribute("position").array, idx: g.index!.array };
@@ -67,22 +67,21 @@ export function createAnchors(stage: Stage, meshes: PartMesh[], topo: Topo, meas
     return r;
   };
 
-  // A pick's own box, world space: a face's triangles, an edge's points, a corner.
-  const boxOf = (pk: Pick) => {
+  // A pick's own points, world space: a face's triangles, an edge's points, a corner.
+  const pointsOf = (pk: Pick) => {
     const t = topo.topoOf(pk.m);
     const place = topo.placeOf(pk.m, pk.i).premultiply(stage.root.matrixWorld);
-    const box = new THREE.Box3();
-    const q = new THREE.Vector3();
+    const out: THREE.Vector3[] = [];
     if (pk.kind === "face") {
       const { pos, idx } = arrays(pk.m);
       for (const tri of t.faces[pk.n].tris)
         for (let k = 0; k < 3; k++) {
           const j = idx[tri * 3 + k] * 3;
-          box.expandByPoint(q.set(pos[j], pos[j + 1], pos[j + 2]).applyMatrix4(place));
+          out.push(new THREE.Vector3(pos[j], pos[j + 1], pos[j + 2]).applyMatrix4(place));
         }
-    } else if (pk.kind === "edge") for (const p of t.edges[pk.n].points) box.expandByPoint(q.set(...p).applyMatrix4(place));
-    else box.expandByPoint(q.set(...t.corners[pk.n]).applyMatrix4(place));
-    return box;
+    } else if (pk.kind === "edge") for (const p of t.edges[pk.n].points) out.push(new THREE.Vector3(...p).applyMatrix4(place));
+    else out.push(new THREE.Vector3(...t.corners[pk.n]).applyMatrix4(place));
+    return out;
   };
   const frame = (box: THREE.Box3) => {
     const size = box.getSize(new THREE.Vector3());
@@ -104,13 +103,12 @@ export function createAnchors(stage: Stage, meshes: PartMesh[], topo: Topo, meas
   return {
     pickAnchors: () => (measure()?.picks() ?? []).flatMap((pk) => anchorOf(pk) ?? []),
     showAnchors: (list) => {
-      const hits = list.flatMap((a) => locate(a) ?? []);
+      // Two that are the same edge now stay one pick (a second tap on it would drop it).
+      const hits = list.flatMap((a) => locate(a) ?? []).filter((h, k, all) => all.findIndex((o) => o.pk.m === h.pk.m && o.pk.i === h.pk.i && o.pk.kind === h.pk.kind && o.pk.n === h.pk.n) === k);
       if (!hits.length) return false;
       measure()?.only(hits[0].pk);
       for (const h of hits.slice(1)) measure()?.tap(h.pk);
-      const box = new THREE.Box3();
-      for (const h of hits) box.union(boxOf(h.pk));
-      frame(box);
+      frameClose(hits.flatMap((h) => pointsOf(h.pk)));
       return true;
     },
     pickAnchor: () => {
@@ -127,7 +125,7 @@ export function createAnchors(stage: Stage, meshes: PartMesh[], topo: Topo, meas
       const hit = locate(a);
       if (!hit) return false;
       measure()?.only(hit.pk);
-      frame(boxOf(hit.pk));
+      frameClose(pointsOf(hit.pk));
       return true;
     },
     showPartAt: (key, at) => {

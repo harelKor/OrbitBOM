@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ModelCanvas, type SceneTools, type ViewerModel } from "@/components/dashboard/ModelCanvas";
+import { useEffect, useMemo, useState } from "react";
+import { ModelCanvas, type MeasureInfo, type SceneTools, type ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
+import { MeasureBox } from "@/components/viewer/MeasureBox";
 import type { ReviewComment } from "@/lib/data/cadReview";
 import { anchorKindName } from "@/lib/reviews/anchor";
 
@@ -15,6 +16,8 @@ const noop = () => {};
 export function CommentView3D({ c, robotId, onClose }: { c: ReviewComment; robotId: string; onClose: () => void }) {
   const [model, setModel] = useState<ViewerModel | null | "failed" | undefined>(undefined);
   const [tools, setTools] = useState<SceneTools | null>(null);
+  const [measured, setMeasured] = useState<MeasureInfo>({ picks: [], rows: [], parts: [] }); // what's selected, with its size
+  const names = useMemo(() => new Map(c.partKey && c.partName ? [[c.partKey, c.partName]] : []), [c.partKey, c.partName]);
   const [missing, setMissing] = useState(false);
 
   useEffect(() => {
@@ -42,6 +45,7 @@ export function CommentView3D({ c, robotId, onClose }: { c: ReviewComment; robot
     if (!tools) return;
     let live = true;
     tools.setQuality(1, false); // not High: the panel is narrow, and Onshape draws beside it
+    tools.setInset({ top: 0, right: 0, bottom: 110, left: 0 }); // the box with the edge's size
     // Once every file is in: the part's own may come last.
     void tools.whenLoaded().then(() => {
       if (!live) return;
@@ -71,12 +75,13 @@ export function CommentView3D({ c, robotId, onClose }: { c: ReviewComment; robot
     >
       <div className="relative h-[calc(100dvh-7rem)] min-h-64 overflow-hidden">
         {model && model !== "failed" ? (
-          <ModelCanvas model={model} colors={NO_COLORS} mode="cad" locateKey={null} onLocated={noop} onTools={setTools} />
+          <ModelCanvas model={model} colors={NO_COLORS} mode="cad" locateKey={null} onLocated={noop} onTools={setTools} onMeasure={setMeasured} names={names} />
         ) : (
           <p className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted">
             {model === undefined ? "Loading the 3D model…" : model === null ? "No 3D model yet. Open the CAD page to build it." : "The 3D model couldn't load."}
           </p>
         )}
+        <MeasureBox measured={measured} />
         {missing && <p className="absolute inset-x-3 bottom-3 rounded-md border border-line bg-surface/95 px-3 py-2 text-center text-xs text-fg-2" role="status">{"That part isn't in this 3D model."}</p>}
       </div>
     </Dialog>
