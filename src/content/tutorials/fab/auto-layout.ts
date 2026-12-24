@@ -30,6 +30,9 @@ export default tutorial({
     "rotate part",
     "turn part",
     "flip part",
+    "zoom",
+    "remove from batch",
+    "doesn't fit",
     "layout dxf",
     "onshape layout",
     "layout step",
@@ -50,7 +53,7 @@ export default tutorial({
       title: "Check the recommended plate",
       body: `The box above the sheet says **Recommended stock on shelf**, for example *500×450mm (½ sheet) — 3 available*. The map icon beside it shows where that stock is in the shop.
 
-If it says **No single piece on the shelf fits all the parts**, it tells you how many sheets the batch splits over, or that a part is bigger than the biggest piece.`,
+If it says **No single piece on the shelf fits all the parts**, it tells you how many sheets the batch splits over, or that a part is bigger than the biggest piece. The button at the right of that line names the part to take out, for example **Remove 1690-27-411-02A so the rest fits**: one press takes it out of the batch and nests the rest again.`,
       video: "auto-layout/2",
       shot: "PC. In Auto Layout, point at the Recommended stock on shelf line, then click its map icon; the shop map flies to the shelf.",
     },
@@ -68,13 +71,17 @@ Each change nests the parts again. **Nested size** on the right shows how much o
       title: "Move and turn parts by hand",
       body: `Drag a part to move it. With a part picked, \`←\` / \`→\` turn it 5° (hold \`Shift\` for 1°) and \`R\` (or **Turn 90°**) turns it a quarter. Parts too close together or off the sheet turn red; the line under the sheet counts them.
 
+The wheel (or a two-finger pinch) zooms in; then drag the empty sheet to move around. **Reset** in the corner fits the whole sheet again.
+
+Right-click a part (hold it on a phone) for **Open part window**, **Flip** and **Remove from batch**.
+
 **Re-nest** throws away your moves and packs the parts again.`,
       video: "auto-layout/4",
       shot: "PC. In Auto Layout drag one part to an empty corner, press R, then → twice; drag it onto another part to show red, then press Re-nest.",
     },
     {
       title: "Pick the face a part lies on",
-      body: `Double-click (or double-tap) a part to see it in 3D. The **green** face is the one lying on the sheet. Click another flat face to lay it on that one, or press **Flip**. **Automatic** goes back to the app's choice. Every copy of that part follows, in the layout, the DXF and Onshape Layout.`,
+      body: `Double-click (or double-tap) a part to see it in 3D. The **green** face is the one lying on the sheet. Click another flat face to lay it on that one, or press **Flip**. **Automatic** goes back to the app's choice. Every copy of that part follows, in the layout, the DXF and the Onshape assembly.`,
       video: "auto-layout/5",
       shot: "PC. Double-click a part in the layout; the 3D window opens with the green face; press Flip, close it; the part's outline on the sheet changes.",
     },
@@ -86,17 +93,17 @@ Each change nests the parts again. **Nested size** on the right shows how much o
     },
     {
       title: "Or make it an assembly in Onshape",
-      body: `Press **Onshape Layout**: a new tab opens with a *Batch* assembly in Onshape, every part flat where you placed it. Use it when a machine's CAM works from Onshape or a STEP of the whole plate.
+      body: `Press **Create layout in Onshape**: a new tab opens with a *Batch* assembly in Onshape, every part flat where you placed it. Use it when a machine's CAM works from Onshape or a STEP of the whole plate.
 
-After that, the window and the open batch card show **Open Layout** (the assembly) and **Export STEP** (the whole layout as one STEP file). Moved parts again? Press **Update Onshape Layout**.`,
+After that, the window and the open batch card show **Open Layout** (the assembly) and **Export STEP** (the whole layout as one STEP file). Moved parts again? Press **Update layout in Onshape**.`,
       video: "auto-layout/7",
-      shot: "PC. In Auto Layout of a CNC batch press Onshape Layout; a tab opens on the Onshape assembly (stop recording before Onshape loads); back in the window, Open Layout and Export STEP show.",
+      shot: "PC. In Auto Layout of a CNC batch press Create layout in Onshape; a tab opens on the Onshape assembly (stop recording before Onshape loads); back in the window, Open Layout and Export STEP show.",
     },
   ],
   tips: [
     "Bent parts lay flat only when they're **Sheet Metal** in Onshape; otherwise they're tagged **not flat** and lie on their biggest face.",
     "The layout is saved on the batch: close the window and open it again, and your moves are still there.",
-    "Hold or hover over **Onshape Layout** or **Export STEP** to see how many Onshape calls it uses. Auto Layout itself uses none, except a sheet metal part's flat pattern the first time it's read.",
+    "Hold or hover over **Create layout in Onshape** or **Export STEP** to see how many Onshape calls it uses. Auto Layout itself uses none, except a sheet metal part's flat pattern the first time it's read.",
   ],
   troubleshoot: [
     {
@@ -113,7 +120,7 @@ After that, the window and the open batch card show **Open Layout** (the assembl
     },
     {
       problem: "There's no Layout DXF button",
-      fix: "Layout DXF is for laser batches. For other machines use **Onshape Layout** and **Export STEP**, or each part's files from the batch's download menu.",
+      fix: "Layout DXF is for laser batches. For other machines use **Create layout in Onshape** and **Export STEP**, or each part's files from the batch's download menu.",
     },
   ],
   related: ["shop-fab-batches"],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advisePlate, cornerOf, flattenMesh, footprint, nestParts, placementMatrix, sheetLoops, type FlatPart } from "./layout";
+import { advisePlate, cornerOf, flattenMesh, footprint, nestParts, placementMatrix, sheetLoops, suggestRemoval, type FlatPart } from "./layout";
 
 type V = [number, number, number];
 // A 200 × 100 × 6 plate with a 100 × 50 pocket 3mm deep in its top face, as triangles (mm).
@@ -161,6 +161,39 @@ describe("nesting", () => {
     const tooBig = advisePlate([part("x", 450, 450, 4)], pieces);
     expect(tooBig.advice.piece).toBeNull();
     expect(tooBig.advice.sheetsNeeded).toBe(4);
+  });
+});
+
+describe("suggestRemoval", () => {
+  const p = (partId: string, w: number, h: number, quantity = 1) => ({ partId, w, h, quantity });
+  const sheet = [{ w: 500, h: 300 }];
+
+  it("says nothing when it all fits", () => {
+    expect(suggestRemoval([p("a", 200, 200)], sheet)).toBeNull();
+    expect(suggestRemoval([p("a", 200, 200)], [])).toBeNull();
+  });
+
+  it("picks the smallest part that makes the rest fit", () => {
+    // Two 230 × 270 fill the sheet; the 100 × 100 is the one too many, not a big one.
+    expect(suggestRemoval([p("a", 230, 270), p("b", 230, 270), p("small", 100, 100)], sheet)).toEqual({ partId: "small", fits: true });
+    // Taking the small one out isn't enough here: one of the big ones has to go.
+    expect(suggestRemoval([p("a", 230, 270), p("b", 230, 270), p("c", 230, 260), p("small", 20, 20)], [{ w: 500, h: 330 }])).toEqual({ partId: "c", fits: true });
+  });
+
+  it("names the part no sheet holds, turned either way", () => {
+    expect(suggestRemoval([p("a", 200, 200), p("long", 290, 30), p("huge", 900, 50)], [{ w: 300, h: 500 }])).toEqual({ partId: "huge", fits: true });
+    expect(suggestRemoval([p("huge", 900, 50), p("huge2", 900, 60), p("a", 100, 100)], sheet)).toEqual({ partId: "huge2", fits: false });
+  });
+
+  it("still names one when no single part is enough", () => {
+    expect(suggestRemoval([p("a", 230, 270, 2), p("b", 230, 270, 3), p("c", 230, 270, 2)], sheet)).toEqual({ partId: "b", fits: false });
+  });
+
+  it("is quick on a big batch", () => {
+    const many = Array.from({ length: 30 }, (_, i) => p(`p${i}`, 60 + i * 3, 40 + i * 2, 3));
+    const at = performance.now();
+    expect(suggestRemoval(many, [{ w: 900, h: 500 }, { w: 500, h: 450 }])).not.toBeNull();
+    expect(performance.now() - at).toBeLessThan(3000);
   });
 });
 

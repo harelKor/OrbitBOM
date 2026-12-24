@@ -77,7 +77,7 @@ export function LinkAssemblyForm({
       </form>
       <form action={layoutsAction} className="space-y-3 border-t border-line pt-5">
         <h2 className="text-base font-semibold">Or keep Fab batch layouts here</h2>
-        <p className="text-muted">Onshape Layout makes each batch&apos;s &quot;Batch - name&quot; assembly in this document.</p>
+        <p className="text-muted">Create layout in Onshape makes each batch&apos;s &quot;Batch - name&quot; assembly in this document.</p>
         {robots.length > 1 && (
           <select name="robotId" aria-label="Robot" className="input" required>
             {robots.map((r) => (

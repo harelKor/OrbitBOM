@@ -489,6 +489,37 @@ export function advisePlate(parts: FlatPart[], pieces: StockPiece[], gap = DEFAU
   };
 }
 
+// A batch that doesn't fit: the one part to take out of it (Harel, 2026-12-24). The smallest part
+// whose going makes the rest fit one of `sheets` (`h` 0: as long as it takes); when no single part
+// does it, one too big for any sheet, else the one that leaves the fewest copies over. `fits`:
+// whether the rest then fits. Null when everything fits already or there's nothing to choose from.
+export function suggestRemoval(parts: NestPart[], sheets: { w: number; h: number }[], gap = DEFAULT_GAP, margin = DEFAULT_MARGIN): { partId: string; fits: boolean } | null {
+  const live = parts.filter((p) => p.quantity > 0);
+  const area = (list: NestPart[]) => list.reduce((t, p) => t + p.w * p.h * p.quantity, 0);
+  const ways = sheets.flatMap((s) => (s.h && s.w !== s.h ? [s, { w: s.h, h: s.w }] : [s])).sort((a, b) => b.w * (b.h || Infinity) - a.w * (a.h || Infinity));
+  if (!live.length || !ways.length) return null;
+  // Copies left over on the kindest sheet; more area than the sheet has is not worth nesting for a fit.
+  const over = (list: NestPart[], most: number) => {
+    let best = Infinity;
+    for (const s of ways) {
+      if (best <= most) break;
+      best = Math.min(best, nestParts(list, { sheetW: s.w, sheetH: s.h || undefined, gap, margin }).unplaced.length);
+    }
+    return best;
+  };
+  const roomy = (list: NestPart[]) => ways.some((s) => !s.h || area(list) <= s.w * s.h);
+  if (roomy(live) && over(live, 0) === 0) return null;
+  const bySize = [...live].sort((a, b) => area([a]) - area([b]));
+  for (const p of bySize) {
+    const rest = live.filter((o) => o !== p);
+    if (rest.length && roomy(rest) && over(rest, 0) === 0) return { partId: p.partId, fits: true };
+  }
+  const huge = bySize.findLast((p) => over([{ ...p, quantity: 1 }], 0) > 0);
+  if (huge) return { partId: huge.partId, fits: false };
+  const left = bySize.map((p) => ({ p, n: over(live.filter((o) => o !== p), 0) }));
+  return { partId: left.reduce((a, b) => (b.n < a.n ? b : a)).p.partId, fits: false };
+}
+
 // Every copy laid out sheet after sheet on `sheetW` × `sheetH` until all are placed: how many
 // sheets a set of parts takes. `tooBig`: parts no sheet can hold, left out. Used by the stock plate advisor and the robot's Raw
 // stock planner.

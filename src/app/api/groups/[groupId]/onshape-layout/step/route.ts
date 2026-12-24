@@ -31,7 +31,7 @@ async function answer(params: Promise<{ groupId: string }>, make: boolean) {
   if (!isUuid(groupId)) return new NextResponse("Unknown batch.", { status: 400 });
   const [group] = await db.select().from(schema.partGroups).where(eq(schema.partGroups.id, groupId));
   const ref = group?.layoutData?.onshape;
-  if (!group || !ref) return new NextResponse("Make the Onshape Layout first.", { status: 400 });
+  if (!group || !ref) return new NextResponse("Make the layout in Onshape first.", { status: 400 });
 
   const filename = `Batch - ${group.name}.step`.replace(/[^\w.\- ]+/g, "_");
   const key = `exports/groups/${groupId}/${ref.rev}.step`;

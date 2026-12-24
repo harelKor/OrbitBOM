@@ -95,7 +95,7 @@ An open batch also has a priority box (**High**, **Mid**, **Low**) that colours 
 - **Layout DXF** (laser batches): the whole sheet as one DXF.
 - **All DXF**: every part's flat DXF in one zip, each file named with how many to cut.
 - **All Parasolid** or another format, for a machine that takes it (Bending).
-- **Layout STEP**, once the batch has an [Onshape Layout](/tutorials/fab/auto-layout).
+- **Layout STEP**, once the batch has a [layout in Onshape](/tutorials/fab/auto-layout).
 
 Files come from Onshape, so the first download of a part can take a few seconds.`,
       video: "shop-fab-batches/5",

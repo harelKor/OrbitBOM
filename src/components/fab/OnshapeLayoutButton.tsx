@@ -10,7 +10,7 @@ import { toast } from "@/components/ui/Toaster";
 import type { LayoutPlacement } from "@/db/schema";
 
 // A Fab batch's Onshape layout (src/lib/fab/onshapeLayout.ts).
-// In the Auto Layout window: "Onshape Layout" (then "Update Onshape Layout") puts the parts as
+// In the Auto Layout window: "Create layout in Onshape" (then "Update layout in Onshape") puts the parts as
 // arranged into a "Batch - <name>" assembly, flat with pockets up, and opens it in a new tab.
 // Once made, here and on the open batch card: "Open Layout" (a plain link) and "Export STEP".
 export function OnshapeLayoutButton({
@@ -42,7 +42,7 @@ export function OnshapeLayoutButton({
     const tab = window.open("about:blank", "_blank");
     if (tab) {
       tab.opener = null; // Onshape's page gets no hold on this one
-      tab.document.title = "Creating Onshape Layout…";
+      tab.document.title = "Creating layout in Onshape…";
       tab.document.body.style.cssText = "margin:0;height:100vh;display:grid;place-items:center;background:#07090E;color:#cbd5e1;font:600 16px system-ui,sans-serif";
       tab.document.body.textContent = "Creating the Onshape assembly for this batch…";
     }
@@ -58,7 +58,7 @@ export function OnshapeLayoutButton({
       });
       if (!res.ok) {
         const reason = res.headers.get("content-type")?.startsWith("text/plain") ? (await res.text()).trim() : "";
-        failed = reason || `Onshape Layout failed (${res.status}). Try again.`;
+        failed = reason || `Couldn't create the layout in Onshape (${res.status}). Try again.`;
       } else {
         const out = (await res.json()) as { url: string; calls: number; copies: number; skipped: string[]; live: string[]; fellBack?: boolean };
         if (!/^https:\/\/[a-z0-9-]+\.onshape\.com\/documents\/[0-9a-f]{24}\/w\/[0-9a-f]{24}\/e\/[0-9a-f]{24}$/i.test(out.url)) {
@@ -101,14 +101,16 @@ export function OnshapeLayoutButton({
     <span className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
       {where === "dialog" && work && (
         <button
-          className={`${btn} border-accent text-accent`}
+          // The window's main button: it confirms the layout, so it's filled and glows until the
+          // assembly is made (Harel, 2026-12-24).
+          className={`press flex min-h-9 items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-xs font-bold text-white transition duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-50 ${url || busy ? "" : "invite-glow"}`}
           disabled={busy || (placements !== undefined && placements.length === 0)}
           onClick={() => void push()}
           {...costHint(CALL_COSTS.onshapeLayout)}
           title={url ? "Move the parts in the Onshape assembly to this layout" : "Make a Batch assembly in Onshape with every part flat, pockets up"}
         >
           <Icon name="cube" className="h-3.5 w-3.5" />
-          {busy ? "Creating Onshape Layout…" : url ? "Update Onshape Layout" : "Onshape Layout"}
+          {busy ? "Creating layout in Onshape…" : url ? "Update layout in Onshape" : "Create layout in Onshape"}
         </button>
       )}
       {url && (

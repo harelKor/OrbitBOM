@@ -14,7 +14,7 @@ export function LayoutsDocumentSettings({ robots }: { robots: RobotLayoutsDoc[] 
       <div>
         <h2 className="display text-xl text-accent">Batch Layouts Document</h2>
         <p className="mt-1 text-sm text-muted">
-          Onshape Layout makes each Fab batch&apos;s &quot;Batch - name&quot; assembly in the robot&apos;s Layouts document. Paste a link to any tab of an Onshape document, or open the
+          Create layout in Onshape makes each Fab batch&apos;s &quot;Batch - name&quot; assembly in the robot&apos;s Layouts document. Paste a link to any tab of an Onshape document, or open the
           OrbitParts panel in that document and pick &quot;Use this document&quot;. Leave it empty to use the system&apos;s own document.
         </p>
       </div>

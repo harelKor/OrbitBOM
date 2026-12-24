@@ -72,7 +72,7 @@ Type a new one in the box and press **+ Add material**. Click a name to rename i
     },
     {
       title: "Batch layouts",
-      body: `Each active robot can have an Onshape document where **Onshape Layout** builds its Fab batches' *Batch - name* assemblies. Paste a link to any tab of that document and press **Save**; after the page reloads, **Open ↗** opens it.
+      body: `Each active robot can have an Onshape document where **Create layout in Onshape** builds its Fab batches' *Batch - name* assemblies. Paste a link to any tab of that document and press **Save**; after the page reloads, **Open ↗** opens it.
 
 Leave it empty and each batch uses the document most of its parts come from.`,
       video: "settings-lists/4",

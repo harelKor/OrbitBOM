@@ -8,7 +8,7 @@ export type MenuItem = { label: string; run: () => void };
 // The app's right-click menu, as the 3D view has it (viewer/ContextMenu.tsx builds its items):
 // at the pointer, kept inside the window, items in groups split by lines, a small title on top.
 // Closes on any choice, a press outside, Esc, the wheel or a resize.
-export function PopupMenu({ x, y, label, title, groups, onClose }: { x: number; y: number; label: string; title?: string; groups: MenuItem[][]; onClose: () => void }) {
+export function PopupMenu({ x, y, label, title, groups, onClose }: { x: number; y: number; label: string; title?: React.ReactNode; groups: MenuItem[][]; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
 

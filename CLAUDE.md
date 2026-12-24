@@ -446,6 +446,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `robot_folders` and `robots.code` are no longer read: to drop in a later push.
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
+  Its "Create layout in Onshape" (`fab/onshapeLayout.ts`) places another document's parts only from a version:
+  Onshape answers 400 for a microversion, so `versions/versionAt.ts` finds or makes one (2026-12-24).
 - Long lists of cards (speed check, 2026-12-23): `PartCard`, `PartListRow` and `ItemCard` are `memo`, so a
   save or a tap redraws only the cards it changed. Keep it that way: server lists go through `useSame`,
   a handler per card through `useById`, context values are memoized (no `() => …` or `{…}` made per card).

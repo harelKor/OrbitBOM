@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { FindButton } from "@/components/map/FindButton";
-import { saveBatchLayout, setPartFace } from "@/app/(app)/groups/actions";
+import { removeFromGroup, saveBatchLayout, setPartFace } from "@/app/(app)/groups/actions";
 import { Dialog } from "@/components/Dialog";
 import type { BatchLayout, BatchPart } from "@/lib/fab/batchLayout";
 import {
@@ -15,12 +15,18 @@ import {
   layoutBox,
   nestParts,
   placePoint,
+  suggestRemoval,
   type FlatPart,
   type Placement,
   type Pt,
   type Rotation,
 } from "@/lib/fab/layout";
 import { downloadExport } from "@/components/bom/downloadExport";
+import { openPartWindow } from "@/components/bom/PartDetailsHost";
+import { ZoomStage } from "@/components/drawing/ZoomStage";
+import { useCan } from "@/components/shell/ModeContext";
+import { PopupMenu } from "@/components/ui/PopupMenu";
+import { toast } from "@/components/ui/Toaster";
 import { OnshapeLayoutButton } from "./OnshapeLayoutButton";
 import { safeAction } from "@/lib/safeAction";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
@@ -81,7 +87,9 @@ const normDeg = (d: number) => Math.round((((d % 360) + 540) % 360 - 180) * 10) 
 // and → to the right (Shift 1°), R 90°. A double-click (or double-tap) opens the part's 3D view,
 // where its face on the sheet is green and can be flipped or picked (2026-11-04). The layout is
 // worked out from the 3D shapes already saved (no Onshape calls), and every change is saved on the
-// batch, so reopening shows the same layout.
+// batch, so reopening shows the same layout. Right-click (or hold) a part: its part window, Remove
+// from batch, Flip. The sheet zooms and pans like a drawing, and a batch that doesn't fit offers
+// the part to take out (Harel, 2026-12-24).
 export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose }: { groupId: string; name: string; machine?: string | null; open: boolean; onClose: () => void }) {
   useHelpTopic("auto-layout", open);
   const [data, setData] = useState<BatchLayout | null>(null);
@@ -99,6 +107,11 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
   const [preview, setPreview] = useState<string | null>(null);
   const [faceBusy, setFaceBusy] = useState(false);
   const [faceError, setFaceError] = useState<string | null>(null);
+  const work = useCan("work");
+  // The right-clicked part's menu, and a part on its way out of the batch.
+  const [menu, setMenu] = useState<{ partId: string; x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const [removing, setRemoving] = useState(false);
   // Set by the member's own changes; only then is the layout saved.
   const dirty = useRef(false);
   const touch = () => (dirty.current = true);
@@ -257,8 +270,10 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
     setFaceBusy(true);
     setFaceError(null);
     const r = await safeAction(() => setPartFace(groupId, partId, down));
+    // The part's 3D view shows the error itself; a Flip from the menu has only the toast.
+    const fail = (text: string) => (setFaceError(text), !preview && toast(text, true));
     if (r.error) {
-      setFaceError(r.error);
+      fail(r.error);
       setFaceBusy(false);
       return;
     }
@@ -266,7 +281,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
     const loaded = (await res.json().catch(() => null)) as BatchLayout | null;
     setFaceBusy(false);
     if (!res.ok || !loaded?.parts) {
-      setFaceError("The layout didn't reload. Close and reopen Auto Layout.");
+      fail("The layout didn't reload. Close and reopen Auto Layout.");
       return;
     }
     const before = byId.get(partId);
@@ -284,6 +299,51 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
     }
     setData(loaded);
   };
+  const flip = (part: BatchPart) => void setFace(part.partId, [-part.down[0], -part.down[1], -part.down[2]]);
+
+  // Takes a part (every copy) out of the batch. The others stay where they were put by hand, unless
+  // it went to make them fit: then they're nested afresh.
+  const remove = async (partId: string, renest: boolean) => {
+    const part = byId.get(partId);
+    if (!part || removing) return;
+    setRemoving(true);
+    const r = await safeAction(async (): Promise<{ error?: string }> => {
+      await removeFromGroup(groupId, partId);
+      return {};
+    });
+    setRemoving(false);
+    if (r.error) return toast(r.error, true);
+    touch();
+    setSelected(null);
+    setEdited((prev) => (renest ? null : (prev?.filter((p) => p.partId !== partId) ?? null)));
+    setData((d) => d && { ...d, parts: d.parts.filter((p) => p.partId !== partId) });
+    toast(`${part.name} is out of the batch.`);
+  };
+  // What doesn't fit: the sheet picked, else every piece on the shelf.
+  const noPiece = !!data?.stock && !advice?.piece && pieces.some((p) => p.count > 0);
+  const over = nested?.nest.unplaced.length ?? 0;
+  const suggested = useMemo(() => {
+    if (!noPiece && !over) return null;
+    const piece = sheet.kind === "piece" ? pieces.find((p) => p.size === sheet.size) : null;
+    const sheets = piece ? [{ w: piece.x, h: piece.y }] : sheet.kind === "custom" && over ? [{ w: sheet.w, h: 0 }] : pieces.filter((p) => p.count > 0).map((p) => ({ w: p.x, h: p.y }));
+    const pick = suggestRemoval(parts, sheets, gap, margin);
+    const part = pick && parts.length > 1 ? parts.find((p) => p.partId === pick.partId) : undefined;
+    return pick && part ? { part, fits: pick.fits } : null;
+  }, [noPiece, over, sheet, pieces, parts, gap, margin]);
+  const suggestButton = suggested && work && (
+    <button
+      type="button"
+      disabled={busy || removing}
+      onClick={() => void remove(suggested.part.partId, true)}
+      title={suggested.fits ? "Takes this part out of the batch; the rest then fits on one sheet" : "Takes this part out of the batch; the rest still needs another part out"}
+      className="press flex min-h-9 max-w-full shrink-0 items-center gap-1.5 rounded-full border border-current px-3 py-1 text-xs font-semibold transition-colors duration-150 hover:bg-current/10 active:scale-[0.98] disabled:opacity-50"
+    >
+      <span>Remove</span>
+      <span translate="no" className="max-w-[12rem] truncate font-bold">{suggested.part.name}{suggested.part.quantity > 1 && ` ×${suggested.part.quantity}`}</span>
+      <span className="font-normal">{suggested.fits ? "so the rest fits" : "to start with"}</span>
+    </button>
+  );
+  const menuPart = menu ? (parts.find((p) => p.partId === menu.partId) as BatchPart | undefined) : undefined;
   const previewPart = preview ? (parts.find((p) => p.partId === preview) as BatchPart | undefined) : undefined;
 
   const total = parts.reduce((t, p) => t + p.quantity, 0);
@@ -393,7 +453,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
             </div>
           </fieldset>
 
-          <Advisor data={data} advice={advice!} />
+          <Advisor data={data} advice={advice!} action={noPiece && suggestButton} />
 
           {parts.length > 0 ? (
             <SheetPreview
@@ -406,6 +466,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
                 setFaceError(null);
                 setPreview(partId);
               }}
+              onMenu={(partId, x, y) => setMenu({ partId, x, y })}
               clashes={clashes}
               sheetW={sheetW}
               sheetH={sheetH}
@@ -420,18 +481,35 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
             <span>
               <span className="font-mono tabular-nums text-fg">{placements.length}</span>/<span className="font-mono tabular-nums">{total}</span> copies placed
             </span>
-            {nested.nest.unplaced.length > 0 && <span className="text-amber-500">{nested.nest.unplaced.length} don&apos;t fit on this sheet</span>}
+            {over > 0 && <span className="text-amber-500">{over} don&apos;t fit on this sheet</span>}
+            {over > 0 && !noPiece && suggestButton && <span className="text-amber-600 dark:text-amber-400">{suggestButton}</span>}
             {clashes.size > 0 && <span className="text-rose-500">{clashes.size} too close or off the sheet</span>}
-            <span>Drag to move · ←/→ turn 5° left / right (Shift 1°) · R turns 90° · double-click a part for its 3D view and the face it lies on</span>
-            {selected && !busy && (
-              <span className="flex items-center gap-1">
-                <span className="font-mono tabular-nums text-fg">{placements.find((p) => keyOf(p) === selected)?.rotation ?? 0}°</span>
-                <button className="press rounded-md border border-line-strong px-2 py-0.5 font-semibold text-fg-2 hover:border-sky-400/60 active:scale-[0.98]" onClick={() => rotate(selected)}>
-                  Turn 90°
-                </button>
-              </span>
-            )}
+            <span>Drag to move · ←/→ turn 5° left / right (Shift 1°) · R turns 90° · double-click a part for its 3D view and the face it lies on · right-click (or hold) a part for its menu · wheel or pinch zooms, drag the sheet to move around</span>
+            {/* Its room is kept while nothing is picked, or a press on a part moved the window under the pointer. */}
+            <span className={`flex items-center gap-1 ${selected && !busy ? "" : "invisible"}`}>
+              <span className="font-mono tabular-nums text-fg">{placements.find((p) => keyOf(p) === selected)?.rotation ?? 0}°</span>
+              <button className="press rounded-md border border-line-strong px-2 py-0.5 font-semibold text-fg-2 hover:border-sky-400/60 active:scale-[0.98]" onClick={() => selected && rotate(selected)}>
+                Turn 90°
+              </button>
+            </span>
           </div>
+
+          {menu && menuPart && (
+            <PopupMenu
+              x={menu.x}
+              y={menu.y}
+              label="Part"
+              title={<span translate="no">{menuPart.name}</span>}
+              groups={[
+                [
+                  { label: "Open part window", run: () => (setSelected(null), void openPartWindow(menuPart.partId)) },
+                  ...(work && !faceBusy ? [{ label: "Flip", run: () => flip(menuPart) }] : []),
+                ],
+                work ? [{ label: "Remove from batch", run: () => void remove(menuPart.partId, false) }] : [],
+              ]}
+              onClose={closeMenu}
+            />
+          )}
 
           {previewPart && (
             <Dialog
@@ -463,7 +541,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
                 </div>
                 <p className="text-xs text-muted">
                   The <span className="font-semibold text-emerald-500">green</span> face lies on the sheet. Click another flat face to lay the part on it, or
-                  Flip it. Every copy of this part follows, in the layout, Onshape Layout and the DXFs.
+                  Flip it. Every copy of this part follows, in the layout, its Onshape assembly and the DXFs.
                 </p>
                 {faceError && <p className="text-sm text-rose-600">{faceError}</p>}
                 <div className="flex flex-wrap items-center justify-end gap-2">
@@ -476,7 +554,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
                     type="button"
                     className="btn min-h-10 font-semibold active:scale-[0.98]"
                     disabled={faceBusy || busy}
-                    onClick={() => void setFace(previewPart.partId, [-previewPart.down[0], -previewPart.down[1], -previewPart.down[2]])}
+                    onClick={() => flip(previewPart)}
                   >
                     {faceBusy ? "Saving…" : "Flip"}
                   </button>
@@ -504,7 +582,8 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
   );
 }
 
-function Advisor({ data, advice }: { data: BatchLayout; advice: ReturnType<typeof advisePlate>["advice"] }) {
+// `action`: at the right of the "doesn't fit" line, the part to take out.
+function Advisor({ data, advice, action }: { data: BatchLayout; advice: ReturnType<typeof advisePlate>["advice"]; action?: React.ReactNode }) {
   // The shelf's map icon flies to the plate on the shop map.
   const where = data.stock?.locationId ? <FindButton placeId={data.stock.locationId} title="Where the stock is" className="press inline-flex h-6 w-6 translate-y-1 items-center justify-center rounded-full text-accent hover:bg-accent/10 active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:w-9" /> : null;
   if (!data.stock) {
@@ -543,7 +622,8 @@ function Advisor({ data, advice }: { data: BatchLayout; advice: ReturnType<typeo
   }
   const biggest = [...data.stock.pieces].filter((p) => p.count > 0).sort((a, b) => b.x * b.y - a.x * a.y)[0];
   return (
-    <div className="rounded-lg border border-rose-500/50 bg-rose-500/10 p-3 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-rose-500/50 bg-rose-500/10 p-3 text-sm">
+      <div className="min-w-0 sm:flex-1">
       <span className="font-semibold text-rose-600 dark:text-rose-400">No single piece on the shelf fits all the parts.</span>{" "}
       {biggest && advice.sheetsNeeded > 0 ? (
         <span className="text-muted">
@@ -557,6 +637,8 @@ function Advisor({ data, advice }: { data: BatchLayout; advice: ReturnType<typeo
           <span translate="no">{data.stock.name}</span> is out of stock.
         </span>
       )}
+      </div>
+      {action && <div className="ml-auto max-w-full text-rose-600 dark:text-rose-400">{action}</div>}
     </div>
   );
 }
@@ -597,6 +679,7 @@ function SheetPreview({
   selected,
   setSelected,
   onOpen,
+  onMenu,
   clashes,
   sheetW,
   sheetH,
@@ -609,6 +692,7 @@ function SheetPreview({
   selected: string | null;
   setSelected: (k: string | null) => void;
   onOpen: (partId: string) => void;
+  onMenu: (partId: string, x: number, y: number) => void;
   clashes: Set<string>;
   sheetW: number;
   sheetH: number;
@@ -616,11 +700,20 @@ function SheetPreview({
   locked: boolean;
 }) {
   const svg = useRef<SVGSVGElement>(null);
-  const drag = useRef<{ k: string; start: Pt; from: Pt } | null>(null);
+  // `at`: where the press landed on screen; the copy moves once the pointer has gone a few pixels.
+  const drag = useRef<{ k: string; start: Pt; from: Pt; at: Pt; moved: boolean } | null>(null);
+  // A finger held still on a part opens its menu (iPhones send no contextmenu).
+  const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(hold.current), []);
+  const letGo = () => {
+    clearTimeout(hold.current);
+    drag.current = null;
+  };
   // The last press on a copy: a second one on it within 350 ms, without moving, opens its 3D view
   // (touch too, where the pointer capture for dragging swallows dblclick).
   const lastPress = useRef<{ k: string; at: number; x: number; y: number } | null>(null);
   const pad = Math.max(sheetW, sheetH) * 0.03 + 10;
+  const aspect = (sheetW + 2 * pad) / (sheetH + 2 * pad);
   // Sheet Y runs up; the SVG's runs down, so points are drawn at (x, sheetH - y).
   const toSvg = (p: Pt): Pt => [p[0], sheetH - p[1]];
   const pointer = (e: React.PointerEvent): Pt => {
@@ -638,32 +731,46 @@ function SheetPreview({
       .join(" ") + " Z";
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-white/10 bg-[#07090E] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]">
+    <div
+      // A second finger is a pinch: the part under the first one goes back and stays.
+      onPointerDownCapture={(e) => {
+        const d = drag.current;
+        if (e.isPrimary || !d) return;
+        if (d.moved) setPlacements((all) => all.map((p) => (keyOf(p) === d.k ? { ...p, x: d.from[0], y: d.from[1] } : p)));
+        letGo();
+      }}
+      className="relative overflow-hidden rounded-xl border border-white/10 bg-[#07090E] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]">
       {locked && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#07090E]/60 backdrop-blur-[1px]">
           <span className="flex items-center gap-2 rounded-full border border-sky-400/40 bg-[#0D111A] px-4 py-2 text-sm font-semibold text-sky-300 shadow-[0_0_20px_rgba(56,189,248,0.25)]">
             <span className="h-3 w-3 animate-spin rounded-full border-2 border-sky-400 border-t-transparent" />
-            Creating Onshape Layout…
+            Creating layout in Onshape…
           </span>
         </div>
       )}
+      {/* Half the visible screen at most on a phone: a swipe on the sheet drags parts, so the window
+          needs room around it to scroll to the controls. */}
+      <div className="max-h-[50dvh] w-full sm:max-h-[60dvh]" style={{ aspectRatio: aspect }}>
+      <ZoomStage key={`${sheetW}:${pieceLabel}`} aspect={aspect} className="h-full w-full">
       <svg
         ref={svg}
         viewBox={`${-pad} ${-pad} ${sheetW + 2 * pad} ${sheetH + 2 * pad}`}
-        // Half the visible screen at most: a swipe on the sheet drags parts, so on a phone the window
-        // needs room around it to scroll to the controls.
-        className="block max-h-[50dvh] w-full touch-none select-none"
+        className="block h-full w-full touch-none select-none"
+        onContextMenu={(e) => e.preventDefault()}
         // A press anywhere on the sheet but a part (parts stop it) lets go of the selected copy.
         onPointerDown={() => setSelected(null)}
         onPointerMove={(e) => {
           const d = drag.current;
           if (!d) return;
+          if (!d.moved && Math.hypot(e.clientX - d.at[0], e.clientY - d.at[1]) < (e.pointerType === "touch" ? 8 : 3)) return;
+          d.moved = true;
+          clearTimeout(hold.current);
           const [px, py] = pointer(e);
           const [dx, dy] = [Math.round(px - d.start[0]), Math.round(py - d.start[1])];
           setPlacements((all) => all.map((p) => (keyOf(p) === d.k ? { ...p, x: d.from[0] + dx, y: d.from[1] + dy } : p)));
         }}
-        onPointerUp={() => (drag.current = null)}
-        onPointerCancel={() => (drag.current = null)}
+        onPointerUp={letGo}
+        onPointerCancel={letGo}
       >
         <defs>
           <pattern id="sheet-grid" width="50" height="50" patternUnits="userSpaceOnUse">
@@ -692,8 +799,17 @@ function SheetPreview({
             <g
               key={k}
               className="cursor-grab active:cursor-grabbing"
-              onPointerDown={(e) => {
+              onContextMenu={(e) => {
+                e.preventDefault();
                 e.stopPropagation();
+                letGo();
+                setSelected(k);
+                onMenu(pl.partId, e.clientX, e.clientY);
+              }}
+              onPointerDown={(e) => {
+                if (e.button === 1) return; // the middle button pans, over a part too
+                e.stopPropagation();
+                if (e.button !== 0) return;
                 const last = lastPress.current;
                 const now = performance.now();
                 if (last && last.k === k && now - last.at < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 8) {
@@ -705,7 +821,17 @@ function SheetPreview({
                 lastPress.current = { k, at: now, x: e.clientX, y: e.clientY };
                 (e.currentTarget.ownerSVGElement ?? e.currentTarget).setPointerCapture?.(e.pointerId);
                 setSelected(k);
-                drag.current = { k, start: pointer(e), from: [pl.x, pl.y] };
+                drag.current = { k, start: pointer(e), from: [pl.x, pl.y], at: [e.clientX, e.clientY], moved: false };
+                clearTimeout(hold.current);
+                if (e.pointerType === "touch") {
+                  const { clientX, clientY } = e;
+                  hold.current = setTimeout(() => {
+                    letGo();
+                    lastPress.current = null;
+                    navigator.vibrate?.(10);
+                    onMenu(pl.partId, clientX, clientY);
+                  }, 500);
+                }
               }}
             >
               <title>{`${part.name} (${pl.copy + 1}/${part.quantity})`}</title>
@@ -719,6 +845,8 @@ function SheetPreview({
           );
         })}
       </svg>
+      </ZoomStage>
+      </div>
     </div>
   );
 }
