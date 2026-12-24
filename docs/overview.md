@@ -25,8 +25,8 @@ team's Onshape CAD.
 ## Stack
 
 Next.js 16 (App Router; `src/proxy.ts` instead of middleware; this version differs from older
-Next: see `AGENTS.md`), React 19, Tailwind 4, Drizzle ORM + node-postgres on Supabase Free
-(Postgres, Google sign-in), Cloudflare R2 for files (3D meshes, drawings, photos), three.js for
+Next: see `AGENTS.md`), React 19, Tailwind 4, Drizzle ORM + node-postgres on Postgres
+on our own server, Supabase Free for Google sign-in, Cloudflare R2 for files (3D meshes, drawings, photos), three.js for
 3D, vitest. Hosted on one Oracle Cloud Always Free ARM VM (1 OCPU, 6 GB) behind Caddy, deployed by
 GitHub Actions, or by hand when Actions minutes run out (see `CLAUDE.md`).
 
@@ -122,8 +122,8 @@ versions) are listed in `CLAUDE.md` → "Where to make a change".
 
 ## Constraints that shape the design
 
-- **Free tiers:** Supabase egress (5 GB/month; it ran out once, so whole-table reads are cached in
-  server memory), Onshape API calls (10,000 a year shared by the team, so every call is counted and
+- **Free tiers:** Supabase (sign-in only since 2026-12-24; its 5 GB of traffic a month ran out once
+  with the database there, so whole-table reads are cached in server memory), Onshape API calls (10,000 a year shared by the team, so every call is counted and
   budgeted), GitHub Actions minutes (private repo), R2 storage, Serper/Gemini daily caps.
 - **One small server:** heavy work (3D meshes, nesting, pictures) runs in the user's browser.
 - **FRCBOM parity:** BOM, inventory and Onshape behaviour copy FRCBOM on purpose; don't

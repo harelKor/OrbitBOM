@@ -67,19 +67,20 @@ design checks, …) is in the server's nightly `pg_dump` (`deploy/backup.sh`, ti
 accounts when Supabase allows reading them. Run it now: `sudo systemctl start orbitparts-backup`;
 what it did: `journalctl -u orbitparts-backup -n 20`. (It replaced the GitHub "Nightly backup"
 workflow, which never worked.) Installed on the live server on 2026-12-16 (the first dump was
-1.9 MB). To save Supabase egress it leaves out the rows of the two cache tables, `onshape_cache`
+1.9 MB). While the data was on Supabase (until 2026-12-24) it left out, to save traffic, the rows of the two cache tables, `onshape_cache`
 and `model_snapshots` (created empty on a restore; they refill from Onshape on the next read, and
-an old version's 3D is built again the first time someone opens it).
+an old version's 3D is built again the first time someone opens it). Now everything is in it.
 
 ## Move the database
 
 Moving the data from Supabase to Postgres on our own server, so page reads stop using Supabase's
 5 GB of traffic a month (Harel, 2026-12-23). Supabase keeps signing people in either way. Rehearsed
 2026-12-23 on live data: 75 tables and 25,408 rows identical, 28 MB, about 10 s of copying; a small
-query took 0.1 ms instead of 2.4 ms. **Not switched yet.** From Git Bash, repo root, with
+query took 0.1 ms instead of 2.4 ms. **Switched 2026-12-24** (76 tables, 25,403 rows identical, site
+down about 10 s). The steps, for another move; from Git Bash, repo root, with
 `S="ssh -i ~/.ssh/orbitparts_admin ubuntu@80.225.254.7"`:
 
-1. Once per server: `$S "sudo bash -s" < deploy/database.sh` (done 2026-12-23).
+1. Once per server: `$S "sudo bash -s" < deploy/database.sh`.
 2. Deploy a release that has `src/db/home.ts`. `switch` refuses without it: an older Deploy workflow
    would migrate Supabase instead of the live database.
 3. `$S "sudo install -m 755 /dev/stdin /opt/orbitparts/bin/backup" < deploy/backup.sh`

@@ -8,7 +8,7 @@ the BOM from their own Claude through an MCP server.
 ## Stack
 
 - Next.js (App Router, TypeScript) on the team's own Oracle Cloud Always Free server (`deploy/`)
-- Supabase Free: Postgres, Google sign-in
+- Postgres 17 on the same server; Supabase Free for Google sign-in
 - Drizzle for the schema and migrations (`src/db/schema.ts`, `drizzle/`)
 - Cloudflare R2 for files, thumbnails, 3D meshes, exports and the nightly backups
 - Tailwind CSS

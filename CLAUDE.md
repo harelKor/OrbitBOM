@@ -4,8 +4,8 @@
 
 FRC team 1690's BOM, To Fab and inventory app, modelled on FRCBOM and linked to Onshape. Owner:
 Harel. Live: https://orbitparts.duckdns.org. Next.js 16 (App Router, Cache Components off,
-`src/proxy.ts` instead of middleware), React 19, Drizzle + node-postgres on Supabase Free
-(Postgres + Google sign-in, Mumbai), Cloudflare R2 for files, hosted on the team's own Oracle Cloud
+`src/proxy.ts` instead of middleware), React 19, Drizzle + node-postgres on Postgres on our own
+server, Google sign-in through Supabase Free (Mumbai), Cloudflare R2 for files, hosted on the team's own Oracle Cloud
 Always Free VM in Mumbai (see Hosting below; not Vercel any more), vitest.
 Everything must stay on free tiers. Members also drive it from their own Claude through the MCP
 server (`/api/mcp/<token>`). New to the code: `docs/overview.md` (glossary, roles, page map);
@@ -72,12 +72,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   build time, so they are also GitHub secrets. Writing GitHub secrets is blocked for Claude: hand
   Harel the `gh secret set` command. The DB URL comes from `PRODUCTION_DIRECT_URL` via Actions →
   "Server env".
-- **Database move** (Harel, 2026-12-23: off Supabase's 5 GB of traffic a month, for free): Postgres 17
-  is installed on the live VM (`deploy/database.sh`, 127.0.0.1 only) and `deploy/move-db.sh`
-  (`rehearse` / `switch` / `back`) is rehearsed; **the site is still on Supabase** until he says
-  switch, after a deploy that has `src/db/home.ts`. Supabase then only signs people in. Steps, the way
-  back and hourly backups (only once the season starts): `docs/runbook.md` → "Move the database".
-  `SUPABASE_DIRECT_URL` in `.env` = moved.
+- **Database: on the live VM since 2026-12-24** (Harel, to get off Supabase's 5 GB of traffic a month):
+  Postgres 17, 127.0.0.1 only, database `orbitparts`. Supabase only signs people in; its old copy is
+  frozen at the move. `SUPABASE_DIRECT_URL` in `.env` = moved (`src/db/home.ts`); the Deploy workflow
+  migrates through SSH. The way back (`deploy/move-db.sh back`), a psql, and hourly backups (only once
+  the season starts): `docs/runbook.md` → "Move the database".
 - Scheduled work: systemd timers on the VM (`vercel.json` is deleted). The old Vercel project
   `orbit-bom` is emptied (no env vars, no Git link, no deployment since 2026-11-06; checked
   2026-12-20) and only waits to be deleted. Daily `orbitparts-keep-alive.timer` (06:00 UTC) calls
@@ -457,7 +456,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 
 - Browsers run server actions one at a time: slow reads (search, popups) go in GET route handlers.
 - A Drizzle query runs again each time it's awaited: wrap it in `Promise.resolve()` to share it.
-- Supabase egress (5 GB/month free) ran out re-reading small tables on every render (2026-11-11).
+- Supabase egress (5 GB/month free) ran out re-reading small tables on every render (2026-11-11), so
+  reads are cached. The database is on our own server since 2026-12-24; the caches still spare its one CPU.
   Whole-table / per-page reads go through `cached` / `cachedQuery` (`src/lib/data/cache.ts`): kept
   in the server's memory until a watched table's counter in `data_versions` moves (deferred
   triggers, migration 0083). A new table to watch = its triggers in a migration + `Watched`.
@@ -473,7 +473,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   query shape, in memory. Server log every 15 min and per UTC day (`journalctl -u orbitparts |
   grep "egress db"`; `egress db label …` lines name each label's SQL); today's totals in the full
   `/api/cron/health` report.
-- Supabase's transaction pooler (6543): node-postgres, no prepared statements, don't add pool
+- Supabase's transaction pooler (6543; only if the data moves back): node-postgres, no prepared statements, don't add pool
   startup options without testing them there.
 - Sign-in is checked with `getClaims()` (`src/lib/auth.ts`, `src/lib/supabase/proxy.ts`): the project
   signs sessions with ES256 keys, so it verifies locally. Don't call `getUser()` per request (a Supabase
