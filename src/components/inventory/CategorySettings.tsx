@@ -42,7 +42,8 @@ export function CategorySettings({
   const [status, setStatus] = useState<{ error?: string; saving?: boolean; saved?: boolean }>({});
   const [newName, setNewName] = useState("");
   const [, startTransition] = useTransition();
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // One wait per category: an edit to B mustn't call off A's save (audit 2026-11-25, SET-3).
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
   const cat = selected ? (drafts[selected] ?? categories.find((c) => c.id === selected)) : undefined;
   const used = (fieldId: string) => !!cat && items.some((i) => i.category === cat.id && i.specs[fieldId]);
@@ -50,15 +51,15 @@ export function CategorySettings({
   const change = (next: InvCategory) => {
     setDrafts((d) => ({ ...d, [next.id]: next }));
     setStatus({ saving: true });
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(
+    clearTimeout(timers.current.get(next.id));
+    timers.current.set(next.id, setTimeout(
       () =>
         startTransition(async () => {
           const r = await safeAction(() => saveCategory(next));
           setStatus(r.error ? { error: r.error } : { saved: true });
         }),
       600,
-    );
+    ));
   };
   const setField = (i: number, f: Partial<CategoryField>) => cat && change({ ...cat, fields: cat.fields.map((x, j) => (j === i ? { ...x, ...f } : x)) });
   const moveField = (i: number, by: number) => {

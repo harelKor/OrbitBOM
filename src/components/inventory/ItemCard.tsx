@@ -494,7 +494,7 @@ export function CountBox({ item, onCount, big = false }: { item: Pick<Item, "inS
         if (e.key === "Escape") setText(null);
       }}
       aria-label="Real count"
-      className={`rounded bg-white px-1 text-center text-fg outline-none ${big ? "w-28 text-3xl sm:text-4xl" : "w-14"}`}
+      className={`rounded bg-surface px-1 text-center text-fg outline-none ${big ? "w-28 text-3xl sm:text-4xl" : "w-14"}`}
     />
   );
 }

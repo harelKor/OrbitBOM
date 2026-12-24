@@ -20,7 +20,7 @@ export function cotsTypeProblem(part: TypeInput, rawStock: { ids: Set<string>; n
   const made = machinesOf({ process1: part.process1, addedProcesses: part.addedProcesses ?? [] });
   if (made.length) return `Typed COTS but made on ${made.map(machineName).join(", ")}: make it In-house (with COTS as Process 1 if it is bought first).`;
   const raw = (part.inventoryItemId && rawStock.ids.has(part.inventoryItemId)) || (part.material && rawStock.names.has(part.material));
-  if (raw) return `Typed COTS but cut from raw stock (${part.material}): make it In-house.`;
+  if (raw) return `Typed COTS but cut from raw stock${part.material ? ` (${part.material})` : ""}: make it In-house.`;
   return null;
 }
 

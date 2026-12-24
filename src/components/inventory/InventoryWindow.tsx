@@ -301,7 +301,7 @@ function PieceCount({ count, onCount }: { count: number; onCount: (n: number) =>
         if (e.key === "Escape") setText(null);
       }}
       aria-label="Pieces of this size"
-      className="w-10 rounded bg-white px-1 text-center font-mono text-fg tabular-nums outline-none"
+      className="w-10 rounded bg-surface px-1 text-center font-mono text-fg tabular-nums outline-none"
     />
   );
 }

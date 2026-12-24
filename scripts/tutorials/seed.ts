@@ -330,7 +330,7 @@ const PARTS: PartDef[] = [
   { sys: "shooter", name: "REV Through Bore Encoder", qty: 1, cots: true, item: "throughbore", status: "Not Started", expect: "Not Started" },
   // Climber (4xx): arms and hooks (42).
   { sys: "climber", pn: "1690-26-401-01", name: "Climber Arm", qty: 2, item: "box4020", p1: "cnc", status: "Secondary Production", expect: "Secondary Production", designer: "dana" },
-  { sys: "climber", pn: "1690-26-411-01", name: "Winch Drum", qty: 1, item: "rod40", p1: "lathe", status: "Spare Production", expect: "Spare Production", designer: "dana" },
+  { sys: "climber", pn: "1690-26-411-01", name: "Winch Drum", qty: 1, item: "rod40", p1: "lathe", status: "In Stock", expect: "In Stock", designer: "dana" },
   { sys: "climber", pn: "1690-26-421-01", name: "Hook", qty: 2, item: "block", p1: "cnc", status: "Not Started", expect: "Not Started", designer: "dana" },
   { sys: "climber", pn: "1690-26-421-02", name: "Hook Pad", qty: 2, item: "tpu", p1: "3d-bambu", status: "Not Started", expect: "Not Started", designer: "dana" },
   { sys: "climber", name: "MaxPlanetary 25:1", qty: 1, cots: true, item: "maxplanetary", status: "Not Started", expect: "Not Started" },
@@ -338,7 +338,7 @@ const PARTS: PartDef[] = [
   // Elevator (5xx): early in design.
   { sys: "elevator", pn: "1690-26-501-01", name: "Carriage Plate", qty: 2, item: "al5", p1: "laser", status: "Not Started", expect: "Not Started", designer: "itai" },
   { sys: "elevator", pn: "1690-26-501-02", name: "Cable Guide", qty: 4, item: "petg", p1: "3d-pcbway", status: "Released", expect: "Released", designer: "itai" },
-  { sys: "elevator", pn: "1690-26-511-01", name: "Stage Bearing Block", qty: 8, item: "block", p1: "cnc", status: "In Spare Stock", expect: "In Spare Stock", designer: "itai" },
+  { sys: "elevator", pn: "1690-26-511-01", name: "Stage Bearing Block", qty: 8, item: "block", p1: "cnc", status: "In Stock", expect: "In Stock", designer: "itai" },
   // BOM tutorials (record/system-bom … ai-review): bearings and more than 8 kinds of screws on the
   // Drivetrain (its Screws card opens into threads), Intake parts nobody set up yet (Suggest
   // setup, Select undefined), Elevator plates with no material (Bulk edit, + Material, Suggest's
@@ -735,7 +735,7 @@ async function seedParts(tx: Tx) {
     const label = partStatusLabel(st);
     if (label !== p.expect) wrong.push(`${p.pn ?? p.name}: reads "${label}", meant "${p.expect}"`);
     const item = p.item ? itemByKey.get(p.item)! : null;
-    const done = ["In Stock", "Ready for QA", "In Spare Stock"].includes(computeStatus(st));
+    const done = ["In Stock", "Ready for QA"].includes(computeStatus(st));
     const pid = fakeHex(`onshape:part:${partKey(p)}`, 4).toUpperCase();
     return {
       id: partId(p),

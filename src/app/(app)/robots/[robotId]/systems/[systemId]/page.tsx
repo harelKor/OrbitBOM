@@ -80,7 +80,8 @@ export default async function SystemPage({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-        <div className="min-w-0 flex-1">
+        {/* A phone stacks the two: side by side, the waiting changes covered the status list. */}
+        <div className="min-w-0 flex-1 max-sm:basis-full">
           <Link href={`/robots/${robot.id}`} className="text-sm text-subtle hover:text-fg">
             {robot.name}
           </Link>

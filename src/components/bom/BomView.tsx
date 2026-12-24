@@ -604,9 +604,10 @@ export function BomView({
       )}
       {mode === "bulk" && (
         <BulkEditBar
-          count={selected.size}
+          // Only the picks the filter still shows: one it hides isn't changed unseen (audit 2026-11-25, BOM-15).
+          count={shown.filter((p) => selected.has(p.id)).length}
           total={shown.length}
-          onApply={(changes) => save([...selected], changes)}
+          onApply={(changes) => save(shown.filter((p) => selected.has(p.id)).map((p) => p.id), changes)}
           onSelectAll={() => setSelected(new Set(shown.map((p) => p.id)))}
           onDone={() => {
             setMode(null);
