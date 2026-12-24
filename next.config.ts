@@ -54,6 +54,9 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()" },
         ],
       },
+      // The pictures in public/: without this the browser asked about every one on every visit. A
+      // replaced picture shows within a day.
+      ...["/categories/:path*", "/apps/:path*"].map((source) => ({ source, headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] })),
       {
         source: "/onshape/:path*",
         headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'self' https://*.onshape.com" }],

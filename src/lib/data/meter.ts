@@ -15,11 +15,12 @@ const TOP = 12;
 const SQL_SHOWN = 220;
 
 const fresh = (): Window => ({ since: Date.now(), lines: new Map(), queries: 0, bytes: 0, connections: 0 });
-let recent = fresh();
-let day = fresh();
-let dayName = new Date().toISOString().slice(0, 10);
-const labelOf = new Map<string, string>();
-const shown = new Set<string>();
+// One meter for the process: the build loads this file twice (pages and API routes), and each copy
+// logged and reported only its half (2026-12-23).
+type Meter = { recent: Window; day: Window; dayName: string; labelOf: Map<string, string>; shown: Set<string> };
+const holder = globalThis as unknown as { orbitMeter?: Meter };
+const meter = (holder.orbitMeter ??= { recent: fresh(), day: fresh(), dayName: new Date().toISOString().slice(0, 10), labelOf: new Map(), shown: new Set() });
+const { labelOf, shown } = meter;
 
 export function shapeOf(sql: string): string {
   return sql
@@ -61,7 +62,7 @@ function add(w: Window, label: string, rows: number, bytes: number) {
 
 const mb = (bytes: number) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(2)} MB` : `${(bytes / 1e3).toFixed(1)} KB`);
 
-export function topLines(w: Window = day, n = TOP): Line[] {
+export function topLines(w: Window = meter.day, n = TOP): Line[] {
   return [...w.lines.values()].sort((a, b) => b.bytes - a.bytes).slice(0, n);
 }
 
@@ -72,14 +73,14 @@ function summary(name: string, w: Window, n: number): string {
 
 function maybeFlush(now: number) {
   const today = new Date(now).toISOString().slice(0, 10);
-  if (today !== dayName) {
-    if (day.queries) console.log(summary(`day ${dayName}`, day, 25));
-    day = fresh();
-    dayName = today;
+  if (today !== meter.dayName) {
+    if (meter.day.queries) console.log(summary(`day ${meter.dayName}`, meter.day, 25));
+    meter.day = fresh();
+    meter.dayName = today;
   }
-  if (now - recent.since >= FLUSH_MS) {
-    if (recent.queries) console.log(summary(`${Math.round((now - recent.since) / 60_000)}m`, recent, TOP));
-    recent = fresh();
+  if (now - meter.recent.since >= FLUSH_MS) {
+    if (meter.recent.queries) console.log(summary(`${Math.round((now - meter.recent.since) / 60_000)}m`, meter.recent, TOP));
+    meter.recent = fresh();
   }
 }
 
@@ -88,31 +89,31 @@ export function recordQuery(sql: string, rows: number, bytes: number) {
   const now = Date.now();
   maybeFlush(now);
   const label = labelFor(sql);
-  add(recent, label, rows, bytes);
-  add(day, label, rows, bytes);
+  add(meter.recent, label, rows, bytes);
+  add(meter.day, label, rows, bytes);
 }
 
 export function recordConnection() {
-  recent.connections++;
-  day.connections++;
+  meter.recent.connections++;
+  meter.day.connections++;
 }
 
 // For the full health report: today's totals and the biggest lines.
 export function meterReport() {
   return {
-    day: dayName,
-    since: new Date(day.since).toISOString(),
-    bytes: day.bytes,
-    queries: day.queries,
-    connections: day.connections,
-    top: topLines(day, 25),
+    day: meter.dayName,
+    since: new Date(meter.day.since).toISOString(),
+    bytes: meter.day.bytes,
+    queries: meter.day.queries,
+    connections: meter.day.connections,
+    top: topLines(meter.day, 25),
   };
 }
 
 // For tests.
 export function resetMeter() {
-  recent = fresh();
-  day = fresh();
+  meter.recent = fresh();
+  meter.day = fresh();
   labelOf.clear();
   shown.clear();
 }

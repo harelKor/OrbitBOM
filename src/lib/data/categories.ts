@@ -48,8 +48,10 @@ async function loadCategories(exec: Exec): Promise<InvCategory[]> {
 }
 
 // A category picture's link. One in public/categories/ ("/categories/gears.png") is used as is, so
-// the browser caches it and nothing is signed; anything else is an R2 key.
+// the browser caches it and nothing is signed; anything else is an R2 key. Each of those PNGs has a
+// small WebP copy beside it (same name; the Inventory page loaded 2.6 MB of pictures without them),
+// which is what pages show; a new PNG there needs its WebP too (categories.test.ts checks).
 export async function categoryImageUrl(image: string | null): Promise<string | null> {
   if (!image) return null;
-  return image.startsWith("/") ? image : imageUrl(image);
+  return image.startsWith("/") ? image.replace(/^(\/categories\/[^/]+)\.png$/, "$1.webp") : imageUrl(image);
 }

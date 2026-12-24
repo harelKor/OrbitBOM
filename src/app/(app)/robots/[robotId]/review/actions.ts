@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { checkCapability, requireCapability, statusChangeDenied } from "@/lib/mode";
 import { partChangesCapability } from "@/components/shell/mode";
-import { partChangesSchema } from "@/lib/parts/changes";
+import { partChangesSchema } from "@/lib/parts/changesSchema";
 import { approveInventoryReviews, dismissInventoryReviews, rejectInventoryReviews } from "@/lib/review/inventory";
 import { approveReviews, dismissReviews, editSuggestedPart, partReview, partReviewsFor, rejectReviewFields, rejectReviews, suggestOnePart, suggestRobotSetups } from "@/lib/review/review";
 import { isUuid } from "@/lib/uuid";

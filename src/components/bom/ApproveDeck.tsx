@@ -45,31 +45,9 @@ const SLOP = 8; // px a finger may wander and still be a tap
 const FLICK = 0.6; // px/ms: a quick flick decides from less
 const KEEP = 10; // decisions Back can take back; older ones are sent
 
-export function ApproveButton({ parts }: { parts: CardPart[] }) {
-  const waiting = useWaitingParts(parts);
-  const [open, setOpen] = useState<string[] | null>(null);
-  if (!waiting.length && !open) return null;
-  return (
-    <>
-      {waiting.length > 0 && (
-        <button
-          type="button"
-          onClick={() => setOpen(waiting.map((p) => p.id))}
-          title="Go through the suggested parts: swipe right to approve, left to reject"
-          className="approve-glow press inline-flex items-center gap-1.5 rounded-full border border-emerald-400 bg-emerald-500 px-3.5 py-1.5 text-sm font-semibold text-white active:scale-[0.98] pointer-coarse:min-h-9"
-        >
-          <CheckIcon className="h-4 w-4" />
-          Approve
-          <span className="rounded-full bg-white/25 px-1.5 text-xs tabular-nums">{waiting.length}</span>
-        </button>
-      )}
-      {open && <ApproveDeck ids={open} parts={parts} onClose={() => setOpen(null)} />}
-    </>
-  );
-}
-
 const READ_AT_ONCE = 200;
-function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]; onClose: () => void }) {
+// Loaded by ApproveButton.tsx when it's first needed.
+export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: CardPart[]; onClose: () => void }) {
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
   const [states, setStates] = useState<Record<string, State> | null>(null);
   const [done, setDone] = useState<Record<string, Decision>>({});

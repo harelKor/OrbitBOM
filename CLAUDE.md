@@ -442,6 +442,14 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `robot_folders` and `robots.code` are no longer read: to drop in a later push.
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
+- Long lists of cards (speed check, 2026-12-23): `PartCard`, `PartListRow` and `ItemCard` are `memo`, so a
+  save or a tap redraws only the cards it changed. Keep it that way: server lists go through `useSame`,
+  a handler per card through `useById`, context values are memoized (no `() => …` or `{…}` made per card).
+  Long lists draw in batches (`Gradual`, `useProgressive`) and off-screen cards are skipped
+  (`content-visibility` on `.card-grid` in `globals.css`; its sizes stand for a card's height). Big
+  windows and three.js load when opened (`lazy` + `warmUp`); the zod schema of part edits is in
+  `parts/changesSchema.ts`, never imported by a client file. Pictures in `public/categories/` need a
+  `.webp` beside the `.png`. First-load JS per page: `node scripts/first-load-js.mjs .` after a build.
 - Data loaders for pages: `src/lib/data/`. The `(app)` layout must stay light: it runs on every
   navigation and every save.
 
@@ -454,9 +462,12 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   in the server's memory until a watched table's counter in `data_versions` moves (deferred
   triggers, migration 0083). A new table to watch = its triggers in a migration + `Watched`.
   Never cache inside a transaction (`exec === db` only) or anything with signed URLs.
-  Big lists of one table use `cachedRows` (same file): when only that table's counter moved it
-  reads an (id, xmin) manifest and fetches just the changed rows (part lists, the shell's status
-  scan, the shelf, materials; audit 2026-11-25 PERF-9). The built 3D model is kept in memory per
+  Big lists use `cachedRows` (same file): when only the tables its row version covers moved, it
+  compares (id, version) in the database and fetches just the changed rows (part lists, stock use,
+  `liveStatusRows`, the shelf, materials; audit 2026-11-25 PERF-9). A column from a joined table must be
+  in that version (`partVersion` in `data/parts.ts`), or its change is missed. The Versions window's list
+  is read when it opens (`GET /api/systems/<id>/versions`); `FastLink` drops its full prefetch after 2 s,
+  or every save renders each hovered page again (2026-12-23). The built 3D model is kept in memory per
   row save time (`memoBuilt` in `model/build.ts`).
 - Egress meter (`src/lib/data/meter.ts`, hooked in `src/db/index.ts`): Postgres result bytes per
   query shape, in memory. Server log every 15 min and per UTC day (`journalctl -u orbitparts |

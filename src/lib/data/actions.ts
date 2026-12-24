@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
 import { versionLabel } from "@/lib/versions/label";
+import { cachedQuery } from "./cache";
 import { robotLabelOf } from "./robotScope";
 
 const { parts, partHistory, systems, members, dismissedActions, systemVersions } = schema;
@@ -175,32 +176,33 @@ async function editActions(scope: ActionScope, limit: number): Promise<RecentAct
 // The week's committed versions, as System Update actions (light blue boxes).
 async function systemUpdates(scope: ActionScope, limit: number): Promise<RecentAction[]> {
   const since = new Date(Date.now() - KEEP_DAYS * 86_400_000);
-  const rows = await db
-    .select({
-      v: systemVersions,
-      systemName: systems.name,
-      memberName: members.name,
-    })
-    .from(systemVersions)
-    .innerJoin(systems, eq(systems.id, systemVersions.systemId))
-    .leftJoin(members, eq(members.id, systemVersions.committedBy))
-    .where(
-      and(
-        eq(systems.robotId, scope.robotId),
-        scope.systemId ? eq(systemVersions.systemId, scope.systemId) : undefined,
-        eq(systemVersions.state, "committed"),
-        gte(systemVersions.committedAt, since),
-        sql`${systemVersions.seq} > 0`,
-        notExists(
-          db
-            .select({ one: sql`1` })
-            .from(dismissedActions)
-            .where(and(eq(dismissedActions.memberId, scope.memberId), eq(dismissedActions.visitId, systemVersions.id))),
-        ),
-      ),
-    )
-    .orderBy(desc(systemVersions.committedAt))
-    .limit(limit);
+  // The robot's versions of the last days, one kept copy for its dashboard and all its system pages
+  // (asked from the day's start, so the question stays the same all day). Their change lists are big
+  // and were read on every view (2026-12-23).
+  const day = new Date(since);
+  day.setUTCHours(0, 0, 0, 0);
+  const v = systemVersions;
+  const recent = await cachedQuery(
+    db
+      .select({ v: { id: v.id, systemId: v.systemId, seq: v.seq, onshapeRef: v.onshapeRef, changes: v.changes, committedAt: v.committedAt }, systemName: systems.name, memberName: members.name })
+      .from(v)
+      .innerJoin(systems, eq(systems.id, v.systemId))
+      .leftJoin(members, eq(members.id, v.committedBy))
+      .where(and(eq(systems.robotId, scope.robotId), eq(v.state, "committed"), gte(v.committedAt, day), sql`${v.seq} > 0`))
+      .orderBy(desc(v.committedAt)),
+    ["system_versions", "systems", "members"],
+  );
+  const mine = recent.filter((r) => r.v.committedAt! >= since && (!scope.systemId || r.v.systemId === scope.systemId));
+  if (!mine.length) return [];
+  const dismissed = new Set(
+    (
+      await db
+        .select({ id: dismissedActions.visitId })
+        .from(dismissedActions)
+        .where(and(eq(dismissedActions.memberId, scope.memberId), inArray(dismissedActions.visitId, mine.map((r) => r.v.id))))
+    ).map((r) => r.id),
+  );
+  const rows = mine.filter((r) => !dismissed.has(r.v.id)).slice(0, limit);
   if (!rows.length) return [];
   const ids = [...new Set(rows.flatMap(({ v }) => v.changes.flatMap((c) => (c.partId ? [c.partId] : [])).slice(0, THUMBS)))];
   const shown = ids.length

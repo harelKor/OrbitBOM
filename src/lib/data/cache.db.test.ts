@@ -80,6 +80,59 @@ else
       expect(asked).toHaveLength(2);
     });
 
+    it("keeps the list the same as a fresh read through edits, moves, adds and removals (cachedRows)", async () => {
+      const { cachedRows } = await import("./cache");
+      const { and, asc, inArray, like, sql } = await import("drizzle-orm");
+      const { inventoryItems: items, inventoryConditions: conds } = schema;
+      const prefix = `Mix ${randomUUID()}`;
+      const [cond] = await db.insert(conds).values({ label: `${prefix} 0`, color: "#000" }).returning();
+      const add = async (names: string[]) => {
+        const rows = await db.insert(items).values(names.map((n, i) => ({ name: `${prefix} ${n}`, conditionId: i % 4 ? null : cond.id }))).returning();
+        made.push(...rows.map((r) => r.id));
+        return rows;
+      };
+      const pad = (n: number) => String(n).padStart(3, "0");
+      await add(Array.from({ length: 24 }, (_, i) => pad(i * 10)));
+      // Two tables' changes in one version, a null among them, as in data/parts.ts.
+      const v = sql<string>`md5(row("inventory_items"."xmin", ${conds.label})::text)`;
+      const mine = like(items.name, `${prefix}%`);
+      const cols = { id: items.id, name: items.name, note: items.note, label: conds.label, v };
+      let full = 0;
+      const all = (where: ReturnType<typeof and>) => db.select(cols).from(items).leftJoin(conds, sql`${conds.id} = ${items.conditionId}`).where(where).orderBy(asc(items.name));
+      const read = () => {
+        const q = all(mine);
+        return cachedRows<Awaited<typeof q>[number]>(["inventory_items", "inventory_conditions"], ["inventory_items", "inventory_conditions"], {
+          all: { toSQL: () => q.toSQL(), then: ((...a: Parameters<typeof q.then>) => (full++, q.then(...a))) as typeof q.then },
+          manifest: () => db.select({ id: items.id, v }).from(items).leftJoin(conds, sql`${conds.id} = ${items.conditionId}`).where(mine).orderBy(asc(items.name)),
+          some: (ids) => all(and(mine, inArray(items.id, ids))),
+          idOf: (r) => r.id,
+          vOf: (r) => r.v,
+        });
+      };
+      await read();
+      expect(full).toBe(1);
+      const nth = async (i: number) => (await all(mine))[i].id;
+      const rename = async (id: string, name: string) => db.update(items).set({ name: `${prefix} ${name}` }).where(eq(items.id, id));
+      const steps: (() => Promise<unknown>)[] = [
+        async () => rename(await nth(0), "999"), // first to last
+        async () => rename(await nth(23), "000"), // and back
+        async () => add([pad(5), pad(115), "zzz"]), // in at the start, middle and end
+        async () => db.delete(items).where(inArray(items.id, [await nth(1), await nth(12)])),
+        async () => db.update(items).set({ note: "x" }).where(inArray(items.id, [await nth(3), await nth(4), await nth(20)])),
+        async () => Promise.all([rename(await nth(7), "555"), add(["001"]), rename(await nth(9), `gone`)]),
+        async () => rename(await nth(2), "elsewhere").then(() => db.update(items).set({ name: `Not ${prefix}` }).where(eq(items.name, `${prefix} elsewhere`))), // leaves the list
+        async () => db.update(conds).set({ label: `${prefix} 1` }).where(eq(conds.id, cond.id)), // only the joined table
+      ];
+      for (const step of steps) {
+        await step();
+        expect(await read()).toEqual(await all(mine));
+      }
+      // Six rows wear the condition, under a third of the list: nothing was ever read whole again.
+      expect(full).toBe(1);
+      await db.delete(conds).where(eq(conds.id, cond.id));
+      expect(await read()).toEqual(await all(mine));
+    });
+
     it("watches inventory groups and conditions (migration 0093)", async () => {
       const before = { groups: await version("inventory_groups"), conditions: await version("inventory_conditions") };
       const [g] = await db.insert(schema.inventoryGroups).values({ name: `Cache G ${randomUUID()}` }).returning();

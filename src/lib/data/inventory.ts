@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { cotsStatusOf } from "@/config/cots";
 import { NOT_LAID_OUT } from "@/config/rawStock";
 import { categoryOf, getCategory, type InvCategory } from "@/lib/inventory/categories";
-import { cachedQuery, cachedRows } from "./cache";
+import { cachedQuery, cachedRows, type Watched } from "./cache";
 import { categoryImageUrl, listCategories } from "./categories";
 import { listPlaces } from "./places";
 import { lentByItem, type ItemLent } from "./lends";
@@ -39,43 +39,70 @@ export type InventoryLocation = typeof schema.inventoryLocations.$inferSelect;
 
 type Exec = Pick<typeof db, "select">;
 
+const usageVersion = sql<string>`left(md5(row("parts"."xmin", ${systems.name}, ${systems.robotId}, ${robots.name}, ${robots.year})::text), 12)`;
 // Live BOM parts that draw on an inventory item, in active robots only.
 async function usageParts(exec: Exec = db, filter: { robotId?: string; itemIds?: string[] } = {}): Promise<UsagePart[]> {
   if (filter.itemIds && !filter.itemIds.length) return [];
-  const query = exec
-    .select({
-      partId: parts.id,
-      inventoryItemId: parts.inventoryItemId,
-      quantity: parts.quantity,
-      classification: parts.classification,
-      designState: parts.designState,
-      robotId: robots.id,
-      robotName: robots.name,
-      systemId: systems.id,
-      systemName: systems.name,
-      displayName: parts.displayName,
-      onshapeName: parts.onshapeName,
-      orderQty: parts.orderQty,
-    })
-    .from(parts)
-    // A COTS card added on the COTS page may have no system (its robot is on the part), or no
-    // robot either (the General section).
-    .leftJoin(systems, eq(systems.id, parts.systemId))
-    .leftJoin(robots, eq(robots.id, sql`coalesce(${systems.robotId}, ${parts.robotId})`))
-    .where(
-      and(
-        isNotNull(parts.inventoryItemId),
-        isNull(parts.removedFromCadAt),
-        // A card Inventory sent to refill the shelf orders stock; no robot uses it.
-        eq(parts.restock, false),
-        or(isNull(robots.id), robotNotOld),
-        filter.robotId ? eq(robots.id, filter.robotId) : undefined,
-        filter.itemIds ? inArray(parts.inventoryItemId, filter.itemIds) : undefined,
-      ),
-    )
-    .orderBy(desc(robots.year), asc(robots.name), asc(systems.name), asc(parts.displayName), asc(parts.id));
-  // A transaction reads its own; everyone else shares the copy kept until these tables change.
-  const rows = exec === db ? await cachedQuery(query, ["parts", "systems", "robots"]) : await query;
+  const cols = {
+    partId: parts.id,
+    inventoryItemId: parts.inventoryItemId,
+    quantity: parts.quantity,
+    classification: parts.classification,
+    designState: parts.designState,
+    robotId: robots.id,
+    robotName: robots.name,
+    systemId: systems.id,
+    systemName: systems.name,
+    displayName: parts.displayName,
+    onshapeName: parts.onshapeName,
+    orderQty: parts.orderQty,
+    // Everything the row shows or is sorted by.
+    v: usageVersion,
+  };
+  const live = and(
+    isNotNull(parts.inventoryItemId),
+    isNull(parts.removedFromCadAt),
+    // A card Inventory sent to refill the shelf orders stock; no robot uses it.
+    eq(parts.restock, false),
+    or(isNull(robots.id), robotNotOld),
+  );
+  const order = [desc(robots.year), asc(robots.name), asc(systems.name), asc(parts.displayName), asc(parts.id)];
+  const read = (from: Exec, where: ReturnType<typeof and>) =>
+    from
+      .select(cols)
+      .from(parts)
+      // A COTS card added on the COTS page may have no system (its robot is on the part), or no
+      // robot either (the General section).
+      .leftJoin(systems, eq(systems.id, parts.systemId))
+      .leftJoin(robots, eq(robots.id, sql`coalesce(${systems.robotId}, ${parts.robotId})`))
+      .where(where)
+      .orderBy(...order);
+  let rows;
+  if (exec === db) {
+    // Everyone shares one copy of the whole list, and a save re-reads only the parts it changed: a
+    // list per page's own items was read again by every system page after every save (150 KB each,
+    // 2026-12-23).
+    const tables: Watched[] = ["parts", "systems", "robots"];
+    const all = await cachedRows(tables, tables, {
+      all: read(db, live),
+      manifest: () =>
+        db
+          .select({ id: parts.id, v: usageVersion })
+          .from(parts)
+          .leftJoin(systems, eq(systems.id, parts.systemId))
+          .leftJoin(robots, eq(robots.id, sql`coalesce(${systems.robotId}, ${parts.robotId})`))
+          .where(live)
+          .orderBy(...order),
+      some: (ids) => read(db, and(live, inArray(parts.id, ids))),
+      idOf: (r) => r.partId,
+      vOf: (r) => r.v,
+    });
+    const want = filter.itemIds && new Set(filter.itemIds);
+    rows = all.filter((r) => (!filter.robotId || r.robotId === filter.robotId) && (!want || want.has(r.inventoryItemId!)));
+  } else {
+    // A transaction reads its own.
+    rows = await read(exec, and(live, filter.robotId ? eq(robots.id, filter.robotId) : undefined, filter.itemIds ? inArray(parts.inventoryItemId, filter.itemIds) : undefined));
+  }
   return rows.map((r) => ({
     partId: r.partId,
     inventoryItemId: r.inventoryItemId!,

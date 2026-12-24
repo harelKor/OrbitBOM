@@ -55,6 +55,10 @@ import type { RecentAction } from "@/lib/data/actions";
 import { useInventoryPopup } from "./InventoryPopup";
 import { ItemListRow } from "./ItemListRow";
 import { ItemCard } from "./ItemCard";
+import { PlaceStatsContext } from "@/components/map/FindButton";
+import { Gradual } from "@/components/ui/Gradual";
+import { useById } from "@/components/ui/useById";
+import { useSame } from "@/components/ui/useSame";
 import { ItemTable } from "./ItemTable";
 import { useDesktop, usePhone } from "@/components/ui/usePhone";
 import { ScanButton } from "./ScanButton";
@@ -87,12 +91,12 @@ type Open = { kind: "import" } | null;
 // knows location names) and by condition and location. Edit mode adds the toolbar (import,
 // Move, Delete); categories, locations and conditions are edited on the Settings page.
 export function InventoryView({
-  items,
+  items: sentItems,
   scope,
   actions,
   lend,
   lending: lendingSummary,
-  ...lookups
+  ...sentLookups
 }: Lookups & {
   items: Item[];
   scope: InventoryScope;
@@ -103,6 +107,9 @@ export function InventoryView({
   // Home's Lent to teams box, at the bottom.
   lending?: LendingSummary;
 }) {
+  // A refresh after a save sends everything again: what didn't change stays the same objects.
+  const items = useSame(sentItems);
+  const lookups = useSame(sentLookups);
   const { openItem } = useInventoryPopup();
   const { conditions, locations, categories } = lookups;
   const [open, setOpen] = useState<Open>(null);
@@ -219,8 +226,8 @@ export function InventoryView({
       return next;
     });
   // A tap on the card picks one, or drops it when picked; + / − step it.
-  const toggleLend = (i: Item) => setLendCount(i.id, lendPicks.get(i.id) ? 0 : 1);
-  const stepLend = (i: Item, d: -1 | 1) => setLendCount(i.id, (lendPicks.get(i.id) ?? 0) + d);
+  const lendFor = useById((id) => setLendCount(id, lendPicks.get(id) ? 0 : 1));
+  const stepLendFor = useById((id, d: -1 | 1) => setLendCount(id, (lendPicks.get(id) ?? 0) + d));
 
   const uncounted = variantConds(lookups.conditions);
   // Stock steps, and an item being added (on top, glowing, until its save comes back).
@@ -253,6 +260,9 @@ export function InventoryView({
       const result = await safeAction(() => countStock(id, amount));
       if (result.error) setError(result.error);
     });
+
+  const stepFor = useById(step);
+  const countFor = useById(count);
 
   const locationName = new Map(locations.map((l) => [l.id, l.name]));
   const locationOf = (i: Item) =>
@@ -502,6 +512,7 @@ export function InventoryView({
       else next.add(id);
       return next;
     });
+  const toggleFor = useById(toggleSelected);
   const done = (r: { error?: string; message?: string }) => {
     if (r.error) return setError(r.error);
     setNotice(r.message ?? null);
@@ -636,6 +647,7 @@ export function InventoryView({
       </div>
     ) : layout === "list" ? (
       <div className="list-stack hold-area">
+        <Gradual>
         {list.map((item) => (
           <ItemListRow
             key={item.id}
@@ -655,12 +667,15 @@ export function InventoryView({
             glow={glowOf(item.id)}
           />
         ))}
+        </Gradual>
       </div>
     ) : (
+      <PlaceStatsContext.Provider value={mapStats}>
       <div
         className="card-grid hold-area"
         style={{ "--card-min": "220px" } as React.CSSProperties}
       >
+        <Gradual>
         {list.map((item) => (
           <ItemCard
             key={item.id}
@@ -670,23 +685,24 @@ export function InventoryView({
             conditions={conditions}
             location={locations.find((l) => l.id === locationOf(item))}
             locations={locations}
-            placeStats={mapStats}
             view={cardView}
-            onStep={(d, b, v) => step(item.id, d, b, v)}
-            onCount={(n) => count(item.id, n)}
+            onStep={stepFor(item.id)}
+            onCount={countFor(item.id)}
             hideCategory={scope.kind === "category" || !!cat}
             hideSeason={hideSeason}
             selected={lendMode ? lendPicks.has(item.id) : selected.has(item.id)}
             onToggleSelect={
-              lendMode ? (lendMax(item) > 0 ? () => toggleLend(item) : undefined) : selecting ? () => toggleSelected(item.id) : undefined
+              lendMode ? (lendMax(item) > 0 ? lendFor(item.id) : undefined) : selecting ? toggleFor(item.id) : undefined
             }
             lendCount={lendMode ? (lendPicks.get(item.id) ?? 0) : undefined}
             borrow={borrow}
-            onLendStep={lendMode ? (d) => stepLend(item, d) : undefined}
+            onLendStep={lendMode ? stepLendFor(item.id) : undefined}
             glow={glowOf(item.id)}
           />
         ))}
+        </Gradual>
       </div>
+      </PlaceStatsContext.Provider>
     );
   // Recent actions with each item's picture.
   const recent = (actions ?? []).map((a) => ({

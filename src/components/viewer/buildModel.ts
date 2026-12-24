@@ -2,7 +2,6 @@
 // /api/robots/<id>/model) until it's done, then the pictures that changed are drawn from it
 // (pictures.ts). Used by the robot viewer's Update 3D model and by the Onshape panel's Update
 // BOM / Update CAD (Harel, 2026-11-11).
-import { drawPictures } from "./pictures";
 
 export type BuildAnswer =
   | { state: "done"; unchanged: boolean; parts: number; calls: number }
@@ -47,6 +46,7 @@ export async function buildModelAndPictures(robotId: string, systemId: string | 
   const built = await buildModel(robotId, onProgress);
   if (!built.ok) return built;
   onProgress?.("Drawing the pictures…");
+  const { drawPictures } = await import("./pictures"); // it brings three.js
   const pictures = (await drawPictures(robotId, systemId, (done, total) => onProgress?.(`Drawing the pictures ${done}/${total}…`))) ?? 0;
   return { ...built, pictures };
 }

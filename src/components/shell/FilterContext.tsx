@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 // The top bar's part search and the BOM's Material and Process pills. They live in the app shell,
 // so they stay set while moving between pages, and in sessionStorage, so a reload keeps them.
@@ -26,15 +26,16 @@ export function FilterProvider({ children }: { children: React.ReactNode }) {
       }
     } catch {}
   }, []);
-  const setFilters = (f: Partial<Filters>) =>
+  const setFilters = useCallback((f: Partial<Filters>) =>
     setState((prev) => {
       const next = { ...prev, ...f };
       try {
         sessionStorage.setItem(KEY, JSON.stringify(next));
       } catch {}
       return next;
-    });
-  return <FilterContext.Provider value={{ filters, setFilters }}>{children}</FilterContext.Provider>;
+    }), []);
+  const value = useMemo(() => ({ filters, setFilters }), [filters, setFilters]);
+  return <FilterContext.Provider value={value}>{children}</FilterContext.Provider>;
 }
 
 export const useFilters = () => useContext(FilterContext);

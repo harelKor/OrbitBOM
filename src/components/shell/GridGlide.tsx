@@ -12,9 +12,13 @@ import { useEffect } from "react";
 export const CARD_SCALE_EVENT = "orbit:card-scale";
 const GRIDS = ".card-grid, .category-grid";
 const MS = 220;
+// Measuring makes the browser lay the page out there and then. Doing it on every scroll frame and
+// every batch of cards cost a phone most of a second on a long page (speed check, 2026-12-23), so
+// the cards' places are noted once things have been still this long.
+const STILL_MS = 200;
 
 type Box = { x: number; y: number; w: number; h: number };
-type Seen = { cols: number; boxes: Map<Element, Box> };
+type Seen = { cols: number; width: number; boxes: Map<Element, Box> };
 
 export function GridGlide() {
   useEffect(() => {
@@ -37,12 +41,32 @@ export function GridGlide() {
       }
       return out;
     };
+    // Where every card is now, read once the page is still and the browser has nothing to do.
+    let still: ReturnType<typeof setTimeout> | undefined;
+    let idle = 0;
+    const whenIdle = (fn: () => void) => (window.requestIdleCallback ? window.requestIdleCallback(fn, { timeout: 500 }) : window.setTimeout(fn, 0));
+    const cancelIdle = (id: number) => (window.cancelIdleCallback ? window.cancelIdleCallback(id) : window.clearTimeout(id));
+    const note = () => {
+      for (const grid of watched) if (grid.isConnected) seen.set(grid, { cols: cols(grid), width: grid.getBoundingClientRect().width, boxes: measure(grid) });
+    };
+    const noteSoon = () => {
+      clearTimeout(still);
+      cancelIdle(idle);
+      still = setTimeout(() => (idle = whenIdle(note)), STILL_MS);
+    };
     const check = (grid: Element) => {
-      const now = cols(grid);
       const before = seen.get(grid);
+      const { width } = grid.getBoundingClientRect();
+      const now = cols(grid);
+      if (!before) {
+        seen.set(grid, { cols: now, width, boxes: new Map() });
+        return noteSoon();
+      }
+      // Same columns and width: only rows came or went.
+      if (before.cols === now && Math.abs(before.width - width) < 0.5) return noteSoon();
       const boxes = measure(grid);
-      seen.set(grid, { cols: now, boxes });
-      if (!before || before.cols === now) return;
+      seen.set(grid, { cols: now, width, boxes });
+      if (before.cols === now) return;
       for (const [card, to] of boxes) {
         const from = before.boxes.get(card);
         if (!from || !(card instanceof HTMLElement)) continue;
@@ -61,16 +85,14 @@ export function GridGlide() {
     // Size changes of the grid itself (the page got wider or narrower, rows came or went).
     const resize = new ResizeObserver((entries) => entries.forEach((e) => check(e.target)));
     // Cards added or removed (filters, more cards drawn): just note where everything is now.
-    const cards = new MutationObserver((records) => {
-      for (const grid of new Set(records.map((r) => r.target as Element))) seen.set(grid, { cols: cols(grid), boxes: measure(grid) });
-    });
+    const cards = new MutationObserver(noteSoon);
     const find = () => {
       for (const grid of document.querySelectorAll(GRIDS)) {
         if (watched.has(grid)) continue;
         watched.add(grid);
+        // Observing it also reports its first size, which starts noting its cards.
         resize.observe(grid);
         cards.observe(grid, { childList: true });
-        seen.set(grid, { cols: cols(grid), boxes: measure(grid) });
       }
       for (const grid of watched) if (!grid.isConnected) {
         watched.delete(grid);
@@ -87,20 +109,17 @@ export function GridGlide() {
     // The card size moved (Appearance.tsx): every grid's columns may have changed. A scroll changes
     // which cards are near the screen, so their places are noted afresh.
     const onScale = () => watched.forEach(check);
-    let scrollFrame = 0;
-    const onScroll = () => {
-      if (!scrollFrame) scrollFrame = requestAnimationFrame(() => ((scrollFrame = 0), watched.forEach((g) => seen.set(g, { cols: cols(g), boxes: measure(g) }))));
-    };
     window.addEventListener(CARD_SCALE_EVENT, onScale);
-    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    window.addEventListener("scroll", noteSoon, { passive: true, capture: true });
     return () => {
       resize.disconnect();
       cards.disconnect();
       page.disconnect();
       cancelAnimationFrame(frame);
-      cancelAnimationFrame(scrollFrame);
+      clearTimeout(still);
+      cancelIdle(idle);
       window.removeEventListener(CARD_SCALE_EVENT, onScale);
-      window.removeEventListener("scroll", onScroll, { capture: true });
+      window.removeEventListener("scroll", noteSoon, { capture: true });
     };
   }, []);
   return null;

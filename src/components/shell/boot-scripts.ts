@@ -20,7 +20,7 @@ export const APPEARANCE_SCRIPT = `try{var a=JSON.parse(localStorage.getItem("${A
 // for the few sizes kept in px (card widths, the side columns). Phones and tablets (touch) and
 // windows 1696px or wider stay at 100%. Runs before the page paints and again on every resize.
 export const UI_SCALE_MIN_WIDTH = 1696;
-export const UI_SCALE_SCRIPT = `try{(function(){var r=document.documentElement,f=matchMedia("(pointer: fine)"),u=function(){var w=innerWidth,s=f.matches&&w>=1024?Math.min(1,Math.max(.75,w/${UI_SCALE_MIN_WIDTH})):1;r.style.fontSize=s<1?16*s+"px":"";r.style.setProperty("--ui",String(s))};u();addEventListener("resize",u);f.addEventListener("change",u)})()}catch(e){}`;
+export const UI_SCALE_SCRIPT = `try{(function(){var r=document.documentElement,f=matchMedia("(pointer: fine)"),l,u=function(){var w=f.matches?innerWidth:0,s=w>=1024?Math.min(1,Math.max(.75,w/${UI_SCALE_MIN_WIDTH})):1;if(s===l)return;l=s;r.style.fontSize=s<1?16*s+"px":"";r.style.setProperty("--ui",String(s))};u();addEventListener("resize",u);f.addEventListener("change",u)})()}catch(e){}`;
 
 // The factor UI_SCALE_SCRIPT set: px measured on screen ÷ uiScale() = px as the app thinks of them.
 export function uiScale() {

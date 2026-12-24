@@ -11,6 +11,7 @@ const MaterialColorsContext = createContext<Record<string, string>>({});
 // visit and fetched again in the background whenever the layout renders anew (`stamp` changes
 // after a save or a refresh), so pickers show the last list at once.
 let materials: MaterialGroup[] = [];
+let materialsText = ""; // the answer `materials` came from
 let loadedStamp: number | null = null;
 let inFlight: AbortController | null = null;
 const listeners = new Set<() => void>();
@@ -21,10 +22,13 @@ function load(stamp: number) {
   inFlight?.abort();
   const ctrl = (inFlight = new AbortController());
   fetch("/api/materials", { signal: ctrl.signal })
-    .then((r) => (r.ok ? (r.json() as Promise<MaterialGroup[]>) : null))
-    .then((groups) => {
-      if (!groups || ctrl.signal.aborted) return;
-      materials = groups;
+    .then((r) => (r.ok ? r.text() : null))
+    .then((text) => {
+      // The same list as before keeps its objects: every card reads it, and a new one after each
+      // save redrew them all.
+      if (text === null || ctrl.signal.aborted || text === materialsText) return;
+      materials = JSON.parse(text) as MaterialGroup[];
+      materialsText = text;
       listeners.forEach((l) => l());
     })
     .catch(() => {

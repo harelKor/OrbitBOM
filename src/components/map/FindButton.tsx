@@ -1,17 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import type { Place } from "@/lib/inventory/places";
 import { ShopMap, type PlaceStats } from "./ShopMap";
+
+// A page's own counts per place, for the buttons on its cards. Read here and not handed to each
+// card, so a changed count doesn't redraw every card.
+export const PlaceStatsContext = createContext<PlaceStats | undefined>(undefined);
 
 // The small map icon (no text) on an item or a part (Harel, 2026-11-14): opens the shop map and
 // flies from the whole floor plan to the zone, into its picture, to the drawer, in about 2.5 seconds (FIND_MS).
 export function FindButton({
   places,
   placeId,
-  stats,
+  stats: given,
   onFilter,
   footer,
   title = "Where is it?",
@@ -26,6 +30,8 @@ export function FindButton({
   title?: string;
   className?: string;
 }) {
+  const pageStats = useContext(PlaceStatsContext);
+  const stats = given ?? pageStats;
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState(0);
   const [fetched, setFetched] = useState<Place[] | null>(null);

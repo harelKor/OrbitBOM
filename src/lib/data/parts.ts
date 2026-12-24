@@ -20,7 +20,7 @@ import { computeStatus, orderStatus } from "@/lib/status";
 import { versionLabel } from "@/lib/versions/label";
 import { fabChanged } from "@/lib/versions/release";
 import { imageUrl } from "@/lib/storage/r2";
-import { cachedQuery, cachedRows } from "./cache";
+import { cachedQuery, cachedRows, type Watched } from "./cache";
 import { robotNotOld } from "@/lib/robotFolders";
 import { releasedQuantity } from "@/lib/parts/released";
 import { changeFlag, isReleased } from "@/lib/drawing/lock";
@@ -88,7 +88,11 @@ export type FabLock = {
 };
 
 const partXmin = sql<string>`"parts"."xmin"::text`;
-const partColumns = { part: parts, xmin: partXmin, systemName: systems.name, lastModifiedByName: members.name, drawingOf: partDrawings.partId, drawingRev: partDrawings.rev, drawingLock: partDrawings.lock, drawingChecks: partDrawings.checksLeft, reviewOf: partReviews.partId, reviewRounded: sql<boolean>`coalesce(${partReviews.reason} like '%Rounded to nearest:%', false)`, reviewName: sql<string | null>`${partReviews.pending}->>'displayName'` };
+// Everything a BOM row shows, as a short hash: the part's, its drawing's and its To Review entry's
+// row versions, and the two names. A drawing saved anywhere used to reload every part list whole
+// (17% of a heavy day's traffic, 2026-12-23).
+const partVersion = sql<string>`left(md5(row("parts"."xmin", ${systems.name}, ${members.name}, "part_drawings"."xmin", "part_reviews"."xmin")::text), 12)`;
+const partColumns = { part: parts, xmin: partVersion, systemName: systems.name, lastModifiedByName: members.name, drawingOf: partDrawings.partId, drawingRev: partDrawings.rev, drawingLock: partDrawings.lock, drawingChecks: partDrawings.checksLeft, reviewOf: partReviews.partId, reviewRounded: sql<boolean>`coalesce(${partReviews.reason} like '%Rounded to nearest:%', false)`, reviewName: sql<string | null>`${partReviews.pending}->>'displayName'` };
 
 async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): Promise<BomPart[]> {
   const order = [asc(parts.partNumber), asc(parts.displayName), asc(parts.onshapeName)];
@@ -101,13 +105,17 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
       .where(filter)
       .orderBy(...order);
   };
-  // Kept in memory until one of these tables changes (cache.ts); a write to parts alone re-reads
+  // Kept in memory until one of these tables changes (cache.ts); a write re-reads
   // only the rows it changed (cachedRows): a BOM page is opened far more often than its parts change.
-  const rows = await cachedRows("parts", ["parts", "systems", "members", "part_drawings", "part_reviews"], {
+  const tables: Watched[] = ["parts", "systems", "members", "part_drawings", "part_reviews"];
+  const rows = await cachedRows(tables, tables, {
     all: full(where),
     manifest: () => {
-      const base = db.select({ id: parts.id, v: partXmin }).from(parts);
+      const base = db.select({ id: parts.id, v: partVersion }).from(parts);
       return (anySystem ? base.leftJoin(systems, eq(systems.id, parts.systemId)) : base.innerJoin(systems, eq(systems.id, parts.systemId)))
+        .leftJoin(members, eq(members.id, parts.lastModifiedBy))
+        .leftJoin(partDrawings, eq(partDrawings.partId, parts.id))
+        .leftJoin(partReviews, eq(partReviews.partId, parts.id))
         .where(where)
         .orderBy(...order);
     },
@@ -198,11 +206,14 @@ function fabLockOf(p: typeof parts.$inferSelect, thumbUrl: string | null, bomLab
 async function bomStates(systemIds: (string | null)[]): Promise<Map<string, PartAt>> {
   const ids = [...new Set(systemIds.filter((x): x is string => !!x))];
   if (!ids.length) return new Map();
-  const rows = await db
-    .select({ id: systems.id, url: systems.assemblyUrl, ref: systemVersions.onshapeRef })
-    .from(systems)
-    .innerJoin(systemVersions, eq(systemVersions.id, systems.currentVersionId))
-    .where(inArray(systems.id, ids));
+  const rows = await cachedQuery(
+    db
+      .select({ id: systems.id, url: systems.assemblyUrl, ref: systemVersions.onshapeRef })
+      .from(systems)
+      .innerJoin(systemVersions, eq(systemVersions.id, systems.currentVersionId))
+      .where(inArray(systems.id, ids.sort())),
+    ["systems", "system_versions"],
+  );
   const out = new Map<string, PartAt>();
   for (const r of rows) {
     const asm = r.url ? parseOnshapeUrl(r.url) : null;
@@ -225,13 +236,14 @@ function onshapeOfPart(p: Pick<typeof parts.$inferSelect, "systemId" | "sourceDi
 }
 
 // The version labels ("V70") of these part version rows. Each version's Onshape reference is read
-// once, not once per part (it's the big column: Supabase egress).
+// once, not once per part (it's the big column: Supabase egress), and both reads are kept until a
+// version changes: a part version row never moves to another version without one (deleteVersion).
 async function bomLabels(rowIds: string[]): Promise<Map<string, string>> {
   if (!rowIds.length) return new Map();
-  const rows = await db.select({ id: partVersions.id, versionId: partVersions.versionId }).from(partVersions).where(inArray(partVersions.id, [...new Set(rowIds)]));
+  const rows = await cachedQuery(db.select({ id: partVersions.id, versionId: partVersions.versionId }).from(partVersions).where(inArray(partVersions.id, [...new Set(rowIds)].sort())), ["system_versions"]);
   const versionIds = [...new Set(rows.map((r) => r.versionId))];
   if (!versionIds.length) return new Map();
-  const versions = await db.select({ id: systemVersions.id, seq: systemVersions.seq, onshapeRef: systemVersions.onshapeRef }).from(systemVersions).where(inArray(systemVersions.id, versionIds));
+  const versions = await cachedQuery(db.select({ id: systemVersions.id, seq: systemVersions.seq, onshapeRef: systemVersions.onshapeRef }).from(systemVersions).where(inArray(systemVersions.id, versionIds.sort())), ["system_versions"]);
   const label = new Map(versions.map((v) => [v.id, versionLabel(v)]));
   return new Map(rows.flatMap((r) => (label.has(r.versionId) ? [[r.id, label.get(r.versionId)!] as const] : [])));
 }
@@ -397,21 +409,26 @@ export async function countCotsStatuses(): Promise<Map<string, number>> {
 // (a plain link, no API call).
 export type ModelPart = { key: string; id: string; systemId: string; name: string; onshape?: string };
 export async function modelPartsOfRobot(robotId: string): Promise<ModelPart[]> {
-  const rows = await db
-    .select({
-      id: parts.id,
-      systemId: parts.systemId,
-      sourceDid: parts.sourceDid,
-      sourceEid: parts.sourceEid,
-      pid: parts.onshapePartId,
-      sourceWvm: parts.sourceWvm,
-      sourceWid: parts.sourceWid,
-      displayName: parts.displayName,
-      onshapeName: parts.onshapeName,
-    })
-    .from(parts)
-    .innerJoin(systems, eq(systems.id, parts.systemId))
-    .where(eq(systems.robotId, robotId));
+  const cols = {
+    id: parts.id,
+    xmin: partXmin,
+    systemId: parts.systemId,
+    sourceDid: parts.sourceDid,
+    sourceEid: parts.sourceEid,
+    pid: parts.onshapePartId,
+    sourceWvm: parts.sourceWvm,
+    sourceWid: parts.sourceWid,
+    displayName: parts.displayName,
+    onshapeName: parts.onshapeName,
+  };
+  const of = eq(systems.robotId, robotId);
+  const rows = await cachedRows(["parts", "systems"], ["parts", "systems"], {
+    all: db.select(cols).from(parts).innerJoin(systems, eq(systems.id, parts.systemId)).where(of).orderBy(parts.id),
+    manifest: () => db.select({ id: parts.id, v: partXmin }).from(parts).innerJoin(systems, eq(systems.id, parts.systemId)).where(of).orderBy(parts.id),
+    some: (ids) => db.select(cols).from(parts).innerJoin(systems, eq(systems.id, parts.systemId)).where(and(of, inArray(parts.id, ids))),
+    idOf: (r) => r.id,
+    vOf: (r) => r.xmin,
+  });
   const states = await bomStates(rows.map((r) => r.systemId));
   return rows.flatMap((r) => {
     if (!r.sourceDid || !r.sourceEid || !r.pid || !r.systemId) return [];

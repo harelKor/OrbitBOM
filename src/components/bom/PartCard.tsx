@@ -4,7 +4,7 @@ import { BumpedName } from "@/components/naming/BumpedName";
 import { costHint, exportCost } from "@/config/callCosts";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
-import { useState, useTransition } from "react";
+import { memo, useState, useTransition } from "react";
 import { getMachine, machineName } from "@/config/machines";
 import { countAt, fabCounts, fabStage } from "@/lib/fab";
 import { deleteManualPart, unmergeParts } from "@/app/(app)/parts-actions";
@@ -64,10 +64,12 @@ export const isCardBodyClick = (e: React.MouseEvent) => {
 // and a click anywhere else on the card opens the part's details window (3D, notes, drawing,
 // inventory). On To Fab the rows are read-only (status, amount, material, machine) and the
 // drawing icon sits on the thumbnail's top-left. COTS parts get their own card (CotsCard): bought, not made.
-export function PartCard(props: React.ComponentProps<typeof MadePartCard>) {
+// Memoized: pages hand it the same `save` / `onToggleSelect` every time (useById), so a tap or a
+// save redraws the cards it changed, not all of them (speed check, 2026-12-23).
+export const PartCard = memo(function PartCard(props: React.ComponentProps<typeof MadePartCard>) {
   // In the Ready for QA box a bought part gets the made card's big check (Harel, 2026-11-20).
   return props.part.classification === "cots" && !props.onCheck ? <CotsCard {...props} /> : <MadePartCard {...props} />;
-}
+});
 
 function MadePartCard({
   part,

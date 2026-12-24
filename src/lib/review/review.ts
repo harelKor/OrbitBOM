@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { partKey } from "@/lib/model/assembly";
 import { builtStudios } from "@/lib/model/build";
@@ -531,30 +531,64 @@ export async function listAiLogs(limit = 100): Promise<AiLog[]> {
     .orderBy(desc(aiLogs.createdAt))
     .limit(limit);
   const batchIds = [...new Set(logs.flatMap((l) => (l.log.batchId ? [l.log.batchId] : [])))];
-  const history = batchIds.length
-    ? await db
-        .select({
-          batchId: partHistory.batchId,
-          partId: partHistory.partId,
-          field: partHistory.field,
-          from: partHistory.oldValue,
-          to: partHistory.newValue,
-          name: parts.displayName,
-          onshapeName: parts.onshapeName,
-          partNumber: parts.partNumber,
-          system: systems.name,
-          robot: schema.robots.name,
-          robotKind: schema.robots.kind,
-        })
-        .from(partHistory)
-        .innerJoin(parts, eq(parts.id, partHistory.partId))
-        .innerJoin(systems, eq(systems.id, parts.systemId))
-        .innerJoin(schema.robots, eq(schema.robots.id, systems.robotId))
-        // overriddenFields is recorded with the edit that set it (undo needs it), not shown as a change.
-        .where(and(inArray(partHistory.batchId, batchIds), ne(partHistory.field, "overriddenFields")))
-        .orderBy(asc(partHistory.at))
-    : [];
+  // Each run's first changes, as many as its row lists, and how many there are: the page read every
+  // change of the last 100 runs on each view (0.75 MB, 2026-12-23).
+  const ranked = db
+    .select({
+      batchId: partHistory.batchId,
+      partId: partHistory.partId,
+      field: partHistory.field,
+      from: sql<unknown>`${partHistory.oldValue}`.as("from_value"),
+      to: sql<unknown>`${partHistory.newValue}`.as("to_value"),
+      name: parts.displayName,
+      onshapeName: parts.onshapeName,
+      partNumber: parts.partNumber,
+      system: sql<string>`${systems.name}`.as("system_name"),
+      robot: sql<string>`${schema.robots.name}`.as("robot_name"),
+      robotKind: schema.robots.kind,
+      n: sql<number>`row_number() over (partition by ${partHistory.batchId} order by ${partHistory.at})`.mapWith(Number).as("n"),
+      total: sql<number>`count(*) over (partition by ${partHistory.batchId})`.mapWith(Number).as("total"),
+    })
+    .from(partHistory)
+    .innerJoin(parts, eq(parts.id, partHistory.partId))
+    .innerJoin(systems, eq(systems.id, parts.systemId))
+    .innerJoin(schema.robots, eq(schema.robots.id, systems.robotId))
+    // overriddenFields is recorded with the edit that set it (undo needs it), not shown as a change.
+    .where(and(inArray(partHistory.batchId, batchIds), ne(partHistory.field, "overriddenFields")))
+    .as("ranked");
+  const history = batchIds.length ? await db.select().from(ranked).where(lte(ranked.n, CHANGES_PER_LOG)).orderBy(asc(ranked.n)) : [];
   const { inventoryItemHistory, inventoryMoves, inventoryItems, inventoryReviews } = schema;
+  const { batchId: hBatch, itemId, field, oldValue, newValue, at: hAt } = inventoryItemHistory;
+  const rankedItems = db
+    .select({
+      batchId: hBatch,
+      itemId,
+      field,
+      oldValue,
+      newValue,
+      name: inventoryItems.name,
+      category: inventoryItems.category,
+      n: sql<number>`row_number() over (partition by ${hBatch} order by ${hAt})`.mapWith(Number).as("n"),
+      total: sql<number>`count(*) over (partition by ${hBatch})`.mapWith(Number).as("total"),
+    })
+    .from(inventoryItemHistory)
+    .innerJoin(inventoryItems, eq(inventoryItems.id, itemId))
+    .where(inArray(hBatch, batchIds))
+    .as("ranked_items");
+  const rankedMoves = db
+    .select({
+      batchId: inventoryMoves.batchId,
+      itemId: inventoryMoves.itemId,
+      delta: inventoryMoves.delta,
+      name: inventoryItems.name,
+      category: inventoryItems.category,
+      n: sql<number>`row_number() over (partition by ${inventoryMoves.batchId} order by ${inventoryMoves.at})`.mapWith(Number).as("n"),
+      total: sql<number>`count(*) over (partition by ${inventoryMoves.batchId})`.mapWith(Number).as("total"),
+    })
+    .from(inventoryMoves)
+    .innerJoin(inventoryItems, eq(inventoryItems.id, inventoryMoves.itemId))
+    .where(inArray(inventoryMoves.batchId, batchIds))
+    .as("ranked_moves");
   const [waiting, waitingItems, itemHistory, moves, cats, locations] = batchIds.length
     ? await Promise.all([
         db
@@ -567,18 +601,8 @@ export async function listAiLogs(limit = 100): Promise<AiLog[]> {
           .from(inventoryReviews)
           .where(inArray(inventoryReviews.batchId, batchIds))
           .groupBy(inventoryReviews.batchId),
-        db
-          .select({ h: inventoryItemHistory, name: inventoryItems.name, category: inventoryItems.category })
-          .from(inventoryItemHistory)
-          .innerJoin(inventoryItems, eq(inventoryItems.id, inventoryItemHistory.itemId))
-          .where(inArray(inventoryItemHistory.batchId, batchIds))
-          .orderBy(asc(inventoryItemHistory.at)),
-        db
-          .select({ m: inventoryMoves, name: inventoryItems.name, category: inventoryItems.category })
-          .from(inventoryMoves)
-          .innerJoin(inventoryItems, eq(inventoryItems.id, inventoryMoves.itemId))
-          .where(inArray(inventoryMoves.batchId, batchIds))
-          .orderBy(asc(inventoryMoves.at)),
+        db.select().from(rankedItems).where(lte(rankedItems.n, CHANGES_PER_LOG)).orderBy(asc(rankedItems.n)),
+        db.select().from(rankedMoves).where(lte(rankedMoves.n, CHANGES_PER_LOG)).orderBy(asc(rankedMoves.n)),
         listCategories(),
         locationNames(),
       ])
@@ -588,7 +612,8 @@ export async function listAiLogs(limit = 100): Promise<AiLog[]> {
   const addItemChange = (batchId: string | null, c: AiLogItemChange) => {
     if (batchId) itemChanges.set(batchId, [...(itemChanges.get(batchId) ?? []), c]);
   };
-  for (const { h, name, category } of itemHistory) {
+  for (const h of itemHistory) {
+    const { name, category } = h;
     const ctx = { cats, locations, category };
     addItemChange(h.batchId, {
       itemId: h.itemId,
@@ -600,7 +625,10 @@ export async function listAiLogs(limit = 100): Promise<AiLog[]> {
       to: h.field === "created" ? String(h.newValue ?? name) : itemValueText(h.field, h.newValue, ctx),
     });
   }
-  for (const { m, name, category } of moves) {
+  const itemTotals = new Map<string | null, number>();
+  for (const rows of [itemHistory, moves]) for (const r of rows) if (r.n === 1) itemTotals.set(r.batchId, (itemTotals.get(r.batchId) ?? 0) + r.total);
+  for (const m of moves) {
+    const { name, category } = m;
     addItemChange(m.batchId, { itemId: m.itemId, item: name, category: catLabel(category), field: "stock", label: "Stock", from: null, to: `${m.delta > 0 ? "+" : ""}${m.delta}` });
   }
   return logs.map(({ log, memberName }) => {
@@ -611,7 +639,7 @@ export async function listAiLogs(limit = 100): Promise<AiLog[]> {
       batchId: log.batchId,
       revertedAt: log.revertedAt?.toISOString() ?? null,
       itemChanges: items.slice(0, CHANGES_PER_LOG),
-      itemChangeCount: items.length,
+      itemChangeCount: itemTotals.get(log.batchId) ?? 0,
       source: log.source,
       tool: log.tool,
       aiName: log.aiName,
@@ -619,9 +647,9 @@ export async function listAiLogs(limit = 100): Promise<AiLog[]> {
       summary: log.summary,
       parts: log.parts,
       at: log.createdAt.toISOString(),
-      changeCount: mine.length,
+      changeCount: mine[0]?.total ?? 0,
       waiting: (waiting.find((w) => w.batchId === log.batchId)?.n ?? 0) + (waitingItems.find((w) => w.batchId === log.batchId)?.n ?? 0),
-      changes: mine.slice(0, CHANGES_PER_LOG).map((h) => ({
+      changes: mine.map((h) => ({
         partId: h.partId,
         part: [h.partNumber, h.name ?? h.onshapeName ?? "Unnamed part"].filter(Boolean).join(" "),
         system: h.system,

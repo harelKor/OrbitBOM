@@ -4,7 +4,7 @@ import { can, effectiveMode, type Capability } from "@/components/shell/mode";
 import { COTS_PROCESS, findMachineByName, getMachine } from "@/config/machines";
 import { schema } from "@/db";
 import type { Member } from "@/lib/auth";
-import { partChangesSchema, type PartChanges } from "@/lib/parts/changes";
+import { partChangesSchema, type PartChanges } from "@/lib/parts/changesSchema";
 import { logAiAction } from "@/lib/review/review";
 import { DENIED } from "@/lib/mode";
 import { isDone, partStatusLabel, releasedQuantityOf } from "@/lib/status";

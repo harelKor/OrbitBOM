@@ -40,6 +40,7 @@ import { ItemOrderMenu } from "./ItemOrderMenu";
 import { useArrivalHalo } from "@/components/shell/Arrivals";
 import { arrivalPage } from "@/lib/seen";
 import { PartList, PartListRow } from "@/components/bom/PartListRow";
+import { Gradual } from "@/components/ui/Gradual";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
 import { formatPrice, useCurrency } from "./currency";
 import { SheetViewport } from "@/components/ui/SheetViewport";
@@ -271,13 +272,20 @@ export function CotsView({
     if (!target) return;
     const part = parts.find((p) => p.id === target);
     if (part && !ofCategory(part)) pushQuery({ group: null, cat: null });
-    const timer = setTimeout(() => {
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const go = () => {
       const el = document.querySelector<HTMLElement>(`[data-part~="${CSS.escape(target)}"]`);
-      if (!el) return;
+      // A long list is drawn a batch at a time (Gradual): the card may still be coming.
+      if (!el) {
+        if (tries++ < 40) timer = setTimeout(go, 150);
+        return;
+      }
       el.scrollIntoView({ behavior: "smooth", block: "center" });
       el.dataset.glow = "1";
       setTimeout(() => delete el.dataset.glow, 4000);
-    }, 150);
+    };
+    timer = setTimeout(go, 150);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per target
   }, [target]);
@@ -424,6 +432,7 @@ export function CotsView({
       <CotsTable groups={tableGroups(rows)} titleOf={(row) => lineOf(row).title} amountOf={amountProps} menuOf={itemMenu} saveRow={saveRow} struck={struck} orderList={list === "order" && !small} onClear={clearable ? clear : undefined} picking={ordering ? { selected, pick, dim } : undefined} />
     ) : view === "list" ? (
       <PartList>
+        <Gradual>
         {rows.map((row) => {
           const ids = row.members.map((m) => m.id);
           return (
@@ -441,9 +450,11 @@ export function CotsView({
             </div>
           );
         })}
+        </Gradual>
       </PartList>
     ) : (
       <div className="card-grid" style={{ "--card-min": small ? "200px" : list === "order" ? "300px" : "220px" } as React.CSSProperties}>
+        <Gradual>
         {rows.map((row) => {
           const grouped = row.members.length > 1;
           const crossed = row.members.every((m) => struck.has(m.id));
@@ -479,6 +490,7 @@ export function CotsView({
             </div>
           );
         })}
+        </Gradual>
       </div>
     ));
   };

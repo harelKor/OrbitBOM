@@ -50,6 +50,15 @@ export async function requireProjectMember(robotId: string): Promise<Member> {
   return member;
 }
 
+// The same for an address that answers with a system's data in place of its page: true when the
+// system's project is closed to the member.
+export async function systemClosed(systemId: string): Promise<boolean> {
+  const mine = await myAccess();
+  if (!mine) return false;
+  const [system] = await db.select({ robotId: schema.systems.robotId }).from(schema.systems).where(eq(schema.systems.id, systemId));
+  return !!system && !mine.open.has(system.robotId);
+}
+
 export async function requestAccess(memberId: string, robotId: string): Promise<{ error?: string }> {
   const [robot] = await db.select({ id: robots.id }).from(robots).where(eq(robots.id, robotId));
   if (!robot) return { error: "That project is gone." };

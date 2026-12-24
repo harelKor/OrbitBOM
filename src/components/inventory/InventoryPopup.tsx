@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, createContext, lazy, useContext, useEffect, useRef, useState, useTransition } from "react";
+import { Suspense, createContext, lazy, useContext, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { warmUp } from "@/components/ui/warmUp";
 import { adjustStock, countStock, itemPopup, type materialPopup } from "@/app/(app)/inventory/actions";
 import { read } from "@/lib/reads";
@@ -116,6 +116,17 @@ export function InventoryPopupProvider({ children }: { children: React.ReactNode
     if (urlItem()) setUrlItem(null, false);
   };
 
+  // One object for good, whose functions run the newest ones: every item card reads it, and a new one
+  // at each change in the window redrew them all.
+  const latest = useRef({ openItem, openMaterial });
+  useLayoutEffect(() => {
+    latest.current = { openItem, openMaterial };
+  });
+  const [ctx] = useState(() => ({
+    openItem: (...args: Parameters<typeof openItem>) => latest.current.openItem(...args),
+    openMaterial: (name: string) => latest.current.openMaterial(name),
+  }));
+
   // A shared link opens its item; Back and Forward open or close the window.
   useEffect(() => {
     const sync = () => {
@@ -177,7 +188,7 @@ export function InventoryPopupProvider({ children }: { children: React.ReactNode
       name
     );
   return (
-    <Ctx.Provider value={{ openItem, openMaterial }}>
+    <Ctx.Provider value={ctx}>
       {children}
       <Dialog open={!!state} onClose={close} title={title} width={state?.kind === "item" ? "w-[min(42rem,calc(100vw-2rem))]" : undefined} wide compact>
         {error && <p className="mb-3 rounded-md bg-rose-50 p-2 text-sm text-rose-700">Couldn&apos;t save: {error}</p>}
