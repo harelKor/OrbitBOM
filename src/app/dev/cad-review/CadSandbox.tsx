@@ -83,6 +83,12 @@ export function CadSandbox() {
       const sys = i % 4 === 3 ? null : systems[p.g];
       return fake(i, p.k, data.names[p.k] ?? null, sys?.id ?? null, sys?.name ?? null, [p.t[3] * 1000, p.t[7] * 1000, p.t[11] * 1000]);
     });
+    // ?loose=1: the last system's parts have no BOM row and the second's are listed under the first, so a
+    // comment's system can only come from the picked copy (Harel, 2026-12-24).
+    if (new URLSearchParams(window.location.search).get("loose") === "1") {
+      const [first, second, last] = [systems[0]?.id, systems[1]?.id, systems.at(-1)?.id];
+      return { parts: parts.filter((p) => p.systemId !== last).map((p) => (p.systemId === second ? { ...p, systemId: first } : p)), systems, comments };
+    }
     return { parts, systems, comments };
   }, [data]);
   // `window.sandboxAnchor(i, cadTools.pickAnchor())` links fake comment i to the newest pick.

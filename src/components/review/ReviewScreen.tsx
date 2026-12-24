@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Anchor } from "@/lib/reviews/anchor";
+import { systemOfPart } from "@/lib/reviews/partSystem";
 import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import type { HiddenParts, MeasureInfo, PageMenu, SceneTools, ViewerModel, ViewerMode } from "@/components/dashboard/ModelCanvas";
 import { AddCommentDialog, CommentBubble, CommentContext, CommentRow, CommentWindow, useStickyList, type CommentTarget, type ReplyAttach } from "@/components/review/Comments";
@@ -437,6 +438,10 @@ export function ReviewScreen({
   const shownHidden = useMemo(() => (vt ? (vt.mode === "visit" && vReady ? new Set(vReady.older) : NO_GROUPS) : hiddenGroups), [vt, vReady, hiddenGroups]);
   const shownModel = vt ? (vReady?.model ?? null) : model;
 
+  // The system a picked part is in: its comment goes there (Harel, 2026-12-24). `g`: the copy's group,
+  // else that of the newest pick of this part.
+  const systemOf = (key: string, g = tools?.pickedGroups().findLast((p) => p.key === key)?.g) => systemOfPart(shownModel, key, g, systemsOf.get(plainKey(key)) ?? []);
+
   // The view in the URL hash (S6): put back on load (after the Fit above), then kept up to date,
   // so a reload keeps it and the link shares it. Written only once every part is in, so a view
   // still being put back isn't overwritten half done.
@@ -623,7 +628,7 @@ export function ReviewScreen({
       // The first pick's part stays the comment's part; later picks join it (Harel, 2026-11-18).
       const first = tools?.pickAnchors()[0]?.key ?? key;
       const p = partByKey.get(first);
-      setAdding({ key: first, name: p?.name ?? null, systemId: p?.systemId ?? null });
+      setAdding({ key: first, name: p?.name ?? null, systemId: systemOf(first, tools?.pickedGroups().find((x) => x.key === first)?.g) });
       // The measure layer takes the pick in the same click: its point is ready on the next frame.
       requestAnimationFrame(() => {
         setAddingPin(tools?.pickPoint() ?? null);
@@ -633,7 +638,8 @@ export function ReviewScreen({
     }
   };
   const pickedPart = selected ? partByKey.get(selected) : undefined;
-  const picked = selected ? { key: selected, name: pickedPart?.name ?? null, systemId: pickedPart?.systemId ?? null } : null;
+  const picked = selected ? { key: selected, name: pickedPart?.name ?? null } : null;
+  const addToPicked = () => startAdding(picked && { ...picked, systemId: systemOf(picked.key) });
   const replyAttach: ReplyAttach = {
     part: replyPart,
     snip: replySnip,
@@ -659,7 +665,7 @@ export function ReviewScreen({
   };
   // The 3D view's right-click / long-press menu: Open part, Open system (robot page), Add comment.
   const router = useRouter();
-  const pageMenu: PageMenu = (picks) => {
+  const pageMenu: PageMenu = (picks, g) => {
     const keys = [...new Set(picks.map(plainKey))];
     const one = keys.length === 1 ? partByKey.get(keys[0]) : undefined;
     const systems = new Set(keys.map((k) => partByKey.get(k)?.systemId ?? null));
@@ -672,7 +678,7 @@ export function ReviewScreen({
       // The robot's page scoped to that system (?system=), as its Isolate does.
       ...(system ? [{ label: "Open system", run: () => (onIsolate ? onIsolate(system) : router.push(`/robots/${robotId}/cad-review?system=${system}`)) }] : []),
       ...(onshapeLink ? [openInOnshape(onshapeLink)] : []),
-      ...(keys.length === 1 ? [{ label: "Add comment here", run: () => startAdding({ key: keys[0], name: one?.name ?? null, systemId: one?.systemId ?? null }) }] : []),
+      ...(keys.length === 1 ? [{ label: "Add comment here", run: () => startAdding({ key: keys[0], name: one?.name ?? null, systemId: systemOf(picks[0], g) }) }] : []),
       // In the Changes tab: these parts over their copies in the version before (Harel, 2026-11-17).
       ...(!vt && compareLast && changes && colors === "compare" ? [{ label: "Compare to last version", run: () => showVersion({ mode: "compare", ...compareLast, only: keys }) }] : []),
     ];
@@ -768,7 +774,7 @@ export function ReviewScreen({
             <DesignReviewButton robotId={robotId} systems={reviews.systems} open={openReview} nextVersion={reviews.nextVersion} />
           </div>
         )}
-        <button className="btn-primary h-12 w-full justify-center text-base shadow-[0_0_18px_-4px_var(--color-accent)] active:scale-[0.98] max-lg:hidden" onClick={() => startAdding(picked)}>
+        <button className="btn-primary h-12 w-full justify-center text-base shadow-[0_0_18px_-4px_var(--color-accent)] active:scale-[0.98] max-lg:hidden" onClick={addToPicked}>
           + Add comment
         </button>
         {colourToggle && <div className="flex flex-col items-start gap-2 lg:hidden">{colourToggle}</div>}
@@ -949,7 +955,7 @@ export function ReviewScreen({
         {/* Phones: + Add comment at the bottom. */}
         <button
           className="btn-primary absolute bottom-4 left-1/2 z-10 h-12 -translate-x-1/2 px-6 text-base shadow-[0_0_18px_-4px_var(--color-accent)] active:scale-[0.98] lg:hidden"
-          onClick={() => startAdding(picked)}
+          onClick={addToPicked}
         >
           + Add comment
         </button>

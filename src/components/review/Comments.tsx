@@ -727,9 +727,10 @@ export function AddCommentDialog({
   const onRobot = "systems" in target;
   const [scope, setScope] = useState<"system" | "robot">(onRobot && !part?.systemId ? "robot" : "system");
   // A part picked while the window is open (it doesn't block the 3D view): its system takes it.
-  const [scopedFor, setScopedFor] = useState(part?.key ?? null);
-  if ((part?.key ?? null) !== scopedFor) {
-    setScopedFor(part?.key ?? null);
+  const partNow = part ? `${part.key}|${part.systemId ?? ""}` : null;
+  const [scopedFor, setScopedFor] = useState(partNow);
+  if (partNow !== scopedFor) {
+    setScopedFor(partNow);
     if (part?.systemId) setScope("system");
   }
   const [picked, setPicked] = useState("");
