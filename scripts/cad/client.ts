@@ -16,15 +16,18 @@ function token(): string {
   return t;
 }
 
-export async function call<T>(tool: string, args: Record<string, unknown> = {}): Promise<T> {
+// `onPicture`: gets the picture a drawing tool sends beside its words.
+export async function call<T>(tool: string, args: Record<string, unknown> = {}, onPicture?: (png: Buffer) => void): Promise<T> {
   const res = await fetch(`${SITE}/api/mcp`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${token()}` },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
   });
-  const body = (await res.json().catch(() => null)) as { error?: { message: string }; result?: { isError?: boolean; content: { text: string }[] } } | null;
+  const body = (await res.json().catch(() => null)) as { error?: { message: string }; result?: { isError?: boolean; content: { text: string; type?: string; data?: string }[] } } | null;
   if (!body?.result) throw new Error(body?.error?.message ?? `OrbitParts answered ${res.status}.`);
   const text = body.result.content[0]?.text ?? "";
   if (body.result.isError) throw new Error(text);
+  const picture = body.result.content.find((c) => c.type === "image")?.data;
+  if (picture) onPicture?.(Buffer.from(picture, "base64"));
   return JSON.parse(text) as T;
 }

@@ -63,7 +63,7 @@ it("reads the hex shaft's flats, bore and length", () => {
   expect(round(p.acrossFlats)).toBe(12.7);
   expect(round(p.bore!)).toBe(4.2);
   expect(round(p.length)).toBe(50);
-  expect(partDrawing(p, { name: "Shaft" }).notes.map((n) => n.text)).toEqual(["M5 tapped"]);
+  expect(partDrawing(p, { name: "Shaft" }).notes.map((n) => n.text)).toEqual(["M5 tapped, both ends"]);
 });
 
 it("reads the round tube's OD, ID and length", () => {
@@ -79,7 +79,7 @@ it("sums a drawing up for the AI tools, edits included", () => {
   const s = drawingSummary(part("plate")!, { hidden: ["tool"], added: [{ id: "a1", text: "Deburr", at: [20, 20] }] }, { name: "Plate" });
   expect(s).toMatchObject({ kind: "plate", thickness_mm: 6.7, max_tool_mm: 7 });
   expect(s.holes.find((h) => h.diameter_mm === 4.2)?.tap).toBe("M5 tapped");
-  expect(s.holes.find((h) => h.diameter_mm === 28.7)?.bearing).toBe("1/2IN HEX Bearing");
+  expect(s.holes.find((h) => h.diameter_mm === 28.7)?.fits).toBe("1/2IN HEX Bearing");
   expect(s.notes.find((n) => n.id === "tool")).toMatchObject({ hidden: true });
   expect(s.notes.at(-1)).toEqual({ id: "a1", text: "Deburr", added: true });
 });

@@ -2,7 +2,8 @@
 // camera on one of the view cube's faces, at any quarter turn) is a real measured view, made
 // again from the part's kept geometry (bodyPack.ts) each time, so it follows the part like the
 // drawing's own views. An angled one is a picture drawn in the browser (picture.ts) and kept in
-// R2; it has no lines to dimension. A section (section.ts) is measured too, kept as it was cut.
+// R2; it has no lines to dimension. A section (section.ts) is measured too, kept as it was cut, and
+// so is an outline (`out`): the back, a side or an isometric with its hidden lines left out.
 
 import type { DrawingEdits } from "@/db/schema";
 import type { Body, V3 } from "./brep";
@@ -34,6 +35,10 @@ export function extraView(body: Body | null, x: Extra, href?: string | null): Ex
     const { name, at, w, h, o, lines, cut, holes } = x.sec;
     // The cut faces' outlines are lines of the view like the rest: drawn, snapped to, dimensioned.
     return { key: x.key, view: { w, h, lines: [...cut.flatMap(sides), ...lines], cut, holes, axes: { w: x.dir, h: x.right, o } }, section: { name, w: x.dir, at } };
+  }
+  if (x.out) {
+    const { w, h, o, lines, holes, iso } = x.out;
+    return { key: x.key, view: { w, h, lines, holes, ...(iso ? { iso } : { axes: { w: x.dir, h: x.right, o } }) } };
   }
   const [w, h] = [snapAxis(x.dir), snapAxis(x.right)];
   if (!body || !w || !h || Math.abs(cross(w, h).reduce((t, c) => t + Math.abs(c), 0) - 1) > 1e-6) return null;

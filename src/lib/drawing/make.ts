@@ -9,11 +9,14 @@ import { versionLabel } from "@/lib/versions/label";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
 import { type Body, type BodyDetails, readBodies, type TessellatedEdges } from "./brep";
-import { READER, readPart } from "./read";
+import { READER, readBlock, readPart } from "./read";
 import { processMachines } from "@/lib/status";
 import { checksLeft } from "./checks";
 import { loadBody, saveBody } from "./bodyStore";
 import { unpackBody } from "./bodyPack";
+import { firstViews } from "./looks";
+import { keptMeshes, sameShape } from "./partMesh";
+import { outlineView } from "./section";
 import type { TitleBlock } from "./types";
 import { isReleased, lockInfo, MADE_AFTER_RELEASE, shopCopy } from "./lock";
 import { lockedDrawings } from "./lockDb";
@@ -31,7 +34,7 @@ export type MakeSummary = { made: string[]; skipped: { id: string; reason: strin
 export async function makeDrawings(systemId: string, partIds: string[], memberId: string, deadline: number, force = false, { background = false } = {}): Promise<MakeSummary> {
   const summary: MakeSummary = { made: [], skipped: [], left: [] };
   if (!partIds.length) return summary;
-  const [system] = await db.select({ assemblyUrl: systems.assemblyUrl }).from(systems).where(eq(systems.id, systemId));
+  const [system] = await db.select({ assemblyUrl: systems.assemblyUrl, robotId: systems.robotId }).from(systems).where(eq(systems.id, systemId));
   const ref = system?.assemblyUrl ? parseOnshapeUrl(system.assemblyUrl) : null;
   const rows = await db
     // The saved drawing's reader version only, not the drawing itself (its outlines are large).
@@ -84,12 +87,28 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
     };
     let bodies = await fetchBodies(true);
     if (wanted.some((id) => !bodies.some((b) => b.id === id && b.faces.length && b.edges.length))) bodies = await fetchBodies(false);
+    // Their meshes from the kept 3D model (no Onshape call): a first drawing's isometric and back
+    // view, and every view of a part that's no plate, tube or shaft. Without one it's drawn as before.
+    const readOf = new Map(group.map((r) => [r.part.id, ((b) => b && readPart(b))(bodies.find((b) => b.id === r.part.onshapePartId))]));
+    const meshes = await keptMeshes(system.robotId, group.filter((r) => r.drawingOf === null || !readOf.get(r.part.id)).map((r) => r.part)).catch((err) => {
+      console.error("Drawing meshes not read", path, err);
+      return new Map<string, never>();
+    });
     const rowsToSave: (typeof partDrawings.$inferInsert)[] = [];
     const kept: [string, Body][] = [];
     for (const r of group) {
       const body = bodies.find((b) => b.id === r.part.onshapePartId);
-      const read = body && readPart(body);
-      if (!read) summary.skipped.push({ id: r.part.id, reason: body ? "Not a plate, tube or shaft" : "Not found in its Part Studio" });
+      const kept3d = meshes.get(r.part.id);
+      const mesh = body && kept3d && sameShape(kept3d, body) ? kept3d : null;
+      const read3d = () => {
+        try {
+          return mesh && readBlock(body!, (w, h) => outlineView(mesh, body!, w, h, false, 0.02));
+        } catch {
+          return null; // too many lines for a drawing
+        }
+      };
+      const part = readOf.get(r.part.id) ?? read3d();
+      if (!part) summary.skipped.push({ id: r.part.id, reason: !body ? "Not found in its Part Studio" : mesh ? "Its shape has too many lines for a drawing" : "Not a plate, tube or shaft, and the 3D model doesn't have it yet (Update BOM with Update 3D views on)" });
       else {
         const now = new Date();
         // A first drawing of a part already released starts unlocked, for CAD to tidy and lock; a
@@ -102,8 +121,8 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
             : r.hasCopy && r.lock?.unlockedAt
               ? { ...r.lock, changedAt: now.toISOString() }
               : r.lock;
-        rowsToSave.push({ partId: r.part.id, rev: r.part.thumbnailRev, part: read, lock, checksLeft: checksLeft(read, r.edits ?? {}, processMachines(r.part)), updatedBy: memberId, updatedAt: now });
-        kept.push([r.part.id, body]);
+        rowsToSave.push({ partId: r.part.id, rev: r.part.thumbnailRev, part, lock, checksLeft: checksLeft(part, r.edits ?? {}, processMachines(r.part)), updatedBy: memberId, updatedAt: now, ...(r.drawingOf === null && mesh ? { edits: { extra: firstViews(part, body!, mesh, r.part.thumbnailRev) } } : {}) });
+        kept.push([r.part.id, body!]);
       }
     }
     // The geometry goes to R2 beside the drawing, so the editor's added views need no Onshape call.

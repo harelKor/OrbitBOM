@@ -11,4 +11,4 @@ import "./toolsets/cadReview";
 import "./toolsets/assembly";
 import "./toolsets/cad";
 
-export { ToolError, callTool, listTools } from "./registry";
+export { ToolError, WithPicture, callTool, listTools } from "./registry";

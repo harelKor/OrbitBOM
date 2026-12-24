@@ -21,7 +21,16 @@ export const LARGE = 50;
 export const uuid = z.guid(); // any UUID shape, like isUuid
 
 export type Ctx = { member: Member; aiName?: string };
-export type Planned = { preview: unknown; count: number; summary?: string; apply: () => Promise<unknown> };
+// `picture`: a PNG shown beside the preview (a drawing's sheet as it would be).
+export type Planned = { preview: unknown; count: number; summary?: string; picture?: () => Promise<Buffer | null>; apply: () => Promise<unknown> };
+// A tool's answer with a picture after its words (the MCP route sends both).
+export class WithPicture {
+  constructor(
+    readonly result: unknown,
+    readonly png: Buffer,
+  ) {}
+}
+
 
 // Who may call a tool: the capability its button in the app needs (mode.ts), or "member" for
 // what any signed-in member may do there (reading, CAD Review comments). A function picks it from
@@ -69,7 +78,8 @@ export function write<S extends z.ZodObject>(
       const ctx: Ctx = { ...member, aiName };
       const planned = await plan(args as z.infer<S>, ctx);
       if (!args.confirm_token) {
-        return {
+        const png = await planned.picture?.().catch((err) => (console.error(`MCP ${name}: no picture`, err), null));
+        const answer = {
           preview: planned.preview,
           count: planned.count,
           confirm_token: planned.count ? confirmToken(ctx.member.id, name, args) : null,
@@ -77,6 +87,7 @@ export function write<S extends z.ZodObject>(
             ? `Show this to the member. To apply, call ${name} again with the same arguments and this confirm_token${planned.count > LARGE ? " and confirm_large: true" : ""}.`
             : "Nothing would change.",
         };
+        return png ? new WithPicture(answer, png) : answer;
       }
       if (!checkConfirmToken(args.confirm_token, ctx.member.id, name, args)) {
         throw new ToolError("The confirm_token doesn't match these arguments or has expired. Preview again.");

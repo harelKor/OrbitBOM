@@ -424,6 +424,12 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   dimensioned like a measured view; re-cut when the part changes. One note may have several arrows
   (`edits.points`; automatic up to `MAX_ARROWS`). A drawing made by an older `READER` is read again from
   the kept geometry when a CAD member opens it (`rereadDrawing`, no Onshape call; not while locked).
+  Claude makes the drawings, the app's is the first draft (Harel, 2026-12-23): how the team draws is
+  `.claude/skills/setup-system/knowledge/drawings.md` (evidence: plan/drawing-knowledge.md). MCP
+  `get_drawing` / `edit_drawing` send the sheet as a picture (`sheetPng.ts`; `WithPicture` / `picture` in the
+  registry) and take holes, fits, dimensions, views and ticks (`toolEdits.ts`, `looks.ts`, pure). The draft adds an
+  isometric and a back view (`firstViews`), turned steps, ±0.1 on shaft and standoff lengths, and draws any
+  other part from the kept 3D mesh (kind `block`, `readBlock`).
 - Name collision (Harel, 2026-12-23): its tag opens `src/components/bom/Collision.tsx`; Dismiss
   (`src/lib/parts/dismiss.ts`) sets `parts.dismissed_at` and `removed_from_cad_at`, so every count
   leaves the part out and a BOM update doesn't bring it back; Use again undoes it.
