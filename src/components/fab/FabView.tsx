@@ -702,8 +702,10 @@ function useFabMachine() {
   return id && getMachine(id) ? id : undefined;
 }
 
-export function FabHeading({ robotName }: { robotName: string }) {
-  const machine = useFabMachine();
+// `plain`: the Work view, where the machine picked is on its own buttons.
+export function FabHeading({ robotName, plain = false }: { robotName: string; plain?: boolean }) {
+  const picked = useFabMachine();
+  const machine = plain ? undefined : picked;
   return (
     <div>
       <div translate="no" className="text-xs font-semibold tracking-wide text-subtle uppercase">{robotName}</div>

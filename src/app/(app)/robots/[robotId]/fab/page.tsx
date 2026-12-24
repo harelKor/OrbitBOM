@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { areaOfMachine } from "@/config/machines";
-import { FabHeading, FabView } from "@/components/fab/FabView";
+import { ShopFab } from "@/components/fab/ShopFab";
 import { MarkSeen } from "@/components/shell/Arrivals";
 import { requireProjectMember } from "@/lib/projectAccess";
 import { getSeenAt } from "@/lib/data/seen";
@@ -42,10 +42,10 @@ export default async function FabPage({ params }: { params: Promise<{ robotId: s
   const fails = await lastQaFails(secondary);
 
   return (
-    <div className="space-y-5">
+    <>
       <MarkSeen page={seenPage} />
-      <FabHeading robotName={data.robot.name} />
-      <FabView
+      <ShopFab
+        robotName={data.robot.name}
         parts={fails.size ? parts.map((p) => (fails.has(p.id) ? { ...p, qaFail: fails.get(p.id) } : p)) : parts}
         batches={batches.filter(isFabBatch).map(({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, createdAt: createdAt.toISOString() }))}
         me={member.name}
@@ -57,6 +57,6 @@ export default async function FabPage({ params }: { params: Promise<{ robotId: s
         seenAt={seenAt}
         updates={updates}
       />
-    </div>
+    </>
   );
 }

@@ -17,7 +17,7 @@ import { isUuid } from "@/lib/uuid";
 
 const { partGroups, groupMembers, parts, robots, systems } = schema;
 
-export type ActionResult = { error?: string; message?: string };
+export type ActionResult = { error?: string; message?: string; groupIds?: string[] };
 
 function refresh() {
   revalidatePath("/robots", "layout");
@@ -302,7 +302,9 @@ export async function createFabBatch(
 
   // A Shop Fab part waiting under Released stays as it is: a part approved at QA for its next
   // process is Released P2+ there and keeps its earlier processes (audit 2026-11-25, FAB-1).
-  const move = status ? rows : rows.filter(({ part }) => (area ? !(READY_STATUSES as string[]).includes(computeStatus(part)) : fabStage(part) !== "ready"));
+  // A part already being made keeps its count: In process again would start it over at 0.
+  const making = (p: (typeof rows)[number]["part"]) => status === "In Process 1" && ["In Process 1", IN_PROCESS_LATER].includes(computeStatus(p));
+  const move = status ? rows.filter(({ part }) => !making(part)) : rows.filter(({ part }) => (area ? !(READY_STATUSES as string[]).includes(computeStatus(part)) : fabStage(part) !== "ready"));
   const denied = move.length ? await statusChangeDenied(move.map(({ part }) => part.id), { status: status ?? READY_STATUS }) : null;
   if (denied) return { error: denied };
 
@@ -314,21 +316,28 @@ export async function createFabBatch(
   // in another fab batch (someone just batched it) is refused rather than put in two.
   const result = await db.transaction(async (tx) => {
     await tx.select({ id: robots.id }).from(robots).where(eq(robots.id, robotId)).for("update");
-    const taken = await tx
-      .select({ partId: groupMembers.partId, name: partGroups.name })
+    const inBatches = await tx
+      .select({ partId: groupMembers.partId, groupId: partGroups.id, name: partGroups.name, machine: partGroups.machine })
       .from(groupMembers)
       .innerJoin(partGroups, eq(partGroups.id, groupMembers.groupId))
-      .where(and(inArray(groupMembers.partId, rows.map(({ part }) => part.id)), isNotNull(partGroups.machine)))
-      .limit(1);
-    if (taken.length) return { error: `A part you picked is already in ${taken[0].name}. Refresh and pick again.` };
+      .where(and(inArray(groupMembers.partId, rows.map(({ part }) => part.id)), isNotNull(partGroups.machine)));
+    // A Shop Fab batch at another machine is done with a part that is at this one now (checked
+    // above), so the part leaves it for the new batch, as after a QA between machines: a laser
+    // batch's part can be batched at the countersink (plan/shop-fab-work.md).
+    const left = area ? [] : inBatches.filter((g) => g.machine !== machine.id && !areaOfMachine(g.machine));
+    const taken = inBatches.find((g) => !left.includes(g));
+    if (taken) return { error: `A part you picked is already in ${taken.name}. Refresh and pick again.` };
+    for (const g of left) await tx.delete(groupMembers).where(and(eq(groupMembers.groupId, g.groupId), eq(groupMembers.partId, g.partId)));
     const names = new Set((await tx.select({ name: partGroups.name }).from(partGroups).where(eq(partGroups.robotId, robotId))).map((g) => g.name));
     const made: string[] = [];
+    const groupIds: string[] = [];
     for (const list of byStock.values()) {
       let name = base;
       for (let n = 2; names.has(name); n++) name = `${base} (${n})`;
       names.add(name);
       made.push(name);
       const [group] = await tx.insert(partGroups).values({ robotId, name, machine: machine.id, madeBy: area ? null : member.name }).returning({ id: partGroups.id });
+      groupIds.push(group.id);
       await tx.insert(groupMembers).values(list.map(({ part }) => ({ groupId: group.id, partId: part.id, keySnapshot: snapshot(part) })));
     }
     if (move.length) {
@@ -338,12 +347,12 @@ export async function createFabBatch(
         { memberId: member.id, via: "ui", tx },
       );
     }
-    return { made };
+    return { made, groupIds };
   });
   if ("error" in result) return result;
   refresh();
   const count = `${rows.length} part${rows.length === 1 ? "" : "s"}`;
-  return { message: result.made.length === 1 ? `Created ${result.made[0]} with ${count}.` : `Created ${result.made.length} batches, one per stock, with ${count}.` };
+  return { groupIds: result.groupIds, message: result.made.length === 1 ? `Created ${result.made[0]} with ${count}.` : `Created ${result.made.length} batches, one per stock, with ${count}.` };
 }
 
 // Dragging cards onto a fab batch on To Fab: they join it (leaving the batch they came from) and

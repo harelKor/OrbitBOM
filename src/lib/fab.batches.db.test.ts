@@ -98,6 +98,47 @@ else
       expect((await read(plate.id)).doneProcess1).toBe(0);
     });
 
+    it("Work: a laser part with no QA is taken at its next machine, out of its laser batch", async () => {
+      const { startFabJob, takeFabParts, finishFabParts } = await import("@/app/(app)/robots/[robotId]/fab/job-actions");
+      const [rail, other] = await db
+        .insert(schema.parts)
+        .values(["Rail", "Other"].map((n) => ({ ...row, onshapeName: `${n} ${tag}`, designState: "Released", addedProcesses: [{ machine: "countersunk", done: 0, qa: false, qaDone: false }] })))
+        .returning();
+      const made = await createFabBatch(robot.id, [rail.id, other.id], "laser");
+      const laser = made.groupIds![0];
+      // Someone else has it: Start says who, Take over gives it.
+      await db.update(schema.partGroups).set({ madeBy: "Maya" }).where(eq(schema.partGroups.id, laser));
+      expect((await startFabJob(laser)).error).toContain("Maya");
+      expect((await startFabJob(laser, true)).error).toBeUndefined();
+      expect((await db.select().from(schema.partGroups).where(eq(schema.partGroups.id, laser)))[0].madeBy).toBe(who.name);
+      expect(computeStatus(await read(rail.id))).toBe("In Process 1");
+      // Finished at the laser: both wait at the countersink, still members of the laser batch.
+      expect(await finishFabParts(robot.id, [rail.id], "laser", "next")).toEqual({ count: 1 });
+      expect(partStatusLabel(await read(rail.id))).toBe("Released P2");
+      expect((await finishFabParts(robot.id, [rail.id], "laser", "next")).error).toBeTruthy();
+      expect((await batchOf(rail.id))?.id).toBe(laser);
+      // Taken there: a batch of its own in the member's name, In process, its laser count kept.
+      const sink = await takeFabParts(robot.id, [rail.id], "countersunk");
+      expect(sink.error).toBeUndefined();
+      expect(await batchOf(rail.id)).toMatchObject({ id: sink.groupId, machine: "countersunk" });
+      const r = await read(rail.id);
+      expect(partStatusLabel(r)).toBe("In Process 2");
+      expect(r.doneProcess1).toBe(2);
+      // Still at the laser, it can't be taken at the countersink; nor twice at the same machine.
+      expect((await takeFabParts(robot.id, [other.id], "countersunk")).error).toContain("now, not");
+      expect((await takeFabParts(robot.id, [rail.id], "countersunk")).error).toContain("already in");
+      expect(await finishFabParts(robot.id, [rail.id], "countersunk", "next")).toEqual({ count: 1 });
+      expect(computeStatus(await read(rail.id))).toBe("Ready for QA");
+    });
+
+    it("Work: taking a part already being made keeps its count", async () => {
+      const { takeFabParts } = await import("@/app/(app)/robots/[robotId]/fab/job-actions");
+      const [half] = await db.insert(schema.parts).values({ ...row, addedProcesses: [], onshapeName: `Half ${tag}`, designState: null, doneProcess1: 1 }).returning();
+      expect((await takeFabParts(robot.id, [half.id], "laser")).error).toBeUndefined();
+      expect(await read(half.id)).toMatchObject({ doneProcess1: 1 });
+      expect((await batchOf(half.id))?.machine).toBe("laser");
+    });
+
     it("refuses finished parts in a new batch", async () => {
       // FAB-3: a finished card can't start a batch (it used to go back to Released).
       const r = await createFabBatch(robot.id, [done.id], "laser");
