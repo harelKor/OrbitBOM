@@ -297,6 +297,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   a member-given `cots_carts.name` and Copy list. A COTS part with no item whose order arrives
   (In Stock from an ordering status) becomes an item of its own, linked in the same batch
   (`itemForArrival` in `parts/apply.ts`; Raw Stock excepted; Harel, 2026-12-21).
+  A made part whose typed material is added and ordered ("Add and order") gets COTS as Process 1, its own
+  processes after it (`parts/buyFirst.ts`, Harel 2026-12-24): the material's card orders, the part's orders 0,
+  and its "In Stock?" shows once the material is on the shelf.
 - Lending (2026-12-04): Inventory → Lent to teams (also in the side menu) (`/inventory/lending`, box at the bottom of the
   Inventory home). `lends` + `lend_items`; logic `src/lib/inventory/lends.ts` (stock leaves as
   "lent" moves through `moveStock`, comes back per item as "returned", on the variant it came off),

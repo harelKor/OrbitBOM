@@ -224,9 +224,12 @@ export function ShelfCoversPrompt({ part, shelf, save, overlay = false }: { part
   const work = useCan("work");
   const dismissed = useDismissed(part.id);
   if (!work || !shelf || dismissed || orderStatus(part) === COTS_IN_STOCK) return null;
-  if (shelf.restock ? !shelf.met : shelf.sheet || shelf.covered < Math.max(part.quantity, 1)) return null;
-  const count = `${formatStock(shelf.inStock, shelf.sheet)}/${shelf.restock ? formatStock(shelf.total || part.quantity) : part.quantity}`;
-  const why = shelf.restock ? `The shelf has ${count}, all that's needed. Mark In Stock` : `The shelf has ${part.quantity} for this. Mark In Stock`;
+  // A made part waiting for its material (COTS as Process 1): a sheet or tube can't be counted per
+  // part, so any of it on the shelf asks (Harel, 2026-12-24).
+  const material = shelf.sheet && part.classification !== "cots" && shelf.inStock > 0;
+  if (shelf.restock ? !shelf.met : !material && (shelf.sheet || shelf.covered < Math.max(part.quantity, 1))) return null;
+  const count = material ? formatStock(shelf.inStock, true) : `${formatStock(shelf.inStock, shelf.sheet)}/${shelf.restock ? formatStock(shelf.total || part.quantity) : part.quantity}`;
+  const why = material ? "The material is on the shelf. Mark In Stock" : shelf.restock ? `The shelf has ${count}, all that's needed. Mark In Stock` : `The shelf has ${part.quantity} for this. Mark In Stock`;
   return (
     <span
       className={`inline-flex max-w-full min-w-0 shrink-0 items-center overflow-hidden rounded-full border border-emerald-500/60 text-[0.6875rem] ${

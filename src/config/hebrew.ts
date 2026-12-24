@@ -395,6 +395,8 @@ const exact: Record<string, string> = {
   "Edit the part": "עריכת החלק",
   "Approve suggestions": "אישור הצעות",
   "Go through the suggested parts: swipe right to approve, left to reject": "מעבר על החלקים עם הצעות: החלקה ימינה לאישור, שמאלה לדחייה",
+  "The material is on the shelf. Mark In Stock": "החומר על המדף. סמנו במלאי",
+  "Process 1 becomes COTS until the material is here; the part’s own processes come after it.": "תהליך 1 הופך ל-COTS עד שהחומר מגיע; התהליכים של החלק עצמו באים אחריו.",
   "Approve: keep the suggested values": "אישור: שמירת הערכים המוצעים",
   "Approving…": "מאשר…",
   "are shown as this one row. Unmerging puts each back on its own card, with its own status and counts.": "מוצגים כשורה אחת. ביטול האיחוד מחזיר כל אחד לכרטיס משלו, עם הסטטוס והספירות שלו.",

@@ -74,6 +74,7 @@ export function AddMaterialDialog({ partId, open, onClose }: { partId: string; o
               <input type="checkbox" checked={order} onChange={(e) => setOrder(e.target.checked)} className="h-4 w-4" />
               Send what&rsquo;s missing to orders
             </label>
+            {order && <p className="text-xs text-muted">Process 1 becomes COTS until the material is here; the part&rsquo;s own processes come after it.</p>}
           </>
         ) : (
           !error && <p className="text-sm text-subtle">Loading…</p>

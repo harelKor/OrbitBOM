@@ -26,6 +26,7 @@ import { storedVariants, type VariantOp } from "@/lib/inventory/variants";
 import { readProduct, saveProductPhoto, toUsd } from "@/lib/inventory/product";
 import { missing, newestOpenOrders, orderHref } from "@/lib/inventory/season";
 import { type PieceOp, SIZE_KEY, parseStock, snapStock } from "@/lib/inventory/stock";
+import { buyMaterialFirst } from "@/lib/parts/buyFirst";
 import { applyEachPartChanges } from "@/lib/parts/apply";
 import { PHOTO_MAX_BYTES, StorageNotConfiguredError, checkUpload, deleteObject, presignUpload } from "@/lib/storage/r2";
 import { deleteToTrash } from "@/lib/trash";
@@ -566,7 +567,8 @@ export async function setSeasonNeed(itemId: string, text: string, field: "season
 // A part made from stock the shop doesn't keep (a carbon box tube to lathe) has its material typed
 // in, with no item. "Add to inventory and order" makes it a Raw Stock item at 0 in stock, links the
 // part to it, and sends what's missing to Released like an item card's cart: it is bought as
-// stock, arrives onto the shelf, and the part stays in-house and goes through To Fab as before.
+// stock, arrives onto the shelf, and the part stays in-house. Until then its Process 1 is COTS
+// (Harel, 2026-12-24; lib/parts/buyFirst.ts), its own processes after it.
 
 // The window's start: the typed name, the Raw Stock categories and the one its name suggests.
 export async function materialItemDraft(partId: string): Promise<{ error?: string; name?: string; categories?: { id: string; label: string }[]; guess?: string | null }> {
@@ -589,7 +591,7 @@ export async function addMaterialToInventory(partId: string, input: { name: stri
   if (!cat) return { error: "Pick a Raw Stock category." };
   const ctx = { memberId: member.id, via: "ui" as const };
   const made = await db.transaction(async (tx) => {
-    const [part] = await tx.select({ material: parts.material, inventoryItemId: parts.inventoryItemId }).from(parts).where(eq(parts.id, partId)).for("update");
+    const [part] = await tx.select().from(parts).where(eq(parts.id, partId)).for("update");
     if (!part) return { error: "That part was deleted." };
     if (part.inventoryItemId) return { error: "This part's material is already an inventory item." };
     // The same name typed on another part already made it: link to that one.
@@ -597,7 +599,15 @@ export async function addMaterialToInventory(partId: string, input: { name: stri
     // A sheet's need comes from the fab layouts once parts are laid out, so a new one asks for one
     // sheet for the season: without it nothing would show as missing to order.
     const itemId = same?.id ?? (await createItem(tx, { name, category: cat.id, ...(cat.sheet && input.order && { seasonNeed: 1 }) }, 0, ctx));
-    await applyEachPartChanges([{ id: partId, changes: { material: name, inventoryItemId: itemId } }], { ...ctx, tx });
+    // An item that was already there may have enough: a sheet at all, or units no other part needs.
+    let short = true;
+    if (same) {
+      const { items, usage } = await usageOf([itemId], tx);
+      const inStock = items[0]?.inStock ?? 0;
+      short = cat.sheet ? inStock <= 0 : (usage.get(itemId)?.free ?? inStock) < part.quantity;
+    }
+    const wait = input.order && short ? buyMaterialFirst(part) : null;
+    await applyEachPartChanges([{ id: partId, changes: { material: name, inventoryItemId: itemId, ...wait } }], { ...ctx, tx });
     return { itemId };
   });
   if ("error" in made) return { error: made.error };
