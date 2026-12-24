@@ -3299,6 +3299,8 @@ const patterns: Record<string, string> = {
   "Return everything from {x}?": "להחזיר הכול מ-{x}?",
   "Search the inventory and stores for \"{x}\"": "חיפוש \"{x}\" במלאי ובחנויות",
   "Season {x}": "עונה {x}",
+  "{x} has run out: sent {n} to Released. COTS is Process 1 until it's here.": "{x} נגמר: {n} נשלחו לששוחררו. COTS הוא תהליך 1 עד שהוא מגיע.",
+  "{x} has run out and is already on order. COTS is Process 1 until it's here.": "{x} נגמר וכבר הוזמן. COTS הוא תהליך 1 עד שהוא מגיע.",
   "Sent {n} {x} to Released.": "{n} {x} נשלחו לששוחררו.",
   "Sent {n} part to the Order List.": "חלק {n} נשלח לרשימת ההזמנות.",
   "Sent {n} parts to the Order List.": "{n} חלקים נשלחו לרשימת ההזמנות.",

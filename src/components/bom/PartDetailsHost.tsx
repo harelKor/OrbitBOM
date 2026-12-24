@@ -102,8 +102,9 @@ export function PartDetailsProvider({ children }: { children: React.ReactNode })
       if (!first) return done(false);
       const bom: Bom = { inventory: [], isAdmin: first.isAdmin, robotId: first.robotId ?? undefined };
       const save: SaveFn = async (changes) => {
-        const r = await updatePart(partId, changes).catch(() => ({ error: "Couldn't save. Try again." }));
+        const r: { error?: string; message?: string } = await updatePart(partId, changes).catch(() => ({ error: "Couldn't save. Try again." }));
         if (r.error) toast(r.error, true);
+        else if (r.message) toast(r.message);
         const next = await read("loadPartWindow", partId).catch(() => null);
         if (next) sync({ part: next.part, save, bom });
       };

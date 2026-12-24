@@ -28,5 +28,6 @@ describe("a part whose material has to be ordered", () => {
     expect(buyMaterialFirst(part({ process1: "cots" }))).toBeNull();
     expect(buyMaterialFirst(part({ classification: "external" }))).toBeNull();
     expect(buyMaterialFirst(part({ doneProcess1: 1 }))).toBeNull();
+    expect(buyMaterialFirst(part({ designState: "Gcoded" }))).toBeNull();
   });
 });

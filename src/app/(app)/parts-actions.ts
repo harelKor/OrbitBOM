@@ -14,7 +14,7 @@ import { fabricateSpare as makeSpare } from "@/lib/parts/spares";
 import { areaOf } from "@/lib/status";
 import { OnshapeError } from "@/lib/onshape/client";
 import { MERGE_PREFIX, fanOutChanges, isMergeId, mergedRow } from "@/lib/merges/merge";
-import { applyEachPartChanges, applyPartChanges } from "@/lib/parts/apply";
+import { applyMemberChanges } from "@/lib/parts/runOut";
 import { isCounterOnly, resolveCounterAdds, type PartChanges } from "@/lib/parts/changes";
 import { partChangesSchema } from "@/lib/parts/changesSchema";
 import { settleSuggestedLink, suggestPickedParts } from "@/lib/review/review";
@@ -54,10 +54,10 @@ export async function updatePart(partId: string, changes: unknown, opts?: { quie
   if (denied) return { error: denied };
   if (isMergeId(partId)) return updateMergedRow(partId.slice(MERGE_PREFIX.length), parsed.data, member.id);
   if (!isUuid(partId)) return { error: "Unknown part." };
-  await applyPartChanges([partId], parsed.data, { memberId: member.id, via: "ui" });
+  const { message } = await applyMemberChanges([{ id: partId, changes: parsed.data }], member.id);
   if (opts?.quiet === true && isCounterOnly(parsed.data)) return {};
   revalidatePath("/robots", "layout");
-  return {};
+  return { message };
 }
 
 // Need spare is Robot A's only (Harel, 2026-12-13), and never on a spare copy itself.
@@ -235,9 +235,9 @@ export async function updateParts(ids: string[], changes: unknown): Promise<Acti
   if (error !== undefined) return { error };
   const denied = (await statusChangeDenied(partIds, parsed.data)) ?? (await spareDenied(partIds, parsed.data));
   if (denied) return { error: denied };
-  await applyPartChanges(partIds, parsed.data, { memberId: member.id, via: "ui" });
+  const { message } = await applyMemberChanges(partIds.map((id) => ({ id, changes: parsed.data })), member.id);
   revalidatePath("/robots", "layout");
-  return {};
+  return { message };
 }
 
 // The system page's Suggest mode: fresh setup suggestions plus auto-link on the picked parts
@@ -299,9 +299,9 @@ async function updateMergedRow(mergeId: string, changes: PartChanges, memberId: 
     if (!rename) return { error: "A merged part needs a name." };
     await db.update(schema.merges).set({ name: rename }).where(eq(schema.merges.id, mergeId));
   }
-  await applyEachPartChanges(perMember, { memberId, via: "ui" });
+  const { message } = await applyMemberChanges(perMember, memberId);
   revalidatePath("/robots", "layout");
-  return {};
+  return { message };
 }
 
 export async function mergeParts(systemId: string, name: string, ids: string[]): Promise<ActionResult> {

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { startTransition, useCallback } from "react";
 import { updatePart, updateParts, type ActionResult } from "@/app/(app)/parts-actions";
 import { isCounterOnly, type PartChanges } from "@/lib/parts/changes";
+import { toast } from "@/components/ui/Toaster";
 import { safeAction } from "@/lib/safeAction";
 
 // Every page's part save (one part or many), for use inside the page's startTransition after its
@@ -33,18 +34,24 @@ function refreshAfterBurst(): Promise<void> {
   });
 }
 
+// What the save did besides (a material that had run out was ordered), for a moment at the bottom.
+function told(r: ActionResult): ActionResult {
+  if (!r.error && r.message) toast(r.message);
+  return r;
+}
+
 export function usePartSave() {
   const router = useRouter();
   return useCallback(
     async (ids: string[], changes: PartChanges): Promise<ActionResult> => {
-      if (ids.length !== 1) return safeAction(() => updateParts(ids, changes));
+      if (ids.length !== 1) return told(await safeAction(() => updateParts(ids, changes)));
       const quiet = isCounterOnly(changes);
       const r = await safeAction(() => updatePart(ids[0], changes, quiet ? { quiet } : undefined));
       if (quiet && !r.error) {
         refresh = router.refresh;
         await refreshAfterBurst();
       }
-      return r;
+      return told(r);
     },
     [router],
   );

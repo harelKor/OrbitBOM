@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
@@ -24,7 +24,8 @@ import { recordItemChanges } from "@/lib/inventory/history";
 import { editPieces, editVariants, moveStock, refitPieces, setStock } from "@/lib/inventory/moves";
 import { storedVariants, type VariantOp } from "@/lib/inventory/variants";
 import { readProduct, saveProductPhoto, toUsd } from "@/lib/inventory/product";
-import { missing, newestOpenOrders, orderHref } from "@/lib/inventory/season";
+import { openOrNewOrder, orderMaterial } from "@/lib/inventory/restock";
+import { missing, orderHref } from "@/lib/inventory/season";
 import { type PieceOp, SIZE_KEY, parseStock, snapStock } from "@/lib/inventory/stock";
 import { buyMaterialFirst } from "@/lib/parts/buyFirst";
 import { applyEachPartChanges } from "@/lib/parts/apply";
@@ -608,11 +609,12 @@ export async function addMaterialToInventory(partId: string, input: { name: stri
     }
     const wait = input.order && short ? buyMaterialFirst(part) : null;
     await applyEachPartChanges([{ id: partId, changes: { material: name, inventoryItemId: itemId, ...wait } }], { ...ctx, tx });
-    return { itemId };
+    return { itemId, sent: input.order && short ? await orderMaterial(tx, itemId, member.id) : null };
   });
   if ("error" in made) return { error: made.error };
   refresh({ robots: true, cots: true });
   if (!input.order) return { message: `Added ${name} to the inventory.` };
+  if (made.sent) return { message: made.sent.made ? `Sent ${made.sent.quantity} ${name} to Released.` : `Added ${name}: it's already on order.`, href: orderHref(made.sent.order) };
   const sent = await sendItemToReleased(made.itemId);
   return sent.error ? { message: `Added ${name} to the inventory. ${sent.error}` } : { message: sent.message ?? `Added ${name} and sent it to orders.`, href: sent.href };
 }
@@ -632,40 +634,10 @@ export async function sendItemToReleased(itemId: string): Promise<ActionResult &
   // The robots' own cards on their way cover part of it (ORD-2).
   const quantity = Math.max(0, gap - (item.usage?.onOrder ?? 0));
   if (!quantity) return { error: `Nothing more to order: the robots' cards already order the ${gap} missing.` };
-  // Two quick presses: the item stays locked until the first card is in, so the second finds it.
-  const sent = await db.transaction(async (tx) => {
-    await tx.select({ id: inventoryItems.id }).from(inventoryItems).where(eq(inventoryItems.id, item.id)).for("update");
-    const cards = await tx
-      .select({ partId: parts.id, designState: parts.designState, systemId: parts.systemId, restock: parts.restock, at: parts.createdAt })
-      .from(parts)
-      .where(and(eq(parts.inventoryItemId, item.id), isNull(parts.removedFromCadAt), eq(parts.classification, "cots")));
-    const open = newestOpenOrders(cards.map((c) => ({ ...c, itemId: item.id, status: cotsStatusOf(c.designState) }))).get(item.id);
-    if (open) return { open };
-    const [card] = await tx
-      .insert(parts)
-      .values({
-        systemId: null,
-        robotId: null,
-        isManual: true,
-        displayName: item.name,
-        classification: "cots",
-        classSource: "manual",
-        inventoryItemId: item.id,
-        cotsLinks: item.cotsLinks,
-        unitPrice: item.price,
-        cotsCategory: item.category,
-        quantity,
-        restock: true,
-        designState: COTS_RELEASED,
-        stageAt: new Date(), // arrives in COTS Released (src/lib/seen.ts)
-        lastModifiedBy: member.id,
-      })
-      .returning({ id: parts.id });
-    return { card };
-  });
-  if (sent.open) return { href: orderHref(sent.open) };
+  const { order, made } = await db.transaction((tx) => openOrNewOrder(tx, item, quantity, member.id));
+  if (!made) return { href: orderHref(order) };
   refresh({ cots: true });
-  return { message: `Sent ${quantity} ${item.name} to Released.`, href: orderHref({ partId: sent.card.id, status: COTS_RELEASED }) };
+  return { message: `Sent ${quantity} ${item.name} to Released.`, href: orderHref(order) };
 }
 
 // A linked COTS card's − / +: the units go on or come off its item's shelf. Like the card's own
