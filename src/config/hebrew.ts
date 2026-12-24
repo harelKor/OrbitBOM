@@ -383,6 +383,18 @@ const exact: Record<string, string> = {
   "Any material": "כל חומר",
   "Any process": "כל תהליך",
   "Apply": "החלה",
+  "Skip": "דילוג",
+  "Skip (S): leave it waiting and go to the next part": "דילוג (S): להשאיר בהמתנה ולעבור לחלק הבא",
+  "1 skipped, still waiting": "אחד דולג ועדיין ממתין",
+  "approved ·": "אושרו ·",
+  "rejected": "נדחו",
+  "Approve (→): keep the suggested values": "אישור (→): שמירת הערכים המוצעים",
+  "Reject (←): put the old values back": "דחייה (←): החזרת הערכים הקודמים",
+  "Back (Backspace): the last card again, to decide again": "חזרה (Backspace): הכרטיס האחרון שוב, להחליט מחדש",
+  "Edit (E): open the part's window": "עריכה (E): פתיחת חלון החלק",
+  "Edit the part": "עריכת החלק",
+  "Approve suggestions": "אישור הצעות",
+  "Go through the suggested parts: swipe right to approve, left to reject": "מעבר על החלקים עם הצעות: החלקה ימינה לאישור, שמאלה לדחייה",
   "Approve: keep the suggested values": "אישור: שמירת הערכים המוצעים",
   "Approving…": "מאשר…",
   "are shown as this one row. Unmerging puts each back on its own card, with its own status and counts.": "מוצגים כשורה אחת. ביטול האיחוד מחזיר כל אחד לכרטיס משלו, עם הסטטוס והספירות שלו.",
@@ -3436,6 +3448,8 @@ const patterns: Record<string, string> = {
   "{x} was due to return our parts yesterday": "{x} היו צריכים להחזיר את החלקים שלנו אתמול",
   "{x} was due to return our parts {n} days ago": "{x} היו צריכים להחזיר את החלקים שלנו לפני {n} ימים",
   "The team has used {n}% of the year's Onshape calls ({m} left)": "הצוות השתמש ב-{n}% מקריאות ה-Onshape של השנה (נשארו {m})",
+  "· {n} skipped": "· {n} דולגו",
+  "{n} skipped, still waiting": "{n} דולגו ועדיין ממתינים",
 };
 
 export const HEBREW: WordList = { exact, patterns };

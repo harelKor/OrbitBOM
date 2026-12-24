@@ -30,12 +30,17 @@ import { ownerPartId, partTitle, type CardPart } from "./types";
 // 2026-12-22). Back brings the last card back to decide again (Harel,
 // 2026-12-21): the newest KEEP decisions stay in this browser until the deck closes, so taking one
 // back touches nothing on the server; older ones go in batches as the deck moves on.
+// Skip (Harel, 2026-12-24) sets the card aside undecided: its suggestion is left as it is and waits
+// for the next time the deck opens.
 // The top card's suggested values are edited in place (Harel, 2026-12-21): a tap on one opens its
 // picker, and the ✕ at a row's end puts just that field back as it was. Both save at once (the
 // part changes, the suggestion follows), so the card shows what Approve will keep.
 
 type State = NonNullable<PartReviewState>;
-type Decision = "approve" | "reject";
+type Decision = "approve" | "reject" | "skip";
+// The way a card leaves (and Back brings it in from): approve right, reject left, skip up.
+type Dir = 1 | -1 | 0;
+const DIR: Record<Decision, Dir> = { approve: 1, reject: -1, skip: 0 };
 
 // A decided card slides off at once, over FLY_MS, wearing its APPROVED / REJECTED stamp: no hold
 // before it, the stamp is read as it slides (Harel, 2026-12-23). The next card is usable at once.
@@ -52,7 +57,7 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
   const [states, setStates] = useState<Record<string, State> | null>(null);
   const [done, setDone] = useState<Record<string, Decision>>({});
   // `from`: where a dragged card was let go, so it leaves from there instead of the middle.
-  const [flying, setFlying] = useState<{ id: string; dir: 1 | -1; from?: Drop }[]>([]);
+  const [flying, setFlying] = useState<{ id: string; dir: Dir; from?: Drop }[]>([]);
   // The deck, in the page's order as it opened: a part still waiting and not decided here. One
   // approved in its window (Edit) drops out by itself.
   const live = useWaitingParts(useMemo(() => ids.flatMap((id) => byId.get(id) ?? []), [ids, byId]));
@@ -83,7 +88,7 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
 
   // Decisions not sent yet, oldest first: Back takes the newest one back. Past KEEP the oldest are
   // sent, one call each for approve and reject; the rest when the deck closes (or the tab goes).
-  const [returning, setReturning] = useState<{ id: string; dir: 1 | -1 } | null>(null);
+  const [returning, setReturning] = useState<{ id: string; dir: Dir } | null>(null);
   const unsent = useRef<{ id: string; d: Decision }[]>([]);
   const [backable, setBackable] = useState(0);
   const send = useCallback(async (list: { id: string; d: Decision }[]) => {
@@ -107,12 +112,12 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
     const list = unsent.current;
     unsent.current = [];
     setBackable(0);
-    if (list.length) void send(list);
+    void send(list);
   }, [send]);
   useEffect(() => {
     // The page is going away and would take a server action's request with it.
     const leave = () => {
-      const list = unsent.current;
+      const list = unsent.current.filter((x) => x.d !== "skip");
       if (!list.length) return;
       unsent.current = [];
       setBackable(0);
@@ -128,10 +133,10 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
 
   const decide = useCallback(
     (id: string, d: Decision, from?: Drop) => {
-      setFlying((f) => [...f.filter((c) => c.id !== id), { id, dir: d === "approve" ? 1 : -1, from }]);
+      setFlying((f) => [...f.filter((c) => c.id !== id), { id, dir: DIR[d], from }]);
       setReturning(null);
       setDone((all) => ({ ...all, [id]: d }));
-      markDecided([id]);
+      if (d !== "skip") markDecided([id]);
       unsent.current = [...unsent.current, { id, d }];
       if (unsent.current.length > KEEP) void send(unsent.current.splice(0, unsent.current.length - KEEP));
       setBackable(unsent.current.length);
@@ -139,7 +144,7 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
     [send],
   );
 
-  // Back: the last card decided comes back in from the side it went, to decide again.
+  // Back: the last card decided or skipped comes back in from the side it went, to decide again.
   const back = useCallback(() => {
     const last = unsent.current.at(-1);
     if (!last) return;
@@ -147,8 +152,8 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
     setBackable(unsent.current.length);
     setFlying((f) => f.filter((c) => c.id !== last.id));
     setDone(({ [last.id]: _, ...rest }) => rest); // eslint-disable-line @typescript-eslint/no-unused-vars
-    markWaiting(last.id);
-    setReturning({ id: last.id, dir: last.d === "approve" ? 1 : -1 });
+    if (last.d !== "skip") markWaiting(last.id);
+    setReturning({ id: last.id, dir: DIR[last.d] });
   }, []);
 
   // The card's own edits, saved now (not with the decisions): the page refreshes with the part,
@@ -177,7 +182,7 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
     onClose();
   }, [flush, onClose]);
 
-  // Keyboard: → approve, ← reject, E edit, Esc close (a part window open on top keeps its keys).
+  // Keyboard: → approve, ← reject, S skip, E edit, Esc close (a part window open on top keeps its keys).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector("dialog[open]")) return;
@@ -192,6 +197,7 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
       if (!top) return;
       if (e.key === "ArrowRight") decide(top.id, "approve");
       else if (e.key === "ArrowLeft") decide(top.id, "reject");
+      else if ((e.key === "s" || e.key === "S") && !e.ctrlKey && !e.metaKey) decide(top.id, "skip");
       else if (e.key === "e" || e.key === "E") void openPartWindow(top.id);
       else return;
       e.preventDefault();
@@ -209,6 +215,8 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
 
   const landed = useCallback((id: string) => setFlying((f) => f.filter((c) => c.id !== id)), []);
   const approved = decided.filter((d) => d === "approve").length;
+  const skipped = decided.filter((d) => d === "skip").length;
+  const rejected = decided.length - approved - skipped;
   const total = ids.length;
   // The part's 3D window, opened from its card's picture. A <dialog> of its own, outside the card,
   // so turning the part doesn't drag the card; the deck's keys wait while it's open.
@@ -218,9 +226,10 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
   return createPortal(
     <div data-no-swipe="" className="fixed inset-0 z-50 flex touch-none flex-col items-center bg-black/45 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] backdrop-blur-md" role="dialog" aria-modal aria-label="Approve suggestions">
       <div className="flex w-full max-w-md items-center gap-3 text-white">
-        <span className="text-lg font-semibold tabular-nums">{top ? `${Math.min(decided.length + 1, total)} / ${total}` : `${total} / ${total}`}</span>
+        <span className="text-lg font-semibold whitespace-nowrap tabular-nums">{top ? `${Math.min(decided.length + 1, total)} / ${total}` : `${total} / ${total}`}</span>
         <span className="text-sm text-white/70 tabular-nums">
-          {approved} approved · {decided.length - approved} rejected
+          {approved} approved · {rejected} rejected
+          {skipped > 0 && <span className="whitespace-nowrap">{` · ${skipped} skipped`}</span>}
         </span>
         <button type="button" onClick={close} aria-label="Close" className="press ml-auto flex h-11 w-11 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 active:scale-[0.98]">
           <Icon name="close" className="h-5 w-5" />
@@ -237,8 +246,9 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
             </span>
             <p className="text-2xl font-bold">All done</p>
             <p className="text-lg text-white/80 tabular-nums">
-              {approved} approved · {decided.length - approved} rejected
+              {approved} approved · {rejected} rejected
             </p>
+            {skipped > 0 && <p className="text-lg text-white/80 tabular-nums">{skipped === 1 ? "1 skipped, still waiting" : `${skipped} skipped, still waiting`}</p>}
             <div className="mt-2 flex items-center gap-3">
               {backable > 0 && (
                 <button type="button" onClick={back} className="press inline-flex items-center gap-2 rounded-full border-2 border-white/60 px-6 py-3 text-lg font-semibold text-white hover:bg-white/10 active:scale-[0.98]">
@@ -302,7 +312,7 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
       )}
 
       {top && states && (
-        <div className="flex w-full max-w-md items-center justify-center gap-5">
+        <div className="flex w-full max-w-md items-center justify-center gap-2 sm:gap-5">
           <button
             type="button"
             onClick={back}
@@ -340,6 +350,15 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
           >
             <CheckIcon className="h-9 w-9" />
           </button>
+          <button
+            type="button"
+            onClick={() => decide(top.id, "skip")}
+            aria-label="Skip"
+            title="Skip (S): leave it waiting and go to the next part"
+            className="press flex h-13 w-13 items-center justify-center rounded-full border-2 border-sky-400 bg-surface text-sky-500 shadow-lg hover:bg-sky-500 hover:text-white active:scale-[0.95]"
+          >
+            <Icon name="arrow" className="h-6 w-6" />
+          </button>
         </div>
       )}
     </div>,
@@ -355,13 +374,14 @@ export function ApproveDeck({ ids, parts, onClose }: { ids: string[]; parts: Car
 type Drop = { x: number; y: number };
 // A dragged card's place and tilt.
 const cardAt = (p: Drop) => `translate(${p.x}px, ${p.y * 0.25}px) rotate(${p.x / 18}deg)`;
+const UP = "translateY(-110vh)"; // where a skipped card goes
 type Edit = { save: (key: string, changes: PartChanges) => void; reset: (key: string, fields: string[]) => void; saving: string | null };
 
-function TopCard({ part, state, onDecide, onPicture, enterFrom, edit }: { part: CardPart; state?: State; onDecide: (d: Decision, from?: Drop) => void; onPicture?: () => void; enterFrom?: 1 | -1; edit: Edit }) {
+function TopCard({ part, state, onDecide, onPicture, enterFrom, edit }: { part: CardPart; state?: State; onDecide: (d: Decision, from?: Drop) => void; onPicture?: () => void; enterFrom?: Dir; edit: Edit }) {
   const card = useRef<HTMLDivElement>(null);
   // Brought back by Back: slides in from the side it left by.
   useLayoutEffect(() => {
-    if (enterFrom) card.current?.animate([{ transform: cardAt({ x: enterFrom * 700, y: 0 }) }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+    if (enterFrom !== undefined) card.current?.animate([{ transform: enterFrom ? cardAt({ x: enterFrom * 700, y: 0 }) : UP }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
   }, [enterFrom]);
   const start = useRef<{ x: number; y: number; id: number; on: "picture" | "control" | "card"; last: { x: number; t: number }[] } | null>(null);
   const moved = useRef(false);
@@ -457,22 +477,23 @@ function DeckCard({
   state?: State;
   style?: React.CSSProperties;
   behind?: boolean;
-  fly?: 1 | -1;
+  fly?: Dir;
   flyFrom?: Drop;
   onGone?: (id: string) => void;
   cardRef?: React.RefObject<HTMLDivElement | null>;
   handlers?: React.HTMLAttributes<HTMLDivElement>;
   edit?: Edit;
 }) {
-  // Leaving: off the side it was sent, turning, from where it was let go.
+  // Leaving: off the side it was sent, turning, from where it was let go (a skipped one straight up).
+  const leaving = fly !== undefined;
   const own = useRef<HTMLDivElement>(null);
   const ref = cardRef ?? own;
   const id = part.id;
   const fromX = flyFrom?.x ?? 0;
   const fromY = flyFrom?.y ?? 0;
   useLayoutEffect(() => {
-    if (!fly) return;
-    const out = `translate(calc(${fly} * (50vw + 20rem)), 40px) rotate(${fly * 24}deg)`;
+    if (fly === undefined) return;
+    const out = fly === 0 ? UP : `translate(calc(${fly} * (50vw + 20rem)), 40px) rotate(${fly * 24}deg)`;
     const run = ref.current?.animate([{ transform: cardAt({ x: fromX, y: fromY }) }, { transform: out }], { duration: FLY_MS, easing: "cubic-bezier(0.3, 0.3, 0.7, 0.9)", fill: "forwards" });
     if (!run) return;
     run.onfinish = () => onGone?.(id);
@@ -484,30 +505,30 @@ function DeckCard({
     <div
       {...handlers}
       ref={ref}
-      style={{ ...style, ...(fly ? { "--lean": fly, pointerEvents: "none" } : undefined) } as React.CSSProperties}
+      style={{ ...style, ...(leaving ? { "--lean": fly, pointerEvents: "none" } : undefined) } as React.CSSProperties}
       className={`absolute inset-x-0 top-0 bottom-12 flex touch-none select-none flex-col overflow-hidden rounded-3xl border border-line-strong bg-surface shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] ${behind ? "pointer-events-none" : "cursor-grab [-webkit-touch-callout:none] active:cursor-grabbing"}`}
     >
-      <div data-deck-picture className={`thumb-well thumb-made relative flex h-[34%] min-h-28 shrink-0 items-center justify-center ${!behind && !fly && !part.isManual ? "cursor-zoom-in" : ""}`}>
+      <div data-deck-picture className={`thumb-well thumb-made relative flex h-[34%] min-h-28 shrink-0 items-center justify-center ${!behind && !leaving && !part.isManual ? "cursor-zoom-in" : ""}`}>
         {part.thumbUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable
           <img src={part.thumbUrl} alt="" draggable={false} className="thumb-edge h-full w-full object-contain p-4" />
         ) : (
           <span className="text-sm text-muted">{part.isManual ? "Manual part" : "No picture yet"}</span>
         )}
-        {!behind && !fly && <DeckDrawing part={part} />}
+        {!behind && !leaving && <DeckDrawing part={part} />}
         {!behind && (
           <>
             <span
               style={{ opacity: "clamp(0, var(--lean, 0), 1)" }}
               className="pointer-events-none absolute top-4 left-4 z-20 -rotate-12 rounded-xl border-4 border-emerald-500 px-3 py-1 text-3xl font-black tracking-wide text-emerald-500"
             >
-              {fly ? "APPROVED" : "APPROVE"}
+              {leaving ? "APPROVED" : "APPROVE"}
             </span>
             <span
               style={{ opacity: "clamp(0, -1 * var(--lean, 0), 1)" }}
               className="pointer-events-none absolute top-4 right-4 z-20 rotate-12 rounded-xl border-4 border-rose-500 px-3 py-1 text-3xl font-black tracking-wide text-rose-500"
             >
-              {fly ? "REJECTED" : "REJECT"}
+              {leaving ? "REJECTED" : "REJECT"}
             </span>
           </>
         )}
