@@ -6,7 +6,7 @@ import { batchLayout } from "@/lib/fab/batchLayout";
 import type { Placement } from "@/lib/fab/layout";
 import { pushOnshapeLayout } from "@/lib/fab/onshapeLayout";
 import { requireCapability } from "@/lib/mode";
-import { onshapeClient, OnshapeError } from "@/lib/onshape/client";
+import { logCalls, onshapeClient, OnshapeError } from "@/lib/onshape/client";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
 import { isUuid } from "@/lib/uuid";
 
@@ -51,11 +51,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ gro
     .where(eq(schema.groupMembers.groupId, groupId))
     .limit(1);
   const baseUrl = (host?.url && parseOnshapeUrl(host.url)?.baseUrl) || "https://cad.onshape.com";
+  const client = onshapeClient(member.id, baseUrl);
   try {
-    const result = await pushOnshapeLayout(onshapeClient(member.id, baseUrl), groupId, placements as Placement[]);
+    const result = await pushOnshapeLayout(client, groupId, placements as Placement[]);
     return NextResponse.json(result);
   } catch (err) {
     if (err instanceof OnshapeError) return new NextResponse(err.message, { status: 502 });
     throw err;
+  } finally {
+    logCalls("layout", client);
   }
 }

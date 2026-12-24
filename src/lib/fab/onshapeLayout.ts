@@ -11,6 +11,7 @@ import { exportPart, importFile } from "@/lib/onshape/export";
 import { PartFileError, partFileTarget } from "@/lib/onshape/partFile";
 import { getObject, objectExists, putObject, storageConfigured } from "@/lib/storage/r2";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
+import { versionAt } from "@/lib/versions/versionAt";
 
 // "Onshape Layout": a batch's nested parts as a "Batch - <name>" assembly in Onshape, every copy
 // lying flat on Z = 0 with its pockets up at its place on the sheet. The flat frames come from the
@@ -18,6 +19,7 @@ import { parseOnshapeUrl } from "@/lib/onshape/url";
 // against the app's yearly allowance:
 //   new tab:   [document lookup] + create assembly + one insert-and-place call   = 2-3
 //   same tab:  read the assembly + delete its old instances + one insert-and-place = 3
+//   parts of another document, kept at a microversion: + 0-2 per document state (versionAt)
 // Failed calls don't count, so a fallback after a refused call costs nothing extra.
 // Sheet metal goes in as its flat pattern. Onshape won't place a flat body in an assembly (spike
 // 2026-11-04), so its flat STEP is imported into the layout's document as a Part Studio, where it
@@ -176,6 +178,27 @@ export async function pushOnshapeLayout(
       .where(eq(schema.partGroups.id, groupId));
   }
   if (!copies.length) throw new OnshapeError("None of this batch's parts could be placed in Onshape.");
+
+  // Another document's parts go in from a version: Onshape refuses a microversion (400), which every
+  // layout with released parts got (Harel, 2026-12-24). No rights to make a version there: left out.
+  const states = new Map<string, Ref>();
+  for (const c of copies) if (c.ref.did !== did && c.ref.wvm === "m") states.set(`${c.ref.did}|${c.ref.wvmid}`, c.ref);
+  for (const [key, at] of states) {
+    const own = rows.find((r) => r.part.sourceDid === at.did && r.part.sourceWvm?.[0]?.toLowerCase() === "w")?.part.sourceWid;
+    let vid: string | null = null;
+    try {
+      if (own) vid = await versionAt(client, at.did, at.wvmid, own, tabName);
+    } catch (err) {
+      if (err instanceof BudgetError || err instanceof TeamBudgetError || err instanceof QuotaError || !(err instanceof OnshapeError)) throw err;
+    }
+    const here = (c: Copy) => c.ref.did !== did && c.ref.wvm === "m" && `${c.ref.did}|${c.ref.wvmid}` === key;
+    if (vid) for (const c of copies) c.ref = here(c) ? { ...c.ref, wvm: "v", wvmid: vid } : c.ref;
+    else {
+      for (const c of copies) if (here(c) && !skipped.includes(c.name)) skipped.push(c.name);
+      copies.splice(0, copies.length, ...copies.filter((c) => !here(c)));
+    }
+  }
+  if (!copies.length) throw new OnshapeError("Onshape places another document's parts only from a version, and one couldn't be made in this batch's CAD document. Check that your Onshape account can edit it.");
 
   // Reuse this batch's tab, emptied; a new one when there is none (or it was deleted in Onshape).
   let eid: string | null = saved?.eid ?? null;

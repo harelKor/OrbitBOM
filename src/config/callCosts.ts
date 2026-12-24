@@ -57,7 +57,7 @@ export const CALL_COSTS = {
   exportPlateDxf: cost("onshape", 0, 2),
   // To Fab's Onshape Layout: create or empty the batch's tab and insert every copy (2–3), plus
   // about 5–8 per sheet metal part the first time its flat pattern is imported.
-  onshapeLayout: cost("onshape", 2, 4, "+5–8 per new sheet metal part"),
+  onshapeLayout: cost("onshape", 2, 6, "+5–8 per new sheet metal part"),
   // The batch's Onshape assembly as one STEP file: a translation.
   layoutStep: cost("onshape", 3, 5),
   // Inventory: "Search the web" is Serper Shopping + Search (2 credits); a Lens photo search 3.

@@ -410,7 +410,16 @@ export function onshapeClient(memberId: string, baseUrl: string, { background = 
     }
     if (res.status === 402) throw new QuotaError();
     if (res.status === 502 || res.status === 503 || res.status === 504) throw new UnreachableError();
-    if (!res.ok) throw new OnshapeError(`Onshape returned ${res.status} for ${name}`, res.status);
+    if (!res.ok) {
+      // Onshape's own words, on screen and in the server log: a bare "400" said nothing (Harel, 2026-12-24).
+      const text = await res.text().catch(() => "");
+      let why = "";
+      try {
+        why = String((JSON.parse(text) as { message?: unknown }).message ?? "").slice(0, 300);
+      } catch {}
+      console.warn(`onshape refused ${init.method ?? "GET"} ${name} status=${res.status} ${(why || text).replace(/\s+/g, " ").slice(0, 300)}`);
+      throw new OnshapeError(`Onshape returned ${res.status} for ${name}${why ? `: ${why}` : ""}`, res.status);
+    }
     return res;
   }
 
