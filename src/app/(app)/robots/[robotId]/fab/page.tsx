@@ -49,7 +49,7 @@ export default async function FabPage({ params }: { params: Promise<{ robotId: s
       <FabHeading robotName={data.robot.name} />
       <FabView
         parts={shown}
-        batches={fabBatches.map(({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, stock: stock.get(id) ?? null, need: batchNeed(inBatch(id), blocking), createdAt: createdAt.toISOString() }))}
+        batches={fabBatches.map(({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, onshapeLayoutOld, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, onshapeLayoutOld, stock: stock.get(id) ?? null, need: batchNeed(inBatch(id), blocking), createdAt: createdAt.toISOString() }))}
         me={member.name}
         memberNames={memberNames.names}
         buildNames={memberNames.build}

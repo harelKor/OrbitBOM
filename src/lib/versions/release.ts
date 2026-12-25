@@ -79,13 +79,3 @@ export function fabChanged(p: Pick<Part, "releasedSnapshot" | "shapeSig" | "quan
   if (!s) return false;
   return s.quantity !== p.quantity || shapeChanged(s.shapeSig, p.shapeSig);
 }
-
-// "Update fab version": the part's fab lock moves to its latest committed state, status unchanged.
-export async function relockPart(partId: string, memberId: string, via: FabUpdateVia = "bom") {
-  return db.transaction(async (tx) => {
-    const [part] = await tx.select().from(parts).where(eq(parts.id, partId)).for("update");
-    if (!part) return false;
-    await lockRelease(tx, part, { memberId, status: part.designState ?? "Released", via });
-    return true;
-  });
-}

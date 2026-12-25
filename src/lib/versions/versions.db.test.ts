@@ -23,7 +23,8 @@ else
     const { loadVersionTags } = await import("./tags");
     const { listVersions, revertSystem, updatePartToLatest } = await import("./history");
     const { listSystemSync } = await import("./sync");
-    const { fabChanged, relockPart } = await import("./release");
+    const { fabChanged } = await import("./release");
+    const { updateFab } = await import("./fabUpdate");
     const { listFabUpdateNotices, dismissFabUpdateNotice } = await import("./fabUpdates");
     const { releaseBomVersion } = await import("./onshapeName");
     const { listPartVersions } = await import("./history");
@@ -298,7 +299,7 @@ else
       const [other] = await db.insert(schema.members).values({ userId: otherId, email: `${otherId}@t.org`, name: "Shop Member" }).returning();
       expect(await listFabUpdateNotices(robot.id, other.id)).toEqual([]);
 
-      await relockPart(b.id, member.id);
+      await updateFab(b.id, member.id);
       [, locked] = await live();
       expect([locked.releasedSnapshot?.quantity, locked.releasedSnapshot?.versionLabel, fabChanged(locked)]).toEqual([9, "V6", false]);
 
@@ -315,7 +316,7 @@ else
       // An update pressed on Shop Fab itself replaces it with nothing to announce.
       const [third] = await db.insert(schema.members).values({ userId: randomUUID(), email: `${randomUUID()}@t.org`, name: "Third" }).returning();
       expect(await listFabUpdateNotices(robot.id, third.id)).toHaveLength(1);
-      await relockPart(b.id, other.id, "shop_fab");
+      await updateFab(b.id, other.id, { via: "shop_fab" });
       expect(await listFabUpdateNotices(robot.id, third.id)).toEqual([]);
     });
   });

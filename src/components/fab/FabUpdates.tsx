@@ -75,7 +75,7 @@ export function FabUpdates({ parts, notices }: { parts: CardPart[]; notices: Fab
 }
 
 function ChangedRow({ part }: { part: CardPart }) {
-  const { update, pending, can } = useFabUpdate(part.id);
+  const { update, pending, can, question } = useFabUpdate(part.id);
   const lock = part.fabLock!;
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
@@ -94,6 +94,7 @@ function ChangedRow({ part }: { part: CardPart }) {
           {pending ? "Updating…" : "Update in Shop Fab"}
         </button>
       )}
+      {question}
     </li>
   );
 }

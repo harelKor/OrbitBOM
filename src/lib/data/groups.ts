@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { partsMovedSince } from "@/lib/fab/staleDb";
 import { analyseMissing, type MissingReport } from "@/lib/groups/missing";
 import { computeStatus } from "@/lib/status";
 import { statusBreakdown, type Breakdown } from "@/lib/stats";
@@ -78,25 +79,35 @@ export async function listGroups(): Promise<GroupSummary[]> {
   });
 }
 
+// Whether a batch's saved layout, or the parts in it, aren't those of its Onshape layout. Worked out in
+// the database: `layout_data` can hold thousands of placements. A layout pushed before these were
+// kept (2026-12-25) says nothing.
+const layoutOff = sql<boolean>`coalesce(${partGroups.layoutData} ->> 'sig' <> ${partGroups.layoutData} -> 'onshape' ->> 'sig', false)
+  or coalesce((select array_agg(gm.part_id::text order by gm.part_id::text) from group_members gm join parts gp on gp.id = gm.part_id where gm.group_id = "part_groups"."id" and gp.removed_from_cad_at is null)
+    <> (select array_agg(x order by x) from jsonb_array_elements_text(${partGroups.layoutData} -> 'onshape' -> 'parts') x), false)`;
+
 // For the BOM's Group parts bar and To Fab's batches: the robot's groups.
 export async function listRobotGroups(robotId: string) {
-  const [groups, gcodes] = await Promise.all([
+  const [rows, gcodes] = await Promise.all([
     db
-      .select({ id: partGroups.id, name: partGroups.name, color: partGroups.color, machine: partGroups.machine, madeBy: partGroups.madeBy, priority: partGroups.priority, onshapeLayoutUrl: sql<string | null>`${partGroups.layoutData} -> 'onshape' ->> 'url'`, createdAt: partGroups.createdAt })
+      .select({ id: partGroups.id, name: partGroups.name, color: partGroups.color, machine: partGroups.machine, madeBy: partGroups.madeBy, priority: partGroups.priority, onshapeLayoutUrl: sql<string | null>`${partGroups.layoutData} -> 'onshape' ->> 'url'`, onshapeLayoutAt: sql<string | null>`${partGroups.layoutData} -> 'onshape' ->> 'createdAt'`, onshapeLayoutOff: layoutOff, createdAt: partGroups.createdAt })
       .from(partGroups)
       .where(eq(partGroups.robotId, robotId))
       .orderBy(asc(partGroups.name)),
     // A fab batch's G-code file, if it has one.
     db
-      .select({ groupId: groupFiles.groupId, id: groupFiles.id, filename: groupFiles.filename })
+      .select({ groupId: groupFiles.groupId, id: groupFiles.id, filename: groupFiles.filename, at: groupFiles.uploadedAt })
       .from(groupFiles)
       .innerJoin(partGroups, eq(partGroups.id, groupFiles.groupId))
       .where(and(eq(partGroups.robotId, robotId), eq(groupFiles.type, "gcode"))),
   ]);
-  const gcodeOf = new Map(gcodes.map(({ groupId, ...f }) => [groupId, f]));
+  // The parts each file is older than (fab/stale.ts).
+  const moved = await partsMovedSince([...gcodes.map((g) => ({ groupId: g.groupId, since: g.at })), ...rows.flatMap((g) => (g.onshapeLayoutAt ? [{ groupId: g.id, since: new Date(g.onshapeLayoutAt) }] : []))]);
+  const gcodeOf = new Map(gcodes.map(({ groupId, at, ...f }) => [groupId, { ...f, olderThan: moved(groupId, at) }]));
   // `onshapeLayoutUrl`: a batch's Onshape layout assembly (src/lib/fab/onshapeLayout.ts), as a
   // link to open it. Only that string is read: `layout_data` can hold thousands of placements.
-  return groups.map((g) => ({ ...g, gcode: gcodeOf.get(g.id) ?? null }));
+  // `onshapeLayoutOld`: a part changed for the shop, or the layout or the batch's parts did, since.
+  return rows.map(({ onshapeLayoutAt, onshapeLayoutOff, ...g }) => ({ ...g, gcode: gcodeOf.get(g.id) ?? null, onshapeLayoutOld: !!onshapeLayoutAt && (onshapeLayoutOff || moved(g.id, new Date(onshapeLayoutAt)).length > 0) }));
 }
 
 // Group badges on BOM parts.

@@ -12,6 +12,8 @@ import type { FabNow } from "@/app/api/fab-now/route";
 import type { Draft } from "@/lib/versions/detect";
 import { ChangePreviews } from "./ChangePreviews";
 import { InFabCount, InFabWarning, useFabNow } from "./InFabWarning";
+import { OldPiecesQuestion } from "./OldPieces";
+import type { PiecesAnswer } from "@/lib/versions/fabUpdate";
 
 const CHANGE_CHIP: Record<VersionChange["change"] | "props", { label: string; className: string }> = {
   added: { label: "Added", className: "bg-emerald-500/15 text-emerald-600" },
@@ -81,8 +83,9 @@ export function CommitWindow({
   canCommit: boolean;
   committing: boolean;
   error: string | null;
+  // `pieces`: what to do with the ones already made at the old shape, by part id.
   // `update3d`: the 3D views and pictures move to this version too (Harel, 2026-11-11).
-  onCommit: (name: string, only?: string, tick?: string[], update3d?: boolean) => void;
+  onCommit: (name: string, only?: string, tick?: string[], update3d?: boolean, pieces?: Record<string, PiecesAnswer>) => void;
   comments?: CommitComment[];
   title?: string;
   past?: boolean; // a committed version's window shown again from the CAD tree (Harel, 2026-11-17)
@@ -98,7 +101,10 @@ export function CommitWindow({
   // calls when the Build team only needs the right files (Harel, 2026-11-11).
   const [update3d, setUpdate3d] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const inFab = useFabNow({ system: systemId }, open && !past);
+  const { fab: inFab, made } = useFabNow({ system: systemId }, open && !past);
+  // A finished part whose shape changes: its pieces are asked about; no answer leaves the red tag.
+  const [pieces, setPieces] = useState<Record<string, PiecesAnswer>>({});
+  const madeOf = (c: VersionChange) => (c.partId && c.geometry && c.change === "modified" && canCommit && !past ? (made.get(c.partId) ?? 0) : 0);
   const fabOf = (c: VersionChange) => (c.partId && !past ? inFab.get(c.partId) : undefined);
   const counts = (["modified", "props", "added", "removed"] as const)
     .map((k) => ({ k, n: draft.changes.filter((c) => kindOf(c) === k).length }))
@@ -131,7 +137,7 @@ export function CommitWindow({
             className="flex flex-wrap items-end gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              onCommit(name, undefined, ticked, update3d);
+              onCommit(name, undefined, ticked, update3d, pieces);
             }}
           >
             <label className="min-w-48 flex-1">
@@ -176,9 +182,19 @@ export function CommitWindow({
               thumb={c.partId ? (thumbs[c.partId] ?? null) : null}
               open={expanded === c.key}
               onToggle={() => setExpanded(expanded === c.key ? null : c.key)}
-              onCommit={canCommit ? () => onCommit(name, c.key, ticked, update3d) : undefined}
+              onCommit={canCommit ? () => onCommit(name, c.key, ticked, update3d, pieces) : undefined}
               committing={committing}
               fab={fabOf(c)}
+              made={madeOf(c)}
+              answer={c.partId ? pieces[c.partId] : undefined}
+              onAnswer={(a) =>
+                setPieces((all) => {
+                  const next = { ...all };
+                  if (a) next[c.partId!] = a;
+                  else delete next[c.partId!];
+                  return next;
+                })
+              }
             />
           ))}
         </ul>
@@ -236,6 +252,9 @@ export function ChangeBox({
   onCommit,
   committing,
   fab,
+  made = 0,
+  answer,
+  onAnswer,
 }: {
   systemId: string;
   before: PreviewReq | null;
@@ -247,6 +266,9 @@ export function ChangeBox({
   onCommit?: () => void;
   committing: boolean;
   fab?: FabNow; // it is being made right now: the red band
+  made?: number; // nobody is making it any more, and this many were
+  answer?: PiecesAnswer;
+  onAnswer?: (answer: PiecesAnswer | undefined) => void;
 }) {
   const chip = CHANGE_CHIP[kindOf(c)];
   const fields = Object.entries(c.fields);
@@ -257,6 +279,11 @@ export function ChangeBox({
           fab={fab}
           next={c.change === "removed" ? "This change takes it off the BOM: tell the shop to stop making it." : "After the commit, fab still makes the released version until it is updated there."}
         />
+      )}
+      {made > 0 && onAnswer && (
+        <div className="border-b border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-900 dark:text-red-100">
+          <OldPiecesQuestion made={made} value={answer} disabled={committing} onPick={onAnswer} />
+        </div>
       )}
       <button type="button" onClick={onToggle} aria-expanded={open} className="press flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-raised">
         <span className="thumb-well flex h-10 w-12 shrink-0 items-center justify-center rounded">

@@ -22,6 +22,9 @@ export type MachineDef = {
   factoryFab?: boolean;
   // Factory Fab packs its Released parts by itself, one pack per material (Harel, 2026-11-04).
   packsByMaterial?: boolean;
+  // Its pack is a folder per part with the CAD file and the drawing as PDF, as the team's release
+  // guide asks (Harel, 2026-12-25).
+  packWithDrawings?: boolean;
 };
 
 export const MACHINES = [
@@ -38,7 +41,7 @@ export const MACHINES = [
   { id: "3d-markforged", kind: "print", name: "3D Print - Markforged", stage: "Process", cadFormat: "STL" },
   { id: "3d-h2d", kind: "print", name: "H2D", stage: "Process", cadFormat: "STL" },
   { id: "3d-aran", kind: "print", name: "3D Print - ARAN", stage: "Process", cadFormat: "STL", factoryFab: true },
-  { id: "beth-el", kind: "factory", name: "Beth El", stage: "Process", cadFormat: "PARASOLID", factoryFab: true },
+  { id: "beth-el", kind: "factory", name: "Beth El", stage: "Process", cadFormat: "PARASOLID", factoryFab: true, packWithDrawings: true },
 ] as const satisfies readonly MachineDef[];
 
 export type MachineId = (typeof MACHINES)[number]["id"];

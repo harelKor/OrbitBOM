@@ -14,6 +14,7 @@ import { UpdateCostWindow } from "./UpdateCostWindow";
 import { CHECK_SYSTEM_EVENT, OPEN_COMMIT_EVENT } from "./events";
 import { safeAction } from "@/lib/safeAction";
 import { scopedMessage, scopedTitle } from "@/lib/robotScope";
+import type { PiecesAnswer } from "@/lib/versions/fabUpdate";
 
 // Update System (plan/system-versioning.md §4, §7): checks the Manufacture assembly for
 // changes and opens the Commit window when there are any. Changes found by the background
@@ -136,11 +137,11 @@ export function UpdateSystem({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when opened from the Onshape panel
   }, [params]);
 
-  const commit = (name: string, only?: string, tick?: string[], update3d = false) =>
+  const commit = (name: string, only?: string, tick?: string[], update3d = false, pieces?: Record<string, PiecesAnswer>) =>
     startCommit(async () => {
       if (!draft) return;
       setCommitError(null);
-      const r = await safeAction(() => commitChanges(systemId, draft.id, new Date(draft.detectedAt).toISOString(), name, only, tick, update3d));
+      const r = await safeAction(() => commitChanges(systemId, draft.id, new Date(draft.detectedAt).toISOString(), name, only, tick, update3d, pieces));
       if (r.error) return setCommitError(r.error);
       const rest = only ? draft.changes.filter((c) => c.key !== only) : [];
       if (!rest.length) {

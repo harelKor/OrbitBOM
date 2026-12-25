@@ -1,20 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { FabNow } from "@/app/api/fab-now/route";
+import type { FabMade, FabNow } from "@/app/api/fab-now/route";
 import { Triangle } from "./FabChanged";
 
 // The parts being made (or waiting to be) right now, by part id and by 3D model key, for the Commit
-// windows' warning. Read when the window opens, so the statuses are today's, not the check's.
+// windows' warning, and how many pieces are made of the finished ones (`made`). Read when the window opens, so the statuses are today's, not the check's.
 export function useFabNow(owner: { system: string } | { robot: string }, on: boolean) {
-  const [found, setFound] = useState<Map<string, FabNow>>(() => new Map());
+  const [found, setFound] = useState<{ fab: Map<string, FabNow>; made: Map<string, number> }>(() => ({ fab: new Map(), made: new Map() }));
   const query = new URLSearchParams(owner).toString();
   useEffect(() => {
     if (!on) return;
     let cancelled = false;
     fetch(`/api/fab-now?${query}`)
-      .then((res) => (res.ok ? (res.json() as Promise<{ parts: FabNow[] }>) : null))
-      .then((r) => !cancelled && r && setFound(new Map(r.parts.flatMap((p) => [[p.id, p] as const, ...(p.key ? [[p.key, p] as const] : [])]))))
+      .then((res) => (res.ok ? (res.json() as Promise<{ parts: FabNow[]; made: FabMade[] }>) : null))
+      .then((r) => !cancelled && r && setFound({ fab: new Map(r.parts.flatMap((p) => [[p.id, p] as const, ...(p.key ? [[p.key, p] as const] : [])])), made: new Map(r.made.map((m) => [m.id, m.made])) }))
       .catch(() => {});
     return () => {
       cancelled = true;

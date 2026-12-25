@@ -6,6 +6,9 @@ import { getMachine } from "@/config/machines";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { DENIED, hasCapability } from "@/lib/mode";
+import { loadDrawing } from "@/lib/drawing/make";
+import { drawnSheet } from "@/lib/drawing/sheet";
+import { sheetPdf } from "@/lib/drawing/sheetPng";
 import { OnshapeError } from "@/lib/onshape/client";
 import { isExportFormat, type ExportFormat } from "@/lib/onshape/export";
 import { PartFileError, partFileBytes } from "@/lib/onshape/partFile";
@@ -13,13 +16,15 @@ import { isUuid } from "@/lib/uuid";
 import { zip } from "@/lib/zip";
 import { contentDisposition } from "@/lib/http/disposition";
 import { amountsToMake } from "@/lib/qa/qa";
+import { packFiles, type PackPart } from "@/lib/fab/packFiles";
 
 export const maxDuration = 60;
 
 // A Factory Fab pack's parts in one compressed zip, each in its factory's format (Parasolid for
 // Zivudim and Beth El, STL for ARAN and PCBway) and named with its quantity ("<name>_qty2.x_t").
 // Exports are cached in R2 per part revision, so mostly this reads R2. Parts Onshape can't export
-// are listed in skipped.txt; when time runs out, what's exported so far is stored and the browser
+// are listed in skipped.txt. A Beth El pack has a folder per part with its drawing as PDF too, and
+// says which have none; when time runs out, what's exported so far is stored and the browser
 // is told to try again.
 // A POST needing `work` (audit 2026-11-25, SEC-5): parts not exported yet cost Onshape calls from
 // the team's day, so never from a plain link, a prefetch or a member who can't use To Fab. The
@@ -54,7 +59,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
   // The amount it was released at, like its file and its To Fab card (Harel, 2026-12-16), or only
   // the pieces that failed QA while those are made again.
   const amounts = await amountsToMake(rows.map((r) => r.part));
-  const files: [string, Uint8Array][] = [];
+  const files: PackPart[] = [];
+  const undrawn: string[] = [];
   const skipped: string[] = [];
   let unfinished = 0;
   const queue = [...rows];
@@ -68,7 +74,16 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
       try {
         const file = await partFileBytes(row, formatOf(row), true, member, deadline);
         const qty = amounts.get(row.part.id)!;
-        files.push([qty > 1 ? file.filename.replace(new RegExp(`\\.${file.ext}$`), `_qty${qty}.${file.ext}`) : file.filename, file.bytes]);
+        let pdf: Uint8Array | null = null;
+        if (machine?.packWithDrawings) {
+          // A spare copy's drawing is its part's.
+          const drawingOf = row.part.spareOf ?? row.part.id;
+          const drawing = await loadDrawing(drawingOf);
+          // One that can't be drawn doesn't hold back the pack: the note says it's missing.
+          if (drawing) pdf = await drawnSheet(drawingOf, drawing).then(sheetPdf).catch((err) => (console.error("pack: no drawing PDF", drawingOf, err), null));
+          if (!pdf || drawing?.outdated) undrawn.push(`${label}: ${!drawing ? "no drawing yet" : pdf ? "its drawing is older than the part, check it before sending" : "its drawing couldn't be made into a PDF, download it from the part"}`);
+        }
+        files.push({ name: qty > 1 ? file.filename.replace(new RegExp(`\\.${file.ext}$`), `_qty${qty}.${file.ext}`) : file.filename, bytes: file.bytes, pdf });
       } catch (err) {
         if (err instanceof PartFileError && err.status === 403) throw err;
         if (err instanceof PartFileError || err instanceof OnshapeError) skipped.push(`${label}: ${err.message}`);
@@ -85,13 +100,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
   if (unfinished) return new NextResponse(`Still exporting ${unfinished} of ${rows.length} parts. Download again in a moment.`, { status: 503 });
   if (!files.length) return new NextResponse(`No part in this pack could be exported.\n${skipped.join("\n")}`, { status: 400 });
 
-  // Same names never overwrite each other in the zip.
-  const seen = new Map<string, number>();
-  const named = files.map(([name, bytes]): [string, string | Uint8Array] => {
-    const n = (seen.get(name) ?? 0) + 1;
-    seen.set(name, n);
-    return [n > 1 ? name.replace(/(\.[^.]+)$/, ` (${n})$1`) : name, bytes];
-  });
+  const named: [string, string | Uint8Array][] = packFiles(files, !!machine?.packWithDrawings);
+  if (undrawn.length) named.push(["check drawings.txt", `Drawings to check:\r\n${undrawn.join("\r\n")}\r\n`]);
   if (skipped.length) named.push(["skipped.txt", `Not in this zip:\r\n${skipped.join("\r\n")}\r\n`]);
   // The pack is named after its factory and day ("Zivudim 04/11").
   const filename = `${group.name.replace(/[^\w.\- ]+/g, "_")}.zip`;

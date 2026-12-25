@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireMember } from "@/lib/auth";
-import { getMode, requireCapability } from "@/lib/mode";
+import { getMode, requireCapability, statusChangeDenied } from "@/lib/mode";
 import { tickComments } from "@/lib/reviews/comments";
 import { OnshapeError } from "@/lib/onshape/client";
 import { isUuid } from "@/lib/uuid";
@@ -14,7 +14,8 @@ import type { CadChange } from "@/lib/versions/cadDiff";
 import type { ModelKind } from "@/db/schema";
 import { releaseBomVersion } from "@/lib/versions/onshapeName";
 import { listPartVersions, revertSystem, updatePartToLatest, type PartVersionEntry } from "@/lib/versions/history";
-import { relockPart, type FabUpdateVia } from "@/lib/versions/release";
+import type { FabUpdateVia } from "@/lib/versions/release";
+import { isPiecesAnswer, updateFab, type PiecesAnswer } from "@/lib/versions/fabUpdate";
 import { dismissFabUpdateNotice } from "@/lib/versions/fabUpdates";
 import { robotLabelOf, systemScope } from "@/lib/data/robotScope";
 import { scopedMessage } from "@/lib/robotScope";
@@ -58,7 +59,7 @@ export type CommitResult = { error?: string; message?: string; rebuild?: string 
 // Onshape's "V<next> BOM release" version (onshapeName.ts); `note` is the site version's name and
 // that version's description. `update3d` (Harel, 2026-11-11): the 3D views move to this version
 // too; without it only the BOM and its export files do, which saves the 3D export's calls.
-export async function commitChanges(systemId: string, draftId: string, seen: string, note: string, only?: string, tick: string[] = [], update3d = false): Promise<CommitResult> {
+export async function commitChanges(systemId: string, draftId: string, seen: string, note: string, only?: string, tick: string[] = [], update3d = false, pieces: Record<string, PiecesAnswer> = {}): Promise<CommitResult> {
   const member = await requireCapability("sync");
   if (!isUuid(systemId) || !isUuid(draftId)) return { error: "Unknown system." };
   try {
@@ -67,11 +68,25 @@ export async function commitChanges(systemId: string, draftId: string, seen: str
     const ticked = await tickComments(member, await getMode(), systemId, tick.filter(isUuid), c.versionId);
     // Onshape failing never undoes the commit. A single part's commit makes no Onshape version.
     const named = only ? {} : await releaseBomVersion(systemId, c.versionId, name, member);
+    // The pieces already made at the old shape, as answered in the window. One that can't be saved
+    // never undoes the commit: its part keeps the red Changed tag, which asks again.
+    let unsaved = 0;
+    for (const [partId, answer] of Object.entries(pieces)) {
+      if (!isUuid(partId) || !isPiecesAnswer(answer) || !c.changed.includes(partId)) continue;
+      const denied = answer === "again" ? await statusChangeDenied([partId], { status: "Reproduction" }) : null;
+      if (denied) unsaved++;
+      else
+        await updateFab(partId, member.id, { pieces: answer }).catch((err) => {
+          console.error("Old pieces not settled", partId, err);
+          unsaved++;
+        });
+    }
     const rebuild = update3d ? ((await pinModelToVersion(systemId, c.versionId)) ?? undefined) : undefined;
     revalidatePath("/robots", "layout");
     const label = named.label ?? c.label;
     const warning = (c.unknownMachines.length ? ` Unknown machines in Onshape: ${c.unknownMachines.join(", ")}.` : "") + (named.note ? ` ${named.note}` : "");
-    const done = ticked ? ` ${ticked} ${ticked === 1 ? "comment" : "comments"} sent To check.` : "";
+    const left = unsaved ? ` ${unsaved === 1 ? "1 answer" : `${unsaved} answers`} about pieces already made couldn't be saved: see the red Changed tag.` : "";
+    const done = left + (ticked ? ` ${ticked} ${ticked === 1 ? "comment" : "comments"} sent To check.` : "");
     // Robot B and Robot A share the CAD as branches: the message says which one (Harel, 2026-12-16).
     const scope = await systemScope(systemId);
     if (only) return { message: scopedMessage(`Committed to ${label}.${done}`, scope), rebuild };
@@ -159,13 +174,19 @@ export async function partVersionHistory(partId: string): Promise<{ systemId?: s
 
 // "Update fab version": To Fab takes the part's latest committed state, its status unchanged.
 // Any team that works parts may press it, Shop Fab's Build members too: the warning on a changed
-// part offers it there (Harel, 2026-12-22). `via` says where, for Shop Fab's notice.
-export async function updateFabVersion(partId: string, via: FabUpdateVia = "bom"): Promise<CommitResult> {
+// part offers it there (Harel, 2026-12-22). `via` says where, for Shop Fab's notice. `ask`: that many
+// pieces are made at the old shape, so nothing changed yet: call again with the member's answer.
+export async function updateFabVersion(partId: string, via: FabUpdateVia = "bom", pieces?: PiecesAnswer): Promise<CommitResult & { ask?: number }> {
   const member = await requireCapability("work");
   if (!isUuid(partId)) return { error: "Unknown part." };
-  if (!(await relockPart(partId, member.id, via === "shop_fab" ? "shop_fab" : "bom"))) return { error: "That part is gone." };
+  const answer = isPiecesAnswer(pieces) ? pieces : undefined;
+  const denied = answer === "again" ? await statusChangeDenied([partId], { status: "Reproduction" }) : null;
+  if (denied) return { error: denied };
+  const r = await updateFab(partId, member.id, { via: via === "shop_fab" ? "shop_fab" : "bom", pieces: answer });
+  if (!r) return { error: "That part is gone." };
+  if (r.ask) return { ask: r.ask };
   revalidatePath("/robots", "layout");
-  return { message: "Shop Fab now shows the part's latest version." };
+  return { message: answer === "again" ? "The part is made again at its latest version." : "Shop Fab now shows the part's latest version." };
 }
 
 // Shop Fab's "this part was updated" notice, closed for this member only.

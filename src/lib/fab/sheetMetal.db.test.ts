@@ -44,6 +44,7 @@ else
     const { pushOnshapeLayout } = await import("./onshapeLayout");
     const { PLATE_DXF_VERSION, plateDxf } = await import("@/lib/drawing/plateDxf");
     const { onshapeClient } = await import("@/lib/onshape/client");
+    const { madeFrom } = await import("@/lib/versions/madeFrom");
 
     const bucket = new Map<string, Uint8Array>();
     const onshape: string[] = [];
@@ -135,7 +136,7 @@ else
       const text = await plateDxf(row, member, true, Date.now() + 10_000);
       expect(text).toContain("CUT");
       expect(onshape.length).toBe(before);
-      expect([...bucket.keys()].some((k) => k === `exports/${part.id}/mvA1.flat${PLATE_DXF_VERSION}.dxf`)).toBe(true);
+      expect([...bucket.keys()].some((k) => k === `exports/${part.id}/${madeFrom(row.part, true)!.rev}.flat${PLATE_DXF_VERSION}.dxf`)).toBe(true);
     });
 
     it("places its imported flat STEP in Onshape Layout, imported once", async () => {
@@ -148,7 +149,7 @@ else
       expect(out).toMatchObject({ copies: 2, skipped: [] });
       // Exported (into R2), imported into the Layouts document, and its part looked up.
       expect(onshape.filter((c) => c.startsWith("POST") && c.includes("translations"))).toEqual([`POST partstudios/d/${DID}/w/${WID}/e/${SEID}/translations`, `POST translations/d/${LDID}/w/${LWID}`]);
-      expect(bucket.get(`exports/${part.id}/mvA1.flat.step`)).toBeDefined();
+      expect(bucket.get(`exports/${part.id}/${madeFrom(row.part, true)!.rev}.flat.step`)).toBeDefined();
       const body = inserted.at(-1) as { transformGroups: { instances: Record<string, unknown>[]; transform: number[] }[] };
       expect(body.transformGroups).toHaveLength(2);
       // The imported part, live from the same document (no version), not the folded one.

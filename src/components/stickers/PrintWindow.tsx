@@ -122,6 +122,7 @@ export function PrintWindow({ request, onClose }: { request: PrintRequest; onClo
     startUpdate(async () => {
       const r = await safeAction(() => updateFabVersion(partId, "bom"));
       if (r.error) setError(r.error);
+      else if (r.ask) setError("Pieces of this part are made at the old shape. Press Update in Shop Fab in its part window and say if they are still good.");
       setReload((n) => n + 1);
     });
 

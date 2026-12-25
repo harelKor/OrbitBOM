@@ -16,7 +16,8 @@ else
     const { and, eq } = await import("drizzle-orm");
     const { applyPartChanges } = await import("./apply");
     const { applyUndo, planUndo, CREATED } = await import("./undo");
-    const { fabChanged, relockPart } = await import("@/lib/versions/release");
+    const { fabChanged } = await import("@/lib/versions/release");
+    const { updateFab } = await import("@/lib/versions/fabUpdate");
     const { redoBatch } = await import("@/lib/actions/revert");
 
     const tag = randomUUID().slice(0, 8);
@@ -133,7 +134,7 @@ else
         const q = await made("Updated since");
         const s = await q.set({ status: "Released" });
         await q.cad();
-        await relockPart(q.id, member.id);
+        await updateFab(q.id, member.id);
         await undo(s.batchId);
         expect((await q.now()).releasedSnapshot).toMatchObject({ quantity: 6 });
       });

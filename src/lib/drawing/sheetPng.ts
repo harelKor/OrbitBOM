@@ -1,7 +1,10 @@
 import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
+import { deflate as deflateCb } from "node:zlib";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
+import { pdfOfPictures } from "@/lib/pdf";
 import type { Drawing } from "./types";
 import { drawingSvg } from "./svg";
 
@@ -25,19 +28,43 @@ const load = () =>
     throw err;
   }));
 
+const deflate = promisify(deflateCb);
 const WIDTH = 1500; // px: 3.5 mm lettering comes out about 18 px high
 
-export async function sheetPng(d: Drawing): Promise<Buffer> {
+async function render<T>(d: Drawing, width: number, read: (image: { width: number; height: number; pixels: Uint8Array; asPng: () => Uint8Array }) => T): Promise<T> {
   const fontBuffers = await load();
   // Arimo has no arrow (the process line's "CNC → Lathe").
   const svg = drawingSvg(d).replaceAll("→", "&gt;");
-  const r = new Resvg(svg, { fitTo: { mode: "width", value: WIDTH }, font: { fontBuffers, defaultFontFamily: "Arimo", sansSerifFamily: "Arimo" } });
+  const r = new Resvg(svg, { fitTo: { mode: "width", value: width }, font: { fontBuffers, defaultFontFamily: "Arimo", sansSerifFamily: "Arimo" } });
   try {
     const image = r.render();
-    const png = Buffer.from(image.asPng());
-    image.free();
-    return png;
+    try {
+      return read(image);
+    } finally {
+      image.free();
+    }
   } finally {
     r.free();
   }
+}
+
+export const sheetPng = (d: Drawing): Promise<Buffer> => render(d, WIDTH, (image) => Buffer.from(image.asPng()));
+
+const PRINT_WIDTH = 2480; // px: 212 dpi on A4 landscape
+const pt = (mm: number) => Math.round((mm / 25.4) * 72 * 100) / 100;
+
+// The sheet as a PDF, for a factory's pack. The browser makes the one a member downloads (download.ts).
+export async function sheetPdf(d: Drawing): Promise<Uint8Array> {
+  const { rgb, px } = await render(d, PRINT_WIDTH, (image) => {
+    const { pixels, width, height } = image;
+    const out = new Uint8Array(width * height * 3).fill(255);
+    for (let i = 0, j = 0; i < pixels.length; i += 4, j += 3) {
+      const white = 255 - pixels[i + 3]; // the colours come multiplied by their opacity
+      out[j] = pixels[i] + white;
+      out[j + 1] = pixels[i + 1] + white;
+      out[j + 2] = pixels[i + 2] + white;
+    }
+    return { rgb: out, px: [width, height] as [number, number] };
+  });
+  return new Uint8Array(await pdfOfPictures([{ data: new Uint8Array(await deflate(rgb)), filter: "FlateDecode", px }], [pt(d.sheet.w), pt(d.sheet.h)]).arrayBuffer());
 }

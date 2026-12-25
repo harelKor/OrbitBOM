@@ -36,11 +36,12 @@ export type Batch = {
   machine: string | null;
   madeBy: string | null;
   priority: Priority;
-  gcode: { id: string; filename: string } | null;
+  gcode: { id: string; filename: string; olderThan?: string[] } | null; // `olderThan`: its parts that changed after it was uploaded
   createdAt: string; // ISO; a closed batch shows its date
   need?: BatchNeed | null; // the assembly steps that wait for it, for the order (batchOrder in lib/fab.ts)
   stock?: BatchStockInfo | null; // the sheet it took (lib/fab/batchStock.ts); null: nothing to ask about
   onshapeLayoutUrl?: string | null; // the batch's "Batch - <name>" assembly in Onshape, once made
+  onshapeLayoutOld?: boolean; // the batch or its parts changed since
 };
 
 // A batch's priority colours all its text. "normal" (the default) is no priority; the shop's three

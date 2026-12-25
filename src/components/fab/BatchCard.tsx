@@ -479,6 +479,7 @@ export function BatchCard({
                   title="The batch's Onshape layout assembly as one STEP file"
                 >
                   <span className="font-medium text-fg">Layout STEP</span>
+                  {batch.onshapeLayoutOld && <span className="text-[0.6875rem] font-bold text-red-600 dark:text-red-300">Out of date</span>}
                 </button>
               )}
               {steps.length > 0 && (
@@ -515,7 +516,13 @@ export function BatchCard({
         }}
       </Popover>
       {!open && batch.gcode && (
-        <a className="overlay-btn" href={`/api/files/${batch.gcode.id}?download=1`} aria-label={`Download G-code ${batch.gcode.filename}`} title={`G-code: ${batch.gcode.filename}`}>
+        <a
+          className={`overlay-btn ${gcodeOld(batch) ? "!bg-red-600 !text-white" : ""}`}
+          href={`/api/files/${batch.gcode.id}?download=1`}
+          onClick={(e) => askOldGcode(e, batch)}
+          aria-label={`Download G-code ${batch.gcode.filename}`}
+          title={gcodeOld(batch) ?? `G-code: ${batch.gcode.filename}`}
+        >
           <Icon name="gcode" />
         </a>
       )}
@@ -674,7 +681,7 @@ export function BatchCard({
             {!pack && (
               <>
                 {autoLayoutButton}
-                <OnshapeLayoutButton groupId={batch.id} url={batch.onshapeLayoutUrl} where="card" />
+                <OnshapeLayoutButton groupId={batch.id} url={batch.onshapeLayoutUrl} old={batch.onshapeLayoutOld} where="card" />
                 <GcodeRow batch={batch} />
               </>
             )}
@@ -881,9 +888,25 @@ export function BatchCard({
   );
 }
 
+// G-code made before a part of the batch changed for the shop: red, and asked about before it is
+// downloaded (2026-12-25). Null while it's up to date.
+function gcodeOld(batch: Batch): string | null {
+  const [first, ...more] = batch.gcode?.olderThan ?? [];
+  if (!first) return null;
+  return more.length ? `Older than ${first} and ${more.length} more` : `Older than ${first}`;
+}
+function askOldGcode(e: React.MouseEvent<HTMLAnchorElement>, batch: Batch) {
+  const old = gcodeOld(batch);
+  if (!old) return;
+  e.preventDefault();
+  const { href } = e.currentTarget;
+  void askConfirm({ title: "Download the old G-code?", body: `${old}: it cuts the shape or amount from before the change.`, confirm: "Download", danger: true }).then((yes) => yes && window.location.assign(href));
+}
+
 // An open batch's G-code: Upload G-code, or the file with Replace and Remove. Uploading moves the
 // batch's parts that haven't started to Gcoded.
 export function GcodeRow({ batch }: { batch: Batch }) {
+  const old = gcodeOld(batch);
   const work = useCan("work");
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -909,10 +932,11 @@ export function GcodeRow({ batch }: { batch: Batch }) {
       />
       {batch.gcode ? (
         <>
-          <a href={`/api/files/${batch.gcode.id}?download=1`} className="flex min-w-0 items-center gap-1 font-medium text-fg hover:text-accent pointer-coarse:min-h-10" title={batch.gcode.filename}>
+          <a href={`/api/files/${batch.gcode.id}?download=1`} onClick={(e) => askOldGcode(e, batch)} className={`flex min-w-0 items-center gap-1 font-medium pointer-coarse:min-h-10 ${old ? "text-red-600 dark:text-red-300" : "text-fg hover:text-accent"}`} title={batch.gcode.filename}>
             <Icon name="gcode" className="h-4 w-4 shrink-0" />
             <span className="truncate">{batch.gcode.filename}</span>
           </a>
+          {old && <span className="font-semibold text-red-600 dark:text-red-300">{old}</span>}
           {work && <><button className={btn} disabled={busy} onClick={() => input.current?.click()}>
             {busy ? "Uploading…" : "Replace"}
           </button>

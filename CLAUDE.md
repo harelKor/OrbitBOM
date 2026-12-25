@@ -513,6 +513,12 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `/robots/[robotId]` calls `requireProjectMember(robotId)`; a page that picks a project by itself uses
   `listMyRobots` + `pickRobot`. Pages only: Orders, Inventory, search and MCP hold every project.
   `robot_folders` and `robots.code` are no longer read: to drop in a later push.
+- The shop's files (2026-12-25): every file made from a part is of its fab lock, named by it (`madeFrom` in
+  `versions/madeFrom.ts`), never by its picture. Flat DXFs and Auto Layout read the shape through `model/shopShape.ts`,
+  which trusts the robot's 3D model only when it is surely that shape. Whether a batch's G-code or Onshape layout is older than its
+  parts: `fab/stale.ts`. A lock moves only through `updateFab` (`versions/fabUpdate.ts`): with pieces made at the old shape
+  it asks "still good" or "make again" (`oldPieces.ts`; also in the Commit window; no answer = red Changed tag).
+  A Beth El pack has a folder per part with its drawing PDF (`packWithDrawings`, `drawing/sheet.ts`, `sheetPdf`).
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
   Queue (Harel, 2026-12-24): unfinished batches go by `batchOrder` (`src/lib/fab.ts`: priority, then

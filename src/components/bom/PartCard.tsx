@@ -19,7 +19,7 @@ import { CheckBadge, CheckIcon } from "@/components/ui/CheckBadge";
 import { Icon } from "@/components/ui/Icon";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { VersionTag } from "@/components/versions/VersionTag";
-import { FabChangedTag, fabOutdated } from "@/components/versions/FabChanged";
+import { FabChangedTag, fabTagged } from "@/components/versions/FabChanged";
 import { hasSticker, printStickers, stickerIds } from "@/components/stickers/StickerHost";
 import { SecondaryNotes } from "@/components/fab/SecondaryNotes";
 import { useBom } from "./BomContext";
@@ -252,7 +252,7 @@ function MadePartCard({
             {bottomDownload && <span className="dl-narrow"><DownloadMenu part={part} format={format} onOpenDrawing={() => setDrawing(true)} /></span>}
           </div>
         )}
-        {fabOutdated(part) && (
+        {fabTagged(part) && (
           // A committed version moved past the state this part was released at, while it is on
           // Shop Fab: BOM and Shop Fab cards alike; a tap opens the warning with Update (Harel,
           // 2026-12-22). Above Post Processing's done count, which sits in the same bottom middle.

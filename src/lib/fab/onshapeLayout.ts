@@ -276,10 +276,10 @@ export async function pushOnshapeLayout(
   const rev = createHash("sha1").update(JSON.stringify([eid, placed.map((c) => [c.ref, c.transform])])).digest("hex").slice(0, 16);
   const url = `${baseUrl}/documents/${did}/w/${wid}/e/${eid}`;
   const sig = layoutSig(flats, placements);
-  const ref: OnshapeLayoutRef = { baseUrl, did, wid, eid, url, rev, createdAt: new Date().toISOString(), sig };
+  const ref: OnshapeLayoutRef = { baseUrl, did, wid, eid, url, rev, createdAt: new Date().toISOString(), sig, parts: rows.map((r) => r.part.id) };
   await db
     .update(schema.partGroups)
-    .set({ layoutData: sql`coalesce(${schema.partGroups.layoutData}, '{}'::jsonb) || ${JSON.stringify({ onshape: ref, flatImports: imports })}::jsonb` })
+    .set({ layoutData: sql`coalesce(${schema.partGroups.layoutData}, '{}'::jsonb) || ${JSON.stringify({ onshape: ref, flatImports: imports, sig })}::jsonb` })
     .where(eq(schema.partGroups.id, groupId));
   return { url, calls: client.calls, copies: placed.length, skipped, live, sig };
 }

@@ -14,6 +14,7 @@ import { scopedMessage, scopedTitle } from "@/lib/robotScope";
 import { panelCheckSystem, type PanelCheck } from "./update-actions";
 import { tileClass, TileBody } from "./tiles";
 import { asError, useModelUpdate } from "./useModelUpdate";
+import type { PiecesAnswer } from "@/lib/versions/fabUpdate";
 
 // Update system in the Onshape panel (Harel, 2026-11-11): a window with two big buttons.
 // Update BOM checks Onshape and opens the Commit window right there (the commit makes Onshape's
@@ -72,11 +73,11 @@ export function UpdateTile({ systemId, robotId, robotLabel = null, scope = null 
     await rebuild(robotId, "Rebuilt.");
   };
 
-  const commit = (name: string, only?: string, tick?: string[], update3d = false) =>
+  const commit = (name: string, only?: string, tick?: string[], update3d = false, pieces?: Record<string, PiecesAnswer>) =>
     startCommit(async () => {
       if (!draft) return;
       setCommitError(null);
-      const r = await commitChanges(systemId, draft.id, new Date(draft.detectedAt).toISOString(), name, only, tick, update3d).catch(asError);
+      const r = await commitChanges(systemId, draft.id, new Date(draft.detectedAt).toISOString(), name, only, tick, update3d, pieces).catch(asError);
       if (r.error) return setCommitError(r.error);
       const rest = only ? draft.changes.filter((c) => c.key !== only) : [];
       if (!rest.length) {
