@@ -99,6 +99,9 @@ jobs:
           # Pull requests build with placeholders.
           NEXT_PUBLIC_SUPABASE_URL: ${{ steps.check.outputs.deploy && secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://example.supabase.co' }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ steps.check.outputs.deploy && secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'placeholder' }}
+          # The same key in every build, so a page opened before a deploy can still save after it.
+          # Empty (not set yet, or a pull request): Next makes one of its own.
+          NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ steps.check.outputs.deploy && secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY || '' }}
           DATABASE_URL: postgres://user:pass@localhost:5432/db
           NEXT_TELEMETRY_DISABLED: 1
         run: npm run build

@@ -11,6 +11,7 @@ import { toast } from "@/components/ui/Toaster";
 import { IN_ROBOT, inRobotOf, isInRobot, neededInRobot } from "@/lib/assembly/inRobot";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { usePartSave } from "@/components/bom/usePartSave";
+import { useSavedAhead } from "@/components/bom/useSavedAhead";
 
 type Group = { key: string; name: string; position: number; parts: CardPart[] };
 
@@ -35,15 +36,16 @@ export function AssemblyParts({
   inventory: InventoryName[];
   isAdmin: boolean;
 }) {
-  const [optimistic, addOptimistic] = useOptimistic(parts, (state, { id, changes }: { id: string; changes: PartChanges }) =>
-    state.map((p) => (p.id === id ? { ...p, ...planPartUpdate(p, changes, "ui").set } : p)),
-  );
+  const show = (state: typeof parts, { id, changes }: { id: string; changes: PartChanges }) =>
+    state.map((p) => (p.id === id ? { ...p, ...planPartUpdate(p, changes, "ui").set } : p));
+  const [saved, ahead] = useSavedAhead(parts, parts, show);
+  const [optimistic, addOptimistic] = useOptimistic(saved, show);
   const [, start] = useTransition();
   const savePart = usePartSave();
   const save = (id: string) => (changes: PartChanges) =>
     start(async () => {
       addOptimistic({ id, changes });
-      const r = await savePart([id], changes);
+      const r = await savePart([id], changes, ahead({ id, changes }));
       if (r.error) toast(`Couldn't save: ${r.error}`, true);
     });
 

@@ -4,6 +4,7 @@ import { PitView } from "@/components/pit/PitView";
 import { ModeProvider } from "@/components/shell/ModeContext";
 import { Toaster } from "@/components/ui/Toaster";
 import { ConfirmHost } from "@/components/ui/useConfirm";
+import { TEAM_TOOLS } from "@/config/pitTools";
 import type { PitEvent, PitLine } from "@/lib/data/pit";
 import type { SpareState } from "@/lib/pit/spares";
 
@@ -22,9 +23,7 @@ const LINES: PitLine[] = [
   bom("Gearbox plate", "200 Arm", { need: 1, ready: 0, match: "none", remaking: true }),
   bom("HTD belt 5mm", "200 Arm", { match: "bought", spare: null, robot: null }, { thumbUrl: "/categories/belts.png" }),
   line({ name: "Bumper fabric", list: "spares", amount: "a roll" }),
-  line({ name: "Allen keys, metric", section: "Hand tools", amount: "2", box: "Drawer 1", ticks: { packed: { by: "Me", at } } }),
-  line({ name: "Ratchet spanners", section: "Hand tools", amount: "all kinds", box: "Drawer 1" }),
-  line({ name: "מברגת אימפקט", section: "Power tools", amount: "3", box: "Cart" }),
+  ...TEAM_TOOLS.map((t, i) => line({ ...t, box: i < 10 ? "Drawer 1" : null, ticks: i < 10 || i === 12 ? { packed: { by: "Me", at } } : {} })),
 ];
 
 export default function DevPit() {

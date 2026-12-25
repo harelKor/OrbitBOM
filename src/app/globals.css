@@ -41,12 +41,6 @@
   --color-muted: #4b5260;
   --color-subtle: #6b7280;
   --color-faint: #9aa1ad;
-  /* The accent as text: lighter in dark mode, where the button blue was too faint to read on dark
-     (2.4 to 3 : 1; Harel, 2026-12-25). Tailwind's text-accent* read these; buttons, borders and
-     fills keep --color-accent. */
-  --text-color-accent: var(--accent-text, var(--color-accent));
-  --text-color-accent-hover: var(--accent-text-hover, var(--color-accent-hover));
-  --text-color-accent-soft: var(--accent-text, var(--color-accent-soft));
   /* Never under 11px, where the root size shrinks on a laptop (Harel, 2026-12-25). */
   --text-xs: max(11px, 0.75rem);
   --ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
@@ -98,8 +92,6 @@
 @layer base {
 :root[data-theme="dark"] {
   --color-accent: #1e40ff;
-  --accent-text: #8aa0ff;
-  --accent-text-hover: #a9b9ff;
   --color-bar: #0d1aa6;
   --color-accent-hover: #3d5cff;
   --color-accent-soft: #1e40ff;
@@ -121,8 +113,6 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
   --color-accent: #1e40ff;
-  --accent-text: #8aa0ff;
-  --accent-text-hover: #a9b9ff;
   --color-bar: #0d1aa6;
   --color-accent-hover: #3d5cff;
   --color-accent-soft: #1e40ff;
@@ -164,16 +154,12 @@
 }
 :root[data-hue][data-theme="dark"] {
   --color-accent: oklch(0.506 0.277 var(--hue));
-  --accent-text: oklch(0.74 0.14 var(--hue));
-  --accent-text-hover: oklch(0.81 0.1 var(--hue));
   --color-bar: oklch(0.351 0.212 var(--hue));
   --color-accent-hover: oklch(0.559 0.242 var(--hue));
 }
 @media (prefers-color-scheme: dark) {
   :root[data-hue]:not([data-theme="light"]) {
     --color-accent: oklch(0.506 0.277 var(--hue));
-    --accent-text: oklch(0.74 0.14 var(--hue));
-    --accent-text-hover: oklch(0.81 0.1 var(--hue));
     --color-bar: oklch(0.351 0.212 var(--hue));
     --color-accent-hover: oklch(0.559 0.242 var(--hue));
   }

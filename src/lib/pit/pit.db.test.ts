@@ -1,4 +1,5 @@
 // Runs against a real Postgres when TEST_DATABASE_URL is set.
+import { TEAM_TOOLS } from "@/config/pitTools";
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
@@ -114,6 +115,19 @@ else
         await expect(save()).rejects.toThrow("closed");
       await pit.closeEvent(event.id, false);
       expect(await pit.setTick(event.id, ref, "back", true, dana.id)).toMatchObject({ by: "Dana" });
+    });
+
+    it("the team's tool list starts an event, and joins one only while it has no tools", async () => {
+      const first = await start("Team", "team", null);
+      const lines = await listPitLines(first);
+      expect(lines.map((l) => [l.section, l.name, l.amount])).toEqual(TEAM_TOOLS.map((t) => [t.section, t.name, t.amount]));
+      await pit.addTeamTools(first.id, dana.id);
+      expect(await listPitLines(first)).toHaveLength(TEAM_TOOLS.length);
+      const empty = await start("Empty", null, null);
+      await Promise.all([pit.addTeamTools(empty.id, dana.id), pit.addTeamTools(empty.id, noam.id)]);
+      expect(await listPitLines(empty)).toHaveLength(TEAM_TOOLS.length);
+      await pit.closeEvent(empty.id, true);
+      await expect(pit.addTeamTools(empty.id, dana.id)).rejects.toThrow("closed");
     });
 
     it("a deleted line and a deleted event come back with their ticks", async () => {

@@ -351,7 +351,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   competition, ticked packed / second check / came back. Not used at the competition itself (Harel): no after-match checks,
   nothing offline; Print is the copy that goes along. `pit_events`, `pit_lines`, `pit_ticks` (first name stays); saves
   `src/lib/pit/events.ts` (a closed event is read only), loader `src/lib/data/pit.ts`, UI `src/components/pit/`. Admins run
-  events, any member ticks and edits lines. The robot's parts with spares needed are lines by themselves (their `pit_lines` row
+  events, any member ticks and edits lines. The tools come ready in ten sections (`config/pitTools.ts`, Harel 2026-12-25), one open at a time on a phone. The robot's parts with spares needed are lines by themselves (their `pit_lines` row
   is made when first touched); `src/lib/pit/spares.ts` compares each spare's released shape with the robot part's. Packing
   never moves stock. Sandbox `/dev/pit`. Only the event's own robot's spares join: a new event takes the robot whose parts need
   spares (`robotFor` in `pit/view.ts`), and the page says when another robot's do. Spares are set on the tag of the part
@@ -456,6 +456,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   public half at `/api/push/key`; `public/sw.js` shows them. A new kind: config, a message in
   `messages.ts` (+ its Hebrew), a sender in `events.ts`.
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
+- Weak Wi-Fi (2026-12-25): a part save goes through `usePartSave`, which refreshes the page only once the server answers
+  (`src/lib/pageRefresh.ts`; a refresh that fails makes Next load the page again, from the service worker's old copy) and
+  keeps the count on screen meanwhile (`useSavedAhead`). `src/lib/connection.ts` feeds the bar in `OfflineSupport.tsx`
+  (not saved yet, page behind, app updated). `safeAction`'s `dropped` = it may have been saved. A 3D model that couldn't be fetched shows `LoadFailed`,
+  never "not exported".
 - Work the user needn't wait for: `afterResponse` (`src/lib/later.ts`).
 - Installed app / offline (2026-11-13): `public/sw.js` (plain JS, production only, registered by
   `src/components/shell/OfflineSupport.tsx`, which also shows the offline bar). `/_next/static`
@@ -589,8 +594,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - Next 16 `error.tsx` gets `retry`, not `reset`. Read `node_modules/next/dist/docs/` before using
   an API you haven't checked.
 - Dates are written one way, "4 Dec" (the year only when it isn't this one): `shortDay` / `dayAndTime` in `src/lib/dates.ts` (Harel, 2026-12-25).
-- A new page exports its tab title: `metadata = { title: "Shop Fab · OrbitParts" }`. Accent text in dark mode is lighter than
-  `--color-accent` by itself (`--text-color-accent` in `globals.css`); on a white fill use `text-(--color-accent)`.
+- A new page exports its tab title: `metadata = { title: "Shop Fab · OrbitParts" }`. Accent text is the classic Orbit blue
+  in dark mode too: never lighten it (Harel, 2026-12-25).
 - Dates in client components: `LocalTime` (`src/components/ui/LocalTime.tsx`), or hydration breaks.
 - UI: tokens and utilities in `src/app/globals.css`, primitives in `src/components/ui/`, windows in
   `src/components/Dialog.tsx`. Touch targets ≥ 36px on `pointer-coarse`, `tabular-nums` for numbers,

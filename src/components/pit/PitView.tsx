@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useOptimistic, useState, useTransition } from "react";
-import { closePitEvent, deletePitEvent, editPitEvent, tickPitLine } from "@/app/(app)/pit/actions";
+import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { addPitTeamTools, closePitEvent, deletePitEvent, editPitEvent, tickPitLine } from "@/app/(app)/pit/actions";
 import { dayLabel } from "@/components/inventory/lending/dates";
 import { usePermissions } from "@/components/shell/ModeContext";
 import { Icon } from "@/components/ui/Icon";
@@ -10,9 +10,10 @@ import { PopupMenu } from "@/components/ui/PopupMenu";
 import { Segmented } from "@/components/ui/Segmented";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
+import { TOOL_SECTIONS } from "@/config/pitTools";
 import type { PitEvent, PitLine } from "@/lib/data/pit";
 import { STAGES, type PitList, type PitTick, type Stage } from "@/lib/pit/stages";
-import { bySection, ticked, typed, type PitRobot } from "@/lib/pit/view";
+import { bySection, finds, keyOf, nextLeft, ticked, typed, type PitRobot } from "@/lib/pit/view";
 import { safeAction } from "@/lib/safeAction";
 import { EventWindow } from "./EventWindow";
 import { LineWindow, refOf } from "./LineWindow";
@@ -20,15 +21,19 @@ import { PasteWindow } from "./PasteWindow";
 import { PitRow } from "./PitRow";
 import { PrintSheet } from "./PrintSheet";
 
-type Window = { kind: "line"; key: string } | { kind: "add"; section: string | null } | { kind: "paste" } | { kind: "event"; edit: boolean } | { kind: "print" } | null;
+type Window = { kind: "line"; key: string } | { kind: "add" } | { kind: "paste" } | { kind: "event"; edit: boolean } | { kind: "print" } | null;
 
 // The Pit page: an event's spares and tools, each line ticked packed, checked by a second person and
-// back home. Any team member ticks and edits lines; admins start and close events.
+// back home. The lines are in sections; on a phone one is open at a time, and once it's all ticked the
+// next one with something left opens (Harel, 2026-12-25). Any team member ticks and edits lines; admins start and close events.
 export function PitView({ events, event, lines: saved, robots, suggested, me }: { events: PitEvent[]; event: PitEvent | null; lines: PitLine[]; robots: PitRobot[]; suggested: string | null; me: string | null }) {
   const router = useRouter();
   const { canWork, canManage } = usePermissions();
-  const [list, setList] = useState<PitList>("spares");
+  // Tools first when no spare is on the list or could be.
+  const [list, setList] = useState<PitList>(saved.some((l) => l.list === "spares") || robots.some((r) => r.needs > 0) || !saved.length ? "spares" : "tools");
   const [stage, setStage] = useState<Stage>(event?.closed ? "back" : "packed");
+  const [query, setQuery] = useState("");
+  const [unfolded, setUnfolded] = useState(() => nextLeft(saved.filter((l) => l.list === list), stage));
   const [left, setLeft] = useState(false);
   const [open, setOpen] = useState<Window>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -57,8 +62,43 @@ export function PitView({ events, event, lines: saved, robots, suggested, me }: 
 
   const of = useMemo(() => ({ spares: lines.filter((l) => l.list === "spares"), tools: lines.filter((l) => l.list === "tools") }), [lines]);
   const here = of[list];
-  const shown = left ? here.filter((l) => !l.ticks[stage]) : here;
-  const sections = typed(here.filter((l) => !l.spare).map((l) => l.section));
+  const q = query.trim();
+  const shown = here.filter((l) => (!left || !l.ticks[stage]) && (!q || finds(l, q)));
+  // A section's counts are of all its lines, whatever is shown.
+  const whole = useMemo(() => new Map(bySection(here).map((s) => [keyOf(s.name), { total: s.lines.length, done: ticked(s.lines, stage) }])), [here, stage]);
+  const own = here.filter((l) => !l.spare).map((l) => l.section);
+  const sections = typed(list === "tools" ? [...TOOL_SECTIONS, ...own] : own);
+  const pick = (to: PitList, at: Stage) => {
+    setList(to);
+    setStage(at);
+    setQuery("");
+    setUnfolded(nextLeft(of[to], at));
+  };
+
+  // The open section was just finished: the next one opens, after its last tick was seen. Only when
+  // the ticks change, so a finished section opened to look at stays open.
+  const unfoldedDone = unfolded !== null && whole.get(unfolded) ? whole.get(unfolded)!.done === whole.get(unfolded)!.total : false;
+  const seen = useRef({ at: `${list} ${stage} ${unfolded}`, done: unfoldedDone });
+  useEffect(() => {
+    const at = `${list} ${stage} ${unfolded}`;
+    const finished = seen.current.at === at && !seen.current.done && unfoldedDone;
+    seen.current = { at, done: unfoldedDone };
+    if (!finished || q) return;
+    const t = setTimeout(() => {
+      const next = nextLeft(here, stage, unfolded!);
+      setUnfolded(next);
+      if (next !== null) requestAnimationFrame(() => document.getElementById(`pit-${next}`)?.scrollIntoView({ block: "nearest" }));
+    }, 500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `here` changes with every tick; the timer reads it once
+  }, [list, stage, unfolded, unfoldedDone, q]);
+
+  const addTeam = () =>
+    start(async () => {
+      const r = await safeAction(() => addPitTeamTools(event!.id));
+      if (r.error) return toast(r.error, true);
+      setUnfolded(TOOL_SECTIONS[0]);
+    });
   const boxes = typed(lines.map((l) => l.box));
 
   // Spares are set on another robot than the event's: say so, or they look lost (Harel, 2026-12-25).
@@ -98,7 +138,7 @@ export function PitView({ events, event, lines: saved, robots, suggested, me }: 
           eventId={event.id}
           list={list}
           line={line ?? null}
-          section={open?.kind === "add" ? open.section : null}
+          section={open?.kind === "add" ? unfolded : null}
           sections={sections}
           boxes={boxes}
           canEdit={canEdit}
@@ -194,21 +234,17 @@ export function PitView({ events, event, lines: saved, robots, suggested, me }: 
         <Segmented
           label="List"
           value={list}
-          onChange={setList}
+          onChange={(v) => pick(v, stage)}
           options={[
             { value: "spares", label: `Spares ${ticked(of.spares, stage)}/${of.spares.length}` },
             { value: "tools", label: `Tools ${ticked(of.tools, stage)}/${of.tools.length}` },
           ]}
         />
-        <Segmented label="Tick" value={stage} onChange={setStage} options={STAGES.map((s) => ({ value: s.key, label: s.label }))} />
+        <Segmented label="Tick" value={stage} onChange={(v) => pick(list, v)} options={STAGES.map((s) => ({ value: s.key, label: s.label }))} />
         <button type="button" aria-pressed={left} onClick={() => setLeft(!left)} className={`btn ${left ? "border-accent! bg-accent/15! text-accent! dark:text-white!" : ""}`}>
           Only what&apos;s left
         </button>
-        {canEdit && (
-          <button type="button" className="btn sm:ml-auto" onClick={() => setOpen({ kind: "add", section: null })}>
-            {list === "spares" ? "+ Add a spare" : "+ Add a tool"}
-          </button>
-        )}
+        {here.length > 12 && <input type="search" className="input min-w-0 flex-1 sm:max-w-64" dir="auto" aria-label="Search the list" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />}
       </div>
 
       {elsewhere.length > 0 && (
@@ -226,38 +262,55 @@ export function PitView({ events, event, lines: saved, robots, suggested, me }: 
           ))}
         </div>
       )}
-      {shown.length === 0 && !elsewhere.length && <p className="panel p-5 text-sm text-muted">{here.length ? "Nothing left here." : list === "spares" ? "No spares yet. Set them on a part's Quantity line, or add one here." : "No tools yet."}</p>}
-      {bySection(shown).map((s) => (
-        <section key={s.name ?? ""} className="panel overflow-hidden">
-          <div className="flex items-center gap-2 border-b border-line bg-raised/60 py-1.5 pr-1 pl-3">
-            <h2 dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">
-              {s.name === null ? "Other" : <span translate="no">{s.name}</span>}
-            </h2>
-            {canEdit && s.name !== null && !s.lines.some((l) => l.spare) && (
-              <button type="button" aria-label="Add a line here" title="Add a line here" className="press flex h-9 w-9 items-center justify-center rounded-md text-muted hover:bg-line hover:text-fg active:scale-[0.98]" onClick={() => setOpen({ kind: "add", section: s.name })}>
-                +
-              </button>
-            )}
-            {STAGES.map((st) => (
-              <span key={st.key} className={`w-20 shrink-0 text-center text-[0.6875rem] font-medium text-muted ${st.key === stage ? "" : "hidden sm:block"}`}>
-                {st.label}
-              </span>
-            ))}
-          </div>
-          <ul>
-            {s.lines.map((l) => (
-              <PitRow key={l.key} line={l} stage={stage} canTick={canEdit} onOpen={openLine} onTick={tick} />
-            ))}
-          </ul>
-        </section>
-      ))}
+      {shown.length === 0 && !elsewhere.length && <p className="panel p-5 text-sm text-muted">{q ? "Nothing found." : here.length ? "Nothing left here." : list === "spares" ? "No spares yet. Set them on a part's Quantity line, or add one here." : "No tools yet."}</p>}
+      {canEdit && list === "tools" && here.length === 0 && (
+        <button type="button" className="btn-primary min-h-11" onClick={addTeam}>
+          Add the team&apos;s tool list
+        </button>
+      )}
+      <div className="xl:columns-2 xl:gap-4">
+        {bySection(shown).map((s) => {
+          const key = keyOf(s.name);
+          const { total, done } = whole.get(key)!;
+          const isOpen = !!q || unfolded === key;
+          return (
+            <section key={key} id={`pit-${key}`} className="panel mb-3 scroll-mt-32 break-inside-avoid overflow-hidden">
+              <div className="flex items-center gap-2 bg-raised/60 pr-1 pl-3">
+                <h2 className="min-w-0 flex-1">
+                  <button type="button" aria-expanded={isOpen} onClick={() => setUnfolded(unfolded === key ? null : key)} className="press flex min-h-12 w-full items-center gap-2 text-left xl:pointer-events-none">
+                    <Icon name="chevron" className={`h-4 w-4 shrink-0 text-muted transition-transform duration-150 xl:hidden ${isOpen ? "rotate-90" : ""}`} />
+                    <span dir="auto" className="min-w-0 truncate text-sm font-semibold text-fg">
+                      {s.name === null ? "Other" : <span translate="no">{s.name}</span>}
+                    </span>
+                    <span translate="no" className={`ml-auto shrink-0 text-sm tabular-nums ${done === total ? "font-semibold text-emerald-700 dark:text-emerald-300" : "text-muted"}`}>
+                      {done === total && "✓ "}
+                      {done}/{total}
+                    </span>
+                  </button>
+                </h2>
+                {STAGES.map((st) => (
+                  <span key={st.key} className={`hidden w-20 shrink-0 text-center text-[0.6875rem] font-medium text-muted ${isOpen ? "sm:block" : "xl:block"}`}>
+                    {st.label}
+                  </span>
+                ))}
+                <span className={`hidden w-9 shrink-0 ${isOpen ? "sm:block" : "xl:block"}`} />
+              </div>
+              <ul className={`border-t border-line ${isOpen ? "" : "hidden xl:block"}`}>
+                {s.lines.map((l) => (
+                  <PitRow key={l.key} line={l} stage={stage} canTick={canEdit} onOpen={openLine} onTick={tick} />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
       {menu && (
         <PopupMenu
           {...menu}
           label="More"
           onClose={closeMenu}
           groups={[
-            canEdit ? [{ label: "Paste from a sheet", run: () => setOpen({ kind: "paste" }) }] : [],
+            canEdit ? [{ label: list === "spares" ? "Add a spare" : "Add a tool", run: () => setOpen({ kind: "add" }) }, { label: "Paste from a sheet", run: () => setOpen({ kind: "paste" }) }] : [],
             canManage
               ? [
                   { label: "New event", run: () => setOpen({ kind: "event", edit: false }) },

@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { TEAM_TOOLS } from "@/config/pitTools";
 import { deleteToTrash } from "@/lib/trash";
 import type { PastedLine } from "./paste";
 import type { PitList, PitTick, Stage } from "./stages";
@@ -55,12 +56,20 @@ async function lineOf(tx: Tx, event: Event, ref: LineRef, memberId: string): Pro
   return line;
 }
 
+const insertTeamTools = (tx: Tx, eventId: string, from: number, memberId: string) =>
+  tx.insert(pitLines).values(TEAM_TOOLS.map((t, i) => ({ ...t, eventId, list: "tools" as const, position: from + i, createdBy: memberId })));
+
 // A new event starts with the last one's lines (`copyFrom`), without its ticks and photos. BOM
-// spares show by themselves; one that had a box keeps it when the same robot goes.
-export async function startEvent(fields: EventFields, copyFrom: string | null, memberId: string): Promise<string> {
+// spares show by themselves; one that had a box keeps it when the same robot goes. "team" starts it
+// with the team's tool list (config/pitTools.ts).
+export async function startEvent(fields: EventFields, copyFrom: string | "team" | null, memberId: string): Promise<string> {
   return db.transaction(async (tx) => {
     const [event] = await tx.insert(pitEvents).values({ ...fields, createdBy: memberId }).returning();
     if (!copyFrom) return event.id;
+    if (copyFrom === "team") {
+      await insertTeamTools(tx, event.id, 0, memberId);
+      return event.id;
+    }
     const [from] = await tx.select().from(pitEvents).where(eq(pitEvents.id, copyFrom));
     if (!from) throw new PitError("The event to copy was deleted.");
     const lines = (await tx.select().from(pitLines).where(eq(pitLines.eventId, copyFrom)).orderBy(asc(pitLines.position), asc(pitLines.createdAt))).filter((l) => !l.partId || (l.box && from.robotId === event.robotId));
@@ -113,6 +122,17 @@ export async function addLines(eventId: string, list: PitList, section: string |
     await openEvent(tx, eventId);
     const from = await nextPosition(tx, eventId);
     await tx.insert(pitLines).values(lines.map((l, i) => ({ eventId, list, section, ...l, position: from + i, createdBy: memberId })));
+  });
+}
+
+// The team's tool list into an event that has no tools yet. The event's row is held, so two people
+// pressing it at once don't add it twice.
+export async function addTeamTools(eventId: string, memberId: string) {
+  await db.transaction(async (tx) => {
+    await tx.select({ id: pitEvents.id }).from(pitEvents).where(eq(pitEvents.id, eventId)).for("update");
+    await openEvent(tx, eventId);
+    const [has] = await tx.select({ id: pitLines.id }).from(pitLines).where(and(eq(pitLines.eventId, eventId), eq(pitLines.list, "tools"))).limit(1);
+    if (!has) await insertTeamTools(tx, eventId, await nextPosition(tx, eventId), memberId);
   });
 }
 

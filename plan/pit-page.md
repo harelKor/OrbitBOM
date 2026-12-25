@@ -47,6 +47,10 @@ Other spares (a motor, a bag of bearings) are added by hand, as an inventory ite
 - **Paste from a sheet** (⋯): the name and quantity columns, one line per row, under one heading.
 - **Print**: A4, both lists, three boxes a line, already ticked ones ticked.
 
+**Sections (Harel, 2026-12-25).** The tools come ready in ten sections (`src/config/pitTools.ts`, from the team's sheet): a first
+event starts with them, an event with no tools offers them, the next events copy the last one. On a phone one section is open at a
+time; its last tick opens the next one with something left. A tap on a row ticks it, ⋯ opens it. Adding is rare, so it's in the page's ⋯.
+
 ## 3. Rules
 
 - One list per event, copied from another one (the last by default): lines and boxes, no ticks or photos.
@@ -78,4 +82,4 @@ red; a warning on the button itself would be a small separate fix.
 
 ## 7. Open
 
-Today's sheet (about 200 lines) still has to be put in once this is live: by Claude after Harel's OK, or with Paste from a sheet.
+The sheet's spares tab still has to be put in, with Paste from a sheet.

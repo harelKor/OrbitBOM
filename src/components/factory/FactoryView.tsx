@@ -25,6 +25,7 @@ import { arrivalPage } from "@/lib/seen";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
 import { usePartSave } from "@/components/bom/usePartSave";
+import { useSavedAhead } from "@/components/bom/useSavedAhead";
 
 const IN_STOCK_MS = FACTORY_IN_STOCK_DAYS * 24 * 60 * 60 * 1000;
 const inStock = (p: CardPart) => computeStatus(p) === "In Stock";
@@ -61,9 +62,10 @@ export function FactoryView({
 }) {
   const work = useCan("work");
   const locked = useMemo(() => parts.map(fabState), [parts]);
-  const [optimistic, addOptimistic] = useOptimistic(locked, (state, { ids, changes }: { ids: string[]; changes: PartChanges }) =>
-    state.map((p) => (ids.includes(p.id) ? { ...p, ...planPartUpdate(p, changes, "ui").set } : p)),
-  );
+  const show = (state: typeof locked, { ids, changes }: { ids: string[]; changes: PartChanges }) =>
+    state.map((p) => (ids.includes(p.id) ? { ...p, ...planPartUpdate(p, changes, "ui").set } : p));
+  const [saved, ahead] = useSavedAhead(locked, parts, show);
+  const [optimistic, addOptimistic] = useOptimistic(saved, show);
   const [pending, startTransition] = useTransition();
   const savePart = usePartSave();
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +73,7 @@ export function FactoryView({
     setError(null);
     startTransition(async () => {
       addOptimistic({ ids, changes });
-      const r = await savePart(ids, changes);
+      const r = await savePart(ids, changes, ahead({ ids, changes }));
       if (r.error) setError(r.error);
     });
   };

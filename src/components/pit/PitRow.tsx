@@ -11,20 +11,19 @@ import { SpareNote } from "./SpareNote";
 // box, for the stage picked at the top; a wider screen shows all three.
 export const PitRow = memo(function PitRow({ line, stage, canTick, onOpen, onTick }: { line: PitLine; stage: Stage; canTick: boolean; onOpen: (key: string) => void; onTick: (line: PitLine, what: Stage) => void }) {
   const picture = line.photoUrl ?? line.thumbUrl;
+  const done = !!line.ticks[stage];
   return (
-    <li className="flex items-center gap-2 border-b border-line py-1.5 pr-1 pl-2 last:border-b-0">
-      <button type="button" onClick={() => onOpen(line.key)} className="press flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-md text-left active:scale-[0.98]">
-        <span className="thumb-well flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md">
-          {picture ? (
-            // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links
+    <li className="flex items-center gap-2 border-b border-line py-1 pr-1 pl-3 last:border-b-0">
+      <button type="button" onClick={() => (canTick ? onTick(line, stage) : onOpen(line.key))} className="press flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-md text-left active:scale-[0.98]">
+        {picture && (
+          <span className="thumb-well flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md">
+            {/* eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links */}
             <img src={picture} alt="" loading="lazy" className={`h-full w-full ${line.photoUrl ? "object-cover" : "object-contain p-0.5"}`} />
-          ) : (
-            <Icon name={line.list === "tools" ? "wrench" : "box"} className="h-5 w-5 text-subtle" />
-          )}
-        </span>
+          </span>
+        )}
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
-            <span dir="auto" translate="no" className="min-w-0 truncate text-sm font-semibold text-fg" title={line.name}>
+            <span dir="auto" translate="no" className={`min-w-0 truncate text-sm font-semibold ${done ? "text-muted" : "text-fg"}`} title={line.name}>
               {line.name}
             </span>
             {line.amount && (
@@ -46,6 +45,9 @@ export const PitRow = memo(function PitRow({ line, stage, canTick, onOpen, onTic
           <TickBox tick={line.ticks[s.key]} label={s.label} disabled={!canTick} onClick={() => onTick(line, s.key)} />
         </span>
       ))}
+      <button type="button" aria-label="Details" title="Details" onClick={() => onOpen(line.key)} className="press flex h-11 w-9 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg active:scale-[0.98]">
+        <Icon name="more" className="h-5 w-5" />
+      </button>
     </li>
   );
 });

@@ -7,13 +7,12 @@ import type { PitEvent } from "@/lib/data/pit";
 import type { PitRobot } from "@/lib/pit/view";
 import { safeAction } from "@/lib/safeAction";
 
-
 // A new event (starting with another one's lines) or an event's name, date and robot.
 export function EventWindow({ event, events, robots, suggested, onClose, onDone }: { event: PitEvent | null; events: PitEvent[]; robots: PitRobot[]; suggested: string | null; onClose: () => void; onDone: (id: string | null) => void }) {
   const [name, setName] = useState(event?.name ?? "");
   const [startsOn, setStartsOn] = useState(event?.startsOn ?? "");
   const [robotId, setRobotId] = useState(event ? (event.robotId ?? "") : (suggested ?? ""));
-  const [copyFrom, setCopyFrom] = useState(events[0]?.id ?? "");
+  const [copyFrom, setCopyFrom] = useState(events[0]?.id ?? "team");
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
   // The event's own robot stays in the list when it's no longer offered (an old project).
@@ -56,7 +55,7 @@ export function EventWindow({ event, events, robots, suggested, onClose, onDone 
           </select>
           <span className="mt-1 block text-xs text-muted">Its parts that need spares join the list by themselves.</span>
         </label>
-        {!event && events.length > 0 && (
+        {!event && (
           <label className="block">
             <span className="label">Start with the list of</span>
             <select className="input" value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
@@ -65,6 +64,7 @@ export function EventWindow({ event, events, robots, suggested, onClose, onDone 
                   {e.name}
                 </option>
               ))}
+              <option value="team">The team&apos;s tool list</option>
               <option value="">An empty list</option>
             </select>
           </label>
