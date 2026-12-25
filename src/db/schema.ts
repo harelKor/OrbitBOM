@@ -2049,6 +2049,8 @@ export const assemblySteps = pgTable(
     // Its pictures, tools and check line (lib/assembly/guide.ts, Harel 2026-12-25). Null: written
     // before those, shown as one picture from `camera`.
     guide: jsonb("guide").$type<StepGuide>(),
+    // Written by Claude and not approved yet: only who can write steps sees it (Harel, 2026-12-25).
+    draft: boolean("draft").notNull().default(false),
     createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

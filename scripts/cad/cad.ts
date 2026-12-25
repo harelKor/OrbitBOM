@@ -19,6 +19,7 @@ import { score } from "../../src/lib/naming/score";
 import { mirrorTwins, suggestDraft } from "../../src/lib/naming/suggest";
 import { call } from "./client";
 import { colourOf, draw, hex, VIEW_NAMES } from "./draw";
+import { checkSteps, drawSteps, sendSteps, showCopies } from "./steps";
 import { blind, openSystem, readStep, readSystem, type Bom, type System } from "./system";
 
 const HELP = `npm run cad -- <command>
@@ -36,11 +37,15 @@ const HELP = `npm run cad -- <command>
                                         any OrbitParts tool (list_materials, find_parts, get_part ...); a drawing
                                         tool's picture of the sheet is saved to --out (cad-work/sheet.png)
   send <folder> [--apply]               the folder's setup.json: check and preview, or send to To Review
-  compare <folder>                      what was sent against what OrbitParts has now`;
+  compare <folder>                      what was sent against what OrbitParts has now
+  copies <folder> [--parts 3,5]         what each copy touches, and where each screw goes in from
+  steps <folder> [--only id,id]         the folder's steps.json: draw every picture (sheets of six), or some steps big
+  steps <folder> --check                forgotten and repeated parts, ways in, room for tools, words
+  steps <folder> --send [--apply]       preview, or send them as drafts only the CAD Team sees`;
 
 const argv = process.argv.slice(2);
 const [command, ...rest] = argv;
-const TAKES = new Set(["step", "parts", "views", "held", "load", "material", "thickness", "out"]);
+const TAKES = new Set(["step", "parts", "views", "held", "load", "material", "thickness", "out", "only"]);
 const options = new Map<string, string>();
 const words: string[] = [];
 for (let i = 0; i < rest.length; i++) {
@@ -365,6 +370,12 @@ async function main() {
     }
     case "send":
       return send(system());
+    case "copies":
+      return showCopies(system(), numbers(options.get("parts")));
+    case "steps":
+      if (options.has("check")) return checkSteps(system());
+      if (options.has("send")) return sendSteps(system(), options.has("apply"));
+      return drawSteps(system(), options.get("only")?.split(",") ?? []);
     case "compare":
       return compare(system());
     default:

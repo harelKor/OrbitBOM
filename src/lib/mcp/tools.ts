@@ -9,6 +9,7 @@ import "./toolsets/drawings";
 import "./toolsets/cots";
 import "./toolsets/cadReview";
 import "./toolsets/assembly";
+import "./toolsets/assemblyDrafts";
 import "./toolsets/cad";
 import "./toolsets/fab";
 

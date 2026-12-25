@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { deleteStep, reorderSteps, saveStep, StepError, tickStep, type StepInput } from "@/lib/assembly/steps";
+import { approveSteps, deleteStep, fillStills, reorderSteps, saveStep, StepError, tickStep, type StepInput } from "@/lib/assembly/steps";
 import { renameSub } from "@/lib/assembly/subs";
 import { requireCapability } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
@@ -48,6 +48,26 @@ export async function deleteAssemblyStep(robotId: string, id: string): Promise<S
     if (!isUuid(id)) throw new StepError("Unknown step.");
     await deleteStep(robotId, member.id, id);
   });
+}
+
+// Claude's drafts become steps everyone sees.
+export async function approveAssemblySteps(robotId: string, ids: string[]): Promise<StepResult & { count?: number }> {
+  let count = 0;
+  const r = await run(robotId, async () => {
+    await requireCapability("instruct");
+    if (!Array.isArray(ids) || ids.length > 1000 || !ids.every(isUuid)) throw new StepError("Unknown step.");
+    count = await approveSteps(robotId, ids);
+  });
+  return { ...r, count };
+}
+
+// The stills of a step Claude wrote, drawn in this member's browser. The page isn't drawn again for
+// it: what's on screen is the same picture.
+export async function fillAssemblyStills(robotId: string, id: string, stills: Parameters<typeof fillStills>[2]): Promise<StepResult> {
+  if (!isUuid(robotId) || !isUuid(id) || !stills || typeof stills.shots !== "object") return { error: "Unknown step." };
+  await requireCapability("instruct");
+  await fillStills(robotId, id, stills);
+  return {};
 }
 
 export async function renameAssemblySub(robotId: string, systemId: string, code: string, name: string): Promise<StepResult> {

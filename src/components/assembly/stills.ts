@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { SceneTools } from "@/components/dashboard/ModelCanvas";
+import { fillAssemblyStills } from "@/app/(app)/robots/[robotId]/assembly/actions";
 import type { Scene } from "@/lib/assembly/guide";
+import type { AssemblyStep } from "@/lib/data/assembly";
 
 // Pictures with no still kept yet (storage off, or written without a browser) are drawn here, one
 // by one, from the 3D already open. By what they show, for the visit.
@@ -43,6 +45,37 @@ export function useStills(tools: SceneTools | null, wanted: Wanted[]): (string |
     };
   }, [tools, sig]);
   return wanted.map((w, i) => w.url ?? drawn.get(ids[i]) ?? null);
+}
+
+// A step written without a browser (Claude's) has no stills: once this device has drawn them all, they
+// are kept for everyone. `robotId` null: a member who can't write steps. `urls`: useStills's, the
+// pictures first and then the right and wrong one.
+const kept = new Set<string>();
+export function useFillStills(robotId: string | null, step: AssemblyStep, urls: (string | null)[]) {
+  const g = step.guide;
+  const need = !!robotId && !!g && (g.shots.some((x) => !x.imageKey) || (!!g.flip && (!g.flip.okKey || !g.flip.badKey)));
+  const all = need && urls.every(Boolean);
+  const list = useRef(urls);
+  useEffect(() => {
+    list.current = urls;
+  });
+  useEffect(() => {
+    if (!all || !robotId || !g || kept.has(step.id)) return;
+    kept.add(step.id);
+    void (async () => {
+      const at = [...list.current];
+      const n = Math.max(1, g.shots.length);
+      const send = (has: string | null | undefined, i: number) => (!has && at[i]?.startsWith("data:") ? uploadStill(at[i]) : null);
+      const shots: Record<string, string> = {};
+      for (const [i, x] of g.shots.entries()) {
+        const key = await send(x.imageKey, i);
+        if (key) shots[x.id] = key;
+      }
+      const ok = g.flip ? await send(g.flip.okKey, n) : null;
+      const bad = g.flip ? await send(g.flip.badKey, n + 1) : null;
+      if (Object.keys(shots).length || ok || bad) await fillAssemblyStills(robotId, step.id, { shots, ok, bad });
+    })().catch(() => {});
+  }, [all, robotId, g, step.id]);
 }
 
 // A still, made smaller (about 960 px wide) and uploaded; null when storage isn't set up or it fails.

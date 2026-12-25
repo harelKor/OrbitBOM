@@ -5,7 +5,8 @@ Harel, 2026-12-25. Builds on `plan/assembly-guides.md`. Four stages, each waits 
 1. Clickable sketch: approved ("remove torque and loctite below tools. remove print.").
 2. **The step page (built)**: one step at a time beside the list, always laid out the same: picture and action,
    screws, tools, check before you continue, right / wrong, parts, note.
-3. Claude drafts the steps from the CAD through MCP and a skill; only CAD sees a draft until it's approved.
+3. **Claude drafts (built)**: steps from the CAD through MCP and the skill `/assembly-steps`; only CAD sees a draft
+   until it's approved.
 4. "Unclear step" from the shop, and updating only the steps a CAD change touches.
 
 ## How it works
@@ -21,3 +22,16 @@ Harel, 2026-12-25. Builds on `plan/assembly-guides.md`. Four stages, each waits 
   "Pictures only" (and "reduce motion") uses them.
 - Real-size screws: the size is read from the name (`fastenerSize.ts`); the screen is set once per device with a card.
 - "Move it" plays the first mechanism the model's mates allow.
+
+## Drafts
+
+- `assembly_steps.draft`. `loadAssembly` leaves drafts out unless asked (`{ drafts: true }`, only for `instruct`), with a
+  sub-assembly whose own step is a draft and all in it (`published` in `view.ts`). So ticking, stock, To Fab and
+  builders never meet one. Approve (page only, no MCP tool) also approves the draft sub-assembly a step is in.
+- MCP `draft_assembly_steps` adds drafts and changes only drafts. Changing a step that is already approved waits for stage 4.
+- `npm run cad -- steps <folder>` (`scripts/cad/steps.ts`): Claude writes `steps.json` with part numbers and words; the
+  script works out copies, cameras, the free way in and label points, draws every picture, and sends.
+- Checks (`src/lib/assembly/check.ts`): forgotten and repeated copies, something in the way of a part going in, a part
+  shut in by earlier ones, no room for a key, a part that touches nothing yet. Rays from both sides; faces slid along
+  and 0.3 mm of overlap are let pass. Straight ways only, so a part that must be tilted in is reported too.
+- A draft has no stills; the first CAD member who opens it draws them in the browser and they are kept (`useFillStills`).

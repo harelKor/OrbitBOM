@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
+import { withCopies } from "@/lib/assembly/copies";
 import { partKey } from "@/lib/model/assembly";
 import { robotModel } from "@/lib/model/build";
 import { read, summarise, ToolError, uuid } from "../registry";
@@ -31,9 +32,17 @@ read(
         .where(and(eq(parts.systemId, system.id), isNull(parts.removedFromCadAt), isNull(parts.spareOf))),
     ]);
     if (!model) throw new ToolError("This robot has no 3D model yet. Press Update BOM with \"Update 3D views\" on, then try again.");
+    // Copies are named as the Assembly page names them: in a model built before they had an id of their
+    // own, by their number in the whole robot (assembly/copies.ts).
+    let { placements } = model;
+    if (placements.some((p) => !p.o) && model.groups.length) {
+      const whole = await robotModel(system.robotId, undefined, "bom");
+      const named = whole && withCopies(whole).placements.filter((p) => whole.groups[p.g ?? 0]?.systemIds.includes(system.id));
+      if (named?.length === placements.length) placements = placements.map((p, i) => ({ ...p, o: named[i].o }));
+    }
     return {
       system,
-      model: { builtAt: model.builtAt, keys: model.keys, studios: model.studios, placements: model.placements, joints: model.joints ?? [], relations: model.relations ?? [], fixed: model.fixed ?? [] },
+      model: { builtAt: model.builtAt, keys: model.keys, studios: model.studios, placements, joints: model.joints ?? [], relations: model.relations ?? [], fixed: model.fixed ?? [] },
       parts: rows.map(({ part, waiting }) => ({
         ...summarise(part),
         key: part.sourceDid && part.sourceEid && part.onshapePartId ? partKey(part.sourceDid, part.sourceEid, part.onshapePartId) : null,

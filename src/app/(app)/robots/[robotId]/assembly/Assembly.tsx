@@ -12,7 +12,7 @@ import { Dialog } from "@/components/Dialog";
 import { itemKey, splitModel, withCopies } from "@/lib/assembly/copies";
 import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { makeReadiness } from "@/lib/assembly/ready";
-import { childOf, makeBook, subModel, type Book } from "@/lib/assembly/view";
+import { childOf, makeBook, published, subModel, type Book } from "@/lib/assembly/view";
 import type { AssemblyData } from "@/lib/data/assembly";
 
 // The Assembly page (plan/assembly-guides.md, Harel 2026-11-10). Opens on the robot's own column
@@ -40,7 +40,11 @@ export function Assembly({
 }) {
   const params = useSearchParams();
   const book = useMemo(() => makeBook(data), [data]);
-  const ready = useMemo(() => makeReadiness(book, data), [book, data]);
+  // What can be built now is about approved steps: Claude's drafts (CAD's page holds them) don't count.
+  const ready = useMemo(() => {
+    const seen = published(data);
+    return makeReadiness(seen === data ? book : makeBook(seen), seen);
+  }, [book, data]);
   const urlAt = useMemo(() => {
     const p = parsePlace(params.get("at"));
     const sys = p && book.systems.find((s) => s.id === p.systemId);

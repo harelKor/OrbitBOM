@@ -7,7 +7,7 @@ import * as THREE from "three";
 import type { Copy } from "./system";
 
 // The way you look, and what's up in the picture (Onshape's axes: Z up, looking along +Y is Front).
-const VIEWS: Record<string, [THREE.Vector3Tuple, THREE.Vector3Tuple]> = {
+export const VIEWS: Record<string, [THREE.Vector3Tuple, THREE.Vector3Tuple]> = {
   front: [[0, 1, 0], [0, 0, 1]],
   back: [[0, -1, 0], [0, 0, 1]],
   right: [[-1, 0, 0], [0, 0, 1]],
@@ -28,6 +28,75 @@ export const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 // 3x5 dots a digit, a row per number (bits 4 2 1).
 const FONT = [[7, 5, 5, 5, 7], [2, 6, 2, 2, 7], [7, 1, 7, 4, 7], [7, 1, 7, 1, 7], [5, 5, 7, 1, 1], [7, 4, 7, 1, 7], [7, 4, 7, 5, 7], [7, 1, 2, 2, 2], [7, 5, 7, 5, 7], [7, 5, 7, 1, 7]];
 
+export type Layer = { z: Float32Array; id: Int32Array; shade: Uint8Array };
+export const layer = (n: number): Layer => ({ z: new Float32Array(n).fill(Infinity), id: new Int32Array(n).fill(-1), shade: new Uint8Array(n) });
+
+// A copy's corners in picture axes: right, up, away.
+export function flatten(g: THREE.BufferGeometry, m: THREE.Matrix4, right: THREE.Vector3, up: THREE.Vector3, look: THREE.Vector3): Float32Array {
+  const pos = g.attributes.position;
+  const out = new Float32Array(pos.count * 3);
+  const p = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i).applyMatrix4(m);
+    out.set([p.dot(right), p.dot(up), p.dot(look)], i * 3);
+  }
+  return out;
+}
+
+// One copy's triangles into the layers, as number k. `cut`: what is sawn off, by picture axes.
+export function fill(q: Float32Array, idx: ArrayLike<number>, k: number, layers: Layer[], { W, H, scale, ox, oy, cut }: { W: number; H: number; scale: number; ox: number; oy: number; cut?: (r: number, u: number, z: number) => boolean }) {
+  for (let t = 0; t < idx.length; t += 3) {
+    const [a, b, d] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3];
+    const ax = q[a] * scale + ox, ay = oy - q[a + 1] * scale;
+    const bx = q[b] * scale + ox, by = oy - q[b + 1] * scale;
+    const cx = q[d] * scale + ox, cy = oy - q[d + 1] * scale;
+    const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+    if (Math.abs(area) < 1e-9) continue;
+    const lx = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5)), hx = Math.min(W - 1, Math.floor(Math.max(ax, bx, cx) - 0.5));
+    const ly = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5)), hy = Math.min(H - 1, Math.floor(Math.max(ay, by, cy) - 0.5));
+    if (lx > hx || ly > hy) continue;
+    const e1 = [q[b] - q[a], q[b + 1] - q[a + 1], q[b + 2] - q[a + 2]];
+    const e2 = [q[d] - q[a], q[d + 1] - q[a + 1], q[d + 2] - q[a + 2]];
+    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    const len = Math.hypot(n[0], n[1], n[2]) || 1;
+    const side = n[2] > 0 ? -1 : 1; // towards the eye
+    const light = (side * (-0.35 * n[0] + 0.55 * n[1] - 0.75 * n[2])) / len;
+    const shade = Math.round(255 * Math.min(1, 0.55 + 0.45 * Math.max(0, light)));
+    for (let y = ly; y <= hy; y++) {
+      for (let x = lx; x <= hx; x++) {
+        const px = x + 0.5, py = y + 0.5;
+        const wb = ((px - ax) * (cy - ay) - (cx - ax) * (py - ay)) / area;
+        const wc = ((bx - ax) * (py - ay) - (px - ax) * (by - ay)) / area;
+        if (wb < 0 || wc < 0 || wb + wc > 1) continue;
+        const z = q[a + 2] + wb * e1[2] + wc * e2[2];
+        if (cut?.((px - ox) / scale, (oy - py) / scale, z)) continue;
+        const i = y * W + x;
+        for (const l of layers) {
+          if (z >= l.z[i]) continue;
+          l.z[i] = z;
+          l.id[i] = k;
+          l.shade[i] = shade;
+        }
+      }
+    }
+  }
+}
+
+// A number in black on white, in dots of Z pixels, with its top left at x, y.
+export function number(img: Uint8Array, w: number, h: number, value: number, x0: number, y0: number, Z = 3) {
+  const text = String(value);
+  const tw = text.length * 4 * Z + Z;
+  const lx = Math.min(w - tw, Math.max(0, Math.round(x0)));
+  const ly = Math.min(h - 7 * Z, Math.max(0, Math.round(y0)));
+  const put = (x: number, y: number, c: number) => img.fill(c, (y * w + x) * 3, (y * w + x) * 3 + 3);
+  for (let y = 0; y < 7 * Z; y++) for (let x = 0; x < tw; x++) put(lx + x, ly + y, 255);
+  [...text].forEach((ch, d) => {
+    FONT[Number(ch)].forEach((row, r) => {
+      for (let b = 0; b < 3; b++) if (row & (4 >> b)) for (let y = 0; y < Z; y++) for (let x = 0; x < Z; x++) put(lx + Z + (d * 4 + b) * Z + x, ly + (r + 1) * Z + y, 0);
+    });
+  });
+}
+
 type Opts = { view: string; colour: Map<number, number>; only?: boolean; frame?: Set<number>; w?: number; h?: number; labels?: boolean };
 
 export function draw(list: Copy[], file: string, { view, colour, only, frame, w = 1400, h = 1000, labels = true }: Opts) {
@@ -43,16 +112,7 @@ export function draw(list: Copy[], file: string, { view, colour, only, frame, w 
   if (!shown.length) throw new Error("None of those parts are in the 3D model.");
 
   // Every shown copy's corners in picture axes: right, up, away.
-  const flat = shown.map((c) => {
-    const pos = c.geometry.attributes.position;
-    const out = new Float32Array(pos.count * 3);
-    const p = new THREE.Vector3();
-    for (let i = 0; i < pos.count; i++) {
-      p.fromBufferAttribute(pos, i).applyMatrix4(c.matrix);
-      out.set([p.dot(right), p.dot(up), p.dot(look)], i * 3);
-    }
-    return out;
-  });
+  const flat = shown.map((c) => flatten(c.geometry, c.matrix, right, up, look));
   let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
   shown.forEach((c, k) => {
     if (frame && !frame.has(c.n)) return;
@@ -68,52 +128,13 @@ export function draw(list: Copy[], file: string, { view, colour, only, frame, w 
   const oy = H / 2 + ((y0 + y1) / 2) * scale;
 
   // Two layers: everything, and the picked parts alone (to show through what's in front).
-  const layer = () => ({ z: new Float32Array(W * H).fill(Infinity), id: new Int32Array(W * H).fill(-1), shade: new Uint8Array(W * H) });
-  const all = layer();
-  const top = layer();
-  shown.forEach((c, k) => {
-    const q = flat[k];
-    const idx = c.geometry.index!.array;
-    const layers = colour.has(c.n) ? [all, top] : [all];
-    for (let t = 0; t < idx.length; t += 3) {
-      const [a, b, d] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3];
-      const ax = q[a] * scale + ox, ay = oy - q[a + 1] * scale;
-      const bx = q[b] * scale + ox, by = oy - q[b + 1] * scale;
-      const cx = q[d] * scale + ox, cy = oy - q[d + 1] * scale;
-      const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
-      if (Math.abs(area) < 1e-9) continue;
-      const lx = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5)), hx = Math.min(W - 1, Math.floor(Math.max(ax, bx, cx) - 0.5));
-      const ly = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5)), hy = Math.min(H - 1, Math.floor(Math.max(ay, by, cy) - 0.5));
-      if (lx > hx || ly > hy) continue;
-      const e1 = [q[b] - q[a], q[b + 1] - q[a + 1], q[b + 2] - q[a + 2]];
-      const e2 = [q[d] - q[a], q[d + 1] - q[a + 1], q[d + 2] - q[a + 2]];
-      const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-      const len = Math.hypot(n[0], n[1], n[2]) || 1;
-      const side = n[2] > 0 ? -1 : 1; // towards the eye
-      const light = (side * (-0.35 * n[0] + 0.55 * n[1] - 0.75 * n[2])) / len;
-      const shade = Math.round(255 * Math.min(1, 0.35 + 0.65 * Math.max(0, light)));
-      for (let y = ly; y <= hy; y++) {
-        for (let x = lx; x <= hx; x++) {
-          const px = x + 0.5, py = y + 0.5;
-          const wb = ((px - ax) * (cy - ay) - (cx - ax) * (py - ay)) / area;
-          const wc = ((bx - ax) * (py - ay) - (px - ax) * (by - ay)) / area;
-          if (wb < 0 || wc < 0 || wb + wc > 1) continue;
-          const z = q[a + 2] + wb * e1[2] + wc * e2[2];
-          const i = y * W + x;
-          for (const l of layers) {
-            if (z >= l.z[i]) continue;
-            l.z[i] = z;
-            l.id[i] = k;
-            l.shade[i] = shade;
-          }
-        }
-      }
-    }
-  });
+  const all = layer(W * H);
+  const top = layer(W * H);
+  shown.forEach((c, k) => fill(flat[k], c.geometry.index!.array, k, colour.has(c.n) ? [all, top] : [all], { W, H, scale, ox, oy }));
 
   const big = new Uint8Array(W * H * 3).fill(255);
   const GREY = 0xc4c8ce;
-  const at = (l: typeof all, i: number, x: number): [number, number, number] => {
+  const at = (l: Layer, i: number, x: number): [number, number, number] => {
     const k = l.id[i];
     const c = colour.get(shown[k].n) ?? GREY;
     // A line where the part, or how it faces, changes.
@@ -165,24 +186,12 @@ export function draw(list: Copy[], file: string, { view, colour, only, frame, w 
       if (d < b.d) Object.assign(b, { d, x, y });
     }
     const Z = 3; // dot size
-    for (const [n, { k }] of best) {
-      const text = String(n);
-      const tw = text.length * 4 * Z + Z;
-      const lx = Math.min(w - tw, Math.max(0, Math.round(near.get(k)!.x / S - tw / 2)));
-      const ly = Math.min(h - 7 * Z, Math.max(0, Math.round(near.get(k)!.y / S - 3.5 * Z)));
-      const put = (x: number, y: number, c: number) => img.fill(c, (y * w + x) * 3, (y * w + x) * 3 + 3);
-      for (let y = 0; y < 7 * Z; y++) for (let x = 0; x < tw; x++) put(lx + x, ly + y, 255);
-      [...text].forEach((ch, d) => {
-        FONT[Number(ch)].forEach((row, r) => {
-          for (let b = 0; b < 3; b++) if (row & (4 >> b)) for (let y = 0; y < Z; y++) for (let x = 0; x < Z; x++) put(lx + Z + (d * 4 + b) * Z + x, ly + (r + 1) * Z + y, 0);
-        });
-      });
-    }
+    for (const [n, { k }] of best) number(img, w, h, n, near.get(k)!.x / S - (String(n).length * 4 * Z + Z) / 2, near.get(k)!.y / S - 3.5 * Z, Z);
   }
   writeFileSync(file, png(img, w, h));
 }
 
-function png(rgb: Uint8Array, w: number, h: number): Buffer {
+export function png(rgb: Uint8Array, w: number, h: number): Buffer {
   const raw = Buffer.alloc((w * 3 + 1) * h);
   for (let y = 0; y < h; y++) raw.set(rgb.subarray(y * w * 3, (y + 1) * w * 3), y * (w * 3 + 1) + 1);
   const chunk = (type: string, data: Buffer) => {

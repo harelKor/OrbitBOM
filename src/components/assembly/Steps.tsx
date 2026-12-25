@@ -1,7 +1,7 @@
 "use client";
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { deleteAssemblyStep, renameAssemblySub, reorderAssemblySteps, tickAssemblyStep } from "@/app/(app)/robots/[robotId]/assembly/actions";
+import { approveAssemblySteps, deleteAssemblyStep, renameAssemblySub, reorderAssemblySteps, tickAssemblyStep } from "@/app/(app)/robots/[robotId]/assembly/actions";
 import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
 import { useLang } from "@/components/shell/Hebrew";
@@ -24,7 +24,7 @@ import { Player, usePictures } from "./ShotStage";
 import { StepPicture } from "./StepPicture";
 import { lostParts, StepSide } from "./StepSide";
 import type { EditorTarget } from "./StepEditor";
-import { useStills } from "./stills";
+import { useFillStills, useStills } from "./stills";
 import { useStepView } from "./stepView";
 
 // These bring the shop map, or are only for some.
@@ -90,6 +90,8 @@ export function Steps({
   const branchLabel = branchKind === "sub" ? "Sub-assembly" : "System";
 
   // Ticks shown at once, before the server answers.
+  // Claude's drafts (Harel, 2026-12-25): only CAD's page holds them, and each is approved here or deleted.
+  const drafts = list.filter((s) => s.draft);
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
   const isDone = (s: AssemblyStep) => (innerSteps(book, s) ? book.done(s) : (ticks[s.id] ?? !!s.tick));
   const tick = async (s: AssemblyStep, done: boolean) => {
@@ -124,6 +126,21 @@ export function Steps({
       if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start" });
     });
   }, []);
+  // A column's drafts with those of the sub-assemblies it opens.
+  const draftIds = list.flatMap((s) => [...(s.draft ? [s.id] : []), ...(s.kind === "sub" && s.systemId && s.subRef ? book.steps({ systemId: s.systemId, sub: s.subRef }).flatMap((x) => (x.draft ? [x.id] : [])) : [])]);
+  const [approving, setApproving] = useState(false);
+  const approve = async (ids: string[], next?: string) => {
+    setApproving(true);
+    const r = await safeAction(() => approveAssemblySteps(robotId, ids));
+    setApproving(false);
+    if (r.error) toast(r.error, true);
+    else if (next) show(next);
+  };
+  const approveAll = async () => {
+    const n = draftIds.length;
+    if (await askConfirm({ title: n === 1 ? "Approve the draft?" : `Approve all ${n} drafts?`, body: "Everyone sees them after this. Look at each one first.", confirm: "Approve" })) await approve(draftIds);
+  };
+
   // A link to one step, once the page is there.
   useEffect(() => {
     const id = location.hash.match(/^#step-([0-9a-f-]{36})$/)?.[1];
@@ -199,7 +216,8 @@ export function Steps({
   const [kitOf, setKitOf] = useState<Target | null>(null);
   const [partsOpen, setPartsOpen] = useState(false);
   const inRobot = useMemo(() => robotProgress(partsOf(book, data, place)), [book, data, place]);
-  const done = list.filter(isDone).length;
+  const live = list.length - drafts.length;
+  const done = list.filter((s) => !s.draft && isDone(s)).length;
   const [pictures, setPictures] = usePictures();
   const [whole3D, setWhole3D] = useState(false); // the whole view's 3D, asked for on a pictures-only device
 
@@ -210,9 +228,9 @@ export function Steps({
         <h1 translate="no" className="display min-w-0 truncate text-2xl text-accent">{title}</h1>
         {place.sub && sys && <span className="text-sm text-muted">in {sys.name}</span>}
         {!sys && <span className="text-sm text-muted">whole robot</span>}
-        <Progress done={done} total={list.length} />
+        <Progress done={done} total={live} />
         <span className="flex-1" />
-        {sys && ready.known && done < list.length + (list.length ? 0 : 1) && (
+        {sys && ready.known && done < live + (live ? 0 : 1) && (
           <button className="btn h-9 px-3 text-sm" onClick={() => setKitOf({ place })}>
             <Icon name="list" className="h-4 w-4" /> Kit list
           </button>
@@ -232,12 +250,22 @@ export function Steps({
             <Icon name="pencil" className="h-4 w-4" /> {editing ? "Done editing" : "Edit steps"}
           </button>
         )}
-        {!editing && list.length > 0 && (
+        {!editing && live > 0 && (
           <button className="btn-primary h-10 px-4 active:scale-[0.98]" onClick={() => onBuild(true)}>
             <Icon name="play" className="h-4 w-4" /> Start building
           </button>
         )}
       </header>
+
+      {canEdit && draftIds.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">
+          <span className="font-semibold text-amber-600">{draftIds.length === 1 ? "1 draft to check" : `${draftIds.length} drafts to check`}</span>
+          <span className="hidden sm:inline min-w-0 flex-1 text-fg-2">Only the CAD Team sees them until they are approved.</span>
+          <button className="btn h-9 px-3" disabled={approving} onClick={approveAll}>
+            Approve all
+          </button>
+        </div>
+      )}
 
       <div className="gap-4 max-lg:space-y-3 lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
         <div className="lg:sticky lg:top-[calc(var(--topbar-h)+1rem)] lg:max-h-[calc(100vh-var(--topbar-h)-2rem)] lg:space-y-5 lg:self-start lg:overflow-y-auto">
@@ -252,6 +280,7 @@ export function Steps({
                   here={s === step}
                   done={isDone(s)}
                   critical={s.critical}
+                  draft={s.draft}
                   onClick={() => show(s.id)}
                   mark={i + 1}
                   name={stepTitle(book, s, lang)}
@@ -296,8 +325,16 @@ export function Steps({
               shotAt={shotAt}
               onShot={setShotAt}
               done={isDone(step)}
-              canTick={canTick && !innerSteps(book, step)}
-              canWork={canTick}
+              canTick={canTick && !step.draft && !innerSteps(book, step)}
+              canWork={canTick && !step.draft}
+              robotId={canEdit ? robotId : null}
+              approve={
+                step.draft && canEdit ? (
+                  <button className="btn-primary h-10 shrink-0 px-4 active:scale-[0.98]" disabled={approving} onClick={() => approve([step.id], (drafts.find((s) => list.indexOf(s) > at) ?? drafts.find((s) => s !== step))?.id)}>
+                    Approve
+                  </button>
+                ) : null
+              }
               onTick={(d) => tick(step, d)}
               onMissing={() => setMissingOf({ step })}
               onKit={() => setKitOf({ step })}
@@ -417,7 +454,7 @@ export function Steps({
             data={data}
             ready={ready}
             place={place}
-            list={list}
+            list={live === list.length ? list : list.filter((s) => !s.draft)}
             model={model}
             onReload={onReload}
             pictures={pictures}
@@ -443,6 +480,7 @@ function StepRow({
   here,
   done = false,
   critical = false,
+  draft = false,
   onClick,
   mark,
   name,
@@ -454,6 +492,7 @@ function StepRow({
   here: boolean;
   done?: boolean;
   critical?: boolean;
+  draft?: boolean; // Claude's, not approved yet
   onClick: () => void;
   mark: React.ReactNode;
   name: string;
@@ -469,12 +508,13 @@ function StepRow({
         aria-current={here ? "step" : undefined}
         className={`press flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm pointer-coarse:min-h-11 max-lg:border max-lg:border-line max-lg:bg-surface ${here ? "bg-accent/15 font-semibold text-fg ring-2 ring-accent ring-inset" : "text-fg-2 hover:bg-raised hover:text-fg"}`}
       >
-        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : critical ? "bg-rose-500/15 text-rose-600" : "bg-raised text-fg"}`}>{done ? "✓" : mark}</span>
+        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : draft ? "border-2 border-dashed border-amber-500 text-fg" : critical ? "bg-rose-500/15 text-rose-600" : "bg-raised text-fg"}`}>{done ? "✓" : mark}</span>
         {/* On a phone the strip is numbers; the step's name is right under it. */}
         <span translate={team ? "no" : undefined} dir={team ? "auto" : undefined} className={`min-w-0 flex-1 truncate ${team ? "max-lg:hidden" : "whitespace-nowrap"}`}>
           {icon && <Icon name={icon} className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-muted" />}
           {name}
         </span>
+        {draft && <span className="shrink-0 rounded bg-amber-500/15 px-1.5 text-[0.6875rem] font-semibold text-amber-600 max-lg:hidden">Draft</span>}
         <span className="max-lg:hidden">{end}</span>
       </button>
     </li>
@@ -499,6 +539,8 @@ function StepCard({
   done,
   canTick,
   canWork,
+  robotId,
+  approve,
   onTick,
   onMissing,
   onKit,
@@ -523,6 +565,8 @@ function StepCard({
   done: boolean;
   canTick: boolean;
   canWork: boolean;
+  robotId: string | null; // set for who writes steps: their browser keeps the stills a step has none of yet
+  approve: React.ReactNode; // on a draft
   onTick: (done: boolean) => void;
   onMissing: () => void;
   onKit: () => void;
@@ -537,10 +581,11 @@ function StepCard({
   const [tools, setTools] = useState<SceneTools | null>(null);
   const flip = step.guide?.flip;
   const urls = useStills(tools, [
-    ...view.scenes.map((scene, i) => ({ scene, url: view.shots.length > 1 ? view.shots[i].imageUrl : (view.shots[i].imageUrl ?? "") })),
+    ...view.scenes.map((scene, i) => ({ scene, url: view.shots.length > 1 ? view.shots[i].imageUrl : (view.shots[i].imageUrl ?? (robotId && step.guide ? null : "")) })),
     ...(view.flip ? [{ scene: view.flip.ok, url: flip?.okUrl }, { scene: view.flip.bad, url: flip?.badUrl }] : []),
   ]);
   const n = view.shots.length;
+  useFillStills(robotId, step, urls);
   const inner = standsFor(step);
   const sentence = say(shot.text, lang);
   const live = !pictures && !!view.shown;
@@ -554,11 +599,12 @@ function StepCard({
             {inner && <Icon name={inner.sub ? "layers" : "cube"} className="mr-1.5 inline h-4 w-4 align-[-2px] text-fg-2" />}
             <span translate="no" dir="auto">{stepTitle(book, step, lang)}</span>
           </h2>
+          {step.draft && <p className="text-xs font-bold text-amber-600">Draft · only the CAD Team sees it</p>}
           {step.critical && <p className="text-xs font-bold text-rose-600">⚠ Critical step</p>}
-          <ReadyLine step={step} list={list} ready={ready} done={done} onMissing={onMissing} />
+          {!step.draft && <ReadyLine step={step} list={list} ready={ready} done={done} onMissing={onMissing} />}
           {editTools && lostParts(data, step) && <p className="text-xs font-semibold text-amber-600">CAD changed: some of its parts left the BOM. Edit it to check.</p>}
         </div>
-        {inner && !canTick ? <Progress {...book.progress(inner)} /> : <DoneButton step={step} done={done} canTick={canTick} onTick={onTick} />}
+        {step.draft ? approve : inner && !canTick ? <Progress {...book.progress(inner)} /> : <DoneButton step={step} done={done} canTick={canTick} onTick={onTick} />}
       </header>
 
       <div className="@container border-t border-line">

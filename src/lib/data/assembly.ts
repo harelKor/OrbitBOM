@@ -4,6 +4,7 @@ import { COTS_IN_STOCK, COTS_RELEASED, ORDER_STATUSES, cotsStatusOf } from "@/co
 import { db } from "@/db";
 import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, inventoryGroups, members, parts, systems, type StepCamera } from "@/db/schema";
 import type { StepGuide } from "@/lib/assembly/guide";
+import { published } from "@/lib/assembly/view";
 import { stockOf, type PartStock, type ShelfOf } from "@/lib/assembly/stock";
 import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { partKey } from "@/lib/model/assembly";
@@ -39,6 +40,7 @@ export type AssemblyStep = {
   imageUrl: string | null;
   guide?: StepGuide | null; // its pictures, with their links
   tick: { by: string | null; at: string } | null;
+  draft?: boolean; // Claude's, not approved yet: only CAD sees it
 };
 export type AssemblyData = {
   systems: { id: string; name: string }[];
@@ -138,7 +140,9 @@ async function withLinks(g: StepGuide): Promise<StepGuide> {
   };
 }
 
-export async function loadAssembly(robotId: string, { stock: withStock = false } = {}): Promise<AssemblyData> {
+// `drafts`: Claude's steps nobody approved yet too, only for who can write steps (`instruct`). Left out
+// everywhere else, so no builder sees one and nothing counts one.
+export async function loadAssembly(robotId: string, { stock: withStock = false, drafts = false } = {}): Promise<AssemblyData> {
   const sysRows = await db.select({ id: systems.id, name: systems.name }).from(systems).where(eq(systems.robotId, robotId)).orderBy(asc(systems.name));
   const ids = sysRows.map((s) => s.id);
   if (!ids.length) return { systems: [], parts: [], subs: [], subItems: [], steps: [] };
@@ -207,13 +211,15 @@ export async function loadAssembly(robotId: string, { stock: withStock = false }
       imageUrl: s.imageKey ? await imageUrl(s.imageKey) : null,
       guide: s.guide && (await withLinks(s.guide)),
       tick: tickAt ? { by: tickBy, at: tickAt.toISOString() } : null,
+      draft: s.draft,
     })),
   );
-  return {
+  const all: AssemblyData = {
     systems: sysRows,
     parts: partsOut,
     subs: subRows.map((r) => ({ systemId: r.systemId, code: r.code, name: r.name })),
     subItems: held.map((r) => ({ systemId: r.systemId, item: r.partKey, code: r.code })),
     steps,
   };
+  return drafts ? all : published(all);
 }

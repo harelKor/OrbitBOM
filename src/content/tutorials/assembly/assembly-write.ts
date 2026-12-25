@@ -88,6 +88,12 @@ On a sub-assembly's page in **Edit steps**, **Rename** changes its name.`,
       shot: "PC as CAD. Robot's page in Edit steps: click + System here, pick 'Intake', Save step.",
     },
     {
+      title: "Check Claude's drafts",
+      body: `Claude can write the first draft of a system's steps from the CAD. A draft has a dashed number and a **Draft** tag, and only the CAD Team sees it: builders don't, and it can't be ticked.
+
+Open each one, play it, and fix what's wrong with **Edit** (or **Delete** it). **Approve** shows it to everyone and goes on to the next draft. **Approve all**, above the list, does the whole column with its sub-assemblies: only after you looked at each one.`,
+    },
+    {
       title: "Reorder, edit, and finish",
       body: `Use **↑** and **↓** to move a step, **Edit** to change it, **Delete** to remove it (it asks first; it can't be undone). Press **Done editing** when you're finished.
 
