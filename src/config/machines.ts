@@ -85,3 +85,6 @@ export const machineName = (id: string) => (id === COTS_PROCESS ? "COTS" : (getM
 export function findMachineByName(name: string): MachineDef | undefined {
   return byName.get(name.trim().toLowerCase());
 }
+
+// The machines Shop Fab works: everything that has no page of its own.
+export const SHOP_MACHINES = MACHINES.filter((m) => !areaOfMachine(m.id));

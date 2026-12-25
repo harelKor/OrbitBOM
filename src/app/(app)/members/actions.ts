@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
+import { SHOP_MACHINES } from "@/config/machines";
 import { isTeam, type Team } from "@/config/teams";
 import { requireAdmin } from "@/lib/auth";
 import { approveJoinRequest, INVITE_TTL_DAYS } from "@/lib/membership";
@@ -66,6 +67,15 @@ export async function setAdmin(memberId: string, isAdmin: boolean) {
 export async function setMentor(memberId: string, isMentor: boolean) {
   await requireAdmin();
   await db.update(schema.members).set({ isMentor }).where(eq(schema.members.id, memberId));
+  revalidatePath("/members");
+}
+
+// The machines a Build Team member works: Shop Fab's Work mode opens on them (Harel, 2026-12-25).
+export async function setMemberMachines(memberId: string, machines: string[]) {
+  await requireAdmin();
+  if (!isUuid(memberId)) throw new Error("Unknown member.");
+  const picked = SHOP_MACHINES.map((m) => m.id as string).filter((id) => machines.includes(id));
+  await db.update(schema.members).set({ machines: picked }).where(eq(schema.members.id, memberId));
   revalidatePath("/members");
 }
 

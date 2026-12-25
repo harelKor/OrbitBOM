@@ -39,7 +39,7 @@ export default tutorial({
 
 It shows what the page is for, who can use it, a short video and the steps. Tap anywhere on it to open the full tutorial.`,
       video: "get-help/1",
-      shot: "Phone. On Shop Fab, tap ? in the top bar; the help window slides up with Make a batch on Shop Fab; tap the card so the full tutorial opens.",
+      shot: "Phone. On Shop Fab, tap ? in the top bar; the help window slides up with Work and plan on Shop Fab; tap the card so the full tutorial opens.",
       phone: true,
     },
     {

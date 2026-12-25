@@ -4,7 +4,7 @@ import { useState } from "react";
 import { machineName } from "@/config/machines";
 import { QaGateChip, useMoveToQa } from "@/components/bom/MoveToQa";
 import { useBom } from "@/components/bom/BomContext";
-import { FabProcesses, fabSteps } from "@/components/bom/PartCard";
+import { cadFormat, DownloadMenu, FabProcesses, fabSteps, OpenPart } from "@/components/bom/PartCard";
 import { StatusField, type SaveFn } from "@/components/bom/fields";
 import { usePartDetails } from "@/components/bom/PartDetailsHost";
 import { ownerPartId, partIds, partTitle, type CardPart } from "@/components/bom/types";
@@ -74,6 +74,7 @@ export function FabPartListRow({
   const linked = part.inventoryItemId ? inventory.find((i) => i.id === part.inventoryItemId) : undefined;
   const material = linked?.name ?? part.material;
   const counter = work && part.classification !== "cots" && machines.length > 0 && !post;
+  const format = cadFormat(part);
   const drawingFile = part.files.find((f) => f.type === "drawing");
   const [drawing, setDrawing] = useState(false);
   // Count by typing: a held "+" or a tap on "3/24" (audit 2026-12-20 §2.8).
@@ -103,7 +104,7 @@ export function FabPartListRow({
               <button
                 type="button"
                 onClick={() => setDrawing(true)}
-                className="overlay-btn relative h-6 w-6"
+                className="overlay-btn relative h-6 w-6 pointer-coarse:h-9 pointer-coarse:w-9"
                 aria-label={drawingButtonLabel(part).label}
                 title={drawingButtonLabel(part).title}
               >
@@ -111,6 +112,8 @@ export function FabPartListRow({
                 {part.drawingChanged ? <ChangedDot /> : part.drawingOutdated && <OutdatedDot />}
               </button>
             )}
+            {(format || part.files.length > 0) && <DownloadMenu part={part} format={format} triggerClassName="overlay-btn h-6 w-6 pointer-coarse:h-9 pointer-coarse:w-9" onOpenDrawing={() => setDrawing(true)} />}
+            {onToggleSelect && <OpenPart onOpen={open} />}
           </span>
         }
         actions={

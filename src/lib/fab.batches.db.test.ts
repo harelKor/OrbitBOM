@@ -19,7 +19,7 @@ else
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
     const { applyPartChanges } = await import("./parts/apply");
-    const { createFabBatch, moveToFabBatch, setGroupStatus, startFabBatch } = await import("@/app/(app)/groups/actions");
+    const { createFabBatch, moveToFabBatch, setGroupStatus, startFabBatch, takeFabParts } = await import("@/app/(app)/groups/actions");
     const { computeStatus, partStatusLabel } = await import("./status");
 
     const tag = randomUUID().slice(0, 8);
@@ -112,16 +112,60 @@ else
       const batch = (await batchOf(plateC.id))!;
       const maker = async () => (await db.select({ madeBy: schema.partGroups.madeBy }).from(schema.partGroups).where(eq(schema.partGroups.id, batch.id)))[0].madeBy;
       await db.update(schema.partGroups).set({ madeBy: "Lead" }).where(eq(schema.partGroups.id, batch.id));
-      expect(await startFabBatch(batch.id)).not.toHaveProperty("error");
+      expect(await startFabBatch(batch.id, "Lead")).not.toHaveProperty("error");
       expect(await maker()).toBe(who.name);
       expect(computeStatus(await read(plateC.id))).toBe("In Process 1");
       // Another phone still showing it: refused, and neither the maker nor the count changes.
       await applyPartChanges([plateC.id], { add: { doneProcess1: 1 } }, { memberId: member.id, via: "ui" });
       const me = who.name;
       who.name = "Late";
-      expect(await startFabBatch(batch.id)).toHaveProperty("error");
+      expect(await startFabBatch(batch.id, "Lead")).toHaveProperty("error");
       who.name = me;
       expect(await maker()).toBe(me);
       expect((await read(plateC.id)).doneProcess1).toBe(1);
+    });
+
+    // Work mode (Harel, 2026-12-25).
+    it("leaves a new batch with nobody, or with whoever it's for", async () => {
+      const [a, b] = await db.insert(schema.parts).values([{ ...row, onshapeName: `Free ${tag}`, designState: "Released" }, { ...row, onshapeName: `Given ${tag}`, designState: "Released" }]).returning();
+      await createFabBatch(robot.id, [a.id], "laser");
+      await createFabBatch(robot.id, [b.id], "laser", undefined, undefined, { madeBy: "Noa", priority: "critical" });
+      const group = async (id: string) => (await db.select().from(schema.partGroups).where(eq(schema.partGroups.id, (await batchOf(id))!.id)))[0];
+      expect((await group(a.id)).madeBy).toBeNull();
+      expect(await group(b.id)).toMatchObject({ madeBy: "Noa", priority: "critical" });
+      // Taking over one already being made changes only its maker.
+      const g = await group(b.id);
+      await startFabBatch(g.id, "Noa");
+      await db.update(schema.partGroups).set({ madeBy: "Noa" }).where(eq(schema.partGroups.id, g.id));
+      expect(await startFabBatch(g.id, "Noa")).not.toHaveProperty("error");
+      expect((await group(b.id)).madeBy).toBe(who.name);
+    });
+
+    it("takes a loose part as a batch of the member's own, once", async () => {
+      const [p, bare] = await db.insert(schema.parts).values([{ ...row, onshapeName: `Loose ${tag}`, designState: "Released" }, { ...row, material: null, onshapeName: `Bare ${tag}`, designState: "Released" }]).returning();
+      expect(await takeFabParts(robot.id, [p.id], null)).not.toHaveProperty("error");
+      expect(computeStatus(await read(p.id))).toBe("In Process 1");
+      const batch = (await batchOf(p.id))!;
+      expect(batch.machine).toBe("laser");
+      expect(await takeFabParts(robot.id, [p.id], null)).toHaveProperty("error");
+      expect((await batchOf(p.id))!.id).toBe(batch.id);
+      expect(await takeFabParts(robot.id, [bare.id], null)).toHaveProperty("error");
+      expect(await batchOf(bare.id)).toBeUndefined();
+    });
+
+    it("takes a batch's parts on to their next machine, keeping the first one's count and priority", async () => {
+      const next = { ...row, addedProcesses: [{ ...cnc, qa: false }], doneProcess1: 2, designState: null };
+      const [p, q] = await db.insert(schema.parts).values([{ ...next, onshapeName: `On ${tag}` }, { ...next, onshapeName: `Too ${tag}` }]).returning();
+      const [old] = await db.insert(schema.partGroups).values({ robotId: robot.id, name: `Laser ${tag}`, machine: "laser", madeBy: "Noa", priority: "high" }).returning();
+      await db.insert(schema.groupMembers).values([p, q].map((x) => ({ groupId: old.id, partId: x.id, keySnapshot: {} })));
+      expect(await takeFabParts(robot.id, [p.id, q.id], null)).toHaveProperty("error");
+      expect(await takeFabParts(robot.id, [p.id, q.id], old.id)).not.toHaveProperty("error");
+      const batch = (await batchOf(p.id))!;
+      expect(batch.machine).toBe("cnc");
+      expect((await batchOf(q.id))!.id).toBe(batch.id);
+      expect((await db.select().from(schema.partGroups).where(eq(schema.partGroups.id, batch.id)))[0]).toMatchObject({ madeBy: who.name, priority: "high" });
+      const now = await read(p.id);
+      expect(partStatusLabel(now)).toBe("In Process 2");
+      expect(now.doneProcess1).toBe(2);
     });
   });

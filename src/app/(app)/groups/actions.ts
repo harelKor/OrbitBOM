@@ -4,16 +4,16 @@ import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { areaOfMachine, getMachine } from "@/config/machines";
-import { PRIORITIES } from "@/config/priorities";
+import { PRIORITIES, type Priority } from "@/config/priorities";
 import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, processStatusOf, type StatusName } from "@/config/statuses";
 import { db, schema } from "@/db";
 import { requireCapability, statusChangeDenied } from "@/lib/mode";
-import { IN_PROCESS_STATUS, READY_STATUS, READY_STATUSES, batchWaiting, fabBatchName, fabBatchRefusal, fabStage, stockOf } from "@/lib/fab";
+import { IN_PROCESS_STATUS, READY_STATUS, READY_STATUSES, batchWaiting, fabBatchName, fabBatchRefusal, fabStage, isWaiting, stockOf } from "@/lib/fab";
 import { deleteBatch, keepForBatch, notOursForBatch, shareForBatch, takeForBatch, undoForBatch } from "@/lib/fab/batchStock";
 import { analyseMissing } from "@/lib/groups/missing";
 import { SIZE_KEY, type PieceRow } from "@/lib/inventory/stock";
 import { applyPartChanges } from "@/lib/parts/apply";
-import { computeStatus } from "@/lib/status";
+import { computeStatus, isMidQa, statusMachine } from "@/lib/status";
 import { deleteObjects, fileKeysForGroup } from "@/lib/storage/cleanup";
 import { isUuid } from "@/lib/uuid";
 
@@ -316,18 +316,22 @@ export async function recoverMembers(groupId: string): Promise<ActionResult> {
 // and the day ("Laser 21/10"). Every part must be at that machine now and have a material; parts of
 // several stocks make one batch each.
 // The batch waits in Batched (its parts in Released, or Reproduction) unless `status` puts it
-// elsewhere, and is marked as made by whoever created it.
+// elsewhere. It has no maker unless `hand` says who it's for: whoever starts it takes it (Harel,
+// 2026-12-25).
 export async function createFabBatch(
   robotId: string,
   partIds: string[],
   machineId: string,
   picked?: string,
   customName?: string,
+  hand?: { madeBy?: string | null; priority?: Priority },
 ): Promise<ActionResult> {
   const status = picked ? plainStatus(picked) : undefined;
   if (status === null) return { error: "Unknown status." };
   const member = await requireCapability("work");
   if (!isUuid(robotId)) return { error: "Unknown robot." };
+  const given = groupDetails.pick({ madeBy: true, priority: true }).safeParse(hand ?? {});
+  if (!given.success) return { error: given.error.issues[0].message };
   const machine = getMachine(machineId);
   if (!machine) return { error: "Pick the machine for this fab." };
   if (!partIds.length || partIds.some((id) => !isUuid(id))) return { error: "Pick parts to batch." };
@@ -377,7 +381,7 @@ export async function createFabBatch(
       for (let n = 2; names.has(name); n++) name = `${base} (${n})`;
       names.add(name);
       made.push(name);
-      const [group] = await tx.insert(partGroups).values({ robotId, name, machine: machine.id, madeBy: area ? null : member.name }).returning({ id: partGroups.id });
+      const [group] = await tx.insert(partGroups).values({ robotId, name, machine: machine.id, ...given.data }).returning({ id: partGroups.id });
       await tx.insert(groupMembers).values(list.map(({ part }) => ({ groupId: group.id, partId: part.id, keySnapshot: snapshot(part) })));
     }
     if (move.length) {
@@ -395,10 +399,13 @@ export async function createFabBatch(
   return { message: result.made.length === 1 ? `Created ${result.made[0]} with ${count}.` : `Created ${result.made.length} batches, one per stock, with ${count}.` };
 }
 
-// Taking a batch (Harel, 2026-12-24; no button calls it since Next up was removed, 2026-12-25): whoever presses becomes the batch's maker and its
-// waiting parts go In process at the process they are at, saved together. Checked under a lock: a
-// phone still showing the batch after someone started it changes nothing (it would restart the parts).
-export async function startFabBatch(groupId: string): Promise<ActionResult> {
+const takenBy = (name: string) => `${name} just took this batch.`;
+
+// Work mode's "I'm on it" (Harel, 2026-12-24): whoever presses becomes the batch's maker and its
+// waiting parts go In process at the process they are at, saved together. A batch already being made
+// only changes hands. Checked under a lock: `seen` is the maker the member's screen showed, and a
+// phone still showing the batch after someone else took it changes nothing.
+export async function startFabBatch(groupId: string, seen: string | null): Promise<ActionResult> {
   const member = await requireCapability("work");
   if (!isUuid(groupId)) return { error: "Unknown batch." };
   const waitingIn = async (exec: Pick<typeof db, "select">, machine: string | null) => {
@@ -411,18 +418,65 @@ export async function startFabBatch(groupId: string): Promise<ActionResult> {
   };
   const [batch] = await db.select().from(partGroups).where(eq(partGroups.id, groupId));
   if (!batch?.machine || areaOfMachine(batch.machine)) return { error: "That isn't a fab batch." };
-  const denied = await statusChangeDenied(await waitingIn(db, batch.machine), { status: IN_PROCESS_STATUS });
+  const waiting = await waitingIn(db, batch.machine);
+  const denied = waiting.length ? await statusChangeDenied(waiting, { status: IN_PROCESS_STATUS }) : null;
   if (denied) return { error: denied };
-  const started = await db.transaction(async (tx) => {
+  const error = await db.transaction(async (tx) => {
     const [group] = await tx.select().from(partGroups).where(eq(partGroups.id, groupId)).for("update");
-    const ids = group ? await waitingIn(tx, group.machine) : [];
-    if (!ids.length) return false;
+    if (!group) return "That batch was deleted.";
+    if (group.madeBy && group.madeBy !== seen && group.madeBy !== member.name) return takenBy(group.madeBy);
+    const ids = await waitingIn(tx, group.machine);
     await tx.update(partGroups).set({ madeBy: member.name }).where(eq(partGroups.id, groupId));
-    await applyPartChanges(ids, { status: IN_PROCESS_STATUS, atProcess: true }, { memberId: member.id, via: "ui", tx });
-    return true;
+    if (ids.length) await applyPartChanges(ids, { status: IN_PROCESS_STATUS, atProcess: true }, { memberId: member.id, via: "ui", tx });
+    return null;
   });
   refresh();
-  return started ? {} : { error: "Someone already started this batch." };
+  return error ? { error } : {};
+}
+
+// "I'm on it" on parts nobody batched for the machine they are at: a loose part, or a batch's parts
+// that moved on to their next machine (`fromGroupId`, whose priority they keep). They become a batch
+// of the member's own, so its time, its sheet and who is on it are kept like any other's.
+export async function takeFabParts(robotId: string, partIds: string[], fromGroupId: string | null): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(robotId) || (fromGroupId && !isUuid(fromGroupId))) return { error: "Unknown batch." };
+  const ids = [...new Set(partIds)];
+  if (!ids.length || (await robotParts(robotId, ids)).length !== ids.length) return { error: "Choose parts from this robot." };
+  const denied = await statusChangeDenied(ids, { status: IN_PROCESS_STATUS });
+  if (denied) return { error: denied };
+  const error = await db.transaction(async (tx) => {
+    // The robot, then the batch, then the parts, as every fab move locks them.
+    await tx.select({ id: robots.id }).from(robots).where(eq(robots.id, robotId)).for("update");
+    const [from] = fromGroupId ? await tx.select().from(partGroups).where(and(eq(partGroups.id, fromGroupId), eq(partGroups.robotId, robotId))).for("no key update") : [];
+    const now = await tx.select().from(parts).where(and(inArray(parts.id, ids), isNull(parts.removedFromCadAt))).orderBy(asc(parts.id)).for("update");
+    const machine = getMachine(now[0] ? (statusMachine(now[0]) ?? "") : "");
+    const moved = "These parts have moved on. Refresh and look again.";
+    if (now.length !== ids.length || !machine || areaOfMachine(machine.id) || now.some((p) => !fabStage(p) || isMidQa(p))) return moved;
+    const refused = fabBatchRefusal(machine, now);
+    if (refused) return refused;
+    const inBatches = await tx
+      .select({ groupId: partGroups.id, name: partGroups.name, madeBy: partGroups.madeBy })
+      .from(groupMembers)
+      .innerJoin(partGroups, eq(partGroups.id, groupMembers.groupId))
+      .where(and(inArray(groupMembers.partId, ids), isNotNull(partGroups.machine)));
+    const other = inBatches.find((b) => b.groupId !== from?.id);
+    if (other) return other.madeBy && other.madeBy !== member.name ? `${other.madeBy} just took it.` : `It's already in ${other.name}. Refresh and look again.`;
+    if (from) {
+      if (from.machine === machine.id) return moved;
+      await tx.delete(groupMembers).where(and(eq(groupMembers.groupId, from.id), inArray(groupMembers.partId, ids)));
+    }
+    const names = new Set((await tx.select({ name: partGroups.name }).from(partGroups).where(eq(partGroups.robotId, robotId))).map((g) => g.name));
+    const base = fabBatchName(machine.name);
+    let name = base;
+    for (let n = 2; names.has(name); n++) name = `${base} (${n})`;
+    const [group] = await tx.insert(partGroups).values({ robotId, name, machine: machine.id, madeBy: member.name, ...(from && { priority: from.priority }) }).returning({ id: partGroups.id });
+    await tx.insert(groupMembers).values(now.map((p) => ({ groupId: group.id, partId: p.id, keySnapshot: snapshot(p) })));
+    const waiting = now.filter(isWaiting).map((p) => p.id);
+    if (waiting.length) await applyPartChanges(waiting, { status: IN_PROCESS_STATUS, atProcess: true }, { memberId: member.id, via: "ui", tx });
+    return null;
+  });
+  refresh();
+  return error ? { error } : {};
 }
 
 // Dragging cards onto a fab batch on To Fab: they join it (leaving the batch they came from) and

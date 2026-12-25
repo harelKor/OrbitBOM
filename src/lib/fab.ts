@@ -198,6 +198,7 @@ export const sortBatches = <B extends Queued>(batches: readonly B[]): B[] => [..
 // Statuses in which a part waits at its machine with nobody on it. Gcoded too: a file being ready
 // doesn't mean someone started.
 const WAITING: readonly string[] = [...READY_STATUSES, "Gcoded", RELEASED_LATER];
+export const isWaiting = (p: StatusInput) => WAITING.includes(computeStatus(p));
 const SENT_BACK: readonly string[] = ["Reproduction", SECONDARY_PRODUCTION];
 
 // The parts "I'm on it" starts in a batch nobody is on: the ones waiting at its machine. Empty once

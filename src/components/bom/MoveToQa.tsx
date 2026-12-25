@@ -10,6 +10,7 @@ import { useState } from "react";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus } from "@/lib/status";
 import type { SaveFn } from "./fields";
+import { heldForQa } from "./heldForQa";
 import type { CardPart } from "./types";
 
 const QA = "Ready for QA";
@@ -20,9 +21,6 @@ export function wouldGoToQa(part: CardPart, changes: PartChanges): boolean {
   const { set } = planPartUpdate(part, { ...changes, qaHeld: false }, "ui");
   return computeStatus({ ...part, ...set } as CardPart) === QA;
 }
-
-// Kept at its process after a "No": the card's Move to QA puts it in Ready for QA.
-export const heldForQa = (part: CardPart) => part.classification !== "cots" && part.qaHeld && computeStatus(part) !== QA && computeStatus({ ...part, qaHeld: false }) === QA;
 
 // `count` saves a "+" (or any count), asking first when it would move the part to QA; `prompt`
 // is the small question to put on the card while it asks.

@@ -54,6 +54,9 @@ export const members = pgTable("members", {
   isMentor: boolean("is_mentor").notNull().default(false),
   // CAD Team only: the robot system the member designs.
   systemId: uuid("system_id").references((): AnyPgColumn => systems.id, { onDelete: "set null" }),
+  // Build Team: the Shop Fab machines the member works, set by an admin on /members. Work mode shows
+  // their parts first (Harel, 2026-12-25).
+  machines: text("machines").array().notNull().default(sql`'{}'::text[]`),
   // Which Web Push notifications the member gets (plan/web-push.md, config/push.ts); null = the
   // defaults for their role.
   pushKinds: text("push_kinds").array(),

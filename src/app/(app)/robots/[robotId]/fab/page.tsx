@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { areaOfMachine } from "@/config/machines";
-import { FabHeading, FabView } from "@/components/fab/FabView";
+import { FabView } from "@/components/fab/FabView";
 import { MarkSeen } from "@/components/shell/Arrivals";
 import { requireProjectMember } from "@/lib/projectAccess";
 import { getSeenAt } from "@/lib/data/seen";
@@ -48,14 +48,15 @@ export default async function FabPage({ params }: { params: Promise<{ robotId: s
   return (
     <div className="space-y-5">
       <MarkSeen page={seenPage} />
-      <FabHeading robotName={data.robot.name} />
       <FabView
         parts={shown}
         batches={fabBatches.map(({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, onshapeLayoutOld, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, onshapeLayoutOld, stock: stock.get(id) ?? null, need: batchNeed(inBatch(id), blocking), createdAt: createdAt.toISOString() }))}
         me={member.name}
+        myMachines={member.machines}
         memberNames={memberNames.names}
         buildNames={memberNames.build}
         robotId={data.robot.id}
+        robotName={data.robot.name}
         inventory={inventory}
         isAdmin={member.isAdmin}
         seenAt={seenAt}
