@@ -242,7 +242,7 @@ export async function applyEachPartChanges(
 // How many a linked COTS card orders right now (orderAmount in lib/cots.ts without a typed
 // amount): for a card Inventory sent to refill the shelf, what the item still misses of its whole
 // need less what the robots' own cards already order; else what the shelf misses for the part.
-async function amountToOrder(tx: Tx, part: typeof parts.$inferSelect): Promise<number> {
+export async function amountToOrder(tx: Tx, part: typeof parts.$inferSelect): Promise<number> {
   const itemId = part.inventoryItemId!;
   const { usage, items } = await usageOf([itemId], tx);
   const u = usage.get(itemId);
@@ -250,7 +250,7 @@ async function amountToOrder(tx: Tx, part: typeof parts.$inferSelect): Promise<n
   return Math.max(0, part.quantity - (u?.coveredOf.get(part.id) ?? 0));
 }
 
-type Made = { part: typeof parts.$inferSelect; itemId: string };
+export type Made = { part: typeof parts.$inferSelect; itemId: string };
 
 // The item a COTS part with no item becomes when its order arrives (Harel, 2026-12-21). Never the
 // nearest item on the shelf: the item its merged order line or its spare family (spare_of) already
@@ -258,7 +258,7 @@ type Made = { part: typeof parts.$inferSelect; itemId: string };
 // (its order name, product links, price, category and Onshape part, so auto-link links the same
 // part next time; with no photo of its own the item shows the part's picture). Null for Raw
 // Stock: a plate or tube is a material the team cuts parts from, never the part itself.
-async function itemForArrival(tx: Tx, part: typeof parts.$inferSelect, made: Made[], ctx: MoveCtx): Promise<string | null> {
+export async function itemForArrival(tx: Tx, part: typeof parts.$inferSelect, made: Made[], ctx: MoveCtx): Promise<string | null> {
   const family = [
     part.orderMerge ? eq(parts.orderMerge, part.orderMerge) : undefined,
     part.spareOf ? eq(parts.id, part.spareOf) : undefined,

@@ -22,7 +22,7 @@ import { CategoryBoxes, pushQuery } from "@/components/ui/CategoryBoxes";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
 import { ViewPicker } from "@/components/ui/ViewPicker";
-import { MERGE_ITEMS_DIFFER, bomTitle, groupSameCots, orderAmount, orderTitle, orderTotal, sameItemForMerge, siteOf, spreadCotsChanges, stockSize, withStockSize } from "@/lib/cots";
+import { MERGE_ITEMS_DIFFER, bomTitle, orderAmount, orderTitle, orderTotal, sameItemForMerge, siteOf, spreadCotsChanges, stockSize, withStockSize } from "@/lib/cots";
 import { useMaterials } from "@/components/shell/MaterialColors";
 import { toast } from "@/components/ui/Toaster";
 import { formatStock } from "@/lib/inventory/stock";
@@ -31,6 +31,7 @@ import { OrderAmount, type AmountProps } from "./OrderAmount";
 import { StockKinds, kindsOf } from "./StockKinds";
 import type { OrderLine } from "./OrderName";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
+import { NO_VENDOR, rowsOf, vendorOf, type Row } from "@/lib/orders/rows";
 import { orderStatus } from "@/lib/status";
 import type { CotsCart } from "@/lib/data/cotsCarts";
 import { OpenBatchContext } from "@/components/fab/BatchCard";
@@ -53,8 +54,6 @@ export type CotsViewPart = CardPart & { robotId: string | null; robotName: strin
 // The shelf, for Released's search box.
 export type CotsShelf = { items: Item[]; categories: InvCategory[]; locations: Location[]; conditions: Condition[] };
 type Edit = { id: string; changes: PartChanges };
-// One card: a part, or the same part from several systems (members) shown with the total amount.
-type Row = { key: string; part: CardPart; members: CardPart[] };
 // Dragging cards between Released's robot sections and its In order list section.
 const DRAG_TYPE = "application/x-orbit-cots";
 type DragLoad = { ids: string[]; from: "list" | "ordered" };
@@ -69,15 +68,6 @@ const ORDER_FILTERS = ORDERING.filter((s) => s !== COTS_ARRIVED);
 // The statuses the Status bar can set on the selected cards.
 const BULK_STATUSES: string[] = [COTS_RELEASED, ...ORDER_STATUSES];
 const SHOWN_MS = IN_STOCK_SHOWN_DAYS * 24 * 60 * 60 * 1000;
-const NO_VENDOR = "No vendor";
-const vendorOf = (p: CardPart) => (p.cotsLinks?.[0] ? siteOf(p.cotsLinks[0]) : NO_VENDOR);
-
-function shelfOf(members: CardPart[]) {
-  const first = members.find((m) => m.shelf)?.shelf;
-  if (!first) return null;
-  const same = members.filter((m) => m.shelf?.itemId === first.itemId);
-  return { ...first, covered: same.reduce((n, m) => n + (m.shelf?.covered ?? 0), 0) };
-}
 
 // The COTS page's Released and Order List: compact filter boxes on top (the inventory's groups,
 // then a group's categories, kept in ?group=&cat=), then a General section
@@ -291,35 +281,6 @@ export function CotsView({
   }, [target]);
   const statusCounts = new Map<string, number>();
   for (const p of listed) if (ofCategory(p)) statusCounts.set(orderStatus(p), (statusCounts.get(orderStatus(p)) ?? 0) + 1);
-
-  // An inventory item sent to orders is its own line: it never joins a BOM part of the same name.
-  const linesOf = (ps: CotsViewPart[]) => {
-    const at = new Map(ps.map((p, i) => [p.id, i]));
-    return [...groupSameCots(ps.filter((p) => !p.restock)), ...ps.filter((p) => p.restock).map((p) => [p])].sort((a, b) => at.get(a[0].id)! - at.get(b[0].id)!);
-  };
-  const rowsOf = (ps: CotsViewPart[]): Row[] =>
-    linesOf(ps).map((members) => {
-      if (members.length === 1) return { key: members[0].id, part: members[0], members };
-      const [first] = members;
-      const sum = (f: "quantity" | "stockCount") => members.reduce((n, m) => n + m[f], 0);
-      return {
-        key: `cots:${first.id}`,
-        members,
-        part: {
-          ...first,
-          id: `cots:${first.id}`,
-          quantity: sum("quantity"),
-          stockCount: sum("stockCount"),
-          // The shelf of the first member with an item, covering every member on that item.
-          shelf: shelfOf(members),
-          shelfSuggestion: members.find((m) => m.shelfSuggestion)?.shelfSuggestion ?? null,
-          memberIds: members.map((m) => m.id),
-          // A merged line's name, given when it was merged (or since).
-          orderName: members.find((m) => m.orderName)?.orderName ?? null,
-          systemName: [...new Set(members.map((m) => m.systemName).filter(Boolean))].join(", "),
-        },
-      };
-    });
 
   // The order line a row shows (Harel, 2026-11-20): its own name, else its inventory item's, else
   // the part's; on Released a pencil renames it for the order pages only. A merged line (parts

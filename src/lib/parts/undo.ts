@@ -7,6 +7,7 @@ import { deleteObjects, fileKeysFor } from "@/lib/storage/cleanup";
 import { deleteToTrash } from "@/lib/trash";
 import { applyEachPartChanges } from "./apply";
 import type { Plan } from "./changes";
+import { joinArrival } from "./orderHistory";
 
 const { parts, partHistory, partDrawings, partFiles } = schema;
 
@@ -90,6 +91,24 @@ export async function applyUndo(reverts: Revert[], memberId: string, via: "ui" |
     const { applied, fileKeys } = await applyUndoIn(tx, reverts, { memberId, via, batchId });
     // Only for parts whose status went back: a status changed again since keeps its stock too.
     const back = new Set(applied.filter((r) => r.field === "designState").map((r) => r.partId));
+    // Part of an order counted in (receive.ts) keeps its status and only lowers the amount still
+    // to come: that amount going back takes its pieces off the shelf again.
+    const lowered = [...new Set(applied.filter((r) => r.field === "orderQty" && !back.has(r.partId)).map((r) => r.partId))];
+    if (lowered.length && batches.length) {
+      const moved = await tx
+        .select({ partId: partHistory.partId, field: partHistory.field })
+        .from(partHistory)
+        .where(and(inArray(partHistory.batchId, batches), inArray(partHistory.partId, lowered), eq(partHistory.field, "designState")));
+      const received = await tx
+        .select({ partId: schema.inventoryMoves.partId })
+        .from(schema.inventoryMoves)
+        .where(and(inArray(schema.inventoryMoves.batchId, batches), inArray(schema.inventoryMoves.partId, lowered), eq(schema.inventoryMoves.reason, "received")));
+      for (const id of lowered) {
+        if (moved.some((m) => m.partId === id) || !received.some((m) => m.partId === id)) continue;
+        back.add(id);
+        await joinArrival(tx, id);
+      }
+    }
     if (back.size && batches.length) await undoMoves(tx, batches, { memberId, via, batchId }, (m) => !!m.partId && back.has(m.partId));
     return fileKeys;
   });

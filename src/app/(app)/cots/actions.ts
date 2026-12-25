@@ -3,13 +3,14 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { COTS_RELEASED } from "@/config/cots";
 import { db, schema } from "@/db";
+import { COTS_IN_STOCK, COTS_RELEASED } from "@/config/cots";
 import { requireMember } from "@/lib/auth";
-import { partChangesCapability } from "@/components/shell/mode";
-import { checkCapability, requireCapability, statusChangeDenied } from "@/lib/mode";
+import { partChangesCapability, statusDenied } from "@/components/shell/mode";
+import { checkCapability, getMode, requireCapability, statusChangeDenied } from "@/lib/mode";
 import { applyEachPartChanges } from "@/lib/parts/apply";
 import { partChangesSchema, type PartChanges } from "@/lib/parts/changesSchema";
+import { placesOfParts, receiveOrders, type ReceiveLine } from "@/lib/parts/receive";
 import { MERGE_ITEMS_DIFFER, sameItemForMerge, siteOf } from "@/lib/cots";
 import { deleteToTrash } from "@/lib/trash";
 import { isUuid } from "@/lib/uuid";
@@ -206,4 +207,33 @@ export async function unmergeOrderRows(partIds: string[]): Promise<ActionResult>
   );
   revalidatePath("/cots", "layout");
   return {};
+}
+
+// "It's here": an order's boxes counted in (lib/parts/receive.ts). What came goes on the shelf, in
+// one save that one Undo takes back; `places` says where each thing lives, to put it away.
+export type ReceivedPlace = { itemId: string; name: string; locationId: string | null; got: number };
+export async function receiveOrder(lines: ReceiveLine[]): Promise<ActionResult & { places?: ReceivedPlace[] }> {
+  const member = await requireCapability("work");
+  const fine = (l: ReceiveLine) =>
+    Array.isArray(l?.ids) && l.ids.length > 0 && l.ids.every((id) => isUuid(id)) && [l.got, l.expect].every((n) => Number.isInteger(n) && n >= 0 && n <= 100000) && ["coming", "again", "drop"].includes(l.rest);
+  if (!Array.isArray(lines) || !lines.length || lines.length > 500 || !lines.every(fine)) return { error: "Unknown order." };
+  const ids = lines.flatMap((l) => l.ids);
+  if (new Set(ids).size !== ids.length) return { error: "Unknown order." };
+  // The team's rule for In Stock on a bought part; a part with no item gets one as it arrives.
+  const denied = statusDenied(await getMode(), COTS_IN_STOCK, { cots: true });
+  if (denied) return { error: denied };
+  const r = await receiveOrders(lines.map(({ ids, got, expect, rest }) => ({ ids, got, expect, rest })), member.id);
+  revalidatePath("/cots", "layout");
+  revalidatePath("/robots", "layout");
+  revalidatePath("/inventory");
+  if ("error" in r) return { error: r.error };
+  const rows = await placesOfParts(ids);
+  const places = new Map<string, ReceivedPlace>();
+  for (const l of lines) {
+    const row = l.got > 0 ? rows.find((x) => l.ids.includes(x.partId)) : undefined;
+    if (!row) continue;
+    const was = places.get(row.itemId);
+    places.set(row.itemId, { itemId: row.itemId, name: row.name, locationId: row.locationId, got: (was?.got ?? 0) + l.got });
+  }
+  return { places: [...places.values()] };
 }

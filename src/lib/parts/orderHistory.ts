@@ -107,6 +107,53 @@ export async function recordOrderHistory(tx: Tx, before: Part, after: Part) {
   if (open && within(open.inRouteAt, now)) await tx.delete(cotsOrderHistory).where(eq(cotsOrderHistory.id, open.id));
 }
 
+// Part of an order arrived (lib/parts/receive.ts, 2026-12-25): its open card splits in two, the
+// pieces that are here dated today and the rest still on its way.
+export async function splitArrival(tx: Tx, part: Part, got: number) {
+  const now = new Date();
+  const [open] = await tx
+    .select()
+    .from(cotsOrderHistory)
+    .where(and(eq(cotsOrderHistory.partId, part.id), isNull(cotsOrderHistory.dismissedAt), isNotNull(cotsOrderHistory.inRouteAt), isNull(cotsOrderHistory.arrivedAt)))
+    .orderBy(desc(cotsOrderHistory.inRouteAt))
+    .limit(1);
+  if (!open) return;
+  const { id, createdAt, ...card } = open;
+  void createdAt;
+  await tx.update(cotsOrderHistory).set({ quantity: Math.max(0, open.quantity - got) }).where(eq(cotsOrderHistory.id, id));
+  await tx.insert(cotsOrderHistory).values({ ...card, quantity: got, arrivedAt: now });
+}
+
+// The newest card of an order, as it is before its rest goes back to be bought.
+export async function orderCard(tx: Tx, partId: string) {
+  const [card] = await tx
+    .select()
+    .from(cotsOrderHistory)
+    .where(and(eq(cotsOrderHistory.partId, partId), isNull(cotsOrderHistory.dismissedAt)))
+    .orderBy(desc(cotsOrderHistory.createdAt))
+    .limit(1);
+  return card ?? null;
+}
+
+// The rest isn't coming: the order's card ends with what came, whatever the status move did to it.
+export async function closeOrder(tx: Tx, card: typeof cotsOrderHistory.$inferSelect | null, got: number) {
+  if (!card) return;
+  await tx.delete(cotsOrderHistory).where(eq(cotsOrderHistory.id, card.id));
+  if (got > 0) await tx.insert(cotsOrderHistory).values({ ...card, quantity: got, arrivedAt: card.arrivedAt ?? new Date() });
+}
+
+// A partial arrival undone: the newest arrived card joins the open one it was split from.
+export async function joinArrival(tx: Tx, partId: string) {
+  const cards = await tx.select().from(cotsOrderHistory).where(and(eq(cotsOrderHistory.partId, partId), isNotNull(cotsOrderHistory.inRouteAt))).orderBy(desc(cotsOrderHistory.createdAt));
+  const arrived = cards.find((c) => c.arrivedAt);
+  if (!arrived) return;
+  const open = cards.find((c) => !c.arrivedAt && c.inRouteAt!.getTime() === arrived.inRouteAt!.getTime());
+  if (open) {
+    await tx.update(cotsOrderHistory).set({ quantity: open.quantity + arrived.quantity }).where(eq(cotsOrderHistory.id, open.id));
+    await tx.delete(cotsOrderHistory).where(eq(cotsOrderHistory.id, arrived.id));
+  } else await tx.update(cotsOrderHistory).set({ arrivedAt: null }).where(eq(cotsOrderHistory.id, arrived.id));
+}
+
 // What an item still misses of its whole need (the bigger of Needed for Season and the robots'),
 // or of its New need when that's more.
 async function restockAmount(tx: Tx, itemId: string) {
