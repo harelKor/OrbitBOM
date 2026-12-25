@@ -456,6 +456,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   public half at `/api/push/key`; `public/sw.js` shows them. A new kind: config, a message in
   `messages.ts` (+ its Hebrew), a sender in `events.ts`.
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
+- Weak Wi-Fi (2026-12-25): a part save goes through `usePartSave`, which refreshes the page only once the server answers
+  (`src/lib/pageRefresh.ts`; a refresh that fails makes Next load the page again, from the service worker's old copy) and
+  keeps the count on screen meanwhile (`useSavedAhead`). `src/lib/connection.ts` feeds the bar in `OfflineSupport.tsx`
+  (not saved yet, page behind, app updated). `safeAction`'s `dropped` = it may have been saved. A 3D model that couldn't be fetched shows `LoadFailed`,
+  never "not exported".
 - Work the user needn't wait for: `afterResponse` (`src/lib/later.ts`).
 - Installed app / offline (2026-11-13): `public/sw.js` (plain JS, production only, registered by
   `src/components/shell/OfflineSupport.tsx`, which also shows the offline bar). `/_next/static`

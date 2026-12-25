@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Branches } from "@/components/assembly/Branches";
 import { LOOSE } from "@/components/assembly/colors";
+import { LoadFailed } from "@/components/dashboard/LoadFailed";
 import { StepCanvas } from "@/components/assembly/StepCanvas";
 import { StepSlides } from "@/components/assembly/StepSlides";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
@@ -68,18 +69,31 @@ export function Assembly({
   }, []);
 
   const [model, setModel] = useState<ViewerModel | null | undefined>(builtAt ? undefined : null);
+  // The model couldn't be fetched, which isn't "not exported yet": CAD would export it again for
+  // nothing (audit 2026-12-24, UI-5).
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!builtAt) return;
     let cancelled = false;
     fetch(modelUrl)
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       // Every copy named once, on the whole model (copies.ts).
-      .then((d: { model: ViewerModel | null } | null) => !cancelled && setModel(d?.model ? withCopies(d.model) : null))
-      .catch(() => !cancelled && setModel(null));
+      .then((d: { model: ViewerModel | null }) => {
+        if (cancelled) return;
+        setModel(d.model ? withCopies(d.model) : null);
+        setFailed(false);
+      })
+      .catch(() => !cancelled && setFailed(true));
     return () => {
       cancelled = true;
     };
-  }, [modelUrl, builtAt]);
+  }, [modelUrl, builtAt, attempt]);
+  const reload = () => {
+    setFailed(false);
+    setAttempt((n) => n + 1);
+  };
+  const onReload = failed && !model ? reload : undefined;
 
   const [branches, setBranches] = useState(false);
   // A part tapped in the top 3D: the slides go to its next step.
@@ -87,7 +101,7 @@ export function Assembly({
   const sys = at.systemId ? book.systems.find((s) => s.id === at.systemId) : undefined;
   return (
     <div className="mx-auto w-full max-w-[100rem] space-y-4 p-3 sm:p-4">
-      <TopView key={placeKey(at)} model={model} book={book} data={data} at={at} onPart={(key) => setJump((j) => ({ key, n: (j?.n ?? 0) + 1 }))} />
+      <TopView key={placeKey(at)} model={model} onReload={onReload} book={book} data={data} at={at} onPart={(key) => setJump((j) => ({ key, n: (j?.n ?? 0) + 1 }))} />
       {/* Phones: where you are, and the branches behind a button. */}
       <div className="sticky top-[var(--topbar-h)] z-20 -mx-3 flex items-center gap-2 border-b border-line bg-bg/95 px-3 py-2 backdrop-blur lg:hidden">
         <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-sm whitespace-nowrap">
@@ -133,7 +147,8 @@ export function Assembly({
             data={data}
             ready={ready}
             place={at}
-            model={model ?? null}
+            model={model}
+            onReload={onReload}
             canEdit={canEdit}
             canTick={canTick}
             onOpen={go}
@@ -152,12 +167,14 @@ export function Assembly({
 // stay: Harel, 2026-12-20); a click goes to the part's next step.
 function TopView({
   model,
+  onReload,
   book,
   data,
   at,
   onPart,
 }: {
   model: ViewerModel | null | undefined;
+  onReload?: () => void; // set when the model couldn't be fetched
   book: Book;
   data: AssemblyData;
   at: Place;
@@ -208,8 +225,8 @@ function TopView({
       {shown ? (
         <StepCanvas model={shown} colors={colors} mode={mode} names={names} onPick={onPick} onHover={setHover} />
       ) : (
-        <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted">
-          {shown === undefined ? "Loading the 3D view…" : "The 3D view shows here once the robot's 3D model is exported (Update 3D model on the robot page)."}
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted">
+          {onReload ? <LoadFailed onRetry={onReload} /> : shown === undefined ? "Loading the 3D view…" : "The 3D view shows here once the robot's 3D model is exported (Update 3D model on the robot page)."}
         </div>
       )}
       {!inSub && (

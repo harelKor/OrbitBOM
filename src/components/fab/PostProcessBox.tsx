@@ -14,6 +14,7 @@ import { POST_PROCESSING, fabState } from "./fabModel";
 import { Notice } from "@/components/ui/Notice";
 import { statusQuantity } from "@/lib/status";
 import { usePartSave } from "@/components/bom/usePartSave";
+import { useSavedAhead } from "@/components/bom/useSavedAhead";
 
 // The robot dashboard's Post Process box. A click opens every part in Post Processing in a window,
 // with To Fab's − / + and check, and a To Fab button (Harel, 2026-11-07). `glow`: Build Team,
@@ -28,9 +29,10 @@ export function PostProcessBox({ robotId, parts, inventory, isAdmin, glow = fals
     const ids = new Set(parts.map((p) => p.id));
     return [...parts, ...[...kept.values()].filter((p) => !ids.has(p.id))].map(fabState);
   }, [parts, kept]);
-  const [optimistic, addOptimistic] = useOptimistic(listed, (state, { id, changes }: { id: string; changes: PartChanges }) =>
-    state.map((p) => (p.id === id ? { ...p, ...planPartUpdate(p, changes, "ui").set } : p)),
-  );
+  const show = (state: typeof listed, { id, changes }: { id: string; changes: PartChanges }) =>
+    state.map((p) => (p.id === id ? { ...p, ...planPartUpdate(p, changes, "ui").set } : p));
+  const [saved, ahead] = useSavedAhead(listed, parts, show);
+  const [optimistic, addOptimistic] = useOptimistic(saved, show);
   const [, startTransition] = useTransition();
   const savePart = usePartSave();
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +40,7 @@ export function PostProcessBox({ robotId, parts, inventory, isAdmin, glow = fals
     setError(null);
     startTransition(async () => {
       addOptimistic({ id, changes });
-      const r = await savePart([id], changes);
+      const r = await savePart([id], changes, ahead({ id, changes }));
       if (r.error) setError(r.error);
     });
   };

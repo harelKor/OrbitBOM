@@ -8,6 +8,7 @@ import type { ModelPart } from "@/lib/data/parts";
 import { MeasureBox } from "@/components/viewer/MeasureBox";
 import { costHint, openFlatCost } from "@/config/callCosts";
 import { openInOnshape } from "@/lib/onshape/partLink";
+import { LoadFailed } from "./LoadFailed";
 import type { PageMenu, ViewerModel } from "./ModelCanvas";
 import { useMeasurePicks } from "./useMeasurePicks";
 
@@ -15,6 +16,8 @@ const ModelCanvas = dynamic(() => import("./ModelCanvas").then((m) => m.ModelCan
 const NO_COLORS = new Map<string, string>();
 
 // "flat": a sheet metal part's flat pattern from Onshape (Open flatten, Harel 2026-11-17).
+const LOAD_FAILED = "load-failed"; // shown as LoadFailed with its Retry
+
 export type StageView = "part" | "locate" | "flat";
 
 // A part's 3D window in the middle of the screen, opened from its card without leaving the
@@ -177,6 +180,8 @@ export function PartModel({
       .then(async (res) => {
         const body = (await res.json().catch(() => ({}))) as { model?: ViewerModel | null; parts?: ModelPart[]; error?: string };
         if (cancelled) return;
+        // No reason given with a failure: the server or the connection, not a missing export.
+        if (!res.ok && !body.error) throw new Error(String(res.status));
         if (body.parts) setRobotParts(new Map(body.parts.map((p) => [p.key, p])));
         if (body.model) {
           setModels((m) => ({ ...m, [view]: body.model! }));
@@ -189,12 +194,10 @@ export function PartModel({
               body.error ??
               (view === "locate"
                 ? "The robot's 3D model isn't exported yet. Press Update 3D model on the robot page (CAD Team)."
-                : view === "flat"
-                  ? `The flat pattern failed (${res.status}).`
-                  : `The 3D preview failed (${res.status}).`),
+                : "No 3D shape came back for this part."),
           }));
       })
-      .catch(() => !cancelled && setErrors((e) => ({ ...e, [view]: "The 3D preview couldn't load. Try again." })));
+      .catch(() => !cancelled && setErrors((e) => ({ ...e, [view]: LOAD_FAILED })));
     return () => {
       cancelled = true;
     };
@@ -239,8 +242,8 @@ export function PartModel({
       )}
       {onExpand ? <MeasureBox measured={picks.measured} compact className="bottom-12 sm:bottom-14" /> : <MeasureBox measured={picks.measured} />}
       {(error || !model || missing) && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted">
-          {error ??
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted">
+          {error === LOAD_FAILED ? <LoadFailed onRetry={() => setErrors((e) => ({ ...e, [view]: undefined }))} /> : error ??
             (missing
               ? "This part isn't in the robot's linked Onshape assemblies."
               : view === "part"

@@ -42,6 +42,7 @@ import { BatchStockWindow, type StockAsk } from "./BatchStockWindow";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
 import { usePartSave } from "@/components/bom/usePartSave";
+import { useSavedAhead } from "@/components/bom/useSavedAhead";
 import { FabUpdates } from "./FabUpdates";
 import type { FabUpdateNotice } from "@/lib/versions/fabUpdates";
 
@@ -83,13 +84,14 @@ export function FabView({
   const bom = useMemo(() => ({ inventory, isAdmin, robotId }), [inventory, isAdmin, robotId]);
   // A change shows at once; `to` / `from` also move the parts between batches while the save runs.
   type Shown = { ids: string[]; changes: PartChanges; to?: CardPart["groups"][number]; from?: string | null };
-  const [optimistic, addOptimistic] = useOptimistic(locked, (state, { ids, changes, to, from }: Shown) =>
+  const show = (state: typeof locked, { ids, changes, to, from }: Shown) =>
     state.map((p) => {
       if (!ids.includes(p.id)) return p;
       const groups = p.groups.filter((g) => g.id !== from && g.id !== to?.id);
       return { ...p, ...planPartUpdate(p, changes, "ui").set, groups: to ? [...groups, to] : groups };
-    }),
-  );
+    });
+  const [saved, ahead] = useSavedAhead(locked, parts, show);
+  const [optimistic, addOptimistic] = useOptimistic(saved, show);
   const [pending, startTransition] = useTransition();
   const savePart = usePartSave();
   const [error, setError] = useState<string | null>(null);
@@ -111,7 +113,7 @@ export function FabView({
     setError(null);
     startTransition(async () => {
       addOptimistic({ ids, changes });
-      const r = await savePart(ids, changes);
+      const r = await savePart(ids, changes, ahead({ ids, changes }));
       if (r.error) setError(r.error);
       else didMove(ids);
     });
