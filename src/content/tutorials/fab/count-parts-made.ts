@@ -89,8 +89,8 @@ Dragging a part back to an earlier section starts its process over, so the app a
     "The count on a part inside a batch is that part's own. The batch's status changes every part at once; the counters don't.",
     "A part set to a done status from the menu counts as fully made, so + does nothing and − takes one back.",
     "Need the part re-made? The CAD Team sends it to **Reproduction**. Its batch moves back to **Batched**; to batch it on its own, press **Remove from batch** and it shows under **Released**.",
-    "QA failed only some of the pieces? The part comes back with the good ones already counted, and an orange box says how many to make again and why.",
-    "QA failed a part and sent it to **Secondary Production** (change it, don't remake it)? It waits under **Released** too, with an orange box saying why: the checker's note, the lines that failed and the size found. Tap the box to read all of it.",
+    "QA failed only some of the pieces? The part comes back with the good ones already counted, and an orange cloud on its picture says how many to make again and why.",
+    "QA failed a part and sent it to **Secondary Production** (change it, don't remake it)? It waits under **Released** too, with an orange cloud on its picture saying why: the checker's note, the lines that failed and the size found. Tap the cloud to read all of it.",
   ],
   troubleshoot: [
     {

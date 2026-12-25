@@ -401,7 +401,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   "it should be possible to fail only a certain amount of pieces"; `qa/fail.ts`, `qa_checks.failed_count`):
   some = Reproduction with the good ones still counted (`isRemake` in `status.ts`, kept at the version they
   were released at), all = Reproduction or Secondary Production, a bought part = the failed ones back on the
-  Order List and off the shelf. Shop Fab, Factory Fab and 3D Printing show why (`withQaFails`, `SecondaryNotes`). Lines: the team's (`qa_checklist_items`, Settings → QA checklists, each with a
+  Order List and off the shelf. Shop Fab, Factory Fab and 3D Printing show why (`withQaFails`; a row in `SecondaryNotes`, a card as a cloud over its corner, `MakeAgainCloud`: nothing
+  that comes and goes may change a card's height, Harel 2026-12-25). Lines: the team's (`qa_checklist_items`, Settings → QA checklists, each with a
   rule: part type, made / bought, machines done by this QA, category / group of its item, last QA
   only, has a drawing), the part's own (`part_qa_items`, a spare copy uses its part's) and its
   drawing's (`qaMarks`: overall sizes, tolerances and fits by themselves, `edits.qaOff` takes one off,

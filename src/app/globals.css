@@ -469,6 +469,15 @@ body {
       contain-intrinsic-height: auto calc(75vw + 48px);
     }
   }
+  /* A card whose "make again" cloud sticks out over its corner (SecondaryNotes.tsx, Harel 2026-12-25):
+     nothing clips it, so the picture rounds its own top corners. */
+  .card-grid .card-interactive.part-card[data-cloud] {
+    overflow: visible;
+    content-visibility: visible;
+  }
+  .part-card[data-cloud] > .thumb-well {
+    @apply rounded-t-[11px];
+  }
   /* Two fingers on cards set the card size (Appearance.tsx), not the page zoom. */
   .card-grid,
   .category-grid,

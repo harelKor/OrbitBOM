@@ -21,7 +21,7 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { VersionTag } from "@/components/versions/VersionTag";
 import { FabChangedTag, fabTagged } from "@/components/versions/FabChanged";
 import { hasSticker, printStickers, stickerIds } from "@/components/stickers/StickerHost";
-import { SecondaryNotes } from "@/components/fab/SecondaryNotes";
+import { isSentBack, MakeAgainCloud } from "@/components/fab/SecondaryNotes";
 import { useBom } from "./BomContext";
 import { PART_FILE_TYPES } from "@/config/fileTypes";
 import { MachineField, MaterialField, NameField, QuantityField, StatusField, TypeBadge, TypeField, currentSlotN, slotsOf, type SaveFn, type Slot } from "./fields";
@@ -142,8 +142,12 @@ function MadePartCard({
   // Approving QA is CAD's review; Post Processing's check is any team's work (Harel, 2026-11-20).
   const canCheck = qa ? canReview : work;
 
+  // Being made again: why (and on Shop Fab the part's own note), in a cloud over the top left corner (Shop Fab, Factory Fab, 3D Printing).
+  // What sits in that corner goes under Download then.
+  const cloud = fabCounter ? isSentBack(part) || !!part.note?.trim() : !!part.qaFail;
+
   return (
-    <div id={`part-${part.id}`} data-selected={!!selected} data-part={partIds(part)} style={style ?? statusTint(computeStatus(part))} onClick={openDetails} className={`card-interactive part-card group flex w-full max-w-full min-w-0 overflow-hidden scroll-mt-20 cursor-pointer flex-col text-sm target:border-accent target:ring-2 target:ring-accent ${checked ? "opacity-60" : ""} ${part.spareOf ? SPARE_RING : ""}`}>
+    <div id={`part-${part.id}`} data-cloud={cloud ? "" : undefined} data-selected={!!selected} data-part={partIds(part)} style={style ?? statusTint(computeStatus(part))} onClick={openDetails} className={`card-interactive part-card group flex w-full max-w-full min-w-0 scroll-mt-20 cursor-pointer flex-col text-sm target:border-accent target:ring-2 target:ring-accent ${checked ? "opacity-60" : ""} ${part.spareOf ? SPARE_RING : ""}`}>
       {checked && !post && <span aria-hidden className="pointer-events-none absolute inset-x-3 top-1/2 z-10 h-0.5 -rotate-6 rounded-full bg-emerald-500" />}
       {onToggleSelect && (
         // While selecting, a click anywhere on the card toggles it.
@@ -160,6 +164,7 @@ function MadePartCard({
       {/* Picking for ＋ Fab: a tap picks, so the part window has its own button (Harel, 2026-12-25). */}
       {onToggleSelect && fabCounter && <OpenPart onOpen={showDetails} className="absolute top-2 left-2 z-30" />}
 
+      {cloud && <MakeAgainCloud part={part} />}
       <div className="thumb-well thumb-made relative flex aspect-[4/3] items-center justify-center">
         {part.isManual && !part.spareOf ? (
           <span className="text-xs text-muted">Manual part</span>
@@ -175,7 +180,7 @@ function MadePartCard({
             <line x1="4" y1="96" x2="96" y2="4" stroke="#dc2626" strokeWidth="4" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
           </svg>
         )}
-        <div className="absolute top-2 left-2 flex items-center gap-1">
+        <div className={`absolute flex items-center gap-1 ${cloud ? "top-13 right-2" : "top-2 left-2"}`}>
           {thumbBadge}
           {(((fabCounter || post || qa) && (part.hasDrawing || drawingFile)) || part.drawingOutdated || part.drawingChanged) && (
             <button
@@ -226,7 +231,7 @@ function MadePartCard({
             </>
           )}
         </div>
-        {part.note && <NoteCloud note={part.note} raised={fabControls || !!post} />}
+        {part.note && !cloud && <NoteCloud note={part.note} raised={fabControls || !!post} />}
         {work && !post && !onCheck && qaPrompt}
         {post && work && (
           <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2">
@@ -303,10 +308,7 @@ function MadePartCard({
         )}
       </div>
       {fabCounter ? (
-        <>
-          <FabFooter part={part} save={save} current={working ?? machines.at(-1)} gate={gate} made={made} editStatus={fabStatusEditable && work} onType={typeCount} />
-          <SecondaryNotes part={part} className="mx-2 mb-2" />
-        </>
+          <FabFooter part={part} save={save} current={working ?? machines.at(-1)} gate={gate} made={made} editStatus={fabStatusEditable && work} onType={typeCount} oneLine={!!action} />
       ) : (
         <div className="flex min-w-0 flex-col gap-1.5 px-2.5 py-2">
           <div className="flex min-w-0 items-center gap-1">
@@ -334,8 +336,6 @@ function MadePartCard({
             ))}
             {!post && !qa && <AssemblyChips part={part} />}
           </div>}
-          {/* Factory Fab and 3D Printing: why QA sent it back, and how many. */}
-          {part.qaFail && <SecondaryNotes part={part} />}
         </div>
       )}
       {action && <div className="mt-auto px-2.5 pb-2.5">{action}</div>}
@@ -387,7 +387,7 @@ export function OpenPart({ onOpen, className = "" }: { onOpen: () => void; class
 
 // To Fab's rows: the status (its own menu inside a batch, else read-only) and how many are made of
 // the amount, then the material and the machine it's at.
-function FabFooter({ part, save, current, gate, made, editStatus, onType }: { part: CardPart; save: SaveFn; current: Slot | undefined; gate: number | null; made: number; editStatus: boolean; onType?: () => void }) {
+function FabFooter({ part, save, current, gate, made, editStatus, onType, oneLine = false }: { part: CardPart; save: SaveFn; current: Slot | undefined; gate: number | null; made: number; editStatus: boolean; onType?: () => void; oneLine?: boolean }) {
   const { inventory } = useBom();
   const linked = part.inventoryItemId ? inventory.find((i) => i.id === part.inventoryItemId) : undefined;
   const material = linked?.name ?? part.material;
@@ -401,15 +401,16 @@ function FabFooter({ part, save, current, gate, made, editStatus, onType }: { pa
           <BumpedName name={partTitle(part)} to={part.pendingName} />
         </div>
       </div>
-      <div className="flex min-w-0 items-center gap-1.5">
-        {editStatus ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={displayStatus(part)} label={partStatusLabel(part)} />}
+      <div className="flex min-w-0 items-center gap-1">
+        {/* A long status (Secondary Production) is cut short, never the count beside it. */}
+        <span className="flex min-w-0 [&_*]:min-w-0">{editStatus ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={displayStatus(part)} label={partStatusLabel(part)} />}</span>
         {gate && <QaGateChip n={gate} />}
         {onType ? (
           // Tap to type how many are made (audit 2026-12-20 §2.8).
           <button
             type="button"
             onClick={onType}
-            className="press -my-1 ml-auto flex h-7 min-w-12 items-center justify-center rounded-full border border-line-strong bg-ink px-2 font-mono text-xs font-semibold text-fg tabular-nums hover:border-accent/60 active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:text-sm"
+            className="press -my-1 ml-auto flex h-7 min-w-9 shrink-0 items-center justify-center rounded-full border border-line-strong bg-ink px-1.5 pointer-coarse:min-w-12 font-mono text-xs font-semibold text-fg tabular-nums hover:border-accent/60 active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:text-sm"
             title={machine ? `Made at ${machine} of the amount: tap to type` : "Made of the amount: tap to type"}
             aria-label="Type how many are made"
           >
@@ -421,12 +422,13 @@ function FabFooter({ part, save, current, gate, made, editStatus, onType }: { pa
           </span>
         )}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-1">
-        <span className={`${pill} min-w-0`} title="Material">
+      {/* Work mode: one line, so every card is the same height; its section already names the machine. */}
+      <div className={`flex min-w-0 items-center gap-1 ${oneLine ? "overflow-hidden" : "flex-wrap"}`}>
+        <span className={`${pill} min-w-0 ${oneLine ? "truncate" : ""}`} title={material ?? "Material"}>
           {material ?? "No material"}
         </span>
         <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={material} />
-        <FabProcesses part={part} current={current} />
+        {(!oneLine || slotsOf(part).filter((s) => s.machine).length > 1) && <FabProcesses part={part} current={current} />}
       </div>
     </div>
   );

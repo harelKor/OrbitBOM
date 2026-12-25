@@ -102,7 +102,7 @@ export function BatchCard({
   cart?: CartActions;
   arrival?: boolean; // holds a part this member hasn't seen arrive (src/lib/seen.ts): the card glows
   position?: number; // its place in its section: a new priority can move an open batch, and its strip must follow
-  question?: StockQuestion; // what its sheet waits for (lib/fab/stockPlan.ts), as a button on the card
+  question?: StockQuestion; // what its sheet waits for (lib/fab/stockPlan.ts), as a button in the open batch
   onAsk?: (ask: StockAsk) => void; // opens that window; left out where the batch's sheet isn't shown
   // Shop Fab's Work mode: its next step as a big button, and whose it is, in place of the maker and
   // priority boxes (the priority is only the text's colour). `corner`: a control on the picture's top left. `loose`: parts taken together that aren't a batch at this machine yet.
@@ -598,6 +598,8 @@ export function BatchCard({
             {edit && !work?.loose && <span className="ml-auto">{deleteButton}</span>}
           </div>
           {warn}
+          {/* Only in the open batch, so every card is the same height (Harel, 2026-12-25). */}
+          {askButton}
           {onAsk && edit && batch.stock && <BatchStockLines batch={batch} info={batch.stock} onAsk={onAsk} />}
           <div className={list ? "list-stack" : "card-grid"} style={list ? { zoom: 1 } : undefined}>
             {/* A part is never wider than the batch's own card, even when one column fills the strip. */}
@@ -660,7 +662,6 @@ export function BatchCard({
               <BatchDate at={batch.createdAt} />
             </span>
             {warn}
-            {askButton}
             {/* The downloads share this line, so machine and material get the row's full width. Only
                 the controls keep their clicks: the rest of the row opens the batch. */}
             <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
@@ -703,7 +704,7 @@ export function BatchCard({
         ...(open && side && { ...openEdges, alignSelf: "stretch", clipPath: "inset(-40px 0 -40px -40px)" }),
         ...(open && mine && { boxShadow: glow }),
       }}
-      className={`card-interactive flex cursor-pointer flex-col self-start text-sm ${open ? (side ? "rounded-r-none" : "rounded-b-none") : ""} ${over ? "ring-2 ring-accent" : ""}`}
+      className={`card-interactive flex cursor-pointer flex-col text-sm ${work && !open ? "" : "self-start"} ${open ? (side ? "rounded-r-none" : "rounded-b-none") : ""} ${over ? "ring-2 ring-accent" : ""}`}
     >
       {/* Open: a second pixel inside the card's own border, so its outline is as strong as the strip's. */}
       {open && (
@@ -713,7 +714,7 @@ export function BatchCard({
           style={{ borderColor: edge }}
         />
       )}
-      <div className="flex flex-col">
+      <div className={`flex flex-col ${work ? "flex-1" : ""}`}>
         <div className="relative w-full shrink-0">
           <button
             aria-expanded={open}
@@ -781,7 +782,6 @@ export function BatchCard({
             </div>
           )}
           {warn}
-          {askButton}
           {/* Which parts, always in words: a pale plate's picture on the pale well can look blank. */}
           {members.length > 0 && (
             <div dir="auto" className="-mt-1.5 min-w-0 truncate text-xs text-fg-2" title={members.map(partTitle).join(", ")}>
@@ -799,7 +799,7 @@ export function BatchCard({
               </span>
             )}
           </div>
-          {work?.action && <div onClick={stop}>{work.action}</div>}
+          {work?.action && <div className="mt-auto" onClick={stop}>{work.action}</div>}
         </div>
         )}
       </div>

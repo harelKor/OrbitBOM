@@ -199,7 +199,7 @@ function WorkAction({ work: w }: { work: Work }) {
   const taken = mine || (!w.owner && (w.state === "made" || w.state === "post"));
   const buttons = !canWork ? null : !taken ? (
     w.owner ? (
-      <button type="button" className="btn min-h-10 w-full justify-center active:scale-[0.98]" onClick={() => void take()} disabled={busy}>
+      <button type="button" className="btn min-h-11 w-full justify-center active:scale-[0.98]" onClick={() => void take()} disabled={busy}>
         {w.state === "waiting" ? "I'm on it" : "Take over"}
       </button>
     ) : (

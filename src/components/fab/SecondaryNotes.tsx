@@ -10,17 +10,91 @@ import { computeStatus } from "@/lib/status";
 // Secondary Production: "need to appear in shop fab.. with the notes.."; every failed QA since
 // 2026-12-24, with how many pieces failed): an orange box saying so, with why: the checker's note first, then the failed QA's lines
 // (and the size found) (lib/qa/qa.ts lastQaFails), and on a list row the part's own note too (a card
-// shows that as its thought cloud). A tap opens it out when it's longer than its lines.
+// shows that as its thought cloud, and this as MakeAgainCloud). A tap opens it out when it's longer than its lines.
 export const isSecondary = (part: CardPart) => part.classification !== "cots" && computeStatus(part) === SECONDARY_PRODUCTION;
 // Those pages set `qaFail` while a part whose last QA failed is being made again (withQaFails).
 export const isSentBack = (part: CardPart) => !!part.qaFail || isSecondary(part);
+
+// The same on a card: a comic-book cloud over its top left corner, a little outside the card, so it
+// takes no room of its own and every card is the same height (Harel, 2026-12-25). The part's own note
+// is in it too: one cloud, not two (yellow when there's only that). A tap opens it out.
+// The card lets it out with `data-cloud` (globals.css).
+export function MakeAgainCloud({ part }: { part: CardPart }) {
+  const [open, setOpen] = useState(false);
+  const again = isSentBack(part);
+  const own = part.note?.trim();
+  if (!again && !own) return null;
+  const qa = part.qaFail;
+  const ink = `border-[#111318] ${again ? "bg-[#ffb74d]" : "bg-[#fff59d]"}`;
+  return (
+    <div
+      role="note"
+      onClick={(e) => {
+        e.stopPropagation();
+        setOpen((o) => !o);
+      }}
+      className={`card-overlay absolute -top-2 -left-2 z-30 cursor-pointer text-[#111318] ${open ? "max-w-[96%]" : "max-w-[72%]"}`}
+    >
+      <div className={`relative rounded-[1.2rem] border-[3px] px-3 py-1.5 text-xs leading-snug font-bold shadow-[3px_4px_0_0_rgba(17,19,24,0.9)] ${ink}`}>
+        {again && <p className="text-[0.6875rem] leading-tight font-extrabold uppercase">{headline(part)}</p>}
+        <div className={open ? "" : again ? "line-clamp-2" : "line-clamp-3"}>
+          {qa?.note && (
+            <p dir="auto" translate="no" className="break-words whitespace-pre-line">
+              {qa.note}
+            </p>
+          )}
+          <FailedLines part={part} mark="" />
+          {own && (
+            <p dir="auto" translate="no" className="break-words whitespace-pre-line">
+              {own}
+            </p>
+          )}
+        </div>
+        {open && qa && (
+          <p className="mt-0.5 font-normal">
+            <QaBy qa={qa} />
+          </p>
+        )}
+      </div>
+      {/* The cloud's trailing puffs, towards the part. */}
+      <span className={`absolute right-5 -bottom-2.5 h-3 w-3 rounded-full border-[3px] ${ink}`} />
+      <span className={`absolute right-3 -bottom-4 h-2 w-2 rounded-full border-2 ${ink}`} />
+    </div>
+  );
+}
+
+const headline = (part: CardPart) => (part.qaFail?.pieces ? `${part.qaFail.pieces.failed} of ${part.qaFail.pieces.of} failed` : isSecondary(part) ? "Secondary production" : "Make again");
+
+function QaBy({ qa }: { qa: NonNullable<CardPart["qaFail"]> }) {
+  return (
+    <>
+      <span>{qa.by ? `QA failed by ${qa.by}` : "QA failed"}</span>
+      {" · "}
+      <LocalTime at={qa.at} style="ago" />
+    </>
+  );
+}
+
+function FailedLines({ part, mark = "text-rose-500" }: { part: CardPart; mark?: string }) {
+  return part.qaFail?.failed.map((f, i) => (
+    <p key={i}>
+      <span className={mark}>✗ </span>
+      <span translate="no">{f.text}</span>
+      {f.value && (
+        <>
+          {" · "}
+          <span>{f.nominal ? `found ${f.value}, should be ${f.nominal}` : `found ${f.value}`}</span>
+        </>
+      )}
+    </p>
+  ));
+}
 
 export function SecondaryNotes({ part, withNote = false, className = "" }: { part: CardPart; withNote?: boolean; className?: string }) {
   const [open, setOpen] = useState(false);
   if (!isSentBack(part)) return null;
   const qa = part.qaFail;
   const note = withNote ? part.note?.trim() : null;
-  const pieces = qa?.pieces;
   const empty = !qa?.failed.length && !qa?.note && !part.note?.trim();
   return (
     <div
@@ -32,12 +106,10 @@ export function SecondaryNotes({ part, withNote = false, className = "" }: { par
       className={`cursor-pointer rounded-lg border border-orange-500/60 bg-orange-500/10 px-2 py-1.5 text-[0.75rem] leading-snug text-fg ${className}`}
     >
       <p className="flex flex-wrap items-center gap-x-1.5 font-bold text-orange-600 uppercase dark:text-orange-300">
-        <span>{pieces ? `${pieces.failed} of ${pieces.of} failed` : isSecondary(part) ? "Secondary production" : "Make again"}</span>
+        <span>{headline(part)}</span>
         {qa && (
           <span className="font-normal normal-case text-subtle">
-            <span>{qa.by ? `QA failed by ${qa.by}` : "QA failed"}</span>
-            {" · "}
-            <LocalTime at={qa.at} style="ago" />
+            <QaBy qa={qa} />
           </span>
         )}
       </p>
@@ -47,18 +119,7 @@ export function SecondaryNotes({ part, withNote = false, className = "" }: { par
             {qa.note}
           </p>
         )}
-        {qa?.failed.map((f, i) => (
-          <p key={i}>
-            <span className="text-rose-500">✗ </span>
-            <span translate="no">{f.text}</span>
-            {f.value && (
-              <>
-                {" · "}
-                <span>{f.nominal ? `found ${f.value}, should be ${f.nominal}` : `found ${f.value}`}</span>
-              </>
-            )}
-          </p>
-        ))}
+        <FailedLines part={part} />
         {note && (
           <p dir="auto" translate="no" className="whitespace-pre-line">
             {note}
