@@ -32,6 +32,7 @@ import { FactoryStatusButton } from "@/components/factory/FactoryStatusButton";
 import { collageGrid, placeOf, type Place } from "./collage";
 import { type FabLayout, BATCH_PRIORITIES, priorityColor, rank, DRAG_TYPE, batchStage, FINISHED_COLOR, type Batch, type DragLoad } from "./fabModel";
 import { fabOutdated } from "@/components/versions/FabChanged";
+import { toolsFor } from "./work/workModel";
 import { isSecondary } from "./SecondaryNotes";
 
 export { collageGrid };
@@ -379,7 +380,10 @@ export function BatchCard({
       ))}
     </select>
   );
-  const autoLayoutButton = (
+  // Auto Layout is for plates on the CNC only (Harel, 2026-12-23), as Work already had it. A batch
+  // from before batches had a machine keeps it.
+  const nests = !batch.machine || toolsFor({ machine: batch.machine, material: material || null }).includes("layout");
+  const autoLayoutButton = nests && (
     <button
       className="press flex items-center gap-1 rounded-full border border-line-strong bg-surface px-2.5 py-1 text-xs font-bold text-fg-2 transition-colors duration-150 hover:border-sky-400/40 hover:text-sky-500 active:scale-[0.98] pointer-coarse:min-h-9 pointer-coarse:px-3"
       onClick={() => setLayoutOpen(true)}
@@ -443,10 +447,12 @@ export function BatchCard({
           };
           return (
             <div className="space-y-0.5 text-sm">
-              <button type="button" className={MENU_ITEM} onClick={pick(() => setLayoutOpen(true))} title="Lay the parts flat and nest them on the smallest plate on the shelf">
-                <span className="font-medium text-fg">Layout</span>
-                <span className="text-[0.6875rem] text-subtle">Auto Layout</span>
-              </button>
+              {nests && (
+                <button type="button" className={MENU_ITEM} onClick={pick(() => setLayoutOpen(true))} title="Lay the parts flat and nest them on the smallest plate on the shelf">
+                  <span className="font-medium text-fg">Layout</span>
+                  <span className="text-[0.6875rem] text-subtle">Auto Layout</span>
+                </button>
+              )}
               {batch.onshapeLayoutUrl && (
                 <button
                   type="button"

@@ -10,11 +10,11 @@ import { isUuid } from "@/lib/uuid";
 // ticks them (work). src/lib/assembly/steps.ts checks the rest.
 export type StepResult = { error?: string; id?: string };
 
-async function run(robotId: string, fn: () => Promise<{ id?: string } | void>): Promise<StepResult> {
+async function run(robotId: string, fn: () => Promise<{ id?: string } | void>, quiet = false): Promise<StepResult> {
   if (!isUuid(robotId)) return { error: "Unknown robot." };
   try {
     const r = await fn();
-    revalidatePath(`/robots/${robotId}/assembly`);
+    if (!quiet) revalidatePath(`/robots/${robotId}/assembly`);
     return { id: r?.id };
   } catch (err) {
     if (err instanceof StepError) return { error: err.message };
@@ -56,10 +56,16 @@ export async function renameAssemblySub(robotId: string, systemId: string, code:
   });
 }
 
+// A tick doesn't send the page back: ticking down a list drew the whole guide again at each step
+// (audit ASM-1). The page refreshes itself once the member stops (StepSlides).
 export async function tickAssemblyStep(robotId: string, id: string, done: boolean): Promise<StepResult> {
-  return run(robotId, async () => {
-    const member = await requireCapability("work");
-    if (!isUuid(id)) throw new StepError("Unknown step.");
-    await tickStep(robotId, member.id, id, !!done);
-  });
+  return run(
+    robotId,
+    async () => {
+      const member = await requireCapability("work");
+      if (!isUuid(id)) throw new StepError("Unknown step.");
+      await tickStep(robotId, member.id, id, !!done);
+    },
+    true,
+  );
 }

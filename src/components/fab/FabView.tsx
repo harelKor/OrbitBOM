@@ -23,6 +23,8 @@ import { useStoredChoice } from "@/components/ui/useStoredChoice";
 import { FINISHED_STATUS, fabStage, machinesOf, stockOf } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { statusMachine, statusQuantity } from "@/lib/status";
+import { toast } from "@/components/ui/Toaster";
+import { PRIORITIES } from "@/config/priorities";
 import { FabPartListRow } from "./FabListRow";
 import { useArrivalHalo } from "@/components/shell/Arrivals";
 import { arrivalPage } from "@/lib/seen";
@@ -93,7 +95,11 @@ export function FabView({
     startTransition(async () => {
       addOptimistic({ ids, changes });
       const r = await savePart(ids, changes);
-      if (r.error) setError(r.error);
+      // Said where the member is too: the line at the top is out of sight down the list (FAB-15).
+      if (r.error) {
+        setError(r.error);
+        toast(r.error, true);
+      }
     });
   };
 
@@ -103,7 +109,10 @@ export function FabView({
     setError(null);
     startTransition(async () => {
       const r = await safeAction(() => task());
-      if (r.error) setError(r.error);
+      if (r.error) {
+        setError(r.error);
+        toast(r.error, true);
+      }
     });
   };
   // Parts in Post Processing checked off this visit: they stay in their place in the batch, struck
@@ -231,7 +240,9 @@ export function FabView({
           (!mine || b.madeBy === me) &&
           (machine ? (b.machine ? b.machine === machine : b.members.some(onMachine)) : true) &&
           b.members.some((p) => matchesTopBar(p, filters) && matchesMat(p)),
-      );
+      )
+      // What matters first, then whoever waited longest (FAB-13: they came by name).
+      .sort((a, b) => PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) || a.createdAt.localeCompare(b.createdAt));
     const batched = new Set(shownBatches.flatMap((b) => b.members.map((p) => p.id)));
     const loose = optimistic.filter((p) => !batched.has(p.id) && onMachine(p) && matchesTopBar(p, filters) && matchesMat(p));
     const batchesIn = (stage: Stage) => shownBatches.filter((b) => batchStage(b.members) === stage);
@@ -495,7 +506,7 @@ export function FabView({
   return (
     <BomProvider value={bom}>
       <div className={`space-y-6 ${fab ? "hold-area" : ""}`} ref={boxRef}>
-        <FabUpdates parts={optimistic} notices={updates} />
+        <FabUpdates parts={machine ? optimistic.filter((p) => statusMachine(p) === machine) : optimistic} notices={updates} />
         <div className="flex flex-wrap items-stretch gap-2">
           <MachineBox href={machineHref(null)} name="All machines" count={counts.total} active={!machine} className="hidden sm:flex" />
           {machinesWithParts.map((m) => (

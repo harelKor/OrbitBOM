@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import { deleteAssemblyStep, renameAssemblySub, reorderAssemblySteps, tickAssemblyStep } from "@/app/(app)/robots/[robotId]/assembly/actions";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
@@ -79,9 +80,32 @@ export function StepSlides({
     const r = await safeAction(() => tickAssemblyStep(robotId, s.id, done));
     if (r.error) {
       setTicks((t) => ({ ...t, [s.id]: !done }));
-      toast(r.error, true);
+      return toast(r.error, true);
     }
+    behind.current = true;
+    clearTimeout(settle.current);
+    settle.current = setTimeout(catchUp.current, 2500);
   };
+  // The counts above the steps, and the other columns, catch up once the ticking stops, or as this
+  // place is left (they read the page's own data).
+  const router = useRouter();
+  const behind = useRef(false);
+  const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const catchUp = useRef(() => {});
+  useEffect(() => {
+    catchUp.current = () => {
+      if (!behind.current) return;
+      behind.current = false;
+      startTransition(() => router.refresh());
+    };
+  });
+  useEffect(
+    () => () => {
+      clearTimeout(settle.current);
+      catchUp.current();
+    },
+    [],
+  );
 
   const [editing, setEditing] = useState(false);
   const [editor, setEditor] = useState<EditorTarget | null>(null);

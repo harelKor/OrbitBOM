@@ -99,7 +99,8 @@ address (its presence is what tells the app, backup and "Server env" that the da
 check also watches the server's disk and Supabase's sign-in. A psql: `sudo -u postgres psql orbitparts`.
 
 **More frequent backups:** nightly is enough until the season starts (Harel, 2026-12-23). Then make
-them hourly (the day's file is replaced each time); this is worth it only after the move, since each
+them hourly (the day's file is replaced each time, and `backups/sql/hourly/HH.sql.gz` keeps each UTC
+hour's run for a day, so a bad edit still has the copy from the hour before); this is worth it only after the move, since each
 backup reads the whole database:
 
 ```

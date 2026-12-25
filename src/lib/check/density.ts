@@ -14,7 +14,6 @@ const TABLE: [RegExp, number][] = [
   [/titanium/, 4.43],
   [/polycarb|lexan|\bpc\b/, 1.2],
   [/acrylic|plexi|pmma/, 1.18],
-  [/carbon/, 1.6],
   [/delrin|acetal|\bpom\b/, 1.41],
   [/onyx/, 1.2],
   [/nylon|\bpa\s?6|\bpa\s?12|\bpa612\b/, 1.14],
@@ -23,6 +22,8 @@ const TABLE: [RegExp, number][] = [
   [/\babs\b/, 1.05],
   [/\basa\b/, 1.07],
   [/\btpu\b/, 1.21],
+  // After the plastics: "PETG carbon" is a printed plastic, not a carbon plate (CHK-7).
+  [/carbon/, 1.6],
   [/hdpe/, 0.96],
   [/uhmw/, 0.93],
   [/srpp|polypropylene/, 0.9],

@@ -4,12 +4,14 @@
 # deploy/setup.sh as /opt/orbitparts/bin/backup and run by orbitparts-backup.timer as user orbit
 # with /opt/orbitparts/shared/.env (DIRECT_URL = the live database, R2_* = the bucket;
 # SUPABASE_DIRECT_URL = Supabase, once deploy/move-db.sh has moved the data to our own server).
-# Run more than once a day (docs/runbook.md, "More frequent backups") the day's file is replaced.
+# Run more than once a day (docs/runbook.md, "More frequent backups") the day's file is replaced, and
+# each hour's run is kept for a day beside it.
 # Run by hand: sudo systemctl start orbitparts-backup; see what it did: journalctl -u orbitparts-backup
 #
 #   backups/sql/daily/YYYY-MM-DD.sql.gz        public + drizzle schemas, plain SQL (psql restores it)
 #   backups/sql/daily/YYYY-MM-DD-auth.sql.gz   auth.users / auth.identities rows, best effort
 #   backups/sql/weekly/…                       Sunday's files again
+#   backups/sql/hourly/HH.sql.gz               the run of that UTC hour, kept a day (hourly runs)
 # Keeps the 14 newest days and the 8 newest weeks (a few MB each, far inside R2's free 10 GB).
 # Restore drill: docs/runbook.md → "Restore the database".
 set -euo pipefail
@@ -57,6 +59,10 @@ else
 fi
 
 rclone copy "$TMP" "$DEST/daily/"
+# The day's file is replaced by each later run, so a bad edit at 14:00 would be in the only copy by
+# 15:00. Run hourly, the last 24 hours stay too, one file per hour of the day (tomorrow's 14:00
+# takes today's place), a few MB each.
+rclone copyto "$TMP/$DAY.sql.gz" "$DEST/hourly/$(date -u +%H).sql.gz"
 if [ "$(date -u +%u)" = 7 ]; then rclone copy "$TMP" "$DEST/weekly/"; fi
 
 # Keep the newest N days in a folder; every file of an older day goes.

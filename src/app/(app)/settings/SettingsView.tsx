@@ -272,8 +272,26 @@ function ConditionsSettings({ conditions, categories }: { conditions: Condition[
 // A condition's "Only for" (lib/inventory/variants.ts): category groups and / or categories; none
 // ticked = everywhere. A group's tick covers all its categories.
 function ConditionScopeButton({ condition, categories, onSave }: { condition: Condition; categories: InvCategory[]; onSave: (v: ConditionScope) => void }) {
-  const groups = condition.onlyFor?.groups ?? [];
-  const cats = condition.onlyFor?.categories ?? [];
+  // Each tick builds on the last one, not on the page's copy: a second tick before the first had
+  // saved used to undo it (audit SET-2). A page with news from the server takes over.
+  const [scope, setScope] = useState<ConditionScope>(condition.onlyFor ?? null);
+  const [seen, setSeen] = useState(JSON.stringify(condition.onlyFor ?? null));
+  if (seen !== JSON.stringify(condition.onlyFor ?? null)) {
+    setSeen(JSON.stringify(condition.onlyFor ?? null));
+    setScope(condition.onlyFor ?? null);
+  }
+  const latest = useRef(scope);
+  useEffect(() => {
+    latest.current = scope;
+  }, [scope]);
+  const change = (next: (now: { groups: string[]; categories: string[] }) => ConditionScope) => {
+    const to = next({ groups: latest.current?.groups ?? [], categories: latest.current?.categories ?? [] });
+    latest.current = to;
+    setScope(to);
+    onSave(to);
+  };
+  const groups = scope?.groups ?? [];
+  const cats = scope?.categories ?? [];
   const names = [...CATEGORY_GROUPS.filter((g) => groups.includes(g.id)).map((g) => g.short), ...categories.filter((c) => cats.includes(c.id)).map((c) => c.label)];
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   return (
@@ -289,7 +307,7 @@ function ConditionScopeButton({ condition, categories, onSave }: { condition: Co
           {CATEGORY_GROUPS.map((g) => (
             <div key={g.id} className="space-y-1">
               <label className="flex min-h-8 cursor-pointer items-center gap-2 font-semibold">
-                <input type="checkbox" checked={groups.includes(g.id)} onChange={() => onSave({ groups: toggle(groups, g.id), categories: cats })} />
+                <input type="checkbox" checked={groups.includes(g.id)} onChange={() => change((now) => ({ groups: toggle(now.groups, g.id), categories: now.categories }))} />
                 <span translate="no">{g.label}</span>
               </label>
               <div className="ml-6 flex flex-wrap gap-x-3">
@@ -297,7 +315,7 @@ function ConditionScopeButton({ condition, categories, onSave }: { condition: Co
                   .filter((c) => c.group === g.id)
                   .map((c) => (
                     <label key={c.id} className={`flex min-h-8 cursor-pointer items-center gap-1.5 text-xs ${groups.includes(g.id) ? "opacity-50" : ""}`}>
-                      <input type="checkbox" checked={cats.includes(c.id) || groups.includes(g.id)} disabled={groups.includes(g.id)} onChange={() => onSave({ groups, categories: toggle(cats, c.id) })} />
+                      <input type="checkbox" checked={cats.includes(c.id) || groups.includes(g.id)} disabled={groups.includes(g.id)} onChange={() => change((now) => ({ groups: now.groups, categories: toggle(now.categories, c.id) }))} />
                       <span translate="no">{c.label}</span>
                     </label>
                   ))}
@@ -305,7 +323,7 @@ function ConditionScopeButton({ condition, categories, onSave }: { condition: Co
             </div>
           ))}
           {names.length > 0 && (
-            <button type="button" className="btn min-h-9 text-xs active:scale-[0.98]" onClick={() => onSave(null)}>
+            <button type="button" className="btn min-h-9 text-xs active:scale-[0.98]" onClick={() => change(() => null)}>
               Offer everywhere
             </button>
           )}
