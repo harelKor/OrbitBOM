@@ -618,7 +618,7 @@ export function BomView({
         <ReleaseBar
           count={selected.size}
           selected={shown.filter((p) => selected.has(p.id))}
-          total={shown.length}
+          total={shown.filter(isUnreleased).length}
           onRelease={(ids) => {
             // The server too releases only parts not released yet (audit 2026-11-25, BOM-4).
             save(ids, { status: RELEASED_STATUS, ifUnreleased: true });
@@ -626,7 +626,8 @@ export function BomView({
             setSelected(new Set());
           }}
           onRemove={(id) => setSelected((s) => new Set([...s].filter((x) => x !== id)))}
-          onSelectAll={() => setSelected(new Set(shown.map((p) => p.id)))}
+          // Only the parts still to release (Harel, 2026-12-25).
+          onSelectAll={() => setSelected(new Set(shown.filter(isUnreleased).map((p) => p.id)))}
           onDone={() => {
             setMode(null);
             setSelected(new Set());

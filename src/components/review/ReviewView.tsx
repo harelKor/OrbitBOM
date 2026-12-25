@@ -1,5 +1,6 @@
 "use client";
 
+import { dayAndTime } from "@/lib/dates";
 import { useEffect, useState, useTransition } from "react";
 import { getMachine } from "@/config/machines";
 import {
@@ -71,8 +72,7 @@ function shown(field: string, value: unknown): string | null {
 // The site suggested an inventory item for the part (auto-link).
 const autoLinked = (item: Pick<ReviewItem, "source" | "changes">) => item.source === "rule" && Object.keys(item.changes).every((f) => f === "inventoryItemId");
 
-const when = (iso: string) =>
-  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem", hour12: false }).format(new Date(iso));
+const when = (iso: string) => dayAndTime(iso);
 
 type Batch = { key: string; label: string; detail: string; items: ReviewItem[] };
 type SystemGroup = { id: string; name: string; count: number; batches: Batch[] };

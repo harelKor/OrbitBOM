@@ -15,7 +15,7 @@ import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { safeAction } from "@/lib/safeAction";
 import { softStatusTint } from "@/components/ui/statusTint";
-import { getCategory } from "@/lib/inventory/categories";
+import { cardSize, getCategory } from "@/lib/inventory/categories";
 import { hasSeasonNeed, missing, neededFor, orderHref, standing, type NeedView, type Standing } from "@/lib/inventory/season";
 import { type PieceBase, canTakePiece, formatStock, formatStockExact, isSheetGoods, parseSize, parseStock, pieceBase, pieceLabel, pieceRatio, pieceRows, sortedRows } from "@/lib/inventory/stock";
 import { useCan } from "@/components/shell/ModeContext";
@@ -147,6 +147,7 @@ export const ItemCard = memo(function ItemCard({
   const tinted = standingTint(item, view);
   const variants = item.variants?.length ? item.variants : null;
   const color = condition && !variants ? conditionColor(condition.color) : undefined;
+  const size = cardSize(category, item);
   const picture = item.thumbUrl ?? category?.imageUrl ?? null;
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   const [movingLocation, startLocation] = useTransition();
@@ -298,6 +299,7 @@ export const ItemCard = memo(function ItemCard({
       </div>
 
       <div className="flex min-w-0 flex-col gap-1.5 p-3 pt-2">
+        {size && <span translate="no" className="text-xl leading-tight font-bold break-words text-fg tabular-nums">{size}</span>}
         <ProductName item={item} wrap className="text-[1.0625rem] leading-snug font-semibold" />
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[0.6875rem]">
           {item.cotsLinks[0] && <span className="truncate rounded-full bg-raised px-2 py-0.5 text-fg-2">{item.cotsLinks[0].site || hostOf(item.cotsLinks[0].url)}</span>}

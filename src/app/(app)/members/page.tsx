@@ -1,3 +1,4 @@
+import { shortDay } from "@/lib/dates";
 import { and, asc, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
@@ -25,6 +26,8 @@ import { ProjectTag } from "./ProjectTag";
 import { RemoveMember } from "./RemoveMember";
 import { SignOutPanels } from "./SignOutPanels";
 import { WaitingCount } from "./WaitingCount";
+
+export const metadata = { title: "Members · OrbitParts" };
 
 export default async function MembersPage() {
   const me = await requireMember();
@@ -199,7 +202,7 @@ export default async function MembersPage() {
                     /invite/{i.token}
                   </code>
                   <span className="text-xs text-muted">
-                    expires {i.expiresAt.toISOString().slice(0, 10)}
+                    expires {shortDay(i.expiresAt)}
                   </span>
                   <CopyLink path={`/invite/${i.token}`} />
                   <form action={revokeInvite.bind(null, i.token)}>

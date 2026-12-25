@@ -1,5 +1,6 @@
 "use client";
 
+import { shortDay } from "@/lib/dates";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -326,7 +327,7 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
               {cots ? <CotsRows part={part} save={save} was={was} /> : <MadeRows part={part} save={save} was={was} rounded={suggest.rounded} />}
               <Row label="Last edited">
                 <span className="text-muted">
-                  <span className="font-mono tabular-nums">{part.lastModifiedAt.toISOString().slice(0, 10)}</span>
+                  <span className="tabular-nums">{shortDay(part.lastModifiedAt)}</span>
                   {part.lastModifiedByName && ` by ${part.lastModifiedByName}`}
                   {/* The BOM version the part is at (Harel, 2026-12-19). */}
                   {part.versionLabel && !cots && (

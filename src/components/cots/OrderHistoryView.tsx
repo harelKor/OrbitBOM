@@ -1,5 +1,6 @@
 "use client";
 
+import { shortDay } from "@/lib/dates";
 import Link from "next/link";
 import { useOptimistic, useState, useTransition } from "react";
 import { dismissOrderHistory, setOrderHistoryDateText } from "@/app/(app)/cots/actions";
@@ -19,10 +20,6 @@ type Side = "inRoute" | "arrived";
 type Change = { id: string; dismiss?: true; side?: Side; text?: string | null };
 
 const orderDate = (c: OrderHistoryCard) => new Date(c.inRouteAt ?? c.arrivedAt ?? c.createdAt).getTime();
-const ddmm = (d: Date | string) => {
-  const date = new Date(d);
-  return `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}`;
-};
 
 // The Order History page: the total price of every card on top (with the $ / ₪ switch), then the
 // cards in a collapsible section per vendor, newest order first.
@@ -232,7 +229,7 @@ function HistoryRow({ card, onDismiss, onText }: { card: OrderHistoryCard; onDis
 
 function DateSlot({ date, text, editable, onSave }: { date: Date | string | null; text: string | null; editable: boolean; onSave: (text: string) => void }) {
   const [editing, setEditing] = useState(false);
-  if (date) return <span>{ddmm(date)}</span>;
+  if (date) return <span>{shortDay(date)}</span>;
   if (!editable) return <span>{text || "-"}</span>;
   if (editing)
     return (

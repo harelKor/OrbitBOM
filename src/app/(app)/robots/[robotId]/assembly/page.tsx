@@ -10,6 +10,8 @@ import { robotModelBuiltAt } from "@/lib/model/build";
 import { isUuid } from "@/lib/uuid";
 import { Assembly } from "./Assembly";
 
+export const metadata = { title: "Assembly · OrbitParts" };
+
 // The Assembly page (plan/assembly-guides.md, Harel 2026-11-10): the robot in 3D coloured by
 // sub-assembly, a column of steps per system, and each system's and sub-assembly's steps as
 // slides that members tick off as they build. CAD writes the steps. Database only, no Onshape.

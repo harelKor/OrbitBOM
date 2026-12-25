@@ -15,6 +15,8 @@ import { batchNeed } from "@/lib/fab";
 import { batchStockInfos } from "@/lib/fab/batchStock";
 import { withQaFails } from "@/lib/qa/qa";
 
+export const metadata = { title: "Shop Fab · OrbitParts" };
+
 // Fab batches are part groups with a machine; groups named "FAB n" come from before batches had one.
 // A factory's or team printer's packs are on Factory Fab or 3D Printing instead.
 const isFabBatch = (g: { name: string; machine: string | null }) => (!!g.machine && !areaOfMachine(g.machine)) || /^FAB \d+$/.test(g.name);

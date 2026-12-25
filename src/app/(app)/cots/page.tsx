@@ -6,6 +6,8 @@ import { requireMember } from "@/lib/auth";
 import { countOrderHistory } from "@/lib/data/inventory";
 import { countCotsStatuses } from "@/lib/data/parts";
 
+export const metadata = { title: "Orders · OrbitParts" };
+
 // The COTS page: two big boxes, Released and Order List, and a long Order History box below them.
 export default async function CotsPage() {
   await requireMember();

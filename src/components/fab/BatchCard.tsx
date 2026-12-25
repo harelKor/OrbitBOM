@@ -186,10 +186,11 @@ export function BatchCard({
   // "Set status for all" leaves finished parts alone (it would send them back to the machine);
   // a batch that is all finished takes it on every part.
   const statusTargets = (notDone.length ? notDone : members).map((p) => p.id);
-  // The batch's status as its machine names it; a batch waiting to start is Ready to Fab.
-  const label = (status: string) => (stage === "readyToFab" && status === READY_STATUS ? "Ready to Fab" : statusLabel(status, batch.machine));
+  // The batch's status as its machine names it; a batch waiting to start is Batched (Harel, 2026-12-25;
+  // was Ready to Fab, which read like the CAD Team's Released).
+  const label = (status: string) => (stage === "readyToFab" && status === READY_STATUS ? "Batched" : statusLabel(status, batch.machine));
   // Released P2+ / In Process 2+ are each part's own numbered status: not set for a whole batch.
-  const statusOptions = STATUSES.filter((s) => (!pickable || pickable.includes(s.name)) && !processStatusOf(s.name)).map((s) => ({ value: s.name, label: s.name === READY_STATUS ? "Ready to Fab" : statusLabel(s.name, batch.machine), color: s.color }));
+  const statusOptions = STATUSES.filter((s) => (!pickable || pickable.includes(s.name)) && !processStatusOf(s.name)).map((s) => ({ value: s.name, label: s.name === READY_STATUS ? "Batched" : statusLabel(s.name, batch.machine), color: s.color }));
   const thumbs = members.slice(0, 9);
   const stickers = stickerIds(members);
 

@@ -41,6 +41,14 @@
   --color-muted: #4b5260;
   --color-subtle: #6b7280;
   --color-faint: #9aa1ad;
+  /* The accent as text: lighter in dark mode, where the button blue was too faint to read on dark
+     (2.4 to 3 : 1; Harel, 2026-12-25). Tailwind's text-accent* read these; buttons, borders and
+     fills keep --color-accent. */
+  --text-color-accent: var(--accent-text, var(--color-accent));
+  --text-color-accent-hover: var(--accent-text-hover, var(--color-accent-hover));
+  --text-color-accent-soft: var(--accent-text, var(--color-accent-soft));
+  /* Never under 11px, where the root size shrinks on a laptop (Harel, 2026-12-25). */
+  --text-xs: max(11px, 0.75rem);
   --ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
   --animate-pop: pop 180ms var(--ease-snap) both;
 
@@ -90,6 +98,8 @@
 @layer base {
 :root[data-theme="dark"] {
   --color-accent: #1e40ff;
+  --accent-text: #8aa0ff;
+  --accent-text-hover: #a9b9ff;
   --color-bar: #0d1aa6;
   --color-accent-hover: #3d5cff;
   --color-accent-soft: #1e40ff;
@@ -111,6 +121,8 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
   --color-accent: #1e40ff;
+  --accent-text: #8aa0ff;
+  --accent-text-hover: #a9b9ff;
   --color-bar: #0d1aa6;
   --color-accent-hover: #3d5cff;
   --color-accent-soft: #1e40ff;
@@ -152,12 +164,16 @@
 }
 :root[data-hue][data-theme="dark"] {
   --color-accent: oklch(0.506 0.277 var(--hue));
+  --accent-text: oklch(0.74 0.14 var(--hue));
+  --accent-text-hover: oklch(0.81 0.1 var(--hue));
   --color-bar: oklch(0.351 0.212 var(--hue));
   --color-accent-hover: oklch(0.559 0.242 var(--hue));
 }
 @media (prefers-color-scheme: dark) {
   :root[data-hue]:not([data-theme="light"]) {
     --color-accent: oklch(0.506 0.277 var(--hue));
+    --accent-text: oklch(0.74 0.14 var(--hue));
+    --accent-text-hover: oklch(0.81 0.1 var(--hue));
     --color-bar: oklch(0.351 0.212 var(--hue));
     --color-accent-hover: oklch(0.559 0.242 var(--hue));
   }
@@ -514,7 +530,7 @@ body {
   .list-stack,
   :is(.card-grid, .category-grid) .thumb-well {
     font-size: calc(1rem * var(--card-font));
-    --text-xs: calc(0.75rem * var(--card-font));
+    --text-xs: max(11px, calc(0.75rem * var(--card-font)));
     --text-sm: calc(0.875rem * var(--card-font));
     --text-base: calc(1rem * var(--card-font));
     --text-lg: calc(1.125rem * var(--card-font));
@@ -835,7 +851,9 @@ html[data-lang="he"] .he-rtl .he-flip {
 
 /* Hebrew mode: an empty field reads its Hebrew placeholder from the right, so a long one shows its
    start on a phone; once something is typed the field is left-to-right again. */
-html[data-lang="he"] :is(input, textarea):placeholder-shown {
+/* Only a hint that is Hebrew (it starts with the U+2067 mark Hebrew.tsx adds): a material or code shown
+   as the hint stays left to right, or "6061-T6 3mm Plate" reads "T6 3mm Plate-6061" (Harel, 2026-12-25). */
+html[data-lang="he"] :is(input, textarea)[placeholder*="\2067"]:placeholder-shown {
   direction: rtl;
 }
 
@@ -868,8 +886,12 @@ html[data-lang="he"] :is(input, textarea):placeholder-shown {
    and shrink with the card zoom; on the picture they read the picture's gentler --card-font (Harel, 2026-12-21: "mainly the text size of
    status/material/machine should change, less the buttons on the thumbnail"). Unlayered, so it
    wins over Tailwind's utilities. */
-:is(.card-grid, .category-grid) .text-\[0\.625rem\] { font-size: calc(0.625rem * var(--card-font)); }
-:is(.card-grid, .category-grid) .text-\[0\.6875rem\] { font-size: calc(0.6875rem * var(--card-font)); }
+/* Nothing smaller than 11px on a laptop, where the root size shrinks (Harel, 2026-12-25). An element
+   that changes size with the screen keeps its own steps. */
+:is(.text-\[0\.5625rem\], .text-\[0\.625rem\]):not([class*=":text-"]) { font-size: max(11px, 0.625rem); }
+.text-\[0\.6875rem\]:not([class*=":text-"]) { font-size: max(11px, 0.6875rem); }
+:is(.card-grid, .category-grid) .text-\[0\.625rem\] { font-size: max(11px, calc(0.625rem * var(--card-font))); }
+:is(.card-grid, .category-grid) .text-\[0\.6875rem\] { font-size: max(11px, calc(0.6875rem * var(--card-font))); }
 :is(.card-grid, .category-grid) .text-\[0\.8125rem\] { font-size: calc(0.8125rem * var(--card-font)); }
 
 /* Printing the pit list (components/pit/PrintSheet.tsx): the sheet beside the app in <body> prints

@@ -6,6 +6,8 @@ import { listLends, memberOptions } from "@/lib/data/lends";
 import { requireCapability } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 
+export const metadata = { title: "Lent to teams · OrbitParts" };
+
 // Lend to team's picking (Harel, 2026-12-04): the shelf as on Inventory, where a tap or a card's +
 // picks what goes; Next opens the lend window. `?lend=<id>`: the open card's +, adding to that lend.
 // `?to=us`: Lend to us (Harel, 2026-12-17): what another team lends us, any count, New item for

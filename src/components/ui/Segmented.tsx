@@ -37,7 +37,7 @@ export function Segmented<T extends string>({
           aria-checked={o.value === value}
           onClick={() => o.value !== value && onChange(o.value)}
           className={`press relative z-10 rounded-md py-1 font-semibold pointer-coarse:min-h-9 ${blue ? "px-1 text-[0.6875rem] sm:px-3.5 sm:text-xs" : "px-2.5 text-xs sm:px-3.5"} ${
-            o.value === value ? (blue ? "text-accent" : "text-fg") : blue ? "text-white/85 hover:text-white" : "text-muted hover:text-fg"
+            o.value === value ? (blue ? "text-(--color-accent)" : "text-fg") : blue ? "text-white/85 hover:text-white" : "text-muted hover:text-fg"
           }`}
         >
           {o.label}

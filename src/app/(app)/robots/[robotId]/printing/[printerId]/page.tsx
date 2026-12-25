@@ -13,6 +13,8 @@ import { getRobot } from "@/lib/data/robots";
 import { withQaFails } from "@/lib/qa/qa";
 import { isUuid } from "@/lib/uuid";
 
+export const metadata = { title: "3D Printing · OrbitParts" };
+
 // One printer's 3D Printing page: its Released parts, then its packs, then In Stock. Packs are
 // made by hand (＋ Pack) and named by nothing but their day (Harel, 2026-11-04).
 export default async function PrinterPage({ params }: { params: Promise<{ robotId: string; printerId: string }> }) {

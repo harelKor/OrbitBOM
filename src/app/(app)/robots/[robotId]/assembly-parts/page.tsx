@@ -12,6 +12,8 @@ import { listRobotParts } from "@/lib/data/parts";
 import { getRobot } from "@/lib/data/robots";
 import { isUuid } from "@/lib/uuid";
 
+export const metadata = { title: "Assembly parts · OrbitParts" };
+
 // The robot's Assembly parts (Harel, 2026-12-13): every part a member sent to assembly (Send to
 // assembly on a system page or in the part window), by system and then by the sub-assembly the
 // team put it in on the Assembly page (Harel, 2026-12-20), each counted into the robot here.

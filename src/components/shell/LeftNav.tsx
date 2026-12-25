@@ -64,6 +64,7 @@ export function LeftNav({
           the icons stay (each link keeps its name as a tooltip). */}
       <div data-nav-body style={{ zoom: "var(--nav-zoom, 1)" }} className="flex min-h-0 flex-1 flex-col border-r border-line">
         <nav className="flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto p-2 text-sm">
+          {/* The groups are Harel's (2026-12-25): what everyone opens on top, then by the work. */}
           <Item href="/" icon="home" active={pathname === "/"}>
             Home
           </Item>
@@ -74,103 +75,6 @@ export function LeftNav({
           >
             Robot Dashboard
           </Item>
-          <div>
-            <div className="relative flex items-center">
-              <Item href={base && `${base}/fab`} icon="fab" active={onFab && !machine} glow={!!robot && arrivals.page(`fab:${robot.id}`)} className="flex-1 pr-14 pointer-coarse:pr-[4.5rem]">
-                Shop Fab
-              </Item>
-              {base && (
-                <>
-                  {robot!.fab.total > 0 && <Count n={robot!.fab.total} className="pointer-events-none absolute right-9 @max-[10rem]:hidden pointer-coarse:right-11" />}
-                  <button
-                    onClick={() => setToggled(!fabOpen)}
-                    aria-expanded={fabOpen}
-                    aria-label={fabOpen ? "Hide processes" : "Show processes"}
-                    className={CHEVRON}
-                  >
-                    <Icon name="chevron" className={`h-4.5 w-4.5 transition-transform duration-150 ${fabOpen ? "rotate-90" : ""}`} />
-                  </button>
-                </>
-              )}
-            </div>
-            {base && fabOpen && (
-              <div className="mt-0.5 mb-1 ml-5 @max-[10rem]:hidden space-y-px border-l border-line pl-2">
-                {/* A factory's or team printer's parts are on Factory Fab or 3D Printing, below. */}
-                {MACHINES.filter((m) => !areaOfMachine(m.id)).map((m) => {
-                  const n = robot!.fab.byMachine[m.id] ?? 0;
-                  const active = onFab && machine === m.id;
-                  return (
-                    <ShallowLink
-                      key={m.id}
-                      href={`${base}/fab?machine=${m.id}`}
-                      className={`press flex items-center gap-2 rounded-md px-2 py-1 text-xs pointer-coarse:min-h-9 ${
-                        active ? SUB_ACTIVE : n ? "text-fg-2 hover:bg-raised hover:text-fg" : "text-subtle hover:bg-raised hover:text-fg-2"
-                      }`}
-                    >
-                      <span className={`truncate ${arrivals.tab(`fab:${robot!.id}`, m.id) ? "arrival-text" : ""}`}>{m.name}</span>
-                      {n > 0 && <Count n={n} className="ml-auto" />}
-                    </ShallowLink>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          <AreaNav
-            base={base && `${base}/printing`}
-            pathname={pathname}
-            icon="printer"
-            label="3D Printing"
-            what="printers"
-            machines={PRINTERS}
-            total={robot?.print.total ?? 0}
-            counts={robot?.print.byPrinter ?? {}}
-            glowOf={(id) => !!robot && arrivals.page(`print:${robot.id}:${id}`)}
-          />
-          <AreaNav
-            base={base && `${base}/factory`}
-            pathname={pathname}
-            icon="factory"
-            label="Factory Fab"
-            what="factories"
-            machines={FACTORY_FAB_MACHINES}
-            total={robot?.factory.total ?? 0}
-            counts={robot?.factory.byFactory ?? {}}
-            glowOf={(id) => !!robot && arrivals.page(`factory:${robot.id}:${id}`)}
-          />
-          <div>
-            <div className="relative flex items-center">
-              <Item href="/cots" icon="cart" active={pathname === "/cots"} glow={arrivals.page("cots:released") || arrivals.page("cots:order")} className="flex-1 pr-8 pointer-coarse:pr-11">
-                Orders
-              </Item>
-              <button
-                onClick={() => setCotsToggled(!cotsOpen)}
-                aria-expanded={cotsOpen}
-                aria-label={cotsOpen ? "Hide Orders lists" : "Show Orders lists"}
-                className={CHEVRON}
-              >
-                <Icon name="chevron" className={`h-4.5 w-4.5 transition-transform duration-150 ${cotsOpen ? "rotate-90" : ""}`} />
-              </button>
-            </div>
-            {cotsOpen && (
-              <div className="mt-0.5 mb-1 ml-5 @max-[10rem]:hidden space-y-px border-l border-line pl-2">
-                {[
-                  { href: "/cots/released", name: "Released", page: "cots:released" },
-                  { href: "/cots/order-list", name: "Order List", page: "cots:order" },
-                  { href: "/cots/history", name: "Order History", page: null },
-                ].map((l) => (
-                  <FastLink
-                    key={l.href}
-                    href={l.href}
-                    className={`press flex items-center gap-2 rounded-md px-2 py-1 text-xs pointer-coarse:min-h-9 ${
-                      pathname === l.href ? SUB_ACTIVE : "text-fg-2 hover:bg-raised hover:text-fg"
-                    }`}
-                  >
-                    <span className={l.page && arrivals.page(l.page) ? "arrival-text" : undefined}>{l.name}</span>
-                  </FastLink>
-                ))}
-              </div>
-            )}
-          </div>
           <div>
             <div className="relative flex items-center">
               <Item href="/inventory" icon="box" active={pathname === "/inventory"} className="flex-1 pr-8 pointer-coarse:pr-11">
@@ -241,15 +145,132 @@ export function LeftNav({
               </div>
             )}
           </div>
+          <NavHeading>Make</NavHeading>
+          <div>
+            <div className="relative flex items-center">
+              <Item href={base && `${base}/fab`} icon="fab" active={onFab && !machine} glow={!!robot && arrivals.page(`fab:${robot.id}`)} className="flex-1 pr-14 pointer-coarse:pr-[4.5rem]">
+                Shop Fab
+              </Item>
+              {base && (
+                <>
+                  {robot!.fab.total > 0 && <Count n={robot!.fab.total} className="pointer-events-none absolute right-9 @max-[10rem]:hidden pointer-coarse:right-11" />}
+                  <button
+                    onClick={() => setToggled(!fabOpen)}
+                    aria-expanded={fabOpen}
+                    aria-label={fabOpen ? "Hide processes" : "Show processes"}
+                    className={CHEVRON}
+                  >
+                    <Icon name="chevron" className={`h-4.5 w-4.5 transition-transform duration-150 ${fabOpen ? "rotate-90" : ""}`} />
+                  </button>
+                </>
+              )}
+            </div>
+            {base && fabOpen && (
+              <div className="mt-0.5 mb-1 ml-5 @max-[10rem]:hidden space-y-px border-l border-line pl-2">
+                {/* A factory's or team printer's parts are on Factory Fab or 3D Printing, below. */}
+                {MACHINES.filter((m) => !areaOfMachine(m.id)).map((m) => {
+                  const n = robot!.fab.byMachine[m.id] ?? 0;
+                  const active = onFab && machine === m.id;
+                  return (
+                    <ShallowLink
+                      key={m.id}
+                      href={`${base}/fab?machine=${m.id}`}
+                      className={`press flex items-center gap-2 rounded-md px-2 py-1 text-xs pointer-coarse:min-h-9 ${
+                        active ? SUB_ACTIVE : n ? "text-fg-2 hover:bg-raised hover:text-fg" : "text-subtle hover:bg-raised hover:text-fg-2"
+                      }`}
+                    >
+                      <span className={`truncate ${arrivals.tab(`fab:${robot!.id}`, m.id) ? "arrival-text" : ""}`}>{m.name}</span>
+                      {n > 0 && <Count n={n} className="ml-auto" />}
+                    </ShallowLink>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          <AreaNav
+            base={base && `${base}/printing`}
+            pathname={pathname}
+            icon="printer"
+            label="3D Printing"
+            what="printers"
+            machines={PRINTERS}
+            total={robot?.print.total ?? 0}
+            counts={robot?.print.byPrinter ?? {}}
+            glowOf={(id) => !!robot && arrivals.page(`print:${robot.id}:${id}`)}
+          />
+          <AreaNav
+            base={base && `${base}/factory`}
+            pathname={pathname}
+            icon="factory"
+            label="Factory Fab"
+            what="factories"
+            machines={FACTORY_FAB_MACHINES}
+            total={robot?.factory.total ?? 0}
+            counts={robot?.factory.byFactory ?? {}}
+            glowOf={(id) => !!robot && arrivals.page(`factory:${robot.id}:${id}`)}
+          />
+          <NavHeading>Stock &amp; orders</NavHeading>
+          <div>
+            <div className="relative flex items-center">
+              <Item href="/cots" icon="cart" active={pathname === "/cots"} glow={arrivals.page("cots:released") || arrivals.page("cots:order")} className="flex-1 pr-8 pointer-coarse:pr-11">
+                Orders
+              </Item>
+              <button
+                onClick={() => setCotsToggled(!cotsOpen)}
+                aria-expanded={cotsOpen}
+                aria-label={cotsOpen ? "Hide Orders lists" : "Show Orders lists"}
+                className={CHEVRON}
+              >
+                <Icon name="chevron" className={`h-4.5 w-4.5 transition-transform duration-150 ${cotsOpen ? "rotate-90" : ""}`} />
+              </button>
+            </div>
+            {cotsOpen && (
+              <div className="mt-0.5 mb-1 ml-5 @max-[10rem]:hidden space-y-px border-l border-line pl-2">
+                {[
+                  { href: "/cots/released", name: "Released", page: "cots:released" },
+                  { href: "/cots/order-list", name: "Order List", page: "cots:order" },
+                  { href: "/cots/history", name: "Order History", page: null },
+                ].map((l) => (
+                  <FastLink
+                    key={l.href}
+                    href={l.href}
+                    className={`press flex items-center gap-2 rounded-md px-2 py-1 text-xs pointer-coarse:min-h-9 ${
+                      pathname === l.href ? SUB_ACTIVE : "text-fg-2 hover:bg-raised hover:text-fg"
+                    }`}
+                  >
+                    <span className={l.page && arrivals.page(l.page) ? "arrival-text" : undefined}>{l.name}</span>
+                  </FastLink>
+                ))}
+              </div>
+            )}
+          </div>
+          <Item href={base && `${base}/inventory`} icon="layers" active={!!base && pathname === `${base}/inventory`}>
+            Robot inventory
+          </Item>
           {/* Parts lent to other teams (Harel, 2026-12-04). */}
           <Item href="/inventory/lending" icon="lend" active={pathname.startsWith("/inventory/lending")}>
             Lent to teams
           </Item>
+          <NavHeading>Design</NavHeading>
           <Item href={base && `${base}/cad-review`} icon="gears" active={pathname.includes("/cad-review")}>
             CAD
           </Item>
+          {/* Was To Review, near the top (Harel, 2026-11-11). */}
+          <div className="relative flex items-center">
+            <Item href={base && `${base}/review`} icon="review" active={!!base && pathname.startsWith(`${base}/review`)} className="flex-1 pr-14 pointer-coarse:pr-[4.5rem]">
+              AI review
+            </Item>
+            {base && robot!.review > 0 && <Count n={robot!.review} className="pointer-events-none absolute right-8 @max-[10rem]:hidden" />}
+          </div>
+          <Item href="/ai-logs" icon="spark" active={pathname.startsWith("/ai-logs")}>
+            AI logs
+          </Item>
+          <NavHeading>Robot</NavHeading>
           <Item href={base && `${base}/assembly`} icon="screw" active={pathname.endsWith("/assembly")}>
             Assembly
+          </Item>
+          <Item href={base && `${base}/assembly-parts`} icon="cog" active={pathname.endsWith("/assembly-parts")}>
+            Assembly parts
           </Item>
           {/* What broke on it and why: only a robot that's playing (Harel, 2026-12-24). */}
           {base && robot!.phase === "playing" && (
@@ -263,16 +284,6 @@ export function LeftNav({
           {/* What's packed for a competition (Harel, 2026-12-24). */}
           <Item href="/pit" icon="list" active={pathname.startsWith("/pit")}>
             Pit
-          </Item>
-          {/* Was To Review, near the top (Harel, 2026-11-11). */}
-          <div className="relative flex items-center">
-            <Item href={base && `${base}/review`} icon="review" active={!!base && pathname.startsWith(`${base}/review`)} className="flex-1 pr-14 pointer-coarse:pr-[4.5rem]">
-              AI review
-            </Item>
-            {base && robot!.review > 0 && <Count n={robot!.review} className="pointer-events-none absolute right-8 @max-[10rem]:hidden" />}
-          </div>
-          <Item href="/ai-logs" icon="spark" active={pathname.startsWith("/ai-logs")}>
-            AI logs
           </Item>
         </nav>
         <InstallApp />
@@ -350,6 +361,15 @@ function useWaiting(isAdmin: boolean) {
     };
   }, [isAdmin]);
   return waiting;
+}
+
+// A group's name in the menu; a thin line once the column shows only icons.
+function NavHeading({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="px-3 pt-3 pb-0.5 @max-[10rem]:my-1.5 @max-[10rem]:border-t @max-[10rem]:border-line @max-[10rem]:p-0">
+      <span className="text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase @max-[10rem]:sr-only">{children}</span>
+    </div>
+  );
 }
 
 function Count({ n, className = "" }: { n: number; className?: string }) {

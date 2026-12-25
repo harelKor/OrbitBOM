@@ -57,7 +57,7 @@ export const STATUS_RANK = new Map<string, number>(STATUSES.map((s, i) => [s.nam
 export const rank = (p: CardPart) => (isFabFinished(p) ? Infinity : (STATUS_RANK.get(computeStatus(p)) ?? 0));
 
 // Dragging cards or batches between sections sets their status. Released holds loose parts only;
-// Ready to Fab holds batches only (their parts are still Released: it is a To Fab section, not a status).
+// Batched holds batches only (their parts are still Released: it is a To Fab section, not a status).
 export const DRAG_TYPE = "application/x-orbit-parts";
 export const SECTION_STATUS = { ready: READY_STATUS, readyToFab: READY_STATUS, inProcess: IN_PROCESS_STATUS, finished: FINISHED_STATUS } as const;
 export type Stage = keyof typeof SECTION_STATUS;
@@ -66,7 +66,7 @@ export type Stage = keyof typeof SECTION_STATUS;
 export type DragLoad = { ids: string[]; from: Stage | null; batch: string | null; whole: boolean };
 export const partStage = (p: CardPart): Stage | null => (isFabFinished(p) ? "finished" : fabStage(p));
 
-// A batch sits in Ready to Fab while any part still waits to start, then in In process, and in
+// A batch sits in Batched while any part still waits to start, then in In process, and in
 // Finished once every part is done.
 export const batchStage = (members: CardPart[]): Stage =>
   members.every(isDone)
@@ -81,7 +81,7 @@ export const isPostProcessing = (p: CardPart) => computeStatus(p) === POST_PROCE
 // Cards take their status's colour; a batch takes it when all its parts share one status. On To
 // Fab, finished parts and batches are painted green whatever their status.
 export const FINISHED_COLOR = "#16a34a";
-// On To Fab, Released parts are plain: leads hand them out as batches, and Ready to Fab takes the colour.
+// On To Fab, Released parts are plain: leads hand them out as batches, and Batched takes the colour.
 const PLAIN: React.CSSProperties = {};
 export const fabTint = (p: CardPart) => (isFabFinished(p) ? tint(FINISHED_COLOR) : computeStatus(p) === READY_STATUS ? PLAIN : statusTint(computeStatus(p)));
 

@@ -1,5 +1,6 @@
 "use server";
 
+import { shortDay } from "@/lib/dates";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { ModelKind } from "@/db/schema";
@@ -32,7 +33,7 @@ function targetOf(query: string): InsertTarget | null {
   return place.ref?.eid ? { ...place.ref, eid: place.ref.eid, kind: place.kind } : null;
 }
 
-const day = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const day = (d: Date) => shortDay(d);
 
 export type RobotPick = { systemId: string; versionId: string; keys: string[] };
 

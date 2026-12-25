@@ -1,5 +1,6 @@
 "use client";
 
+import { shortDay } from "@/lib/dates";
 import { useMemo, useOptimistic, useState, useTransition } from "react";
 import { createFabBatch, moveToFabBatch } from "@/app/(app)/groups/actions";
 import { BomProvider, type InventoryName } from "@/components/bom/BomContext";
@@ -132,7 +133,7 @@ export function FactoryView({
   });
   const targetPack = view.packs.find((b) => b.id === target) ?? null;
   const packLabel = (b: (typeof view.packs)[number]) =>
-    `${new Date(b.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })} · ${b.members.length} part${b.members.length === 1 ? "" : "s"}`;
+    `${shortDay(b.createdAt)} · ${b.members.length} part${b.members.length === 1 ? "" : "s"}`;
   const submitPack = () =>
     startTransition(async () => {
       const r = targetPack ? await safeAction(() => moveToFabBatch(targetPack.id, [...selected], null, batchStatus(targetPack.members))) : await safeAction(() => createFabBatch(robotId, [...selected], factory));

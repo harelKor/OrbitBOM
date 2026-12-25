@@ -5,6 +5,8 @@ import { listInventory, shelfForPage } from "@/lib/data/inventory";
 import { listInventoryActions } from "@/lib/data/inventoryActions";
 import { lendingSummary } from "@/lib/data/lending";
 
+export const metadata = { title: "Inventory · OrbitParts" };
+
 // The Inventory home: search first, then a box per category and the Short for robots card, then
 // Recent actions and All items, and at the bottom the Lent to teams box.
 export default async function InventoryPage() {

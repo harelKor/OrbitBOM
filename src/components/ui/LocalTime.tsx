@@ -1,8 +1,10 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { dayAndTime, shortDay } from "@/lib/dates";
 import { useLang } from "@/components/shell/Hebrew";
 
+const viewerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const noop = () => () => {};
 
 // A time in the viewer's own locale and time zone. The server (UTC, another locale) would write
@@ -13,9 +15,11 @@ const noop = () => () => {};
 export function LocalTime({ at, style = "medium" }: { at: string; style?: "medium" | "full" | "day" | "ago" }) {
   const browser = useSyncExternalStore(noop, () => true, () => false);
   const locale = useLang() === "he" ? "he-IL" : undefined;
-  if (!browser) return <>{at.slice(0, 10)}</>;
+  if (!browser) return <>{shortDay(at)}</>;
   const d = new Date(at);
   if (style === "ago") return <Ago d={d} locale={locale} />;
+  // English is written the app's one way (src/lib/dates.ts), Hebrew by the browser.
+  if (!locale && style !== "full") return <>{style === "day" ? shortDay(d, viewerZone()) : dayAndTime(d, viewerZone())}</>;
   if (style === "day")
     return <>{d.toLocaleDateString(locale, { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() && { year: "numeric" }) })}</>;
   return <>{d.toLocaleString(locale, { dateStyle: style, timeStyle: "short" })}</>;
@@ -31,6 +35,6 @@ const thisMinute = () => Math.floor(Date.now() / 60_000);
 function Ago({ d, locale }: { d: Date; locale?: string }) {
   const now = useSyncExternalStore(minute, thisMinute, thisMinute);
   const m = now - Math.floor(d.getTime() / 60_000);
-  const text = m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : m < 7 * 1440 ? `${Math.floor(m / 1440)} d ago` : d.toLocaleDateString(locale, { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() && { year: "numeric" }) });
+  const text = m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : m < 7 * 1440 ? `${Math.floor(m / 1440)} d ago` : locale ? d.toLocaleDateString(locale, { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() && { year: "numeric" }) }) : shortDay(d, viewerZone());
   return <span title={d.toLocaleString(locale, { dateStyle: "full", timeStyle: "short" })}>{text}</span>;
 }

@@ -14,6 +14,8 @@ import { getRobot } from "@/lib/data/robots";
 import { withQaFails } from "@/lib/qa/qa";
 import { isUuid } from "@/lib/uuid";
 
+export const metadata = { title: "Factory Fab · OrbitParts" };
+
 // One factory's Factory Fab page: its Released parts, then its packs, then In Stock.
 export default async function FactoryPage({ params }: { params: Promise<{ robotId: string; factoryId: string }> }) {
   const { robotId, factoryId } = await params;

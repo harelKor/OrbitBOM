@@ -145,7 +145,7 @@ const machinesSoFar = (p: StatusInput) => {
 };
 
 // Why these parts can't join (or make) one fab batch on this machine; null when they can. Fab,
-// dragging onto a batch and Ready to Fab share it. Each joining part must be at that machine now
+// dragging onto a batch and Batched share it. Each joining part must be at that machine now
 // (the process it is at, not just any of its processes), and for Shop Fab have a material, one
 // stock with the batch's other parts (`already`).
 export function fabBatchRefusal(machine: { id: string; name: string }, parts: BatchPart[], already: BatchPart[] = []): string | null {

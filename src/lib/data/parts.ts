@@ -154,7 +154,7 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
     // Every system's robot name: a small table, kept in memory until systems or robots change.
     cachedQuery(db.select({ id: systems.id, name: robots.name }).from(systems).innerJoin(robots, eq(robots.id, systems.robotId)), ["systems", "robots"]).then((r) => new Map(r.map((x) => [x.id, x.name]))),
   ]);
-  const raw = { ids: new Set(rawStock.map((i) => i.id)), names: new Set(rawStock.map((i) => i.name)) };
+  const raw = { ids: new Map(rawStock.map((i) => [i.id, i.name])), names: new Set(rawStock.map((i) => i.name)) };
   // Part numbers on two shapes, per system (what Update BOM's check compares).
   const sysNumber = (p: typeof parts.$inferSelect) => (p.isManual || p.removedFromCadAt || !numberOf(p) ? null : `${p.systemId}|${numberOf(p)}`);
   // Bought parts are bought by name: a belt modelled at two lengths isn't a collision.

@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { createTranslator, listProblems, stripIsolates } from "./translate";
 
-const t = createTranslator({
+const raw = createTranslator({
   exact: { Save: "שמור", Add: "הוסף", "Not Started": "לא התחיל", Name: "שם" },
   patterns: { "{n} parts": "{n} חלקים", "1 part": "חלק אחד", "Moved {x} to {t}": "{x} הועבר ל{t}", "{x} of {y}": "{x} מתוך {y}", "Only for {x}": "רק עבור {x}" },
 });
+
+// What it says; the reading-order marks around kept names have their own test.
+const t = (s: string) => {
+  const out = raw(s);
+  return out == null ? null : stripIsolates(out);
+};
 
 describe("Hebrew mode matcher", () => {
   it("translates whole phrases and keeps the spaces around them", () => {
@@ -43,6 +49,12 @@ describe("Hebrew mode matcher", () => {
   it("translates pieces joined with a dot, keeping the names", () => {
     expect(t("Save · Spacer plate")).toBe("שמור · Spacer plate");
     expect(t("Spacer · plate")).toBeNull();
+  });
+
+  it("keeps a code or name in its own reading order", () => {
+    expect(raw("Only for 6061-T6 3mm Plate")).toBe("רק עבור \u20686061-T6 3mm Plate\u2069");
+    expect(raw("Save · 6061-T6")).toBe("שמור · \u20686061-T6\u2069");
+    expect(raw("12 parts")).toBe("12 חלקים");
   });
 
   it("strips the reading-order marks it adds", () => {

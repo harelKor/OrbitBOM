@@ -1,5 +1,6 @@
 "use client";
 
+import { shortDay } from "@/lib/dates";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useOptimistic, useState, useTransition } from "react";
 import { COTS_ARRIVED, COTS_IN_STOCK, COTS_ORDERED, COTS_RELEASED, IN_STOCK_SHOWN_DAYS, ORDER_STATUSES, getCotsStatus } from "@/config/cots";
@@ -140,6 +141,10 @@ export function CotsView({
   const category = group ? params.get("cat") : null;
   const groupOfCat = new Map(categories.map((c) => [c.id, c.group]));
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
+  // On a phone the boxes, Vendors, the status filters and the view picker fold under one Filter
+  // button, so the first card isn't a screen down (Harel, 2026-12-25). A computer shows them all.
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const folded = filtersOpen ? "" : "max-sm:hidden";
   // Cards, List (rows, made for phones) or Table, remembered by this browser.
   const [view, setView] = useStoredChoice("orbit-cots-view", ["cards", "list", "table"] as const, "cards");
   // On the Order List the vendor sections are on at first (Harel, 2026-11-24).
@@ -635,19 +640,33 @@ export function CotsView({
     setSelected(new Set());
   });
 
+  const filtersOn = [vendorPick, statusFilter, group].filter(Boolean).length;
   return (
-    <div className={`space-y-5 ${ordering ? "hold-area pb-20" : ""}`} ref={boxRef}>
-      <CategoryBoxes
-        compact
-        categories={categories}
-        counts={counts}
-        group={group}
-        category={category}
-        onGroup={(g) => pushQuery({ group: g, cat: null })}
-        onCategory={(c) => pushQuery({ cat: c })}
-      />
+    <div className={`flex flex-col gap-5 ${ordering ? "hold-area pb-20" : ""}`} ref={boxRef}>
+      <div className={folded}>
+        <CategoryBoxes
+          compact
+          categories={categories}
+          counts={counts}
+          group={group}
+          category={category}
+          onGroup={(g) => pushQuery({ group: g, cat: null })}
+          onCategory={(c) => pushQuery({ cat: c })}
+        />
+      </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
+      <div className="flex flex-wrap items-center gap-1.5 max-sm:-order-1 sm:gap-2.5">
+        <button
+          type="button"
+          onClick={() => setFiltersOpen((o) => !o)}
+          aria-expanded={filtersOpen}
+          className={`press flex min-h-9 items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-semibold active:scale-[0.98] sm:hidden ${
+            filtersOpen || filtersOn ? "border-accent bg-accent/10 text-accent" : "border-line-strong bg-raised text-muted"
+          }`}
+        >
+          Filter
+          {filtersOn > 0 && <span className="rounded-full bg-accent px-1.5 text-white tabular-nums">{filtersOn}</span>}
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -655,7 +674,7 @@ export function CotsView({
             setVendorPick(null);
           }}
           aria-pressed={byVendor}
-          className={`press rounded-lg border px-2.5 py-1 text-xs font-semibold sm:px-3.5 sm:py-1.5 transition-colors active:scale-[0.98] ${
+          className={`${folded} press rounded-lg border px-2.5 py-1 text-xs font-semibold sm:px-3.5 sm:py-1.5 transition-colors active:scale-[0.98] ${
             byVendor ? "border-accent bg-accent text-white" : "border-line-strong bg-raised text-muted hover:text-fg"
           }`}
         >
@@ -682,7 +701,7 @@ export function CotsView({
                 onClick={() => setStatusFilter((cur) => (cur === s ? null : s))}
                 aria-pressed={on}
                 style={{ borderColor: color, background: on ? `${color}40` : undefined }}
-                className="press flex items-center gap-1.5 rounded-lg border-2 px-2.5 py-1 text-xs font-bold text-fg transition-colors active:scale-[0.98] sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-sm"
+                className={`${folded} press flex items-center gap-1.5 rounded-lg border-2 px-2.5 py-1 text-xs font-bold text-fg transition-colors active:scale-[0.98] sm:gap-2 sm:px-3.5 sm:py-1.5 sm:text-sm`}
               >
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />
                 {s === COTS_ORDERED ? (
@@ -698,15 +717,17 @@ export function CotsView({
             );
           })}
         {/* Cards / List / Table, on the status filters' line (Harel, 2026-11-13). */}
-        <ViewPicker
-          value={view}
-          onChange={setView}
-          options={[
-            { value: "cards", label: "Cards" },
-            { value: "list", label: "List" },
-            { value: "table", label: "Table" },
-          ]}
-        />
+        <span className={`contents ${folded}`}>
+          <ViewPicker
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "cards", label: "Cards" },
+              { value: "list", label: "List" },
+              { value: "table", label: "Table" },
+            ]}
+          />
+        </span>
         {group && (
           <button type="button" onClick={() => pushQuery({ group: null, cat: null })} className="press rounded-full border border-line-strong px-3 py-1 text-xs font-medium text-fg-2 hover:text-fg">
             {categories.find((c) => c.id === category)?.label ?? groupLabel(group)} ✕
@@ -749,6 +770,7 @@ export function CotsView({
                 <AddBoxSlot shelf={shelf} onPick={addItem} />
               </div>
             )}
+            <div className="flex gap-2 sm:contents">
             {work && (
               // Merge, beside the search box: several lines become one order (Harel, 2026-11-20).
               <button
@@ -756,7 +778,7 @@ export function CotsView({
                 onClick={() => toggleSelecting("merge")}
                 aria-pressed={selecting === "merge"}
                 title="Pick parts to order as one, under one name"
-                className={`press min-h-12 w-full shrink-0 rounded-xl border px-5 py-2.5 text-base font-bold sm:w-auto transition-colors active:scale-[0.98] ${
+                className={`press min-h-12 shrink-0 rounded-xl border px-5 py-2.5 text-base font-bold transition-colors active:scale-[0.98] ${
                   selecting === "merge" ? "border-line-strong bg-surface text-fg" : "border-accent/60 bg-raised text-accent hover:bg-accent/10"
                 }`}
               >
@@ -766,12 +788,13 @@ export function CotsView({
             {work && canOrder && <button
               onClick={() => toggleSelecting("order")}
               aria-pressed={selecting === "order"}
-              className={`press min-h-12 w-full shrink-0 rounded-xl px-7 py-2.5 text-lg font-bold sm:w-auto shadow-lg transition-colors active:scale-[0.98] ${
+              className={`press min-h-12 rounded-xl px-7 py-2.5 text-lg font-bold max-sm:flex-1 max-sm:px-3 max-sm:text-base sm:shrink-0 shadow-lg transition-colors active:scale-[0.98] ${
                 selecting === "order" ? "border border-line-strong bg-surface text-fg" : "bg-amber-400 text-slate-950 shadow-amber-400/40 hover:bg-amber-300"
               }`}
             >
               {selecting === "order" ? "Cancel" : "🛒 Send to order"}
             </button>}
+            </div>
           </div>
         )}
       </div>
@@ -987,7 +1010,7 @@ export function CotsView({
                 <option value="">New cart</option>
                 {vendorCarts.map(({ cart, members }) => (
                   <option key={cart.id} value={cart.id}>
-                    {`${cart.name ?? new Date(cart.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })} · ${members.length} part${members.length === 1 ? "" : "s"}`}
+                    {`${cart.name ?? shortDay(cart.createdAt)} · ${members.length} part${members.length === 1 ? "" : "s"}`}
                   </option>
                 ))}
               </select>

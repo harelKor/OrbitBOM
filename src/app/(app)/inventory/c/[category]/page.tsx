@@ -3,7 +3,14 @@ import { notFound } from "next/navigation";
 import { InventoryView } from "@/components/inventory/InventoryView";
 import { CATEGORY_GROUPS } from "@/config/inventory";
 import { requireMember } from "@/lib/auth";
+import { listCategories } from "@/lib/data/categories";
 import { listInventory, shelfForPage } from "@/lib/data/inventory";
+
+export async function generateMetadata({ params }: { params: Promise<{ category: string }> }) {
+  const { category } = await params;
+  const label = (await listCategories()).find((c) => c.id === category)?.label;
+  return { title: `${label ?? "Inventory"} · OrbitParts` };
+}
 
 // One inventory category's item cards, under a route back to its group and the Inventory home.
 export default async function InventoryCategoryPage({ params }: { params: Promise<{ category: string }> }) {

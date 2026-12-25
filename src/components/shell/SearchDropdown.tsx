@@ -25,14 +25,16 @@ const robotNow = () => document.cookie.match(new RegExp(`(?:^|; )${ROBOT_COOKIE}
 // page you're on. ↑ ↓ move, Enter opens, Escape closes. On a phone it's a short box, the full width
 // under the search, holding every result: a finger scrolls it without moving the page, and holding
 // a result shows its whole name and picture until the finger lifts (Harel, 2026-11-12).
-// Above them, Pages & features and Tutorials (Harel, 2026-12-01): "order list" offers the page,
+// Under them, Pages & features and Tutorials (Harel, 2026-12-01; under since 2026-12-25): "order list" offers the page,
 // "syncing system in onshape" the tutorial at the matching step. They're matched in the browser
 // (src/lib/tutorials/help.ts, loaded on the first search), so they show before the parts arrive.
+// Enter waits for the parts: it would open a tutorial while they load.
 export function SearchDropdown({ q, open, onClose, input }: { q: string; open: boolean; onClose: () => void; input: React.RefObject<HTMLInputElement | null> }) {
   const { openItem } = useInventoryPopup();
   const [results, setResults] = useState<SearchResults | null>(null);
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(0);
+  const [answered, setAnswered] = useState(""); // the last text the server answered, or failed on
   const panel = useRef<HTMLDivElement>(null);
   const query = q.trim();
   const peek = usePeek();
@@ -54,7 +56,10 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
           setActive(0);
         }
       } catch {}
-      if (!ctrl.signal.aborted) setLoading(false);
+      if (!ctrl.signal.aborted) {
+        setLoading(false);
+        setAnswered(query);
+      }
     }, 180);
     return () => {
       clearTimeout(timer);
@@ -75,11 +80,11 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
   const helpNow = help && help.q === query ? help : null;
 
   const hits: Hit[] = [
-    ...(helpNow?.pages ?? []).map((r) => ({ kind: "page" as const, id: r.key, href: r.href })),
-    ...(helpNow?.tutorials ?? []).map((r) => ({ kind: "tutorial" as const, id: r.key, href: r.href })),
     ...(results
       ? [...results.bom.flatMap((s) => s.parts.map((p) => ({ kind: "part" as const, id: p.id }))), ...results.inventory.flatMap((s) => s.items.map((i) => ({ kind: "item" as const, id: i.id })))]
       : []),
+    ...(helpNow?.pages ?? []).map((r) => ({ kind: "page" as const, id: r.key, href: r.href })),
+    ...(helpNow?.tutorials ?? []).map((r) => ({ kind: "tutorial" as const, id: r.key, href: r.href })),
   ];
   const pick = (h: Hit) => {
     onClose();
@@ -101,6 +106,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
         setActive((a) => (a + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length);
       } else if (e.key === "Enter") {
         e.preventDefault();
+        if (active === 0 && answered !== query) return;
         pick(hits[Math.min(active, hits.length - 1)]);
       }
     };
@@ -123,6 +129,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
 
   if (!open || query.length < 2) return null;
   const helpCount = (helpNow?.pages.length ?? 0) + (helpNow?.tutorials.length ?? 0);
+  const found = !!results && results.bom.length + results.inventory.length > 0;
   const empty = results && !results.bom.length && !results.inventory.length && !helpCount;
   // A row's place in the arrow keys' order is its place in `hits`.
   const row = (h: Hit, peekOf: ReturnType<typeof peekProps> | null, content: React.ReactNode) => {
@@ -182,22 +189,15 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
       {...peek.hold}
       className="hold-area absolute top-full left-0 z-50 mt-1.5 max-h-[min(70vh,40rem)] w-[min(40rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-xl border border-line-strong bg-surface p-1.5 text-fg shadow-2xl [-webkit-overflow-scrolling:touch] max-md:right-0 max-md:max-h-[min(45vh,20rem)] max-md:w-auto"
     >
-      {!!helpNow?.pages.length && (
-        <>
-          <div className="px-2 pt-1 pb-0.5 text-xs font-bold text-muted">Pages &amp; features</div>
-          {helpNow.pages.map((r) => helpRow("page", r))}
-        </>
-      )}
-      {!!helpNow?.tutorials.length && (
-        <>
-          <div className={`px-2 pt-1 pb-0.5 text-xs font-bold text-muted ${helpNow.pages.length ? "mt-1 border-t border-line pt-2" : ""}`}>Tutorials</div>
-          {helpNow.tutorials.map((r) => helpRow("tutorial", r))}
-        </>
+      {results?.meant && (
+        <p className="px-2 pt-1 pb-1 text-xs text-subtle">
+          Nothing is spelled that way. Showing <b translate="no" className="text-fg-2">{results.meant}</b>
+        </p>
       )}
       {!results && loading && <p className="px-2 py-3 text-sm text-subtle">Searching…</p>}
       {empty && <p className="px-2 py-3 text-sm text-subtle">Nothing on the BOM, the shelf or in the tutorials matches “{query}”.</p>}
       {results && results.bom.length > 0 && (
-        <div className={`px-2 pt-1 text-xs font-bold text-muted ${helpCount ? "mt-1 border-t border-line pt-2" : ""}`}>BOM</div>
+        <div className="px-2 pt-1 text-xs font-bold text-muted">BOM</div>
       )}
       {results?.bom.map((s) => (
         <section key={s.systemId}>
@@ -219,7 +219,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
         </section>
       ))}
       {results && results.inventory.length > 0 && (
-        <div className={`px-2 pt-1 text-xs font-bold text-muted ${results.bom.length || helpCount ? "mt-1 border-t border-line pt-2" : ""}`}>Inventory</div>
+        <div className={`px-2 pt-1 text-xs font-bold text-muted ${results.bom.length ? "mt-1 border-t border-line pt-2" : ""}`}>Inventory</div>
       )}
       {results?.inventory.map((s) => (
         <section key={s.category}>
@@ -238,6 +238,18 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
         </section>
       ))}
       {peek.card}
+      {!!helpNow?.pages.length && (
+        <>
+          <div className={`px-2 pt-1 pb-0.5 text-xs font-bold text-muted ${found ? "mt-1 border-t border-line pt-2" : ""}`}>Pages &amp; features</div>
+          {helpNow.pages.map((r) => helpRow("page", r))}
+        </>
+      )}
+      {!!helpNow?.tutorials.length && (
+        <>
+          <div className={`px-2 pt-1 pb-0.5 text-xs font-bold text-muted ${found || helpNow.pages.length ? "mt-1 border-t border-line pt-2" : ""}`}>Tutorials</div>
+          {helpNow.tutorials.map((r) => helpRow("tutorial", r))}
+        </>
+      )}
     </div>
   );
 }

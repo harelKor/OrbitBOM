@@ -13,6 +13,11 @@ const LISTS = {
   "order-list": { title: "Order List", list: "order", text: "What to buy. Set each part's status as it's seen, on its way and in stock." },
 } as const;
 
+export async function generateMetadata({ params }: { params: Promise<{ list: string }> }) {
+  const { list } = await params;
+  return { title: list === "order-list" ? "Order List · OrbitParts" : "Orders: Released · OrbitParts" };
+}
+
 // The COTS page's two lists: Released and Order List.
 export default async function CotsListPage({ params }: { params: Promise<{ list: string }> }) {
   const member = await requireMember();

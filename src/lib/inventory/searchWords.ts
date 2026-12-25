@@ -124,6 +124,52 @@ export function searchRank(text: string, query: string): number {
   return 1;
 }
 
+// One typed word off by a letter or two ("bering", "sproket"): letters added, missed, changed or
+// swapped. Gives up past `max`.
+function typos(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let before: number[] = [];
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const same = a[i - 1] === b[j - 1] ? 0 : 1;
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + same);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) next[j] = Math.min(next[j], before[j - 2] + 1);
+    }
+    before = row;
+    row = next;
+  }
+  return row[b.length];
+}
+
+// What a search that found nothing probably meant, from the words the BOM and the shelf use, or
+// null. Only words of letters, 4 or longer, are corrected: a size or a part number one digit off is
+// another part (Harel, 2026-12-25: "typing mistakes").
+export function correctQuery(query: string, texts: Iterable<string>): string | null {
+  const typed = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const wanted = typed.filter((w) => w.length >= 4 && /^\p{L}+$/u.test(w));
+  if (!wanted.length) return null;
+  const known = new Map<string, number>();
+  for (const text of texts) for (const w of text.toLowerCase().match(/\p{L}{4,}/gu) ?? []) known.set(w, (known.get(w) ?? 0) + 1);
+  let changed = false;
+  const words = typed.map((w) => {
+    if (!wanted.includes(w) || known.has(w)) return w;
+    const max = w.length >= 8 ? 2 : 1;
+    let best = w;
+    let score = Infinity;
+    for (const [k, n] of known) {
+      // A word still being typed is compared with the start of a longer one too.
+      const d = Math.min(typos(w, k, max), k.length > w.length ? typos(w, k.slice(0, w.length), max) + 0.5 : Infinity);
+      const s = d - Math.min(n, 1000) / 10000; // the more common word on a tie
+      if (d <= max && s < score) [best, score] = [k, s];
+    }
+    changed ||= best !== w;
+    return best;
+  });
+  return changed ? words.join(" ") : null;
+}
+
 // Store searches are in English (Harel, 2026-10-28): a Hebrew or mixed query is turned into
 // English shop words first. Whole phrases come before single words; numbers and English words
 // are kept. Edit here.

@@ -1,5 +1,6 @@
 "use client";
 
+import { shortDay } from "@/lib/dates";
 import { useEffect, useMemo, useState } from "react";
 import { ModelCanvas, type PageMenu, type SceneTools, type ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { ModelToggle, type ModelKind } from "@/components/dashboard/ModelToggle";
@@ -15,7 +16,7 @@ type Newest = Record<string, { versionId: string; label: string; at: string; bom
 
 const NO_COLORS = new Map<string, string>();
 const NO_COMMENTS = new Map();
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const day = (iso: string) => shortDay(iso);
 const cameFrom = (n: Newest[string]) => `${n.label} (${n.bom ? "BOM" : "CAD"} update ${day(n.at)})`;
 
 // Insert from robot in the Onshape panel (Harel, 2026-11-21): the robot's 3D view with no

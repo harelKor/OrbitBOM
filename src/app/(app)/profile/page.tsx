@@ -15,6 +15,8 @@ import { NameForm } from "./NameForm";
 import { Notifications } from "./Notifications";
 import { Notice } from "@/components/ui/Notice";
 
+export const metadata = { title: "Profile · OrbitParts" };
+
 const MESSAGES: Record<string, string> = {
   connected: "Onshape is connected.",
   failed: "Connecting Onshape didn't work. Please try again.",

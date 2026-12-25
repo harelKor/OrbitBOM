@@ -7,6 +7,8 @@ import { requireMember } from "@/lib/auth";
 import { waitingOnYou } from "@/lib/data/cadReview";
 import { listMyRobots } from "@/lib/projectAccess";
 
+export const metadata = { title: "Home · OrbitParts" };
+
 // The landing page: one full-height picture card per app. Robots are picked in the right sidebar. Every team
 // opens the app here, not on To Fab or a dashboard (Harel, 2026-11-07).
 export default async function HomePage() {

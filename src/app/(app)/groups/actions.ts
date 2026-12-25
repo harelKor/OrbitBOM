@@ -314,7 +314,7 @@ export async function recoverMembers(groupId: string): Promise<ActionResult> {
 // To Fab's Fab button: the selected parts become a batch on one machine, named after the machine
 // and the day ("Laser 21/10"). Every part must be at that machine now and have a material; parts of
 // several stocks make one batch each.
-// The batch waits in Ready to Fab (its parts in Released, or Reproduction) unless `status` puts it
+// The batch waits in Batched (its parts in Released, or Reproduction) unless `status` puts it
 // elsewhere, and is marked as made by whoever created it.
 export async function createFabBatch(
   robotId: string,

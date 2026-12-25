@@ -1,8 +1,11 @@
+import { dayAndTime } from "@/lib/dates";
 import { machineName } from "@/config/machines";
 import { branchRobotLabel } from "@/config/robotKinds";
 import { requireMember } from "@/lib/auth";
 import { listAiLogs, type AiLog, type AiLogChange, type AiLogItemChange } from "@/lib/review/review";
 import { RevertLogButton } from "./RevertLogButton";
+
+export const metadata = { title: "AI logs · OrbitParts" };
 
 const FIELDS: Record<string, string> = {
   classification: "Type",
@@ -20,8 +23,7 @@ const FIELDS: Record<string, string> = {
   description: "Description",
 };
 
-const when = (iso: string) =>
-  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem", hour12: false }).format(new Date(iso));
+const when = (iso: string) => dayAndTime(iso);
 
 const tool = (name: string) => {
   const words = name.replaceAll("_", " ");

@@ -1,5 +1,6 @@
 "use client";
 
+import { dayAndTime } from "@/lib/dates";
 import { CALL_COSTS, costHint } from "@/config/callCosts";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -14,7 +15,7 @@ import { afterPartsUpdate } from "./afterUpdate";
 import { OPEN_COMMIT_EVENT, OPEN_VERSIONS_EVENT } from "./events";
 import { safeAction } from "@/lib/safeAction";
 
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
+const when = (iso: string | null) => (iso ? dayAndTime(iso) : "—");
 const versionLabel = (t: PartVersionTag) => `${t.label}${t.name && t.name !== t.label ? ` · ${t.name}` : ""}`;
 
 // A part card's version tag (plan/system-versioning.md §7): a quiet "Up to date" pill with the

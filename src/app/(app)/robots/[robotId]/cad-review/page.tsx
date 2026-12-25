@@ -13,6 +13,8 @@ import { loadDraft } from "@/lib/versions/detect";
 import { loadVersionTags } from "@/lib/versions/tags";
 import { CadReview, type IsolatedExtras } from "./CadReview";
 
+export const metadata = { title: "CAD · OrbitParts" };
+
 // CAD (Harel, 2026-11-10): the whole robot's review screen is CAD's main page. Its left panel has
 // a section per system with its picture and Isolate, which scopes the page to that system the way
 // its own page did (?system=<id>; the old system pages redirect here). Open comments sit top right,
