@@ -45,7 +45,7 @@ export function PartVersionsButton({ partId, lock, released }: { partId: string;
   const [data, setData] = useState<{ systemId: string | null; entries: PartVersionEntry[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const { update, pending, can } = useFabUpdate(partId);
+  const { update, pending, can, question } = useFabUpdate(partId);
 
   useEffect(() => {
     if (!open) return;
@@ -76,6 +76,7 @@ export function PartVersionsButton({ partId, lock, released }: { partId: string;
           </button>
         )}
       </div>
+      {question}
       <Dialog open={open} onClose={() => setOpen(false)} title="Part versions" width="w-[min(46rem,calc(100vw-2rem))]">
         <div className="space-y-3">
           {error && <p className="text-sm text-rose-600">{error}</p>}

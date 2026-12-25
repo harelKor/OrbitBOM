@@ -106,6 +106,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
   const [onshapeUrl, setOnshapeUrl] = useState<string | null>(null);
   // The layout that's in Onshape (`layoutSig`).
   const [pushedSig, setPushedSig] = useState<string | null>(null);
+  const [movedSincePush, setMovedSincePush] = useState(false);
   // The part whose 3D view is open, and a face change on its way.
   const [preview, setPreview] = useState<string | null>(null);
   const [faceBusy, setFaceBusy] = useState(false);
@@ -137,6 +138,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
           const saved = loaded.saved;
           setOnshapeUrl(saved?.onshape?.url ?? null);
           setPushedSig(saved?.onshape?.sig ?? null);
+          setMovedSincePush(loaded.movedSincePush);
           if (saved?.gap != null) setGapRaw(saved.gap);
           if (saved?.margin != null) setMarginRaw(saved.margin);
           if (saved?.sheetKey) setSheetRaw(sheetFrom(saved.sheetKey));
@@ -189,12 +191,24 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
   // Saved a moment after the last change (and at once before Onshape Layout runs).
   const sheetKey = sheetKeyOf(sheet);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // One save at a time, each with the newest layout. A failed one keeps the layout unsaved, says so
+  // and tries again; what's made from the saved layout waits for it (2026-12-25: a dropped save gave
+  // the old sheet's DXF). Resolves to why it isn't saved, or null.
+  const saving = useRef<Promise<string | null>>(Promise.resolve(null));
+  const [saveError, setSaveError] = useState<string | null>(null);
   const save = () => {
     if (pending.current) clearTimeout(pending.current);
     pending.current = null;
-    if (!dirty.current || !data) return Promise.resolve();
-    dirty.current = false;
-    return saveBatchLayout(groupId, { gap, margin, sheetKey, placements }).then(() => undefined);
+    const state = { gap, margin, sheetKey, placements, ...(sigNow && { sig: sigNow }) };
+    saving.current = saving.current.then(async () => {
+      if (!dirty.current || !data) return null;
+      dirty.current = false;
+      const r = await safeAction(() => saveBatchLayout(groupId, state));
+      if (r.error) dirty.current = true;
+      if (work) setSaveError(r.error ?? null); // others may look at a layout, not keep it
+      return r.error ?? null;
+    });
+    return saving.current;
   };
   const saveRef = useRef(save);
   useEffect(() => {
@@ -205,8 +219,19 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
     if (pending.current) clearTimeout(pending.current);
     pending.current = setTimeout(() => void saveRef.current(), 700);
   }, [placements, gap, margin, sheetKey]);
+  // Not saved: again every few seconds while the window is open.
+  useEffect(() => {
+    if (!saveError) return;
+    const again = setInterval(() => void saveRef.current(), 5000);
+    return () => clearInterval(again);
+  }, [saveError]);
   // Closing the window saves what's waiting.
-  useEffect(() => () => void saveRef.current(), []);
+  useEffect(() => () => void saveRef.current().then((failed) => failed && toast(`The layout wasn't saved. ${failed}`, true)), []);
+  const downloadLayout = async () => {
+    const failed = await save();
+    if (failed) return toast(`No DXF: the layout isn't saved yet. ${failed}`, true);
+    await downloadExport(`/api/groups/${groupId}/layout-dxf`);
+  };
 
   const advice = nested?.advice;
   const box = layoutBox(parts, placements);
@@ -304,6 +329,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
         }),
       );
     }
+    touch(); // a face is part of the layout
     setData(loaded);
   };
   const flip = (part: BatchPart) => void setFace(part.partId, [-part.down[0], -part.down[1], -part.down[2]]);
@@ -376,7 +402,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
                 type="button"
                 className="btn min-h-9 gap-1.5 text-xs font-semibold active:scale-[0.98]"
                 disabled={busy}
-                onClick={() => void save().then(() => downloadExport(`/api/groups/${groupId}/layout-dxf`))}
+                onClick={() => void downloadLayout()}
                 title="The whole sheet as one DXF, as laid out here"
               >
                 Layout DXF
@@ -386,18 +412,17 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
               groupId={groupId}
               placements={placements}
               url={onshapeUrl}
-              changed={!!pushedSig && pushedSig !== sigNow}
+              changed={(!!pushedSig && pushedSig !== sigNow) || movedSincePush}
               where="dialog"
+              before={save}
               onBusy={(on) => {
-                if (on) {
-                  void save();
-                  setSelected(null);
-                }
+                if (on) setSelected(null);
                 setBusy(on);
               }}
               onDone={(url, sig) => {
                 setOnshapeUrl(url);
                 setPushedSig(sig);
+                setMovedSincePush(false);
               }}
             />
           </>
@@ -410,6 +435,11 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
         <p className="text-sm text-muted">Laying the parts flat…</p>
       ) : (
         <div className="flex flex-col gap-4">
+          {saveError && (
+            <p role="alert" className="rounded-lg border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
+              <span className="font-semibold">This layout isn&apos;t saved.</span> <span>{saveError}</span> <span>Trying again…</span>
+            </p>
+          )}
           <fieldset disabled={busy} className="flex flex-wrap items-end gap-3 text-xs disabled:opacity-60">
             <label className="flex flex-col gap-1">
               <span className="text-muted">Gap</span>

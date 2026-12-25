@@ -30,7 +30,7 @@ import { FabricateSpare, SparePill, useSparesShort } from "./AssemblyTags";
 import { SystemDrawerButton } from "@/components/map/SystemDrawerButton";
 import { getMachine } from "@/config/machines";
 import { FabVersionBadge, PartVersionsButton } from "@/components/versions/PartVersionsWindow";
-import { FabChangedBox, fabOutdated } from "@/components/versions/FabChanged";
+import { FabChangedBox, fabTagged } from "@/components/versions/FabChanged";
 import { cotsTotal, siteOf } from "@/lib/cots";
 import { fabStage } from "@/lib/fab";
 import { useBom } from "./BomContext";
@@ -226,7 +226,7 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
         )}
         {/* Changed by a commit after release while still on Shop Fab: hard to miss, with Update (Harel, 2026-12-22). */}
         {!cots && <FabChangedBox part={part} />}
-        <div className={`grid gap-3 sm:gap-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] ${!cots && fabOutdated(part) ? "mt-3" : ""}`}>
+        <div className={`grid gap-3 sm:gap-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] ${!cots && fabTagged(part) ? "mt-3" : ""}`}>
           <div className="space-y-2 sm:space-y-3">
             <div className={`relative h-36 overflow-hidden rounded-xl sm:h-auto sm:aspect-[4/3] ${stage === "thumb" ? "border border-line" : "stage-frame stage-glow"}`}>
               {stage === "thumb" ? (

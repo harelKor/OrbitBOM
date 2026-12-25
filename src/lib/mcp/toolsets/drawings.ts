@@ -5,20 +5,17 @@ import { FITS } from "@/config/drawings";
 import { db, schema } from "@/db";
 import { OnshapeError } from "@/lib/onshape/client";
 import type { DrawingEdits } from "@/db/schema";
-import { unpackBody } from "@/lib/drawing/bodyPack";
-import { loadBody } from "@/lib/drawing/bodyStore";
 import type { Body } from "@/lib/drawing/brep";
-import { type ExtraView, extraViews, pictureKey } from "@/lib/drawing/extra";
-import { applyEdits, layoutFor, turnViews } from "@/lib/drawing/layout";
+import type { ExtraView } from "@/lib/drawing/extra";
 import { LOCKED_MESSAGE, saveDrawingEdits } from "@/lib/drawing/lockDb";
 import { LOOKS } from "@/lib/drawing/looks";
 import { loadDrawing, makeDrawings, rereadDrawing } from "@/lib/drawing/make";
 import { keptMeshes, sameShape } from "@/lib/drawing/partMesh";
+import { bodyOf, type Loaded, sheetOf, viewsOf } from "@/lib/drawing/sheet";
 import { sheetPng } from "@/lib/drawing/sheetPng";
 import { drawingSummary } from "@/lib/drawing/summary";
 import { EditError, type FitsWhat, type NewDim, type NewNote, type NewView, type Shape, toolEdits } from "@/lib/drawing/toolEdits";
 import { processMachines } from "@/lib/status";
-import { getObject } from "@/lib/storage/r2";
 import { uuid, read, write, ToolError, WithPicture, nameOf } from "../registry";
 
 const { parts, systems, inventoryItems } = schema;
@@ -27,27 +24,7 @@ const { parts, systems, inventoryItems } = schema;
 // app's own is its first draft (Harel, 2026-12-23). How the team draws:
 // .claude/skills/setup-system/knowledge/drawings.md.
 
-type Loaded = NonNullable<Awaited<ReturnType<typeof loadDrawing>>>;
-
-// The geometry kept with the drawing and its added views, angled ones as their pictures' own bytes
-// (the sheet is drawn here, where nothing is fetched).
-async function viewsOf(partId: string, edits: DrawingEdits, body: Body | null): Promise<ExtraView[]> {
-  const extra = edits.extra ?? [];
-  const pictures = await Promise.all(
-    extra
-      .filter((x) => x.pic)
-      .map(async (x) => {
-        const res = await getObject(pictureKey(partId, x.key)).catch(() => null);
-        return [x.key, res ? `data:image/png;base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}` : null] as const;
-      }),
-  );
-  return extraViews(body, extra, Object.fromEntries(pictures));
-}
-const bodyOf = async (partId: string) => {
-  const packed = await loadBody(partId).catch(() => null);
-  return packed ? unpackBody(packed) : null;
-};
-const picture = (d: Loaded, edits: DrawingEdits, extras: ExtraView[]) => sheetPng(turnViews(applyEdits(layoutFor(d.drawing.part, d.title, edits, extras), edits)));
+const picture = (d: Loaded, edits: DrawingEdits, extras: ExtraView[]) => sheetPng(sheetOf(d, edits, extras));
 
 read(
   "get_drawing",

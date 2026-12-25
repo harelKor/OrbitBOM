@@ -20,7 +20,9 @@ export function OnshapeLayoutButton({
   placements,
   url: savedUrl = null,
   changed = false,
+  old = false,
   where = "card",
+  before,
   onBusy,
   onDone,
 }: {
@@ -29,6 +31,8 @@ export function OnshapeLayoutButton({
   url?: string | null;
   changed?: boolean;
   where?: "card" | "dialog";
+  old?: boolean; // the batch card: the layout in Onshape isn't the batch's now
+  before?: () => Promise<string | null>; // saves the layout first; why it couldn't, or null
   onBusy?: (busy: boolean) => void;
   onDone?: (url: string, sig: string) => void;
 }) {
@@ -44,8 +48,9 @@ export function OnshapeLayoutButton({
     setBusy(true);
     setError(null);
     onBusy?.(true);
-    let failed: string | null = null;
-    try {
+    let failed: string | null = (await before?.()) ?? null;
+    if (failed) failed = `Not sent to Onshape: the layout isn't saved yet. ${failed}`;
+    else try {
       const res = await fetch(`/api/groups/${groupId}/onshape-layout`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -127,6 +132,11 @@ export function OnshapeLayoutButton({
             {stepBusy ? "Preparing STEP…" : "Export STEP"}
           </button>
         </>
+      )}
+      {old && !made && (
+        <span className="rounded-full bg-red-600 px-2.5 py-1 text-xs font-bold text-white" title="The batch or its parts changed since this layout was put in Onshape. Update it in Auto Layout.">
+          Out of date
+        </span>
       )}
       {error && where === "dialog" && (
         <span role="alert" className="basis-full text-xs font-medium text-rose-600 dark:text-rose-400">

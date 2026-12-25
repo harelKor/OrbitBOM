@@ -8,13 +8,18 @@ import { useCan } from "@/components/shell/ModeContext";
 import { toast } from "@/components/ui/Toaster";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { fabStage } from "@/lib/fab";
+import { oldPieces } from "@/lib/versions/oldPieces";
+import type { PiecesAnswer } from "@/lib/versions/fabUpdate";
+import { OldPiecesQuestion } from "./OldPieces";
 import { safeAction } from "@/lib/safeAction";
 import { partTitle, type CardPart } from "@/components/bom/types";
 
 // A part changed by a committed version after it was released, while it is still on Shop Fab
 // (Harel, 2026-12-22): its card, its window and Shop Fab warn, with "Update in Shop Fab", which
-// moves its fab version to the latest (lib/versions/release.ts relockPart; status unchanged).
+// moves its fab version to the latest (lib/versions/fabUpdate.ts; status unchanged).
+// A part nobody is making any more is asked about its pieces instead (oldPieces.ts).
 export const fabOutdated = (part: CardPart) => part.classification !== "cots" && !!part.fabLock?.outdated && fabStage(part) !== null;
+export const fabTagged = (part: CardPart) => fabOutdated(part) || oldPieces(part) > 0;
 
 // Shop Fab's own pages, so an update pressed there isn't announced back to Shop Fab.
 const onShopFab = (path: string | null) => !!path && /^\/robots\/[^/]+\/fab(\/|$)/.test(path);
@@ -23,13 +28,24 @@ export function useFabUpdate(partId: string) {
   const path = usePathname();
   const [pending, start] = useTransition();
   const can = useCan("work");
-  const update = (done?: () => void) =>
+  const [ask, setAsk] = useState<{ made: number; done?: () => void } | null>(null);
+  const update = (done?: () => void, pieces?: PiecesAnswer) =>
     start(async () => {
-      const r = await safeAction(() => updateFabVersion(partId, onShopFab(path) ? "shop_fab" : "bom"));
+      const r = await safeAction(() => updateFabVersion(partId, onShopFab(path) ? "shop_fab" : "bom", pieces));
+      if (r.ask) return setAsk({ made: r.ask, done });
+      setAsk(null);
       toast(r.error ?? r.message ?? "Updated.", !!r.error);
       if (!r.error) done?.();
     });
-  return { update, pending, can };
+  // Pieces were made at the old shape: nothing changes until this is answered.
+  const question = ask && (
+    <Dialog open onClose={() => setAsk(null)} title="Pieces already made" width="w-[min(28rem,calc(100vw-2rem))]">
+      <div className="text-sm">
+        <OldPiecesQuestion made={ask.made} disabled={pending} onPick={(answer) => answer && update(ask.done, answer)} />
+      </div>
+    </Dialog>
+  );
+  return { update, pending, can, question };
 }
 
 // What changed between the released state and the BOM's latest, one line each. On Shop Fab the
@@ -59,9 +75,10 @@ export function Triangle({ className = "h-4 w-4" }: { className?: string }) {
 
 // The warning's text and its Update button: in the part window as a box, in the tag's window alone.
 function FabChangedBody({ part, onUpdated }: { part: CardPart; onUpdated?: () => void }) {
-  const { update, pending, can } = useFabUpdate(part.id);
+  const { update, pending, can, question } = useFabUpdate(part.id);
   const lock = part.fabLock!;
   const lines = changeLines(part);
+  const old = oldPieces(part);
   return (
     <div className="space-y-2">
       <p>
@@ -85,8 +102,10 @@ function FabChangedBody({ part, onUpdated }: { part: CardPart; onUpdated?: () =>
           ))}
         </ul>
       )}
-      <p className="font-semibold">Shop Fab still makes the released version.</p>
-      {can && (
+      {question}
+      {old > 0 && (can ? <OldPiecesQuestion made={old} disabled={pending} onPick={(answer) => answer && update(onUpdated, answer)} /> : <p className="font-semibold">{old === 1 ? "1 piece is made at the old shape." : `${old} pieces are made at the old shape.`}</p>)}
+      {!old && <p className="font-semibold">Shop Fab still makes the released version.</p>}
+      {can && !old && (
         <button
           type="button"
           disabled={pending}
@@ -103,7 +122,7 @@ function FabChangedBody({ part, onUpdated }: { part: CardPart; onUpdated?: () =>
 
 // The part window's warning, at the top of its body.
 export function FabChangedBox({ part }: { part: CardPart }) {
-  if (!fabOutdated(part)) return null;
+  if (!fabTagged(part)) return null;
   return (
     <div role="alert" className="flex gap-2.5 rounded-xl border-2 border-red-500/70 bg-red-500/10 px-3 py-2.5 text-sm text-red-900 dark:text-red-100">
       <Triangle className="mt-0.5 h-5 w-5 text-red-500" />
@@ -118,7 +137,7 @@ export function FabChangedBox({ part }: { part: CardPart }) {
 // The card's red Changed tag (BOM and Shop Fab cards and rows): a tap opens the warning with Update.
 export function FabChangedTag({ part, size = "md" }: { part: CardPart; size?: "sm" | "md" }) {
   const [open, setOpen] = useState(false);
-  if (!fabOutdated(part)) return null;
+  if (!fabTagged(part)) return null;
   const tag = size === "sm" ? "px-2 py-0.5 text-[0.625rem]" : "px-2.5 py-0.5 text-[0.6875rem]";
   return (
     <>
@@ -129,7 +148,7 @@ export function FabChangedTag({ part, size = "md" }: { part: CardPart; size?: "s
           setOpen(true);
         }}
         className={`pointer-events-auto inline-flex items-center gap-1 rounded-full bg-red-600 font-bold tracking-wide text-white uppercase shadow-[0_0_10px_2px_rgba(220,38,38,0.45)] hover:bg-red-500 active:scale-[0.98] pointer-coarse:min-h-9 ${tag}`}
-        title={`Changed in the BOM since it was released${part.fabLock?.label ? ` at ${part.fabLock.label}` : ""}. Shop Fab still shows the released version.`}
+        title={`Changed in the BOM since it was released${part.fabLock?.label ? ` at ${part.fabLock.label}` : ""}.${oldPieces(part) ? "" : " Shop Fab still shows the released version."}`}
       >
         <Triangle className="h-3 w-3" />
         Changed

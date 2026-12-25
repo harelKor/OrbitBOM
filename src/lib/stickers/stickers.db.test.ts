@@ -11,7 +11,7 @@ else
     const { db, schema } = await import("@/db");
     const { eq, inArray } = await import("drizzle-orm");
     const s = await import("./stickers");
-    const { relockPart } = await import("@/lib/versions/release");
+    const { updateFab } = await import("@/lib/versions/fabUpdate");
     const { parts, robots, systems, stickers, members, inventoryItems, inventoryCategories } = schema;
 
     const [member] = await db.insert(members).values({ userId: crypto.randomUUID(), email: `sticker-${Date.now()}@test.local`, name: "Sticker Tester" }).returning();
@@ -63,7 +63,7 @@ else
       await db.update(parts).set({ shapeSig: "1,2,4", quantity: 6 }).where(eq(parts.id, made.id));
       expect(await tone(old)).toBe("old");
       expect((await s.draftPartStickers([made.id]))[0]).toMatchObject({ changed: true, content: { quantity: 4 } });
-      await relockPart(made.id, member.id);
+      await updateFab(made.id, member.id);
       const now = await codeOf();
       expect(now).not.toBe(old);
       expect(await tone(now)).toBe("right");

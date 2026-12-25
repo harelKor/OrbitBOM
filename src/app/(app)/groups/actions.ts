@@ -119,6 +119,7 @@ const layoutState = z.object({
   gap: z.number().min(0).max(200),
   margin: z.number().min(0).max(200),
   sheetKey: z.string().max(40),
+  sig: z.string().max(40).optional(), // layoutSig
   placements: z
     .array(z.object({ partId: z.uuid(), copy: z.number().int().min(0).max(10_000), x: z.number().finite(), y: z.number().finite(), rotation: z.number().finite() }))
     .max(5000),

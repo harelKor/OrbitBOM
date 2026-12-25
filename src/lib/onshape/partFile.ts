@@ -2,7 +2,7 @@ import "server-only";
 import { schema } from "@/db";
 import { onshapeClient } from "@/lib/onshape/client";
 import { EXPORT_FORMATS, exportPart, type ExportFormat } from "@/lib/onshape/export";
-import { studioPath } from "@/lib/onshape/parts";
+import { madeFrom } from "@/lib/versions/madeFrom";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
 import { getObject, objectExists, putObject, storageConfigured } from "@/lib/storage/r2";
 import { PlateDxfError, plateDxf } from "@/lib/drawing/plateDxf";
@@ -18,18 +18,15 @@ export class PartFileError extends Error {
 }
 
 // A part's CAD export (not the plate DXF, see plateDxf.ts): its file name and the R2 key it is
-// cached under per part revision. `fab`: the state it was released at, when it was locked
+// cached under, named by the exact state it is made from (versions/madeFrom.ts). `fab`: the state it was released at, when it was locked
 // (plan/fab-version-lock.md).
 export function partFileTarget(row: PartRow, format: ExportFormat, fab: boolean) {
-  const lock = fab && row.part.releasedSnapshot?.studio && row.part.releasedSnapshot.onshapePartId ? row.part.releasedSnapshot : null;
-  const studio = lock ? lock.studio : studioPath(row.part);
+  const from = madeFrom(row.part, fab);
   const ref = row.assemblyUrl ? parseOnshapeUrl(row.assemblyUrl) : null;
-  if (!studio || !ref) throw new PartFileError("This part isn't from Onshape.", 400);
+  if (!from || !ref) throw new PartFileError("This part isn't from Onshape.", 400);
 
   const flat = format.endsWith("_FLAT");
-  const flatPartId = lock ? lock.flatPartId : row.part.geometry?.sheetMetal?.flatPartId;
-  const onshapePartId = lock ? lock.onshapePartId! : row.part.onshapePartId!;
-  const rev = lock ? lock.thumbnailRev : row.part.thumbnailRev;
+  const { studio, flatPartId, onshapePartId, rev } = from;
   if (flat && !flatPartId) throw new PartFileError("This part isn't Onshape sheet metal, so it has no flat pattern.", 400);
 
   const { ext, type } = EXPORT_FORMATS[format];

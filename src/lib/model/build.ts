@@ -277,6 +277,21 @@ export async function builtStudios(robotId: string): Promise<Map<string, string>
   return new Map(built?.placements.map((p) => [p.k, built.studios[p.s]]) ?? []);
 }
 
+// The BOM model's files with, for each system, whether they are of its current BOM version: the model
+// is rebuilt after a BOM update, later or (3D views left off, a failed build) not at all. Read from
+// the database only.
+export async function builtAtBom(robotId: string): Promise<{ files: Map<string, string>; current: (systemId: string | null) => boolean } | null> {
+  const [built, sources] = await Promise.all([loadBuilt(robotId, "bom").then((b) => b ?? loadBuilt(robotId)), modelSources(robotId, "bom")]);
+  if (!built) return null;
+  return {
+    files: new Map(built.placements.map((p) => [p.k, built.studios[p.s]])),
+    current: (systemId) => {
+      const ref = sources.find((s) => systemId && s.group.systemIds.includes(systemId)) ?? sources.find((s) => !s.group.systemIds.length);
+      return !!ref && built.rev.includes(`|${ref.wvm}:${ref.wvmid}:${ref.eid}:`); // as groupRev names it
+    },
+  };
+}
+
 // The R2 file of the Part Studio that holds this part in the BOM model (else the Final), if any:
 // a part window shows the part as the BOM has it.
 export async function builtStudioFor(robotId: string, key: string): Promise<string | null> {

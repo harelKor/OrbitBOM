@@ -48,7 +48,7 @@ export function CadCommitWindow({
   const [name, setName] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   // Not on a version's window shown again: what's in fab now has nothing to do with it.
-  const inFab = useFabNow({ robot: robotId }, open && !!onCommit && changes.length > 0);
+  const { fab: inFab } = useFabNow({ robot: robotId }, open && !!onCommit && changes.length > 0);
   const source = (at: CadChange["before"]) => (at ? { url: `/api/robots/${robotId}/cad-preview?${new URLSearchParams({ file: at.file, k: at.k })}` } : null);
   const counts = (["modified", "count", "added", "removed"] as const)
     .map((k) => ({ k, n: changes.filter((c) => chipOf(c) === CHIP[k]).length }))

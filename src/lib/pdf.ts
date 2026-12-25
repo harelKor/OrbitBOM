@@ -1,6 +1,9 @@
 // A PDF of pictures, one JPEG filling each page: a drawing, a sheet of stickers. `pt` = the page's
 // size in points (72 an inch).
-export function pdfOfJpegs(pages: { jpeg: Uint8Array; px: [number, number] }[], pt: [number, number]): Blob {
+export const pdfOfJpegs = (pages: { jpeg: Uint8Array; px: [number, number] }[], pt: [number, number]): Blob => pdfOfPictures(pages.map(({ jpeg, px }) => ({ data: jpeg, filter: "DCTDecode", px })), pt);
+
+// `data`: a JPEG (DCTDecode), or zlib-packed RGB bytes (FlateDecode).
+export function pdfOfPictures(pages: { data: Uint8Array; filter: "DCTDecode" | "FlateDecode"; px: [number, number] }[], pt: [number, number]): Blob {
   const enc = new TextEncoder();
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [];
@@ -19,12 +22,12 @@ export function pdfOfJpegs(pages: { jpeg: Uint8Array; px: [number, number] }[], 
   add("%PDF-1.4\n");
   obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
   obj(2, `<< /Type /Pages /Kids [${pages.map((_, i) => `${at(i)} 0 R`).join(" ")}] /Count ${pages.length} >>`);
-  pages.forEach(({ jpeg, px }, i) => {
+  pages.forEach(({ data, filter, px }, i) => {
     const n = at(i);
     obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pt[0]} ${pt[1]}] /Resources << /XObject << /Im0 ${n + 1} 0 R >> >> /Contents ${n + 2} 0 R >>`);
     offsets[n + 1] = size;
-    add(`${n + 1} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${px[0]} /Height ${px[1]} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`);
-    add(jpeg);
+    add(`${n + 1} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${px[0]} /Height ${px[1]} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /${filter} /Length ${data.length} >>\nstream\n`);
+    add(data);
     add("\nendstream\nendobj\n");
     obj(n + 2, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
   });

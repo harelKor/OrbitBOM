@@ -3,14 +3,15 @@ import { gunzipSync } from "node:zlib";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { LayoutData } from "@/db/schema";
-import { partKey } from "@/lib/model/assembly";
-import { builtStudios } from "@/lib/model/build";
 import { decodeMeshes, type Mesh } from "@/lib/model/mesh";
-import { flatMesh, flatSource, NeedsOnshapeError, partModelFile } from "@/lib/model/part";
+import { flatMesh, flatSource, NeedsOnshapeError } from "@/lib/model/part";
+import { ensureShapeFile, shapeFiles } from "@/lib/model/shopShape";
+import { lockMoved, madeFrom } from "@/lib/versions/madeFrom";
 import { OnshapeError } from "@/lib/onshape/client";
-import { getObject, imageUrl, objectExists, storageConfigured } from "@/lib/storage/r2";
+import { getObject, imageUrl, storageConfigured } from "@/lib/storage/r2";
 import { pieceBase, pieceLabel, pieceRows, sortedRows } from "@/lib/inventory/stock";
 import { amountsToMake } from "@/lib/qa/qa";
+import { partsMovedSince } from "./staleDb";
 import { DEFAULT_GAP, DEFAULT_MARGIN, advisePlate, flattenMesh, type FlatGeom, type FlatPart, type Nest, type PlateAdvice, type StockPiece } from "./layout";
 
 const { parts, systems, groupMembers, partGroups, inventoryItems, inventoryGroups } = schema;
@@ -33,6 +34,7 @@ export type BatchLayout = {
   stock: BatchStock;
   advice: PlateAdvice;
   layout: Nest;
+  movedSincePush: boolean; // a part changed for the shop since the layout was put in Onshape
   saved: LayoutData | null; // the window's last state and the batch's Onshape assembly
 };
 
@@ -56,11 +58,13 @@ function flatSet(key: string, geom: FlatGeom | null) {
 }
 
 const nameOf = (p: { displayName: string | null; onshapeName: string | null }) => p.displayName ?? p.onshapeName ?? "Unnamed part";
-const revOf = (p: typeof parts.$inferSelect) => p.releasedSnapshot?.thumbnailRev ?? p.thumbnailRev;
+type Part = typeof parts.$inferSelect;
+export const CHANGED_REASON = "Changed after release. Press Update in Shop Fab on the part, then open Auto Layout again.";
+const revOf = (p: Part) => p.releasedSnapshot?.thumbnailRev ?? p.thumbnailRev;
 
 // The batch's parts laid flat, from the 3D meshes already in R2 (the robot model's Part Studio
-// files, else the part's own preview file). No Onshape calls for those: a part with no cached mesh
-// is listed as missing (opening its 3D preview, or building the robot model, caches it). An Onshape
+// files) when they are of the released shape, else read once from the version it was released at
+// (model/shopShape.ts, 1 call when a `member` with Onshape connected opens the layout). An Onshape
 // sheet metal part is laid out as its flat pattern instead of the folded part (Harel, 2026-11-04):
 // fetched once per released revision (1 call) when a `member` with Onshape connected opens the
 // layout, then read from R2.
@@ -111,35 +115,41 @@ export async function batchFlatParts(
   };
   const flats = Promise.all(Array.from({ length: 4 }, flatWorker));
 
-  const robots = [...new Set(rows.map((r) => r.robotId).filter((r): r is string => !!r))];
-  const built = new Map<string, Map<string, string>>(await Promise.all(robots.map(async (r) => [r, await builtStudios(r)] as const)));
-  const byFile = new Map<string, (typeof rows)[number]["part"][]>();
-  const builtFile = ({ part, robotId }: (typeof rows)[number]) =>
-    part.sourceDid && part.sourceEid && part.onshapePartId && robotId ? built.get(robotId)?.get(partKey(part.sourceDid, part.sourceEid, part.onshapePartId)) : undefined;
-  // Parts the robot model doesn't hold may have their own saved shape: checked side by side,
-  // not one R2 request after another.
-  const ownFiles = new Map(
-    await Promise.all(
-      rows
-        .filter((r) => !sheetRows.includes(r) && r.part.sourceDid && r.part.sourceEid && r.part.onshapePartId && !builtFile(r))
-        .map(async ({ part }) => [part.id, (await objectExists(partModelFile(part))) ? partModelFile(part) : undefined] as const),
-    ),
-  );
-  for (const row of rows) {
-    const { part } = row;
-    if (sheetRows.includes(row)) continue;
-    if (!part.sourceDid || !part.sourceEid || !part.onshapePartId) {
-      missing.push({ partId: part.id, name: nameOf(part), reason: "Not from Onshape." });
-      continue;
+  const byFile = new Map<string, { part: Part; meshId: string }[]>();
+  const solid = rows.filter((r) => !sheetRows.includes(r));
+  // Changed after release: the shop makes the released shape until it is updated there, and which one
+  // is wanted is for a member to say. Left out, so it can't be cut as the wrong one (2026-12-25).
+  const changed = solid.filter((r) => lockMoved(r.part));
+  for (const { part } of changed) missing.push({ partId: part.id, name: nameOf(part), reason: CHANGED_REASON });
+  // The others from a mesh that surely is of the released shape, read from Onshape once when none is.
+  const wanted = solid.filter((r) => !changed.includes(r) && madeFrom(r.part, true));
+  const files = await shapeFiles(wanted, true);
+  const toRead = wanted.filter((r) => !files.has(r.part.id));
+  const reader = async () => {
+    for (let row = toRead.shift(); row; row = toRead.shift()) {
+      const { part } = row;
+      if (!member?.onshapeConnected) {
+        missing.push({ partId: part.id, name: nameOf(part), reason: "Its released shape isn't saved yet. Connect Onshape on your profile and open Auto Layout again." });
+        continue;
+      }
+      try {
+        const at = await ensureShapeFile(row, member, true);
+        if (at) files.set(part.id, at);
+        else missing.push({ partId: part.id, name: nameOf(part), reason: "Its released shape isn't available." });
+      } catch (err) {
+        if (!(err instanceof OnshapeError || err instanceof NeedsOnshapeError)) throw err;
+        missing.push({ partId: part.id, name: nameOf(part), reason: err.message });
+      }
     }
-    const file = builtFile(row) ?? ownFiles.get(part.id);
-    if (!file) {
-      missing.push({ partId: part.id, name: nameOf(part), reason: "No 3D shape saved yet: open its 3D preview once." });
-      continue;
-    }
-    const list = byFile.get(file);
-    if (list) list.push(part);
-    else byFile.set(file, [part]);
+  };
+  await Promise.all(Array.from({ length: 4 }, reader));
+  for (const { part } of solid) {
+    if (!madeFrom(part, true)) missing.push({ partId: part.id, name: nameOf(part), reason: "Not from Onshape." });
+    const at = files.get(part.id);
+    if (!at) continue;
+    const list = byFile.get(at.file);
+    if (list) list.push({ part, meshId: at.meshId });
+    else byFile.set(at.file, [{ part, meshId: at.meshId }]);
   }
 
   const queue = [...byFile.entries()];
@@ -147,9 +157,9 @@ export async function batchFlatParts(
     for (let job = queue.shift(); job; job = queue.shift()) {
       const [file, waiting] = job;
       let meshes: Map<string, Mesh> | null = null;
-      for (const part of waiting) {
+      for (const { part, meshId } of waiting) {
         const face = faces[part.id] ?? null;
-        const cacheKey = `${file}|${part.onshapePartId}|${face?.map((n) => n.toFixed(4)).join(",") ?? "auto"}`;
+        const cacheKey = `${file}|${meshId}|${face?.map((n) => n.toFixed(4)).join(",") ?? "auto"}`;
         let geom = flatGet(cacheKey);
         if (geom === undefined) {
           if (!meshes) {
@@ -158,13 +168,13 @@ export async function batchFlatParts(
             const bytes = gunzipSync(new Uint8Array(await res.arrayBuffer()));
             meshes = new Map(decodeMeshes(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)).map((m) => [m.partId, m]));
           }
-          const mesh = meshes.get(part.onshapePartId!);
+          const mesh = meshes.get(meshId);
           geom = flatSet(cacheKey, mesh ? flattenMesh(mesh.positions, mesh.indices, face) : null);
         }
         if (!geom) missing.push({ partId: part.id, name: nameOf(part), reason: "Its saved 3D shape couldn't be read." });
-        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: amounts.get(part.id)!, meshFile: file, onshapePartId: part.onshapePartId!, chosen: !!face, rev: revOf(part) });
+        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: amounts.get(part.id)!, meshFile: file, onshapePartId: meshId, chosen: !!face, rev: revOf(part) });
       }
-      for (const p of waiting) {
+      for (const { part: p } of waiting) {
         if (!out.some((o) => o.partId === p.id) && !missing.some((m) => m.partId === p.id)) missing.push({ partId: p.id, name: nameOf(p), reason: "Its saved 3D shape is gone." });
       }
     }
@@ -216,7 +226,9 @@ export async function batchLayout(groupId: string, gap = DEFAULT_GAP, margin = D
   if (!group) return null;
   const [{ parts: flat, missing }, { material, stock }] = await Promise.all([batchFlatParts(groupId, member), batchStock(groupId)]);
   const { advice, nest } = advisePlate(flat, stock?.pieces ?? [], gap, margin);
+  const pushed = group.saved?.onshape?.createdAt;
+  const movedSincePush = !!pushed && (await partsMovedSince([{ groupId, since: new Date(pushed) }]))(groupId, new Date(pushed)).length > 0;
   // Each part's mesh file, signed for the 3D preview (the same file the layout was read from).
   const parts = await Promise.all(flat.map(async ({ meshFile, ...p }) => ({ ...p, meshUrl: await imageUrl(meshFile) })));
-  return { groupId, name: group.name, material, parts, missing, stock, advice, layout: nest, saved: group.saved ?? null };
+  return { groupId, name: group.name, material, parts, missing, stock, advice, layout: nest, movedSincePush, saved: group.saved ?? null };
 }

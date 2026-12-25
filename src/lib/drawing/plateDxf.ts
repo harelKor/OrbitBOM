@@ -1,7 +1,8 @@
 import "server-only";
 import { type schema } from "@/db";
-import { studioPath } from "@/lib/onshape/parts";
-import { flatMesh, partMesh } from "@/lib/model/part";
+import { flatMesh } from "@/lib/model/part";
+import { shapeMesh } from "@/lib/model/shopShape";
+import { madeFrom } from "@/lib/versions/madeFrom";
 import { getObject, objectExists, putObject, storageConfigured } from "@/lib/storage/r2";
 import { writeDxf } from "./dxf";
 import { flattenMesh } from "./flatten";
@@ -25,16 +26,6 @@ export class PlateDxfError extends Error {
   }
 }
 
-// What the file is made from: the state released to fab (?fab=1) when the part is locked there.
-function source(row: Row, fab: boolean) {
-  const lock = fab && row.part.releasedSnapshot?.studio && row.part.releasedSnapshot.onshapePartId ? row.part.releasedSnapshot : null;
-  return {
-    lock,
-    rev: lock ? lock.thumbnailRev : row.part.thumbnailRev,
-    flatPartId: lock ? lock.flatPartId : row.part.geometry?.sheetMetal?.flatPartId,
-  };
-}
-
 export function plateDxfName(part: Row["part"], qty?: number) {
   const name = (part.displayName ?? part.onshapeName ?? "part").replace(/[^\w.\- ]+/g, "_");
   return `${part.partNumber ? `${part.partNumber} ` : ""}${name}${qty && qty > 1 ? `_qty${qty}` : ""}.dxf`;
@@ -46,7 +37,9 @@ type Down = [number, number, number] | null | undefined;
 const faceTag = (down: Down) => (down ? `.f${down.map((n) => Math.round(n * 1000)).join("_")}` : "");
 
 export function plateDxfKey(row: Row, fab: boolean, down?: Down): string | null {
-  const { rev, flatPartId } = source(row, fab);
+  const from = madeFrom(row.part, fab);
+  if (!from) return null;
+  const { rev, flatPartId } = from;
   return rev ? `exports/${row.part.id}/${rev}.${flatPartId ? `flat${PLATE_DXF_VERSION}${faceTag(down)}` : `plate${PLATE_DXF_VERSION}${faceTag(down)}`}.dxf` : null;
 }
 
@@ -54,7 +47,7 @@ export function plateDxfKey(row: Row, fab: boolean, down?: Down): string | null 
 // `down`: the face chosen in Auto Layout (for sheet metal, which side of its flat pattern).
 // `_deadline` is kept for callers: making a DXF is now one mesh read at most, well inside it.
 export async function plateDxf(row: Row, member: Member, fab: boolean, _deadline: number, down?: Down): Promise<string> {
-  if (!studioPath(row.part)) throw new PlateDxfError("This part isn't from Onshape.");
+  if (!madeFrom(row.part, fab)) throw new PlateDxfError("This part isn't from Onshape.");
   const key = storageConfigured() ? plateDxfKey(row, fab, down) : null;
   if (key && (await objectExists(key))) {
     const res = await getObject(key);
@@ -66,8 +59,7 @@ export async function plateDxf(row: Row, member: Member, fab: boolean, _deadline
 }
 
 async function makeDxf(row: Row, member: Member, fab: boolean, down: Down): Promise<string> {
-  const { lock, flatPartId } = source(row, fab);
-  if (flatPartId) {
+  if (madeFrom(row.part, fab)?.flatPartId) {
     // Onshape sheet metal: its flat pattern (bends unfolded, Onshape's own bend allowance).
     const got = await flatMesh(row, member, { fab });
     if (!got) throw new PlateDxfError("This part's flat pattern isn't available.");
@@ -75,9 +67,8 @@ async function makeDxf(row: Row, member: Member, fab: boolean, down: Down): Prom
     if (!flat) throw new PlateDxfError("This part's flat pattern couldn't be read.");
     return writeDxf(flat.loops.map((l) => l.pts));
   }
-  // The released state's mesh is read from its frozen Part Studio only when the part changed since.
-  const frozen = lock && lock.thumbnailRev !== row.part.thumbnailRev ? { studio: lock.studio!, onshapePartId: lock.onshapePartId! } : null;
-  const mesh = await partMesh(row, member, frozen);
+  // The 3D model's mesh when it is of that very state, else read from Onshape once (shopShape.ts).
+  const mesh = await shapeMesh(row, member, fab);
   if (!mesh) throw new PlateDxfError("This part's 3D shape isn't available.");
   const flat = flattenMesh(mesh.positions, mesh.indices, 1000, down);
   // A plate is thin next to its outline (as the drawings' reader decides).
