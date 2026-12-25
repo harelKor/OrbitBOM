@@ -96,6 +96,7 @@ export function InventoryView({
   actions,
   lend,
   lending: lendingSummary,
+  startSearch = "",
   ...sentLookups
 }: Lookups & {
   items: Item[];
@@ -106,6 +107,8 @@ export function InventoryView({
   lend?: LendPick;
   // Home's Lent to teams box, at the bottom.
   lending?: LendingSummary;
+  // What the add / search box starts with (Find's "Add it").
+  startSearch?: string;
 }) {
   // A refresh after a save sends everything again: what didn't change stays the same objects.
   const items = useSame(sentItems);
@@ -113,7 +116,7 @@ export function InventoryView({
   const { openItem } = useInventoryPopup();
   const { conditions, locations, categories } = lookups;
   const [open, setOpen] = useState<Open>(null);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(startSearch);
   // Items added on this visit, newest first, stay on top of the list until the page is left. A
   // just-added item glows warm yellow until the next click or tap anywhere, then the light fades
   // (Harel, 2026-10-29).
@@ -144,6 +147,10 @@ export function InventoryView({
   const phone = usePhone();
   const [boxFocus, setBoxFocus] = useState(false);
   const addBox = useRef<AddBoxHandle>(null);
+  // Come from Find with something it doesn't have: the box is open on the ways to add it.
+  useEffect(() => {
+    if (startSearch) addBox.current?.open();
+  }, [startSearch]);
   const [conditionId, setConditionId] = useState("");
   // All items' season filter (Harel, 2026-11-13): one season's items, without their now-identical tag.
   const [season, setSeason] = useState<"" | Item["seasonTag"]>("");
@@ -727,7 +734,7 @@ export function InventoryView({
             ⋮ (they're shown while Move or Delete is picking, to end it). */}
         {!toolsOpen && !picking && (
           // Pulled up beside the page's heading, so it takes no row of its own.
-          <div className="-mt-[3.25rem] flex justify-end sm:hidden">
+          <div className={`${scope.kind === "home" ? "" : "-mt-[3.25rem]"} flex justify-end sm:hidden`}>
             <IconButton label="Spreadsheet, move and delete" tone="outline" onClick={() => setToolsOpen(true)}>
               <Icon name="more" className="h-5 w-5" />
             </IconButton>

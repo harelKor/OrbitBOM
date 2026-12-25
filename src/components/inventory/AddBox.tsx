@@ -23,7 +23,8 @@ import type { Condition, InvCategory, Item, Location } from "./types";
 import { safeAction } from "@/lib/safeAction";
 
 // Opens the add form from outside the box: the phone's Scan fills it with what it recognised.
-export type AddBoxHandle = { start: (over: Partial<Draft>) => void };
+// `open`: the cursor in the box and its results shown.
+export type AddBoxHandle = { start: (over: Partial<Draft>) => void; open: () => void };
 
 type Found = { q: string; groups: ProductGroup[]; elsewhere: { name: string; url: string }[]; web?: "offer" | "used-up" | null };
 
@@ -169,7 +170,13 @@ export function AddBox({
     setSaved(null);
     setFocus(false);
   };
-  useImperativeHandle(ref, () => ({ start }));
+  useImperativeHandle(ref, () => ({
+    start,
+    open: () => {
+      box.current?.focus();
+      setFocus(true);
+    },
+  }));
   const fromOffer = (group: ProductGroup, offer: Offer) => {
     const parsed = parseQuick(offer.title, categories);
     const category = parsed?.categoryId ?? guessCategory(offer.title, categories.map((c) => c.id)) ?? defaultCategory;

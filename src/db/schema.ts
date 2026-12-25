@@ -1443,6 +1443,8 @@ export const inventoryItems = pgTable("inventory_items", {
   aliases: text("aliases").array().notNull().default(sql`'{}'::text[]`),
   // One of the three PC stations (config/stations.ts): its stock is its PCs in inventory_devices.
   station: text("station").unique(),
+  // When someone last counted it on the shelf (Inventory's Count, 2026-12-25): null = never.
+  countedAt: timestamp("counted_at", { withTimezone: true }),
   createdAt: createdAt(),
 });
 

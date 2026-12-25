@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
@@ -497,6 +497,34 @@ export async function countStock(itemId: string, amount: number): Promise<Action
   return {};
 }
 
+// Inventory's Count (2026-12-25): what's really on the shelf, ticked item by item. A row whose count
+// changed is a "Counted" move, like a typed count; every row keeps the day it was counted, so the
+// next person sees what's left to do. `amount` left out: it's as the page says.
+export async function saveCounts(rows: { id: string; amount?: number }[]): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  if (!Array.isArray(rows) || !rows.length || rows.length > 500) return { error: "Nothing to save." };
+  if (rows.some((r) => !isUuid(r?.id) || (r.amount !== undefined && !(Number.isFinite(r.amount) && r.amount >= 0 && r.amount <= 1_000_000)))) return { error: "Type a count of 0 or more." };
+  const cats = await listCategories();
+  const failed = await db.transaction(async (tx) => {
+    // In id order, so two people counting the same drawer wait for each other.
+    const ids = rows.map((r) => r.id).sort();
+    const items = await tx.select({ id: inventoryItems.id, variants: inventoryItems.variants, station: inventoryItems.station }).from(inventoryItems).where(inArray(inventoryItems.id, ids)).orderBy(asc(inventoryItems.id)).for("update");
+    const byId = new Map(items.map((i) => [i.id, i]));
+    for (const r of rows) {
+      const item = byId.get(r.id);
+      if (!item) return "One of these items was deleted. Refresh the page.";
+      if (r.amount === undefined) continue;
+      if (storedVariants(item.variants).length || item.station) return "This item has several conditions: count each one in its window.";
+      await setStock(tx, r.id, r.amount, { memberId: member.id, via: "ui", cats });
+    }
+    await tx.update(inventoryItems).set({ countedAt: new Date() }).where(inArray(inventoryItems.id, ids));
+    return null;
+  });
+  if (failed) return { error: failed };
+  refresh();
+  return {};
+}
+
 const uuidStr = z.string().refine(isUuid);
 const variantOp = z.union([
   z.object({ add: z.object({ conditionId: uuidStr.nullable(), count: z.number().int().min(0).max(100000), note: z.string().max(200).nullable().optional() }) }),
@@ -638,6 +666,25 @@ export async function sendItemToReleased(itemId: string): Promise<ActionResult &
   if (!made) return { href: orderHref(order) };
   refresh({ cots: true });
   return { message: `Sent ${quantity} ${item.name} to Released.`, href: orderHref(order) };
+}
+
+// Inventory's Low: what each picked item misses goes to Orders at once. Items already on order, or
+// covered by the robots' own orders, are left as they are.
+export async function orderItems(itemIds: string[]): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  if (!Array.isArray(itemIds) || !itemIds.length || itemIds.length > 500 || !itemIds.every(isUuid)) return { error: "Unknown item." };
+  const { items } = await listInventory();
+  const ids = new Set(itemIds);
+  let sent = 0;
+  for (const item of items) {
+    if (!ids.has(item.id) || item.openOrder) continue;
+    const quantity = Math.max(0, missing(item, "any") - (item.usage?.onOrder ?? 0));
+    if (!quantity) continue;
+    const { made } = await db.transaction((tx) => openOrNewOrder(tx, item, quantity, member.id));
+    if (made) sent++;
+  }
+  refresh({ cots: true });
+  return { message: sent ? `${sent} sent to Orders.` : "Nothing more to order: they're already on their way." };
 }
 
 // A linked COTS card's − / +: the units go on or come off its item's shelf. Like the card's own

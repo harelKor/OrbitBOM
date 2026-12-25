@@ -33,6 +33,7 @@ export type Item = {
   openOrder: OpenOrder | null;
   sheet: boolean;
   thumbUrl: string | null;
+  countedAt?: Date | string | null; // when it was last counted on the shelf (Inventory's Count)
   station?: string | null; // one of the three PC stations (config/stations.ts)
   // Out on lends to other teams: how many, and the lend its "lent" tag opens (Harel, 2026-12-04).
   lent?: { count: number; lendId: string } | null;
