@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { checkCapability } from "@/lib/mode";
-import { PitError, addLines, closeEvent, deleteEvent, deleteLine, editEvent, saveLine, setPhoto, setTick, startEvent, type LineRef } from "@/lib/pit/events";
+import { PitError, addLines, addTeamTools, closeEvent, deleteEvent, deleteLine, editEvent, saveLine, setPhoto, setTick, startEvent, type LineRef } from "@/lib/pit/events";
 import { parsePaste } from "@/lib/pit/paste";
 import type { PitTick } from "@/lib/pit/stages";
 import { PHOTO_MAX_BYTES, checkUpload, deleteObject } from "@/lib/storage/r2";
@@ -42,7 +42,7 @@ async function saved<T extends object>(run: () => Promise<T | void>): Promise<T 
 export async function startPitEvent(fields: unknown, copyFrom: string | null): Promise<Result> {
   const { member, error } = await checkCapability("manage");
   if (!member) return { error };
-  return saved(async () => ({ id: await startEvent(eventSchema.parse(fields), z.uuid().nullable().parse(copyFrom), member.id) }));
+  return saved(async () => ({ id: await startEvent(eventSchema.parse(fields), z.union([z.uuid(), z.literal("team")]).nullable().parse(copyFrom), member.id) }));
 }
 
 export async function editPitEvent(eventId: string, fields: unknown): Promise<Result> {
@@ -77,6 +77,12 @@ export async function pastePitLines(eventId: string, list: string, section: stri
     if (!lines.length) throw new PitError("Paste at least one row.");
     await addLines(z.uuid().parse(eventId), listSchema.parse(list), optional(80).parse(section), lines, member.id);
   });
+}
+
+export async function addPitTeamTools(eventId: string): Promise<Result> {
+  const { member, error } = await checkCapability("work");
+  if (!member) return { error };
+  return saved(async () => addTeamTools(z.uuid().parse(eventId), member.id));
 }
 
 export async function deletePitLine(eventId: string, lineId: string): Promise<Result> {

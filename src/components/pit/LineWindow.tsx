@@ -12,6 +12,9 @@ import { STAGES, type PitList } from "@/lib/pit/stages";
 import { safeAction } from "@/lib/safeAction";
 import { SpareNote } from "./SpareNote";
 
+// The picker's last choice, for a section the list doesn't have.
+const OTHER = "\u0000";
+
 type Item = { id: string; name: string };
 
 // The inventory's names, read once a window opens.
@@ -55,6 +58,7 @@ export function LineWindow({
   const items = useItems();
   const [name, setName] = useState(line?.name ?? "");
   const [section, setSection] = useState(line ? (line.section ?? "") : (startSection ?? ""));
+  const [otherSection, setOtherSection] = useState(false);
   const [amount, setAmount] = useState(line?.amount ?? "");
   const [box, setBox] = useState(line?.box ?? "");
   const [preview, setPreview] = useState<string | null>(null);
@@ -134,8 +138,29 @@ export function LineWindow({
               </label>
               <div className="grid grid-cols-[1fr_8rem] gap-3">
                 <label className="block">
-                  <span className="label">Heading</span>
-                  <input className="input" dir="auto" list={`${id}-sections`} value={section} maxLength={80} onChange={(e) => setSection(e.target.value)} />
+                  <span className="label">Section</span>
+                  {list === "tools" && !otherSection ? (
+                    <select
+                      className="input"
+                      dir="auto"
+                      value={section}
+                      onChange={(e) => {
+                        if (e.target.value !== OTHER) return setSection(e.target.value);
+                        setOtherSection(true);
+                        setSection("");
+                      }}
+                    >
+                      <option value="">No section</option>
+                      {sections.map((s) => (
+                        <option key={s} value={s} translate="no">
+                          {s}
+                        </option>
+                      ))}
+                      <option value={OTHER}>New section…</option>
+                    </select>
+                  ) : (
+                    <input className="input" dir="auto" list={`${id}-sections`} value={section} maxLength={80} autoFocus={otherSection} onChange={(e) => setSection(e.target.value)} />
+                  )}
                 </label>
                 <label className="block">
                   <span className="label">Quantity</span>

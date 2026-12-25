@@ -1,8 +1,9 @@
+import { TEAM_TOOLS, TOOL_SECTIONS } from "@/config/pitTools";
 import { describe, expect, it } from "vitest";
 import type { ReleasedSnapshot } from "@/db/schema";
 import { MAX_PASTE, parsePaste } from "./paste";
 import { matchOf, spareState, type SparePart } from "./spares";
-import { bySection, ticked, typed, robotFor } from "./view";
+import { bySection, ticked, typed, robotFor, finds, nextLeft } from "./view";
 
 const snap = (shapeSig: string | null, versionLabel = "V14", material: string | null = "Aluminum 4mm") => ({ name: "Plate", quantity: 1, material, shapeSig, versionLabel, status: "Released", at: "2027-01-01T00:00:00Z" }) as unknown as ReleasedSnapshot;
 const part = (over: Partial<SparePart> = {}): SparePart => ({
@@ -105,5 +106,29 @@ describe("the robot a new event starts with", () => {
     expect(robotFor(list, "old a")).toBe("old a");
     expect(robotFor(list, "practice")).toBe("a");
     expect(robotFor([], null)).toBeNull();
+  });
+});
+
+describe("the sectioned tool list", () => {
+  const at = (section: string | null, packed: boolean) => ({ section, ticks: packed ? { packed: true } : {} });
+  it("opens the next section with something left, going round", () => {
+    const lines = [at("A", true), at("B", false), at("C", true), at(null, false)];
+    expect(nextLeft(lines, "packed")).toBe("B");
+    expect(nextLeft(lines, "packed", "B")).toBe("");
+    expect(nextLeft(lines, "packed", "")).toBe("B");
+    expect(nextLeft([at("A", true)], "packed")).toBeNull();
+    expect(nextLeft([at("A", true)], "checked")).toBe("A");
+  });
+  it("finds a tool by any words of its name or box", () => {
+    const line = { name: "מקדח 4.2", box: "Drawer 3" };
+    expect(finds(line, "4.2 מקדח")).toBe(true);
+    expect(finds(line, "drawer 3")).toBe(true);
+    expect(finds(line, "אלן")).toBe(false);
+  });
+  it("holds every tool once, under ten sections", () => {
+    expect(TOOL_SECTIONS).toHaveLength(10);
+    expect(TEAM_TOOLS).toHaveLength(100);
+    expect(new Set(TEAM_TOOLS.map((t) => t.name)).size).toBe(100);
+    expect(TEAM_TOOLS.every((t) => t.name && t.amount)).toBe(true);
   });
 });
