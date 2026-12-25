@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CardPart } from "@/components/bom/types";
 import type { Batch } from "@/components/fab/fabModel";
-import { comingTo, inPost, jobsOf, nextStop, notSetUp, placeOfPart, putAway, toolsFor } from "./workModel";
+import { comingTo, inPost, jobsOf, nextStop, notSetUp, placeOfPart, putAway, stuckFor, toolsFor } from "./workModel";
 
 const proc = (machine: string, over = {}) => ({ machine, done: 0, qa: false, qaDone: false, ...over });
 let n = 0;
@@ -30,6 +30,16 @@ describe("placeOfPart", () => {
     expect(placeOfPart(part({ designState: "Ready for QA" }))).toBeNull();
     expect(placeOfPart(part({ process1: "3d-bambu" }))).toBeNull();
     expect(placeOfPart(part({ classification: "cots" }))).toBeNull();
+  });
+});
+
+describe("stuckFor", () => {
+  it("counts the days of the part that waited longest, only while nobody started and only once it's long", () => {
+    const now = new Date("2026-12-25T00:00:00Z").getTime();
+    const job = (stageAt: string, over: Partial<CardPart> = {}) => jobsOf([part({ stageAt, ...over }), part({ stageAt: "2026-12-24T00:00:00Z" })], [], "Omer")[0];
+    expect(stuckFor(job("2026-12-16T00:00:00Z"), now)).toBe(9);
+    expect(stuckFor(job("2026-12-22T00:00:00Z"), now)).toBe(0);
+    expect(stuckFor(job("2026-12-16T00:00:00Z", { doneProcess1: 1, designState: null }), now)).toBe(0);
   });
 });
 

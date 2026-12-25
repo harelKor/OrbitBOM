@@ -20,7 +20,7 @@ import { COTS_IN_ROUTE, COTS_IN_STOCK, COTS_ORDERED, COTS_RELEASED } from "@/con
 import { copyListText, orderTitle, spreadCotsChanges, stockSize, withStockSize } from "@/lib/cots";
 import { cartKind } from "@/lib/cotsCart";
 import type { CotsCart } from "@/lib/data/cotsCarts";
-import { ORDER_STEPS, groupsOf, needsItem, onShelfAlready, rowAmount, rowCost, rowsOf, stepOf, type OrderGroup, type OrderStep, type Row } from "@/lib/orders/rows";
+import { ORDER_STEPS, groupsOf, needsItem, onShelfAlready, rowAmount, rowCost, rowsOf, stepOf, vendorOf, type OrderGroup, type OrderStep, type Row } from "@/lib/orders/rows";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import type { ReceiveLine } from "@/lib/parts/receive";
 import { safeAction } from "@/lib/safeAction";
@@ -37,7 +37,7 @@ import { BoughtWindow, PutHereWindow, ReceiveWindow, SendBackWindow, useDayOf } 
 type Edit = { id: string; changes: PartChanges };
 const NAMES: Record<OrderStep, string> = { new: "New", buy: "To buy", way: "On the way", away: "Put away" };
 
-export function OrdersWork({ parts, carts }: { parts: CardPart[]; carts: CotsCart[] }) {
+export function OrdersWork({ parts, carts, usual }: { parts: CardPart[]; carts: CotsCart[]; usual: Record<string, number> }) {
   const { mode } = useMode();
   const canBuy = !statusDenied(mode, COTS_ORDERED, { cots: true });
   const [optimistic, addOptimistic] = useOptimistic(parts, (state, edits: Edit[]) =>
@@ -158,6 +158,7 @@ export function OrdersWork({ parts, carts }: { parts: CardPart[]; carts: CotsCar
           name={bought.name}
           rows={bought.rows}
           due={bought.due}
+          usual={usual[vendorOf(bought.rows[0].part)]}
           moving={bought.rows.some((r) => orderStatus(r.part) !== COTS_IN_ROUTE)}
           onClose={() => setBought(null)}
           onSave={(due) => {

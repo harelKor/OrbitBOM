@@ -1,5 +1,6 @@
 "use client";
 
+import { SEASON } from "@/config/season";
 import { CALL_COSTS, costHint } from "@/config/callCosts";
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
@@ -225,7 +226,7 @@ export function AddBox({
         seasonNeed: null,
         seasonNeedNew: null,
         newStock: 0,
-        seasonTag: "2027",
+        seasonTag: SEASON,
         note: null,
         price: input.price ?? null,
         usage: null,

@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { usualDays } from "@/lib/orders/usual";
 import { db, schema } from "@/db";
 import { cotsStatusOf } from "@/config/cots";
 import { NOT_LAID_OUT } from "@/config/rawStock";
@@ -499,6 +500,17 @@ async function orderHistoryRows(itemId?: string): Promise<OrderHistoryCard[]> {
 
 // The Order History page: every card not dismissed, newest order first (the page groups by vendor).
 export const listOrderHistory = () => orderHistoryRows();
+
+// How many days each vendor usually takes, for "When will it arrive?" on Orders.
+export async function vendorDays() {
+  const h = schema.cotsOrderHistory;
+  return usualDays(
+    await db
+      .select({ vendor: h.vendor, inRouteAt: h.inRouteAt, arrivedAt: h.arrivedAt })
+      .from(h)
+      .where(and(isNull(h.dismissedAt), isNotNull(h.inRouteAt), isNotNull(h.arrivedAt))),
+  );
+}
 
 // How many cards the COTS page's Order History box counts.
 export async function countOrderHistory() {

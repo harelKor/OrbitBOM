@@ -107,6 +107,16 @@ function jobFrom(key: string, batch: Batch | null, parts: Placed[], gone: number
   };
 }
 
+// How many days a job has waited with nobody starting it, once that's worth a word (0 before): parts
+// that went Released and were forgotten are what holds a robot up (2026-12-25).
+export const STUCK_DAYS = 5;
+export function stuckFor(job: Pick<Job, "state" | "parts">, now: number): number {
+  if (job.state !== "todo") return 0;
+  const since = job.parts.flatMap((x) => (x.part.stageAt ? [new Date(x.part.stageAt).getTime()] : []));
+  const days = since.length ? Math.floor((now - Math.min(...since)) / 86_400_000) : 0;
+  return days >= STUCK_DAYS ? days : 0;
+}
+
 // First things first: yours, then by priority, then parts QA sent back, then the oldest batch.
 const fixing = (j: Job) => j.parts.some((x) => ["Reproduction", "Secondary Production"].includes(computeStatus(x.part)));
 const urgency = (j: Job) => PRIORITIES.indexOf(j.batch?.priority ?? "normal");

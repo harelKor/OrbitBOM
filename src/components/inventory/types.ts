@@ -1,3 +1,4 @@
+import type { SeasonYear } from "@/config/season";
 import type { InvCategory } from "@/lib/inventory/categories";
 import type { Place } from "@/lib/inventory/places";
 import type { OpenOrder } from "@/lib/inventory/season";
@@ -27,7 +28,7 @@ export type Item = {
   seasonNeedNew: number | null;
   newStock: number;
   note: string | null;
-  seasonTag: "2026" | "2027"; // red 2026: last season's list; green 2027: checked for this season
+  seasonTag: SeasonYear; // red: last season's list; green: checked for this season
   price: number | null;
   usage: ItemUsage | null;
   openOrder: OpenOrder | null;

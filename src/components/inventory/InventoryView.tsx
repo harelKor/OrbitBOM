@@ -1,5 +1,6 @@
 "use client";
 
+import { LAST_SEASON, SEASON } from "@/config/season";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   useEffect,
@@ -1006,8 +1007,8 @@ export function InventoryView({
                   className="input min-h-12 w-auto min-w-0 self-start"
                 >
                   <option value="">Any season</option>
-                  <option value="2026">2026</option>
-                  <option value="2027">2027</option>
+                  <option value={LAST_SEASON}>{LAST_SEASON}</option>
+                  <option value={SEASON}>{SEASON}</option>
                 </select>
                 {condFilter && <SpecFilterBar rows={[]} picks={{}} cond={condFilter} open={filtersOpen} onToggle={toggleFilters} onPick={togglePick} onClear={clearFilters} />}
                 <span className="ml-auto" />
@@ -1064,14 +1065,14 @@ export function InventoryView({
             >
               {grid(shownMain)}
             </Fold>
-          ) : scope.kind === "category" && shownMain.some((i) => i.seasonTag === "2026") ? (
+          ) : scope.kind === "category" && shownMain.some((i) => i.seasonTag !== SEASON) ? (
             // A category page keeps last season's items (tagged 2026) folded under this season's,
             // closed at first (Harel, 2026-11-04).
             <>
-              {shownMain.some((i) => i.seasonTag !== "2026") && grid(shownMain.filter((i) => i.seasonTag !== "2026"))}
+              {shownMain.some((i) => i.seasonTag === SEASON) && grid(shownMain.filter((i) => i.seasonTag === SEASON))}
               <div className="pt-2">
-                <Fold id={`season-2026-${scope.id}`} title={`2026 items (${shownMain.filter((i) => i.seasonTag === "2026").length})`} defaultOpen={false}>
-                  {grid(shownMain.filter((i) => i.seasonTag === "2026"))}
+                <Fold id={`season-${LAST_SEASON}-${scope.id}`} title={`${LAST_SEASON} items (${shownMain.filter((i) => i.seasonTag !== SEASON).length})`} defaultOpen={false}>
+                  {grid(shownMain.filter((i) => i.seasonTag !== SEASON))}
                 </Fold>
               </div>
             </>

@@ -23,7 +23,7 @@ export function useDayOf(due: string | null) {
   return { text: due ? dayText(due) : "", late: !!due && !!today && due < today };
 }
 
-export function BoughtWindow({ name, rows, due: was, moving, onClose, onSave }: { name: string; rows: Row[]; due: string | null; moving: boolean; onClose: () => void; onSave: (due: string | null) => void }) {
+export function BoughtWindow({ name, rows, due: was, usual, moving, onClose, onSave }: { name: string; rows: Row[]; due: string | null; usual?: number; moving: boolean; onClose: () => void; onSave: (due: string | null) => void }) {
   const [due, setDue] = useState(was ?? "");
   const [now] = useState(() => Date.now());
   const inDays = (n: number) => iso(new Date(now + n * 86_400_000));
@@ -53,6 +53,12 @@ export function BoughtWindow({ name, rows, due: was, moving, onClose, onSave }: 
             </button>
           ))}
         </div>
+        {/* What this vendor's past orders took (lib/orders/usual.ts). */}
+        {usual && (
+          <button type="button" aria-pressed={due === inDays(usual)} onClick={() => setDue(inDays(usual))} className={`press min-h-12 w-full rounded-xl border text-base font-semibold ${due === inDays(usual) ? "border-accent bg-accent/10" : "border-line-strong"}`}>
+            {usual === 1 ? "Usually 1 day from here" : `Usually ${usual} days from here`}
+          </button>
+        )}
         <label className="block text-sm text-muted">
           Or a date
           <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="input mt-1 min-h-12 text-base" />

@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { LAST_SEASON, SEASON, type SeasonYear } from "@/config/season";
 import { after } from "next/server";
 import { z } from "zod";
 import { COTS_DEFAULT_STATUS, COTS_IN_STOCK, COTS_ORDERED, COTS_RELEASED, cotsStatusOf } from "@/config/cots";
@@ -308,11 +309,11 @@ async function isUncounted(conditionId: string | null) {
   return !!c?.uncounted;
 }
 
-// The 2026 / 2027 season tag on the card, table and item window: flips it, or sets nextTag.
-export async function toggleItemSeasonTag(itemId: string, nextTag?: "2026" | "2027"): Promise<ActionResult> {
+// The season tag (config/season.ts) on the card, table and item window: flips it, or sets nextTag.
+export async function toggleItemSeasonTag(itemId: string, nextTag?: SeasonYear): Promise<ActionResult> {
   const member = await requireCapability("work");
-  if (!isUuid(itemId) || (nextTag !== undefined && nextTag !== "2026" && nextTag !== "2027")) return { error: "Unknown item." };
-  return saveFields(itemId, (before) => ({ seasonTag: nextTag ?? (before.seasonTag === "2027" ? "2026" : "2027") }), member.id);
+  if (!isUuid(itemId) || (nextTag !== undefined && nextTag !== LAST_SEASON && nextTag !== SEASON)) return { error: "Unknown item." };
+  return saveFields(itemId, (before) => ({ seasonTag: nextTag ?? (before.seasonTag === SEASON ? LAST_SEASON : SEASON) }), member.id);
 }
 
 // An item's specs, on their own: only the category's own fields are kept, blanks dropped.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useOptimistic, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { finishFabParts, startFabJob, takeFabParts, type JobResult } from "@/app/(app)/robots/[robotId]/fab/job-actions";
 import { BomProvider, type InventoryName } from "@/components/bom/BomContext";
 import { wouldGoToQa } from "@/components/bom/MoveToQa";
@@ -28,7 +28,7 @@ import { safeAction } from "@/lib/safeAction";
 import { computeStatus, statusQuantity } from "@/lib/status";
 import { JobPage } from "./JobPage";
 import { Tag, Thumbs } from "./parts";
-import { comingTo, inPost, jobsOf, nextStop, notSetUp, placeOfPart, putAway, type Job, type Placed } from "./workModel";
+import { comingTo, inPost, jobsOf, nextStop, notSetUp, placeOfPart, putAway, stuckFor, type Job, type Placed } from "./workModel";
 
 // Shop Fab's Work view (plan/shop-fab-work.md): what a member at a machine needs, and nothing else.
 // Pick a machine (the phone remembers it), see what's being made and what's next, open a job.
@@ -258,12 +258,17 @@ function JobList({ title, jobs, open, current, withMachine }: { title: string; j
   );
 }
 
+const never = () => () => {};
+const dayNow = () => Math.floor(Date.now() / 86_400_000) * 86_400_000;
+
 function JobRow({ job, onOpen, current, withMachine }: { job: Job; onOpen: () => void; current: boolean; withMachine: boolean }) {
   const list = job.parts.map((x) => x.part);
   const priority = job.batch && BATCH_PRIORITIES.find((p) => p.value === job.batch!.priority);
   const again = list.some((p) => computeStatus(p) === "Reproduction");
   const fix = list.some((p) => computeStatus(p) === "Secondary Production");
   const names = list.map(partTitle);
+  const today = useSyncExternalStore(never, dayNow, () => 0); // 0 on the server, so hydration matches
+  const waited = today ? stuckFor(job, today) : 0;
   return (
     <li className="min-w-0">
       <button
@@ -282,7 +287,7 @@ function JobRow({ job, onOpen, current, withMachine }: { job: Job; onOpen: () =>
             {withMachine && " · "}
             <span translate="no">{job.material ?? "—"}</span>
           </span>
-          {(job.mine || job.maker || priority || again || fix || list.some(fabOutdated)) && (
+          {(job.mine || job.maker || priority || again || fix || waited || list.some(fabOutdated)) && (
             <span className="flex flex-wrap gap-1">
               {job.mine ? <Tag tone="mine">You</Tag> : job.maker && <Tag data>{job.maker}</Tag>}
               {priority && (
@@ -290,6 +295,7 @@ function JobRow({ job, onOpen, current, withMachine }: { job: Job; onOpen: () =>
                   {priority.label}
                 </span>
               )}
+              {waited > 0 && <Tag tone="orange">{`Waiting ${waited} days`}</Tag>}
               {again && <Tag tone="red">Make again</Tag>}
               {fix && <Tag tone="orange">Fix</Tag>}
               {list.some(fabOutdated) && <Tag tone="red">Changed</Tag>}

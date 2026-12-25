@@ -11,3 +11,10 @@ export function publicOrigin(request: NextRequest): string {
   const proto = h.get("x-forwarded-proto")?.split(",")[0].trim() || request.nextUrl.protocol.replace(/:$/, "");
   return `${proto}://${host}`;
 }
+
+// The same in a page, which has the request's headers only.
+export function originOf(h: Pick<Headers, "get">): string {
+  const host = h.get("x-forwarded-host")?.split(",")[0].trim() || h.get("host") || "localhost:3000";
+  const proto = h.get("x-forwarded-proto")?.split(",")[0].trim() || (host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
+}

@@ -13,12 +13,14 @@ import { useStoredChoice } from "@/components/ui/useStoredChoice";
 import { toast } from "@/components/ui/Toaster";
 import type { OrderHistoryCard } from "@/lib/data/inventory";
 import { formatPrice, setCurrency, useCurrency } from "./currency";
+import { usualDays } from "@/lib/orders/usual";
 import { safeAction } from "@/lib/safeAction";
 
 type Side = "inRoute" | "arrived";
 type Change = { id: string; dismiss?: true; side?: Side; text?: string | null };
 
 const orderDate = (c: OrderHistoryCard) => new Date(c.inRouteAt ?? c.arrivedAt ?? c.createdAt).getTime();
+const costOf = (cards: OrderHistoryCard[]) => cards.reduce((n, c) => n + (c.unitPrice == null ? 0 : c.quantity * c.unitPrice), 0);
 const ddmm = (d: Date | string) => {
   const date = new Date(d);
   return `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}`;
@@ -44,7 +46,8 @@ export function OrderHistoryView({ cards: initial }: { cards: OrderHistoryCard[]
   const dismiss = (id: string) => run({ id, dismiss: true }, () => dismissOrderHistory(id));
   const setText = (id: string, side: Side, text: string) => run({ id, side, text: text.trim() || null }, () => setOrderHistoryDateText(id, side, text));
 
-  const total = cards.reduce((n, c) => n + (c.unitPrice == null ? 0 : c.quantity * c.unitPrice), 0);
+  const total = costOf(cards);
+  const usual = usualDays(cards);
   const vendors = new Map<string, OrderHistoryCard[]>();
   for (const c of [...cards].sort((a, b) => orderDate(b) - orderDate(a))) {
     const v = c.vendor?.trim() || "No vendor";
@@ -92,7 +95,7 @@ export function OrderHistoryView({ cards: initial }: { cards: OrderHistoryCard[]
         </p>
       ) : (
         sections.map(([vendor, list]) => (
-          <VendorSection key={vendor} title={vendor} count={list.length}>
+          <VendorSection key={vendor} title={vendor} count={list.length} spent={formatPrice(costOf(list), currency)} days={usual[vendor]}>
             {view === "list" ? (
               <div className="list-stack">
                 {list.map((c) => (
@@ -113,7 +116,7 @@ export function OrderHistoryView({ cards: initial }: { cards: OrderHistoryCard[]
   );
 }
 
-function VendorSection({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
+function VendorSection({ title, count, spent, days, children }: { title: string; count: number; spent: string; days?: number; children: React.ReactNode }) {
   const [open, setOpen] = useState(true);
   return (
     <section className="space-y-3">
@@ -122,6 +125,10 @@ function VendorSection({ title, count, children }: { title: string; count: numbe
         <h2 className="display text-2xl font-bold">{title}</h2>
         <span className="rounded-full bg-raised px-2.5 py-0.5 font-mono text-sm font-bold text-fg-2 tabular-nums">{count}</span>
         <div className="h-0.5 flex-1 bg-line-strong" />
+        <span className="shrink-0 text-right text-sm text-muted">
+          <span className="font-mono font-bold text-fg tabular-nums">{spent}</span>
+          {days && <span className="block text-xs">{days === 1 ? "usually 1 day" : `usually ${days} days`}</span>}
+        </span>
       </button>
       {open && children}
     </section>
