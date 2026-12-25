@@ -11,6 +11,7 @@ import { requireCapability, statusChangeDenied } from "@/lib/mode";
 import { READY_STATUS, READY_STATUSES, fabBatchName, fabBatchRefusal, fabStage, stockOf } from "@/lib/fab";
 import { analyseMissing } from "@/lib/groups/missing";
 import { applyPartChanges } from "@/lib/parts/apply";
+import { pushJobLater } from "@/lib/push/events";
 import { computeStatus } from "@/lib/status";
 import { deleteObjects, fileKeysForGroup } from "@/lib/storage/cleanup";
 import { isUuid } from "@/lib/uuid";
@@ -104,11 +105,12 @@ const groupDetails = z.object({
 });
 
 export async function updateGroup(groupId: string, details: unknown): Promise<ActionResult> {
-  await requireCapability("work");
+  const member = await requireCapability("work");
   if (!isUuid(groupId)) return { error: "Unknown group." };
   const parsed = groupDetails.safeParse(details);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   await db.update(partGroups).set(parsed.data).where(eq(partGroups.id, groupId));
+  if (parsed.data.madeBy && parsed.data.madeBy !== member.name) pushJobLater(groupId, member.id);
   refresh();
   return {};
 }

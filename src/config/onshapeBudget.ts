@@ -54,6 +54,10 @@ export function pacedDailyCap(usedBeforeToday: number, day: string): number {
 }
 // One member's account in a day.
 export const MEMBER_DAILY_CALLS = 400;
-// From this share of the year's allowance, automatic work stops for the rest of the year;
-// at all of it, every call does.
-export const YEAR_BACKGROUND_STOP = 0.9;
+// How the end of a year is kept (2026-12-25). Automatic work stops for the rest of the year once this
+// share is used, then ordinary calls (exports, previews, Insert, drawings read again) once only
+// YEAR_KEPT are left: those are for Update BOM, Update CAD and their commits, about ten a day
+// through a season, so the BOM never stops because of pictures and exports. At the full allowance
+// every call stops.
+export const YEAR_BACKGROUND_STOP = 0.7;
+export const YEAR_KEPT = 2_000;

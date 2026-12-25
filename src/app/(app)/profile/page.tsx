@@ -2,7 +2,7 @@ import { count, desc, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
-import { YEARLY_CALLS } from "@/config/onshapeBudget";
+import { YEAR_KEPT, YEARLY_CALLS } from "@/config/onshapeBudget";
 import { PUSH_KINDS, PUSH_KIND_INFO, canPick, kindsOf } from "@/config/push";
 import { vapidKeys } from "@/lib/push/vapid";
 import { DAILY_CALL_BUDGET, teamUsage } from "@/lib/onshape/client";
@@ -90,7 +90,8 @@ export default async function ProfilePage({
         </p>
         <p className="text-xs text-muted">
           Forecast: <span className="font-mono tabular-nums">{Math.max(0, YEARLY_CALLS - team.year).toLocaleString("en-US")}</span> calls left for {team.daysLeft} days, about{" "}
-          <span className="font-mono tabular-nums">{team.perDayLeft}</span> a day. Quiet days raise later days&rsquo; caps.
+          <span className="font-mono tabular-nums">{team.perDayLeft}</span> a day. Quiet days raise later days&rsquo; caps. The last{" "}
+          {YEAR_KEPT.toLocaleString("en-US")} are kept for Update BOM and Update CAD.
         </p>
         {member.onshapeConnected ? (
           <>

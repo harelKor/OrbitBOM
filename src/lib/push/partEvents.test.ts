@@ -42,3 +42,11 @@ describe("part events for Web Push", () => {
     expect(partEvents(cots("In Route", { displayName: null }), cots("Arrived", { displayName: null }))[0].name).toBe("Unnamed part");
   });
 });
+
+describe("parts back from QA", () => {
+  it("tells of a part sent from Ready for QA to be made or fixed again, not of one moved there otherwise", () => {
+    const waiting = made({ doneProcess1: 2 });
+    expect(partEvents(waiting, made({ doneProcess1: 0, designState: "Reproduction" }))).toEqual([{ kind: "back", partId: "p1", systemId: "s1", robotId: null, name: "Plate" }]);
+    expect(partEvents(made({ doneProcess1: 1 }), made({ doneProcess1: 0, designState: "Reproduction" }))).toEqual([]);
+  });
+});

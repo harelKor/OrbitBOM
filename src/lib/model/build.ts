@@ -414,7 +414,7 @@ export async function buildRobotModel(robotId: string, memberId: string, deadlin
   if (!storageConfigured()) throw new StorageNotConfiguredError();
   const sources = await modelSources(robotId, kind);
   if (!sources.length) throw new OnshapeError(kind === "basepart" ? "Sync a Basepart Part Studio or assembly from the Onshape panel first." : "Link this robot's systems to their Onshape assemblies first.");
-  const client = onshapeClient(memberId, sources[0].baseUrl);
+  const client = onshapeClient(memberId, sources[0].baseUrl, { update: true });
   try {
     return await buildStep(robotId, client, sources, deadline, kind);
   } finally {

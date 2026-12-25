@@ -1,10 +1,12 @@
 // Web Push notifications (plan/web-push.md, Harel 2026-12-21): what a member can be told, who can
 // pick each kind and what is on until they change it in Profile → Notifications.
 
-export const PUSH_KINDS = ["qa", "comments", "arrived", "lends", "onshape"] as const;
+export const PUSH_KINDS = ["job", "back", "qa", "comments", "arrived", "lends", "onshape"] as const;
 export type PushKind = (typeof PUSH_KINDS)[number];
 
 export const PUSH_KIND_INFO: Record<PushKind, { label: string; detail: string }> = {
+  job: { label: "Work given to you", detail: "Someone put your name on a Shop Fab batch." },
+  back: { label: "Your parts failed QA", detail: "A part you made has to be made or fixed again." },
   qa: { label: "QA waiting", detail: "A part is ready for QA." },
   comments: { label: "Comments to approve", detail: "A CAD comment is set To check." },
   arrived: { label: "Your system's parts arrived", detail: "An order for your system arrived." },
@@ -17,6 +19,10 @@ export type PushWho = { isAdmin: boolean; team: "cad" | "build" | null; isMentor
 
 export function canPick(kind: PushKind, who: PushWho): boolean {
   switch (kind) {
+    // Anyone can make parts, whatever their team.
+    case "job":
+    case "back":
+      return true;
     case "qa":
       // QA approval is the review capability: CAD and admins (Edit).
       return who.isAdmin || who.team === "cad";
@@ -51,6 +57,8 @@ export function kindsOf(who: PushWho): PushKind[] {
 // null: never again (the key itself says what changed: a comment's To check time, a lend's
 // return date, the allowance year and threshold).
 export const SENT_WINDOW_MS: Record<PushKind, number | null> = {
+  job: 60 * 60 * 1000,
+  back: 60 * 60 * 1000,
   qa: 12 * 60 * 60 * 1000,
   arrived: 12 * 60 * 60 * 1000,
   comments: null,

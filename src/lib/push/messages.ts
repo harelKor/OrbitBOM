@@ -4,6 +4,26 @@ import type { PushMessage } from "./send";
 
 const several = (n: number, one: string, many: string) => (n === 1 ? one : many.replace("{n}", String(n)));
 
+// A Shop Fab batch someone put the member's name on: Shop Fab on that machine.
+export function jobMessage(robotId: string, machine: string | null, groupId: string, batch: string): PushMessage {
+  return {
+    title: "Work for you",
+    body: `${batch} is yours to make`,
+    url: `/robots/${robotId}/fab${machine ? `?machine=${machine}` : ""}`,
+    tag: `job:${groupId}`,
+  };
+}
+
+// Parts a member made that failed QA: Shop Fab, where they wait again.
+export function backMessage(robotId: string, names: string[]): PushMessage {
+  return {
+    title: "Back from QA",
+    body: names.length === 1 ? `${names[0]} didn't pass QA` : `${names.length} parts didn't pass QA`,
+    url: `/robots/${robotId}/fab`,
+    tag: `back:${robotId}`,
+  };
+}
+
 // Parts that became Ready for QA on one robot: its dashboard's QA box.
 export function qaMessage(robotId: string, names: string[]): PushMessage {
   return {

@@ -23,7 +23,7 @@ else
     process.env.PUSH_VAPID_SECRET = "test secret";
     const { db, schema } = await import("@/db");
     const { eq, inArray, like } = await import("drizzle-orm");
-    const { claimKeys, notifyCommentsToCheck, notifyPartEvents, pushDaily } = await import("./events");
+    const { claimKeys, notifyCommentsToCheck, notifyJob, notifyPartEvents, pushDaily } = await import("./events");
     const { sendPush } = await import("./send");
     const { parseSubscription, removeSubscription, saveSubscription } = await import("./subscriptions");
     const { applyPartChanges } = await import("@/lib/parts/apply");
@@ -65,6 +65,23 @@ else
       expect(parseSubscription({ endpoint: "http://fcm.googleapis.com/x", keys: { p256dh: "a", auth: "b" } })).toBeNull();
       expect(parseSubscription({ endpoint: "https://x.org", keys: { p256dh: "a b", auth: "b" } })).toBeNull();
       expect(parseSubscription(null)).toBeNull();
+    });
+
+    it("tells a member their name is on a batch, and that a part of it failed QA", async () => {
+      const [maker] = await db.insert(schema.members).values({ userId: randomUUID(), email: `${randomUUID()}@t.org`, name: `Maker ${tag}`, team: "build" }).returning();
+      people.push(maker);
+      await device(maker);
+      const [batch] = await db.insert(schema.partGroups).values({ robotId: robot.id, name: "Plates 6 mm", machine: "cnc", madeBy: maker.name }).returning();
+      const [part] = await db.insert(schema.parts).values({ systemId: system.id, displayName: "Side plate", classification: "inhouse", quantity: 1, process1: "CNC", designState: "Released" }).returning();
+      await db.insert(schema.groupMembers).values({ groupId: batch.id, partId: part.id, keySnapshot: {} });
+      await notifyJob(batch.id, admin.id);
+      await notifyJob(batch.id, admin.id); // saved twice: told once
+      expect(to()).toEqual([maker.id]);
+      expect(sent[0].payload).toMatchObject({ title: "Work for you", body: "Plates 6 mm is yours to make", url: `/robots/${robot.id}/fab?machine=cnc` });
+      sent.length = 0;
+      await notifyPartEvents([{ kind: "back", partId: part.id, systemId: system.id, robotId: null, name: "Side plate" }], cad.id);
+      expect(to()).toEqual([maker.id]);
+      expect(sent[0].payload.body).toBe("Side plate didn't pass QA");
     });
 
     it("claims a key once, again only after its window", async () => {

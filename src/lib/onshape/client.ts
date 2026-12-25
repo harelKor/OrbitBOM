@@ -9,6 +9,7 @@ import {
   MEMBER_DAILY_CALLS,
   RESERVE_CALLS,
   YEAR_BACKGROUND_STOP,
+  YEAR_KEPT,
   YEARLY_CALLS,
   allowanceYearStart,
   daysLeftInYear,
@@ -46,9 +47,11 @@ export class BudgetError extends OnshapeError {
 // whole team, or the year's allowance nearly gone. Not a BudgetError: another member's account
 // wouldn't help.
 export class TeamBudgetError extends OnshapeError {
-  constructor(what: "day" | "year", background: boolean) {
+  constructor(what: "day" | "year" | "kept", background: boolean) {
     super(
-      what === "year"
+      what === "kept"
+        ? "The last Onshape calls of the year are kept for Update BOM and Update CAD, so this one is off until the allowance renews."
+        : what === "year"
         ? background
           ? "The team has used most of this year's Onshape calls, so automatic thumbnails and previews are off. Update BOM still works."
           : "The team has used this year's Onshape calls. Ask an admin before anything else calls Onshape."
@@ -259,7 +262,9 @@ export async function teamUsage() {
 
 // How a call counts against the day: automatic work stops first, a member's own work at the
 // paced cap, and Update BOM / Update CAD (and their commits) may go on into the reserve.
-export type CallPriority = "background" | "normal" | "priority";
+// "update": the 3D that follows an update. The day's cap holds it like ordinary work, but it may use
+// the calls kept at the end of the year (an Update CAD without its 3D would be pointless).
+export type CallPriority = "background" | "normal" | "update" | "priority";
 
 // The team's count of one more call, refused (nothing counted) past today's cap or the year's.
 async function countTeamCall(priority: CallPriority) {
@@ -267,6 +272,7 @@ async function countTeamCall(priority: CallPriority) {
   const year = await yearCalls();
   if (year >= YEARLY_CALLS) throw new TeamBudgetError("year", false);
   if (background && year >= YEARLY_CALLS * YEAR_BACKGROUND_STOP) throw new TeamBudgetError("year", true);
+  if (priority === "normal" && year >= YEARLY_CALLS - YEAR_KEPT) throw new TeamBudgetError("kept", false);
   const dayCap = await todayCap();
   const cap = background ? Math.floor(dayCap * BACKGROUND_SHARE) : priority === "priority" ? dayCap + RESERVE_CALLS : dayCap;
   const today = new Date().toISOString().slice(0, 10);
@@ -360,8 +366,8 @@ export function logCalls(flow: string, ...clients: (OnshapeClient | null | undef
 // `background`: work nobody is waiting on (thumbnails after a sync, previews re-made when opened),
 // which stops first when the team's calls run low. `priority`: a member's Update BOM or Update
 // CAD and its commit, which may use the day's reserve (config/onshapeBudget.ts).
-export function onshapeClient(memberId: string, baseUrl: string, { background = false, priority = false }: { background?: boolean; priority?: boolean } = {}): OnshapeClient {
-  const level: CallPriority = background ? "background" : priority ? "priority" : "normal";
+export function onshapeClient(memberId: string, baseUrl: string, { background = false, priority = false, update = false }: { background?: boolean; priority?: boolean; update?: boolean } = {}): OnshapeClient {
+  const level: CallPriority = background ? "background" : priority ? "priority" : update ? "update" : "normal";
   async function call(pathOrUrl: string, init: RequestInit, accept: string) {
     const url = /^https:\/\//.test(pathOrUrl) ? pathOrUrl : `${baseUrl}/api/v10/${pathOrUrl}`;
     // Never send the member's token anywhere but their Onshape host.

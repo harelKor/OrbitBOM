@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { HEBREW } from "@/config/hebrew";
 import { PUSH_KIND_INFO } from "@/config/push";
 import { createTranslator, stripIsolates } from "@/lib/hebrew/translate";
-import { arrivedMessage, commentsMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
+import { arrivedMessage, backMessage, jobMessage, commentsMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
 
 const t = createTranslator(HEBREW);
 const he = (s: string) => {
@@ -24,6 +24,9 @@ describe("Web Push messages", () => {
 
   it("has every sentence in Hebrew, names kept", () => {
     const all = [
+      jobMessage("r", "cnc", "g", "Plates 6 mm"),
+      backMessage("r", ["Side plate"]),
+      backMessage("r", ["a", "b"]),
       qaMessage("r", ["Side plate"]),
       qaMessage("r", ["a", "b"]),
       arrivedMessage("r", "s", "Intake", ["Bearing"]),

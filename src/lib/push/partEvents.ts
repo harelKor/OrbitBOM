@@ -12,10 +12,12 @@ export type PartEventRow = StatusInput & {
   onshapeName: string | null;
 };
 
-export type PartEvent = { kind: "qa" | "arrived"; partId: string; systemId: string | null; robotId: string | null; name: string };
+export type PartEvent = { kind: "qa" | "arrived" | "back"; partId: string; systemId: string | null; robotId: string | null; name: string };
 
 // Still on its way: an order that reaches Arrived or In Stock from one of these has arrived.
 const ON_ORDER: CotsStatusName[] = ["In Order List", "Seen", "In Route"];
+// What a fail at QA sends a part to (components/qa/QaChecklist.tsx).
+const REMAKE: readonly string[] = ["Reproduction", "Secondary Production"];
 const HERE: CotsStatusName[] = [COTS_ARRIVED, COTS_IN_STOCK];
 
 // `counted`: the shelf already covered it (In Stock from the shelf's count), so nothing arrived.
@@ -24,6 +26,7 @@ export function partEvents(before: PartEventRow, after: PartEventRow, { counted 
   const base = { partId: after.id, systemId: after.systemId, robotId: after.robotId, name };
   const out: PartEvent[] = [];
   if (computeStatus(after) === READY_FOR_QA && computeStatus(before) !== READY_FOR_QA) out.push({ kind: "qa", ...base });
+  if (computeStatus(before) === READY_FOR_QA && REMAKE.includes(computeStatus(after))) out.push({ kind: "back", ...base });
   if (!counted && isBought(after) && isBought(before) && HERE.includes(orderStatus(after)) && ON_ORDER.includes(orderStatus(before))) out.push({ kind: "arrived", ...base });
   return out;
 }

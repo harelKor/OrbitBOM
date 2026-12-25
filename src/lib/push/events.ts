@@ -1,10 +1,10 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, like, lt, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { allowanceYearStart, YEARLY_CALLS } from "@/config/onshapeBudget";
 import { ONSHAPE_WARN_AT, SENT_KEEP_DAYS, SENT_WINDOW_MS, type PushKind } from "@/config/push";
 import { afterResponse } from "@/lib/later";
-import { arrivedMessage, commentsMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
+import { arrivedMessage, backMessage, commentsMessage, jobMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
 import type { PartEvent } from "./partEvents";
 import { sendPush, type PushMessage, type PushTarget } from "./send";
 import { vapidKeys } from "./vapid";
@@ -12,7 +12,7 @@ import { vapidKeys } from "./vapid";
 // The events that send notifications (plan/web-push.md). Each event has a key; a key is claimed
 // before anything is sent, so the same thing never goes out twice (two paths, an undo / redo).
 
-const { pushSent, systems, robots, members, reviewComments, lends, lendItems } = schema;
+const { pushSent, systems, robots, members, reviewComments, lends, lendItems, partGroups, groupMembers, partHistory } = schema;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The keys not sent yet (or last sent longer ago than `windowMs`), marked sent now in one atomic
@@ -61,6 +61,8 @@ export async function notifyPartEvents(events: PartEvent[], by: string | null) {
   }
   for (const [robot, names] of qaByRobot) await send({ kind: "qa", except: by }, qaMessage(robot, names));
 
+  await tellMakers(events.filter((e) => e.kind === "back"), robotOf, by);
+
   // Arrivals go to the members of the part's system (members.systemId); a card with no system
   // (a shelf restock) tells nobody.
   const arrived = events.filter((e) => e.kind === "arrived" && e.systemId && systemOf.has(e.systemId));
@@ -74,6 +76,60 @@ export async function notifyPartEvents(events: PartEvent[], by: string | null) {
     const s = systemOf.get(systemId)!;
     if (to.length) await send({ kind: "arrived", to, except: by }, arrivedMessage(s.robotId, systemId, s.name, names));
   }
+}
+
+// Parts that failed QA go to whoever made them: the name on the part's batch, or else the last
+// member who counted it. The checker (`by`) knows already.
+async function tellMakers(back: PartEvent[], robotOf: (e: PartEvent) => string | null, by: string | null) {
+  const claimed = await claim("back", back.map((e) => `back:${e.partId}`));
+  const mine = back.filter((e) => claimed.has(`back:${e.partId}`));
+  if (!mine.length) return;
+  const ids = mine.map((e) => e.partId);
+  const [named, counted] = await Promise.all([
+    db
+      .select({ partId: groupMembers.partId, memberId: members.id })
+      .from(groupMembers)
+      .innerJoin(partGroups, eq(partGroups.id, groupMembers.groupId))
+      .innerJoin(members, eq(members.name, partGroups.madeBy))
+      .where(inArray(groupMembers.partId, ids)),
+    db
+      .selectDistinctOn([partHistory.partId], { partId: partHistory.partId, memberId: partHistory.memberId })
+      .from(partHistory)
+      .where(
+        and(
+          inArray(partHistory.partId, ids),
+          isNotNull(partHistory.memberId),
+          by ? ne(partHistory.memberId, by) : undefined,
+          or(like(partHistory.field, "doneProcess%"), eq(partHistory.field, "addedProcesses")),
+        ),
+      )
+      .orderBy(partHistory.partId, desc(partHistory.at)),
+  ]);
+  const makers = new Map<string, Map<string, string[]>>(); // member → robot → parts
+  for (const e of mine) {
+    const robot = robotOf(e);
+    if (!robot) continue;
+    const onBatch = named.filter((r) => r.partId === e.partId).map((r) => r.memberId);
+    const to = onBatch.length ? onBatch : counted.filter((r) => r.partId === e.partId).map((r) => r.memberId!);
+    for (const m of new Set(to)) {
+      const robots = makers.get(m) ?? new Map<string, string[]>();
+      robots.set(robot, [...(robots.get(robot) ?? []), e.name]);
+      makers.set(m, robots);
+    }
+  }
+  for (const [m, robots] of makers) for (const [robot, names] of robots) await send({ kind: "back", to: [m], except: by }, backMessage(robot, names));
+}
+
+// ---------- Shop Fab batches (updateGroup) ----------
+
+// A batch just got a maker's name on it from someone else.
+export async function notifyJob(groupId: string, by: string | null) {
+  if (!vapidKeys()) return;
+  const [batch] = await db.select().from(partGroups).where(eq(partGroups.id, groupId));
+  if (!batch?.madeBy || !batch.machine) return;
+  const to = (await db.select({ id: members.id }).from(members).where(eq(members.name, batch.madeBy))).map((m) => m.id).filter((id) => id !== by);
+  const claimed = await claim("job", to.map((id) => `job:${groupId}:${id}`));
+  if (claimed.size) await send({ kind: "job", to: to.filter((id) => claimed.has(`job:${groupId}:${id}`)), except: by }, jobMessage(batch.robotId, batch.machine, groupId, batch.name));
 }
 
 // ---------- CAD comments (tickComments, setCommentStatus) ----------
@@ -102,6 +158,9 @@ export async function notifyCommentsToCheck(ids: string[], by: string | null) {
 // After the answer went out; the helpers above never throw into a save.
 export function pushPartEventsLater(events: PartEvent[], by: string | null) {
   if (events.length && vapidKeys()) void afterResponse(() => notifyPartEvents(events, by));
+}
+export function pushJobLater(groupId: string, by: string | null) {
+  if (vapidKeys()) void afterResponse(() => notifyJob(groupId, by));
 }
 export function pushCommentsLater(ids: string[], by: string | null) {
   if (ids.length && vapidKeys()) void afterResponse(() => notifyCommentsToCheck(ids, by));

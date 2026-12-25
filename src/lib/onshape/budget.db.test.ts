@@ -17,7 +17,7 @@ else
     const { eq, inArray } = await import("drizzle-orm");
     const { encrypt } = await import("@/lib/crypto");
     const { onshapeClient, TeamBudgetError } = await import("./client");
-    const { BACKGROUND_SHARE, RESERVE_CALLS, YEARLY_CALLS, pacedDailyCap } = await import("@/config/onshapeBudget");
+    const { BACKGROUND_SHARE, RESERVE_CALLS, YEAR_KEPT, YEARLY_CALLS, pacedDailyCap } = await import("@/config/onshapeBudget");
     // Nothing used before today: the year's 10,000 over 364 days is under the floor, so the floor.
     const TEAM_DAILY_CALLS = pacedDailyCap(0, "2030-01-02");
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 200 }));
@@ -53,6 +53,15 @@ else
       await onshapeClient(member.id, base, { priority: true }).json("documents");
       await setToday(TEAM_DAILY_CALLS + RESERVE_CALLS);
       await expect(onshapeClient(member.id, base, { priority: true }).json("documents")).rejects.toBeInstanceOf(TeamBudgetError);
+    });
+
+    it("keeps the year's last calls for Update BOM", async () => {
+      await setToday(0);
+      await db.insert(schema.onshapeUsage).values({ day: days[0], calls: YEARLY_CALLS - YEAR_KEPT });
+      vi.setSystemTime(new Date("2030-01-02T12:03:00Z")); // past the one-minute cache of the year's count
+      await expect(onshapeClient(member.id, base).json("documents")).rejects.toThrow(/kept for Update BOM/);
+      await onshapeClient(member.id, base, { priority: true }).json("documents");
+      await db.delete(schema.onshapeUsage).where(eq(schema.onshapeUsage.day, days[0]));
     });
 
     it("stops everything once the year's allowance is used", async () => {
