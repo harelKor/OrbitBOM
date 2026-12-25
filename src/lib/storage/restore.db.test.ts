@@ -50,11 +50,23 @@ else
     const [gone] = await db.insert(schema.parts).values({ systemId: system.id, onshapeName: `Spacer ${tag}` }).returning();
     await db.insert(schema.partHistory).values({ partId: kept.id, field: "note", oldValue: null, newValue: "deburr", via: "ui", batchId: randomUUID() });
 
+    // A batch with its sheet out and its clock running.
+    const [batch] = await db.insert(schema.partGroups).values({ robotId: robot.id, name: `Laser ${tag}`, machine: "laser" }).returning();
+    const sheet = { groupId: batch.id, robotId: robot.id, itemId: item.id, answer: "taken" as const };
+    const [out] = await db.insert(schema.batchStock).values(sheet).returning();
+    const [run] = await db.insert(schema.fabTimes).values({ groupId: batch.id, name: batch.name, machine: "laser", startedAt: new Date() }).returning();
+
+    const [event] = await db.insert(schema.pitEvents).values({ name: `District ${tag}`, robotId: robot.id }).returning();
+    const line = { eventId: event.id, list: "spares" as const, name: "Plate", partId: kept.id };
+    const [packed] = await db.insert(schema.pitLines).values(line).returning();
+    await db.insert(schema.pitTicks).values({ lineId: packed.id, what: "packed" });
+
     const saved = await saveNightlyBackup();
     const backupKey = (saved as { key: string }).key;
 
     afterAll(async () => {
       await db.delete(schema.storedFiles).where(like(schema.storedFiles.key, "backups/%"));
+      await db.delete(schema.pitEvents).where(eq(schema.pitEvents.id, event.id));
       await db.delete(schema.robots).where(eq(schema.robots.id, robot.id));
       await db.delete(schema.inventoryItems).where(like(schema.inventoryItems.name, `%${tag}%`));
       await db.delete(schema.inventoryLocations).where(like(schema.inventoryLocations.name, `%${tag}%`));
@@ -100,5 +112,24 @@ else
       expect(plate).toMatchObject({ note: null, inventoryItemId: item.id, lastModifiedBy: null });
       expect(plate.createdAt).toBeInstanceOf(Date);
       expect(await db.select().from(schema.partHistory).where(eq(schema.partHistory.partId, kept.id))).toHaveLength(1);
+    });
+
+    it("puts a batch's sheet and time back over the ones made since", async () => {
+      await db.delete(schema.fabTimes).where(eq(schema.fabTimes.id, run.id));
+      await db.insert(schema.fabTimes).values({ groupId: batch.id, name: batch.name, machine: "laser", startedAt: new Date() });
+      await db.update(schema.batchStock).set({ putBackAt: new Date() }).where(eq(schema.batchStock.id, out.id));
+      await db.insert(schema.batchStock).values(sheet);
+
+      await restoreBackup(backupKey, ["bom"]);
+      expect((await db.select().from(schema.fabTimes).where(eq(schema.fabTimes.groupId, batch.id))).map((r) => r.id)).toEqual([run.id]);
+      expect(await db.select().from(schema.batchStock).where(eq(schema.batchStock.groupId, batch.id))).toMatchObject([{ id: out.id, putBackAt: null }]);
+    });
+
+    it("puts a pit line back over one made since for the same part", async () => {
+      await db.delete(schema.pitLines).where(eq(schema.pitLines.id, packed.id));
+      await db.insert(schema.pitLines).values(line);
+      await restoreBackup(backupKey, ["bom"]);
+      expect((await db.select().from(schema.pitLines).where(eq(schema.pitLines.eventId, event.id))).map((l) => l.id)).toEqual([packed.id]);
+      expect(await db.select().from(schema.pitTicks).where(eq(schema.pitTicks.lineId, packed.id))).toHaveLength(1);
     });
   });

@@ -10,7 +10,7 @@ set -euo pipefail
 SHA="${1:?usage: release.sh <commit sha>}"
 ROOT=/opt/orbitparts
 TARBALL="$ROOT/incoming/$SHA.tar.gz"
-test -f "$TARBALL" || { echo "No uploaded bundle at $TARBALL." >&2; exit 1; }
+test -f "$TARBALL" || { echo "No uploaded bundle at $TARBALL. Use Re-run all jobs, which uploads it again." >&2; exit 1; }
 
 # Every release gets its own folder (<sha>.<time>), so deploying the live commit again never
 # deletes the running release, and the one to go back to is always the one that was live.
@@ -23,7 +23,6 @@ mkdir -p "$REL.new"
 tar -xzf "$TARBALL" -C "$REL.new"
 test -f "$REL.new/server.js" || { echo "The bundle has no server.js." >&2; exit 1; }
 mv -T "$REL.new" "$REL"
-rm -f "$TARBALL"
 # The scripts and styles of earlier versions stay on the server for two weeks: a page still open, or
 # saved on a device, asks for its own version's files, and without its styles it shows raw and huge
 # (Harel, 2026-12-24). Names change with the contents, so nothing is overwritten. -p keeps each
@@ -32,7 +31,7 @@ if [ -n "$PREV" ] && [ -d "$PREV/.next/static" ]; then
   cp -rnp "$PREV/.next/static/." "$REL/.next/static/" || true
   find "$REL/.next/static" -type f -mtime +14 -delete || true
 fi
-# Uploads of runs that were cancelled before switching.
+# Uploads of runs that were cancelled before switching, or whose switch failed.
 find "$ROOT/incoming" -maxdepth 1 -type f -mmin +1440 -delete 2>/dev/null || true
 
 switch_to() {
@@ -61,6 +60,9 @@ if ! ready; then
   fi
   exit 1
 fi
+
+# Only now: after a failed switch "Re-run failed jobs" needs it again, as only the build uploads it.
+rm -f "$TARBALL"
 
 # Keep the three newest releases for a quick manual rollback (point current at one, restart),
 # never the live one or the one before it.

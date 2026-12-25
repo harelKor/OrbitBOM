@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { BEFORE_IN_ROUTE, COTS_IN_ROUTE, COTS_ORDERED, COTS_RELEASED, ORDER_STATUSES, getCotsStatus } from "@/config/cots";
+import { BEFORE_IN_ROUTE, COTS_IN_ROUTE, COTS_IN_STOCK, COTS_ORDERED, COTS_RELEASED, ORDER_STATUSES, getCotsStatus } from "@/config/cots";
 import { Popover } from "@/components/bom/Popover";
 import { textOn } from "@/components/bom/options";
 import { statusDenied } from "@/components/shell/mode";
 import { useCan, useMode } from "@/components/shell/ModeContext";
+import { ArrivedWindow } from "@/components/cots/ArrivedWindow";
 import { useOverdue } from "@/components/cots/overdue";
 import type { PartChanges } from "@/lib/parts/changes";
 
@@ -34,7 +35,7 @@ export const showsOrder = (status: string) => STATUSES.includes(status as (typeo
 const HALO = "rounded-xl border border-amber-400/55 bg-raised ring-1 ring-amber-400/35 shadow-[0_0_18px_-4px_rgba(251,191,36,0.3)]";
 const LABEL = "text-[0.625rem] leading-none font-semibold tracking-wide text-subtle uppercase";
 
-export function CotsOrderBox({ info, onSave, editable, onLeave }: { info: CotsOrderInfo; onSave: (changes: PartChanges) => void; editable: boolean; onLeave?: () => void }) {
+export function CotsOrderBox({ info, title, onSave, editable, onLeave }: { info: CotsOrderInfo; title: string; onSave: (changes: PartChanges) => void; editable: boolean; onLeave?: () => void }) {
   const work = useCan("work");
   const { mode } = useMode();
   // Shown at once; the save runs behind (the window may hold an old copy of the card).
@@ -54,8 +55,17 @@ export function CotsOrderBox({ info, onSave, editable, onLeave }: { info: CotsOr
     // The amount to order, apart from the part's quantity and the season need (Harel, 2026-11-24).
     onSave({ orderQty: next });
   };
+  const [arriving, setArriving] = useState(false);
+  // How many came: the rest stays on its way (the page behind shares it over the line's parts).
+  const arrive = (came: number) => {
+    const all = came >= qty;
+    setStatus(all ? COTS_IN_STOCK : COTS_IN_ROUTE);
+    if (!all) setQty(qty - came);
+    onSave({ status: COTS_IN_STOCK, arrivedQty: came, arrivedOf: qty });
+  };
   const pick = (s: string) => {
     if (s === status) return;
+    if (s === COTS_IN_STOCK && status !== COTS_RELEASED && qty > 1) return setArriving(true);
     setStatus(s);
     onSave(s === COTS_ORDERED || s === COTS_RELEASED ? { status: s, cotsSentBack: null } : { status: s });
   };
@@ -71,6 +81,7 @@ export function CotsOrderBox({ info, onSave, editable, onLeave }: { info: CotsOr
 
   return (
     <div className="grid w-full max-w-sm grid-cols-2 gap-2" aria-label="COTS order">
+      {arriving && <ArrivedWindow title={title} total={qty} onSave={arrive} onClose={() => setArriving(false)} />}
       <div className={`${HALO} flex min-w-0 flex-col justify-center gap-1 px-3 py-1.5`} title={sentBack}>
         <span className={LABEL}>{sentBack ? "↩ Order status" : "Order status"}</span>
         {canStatus ? (

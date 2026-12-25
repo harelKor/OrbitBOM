@@ -4,11 +4,13 @@ import { CALL_COSTS, costHint } from "@/config/callCosts";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { aiReviewCheck, aiSuggestLoads, saveCheckLimits, saveDesignCheck, savePartWeight, setFindingIgnored, setOverlapIgnored } from "@/app/(app)/design-check-actions";
 import { plateOf, type Plate } from "@/lib/check/plates";
+import { readLimit, unitOf, writeLimit, type LimitUnits, type Quantity } from "@/lib/check/limits";
 import { DEFAULT_MATERIAL, materialOf } from "@/lib/check/stress";
 import { StressDialog } from "./StressDialog";
 import { Dialog } from "@/components/Dialog";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
+import { Segmented } from "@/components/ui/Segmented";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { toast } from "@/components/ui/Toaster";
 import type { CheckData } from "@/lib/check/store";
@@ -116,19 +118,15 @@ export function DesignCheck({
     }
   };
 
-  // A part's weight set by hand: the totals change at once and the saved run with them.
+  // A part's weight set by hand: the totals change at once, and the
+  // server puts it into the newest run (reweighLatest).
   const setWeight = async (key: string, grams: number | null) => {
-    const r = sandbox ? {} : await safeAction(() => savePartWeight(key, grams));
+    const r = sandbox ? {} : await safeAction(() => savePartWeight(robotId, kind, key, grams));
     if (r.error) return toast(r.error, true);
     if (!data) return;
     const facts = { ...data.facts, [key]: { ...(data.facts[key] ?? { material: null, onshapeMaterial: null, printed: false }), setG: grams } };
     setData({ ...data, facts });
-    if (results) {
-      const next = { ...results, weight: reweigh(results.weight, key, grams, facts[key]) };
-      setResults(next);
-      const sig = data.latest?.sig;
-      if (sig && !sandbox) void safeAction(() => saveDesignCheck(robotId, kind, sig, next));
-    }
+    if (results) setResults({ ...results, weight: reweigh(results.weight, key, grams, facts[key]) });
   };
 
   const setFindingFine = async (id: string, fine: boolean) => {
@@ -159,6 +157,8 @@ export function DesignCheck({
   const limitKg = onlySystem ? (limits.budgets?.[onlySystem] ?? null) : (limits.weightKg ?? null);
   const env = results?.envelope;
   const issues = real.length + findings.filter((f) => f.level === "warn").length + (limitKg && totalG / 1000 > limitKg ? 1 : 0) + (!onlySystem && env && limits.perimeterMm && env.perimeterMm > limits.perimeterMm ? 1 : 0) + (!onlySystem && env && limits.heightMm && env.heightMm > limits.heightMm ? 1 : 0);
+  // Nothing to compare with isn't "OK".
+  const hasLimits = onlySystem ? !!limitKg : !!(limits.weightKg || limits.perimeterMm || limits.heightMm);
 
   const ai = results?.ai;
   const withFix = (text: string, id: string) => (ai?.fixes[id] ? `${text}
@@ -190,7 +190,7 @@ Likely fix: ${ai.fixes[id]}` : text);
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="press flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm font-semibold text-fg hover:bg-raised active:scale-[0.98] pointer-coarse:min-h-11">
         <span className={`text-subtle transition-transform ${open ? "" : "-rotate-90"}`}>▾</span>
         <span className="flex-1">Design check</span>
-        {results && <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${issues ? "bg-red-500/15 text-red-600 dark:text-red-400" : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"}`}>{issues ? `${issues} to look at` : "OK"}</span>}
+        {results && <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${issues ? "bg-red-500/15 text-red-600 dark:text-red-400" : hasLimits ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/15 text-amber-600 dark:text-amber-400"}`}>{issues ? `${issues} to look at` : hasLimits ? "OK" : "No limits set"}</span>}
       </button>
       {open && (
         <div className="space-y-3 border-t border-line p-3 text-sm">
@@ -238,6 +238,7 @@ Likely fix: ${ai.fixes[id]}` : text);
 
               {results && (
                 <>
+                  <p className="text-xs text-muted">Only the position drawn in CAD is checked: moving parts can still hit something along their way.</p>
                   {ai && (
                     <div className="rounded-md border border-violet-500/40 bg-violet-500/5 p-2.5 text-xs text-fg">
                       <p className="mb-1 font-semibold text-violet-600 dark:text-violet-300">AI write-up</p>
@@ -255,9 +256,9 @@ Likely fix: ${ai.fixes[id]}` : text);
                   <Weight totalG={totalG} limitKg={limitKg} parts={weightParts} bySystem={onlySystem ? [] : results.weight.bySystem} budgets={limits.budgets ?? {}} sysName={sysName} excluded={(limits.exclude ?? []).map((id) => sysName.get(id) ?? "System")} canSet={canCheck} onSet={setWeight} onShow={(p) => onShow({ keys: [p.key], body: "", key: p.key, name: p.name, systemId: p.systemId, pin: null })} />
                   {!onlySystem && env && (
                     <Block title="Size">
-                      <Row label="Frame perimeter" value={`${Math.round(env.perimeterMm)} mm · ${inch(env.perimeterMm)} in`} over={!!limits.perimeterMm && env.perimeterMm > limits.perimeterMm} limit={limits.perimeterMm ? `${limits.perimeterMm} mm` : null} />
+                      <Row label="Frame perimeter" value={`${Math.round(env.perimeterMm)} mm · ${inch(env.perimeterMm)} in`} over={!!limits.perimeterMm && env.perimeterMm > limits.perimeterMm} limit={limits.perimeterMm ? `${Math.round(limits.perimeterMm)} mm · ${inch(limits.perimeterMm)} in` : null} />
                       <Row label="Frame" value={`${Math.round(env.lengthMm)} × ${Math.round(env.widthMm)} mm`} />
-                      <Row label="Height" value={`${Math.round(env.heightMm)} mm · ${inch(env.heightMm)} in`} over={!!limits.heightMm && env.heightMm > limits.heightMm} limit={limits.heightMm ? `${limits.heightMm} mm` : null} />
+                      <Row label="Height" value={`${Math.round(env.heightMm)} mm · ${inch(env.heightMm)} in`} over={!!limits.heightMm && env.heightMm > limits.heightMm} limit={limits.heightMm ? `${Math.round(limits.heightMm)} mm · ${inch(limits.heightMm)} in` : null} />
                       {limits.frameZoneMm ? (
                         env.out.length > 0 && (
                           <List title={`Past the frame perimeter (${env.out.length})`}>
@@ -363,7 +364,7 @@ Likely fix: ${ai.fixes[id]}` : text);
         <StressDialog
           plate={stress.plate}
           name={stress.name}
-          material={materialOf(data?.facts[stress.key]?.onshapeMaterial, data?.facts[stress.key]?.material) ?? DEFAULT_MATERIAL}
+          material={materialOf(data?.facts[stress.key]?.material, data?.facts[stress.key]?.onshapeMaterial) ?? DEFAULT_MATERIAL}
           onClose={() => setStress(null)}
           suggest={
             canCheck && !sandbox
@@ -374,7 +375,7 @@ Likely fix: ${ai.fixes[id]}` : text);
                   const y0 = Math.min(...ys);
                   const holes = stress.plate.inner.flatMap((l, i) => (l.circle ? [{ i, x: l.circle.cx - x0, y: l.circle.cy - y0, d: l.circle.r * 2 }] : []));
                   const sys = pickSystem(systemsOf, stress.key, onlySystem);
-                  const mat = materialOf(data?.facts[stress.key]?.onshapeMaterial, data?.facts[stress.key]?.material) ?? DEFAULT_MATERIAL;
+                  const mat = materialOf(data?.facts[stress.key]?.material, data?.facts[stress.key]?.onshapeMaterial) ?? DEFAULT_MATERIAL;
                   const r = await safeAction(() => aiSuggestLoads({ name: stress.name, system: sys ? (sysName.get(sys) ?? null) : null, material: mat.name, t: stress.plate.t, size: [Math.max(...xs) - x0, Math.max(...ys) - y0], holes }));
                   if (r.error || !r.guess) {
                     toast(r.error ?? "The AI didn't answer.", true);
@@ -518,7 +519,7 @@ function Weight({
             <div className={`h-full ${over ? "bg-red-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(100, (totalG / 10 / limitKg))}%` }} />
           </div>
           <p className={`mt-1 text-xs tabular-nums ${over ? "text-red-600 dark:text-red-400" : "text-muted"}`}>
-            {over ? `${kg(totalG - limitKg * 1000)} kg over` : `${kg(limitKg * 1000 - totalG)} kg left`} of {limitKg} kg
+            {over ? `${kg(totalG - limitKg * 1000)} kg over` : `${kg(limitKg * 1000 - totalG)} kg left`} of {kg(limitKg * 1000)} kg · {lb(limitKg * 1000)} lb
           </p>
         </div>
       )}
@@ -536,7 +537,7 @@ function Weight({
                 <span className="min-w-0 flex-1 truncate text-fg-2">{s.systemId ? (sysName.get(s.systemId) ?? "System") : "No system"}</span>
                 <span className={`tabular-nums ${o ? "font-semibold text-red-600 dark:text-red-400" : "text-fg"}`}>
                   {kg(s.g)}
-                  {budget != null ? ` / ${budget}` : ""} kg
+                  {budget != null ? ` / ${kg(budget * 1000)}` : ""} kg
                 </span>
               </li>
             );
@@ -637,10 +638,10 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
 
 function Row({ label, value, over, limit }: { label: string; value: string; over?: boolean; limit?: string | null }) {
   return (
-    <div className="flex items-baseline gap-2 text-xs">
+    <div className="flex flex-wrap items-baseline gap-x-2 text-xs">
       <span className="flex-1 text-fg-2">{label}</span>
       <span className={`tabular-nums ${over ? "font-semibold text-red-600 dark:text-red-400" : "text-fg"}`}>{value}</span>
-      {limit && <span className="text-muted tabular-nums">/ {limit}</span>}
+      {limit && <span className="basis-full text-right text-muted tabular-nums">/ {limit}</span>}
     </div>
   );
 }
@@ -669,25 +670,59 @@ function Item({ onClick, right, children }: { onClick: () => void; right: string
   );
 }
 
+const UNITS_STORE = "check-limit-units";
+function keptUnits(): LimitUnits {
+  try {
+    return localStorage.getItem(UNITS_STORE) === "si" ? "si" : "us";
+  } catch {
+    return "us";
+  }
+}
+
+// A field as it's shown and typed; untouched, it keeps the exact saved number (`was`).
+type Typed = { text: string; was: number | null; shown: string };
+const typed = (was: number | null | undefined, q: Quantity, units: LimitUnits): Typed => {
+  const shown = writeLimit(was, q, units);
+  return { text: shown, was: was ?? null, shown };
+};
+const valueOf = (t: Typed, q: Quantity, units: LimitUnits) => (t.text === t.shown ? t.was : readLimit(t.text, q, units));
+
+const FIELD_KIND = { weightKg: "weight", perimeterMm: "length", heightMm: "length", frameZoneMm: "length" } as const;
+type FieldKey = keyof typeof FIELD_KIND;
+const FIELD_KEYS = Object.keys(FIELD_KIND) as FieldKey[];
+
 function LimitsDialog({ limits, systems, onClose, onSave }: { limits: CheckLimits; systems: { id: string; name: string }[]; onClose: () => void; onSave: (l: CheckLimits) => Promise<void> }) {
-  const [f, setF] = useState({
-    weightKg: limits.weightKg?.toString() ?? "",
-    perimeterMm: limits.perimeterMm?.toString() ?? "",
-    heightMm: limits.heightMm?.toString() ?? "",
-    frameZoneMm: limits.frameZoneMm?.toString() ?? "",
-  });
+  // Pounds and inches at first, as the game manual gives them (2026-12-25).
+  const [units, setUnits] = useState<LimitUnits>(keptUnits);
+  const [f, setF] = useState(() => Object.fromEntries(FIELD_KEYS.map((k) => [k, typed(limits[k], FIELD_KIND[k], units)])) as Record<FieldKey, Typed>);
   const [up, setUp] = useState<NonNullable<CheckLimits["up"]>>(limits.up ?? "z");
   const [exclude, setExclude] = useState(new Set(limits.exclude ?? []));
-  const [budgets, setBudgets] = useState<Record<string, string>>(Object.fromEntries(Object.entries(limits.budgets ?? {}).map(([k, v]) => [k, String(v)])));
+  const [budgets, setBudgets] = useState<Record<string, Typed>>(() => Object.fromEntries(systems.map((s) => [s.id, typed(limits.budgets?.[s.id], "weight", units)])));
   const [saving, setSaving] = useState(false);
-  const num = (s: string) => (s.trim() ? Number(s.replace(",", ".")) : null);
-  const field = (key: keyof typeof f, label: string, unit: string, hint?: string) => (
+  const bad = (t: Typed, q: Quantity) => valueOf(t, q, units) === undefined;
+  const anyBad = FIELD_KEYS.some((k) => bad(f[k], FIELD_KIND[k])) || systems.some((s) => budgets[s.id] && bad(budgets[s.id], "weight"));
+  // Switching turns what's typed into the other units; what can't be read stays to be fixed.
+  const turnTo = (to: LimitUnits) => {
+    const turn = (t: Typed, q: Quantity) => {
+      const v = valueOf(t, q, units);
+      return v === undefined ? { ...t, shown: "" } : typed(v, q, to);
+    };
+    setF(Object.fromEntries(FIELD_KEYS.map((k) => [k, turn(f[k], FIELD_KIND[k])])) as Record<FieldKey, Typed>);
+    setBudgets(Object.fromEntries(Object.entries(budgets).map(([id, t]) => [id, turn(t, "weight")])));
+    setUnits(to);
+    try {
+      localStorage.setItem(UNITS_STORE, to);
+    } catch {}
+  };
+  const cantRead = (q: Quantity) => <span className="mt-0.5 block text-xs text-red-600 dark:text-red-400">{q === "weight" ? "Can't read this. Type a weight, like 115 lb or 52 kg." : "Can't read this. Type a length, like 78 in or 1981 mm."}</span>;
+  const field = (key: FieldKey, label: string, hint?: string) => (
     <label className="block">
       <span className="label">{label}</span>
       <span className="flex items-center gap-2">
-        <input className="input h-9 w-32 tabular-nums" inputMode="decimal" value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} placeholder="No limit" />
-        <span className="text-xs text-muted">{unit}</span>
+        <input className="input h-9 w-32 tabular-nums" inputMode="decimal" value={f[key].text} onChange={(e) => setF({ ...f, [key]: { ...f[key], text: e.target.value } })} aria-invalid={bad(f[key], FIELD_KIND[key])} placeholder="No limit" />
+        <span className="text-xs text-muted">{unitOf(FIELD_KIND[key], units)}</span>
       </span>
+      {bad(f[key], FIELD_KIND[key]) && cantRead(FIELD_KIND[key])}
       {hint && <span className="mt-0.5 block text-xs text-muted">{hint}</span>}
     </label>
   );
@@ -697,24 +732,23 @@ function LimitsDialog({ limits, systems, onClose, onSave }: { limits: CheckLimit
         className="space-y-4 p-5"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (anyBad) return toast("One of the limits can't be read. Fix the one in red.", true);
           setSaving(true);
           await onSave({
-            weightKg: num(f.weightKg),
-            perimeterMm: num(f.perimeterMm),
-            heightMm: num(f.heightMm),
-            frameZoneMm: num(f.frameZoneMm),
+            ...Object.fromEntries(FIELD_KEYS.map((k) => [k, valueOf(f[k], FIELD_KIND[k], units) ?? null])),
             up,
             exclude: [...exclude],
-            budgets: Object.fromEntries(Object.entries(budgets).flatMap(([k, v]) => (num(v) ? [[k, num(v)!]] : []))),
+            budgets: Object.fromEntries(Object.entries(budgets).flatMap(([id, t]) => { const v = valueOf(t, "weight", units); return v ? [[id, v]] : []; })),
           });
           setSaving(false);
         }}
       >
         <p className="text-xs text-muted">This season&apos;s numbers from the game manual. Empty: the check measures but doesn&apos;t compare.</p>
-        {field("weightKg", "Robot weight", "kg", "Without the bumpers and battery, as the rules weigh it.")}
-        {field("perimeterMm", "Frame perimeter", "mm")}
-        {field("heightMm", "Height", "mm")}
-        {field("frameZoneMm", "Frame zone", "mm from the floor", "Only parts this low make the frame perimeter; higher parts reaching past it are listed. Empty: the whole robot.")}
+        <Segmented value={units} onChange={turnTo} label="Units" options={[{ value: "us", label: "lb · in" }, { value: "si", label: "kg · mm" }]} />
+        {field("weightKg", "Robot weight", "Without the bumpers and battery, as the rules weigh it.")}
+        {field("perimeterMm", "Frame perimeter")}
+        {field("heightMm", "Height")}
+        {field("frameZoneMm", "Frame zone", "Measured up from the floor. Only parts this low make the frame perimeter; higher parts reaching past it are listed. Empty: the whole robot.")}
         <label className="block">
           <span className="label">Up in the model</span>
           <select className="input h-9 w-32" value={up} onChange={(e) => setUp(e.target.value as typeof up)}>
@@ -742,8 +776,8 @@ function LimitsDialog({ limits, systems, onClose, onSave }: { limits: CheckLimit
                   />
                   <span translate="no" className="truncate">{s.name}</span>
                 </label>
-                <input className="input h-8 w-20 tabular-nums" inputMode="decimal" placeholder="Budget" value={budgets[s.id] ?? ""} onChange={(e) => setBudgets({ ...budgets, [s.id]: e.target.value })} aria-label={`${s.name} weight budget, kg`} />
-                <span className="text-xs text-muted">kg</span>
+                <input className={`input h-8 w-20 tabular-nums ${bad(budgets[s.id], "weight") ? "border-red-500" : ""}`} inputMode="decimal" placeholder="Budget" value={budgets[s.id].text} onChange={(e) => setBudgets({ ...budgets, [s.id]: { ...budgets[s.id], text: e.target.value } })} aria-invalid={bad(budgets[s.id], "weight")} aria-label={`${s.name} weight budget, ${unitOf("weight", units)}`} />
+                <span className="text-xs text-muted">{unitOf("weight", units)}</span>
               </li>
             ))}
           </ul>

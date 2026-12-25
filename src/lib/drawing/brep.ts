@@ -79,3 +79,47 @@ export const unit = (a: V3): V3 => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 export const parallel = (a: V3, b: V3) => Math.abs(dot(unit(a), unit(b))) > 0.999;
+
+// How far edges reach along a direction, lowest and highest. A curved edge is kept as short straight
+// pieces, so the highest of its points can sit a little inside it (a Ø24.1 plate read 24.09): there the
+// curve's own top is worked out from the three points about it.
+export function reach(edges: V3[][], along: V3): [number, number] {
+  let [lo, hi] = [Infinity, -Infinity];
+  const back: V3 = [-along[0], -along[1], -along[2]];
+  for (const e of edges) {
+    let [low, high] = [0, 0];
+    const d = e.map((p) => dot(p, along));
+    d.forEach((x, i) => {
+      if (x < d[low]) low = i;
+      if (x > d[high]) high = i;
+    });
+    hi = Math.max(hi, d[high], d[high] > hi - BULGE ? top(e, high, along) : -Infinity);
+    lo = Math.min(lo, d[low], d[low] < lo + BULGE ? -top(e, low, back) : Infinity);
+  }
+  return [lo, hi];
+}
+const BULGE = 1; // mm: more than a curve ever stands out from its pieces
+// The highest place of an edge whose highest point is `i`.
+function top(e: V3[], i: number, along: V3): number {
+  const at = dot(e[i], along);
+  const last = e.length - 1;
+  if (e.length < 4) return at;
+  const closed = Math.hypot(...sub(e[0], e[last])) < 0.01;
+  const [a, b, c] = closed ? [e[(i - 1 + last) % last], e[i % last], e[(i + 1) % last]] : [-1, 0, 1].map((k) => e[Math.min(last - 1, Math.max(1, i)) + k]);
+  const [ab, ac] = [sub(b, a), sub(c, a)];
+  const n = cross(ab, ac);
+  const area2 = dot(n, n);
+  if (area2 < 1e-12) return at; // straight
+  const [x, y] = [cross(n, ab), cross(ac, n)];
+  const to = [0, 1, 2].map((k) => (x[k] * dot(ac, ac) + y[k] * dot(ab, ab)) / (2 * area2)) as V3;
+  const r = Math.hypot(...to);
+  // Pieces that turn this much at once aren't a curve's.
+  if (Math.max(Math.hypot(...ab), Math.hypot(...sub(c, b))) > 0.2 * r) return at;
+  const f = dot(along, n) / area2;
+  const flat = [0, 1, 2].map((k) => along[k] - n[k] * f) as V3; // the direction, in the curve's own plane
+  const m = Math.hypot(...flat);
+  if (m < 1e-9) return at;
+  const peak = [0, 1, 2].map((k) => a[k] + to[k] + (flat[k] / m) * r) as V3;
+  const span = Math.hypot(...ac);
+  return Math.hypot(...sub(peak, a)) <= span && Math.hypot(...sub(peak, c)) <= span ? Math.max(at, dot(peak, along)) : at;
+}

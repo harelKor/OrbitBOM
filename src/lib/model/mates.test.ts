@@ -69,3 +69,17 @@ it("reads groups, fastened mates, a sub-assembly's moving mate and its loose par
   expect(quantity("1.5 in")).toBeCloseTo(0.0381);
   expect(quantity("#armMax")).toBeNull();
 });
+
+it("stops linked joints together at the first limit, and brings them back in step", () => {
+  const f = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const slider = (id: string, b: number, slide?: [number, number]) => ({ id, name: id, type: "slider" as const, a: 0, b, f, ...(slide && { lim: { slide } }) });
+  // The second stage moves twice as far as the first and stops at 100 mm: the first stops at 50.
+  const k = createKinematics([slider("first", 1), slider("second", 2, [0, 0.1])], [{ from: 0, by: "slide", to: 1, dof: "slide", k: 2 }] as Parameters<typeof createKinematics>[1]);
+  const now = () => [k.value(0).slide, k.value(1).slide];
+  k.set(0, "slide", 0.3);
+  expect(now()).toEqual([expect.closeTo(0.05), expect.closeTo(0.1)]);
+  k.set(0, "slide", 0.02);
+  expect(now()).toEqual([expect.closeTo(0.02), expect.closeTo(0.04)]);
+  k.set(1, "slide", 0.06);
+  expect(now()).toEqual([expect.closeTo(0.03), expect.closeTo(0.06)]);
+});

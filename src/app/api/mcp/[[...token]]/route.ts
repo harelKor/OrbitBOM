@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { memberForToken } from "@/lib/mcp/tokens";
+import { memberForToken, underCallLimit } from "@/lib/mcp/tokens";
 import { ToolError, WithPicture, callTool, listTools } from "@/lib/mcp/tools";
 
 // link_inventory_products reads up to 40 store pages and pictures.
@@ -35,7 +35,8 @@ type Rpc = { jsonrpc: "2.0"; id?: string | number | null; method: string; params
 export async function POST(request: Request, { params }: { params: Promise<{ token?: string[] }> }) {
   const { token: path } = await params;
   const bearer = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
-  const member = await memberForToken(bearer ?? path?.at(-1) ?? "");
+  const token = bearer ?? path?.at(-1) ?? "";
+  const member = await memberForToken(token);
   if (!member) {
     return NextResponse.json(
       { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Invalid or revoked OrbitParts token. Make a new one on your profile page." } },
@@ -68,6 +69,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
         return reply({ tools: listTools(member) });
       case "tools/call": {
         const name = String(msg.params?.name ?? "");
+        if (!underCallLimit(token)) return reply({ content: [{ type: "text", text: "Too many calls from this link in the last minute. Wait a minute, then go on." }], isError: true });
         try {
           const result = await callTool(name, msg.params?.arguments, { member });
           const [words, png] = result instanceof WithPicture ? [result.result, result.png] : [result, null];
@@ -75,7 +77,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
         } catch (err) {
           if (err instanceof ToolError) return reply({ content: [{ type: "text", text: err.message }], isError: true });
           console.error(`MCP tool ${name} failed`, err);
-          return reply({ content: [{ type: "text", text: "The tool failed on the server. Try again or tell an admin." }], isError: true });
+          return reply({ content: [{ type: "text", text: "The tool failed on the server. A change may have been saved in part: check what is there before trying again, or tell an admin." }], isError: true });
         }
       }
       default:

@@ -6,6 +6,7 @@ import { Dialog } from "@/components/Dialog";
 import { ownerPartId, partTitle, type CardPart } from "@/components/bom/types";
 import { DrawingPreview } from "@/components/drawing/DrawingPreview";
 import { Icon } from "@/components/ui/Icon";
+import { StepButton } from "@/components/ui/Stepper";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { Notice } from "@/components/ui/Notice";
 import { approveBlocker, type QaAnswer, type QaLine, type QaOutcome } from "@/lib/qa/checklist";
@@ -16,8 +17,9 @@ import { usePermissions } from "@/components/shell/ModeContext";
 
 // The QA window (Harel, 2026-12-17): the part's checklist (lib/qa/checklist.ts), each line Pass or
 // Fail, a measured line with the size found. Approve shows once every line passed; a failed line
-// (or a note) offers Reproduction (make it again from zero) or Secondary Production (change it,
-// then release again), the checker's choice. Opened by the big check on a Ready for QA card.
+// (or a note) asks how many pieces failed (Harel, 2026-12-24) and offers Reproduction (make them
+// again) or, for all of them, Secondary Production (change it, then release again), the checker's
+// choice; a bought part's are ordered again. Opened by the big check on a Ready for QA card.
 
 export async function fetchPartQa(partId: string): Promise<PartQa> {
   const res = await fetch(`/api/parts/${partId}/qa`, { cache: "no-store" });
@@ -31,6 +33,7 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
   const [loadError, setLoadError] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, QaAnswer>>({});
   const [note, setNote] = useState("");
+  const [typed, setTyped] = useState<string | null>(null); // how many failed; null = as it starts
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
   const [pending, start] = useTransition();
@@ -61,11 +64,15 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
   const doing = !!qa?.waiting && canReview;
   const checkedCount = lines.filter((l) => picked.has(l.key)).length;
   const failed = lines.some((l) => picked.has(l.key) && !answers[l.key].pass);
+  const pieces = qa?.pieces ?? { count: 1, failed: 1, again: "make" as const };
+  const bad = typed === null ? pieces.failed : Number(typed);
+  const badOk = Number.isInteger(bad) && bad >= 1 && bad <= pieces.count;
+  const setBad = (n: number) => setTyped(String(Math.min(Math.max(n, 1), pieces.count)));
   const blocker = qa ? approveBlocker(lines, answers) : "…";
   const send = (outcome: QaOutcome) =>
     start(async () => {
       setError(null);
-      const r = await safeAction(() => submitPartQa(part.id, answers, outcome, note.trim() || null));
+      const r = await safeAction(() => submitPartQa(part.id, answers, outcome, note.trim() || null, outcome === "approved" ? undefined : bad));
       if (r.error) setError(r.error);
       else onDone(outcome);
     });
@@ -80,7 +87,7 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
             <div className="flex flex-wrap items-center gap-2">
               <p className="min-w-0 flex-1 basis-56 text-sm text-muted">
               {doing
-                ? `${qa.stage === "final" ? "Final QA" : qa.stage === "bought" ? "Arrival QA" : `QA ${qa.stage}`}, ×${part.quantity}. Every line must pass to approve it.`
+                ? `${qa.stage === "final" ? "Final QA" : qa.stage === "bought" ? "Arrival QA" : `QA ${qa.stage}`}, ×${pieces.count}. Every line must pass to approve it.`
                 : qa.waiting
                   ? "Waiting for CAD's QA. The lines it is checked against:"
                   : "Not waiting for QA now. Its next QA checks these lines (its drawing's sizes at the final QA):"}
@@ -128,15 +135,37 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
               </button>
               {blocker && lines.length > 0 && <p className="text-center text-xs text-subtle">{blocker}</p>}
               {(failed || note.trim()) && (
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" className="btn h-11 flex-col justify-center gap-0 border-rose-500/50 text-rose-600 active:scale-[0.98]" disabled={pending} onClick={() => send("Reproduction")}>
-                    <span className="text-sm font-semibold">Reproduction</span>
-                    <span className="text-[0.6875rem] text-muted">Make it again from zero</span>
-                  </button>
-                  <button type="button" className="btn h-11 flex-col justify-center gap-0 border-orange-500/50 text-orange-600 active:scale-[0.98]" disabled={pending} onClick={() => send("Secondary Production")}>
-                    <span className="text-sm font-semibold">Secondary Production</span>
-                    <span className="text-[0.6875rem] text-muted">Change it, then release</span>
-                  </button>
+                <div className="space-y-2 rounded-lg border border-rose-500/40 p-2.5">
+                  {pieces.count > 1 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="w-full text-sm font-medium text-fg sm:mr-auto sm:w-auto">How many failed?</span>
+                      <StepButton step={-1} size="md" quiet label="One less failed" disabled={bad <= 1} onClick={() => setBad(bad - 1)} />
+                      <input
+                        value={typed ?? String(pieces.failed)}
+                        onChange={(e) => setTyped(e.target.value.replace(/[^\d]/g, ""))}
+                        onFocus={(e) => e.currentTarget.select()}
+                        inputMode="numeric"
+                        aria-label="How many failed"
+                        className="input h-9 w-14 px-1 text-center font-mono text-base font-bold tabular-nums pointer-coarse:h-10"
+                      />
+                      <span className="font-mono text-sm text-muted tabular-nums">/ {pieces.count}</span>
+                      <StepButton step={1} size="md" quiet label="One more failed" disabled={bad >= pieces.count} onClick={() => setBad(bad + 1)} />
+                      <button type="button" className="btn h-9 px-3 text-xs active:scale-[0.98] pointer-coarse:h-10" disabled={bad === pieces.count} onClick={() => setBad(pieces.count)}>
+                        All
+                      </button>
+                    </div>
+                  )}
+                  {!badOk && <p className="text-xs text-rose-600">{`Between 1 and ${pieces.count}.`}</p>}
+                  {pieces.again === "order" ? (
+                    <FailButton title={pieces.count > 1 && badOk ? `Order ${bad} again` : "Order again"} detail="Back on the Order List, with the reason" tone="rose" disabled={pending || !badOk} onClick={() => send("In Order List")} />
+                  ) : badOk && bad < pieces.count ? (
+                    <FailButton title={`Make ${bad} again`} detail={`The other ${pieces.count - bad} stay counted`} tone="rose" disabled={pending} onClick={() => send("Reproduction")} />
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      <FailButton title="Reproduction" detail="Make it again from zero" tone="rose" disabled={pending || !badOk} onClick={() => send("Reproduction")} />
+                      <FailButton title="Secondary Production" detail="Change it, then release" tone="orange" disabled={pending || !badOk} onClick={() => send("Secondary Production")} />
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -148,6 +177,15 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
         )}
       </div>
     </Dialog>
+  );
+}
+
+function FailButton({ title, detail, tone, disabled, onClick }: { title: string; detail: string; tone: "rose" | "orange"; disabled: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className={`btn h-auto min-h-11 w-full flex-col justify-center gap-0 py-1.5 text-center whitespace-normal active:scale-[0.98] ${tone === "rose" ? "border-rose-500/50 text-rose-600" : "border-orange-500/50 text-orange-600"}`} disabled={disabled} onClick={onClick}>
+      <span className="text-sm leading-tight font-semibold">{title}</span>
+      <span className="text-[0.6875rem] leading-tight text-muted">{detail}</span>
+    </button>
   );
 }
 
@@ -259,7 +297,7 @@ export function AddLine({ partId, own, onAdded }: { partId: string; own: PartQa[
   );
 }
 
-const OUTCOME_TEXT: Record<QaOutcome, string> = { approved: "Approved", Reproduction: "Reproduction", "Secondary Production": "Secondary Production" };
+const OUTCOME_TEXT: Record<QaOutcome, string> = { approved: "Approved", Reproduction: "Reproduction", "Secondary Production": "Secondary Production", "In Order List": "Ordered again" };
 
 export function LastQas({ last }: { last: PartQa["last"] }) {
   if (!last.length) return null;
@@ -270,6 +308,7 @@ export function LastQas({ last }: { last: PartQa["last"] }) {
         <div key={i} className="text-xs text-muted">
           <span className={`font-semibold ${q.outcome === "approved" ? "text-emerald-600" : "text-rose-600"}`}>{OUTCOME_TEXT[q.outcome]}</span>
           {q.by && ` by ${q.by}`}, <LocalTime at={q.at} />
+          {q.pieces && <span className="block">{`${q.pieces.failed} of ${q.pieces.of} failed`}</span>}
           {q.failed.length > 0 && <span className="block">Failed: {q.failed.join(", ")}</span>}
           {q.note && <span dir="auto" className="block">“{q.note}”</span>}
         </div>

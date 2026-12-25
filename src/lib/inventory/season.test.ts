@@ -27,6 +27,16 @@ describe("season needs", () => {
     expect(missing(item(1.25, 2, 0, { sheet: true }), "season")).toBe(1);
   });
 
+  // Harel, 2026-12-24: the need is for the whole season, so a sheet a batch cut isn't ordered again.
+  it("counts what batches already took toward the season need", () => {
+    const i = { ...item(7, 10, 0, { sheet: true }), seasonTaken: 3 };
+    expect(neededFor(i, "season")).toBe(7);
+    expect(missing(i, "season")).toBe(0);
+    expect(missing({ ...i, inStock: 6 }, "season")).toBe(1);
+    // All of it cut: nothing more is needed.
+    expect(missing({ ...i, inStock: 0, seasonTaken: 10 }, "season")).toBe(0);
+  });
+
   it("is short by whichever misses more: the whole season need or its New part", () => {
     const v = [{}, {}];
     // 10 in stock, 2 of them New; the season wants 8, 5 of them New.

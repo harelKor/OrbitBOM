@@ -13,7 +13,9 @@ else
     process.env.DATABASE_URL = url;
     const { db, schema } = await import("@/db");
     const { eq, inArray } = await import("drizzle-orm");
-    const { lastQaFails, loadPartQa, submitQa } = await import("./qa");
+    const { amountsToMake, lastQaFails, loadPartQa, submitQa, withQaFails } = await import("./qa");
+    const { applyPartChanges } = await import("@/lib/parts/apply");
+    const { applyUndo, planUndo } = await import("@/lib/parts/undo");
     const { computeStatus } = await import("@/lib/status");
 
     const tag = randomUUID().slice(0, 6);
@@ -63,6 +65,15 @@ else
       expect(await submitQa(plate.id, answers, "approved", null, member.id)).toEqual({ error: "This part isn't waiting for QA any more." });
     });
 
+    it("nothing but the checklist approves a QA", async () => {
+      const { QA_IN_CHECKLIST, statusChangeDeniedFor } = await import("@/lib/mode");
+      for (const mode of ["edit", "cad", "build"] as const) {
+        expect(await statusChangeDeniedFor(mode, [other.id], { qa: "approve" } as Parameters<typeof statusChangeDeniedFor>[2])).toBe(QA_IN_CHECKLIST);
+        expect(await statusChangeDeniedFor(mode, [other.id], { qa: "approve", status: "In Stock" } as Parameters<typeof statusChangeDeniedFor>[2])).toBe(QA_IN_CHECKLIST);
+      }
+      expect(await status(other.id)).toBe("Ready for QA");
+    });
+
     it("a failed QA needs a reason and sends the part where the checker says", async () => {
       expect(await submitQa(other.id, {}, "Secondary Production", " ", member.id)).toMatchObject({ error: expect.any(String) });
       expect(await submitQa(other.id, { [`t:${lines[0].id}`]: { pass: false } }, "Secondary Production", "Burrs on the edge", member.id)).toHaveProperty("batchId");
@@ -80,5 +91,68 @@ else
       expect(fails.get(other.id)).toMatchObject({ by: "Checker", note: "Burrs on the edge" });
       expect(fails.get(other.id)!.failed.map((f) => f.text)).toContain(`Deburred ${tag}`);
       expect(await lastQaFails([])).toEqual(new Map());
+    });
+
+    it("fails only some of the pieces: the good ones stay counted at the version they were made at", async () => {
+      const [p] = await db.insert(schema.parts).values({ ...ready, onshapeName: "Ten", quantity: 10, doneProcess1: 10 }).returning();
+      expect(await submitQa(p.id, {}, "Reproduction", "Cracked", member.id, 11)).toMatchObject({ error: expect.any(String) });
+      expect(await submitQa(p.id, {}, "Secondary Production", "Cracked", member.id, 3)).toMatchObject({ error: expect.any(String) });
+      expect(await submitQa(p.id, {}, "Reproduction", "Cracked", member.id, 3)).toHaveProperty("batchId");
+      const [now] = await db.select().from(schema.parts).where(eq(schema.parts.id, p.id));
+      expect(now).toMatchObject({ doneProcess1: 7, releasedSnapshot: null });
+      expect(computeStatus(now)).toBe("Reproduction");
+      expect((await loadPartQa(p.id))!.last[0]).toMatchObject({ outcome: "Reproduction", pieces: { failed: 3, of: 10 } });
+      expect((await withQaFails([now]))[0].qaFail).toMatchObject({ note: "Cracked", pieces: { failed: 3, of: 10 } });
+      // Failing all of them locks the newest version, as sending it to Reproduction always did.
+      expect(await submitQa(other.id, {}, "Reproduction", "x", member.id)).toEqual({ error: "This part isn't waiting for QA any more." });
+    });
+
+    it("a remake keeps the version its good pieces were made at, and leaves the pack it was sent in", async () => {
+      const add = async (over: object) => (await db.insert(schema.parts).values({ ...ready, onshapeName: "Remade", quantity: 10, doneProcess1: 0, shapeSig: "OLD", ...over }).returning())[0];
+      const now = async (id: string) => (await db.select().from(schema.parts).where(eq(schema.parts.id, id)))[0];
+      const set = (id: string, changes: Parameters<typeof applyPartChanges>[1]) => applyPartChanges([id], changes, { memberId: member.id, via: "ui" });
+      const p = await add({});
+      await set(p.id, { status: "Released" });
+      await set(p.id, { add: { doneProcess1: 10 } });
+      await submitQa(p.id, {}, "Reproduction", "Cracked", member.id, 3);
+      await db.update(schema.parts).set({ shapeSig: "NEW", quantity: 12 }).where(eq(schema.parts.id, p.id)); // CAD moved on
+      await set(p.id, { status: "Released", atProcess: true });
+      expect(await now(p.id)).toMatchObject({ doneProcess1: 7, releasedSnapshot: { shapeSig: "OLD", quantity: 10 } });
+      expect((await amountsToMake([await now(p.id)])).get(p.id)).toBe(3);
+      // Every piece again: the newest one.
+      await set(p.id, { status: "Reproduction" });
+      expect(await now(p.id)).toMatchObject({ doneProcess1: 0, releasedSnapshot: { shapeSig: "NEW", quantity: 12 } });
+
+      // Zivudim, then the CNC here: failed at the last QA, it goes to Zivudim again in a new pack.
+      const f = await add({ process1: "zivudim", doneProcess1: 10, addedProcesses: [{ machine: "cnc", done: 10, qa: false, qaDone: true }] });
+      const [pack] = await db.insert(schema.partGroups).values({ robotId: robot.id, name: "Zivudim 1/12", machine: "zivudim" }).returning();
+      await db.insert(schema.groupMembers).values({ groupId: pack.id, partId: f.id, keySnapshot: {} });
+      await submitQa(f.id, {}, "Reproduction", "Cracked", member.id, 3);
+      expect(await db.select().from(schema.groupMembers).where(eq(schema.groupMembers.partId, f.id))).toEqual([]);
+    });
+
+    it("a bought part's failed pieces leave the shelf and are ordered again; Undo brings both back", async () => {
+      const [item] = await db.insert(schema.inventoryItems).values({ name: `Bearing ${tag}`, inStock: 0 }).returning();
+      const [p] = await db.insert(schema.parts).values({ systemId: system.id, classification: "cots", onshapeName: "Bearing", quantity: 10, designState: "In Route", orderQty: 10, inventoryItemId: item.id }).returning();
+      const stock = async () => (await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, item.id)))[0].inStock;
+      const now = async () => (await db.select().from(schema.parts).where(eq(schema.parts.id, p.id)))[0];
+      await applyPartChanges([p.id], { status: "In Stock" }, { memberId: member.id, via: "ui" });
+      expect(await stock()).toBe(10);
+      expect(computeStatus(await now())).toBe("Ready for QA");
+      // The order that came stays in Order History, through the fail and its undo.
+      const cards = async () => (await db.select().from(schema.cotsOrderHistory).where(eq(schema.cotsOrderHistory.partId, p.id))).map((c) => [c.quantity, !!c.arrivedAt]);
+      expect(await cards()).toEqual([[10, true]]);
+      expect(await submitQa(p.id, {}, "Reproduction", "Rusty", member.id, 3)).toMatchObject({ error: expect.any(String) });
+      const r = await submitQa(p.id, {}, "In Order List", "Rusty", member.id, 3);
+      expect(await stock()).toBe(7);
+      expect(await cards()).toEqual([[10, true]]);
+      expect(await now()).toMatchObject({ designState: "In Order List", cotsQa: false, orderQty: 3, note: "QA: 3 of 10 failed: Rusty" });
+      const undo = await planUndo((r as { batchId: string }).batchId);
+      await applyUndo(undo!.reverts, member.id, "ui", undo!.batches);
+      expect(await stock()).toBe(10);
+      expect(computeStatus(await now())).toBe("Ready for QA");
+      expect(await cards()).toEqual([[10, true]]);
+      await db.delete(schema.cotsOrderHistory).where(eq(schema.cotsOrderHistory.partId, p.id));
+      await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, item.id));
     });
   });

@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 import { ReviewScreen, type ReviewPart } from "@/components/review/ReviewScreen";
 import { VersionTree } from "@/components/review/VersionTree";
-import type { Entry, VersionPick } from "@/components/review/versionView";
+import type { Entry, LitVersion, VersionPick } from "@/components/review/versionView";
 import { Dialog } from "@/components/Dialog";
 import { toast } from "@/components/ui/Toaster";
 import type { FrozenRef } from "@/lib/reviews/tree";
@@ -13,7 +13,7 @@ import { flatVersions, previousOf, sameRef } from "@/lib/reviews/versionList";
 import { partOnshapeUrl, sourceOfKey } from "@/lib/onshape/partLink";
 import { makeRobotVersion } from "./versionActions";
 import { UpdateSystem } from "@/components/versions/UpdateSystem";
-import type { RobotReview } from "@/lib/data/cadReview";
+import type { ReviewComment, RobotReview } from "@/lib/data/cadReview";
 import type { Draft } from "@/lib/versions/detect";
 import { rememberModel, startModel, type ModelKind } from "@/components/dashboard/ModelToggle";
 import { safeAction } from "@/lib/safeAction";
@@ -80,10 +80,27 @@ export function CadReview({
     kind,
     both: hasFinal && (hasBasepart || !!builtAt.basepart),
     onKind: (k: ModelKind) => {
+      setLit(null);
       setKind(k);
       rememberModel(k);
     },
   };
+  // A comment's version tag (Harel, 2026-12-24): the tree it's in opens with that version highlighted,
+  // on the model the comment was written on.
+  const [lit, setLit] = useState<LitVersion | null>(null);
+  const versions = {
+    lit,
+    clear: () => setLit(null),
+    link: (c: ReviewComment) => {
+      const key = c.version?.key;
+      if (!key || (c.model !== kind && !models.both)) return null;
+      return () => {
+        if (c.model !== kind) models.onKind(c.model);
+        setLit((was) => ({ owner: c.systemId ?? "robot", key, n: (was?.n ?? 0) + 1 }));
+      };
+    },
+  };
+  const reveal = (owner: string) => (lit?.owner === owner ? lit.n : 0);
   // The whole robot is spread (a Prototypes entry's standalone prototypes beside its mains, Harel
   // 2026-12-20); an isolated system is read where Onshape puts it, so its versions and Compare line
   // up with it. Other kinds keep one address, so Isolate doesn't load the model again.
@@ -97,6 +114,7 @@ export function CadReview({
     setIso(isolatedId);
   }
   const isolate = (id: string | null) => {
+    setLit(null);
     setIso(id);
     const q = new URLSearchParams({ ...(id ? { system: id } : {}), ...(kind === "basepart" ? { model: "basepart" } : {}) }).toString();
     router.push(q ? `${pathname}?${q}` : pathname, { scroll: false });
@@ -151,6 +169,7 @@ export function CadReview({
       <ReviewScreen
         key={kind}
         models={models}
+        versions={versions}
         robotId={robotId}
         title={sys.name}
         back={{ label: `${robotName} · whole robot`, onClick: () => isolate(null) }}
@@ -221,6 +240,7 @@ export function CadReview({
     <ReviewScreen
       key={kind}
       models={models}
+      versions={versions}
       robotId={robotId}
       title={robotName}
       modelUrl={modelUrl(true)}
@@ -241,7 +261,7 @@ export function CadReview({
         <div className="space-y-2">
           {/* The whole robot's own versions (Harel, 2026-11-17), its comments under them. */}
           {kind === "final" && (
-            <Fold title="Whole robot" count={review.comments.filter((c) => !c.systemId && isActive(c.state)).length} initial>
+            <Fold title="Whole robot" count={review.comments.filter((c) => !c.systemId && isActive(c.state)).length} initial reveal={reveal("robot")}>
               {canSync && <CreateRobotVersion robotId={robotId} next={(review.robotVersions[0]?.seq ?? 0) + 1} robotLabel={robotLabel} />}
               <VersionTree
                 heading={versionsHeading}
@@ -255,7 +275,7 @@ export function CadReview({
             </Fold>
           )}
           {kind === "basepart" && review.robotBasepart && (
-            <Fold title="Robot Basepart" count={0}>
+            <Fold title="Robot Basepart" count={0} reveal={reveal("robot")}>
               <VersionTree
                 heading={versionsHeading}
                 tree={review.robotBasepart.tree}
@@ -274,7 +294,7 @@ export function CadReview({
             .map((s) => {
               const open = review.comments.filter((c) => c.systemId === s.id && isActive(c.state)).length;
               return (
-                <Fold key={s.id} title={s.name} count={open} thumb={thumbs[s.id] ?? null} onIsolate={() => isolate(s.id)}>
+                <Fold key={s.id} title={s.name} count={open} thumb={thumbs[s.id] ?? null} onIsolate={() => isolate(s.id)} reveal={reveal(s.id)}>
                   {kind === "basepart" ? (
                     <VersionTree
                       heading={versionsHeading}
@@ -300,8 +320,14 @@ export function CadReview({
 }
 
 // A panel section behind its own button; a system's has its picture and Isolate (Harel, 2026-11-10).
-function Fold({ title, count, thumb, onIsolate, initial = false, children }: { title: string; count: number; thumb?: string | null; onIsolate?: () => void; initial?: boolean; children: React.ReactNode }) {
-  const [open, setOpen] = useState(initial);
+function Fold({ title, count, thumb, onIsolate, initial = false, reveal = 0, children }: { title: string; count: number; thumb?: string | null; onIsolate?: () => void; initial?: boolean; reveal?: number; children: React.ReactNode }) {
+  const [open, setOpen] = useState(initial || reveal > 0);
+  // A comment's version tag opens it (each press: a new number).
+  const [seen, setSeen] = useState(reveal);
+  if (seen !== reveal) {
+    setSeen(reveal);
+    if (reveal) setOpen(true);
+  }
   return (
     <section className="rounded-lg border border-line">
       <div className="flex items-center">

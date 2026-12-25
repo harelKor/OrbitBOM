@@ -21,6 +21,8 @@ export const BACKUP_TABLES = {
   partGroups: schema.partGroups,
   groupMembers: schema.groupMembers,
   groupFiles: schema.groupFiles,
+  fabTimes: schema.fabTimes,
+  batchStock: schema.batchStock,
   merges: schema.merges,
   mergeMembers: schema.mergeMembers,
   materialGroups: schema.materialGroups,
@@ -34,6 +36,12 @@ export const BACKUP_TABLES = {
   inventoryItems: schema.inventoryItems,
   inventoryMoves: schema.inventoryMoves,
   inventoryDevices: schema.inventoryDevices,
+  stickers: schema.stickers,
+  // What broke and why (plan/robot-issues.md): kept with the BOM it is about.
+  robotIssues: schema.robotIssues,
+  pitEvents: schema.pitEvents,
+  pitLines: schema.pitLines,
+  pitTicks: schema.pitTicks,
 };
 
 // Every row of those tables as one gzipped JSON file, backups/orbitparts-YYYY-MM-DD.json.gz

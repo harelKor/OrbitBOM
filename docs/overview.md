@@ -49,7 +49,7 @@ GitHub Actions, or by hand when Actions minutes run out (see `CLAUDE.md`).
 | Version | A committed snapshot of a system's BOM, or of its CAD ("V12", "V12 v1"); made through Check → Commit. |
 | CAD page | The whole robot in 3D with comments pinned to parts, a version tree, Design check (weight, frame perimeter, interference…). |
 | Assembly page | Step-by-step build guide, with pictures and ticks: the robot's own steps, each system's, and each sub-assembly's (the team makes sub-assemblies on the page). |
-| QA checklist | What CAD checks before approving a part's QA: the team's lines for its type (plate, tube, turned, print, bought; Settings → QA checklists), its drawing's overall sizes, tolerances and fits, and its own lines. Every line must pass; a fail sends it to Reproduction or Secondary Production. |
+| QA checklist | What CAD checks before approving a part's QA: the team's lines for its type (plate, tube, turned, print, bought; Settings → QA checklists), its drawing's overall sizes, tolerances and fits, and its own lines. Every line must pass; a fail says how many pieces failed: those are made again (Reproduction, or Secondary Production when all failed) or ordered again. |
 | Assembly parts | Parts a member **sent to assembly** (`parts.assembly_sent_at`), by system and the team's sub-assemblies, each counted into the robot (In Robot). |
 | Spare (Robot A) | An admin sets how many spares a part needs (`parts.spare_qty`); once it is in stock its card offers **Fabricate spare?**, which releases a spare copy (a manual part with `spare_of`, `src/lib/parts/spares.ts`) wearing a SPARE tag. |
 | To Review / AI review | Changes made automatically (by "Suggest setup" or a member's Claude) waiting for a person to approve. |
@@ -84,20 +84,23 @@ hidden in the UI.
 | `/robots/<id>/printing`, `/printing/<printer>` | 3D Printing per printer | Build |
 | `/robots/<id>/factory`, `/factory/<factory>` | Factory Fab per partner factory | Build, mentors |
 | `/robots/<id>/cad-work` | CAD work: comments, QA, changed parts, set up, drawings, release, for one system | CAD |
+| `/s/<code>` | What a sticker's QR code opens: is the part still the right version, its status, drawing, Open part | everyone |
 | `/robots/<id>/cad-review` | CAD page: 3D, comments, versions, Design check (`?system=` isolates one system) | CAD, mentors |
 | `/robots/<id>/assembly` | Assembly guide | Build |
 | `/robots/<id>/assembly-parts` | Assembly parts: what was sent to assembly, counted into the robot (the dashboard's Assembly box) | Build |
+| `/robots/<id>/issues` | Issues: what broke and why, each a job with an owner, and the season's Lessons (only a robot in the Playing phase) | Build, CAD, mentors |
 | `/robots/<id>/review` | To Review (automatic changes to approve) | CAD |
 | `/robots/<id>/inventory` | What this robot draws from the shelf; raw-stock planner | Build, mentors |
 | `/cots` | Orders in four steps: New, To buy, On the way, Put away | Build, ordering lead |
 | `/cots/<list>`, `/cots/history` | The full lists: Released, Order List, Order History | ordering lead |
 | `/inventory` (+ `/c/<category>`, `/condition/<id>`, `/location/<id>`) | Inventory: Find, Missing, Count and All items (cards / list / table, add box, map) | everyone |
 | `/inventory/lending` (+ `/pick`) | Parts lent to other teams: a card per lend, Return per item, Lend to team picks from the shelf | everyone (lending: work) |
+| `/pit` (+ `/<event>`) | What's packed for a competition: spares (with a check of their version against the robot's) and tools, ticks, photos, a printed list | everyone (ticks and lines: work; events: admins) |
 | `/ai-logs` | Changes made by members' Claude | admins |
 | `/members`, `/profile`, `/settings` | Team and project requests, own profile (MCP token, Onshape connect), app settings (categories, places, map, backups, recently deleted) | admins / everyone |
 | `/onshape/panel` (+ `/comments`, `/geometry`) | Runs inside Onshape | CAD |
 | `/login`, `/pending`, `/invite/<token>` | Sign-in, waiting for approval, invites | new people |
-| `/dev/viewer`, `/dev/shop-map`, `/dev/assembly` | Sandboxes (local dev only; 404 in production) | developers |
+| `/dev/viewer`, `/dev/shop-map`, `/dev/assembly`, `/dev/label-printer` | Sandboxes (local dev only; 404 in production) | developers |
 
 Some old URLs only redirect (`/reviews`, `/robots/<id>/main`, `/systems/<id>/cad-review`).
 
@@ -125,8 +128,8 @@ versions) are listed in `CLAUDE.md` → "Where to make a change".
 ## Constraints that shape the design
 
 - **Free tiers:** Supabase (sign-in only since 2026-12-24; its 5 GB of traffic a month ran out once
-  with the database there, so whole-table reads are cached in server memory), Onshape API calls (10,000 a year shared by the team, so every call is counted and
-  budgeted), GitHub Actions minutes (private repo), R2 storage, Serper/Gemini daily caps.
+  with the database there, so whole-table reads are cached in server memory), Onshape API calls (25,000 a year shared by the team, so every call is counted and
+  each day's share follows the FRC season), R2 storage, Serper/Gemini daily caps.
 - **One small server:** heavy work (3D meshes, nesting, pictures) runs in the user's browser.
 - **FRCBOM parity:** BOM, inventory and Onshape behaviour copy FRCBOM on purpose; don't
   redesign them.

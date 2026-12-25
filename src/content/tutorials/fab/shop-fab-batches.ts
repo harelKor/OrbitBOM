@@ -44,6 +44,11 @@ export default tutorial({
     "upload gcode",
     "download files",
     "delete batch",
+    "which sheet",
+    "take the sheet",
+    "offcut",
+    "keep the offcut",
+    "same sheet",
   ],
   open: { href: "/robots/{robot}/fab", label: "Open Shop Fab" },
   help: ["/robots/*/fab", "/robots/*/fab?machine"],
@@ -82,7 +87,7 @@ Dragging a Released card onto a batch, or onto the Ready to Fab section, does th
       title: "Say who's making it",
       body: `A new batch already names whoever pressed **✓ Create batch** as its maker, so the card glows blue on your screen and **My batches** at the top shows only yours. To hand it to someone else, pick their name in that box (**Nobody yet** clears it). Tap the card to open it and see each part; tap it again (or anywhere else) to close it.
 
-An open batch also has a priority box (**High**, **Mid**, **Low**) that colours the batch's text, so the urgent ones stand out.`,
+An open batch also has a priority box (**High**, **Mid**, **Low**) that colours the batch's text, so the urgent ones stand out. Batches are listed by priority, then the oldest first.`,
       video: "shop-fab-batches/4",
       shot: "PC. On the new batch card pick your name in the maker box (the card glows), open the batch, set priority to High, then press My batches at the top.",
     },
@@ -111,11 +116,24 @@ Files come from Onshape, so the first download of a part can take a few seconds.
     },
     {
       title: "Move the batch along as you work",
-      body: `Tap the batch's status and pick the next one. One status covers every part in it, so the whole batch moves to **In process** (it reads *Cutting* on the laser, *Machining* on the CNC), then to **Finished**. Dragging a batch to another section does the same on a PC.
+      body: `With a machine picked, the big **Next up** card at the top is the first batch nobody has started: its material, drawings and G-code. Press **I'm on it** and it's yours, already **In process**.
+
+Tap the batch's status and pick the next one. One status covers every part in it, so the whole batch moves to **In process** (it reads *Cutting* on the laser, *Machining* on the CNC), then to **Finished**. Dragging a batch to another section does the same on a PC.
 
 Inside an open batch each part has its own status and counter, so one part can be re-cut while the rest move on. Counting pieces is in [Count parts as you make them](/tutorials/fab/count-parts-made).`,
       video: "shop-fab-batches/7",
       shot: "PC. Tap the batch's status pill, pick In Process 1 (shows Cutting); the batch moves to In process. Then pick Ready for QA; it moves to Finished.",
+    },
+    {
+      title: "Take the sheet, keep the offcut",
+      body: `When you start a batch the app asks **Take the sheet?** and suggests one from the shelf that fits its parts. Press **Take it** and Inventory counts it out. **Other size** picks other pieces, **Same sheet as another batch** shares one that's already out, and **Not from our shelf** is for material that isn't in Inventory.
+
+When the cutting is done it asks **Keep the offcut?** with the size filled in: measure, correct it and press **Keep it**, or **Nothing left**. A tube or bar asks once, at the start, how much goes back on the rack.
+
+**Later** leaves a yellow button on the batch card, for you or anyone else. The open batch shows what was taken and kept, with **Undo** and **Take another**.`,
+      video: "shop-fab-batches/8",
+      shot: "Phone. Move a laser batch to In process; the Take the sheet? window opens, press Take it. Move it to Ready for QA; in Keep the offcut? correct the size and press Keep it.",
+      phone: true,
     },
   ],
   tips: [
@@ -123,7 +141,7 @@ Inside an open batch each part has its own status and counter, so one part can b
     "A part in a batch with no machine or material gets a glowing yellow sparkle button on its picture: tap it to give it the batch's.",
     "Switch between **Cards** and **List** at the top: List is quicker for long batches on a PC.",
     "New parts that arrived since your last visit glow until you tap anywhere.",
-    "**Remove from batch** (under a part in an open batch) takes the part out and leaves its status as it is: a part not started yet shows under Released again. **Delete fab** removes the batch only; its parts stay on the BOM with their status.",
+    "**Remove from batch** (under a part in an open batch) takes the part out and leaves its status as it is: a part not started yet shows under Released again. **Delete fab** removes the batch only; its parts stay on the BOM with their status. If nobody started it, its sheet goes back on the shelf too (untick **Put the sheet back** to leave it out).",
   ],
   troubleshoot: [
     {

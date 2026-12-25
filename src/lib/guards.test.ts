@@ -16,6 +16,10 @@ const HELPERS: Record<string, string> = {
   inserter: "src/app/onshape/panel/insert-actions.ts",
 };
 
+// Made for someone who isn't a member, so there is no role to check: it may only touch the request of
+// whoever is signed in.
+const NOT_A_MEMBER = [{ name: "askToJoin", path: "src/app/pending/actions.ts", check: /\bgetUser\(\)/ }];
+
 const walk = (dir: string, out: string[] = []) => {
   for (const f of readdirSync(dir)) {
     const p = join(dir, f);
@@ -42,7 +46,8 @@ it("finds the server actions", () => {
 });
 
 it("every server action checks a role", () => {
-  const unguarded = files.flatMap((f) => actions(f.text).filter((a) => !guard.test(a.body)).map((a) => `${f.path}: ${a.name}`));
+  const open = (path: string, a: { name: string; body: string }) => NOT_A_MEMBER.some((o) => o.name === a.name && o.path === path.replaceAll("\\", "/") && o.check.test(a.body));
+  const unguarded = files.flatMap((f) => actions(f.text).filter((a) => !guard.test(a.body) && !open(f.path, a)).map((a) => `${f.path}: ${a.name}`));
   expect(unguarded).toEqual([]);
 });
 

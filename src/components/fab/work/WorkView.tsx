@@ -7,6 +7,7 @@ import { BomProvider, type InventoryName } from "@/components/bom/BomContext";
 import { wouldGoToQa } from "@/components/bom/MoveToQa";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { usePartSave } from "@/components/bom/usePartSave";
+import { useSheetAsk } from "@/components/fab/useSheetAsk";
 import { fabState, priorityColor, BATCH_PRIORITIES, POST_PROCESSING, type Batch } from "@/components/fab/fabModel";
 import { SystemDrawerButton } from "@/components/map/SystemDrawerButton";
 import { useCan } from "@/components/shell/ModeContext";
@@ -53,11 +54,14 @@ export function WorkView({ parts, batches: sentBatches, robotId, inventory: sent
   const [busy, startTransition] = useTransition();
   const [told, setTold] = useState<Told | null>(null);
   const savePart = usePartSave();
+  // Which sheet a job takes, and the offcut that goes back (the same windows as Plan).
+  const { sheets, didMove, setAsked, stockWindow } = useSheetAsk(batches, locked, work);
   const save = (id: string, changes: PartChanges) =>
     startTransition(async () => {
       addOptimistic({ id, changes });
       const r = await savePart([id], changes);
       if (r.error) toast(r.error, true);
+      else didMove([id]);
     });
   // The last piece at a last machine is held there until Finish, which asks about Post Process.
   const count = (part: CardPart, n: number, delta: number) => {
@@ -213,6 +217,7 @@ export function WorkView({ parts, batches: sentBatches, robotId, inventory: sent
               run(
                 () => takeFabParts(robotId, ids, job.machine),
                 (r) => {
+                  didMove(ids);
                   // The parts are a batch now, in your name: stay on it, and Back still leads to the list.
                   if (r.groupId) {
                     const url = new URL(window.location.href);
@@ -222,13 +227,22 @@ export function WorkView({ parts, batches: sentBatches, robotId, inventory: sent
                 },
               )
             }
-            onStart={(takeOver) => openBatch && run(() => startFabJob(openBatch.id, takeOver))}
+            question={openBatch && sheets.get(openBatch.id)?.question}
+            onAsk={(ask) => openBatch && setAsked({ id: openBatch.id, ask })}
+            onStart={(takeOver) =>
+              openBatch &&
+              run(
+                () => startFabJob(openBatch.id, takeOver),
+                () => didMove(job?.parts.map((x) => x.part.id) ?? []),
+              )
+            }
             onFinish={(to) => {
               if (!job) return;
               const done = job.parts;
               run(
                 () => finishFabParts(robotId, done.map((x) => x.part.id), job.machine, to),
                 () => {
+                  didMove(done.map((x) => x.part.id));
                   setTold({ to, parts: done });
                   close();
                 },
@@ -238,7 +252,8 @@ export function WorkView({ parts, batches: sentBatches, robotId, inventory: sent
         )}
       </div>
 
-      {told && <WhereTo told={told} onClose={() => setTold(null)} />}
+      {/* Where the parts go first, then the sheet they were cut from. */}
+      {told ? <WhereTo told={told} onClose={() => setTold(null)} /> : stockWindow}
       {putting && <PutAwayWindow parts={shown} onClose={() => setPutting(false)} />}
     </BomProvider>
   );

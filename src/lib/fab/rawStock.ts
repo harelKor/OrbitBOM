@@ -1,20 +1,23 @@
 // The robot's Raw stock planner (Harel, 2026-11-07): the robot's plate, tube, box tube and shaft
-// parts grouped by stock (material and size), every copy laid out on stock pieces of one chosen
-// size, to decide how much raw stock to prepare. Pure: the server groups the parts
-// (src/lib/data/rawStock.ts) and the browser lays them out, so the small server never nests.
+// parts grouped by stock (material and size), every copy still to cut laid out on the shelf's
+// pieces, then on what's on order, then on new pieces of one chosen size: how many to order
+// (Harel, 2026-12-24; plan/raw-stock-season.md). One robot's parts, or a season's two robots'
+// together. Pure: the server groups the parts (src/lib/data/rawStock.ts) and the browser lays them
+// out, so the small server never nests.
 //
 // A group is the Raw Stock inventory item the parts are linked to (the item already is "material
 // + thickness" or "material + profile + wall"). Parts with a material but no item are grouped by
 // their material and measured stock shape (Harel, 2026-11-07). Sizes come from the shape the
 // review measured from the robot's 3D model (`geometry.shape`), else its bounding box.
 
-import { MADE_FROM, NOT_LAID_OUT, NOT_MADE, PLATE_GAP, PLATE_MARGIN, PLATE_PRESETS, LENGTH_PRESETS, SAW_KERF } from "@/config/rawStock";
-import { STATUSES, getStatus } from "@/config/statuses";
+import { NOT_LAID_OUT, PLATE_GAP, PLATE_MARGIN, PLATE_PRESETS, LENGTH_PRESETS, SAW_KERF } from "@/config/rawStock";
+import { getMachine, isFactoryFabMachine } from "@/config/machines";
+import { getStatus } from "@/config/statuses";
 import type { PartGeometry } from "@/db/schema";
 import { categoryOf, getCategory, type InvCategory } from "@/lib/inventory/categories";
 import { isSheetGoods, pieceBase, pieceRows, sortedRows, SIZE_KEY, type StoredPieces } from "@/lib/inventory/stock";
-import { computeStatus, printerOf, type StatusInput } from "@/lib/status";
-import { cornerOf, cutLengths, footprint, nestOnSheets } from "./layout";
+import { computeStatus, isCotsProcess, isDone, isRemake, processesOf, stageOf, statusQuantity, type StatusInput } from "@/lib/status";
+import { cornerOf, cutLengths, footprint, nestOnSheets, nestParts, type Nest } from "./layout";
 
 export type StockKind = "plate" | "length";
 
@@ -25,22 +28,32 @@ export type RawPartRow = StatusInput & {
   material: string | null;
   inventoryItemId: string | null;
   geometry: PartGeometry | null;
+  robotName?: string;
+  orderQty?: number | null; // the amount its own order card buys (a part whose Process 1 is COTS)
+  spares?: number; // spares not made or started yet (sparesShort)
+  sheetOut?: boolean; // its batch has its material already (batch_stock), though nobody started this part
+  forTwin?: boolean; // Robot A doesn't have this system yet: counted a second time for it
 };
-export type RawItemRow = { id: string; name: string; category: string | null; specs: Record<string, string>; inStock: number; pieces: StoredPieces };
+// `onOrder`: full pieces on their way; `seasonShort`: what Needed for Season still misses after them.
+export type RawItemRow = { id: string; name: string; category: string | null; specs: Record<string, string>; inStock: number; pieces: StoredPieces; onOrder?: number; seasonShort?: number };
 
 export type RawPart = {
   partId: string;
   name: string;
   systemName: string;
-  quantity: number;
+  robotName?: string;
+  quantity: number; // copies still to cut
+  total: number; // every copy, cut ones included
+  forTwin: number; // of them, for Robot A's copy of a system it doesn't have yet
+  spares: number; // of them, spares not made yet
   status: string;
   color: string;
-  made: boolean;
   w: number; // plate: the longer side; length: the part's length (mm)
   h: number; // plate: the shorter side; length: 0
   approx: boolean; // from the bounding box, not a measured stock shape
 };
 export type RawSize = { size: string; label: string; onShelf: number };
+export type Uncounted = { partId: string; name: string; systemName: string; robotName?: string; reason: string };
 export type RawGroup = {
   key: string; // the item's id, or "auto:…" for parts with no item
   itemId: string | null;
@@ -51,11 +64,43 @@ export type RawGroup = {
   missing: { partId: string; name: string; reason: string }[];
   sizes: RawSize[]; // the item's shelf pieces first, then the presets
   size: string; // the chosen piece size
+  full: string | null; // the item's own full piece, the only size an order adds to the shelf
+  onOrder: number; // full pieces on their way
+  seasonShort: number; // full pieces Needed for Season misses, whatever the parts take
 };
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
-const MADE_AT = STATUSES.findIndex((s) => s.name === MADE_FROM);
-export const isMade = (status: string) => !NOT_MADE.includes(status) && STATUSES.findIndex((s) => s.name === status) >= MADE_AT;
+// Statuses in which a part waits for its cutting process: its material is still on the shelf.
+const WAITING: readonly string[] = ["Not Started", "Released", "Gcoded", "Released P2+"];
+
+// The process that cuts the part from its stock: Process 1, or Process 2 when Process 1 is COTS.
+const cuttingIndex = (part: StatusInput) => (isCotsProcess(part) ? 1 : 0);
+
+// Whether the part is cut from our stock at all. Zivudim and Beth El never cut on our sheets
+// (Harel, 2026-12-24) and prints take filament; Hadasa works like an in-house machine. A part bought
+// as its Process 1 on its own card (an amount, not 0) brings its material with it.
+export function fromOurStock(row: StatusInput & { orderQty?: number | null }): boolean {
+  if (row.classification === "cots" || row.classification === "external") return false;
+  if (isCotsProcess(row) && row.orderQty !== 0) return false;
+  const machine = processesOf(row)[cuttingIndex(row)]?.machine;
+  return !isFactoryFabMachine(machine) && getMachine(machine ?? "")?.kind !== "print";
+}
+
+// How many copies still need material. A part gets its own when its cutting starts, the moment a
+// batch takes its sheet off the shelf, for every copy it was released for; copies CAD added since
+// still need theirs. `sheetOut`: its batch took the sheet, so a part waiting beside the one being
+// cut doesn't ask for it too. A remake needs new material whatever its batch took: for the pieces
+// that failed QA, or all of it for a Reproduction picked by hand.
+export function leftToCut(part: StatusInput, sheetOut = false): number {
+  const all = Math.max(part.quantity, statusQuantity(part), 1);
+  if (isRemake(part) && stageOf(part).index === cuttingIndex(part)) return all - processesOf(part)[cuttingIndex(part)].done;
+  if (computeStatus(part) === "Reproduction") return all;
+  const rest = all - statusQuantity(part);
+  if (isDone(part)) return rest;
+  const { status, index, midQa } = stageOf(part);
+  const cutting = cuttingIndex(part);
+  return !sheetOut && (index < cutting || (index === cutting && (midQa || WAITING.includes(status)))) ? all : rest;
+}
 
 export function sizeLabel(size: string): string {
   if (size[0] === "m") return `${size.slice(1)} mm`;
@@ -84,7 +129,9 @@ export function pieceOf(size: string): { w: number; h: number } | null {
   return null;
 }
 
-function partSize(row: RawPartRow, kind: StockKind): { w: number; h: number; approx: boolean } | { reason: string } {
+const NO_SIZE = "No size measured yet: update the robot's 3D model.";
+
+export function partSize(row: Pick<RawPartRow, "geometry">, kind: StockKind): { w: number; h: number; approx: boolean } | { reason: string } {
   const g = row.geometry;
   const shape = g?.shape;
   if (kind === "plate") {
@@ -95,7 +142,7 @@ function partSize(row: RawPartRow, kind: StockKind): { w: number; h: number; app
     if (shape?.length && shape.kind !== "plate" && shape.kind !== "block") return { w: shape.length, h: 0, approx: false };
     if (g?.bbox) return { w: g.bbox[2], h: 0, approx: true };
   }
-  return { reason: "No size measured yet: update the robot's 3D model." };
+  return { reason: NO_SIZE };
 }
 
 // The stock a part with no item is cut from, by its material and measured shape.
@@ -125,13 +172,20 @@ function itemKind(item: RawItemRow, cat: InvCategory | undefined): StockKind {
   return isSheetGoods(cat?.label ?? item.name) ? "plate" : "length";
 }
 
+// The item's own full piece as a size, when it has one of this kind.
+function fullSize(item: RawItemRow | null, kind: StockKind): string | null {
+  if (!item) return null;
+  const base = pieceBase(item.specs, item.name, item.category);
+  return base.kind === "xy" && kind === "plate" ? `p${base.x}x${base.y}` : base.kind === "mm" && kind === "length" ? `m${base.length}` : null;
+}
+
 function shelfSizes(item: RawItemRow | null, kind: StockKind): RawSize[] {
   const presets = kind === "plate" ? PLATE_PRESETS : LENGTH_PRESETS;
   const out: RawSize[] = [];
   if (item) {
     const base = pieceBase(item.specs, item.name, item.category);
     // The full piece first (its sheet size or length), then the pieces on the shelf.
-    const full = base.kind === "xy" && kind === "plate" ? `p${base.x}x${base.y}` : base.kind === "mm" && kind === "length" ? `m${base.length}` : null;
+    const full = fullSize(item, kind);
     if (full) out.push({ size: full, label: sizeLabel(full), onShelf: 0 });
     if (base.kind !== "none") {
       for (const r of sortedRows(pieceRows(item.inStock, item.pieces, base), base)) {
@@ -153,47 +207,48 @@ function shelfSizes(item: RawItemRow | null, kind: StockKind): RawSize[] {
   return out;
 }
 
-// The robot's parts as stock groups. `saved`: the piece size the team chose per group.
-export function groupRawStock(rows: RawPartRow[], items: RawItemRow[], cats: InvCategory[], saved: Record<string, string> = {}): RawGroup[] {
+// The parts as stock groups, and those that need stock but can't be counted. `saved`: the piece
+// size the team chose per group.
+export function groupRawStock(rows: RawPartRow[], items: RawItemRow[], cats: InvCategory[], saved: Record<string, string> = {}): { groups: RawGroup[]; uncounted: Uncounted[] } {
+  type Made = RawGroup & { item: RawItemRow | null };
   const itemById = new Map(items.map((i) => [i.id, i]));
-  const groups = new Map<string, RawGroup & { item: RawItemRow | null }>();
-  const add = (key: string, make: () => RawGroup & { item: RawItemRow | null }, row: RawPartRow) => {
-    let g = groups.get(key);
-    if (!g) groups.set(key, (g = make()));
-    const status = computeStatus(row);
+  const groups = new Map<string, Made>();
+  const uncounted: Uncounted[] = [];
+  const add = (row: RawPartRow, of: Pick<RawGroup, "key" | "title" | "subtitle" | "kind"> & { item: RawItemRow | null }) => {
+    const need = countOf(row);
+    let g = groups.get(of.key);
+    if (!g)
+      groups.set(of.key, (g = { ...of, itemId: of.item?.id ?? null, parts: [], missing: [], sizes: [], size: "", full: fullSize(of.item, of.kind), onOrder: of.item?.onOrder ?? 0, seasonShort: of.item?.seasonShort ?? 0 }));
     const size = partSize(row, g.kind);
-    if ("reason" in size) g.missing.push({ partId: row.id, name: row.name, reason: size.reason });
-    else
-      g.parts.push({
-        partId: row.id,
-        name: row.name,
-        systemName: row.systemName,
-        quantity: Math.max(1, row.quantity),
-        status,
-        color: getStatus(status)?.color ?? "#94a3b8",
-        made: isMade(status),
-        ...size,
-      });
+    if (!("reason" in size)) {
+      const status = computeStatus(row);
+      g.parts.push({ partId: row.id, name: row.name, systemName: row.systemName, robotName: row.robotName, ...need, status, color: getStatus(status)?.color ?? "#94a3b8", ...size });
+    } else if (need.quantity) g.missing.push({ partId: row.id, name: row.name, reason: size.reason });
   };
   for (const row of rows) {
-    if (row.classification === "cots") continue;
+    if (!fromOurStock(row)) continue;
     const item = row.inventoryItemId ? itemById.get(row.inventoryItemId) : undefined;
     if (item) {
       const cat = getCategory(cats, categoryOf(item, cats));
       if (cat?.group !== "consumables" || NOT_LAID_OUT.includes(cat.id)) continue;
-      add(item.id, () => ({ key: item.id, itemId: item.id, item, title: item.name, subtitle: cat.label, kind: itemKind(item, cat), parts: [], missing: [], sizes: [], size: "" }), row);
+      add(row, { key: item.id, item, title: item.name, subtitle: cat.label, kind: itemKind(item, cat) });
       continue;
     }
-    if (row.inventoryItemId || printerOf(row)) continue;
-    const auto = autoStock(row);
-    if (!auto) continue;
+    if (row.inventoryItemId) continue;
+    const skip = (reason: string) => {
+      if (countOf(row).quantity) uncounted.push({ partId: row.id, name: row.name, systemName: row.systemName, robotName: row.robotName, reason });
+    };
+    if (!row.material?.trim()) {
+      skip("No material set.");
+      continue;
+    }
     // A material named like filament or billet stock isn't laid out either.
-    const guess = categoryOf({ name: row.material ?? "", category: null }, cats);
-    if (NOT_LAID_OUT.includes(guess)) continue;
-    const key = `auto:${auto.key}`;
-    add(key, () => ({ key, itemId: null, item: null, title: auto.title, subtitle: "Not linked to an inventory item", kind: auto.kind, parts: [], missing: [], sizes: [], size: "" }), row);
+    if (NOT_LAID_OUT.includes(categoryOf({ name: row.material, category: null }, cats))) continue;
+    const auto = autoStock(row);
+    if (auto) add(row, { key: `auto:${auto.key}`, item: null, title: auto.title, subtitle: "Not linked to an inventory item", kind: auto.kind });
+    else if (!row.geometry?.shape) skip(NO_SIZE);
   }
-  return [...groups.values()]
+  const list = [...groups.values()]
     .filter((g) => g.parts.length || g.missing.length)
     .map(({ item, ...g }) => {
       const sizes = shelfSizes(item, g.kind);
@@ -203,6 +258,15 @@ export function groupRawStock(rows: RawPartRow[], items: RawItemRow[], cats: Inv
       return { ...g, sizes, size: ok ? want : sizes[0].size };
     })
     .sort((a, b) => Number(!!b.itemId) - Number(!!a.itemId) || (a.kind === b.kind ? 0 : a.kind === "plate" ? -1 : 1) || a.title.localeCompare(b.title));
+  return { groups: list, uncounted };
+}
+
+// A row's copies: still to cut, and in all. Robot A's stand-in copies are cut from nothing yet.
+function countOf(row: RawPartRow) {
+  const forTwin = row.forTwin ? Math.max(1, row.quantity) : 0;
+  const spares = row.spares ?? 0;
+  const more = forTwin + spares;
+  return { quantity: leftToCut(row, row.sheetOut) + more, total: Math.max(row.quantity, statusQuantity(row), 1) + more, forTwin, spares };
 }
 
 // ---------- the layout of one group on one piece size ----------
@@ -210,53 +274,99 @@ export function groupRawStock(rows: RawPartRow[], items: RawItemRow[], cats: Inv
 // x, y, w, h: the copy's box on the piece. `place`: where its flat-frame origin went and its turn,
 // to draw its real outline (plates).
 export type PlanItem = { partId: string; copy: number; x: number; y: number; w: number; h: number; place?: { x: number; y: number; rotation: number } };
-export type PlanPiece = { items: PlanItem[]; used: number }; // `used`: share of the piece's area or length the parts take
+// `from`: a piece on the shelf, a full one on order, or a new one. `used`: share of the piece's
+// area or length the parts take.
+export type PlanPiece = { items: PlanItem[]; used: number; w: number; h: number; from: "shelf" | "order" | "new" };
 export type RawPlan = {
-  pieceW: number;
-  pieceH: number; // 0 for a length
   pieces: PlanPiece[];
+  fromShelf: number;
+  fromOrder: number;
+  fresh: number; // new pieces the parts take
   tooBig: string[]; // part ids that don't fit on one piece
   usage: number; // the parts' share of all the pieces (0-1)
-  copies: number;
-  madeCopies: number;
+  copies: number; // copies laid out: the ones still to cut
+  total: number; // with the ones cut already
 };
+
+// The pieces there already: the shelf's, smallest first so offcuts go before full pieces, then the
+// full ones on order.
+function openPieces(group: Pick<RawGroup, "sizes" | "full" | "onOrder">) {
+  const area = (p: { w: number; h: number }) => p.w * (p.h || 1);
+  const shelf = group.sizes
+    .flatMap((s) => {
+      const p = s.onShelf > 0 ? pieceOf(s.size) : null;
+      return p ? Array.from({ length: s.onShelf }, () => ({ ...p, from: "shelf" as const })) : [];
+    })
+    .sort((a, b) => area(a) - area(b));
+  const full = group.full ? pieceOf(group.full) : null;
+  return [...shelf, ...(full ? Array.from({ length: Math.max(0, Math.floor(group.onOrder)) }, () => ({ ...full, from: "order" as const })) : [])];
+}
 
 // `flats`: plate parts' real flat sizes (from their outlines), used in place of the measured
 // rectangle so an outline drawn in its box fits it.
-export function planGroup(group: Pick<RawGroup, "kind" | "parts">, size: string, flats?: Map<string, { w: number; h: number }>): RawPlan {
+export function planGroup(group: Pick<RawGroup, "kind" | "parts" | "sizes" | "full" | "onOrder">, size: string, flats?: Map<string, { w: number; h: number }>): RawPlan {
   const piece = pieceOf(size) ?? { w: 0, h: 0 };
-  const copies = group.parts.reduce((t, p) => t + p.quantity, 0);
-  const madeCopies = group.parts.reduce((t, p) => t + (p.made ? p.quantity : 0), 0);
+  const open = openPieces(group);
+  const plan = (pieces: PlanPiece[], tooBig: string[]): RawPlan => ({
+    pieces,
+    fromShelf: pieces.filter((p) => p.from === "shelf").length,
+    fromOrder: pieces.filter((p) => p.from === "order").length,
+    fresh: pieces.filter((p) => p.from === "new").length,
+    tooBig,
+    usage: pieces.length ? pieces.reduce((t, p) => t + p.used * p.w * (p.h || 1), 0) / pieces.reduce((t, p) => t + p.w * (p.h || 1), 0) : 0,
+    copies: group.parts.reduce((t, p) => t + p.quantity, 0),
+    total: group.parts.reduce((t, p) => t + p.total, 0),
+  });
   if (group.kind === "plate") {
     const sized = group.parts.map((p) => {
       const f = flats?.get(p.partId);
       return f ? { ...p, w: f.w, h: f.h } : p;
     });
     const byId = new Map(sized.map((p) => [p.partId, p]));
-    const { sheets, tooBig } = nestOnSheets(sized, piece.w, piece.h, PLATE_GAP, PLATE_MARGIN);
-    const area = piece.w * piece.h || 1;
-    const pieces = sheets.map((s) => {
-      const items = s.placements.map((pl) => {
+    const laid = (nest: Nest, w: number, h: number, from: PlanPiece["from"]): PlanPiece => {
+      const items = nest.placements.map((pl) => {
         const part = byId.get(pl.partId)!;
         const [x, y] = cornerOf(part, pl);
-        const [w, h] = footprint(part, pl.rotation);
-        return { partId: pl.partId, copy: pl.copy, x, y, w, h, place: { x: pl.x, y: pl.y, rotation: pl.rotation } };
+        const [iw, ih] = footprint(part, pl.rotation);
+        return { partId: pl.partId, copy: pl.copy, x, y, w: iw, h: ih, place: { x: pl.x, y: pl.y, rotation: pl.rotation } };
       });
-      return { items, used: items.reduce((t, i) => t + i.w * i.h, 0) / area };
-    });
-    const total = pieces.reduce((t, p) => t + p.used, 0);
-    return { pieceW: piece.w, pieceH: piece.h, pieces, tooBig, usage: pieces.length ? total / pieces.length : 0, copies, madeCopies };
+      return { items, used: items.reduce((t, i) => t + i.w * i.h, 0) / (w * h || 1), w, h, from };
+    };
+    const pieces: PlanPiece[] = [];
+    let rest = sized.filter((p) => p.quantity > 0);
+    let skip = ""; // a size nothing left fits on: its other pieces aren't tried
+    for (const o of open) {
+      if (!rest.length) break;
+      if (skip === `${o.w}x${o.h}`) continue;
+      const nest = nestParts(rest, { sheetW: o.w, sheetH: o.h, gap: PLATE_GAP, margin: PLATE_MARGIN });
+      if (!nest.placements.length) {
+        skip = `${o.w}x${o.h}`;
+        continue;
+      }
+      pieces.push(laid(nest, o.w, o.h, o.from));
+      const left = new Map<string, number>();
+      nest.unplaced.forEach((u) => left.set(u.partId, (left.get(u.partId) ?? 0) + 1));
+      rest = rest.map((p) => ({ ...p, quantity: left.get(p.partId) ?? 0 })).filter((p) => p.quantity > 0);
+    }
+    const { sheets, tooBig } = nestOnSheets(rest, piece.w, piece.h, PLATE_GAP, PLATE_MARGIN);
+    return plan([...pieces, ...sheets.map((s) => laid(s, piece.w, piece.h, "new"))], tooBig);
   }
   const { bars, tooLong } = cutLengths(
     group.parts.map((p) => ({ partId: p.partId, length: p.w, quantity: p.quantity })),
     piece.w,
     SAW_KERF,
+    open.map((o) => o.w),
   );
-  const length = piece.w || 1;
-  const pieces = bars.map((b) => {
+  const pieces = bars.map((b): PlanPiece => {
     const items = b.cuts.map((c) => ({ partId: c.partId, copy: c.copy, x: c.start, y: 0, w: c.length, h: 0 }));
-    return { items, used: items.reduce((t, i) => t + i.w, 0) / length };
+    return { items, used: items.reduce((t, i) => t + i.w, 0) / (b.length || 1), w: b.length, h: 0, from: b.open === null ? "new" : open[b.open].from };
   });
-  const total = pieces.reduce((t, p) => t + p.used, 0);
-  return { pieceW: piece.w, pieceH: 0, pieces, tooBig: tooLong, usage: pieces.length ? total / pieces.length : 0, copies, madeCopies };
+  return plan(pieces, tooLong);
+}
+
+// What to order of a group, in pieces of the chosen size. Needed for Season is counted in the
+// item's own full pieces; it wins when it misses more, and is never added to the parts' need.
+export function toOrder(group: Pick<RawGroup, "full" | "seasonShort">, plan: RawPlan, size: string): { count: number; forSeason: boolean } {
+  const season = size === group.full ? group.seasonShort : 0;
+  return { count: Math.max(plan.fresh, season), forSeason: season > plan.fresh };
 }

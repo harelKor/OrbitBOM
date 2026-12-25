@@ -8,15 +8,19 @@ import { parseOnshapeUrl } from "@/lib/onshape/url";
 import { versionLabel } from "@/lib/versions/label";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
+import type { Mesh } from "@/lib/model/mesh";
 import { type Body, type BodyDetails, readBodies, type TessellatedEdges } from "./brep";
-import { READER, readBlock, readPart } from "./read";
+import { READER, readPart } from "./read";
+import { blockOf, healDrawing, rereadKept } from "./heal";
+import { agrees } from "./moved";
+import { plainRev, remake } from "./remake";
+import { sizesOff } from "./sizes";
 import { processMachines } from "@/lib/status";
 import { checksLeft } from "./checks";
 import { loadBody, saveBody } from "./bodyStore";
 import { unpackBody } from "./bodyPack";
 import { firstViews } from "./looks";
 import { keptMeshes, sameShape } from "./partMesh";
-import { outlineView } from "./section";
 import type { TitleBlock } from "./types";
 import { isReleased, lockInfo, MADE_AFTER_RELEASE, shopCopy } from "./lock";
 import { lockedDrawings } from "./lockDb";
@@ -25,6 +29,8 @@ const { parts, systems, partDrawings } = schema;
 
 const STUDIOS_AT_ONCE = 3;
 
+// A drawing right but for an angled view added to it, whose picture only a browser can draw again.
+export const REDRAW_VIEW = "an added view is older: open its drawing and press Draw again";
 export type MakeSummary = { made: string[]; skipped: { id: string; reason: string }[]; left: string[] };
 
 // Drawings for the chosen parts of one system (plan/auto-drawings.md): 2 Onshape calls per Part
@@ -44,7 +50,6 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
       drawingRev: partDrawings.rev,
       reader: sql<number | null>`(${partDrawings.part}->>'reader')::int`,
       lock: partDrawings.lock,
-      edits: partDrawings.edits,
       hasCopy: sql<boolean>`${partDrawings.released} is not null`,
     })
     .from(parts)
@@ -53,8 +58,19 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
 
   // A released part's drawing is what the shop prints: left alone until CAD unlocks it (plan/drawing-lock.md).
   const locked = lockedDrawings(rows.map((r) => ({ part: r.part, lock: r.lock, hasDrawing: r.drawingOf !== null })));
+  // What the kept geometry and 3D model can put right needs no Onshape call: a part that only moved in
+  // its Part Studio, an older reader's drawing, an older view on it.
+  const done = force || !system ? { made: new Set<string>(), views: new Set<string>() } : await fromKept(system.robotId, rows.filter((r) => r.drawingOf !== null && r.part.thumbnailRev && !locked.has(r.part.id) && !(r.drawingRev === r.part.thumbnailRev && r.reader === READER)).map((r) => r.part), deadline);
   const byStudio = new Map<string, typeof rows>();
   for (const r of rows) {
+    if (done.made.has(r.part.id)) {
+      summary.made.push(r.part.id);
+      continue;
+    }
+    if (done.views.has(r.part.id)) {
+      summary.skipped.push({ id: r.part.id, reason: REDRAW_VIEW });
+      continue;
+    }
     const path = studioPath(r.part);
     if (locked.has(r.part.id)) summary.skipped.push({ id: r.part.id, reason: "Released: unlock its drawing first" });
     else if (!path || !ref) summary.skipped.push({ id: r.part.id, reason: "Not from Onshape" });
@@ -87,30 +103,26 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
     };
     let bodies = await fetchBodies(true);
     if (wanted.some((id) => !bodies.some((b) => b.id === id && b.faces.length && b.edges.length))) bodies = await fetchBodies(false);
-    // Their meshes from the kept 3D model (no Onshape call): a first drawing's isometric and back
-    // view, and every view of a part that's no plate, tube or shaft. Without one it's drawn as before.
+    // Their meshes from the kept 3D model (no Onshape call): isometrics, back views and sections, every
+    // view of a part that's no plate, tube or shaft, and a check of the sizes read. Without one it's
+    // drawn as before.
     const readOf = new Map(group.map((r) => [r.part.id, ((b) => b && readPart(b))(bodies.find((b) => b.id === r.part.onshapePartId))]));
-    const meshes = await keptMeshes(system.robotId, group.filter((r) => r.drawingOf === null || !readOf.get(r.part.id)).map((r) => r.part)).catch((err) => {
+    const meshes = await keptMeshes(system.robotId, group.map((r) => r.part)).catch((err) => {
       console.error("Drawing meshes not read", path, err);
-      return new Map<string, never>();
+      return new Map<string, Mesh>();
     });
     const rowsToSave: (typeof partDrawings.$inferInsert)[] = [];
     // A first sync's pictures are drawn in a browser meanwhile: the name a part got since this started.
     const unnamed = group.filter((r) => !r.part.thumbnailRev).map((r) => r.part.id);
     const named = new Map(unnamed.length ? (await db.select({ id: parts.id, rev: parts.thumbnailRev }).from(parts).where(inArray(parts.id, unnamed))).map((p) => [p.id, p.rev]) : []);
     const kept: [string, Body][] = [];
+    // For drawings made again: the shape each was made from too, before the new one takes its place.
+    const again = new Map<string, { body: Body; mesh: Mesh | null; before: Body | null }>();
     for (const r of group) {
       const body = bodies.find((b) => b.id === r.part.onshapePartId);
       const kept3d = meshes.get(r.part.id);
       const mesh = body && kept3d && sameShape(kept3d, body) ? kept3d : null;
-      const read3d = () => {
-        try {
-          return mesh && readBlock(body!, (w, h) => outlineView(mesh, body!, w, h, false, 0.02));
-        } catch {
-          return null; // too many lines for a drawing
-        }
-      };
-      const part = readOf.get(r.part.id) ?? read3d();
+      const part = readOf.get(r.part.id) ?? (mesh && blockOf(body!, mesh));
       if (!part) summary.skipped.push({ id: r.part.id, reason: !body ? "Not found in its Part Studio" : mesh ? "Its shape has too many lines for a drawing" : "Not a plate, tube or shaft, and the 3D model doesn't have it yet (Update BOM with Update 3D views on)" });
       else {
         const now = new Date();
@@ -125,24 +137,41 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
             : r.hasCopy && r.lock?.unlockedAt
               ? { ...r.lock, changedAt: now.toISOString() }
               : r.lock;
-        rowsToSave.push({ partId: r.part.id, rev, part, lock, checksLeft: checksLeft(part, r.edits ?? {}, processMachines(r.part)), updatedBy: memberId, updatedAt: now, ...(r.drawingOf === null && mesh ? { edits: { extra: firstViews(part, body!, mesh, rev) } } : {}) });
+        // (An old section or size is put right only from a mesh that is this very geometry.)
+        const exact = mesh && agrees(body!, mesh) ? mesh : null;
+        again.set(r.part.id, { body: body!, mesh: exact, before: r.drawingOf === null ? null : await loadBody(r.part.id).then((x) => x && unpackBody(x)).catch(() => null) });
+        if (exact && sizesOff(part, exact)) part.sizesOff = true;
+        rowsToSave.push({ partId: r.part.id, rev, part, lock, checksLeft: checksLeft(part, {}, processMachines(r.part)), updatedBy: memberId, updatedAt: now, ...(r.drawingOf === null && mesh ? { edits: { extra: firstViews(part, body!, mesh, rev) } } : {}) });
         kept.push([r.part.id, body!]);
       }
+    }
+    if (rowsToSave.length) {
+      // One write for the studio's parts. Their edits are read again under a lock and put onto the new
+      // shape: a member may have saved while Onshape answered.
+      const machinesOf = new Map(group.map((r) => [r.part.id, processMachines(r.part)]));
+      await db.transaction(async (tx) => {
+        const had = await tx.select().from(partDrawings).where(inArray(partDrawings.partId, [...again.keys()])).orderBy(partDrawings.partId).for("update");
+        for (const old of had) {
+          const row = rowsToSave.find((r) => r.partId === old.partId)!;
+          const { body, mesh, before } = again.get(old.partId)!;
+          const next = remake({ part: old.part, body: before, rev: old.rev }, { part: row.part, body, rev: row.rev ?? null, mesh }, old.edits);
+          Object.assign(row, next, { checksLeft: checksLeft(next.part, next.edits, machinesOf.get(old.partId)!) });
+        }
+        await tx
+          .insert(partDrawings)
+          .values(rowsToSave)
+          .onConflictDoUpdate({
+            target: partDrawings.partId,
+            set: { rev: sql`excluded.rev`, part: sql`excluded.part`, edits: sql`excluded.edits`, lock: sql`excluded.lock`, checksLeft: sql`excluded.checks_left`, updatedBy: sql`excluded.updated_by`, updatedAt: sql`excluded.updated_at` },
+          });
+      });
+      summary.made.push(...rowsToSave.map((r) => r.partId));
+      // Regenerate in the drawing's own window shows this there.
+      if (!force) summary.skipped.push(...rowsToSave.filter((r) => r.rev && r.rev !== plainRev(r.rev)).map((r) => ({ id: r.partId, reason: REDRAW_VIEW })));
     }
     // The geometry goes to R2 beside the drawing, so the editor's added views need no Onshape call.
     // A failed upload only means Add view asks for a Regenerate.
     await Promise.all(kept.map(([id, body]) => saveBody(id, body).catch((err) => console.error("Drawing body upload failed", id, err))));
-    if (rowsToSave.length) {
-      // One write for the studio's parts; edits already saved are left as they are.
-      await db
-        .insert(partDrawings)
-        .values(rowsToSave)
-        .onConflictDoUpdate({
-          target: partDrawings.partId,
-          set: { rev: sql`excluded.rev`, part: sql`excluded.part`, lock: sql`excluded.lock`, checksLeft: sql`excluded.checks_left`, updatedBy: sql`excluded.updated_by`, updatedAt: sql`excluded.updated_at` },
-        });
-      summary.made.push(...rowsToSave.map((r) => r.partId));
-    }
   };
   const worker = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
@@ -160,23 +189,33 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
   return summary;
 }
 
+// The drawings the kept geometry and 3D model are enough for (heal.ts), by part id; `views`: all but a
+// view added to them, which another read from Onshape wouldn't change.
+async function fromKept(robotId: string, rows: (typeof parts.$inferSelect)[], deadline: number): Promise<{ made: Set<string>; views: Set<string> }> {
+  const out = { made: new Set<string>(), views: new Set<string>() };
+  if (!rows.length) return out;
+  const meshes = await keptMeshes(robotId, rows).catch(() => new Map<string, Mesh>());
+  for (const part of rows) {
+    if (Date.now() > deadline) break;
+    const [drawing] = await db.select().from(partDrawings).where(eq(partDrawings.partId, part.id));
+    const result = drawing && (await healDrawing({ part, drawing }, meshes.get(part.id) ?? null).catch((err) => (console.error("Drawing not read again", part.id, err), null)));
+    if (result === "current") out.made.add(part.id);
+    if (result === "views") out.views.add(part.id);
+  }
+  return out;
+}
+
 // A saved drawing made by an older reader (one that missed holes in pockets, say), read again from
 // the geometry kept with it: no Onshape call. Its edits stay. A released part's locked drawing is
 // what the shop prints, so it's left as it is.
 export async function rereadDrawing(partId: string): Promise<void> {
   const [row] = await db
-    .select({ part: parts, rev: partDrawings.rev, lock: partDrawings.lock, edits: partDrawings.edits })
+    .select({ part: parts, drawing: partDrawings })
     .from(partDrawings)
     .innerJoin(parts, eq(parts.id, partDrawings.partId))
     .where(and(eq(partDrawings.partId, partId), sql`coalesce((${partDrawings.part}->>'reader')::int, 0) < ${READER}`));
-  if (!row || lockedDrawings([{ part: row.part, lock: row.lock, hasDrawing: true }]).has(partId)) return;
-  const body = await loadBody(partId).catch(() => null);
-  const read = body && readPart(unpackBody(body));
-  if (!read) return;
-  await db
-    .update(partDrawings)
-    .set({ part: read, checksLeft: checksLeft(read, row.edits ?? {}, processMachines(row.part)) })
-    .where(and(eq(partDrawings.partId, partId), row.rev === null ? isNull(partDrawings.rev) : eq(partDrawings.rev, row.rev)));
+  if (!row || lockedDrawings([{ part: row.part, lock: row.drawing.lock, hasDrawing: true }]).has(partId)) return;
+  await rereadKept(row);
 }
 
 // A drawing for every part of the system that's made here by a machine (not bought, not printed),
@@ -216,7 +255,8 @@ export async function loadDrawing(partId: string, { live = false }: { live?: boo
   const { part } = row;
   const released = isReleased(part);
   const copy = live ? { ...shopCopy(row.drawing, false), kept: false } : shopCopy(row.drawing, released);
-  const drawing = { ...row.drawing, rev: copy.rev, part: copy.part, edits: copy.edits, updatedAt: copy.updatedAt };
+  // `rev` without its mark for an older view (remake.ts), which `outdated` and `oldViews` say.
+  const drawing = { ...row.drawing, rev: plainRev(copy.rev), part: copy.part, edits: copy.edits, updatedAt: copy.updatedAt };
   const rel = released ? part.releasedSnapshot : null;
   // Process 1, then the added processes (Harel, 2026-11-20).
   const processes = [part.process1, ...part.addedProcesses.map((p) => p.machine)]
@@ -245,7 +285,9 @@ export async function loadDrawing(partId: string, { live = false }: { live?: boo
     part,
     title,
     // The kept copy is of the released shape: "out of date" is about the working copy only.
-    outdated: !copy.kept && !!part.thumbnailRev && drawing.rev !== part.thumbnailRev,
+    outdated: !copy.kept && !!part.thumbnailRev && copy.rev !== part.thumbnailRev,
+    // Its own views are the part's, only one added to it isn't.
+    oldViews: !copy.kept && !!part.thumbnailRev && copy.rev !== part.thumbnailRev && drawing.rev === part.thumbnailRev,
     lock: lockInfo(released, row.drawing.lock),
     // Unlocked and a released copy kept: the shop sees the copy, `live` the working one.
     kept: copy.kept || (live && released && !!row.drawing.released),

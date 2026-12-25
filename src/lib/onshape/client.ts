@@ -1,27 +1,26 @@
 import "server-only";
-import { and, eq, gte, lt, or, sql, sum } from "drizzle-orm";
+import { and, eq, gte, lt, sql, sum } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { decrypt, encrypt } from "@/lib/crypto";
+import { afterResponse } from "@/lib/later";
 import {
-  BACKGROUND_SHARE,
+  ALLOW_MORE_CALLS,
   CALLS_BEFORE_COUNTING,
   COUNTING_STARTED,
-  MEMBER_DAILY_CALLS,
-  RESERVE_CALLS,
-  YEAR_BACKGROUND_STOP,
-  YEAR_KEPT,
   YEARLY_CALLS,
   allowanceYearStart,
+  dayLimit,
   daysLeftInYear,
   pacedDailyCap,
+  yearLimit,
+  type CallPriority,
 } from "@/config/onshapeBudget";
 
 // Onshape API access on a member's own OAuth connection (plan §4). Tokens never leave the
 // server. Every call is counted per account and for the whole team (config/onshapeBudget.ts);
-// past a budget, calls stop and the app reads from its own data instead.
+// past the team's budget, calls stop and the app reads from its own data instead.
 
 export const OAUTH_BASE = "https://oauth.onshape.com";
-export const DAILY_CALL_BUDGET = MEMBER_DAILY_CALLS;
 export const STATE_COOKIE = "onshape_oauth_state";
 
 export class OnshapeError extends Error {
@@ -37,27 +36,23 @@ export class NotConnectedError extends OnshapeError {
     super("Connect your Onshape account first (Profile → Connect Onshape).");
   }
 }
-export class BudgetError extends OnshapeError {
-  constructor() {
-    super(`Your Onshape account reached today's ${DAILY_CALL_BUDGET}-call budget. Try again tomorrow.`);
-  }
-}
+// The app's own limits. Only the team's exist (TeamBudgetError): a member's limit is the team's.
+export class BudgetError extends OnshapeError {}
 
 // The team's own limits (config/onshapeBudget.ts), reached before Onshape's: today's calls for the
-// whole team, or the year's allowance nearly gone. Not a BudgetError: another member's account
-// wouldn't help.
-export class TeamBudgetError extends OnshapeError {
-  constructor(what: "day" | "year" | "kept", background: boolean) {
+// whole team, the year's last calls kept for updates ("protected"), or the whole year's.
+export class TeamBudgetError extends BudgetError {
+  constructor(what: "day" | "protected" | "year", background: boolean) {
     super(
-      what === "kept"
-        ? "The last Onshape calls of the year are kept for Update BOM and Update CAD, so this one is off until the allowance renews."
-        : what === "year"
-        ? background
-          ? "The team has used most of this year's Onshape calls, so automatic thumbnails and previews are off. Update BOM still works."
-          : "The team has used this year's Onshape calls. Ask an admin before anything else calls Onshape."
+      what === "year"
+        ? "The team has used this year's Onshape calls. Ask an admin before anything else calls Onshape."
+        : what === "protected"
+          ? background
+            ? "The team has used most of this year's Onshape calls, so automatic thumbnails and previews are off. Update BOM still works."
+            : "The rest of this year's Onshape calls are kept for Update BOM and Update CAD from 1 March on. Ask an admin if this can't wait."
         : background
           ? "The team's Onshape calls for today are kept for Update BOM, so new thumbnails and previews wait until tomorrow."
-          : "The team reached today's Onshape calls (paced so the year's allowance lasts; the rest is kept for Update BOM). Try again tomorrow.",
+          : "The team reached today's Onshape calls (paced so the year's allowance lasts; Update BOM and Update CAD still work). Try again tomorrow, or ask an admin to allow more today on Profile.",
       429,
     );
   }
@@ -83,10 +78,30 @@ export class UnreachableError extends OnshapeError {
 export class QuotaError extends OnshapeError {
   constructor() {
     super(
-      "Onshape stopped answering: OrbitParts's Onshape app has used up its yearly API allowance. Files already downloaded once still work; new exports wait until an Onshape admin raises the allowance.",
+      "Onshape stopped answering: OrbitParts's Onshape app has used up its yearly API allowance. Files already downloaded once still work; updates and new exports wait until the allowance renews or an Onshape admin raises it.",
       402,
     );
   }
+}
+
+// After a 402 nothing is sent (or counted) for QUOTA_RETRY_MS: every call would only be refused
+// again (audit ONS2-2). Then one goes through to see whether the allowance was raised or renewed.
+// In memory: after a restart the first call finds out again, and Onshape doesn't count refused ones.
+const QUOTA_RETRY_MS = 60 * 60 * 1000;
+let refusedAt: number | null = null;
+export const quotaUsedUp = () => refusedAt != null && Date.now() - refusedAt < QUOTA_RETRY_MS;
+
+function rememberQuota() {
+  refusedAt = Date.now();
+  console.error("onshape answered 402: the yearly API allowance is used up; no calls for an hour");
+  afterResponse(tellAdmins).catch((err) => console.error("Onshape 402 notification failed", err));
+}
+
+// Admins who take the "Onshape year" notification hear of it at once, again after a week.
+async function tellAdmins() {
+  const [{ claimKeys }, { sendPush }, { vapidKeys }] = await Promise.all([import("@/lib/push/events"), import("@/lib/push/send"), import("@/lib/push/vapid")]);
+  if (!vapidKeys() || !(await claimKeys(["onshape:402"], 7 * 24 * 60 * 60 * 1000)).size) return;
+  await sendPush({ kind: "onshape" }, { title: "Onshape stopped answering", body: "The yearly API allowance is used up: updates and exports wait until it renews or is raised", url: "/profile", tag: "onshape" });
 }
 
 // The OAuth app's credentials from the server's env, with stray spaces or line breaks from pasting removed.
@@ -251,31 +266,51 @@ export async function todayCap(): Promise<number> {
   return capCache.cap;
 }
 
-// For the Profile page: the team's calls today and this allowance year, today's paced cap and
-// the reserve for Update BOM, and the forecast: what's left spread over the days left.
-export async function teamUsage() {
-  const today = new Date().toISOString().slice(0, 10);
-  const [[row], year, cap] = await Promise.all([db.select({ calls: schema.onshapeUsage.calls }).from(schema.onshapeUsage).where(eq(schema.onshapeUsage.day, today)), yearCalls(), todayCap()]);
-  const daysLeft = daysLeftInYear(today);
-  return { today: row?.calls ?? 0, year, cap, reserve: RESERVE_CALLS, daysLeft, perDayLeft: Math.floor(Math.max(0, YEARLY_CALLS - year) / daysLeft) };
+// What admins added to today's cap (Profile → Allow more today). Kept beside the other outside APIs'
+// daily counts, so a restart doesn't lose it.
+const EXTRA = "onshape-extra";
+async function extraCalls(day: string): Promise<number> {
+  const { apiUsage } = schema;
+  const [row] = await db.select({ n: apiUsage.calls }).from(apiUsage).where(and(eq(apiUsage.day, day), eq(apiUsage.service, EXTRA)));
+  return row?.n ?? 0;
+}
+export async function allowMoreToday() {
+  const { apiUsage } = schema;
+  await db
+    .insert(apiUsage)
+    .values({ day: new Date().toISOString().slice(0, 10), service: EXTRA, calls: ALLOW_MORE_CALLS })
+    .onConflictDoUpdate({ target: [apiUsage.day, apiUsage.service], set: { calls: sql`${apiUsage.calls} + ${ALLOW_MORE_CALLS}` } });
 }
 
-// How a call counts against the day: automatic work stops first, a member's own work at the
-// paced cap, and Update BOM / Update CAD (and their commits) may go on into the reserve.
-// "update": the 3D that follows an update. The day's cap holds it like ordinary work, but it may use
-// the calls kept at the end of the year (an Update CAD without its 3D would be pointless).
-export type CallPriority = "background" | "normal" | "update" | "priority";
+// For the Profile page and the update popup: the team's calls today and this allowance year,
+// today's paced cap (with what admins added), what an Update may still use today, and whether
+// Onshape itself said the year is used up.
+export async function teamUsage() {
+  const today = new Date().toISOString().slice(0, 10);
+  const [[row], year, cap, extra] = await Promise.all([db.select({ calls: schema.onshapeUsage.calls }).from(schema.onshapeUsage).where(eq(schema.onshapeUsage.day, today)), yearCalls(), todayCap(), extraCalls(today)]);
+  const used = row?.calls ?? 0;
+  const usedUp = quotaUsedUp();
+  const forUpdates = usedUp ? 0 : Math.max(0, Math.min(dayLimit(cap, "priority", extra) - used, yearLimit("priority", today) - year));
+  return { today: used, year, cap: cap + extra, daysLeft: daysLeftInYear(today), forUpdates, usedUp };
+}
 
 // The team's count of one more call, refused (nothing counted) past today's cap or the year's.
 async function countTeamCall(priority: CallPriority) {
   const background = priority === "background";
-  const year = await yearCalls();
-  if (year >= YEARLY_CALLS) throw new TeamBudgetError("year", false);
-  if (background && year >= YEARLY_CALLS * YEAR_BACKGROUND_STOP) throw new TeamBudgetError("year", true);
-  if (priority === "normal" && year >= YEARLY_CALLS - YEAR_KEPT) throw new TeamBudgetError("kept", false);
-  const dayCap = await todayCap();
-  const cap = background ? Math.floor(dayCap * BACKGROUND_SHARE) : priority === "priority" ? dayCap + RESERVE_CALLS : dayCap;
   const today = new Date().toISOString().slice(0, 10);
+  const year = await yearCalls();
+  if (year >= yearLimit(priority, today)) throw new TeamBudgetError(year >= YEARLY_CALLS ? "year" : "protected", background);
+  const cap = await todayCap();
+  // What admins added is read only once the day's own share is used, so most calls don't ask.
+  if (await takeTeamCall(today, dayLimit(cap, priority), background)) return;
+  const extra = background ? 0 : await extraCalls(today);
+  if (extra && (await takeTeamCall(today, dayLimit(cap, priority, extra), background))) return;
+  throw new TeamBudgetError("day", background);
+}
+
+// Counts one call when today's are under `limit`, in one statement, so two can't both take the last.
+async function takeTeamCall(today: string, limit: number, background: boolean): Promise<boolean> {
+  if (limit < 1) return false;
   const { onshapeUsage } = schema;
   const [row] = await db
     .insert(onshapeUsage)
@@ -283,16 +318,17 @@ async function countTeamCall(priority: CallPriority) {
     .onConflictDoUpdate({
       target: onshapeUsage.day,
       set: { calls: sql`${onshapeUsage.calls} + 1`, background: sql`${onshapeUsage.background} + ${background ? 1 : 0}` },
-      setWhere: sql`${onshapeUsage.calls} < ${cap}`,
+      setWhere: sql`${onshapeUsage.calls} < ${limit}`,
     })
     .returning({ calls: onshapeUsage.calls });
-  if (!row) throw new TeamBudgetError("day", background);
+  if (!row) return false;
   if (yearCache) yearCache.calls++;
+  return true;
 }
 
-// Counts one call against the member's budget, then the team's; throws when either is spent.
-// The member's comes first, so a call their own budget refuses isn't counted for the team, and
-// one the team refuses is given back to the member.
+// Counts one call for the member (shown on Profile), then for the team; throws when the team's
+// calls are spent, and gives the member's count back. A member's limit is the team's for the day,
+// and their calls are part of the team's, so the team's count enforces both.
 async function countCall(memberId: string, priority: CallPriority) {
   const today = new Date().toISOString().slice(0, 10);
   const { onshapeTokens } = schema;
@@ -302,9 +338,9 @@ async function countCall(memberId: string, priority: CallPriority) {
       callsToday: sql`case when ${onshapeTokens.callsDay} = ${today} then ${onshapeTokens.callsToday} + 1 else 1 end`,
       callsDay: today,
     })
-    .where(and(eq(onshapeTokens.memberId, memberId), or(sql`${onshapeTokens.callsDay} is distinct from ${today}`, sql`${onshapeTokens.callsToday} < ${DAILY_CALL_BUDGET}`)))
+    .where(eq(onshapeTokens.memberId, memberId))
     .returning({ calls: onshapeTokens.callsToday });
-  if (!row) throw (await tokenRow(memberId)) ? new BudgetError() : new NotConnectedError();
+  if (!row) throw new NotConnectedError();
   try {
     await countTeamCall(priority);
   } catch (err) {
@@ -366,8 +402,8 @@ export function logCalls(flow: string, ...clients: (OnshapeClient | null | undef
 // `background`: work nobody is waiting on (thumbnails after a sync, previews re-made when opened),
 // which stops first when the team's calls run low. `priority`: a member's Update BOM or Update
 // CAD and its commit, which may use the day's reserve (config/onshapeBudget.ts).
-export function onshapeClient(memberId: string, baseUrl: string, { background = false, priority = false, update = false }: { background?: boolean; priority?: boolean; update?: boolean } = {}): OnshapeClient {
-  const level: CallPriority = background ? "background" : priority ? "priority" : update ? "update" : "normal";
+export function onshapeClient(memberId: string, baseUrl: string, { background = false, priority = false }: { background?: boolean; priority?: boolean } = {}): OnshapeClient {
+  const level: CallPriority = background ? "background" : priority ? "priority" : "normal";
   async function call(pathOrUrl: string, init: RequestInit, accept: string) {
     const url = /^https:\/\//.test(pathOrUrl) ? pathOrUrl : `${baseUrl}/api/v10/${pathOrUrl}`;
     // Never send the member's token anywhere but their Onshape host.
@@ -376,6 +412,7 @@ export function onshapeClient(memberId: string, baseUrl: string, { background = 
     // Each request sent to Onshape is one call: the token comes first, so a missing connection
     // costs nothing, and a retry (after a 401 or a 429) is counted again.
     const send = async (rejected?: string) => {
+      if (quotaUsedUp()) throw new QuotaError();
       const token = await accessToken(memberId, rejected);
       await countCall(memberId, level);
       client.calls++;
@@ -420,7 +457,10 @@ export function onshapeClient(memberId: string, baseUrl: string, { background = 
     if (res.status === 403 || res.status === 404) {
       throw new OnshapeError("Onshape refused access to this document. Check that your account can open it.", res.status);
     }
-    if (res.status === 402) throw new QuotaError();
+    if (res.status === 402) {
+      rememberQuota();
+      throw new QuotaError();
+    }
     if (res.status === 502 || res.status === 503 || res.status === 504) throw new UnreachableError();
     if (!res.ok) {
       // Onshape's own words, on screen and in the server log: a bare "400" said nothing (Harel, 2026-12-24).

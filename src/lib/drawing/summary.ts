@@ -38,9 +38,10 @@ export function drawingSummary(part: Part, edits: DrawingEdits, title: TitleBloc
   const hidden = new Set(edits.hidden ?? []);
   const shaft = part.kind === "hex-shaft" || part.kind === "round-tube";
   const deep = new Map(more.body ? holesOf(more.body).map((f) => [f.id, f.area / (2 * Math.PI * f.radius!)]) : []);
+  const offAxis = new Set("drilled" in part ? part.drilled?.flatMap((h) => h.faceIds) : []);
   const axes = mainAxes(part);
   const main = mainKey(part);
-  const allHoles = [part.kind === "square-tube" ? part.long : part.kind === "plate" || part.kind === "block" ? [part.front] : [part.side]].flat().flatMap((v) => v.holes);
+  const allHoles = [part.kind === "square-tube" ? part.long : part.kind === "plate" || part.kind === "block" ? [part.front] : [part.side, part.end]].flat().flatMap((v) => v.holes);
   const added = new Set((more.extras ?? []).map((x) => x.key));
   const marked = new Set(qaMarks(shown, edits));
   const local = (view: string, at: [number, number]) => {
@@ -65,7 +66,7 @@ export function drawingSummary(part: Part, edits: DrawingEdits, title: TitleBloc
           diameter_mm: mm(h.d),
           depth_mm: mm(deep.get(h.id)),
           ...(seen?.back ? { opens: "only to the back" } : {}),
-          tap: (shaft ? SHAFT_TAPS : TAPS).find((t) => near(h.d, t.drillMm))?.note,
+          tap: (shaft && !offAxis.has(h.id) ? SHAFT_TAPS : TAPS).find((t) => near(h.d, t.drillMm))?.note,
           fits: FIT_BORES.find((b) => near(h.d, b.boreMm))?.name,
         };
       }),
@@ -91,6 +92,8 @@ export function drawingSummary(part: Part, edits: DrawingEdits, title: TitleBloc
         return { id: d.id, view: d.a.v, text: s ? dimLabel(s) : (d.text ?? ""), added: true, ...(hidden.has(d.id) ? { hidden: true } : {}), ...(marked.has(d.id) ? { qa: true } : {}) };
       }),
     ],
+    // What the part's new shape put in doubt (`was`: what it said before). Changing one, or ticking "look", settles it.
+    ...(edits.look?.length ? { needs_a_look: edits.look } : {}),
     shown_notes: shown.notes.length,
     overlaps: clashes(turnViews(shown)),
     ...(more.machines ? { checklist: drawingChecks(part, edits, more.machines).map((c) => ({ id: c.id, line: c.text, done: c.done, ...(c.seen ? { by_the_app: true } : {}) })) } : {}),

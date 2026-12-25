@@ -1,13 +1,17 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { tickReleaseLine } from "@/app/(app)/release-actions";
 import { Dialog } from "@/components/Dialog";
+import { makeSystemDrawings } from "@/components/drawing/makeDrawings";
+import { useCan } from "@/components/shell/ModeContext";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { CheckIcon } from "@/components/ui/CheckBadge";
 import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { Notice } from "@/components/ui/Notice";
+import { costHint, makeDrawingsCost } from "@/config/callCosts";
 import { missingFabSetup } from "@/lib/parts/fabSetup";
 import { getsDrawing, mustHaveDrawing } from "@/lib/parts/kind";
 import type { ReleaseTick, SystemRelease } from "@/lib/releaseChecks";
@@ -15,7 +19,7 @@ import { safeAction } from "@/lib/safeAction";
 import { isUnreleased } from "@/lib/status";
 import { openPartWindow } from "./PartDetailsHost";
 import { Thumb } from "./Thumb";
-import type { CardPart } from "./types";
+import { partTitle, type CardPart } from "./types";
 
 // A COTS part Release can't send to the COTS page: it has no inventory item yet.
 export const unlinkedCots = (p: CardPart) => p.classification === "cots" && !p.inventoryItemId;
@@ -28,6 +32,8 @@ export const latheWithoutDrawing = (p: CardPart) => mustHaveDrawing(p) && noDraw
 // The app's drawing with its checklist (lib/drawing/checks.ts) open or never looked at. A drawing
 // file has none: the shop gets that one.
 const uncheckedDrawing = (p: CardPart) => getsDrawing(p) && !!p.hasDrawing && p.drawingChecksLeft !== 0 && !p.files.some((f) => f.type === "drawing");
+// Its drawing was made before the part changed: the shop would print old sizes (Harel, 2026-12-24).
+const staleDrawing = (p: CardPart) => getsDrawing(p) && !!p.drawingOutdated && !p.files.some((f) => f.type === "drawing");
 
 // Why a selected part is left out of the release, or null. A part released already (in process,
 // finished, ordered) keeps its status and counts: Select all → Release used to send it back to
@@ -96,7 +102,7 @@ export function ReleaseChecklist({ count, parts = [], bar = false, onRemove, onC
 // already released ones last.
 function rank(p: CardPart, bar: boolean) {
   const held = heldBack(p, bar);
-  return held === ALREADY ? 3 : held ? 0 : missingDrawing(p) || uncheckedDrawing(p) ? 1 : 2;
+  return held === ALREADY ? 3 : held ? 0 : missingDrawing(p) || staleDrawing(p) || uncheckedDrawing(p) ? 1 : 2;
 }
 
 function PartTiles({ parts, bar, onRemove }: { parts: CardPart[]; bar: boolean; onRemove?: (id: string) => void }) {
@@ -105,7 +111,7 @@ function PartTiles({ parts, bar, onRemove }: { parts: CardPart[]; bar: boolean; 
       {[...parts].sort((a, b) => rank(a, bar) - rank(b, bar)).map((p) => {
         const name = p.displayName ?? p.onshapeName ?? "Unnamed part";
         const held = heldBack(p, bar);
-        const tag = held ?? (missingDrawing(p) ? "No drawing" : uncheckedDrawing(p) ? "Check drawing" : null);
+        const tag = held ?? (missingDrawing(p) ? "No drawing" : staleDrawing(p) ? "Out of date" : uncheckedDrawing(p) ? "Check drawing" : null);
         const tagColor = held === ALREADY ? "text-muted" : held ? "text-rose-500" : "text-amber-500";
         return (
           <li key={p.id} className={`relative rounded-lg border bg-raised/40 ${held === ALREADY ? "border-line opacity-60" : held ? "border-rose-500/50 opacity-60" : "border-line"}`}>
@@ -138,9 +144,11 @@ function Readiness({ parts }: { parts: CardPart[] }) {
   const made = parts.filter((p) => p.classification !== "cots");
   const bought = parts.filter((p) => p.classification === "cots");
   const drawn = parts.filter(getsDrawing);
+  const stale = drawn.filter(staleDrawing);
   const rows = [
     made.length && { text: "Machine and material set", of: made.length, bad: made.filter(missingFabSetup).length, stops: true },
     drawn.length && { text: "Drawing made", of: drawn.length, bad: drawn.filter(missingDrawing).length, stops: drawn.some(latheWithoutDrawing) },
+    drawn.some((p) => p.hasDrawing) && { text: "Drawing up to date", of: drawn.filter((p) => !missingDrawing(p)).length, bad: stale.length, stops: false },
     drawn.some((p) => p.hasDrawing) && { text: "Drawing checklist done", of: drawn.filter((p) => !missingDrawing(p)).length, bad: drawn.filter(uncheckedDrawing).length, stops: false },
     bought.length && { text: "Linked to an inventory item", of: bought.length, bad: bought.filter(unlinkedCots).length, stops: true },
   ].filter((r) => !!r);
@@ -161,7 +169,56 @@ function Readiness({ parts }: { parts: CardPart[] }) {
           </li>
         ))}
       </ul>
+      {stale.length > 0 && <RegenerateStale parts={stale} />}
     </section>
+  );
+}
+
+// The out-of-date drawings made again from here, notes and dimensions kept.
+function RegenerateStale({ parts }: { parts: CardPart[] }) {
+  const router = useRouter();
+  const canDraw = useCan("draw");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [left, setLeft] = useState<[reason: string, names: string[]][]>([]);
+  if (!canDraw) return null;
+  // A merged row stands for its members; each has its own drawing.
+  const bySystem = new Map<string, string[]>();
+  for (const p of parts) if (p.systemId) bySystem.set(p.systemId, [...(bySystem.get(p.systemId) ?? []), ...(p.memberIds ?? [p.id])]);
+  const count = [...bySystem.values()].flat().length;
+  async function regenerate() {
+    setBusy(true);
+    setError(null);
+    setLeft([]);
+    try {
+      const why = new Map<string, string[]>(); // the parts each reason is about
+      const name = (id: string) => partTitle(parts.find((p) => (p.memberIds ?? [p.id]).includes(id)) ?? { displayName: null, onshapeName: null });
+      for (const [systemId, ids] of bySystem)
+        for (const [id, reason] of (await makeSystemDrawings(systemId, ids)).skipped) why.set(reason, [...new Set([...(why.get(reason) ?? []), name(id)])]);
+      if (why.size) setLeft([...why]);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+      router.refresh();
+    }
+  }
+  return (
+    <div className="mt-1 space-y-2">
+      <button type="button" className="btn active:scale-[0.98] pointer-coarse:min-h-9" onClick={regenerate} disabled={busy} {...costHint(makeDrawingsCost(count))}>
+        {busy ? "Regenerating…" : "Regenerate the out-of-date drawings"}
+      </button>
+      {error && <Notice tone="error">{error}</Notice>}
+      {left.length > 0 && (
+        <Notice tone="warning">
+          {left.map(([reason, names]) => (
+            <p key={reason}>
+              <span translate="no">{names.join(", ")}</span>: <span>{reason}</span>
+            </p>
+          ))}
+        </Notice>
+      )}
+    </div>
   );
 }
 

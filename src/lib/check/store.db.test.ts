@@ -14,7 +14,7 @@ else
     process.env.DATABASE_URL = url;
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
-    const { loadCheckData, saveCheck, setIgnored, setLimits, setPartWeight } = await import("./store");
+    const { loadCheckData, reweighLatest, saveCheck, saveReview, setIgnored, setLimits, setPartWeight } = await import("./store");
 
     const u = randomUUID();
     const [m] = await db.insert(schema.members).values({ userId: u, email: `${u}@t.org`, name: "Checker" }).returning();
@@ -50,6 +50,25 @@ else
       const rows = await db.select().from(schema.designChecks).where(eq(schema.designChecks.robotId, robot.id));
       expect(rows.filter((r) => r.model === "final")).toHaveLength(3);
       expect((await loadCheckData(robot.id, "basepart"))!.latest?.sig).toBe("b1");
+    });
+
+    it("puts a typed weight into the newest run and touches nothing else", async () => {
+      const key = `${did}:e:PLATE`;
+      const other = { key: "x:e:P", name: "Motor", systemId: null, count: 1, eachG: 500, source: "set" as const, material: null, cm3: 1 };
+      const run: CheckResults = { ...RESULTS(770), weight: { totalG: 770, bySystem: [], parts: [{ key, name: "Plate", systemId: drive.id, count: 1, eachG: 270, source: "material", material: null, cm3: 100 }, other] }, clashes: [{ a: "a", b: "b", aName: "A", bName: "B", depthMm: 1, at: [0, 0, 0], copies: 1, expected: null }] };
+      await saveCheck(robot.id, "final", "typed", run, m.id);
+      const rows = () => db.select().from(schema.designChecks).where(eq(schema.designChecks.robotId, robot.id));
+      const before = (await rows()).map((r) => r.id).sort();
+      for (const g of [300, 310, 320]) await reweighLatest(robot.id, "final", key, g);
+      expect((await rows()).map((r) => r.id).sort()).toEqual(before); // no run added, none pushed out
+      const latest = (await loadCheckData(robot.id, "final"))!.latest!;
+      expect(latest).toMatchObject({ sig: "typed", ranBy: "Checker", results: { weight: { totalG: 820 } } });
+      expect(latest.results.clashes).toHaveLength(1);
+      // The AI's write-up goes in beside it.
+      await saveReview(latest.id, { summary: "Fine", fixes: {}, model: "m", at: "now" });
+      expect((await loadCheckData(robot.id, "final"))!.latest!.results).toMatchObject({ ai: { summary: "Fine" }, weight: { totalG: 820 } });
+      await reweighLatest(robot.id, "final", key, null); // back to 100 cm³ of aluminium
+      expect((await loadCheckData(robot.id, "final"))!.latest!.results.weight.totalG).toBe(770);
     });
 
     it("cleans the limits: numbers above zero, this robot's systems only", async () => {

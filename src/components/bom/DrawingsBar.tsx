@@ -3,8 +3,8 @@
 import { CALL_COSTS, costHint, makeDrawingsCost } from "@/config/callCosts";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { makeDrawings } from "@/components/drawing/makeDrawings";
 import { syncOnshapeDrawings } from "@/components/drawing/syncOnshape";
+import { makeSystemDrawings } from "@/components/drawing/makeDrawings";
 import { partTitle, type CardPart } from "./types";
 
 // System page, Edit mode → Drawings: pick parts (or Select all) and make their fabrication
@@ -62,7 +62,7 @@ export function DrawingsBar({
     setError(null);
     setResult(null);
     try {
-      const { made, skipped } = await makeDrawings(systemId, ids);
+      const { made, skipped } = await makeSystemDrawings(systemId, ids);
       const names = (id: string) => partTitle(list.find((p) => (p.memberIds ?? [p.id]).includes(id)) ?? { displayName: null, onshapeName: null });
       setResult(
         `${made.size} drawing${made.size === 1 ? "" : "s"} ready` +

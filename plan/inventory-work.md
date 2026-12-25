@@ -1,7 +1,7 @@
 # Inventory: Find, Missing, Count (2026-12-25)
 
 **Status: built on the branch `claude/orbitparts-improvements`, waiting for Harel to try it. Migration
-0132 (`inventory_items.counted_at`).**
+0138 (`inventory_items.counted_at`).**
 
 ## Why
 

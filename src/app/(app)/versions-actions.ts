@@ -33,13 +33,14 @@ export async function rebuildSystemModel(systemId: string): Promise<{ error?: st
 
 // Update System (and the Onshape panel opening a system): checks the Manufacture assembly for
 // changes and returns what is waiting to be committed. `quick` skips the BOM when the document
-// didn't change since the last check.
+// didn't change since the last check. A member pressed either one, so both may use the calls kept
+// for updates (audit ONS2-4).
 export async function checkForChanges(systemId: string, quick = false): Promise<CheckResult> {
   const member = await requireCapability("sync");
   if (!isUuid(systemId)) return { error: "Unknown system." };
   if (!member.onshapeConnected) return { error: "Connect your Onshape account first (Profile → Connect Onshape)." };
   try {
-    const r = await checkSystem(systemId, member.id, { force: !quick });
+    const r = await checkSystem(systemId, member.id, { force: !quick, priority: true });
     if (!r.unchanged) revalidatePath("/robots", "layout");
     return { draft: r.draft, calls: r.calls, applied: r.applied };
   } catch (err) {

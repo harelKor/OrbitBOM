@@ -35,7 +35,7 @@ export function QaChecklistSettings({ lines, categories }: { lines: QaLineRow[];
   return (
     <div className="space-y-4">
       <p className="max-w-3xl text-sm text-muted">
-        What CAD checks before approving a part&apos;s QA. A part gets the lines for every part and the ones for its type. All of them must pass, or it goes back to Reproduction or Secondary Production. Its drawing adds the overall sizes, every size with a tolerance and every fit. A <span className="font-semibold">measured</span> line asks for the size found.
+        What CAD checks before approving a part&apos;s QA. A part gets the lines for every part and the ones for its type. All of them must pass; what fails is made or ordered again. Its drawing adds the overall sizes, every size with a tolerance and every fit. A <span className="font-semibold">measured</span> line asks for the size found.
       </p>
       {error && <Notice tone="error">{error}</Notice>}
       {SECTIONS.map(({ kind, title, about }) => {

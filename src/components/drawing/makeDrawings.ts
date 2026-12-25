@@ -1,11 +1,10 @@
 import type { MakeSummary } from "@/lib/drawing/make";
 
-// Makes these parts' drawings (one system's), calling again while the server says some are left.
-// Only drawings older than their part are made again (make.ts skips current ones), edits kept.
-export async function makeDrawings(systemId: string, ids: string[]): Promise<{ made: Set<string>; skipped: Map<string, string> }> {
+// One system's drawings made (or made again), asking again while the server says some are left.
+export async function makeSystemDrawings(systemId: string, partIds: string[]): Promise<{ made: Set<string>; skipped: Map<string, string> }> {
   const made = new Set<string>();
   const skipped = new Map<string, string>();
-  let left = ids;
+  let left = partIds;
   while (left.length) {
     const res = await fetch(`/api/systems/${systemId}/drawings`, {
       method: "POST",

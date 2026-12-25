@@ -2,8 +2,9 @@ import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 // Write tools preview first and apply only with the confirm_token from that preview (plan §6).
-// The token is an HMAC over the member, the tool and its exact arguments, so it can't be reused
-// for a different change, and it expires after 15 minutes. A token applies once: the ones used
+// The token is an HMAC over the member, the tool, its exact arguments and, where the tool gives one,
+// the state its preview was made on (`state`: the stock then, the BOM changes shown), so it can't be
+// reused for a different change, and it expires after 15 minutes. A token applies once: the ones used
 // are kept in this server's memory until they expire (one server process, so a restart inside
 // the 15 minutes is the only gap; audit 2026-12-20 Q1).
 
@@ -28,19 +29,19 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
-const mac = (memberId: string, tool: string, args: unknown, exp: number) =>
-  createHmac("sha256", key()).update(`${memberId}\n${tool}\n${exp}\n${canonical(args)}`).digest("base64url");
+const mac = (memberId: string, tool: string, args: unknown, exp: number, state: string) =>
+  createHmac("sha256", key()).update(`${memberId}\n${tool}\n${exp}\n${canonical(args)}\n${state}`).digest("base64url");
 
-export function confirmToken(memberId: string, tool: string, args: unknown, now = Date.now()) {
+export function confirmToken(memberId: string, tool: string, args: unknown, now = Date.now(), state = "") {
   const exp = now + TTL_MS;
-  return `${exp}.${mac(memberId, tool, args, exp)}`;
+  return `${exp}.${mac(memberId, tool, args, exp, state)}`;
 }
 
-export function checkConfirmToken(token: string, memberId: string, tool: string, args: unknown, now = Date.now()) {
+export function checkConfirmToken(token: string, memberId: string, tool: string, args: unknown, now = Date.now(), state = "") {
   const [expText, sig] = token.split(".");
   const exp = Number(expText);
   if (!sig || !Number.isFinite(exp) || exp < now) return false;
-  const expected = Buffer.from(mac(memberId, tool, args, exp));
+  const expected = Buffer.from(mac(memberId, tool, args, exp, state));
   const given = Buffer.from(sig);
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
@@ -51,17 +52,13 @@ const used = new Map<string, number>();
 const MAX_USED = 5000;
 
 // Marks the token as used. False when it was already used and hasn't expired yet. Runs with no
-// await between the check and the mark, so two applies at once can't both claim it.
+// await between the check and the mark, so two applies at once can't both claim it. A failed apply
+// keeps it used: some tools save in several steps, and a repeat would do the first ones twice
+//. The next try previews again, on what is there now.
 export function claimConfirmToken(token: string, now = Date.now()) {
   for (const [t, exp] of used) if (exp < now) used.delete(t);
   if (used.has(token)) return false;
   while (used.size >= MAX_USED) used.delete(used.keys().next().value!);
   used.set(token, Number(token.split(".")[0]) || now + TTL_MS);
   return true;
-}
-
-// The apply threw (its writes roll back with their transaction): the member may retry the same
-// token, which plans again from what is there now.
-export function releaseConfirmToken(token: string) {
-  used.delete(token);
 }

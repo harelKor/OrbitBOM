@@ -10,7 +10,7 @@ describe("MCP tool list", async () => {
   const names = listTools().map((t) => t.name);
 
   it("registers every tool once", () => {
-    expect(names).toHaveLength(48);
+    expect(names).toHaveLength(50);
     expect(new Set(names).size).toBe(names.length);
     for (const n of ["list_statuses", "find_parts", "update_parts", "set_up_parts", "undo_batch", "adjust_stock", "set_inventory_info", "update_bom_from_onshape", "edit_drawing", "set_cots_info", "whoami"]) {
       expect(names).toContain(n);
@@ -19,7 +19,7 @@ describe("MCP tool list", async () => {
 
   it("marks the tools that overwrite or remove as destructive", () => {
     const hint = (n: string) => listTools().find((t) => t.name === n)!.annotations.destructiveHint;
-    for (const n of ["undo_batch", "update_parts", "update_bom_from_onshape", "adjust_stock"]) expect(hint(n)).toBe(true);
+    for (const n of ["undo_batch", "update_parts", "update_bom_from_onshape", "adjust_stock", "set_fab_time"]) expect(hint(n)).toBe(true);
     for (const n of ["find_parts", "add_inventory_item"]) expect(hint(n)).toBe(false);
   });
 
@@ -36,7 +36,13 @@ describe("MCP tool list", async () => {
       const args = t.name === "update_parts" ? { changes: { status: "Released" } } : t.name === "set_up_parts" ? { parts: [{}] } : t.name === "set_cots_info" ? { items: [{ links: [] }] } : {};
       expect(capabilityDenied(t, args, none), t.name).toBeTruthy();
     }
-    for (const t of tools.filter((t) => !t.write)) expect(capabilityDenied(t, {}, none), t.name).toBeNull();
+    // Reads are everyone's, but the store search spends the team's web searches.
+    for (const t of tools.filter((t) => !t.write && t.name !== "search_online_products")) expect(capabilityDenied(t, {}, none), t.name).toBeNull();
+  });
+
+  it("keeps the store search to CAD, Build and admins", () => {
+    expect(capabilityDenied(tool("search_online_products"), {}, none)).toBeTruthy();
+    for (const m of [build, cad, admin]) expect(capabilityDenied(tool("search_online_products"), {}, m)).toBeNull();
   });
 
   it("refuses through callTool before anything runs", async () => {
@@ -52,7 +58,7 @@ describe("MCP tool list", async () => {
     expect(listed(admin).size).toBe(names.length);
     // No team: reads and CAD Review comments only.
     const comments = ["add_review_comment", "reply_to_review_comment", "set_review_comment_status", "set_comment_design_review"];
-    expect([...listed(none)].sort()).toEqual(tools.filter((t) => !t.write || comments.includes(t.name)).map((t) => t.name).sort());
+    expect([...listed(none)].sort()).toEqual(tools.filter((t) => (!t.write && t.name !== "search_online_products") || comments.includes(t.name)).map((t) => t.name).sort());
     expect(listed(none).has("whoami")).toBe(true);
     expect(listed(none).has("update_parts")).toBe(false);
     expect(listed(build).has("update_parts")).toBe(true);

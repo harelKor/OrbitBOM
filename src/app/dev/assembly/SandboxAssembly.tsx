@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Assembly } from "@/app/(app)/robots/[robotId]/assembly/Assembly";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
+import type { PartStock } from "@/lib/assembly/stock";
 import type { AssemblyData, AssemblyPart, AssemblyStep } from "@/lib/data/assembly";
 
 const ROBOT = "00000000-0000-4000-8000-000000000000";
@@ -28,6 +29,17 @@ function fake(model: ViewerModel, names: Record<string, string>): AssemblyData {
     ),
   );
   const parts = [...seen.values()];
+  // Made-up stock: most parts here, some at a machine, at QA, on order (one late), a few short.
+  parts.forEach((p, i) => {
+    const all: PartStock = { have: p.qty, inRobot: 0, made: 0, status: "In Stock", where: { kind: "unreleased" }, due: null, item: null, place: i % 5 ? "sandbox-drawer" : null, sent: i % 7 === 3 };
+    const late: Partial<PartStock>[] = [
+      { have: 0, made: Math.floor(p.qty / 2), status: "In Process", where: { kind: "machine", name: "CNC", factory: false } },
+      { have: 0, status: "Ready for QA", where: { kind: "qa" } },
+      { have: 0, status: "In Factory", where: { kind: "machine", name: "Zivudim", factory: true } },
+    ];
+    const bought: Partial<PartStock>[] = [{}, { have: 10, where: { kind: "route" }, due: "2027-02-12" }, { have: 0, where: { kind: "route" }, due: "2026-12-01" }];
+    p.stock = { ...all, ...(p.cots ? bought[i % 3] : i % 4 === 1 ? late[i % 3] : {}) };
+  });
   const step = (o: Partial<AssemblyStep>): AssemblyStep => ({
     id: crypto.randomUUID(),
     systemId: sysId(0),

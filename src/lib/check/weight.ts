@@ -28,11 +28,14 @@ export type WeighInput = { key: string; name: string; systemId: string | null; c
 
 export function weighOne(volumeCm3: number, facts: PartFacts | undefined): { g: number; source: WeightSource; material: string | null } {
   if (facts?.setG != null) return { g: facts.setG, source: "set", material: facts.material ?? facts.onshapeMaterial };
-  const material = facts?.onshapeMaterial ?? facts?.material ?? null;
+  // The team's material before Onshape's: the BOM is what gets made (2026-12-25). Onshape's fills
+  // in where the team's says nothing about density, or says less: "PLA" there and "PLA High" in Onshape.
+  const own = densityOf(facts?.material);
+  const team = teamPrintMaterial(facts?.material) ?? (own == null || own === densityOf(facts?.onshapeMaterial) ? teamPrintMaterial(facts?.onshapeMaterial) : undefined);
+  const material = (team && teamPrintMaterial(facts?.material) !== team ? facts?.onshapeMaterial : own != null ? facts?.material : (facts?.onshapeMaterial ?? facts?.material)) ?? null;
   // A team print material carries its own effective density, infill included: no PRINTED_SHARE.
-  const team = teamPrintMaterial(facts?.onshapeMaterial);
   if (team) return { g: volumeCm3 * team.density, source: "material", material };
-  const d = densityOf(facts?.onshapeMaterial, facts?.material);
+  const d = own ?? densityOf(facts?.onshapeMaterial);
   if (d == null) return { g: volumeCm3 * (facts?.printed ? PRINTED_GUESS_DENSITY * PRINTED_SHARE : GUESS_DENSITY), source: "guess", material };
   if (facts?.printed) return { g: volumeCm3 * d * PRINTED_SHARE, source: "printed", material };
   return { g: volumeCm3 * d, source: "material", material };

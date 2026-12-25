@@ -871,3 +871,70 @@ html[data-lang="he"] :is(input, textarea):placeholder-shown {
 :is(.card-grid, .category-grid) .text-\[0\.625rem\] { font-size: calc(0.625rem * var(--card-font)); }
 :is(.card-grid, .category-grid) .text-\[0\.6875rem\] { font-size: calc(0.6875rem * var(--card-font)); }
 :is(.card-grid, .category-grid) .text-\[0\.8125rem\] { font-size: calc(0.8125rem * var(--card-font)); }
+
+/* Printing the pit list (components/pit/PrintSheet.tsx): the sheet beside the app in <body> prints
+   alone, black on white whatever the theme, its headings repeated on every A4 page. */
+.print-sheet {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  html:has(body > .print-sheet),
+  body:has(> .print-sheet) {
+    background: #fff !important;
+  }
+  body:has(> .print-sheet) > :not(.print-sheet) {
+    display: none !important;
+  }
+  .print-sheet {
+    display: block;
+    color: #000;
+    font-size: 10pt;
+  }
+  .print-sheet section + section {
+    break-before: page;
+  }
+  .print-sheet table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .print-sheet tr {
+    break-inside: avoid;
+  }
+  .print-sheet .print-heading {
+    break-after: avoid;
+  }
+  .print-sheet :is(th, td) {
+    border-bottom: 0.5pt solid #999;
+    padding: 1.2mm 1.5mm;
+    text-align: left;
+    vertical-align: middle;
+  }
+  .print-sheet .print-heading th {
+    padding-top: 4mm;
+    font-size: 11pt;
+  }
+  .print-sheet thead th {
+    font-size: 9pt;
+  }
+  .print-sheet :is(thead th, td):nth-child(n + 4) {
+    width: 16mm;
+    text-align: center;
+  }
+  .print-sheet small {
+    display: block;
+    font-size: 8pt;
+  }
+  .print-sheet .print-box {
+    display: inline-flex;
+    width: 4.5mm;
+    height: 4.5mm;
+    align-items: center;
+    justify-content: center;
+    border: 0.8pt solid #000;
+    vertical-align: middle;
+  }
+}

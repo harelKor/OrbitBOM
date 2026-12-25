@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gte, lt, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { fieldName } from "@/lib/data/actions";
+import { UNSHOWN_FIELDS } from "@/lib/parts/changes";
 import { applyUndo, planUndo, planUndoVisit } from "@/lib/parts/undo";
 import { revertSystem } from "@/lib/versions/history";
 import { VersionError } from "@/lib/versions/commit";
@@ -18,8 +19,8 @@ type Plan = Awaited<ReturnType<typeof planUndo>>;
 
 // What an undo did, for the toast: "Status and Material on 3 parts", and what it left alone.
 function describe(plan: NonNullable<Plan>) {
-  // overriddenFields goes back with the edit that set it; it isn't a field anyone typed.
-  const shown = plan.reverts.filter((r) => r.field !== "overriddenFields");
+  // These go back with the edit that set them; they aren't fields anyone typed.
+  const shown = plan.reverts.filter((r) => !UNSHOWN_FIELDS.includes(r.field));
   const fields = [...new Set(shown.map((r) => fieldName(r.field)))];
   const partCount = new Set(shown.map((r) => r.partId)).size;
   const what = fields.length

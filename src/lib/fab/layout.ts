@@ -76,11 +76,14 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
     const ac: V3 = [P[c][0] - P[a][0], P[c][1] - P[a][1], P[c][2] - P[a][2]];
     const n = cross(ab, ac);
     const area = Math.hypot(n[0], n[1], n[2]) / 2;
-    if (area > 1e-9) tris.push({ a, b, c, n: norm(n), area });
+    tris.push({ a, b, c, n: norm(n), area });
   }
-  if (!tris.length) return null;
+  // A facet with no area says nothing about direction, but it still joins its neighbours' edges on
+  // the back face: without it the outline has a gap there.
+  const solid = tris.filter((t) => t.area > 1e-9);
+  if (!solid.length) return null;
   const clusters: { dir: V3; area: number }[] = [];
-  for (const t of [...tris].sort((x, y) => y.area - x.area)) {
+  for (const t of [...solid].sort((x, y) => y.area - x.area)) {
     const hit = clusters.find((c) => Math.abs(dot(c.dir, t.n)) > 0.999);
     if (hit) hit.area += t.area;
     else if (clusters.length < MAX_CLUSTERS) clusters.push({ dir: t.n, area: t.area });
@@ -100,8 +103,10 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
     return [lo, hi] as const;
   };
   let [lo, hi] = span(N);
+  // By where its corners are, not its normal: a long thin facet's normal is mostly the rounding of its
+  // corners (tilted or not), and leaving some out tore the outline and lost holes.
   const onPlane = (t: (typeof tris)[number], level: number, n: V3) =>
-    Math.abs(dot(t.n, n)) > 0.999 && [t.a, t.b, t.c].every((i) => Math.abs(dot(P[i], n) - level) < PLANE_TOL);
+    [t.a, t.b, t.c].every((i) => Math.abs(dot(P[i], n) - level) < PLANE_TOL);
   let bottomArea = 0;
   let topArea = 0;
   for (const t of tris) {
@@ -564,23 +569,31 @@ export function nestOnSheets(parts: NestPart[], sheetW: number, sheetH: number, 
 
 export type LengthPart = { partId: string; length: number; quantity: number };
 export type Cut = { partId: string; copy: number; start: number; length: number };
-export type Bar = { cuts: Cut[]; used: number }; // `used`: mm taken from the bar, kerfs included
+// `used`: mm taken from the bar, kerfs included; `open`: its place in `cutLengths`' own list of bars, null for a new one.
+export type Bar = { cuts: Cut[]; used: number; length: number; open: number | null };
 
 // Every copy cut from bars of `stock` mm, longest first into the first bar it fits (first fit
-// decreasing), `kerf` mm lost to each cut. `tooLong`: parts longer than a bar.
-export function cutLengths(parts: LengthPart[], stock: number, kerf = 3): { bars: Bar[]; tooLong: string[] } {
-  const tooLong = parts.filter((p) => p.quantity > 0 && p.length > stock + 1e-6).map((p) => p.partId);
+// decreasing), `kerf` mm lost to each cut. `open`: lengths already there (offcuts on the shelf, bars
+// on order), filled in that order before any new bar; one nothing fits on is left out. `tooLong`:
+// parts longer than a new bar that no open one took.
+export function cutLengths(parts: LengthPart[], stock: number, kerf = 3, open: number[] = []): { bars: Bar[]; tooLong: string[] } {
   const copies = parts
-    .filter((p) => !tooLong.includes(p.partId))
     .flatMap((p) => Array.from({ length: Math.max(0, p.quantity) }, (_, copy) => ({ partId: p.partId, copy, length: p.length })))
     .sort((a, b) => b.length - a.length);
-  const bars: Bar[] = [];
+  const bars: Bar[] = open.map((length, i) => ({ cuts: [], used: 0, length, open: i }));
+  const tooLong = new Set<string>();
   for (const c of copies) {
     // A cut needs a kerf after the part unless the part runs to the bar's end.
-    const bar = bars.find((b) => b.used + c.length <= stock + 1e-6);
-    const target = bar ?? (bars[bars.push({ cuts: [], used: 0 }) - 1] as Bar);
-    target.cuts.push({ ...c, start: target.used });
-    target.used = Math.min(stock, target.used + c.length + kerf);
+    let bar = bars.find((b) => b.used + c.length <= b.length + 1e-6);
+    if (!bar) {
+      if (c.length > stock + 1e-6) {
+        tooLong.add(c.partId);
+        continue;
+      }
+      bars.push((bar = { cuts: [], used: 0, length: stock, open: null }));
+    }
+    bar.cuts.push({ ...c, start: bar.used });
+    bar.used = Math.min(bar.length, bar.used + c.length + kerf);
   }
-  return { bars, tooLong };
+  return { bars: bars.filter((b) => b.cuts.length), tooLong: [...tooLong] };
 }

@@ -16,16 +16,18 @@ export function ViewerToolbar({
   hidden,
   children,
   childrenOnPhone = false,
+  stacked = false,
 }: {
   tools?: SceneTools | null;
   children?: React.ReactNode; // the colour toggle, above the hidden parts (wide screens only)
   childrenOnPhone?: boolean; // /dev/viewer: its test controls on phones too
   hidden?: HiddenParts | null;
+  stacked?: boolean; // in the CAD page's column at the phone's top left, which places it
 }) {
   const [showHidden, setShowHidden] = useState(false);
   if (!children && !hidden) return null;
   return (
-    <div className="absolute left-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-2 max-lg:top-16 max-lg:max-h-[calc(100%-9rem)] max-lg:overflow-y-auto lg:bottom-3" onClick={(e) => e.stopPropagation()}>
+    <div className={`absolute left-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-start gap-2 lg:bottom-3 ${stacked ? "max-lg:static" : "max-lg:top-16 max-lg:max-h-[calc(100%-9rem)] max-lg:overflow-y-auto"}`} onClick={(e) => e.stopPropagation()}>
       {children && <div className={`flex flex-col items-start gap-2 ${childrenOnPhone ? "" : "max-lg:hidden"}`}>{children}</div>}
       {hidden && (
         <div className={`flex w-48 flex-col overflow-hidden text-xs ${box}`}>

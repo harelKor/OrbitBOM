@@ -16,7 +16,7 @@ export const SAW_KERF = 3;
 // (Harel, 2026-11-07).
 export const NOT_LAID_OUT = ["filament", "cylinders-blocks"];
 
-// A part counts as made from its stock once it reaches Post Processing or any status after it
-// (Harel, 2026-11-07). In Factory sits after it in the list but is made elsewhere, not yet done.
-export const MADE_FROM = "Post Processing";
-export const NOT_MADE = ["In Factory"];
+// Offcuts smaller than this aren't worth keeping, so a finished batch doesn't ask about them (mm;
+// Harel, 2026-12-24): a plate's both sides, a bar's length.
+export const MIN_OFFCUT = 150;
+export const MIN_BAR_OFFCUT = 200;

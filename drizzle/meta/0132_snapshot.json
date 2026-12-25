@@ -1,5 +1,5 @@
 {
-  "id": "4ec8591c-313b-452c-94f8-8b8dfda89bc6",
+  "id": "eb3ce528-2cbb-496c-a304-c8d63d750642",
   "prevId": "e5a6dd22-a299-434f-a04b-183dbd949189",
   "version": "7",
   "dialect": "postgresql",
@@ -2648,12 +2648,6 @@
         "station": {
           "name": "station",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "counted_at": {
-          "name": "counted_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -6676,6 +6670,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "failed_count": {
+          "name": "failed_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_count": {
+          "name": "checked_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         },
         "note": {
           "name": "note",

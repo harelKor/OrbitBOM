@@ -8,14 +8,14 @@ import type { SceneTools } from "./types";
 // menu's Show others as ghosts: 0 is no ghosts; further right, the other parts show see-through
 // farther round the isolated ones, the nearest clearer, ghosts.ts) and Exit isolate. It goes when
 // Isolate ends, however it ends (ModelCanvas follows the viewer's `isolated`).
-// Placed top right, under the view cube (`underCube`) or in the corner when the view has none;
-// narrower on phones, clear of the hidden parts list top left.
-// `stacked`: in the CAD page's phone stack above + Add comment (phone audit G2).
+// Placed top right, under the view cube (`underCube`) or in the corner when the view has none; top
+// left on phones, narrower (Harel, 2026-12-24).
+// `stacked`: in the CAD page's own column at the phone's top left.
 export function IsolatePopup({ tools, count, underCube = false, stacked = false }: { tools: SceneTools; count: number; underCube?: boolean; stacked?: boolean }) {
   const [value, setValue] = useState(() => tools.ghosts());
   // The slider, a view put back from the link (#v=) or a new Isolate all move the ghosts.
   useEffect(() => tools.watchGhosts(setValue), [tools]);
-  const place = stacked ? "" : `absolute right-3 z-20 ${underCube ? "top-33" : "top-3"}`;
+  const place = stacked ? "" : `absolute right-3 z-20 max-sm:top-3 max-sm:right-auto max-sm:left-3 ${underCube ? "top-33" : "top-3"}`;
   return (
     <div
       className={`${place} flex w-52 animate-pop flex-col gap-1.5 max-sm:w-40 rounded-md border border-line bg-surface/95 p-2 text-xs shadow-md backdrop-blur`}

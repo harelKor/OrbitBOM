@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { LAST_SEASON, SEASON, type SeasonYear } from "@/config/season";
 import { after } from "next/server";
 import { z } from "zod";
-import { COTS_DEFAULT_STATUS, COTS_IN_STOCK, COTS_ORDERED, COTS_RELEASED, cotsStatusOf } from "@/config/cots";
+import { COTS_DEFAULT_STATUS, COTS_IN_STOCK, COTS_ORDERED, COTS_RELEASED, ORDER_STATUSES, cotsStatusOf } from "@/config/cots";
 import { guessCategory, isCategoryGroup } from "@/config/inventory";
 import { MAP_H, MAP_W } from "@/config/workshopMap";
 import { vendorOfUrl } from "@/config/vendors";
@@ -30,6 +30,8 @@ import { missing, orderHref } from "@/lib/inventory/season";
 import { type PieceOp, SIZE_KEY, parseStock, snapStock } from "@/lib/inventory/stock";
 import { buyMaterialFirst } from "@/lib/parts/buyFirst";
 import { applyEachPartChanges } from "@/lib/parts/apply";
+import { countedIn } from "@/lib/parts/orderAmount";
+import { lockBatches } from "@/lib/fab/batchTimes";
 import { PHOTO_MAX_BYTES, StorageNotConfiguredError, checkUpload, deleteObject, presignUpload } from "@/lib/storage/r2";
 import { deleteToTrash } from "@/lib/trash";
 import { createItem } from "@/lib/inventory/create";
@@ -621,6 +623,7 @@ export async function addMaterialToInventory(partId: string, input: { name: stri
   if (!cat) return { error: "Pick a Raw Stock category." };
   const ctx = { memberId: member.id, via: "ui" as const };
   const made = await db.transaction(async (tx) => {
+    await lockBatches(tx, [partId]); // before the part, as every part edit does
     const [part] = await tx.select().from(parts).where(eq(parts.id, partId)).for("update");
     if (!part) return { error: "That part was deleted." };
     if (part.inventoryItemId) return { error: "This part's material is already an inventory item." };
@@ -687,6 +690,8 @@ export async function orderItems(itemIds: string[]): Promise<ActionResult> {
   refresh({ cots: true });
   return { message: sent ? `${sent} sent to Orders.` : "Nothing more to order: they're already on their way." };
 }
+// Being ordered, or on its way.
+const ORDERING: string[] = [COTS_RELEASED, ...ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK)];
 
 // A linked COTS card's − / +: the units go on or come off its item's shelf. Like the card's own
 // count, reaching the quantity sets the part In Stock (parts the new unit now fully covers).
@@ -697,12 +702,36 @@ export async function stepShelfStock(partIds: string[], delta: number): Promise<
   const itemId = rows.find((p) => p.inventoryItemId)?.inventoryItemId;
   if (!itemId) return { error: "This part isn't linked to an inventory item." };
   const cats = await listCategories();
-  await db.transaction((tx) => moveStock(tx, { itemId, delta, reason: delta > 0 ? "received" : "used", partId: rows[0].id }, { memberId: member.id, via: "ui", cats }));
+  // Counted while it's ordered at a set amount: one of those came, so In Stock later adds only the
+  // rest (2026-12-24). "−" gives back only what was counted in, never raising the order.
+  const coming = rows.find((p) => p.inventoryItemId === itemId && p.classification === "cots" && ORDERING.includes(cotsStatusOf(p.designState)) && (p.orderQty ?? 0) > 0);
+  const batchId = randomUUID();
+  await db.transaction(async (tx) => {
+    // Locked before its count is read, so two phones count one after the other.
+    if (coming) await tx.select({ id: parts.id }).from(parts).where(eq(parts.id, coming.id)).for("update");
+    const back = coming && delta < 0 ? (await countedIn(tx, coming.id)) > 0 : true;
+    await moveStock(tx, { itemId, delta, reason: delta > 0 ? "received" : "used", partId: (coming ?? rows[0]).id }, { memberId: member.id, via: "ui", cats, batchId });
+    if (!coming || !back) return;
+    await applyEachPartChanges([{ id: coming.id, changes: {} }], {
+      memberId: member.id,
+      via: "ui",
+      tx,
+      batchId,
+      receive: false,
+      // On the locked row, so two phones counting the same box both count. The last one ends the order.
+      adjust: (row) => {
+        const left = Math.max(0, (row.orderQty ?? 0) - delta);
+        if (!ORDERING.includes(cotsStatusOf(row.designState)) || row.orderQty == null) return {};
+        return left ? { orderQty: left } : { status: COTS_IN_STOCK };
+      },
+    });
+  });
   if (delta > 0) {
     const { usage } = await usageOf([itemId]);
     const covered = usage.get(itemId)?.coveredOf;
+    // A card with a set amount is done when all of it came, whatever the shelf covers.
     const done = rows.filter(
-      (p) => p.inventoryItemId === itemId && p.classification === "cots" && cotsStatusOf(p.designState) !== COTS_IN_STOCK && (covered?.get(p.id) ?? 0) >= Math.max(p.quantity, 1),
+      (p) => p.inventoryItemId === itemId && !(p.orderQty != null && ORDERING.includes(cotsStatusOf(p.designState))) && p.classification === "cots" && cotsStatusOf(p.designState) !== COTS_IN_STOCK && (covered?.get(p.id) ?? 0) >= Math.max(p.quantity, 1),
     );
     await applyEachPartChanges(done.map((p) => ({ id: p.id, changes: { status: COTS_IN_STOCK } })), { memberId: member.id, via: "ui", receive: false });
   }
@@ -712,10 +741,10 @@ export async function stepShelfStock(partIds: string[], delta: number): Promise<
 
 // The robot inventory page's button: this robot's COTS parts the shelf can't cover, still in
 // Not Started or Released, go to the Order List.
-export async function sendShortagesToOrder(robotId: string): Promise<ActionResult> {
+export async function sendShortagesToOrder(robotIds: string[]): Promise<ActionResult> {
   const member = await requireCapability("work");
-  if (!isUuid(robotId)) return { error: "Unknown robot." };
-  const items = await robotInventory(robotId);
+  if (!robotIds.length || robotIds.length > 2 || !robotIds.every(isUuid)) return { error: "Unknown robot." };
+  const items = await robotInventory(robotIds);
   const short = items.flatMap((i) => (i.sheet ? [] : i.parts.filter((p) => p.covered < p.quantity && (p.status === COTS_DEFAULT_STATUS || p.status === COTS_RELEASED))));
   if (!short.length) return { message: "Nothing to order: the shelf covers every part or it's already on the Order List." };
   const { changed } = await applyEachPartChanges(

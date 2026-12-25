@@ -60,7 +60,7 @@ Under the picture is a row of tags:
       title: "The count and Season needs",
       body: `The big number is how many are on the shelf, with **−** and **+** beside it. Tap the number to type the real count.
 
-**Season needs** is how many the team wants on the shelf this season. Type it and tap away. When the shelf has fewer, the item counts as short: it shows *N short* in red and joins **Short for Season** (see [Short for the season and the robots](/tutorials/inventory/short-for-season)).`,
+**Season needs** is how many the team wants on the shelf this season. Type it and tap away. It is for the whole season: sheets that batches already cut count toward it (*3 already cut*). When the shelf has fewer, the item counts as short: it shows *N short* in red and joins **Short for Season** (see [Short for the season and the robots](/tutorials/inventory/short-for-season)).`,
       video: "item-window/2",
       shot: "Phone. In the gear's window, tap + once, then tap the Season needs box, type 6 and tap away; the red “4 short” appears.",
       phone: true,

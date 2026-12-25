@@ -6,7 +6,8 @@ import { samePick, type Marks, type MeasureFilter, type Pick, type Topo } from "
 import type { PartMesh } from "./types";
 
 // `parts`: the picked parts' keys, each once, in pick order.
-export type MeasureInfo = { picks: string[]; rows: Row[]; parts: string[] };
+// `linked`: which of `picks` a comment's tag picked (drawn green, not orange).
+export type MeasureInfo = { picks: string[]; rows: Row[]; parts: string[]; linked?: number[] };
 export type MeasureTools = { measure: (filter: MeasureFilter | null) => void };
 
 export type MeasureLayer = {
@@ -17,7 +18,8 @@ export type MeasureLayer = {
   newest: () => Pick | null;
   picks: () => Pick[]; // every face / edge / corner picked, oldest first
   box: (parts: { m: number; i: number }[], drop?: boolean) => void; // box select: these part copies added (Ctrl: taken off)
-  only: (pk: Pick | { m: number; i: number } | null) => void; // just this pick (or this whole part copy) picked: a comment's tag
+  only: (pk: Pick | { m: number; i: number } | null) => void; // just this pick (or this whole part copy) picked
+  link: (list: (Pick | { m: number; i: number })[]) => void; // a comment's tag: just these picked, in the comments' green
   parts: () => string[]; // the picked parts' keys, each once, in pick order
   copies: () => { m: number; i: number }[]; // the picked part copies, each once (Y hides them)
   tools: MeasureTools;
@@ -38,6 +40,7 @@ export function createMeasureLayer(
   let filter: MeasureFilter | null = null;
   let chosen: Pick[] = [];
   let boxed: { m: number; i: number }[] = [];
+  let linked = new Set<object>(); // the picks a comment's tag made; the same one picked again by hand is a new object
   let hoverPick: Pick | null = null;
   let lastLine: [V3, V3] | null = null;
   const kindName = (pk: Pick) => {
@@ -62,8 +65,8 @@ export function createMeasureLayer(
     });
     const { rows, line } = measurePicks(placed);
     lastLine = line;
-    marks.draw(hoverPick, chosen, line, boxed);
-    on.measured({ picks: chosen.map((pk, k) => `${kindName(pk)} · ${placed[k].name}`), rows, parts: parts() });
+    marks.draw(hoverPick, chosen, line, boxed, linked);
+    on.measured({ picks: chosen.map((pk, k) => `${kindName(pk)} · ${placed[k].name}`), rows, parts: parts(), linked: chosen.flatMap((pk, k) => (linked.has(pk) ? [k] : [])) });
     // The part of the newest pick is the page's picked part (its popup), none when cleared.
     const last = chosen.at(-1) ?? boxed.at(-1);
     on.pick(last ? (meshes[last.m].keys[last.i] ?? null) : null);
@@ -80,7 +83,7 @@ export function createMeasureLayer(
   const hover = (pk: Pick | null) => {
     if (pk === hoverPick || (pk && hoverPick && samePick(pk, hoverPick))) return false;
     hoverPick = pk;
-    marks.draw(hoverPick, chosen, lastLine, boxed);
+    marks.draw(hoverPick, chosen, lastLine, boxed, linked);
     return true;
   };
   // A tap adds a pick, a tap on it again drops it (as for parts elsewhere), empty space clears.
@@ -108,6 +111,14 @@ export function createMeasureLayer(
     [chosen, boxed] = !pk ? [[], []] : "kind" in pk ? [[pk], []] : [[], [pk]];
     report();
   };
+  const link = (list: (Pick | { m: number; i: number })[]) => {
+    if (filter === null) filter = "any";
+    const own = list.map((p) => ({ ...p }));
+    linked = new Set(own);
+    chosen = own.filter((p): p is Pick => "kind" in p);
+    boxed = own.filter((p) => !("kind" in p));
+    report();
+  };
   // Space drops the newest pick, one by one back to the first (Esc, on the page, drops them
   // all) (Harel, 2026-11-09). Not while typing or with a window open.
   const onSpace = (e: KeyboardEvent) => {
@@ -123,5 +134,5 @@ export function createMeasureLayer(
     const seen = new Set<string>();
     return [...chosen, ...boxed].filter((p) => !meshes[p.m].sketch && !seen.has(`${p.m}:${p.i}`) && !!seen.add(`${p.m}:${p.i}`)).map(({ m, i }) => ({ m, i }));
   };
-  return { filter: () => filter, hover, tap, cycle, newest: () => chosen.at(-1) ?? null, picks: () => [...chosen], box, only, parts, copies, tools: { measure }, dispose: () => window.removeEventListener("keydown", onSpace) };
+  return { filter: () => filter, hover, tap, cycle, newest: () => chosen.at(-1) ?? null, picks: () => [...chosen], box, only, link, parts, copies, tools: { measure }, dispose: () => window.removeEventListener("keydown", onSpace) };
 }

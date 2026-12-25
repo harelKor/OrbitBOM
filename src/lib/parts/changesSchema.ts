@@ -96,6 +96,12 @@ export const partChangesSchema = z
     fromShelfPrompt: z.literal(true),
     // Set In Stock by the card's stock count: the shelf had them, so no QA. Not a part field.
     fromStock: z.literal(true),
+    // With In Stock on an order on its way: how many came (Harel's list, 2026-12-24). Fewer than
+    // ordered go on the shelf and the rest stays In Route. Not a part field.
+    arrivedQty: count,
+    // What the window said was on its way when that was answered: refused when it isn't any more, so
+    // two people answering for one box don't both add it. Not a part field.
+    arrivedOf: count,
     // The status is for the process the part is at (To Fab's batch menu, drops and Fab): Released
     // and In Process 1 become Released P{n} / In Process {n} past Process 1 (statusAtProcess).
     // Not a part field.

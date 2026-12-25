@@ -34,7 +34,9 @@ export type Watched =
   | "system_versions"
   | "lends"
   | "lend_items"
-  | "project_access";
+  | "project_access"
+  | "batch_stock"
+  | "robot_issues";
 
 // null when the counters can't be read (the migration hasn't run yet): every read goes to the
 // database as before.

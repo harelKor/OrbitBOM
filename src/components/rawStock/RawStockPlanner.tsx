@@ -1,25 +1,29 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { setRawStockSize } from "@/app/(app)/robots/[robotId]/inventory/actions";
+import { orderRawStock, setRawStockSize } from "@/app/(app)/robots/[robotId]/inventory/actions";
 import { Dialog } from "@/components/Dialog";
 import { openPartWindow } from "@/components/bom/PartDetailsHost";
+import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
+import { StepButton } from "@/components/ui/Stepper";
+import { toast } from "@/components/ui/Toaster";
 import { placePoint, type Pt } from "@/lib/fab/layout";
-import { parseCustomSize, planGroup, sizeLabel, type RawGroup, type RawPart, type RawPlan } from "@/lib/fab/rawStock";
+import { parseCustomSize, planGroup, sizeLabel, toOrder, type RawGroup, type RawPart, type RawPlan, type Uncounted } from "@/lib/fab/rawStock";
 import { useFlatOutlines, type Flat } from "./useFlatOutlines";
 import { safeAction } from "@/lib/safeAction";
 
-// The robot's Raw stock planner (Harel, 2026-11-07): a card per stock group showing its layout,
-// opening a window where the piece size can be switched and the count follows. Parts are coloured
-// by their status; "done" counts parts at Post Processing or later.
-export function RawStockPlanner({ robotId, groups, canEdit }: { robotId: string; groups: RawGroup[]; canEdit: boolean }) {
+// The robot's Raw stock planner (Harel, 2026-11-07): a card per stock group with the pieces to order
+// once the shelf and what's on order are used (Harel, 2026-12-24), its layout and an Order button.
+// It opens a window where the piece size can be switched and the count follows. Parts are coloured
+// by their status. `withId`: the season's other robot, when both are shown.
+export function RawStockPlanner({ robotId, withId, groups, uncounted, canEdit }: { robotId: string; withId?: string; groups: RawGroup[]; uncounted: Uncounted[]; canEdit: boolean }) {
   const [sizes, setSizes] = useState<Record<string, string>>(() => Object.fromEntries(groups.map((g) => [g.key, g.size])));
   const [extra, setExtra] = useState<Record<string, string[]>>({});
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   // The plate parts' real outlines, loaded after the page shows.
-  const flats = useFlatOutlines(robotId);
+  const flats = useFlatOutlines(robotId, withId);
   // Every group's layout, worked out here in the browser (the server never nests).
   const plans = useMemo(() => new Map(groups.map((g) => [g.key, planGroup(g, sizes[g.key] ?? g.size, flats)])), [groups, sizes, flats]);
 
@@ -33,40 +37,45 @@ export function RawStockPlanner({ robotId, groups, canEdit }: { robotId: string;
     });
   };
 
-  if (!groups.length)
+  if (!groups.length && !uncounted.length)
     return (
       <div className="panel p-6 text-sm text-muted">
         No plate, tube or box tube parts yet. Set a part&apos;s material to a Raw Stock item (or give it a material) and they show here.
       </div>
     );
 
+  // What needs ordering first, then what the shelf covers, then what's all cut.
+  const rank = (g: RawGroup) => (toOrder(g, plans.get(g.key)!, sizes[g.key] ?? g.size).count ? 0 : plans.get(g.key)!.copies ? 1 : 2);
+  const sorted = [...groups].sort((a, b) => rank(a) - rank(b));
   const current = groups.find((g) => g.key === open) ?? null;
   return (
     <>
+      <NotCounted parts={uncounted} />
       <div className="card-grid" style={{ "--card-min": "260px" } as React.CSSProperties}>
-        {groups.map((g) => {
+        {sorted.map((g) => {
           const plan = plans.get(g.key)!;
           const size = sizes[g.key] ?? g.size;
+          const order = toOrder(g, plan, size);
           return (
-            <button key={g.key} type="button" onClick={() => setOpen(g.key)} className="card-interactive flex flex-col gap-3 p-3 text-left active:scale-[0.98]">
-              <Thumbnail group={g} plan={plan} flats={flats} />
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="truncate font-semibold" title={g.title}>
-                    {g.title}
+            <div key={g.key} className="card-interactive flex flex-col">
+              <button type="button" onClick={() => setOpen(g.key)} className="flex flex-1 flex-col gap-3 p-3 text-left">
+                <Thumbnail group={g} plan={plan} flats={flats} />
+                <div className="flex w-full items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div translate={g.itemId ? "no" : undefined} className="line-clamp-2 leading-snug font-semibold" title={g.title}>
+                      {g.title}
+                    </div>
+                    <div className="truncate text-[0.6875rem] text-muted">
+                      <span>{g.subtitle}</span> · {sizeLabel(size)}
+                    </div>
                   </div>
-                  <div className="truncate text-[0.6875rem] text-muted">
-                    {g.subtitle} · {sizeLabel(size)}
-                  </div>
+                  <Headline group={g} plan={plan} count={order.count} />
                 </div>
-                <div className="shrink-0 text-right text-accent">
-                  <div className="font-mono text-2xl leading-none font-semibold tabular-nums">{plan.pieces.length}</div>
-                  <div className="text-[0.625rem] font-semibold tracking-wide uppercase">{plan.pieces.length === 1 ? "piece" : "pieces"}</div>
-                </div>
-              </div>
-              <Bars plan={plan} />
-              <Warnings group={g} plan={plan} />
-            </button>
+                <Sources group={g} plan={plan} forSeason={order.forSeason} />
+                <Warnings group={g} plan={plan} />
+              </button>
+              {canEdit && order.count > 0 && <OrderRow key={`${order.count}|${g.onOrder}`} group={g} size={size} count={order.count} />}
+            </div>
           );
         })}
       </div>
@@ -88,18 +97,101 @@ export function RawStockPlanner({ robotId, groups, canEdit }: { robotId: string;
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
-// Material used, as one thin bar. The cards stay simple: how done the parts are shows in the
-// window (Harel, 2026-11-07).
-function Bars({ plan }: { plan: RawPlan }) {
+// Parts that need stock but can't be counted: the numbers below are without them.
+function NotCounted({ parts }: { parts: Uncounted[] }) {
+  if (!parts.length) return null;
   return (
-    <div className="text-[0.6875rem] text-muted">
-      <div className="flex justify-between">
-        <span>Material used</span>
-        <span className="font-mono text-fg tabular-nums">{pct(plan.usage)}</span>
+    <details className="group/not mb-3 rounded-lg border border-amber-500/40 bg-amber-500/5 text-sm">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 font-semibold text-amber-600 select-none [&::-webkit-details-marker]:hidden">
+        <span className="transition-transform group-open/not:rotate-90">›</span>
+        <span>{parts.length === 1 ? "1 part isn't counted" : `${parts.length} parts aren't counted`}</span>
+      </summary>
+      <ul className="max-h-80 divide-y divide-line overflow-y-auto border-t border-line">
+        {parts.map((p) => (
+          <li key={p.partId}>
+            <button type="button" onClick={() => void openPartWindow(p.partId)} className="flex min-h-10 w-full flex-wrap items-center gap-x-3 px-3 py-1.5 text-left hover:bg-raised active:scale-[0.98]">
+              <PartName part={p} />
+              <span className="text-xs text-muted">{p.reason}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function PartName({ part }: { part: Pick<RawPart, "name" | "systemName" | "robotName"> }) {
+  return (
+    <span translate="no" className="min-w-0 flex-1 truncate">
+      <span className="text-muted">
+        {part.robotName && `${part.robotName} › `}
+        {part.systemName} ›{" "}
+      </span>
+      <span className="font-medium">{part.name}</span>
+    </span>
+  );
+}
+
+// The card's one number: how many pieces to order, or that nothing is. With a part that couldn't be
+// laid out it stays a number: "Enough" would be a promise.
+function Headline({ group, plan, count }: { group: RawGroup; plan: RawPlan; count: number }) {
+  if (!count && !plan.tooBig.length && !group.missing.length) return <div className="shrink-0 pt-0.5 text-sm font-semibold text-emerald-600">{plan.copies ? "Enough" : "All cut"}</div>;
+  return (
+    <div className="shrink-0 text-right text-accent">
+      <div className="font-mono text-2xl leading-none font-semibold tabular-nums">{count}</div>
+      <div className="text-[0.625rem] font-semibold tracking-wide uppercase">to order</div>
+    </div>
+  );
+}
+
+// Where the parts' other pieces come from.
+function Sources({ group, plan, forSeason }: { group: RawGroup; plan: RawPlan; forSeason: boolean }) {
+  return (
+    <div className="space-y-0.5 text-xs text-muted tabular-nums">
+      <div className="flex flex-wrap gap-x-3">
+        {plan.copies > 0 && (group.full || plan.fromShelf > 0) && <span>{`${plan.fromShelf} from the shelf`}</span>}
+        {group.onOrder > 0 && <span className="text-violet-600 dark:text-violet-300">{`${group.onOrder} on order`}</span>}
       </div>
-      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-raised">
-        <div className="h-full rounded-full bg-accent" style={{ width: pct(plan.usage) }} />
+      {forSeason && <div>Needed for Season asks for more than the parts.</div>}
+    </div>
+  );
+}
+
+// Orders the count, or a bit more. An order adds full pieces of the item's own size to the shelf, so
+// only that size can be ordered here.
+function OrderRow({ group, size, count }: { group: RawGroup; size: string; count: number }) {
+  const { openItem } = useInventoryPopup();
+  const [n, setN] = useState(count);
+  const [pending, startTransition] = useTransition();
+  const row = "flex min-h-13 items-center gap-2 border-t border-line px-3 py-2";
+  if (!group.itemId) return null;
+  if (!group.full)
+    return (
+      <div className={row}>
+        <button type="button" onClick={() => openItem(group.itemId!)} className="btn press text-xs">
+          Set its size to order it
+        </button>
       </div>
+    );
+  if (size !== group.full) return <div className={`${row} text-xs text-muted`}>{`To order, pick its own size, ${sizeLabel(group.full)}`}</div>;
+  return (
+    <div className={row}>
+      <StepButton step={-1} quiet disabled={pending || n <= 1} onClick={() => setN(n - 1)} />
+      <span className="min-w-6 text-center font-mono font-semibold tabular-nums">{n}</span>
+      <StepButton step={1} quiet disabled={pending} onClick={() => setN(n + 1)} />
+      <button
+        type="button"
+        className="btn-primary press ml-auto text-xs"
+        disabled={pending}
+        onClick={() =>
+          startTransition(async () => {
+            const res = await safeAction(() => orderRawStock(group.itemId!, n, group.onOrder));
+            toast(res.error ?? res.message ?? "", !!res.error);
+          })
+        }
+      >
+        {pending ? "Ordering…" : `Order ${n}`}
+      </button>
     </div>
   );
 }
@@ -108,8 +200,8 @@ function Warnings({ group, plan }: { group: RawGroup; plan: RawPlan }) {
   if (!plan.tooBig.length && !group.missing.length) return null;
   return (
     <div className="space-y-0.5 text-[0.6875rem] text-amber-600">
-      {plan.tooBig.length > 0 && <div>{plan.tooBig.length === 1 ? "1 part is" : `${plan.tooBig.length} parts are`} bigger than the piece</div>}
-      {group.missing.length > 0 && <div>{group.missing.length === 1 ? "1 part has" : `${group.missing.length} parts have`} no size</div>}
+      {plan.tooBig.length > 0 && <div>{plan.tooBig.length === 1 ? "1 part is bigger than the piece" : `${plan.tooBig.length} parts are bigger than the piece`}</div>}
+      {group.missing.length > 0 && <div>{group.missing.length === 1 ? "1 part has no size" : `${group.missing.length} parts have no size`}</div>}
     </div>
   );
 }
@@ -118,11 +210,11 @@ function Warnings({ group, plan }: { group: RawGroup; plan: RawPlan }) {
 // so they fill the picture (Harel, 2026-11-07).
 function Thumbnail({ group, plan, flats }: { group: RawGroup; plan: RawPlan; flats: Map<string, Flat> }) {
   const byId = useMemo(() => new Map(group.parts.map((p) => [p.partId, p])), [group.parts]);
-  if (!plan.pieces.length) return <div className="flex h-28 items-center justify-center rounded-lg bg-raised text-xs text-subtle">Nothing to lay out</div>;
+  if (!plan.pieces.length) return <div className="flex h-28 w-full items-center justify-center rounded-lg bg-raised text-xs text-subtle">Nothing to lay out</div>;
   if (group.kind === "length") {
     const shown = plan.pieces.slice(0, 6);
     return (
-      <div className="flex h-28 flex-col justify-center gap-1.5 rounded-lg bg-raised p-2">
+      <div className="flex h-28 w-full flex-col justify-center gap-1.5 rounded-lg bg-raised p-2">
         {shown.map((piece, i) => (
           <LengthBar key={i} plan={plan} piece={piece} byId={byId} thin />
         ))}
@@ -132,9 +224,9 @@ function Thumbnail({ group, plan, flats }: { group: RawGroup; plan: RawPlan; fla
   }
   const shown = plan.pieces.slice(0, 4);
   return (
-    <div className="flex h-28 items-center justify-center gap-2 rounded-lg bg-raised p-2">
+    <div className="flex h-28 w-full items-center justify-center gap-2 rounded-lg bg-raised p-2">
       {shown.map((piece, i) => (
-        <PlateSheet key={i} plan={plan} piece={piece} byId={byId} flats={flats} crop className="h-full min-w-0 flex-1" />
+        <PlateSheet key={i} piece={piece} byId={byId} flats={flats} crop className="h-full min-w-0 flex-1" />
       ))}
       {plan.pieces.length > shown.length && <span className="shrink-0 text-[0.625rem] text-subtle">+{plan.pieces.length - shown.length}</span>}
     </div>
@@ -142,6 +234,7 @@ function Thumbnail({ group, plan, flats }: { group: RawGroup; plan: RawPlan; fla
 }
 
 type Piece = RawPlan["pieces"][number];
+const FROM = { shelf: "Shelf", order: "On order", new: "To order" };
 
 const loopPath = (loop: Pt[], place: { x: number; y: number; rotation: number }) =>
   loop
@@ -154,7 +247,6 @@ const loopPath = (loop: Pt[], place: { x: number; y: number; rotation: number })
 // One piece with its parts: their real outlines where the 3D shape is loaded, else their boxes.
 // `crop`: only the area of the piece the parts take (thumbnails). `onPart`: a click on a part.
 function PlateSheet({
-  plan,
   piece,
   byId,
   flats,
@@ -163,7 +255,6 @@ function PlateSheet({
   crop = false,
   onPart,
 }: {
-  plan: RawPlan;
   piece: Piece;
   byId: Map<string, RawPart>;
   flats: Map<string, Flat>;
@@ -172,7 +263,7 @@ function PlateSheet({
   crop?: boolean;
   onPart?: (partId: string) => void;
 }) {
-  const { pieceW: W, pieceH: H } = plan;
+  const { w: W, h: H } = piece;
   let view = [0, 0, W, H];
   if (crop && piece.items.length) {
     const pad = Math.max(W, H) * 0.02;
@@ -214,9 +305,11 @@ function PlateSheet({
 }
 
 function LengthBar({ plan, piece, byId, thin = false, onPart }: { plan: RawPlan; piece: Piece; byId: Map<string, RawPart>; thin?: boolean; onPart?: (partId: string) => void }) {
-  const L = plan.pieceW || 1;
+  const L = piece.w || 1;
+  // An offcut is drawn as long as it is beside the longest piece.
+  const longest = Math.max(...plan.pieces.map((p) => p.w), 1);
   return (
-    <div className={`relative w-full overflow-hidden rounded-sm border border-line-strong bg-surface ${thin ? "h-3" : "h-9"}`}>
+    <div className={`relative overflow-hidden rounded-sm border border-line-strong bg-surface ${thin ? "h-3" : "h-9"}`} style={{ width: `${(L / longest) * 100}%` }}>
       {piece.items.map((it) => {
         const part = byId.get(it.partId);
         const style = { left: `${(it.x / L) * 100}%`, width: `${(it.w / L) * 100}%`, background: part?.color ?? "#94a3b8" };
@@ -243,7 +336,7 @@ function PlannerWindow({ group, plan, size, extra, flats, onSize, onClose }: { g
   const choices = [...group.sizes, ...extra.filter((e) => !group.sizes.some((s) => s.size === e)).map((e) => ({ size: e, label: sizeLabel(e), onShelf: 0 }))];
   const typed = parseCustomSize(custom, group.kind);
   const statuses = [...new Map(group.parts.map((p) => [p.status, p.color])).entries()];
-  const last = plan.pieces.at(-1);
+  const order = toOrder(group, plan, size);
   const openPart = (partId: string) => void openPartWindow(partId);
   return (
     <Dialog open onClose={onClose} title={group.title} width="w-[min(56rem,calc(100vw-1rem))]" sheet>
@@ -259,7 +352,7 @@ function PlannerWindow({ group, plan, size, extra, flats, onSize, onClose }: { g
                 className={`press min-h-9 rounded-full border px-3 py-1 text-xs font-semibold tabular-nums ${c.size === size ? "border-accent bg-accent/10 text-accent" : "border-line-strong text-fg-2"}`}
               >
                 {c.label}
-                {c.onShelf > 0 && <span className="ml-1 font-normal text-subtle">· {c.onShelf} on shelf</span>}
+                {c.onShelf > 0 && <span className="ml-1 font-normal text-subtle">{`· ${c.onShelf} on shelf`}</span>}
               </button>
             ))}
             <form
@@ -287,12 +380,13 @@ function PlannerWindow({ group, plan, size, extra, flats, onSize, onClose }: { g
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 max-sm:gap-2">
-          <Stat label="Pieces" value={String(plan.pieces.length)} sub={`of ${sizeLabel(size)}`} />
+        <div className="grid grid-cols-2 gap-3 max-sm:gap-2 sm:grid-cols-4">
+          <Stat label="To order" value={String(order.count)} sub={`of ${sizeLabel(size)}`} />
+          <Stat label="From the shelf" value={String(plan.fromShelf)} sub={group.onOrder > 0 ? `${group.onOrder} on order` : undefined} />
           <Stat label="Material used" value={pct(plan.usage)} />
-          <Stat label="Done" value={pct(plan.copies ? plan.madeCopies / plan.copies : 0)} sub={`${plan.madeCopies}/${plan.copies} copies`} />
+          <Stat label="Already cut" value={pct(plan.total ? (plan.total - plan.copies) / plan.total : 0)} sub={`${plan.total - plan.copies}/${plan.total} copies`} />
         </div>
-        {last && plan.pieces.length > 1 && <p className="text-xs text-muted">The last piece is {pct(last.used)} used.</p>}
+        {order.forSeason && <p className="text-xs text-muted">Needed for Season asks for more than the parts.</p>}
 
         {statuses.length > 0 && (
           <div className="flex flex-wrap gap-x-3 gap-y-1 text-[0.6875rem] text-muted">
@@ -309,11 +403,13 @@ function PlannerWindow({ group, plan, size, extra, flats, onSize, onClose }: { g
           {plan.pieces.map((piece, i) => (
             <div key={i} className="space-y-1">
               <div className="flex justify-between text-[0.6875rem] text-subtle">
-                <span>Piece {i + 1}</span>
-                <span className="tabular-nums">{pct(piece.used)} used</span>
+                <span>
+                  <span>{FROM[piece.from]}</span> · <span className="tabular-nums">{piece.h ? `${piece.h}×${piece.w}` : `${piece.w} mm`}</span>
+                </span>
+                <span className="tabular-nums">{`${pct(piece.used)} used`}</span>
               </div>
               {group.kind === "plate" ? (
-                <PlateSheet plan={plan} piece={piece} byId={byId} flats={flats} className="w-full" labels onPart={openPart} />
+                <PlateSheet piece={piece} byId={byId} flats={flats} className="w-full" labels onPart={openPart} />
               ) : (
                 <LengthBar plan={plan} piece={piece} byId={byId} onPart={openPart} />
               )}
@@ -352,14 +448,21 @@ function PlannerWindow({ group, plan, size, extra, flats, onSize, onClose }: { g
               <li key={p.partId}>
                 <button type="button" onClick={() => openPart(p.partId)} className="flex min-h-10 w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-raised active:scale-[0.98]">
                   <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: p.color }} />
-                  <span className="min-w-0 flex-1 truncate">
-                    <span translate="no" className="text-muted">{p.systemName} › </span>
-                    <span translate="no" className="font-medium">{p.name}</span>
-                    {p.approx && <span className="text-xs text-subtle"> · size from its bounding box</span>}
+                  <span className="min-w-0 flex-1">
+                    <span className="flex">
+                      <PartName part={p} />
+                    </span>
+                    {(p.forTwin > 0 || p.spares > 0 || p.approx) && (
+                      <span className="flex flex-wrap gap-x-3 text-xs text-subtle">
+                        {p.forTwin > 0 && <span>{`${p.forTwin} for Robot A`}</span>}
+                        {p.spares > 0 && <span>{p.spares === 1 ? "1 spare" : `${p.spares} spares`}</span>}
+                        {p.approx && <span>size from its bounding box</span>}
+                      </span>
+                    )}
                   </span>
                   <span className="shrink-0 text-xs text-subtle max-sm:hidden">{p.status}</span>
                   <span className="shrink-0 font-mono text-xs text-muted tabular-nums">
-                    {group.kind === "plate" ? `${Math.round(p.w)}×${Math.round(p.h)}` : `${Math.round(p.w)} mm`} ×{p.quantity}
+                    {group.kind === "plate" ? `${Math.round(p.w)}×${Math.round(p.h)}` : `${Math.round(p.w)} mm`} {p.quantity ? `×${p.quantity}` : "✓"}
                   </span>
                 </button>
               </li>

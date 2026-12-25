@@ -59,6 +59,8 @@ const PATHS = {
   // A play triangle in a circle: a tutorial's video.
   play: "M10 17.5a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM8.5 7.2v5.6l4.4-2.8z",
   wrench: "M12.5 3.5a3.5 3.5 0 0 0-3.3 4.6L3.8 13.5a1.5 1.5 0 0 0 2.1 2.1l5.4-5.4a3.5 3.5 0 0 0 4.6-3.3l-2 2-2-.5-.5-2z",
+  // A warning triangle: something broke (Robot issues).
+  alert: "M10 3 17.5 16.5h-15zM10 8v4M10 14.2h.01",
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { BEFORE_IN_ROUTE, COTS_ARRIVED, COTS_DEFAULT_STATUS, COTS_IN_ROUTE, COTS_IN_STOCK, COTS_RELEASED, ORDER_STATUSES, cotsStatusOf } from "@/config/cots";
-import { restockShort, usageOf } from "@/lib/data/inventory";
 import { isAreaInStock, isFabFinished } from "@/lib/fab";
+import { clockBatches, lockBatches, movesParts } from "@/lib/fab/batchTimes";
 import { arrives } from "@/lib/seen";
 import { fillCardFromItem, pushCardToItem } from "@/lib/inventory/cotsSync";
 import { normName, onshapeKeyOf } from "@/lib/inventory/match";
@@ -12,18 +12,20 @@ import { createItem } from "@/lib/inventory/create";
 import { moveStock, type MoveCtx } from "@/lib/inventory/moves";
 import { groupSameCots, orderTitle } from "@/lib/cots";
 import { guessCategory } from "@/config/inventory";
-import { isBought, isMidQa, orderStatus, releasedAfterQa } from "@/lib/status";
+import { isBought, isMidQa, isRemake, orderStatus, releasedAfterQa } from "@/lib/status";
 import { isReleaseMove, lockRelease } from "@/lib/versions/release";
 import { currentVisit } from "@/lib/visits";
 import { partEvents, type PartEvent } from "@/lib/push/partEvents";
 import { pushPartEventsLater } from "@/lib/push/events";
-import { planPartUpdate, type PartChanges, type Plan } from "./changes";
-import { recordOrderHistory } from "./orderHistory";
+import { LOCK_FIELDS, planPartUpdate, type PartChanges, type Plan } from "./changes";
+import { OrderChangedError, amountToOrder, countedIn, orderAmountNow } from "./orderAmount";
+import { joinOrder, recordOrderHistory, splitOrder } from "./orderHistory";
 
 const { parts, partHistory, inventoryItems, inventoryCategories, inventoryMoves, groupMembers, partGroups } = schema;
 const ORDERING = ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK) as string[];
 // Before the order was placed: the amount still follows the need (Harel, 2026-11-24).
 const BEFORE_ORDER = new Set<string>([COTS_DEFAULT_STATUS, COTS_RELEASED, ...BEFORE_IN_ROUTE]);
+const ON_THE_WAY: string[] = [COTS_IN_ROUTE, COTS_ARRIVED];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // In Stock on the COTS page (a part bought as its Process 1 too, Harel 2026-11-20).
@@ -45,6 +47,13 @@ type Ctx = {
   // Plans each locked row instead of planPartUpdate (undo writes stored values back as they were,
   // without the status rules), so the side effects below still follow the change.
   plan?: (row: typeof parts.$inferSelect) => Plan;
+  // Pieces that failed QA are made again next to the good ones: To Fab keeps the state both were
+  // released at, instead of locking the newest one.
+  keepRelease?: boolean;
+  // An undo: a part going back to Released keeps the lock it has, or gets back the one it had.
+  undo?: boolean;
+  // A failed QA orders again: the order that arrived stays in Order History as it was.
+  keepOrder?: boolean;
   // Trims each part's changes against its locked, current row before they're planned.
   adjust?: (row: typeof parts.$inferSelect, changes: PartChanges) => PartChanges;
 };
@@ -78,6 +87,9 @@ export async function applyEachPartChanges(
   const events: PartEvent[] = [];
 
   const run = async (tx: Tx) => {
+    // The batches these parts are in, for their start and finish times (fab/batchTimes.ts).
+    const batches = ctx.via !== "sync" && (ctx.plan || edits.some((e) => movesParts(e.changes))) ? await lockBatches(tx, [...byId.keys()]) : [];
+    const before = new Map<string, typeof parts.$inferSelect>();
     // Locked in id order, so two bulk edits over the same parts wait for each other instead of deadlocking.
     const rows = await tx.select().from(parts).where(inArray(parts.id, [...byId.keys()])).orderBy(asc(parts.id)).for("update");
     let changed = 0;
@@ -101,15 +113,47 @@ export async function applyEachPartChanges(
       // Linking an item sets the part's type from the item's group; what the edit says itself wins.
       const extra = own.inventoryItemId && row.classification !== "external" ? fromItem.get(own.inventoryItemId) : undefined;
       const merged = extra ? { ...extra, ...own } : own;
-      const input = ctx.plan ? merged : ctx.adjust ? ctx.adjust(row, merged) : merged;
+      let input = ctx.plan ? merged : ctx.adjust ? ctx.adjust(row, merged) : merged;
       let plan = ctx.plan ? ctx.plan(row) : planPartUpdate(row, input, ctx.via);
+      // "How many arrived?" (2026-12-24). Fewer than ordered: those go on the shelf now, the rest
+      // is In Route at the amount still to come. More: all of them are what arrived.
+      let some = 0;
+      let onTop = 0; // came on top of what was ordered
+      if (!ctx.plan && input.arrivedOf !== undefined && isBought(row)) {
+        await flush();
+        const ordered = ORDERING.includes(orderStatus(row)) ? await orderAmountNow(tx, row) : 0;
+        // Everything came, and someone already said so: nothing left to do.
+        if (!ordered && input.arrivedQty === undefined && orderStatus(row) === COTS_IN_STOCK) continue;
+        if (ordered !== input.arrivedOf) throw new OrderChangedError(`This order changed: ${ordered} still on the way, not ${input.arrivedOf}. Check what came and answer again.`);
+      }
+      if (!ctx.plan && input.arrivedQty !== undefined && input.status === COTS_IN_STOCK && isBought(row) && ORDERING.includes(orderStatus(row))) {
+        await flush();
+        const ordered = await orderAmountNow(tx, row);
+        if (input.arrivedQty < ordered) {
+          some = input.arrivedQty;
+          input = { ...input, status: COTS_IN_ROUTE, orderQty: ordered - some };
+        } else if (input.arrivedQty > ordered) {
+          onTop = input.arrivedQty - ordered;
+          input = { ...input, orderQty: input.arrivedQty };
+        }
+        delete input.arrivedQty;
+        plan = planPartUpdate(row, input, ctx.via);
+        if (ordered && !some && input.status !== COTS_IN_STOCK) continue; // none came
+      }
+      // An amount belongs to one order: a new order of the part, or one taken back before it was
+      // placed, works its amount out again. In the plan, so Undo puts it back.
+      let cleared = false;
+      if (!ctx.plan && input.orderQty === undefined && row.orderQty != null && (await amountIsOld(tx, row, { ...row, ...plan.set }, now))) {
+        plan = planPartUpdate(row, { ...input, orderQty: null }, ctx.via);
+        cleared = true;
+      }
       // Ordered (audit 2026-11-25, ORD-3): a linked COTS card going In Route (or straight to
       // Arrived) with no typed amount keeps the amount it was bought at, so what arrives is what
       // was bought, not the need on the day it arrives. In the plan, so Undo takes it back.
-      if (!ctx.plan && input.orderQty === undefined && row.orderQty == null && plan.set.designState !== undefined) {
+      if (!ctx.plan && input.orderQty === undefined && (row.orderQty == null || cleared) && plan.set.designState !== undefined) {
         const planned = { ...row, ...plan.set };
         const to = cotsStatusOf(planned.designState);
-        if (planned.classification === "cots" && planned.inventoryItemId && (to === COTS_IN_ROUTE || to === COTS_ARRIVED) && BEFORE_ORDER.has(cotsStatusOf(row.designState))) {
+        if (planned.classification === "cots" && planned.inventoryItemId && (to === COTS_IN_ROUTE || to === COTS_ARRIVED) && (cleared || BEFORE_ORDER.has(cotsStatusOf(row.designState)))) {
           await flush();
           plan = planPartUpdate(row, { ...input, orderQty: await amountToOrder(tx, planned) }, ctx.via);
         }
@@ -119,7 +163,7 @@ export async function applyEachPartChanges(
       // line or spare family already has), linked in this same write so it's in part_history like
       // any link, and what arrived is that item's stock (received below).
       let linkedOnArrival = false;
-      if (!ctx.plan && ctx.receive !== false && !own.fromShelfPrompt && !own.fromStock && plan.set.designState === COTS_IN_STOCK && ORDERING.includes(cotsStatusOf(row.designState))) {
+      if (!ctx.plan && ctx.receive !== false && !own.fromShelfPrompt && !own.fromStock && (plan.set.designState === COTS_IN_STOCK || some > 0) && ORDERING.includes(cotsStatusOf(row.designState))) {
         const planned = { ...row, ...plan.set };
         if (planned.classification === "cots" && !planned.inventoryItemId) {
           await flush();
@@ -127,12 +171,13 @@ export async function applyEachPartChanges(
           if (itemId) {
             plan = planPartUpdate(row, { ...input, inventoryItemId: itemId }, ctx.via);
             linkedOnArrival = plan.set.inventoryItemId === itemId;
-          }
+          } else if (some) plan = planPartUpdate(row, { ...input, stockCount: row.stockCount + some }, ctx.via); // Raw Stock: its own count
         }
       }
       const { set, history } = plan;
       if (!history.length) continue;
       changed++;
+      before.set(row.id, row);
       // An order arrived: a linked COTS part going from the Order List to In Stock adds what the
       // shelf was missing for it to its item's stock (nothing when the shelf already had it).
       const after = { ...row, ...set };
@@ -143,6 +188,11 @@ export async function applyEachPartChanges(
       const plain = !ctx.afterEach && !backFromQa && !isBought(row) && !isBought(after) && !set.inventoryItemId && !isReleaseMove(row, after);
       if (!plain) await flush(); // what follows may read other parts (the shelf's count below)
       let received = 0;
+      // What this move orders or receives, read before it's saved, for its Order History card.
+      const ordering = !ctx.plan && !own.fromShelfPrompt && set.designState !== undefined && isBought(row) && BEFORE_ORDER.has(orderStatus(row)) && [...ON_THE_WAY, COTS_IN_STOCK].includes(orderStatus(after));
+      let amount = ordering ? await orderAmountNow(tx, { ...after, stockCount: row.stockCount }) : undefined;
+      // Counted in one by one (the card's "+"), its amount went down with every piece: all that came.
+      if (amount !== undefined && ctx.receive === false && row.orderQty != null && orderStatus(after) === COTS_IN_STOCK) amount = Math.max(amount, await countedIn(tx, row.id));
       if (
         ctx.receive !== false &&
         !own.fromShelfPrompt &&
@@ -150,13 +200,13 @@ export async function applyEachPartChanges(
         !own.fromStock &&
         after.classification === "cots" &&
         after.inventoryItemId &&
-        set.designState === COTS_IN_STOCK &&
+        (set.designState === COTS_IN_STOCK || some > 0) &&
         ORDERING.includes(cotsStatusOf(row.designState))
       ) {
         // What was ordered arrives (orderAmount in lib/cots.ts): the amount typed on the order
         // pages or kept when it went In Route, else what it would order now.
         // A part that had no item ordered what its card showed then (orderAmount with no shelf).
-        received = after.orderQty ?? (linkedOnArrival ? Math.max(0, row.quantity - row.stockCount) : await amountToOrder(tx, after));
+        received = some || (after.orderQty ?? (linkedOnArrival ? Math.max(0, row.quantity - row.stockCount) : await amountToOrder(tx, after)));
       }
       // Taken back out of In Stock to an ordering status within a day (a mis-tap): what it added
       // to the shelf goes back, so the real arrival later doesn't add it twice (ORD-4). Undo
@@ -209,9 +259,19 @@ export async function applyEachPartChanges(
       await tx.update(parts).set(values).where(eq(parts.id, row.id));
       await tx.insert(partHistory).values(historyRows);
       // A COTS order went In Route, arrived, or was taken back: its Order History card follows.
-      if (set.designState !== undefined && !own.fromShelfPrompt) await recordOrderHistory(tx, row, after);
+      if (ctx.plan && set.orderQty != null && row.orderQty != null && orderStatus(row) === COTS_IN_ROUTE && set.designState === undefined) await joinOrder(tx, after, set.orderQty - row.orderQty);
+      if (some) {
+        if (BEFORE_ORDER.has(orderStatus(row))) await recordOrderHistory(tx, row, after, { amount });
+        await splitOrder(tx, after, some);
+      } else if (set.designState !== undefined && !own.fromShelfPrompt && !ctx.keepOrder) await recordOrderHistory(tx, row, after, { amount, extra: onTop, undo: !!ctx.plan });
       // Sent to fab: To Fab keeps this state until the part is released again (plan/fab-version-lock.md).
-      if (isReleaseMove(row, after)) await lockRelease(tx, after, { memberId: ctx.memberId, batchId });
+      // Not while pieces already made stay counted: they were made at the kept state, and the rest is
+      // made to match. "Update in Shop Fab" moves it (Harel, 2026-12-25).
+      const locked = ctx.undo ? !!row.releasedSnapshot || "releasedSnapshot" in set : !!row.releasedSnapshot && isRemake(after);
+      if (isReleaseMove(row, after) && !ctx.keepRelease && !locked) {
+        const lock = await lockRelease(tx, after, { memberId: ctx.memberId, batchId });
+        await tx.insert(partHistory).values(LOCK_FIELDS.map((f) => ({ ...historyRows[0], field: f, oldValue: row[f as keyof typeof lock] ?? null, newValue: lock[f as keyof typeof lock] ?? null })));
+      }
       if (backFromQa) {
         const batches = tx.select({ id: partGroups.id }).from(partGroups).where(isNotNull(partGroups.machine));
         await tx.delete(groupMembers).where(and(eq(groupMembers.partId, row.id), inArray(groupMembers.groupId, batches)));
@@ -232,6 +292,7 @@ export async function applyEachPartChanges(
       await ctx.afterEach?.(tx, row, plan);
     }
     await flush();
+    await clockBatches(tx, batches, before, now);
     return { batchId, changed };
   };
   const result = await (ctx.tx ? run(ctx.tx) : db.transaction(run));
@@ -239,15 +300,39 @@ export async function applyEachPartChanges(
   return result;
 }
 
-// How many a linked COTS card orders right now (orderAmount in lib/cots.ts without a typed
-// amount): for a card Inventory sent to refill the shelf, what the item still misses of its whole
-// need less what the robots' own cards already order; else what the shelf misses for the part.
-export async function amountToOrder(tx: Tx, part: typeof parts.$inferSelect): Promise<number> {
-  const itemId = part.inventoryItemId!;
-  const { usage, items } = await usageOf([itemId], tx);
-  const u = usage.get(itemId);
-  if (part.restock) return items[0] ? restockShort(items[0], u?.need ?? 0, u?.onOrder ?? 0) : 0;
-  return Math.max(0, part.quantity - (u?.coveredOf.get(part.id) ?? 0));
+// Whether a part's order amount is left over from an order that is behind it:
+// - back from In Stock to be ordered again (a mis-tap taken back within a day is still that order,
+//   and an amount typed since it arrived is the new one's);
+// - back from In Route before it was placed, when the amount was only kept there at In Route (one a
+//   member typed stays);
+// - a part that waited for its material (0 to order, buyFirst.ts) and is now bought itself.
+async function amountIsOld(tx: Tx, row: typeof parts.$inferSelect, after: typeof parts.$inferSelect, now: Date): Promise<boolean> {
+  if (!isBought(after)) return false;
+  if (after.classification === "cots" && row.classification !== "cots" && row.orderQty === 0) return true;
+  // A part waiting for its material keeps its 0: the material's own card orders.
+  if (!isBought(row) || (row.classification !== "cots" && row.orderQty === 0)) return false;
+  const [from, to] = [orderStatus(row), orderStatus(after)];
+  if (from === to) return false;
+  if (from === COTS_IN_STOCK && row.cotsInStockAt && now.getTime() - row.cotsInStockAt.getTime() < DAY_MS) return false;
+  if (from !== COTS_IN_STOCK && (!ON_THE_WAY.includes(from) || !BEFORE_ORDER.has(to))) return false;
+  const [last] = await tx
+    .select({ batchId: partHistory.batchId, was: partHistory.oldValue, at: partHistory.at })
+    .from(partHistory)
+    .where(and(eq(partHistory.partId, row.id), eq(partHistory.field, "orderQty")))
+    .orderBy(desc(partHistory.at))
+    .limit(1);
+  // Typed since it arrived: that is for the next order.
+  if (from === COTS_IN_STOCK) {
+    const [arrival] = await tx.select({ at: partHistory.at }).from(partHistory).where(and(eq(partHistory.partId, row.id), eq(partHistory.field, "designState"))).orderBy(desc(partHistory.at)).limit(1);
+    return !(last && arrival && last.at > arrival.at);
+  }
+  if (!last || last.was != null) return false;
+  const [placed] = await tx
+    .select({ to: partHistory.newValue })
+    .from(partHistory)
+    .where(and(eq(partHistory.partId, row.id), eq(partHistory.batchId, last.batchId), eq(partHistory.field, "designState")))
+    .limit(1);
+  return ON_THE_WAY.includes(placed?.to as string);
 }
 
 export type Made = { part: typeof parts.$inferSelect; itemId: string };
@@ -271,6 +356,15 @@ export async function itemForArrival(tx: Tx, part: typeof parts.$inferSelect, ma
     .where(and(or(...family), ne(parts.id, part.id), eq(parts.classification, "cots"), isNotNull(parts.inventoryItemId)))
     .limit(1);
   if (kin?.itemId) return kin.itemId;
+  // An item already made from this very part (its Onshape part and its name): the one it had before
+  // its link was lost, not a second one.
+  const key = onshapeKeyOf(part);
+  if (key) {
+    const names = [orderTitle(part), part.displayName, part.onshapeName].map(normName).filter(Boolean);
+    const twins = await tx.select({ id: inventoryItems.id, name: inventoryItems.name, aliases: inventoryItems.aliases }).from(inventoryItems).where(eq(inventoryItems.onshapeKey, key));
+    const twin = twins.find((i) => [i.name, ...i.aliases].some((n) => names.includes(normName(n))));
+    if (twin) return twin.id;
+  }
   const same = made.find((m) => groupSameCots([m.part, part]).length === 1);
   if (same) return same.itemId;
   const cats = await tx.select({ id: inventoryCategories.id, group: inventoryCategories.group, sheet: inventoryCategories.sheet, defaultLocationId: inventoryCategories.defaultLocationId }).from(inventoryCategories);

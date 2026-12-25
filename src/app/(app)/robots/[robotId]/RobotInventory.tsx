@@ -11,8 +11,8 @@ import { safeAction } from "@/lib/safeAction";
 
 // The robot's inventory page: what its parts draw from the shared shelf, item by item, with what
 // the shelf covers and what is short, and one button that sends the short COTS parts to the
-// Order List.
-export function RobotInventory({ robotId, items }: { robotId: string; items: RobotShelfItem[] }) {
+// Order List. `robotIds`: the robot, or a season's two robots together.
+export function RobotInventory({ robotIds, items }: { robotIds: string[]; items: RobotShelfItem[] }) {
   const { openItem } = useInventoryPopup();
   const [filter, setFilter] = useState<"all" | "short">("all");
   const [pending, startTransition] = useTransition();
@@ -64,7 +64,7 @@ export function RobotInventory({ robotId, items }: { robotId: string; items: Rob
             disabled={pending || !short.length}
             onClick={() =>
               startTransition(async () => {
-                setResult(await safeAction(() => sendShortagesToOrder(robotId)));
+                setResult(await safeAction(() => sendShortagesToOrder(robotIds)));
               })
             }
           >
@@ -142,7 +142,7 @@ export function RobotInventory({ robotId, items }: { robotId: string; items: Rob
                         className="flex min-h-10 w-full items-center gap-2 rounded px-1 py-1.5 text-left text-sm hover:bg-raised active:scale-[0.98]"
                       >
                         <span className="min-w-0 flex-1 truncate">
-                          <span className="text-muted">{p.systemName} › </span>
+                          <span translate="no" className="text-muted">{robotIds.length > 1 && `${p.robotName} › `}{p.systemName} › </span>
                           <span className="font-medium">{p.partName}</span>
                         </span>
                         {p.status && <span className="shrink-0 text-xs text-subtle">{p.status}</span>}

@@ -145,6 +145,21 @@ export function floating(list: Inst[], boxes: THREE.Box3[], touching: [number, n
   }));
 }
 
+// Screw diameters the team meets, metric and inch (mm).
+const SCREWS = [3, 3.5, 4, 4.17, 4.83, 5, 6, 6.35, 7.94, 8, 9.53, 10, 12, 12.7];
+
+// Two holes off each other by `off`: the thickest screw that still goes through both, and the one
+// they look made for (mm). A hole much smaller than the other is taken as tapped: its screw is
+// the wider hole's, and has to line up with the thread, so only the wider hole gives.
+export function screwThrough(r1: number, r2: number, off: number): { most: number; wants: number } {
+  const [small, wide] = [Math.min(r1, r2) * 2000, Math.max(r1, r2) * 2000];
+  const tapped = small < wide * 0.93;
+  const room = (tapped ? wide : small) - 0.05; // a hole reads a hair small from its flat pieces
+  const wants = room > 13 ? room : SCREWS.reduce((a, d) => (d <= room ? d : a), Math.min(room, SCREWS[0]));
+  const most = tapped ? wide - off * 2000 : Math.min(small, (small + wide) / 2 - off * 1000);
+  return { most, wants };
+}
+
 // Holes in two touching parts that should be one hole but are slightly apart.
 export function holeOffsets(list: Inst[], touching: [number, number][]): DesignFinding[] {
   const out: DesignFinding[] = [];
@@ -167,15 +182,17 @@ export function holeOffsets(list: Inst[], touching: [number, number][]): DesignF
         const len = lengthOf(h);
         if (lo > len + GAP || hi < -GAP) continue;
         const [x, y] = list[i].key < list[j].key ? [list[i], list[j]] : [list[j], list[i]];
+        const { most, wants } = screwThrough(h.r, k.r, off);
+        const fits = most >= wants;
         const at = h.a.clone().add(h.b).multiplyScalar(0.5);
         out.push({
           id: findingId("hole-offset", [x.key, y.key], `${Math.round(h.r * 2e4)}`),
           kind: "hole-offset",
           keys: [x.key, y.key],
           names: [x.name, y.name],
-          text: `The ${dia(h.r)} hole in ${list[i].name} and the ${dia(k.r)} hole in ${list[j].name} are ${mm(off)} mm off each other: a screw won't go through both.`,
+          text: `The ${dia(h.r)} hole in ${list[i].name} and the ${dia(k.r)} hole in ${list[j].name} are ${mm(off)} mm off each other: ${fits ? `a Ø${wants.toFixed(1)} screw still goes through both` : `a Ø${wants.toFixed(1)} screw won't go through both, at most Ø${Math.max(0, most).toFixed(1)}`}.`,
           at: pt(at),
-          level: "warn",
+          level: fits ? "info" : "warn",
           copies: 1,
         });
       }

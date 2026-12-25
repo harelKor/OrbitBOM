@@ -6,11 +6,11 @@ import { LocalTime } from "@/components/ui/LocalTime";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
 
-export type DeletedEntry = { id: string; kind: "robot" | "system" | "part" | "item" | "step" | "sub"; label: string; deletedAt: string; by: string | null; rows: number };
+export type DeletedEntry = { id: string; kind: "robot" | "system" | "part" | "item" | "step" | "sub" | "issue" | "pit_event" | "pit_line"; label: string; deletedAt: string; by: string | null; rows: number };
 
-const KIND = { robot: "Robot", system: "System", part: "Part", item: "Inventory item", step: "Assembly step", sub: "Sub-assembly" } as const;
-// Settings → Recently deleted: robots, systems, manual parts, inventory items, assembly steps and
-// sub-assemblies deleted in the last 30 days, each with what went with it (parts, history,
+const KIND = { robot: "Robot", system: "System", part: "Part", item: "Inventory item", step: "Assembly step", sub: "Sub-assembly", issue: "Robot issue", pit_event: "Pit list", pit_line: "Pit line" } as const;
+// Settings → Recently deleted: robots, systems, manual parts, inventory items, assembly steps,
+// sub-assemblies, robot issues and the Pit page's lists and lines deleted in the last 30 days, each with what went with it (parts, history,
 // versions, stock moves, a sub-assembly's steps and pictures). An admin's
 // Bring back puts it all back as it was.
 export function RecentlyDeleted({ entries, isAdmin, keepDays }: { entries: DeletedEntry[]; isAdmin: boolean; keepDays: number }) {

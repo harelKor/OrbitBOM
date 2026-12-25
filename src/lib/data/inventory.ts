@@ -12,20 +12,21 @@ import { lentByItem, type ItemLent } from "./lends";
 import type { Shelf, ShelfSuggestion } from "@/components/bom/types";
 import { itemMatcher, suggestItem } from "@/lib/inventory/match";
 import { computeUsage, type ItemUsage, type UsagePart } from "@/lib/inventory/usage";
-import { hasNewNeed, newMissing, newestOpenOrders, type OpenOrder } from "@/lib/inventory/season";
+import { hasNewNeed, newMissing, newestOpenOrders, seasonLeft, type OpenOrder } from "@/lib/inventory/season";
 import { newIdOf, newStockOf } from "@/lib/inventory/variants";
 import { shortOf } from "@/lib/cots";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
 import { robotNotOld } from "@/lib/robotFolders";
 
-const { inventoryItems, inventoryLinkRejections, partReviews, inventoryGroups, inventoryConditions, inventoryMoves, inventoryItemHistory, members, parts, systems, robots } = schema;
+const { batchStock, inventoryItems, inventoryLinkRejections, partReviews, inventoryGroups, inventoryConditions, inventoryMoves, inventoryItemHistory, members, parts, systems, robots } = schema;
 
 // `category` is resolved (set, or guessed from the name); `thumbUrl` is the item's own photo
 // (a product's picture saved to R2), else the Onshape thumbnail of a part linked to it.
 export type InventoryItem = Omit<typeof inventoryItems.$inferSelect, "category"> & {
   category: string;
   categorySet: string | null; // the category someone picked, if any
+  seasonTaken: number; // what batches cut of it this season (takenForBatches)
   newStock: number; // its New variants' count (a New season need)
   usage: ItemUsage | null;
   openOrder: OpenOrder | null; // the newest COTS card on its way for it
@@ -42,7 +43,7 @@ type Exec = Pick<typeof db, "select">;
 
 const usageVersion = sql<string>`left(md5(row("parts"."xmin", ${systems.name}, ${systems.robotId}, ${robots.name}, ${robots.year})::text), 12)`;
 // Live BOM parts that draw on an inventory item, in active robots only.
-async function usageParts(exec: Exec = db, filter: { robotId?: string; itemIds?: string[] } = {}): Promise<UsagePart[]> {
+async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemIds?: string[] } = {}): Promise<UsagePart[]> {
   if (filter.itemIds && !filter.itemIds.length) return [];
   const cols = {
     partId: parts.id,
@@ -99,10 +100,10 @@ async function usageParts(exec: Exec = db, filter: { robotId?: string; itemIds?:
       vOf: (r) => r.v,
     });
     const want = filter.itemIds && new Set(filter.itemIds);
-    rows = all.filter((r) => (!filter.robotId || r.robotId === filter.robotId) && (!want || want.has(r.inventoryItemId!)));
+    rows = all.filter((r) => (!filter.robotIds || filter.robotIds.includes(r.robotId ?? "")) && (!want || want.has(r.inventoryItemId!)));
   } else {
     // A transaction reads its own.
-    rows = await read(exec, and(live, filter.robotId ? eq(robots.id, filter.robotId) : undefined, filter.itemIds ? inArray(parts.inventoryItemId, filter.itemIds) : undefined));
+    rows = await read(exec, and(live, filter.robotIds ? inArray(robots.id, filter.robotIds) : undefined, filter.itemIds ? inArray(parts.inventoryItemId, filter.itemIds) : undefined));
   }
   return rows.map((r) => ({
     partId: r.partId,
@@ -127,24 +128,39 @@ const sheetSet = (items: Named[], cats: InvCategory[]) => new Set(items.filter((
 export async function usageOf(itemIds: string[], exec: Exec = db) {
   if (!itemIds.length) return { items: [], cats: await listCategories(), usage: new Map<string, ItemUsage>() };
   const conds = db.select({ id: inventoryConditions.id, label: inventoryConditions.label, isNew: inventoryConditions.isNew }).from(inventoryConditions);
-  const [rows, used, cats, conditions] = await Promise.all([
+  const [rows, used, cats, conditions, taken] = await Promise.all([
     // From the kept shelf (cachedRows) outside a transaction: every robot dashboard and system page
     // read these items' every column from Supabase (audit 2026-11-25 PERF-6).
     exec === db ? shelfRows().then((all) => { const want = new Set(itemIds); return all.filter((i) => want.has(i.id)); }) : exec.select().from(inventoryItems).where(inArray(inventoryItems.id, itemIds)),
     usageParts(exec, { itemIds }),
     listCategories(),
     exec === db ? cachedQuery(conds, ["inventory_conditions"]) : conds,
+    takenForBatches(exec),
   ]);
   const newId = newIdOf(conditions);
-  const items = rows.map((i) => ({ ...i, newStock: newStockOf(i.variants, newId) }));
+  const items = rows.map((i) => ({ ...i, newStock: newStockOf(i.variants, newId), seasonTaken: taken.get(i.id) ?? 0 }));
   return { items, cats, usage: computeUsage(new Map(items.map((i) => [i.id, i.inStock])), used, sheetSet(items, cats)) };
 }
 
 // What a card Inventory sent to refill the shelf orders: what the item misses of its whole need
 // (the bigger of Needed for Season and the robots'), or of its New need when that's more
 // (Harel, 2026-11-24), less what the robots' own cards are already ordering (ORD-2).
-export const restockShort = (item: { inStock: number; seasonNeed: number | null; seasonNeedNew: number | null; variants: unknown[]; newStock: number }, robotsNeed: number, onOrder = 0) =>
-  Math.max(0, Math.max(shortOf(Math.max(item.seasonNeed ?? 0, robotsNeed), item.inStock), newMissing(item)) - onOrder);
+export const restockShort = (item: { inStock: number; seasonNeed: number | null; seasonTaken?: number; seasonNeedNew: number | null; variants: unknown[]; newStock: number }, robotsNeed: number, onOrder = 0) =>
+  Math.max(0, Math.max(shortOf(Math.max(seasonLeft(item), robotsNeed), item.inStock), newMissing(item)) - onOrder);
+
+// How much of each Raw Stock item batches cut this season, less the offcuts kept, in stock units
+// (shares of a full piece). Batches of robots in the Old folder are last season's.
+export async function takenForBatches(exec: Exec = db): Promise<Map<string, number>> {
+  const net = sql<number>`sum(${batchStock.takenShare} - ${batchStock.keptShare})`.mapWith(Number);
+  const read = exec
+    .select({ itemId: batchStock.itemId, taken: net })
+    .from(batchStock)
+    .innerJoin(robots, eq(robots.id, batchStock.robotId))
+    .where(and(isNull(batchStock.putBackAt), robotNotOld))
+    .groupBy(batchStock.itemId);
+  const rows = exec === db ? await cachedQuery(read, ["batch_stock", "robots"]) : await read;
+  return new Map(rows.map((r) => [r.itemId, r.taken]));
+}
 
 const itemXmin = sql<string>`"inventory_items"."xmin"::text`;
 async function shelfRows(): Promise<(typeof inventoryItems.$inferSelect)[]> {
@@ -161,7 +177,7 @@ async function shelfRows(): Promise<(typeof inventoryItems.$inferSelect)[]> {
 // The shelf, or with `itemIds` only those items (an item's page or window reads just its own
 // usage, order and picture, not the whole shop's).
 export async function listInventory({ itemIds }: { itemIds?: string[] } = {}) {
-  const [items, groups, conditions, locations, used, categories, orders, lent] = await Promise.all([
+  const [items, groups, conditions, locations, used, categories, orders, lent, taken] = await Promise.all([
     // The whole shelf, every column; one stock tap re-reads only the items it changed (cachedRows).
     itemIds
       ? cachedQuery(db.select().from(inventoryItems).where(inArray(inventoryItems.id, itemIds)).orderBy(asc(inventoryItems.name)), ["inventory_items"])
@@ -173,6 +189,7 @@ export async function listInventory({ itemIds }: { itemIds?: string[] } = {}) {
     listCategories(),
     openOrders(itemIds),
     lentByItem(),
+    takenForBatches(),
   ]);
   const sheets = sheetSet(items, categories);
   const newId = newIdOf(conditions);
@@ -189,6 +206,7 @@ export async function listInventory({ itemIds }: { itemIds?: string[] } = {}) {
       sheet: sheets.has(i.id),
       thumbUrl: thumbs.get(i.id) ?? null,
       newStock: newStockOf(i.variants, newId),
+      seasonTaken: taken.get(i.id) ?? 0,
       lent: lent.lent.get(i.id) ?? null,
       borrowed: lent.borrowed.get(i.id) ?? null,
     })) as InventoryItem[],
@@ -359,17 +377,18 @@ export type RobotShelfItem = {
   group: string;
   sheet: boolean;
   inStock: number;
-  needed: number; // this robot
-  covered: number; // this robot
+  needed: number; // this robot, or the two shown together
+  covered: number; // the same
   needAll: number; // every active robot
   parts: (UsagePart & { covered: number })[];
 };
 
 // A robot's inventory page and dashboard card: what its parts draw from the shared shelf. Raw
 // Stock that's laid out on pieces (plates, tubes, shafts) shows in the Raw stock planner instead
-// (Harel, 2026-11-07).
-export async function robotInventory(robotId: string): Promise<RobotShelfItem[]> {
-  const mine = await usageParts(db, { robotId });
+// (Harel, 2026-11-07). Several robots' ids: their parts together (Both robots).
+export async function robotInventory(robotIds: string | string[]): Promise<RobotShelfItem[]> {
+  const ids = [robotIds].flat();
+  const mine = await usageParts(db, { robotIds: ids });
   if (!mine.length) return [];
   const itemIds = [...new Set(mine.map((p) => p.inventoryItemId))];
   const { items, usage, cats } = await usageOf(itemIds);
@@ -381,17 +400,17 @@ export async function robotInventory(robotId: string): Promise<RobotShelfItem[]>
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((i) => {
       const u = usage.get(i.id)!;
-      const robot = u.robots.find((r) => r.robotId === robotId);
+      const robots = u.robots.filter((r) => ids.includes(r.robotId));
       return {
         id: i.id,
         name: i.name,
         group: getCategory(cats, categoryOf(i, cats))?.label ?? "",
         sheet: isSheet(i, cats),
         inStock: i.inStock,
-        needed: robot?.needed ?? 0,
-        covered: robot?.allocated ?? 0,
+        needed: robots.reduce((n, r) => n + r.needed, 0),
+        covered: robots.reduce((n, r) => n + r.allocated, 0),
         needAll: u.need,
-        parts: u.parts.filter((p) => p.robotId === robotId).map((p) => ({ ...p, covered: u.coveredOf.get(p.partId) ?? 0 })),
+        parts: u.parts.filter((p) => ids.includes(p.robotId)).map((p) => ({ ...p, covered: u.coveredOf.get(p.partId) ?? 0 })),
       };
     });
 }
@@ -438,7 +457,7 @@ export async function shelfOfParts(rows: ShelfPart[]) {
     const item = itemById.get(p.inventoryItemId!);
     if (!item) continue;
     const u = usage.get(item.id);
-    const total = Math.max(u?.need ?? 0, item.seasonNeed ?? 0);
+    const total = Math.max(u?.need ?? 0, seasonLeft(item));
     const newShort = newMissing(item);
     shelf.set(p.id, {
       itemId: item.id,

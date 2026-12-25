@@ -44,7 +44,7 @@ To bring one back, point where it was and press \`Shift Y\`. Bottom left, **Hidd
     },
     {
       title: "Isolate a few parts",
-      body: `Pick the parts, right-click → **Isolate**. Only they stay solid; the rest fade to ghosts. A small box top right, under the view cube, stays while they're isolated: its **Ghosts** slider makes the rest fainter or clearer, and **Exit isolate** ends it (so do right-click → **Show all** and \`Esc\`).
+      body: `Pick the parts, right-click → **Isolate**. Only they stay solid; the rest fade to ghosts. A small box (top right under the view cube; top left on a phone) stays while they're isolated: its **Ghosts** slider makes the rest fainter or clearer, and **Exit isolate** ends it (so do right-click → **Show all** and \`Esc\`).
 
 **Make transparent** in the same menu lets you see through one part without hiding it.`,
       video: "cad-hide-section-measure/2",

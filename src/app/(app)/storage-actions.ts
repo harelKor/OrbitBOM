@@ -37,7 +37,8 @@ export async function recountAndClean(): Promise<{ message?: string; error?: str
 
 // The storage window's Backups row: a short-lived link to the newest backup file.
 export async function downloadLatestBackup(): Promise<{ url?: string; error?: string }> {
-  await requireMember();
+  const member = await requireMember();
+  if (!member.isAdmin) return { error: "Only admins can download a backup." };
   const url = await latestBackupUrl().catch(() => null);
   return url ? { url } : { error: "No backup yet. The first one is saved tonight." };
 }
@@ -53,7 +54,8 @@ export async function backUpNow(): Promise<{ message?: string; error?: string }>
 
 // Settings → Backups: a short-lived link to one backup file.
 export async function downloadBackup(key: string): Promise<{ url?: string; error?: string }> {
-  await requireMember();
+  const member = await requireMember();
+  if (!member.isAdmin) return { error: "Only admins can download a backup." };
   const url = await backupUrl(key).catch(() => null);
   return url ? { url } : { error: "That backup is gone." };
 }

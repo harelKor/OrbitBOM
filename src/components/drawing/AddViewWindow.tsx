@@ -78,15 +78,15 @@ export function AddViewWindow({ model, busy, error, onAdd, onClose }: { model: V
     >
       <div className="flex h-full flex-col">
         <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
-          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">Add view</h2>
-          <span className="text-xs text-muted">{section ? "Section: measured, with dimensions" : straight ? "Straight: measured, with dimensions" : "Angled: a picture, no dimensions"}</span>
+          <h2 className="min-w-0 basis-full truncate text-sm font-semibold sm:flex-1 sm:basis-auto">Add view</h2>
+          <span className="order-last basis-full text-xs text-muted sm:order-none sm:basis-auto">{section ? "Section: measured, with dimensions" : straight ? "Straight: measured, with dimensions" : "Angled: a picture, no dimensions"}</span>
           <button className={`btn h-8 ${section ? "border-accent text-accent" : ""}`} aria-pressed={section} onClick={() => tools?.sectionShow(!section)} disabled={!tools}>
             Section view
           </button>
           <button className="btn-primary h-8" onClick={add} disabled={!tools || busy}>
             {busy ? "Adding…" : "Add current view"}
           </button>
-          <button onClick={onClose} className="press rounded p-1 text-muted hover:text-fg" aria-label="Close">
+          <button onClick={onClose} className="press rounded p-1 text-muted hover:text-fg pointer-coarse:p-2.5" aria-label="Close">
             <Icon name="close" />
           </button>
         </div>

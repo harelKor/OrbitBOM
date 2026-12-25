@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyStatus, computeStatus, isDone, isMidQa, orderStatus, partStatusLabel, qaNext, statusMachine, type AddedProcess, type StatusInput } from "./status";
+import { applyStatus, computeStatus, isDone, isMidQa, isRemake, orderStatus, partStatusLabel, qaNext, statusMachine, type AddedProcess, type StatusInput } from "./status";
 import { partTag } from "./partTag";
 import { areaQueue, fabStage, factoryQueue, isAreaInStock, isFabFinished } from "./fab";
 
@@ -115,8 +115,9 @@ describe("status writes", () => {
     const atCnc: StatusInput = { ...base, process1: "laser", doneProcess1: 2, addedProcesses: [proc("cnc", { done: 1, qa: true, qaDone: true })] };
     const after = (status: string, p = atCnc) => ({ ...p, ...applyStatus(status, p) }) as StatusInput;
     it("Post Processing and Gcoded stay at CNC with the laser's count and the QA", () => {
+      const none: StatusInput = { ...atCnc, addedProcesses: [proc("cnc", { qa: true, qaDone: true })] };
       for (const s of ["Post Processing", "Gcoded"]) {
-        const p = after(s);
+        const p = after(s, none);
         expect(p).toMatchObject({ designState: s, doneProcess1: 2 });
         expect(p.addedProcesses[0].qaDone).toBe(true);
         expect(statusMachine(p)).toBe("cnc");
@@ -138,10 +139,47 @@ describe("status writes", () => {
       const waiting: StatusInput = { ...atCnc, addedProcesses: [proc("cnc", { qa: true })] };
       expect(after("Post Processing", waiting)).toMatchObject({ designState: "Post Processing", doneProcess1: 0 });
     });
+    // Harel, 2026-12-25: a pick on a half-made part never drops the pieces already counted.
+    it("Released and the working statuses keep the pieces counted at this process", () => {
+      for (const s of ["Gcoded", "In Process 1", "In Process 2", "Released", "Released P2"]) {
+        const p = after(s);
+        expect(p).toMatchObject({ doneProcess1: 2, addedProcesses: [{ done: 1, qaDone: true }] });
+        expect(computeStatus(p)).toBe(s.startsWith("Released") ? "Released" : "In Process 2+");
+      }
+      const single = { ...one, doneProcess1: 1 };
+      for (const s of ["Gcoded", "In Process 1", "Released"]) expect(applyStatus(s, single).doneProcess1).toBe(1);
+      // Finished and sent out again: every piece again.
+      expect(applyStatus("Released", { ...one, doneProcess1: 2 }).doneProcess1).toBe(0);
+    });
+    it("keeps a later process's good pieces when this one is finished", () => {
+      const both: StatusInput = { ...atCnc, quantity: 10, doneProcess1: 7, addedProcesses: [proc("cnc", { done: 7 })] };
+      expect(after("Ready for QA", both)).toMatchObject({ doneProcess1: 10, addedProcesses: [{ done: 7 }] });
+      expect(after("In Process 2", both)).toMatchObject({ doneProcess1: 10, addedProcesses: [{ done: 7 }] });
+    });
+    it("going back to an earlier process starts the later ones over", () => {
+      const third: StatusInput = { ...atCnc, addedProcesses: [proc("cnc", { done: 2 }), proc("bending", { done: 1 })] };
+      expect(after("Released P2", third)).toMatchObject({ doneProcess1: 2, addedProcesses: [{ done: 0 }, { done: 0 }] });
+    });
     it("Reproduction still starts over from Process 1; a part with only Process 1 resets", () => {
       expect(applyStatus("Reproduction", atCnc)).toMatchObject({ designState: "Reproduction", doneProcess1: 0 });
       expect(applyStatus("Post Processing", { ...one, doneProcess1: 1 })).toEqual({ designState: "Post Processing", doneProcess1: 0, qaHeld: false });
     });
+  });
+});
+
+describe("isRemake", () => {
+  const p = (doneProcess1: number, designState: string | null, done?: number): StatusInput => ({
+    classification: "inhouse", quantity: 4, designState, process1: "cnc", doneProcess1, addedProcesses: done === undefined ? [] : [{ machine: "bend", done, qa: false }], qaHeld: false, cotsQa: false,
+  });
+  it("only while the process the part is at has pieces counted", () => {
+    expect(isRemake(p(3, "Released"))).toBe(true);
+    expect(isRemake(p(4, "Released", 1))).toBe(true);
+    // Released the first time, or just sent on to its next process: nothing made there yet.
+    expect(isRemake(p(0, "Released"))).toBe(false);
+    expect(isRemake(p(4, "Released", 0))).toBe(false);
+    expect(isRemake(p(3, null))).toBe(false);
+    expect(isRemake(p(4, "Released"))).toBe(false);
+    expect(isRemake({ ...p(3, "Released"), classification: "cots" })).toBe(false);
   });
 });
 
@@ -207,7 +245,7 @@ describe("3D Printing parts", () => {
     expect(partStatusLabel({ ...bambu, designState: "Gcoded" })).toBe("Sliced");
     expect(partStatusLabel({ ...bambu, designState: "In Process 1" })).toBe("Printing");
     expect(computeStatus({ ...bambu, designState: "Post Processing" })).toBe("Ready for QA");
-    expect(computeStatus({ ...bambu, designState: "Secondary Production" })).toBe("Reproduction");
+    expect(computeStatus({ ...bambu, designState: "Secondary Production" })).toBe("Not Started");
     expect(computeStatus({ ...bambu, designState: "Reproduction" })).toBe("Reproduction");
     expect(computeStatus({ ...one, process1: "3d-h2d", designState: "In Process 1" })).toBe("In Process 1");
   });

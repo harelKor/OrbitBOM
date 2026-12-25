@@ -32,16 +32,18 @@ if ! pg_lsclusters -h | grep -qE '^17 +main '; then
   pg_createcluster 17 main --locale=en_US.UTF-8 --encoding=UTF8 -- --data-checksums --auth-local=peer --auth-host=scram-sha-256
 fi
 
-# Sized for the 6 GB VM it shares with Node; the data is about 40 MB. statement_timeout and jit as
-# on Supabase, so a query behaves the same.
-cat > /etc/postgresql/17/main/conf.d/orbitparts.conf <<'CONF'
+# Sized for the 6 GB VM it shares with Node; the data is about 40 MB. The spare VM has 1 GB, where
+# those sizes would leave Node none. statement_timeout and jit as on Supabase, so a query behaves the same.
+SHARED=512MB CACHE=2GB WORK=16MB MAINTENANCE=128MB
+if [ "$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)" -lt 2000000 ]; then SHARED=96MB CACHE=256MB WORK=4MB MAINTENANCE=32MB; fi
+cat > /etc/postgresql/17/main/conf.d/orbitparts.conf <<CONF
 listen_addresses = '127.0.0.1'
 port = 5432
 max_connections = 60
-shared_buffers = 512MB
-effective_cache_size = 2GB
-work_mem = 16MB
-maintenance_work_mem = 128MB
+shared_buffers = $SHARED
+effective_cache_size = $CACHE
+work_mem = $WORK
+maintenance_work_mem = $MAINTENANCE
 random_page_cost = 1.1
 jit = off
 statement_timeout = 120s
@@ -53,8 +55,11 @@ systemctl restart postgresql@17-main
 for _ in $(seq 1 30); do pg_isready -q -h 127.0.0.1 && break; sleep 1; done
 pg_isready -h 127.0.0.1
 
-if ! sudo -u orbit grep -q '^LOCAL_DATABASE_URL=' "$ROOT/shared/.env"; then
-  PW="$(openssl rand -hex 24)"
+# A server rebuilt from the kept copy of .env (deploy/env-copy.sh) has the password but not the role.
+PW="$(sudo -u orbit sed -nE 's#^LOCAL_DATABASE_URL=postgresql://orbitparts:([0-9a-f]+)@.*#\1#p' "$ROOT/shared/.env")"
+ROLE="$(cd / && sudo -u postgres psql -XAtc "select 1 from pg_roles where rolname = 'orbitparts'")"
+if [ -z "$PW" ] || [ -z "$ROLE" ]; then
+  PW="${PW:-$(openssl rand -hex 24)}"
   # Through stdin, so the password is on no command line.
   sudo -u postgres psql -X -q -v ON_ERROR_STOP=1 <<SQL
 do \$\$ begin if not exists (select 1 from pg_roles where rolname = 'orbitparts') then create role orbitparts login; end if; end \$\$;
@@ -62,8 +67,8 @@ set log_statement = 'none'; set log_min_duration_statement = -1;
 alter role orbitparts password '$PW';
 SQL
   printf '%s' "postgresql://orbitparts:$PW@127.0.0.1:5432/orbitparts" | sudo -u orbit "$ROOT/bin/set-env" LOCAL_DATABASE_URL
-  unset PW
 fi
+unset PW
 
 # The site starts after its database when the server boots.
 install -d /etc/systemd/system/orbitparts.service.d
@@ -73,6 +78,6 @@ After=postgresql@17-main.service
 Wants=postgresql@17-main.service
 UNIT
 systemctl daemon-reload
-echo "Postgres $(sudo -u postgres psql -XAtc 'show server_version') ready on 127.0.0.1:5432. The site still uses its old database: deploy/move-db.sh moves it."
+echo "Postgres $(sudo -u postgres psql -XAtc 'show server_version') ready on 127.0.0.1:5432. No data was touched; to load it: deploy/move-db.sh restore (docs/runbook.md, A new server)."
 exit 0
 }

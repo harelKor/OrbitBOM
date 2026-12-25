@@ -5,7 +5,8 @@
 import { DEFAULT_FIT, type Fit } from "@/config/drawings";
 import type { DrawingEdits } from "@/db/schema";
 import type { Body } from "./brep";
-import { drawingChecks } from "./checks";
+import { drawingChecks, LOOK } from "./checks";
+import { confirmLook, settled } from "./look";
 import { type Extra, extraViews, type ExtraView } from "./extra";
 import { applyEdits, clashes, dimSpot, fmt, layoutFor, measure, noteSpot, sheetToRef, viewXf } from "./layout";
 import { type Look, lookView, mainAxes, mainKey, sectionLook } from "./looks";
@@ -260,9 +261,11 @@ export function toolEdits(input: Input, ops: Ops): { edits: DrawingEdits; extras
   // The checklist's hand-ticked lines and what QA checks.
   const lines = drawingChecks(part, edits, input.machines);
   const ticks = new Set(edits.checks ?? []);
+  let looked = false; // every size and note the new shape put in doubt, confirmed
   for (const id of ops.tick ?? []) {
     if (!lines.some((c) => c.id === id)) throw new EditError(`No checklist line "${id}". Lines: ${lines.map((c) => c.id).join(", ")}.`);
-    ticks.add(id);
+    if (id === LOOK) looked = true;
+    else ticks.add(id);
     did.push(`ticked ${id}`);
   }
   for (const id of ops.untick ?? []) {
@@ -278,7 +281,7 @@ export function toolEdits(input: Input, ops: Ops): { edits: DrawingEdits; extras
       edits.qaOff = on ? rest(edits.qaOff) : [...rest(edits.qaOff), id];
       did.push(`${on ? "sent" : "took"} ${id} ${on ? "to" : "off"} QA`);
     }
-  return { edits, extras, did };
+  return { edits: looked ? confirmLook(edits) : settled(input.edits, edits), extras, did };
 }
 
 // Whether every one of these holes opens only on the back, which its note then says.

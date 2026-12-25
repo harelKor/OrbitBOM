@@ -9,12 +9,16 @@
 // - Never kept: /api, saves (server actions are POSTs), sign-in, the Onshape panel, MCP. Signed R2
 //   links aren't ours (another origin) and pass straight through; 3D meshes have their own cache
 //   (meshCache.ts).
-// - Saved pages hold team data, and the shop's phones are shared: any visit to /login (signing out
-//   ends there, and so does an expired session) deletes them.
+// - Saved pages hold team data, and the shop's phones are shared, so they are deleted when someone
+//   signs out (the POST to /auth/signout, whatever the server answers), and when the server says
+//   the person here has no way in any more: it shows /login (their session ended or was ended
+//   elsewhere) or /pending (removed from the team). Supabase being down is none of these: the server
+//   answers 503 then (src/lib/supabase/proxy.ts), and the saved pages are what keeps working
+//   (OPS2-6, 2026-12-24).
 //
 // - Web Push (plan/web-push.md, Harel 2026-12-21): shows the notifications the server sends
-//   (lib/push/send.ts) and opens their page on a tap. Signing out (/login) turns them off for the
-//   device too, so a shared shop phone doesn't keep getting the last member's.
+//   (lib/push/send.ts) and opens their page on a tap. The same moments turn them off for the
+//   device, so a shared shop phone doesn't keep getting the last member's.
 //
 // Plain JS on purpose: served as-is from /public, no build step. Bump VERSION to drop every cache
 // this file made.
@@ -32,7 +36,7 @@ const MAX_PAGES = 200;
 const SLOW_MS = 8000;
 
 // Paths whose pages are never saved or answered from the cache.
-const NOT_SAVED = /^\/(api|auth|login|invite|onshape|dev|pending|_next\/data|__orbit)(\/|$)/;
+const NOT_SAVED = /^\/(api|auth|login|invite|onshape|dev|pending|s|_next\/data|__orbit)(\/|$)/;
 // Our own pictures in /public: kept, but checked again in the background.
 const PICTURE = /^\/(categories|apps)\/|\.(png|ico|svg|webp|jpg)$/;
 
@@ -147,15 +151,18 @@ function fromBase64Url(s) {
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
-  if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // Sign out is a form, so it arrives here as a POST of its own.
+  if (request.method === "POST" && url.pathname === "/auth/signout") {
+    event.waitUntil(clearDevice());
+    return;
+  }
+  if (request.method !== "GET") return;
 
   if (request.mode === "navigate") {
-    if (url.pathname === "/login") {
-      // Signed out (or the session ran out): the next person on this device mustn't see these,
-      // nor get the last member's notifications (the server drops the row at its next send).
-      event.waitUntil(Promise.all([caches.delete(PAGES), dropPushSubscription()]));
+    if (url.pathname === "/login" || url.pathname === "/pending") {
+      event.respondWith(signedOutPage(request));
       return;
     }
     if (NOT_SAVED.test(url.pathname)) return;
@@ -174,6 +181,18 @@ self.addEventListener("fetch", (event) => {
   // usual. Offline, Next's router turns a failed in-app navigation into a full page load, which
   // lands in page() above.
 });
+
+// The next person on this device mustn't see the last one's pages, nor get their notifications (the
+// server drops the row at its next send).
+const clearDevice = () => Promise.all([caches.delete(PAGES), dropPushSubscription()]);
+
+// /login and /pending. Only the page itself (a 200) means the person is out: someone signed in is
+// redirected on, and a server that can't tell answers 503.
+async function signedOutPage(request) {
+  const response = await fetch(request).catch(() => null);
+  if (response && response.ok) await clearDevice();
+  return response || offlinePage();
+}
 
 const pageKey = (url) => url.origin + url.pathname + url.search;
 
@@ -199,7 +218,7 @@ async function page(event, request, url) {
   // A server error (Caddy's 502 while Node restarts on a deploy, a 500) shows the saved copy when
   // there is one (audit 2026-11-25, OFF-1); with none, the error page as before.
   const failed = quick && quick !== "slow" && quick.status >= 500;
-  if (quick && quick !== "slow" && !(failed && saved)) return quick;
+  if (quick && quick !== "slow" && !failed) return quick;
   // Online, a copy whose styles are gone (its version was replaced on the server) is worse than a
   // wait: it shows raw and huge (Harel, 2026-12-24).
   if (saved && quick === "slow" && !(await styled(saved.clone()))) return (await network) || offlinePage();
@@ -207,13 +226,14 @@ async function page(event, request, url) {
     servedFromCache.set(url.href, Number(saved.headers.get(SAVED_AT)) || null);
     return saved;
   }
-  // Offline with no copy of this page. The installed app opens at "/" (which redirects to the
+  // Offline (or the server failed) with no copy of this page. The installed app opens at "/" (which redirects to the
   // robot last used) and the home-screen shortcuts at /go/<page>: open the page seen last instead.
   if (url.pathname === "/" || url.pathname.startsWith("/go/")) {
     const last = await cache.match(LAST);
     const lastUrl = last ? await last.text() : null;
     if (lastUrl) return Response.redirect(lastUrl, 302);
   }
+  if (failed) return quick;
   return offlinePage();
 }
 

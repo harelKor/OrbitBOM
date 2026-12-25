@@ -87,14 +87,14 @@ export async function loadDraft(systemId: string): Promise<Draft | null> {
 // their own, so the version tree shows where the BOM is (Harel, 2026-11-18: they used to be taken
 // with no version, and the tree kept "BOM is on this" on the old one).
 // With `force` false (the background refresh and the Onshape panel) it stops after one call
-// when the document's microversion is the one last seen.
-export async function checkSystem(systemId: string, memberId: string, { force = true } = {}): Promise<CheckResult> {
+// when the document's microversion is the one last seen. `priority`: a member asked for it (the
+// site's and the panel's Update BOM), so it may use the calls kept for updates.
+export async function checkSystem(systemId: string, memberId: string, { force = true, priority = force }: { force?: boolean; priority?: boolean } = {}): Promise<CheckResult> {
   const [system] = await db.select().from(systems).where(eq(systems.id, systemId)).limit(1);
   if (!system) throw new OnshapeError("System not found.");
   const linked = system.assemblyUrl ? parseOnshapeUrl(system.assemblyUrl) : null;
   if (!linked?.eid) throw new OnshapeError("This system has no Onshape assembly URL.");
-  // A member's own Update BOM (force) may use the day's reserve; the background check may not.
-  const client = onshapeClient(memberId, linked.baseUrl, { priority: force });
+  const client = onshapeClient(memberId, linked.baseUrl, { priority });
   const current = await loadDraftRow(systemId);
 
   // 1. Did anything move? A system that follows versions reads its document's newest Onshape

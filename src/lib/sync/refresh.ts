@@ -47,7 +47,7 @@ export async function refreshSystem(
   try {
     const c = await checkSystem(systemId, memberId, { force: false });
     let calls = c.calls;
-    if (!c.unchanged && !c.draft) calls += (await refreshPartData(systemId, memberId)).calls;
+    if (!c.unchanged && !c.draft) calls += (await refreshPartData(systemId, memberId, { priority: false })).calls;
     return { systemId, changed: !c.unchanged, calls };
   } catch (err) {
     // Out of the yearly allowance, the team's own cap or Onshape's rate limit: the other systems would only fail too.

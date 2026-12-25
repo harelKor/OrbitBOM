@@ -28,6 +28,9 @@ export type CommentCtx = {
   // The comment under the mouse, in the column or as a 3D tag: both light up (Harel, 2026-11-18).
   hover?: { id: string | null; set: (id: string | null) => void };
   reviews?: DesignReview[]; // the robot's Design Reviews, for its menu's Add to DR… (Harel, 2026-11-18)
+  // What a tap on its version tag does: its version, highlighted in the version tree (the CAD page;
+  // null: it's in none there) (Harel, 2026-12-24).
+  versionLink?: (c: ReviewComment) => (() => void) | null;
   quick?: boolean; // the On it / Done button beside the status (the Onshape panel; Harel, 2026-12-24)
   reply?: ReplyAttach; // a snip and a linked part for the comment window's Reply box
 };
@@ -186,12 +189,12 @@ function When({ at, edited }: { at: string; edited?: string | null }) {
 
 // Where Onshape shows the branch: the version it is on. Amber when newer than the BOM's.
 function VersionChip({ c }: { c: ReviewComment }) {
+  const ctx = useContext(CommentContext);
   if (!c.version) return null;
-  return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold ${c.version.ahead ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-raised text-fg-2"}`}
-      title={c.version.ahead ? "Written on a version newer than the one the BOM is on" : "The version it was written on"}
-    >
+  const show = ctx?.versionLink?.(c) ?? null;
+  const look = `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold ${c.version.ahead ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-raised text-fg-2"}`;
+  const body = (
+    <>
       <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
         <circle cx="4" cy="3.5" r="1.7" />
         <circle cx="4" cy="12.5" r="1.7" />
@@ -200,6 +203,17 @@ function VersionChip({ c }: { c: ReviewComment }) {
       </svg>
       {c.version.name}
       {c.version.ahead && <span aria-hidden>↑</span>}
+    </>
+  );
+  if (show)
+    return (
+      <button type="button" onClick={show} className={`press ${look} pointer-coarse:min-h-9 ${c.version.ahead ? "hover:bg-amber-500/25" : "hover:bg-accent/15 hover:text-accent-hover"}`} title={c.version.ahead ? "Written on a version newer than the one the BOM is on. Tap to show it in Versions" : "The version it was written on. Tap to show it in Versions"}>
+        {body}
+      </button>
+    );
+  return (
+    <span className={look} title={c.version.ahead ? "Written on a version newer than the one the BOM is on" : "The version it was written on"}>
+      {body}
     </span>
   );
 }
@@ -692,7 +706,69 @@ export function CommentWindow({ c, onClose, onFocus, onView, open = true }: { c:
 // Where a comment goes: one system, or on the robot's page the choice of the whole robot or a
 // system (the picked part's, else one picked from the list) (Harel, 2026-11-09).
 const FLOATING =
-  "absolute top-3 left-3 z-30 m-0 max-h-[calc(100%-1.5rem)]! shadow-xl max-lg:top-16 max-sm:top-auto! max-sm:bottom-[var(--kb,0px)] max-sm:left-0 max-sm:w-full! max-sm:max-h-[min(55%,calc(100%-var(--kb,0px)-1rem))]! max-sm:rounded-b-none";
+  "absolute top-3 left-3 z-30 m-0 max-h-[calc(100%-1.5rem)]! shadow-xl max-lg:top-16 sm:min-w-64 sm:max-w-[calc(100%-1.5rem)] max-sm:top-auto! max-sm:bottom-[var(--kb,0px)] max-sm:left-0 max-sm:w-full! max-sm:max-h-[min(var(--sheet-max,55%),calc(100%-var(--kb,0px)-1rem))]! max-sm:rounded-b-none";
+// Made small it's its title and what it's linked to, whatever height it was given; else a mouse
+// drags its bottom right corner.
+const SMALL = "h-auto!";
+const FULL = "sm:resize";
+const SHEET_MIN = 130; // px: a phone's sheet let go lower than this folds to small
+
+// Its title, which makes the window small and big again (Harel, 2026-12-24: the 3D view behind it is
+// where the edges are picked). On phones it's also the sheet's handle: dragged up or down, the
+// sheet follows, to 70% of the view, and folds when let go near the bottom.
+function SizeTitle({ small, onSmall, children }: { small: boolean; onSmall: (small: boolean) => void; children: React.ReactNode }) {
+  const dragged = useRef(false);
+  const set = (next: boolean) => {
+    // The phone's keyboard goes with the text box.
+    if (next && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    onSmall(next);
+  };
+  const start = (e: React.PointerEvent<HTMLButtonElement>) => {
+    dragged.current = false;
+    const dlg = e.currentTarget.closest("dialog");
+    if (!dlg || e.button !== 0 || !window.matchMedia("(max-width: 39.98rem)").matches) return;
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    const y0 = e.clientY;
+    const h0 = dlg.getBoundingClientRect().height;
+    let h = h0;
+    const move = (ev: PointerEvent) => {
+      if (!dragged.current && Math.abs(ev.clientY - y0) < 6) return;
+      dragged.current = true;
+      h = Math.max(48, h0 + y0 - ev.clientY);
+      if (h > h0) onSmall(false);
+      dlg.style.setProperty("--sheet-max", "70%");
+      dlg.style.height = `${h}px`;
+    };
+    const end = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      if (!dragged.current || h >= SHEET_MIN) return;
+      dlg.style.removeProperty("height");
+      dlg.style.removeProperty("--sheet-max");
+      set(true);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  };
+  return (
+    <button
+      type="button"
+      onPointerDown={start}
+      // The click that ends a drag isn't a tap.
+      onClick={() => (dragged.current ? (dragged.current = false) : set(!small))}
+      aria-expanded={!small}
+      title={small ? "Make the window bigger" : "Make the window smaller"}
+      className="press -my-1 flex min-h-9 w-full items-center gap-1.5 text-left max-sm:touch-none"
+    >
+      <span aria-hidden className="absolute top-1 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-line-strong sm:hidden" />
+      <span aria-hidden className={`text-subtle transition-transform duration-150 ${small ? "-rotate-90" : ""}`}>▾</span>
+      <span className="min-w-0 truncate">{children}</span>
+    </button>
+  );
+}
 
 export type CommentTarget = { systemId: string } | { systems: { id: string; name: string }[] };
 
@@ -704,6 +780,7 @@ export function AddCommentDialog({
   target,
   part,
   links = [],
+  onDropLink,
   onClearPart,
   snip,
   onSnip,
@@ -719,6 +796,7 @@ export function AddCommentDialog({
   target: CommentTarget;
   part: { key: string; name: string | null; systemId?: string | null } | null;
   links?: { what: string; part: string | null }[]; // the edges, faces and corners it's linked to (`part`: another part's)
+  onDropLink?: (k: number) => void; // × on one of `links`
   onClearPart: () => void;
   snip: SnipDraft | null; // taken with Snip, uploaded on save
   onSnip: () => void; // take one (the window steps aside meanwhile)
@@ -731,6 +809,7 @@ export function AddCommentDialog({
   // Not while it steps aside for a snip.
   useHelpTopic("comment", open);
   const [body, setBody] = useState(initialBody);
+  const [small, setSmall] = useState(false);
   // Phones: the on-screen keyboard covers the bottom of the page without making it shorter (iOS,
   // Chrome on Android), so the sheet would sit under it with the text box and Add comment hidden.
   // It rides on top of the keyboard instead (--kb, phone audit G3, Harel 2026-11-19).
@@ -769,21 +848,27 @@ export function AddCommentDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Add a comment"
+      title={
+        <SizeTitle small={small} onSmall={setSmall}>
+          Add a comment
+        </SizeTitle>
+      }
       // Top left of the 3D view, no blur: the model can still be turned and picked while writing
       // (Harel, 2026-11-18). Phones: a low sheet at the bottom, the view above it.
-      floating={FLOATING}
+      floating={`${FLOATING} ${small ? SMALL : FULL}`}
       compact
       width="w-[min(22rem,calc(100%-1.5rem))]"
       actions={
-        <button type="button" className="btn h-9 gap-1.5 px-3 text-sm active:scale-[0.98]" onClick={onSnip} title="Cut a picture out of the 3D view and draw on it">
-          📷 Snip
-        </button>
+        !small && (
+          <button type="button" className="btn h-9 gap-1.5 px-3 text-sm active:scale-[0.98]" onClick={onSnip} title="Cut a picture out of the 3D view and draw on it">
+            📷 Snip
+          </button>
+        )
       }
     >
       <form
         ref={form}
-        className="-m-5 space-y-3 p-4 max-sm:-m-3"
+        className={`-m-5 flex flex-1 flex-col gap-3 max-sm:-m-3 ${small ? "px-4 py-2" : "p-4"}`}
         // Esc closes it only while nothing is written: a comment isn't lost to a key press.
         onKeyDown={(e) => {
           if (e.key !== "Escape") return;
@@ -815,13 +900,22 @@ export function AddCommentDialog({
             <span className="min-w-0 flex-1">
               <span translate={part.name ? "no" : undefined} className="block truncate font-semibold text-fg">{part.name ?? "A part placed in CAD"}</span>
               {/* What on it, so it's clear the very edge is linked (Harel, 2026-12-24). */}
-              <span className="flex flex-wrap gap-x-1.5 text-xs text-muted">
+              <span className="flex max-h-24 flex-wrap gap-1 overflow-y-auto text-xs text-muted">
                 {links.length ? (
                   links.map((l, k) => (
-                    <span key={k} className="max-w-full truncate">
-                      <span>{l.what}</span>
-                      {l.part && <span translate="no"> · {l.part}</span>}
-                      {k < links.length - 1 && ","}
+                    // Each with its own × (Harel, 2026-12-24).
+                    <span key={k} className="flex max-w-full items-center rounded-full border border-line bg-surface pl-2 text-fg-2">
+                      <span className="min-w-0 truncate">
+                        <span>{l.what}</span>
+                        {l.part && <span translate="no"> · {l.part}</span>}
+                      </span>
+                      {onDropLink ? (
+                        <button type="button" onClick={() => onDropLink(k)} aria-label={`Remove ${l.what}`} title="Remove only this one" className="press flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sm text-muted hover:bg-raised hover:text-fg pointer-coarse:h-9 pointer-coarse:w-9">
+                          ×
+                        </button>
+                      ) : (
+                        <span className="w-2" />
+                      )}
                     </span>
                   ))
                 ) : (
@@ -840,6 +934,8 @@ export function AddCommentDialog({
             <span className="hidden pointer-coarse:inline"> Touch and hold a part for more (open it, hide, isolate).</span>
           </p>
         )}
+        {/* Small: kept, only not shown, so what's written stays. */}
+        <div className={small ? "hidden" : "flex flex-1 flex-col gap-3"}>
         {onRobot && (
           <div className="space-y-2">
             <div className="grid grid-cols-2 gap-1 rounded-md bg-raised p-1" role="radiogroup" aria-label="Where the comment goes">
@@ -899,11 +995,12 @@ export function AddCommentDialog({
               e.currentTarget.form?.requestSubmit();
             }
           }}
-          rows={3} maxLength={2000} className="input min-h-20 w-full" placeholder="What should change?" />
+          rows={3} maxLength={2000} className="input min-h-20 w-full flex-1" placeholder="What should change?" />
         {error && <p className="text-sm text-rose-600">{error}</p>}
         <button className="btn-primary w-full justify-center active:scale-[0.98]" disabled={pending || !body.trim() || missing}>
           {pending ? "Saving…" : "Add comment"}
         </button>
+        </div>
       </form>
     </Dialog>
   );

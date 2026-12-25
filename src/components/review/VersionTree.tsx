@@ -2,7 +2,7 @@
 
 import { CALL_COSTS, costHint } from "@/config/callCosts";
 import { useRouter } from "next/navigation";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { deleteTreeVersion, removeRobotVersion, versionDraft } from "@/app/(app)/robots/[robotId]/cad-review/versionActions";
 import { Popover } from "@/components/bom/Popover";
 import { TreeComment } from "@/components/review/Comments";
@@ -58,8 +58,19 @@ export function VersionTree({
     });
   const list = flatVersions(tree);
   const [top, ...rest] = tree;
+  // A comment's version tag pressed (Harel, 2026-12-24): its version is ringed and scrolled to.
+  const lit = useContext(VersionContext)?.lit;
+  const litKey = lit && owner && lit.owner === ownerKey(owner) ? lit.key : null;
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = litKey ? root.current?.querySelector("[data-lit]") : null;
+    const box = el?.closest("aside");
+    if (!el || !box) return;
+    const [r, b] = [el.getBoundingClientRect(), box.getBoundingClientRect()];
+    box.scrollTo({ top: box.scrollTop + r.top - b.top - Math.max(16, (b.height - r.height) / 3), behavior: "smooth" });
+  }, [litKey, lit?.n]);
   return (
-    <section className="space-y-3">
+    <section ref={root} className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h2 className="label">{heading}</h2>
         {refresh && <RefreshVersions systemId={refresh.systemId} readAt={refresh.readAt} />}
@@ -68,7 +79,7 @@ export function VersionTree({
         <p className="text-sm text-muted">{empty}</p>
       ) : (
         <>
-          <div className="rounded-lg border-2 border-accent/50 bg-accent/5 p-3">
+          <div data-lit={top.key === litKey || undefined} className={`rounded-lg border-2 p-3 ${top.key === litKey ? LIT : "border-accent/50 bg-accent/5"}`}>
             <NodeHead node={top} list={list} owner={owner} did={did} onshape={onshape} current={current} big folded={folded.has(top.key)} onFold={() => toggle(top.key)} />
             {!folded.has(top.key) && (
               <>
@@ -81,7 +92,7 @@ export function VersionTree({
           {rest.length > 0 && (
             <ol className="relative ml-2 border-l-2 border-line">
               {rest.map((n) => (
-                <li key={n.key} className="relative pb-3 pl-4">
+                <li key={n.key} data-lit={n.key === litKey || undefined} className={`relative pb-3 pl-4 ${n.key === litKey ? `rounded-r-lg pt-1.5 ${LIT}` : ""}`}>
                   <span className={`absolute top-1.5 -left-[7px] h-3 w-3 rounded-full border-2 border-surface ${n.bom.length ? "bg-accent" : "bg-line"}`} />
                   <NodeHead node={n} list={list} owner={owner} did={did} onshape={onshape} current={current} folded={folded.has(n.key)} onFold={() => toggle(n.key)} />
                   {!folded.has(n.key) && (
@@ -101,6 +112,7 @@ export function VersionTree({
   );
 }
 
+const LIT = "border-amber-400 bg-amber-400/15 ring-2 ring-amber-400";
 const ownerKey = (owner: TreeOwner) => ("systemId" in owner ? owner.systemId : "robot");
 
 // A version as the CAD page draws it: its own state, or for a robot version every system's.

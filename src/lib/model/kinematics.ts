@@ -117,22 +117,31 @@ export function createKinematics(joints: Joint[], relations: Relation[], fixed: 
 
   const set = (j: number, dof: Dof, v: number) => {
     const before = new Map(D);
-    // The joint, then every joint tied to it by relations (each once).
-    const done = new Set<string>();
-    const go = (jj: number, d: Dof, value: number) => {
+    // The joint and every joint tied to it by relations (each once), with how far each goes for
+    // one step of this one. They move together or not at all: the first to reach its limit stops
+    // them all, or they'd come back out of step.
+    const tied = new Map<string, { j: number; dof: Dof; per: number }>();
+    const tie = (jj: number, d: Dof, per: number) => {
       const key = `${jj}:${d}`;
-      if (done.has(key) || !movable(jj) || !has(jj, d)) return;
-      done.add(key);
-      const old = q[jj][d];
-      q[jj][d] = clamp(jj, d, value);
-      const delta = q[jj][d] - old;
-      if (!delta) return;
+      if (!per || tied.has(key) || !movable(jj) || !has(jj, d)) return;
+      tied.set(key, { j: jj, dof: d, per });
       for (const r of relations) {
-        if (r.from === jj && r.by === d) go(r.to, r.dof, q[r.to][r.dof] + r.k * delta);
-        else if (r.to === jj && r.dof === d && r.k) go(r.from, r.by, q[r.from][r.by] + delta / r.k);
+        if (r.from === jj && r.by === d) tie(r.to, r.dof, per * r.k);
+        else if (r.to === jj && r.dof === d && r.k) tie(r.from, r.by, per / r.k);
       }
     };
-    go(j, dof, v);
+    tie(j, dof, 1);
+    let lo = -Infinity;
+    let hi = Infinity;
+    for (const t of tied.values()) {
+      const lim = joints[t.j].lim?.[t.dof];
+      if (!lim) continue;
+      const ends = lim.map((x) => (x - q[t.j][t.dof]) / t.per);
+      lo = Math.max(lo, Math.min(...ends));
+      hi = Math.min(hi, Math.max(...ends));
+    }
+    const step = lo > hi ? 0 : Math.min(hi, Math.max(lo, v - q[j][dof]));
+    for (const t of tied.values()) q[t.j][t.dof] += t.per * step;
     compute();
     const changed = new Set<number>();
     for (const b of new Set([...before.keys(), ...D.keys()])) if (!before.get(b)?.equals(D.get(b) ?? IDENTITY) || !D.has(b)) changed.add(b);

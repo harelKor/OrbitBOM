@@ -1,11 +1,11 @@
 import "server-only";
-import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { db } from "@/db";
 import { schema } from "@/db";
-import { cotsStatusOf } from "@/config/cots";
+import { COTS_ORDERED, cotsStatusOf } from "@/config/cots";
 import { siteOf } from "@/lib/cots";
-import { restockShort, usageOf } from "@/lib/data/inventory";
 import { isBought, orderStatus } from "@/lib/status";
+import { orderAmountNow } from "./orderAmount";
 
 // The COTS Order History cards (Harel, 2026-11-02). A COTS part's status move records its order:
 // going In Route opens a card, reaching Arrived or In Stock dates its arrival. A move undone
@@ -31,7 +31,9 @@ function stageOf(part: Part): Stage {
 
 const within = (at: Date | null, now: Date) => !!at && now.getTime() - at.getTime() < DAY_MS;
 
-export async function recordOrderHistory(tx: Tx, before: Part, after: Part) {
+// `amount`: what was ordered, worked out before the move was saved. `extra`: how many came on top of
+// it. `undo`: a change taken back.
+export async function recordOrderHistory(tx: Tx, before: Part, after: Part, { amount: known, extra = 0, undo = false }: { amount?: number; extra?: number; undo?: boolean } = {}) {
   if (!isBought(after)) return;
   const from = isBought(before) ? stageOf(before) : "lower";
   const to = stageOf(after);
@@ -53,9 +55,8 @@ export async function recordOrderHistory(tx: Tx, before: Part, after: Part) {
   // The name the order pages show (Harel, 2026-11-20): its own there, else its item's, else the part's.
   const itemId = after.classification === "cots" ? after.inventoryItemId : null;
   const itemName = !after.orderName && itemId ? (await tx.select({ name: schema.inventoryItems.name }).from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)))[0]?.name : undefined;
-  // What was ordered (orderAmount in lib/cots.ts): the amount typed on the order pages, else a
-  // card Inventory sent orders what its item misses now, else the part's quantity.
-  const amount = after.orderQty ?? (after.restock && itemId ? await restockAmount(tx, itemId) : after.quantity);
+  // What was ordered, the same amount the order pages show (orderAmount in lib/cots.ts).
+  const amount = known ?? (from === "lower" ? await orderAmountNow(tx, after) : (after.orderQty ?? after.quantity));
   const card = (inRouteAt: Date | null, arrivedAt: Date | null) => {
     const link = after.cotsLinks[0];
     return {
@@ -74,17 +75,20 @@ export async function recordOrderHistory(tx: Tx, before: Part, after: Part) {
 
   if (from === "arrived") {
     // Back from Arrived / In Stock: within a day the arrival is taken back.
-    const [last] = await tx
+    const cards = await tx
       .select()
       .from(cotsOrderHistory)
       .where(and(mine, isNotNull(cotsOrderHistory.arrivedAt)))
-      .orderBy(desc(cotsOrderHistory.arrivedAt))
-      .limit(1);
+      .orderBy(desc(cotsOrderHistory.arrivedAt));
+    // Undo of the first of two boxes: that box's card is on its way again, not the last one's.
+    const last = (undo && to === "route" && after.orderQty !== before.orderQty && cards.find((c) => c.quantity === after.orderQty)) || cards[0];
     if (!last || !within(last.arrivedAt, now)) return;
+    // Undo of an arrival of more than was ordered: the card says what was ordered again.
+    const more = undo && before.orderQty != null && after.orderQty != null ? Math.max(0, before.orderQty - after.orderQty) : 0;
     if (!last.inRouteAt || (to === "lower" && within(last.inRouteAt, now))) {
       await tx.delete(cotsOrderHistory).where(eq(cotsOrderHistory.id, last.id));
     } else {
-      await tx.update(cotsOrderHistory).set({ arrivedAt: null }).where(eq(cotsOrderHistory.id, last.id));
+      await tx.update(cotsOrderHistory).set({ arrivedAt: null, quantity: last.quantity - more }).where(eq(cotsOrderHistory.id, last.id));
     }
     return;
   }
@@ -96,8 +100,10 @@ export async function recordOrderHistory(tx: Tx, before: Part, after: Part) {
   }
 
   if (to === "arrived") {
+    // Undo of a failed QA that ordered it again: the arrival's card never left.
+    if (undo && from === "lower" && (await failedSinceArrival(tx, after.id))) return;
     const open = await openCard();
-    if (open) await tx.update(cotsOrderHistory).set({ arrivedAt: now }).where(eq(cotsOrderHistory.id, open.id));
+    if (open) await tx.update(cotsOrderHistory).set({ arrivedAt: now, quantity: open.quantity + extra }).where(eq(cotsOrderHistory.id, open.id));
     else await tx.insert(cotsOrderHistory).values(card(null, now));
     return;
   }
@@ -107,58 +113,42 @@ export async function recordOrderHistory(tx: Tx, before: Part, after: Part) {
   if (open && within(open.inRouteAt, now)) await tx.delete(cotsOrderHistory).where(eq(cotsOrderHistory.id, open.id));
 }
 
-// Part of an order arrived (lib/parts/receive.ts, 2026-12-25): its open card splits in two, the
-// pieces that are here dated today and the rest still on its way.
-export async function splitArrival(tx: Tx, part: Part, got: number) {
-  const now = new Date();
-  const [open] = await tx
-    .select()
-    .from(cotsOrderHistory)
-    .where(and(eq(cotsOrderHistory.partId, part.id), isNull(cotsOrderHistory.dismissedAt), isNotNull(cotsOrderHistory.inRouteAt), isNull(cotsOrderHistory.arrivedAt)))
-    .orderBy(desc(cotsOrderHistory.inRouteAt))
-    .limit(1);
-  if (!open) return;
-  const { id, createdAt, ...card } = open;
-  void createdAt;
-  await tx.update(cotsOrderHistory).set({ quantity: Math.max(0, open.quantity - got) }).where(eq(cotsOrderHistory.id, id));
-  await tx.insert(cotsOrderHistory).values({ ...card, quantity: got, arrivedAt: now });
-}
-
-// The newest card of an order, as it is before its rest goes back to be bought.
-export async function orderCard(tx: Tx, partId: string) {
+// Some of an order came: its card splits into what arrived now and what is still on its way.
+export async function splitOrder(tx: Tx, part: Part, came: number) {
   const [card] = await tx
     .select()
     .from(cotsOrderHistory)
-    .where(and(eq(cotsOrderHistory.partId, partId), isNull(cotsOrderHistory.dismissedAt)))
-    .orderBy(desc(cotsOrderHistory.createdAt))
+    .where(and(eq(cotsOrderHistory.partId, part.id), isNull(cotsOrderHistory.dismissedAt), isNotNull(cotsOrderHistory.inRouteAt)))
+    .orderBy(sql`${cotsOrderHistory.arrivedAt} desc nulls first`, desc(cotsOrderHistory.inRouteAt))
     .limit(1);
-  return card ?? null;
+  // An arrival from another day is that order's own card.
+  if (!card || (card.arrivedAt && !within(card.arrivedAt, new Date()))) return;
+  await tx.update(cotsOrderHistory).set({ quantity: part.orderQty ?? 0, arrivedAt: null }).where(eq(cotsOrderHistory.id, card.id));
+  const { id: _id, ...rest } = card;
+  void _id;
+  await tx.insert(cotsOrderHistory).values({ ...rest, quantity: came, arrivedAt: new Date() });
 }
 
-// The rest isn't coming: the order's card ends with what came, whatever the status move did to it.
-export async function closeOrder(tx: Tx, card: typeof cotsOrderHistory.$inferSelect | null, got: number) {
-  if (!card) return;
-  await tx.delete(cotsOrderHistory).where(eq(cotsOrderHistory.id, card.id));
-  if (got > 0) await tx.insert(cotsOrderHistory).values({ ...card, quantity: got, arrivedAt: card.arrivedAt ?? new Date() });
+// The rest of an order isn't coming (lib/parts/receive.ts): its open card goes, the one for what
+// came stays.
+export async function closeOrder(tx: Tx, partId: string) {
+  await tx.delete(cotsOrderHistory).where(and(eq(cotsOrderHistory.partId, partId), isNotNull(cotsOrderHistory.inRouteAt), isNull(cotsOrderHistory.arrivedAt)));
 }
 
-// A partial arrival undone: the newest arrived card joins the open one it was split from.
-export async function joinArrival(tx: Tx, partId: string) {
-  const cards = await tx.select().from(cotsOrderHistory).where(and(eq(cotsOrderHistory.partId, partId), isNotNull(cotsOrderHistory.inRouteAt))).orderBy(desc(cotsOrderHistory.createdAt));
-  const arrived = cards.find((c) => c.arrivedAt);
-  if (!arrived) return;
-  const open = cards.find((c) => !c.arrivedAt && c.inRouteAt!.getTime() === arrived.inRouteAt!.getTime());
-  if (open) {
-    await tx.update(cotsOrderHistory).set({ quantity: open.quantity + arrived.quantity }).where(eq(cotsOrderHistory.id, open.id));
-    await tx.delete(cotsOrderHistory).where(eq(cotsOrderHistory.id, arrived.id));
-  } else await tx.update(cotsOrderHistory).set({ arrivedAt: null }).where(eq(cotsOrderHistory.id, arrived.id));
+// Undo of a part delivery: its two cards are one again.
+export async function joinOrder(tx: Tx, part: Part, back: number) {
+  const cards = await tx.select().from(cotsOrderHistory).where(and(eq(cotsOrderHistory.partId, part.id), isNotNull(cotsOrderHistory.inRouteAt))).orderBy(desc(cotsOrderHistory.arrivedAt));
+  const open = cards.find((c) => !c.arrivedAt);
+  const came = open && cards.find((c) => c.arrivedAt && c.quantity === back && c.inRouteAt!.getTime() === open.inRouteAt!.getTime());
+  if (!open || !came) return;
+  await tx.delete(cotsOrderHistory).where(eq(cotsOrderHistory.id, came.id));
+  await tx.update(cotsOrderHistory).set({ quantity: open.quantity + back }).where(eq(cotsOrderHistory.id, open.id));
 }
 
-// What an item still misses of its whole need (the bigger of Needed for Season and the robots'),
-// or of its New need when that's more.
-async function restockAmount(tx: Tx, itemId: string) {
-  const { items, usage } = await usageOf([itemId], tx);
-  const item = items[0];
-  const u = usage.get(itemId);
-  return item ? restockShort(item, u?.need ?? 0, u?.onOrder ?? 0) : 0;
+async function failedSinceArrival(tx: Tx, partId: string) {
+  const { qaChecks } = schema;
+  const [fail] = await tx.select({ at: qaChecks.createdAt, outcome: qaChecks.outcome }).from(qaChecks).where(eq(qaChecks.partId, partId)).orderBy(desc(qaChecks.createdAt)).limit(1);
+  if (fail?.outcome !== COTS_ORDERED) return false;
+  const [card] = await tx.select({ at: cotsOrderHistory.arrivedAt }).from(cotsOrderHistory).where(and(eq(cotsOrderHistory.partId, partId), isNotNull(cotsOrderHistory.arrivedAt))).orderBy(desc(cotsOrderHistory.arrivedAt)).limit(1);
+  return !!card?.at && card.at <= fail.at;
 }

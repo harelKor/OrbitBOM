@@ -287,7 +287,7 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     const pose = fitPose(b, dir, camera.fov, minRadius, aspect);
     if (!pose) return null;
     const quat = lookFrom(dir);
-    const near = close && closePose(close, quat, aspect, 0.02, camera.ortho ? 0 : tanV());
+    const near = close && closePose(close, quat, aspect, 0.012, camera.ortho ? 0 : tanV());
     let half = near ? near.half : camera.ortho ? pose.radius / Math.min(1, aspect) : pose.position.distanceTo(pose.target) * tanV();
     const target = (near ?? pose).target.clone();
     if (inset && H) {

@@ -7,7 +7,7 @@
 
 import type { PartChanges } from "./changesSchema";
 import type { PRIORITIES } from "@/config/priorities";
-import { COTS_IN_STOCK, ORDER_STATUSES } from "@/config/cots";
+import { COTS_IN_ROUTE, COTS_IN_STOCK, ORDER_STATUSES } from "@/config/cots";
 import { DONE_STATUSES, processStatusOf } from "@/config/statuses";
 import { applyStatus, computeStatus, hasProgress, isCotsProcess, isDone, isMidQa, isUnreleased, orderStatus, processesOf, stageOf, statusAtProcess, statusQuantity, type AddedProcess, type StatusInput } from "@/lib/status";
 
@@ -78,12 +78,28 @@ export type PartRow = {
 
 // A saved part as a plan reads it: with its fab lock's quantity when it has one, which its counts
 // are measured against (statusQuantity in lib/status.ts). Never part of a plan's `set`.
-type Saved = PartRow & Pick<StatusInput, "releasedQuantity" | "releasedSnapshot" | "fabLock">;
+// Recorded with the edit that set them (undo needs them), never shown as a change.
+export const LOCK_FIELDS = ["releasedVersionId", "releasedRowId", "releasedSnapshot"];
+export const UNSHOWN_FIELDS = ["overriddenFields", ...LOCK_FIELDS];
+
+export type Saved = PartRow & Pick<StatusInput, "releasedQuantity" | "releasedSnapshot" | "fabLock">;
 
 export type HistoryEntry = { field: string; oldValue: unknown; newValue: unknown };
 export type Plan = { set: Partial<PartRow>; history: HistoryEntry[] };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+// The fields of `next` that differ from the saved part, and their history.
+export function diffPlan(saved: Partial<PartRow>, next: Partial<PartRow>): Plan {
+  const set: Partial<PartRow> = {};
+  const history: HistoryEntry[] = [];
+  for (const [field, value] of Object.entries(next) as [keyof PartRow, unknown][]) {
+    if (same(saved[field], value)) continue;
+    (set as Record<string, unknown>)[field] = value;
+    history.push({ field, oldValue: saved[field] ?? null, newValue: value ?? null });
+  }
+  return { set, history };
+}
 
 // Turns `add` / `addAt` into counts from the part as it is saved now, between 0 and the quantity
 // it is counted against (its released one while it has a fab lock; a stock count has no top). Counts the same change also sets keep their value.
@@ -122,7 +138,12 @@ export function planPartUpdate(
   // What the counts start from; history and the set compare with the saved row.
   const base = counting ? withPickedCounts(saved) : saved;
   const changes = resolveCounterAdds(base, input);
-  const { status, doneProcess1, addedDone, addedProcesses, appendProcess, process2, fabricators, qa, qaHeld, sendToAssembly, inRobot, allInRobot, ...rest } = changes;
+  const { status: asked, arrivedQty, doneProcess1, addedDone, addedProcesses, appendProcess, process2, fabricators, qa, qaHeld, sendToAssembly, inRobot, allInRobot, ...rest } = changes;
+  // Only some of the order came: the rest stays on its way (applyEachPartChanges shelves what came).
+  const some = asked === COTS_IN_STOCK && arrivedQty !== undefined && base.orderQty != null && arrivedQty < base.orderQty;
+  const status = some ? COTS_IN_ROUTE : asked;
+  if (some) rest.orderQty = base.orderQty! - arrivedQty!;
+  delete rest.arrivedOf;
   delete rest.fromShelfPrompt; // a flag for applyEachPartChanges, not a part field
   delete rest.fromStock;
   delete rest.atProcess;
@@ -225,13 +246,7 @@ export function planPartUpdate(
   const setsMachine = !!rest.process1 || !!process2 || !!addedProcesses?.length || !!appendProcess;
   if (via !== "sync" && setsMachine && rest.classification === undefined && (saved.classification === "cots" || saved.classification === "undefined")) next.classification = "inhouse";
 
-  const set: Partial<PartRow> = {};
-  const history: HistoryEntry[] = [];
-  for (const [field, value] of Object.entries(next) as [keyof PartRow, unknown][]) {
-    if (same(saved[field], value)) continue;
-    (set as Record<string, unknown>)[field] = value;
-    history.push({ field, oldValue: saved[field] ?? null, newValue: value ?? null });
-  }
+  const { set, history } = diffPlan(saved, next);
 
   if (via !== "sync") {
     const firstMachine = (l: AddedProcess[] | undefined) => l?.[0]?.machine ?? null;

@@ -54,6 +54,7 @@ export function ModelCanvas({
   cube: cubeProp,
   statusOpacity = null,
   bottomHost = null,
+  topHost = null,
 }: {
   model: ViewerModel;
   colors: Map<string, string>; // part key → status colour
@@ -81,8 +82,9 @@ export function ModelCanvas({
   cube?: boolean;
   statusOpacity?: number | null; // "status" mode drawn see-through at about this opacity (the BOM pages' Status view)
   // The CAD page on a phone: one stack above + Add comment for every panel at the bottom (phone
-  // audit G2, Harel 2026-11-19). Move / Exploded view, files failed and the isolate popup go in there.
+  // audit G2, Harel 2026-11-19). Move / Exploded view and files failed go in there.
   bottomHost?: HTMLElement | null;
+  topHost?: HTMLElement | null; // the CAD page's phones: the column at the top left, for the isolate popup
 }) {
   const withCube = cubeProp ?? !!onTools;
   const host = useRef<HTMLDivElement>(null);
@@ -244,11 +246,11 @@ export function ModelCanvas({
       )}
       {menuAt && !progress && <ContextMenu {...menuAt} names={names} page={menu} onClose={closeMenu} />}
       {cube && withCube && <ViewCube tools={cube} />}
-      {cube && isolatedKeys && inStack(<IsolatePopup tools={cube} count={isolatedKeys.length} underCube={withCube} stacked={!!bottomHost} />)}
+      {cube && isolatedKeys && (topHost ? createPortal(<IsolatePopup tools={cube} count={isolatedKeys.length} stacked />, topHost) : <IsolatePopup tools={cube} count={isolatedKeys.length} underCube={withCube} />)}
       {cube && withCube && section?.open && (
         // Past the page's own left panels (panelLeft); on narrow screens under the view cube, which
-        // it would otherwise cover (R1's report).
-        <div className="pointer-events-none absolute inset-0 z-30 max-sm:top-29 [&>*]:pointer-events-auto" style={panelLeft !== undefined ? { left: panelLeft } : undefined}>
+        // it would otherwise cover (R1's report), and under the isolate popup there.
+        <div className={`pointer-events-none absolute inset-0 z-30 ${isolatedKeys && topHost ? "max-lg:top-44" : isolatedKeys ? "max-sm:top-33" : "max-sm:top-29"} [&>*]:pointer-events-auto`} style={panelLeft !== undefined ? { left: panelLeft } : undefined}>
           <SectionDialog section={section} tools={cube} />
         </div>
       )}
@@ -288,7 +290,7 @@ export function ModelCanvas({
         <div
           onClick={(e) => e.stopPropagation()}
           style={panelLeft !== undefined ? { left: panelLeft } : undefined}
-          className="absolute top-3 left-3 z-10 flex max-h-[calc(100%-4rem)] w-44 animate-pop cursor-auto flex-col overflow-hidden rounded-md border border-line bg-surface/95 text-xs shadow-sm backdrop-blur"
+          className={`absolute top-3 left-3 z-10 flex max-h-[calc(100%-4rem)] w-44 animate-pop cursor-auto flex-col overflow-hidden rounded-md border border-line bg-surface/95 text-xs shadow-sm backdrop-blur ${isolatedKeys ? "max-sm:top-36 max-sm:max-h-[calc(100%-13rem)]" : ""}`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-line px-2.5 py-1.5 font-semibold text-muted">
             <span className="tabular-nums">Hidden · {gone.length}</span>

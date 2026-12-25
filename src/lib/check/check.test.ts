@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
+import { mergeVertices, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { describe, expect, it } from "vitest";
+import { topology } from "@/lib/model/topology";
 import { crossDepth, expectedOverlap, findClashes, type ClashInstance } from "./clash";
 import { densityOf } from "./density";
 import { buildEnvelope, hull, minRect, outside, perimeter } from "./envelope";
@@ -52,13 +54,45 @@ describe("interference", () => {
     expect(same[0].same).toBe(true);
   });
 
-  it("skips ignored pairs and marks screws as expected", async () => {
+  it("skips ignored pairs and knows screws and gears by name", async () => {
     const pair = [box("a", 0.1, 0.1, 0.1, 0), box("b", 0.1, 0.1, 0.1, 0.098, 0, 0, "SHCS #10-32 x 1.0")];
-    expect((await findClashes(pair))[0].expected).toBe("screw or insert");
     expect(await findClashes(pair, { ignored: new Set(["a|b"]) })).toHaveLength(0);
     expect(expectedOverlap("M5 x 12 button head")).toBe("screw or insert");
     expect(expectedOverlap("36T HTD pulley")).toBe("gear, belt or chain");
     expect(expectedOverlap("Side plate")).toBeNull();
+  });
+
+  // A rod of radius r along Y, and a 100 × 100 × 10 mm plate with a hole up its middle (or none).
+  const round = (g: THREE.BufferGeometry) => {
+    const m = mergeVertices(toCreasedNormals(g.deleteAttribute("uv").scale(1000, 1000, 1000), 0.6).scale(0.001, 0.001, 0.001), 1e-6); // a corner per face, as Onshape sends them
+    m.boundsTree = new MeshBVH(m);
+    m.userData.topology = topology(m.attributes.position.array, m.index!.array);
+    return m;
+  };
+  const rod = (name: string, r: number, x = 0): ClashInstance => ({ key: "rod", name, geometry: round(new THREE.CylinderGeometry(r, r, 0.04, 24)), matrix: new THREE.Matrix4().makeTranslation(x, 0, 0) });
+  const holed = (name: string, r: number | null): ClashInstance => {
+    const s = new THREE.Shape().moveTo(-0.05, -0.05).lineTo(0.05, -0.05).lineTo(0.05, 0.05).lineTo(-0.05, 0.05).closePath();
+    if (r) s.holes.push(new THREE.Path().absarc(0, 0, r, 0, Math.PI * 2, true));
+    return { key: "plate", name, geometry: round(new THREE.ExtrudeGeometry(s, { depth: 0.01, bevelEnabled: false, curveSegments: 24 }).rotateX(Math.PI / 2)), matrix: new THREE.Matrix4() };
+  };
+  const kind = async (a: ClashInstance, b: ClashInstance) => {
+    const c = await findClashes([a, b]);
+    expect(c).toHaveLength(1);
+    return c[0].expected;
+  };
+
+  it("calls a screw fine only in a hole on its axis", async () => {
+    expect(await kind(rod("SHCS M10 x 40", 0.005), holed("Side plate", 0.0035))).toBe("screw or insert"); // tapped
+    expect(await kind(rod("SHCS M10 x 40", 0.005), holed("Side plate", null))).toBeNull();
+    expect(await kind(rod("SHCS M10 x 40", 0.005, 0.03), holed("Side plate", 0.0035))).toBeNull(); // beside its hole
+    expect(await kind(rod("Shaft", 0.005), holed("Bolt-on bracket", 0.0035))).toBeNull();
+  });
+
+  it("calls gear and chain words fine only when both parts have one", async () => {
+    const one = (name: string) => box("a", 0.1, 0.1, 0.1, 0, 0, 0, name);
+    const two = (name: string) => box("b", 0.1, 0.1, 0.1, 0.09, 0, 0, name);
+    expect(await kind(one("Chain tensioner plate"), two("Battery"))).toBeNull();
+    expect(await kind(one("36T gear"), two("18T pinion"))).toBe("gear, belt or chain");
   });
 
   it("only counts triangles going through each other", () => {
@@ -148,6 +182,10 @@ describe("weighing a part in a team print material", () => {
       expect(w).toMatchObject({ source: "material", material: name });
       expect(w.g).toBeCloseTo(100 * teamPrintMaterial(name)!.density);
     }
+    // The team's material wins over Onshape's; Onshape's fills in when the team's isn't known.
+    expect(weighOne(100, { material: "Steel plate", onshapeMaterial: "Aluminum - 6061", printed: false, setG: null })).toMatchObject({ g: 785, material: "Steel plate" });
+    expect(weighOne(100, { material: "6061 Aluminum", onshapeMaterial: "PLA High", printed: false, setG: null }).g).toBeCloseTo(270);
+    expect(weighOne(100, { material: "Mystery", onshapeMaterial: "Aluminum - 6061", printed: false, setG: null })).toMatchObject({ material: "Aluminum - 6061", source: "material" });
     // Plain PLA still gets solid density × the printed share; a weight set by hand still wins.
     expect(weighOne(100, { material: "PLA", onshapeMaterial: "PLA", printed: true, setG: null }).g).toBeCloseTo(100 * 1.24 * 0.6);
     expect(weighOne(100, { material: "PLA", onshapeMaterial: "PLA High", printed: true, setG: 42 }).g).toBe(42);

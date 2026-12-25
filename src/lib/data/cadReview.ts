@@ -59,7 +59,8 @@ export type ReviewComment = {
   // The version it is on, where Onshape shows a comment's branch (Harel, 2026-11-13): the version
   // tree's node it was added under (its Onshape version from the panel, else by its date).
   // `ahead`: newer than the version the BOM is on.
-  version: { name: string; ahead: boolean } | null;
+  // `key`: that node's, for the tag to show it in the tree (null: it isn't in one).
+  version: { name: string; ahead: boolean; key?: string } | null;
 };
 
 export type CommentReply = {
@@ -203,7 +204,7 @@ function markVersions(comments: ReviewComment[], tree: TreeNode[], bom: boolean)
   for (const node of tree)
     for (const id of node.added) {
       const c = byId.get(id);
-      if (c) c.version = { name: node.name, ahead: bom && node.ahead };
+      if (c) c.version = { name: node.name, ahead: bom && node.ahead, key: node.key };
     }
 }
 

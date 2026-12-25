@@ -45,8 +45,8 @@ describe("the first draft", () => {
     const by = Object.fromEntries(draw(p).dims.map((d) => [d.id, dimLabel(d)]));
     expect(by).toEqual({ "dim:length": "88 ±0.10", "dim:flats": "12.7", "dim:step-d:0": "Ø8", "dim:step-d:1": "Ø12", "dim:step-d:2": "Ø8", "dim:step-l:0": "12", "dim:step-l:1": "6", "dim:step-l:2": "10" });
     const seen = (e: DrawingEdits) => drawingChecks(p, e, ["lathe"]).filter((c) => c.seen).map((c) => c.id);
-    expect(seen({})).toEqual(["step-diameters", "step-lengths"]);
-    expect(seen({ hidden: ["dim:step-d:1"] })).toEqual(["step-lengths"]);
+    expect(seen({})).toEqual(["step-diameters", "step-lengths", "bores"]);
+    expect(seen({ hidden: ["dim:step-d:1"] })).toEqual(["step-lengths", "bores"]);
     // The end view still shows the hex behind the turned end.
     if (p.kind !== "hex-shaft") throw new Error(p.kind);
     expect(Math.max(...p.end.lines.flat().map((q) => q[1]))).toBeCloseTo(12.7, 1);
@@ -178,6 +178,15 @@ describe("edit_drawing", () => {
     expect(() => run(plate, { setTolerance: { tool: [0.1, -0.1] } })).toThrow(/dimension/);
     expect(run(plate, { tick: ["fits"], setTolerance: { "dim:thickness": [0.1, -0.1] } }).edits).toMatchObject({ checks: ["fits"], tol: { "dim:thickness": [0.1, -0.1] } });
   });
+});
+
+it("keeps a size in doubt until it's changed or ticked as looked at", () => {
+  const doubt: DrawingEdits = { text: { "dim:thickness": "8" }, look: [{ id: "dim:thickness", was: "8" }, { id: "gone:x", was: "42" }] };
+  expect(run(plate, { tick: ["fits"] }, doubt).edits.look).toHaveLength(2);
+  expect(run(plate, { setText: { "dim:thickness": "8.1" } }, doubt).edits.look).toEqual([{ id: "gone:x", was: "42" }]);
+  const done = run(plate, { tick: ["look"] }, doubt).edits;
+  expect(done.look).toBeUndefined();
+  expect(done.checks ?? []).not.toContain("look");
 });
 
 it("tells the tools each hole's place, depth and side, and the pockets", () => {

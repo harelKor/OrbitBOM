@@ -13,15 +13,16 @@ import { isUuid } from "@/lib/uuid";
 // Part naming (plan/part-naming.md, Harel 2026-12-19): the Naming panel's Apply and the Rename in
 // Onshape button. Admins in Edit and the CAD Team (draw).
 
-export type NamingResult = { error?: string; message?: string; renamed?: number; failed?: { id: string; name: string; why: string }[]; calls?: number; stopped?: string };
+export type NamingResult = { error?: string; message?: string; renamed?: number; failed?: { id: string; name: string; why: string }[]; calls?: number; stopped?: string; others?: { id: string; now: string }[] };
 
 const applySchema = z.object({
   systemId: z.string().uuid(),
-  names: z.array(z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(80) })).max(1000),
+  names: z.array(z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(80), from: z.string().max(500).optional() })).max(1000),
 });
 
 // Sets the names in one batch (Undo and Recent actions see it as one). Nothing reaches Onshape here:
-// the panel then offers Rename in Onshape.
+// the panel then offers Rename in Onshape. `from`: the name the panel was opened on (or last applied): a
+// part someone else has renamed since keeps their name and comes back in `others`.
 export async function applyNaming(input: unknown): Promise<NamingResult> {
   const { member, error } = await checkCapability("draw");
   if (error !== undefined) return { error };
@@ -31,14 +32,18 @@ export async function applyNaming(input: unknown): Promise<NamingResult> {
   const own = names.length ? await db.select({ id: schema.parts.id, displayName: schema.parts.displayName, onshapeName: schema.parts.onshapeName }).from(schema.parts).where(and(eq(schema.parts.systemId, systemId), inArray(schema.parts.id, names.map((n) => n.id)))) : [];
   const byId = new Map(own.map((p) => [p.id, p]));
   if (byId.size !== new Set(names.map((n) => n.id)).size) return { error: "Some parts aren't in this system any more. Close Naming and open it again." };
+  const nameNow = (id: string) => ((p) => p.displayName ?? p.onshapeName)(byId.get(id)!);
+  const others = names.flatMap(({ id, name, from }) => ((now) => (from !== undefined && now !== null && now !== from && now !== name ? [{ id, now }] : []))(nameNow(id)));
+  const kept = new Set(others.map((o) => o.id));
   // A name equal to Onshape's goes back to following Onshape.
   const edits = names
+    .filter(({ id }) => !kept.has(id))
     .map(({ id, name }) => ({ id, displayName: name === byId.get(id)!.onshapeName ? null : name, now: byId.get(id)!.displayName }))
     .filter((e) => e.displayName !== e.now)
     .map((e) => ({ id: e.id, changes: { displayName: e.displayName } }));
   const { changed } = await applyEachPartChanges(edits, { memberId: member.id, via: "ui" });
   revalidatePath("/robots", "layout");
-  return { message: changed ? `Named ${changed} part${changed === 1 ? "" : "s"}.` : "No names changed." };
+  return { message: changed ? `Named ${changed} part${changed === 1 ? "" : "s"}.` : "No names changed.", ...(others.length ? { others } : {}) };
 }
 
 // Writes the parts' OrbitParts names to Onshape: 1 call each (src/lib/onshape/rename.ts). The

@@ -158,4 +158,23 @@ else
       expect(bolt.dismissedAt).toBeNull();
       expect(bolt.removedFromCadAt).not.toBeNull();
     });
+
+    it("a BOM that would remove many parts, or all of them, waits for a member", async () => {
+      const here = async () => (await live()).filter((p) => !p.removedFromCadAt).length;
+      const stay = [row("A", "Plate", 5), row("Z", "Tube", 1)];
+      const many = Array.from({ length: 8 }, (_, i) => row(`N${i}`, `Part ${i}`, 1));
+      const sync = (rows: unknown[]) => {
+        microversion += "+";
+        bomRows = rows;
+        return updateBomFromOnshape(system.id, member.id);
+      };
+      await sync([...stay, ...many]);
+      expect(await here()).toBe(10);
+      expect(await sync([...stay, ...many.slice(5)])).toMatchObject({ skipped: "review", removed: expect.arrayContaining(["Part 0"]) });
+      expect(await here()).toBe(10);
+      expect((await sync([])).skipped).toBe("review");
+      expect(await here()).toBe(10);
+      expect((await sync([...stay, ...many.slice(2)])).skipped).toBeUndefined(); // a couple are taken
+      expect(await here()).toBe(8);
+    });
   });

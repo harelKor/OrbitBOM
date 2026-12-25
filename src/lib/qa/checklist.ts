@@ -7,14 +7,16 @@
 // - its drawing's overall sizes, toleranced sizes and fits, and whatever else is marked "Check at
 //   QA" there (lib/drawing/checks.ts), reading what the drawing shows.
 // A failed QA sends the part to Reproduction (made again from zero) or Secondary Production
-// (changed, then released again), the checker's choice. Pure: the server and the window share it.
+// (changed, then released again), the checker's choice; a bought part is ordered again. Only some
+// of the pieces can fail (Harel, 2026-12-24): fail.ts. Pure: the server and the window share it.
 
 import type { QaCheckedItem, QaRule } from "@/db/schema";
 import { KIND_LABELS, type PartKind } from "@/lib/parts/kind";
 import { processMachines, stageOf, type StatusInput } from "@/lib/status";
 
-export type QaOutcome = "approved" | "Reproduction" | "Secondary Production";
-export const FAIL_OUTCOMES = ["Reproduction", "Secondary Production"] as const;
+export const FAIL_OUTCOMES = ["Reproduction", "Secondary Production", "In Order List"] as const;
+export type QaFailOutcome = (typeof FAIL_OUTCOMES)[number];
+export type QaOutcome = "approved" | QaFailOutcome;
 
 export type TemplateLine = { id: string; text: string; measure: boolean; rule: QaRule };
 export type PartLine = { id: string; text: string; measure: boolean };
@@ -100,13 +102,40 @@ export function checklist({
   ];
 }
 
+// The smallest and largest size a drawing's label allows, from the number its tolerance is written
+// right after ("Ø8 ±0.05", "120 +0.1/−0.05"). Null when it has none, or it can't be read (a fit, inches).
+export function sizeLimits(label: string | undefined): [number, number] | null {
+  if (!label || /["″]|\binch|\bin\b/i.test(label)) return null;
+  const num = String.raw`(\d+(?:\.\d+)?|\.\d+)`;
+  const found = [...label.matchAll(new RegExp(String.raw`(?<![\d./-])${num}\s*(?:mm|°)?(?:\s*±\s*${num}|\s+([+−-]?)${num}\s*/\s*([+−-]?)${num})(?![\d./])`, "g"))];
+  if (found.length !== 1) return null;
+  const [, size, both, s1, a, s2, b] = found[0];
+  const at = Number(size);
+  if (both !== undefined) return [at - Number(both), at + Number(both)];
+  // "0" is the only one written without a sign.
+  if ((!s1 && Number(a)) || (!s2 && Number(b)) || (!s1 && !s2)) return null;
+  const by = [s1 === "+" ? Number(a) : -Number(a), s2 === "+" ? Number(b) : -Number(b)];
+  return [at + Math.min(...by), at + Math.max(...by)];
+}
+
+// The sizes a member typed ("119.9", "8,02 mm", "8.01, 8.03"), or null when it isn't only sizes.
+export function typedSizes(value: string): number[] | null {
+  const text = value.replace(/(\d),(\d)/g, "$1.$2").replace(/[Ø⌀°]|mm/gi, " ").trim();
+  return /^(?:\d+(?:\.\d+)?|\.\d+)(?:(?:\s*[/;,–-]\s*|\s+)(?:\d+(?:\.\d+)?|\.\d+))*$/.test(text) ? text.split(/[\s/;,–-]+/).map(Number) : null;
+}
+
+const shortSize = (n: number) => String(Number(n.toFixed(3)));
+
 // Strict (Harel, 2026-12-17): approved only when every line passed, and each measured line has
-// the size typed. Returns the first line that stops it, or null.
+// the size typed, inside its drawing's tolerance when both can be read (2026-12-25). Returns the first line that stops it, or null.
 export function approveBlocker(lines: QaLine[], answers: Record<string, QaAnswer | undefined>): string | null {
   for (const l of lines) {
     const a = answers[l.key];
     if (!a?.pass) return `"${l.text}" isn't ticked as passed.`;
     if (l.measure && !a.value?.trim()) return `Type what "${l.text}" measured.`;
+    const limits = l.measure ? sizeLimits(l.nominal) : null;
+    if (limits && typedSizes(a.value!)?.some((n) => n < limits[0] - 1e-6 || n > limits[1] + 1e-6))
+      return `"${l.text}" measured ${a.value!.trim()}, outside its tolerance (${shortSize(limits[0])} to ${shortSize(limits[1])}).`;
   }
   return null;
 }

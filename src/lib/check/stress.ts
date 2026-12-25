@@ -6,7 +6,9 @@ import type { Plate } from "./plates";
 // is a 4-node plane-stress element; holes picked as "held" are bolted down (their edge can't
 // move) and one hole takes the load, pushed by a pin in one direction. Conjugate gradients solve
 // it a few hundred steps at a time, pausing so the page keeps drawing. Units: mm, N, MPa.
-// A sketch of where the stress goes and roughly how much, not a certified answer: the grid is
+// The squares are sized to the plate's narrowest arm and it's solved on two grids: when they
+// disagree, or the plate isn't what the test assumes (pockets, one bolt), it says it can't judge
+// instead of a safety factor (2026-12-25). A sketch of where the stress goes and roughly how much, not a certified answer: the grid is
 // coarse round small holes, and the plate is loaded only in its own plane.
 
 export type Material = { name: string; E: number; nu: number; yield: number };
@@ -15,7 +17,8 @@ export type Material = { name: string; E: number; nu: number; yield: number };
 const MATERIALS: [RegExp, Material][] = [
   [/7075/, { name: "7075-T6 aluminium", E: 71700, nu: 0.33, yield: 503 }],
   [/5052/, { name: "5052 aluminium", E: 70300, nu: 0.33, yield: 193 }],
-  [/alumin|\b6061\b|\b6063\b/, { name: "6061-T6 aluminium", E: 68900, nu: 0.33, yield: 276 }],
+  [/\b6063\b/, { name: "6063-T5 aluminium", E: 68900, nu: 0.33, yield: 145 }],
+  [/alumin|\b6061\b/, { name: "6061-T6 aluminium", E: 68900, nu: 0.33, yield: 276 }],
   [/stainless/, { name: "stainless steel", E: 193000, nu: 0.29, yield: 215 }],
   [/steel|chromoly|4130|4140/, { name: "steel", E: 200000, nu: 0.29, yield: 250 }],
   [/polycarb|lexan/, { name: "polycarbonate", E: 2400, nu: 0.37, yield: 62 }],
@@ -30,7 +33,7 @@ const MATERIALS: [RegExp, Material][] = [
   [/birch|plywood|wood/, { name: "plywood", E: 9000, nu: 0.3, yield: 40 }],
   [/g-?10|fr-?4|garolite/, { name: "G10", E: 18000, nu: 0.12, yield: 260 }],
 ];
-export const DEFAULT_MATERIAL = MATERIALS[2][1];
+export const DEFAULT_MATERIAL = MATERIALS.find(([, m]) => m.name === "6061-T6 aluminium")![1];
 export const MATERIAL_LIST = MATERIALS.map(([, m]) => m);
 
 export function materialOf(...names: (string | null | undefined)[]): Material | null {
@@ -43,12 +46,15 @@ export function materialOf(...names: (string | null | undefined)[]): Material | 
 }
 
 export type StressInput = {
-  plate: Pick<Plate, "outer" | "inner" | "t">;
+  plate: Pick<Plate, "outer" | "inner" | "t"> & { filled?: number };
   held: number[]; // indices into plate.inner (round holes) bolted down
   load: { hole: number; N: number; deg: number }; // a pin in that hole pushes this way (degrees, in the plate's 2D frame)
   material: Material;
-  maxCells?: number;
+  maxCells?: number; // the finest grid's squares over the plate's whole box
 };
+
+// Why there's no safety factor to trust.
+export type Doubt = "one-bolt" | "pocketed" | "too-thin" | "unsettled";
 
 export type StressResult = {
   h: number; // grid size, mm
@@ -62,7 +68,89 @@ export type StressResult = {
   dispMax: number; // mm
   safety: number; // yield / max
   converged: boolean;
+  doubt: Doubt | null; // set: don't show `safety`
 };
+type Grid = Omit<StressResult, "safety" | "doubt">;
+
+// Under 1 it bends for good, under 2 it's thin for a robot that gets hit.
+export const verdict = (safety: number): "breaks" | "thin" | "ok" => (safety < 1 ? "breaks" : safety < 2 ? "thin" : "ok");
+
+const MAX_CELLS = 25000; // a few seconds of solving
+const ACROSS = 6; // squares wanted across the narrowest arm
+const COARSER = 1.5; // the second grid's squares against the first's
+const AGREE = 0.2; // how far apart the two grids' highest stresses may be
+
+// The plate's width at places round its border: from each side straight in to the border opposite.
+export function widths(outer: [number, number][], inner: [number, number][][], step: number): { w: number; at: [number, number] }[] {
+  const sides: { a: [number, number]; b: [number, number]; n: [number, number]; len: number }[] = [];
+  for (const [k, pts] of [outer, ...inner].entries()) {
+    let area = 0;
+    pts.forEach(([x1, y1], i) => {
+      const [x2, y2] = pts[(i + 1) % pts.length];
+      area += x1 * y2 - x2 * y1;
+    });
+    const s = area > 0 === (k === 0) ? 1 : -1; // the material on the left
+    pts.forEach((a, i) => {
+      const b = pts[(i + 1) % pts.length];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len > 1e-9) sides.push({ a, b, n: [(-s * (b[1] - a[1])) / len, (s * (b[0] - a[0])) / len], len });
+    });
+  }
+  const out: { w: number; at: [number, number] }[] = [];
+  for (const s of sides) {
+    const spots = Math.max(1, Math.min(40, Math.ceil(s.len / step)));
+    for (let k = 0; k < spots; k++) {
+      const f = (k + 0.5) / spots;
+      const x = s.a[0] + (s.b[0] - s.a[0]) * f;
+      const y = s.a[1] + (s.b[1] - s.a[1]) * f;
+      let w = Infinity;
+      let facing = 0;
+      for (const o of sides) {
+        if (o === s) continue;
+        const ex = o.b[0] - o.a[0], ey = o.b[1] - o.a[1];
+        const den = s.n[0] * ey - s.n[1] * ex;
+        if (Math.abs(den) < 1e-12) continue;
+        const dx = o.a[0] - x, dy = o.a[1] - y;
+        const d = (dx * ey - dy * ex) / den;
+        const g = (dx * s.n[1] - dy * s.n[0]) / den;
+        if (d > 1e-6 && d < w && g >= 0 && g <= 1) [w, facing] = [d, s.n[0] * o.n[0] + s.n[1] * o.n[1]];
+      }
+      // Only between sides that face each other: a sharp corner isn't an arm.
+      if (Number.isFinite(w) && facing < -0.7) out.push({ w, at: [x + (s.n[0] * w) / 2, y + (s.n[1] * w) / 2] });
+    }
+  }
+  return out;
+}
+
+export async function solveStress(input: StressInput, pause?: () => Promise<void>): Promise<StressResult> {
+  const { plate, material } = input;
+  const xs = plate.outer.pts.map((p) => p[0]);
+  const ys = plate.outer.pts.map((p) => p[1]);
+  const box = (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys));
+  const arms = widths(plate.outer.pts, plate.inner.map((l) => l.pts), Math.sqrt(box) / 60);
+  const narrowest = arms.reduce((m, a) => Math.min(m, a.w), Infinity);
+  const finest = Math.max(0.2, Math.sqrt(box / (input.maxCells ?? MAX_CELLS)));
+  const h = Math.max(finest, Math.min(Math.sqrt(box / 6000), narrowest / ACROSS));
+  const rough = await solveGrid(input, h * COARSER, pause);
+  const fine = await solveGrid(input, h, pause);
+  // The stress is read in the squares' middles, short of the edge where bending is highest: the
+  // two grids together say where it's heading as the squares shrink.
+  const max = Math.max(fine.max, fine.max + (fine.max - rough.max) / (COARSER - 1));
+  const thin = arms.some((a) => {
+    if (a.w >= (ACROSS - 0.5) * h) return false;
+    const v = fine.vm[Math.floor((a.at[1] - fine.y0) / h) * fine.nx + Math.floor((a.at[0] - fine.x0) / h)];
+    return !(v < fine.max * 0.1); // carrying next to nothing: it doesn't matter
+  });
+  let doubt: Doubt | null = null;
+  if (new Set(input.held).size < 2) doubt = "one-bolt";
+  else if (plate.filled !== undefined && Math.abs(plate.filled - 1) > 0.05) doubt = "pocketed";
+  else if (thin) doubt = "too-thin";
+  else if (!fine.converged || !rough.converged || !(fine.max > 0)) doubt = "unsettled";
+  // Grids that disagree matter only when the answer could turn out another one: a big bearing's
+  // pin on a plate that's 50 times strong enough never settles, and never needs to.
+  else if (Math.abs(fine.max - rough.max) > AGREE * fine.max && verdict(material.yield / (max * 1.5)) !== verdict(material.yield / Math.min(fine.max, rough.max))) doubt = "unsettled";
+  return { ...fine, max, safety: max ? material.yield / max : Infinity, doubt };
+}
 
 function inside(pts: [number, number][], x: number, y: number) {
   let c = false;
@@ -107,7 +195,7 @@ function squareStiffness(h: number, t: number, E: number, nu: number): Float64Ar
   return k;
 }
 
-export async function solveStress(input: StressInput, pause?: () => Promise<void>): Promise<StressResult> {
+async function solveGrid(input: StressInput, h: number, pause?: () => Promise<void>): Promise<Grid> {
   const { plate, material } = input;
   const xs = plate.outer.pts.map((p) => p[0]);
   const ys = plate.outer.pts.map((p) => p[1]);
@@ -115,7 +203,6 @@ export async function solveStress(input: StressInput, pause?: () => Promise<void
   const y0 = Math.min(...ys);
   const w = Math.max(...xs) - x0;
   const hgt = Math.max(...ys) - y0;
-  const h = Math.max(0.4, Math.sqrt((w * hgt) / (input.maxCells ?? 4000)));
   const nx = Math.max(1, Math.ceil(w / h));
   const ny = Math.max(1, Math.ceil(hgt / h));
   const cutouts = plate.inner.map((l) => l.pts);
@@ -262,5 +349,5 @@ export async function solveStress(input: StressInput, pause?: () => Promise<void
   }
   let dispMax = 0;
   for (let n = 0; n < nn; n++) dispMax = Math.max(dispMax, Math.hypot(u[2 * n], u[2 * n + 1]));
-  return { h, x0, y0, nx, ny, vm, max, at, dispMax, safety: max ? material.yield / max : Infinity, converged };
+  return { h, x0, y0, nx, ny, vm, max, at, dispMax, converged };
 }

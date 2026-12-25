@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { hasSpares } from "@/config/robotKinds";
 import { revalidatePath } from "next/cache";
 import { REFRESH } from "@/config/refresh";
@@ -13,9 +13,10 @@ import { checkCapability, getMode, requireCapability, statusChangeDenied } from 
 import { fabricateSpare as makeSpare } from "@/lib/parts/spares";
 import { areaOf } from "@/lib/status";
 import { OnshapeError } from "@/lib/onshape/client";
-import { MERGE_PREFIX, fanOutChanges, isMergeId, mergedRow } from "@/lib/merges/merge";
+import { MERGE_PREFIX, isMergeId } from "@/lib/merges/merge";
+import { mergeMembers, updateMerged } from "@/lib/merges/update";
 import { applyMemberChanges } from "@/lib/parts/runOut";
-import { isCounterOnly, resolveCounterAdds, type PartChanges } from "@/lib/parts/changes";
+import { isCounterOnly, type PartChanges } from "@/lib/parts/changes";
 import { partChangesSchema } from "@/lib/parts/changesSchema";
 import { settleSuggestedLink, suggestPickedParts } from "@/lib/review/review";
 import { refreshSystem } from "@/lib/sync/refresh";
@@ -264,44 +265,20 @@ export async function suggestParts(ids: string[]): Promise<ActionResult> {
 
 // ---------- Merge parts (ref §3) ----------
 
-async function mergeMemberRows(mergeId: string) {
-  if (!isUuid(mergeId)) return [];
-  return db
-    .select({ id: schema.parts.id, quantity: schema.parts.quantity })
-    .from(schema.mergeMembers)
-    .innerJoin(schema.parts, eq(schema.parts.id, schema.mergeMembers.partId))
-    .where(eq(schema.mergeMembers.mergeId, mergeId))
-    .orderBy(asc(schema.parts.onshapeName), asc(schema.parts.id));
-}
-
 // Bulk edits and groups act on a merged row's members.
 async function expandMerges(ids: string[]) {
   const out: string[] = [];
   for (const id of ids) {
-    if (isMergeId(id)) out.push(...(await mergeMemberRows(id.slice(MERGE_PREFIX.length))).map((m) => m.id));
+    if (isMergeId(id)) out.push(...(await mergeMembers(id.slice(MERGE_PREFIX.length))).map((m) => m.id));
     else out.push(id);
   }
   return out;
 }
 
 async function updateMergedRow(mergeId: string, changes: PartChanges, memberId: string): Promise<ActionResult> {
-  const members = await mergeMemberRows(mergeId);
-  if (!members.length) return { error: "Unknown merged part." };
-  // A counted piece on a merged row (Process 1 or an added process) is added to the members' saved
-  // counts once, then spread over them; sent as is, each member took the piece (BOM-5).
-  if (changes.add || changes.addAt) {
-    const rows = await db.select().from(schema.parts).where(inArray(schema.parts.id, members.map((m) => m.id)));
-    const ordered = members.map((m) => rows.find((r) => r.id === m.id)!).filter(Boolean);
-    changes = resolveCounterAdds(mergedRow({ id: mergeId, name: "" }, ordered), changes);
-  }
-  const { rename, perMember } = fanOutChanges(members, changes);
-  if (rename !== undefined) {
-    if (!rename) return { error: "A merged part needs a name." };
-    await db.update(schema.merges).set({ name: rename }).where(eq(schema.merges.id, mergeId));
-  }
-  const { message } = await applyMemberChanges(perMember, memberId);
-  revalidatePath("/robots", "layout");
-  return { message };
+  const result = await updateMerged(mergeId, changes, memberId);
+  if (!result.error) revalidatePath("/robots", "layout");
+  return result;
 }
 
 export async function mergeParts(systemId: string, name: string, ids: string[]): Promise<ActionResult> {

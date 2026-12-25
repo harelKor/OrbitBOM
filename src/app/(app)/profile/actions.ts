@@ -5,16 +5,23 @@ import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
 import { PUSH_KINDS, canPick } from "@/config/push";
 import type { Team } from "@/config/teams";
-import { requireMember } from "@/lib/auth";
+import { requireAdmin, requireMember } from "@/lib/auth";
 import { createMcpToken } from "@/lib/mcp/tokens";
 import { sendPush } from "@/lib/push/send";
-import { disconnect } from "@/lib/onshape/client";
+import { allowMoreToday, disconnect } from "@/lib/onshape/client";
 import { saveTeam } from "@/lib/teams";
 import { isUuid } from "@/lib/uuid";
 
 export async function disconnectOnshape() {
   const member = await requireMember();
   await disconnect(member.id);
+  revalidatePath("/profile");
+}
+
+// Admins, on a day the team needs more Onshape calls than its share (Harel, 2026-12-25).
+export async function allowMoreOnshapeCalls() {
+  await requireAdmin();
+  await allowMoreToday();
   revalidatePath("/profile");
 }
 

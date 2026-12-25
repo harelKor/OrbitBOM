@@ -8,7 +8,9 @@ import { COTS_IN_STOCK, COTS_RELEASED } from "@/config/cots";
 import { requireMember } from "@/lib/auth";
 import { partChangesCapability, statusDenied } from "@/components/shell/mode";
 import { checkCapability, getMode, requireCapability, statusChangeDenied } from "@/lib/mode";
+import { boughtParts } from "@/lib/data/parts";
 import { applyEachPartChanges } from "@/lib/parts/apply";
+import { OrderChangedError } from "@/lib/parts/orderAmount";
 import { partChangesSchema, type PartChanges } from "@/lib/parts/changesSchema";
 import { placesOfParts, receiveOrders, type ReceiveLine } from "@/lib/parts/receive";
 import { MERGE_ITEMS_DIFFER, sameItemForMerge, siteOf } from "@/lib/cots";
@@ -33,7 +35,13 @@ export async function updateCotsParts(edits: { id: string; changes: unknown }[])
     const denied = await statusChangeDenied([e.id], e.changes);
     if (denied) return { error: denied };
   }
-  await applyEachPartChanges(parsed, { memberId: member.id, via: "ui" });
+  try {
+    await applyEachPartChanges(parsed, { memberId: member.id, via: "ui" });
+  } catch (err) {
+    if (!(err instanceof OrderChangedError)) throw err;
+    revalidatePath("/cots", "layout");
+    return { error: err.message };
+  }
   revalidatePath("/cots", "layout");
   revalidatePath("/robots", "layout");
   return {};
@@ -115,7 +123,7 @@ export async function saveCotsCart(cartId: string | null, partIds: string[], nam
   const rows = await db
     .select({ id: schema.parts.id, links: schema.parts.cotsLinks })
     .from(schema.parts)
-    .where(and(inArray(schema.parts.id, partIds), eq(schema.parts.classification, "cots")));
+    .where(and(inArray(schema.parts.id, partIds), boughtParts));
   if (rows.length !== new Set(partIds).size) return { error: "Unknown part." };
   // "" stands for no product link.
   const vendors = new Set(rows.map((p) => (p.links[0] ? siteOf(p.links[0]) : "")));

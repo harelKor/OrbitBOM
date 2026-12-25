@@ -33,7 +33,10 @@ import { collageGrid, placeOf, type Place } from "./collage";
 import { type FabLayout, BATCH_PRIORITIES, priorityColor, rank, DRAG_TYPE, batchStage, FINISHED_COLOR, type Batch, type DragLoad } from "./fabModel";
 import { fabOutdated } from "@/components/versions/FabChanged";
 import { toolsFor } from "./work/workModel";
-import { isSecondary } from "./SecondaryNotes";
+import { printStickers, stickerIds } from "@/components/stickers/StickerHost";
+import { isSecondary, isSentBack } from "./SecondaryNotes";
+import { ASK_LABEL, BatchStockLines, type StockAsk } from "./BatchStockWindow";
+import type { StockQuestion } from "@/lib/fab/stockPlan";
 
 export { collageGrid };
 
@@ -79,6 +82,9 @@ export function BatchCard({
   title,
   cart,
   arrival = false,
+  position,
+  question = null,
+  onAsk,
 }: {
   batch: Batch;
   members: CardPart[];
@@ -94,6 +100,9 @@ export function BatchCard({
   title?: string; // a pack's name on the card (Zivudim's: its material)
   cart?: CartActions;
   arrival?: boolean; // holds a part this member hasn't seen arrive (src/lib/seen.ts): the card glows
+  position?: number; // its place in its section: a new priority can move an open batch, and its strip must follow
+  question?: StockQuestion; // what its sheet waits for (lib/fab/stockPlan.ts), as a button on the card
+  onAsk?: (ask: StockAsk) => void; // opens that window; left out where the batch's sheet isn't shown
 }) {
   // Fab batches are Build Team work: any team renames, deletes and re-statuses them.
   const edit = useCan("work");
@@ -144,6 +153,19 @@ export function BatchCard({
       <span className="min-w-0 truncate">{problems.join(" · ")}</span>
     </div>
   );
+  const askButton = question && onAsk && edit && (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onAsk(question);
+      }}
+      className="press flex min-h-8 items-center gap-1 self-start rounded-full bg-amber-400 px-2.5 text-xs font-bold text-slate-950 hover:bg-amber-300 active:scale-[0.98] pointer-coarse:min-h-9"
+    >
+      <Icon name="layers" className="h-3.5 w-3.5" />
+      {ASK_LABEL[question]}
+    </button>
+  );
   // What the batch is called in labels and questions, now that it shows no name.
   const what = cart ? `the ${title} cart` : pack ? (title ? `the ${title} pack` : "the pack") : `the ${[machineName, material].filter(Boolean).join(" ")} batch`;
   const downloads = members.flatMap((p) => {
@@ -170,6 +192,7 @@ export function BatchCard({
   // Released P2+ / In Process 2+ are each part's own numbered status: not set for a whole batch.
   const statusOptions = STATUSES.filter((s) => (!pickable || pickable.includes(s.name)) && !processStatusOf(s.name)).map((s) => ({ value: s.name, label: s.name === READY_STATUS ? "Ready to Fab" : statusLabel(s.name, batch.machine), color: s.color }));
   const thumbs = members.slice(0, 9);
+  const stickers = stickerIds(members);
 
   const mine = !pack && !!madeBy && madeBy === me;
   const ref = useRef<HTMLDivElement>(null);
@@ -249,7 +272,7 @@ export function BatchCard({
       observer.disconnect();
       card?.removeEventListener("transitionend", settled);
     };
-  }, [mounted]);
+  }, [mounted, position]);
   const closeOnOutside = useEffectEvent((e: MouseEvent) => {
     const t = e.target instanceof Element ? e.target : null;
     // A batch card's own click opens or closes it; windows and menus (Auto Layout, a part) and
@@ -487,6 +510,12 @@ export function BatchCard({
                   <span className="text-[0.6875rem] text-subtle">zip</span>
                 </button>
               )}
+              {stickers.length > 0 && (
+                <button type="button" className={MENU_ITEM} onClick={pick(() => printStickers({ kind: "part", ids: stickers }))} title="Print a sticker with a QR code for every part">
+                  <span className="font-medium text-fg">Stickers</span>
+                  <span className="text-[0.6875rem] text-subtle tabular-nums">{stickers.length} {stickers.length === 1 ? "part" : "parts"}</span>
+                </button>
+              )}
             </div>
           );
         }}
@@ -502,12 +531,24 @@ export function BatchCard({
     <button
       className={`press shrink-0 ${TEXT_BTN}`}
       onClick={async () => {
-        const yes = await askConfirm({ title: `Delete ${what}?`, body: cart ? "Its parts stay on the Order List." : "Its parts stay on the BOM with their status.", confirm: "Delete", danger: true });
+        // A sheet taken for a batch nobody started goes back with it, unless they untick it.
+        let putBack = question === "putBack";
+        const stays = cart ? "Its parts stay on the Order List." : "Its parts stay on the BOM with their status.";
+        const body = putBack ? (
+          <div className="space-y-3">
+            <p>{stays}</p>
+            <label className="flex min-h-9 items-center gap-2 font-semibold text-fg">
+              <input type="checkbox" defaultChecked onChange={(e) => (putBack = e.target.checked)} className="h-5 w-5 accent-sky-500" />
+              Put the sheet back
+            </label>
+          </div>
+        ) : stays;
+        const yes = await askConfirm({ title: `Delete ${what}?`, body, confirm: "Delete", danger: true });
         if (!yes) return;
         if (cart) cart.onDelete();
         else
           startTransition(async () => {
-            const r = await safeAction(async (): Promise<{ error?: string }> => { await deleteGroup(batch.id); return {}; });
+            const r = await safeAction(() => deleteGroup(batch.id, putBack));
             if (r.error) toast(r.error, true);
           });
       }}
@@ -646,6 +687,7 @@ export function BatchCard({
             {edit && <span className="ml-auto">{deleteButton}</span>}
           </div>
           {warn}
+          {onAsk && edit && batch.stock && <BatchStockLines batch={batch} info={batch.stock} onAsk={onAsk} />}
           <div className={list ? "list-stack" : "card-grid"} style={list ? { zoom: 1 } : undefined}>
             {/* A part is never wider than the batch's own card, even when one column fills the strip. */}
             {members.map((p) => (
@@ -707,6 +749,7 @@ export function BatchCard({
               <BatchDate at={batch.createdAt} />
             </span>
             {warn}
+            {askButton}
             {/* The downloads share this line, so machine and material get the row's full width. Only
                 the controls keep their clicks: the rest of the row opens the batch. */}
             <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
@@ -786,17 +829,17 @@ export function BatchCard({
             <BatchDate at={batch.createdAt} overlay />
           </div>
           {/* A part in it changed after release: open the batch for its Changed tag and Update (Harel, 2026-12-22). */}
-          {/* A part sent to Secondary Production: open the batch for its notes (Harel, 2026-12-22). */}
-          {(members.some(fabOutdated) || members.some(isSecondary)) && (
+          {/* A part QA sent back: open the batch for its notes (Harel, 2026-12-22). */}
+          {(members.some(fabOutdated) || members.some(isSentBack)) && (
             <span className="pointer-events-none absolute inset-x-0 bottom-2 flex flex-wrap justify-center gap-1">
               {members.some(fabOutdated) && (
                 <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase shadow-[0_0_10px_2px_rgba(220,38,38,0.45)]" title="A part in this batch changed after it was released">
                   Changed
                 </span>
               )}
-              {members.some(isSecondary) && (
-                <span className="rounded-full bg-orange-500 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase" title="A part in this batch was sent to Secondary Production: open the batch for its notes">
-                  Secondary production
+              {members.some(isSentBack) && (
+                <span className="rounded-full bg-orange-500 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase" title="QA sent back a part in this batch: open the batch for its notes">
+                  {members.some(isSecondary) ? "Secondary production" : "QA failed"}
                 </span>
               )}
             </span>
@@ -820,6 +863,7 @@ export function BatchCard({
             </div>
           )}
           {warn}
+          {askButton}
           {/* Which parts, always in words: a pale plate's picture on the pale well can look blank. */}
           {members.length > 0 && (
             <div dir="auto" className="-mt-1.5 min-w-0 truncate text-xs text-fg-2" title={members.map(partTitle).join(", ")}>

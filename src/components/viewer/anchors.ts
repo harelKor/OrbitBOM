@@ -14,6 +14,7 @@ import type { PartMesh } from "./types";
 export type AnchorTools = {
   pickAnchor: () => Anchor | null; // the newest pick as an anchor
   pickAnchors: () => Anchor[]; // every pick as an anchor, oldest first (a comment about several)
+  dropAnchor: (a: Anchor) => void; // the pick this anchor was made from is dropped, the others stay
   showAnchors: (list: Anchor[]) => boolean; // all of them picked and framed together
   anchorPoint: (a: Anchor) => [number, number, number] | null; // where it is on the model shown, assembly mm
   showAnchor: (a: Anchor) => boolean; // close view and picked; false when it isn't on the model shown
@@ -102,12 +103,18 @@ export function createAnchors(stage: Stage, meshes: PartMesh[], topo: Topo, meas
 
   return {
     pickAnchors: () => (measure()?.picks() ?? []).flatMap((pk) => anchorOf(pk) ?? []),
+    dropAnchor: (a) => {
+      const pk = measure()?.picks().find((p) => {
+        const b = p.kind === a.kind && p.n === a.n ? anchorOf(p) : null;
+        return b?.key === a.key && dist(b.at, a.at) < 0.01; // the same edge of this copy, not of another
+      });
+      if (pk) measure()!.tap(pk); // a second tap drops it
+    },
     showAnchors: (list) => {
       // Two that are the same edge now stay one pick (a second tap on it would drop it).
       const hits = list.flatMap((a) => locate(a) ?? []).filter((h, k, all) => all.findIndex((o) => o.pk.m === h.pk.m && o.pk.i === h.pk.i && o.pk.kind === h.pk.kind && o.pk.n === h.pk.n) === k);
       if (!hits.length) return false;
-      measure()?.only(hits[0].pk);
-      for (const h of hits.slice(1)) measure()?.tap(h.pk);
+      measure()?.link(hits.map((h) => h.pk));
       frameClose(hits.flatMap((h) => pointsOf(h.pk)));
       return true;
     },
@@ -124,7 +131,7 @@ export function createAnchors(stage: Stage, meshes: PartMesh[], topo: Topo, meas
     showAnchor: (a) => {
       const hit = locate(a);
       if (!hit) return false;
-      measure()?.only(hit.pk);
+      measure()?.link([hit.pk]);
       frameClose(pointsOf(hit.pk));
       return true;
     },
@@ -137,7 +144,7 @@ export function createAnchors(stage: Stage, meshes: PartMesh[], topo: Topo, meas
         return toMm(g.boundingBox!.getCenter(new THREE.Vector3()).applyMatrix4(topo.placeOf(c.m, c.i)));
       };
       const one = at ? list.reduce((b, c) => (dist(centre(c), at) < dist(centre(b), at) ? c : b)) : list[0];
-      measure()?.only(one);
+      measure()?.link([one]);
       const g = meshes[one.m].mesh.geometry;
       if (!g.boundingBox) g.computeBoundingBox();
       frame(g.boundingBox!.clone().applyMatrix4(topo.placeOf(one.m, one.i).premultiply(stage.root.matrixWorld)));

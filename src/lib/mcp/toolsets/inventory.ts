@@ -19,7 +19,7 @@ import { moveStock } from "@/lib/inventory/moves";
 import { storedVariants } from "@/lib/inventory/variants";
 import { statusChangeDeniedFor } from "@/lib/mode";
 import { applyEachPartChanges } from "@/lib/parts/apply";
-import { uuid, read, write, ToolError, nameOf } from "../registry";
+import { uuid, read, write, afterSaved, ToolError, nameOf } from "../registry";
 import { robotNotOld } from "@/lib/robotFolders";
 import { DOOR_HOLDS_NOTHING, isDoor } from "@/lib/inventory/places";
 
@@ -55,6 +55,8 @@ write(
     const to = Math.max(0, item.inStock + delta);
     return {
       count: to === item.inStock ? 0 : 1,
+      // Stock that moved since the preview: the member sees the new numbers first.
+      state: JSON.stringify([item.inStock, variants.map((v) => [v.id, v.count])]),
       preview: { item: item.name, in_stock: { from: item.inStock, to }, ...(variantName && { variant: variantName }) },
       apply: async () => {
         const batchId = randomUUID();
@@ -86,7 +88,7 @@ write(
         const ctx = { memberId: member.id, via: "mcp" as const, aiName, batchId };
         return createItem(tx, { name: a.name, cotsLinks: a.product_url ? [{ url: a.product_url, site: vendorOfUrl(a.product_url) }] : [] }, a.in_stock, ctx);
       });
-      const auto_linked = await autoLink({ itemIds: [id] }, { memberId: member.id, via: "mcp" });
+      const auto_linked = await afterSaved(() => autoLink({ itemIds: [id] }, { memberId: member.id, via: "mcp" }));
       return { item_id: id, batch_id: batchId, auto_linked };
     },
   }),
@@ -280,7 +282,7 @@ write(
           }
           return out;
         });
-        const auto_linked = await autoLink({ itemIds: ids }, { memberId: member.id, via: "mcp" });
+        const auto_linked = await afterSaved(() => autoLink({ itemIds: ids }, { memberId: member.id, via: "mcp" }));
         return { item_ids: ids, batch_id: batchId, auto_linked };
       },
     };
@@ -401,6 +403,7 @@ write(
     });
     const changed = planned.filter((p) => Object.keys(p.review).length || Object.keys(p.product).length || p.photo || p.newLocation);
     const reviewed = changed.filter((p) => Object.keys(p.review).length || p.newLocation);
+    const batchId = randomUUID();
     return {
       count: changed.length,
       summary: `Edited ${changed.length} inventory ${changed.length === 1 ? "item" : "items"}${reviewed.length ? `, ${reviewed.length} waiting in To Review` : ""}`,
@@ -411,6 +414,7 @@ write(
         ...(p.newLocation ? { new_location: p.newLocation } : {}),
         ...(p.photo ? { picture: p.photo.imageUrl ?? `read from ${p.photo.pageUrl}` } : {}),
       })),
+      inSteps: { batchId },
       apply: async () => {
         // New shelves first, so the items can move onto them.
         for (const p of changed) {
@@ -422,7 +426,6 @@ write(
           }
           if (id !== p.row.locationId) p.review.locationId = id;
         }
-        const batchId = randomUUID();
         const ctx = { memberId: member.id, aiName: aiName ?? null, batchId };
         const n = await applyItemEdits(
           changed.filter((p) => Object.keys(p.review).length).map((p) => ({ itemId: p.row.id, values: p.review, reason: p.reason })),
@@ -439,7 +442,7 @@ write(
           }
         });
         const photos = await savePhotos(changed.flatMap((p) => (p.photo ? [p.photo] : [])), ctx);
-        const auto_linked = await autoLink({ itemIds: linked.filter((p) => p.product.cotsLinks).map((p) => p.row.id) }, { memberId: member.id, via: "mcp" });
+        const auto_linked = await afterSaved(() => autoLink({ itemIds: linked.filter((p) => p.product.cotsLinks).map((p) => p.row.id) }, { memberId: member.id, via: "mcp" }));
         return { changed: changed.length, waiting_in_to_review: n, products_updated: linked.length, batch_id: batchId, photos_updated: photos, auto_linked };
       },
     };
@@ -472,6 +475,7 @@ write(
       if (!row) throw new ToolError(`No inventory item ${i.item_id}.`);
       return { input: i, row };
     });
+    const batchId = randomUUID();
     return {
       count: planned.length,
       summary: `Linked ${planned.length} inventory ${planned.length === 1 ? "item" : "items"} to their products`,
@@ -483,8 +487,8 @@ write(
         price: i.price ?? (i.image_url ? row.price : "read from the page"),
         ...(i.official_name && i.official_name !== row.name ? { rename_to: i.official_name } : {}),
       })),
+      inSteps: { batchId },
       apply: async () => {
-        const batchId = randomUUID();
         const ctx = { memberId: member.id, via: "mcp" as const, aiName: aiName ?? null, batchId };
         const results: unknown[] = [];
         // A few at a time, so 40 store pages and pictures fit in one call.
@@ -520,7 +524,7 @@ write(
               });
             }),
           );
-        const auto_linked = await autoLink({ itemIds: planned.map((p) => p.row.id) }, { memberId: member.id, via: "mcp" });
+        const auto_linked = await afterSaved(() => autoLink({ itemIds: planned.map((p) => p.row.id) }, { memberId: member.id, via: "mcp" }));
         return { batch_id: batchId, linked: results.length, images_saved: results.filter((r) => (r as { image_saved: boolean }).image_saved).length, items: results, auto_linked };
       },
     };

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
 import {
@@ -8,6 +8,7 @@ import {
   denyRequest,
   endProjectAccess,
   removeMember,
+  revokeClaudeLink,
   revokeInvite,
   setAdmin,
   setMentor,
@@ -16,12 +17,14 @@ import {
 import { TEAMS } from "@/config/teams";
 import { listAccess } from "@/lib/projectAccess";
 import { listTeamSystems } from "@/lib/teams";
+import { ClaudeLinks } from "./ClaudeLinks";
 import { CopyLink } from "./CopyLink";
 import { MemberSearch } from "./MemberSearch";
 import { MemberTeam } from "./MemberTeam";
 import { ProjectTag } from "./ProjectTag";
 import { RemoveMember } from "./RemoveMember";
 import { SignOutPanels } from "./SignOutPanels";
+import { WaitingCount } from "./WaitingCount";
 
 export default async function MembersPage() {
   const me = await requireMember();
@@ -31,7 +34,7 @@ export default async function MembersPage() {
   ]);
   const systemName = new Map(systems.map((s) => [s.id, s.name]));
 
-  const [invites, requests, access] = me.isAdmin
+  const [invites, requests, access, links] = me.isAdmin
     ? await Promise.all([
         db
           .select()
@@ -44,14 +47,19 @@ export default async function MembersPage() {
           .where(eq(schema.joinRequests.status, "pending"))
           .orderBy(asc(schema.joinRequests.createdAt)),
         listAccess(),
+        db
+          .select({ id: schema.mcpTokens.id, memberId: schema.mcpTokens.memberId, label: schema.mcpTokens.label, lastUsedAt: schema.mcpTokens.lastUsedAt })
+          .from(schema.mcpTokens)
+          .orderBy(sql`${schema.mcpTokens.lastUsedAt} desc nulls last`),
       ])
-    : [[], [], []];
+    : [[], [], [], []];
   const memberName = new Map(members.map((m) => [m.id, m.name]));
   const asked = access.filter((a) => !a.granted);
 
   return (
     <div className="max-w-3xl space-y-8">
       <h1 className="text-2xl font-semibold">Members</h1>
+      {me.isAdmin && <WaitingCount n={requests.length + asked.length} />}
 
       {me.isAdmin && requests.length > 0 && (
         <section>
@@ -59,12 +67,16 @@ export default async function MembersPage() {
           <ul className="panel divide-y divide-line">
             {requests.map((r) => (
               <li key={r.userId} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1">
+                {/* On a phone the name has its own line above the three buttons. */}
+                <div className="min-w-0 flex-1 basis-full sm:basis-0">
                   <div dir="auto" translate="no" className="truncate font-medium">{r.name}</div>
                   <div translate="no" className="truncate text-sm text-muted">{r.email}</div>
                 </div>
-                <form action={approveRequest.bind(null, r.userId)}>
-                  <button className="btn">Approve</button>
+                <form action={approveRequest.bind(null, r.userId, "build")}>
+                  <button className="btn">Approve as Build</button>
+                </form>
+                <form action={approveRequest.bind(null, r.userId, "cad")}>
+                  <button className="btn">Approve as CAD</button>
                 </form>
                 <form action={denyRequest.bind(null, r.userId)}>
                   <button className="btn">Deny</button>
@@ -195,6 +207,17 @@ export default async function MembersPage() {
               ))}
             </ul>
           )}
+        </section>
+      )}
+
+      {links.length > 0 && (
+        <section>
+          <h2 className="mb-2 font-medium">Claude links</h2>
+          <p className="mb-2 text-sm text-muted">Each link lets Claude work in OrbitParts as its member, for whoever has it. Revoke one that was shared or lost.</p>
+          <ClaudeLinks
+            links={links.map((l) => ({ id: l.id, member: memberName.get(l.memberId) ?? "", label: l.label, lastUsedAt: l.lastUsedAt?.toISOString() ?? null }))}
+            revoke={revokeClaudeLink}
+          />
         </section>
       )}
 

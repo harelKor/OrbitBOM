@@ -10,5 +10,6 @@ import "./toolsets/cots";
 import "./toolsets/cadReview";
 import "./toolsets/assembly";
 import "./toolsets/cad";
+import "./toolsets/fab";
 
 export { ToolError, WithPicture, callTool, listTools } from "./registry";

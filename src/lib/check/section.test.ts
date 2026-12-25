@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { describe, expect, it } from "vitest";
 import { sections } from "./section";
 
@@ -13,6 +14,28 @@ describe("sections", () => {
       expect(c.zu).toBeCloseTo((10 * 20 ** 2) / 6, 1);
       expect(c.zv).toBeCloseTo((20 * 10 ** 2) / 6, 1);
     }
+  });
+
+  it("bends a fork's prongs one by one, not as one deep beam", () => {
+    // Two prongs 100 × 5 × 20 mm, 60 mm apart, on a 20 mm thick back. Pushed along y each is
+    // b·h²/6 = 20·5²/6 = 83.3 mm³; along z 5·20²/6 = 333.3.
+    const s = new THREE.Shape([[0, 0], [0.12, 0], [0.12, 0.005], [0.02, 0.005], [0.02, 0.06], [0.12, 0.06], [0.12, 0.065], [0, 0.065]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const fork = new THREE.ExtrudeGeometry(s, { depth: 0.02, bevelEnabled: false });
+    fork.setIndex([...Array(fork.attributes.position.count).keys()]);
+    const cut = of(fork, "x")[6];
+    expect(cut.area).toBeCloseTo(200, 2);
+    expect(cut.zu).toBeCloseTo(166.7, 1);
+    expect(cut.zv).toBeCloseTo(666.7, 1);
+  });
+
+  it("takes a frame's two bars, joined at both ends, as one section", () => {
+    // 100 mm bars 5 × 20 at y = ±30, ends 65 mm wide.
+    const s = new THREE.Shape().moveTo(0, 0).lineTo(0.14, 0).lineTo(0.14, 0.065).lineTo(0, 0.065).closePath();
+    s.holes.push(new THREE.Path().moveTo(0.02, 0.005).lineTo(0.02, 0.06).lineTo(0.12, 0.06).lineTo(0.12, 0.005).closePath());
+    const g = mergeVertices(new THREE.ExtrudeGeometry(s, { depth: 0.02, bevelEnabled: false }));
+    const cut = of(g, "x")[5];
+    expect(cut.area).toBeCloseTo(200, 1);
+    expect(cut.zu).toBeCloseTo((20 * (65 ** 3 - 55 ** 3)) / 12 / 32.5, 0);
   });
 
   it("takes a tube's inside away, wherever the part sits", () => {

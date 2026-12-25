@@ -14,7 +14,7 @@ import { usePartDetails } from "@/components/bom/PartDetailsHost";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { usePartSave } from "@/components/bom/usePartSave";
 import { LazyDrawingEditor } from "@/components/drawing/LazyDrawingEditor";
-import { makeDrawings } from "@/components/drawing/makeDrawings";
+import { makeSystemDrawings } from "@/components/drawing/makeDrawings";
 import { Tag, Thumbs } from "@/components/fab/work/parts";
 import { QaChecklist } from "@/components/qa/QaChecklist";
 import { useCan } from "@/components/shell/ModeContext";
@@ -468,7 +468,7 @@ function DrawStep({ parts, showSystem, save, refresh }: { parts: CardPart[]; sho
       let made = 0;
       const skipped: string[] = [];
       for (const systemId of new Set(list.map((p) => p.systemId))) {
-        const r = await makeDrawings(systemId, list.filter((p) => p.systemId === systemId).map((p) => p.id));
+        const r = await makeSystemDrawings(systemId, list.filter((p) => p.systemId === systemId).map((p) => p.id));
         made += r.made.size;
         for (const [id, why] of r.skipped) skipped.push(`${partTitle(list.find((p) => p.id === id) ?? { displayName: null, onshapeName: null })}: ${why}`);
       }

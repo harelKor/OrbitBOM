@@ -36,13 +36,15 @@ export default tutorial({
   steps: [
     {
       title: "Press + Add comment",
-      body: `On the CAD page press **+ Add comment** (left panel on a PC, bottom of the screen on a phone). The **Add a comment** window floats over the 3D view, so you can keep turning and picking while it's open.`,
+      body: `On the CAD page press **+ Add comment** (left panel on a PC, bottom of the screen on a phone). The **Add a comment** window floats over the 3D view, so you can keep turning and picking while it's open.
+
+In the way? Press its title to make it small, and again to bring it back with what you wrote. On a PC drag its bottom right corner to resize it; on a phone drag its title up or down.`,
       video: "cad-comments/1",
       shot: "PC. Demo robot CAD page: press + Add comment; the Add a comment window floats over the 3D view; turn the robot a little behind it.",
     },
     {
       title: "Pick the spot it's about",
-      body: `With the window open, click the face, edge or corner the comment is about. The window shows the part, and the comment is pinned to that exact spot; pick more to pin it to several. **×** beside the part makes it *Not about a part*.
+      body: `With the window open, click the face, edge or corner the comment is about. The window shows the part, and the comment is pinned to that exact spot; pick more to pin it to several. Each one has its own **×** to remove only it; the **×** beside the part makes it *Not about a part*.
 
 On the whole robot, choose where it goes: **System** (the part's system) or **Robot** (the whole robot).`,
       video: "cad-comments/2",
@@ -60,7 +62,7 @@ Press **Add comment** (or \`Ctrl Enter\`). Your view (camera, hidden parts, sect
       title: "Find comments in 3D",
       body: `The box beside **Comments** at the top of the column shows each comment as a small bubble with its author's picture in the 3D view, coloured by its status. Tap a bubble for its popup and **Open**.
 
-Hovering a comment in the column lights its spot. Tap its part tag to fly to that spot close up.`,
+Hovering a comment in the column lights its spot. Tap its part tag to fly to that spot close up, or its version tag to see that version highlighted in **Versions**.`,
       video: "cad-comments/4",
       shot: "PC. Demo robot CAD page with a few comments: tick the box beside Comments so bubbles show in 3D; click a bubble (popup), press Open; close; hover a comment in the column (its face lights); click its part tag (the view flies to it).",
     },

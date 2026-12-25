@@ -7,6 +7,8 @@ export const PANEL_COOKIE_PATHS = ["/onshape/panel", "/api/panel"] as const;
 // /api/panel/x/robots/<id>/model → /api/robots/<id>/model (the proxy checks the list,
 // next.config.ts rewrites it).
 export const PANEL_VIA = "/api/panel/x/";
+// The panel's own routes (src/app/api/panel/). A new one answers 404 until it's added here.
+export const PANEL_OWN = ["/api/panel/login", "/api/panel/logout", "/api/panel/version"];
 // The scope mark the proxy sets on panel requests (value: `panelScopeToken()`).
 export const PANEL_SCOPE_HEADER = "x-orbit-panel-scope";
 

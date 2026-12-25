@@ -21,7 +21,7 @@ else
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
     const { applyEachPartChanges } = await import("@/lib/parts/apply");
-    const { saveDrawingEdits, unlockDrawing, relockDrawing, seeDrawingChange, drawingWriteDenied } = await import("./lockDb");
+    const { madeOf, saveDrawingEdits, unlockDrawing, relockDrawing, seeDrawingChange, drawingWriteDenied } = await import("./lockDb");
     const { loadDrawing } = await import("./make");
 
     const userId = randomUUID();
@@ -61,6 +61,20 @@ else
       expect((await loadDrawing(id))?.lock).toEqual({ state: "locked", changed: false });
     });
 
+    it("refuses a save made on the drawing as it was before it was made again", async () => {
+      const id = await partWithDrawing("plate-f");
+      const opened = madeOf((await drawingOf(id)).part);
+      expect(await saveDrawingEdits(id, { text: { n1: "one" } }, member.id, opened)).toEqual({});
+      // Read again as it is: the same drawing.
+      await db.update(schema.partDrawings).set({ part: { ...geometry, reader: 99 } }).where(eq(schema.partDrawings.partId, id));
+      expect(await saveDrawingEdits(id, { text: { n1: "two" } }, member.id, opened)).toEqual({});
+      if (geometry.kind !== "plate") throw new Error(geometry.kind);
+      await db.update(schema.partDrawings).set({ part: { ...geometry, thickness: 3 } }).where(eq(schema.partDrawings.partId, id));
+      expect(await saveDrawingEdits(id, { text: { n1: "late" } }, member.id, opened)).toMatchObject({ status: 409, error: expect.stringMatching(/made again/) });
+      expect((await drawingOf(id)).edits).toEqual({ text: { n1: "two" } });
+      expect(await saveDrawingEdits(id, { text: { n1: "ai" } }, member.id)).toEqual({}); // an MCP edit reads it first
+    });
+
     it("unlocked: the shop keeps the released drawing and sees the change until Got it", async () => {
       const id = await partWithDrawing("plate-b");
       await applyEachPartChanges([{ id, changes: { status: "Released" } }], ctx);
@@ -86,7 +100,7 @@ else
       expect(await relockDrawing(id)).toEqual({});
       const shop = await loadDrawing(id);
       expect(shop?.drawing.edits).toEqual({ text: { n1: "±0.05" } });
-      expect(shop?.lock).toMatchObject({ state: "locked", changed: true });
+      expect(shop?.lock).toMatchObject({ state: "locked", changed: true, reason: "tolerance", by: "Lock Tester" });
       expect((await drawingOf(id)).released).toBeNull();
     });
 

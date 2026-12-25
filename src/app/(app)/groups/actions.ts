@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { areaOfMachine, getMachine } from "@/config/machines";
@@ -8,8 +8,10 @@ import { PRIORITIES } from "@/config/priorities";
 import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, processStatusOf, type StatusName } from "@/config/statuses";
 import { db, schema } from "@/db";
 import { requireCapability, statusChangeDenied } from "@/lib/mode";
-import { READY_STATUS, READY_STATUSES, fabBatchName, fabBatchRefusal, fabStage, stockOf } from "@/lib/fab";
+import { IN_PROCESS_STATUS, READY_STATUS, READY_STATUSES, batchWaiting, fabBatchName, fabBatchRefusal, fabStage, stockOf } from "@/lib/fab";
+import { deleteBatch, keepForBatch, notOursForBatch, shareForBatch, takeForBatch, undoForBatch } from "@/lib/fab/batchStock";
 import { analyseMissing } from "@/lib/groups/missing";
+import { SIZE_KEY, type PieceRow } from "@/lib/inventory/stock";
 import { applyPartChanges } from "@/lib/parts/apply";
 import { pushJobLater } from "@/lib/push/events";
 import { computeStatus } from "@/lib/status";
@@ -163,13 +165,59 @@ export async function setPartFace(groupId: string, partId: string, down: [number
   return {};
 }
 
-export async function deleteGroup(groupId: string) {
-  await requireCapability("work");
-  if (!isUuid(groupId)) return;
+// `putBack`: the sheet a fab batch took goes back on the shelf too, when nobody started cutting it.
+export async function deleteGroup(groupId: string, putBack = false): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(groupId)) return {};
   const keys = await fileKeysForGroup(groupId);
-  await db.delete(partGroups).where(eq(partGroups.id, groupId));
+  const r = await deleteBatch(groupId, putBack, member);
+  if (r.error) return r;
   await deleteObjects(keys);
+  if (putBack) return stockDone(r);
   refresh();
+  return {};
+}
+
+// A batch's sheet (src/lib/fab/batchStock.ts, Harel 2026-12-24): the same people who step an item's
+// stock in Inventory. `stamp`: what the member's page showed, so two phones take one sheet.
+const stockDone = (r: ActionResult): ActionResult => {
+  refresh(); // on a refusal too: the page then shows who answered
+  if (!r.error) revalidatePath("/inventory");
+  return r;
+};
+const sizes = z.array(z.string().regex(SIZE_KEY)).max(50);
+const pieces = z.array(z.object({ size: z.string().regex(SIZE_KEY), count: z.number().int().min(1).max(50) })).min(1).max(50);
+
+export async function takeBatchStock(groupId: string, stamp: string, take: PieceRow[], kept: string[] = []): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  const [t, k] = [pieces.safeParse(take), sizes.safeParse(kept)];
+  if (!isUuid(groupId) || !t.success || !k.success) return { error: "Unknown piece size." };
+  return stockDone(await takeForBatch(groupId, String(stamp), t.data, k.data, member));
+}
+
+export async function shareBatchStock(groupId: string, stamp: string, sheet: string): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(groupId) || !isUuid(sheet)) return { error: "Unknown batch." };
+  return stockDone(await shareForBatch(groupId, String(stamp), sheet, member));
+}
+
+export async function notOurBatchStock(groupId: string, stamp: string): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(groupId)) return { error: "Unknown batch." };
+  return stockDone(await notOursForBatch(groupId, String(stamp), member));
+}
+
+export async function keepBatchOffcut(groupId: string, stamp: string, kept: string[]): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  const k = sizes.safeParse(kept);
+  if (!isUuid(groupId) || !k.success) return { error: "Unknown piece size." };
+  return stockDone(await keepForBatch(groupId, String(stamp), k.data, member));
+}
+
+export async function undoBatchStock(groupId: string, stamp: string, line: string): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(groupId) || !isUuid(line)) return { error: "Unknown batch." };
+  return stockDone(await undoForBatch(groupId, String(stamp), line, member));
 }
 
 // Released P2+ / In Process 2+ are each part's own numbered status, not one for a whole group.
@@ -357,6 +405,36 @@ export async function createFabBatch(
   return { groupIds: result.groupIds, message: result.made.length === 1 ? `Created ${result.made[0]} with ${count}.` : `Created ${result.made.length} batches, one per stock, with ${count}.` };
 }
 
+// Next up's "I'm on it" (Harel, 2026-12-24): whoever presses becomes the batch's maker and its
+// waiting parts go In process at the process they are at, saved together. Checked under a lock: a
+// phone still showing the batch after someone started it changes nothing (it would restart the parts).
+export async function startFabBatch(groupId: string): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(groupId)) return { error: "Unknown batch." };
+  const waitingIn = async (exec: Pick<typeof db, "select">, machine: string | null) => {
+    const rows = await exec
+      .select({ part: parts })
+      .from(groupMembers)
+      .innerJoin(parts, eq(parts.id, groupMembers.partId))
+      .where(and(eq(groupMembers.groupId, groupId), isNull(parts.removedFromCadAt)));
+    return batchWaiting(machine, rows.map((r) => r.part)).map((p) => p.id);
+  };
+  const [batch] = await db.select().from(partGroups).where(eq(partGroups.id, groupId));
+  if (!batch?.machine || areaOfMachine(batch.machine)) return { error: "That isn't a fab batch." };
+  const denied = await statusChangeDenied(await waitingIn(db, batch.machine), { status: IN_PROCESS_STATUS });
+  if (denied) return { error: denied };
+  const started = await db.transaction(async (tx) => {
+    const [group] = await tx.select().from(partGroups).where(eq(partGroups.id, groupId)).for("update");
+    const ids = group ? await waitingIn(tx, group.machine) : [];
+    if (!ids.length) return false;
+    await tx.update(partGroups).set({ madeBy: member.name }).where(eq(partGroups.id, groupId));
+    await applyPartChanges(ids, { status: IN_PROCESS_STATUS, atProcess: true }, { memberId: member.id, via: "ui", tx });
+    return true;
+  });
+  refresh();
+  return started ? {} : { error: "Someone already started this batch." };
+}
+
 // Dragging cards onto a fab batch on To Fab: they join it (leaving the batch they came from) and
 // take its status.
 export async function moveToFabBatch(groupId: string, partIds: string[], fromGroupId: string | null, picked: string | null): Promise<ActionResult> {
@@ -393,6 +471,8 @@ export async function moveToFabBatch(groupId: string, partIds: string[], fromGro
   // batch with their old status. The robot is locked like Fab's, so a part can't land in two batches.
   const result = await db.transaction(async (tx) => {
     await tx.select({ id: robots.id }).from(robots).where(eq(robots.id, group.robotId)).for("update");
+    // Both batches before their parts, as every part edit does (fab/batchTimes.ts).
+    await tx.select({ id: partGroups.id }).from(partGroups).where(inArray(partGroups.id, [groupId, ...(fromGroupId ? [fromGroupId] : [])])).orderBy(asc(partGroups.id)).for("no key update");
     const taken = await tx
       .select({ partId: groupMembers.partId, name: partGroups.name })
       .from(groupMembers)

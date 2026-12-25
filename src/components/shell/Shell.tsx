@@ -3,12 +3,14 @@
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ShellCategory, ShellRobot } from "@/lib/data/shell";
+import { PlayingRobots } from "@/components/issues/PlayingRobots";
 import { InventoryPopupProvider } from "@/components/inventory/InventoryPopup";
 import { PartDetailsProvider } from "@/components/bom/PartDetailsHost";
 import { CollisionHost } from "@/components/bom/Collision";
 import { Toaster } from "@/components/ui/Toaster";
 import { ConfirmHost } from "@/components/ui/useConfirm";
 import { RenameWindowHost } from "@/components/naming/RenameWindow";
+import { StickerHost } from "@/components/stickers/StickerHost";
 import { useEscape } from "@/components/ui/useEscape";
 import { ArrivalsProvider } from "./Arrivals";
 import { ColumnResizer, type ResizePlan } from "@/components/ui/ColumnResizer";
@@ -273,6 +275,7 @@ export function Shell({
       <FilterProvider>
         <MaterialColorsProvider initial={materialColors} stamp={materialsStamp}>
           <InventoryPopupProvider>
+            <PlayingRobots robots={robots}>
             <PartDetailsProvider>
               <div
                 ref={root}
@@ -337,9 +340,11 @@ export function Shell({
               </div>
               <CollisionHost />
             </PartDetailsProvider>
+            </PlayingRobots>
             <Toaster />
             <ConfirmHost />
             <RenameWindowHost />
+            <StickerHost />
           </InventoryPopupProvider>
         </MaterialColorsProvider>
       </FilterProvider>

@@ -12,12 +12,12 @@ const cache = new Map<string, Flat | null>();
 // The plate parts' real outlines (Harel, 2026-11-07: "their actual shape, not a rectangle"), from
 // their saved 3D files, flattened here in the browser: the server only hands out links. Parts
 // arrive file by file; until then (or with no saved shape) a part is drawn as its rectangle.
-export function useFlatOutlines(robotId: string): Map<string, Flat> {
+export function useFlatOutlines(robotId: string, withId?: string): Map<string, Flat> {
   const [flats, setFlats] = useState<Map<string, Flat>>(() => new Map());
   useEffect(() => {
     let stop = false;
     (async () => {
-      const res = await fetch(`/api/robots/${robotId}/raw-stock-meshes`).catch(() => null);
+      const res = await fetch(`/api/robots/${robotId}/raw-stock-meshes${withId ? `?with=${withId}` : ""}`).catch(() => null);
       if (!res?.ok) return;
       const { meshes } = (await res.json()) as { meshes: { partId: string; url: string; onshapePartId: string }[] };
       const byFile = new Map<string, typeof meshes>();
@@ -61,6 +61,6 @@ export function useFlatOutlines(robotId: string): Map<string, Flat> {
     return () => {
       stop = true;
     };
-  }, [robotId]);
+  }, [robotId, withId]);
   return flats;
 }

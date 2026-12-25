@@ -20,6 +20,7 @@ import { Icon } from "@/components/ui/Icon";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { VersionTag } from "@/components/versions/VersionTag";
 import { FabChangedTag, fabOutdated } from "@/components/versions/FabChanged";
+import { hasSticker, printStickers, stickerIds } from "@/components/stickers/StickerHost";
 import { SecondaryNotes } from "@/components/fab/SecondaryNotes";
 import { useBom } from "./BomContext";
 import { PART_FILE_TYPES } from "@/config/fileTypes";
@@ -126,7 +127,7 @@ function MadePartCard({
     if (!onToggleSelect && isCardBodyClick(e)) showDetails();
   };
   const [drawing, setDrawing] = useState(false);
-  const download = !!(format || part.files.length > 0 || part.hasDrawing);
+  const download = !!(format || part.files.length > 0 || part.hasDrawing || hasSticker(part));
   // On a narrow card Download sits on the thumbnail's bottom-right, unless − / + use that corner.
   const bottomDownload = download && !onCheck && !fabControls && !post;
   // A drawing file (uploaded in the details window, or synced from an Onshape drawing tab).
@@ -329,6 +330,8 @@ function MadePartCard({
             ))}
             {!post && !qa && <AssemblyChips part={part} />}
           </div>}
+          {/* Factory Fab and 3D Printing: why QA sent it back, and how many. */}
+          {part.qaFail && <SecondaryNotes part={part} />}
         </div>
       )}
     </div>
@@ -504,6 +507,26 @@ export function DownloadMenu({ part, format, triggerClassName = "overlay-btn", t
                 <span className="font-medium text-fg">{f.toUpperCase()}</span>
               </button>
             ))}
+          {hasSticker(part) && (
+            // Its sticker with a QR code (Harel, 2026-12-24: in the Download menu).
+            <>
+              <div className="px-2 pt-2 pb-1 text-[0.6875rem] font-semibold text-subtle">Label printer</div>
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  printStickers({ kind: "part", ids: stickerIds([part]) });
+                }}
+                className={`${item} w-full text-left`}
+                title="Print a sticker with a QR code that says which version the part was made to"
+              >
+                <span className="flex items-center gap-1.5 font-medium text-fg">
+                  <Icon name="printer" className="h-3.5 w-3.5" />
+                  Sticker
+                </span>
+              </button>
+            </>
+          )}
           {part.files.length > 0 && <div className="px-2 pt-2 pb-1 text-[0.6875rem] font-semibold text-subtle">Attached files</div>}
           {part.files.map((file) => (
             <a key={file.id} href={`/api/files/${file.id}?download=1`} onClick={close} className={item}>

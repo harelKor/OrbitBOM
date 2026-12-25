@@ -18,6 +18,7 @@ export type Plate = {
   inner: Loop[]; // clockwise (material on the left of every loop)
   frame: { origin: THREE.Vector3; u: THREE.Vector3; v: THREE.Vector3; n: THREE.Vector3 }; // part frame, metres
   volumeCm3: number;
+  filled: number; // its volume against its outline (less the cut-outs) × t: 1 for a flat plate, less with pockets or steps
 };
 
 const cache = new WeakMap<THREE.BufferGeometry, Plate | null>();
@@ -85,7 +86,10 @@ function readPlate(geometry: THREE.BufferGeometry): Plate | null {
   const ys = outer.pts.map((p) => p[1]);
   const minSide = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
   if (minSide < 5 * t) return null; // a block or a tube wall, not a plate
-  return { t, outer, inner: loops.slice(1).map((l) => orient(l, false)), frame: { origin, u, v, n }, volumeCm3: meshVolume(pos, idx) * 1e6 };
+  const inner = loops.slice(1).map((l) => orient(l, false));
+  const volumeCm3 = meshVolume(pos, idx) * 1e6;
+  const flatMm3 = (outer.area - inner.reduce((s, l) => s + l.area, 0)) * t;
+  return { t, outer, inner, frame: { origin, u, v, n }, volumeCm3, filled: flatMm3 > 0 ? (volumeCm3 * 1000) / flatMm3 : 0 };
 }
 
 function signedArea(pts: [number, number][]) {
@@ -189,7 +193,7 @@ export function plateChecks(list: Inst[], facts: Record<string, PartFacts>): Des
 
     // How much was taken out of the plate's outline.
     const removed = 1 - (p.volumeCm3 * 1000) / (p.outer.area * p.t);
-    const density = densityOf(f?.onshapeMaterial, f?.material);
+    const density = densityOf(f?.material, f?.onshapeMaterial);
     const metal = density != null && density > 2;
     const cut = p.inner.filter((l) => !l.circle || l.circle.r > 6);
     if (metal && p.outer.area > 15000 && removed < 0.08) {

@@ -4,7 +4,15 @@ import { CALL_COSTS, costHint } from "@/config/callCosts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import type { Plate } from "@/lib/check/plates";
-import { MATERIAL_LIST, solveStress, type Material, type StressResult } from "@/lib/check/stress";
+import { MATERIAL_LIST, solveStress, verdict, type Doubt, type Material, type StressResult } from "@/lib/check/stress";
+
+// Why the test gives no safety factor (stress.ts).
+const DOUBTS: Record<Doubt, string> = {
+  "one-bolt": "one bolt lets the plate turn. Pick at least two bolted holes.",
+  pocketed: "this plate has pockets, steps or raised parts, and the test sees it as flat and solid.",
+  "too-thin": "its narrowest part is too thin for this test. Work that part out by hand.",
+  unsettled: "a finer grid gave a different answer. Work the ringed spot out by hand.",
+};
 
 type Role = "held" | "load";
 
@@ -77,7 +85,7 @@ export function StressDialog({
 
   const run = async () => {
     const N = Number(force);
-    if (!load || !held.length || !(N > 0)) return;
+    if (!load || held.length < 2 || !(N > 0)) return;
     setRunning(true);
     const pause = () => new Promise<void>((r) => setTimeout(r, 0));
     const r = await solveStress({ plate, held, load: { hole: Number(load[0]), N, deg }, material }, pause);
@@ -193,7 +201,7 @@ export function StressDialog({
               ))}
             </select>
           </label>
-          <button className="btn-primary h-9 px-3 active:scale-[0.98]" disabled={running || !load || !held.length} onClick={run}>
+          <button className="btn-primary h-9 px-3 active:scale-[0.98]" disabled={running || !load || held.length < 2} onClick={run}>
             {running ? "Working…" : "Run"}
           </button>
           {suggest && (
@@ -203,13 +211,19 @@ export function StressDialog({
           )}
         </div>
         {why && <p className="rounded-md bg-raised px-3 py-2 text-xs text-fg-2">{why}</p>}
-        {(!load || !held.length) && <p className="text-xs text-muted">Pick at least one bolted hole and the hole the load goes in.</p>}
+        {(!load || held.length < 2) && <p className="text-xs text-muted">Pick at least two bolted holes and the hole the load goes in.</p>}
         {result && (
           <div className="space-y-1 text-xs">
             <p>
               Highest stress <span className="font-semibold tabular-nums">{result.max.toFixed(0)} MPa</span> (ringed). {material.name} yields at {material.yield} MPa:{" "}
-              <span className={`font-semibold tabular-nums ${safe! < 1 ? "text-red-600" : safe! < 2 ? "text-amber-600" : "text-emerald-600"}`}>safety factor {safe! > 99 ? "over 99" : safe!.toFixed(1)}</span>
-              {safe! < 1 ? ": it bends for good or breaks." : safe! < 2 ? ": thin for a robot that gets hit; add material round the ring or go thicker." : "."}
+              {result.doubt ? (
+                <span className="font-semibold text-amber-600">Can&apos;t judge: {DOUBTS[result.doubt]}</span>
+              ) : (
+                <>
+                  <span className={`font-semibold tabular-nums ${{ breaks: "text-red-600", thin: "text-amber-600", ok: "text-emerald-600" }[verdict(safe!)]}`}>safety factor {safe! > 99 ? "over 99" : safe!.toFixed(1)}</span>
+                  {{ breaks: ": it bends for good or breaks.", thin: ": thin for a robot that gets hit; add material round the ring or go thicker.", ok: "." }[verdict(safe!)]}
+                </>
+              )}
             </p>
             <p className="text-muted">
               Moves up to {result.dispMax.toFixed(2)} mm. Grid {result.h.toFixed(1)} mm{result.converged ? "" : " (the solver didn't fully settle: treat the numbers as rough)"}.

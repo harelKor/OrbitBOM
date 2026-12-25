@@ -38,6 +38,11 @@ export type ItemUsage = {
 // A robot's card that is being ordered and hasn't reached the shelf yet.
 const ORDERING_CARD = new Set<string>([COTS_RELEASED, ...ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK)]);
 
+// What a part asks of the shelf: a card being ordered at a set amount (typed, or kept at In Route)
+// gets the rest of its need there. Without this, two cards sharing an item each counted on the same
+// units, or neither did, and too few or too many were ordered (2026-12-24).
+const asks = (p: UsagePart) => (p.status && ORDERING_CARD.has(p.status) && p.orderQty != null ? Math.max(0, p.quantity - p.orderQty) : p.quantity);
+
 const rank = (status?: string) => (status === COTS_IN_STOCK ? 0 : status && (ORDER_STATUSES as string[]).includes(status) ? 1 : 2);
 
 export function computeUsage(stock: Map<string, number>, parts: UsagePart[], sheetItems: Set<string> = new Set()): Map<string, ItemUsage> {
@@ -52,7 +57,15 @@ export function computeUsage(stock: Map<string, number>, parts: UsagePart[], she
     const inStock = stock.get(itemId) ?? 0;
     const sheet = sheetItems.has(itemId);
     const ordered = itemParts.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p.status) - rank(b.p.status) || a.i - b.i);
-    const coveredOf = sheet ? new Map<string, number>() : allocateToParts(inStock, ordered.map(({ p }) => p));
+    const coveredOf = sheet ? new Map<string, number>() : allocateToParts(inStock, ordered.map(({ p }) => ({ partId: p.partId, quantity: asks(p) })));
+    // What's left after everyone's ask goes to the cards ordering a set amount, up to their need: their
+    // count shows what is on the shelf for them, and nobody's amount changes (theirs is set).
+    let left = Math.floor(inStock) - [...coveredOf.values()].reduce((n, c) => n + c, 0);
+    for (const { p } of sheet ? [] : ordered) {
+      const more = Math.min(Math.max(left, 0), p.quantity - asks(p));
+      if (more > 0) coveredOf.set(p.partId, (coveredOf.get(p.partId) ?? 0) + more);
+      left -= Math.max(more, 0);
+    }
     const robots: RobotAllocation[] = [];
     for (const part of itemParts) {
       let robot = robots.find((r) => r.robotId === part.robotId);

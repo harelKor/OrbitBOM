@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import { deleteAssemblyStep, renameAssemblySub, reorderAssemblySteps, tickAssemblyStep } from "@/app/(app)/robots/[robotId]/assembly/actions";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
@@ -10,17 +10,23 @@ import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { toast } from "@/components/ui/Toaster";
 import { byPart, holds, itemKey, perCopy, splitModel } from "@/lib/assembly/copies";
-import { subColor, systemColor, type Place } from "@/lib/assembly/groups";
+import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
+import { whereText, type Readiness, type Target } from "@/lib/assembly/ready";
 import { childOf, earlierKeys, earlierPieces, piecesModel, standsFor, stepKeys, stepPiece, stepRefsOf, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { NEW_PART, OLD_PART } from "./colors";
+import { MissingWindow } from "./MissingWindow";
 import { Thumb } from "./PartSearch";
 import { Progress } from "./Progress";
+import { ReadyLine, ReadySummary } from "./ReadyLine";
 import { StepCanvas } from "./StepCanvas";
 import { StepEditor, type EditorTarget } from "./StepEditor";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { Dialog } from "@/components/Dialog";
 import { safeAction } from "@/lib/safeAction";
+
+// It brings the shop map with it.
+const KitList = lazy(() => import("./KitList").then((m) => ({ default: m.KitList })));
 
 // The robot's, a system's or a sub-assembly's steps as slides down the page (Harel, 2026-11-10). Each has a done
 // box; steps already done when the page opened sit in a folded Finished section on top, ones ticked
@@ -31,6 +37,7 @@ export function StepSlides({
   robotName,
   book,
   data,
+  ready,
   place,
   model,
   canEdit,
@@ -42,6 +49,7 @@ export function StepSlides({
   robotName: string;
   book: Book;
   data: AssemblyData;
+  ready: Readiness; // what can be built now, and what the rest waits for
   place: Place;
   model: ViewerModel | null;
   canEdit: boolean;
@@ -230,6 +238,16 @@ export function StepSlides({
     return () => clearTimeout(t);
   });
 
+  // A step named in the summary: here, or in a place under this one.
+  const goTo = (p: Place, id: string) => {
+    if (placeKey(p) !== placeKey(place)) return onOpen(p, id);
+    if (finished.has(id)) setShowFinished(true);
+    setActive(id);
+    setTimeout(() => slides.current.get(id)?.scrollIntoView({ block: "center", behavior: "smooth" }), 50);
+  };
+  const [missingOf, setMissingOf] = useState<Target | null>(null);
+  const [kitOf, setKitOf] = useState<Target | null>(null);
+
   const used = new Set(list.flatMap((s) => stepKeys(book, s)));
   const done = list.filter(isDone).length;
   const slide = (s: AssemblyStep) => {
@@ -245,6 +263,9 @@ export function StepSlides({
         step={s}
         book={book}
         data={data}
+        ready={ready}
+        onMissing={() => setMissingOf({ step: s })}
+        onKit={() => setKitOf({ step: s })}
         list={list}
         index={i}
         model={model}
@@ -285,6 +306,11 @@ export function StepSlides({
         {!sys && <span className="text-sm text-muted">whole robot</span>}
         <Progress done={done} total={list.length} />
         <span className="flex-1" />
+        {sys && ready.known && done < list.length + (list.length ? 0 : 1) && (
+          <button className="btn h-9 px-3 text-sm" onClick={() => setKitOf({ place })}>
+            <Icon name="list" className="h-4 w-4" /> Kit list
+          </button>
+        )}
         {canEdit && editing && place.sub && (
           <button className="btn h-9 px-3 text-sm" onClick={() => setNaming(title)}>
             Rename
@@ -296,6 +322,8 @@ export function StepSlides({
           </button>
         )}
       </header>
+
+      <ReadySummary book={book} place={place} ready={ready} onGo={goTo} onMissing={() => setMissingOf({ place })} />
 
       {early.length > 0 && (
         <section className="rounded-lg border border-line bg-surface">
@@ -371,6 +399,13 @@ export function StepSlides({
 
       {editor && <StepEditor robotId={robotId} book={book} data={data} place={place} list={list} model={model} target={editor} onClose={() => setEditor(null)} />}
 
+      {missingOf && <MissingWindow book={book} ready={ready} target={missingOf} onClose={() => setMissingOf(null)} />}
+      {kitOf && (
+        <Suspense>
+          <KitList robotId={robotId} book={book} ready={ready} target={kitOf} onClose={() => setKitOf(null)} />
+        </Suspense>
+      )}
+
       {away && next && (
         <button
           onClick={() => slides.current.get(next.id)?.scrollIntoView({ block: "center", behavior: "smooth" })}
@@ -406,6 +441,9 @@ function Slide({
   step,
   book,
   data,
+  ready,
+  onMissing,
+  onKit,
   list,
   index,
   model,
@@ -422,6 +460,9 @@ function Slide({
   step: AssemblyStep;
   book: Book;
   data: AssemblyData;
+  ready: Readiness;
+  onMissing: () => void;
+  onKit: () => void;
   list: AssemblyStep[];
   index: number;
   model: ViewerModel | null;
@@ -470,6 +511,17 @@ function Slide({
   );
   const missing = step.kind === "step" && step.partKeys.some((k) => !partByKey.has(itemKey(k)));
   const label = stepTitle(book, step);
+  // Per part, how many of the copies this step takes are here (the robot's column can take one part
+  // from several systems). None once it's done.
+  const waits = useMemo(() => {
+    const m = new Map<string, { here: number; copies: number; where: string }>();
+    if (done) return m;
+    for (const x of ready.step(step).needs) {
+      const e = m.get(x.part.key) ?? { here: 0, copies: 0, where: "" };
+      m.set(x.part.key, { here: e.here + x.here, copies: e.copies + x.copies, where: e.where || (x.short ? whereText(x.where) : "") });
+    }
+    return m;
+  }, [ready, step, done]);
 
   return (
     <>
@@ -498,6 +550,7 @@ function Slide({
               {label}
             </h2>
             {step.critical && <p className="text-xs font-bold text-rose-600">⚠ Critical step</p>}
+            <ReadyLine step={step} list={list} ready={ready} done={done} onMissing={onMissing} />
             {missing && edit && <p className="text-xs font-semibold text-amber-600">CAD changed: some of its parts left the BOM. Edit it to check.</p>}
           </div>
           {edit ? (
@@ -575,15 +628,29 @@ function Slide({
             )}
             {!inner && ownParts.length > 0 && (
               <div>
-                <p className="label mb-1">Parts in this step</p>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <p className="label">Parts in this step</p>
+                  {ready.known && !done && (
+                    <button className="press rounded px-1.5 text-xs font-semibold text-accent hover:bg-raised pointer-coarse:min-h-9" onClick={onKit}>
+                      Kit list
+                    </button>
+                  )}
+                </div>
                 <ul className="space-y-1 text-[0.9375rem]">
                   {ownParts.map((p) => (
                     <li key={p.key} className="flex items-center gap-2">
                       <Thumb url={p.thumbUrl} small />
-                      <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                      <span className="min-w-0 flex-1">
+                        <span translate="no" className="block truncate">{p.name}</span>
+                        {waits.get(p.key)?.where && <span className="block truncate text-xs text-amber-600">{waits.get(p.key)!.where}</span>}
+                      </span>
                       {p.cots && <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[0.625rem] font-bold text-amber-600">COTS</span>}
                       {p.number && <span className="shrink-0 font-mono text-[0.6875rem] text-subtle">{p.number}</span>}
-                      <span className="shrink-0 text-xs text-fg-2 tabular-nums">×{p.qty}</span>
+                      {waits.get(p.key)?.where ? (
+                        <span className="shrink-0 text-xs font-semibold text-amber-600 tabular-nums">{`${waits.get(p.key)!.here} of ${waits.get(p.key)!.copies}`}</span>
+                      ) : (
+                        <span className="shrink-0 text-xs text-fg-2 tabular-nums">×{p.qty}</span>
+                      )}
                     </li>
                   ))}
                 </ul>

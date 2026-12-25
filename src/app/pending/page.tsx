@@ -4,6 +4,8 @@ import { SignOutButton } from "@/components/SignOutButton";
 import { db, schema } from "@/db";
 import { getMember, getUser } from "@/lib/auth";
 import { Notice } from "@/components/ui/Notice";
+import { askToJoin } from "./actions";
+import { Waiting } from "./Waiting";
 
 export default async function PendingPage({
   searchParams,
@@ -21,12 +23,14 @@ export default async function PendingPage({
     .where(eq(schema.joinRequests.userId, user.id))
     .limit(1);
   const denied = request?.status === "denied";
+  // Signed in but with nothing for an admin to approve: a member who was removed.
+  const none = !request;
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-ink p-4">
       <div className="panel w-full max-w-md p-8">
         <h1 className="text-xl font-semibold text-fg">
-          {denied ? "Request declined" : "Waiting for approval"}
+          {denied ? "Request declined" : none ? "Not on the team" : "Waiting for approval"}
         </h1>
         {invite === "invalid" && (
           <Notice tone="warning" className="mt-3">
@@ -36,8 +40,21 @@ export default async function PendingPage({
         <p className="mt-3 text-sm text-fg-2">
           {denied
             ? "An admin declined your request to join. Ask a team admin for an invite link."
-            : `You're signed in as ${user.email}. An admin needs to approve your request, or you can open an invite link from a team admin.`}
+            : none
+              ? `You're signed in as ${user.email}. You aren't a member of OrbitParts. Ask to join and an admin can let you in, or open an invite link from a team admin.`
+              : `You're signed in as ${user.email}. An admin needs to approve your request, or you can open an invite link from a team admin.`}
         </p>
+        {none && (
+          <form action={askToJoin} className="mt-4">
+            <button className="btn-primary">Ask to join</button>
+          </form>
+        )}
+        {!denied && !none && (
+          <>
+            <Waiting />
+            <p className="mt-2 text-sm text-muted">This page opens OrbitParts by itself once you&apos;re approved.</p>
+          </>
+        )}
         <SignOutButton className="mt-6" />
       </div>
     </main>

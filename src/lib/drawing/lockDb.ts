@@ -1,9 +1,11 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { DrawingEdits } from "@/db/schema";
 import { processMachines } from "@/lib/status";
 import { checksLeft } from "./checks";
+import { keepNewer, revWithViews } from "./remake";
 import { canEditDrawing, drawingState, isReleased, relocked, savedWhileOpen, seen, unlocked } from "./lock";
 
 // Drawings locked at release (plan/drawing-lock.md): every write to a part's drawing goes through
@@ -25,14 +27,26 @@ async function rowsFor(tx: Tx, partId: string) {
   return { part, drawing: drawing ?? null, released, state: drawingState(released, drawing?.lock) };
 }
 
+export const MADE_AGAIN = "This drawing was made again from the changed part while you had it open, so your changes would land in the wrong places. Close it, open it again and redo them.";
+
+// What the drawing shows of its part, as a short name: edits are kept against it, so a save made on
+// another one is refused. Where the part stands in its Part Studio and which reader read it don't count.
+export function madeOf(part: typeof partDrawings.$inferSelect.part): string {
+  const said = JSON.stringify(part, (k, v) => (k === "reader" || k === "sizesOff" || k === "axes" ? undefined : v));
+  return createHash("sha256").update(said).digest("hex").slice(0, 16);
+}
+
 // The editor's Save and MCP edit_drawing. Refused while locked; after an unlock, flags the change.
-export async function saveDrawingEdits(partId: string, edits: DrawingEdits, memberId: string | null): Promise<{ error?: string; status?: number }> {
+// `made`: the drawing the edits were made on (`madeOf`).
+export async function saveDrawingEdits(partId: string, sent: DrawingEdits, memberId: string | null, made?: string | null): Promise<{ error?: string; status?: number }> {
   return db.transaction(async (tx) => {
     const r = await rowsFor(tx, partId);
     if (!r?.drawing) return { error: "This part has no drawing yet.", status: 404 };
     if (!canEditDrawing(r.state)) return { error: LOCKED_MESSAGE, status: 409 };
+    if (made && made !== madeOf(r.drawing.part)) return { error: MADE_AGAIN, status: 409 };
+    const edits = keepNewer(r.drawing.rev, r.drawing.edits.extra, sent);
     const lock = r.state === "open" ? savedWhileOpen(r.drawing.lock, !!r.drawing.released, new Date().toISOString()) : r.drawing.lock;
-    await tx.update(partDrawings).set({ edits, lock, checksLeft: checksLeft(r.drawing.part, edits, processMachines(r.part)), updatedBy: memberId, updatedAt: new Date() }).where(eq(partDrawings.partId, partId));
+    await tx.update(partDrawings).set({ edits, rev: revWithViews(r.drawing.rev, edits.extra), lock, checksLeft: checksLeft(r.drawing.part, edits, processMachines(r.part)), updatedBy: memberId, updatedAt: new Date() }).where(eq(partDrawings.partId, partId));
     return {};
   });
 }
@@ -73,12 +87,12 @@ export async function relockDrawing(partId: string): Promise<{ error?: string }>
   });
 }
 
-// Got it: the shop has seen the change.
-export async function seeDrawingChange(partId: string, memberId: string): Promise<{ error?: string }> {
+// Got it: the shop has seen the change made at `changedAt`.
+export async function seeDrawingChange(partId: string, memberId: string, changedAt?: string): Promise<{ error?: string }> {
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ lock: partDrawings.lock }).from(partDrawings).where(eq(partDrawings.partId, partId)).for("update");
     if (!row) return { error: "This part has no drawing yet." };
-    await tx.update(partDrawings).set({ lock: seen(row.lock, memberId, new Date().toISOString()) }).where(eq(partDrawings.partId, partId));
+    await tx.update(partDrawings).set({ lock: seen(row.lock, memberId, new Date().toISOString(), changedAt) }).where(eq(partDrawings.partId, partId));
     return {};
   });
 }

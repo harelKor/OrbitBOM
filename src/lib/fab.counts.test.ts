@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { planPartUpdate } from "@/lib/parts/changes";
 import { fabBatchProblems, fabBatchRefusal, fabCounts, fabPlace } from "./fab";
 
 const part = {
@@ -36,7 +37,9 @@ describe("fabCounts", () => {
 
   it("sends a single finished piece back to In process", () => {
     expect(fabCounts({ ...part, quantity: 1, designState: "Ready for QA" }).takeBack).toEqual({ status: "In Process 1" });
-    expect(fabCounts({ ...part, doneProcess1: 1, designState: null }).takeBack).toEqual({ status: "Released" });
+    expect(fabCounts({ ...part, doneProcess1: 1, designState: null }).takeBack).toEqual({ status: "Released", doneProcess1: 0 });
+    // Saved, nothing is left counted.
+    expect(planPartUpdate({ ...part, doneProcess1: 1 } as never, fabCounts({ ...part, doneProcess1: 1 }).takeBack, "ui").set).toMatchObject({ designState: "Released", doneProcess1: 0 });
   });
 
   // Audit 2026-11-25, BOM-1: no "+" at a process that waits for CAD's QA, held or not.

@@ -1,6 +1,7 @@
 // Runs against a real Postgres when TEST_DATABASE_URL is set.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { YEARLY_CALLS } from "@/config/onshapeBudget";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/visits", () => ({ currentVisit: async () => null }));
@@ -13,7 +14,7 @@ vi.mock("web-push", () => ({
     return { statusCode: 201, body: "", headers: {} };
   }),
 }));
-vi.mock("@/lib/onshape/client", () => ({ yearCalls: async () => 9_200 }));
+vi.mock("@/lib/onshape/client", () => ({ yearCalls: async () => YEARLY_CALLS * 0.92 }));
 const url = process.env.TEST_DATABASE_URL;
 
 if (!url) describe.skip("Web Push (database): set TEST_DATABASE_URL", () => {});
@@ -23,9 +24,9 @@ else
     process.env.PUSH_VAPID_SECRET = "test secret";
     const { db, schema } = await import("@/db");
     const { eq, inArray, like } = await import("drizzle-orm");
-    const { claimKeys, notifyCommentsToCheck, notifyJob, notifyPartEvents, pushDaily } = await import("./events");
+    const { claimKeys, notifyCommentsToCheck, notifyJob, notifyJoinRequest, notifyPartEvents, pushDaily } = await import("./events");
     const { sendPush } = await import("./send");
-    const { parseSubscription, removeSubscription, saveSubscription } = await import("./subscriptions");
+    const { MAX_DEVICES, isPushService, parseSubscription, removeSubscription, saveSubscription } = await import("./subscriptions");
     const { applyPartChanges } = await import("@/lib/parts/apply");
 
     const tag = randomUUID().slice(0, 8);
@@ -41,7 +42,7 @@ else
     const mentor = await person("Mentor", { isMentor: true, team: "build" });
     const build = await person("Build", { team: "build" });
     const people = [cad, admin, mentor, build];
-    const endpoint = (m: { id: string }, suffix = "") => `https://push.example/${m.id}${suffix}`;
+    const endpoint = (m: { id: string }, suffix = "") => `https://fcm.googleapis.com/fcm/send/${m.id}${suffix}`;
     const device = (m: { id: string }, suffix = "", lang = "en") =>
       saveSubscription(m.id, { endpoint: endpoint(m, suffix), keys: { p256dh: "BPub", auth: "auth" } }, { lang });
     for (const m of people) await device(m);
@@ -65,6 +66,27 @@ else
       expect(parseSubscription({ endpoint: "http://fcm.googleapis.com/x", keys: { p256dh: "a", auth: "b" } })).toBeNull();
       expect(parseSubscription({ endpoint: "https://x.org", keys: { p256dh: "a b", auth: "b" } })).toBeNull();
       expect(parseSubscription(null)).toBeNull();
+      // Only the browsers' own push services.
+      for (const ok of ["https://updates.push.services.mozilla.com/wpush/v2/x", "https://web.push.apple.com/x", "https://wns2-par02p.notify.windows.com/w/?token=x", "https://jmt17.google.com/fcm/send/x"]) expect(isPushService(ok), ok).toBe(true);
+      for (const no of ["https://example.org/x", "https://127.0.0.1/x", "https://fcm.googleapis.com:8443/x", "https://fcm.googleapis.com.example.org/x", "https://evilpush.apple.com/x", "https://fcm.googleapis.com@example.org/x"]) expect(isPushService(no), no).toBe(false);
+    });
+
+    it("keeps a member's newest devices only", async () => {
+      const many = await person("Many", { team: "build" });
+      people.push(many);
+      for (let i = 0; i < MAX_DEVICES + 2; i++) await device(many, `-${i}`);
+      const kept = (await subsOf(many)).map((s) => s.endpoint);
+      expect(kept).toHaveLength(MAX_DEVICES);
+      expect(kept).toContain(endpoint(many, `-${MAX_DEVICES + 1}`));
+      expect(kept).not.toContain(endpoint(many, "-0"));
+      // Not one of the members the next tests count.
+      await db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.memberId, many.id));
+    });
+
+    it("sends nothing to an address that isn't a push service", async () => {
+      await db.insert(schema.pushSubscriptions).values({ memberId: mentor.id, endpoint: `https://example.org/${mentor.id}`, p256dh: "BPub", auth: "auth" });
+      expect(await sendPush({ member: mentor.id }, { title: "t", body: "b", url: "/", tag: "t" })).toEqual({ sent: 1, gone: 0, failed: 1 });
+      await db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.endpoint, `https://example.org/${mentor.id}`));
     });
 
     it("tells a member their name is on a batch, and that a part of it failed QA", async () => {
@@ -149,6 +171,30 @@ else
       expect(sent).toEqual([]);
     });
 
+    it("tells admins once of a new join request, by name only", async () => {
+      await db.delete(schema.joinRequests);
+      const ask = async (name: string) => {
+        const userId = randomUUID();
+        await db.insert(schema.joinRequests).values({ userId, email: `${userId}@t.org`, name });
+        await notifyJoinRequest(userId, name);
+        return userId;
+      };
+      const first = await ask("Noa Levi");
+      expect(to()).toEqual([admin.id]);
+      expect(sent[0].payload).toMatchObject({ body: "Noa Levi asked to join", url: "/members", tag: "join" });
+      sent.length = 0;
+      await notifyJoinRequest(first, "Noa Levi");
+      expect(sent).toEqual([]);
+      // Google sent no name, so the email stands in for it: it stays out of the notification.
+      await ask("someone@t.org");
+      expect(sent.map((s) => s.payload.body)).toEqual(["2 people are waiting to join"]);
+      sent.length = 0;
+      // Already answered by the time it would go out.
+      await notifyJoinRequest(randomUUID(), "Gone");
+      expect(sent).toEqual([]);
+      await db.delete(schema.joinRequests);
+    });
+
     it("tells admins of overdue lends and the Onshape year once a day's run", async () => {
       const [lend] = await db.insert(schema.lends).values({ team: `T${tag}`, lentOn: "2026-12-01", returnBy: "2026-12-10" }).returning();
       lendIds.push(lend.id);
@@ -163,8 +209,8 @@ else
       expect(mine.map((s) => s.endpoint.split("/").pop())).toEqual([admin.id]);
       expect(mine[0].payload.body).toBe(`T${tag} was due to return our parts 3 days ago`);
       expect(sent.some((s) => s.payload.tag === `lend:${back.id}`)).toBe(false);
-      // 9,200 of 10,000: past both lines, one notification at 90 %.
-      expect(sent.filter((s) => s.payload.tag === "onshape").map((s) => s.payload.body)).toEqual(["The team has used 90% of the year's Onshape calls (800 left)"]);
+      // 92 % used: past both lines, one notification at 90 %.
+      expect(sent.filter((s) => s.payload.tag === "onshape").map((s) => s.payload.body)).toEqual([`The team has used 90% of the year's Onshape calls (${YEARLY_CALLS - YEARLY_CALLS * 0.92} left)`]);
 
       sent.length = 0;
       await pushDaily(now);

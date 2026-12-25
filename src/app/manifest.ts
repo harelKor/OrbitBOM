@@ -26,6 +26,7 @@ export default function manifest(): MetadataRoute.Manifest {
       { name: "Shop Fab", url: "/go/fab", icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] },
       { name: "3D Printing", url: "/go/printing", icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] },
       { name: "Order List", short_name: "Order List", url: "/cots/order-list", icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] },
+      { name: "Pit", url: "/pit", icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] },
       { name: "Inventory", url: "/inventory", icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }] },
     ],
   };

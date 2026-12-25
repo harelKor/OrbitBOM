@@ -15,7 +15,7 @@ export type SyncSummary = {
   version?: string; // the version the changes were committed as ("V70")
 };
 
-// Update BOM from Onshape in one step, for the MCP tool and linking a new assembly: checks for
+// Update BOM from Onshape in one step, for linking a new assembly (the MCP tool shows the changes first, with the same rule for removals): checks for
 // changes (plan/system-versioning.md §4) and commits all of them as the system's next version.
 // Members in the app review the changes first (Update System → Commit window). With `force`
 // false it stops after one call when the document didn't change.
@@ -39,7 +39,7 @@ export async function updateBomFromOnshape(
 
 // Every part, or at least 5 and more than a fifth of the system's parts from Onshape.
 export const MASS_REMOVAL = { min: 5, share: 0.2 };
-async function tooManyRemoved(systemId: string, removed: number) {
+export async function tooManyRemoved(systemId: string, removed: number) {
   const [row] = await db
     .select({ n: count() })
     .from(schema.parts)

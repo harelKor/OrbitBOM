@@ -44,13 +44,15 @@ export default tutorial({
       title: "Approve or deny join requests",
       body: `When someone signs in for the first time, they wait on *Waiting for approval* and show up under **Join requests** at the top of Members.
 
-Press **Approve** to let them in, or **Deny** if you don't know them. Approved members start **read-only** until you give them a team (step 4).`,
+Press **Approve as Build** or **Approve as CAD** to let them in on that team, or **Deny** if you don't know them. Their waiting page opens the app by itself.
+
+The number beside **Members** in the left panel counts the requests waiting for an admin. To get them on your phone, turn notifications on in **Profile** → **Notifications**.`,
       video: "manage-members/1",
-      shot: "PC. Signed in as an admin, open Members with one pending join request; point at the name and email, click Approve; the request moves into the member list.",
+      shot: "PC. Signed in as an admin, open Members with one pending join request; point at the name and email, click Approve as Build; the request moves into the member list.",
     },
     {
       title: "Send an invite link",
-      body: `Faster than approving: under **Invite links**, press **New invite link**, then **Copy link** and send it to the new member (WhatsApp, email…). When they open it and sign in with Google, they're in at once, no approval needed.
+      body: `Faster than approving: under **Invite links**, press **New invite link**, then **Copy link** and send it to the new member (WhatsApp, email…). When they open it and sign in with Google, they're in at once, no approval needed. They start **read-only** until you give them a team (step 4).
 
 Each link works **once** and expires after **7 days**. **Revoke** cancels a link nobody has used yet.`,
       video: "manage-members/2",

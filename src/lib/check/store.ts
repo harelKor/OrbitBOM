@@ -1,10 +1,10 @@
 import "server-only";
-import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { getMachine } from "@/config/machines";
 import { db, schema } from "@/db";
 import { partKey } from "@/lib/model/assembly";
-import type { PartFacts } from "./weight";
-import { pairKey, type CheckLimits, type CheckResults, type SavedCheck } from "./types";
+import { reweigh, type PartFacts } from "./weight";
+import { pairKey, type AiReview, type CheckLimits, type CheckResults, type SavedCheck } from "./types";
 
 const { designChecks, designCheckIgnores, partWeights, parts, robots, systems, members } = schema;
 
@@ -72,7 +72,7 @@ export function cleanLimits(raw: unknown, systemIds: string[]): CheckLimits {
   const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const num = (v: unknown, max: number) => {
     const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
-    return Number.isFinite(n) && n > 0 && n <= max ? Math.round(n * 100) / 100 : null;
+    return Number.isFinite(n) && n > 0 && n <= max ? Math.round(n * 1000) / 1000 : null;
   };
   const known = new Set(systemIds);
   const budgets: Record<string, number> = {};
@@ -108,6 +108,24 @@ export async function setPartWeight(key: string, grams: number | null, memberId:
     .onConflictDoUpdate({ target: partWeights.key, set: { grams, setBy: memberId, updatedAt: new Date() } });
 }
 
+// A weight typed on the page, put into the newest run in place: still that run, by whoever ran it,
+// with everything else it found. (Saving the page's copy as a new run pushed out the older ones
+// and could bury a newer run by a teammate.)
+export async function reweighLatest(robotId: string, model: "final" | "basepart", key: string, grams: number | null) {
+  const facts = (await loadCheckData(robotId, model))?.facts[key];
+  await db.transaction(async (tx) => {
+    const [run] = await tx
+      .select({ id: designChecks.id, results: designChecks.results })
+      .from(designChecks)
+      .where(and(eq(designChecks.robotId, robotId), eq(designChecks.model, model)))
+      .orderBy(desc(designChecks.createdAt))
+      .limit(1)
+      .for("update");
+    if (!run?.results.weight.parts.some((p) => p.key === key)) return;
+    await tx.update(designChecks).set({ results: { ...run.results, weight: reweigh(run.results.weight, key, grams, facts) } }).where(eq(designChecks.id, run.id));
+  });
+}
+
 export async function setIgnored(robotId: string, a: string, b: string, ignored: boolean, memberId: string) {
   return setIgnoredId(robotId, pairKey(a, b), ignored, memberId);
 }
@@ -134,6 +152,7 @@ export async function latestRun(robotId: string, model: "final" | "basepart") {
   return { robot: robot.name, limits: robot.limits ?? {}, run, systems: Object.fromEntries(sys.map((s) => [s.id, s.name])) };
 }
 
-export async function saveReview(checkId: string, results: CheckResults) {
-  await db.update(designChecks).set({ results }).where(eq(designChecks.id, checkId));
+// Only the write-up: a weight typed while the AI was writing stays.
+export async function saveReview(checkId: string, ai: AiReview) {
+  await db.update(designChecks).set({ results: sql`${designChecks.results} || ${JSON.stringify({ ai })}::jsonb` }).where(eq(designChecks.id, checkId));
 }

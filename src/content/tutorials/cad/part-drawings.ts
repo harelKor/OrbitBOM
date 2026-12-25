@@ -80,7 +80,7 @@ To see inside the part, press **Section view** in that window and press the face
   tips: [
     "The **Drawing checklist** beside the sheet follows the part's type. Lines marked **Auto** tick themselves when the drawing shows them; tick the others yourself. You can save with lines open, and the Release window then says **Check drawing**.",
     "Overall sizes, tolerances and fits go to the part's QA checklist by themselves. Press **QA** beside one in the side list to take it off, or beside any other to add it.",
-    "When the part changes in Onshape, the drawing is marked out of date (an amber dot on its icon). Press **Regenerate**: your notes, dimensions and moved views stay.",
+    "When the part changes in Onshape, the drawing is marked out of date (an amber dot on its icon). Press **Regenerate**: your notes, dimensions and moved views stay. What the new shape put in doubt is marked amber: change it, or press **OK** beside it in the side list. Lines you ticked by hand on the checklist are asked again.",
     "Hole positions aren't dimensioned automatically on purpose: add the ones the shop needs with **Dimension**.",
     "Wheel or pinch zooms, dragging empty paper pans; the **Fit the whole sheet** button brings the whole page back.",
   ],

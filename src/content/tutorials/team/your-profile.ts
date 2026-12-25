@@ -61,7 +61,7 @@ Admins pick their own team here instead, from the **Build Team** and **CAD Team*
       title: "Connect Onshape (CAD Team)",
       body: `Under **Onshape**, press **Connect Onshape** and allow OrbitParts on Onshape's page. You come back to Profile with *Onshape is connected*.
 
-You need this to update BOMs from Onshape: syncs you start use your own account's calls, which spreads Onshape's daily limit across the team. **Disconnect** removes the link.`,
+You need this to update BOMs from Onshape: syncs you start run on your own account, and their calls come out of the one allowance the team shares. **Disconnect** removes the link.`,
       video: "your-profile/4",
       shot: "PC. Profile: scroll to Onshape, point at the team's calls line, click Connect Onshape (cut before Onshape's page); then a second take back on Profile showing the green “Onshape is connected.” note and Disconnect.",
     },

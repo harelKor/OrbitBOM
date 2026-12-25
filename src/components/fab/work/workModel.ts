@@ -1,9 +1,8 @@
 import { getMachine } from "@/config/machines";
-import { PRIORITIES } from "@/config/priorities";
 import { IN_PROCESS_LATER, READY_FOR_QA } from "@/config/statuses";
 import type { CardPart } from "@/components/bom/types";
 import { POST_PROCESSING, type Batch } from "@/components/fab/fabModel";
-import { fabCounts, fabStage, stockOf } from "@/lib/fab";
+import { batchOrder, fabCounts, fabStage, stockOf } from "@/lib/fab";
 import { computeStatus, isMidQa, stageOf, statusMachine, statusQuantity } from "@/lib/status";
 
 // Shop Fab's Work view, without React (plan/shop-fab-work.md). Plan (FabView) shows parts by their
@@ -117,15 +116,14 @@ export function stuckFor(job: Pick<Job, "state" | "parts">, now: number): number
   return days >= STUCK_DAYS ? days : 0;
 }
 
-// First things first: yours, then by priority, then parts QA sent back, then the oldest batch.
+// First things first: yours, then batches in the queue's own order (batchOrder, as in Plan's Next up),
+// then loose parts, the ones QA sent back first.
 const fixing = (j: Job) => j.parts.some((x) => ["Reproduction", "Secondary Production"].includes(computeStatus(x.part)));
-const urgency = (j: Job) => PRIORITIES.indexOf(j.batch?.priority ?? "normal");
 function byUrgency(a: Job, b: Job): number {
   return (
     Number(b.mine) - Number(a.mine) ||
-    urgency(a) - urgency(b) ||
-    Number(fixing(b)) - Number(fixing(a)) ||
-    (a.batch?.createdAt ?? "~").localeCompare(b.batch?.createdAt ?? "~") ||
+    Number(!!b.batch) - Number(!!a.batch) ||
+    (a.batch && b.batch ? batchOrder(a.batch, b.batch) : Number(fixing(b)) - Number(fixing(a))) ||
     a.key.localeCompare(b.key)
   );
 }

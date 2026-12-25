@@ -74,6 +74,19 @@ describe("planMerge", () => {
     expect(plan.remove).toEqual([]);
   });
 
+  // A new part under a deleted one's name used to take its status, counts and files.
+  it("starts a new part as new when a deleted one had its name, unless it's the same shape", () => {
+    const gone = part("p1", "A", "Plate", { removedFromCadAt: new Date(), shapeSig: "s1" });
+    const sig = (s?: string) => () => s;
+    for (const s of ["s2", undefined]) {
+      const plan = planMerge([gone], [row("ZZ", "Plate")], sig(s));
+      expect([plan.insert.length, plan.update.length]).toEqual([1, 0]);
+    }
+    expect(planMerge([gone], [row("ZZ", "Plate")], sig("s1")).update[0]).toMatchObject({ id: "p1", restore: true, relinked: true });
+    // Dismissed is still in CAD: it stays that part, out of use.
+    expect(planMerge([{ ...gone, dismissedAt: new Date() }], [row("ZZ", "Plate")], sig("s2")).update[0]).toMatchObject({ id: "p1", restore: false });
+  });
+
   it("survives a version bump (workspace/version id changes)", () => {
     const plan = planMerge([part("p1", "A", "Plate")], [row("A", "Plate", { sourceWid: "v9", sourceWvm: "v" })]);
     expect(plan.update[0]).toMatchObject({ relinked: false, identity: { sourceWid: "v9", sourceWvm: "v" } });

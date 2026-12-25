@@ -19,13 +19,14 @@ export type PartDataSummary = { calls: number; studios: number };
 // What the export files and the BOM need from each Part Studio's parts list: a sheet metal part's
 // flat pattern (its DXF) and the body type. One call per Part Studio state, kept (partsList.ts),
 // so a Part Studio nobody edited costs nothing. `only`: just these studio paths (the ones a commit
-// changed); otherwise every Part Studio of the system. A Part Studio that fails is skipped.
-export async function refreshPartData(systemId: string, memberId: string, { only }: { only?: Set<string> } = {}): Promise<PartDataSummary> {
+// changed); otherwise every Part Studio of the system. A Part Studio that fails is skipped. It
+// follows an update, on the same calls; the background refresh says `priority: false`.
+export async function refreshPartData(systemId: string, memberId: string, { only, priority = true }: { only?: Set<string>; priority?: boolean } = {}): Promise<PartDataSummary> {
   const summary: PartDataSummary = { calls: 0, studios: 0 };
   const [system] = await db.select().from(systems).where(eq(systems.id, systemId));
   const ref = system?.assemblyUrl ? parseOnshapeUrl(system.assemblyUrl) : null;
   if (!ref) return summary;
-  const client = onshapeClient(memberId, ref.baseUrl);
+  const client = onshapeClient(memberId, ref.baseUrl, { priority });
 
   const rows = await db
     .select()

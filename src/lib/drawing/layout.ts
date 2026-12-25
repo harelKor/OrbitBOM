@@ -5,7 +5,7 @@ import { FIT_BORES, HOLE_MATCH_MM, LENGTH_TOL, SHAFT_TAPS, SHORT_TAPPED, TAPS, T
 import type { DrawingEdits } from "@/db/schema";
 import { cross, dot, type V3 } from "./brep";
 import type { ExtraView } from "./extra";
-import type { Hole, Part, Step, View } from "./read";
+import type { Bore, Drilled, Hole, Part, Step, View } from "./read";
 import type { Dim, DimDir, Drawing, Line, Note, PlacedView, Pt, Ref, TitleBlock, Tol } from "./types";
 
 export const SHEET = { w: 297, h: 210 }; // A4 landscape
@@ -120,10 +120,12 @@ export function textWidth(s: string, size = 3.5) {
 }
 // A tolerance as drawn: two small lines (over above, under below), or one "±" when they match.
 export const TOL_SIZE = 2.2;
-const tolNum = (x: number) => (Math.abs(x) < 1e-9 ? "0" : `${x > 0 ? "+" : "−"}${Math.abs(x).toFixed(2)}`);
+// Two decimals, three for a finer one: a +0.018 rounded to +0.02 is another fit.
+const tolSize = (x: number) => Math.abs(x).toFixed(3).replace(/0$/, "");
+const tolNum = (x: number) => (Math.abs(x) < 5e-4 ? "0" : `${x > 0 ? "+" : "−"}${tolSize(x)}`);
 export function tolParts(t?: Tol): { up: string; low: string } | { sym: string } | null {
-  if (!t || (Math.abs(t[0]) < 1e-9 && Math.abs(t[1]) < 1e-9)) return null;
-  if (Math.abs(t[0] + t[1]) < 1e-9) return { sym: `±${Math.abs(t[0]).toFixed(2)}` };
+  if (!t || (Math.abs(t[0]) < 5e-4 && Math.abs(t[1]) < 5e-4)) return null;
+  if (Math.abs(t[0] + t[1]) < 1e-9 && t[0] > 0) return { sym: `±${tolSize(t[0])}` };
   return { up: tolNum(t[0]), low: tolNum(t[1]) };
 }
 export function tolWidth(t?: Tol) {
@@ -276,27 +278,80 @@ function fitExtras(extras: ExtraView[], main: Placed[], dims: Dim[], views: Draw
     const from = box(main[0]);
     const want: Pt = x.view.iso ? [SHEET.w, 0] : [(from.x0 + from.x1) / 2, (from.y0 + from.y1) / 2];
     const scales = x.view.iso ? ISO.map((mm) => mm / big) : SCALES.filter((s) => s <= main[0].s && s >= main[0].s / 2);
-    let best: { p: Placed; far: number } | undefined;
-    for (const s of scales) {
-      const [w, h] = [x.view.w * s, x.view.h * s];
-      const under = x.section ? 10 : 0; // its name goes below it
-      for (let px = MARGIN + 6; px + w <= SHEET.w - MARGIN - 6; px += 4)
-        for (let py = MARGIN + 6; py + h + under <= SHEET.h - MARGIN - 6; py += 4) {
-          const far = Math.hypot(px + w / 2 - want[0], py + h / 2 - want[1]);
-          if (best && far >= best.far) continue;
-          if (!taken.some((r) => hits({ x0: px, y0: py, x1: px + w, y1: py + h + under }, r, 7))) best = { p: as(x, s, px, py), far };
-        }
-      if (best) break;
-    }
-    if (!best) {
+    const spot = freePlace(x, scales, want, taken);
+    let p: Placed;
+    if (spot) p = as(x, spot.s, spot.x, spot.y);
+    else {
       left++;
       const s = scales[scales.length - 1] ?? main[0].s / 2;
-      best = { p: as(x, s, (AREA.x0 + AREA.x1) / 2 - (x.view.w * s) / 2, (AREA.y0 + AREA.y1) / 2 - (x.view.h * s) / 2), far: 0 };
+      p = as(x, s, (AREA.x0 + AREA.x1) / 2 - (x.view.w * s) / 2, (AREA.y0 + AREA.y1) / 2 - (x.view.h * s) / 2);
     }
-    set.push(best.p);
-    taken.push(box(best.p));
+    set.push(p);
+    taken.push(box(p));
   }
   return { placed: extras.map((x) => set.find((p) => p.key === x.key)!), left };
+}
+// The place nearest `want` where a view clears what's `taken`, at the first scale that has one.
+type Spot = { s: number; x: number; y: number };
+const nameUnder = (x: Pick<ExtraView, "section">) => (x.section ? 10 : 0); // a section's name goes below it
+function* spots(x: ExtraView, s: number): Generator<{ r: Rect; at: Spot }> {
+  const [w, h] = [x.view.w * s, x.view.h * s];
+  const under = nameUnder(x);
+  for (let px = MARGIN + 6; px + w <= SHEET.w - MARGIN - 6; px += 4)
+    for (let py = MARGIN + 6; py + h + under <= SHEET.h - MARGIN - 6; py += 4) yield { r: { x0: px, y0: py, x1: px + w, y1: py + h + under }, at: { s, x: px, y: py } };
+}
+function freePlace(x: ExtraView, scales: number[], want: Pt, taken: Rect[], pad = 7): Spot | null {
+  for (const s of scales) {
+    let best: { at: Spot; far: number } | undefined;
+    for (const { r, at } of spots(x, s)) {
+      const far = Math.hypot(at.x + (x.view.w * s) / 2 - want[0], at.y + (x.view.h * s) / 2 - want[1]);
+      if ((!best || far < best.far) && !taken.some((t) => hits(r, t, pad))) best = { at, far };
+    }
+    if (best) return best.at;
+  }
+  return null;
+}
+// The places of a drawing's views with one just added in the editor. A drawing nobody has arranged by hand
+// makes room for it as it does for its own views (no place kept); in any other nothing moves, and the new
+// view gets a place in free space.
+export function withPlace(part: Part, title: TitleBlock, edits: DrawingEdits, extras: ExtraView[], x: ExtraView): DrawingEdits["views"] {
+  const byHand = [edits.views, edits.moved, edits.shift, edits.arrows, edits.dims, edits.added].some((e) => e && Object.keys(e).length);
+  if (!byHand) {
+    const { views } = layoutFor(part, title, edits, [...extras, x]);
+    const own = views.find((v) => v.key === x.key)!;
+    const at = (v: PlacedView): Rect => ({ x0: v.x, y0: v.y, x1: v.x + v.w * v.s, y1: v.y + v.h * v.s });
+    if (!views.some((v) => v !== own && hits(at(v), at(own), 0))) return edits.views;
+  }
+  return { ...edits.views, [x.key]: placeNew(turnViews(applyEdits(layoutFor(part, title, edits, extras), edits)), x) };
+}
+// Free space near the main view of a drawing as it stands (`d`, turned), smaller if it takes that; else
+// clear of the other views at least, else where it covers least of them.
+export function placeNew(d: Drawing, x: ExtraView): { cx: number; cy: number; s: number } {
+  const main = d.views[0];
+  const views = d.views.map((v): Rect => {
+    const [w, h] = [v.w * v.s, v.h * v.s];
+    const [c, s] = ((a) => [Math.abs(Math.cos(a)), Math.abs(Math.sin(a))])(((v.r ?? 0) * Math.PI) / 180);
+    const [hw, hh] = [(w * c + h * s) / 2, (w * s + h * c) / 2];
+    const [cx, cy] = [v.x + w / 2, v.y + h / 2];
+    return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh };
+  });
+  const words = [...d.dims.flatMap((m) => [dimLine(m), dimRect(m)]), ...d.notes.map((n) => noteBox(n.text, n.at, n.leader, tolWidth(n.tol)).rect), ...(d.letters ?? []).map((l) => ({ x0: l.at[0] - 3, y0: l.at[1] - 3, x1: l.at[0] + 3, y1: l.at[1] + 3 }))];
+  const from = views[0];
+  const want: Pt = [(from.x0 + from.x1) / 2, (from.y0 + from.y1) / 2];
+  const scales = SCALES.filter((s) => s <= main.s && s >= main.s / 4);
+  const half = scales.filter((s) => s >= main.s / 2);
+  const all = [...views, ...words, ...CORNERS];
+  const clear = [...views, CORNERS[0]];
+  let spot = freePlace(x, half, want, all) ?? freePlace(x, half, want, all, 2) ?? freePlace(x, half, want, clear, 4) ?? freePlace(x, scales, want, clear, 4);
+  if (!spot) {
+    const over = (r: Rect) => clear.reduce((t, v) => t + Math.max(0, Math.min(r.x1, v.x1) - Math.max(r.x0, v.x0)) * Math.max(0, Math.min(r.y1, v.y1) - Math.max(r.y0, v.y0)), 0);
+    let least = Infinity;
+    for (const { r, at } of spots(x, scales[scales.length - 1] ?? main.s))
+      if (over(r) < least) [least, spot] = [over(r), at];
+  }
+  // (Bigger than the sheet at every scale: its middle, for the member to shrink.)
+  if (!spot) return { cx: SHEET.w / 2, cy: SHEET.h / 2 - 10, s: main.s / 4 };
+  return { cx: spot.x + (x.view.w * spot.s) / 2, cy: spot.y + (x.view.h * spot.s) / 2, s: spot.s };
 }
 
 // Free space for a note a tool adds to a drawing as it's shown: clear of everything on it, arrows
@@ -491,6 +546,54 @@ function boreText(d: number, both: boolean | undefined, length: number): { text:
   const tap = SHAFT_TAPS.find((t) => near(d, t.drillMm));
   return tap ? { text: `${tap.note}${both && length > SHORT_TAPPED ? ", both ends" : ""}`, tapped: true } : { text: `Ø${fmt(d)}`, tapped: false };
 }
+// One bore, one size, right through: a tube's inside, or a shaft's tap at both ends.
+export const plainBore = (bores: Bore[] | undefined): boolean => !bores?.length || (bores.every((b) => near(b.d, bores[0].d)) && bores.some((b) => b.open === "both"));
+type HoleWords = { id: string; kind: Note["kind"]; text: string; faceIds: string[] };
+const sized = (d: number, tap: { note: string } | undefined, tail: string): Pick<HoleWords, "kind" | "text"> => {
+  if (tap) return { kind: "tap", text: `${tap.note}${tail}` };
+  const fit = FIT_BORES.find((b) => near(d, b.boreMm));
+  return fit ? { kind: "fit", text: `${fit.fit} fit for\n${fit.name}\nØ${fmt(d)}${tail}` } : { kind: "bore", text: `Ø${fmt(d)}${tail}` };
+};
+// Every bore of a turned part in words, with how deep it goes: a machinist can't see it from outside.
+export function boreWords(bores: Bore[]): HoleWords[] {
+  const done = new Set<Bore>();
+  return bores.flatMap((b): HoleWords[] => {
+    if (done.has(b)) return [];
+    const tap = SHAFT_TAPS.find((t) => near(b.d, t.drillMm));
+    const same = bores.filter((x) => !done.has(x) && near(x.d, b.d));
+    const say = (list: Bore[], tail: string): HoleWords[] => {
+      list.forEach((x) => done.add(x));
+      return [{ id: `bore:${b.faceId}`, ...sized(b.d, tap, tail), faceIds: list.map((x) => x.faceId) }];
+    };
+    if (b.open === "both") return say(same.filter((x) => x.open === "both"), " through");
+    if (!b.open) return say([b], ` groove, ${fmt(b.to - b.from)} wide`);
+    const mate = same.find((x) => x !== b && x.open && x.open !== b.open && x.open !== "both" && Math.abs(x.depth! - b.depth!) < 0.05);
+    if (mate) return say([b, mate], `, ${fmt(b.depth!)} deep, both ends`);
+    return say([b], `, ${fmt(b.depth!)} deep${b.open === "back" ? FROM_BACK : ""}`);
+  });
+}
+// Holes off a turned part's axis in words: how many, their size or tap, how deep, and where from.
+export const drilledWords = (list: Drilled[]): HoleWords[] =>
+  list.map((h) => {
+    const tail = `${h.depth ? `, ${fmt(h.depth)} deep` : ""}${h.both ? ", both sides" : h.one ? ", one side" : ""}${h.back ? FROM_BACK : ""}`;
+    const w = sized(h.d, TAPS.find((t) => near(h.d, t.drillMm)), tail);
+    return { id: `hole:${h.faceIds[0]}`, ...w, text: `${h.n > 1 ? `${h.n}× ` : ""}${w.text}`, faceIds: h.faceIds };
+  });
+
+// A turned part's bores and holes, each kind a note with arrows to the ones the views show: on the
+// end view, and across the axis on the side view. One no view shows is said all the same.
+function turnedNotes(part: { bores?: Bore[]; drilled?: Drilled[] }, side: Placed, end: Placed, put: ReturnType<typeof noter>): Note[] {
+  const across = new Set((part.drilled ?? []).filter((h) => h.across).flatMap((h) => h.faceIds));
+  return [...boreWords(part.bores ?? []), ...drilledWords(part.drilled ?? [])].map((w): Note => {
+    const on = across.has(w.faceIds[0]) ? side : end;
+    const seen = on.view.holes.filter((h) => w.faceIds.includes(h.faceId));
+    // A bore has one place on the end view, and a hidden one is still in its middle.
+    const middle: Hole = { faceId: w.faceIds[0], at: [on.view.w / 2, on.view.h / 2], d: 0 };
+    const at = on === end && w.id.startsWith("bore:") ? [seen[0] ?? middle] : seen;
+    const spot = put(on, at.length ? at : [middle], w.text);
+    return { id: w.id, kind: w.kind, text: w.text, view: on.key, ...(at.length ? spot : { at: spot.at }) };
+  });
+}
 
 function layOut(part: Part, title: TitleBlock, views: DrawingEdits["views"], extras: ExtraView[], image: string | undefined, apart: Set<string>, smaller: number): { d: Drawing; crowded: number } {
   let crowded = 0;
@@ -506,12 +609,12 @@ function layOut(part: Part, title: TitleBlock, views: DrawingEdits["views"], ext
   let stock: string;
   // The added views go in once the part's own views and sizes are laid out, the notes after both.
   let added: Placed[] = [];
-  const note = () => {
+  const note = (texts: Rect[] = []) => {
     const more = fitExtras(extras, placed, dims, views);
     added = more.placed;
     crowded += more.left;
     const names = extras.flatMap((x) => (x.section ? [noteBox(...sectionName(x, added.find((p) => p.key === x.key)!)).rect] : []));
-    return noter([...placed, ...added], dims, () => crowded++, names);
+    return noter([...placed, ...added], dims, () => crowded++, [...names, ...texts]);
   };
 
   if (part.kind === "plate") {
@@ -544,9 +647,13 @@ function layOut(part: Part, title: TitleBlock, views: DrawingEdits["views"], ext
     dims = [{ ...across("dim:length", side, fmt(part.length)), tol: LENGTH_TOL }, down("dim:flats", end, fmt(part.acrossFlats)), ...stepDims(part.steps ?? [], side, part.length)];
     const put = note();
     const bore = end.view.holes[0];
-    if (bore) {
-      const { text } = boreText(bore.d, part.boreBoth, part.length);
-      notes = [{ id: `bore:${bore.faceId}`, kind: "bore", text, view: end.key, ...put(end, [bore], text) }];
+    if (!plainBore(part.bores)) notes = turnedNotes(part, side, end, put);
+    else {
+      if (bore && (!part.bores || part.bore)) {
+        const { text } = boreText(bore.d, part.boreBoth, part.length);
+        notes = [{ id: `bore:${bore.faceId}`, kind: "bore", text, view: end.key, ...put(end, [bore], text) }];
+      }
+      notes.push(...turnedNotes({ ...part, bores: undefined }, side, end, put));
     }
     stock = `${fmt(part.acrossFlats)} hex, ${fmt(part.length)} long`;
   } else if (part.kind === "block") {
@@ -564,23 +671,28 @@ function layOut(part: Part, title: TitleBlock, views: DrawingEdits["views"], ext
     const b = box(end);
     const cx = (b.x0 + b.x1) / 2;
     const cy = (b.y0 + b.y1) / 2;
-    const bore = end.view.holes.find((h) => near(h.d, part.id ?? 0));
+    const plain = plainBore(part.bores);
+    const bore = plain ? end.view.holes.find((h) => near(h.d, part.id ?? 0)) : undefined;
     const bored = part.id && bore ? boreText(part.id, part.boreBoth, part.length) : null;
     dims = [
-      { ...across("dim:length", side, fmt(part.length)), ...(!part.id || bored?.tapped ? { tol: LENGTH_TOL } : {}) },
+      { ...across("dim:length", side, fmt(part.length)), ...(!part.id || bored?.tapped || (!plain && part.bores!.every((b) => SHAFT_TAPS.some((t) => near(b.d, t.drillMm)))) ? { tol: LENGTH_TOL } : {}) },
       across("dim:od", end, `Ø${fmt(part.od)}`, true),
       ...stepDims(part.steps ?? [], side, part.length),
     ];
-    if (bored?.tapped) {
+    if (!plain) {
+      // Blind or in steps: each bore with its depth, not one inner size and a wall.
+      notes = turnedNotes(part, side, end, note());
+    } else if (bored?.tapped) {
       // A standoff: its tap, not a tube's inner size and wall.
-      notes = [{ id: `bore:${bore!.faceId}`, kind: "bore", text: bored.text, view: end.key, ...note()(end, [bore!], bored.text) }];
+      const put = note();
+      notes = [{ id: `bore:${bore!.faceId}`, kind: "bore", text: bored.text, view: end.key, ...put(end, [bore!], bored.text) }, ...turnedNotes({ ...part, bores: undefined }, side, end, put)];
     } else if (part.id) {
       const r = (part.id / 2) * end.s;
       dims.push({ id: "dim:id", a: [cx - r, cy], b: [cx + r, cy], at: b.y0 - 8, dir: "h", text: `Ø${fmt(part.id)}`, view: end.key });
-      note();
       notes = [{ id: "wall", kind: "size", text: `Wall ${fmt((part.od - part.id) / 2)}`, at: [b.x0, b.y1 + 18], view: end.key }];
-    } else note();
-    stock = `Ø${fmt(part.od)}${part.id ? `×${fmt((part.od - part.id) / 2)}` : ""} tube, ${fmt(part.length)} long`;
+      notes.push(...turnedNotes({ ...part, bores: undefined }, side, end, note([noteBox(notes[0].text, notes[0].at).rect])));
+    } else notes = turnedNotes(part, side, end, note());
+    stock = `Ø${fmt(part.od)}${part.id && plain ? `×${fmt((part.od - part.id) / 2)}` : ""} tube, ${fmt(part.length)} long`;
   }
 
   placed = [...placed, ...added];

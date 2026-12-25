@@ -12,7 +12,7 @@ import { PartFileError, partFileBytes } from "@/lib/onshape/partFile";
 import { isUuid } from "@/lib/uuid";
 import { zip } from "@/lib/zip";
 import { contentDisposition } from "@/lib/http/disposition";
-import { statusQuantity } from "@/lib/status";
+import { amountsToMake } from "@/lib/qa/qa";
 
 export const maxDuration = 60;
 
@@ -51,6 +51,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
     return f && f !== "DXF" && isExportFormat(f) ? f : "STEP";
   };
 
+  // The amount it was released at, like its file and its To Fab card (Harel, 2026-12-16), or only
+  // the pieces that failed QA while those are made again.
+  const amounts = await amountsToMake(rows.map((r) => r.part));
   const files: [string, Uint8Array][] = [];
   const skipped: string[] = [];
   let unfinished = 0;
@@ -64,8 +67,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
       }
       try {
         const file = await partFileBytes(row, formatOf(row), true, member, deadline);
-        // The amount it was released at, like its file and its To Fab card (Harel, 2026-12-16).
-        const qty = statusQuantity(row.part);
+        const qty = amounts.get(row.part.id)!;
         files.push([qty > 1 ? file.filename.replace(new RegExp(`\\.${file.ext}$`), `_qty${qty}.${file.ext}`) : file.filename, file.bytes]);
       } catch (err) {
         if (err instanceof PartFileError && err.status === 403) throw err;

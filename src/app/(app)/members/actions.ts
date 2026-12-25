@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
-import type { Team } from "@/config/teams";
+import { isTeam, type Team } from "@/config/teams";
 import { requireAdmin } from "@/lib/auth";
 import { approveJoinRequest, INVITE_TTL_DAYS } from "@/lib/membership";
 import { signOutPanels } from "@/lib/panelLogin";
@@ -30,9 +30,19 @@ export async function revokeInvite(token: string) {
   revalidatePath("/members");
 }
 
-export async function approveRequest(userId: string) {
+export async function approveRequest(userId: string, team: Team) {
   await requireAdmin();
-  await approveJoinRequest(userId);
+  if (!isUuid(userId)) return;
+  if (!isTeam(team)) throw new Error("Unknown team.");
+  await approveJoinRequest(userId, team);
+  revalidatePath("/members");
+}
+
+// Ends one of a member's connector links for Claude.
+export async function revokeClaudeLink(tokenId: string) {
+  await requireAdmin();
+  if (!isUuid(tokenId)) return;
+  await db.delete(schema.mcpTokens).where(eq(schema.mcpTokens.id, tokenId));
   revalidatePath("/members");
 }
 

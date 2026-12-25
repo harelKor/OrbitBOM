@@ -1,7 +1,8 @@
 import "server-only";
-import { and, count, eq, isNull } from "drizzle-orm";
+import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { DrawingEdits } from "@/db/schema";
+import { revWithViews, STALE } from "./remake";
 
 const { partDrawings, partVersions } = schema;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -16,10 +17,12 @@ export async function drawingFollowsPicture(tx: Tx, partId: string, old: string 
     const [{ n }] = await tx.select({ n: count() }).from(partVersions).where(eq(partVersions.partId, partId));
     if (n > 1) return;
   }
-  const at = and(eq(partDrawings.partId, partId), old === null ? isNull(partDrawings.rev) : eq(partDrawings.rev, old));
+  // (Also one with an older view on it, remake.ts STALE.)
+  const at = and(eq(partDrawings.partId, partId), old === null ? isNull(partDrawings.rev) : inArray(partDrawings.rev, [old, old + STALE]));
   const [row] = await tx.select({ edits: partDrawings.edits }).from(partDrawings).where(at).for("update");
   if (!row) return;
-  await tx.update(partDrawings).set({ rev, edits: renamed(row.edits, old, rev) }).where(at);
+  const edits = renamed(row.edits, old, rev);
+  await tx.update(partDrawings).set({ rev: revWithViews(rev, edits.extra), edits }).where(at);
 }
 
 function renamed(edits: DrawingEdits, old: string | null, rev: string): DrawingEdits {

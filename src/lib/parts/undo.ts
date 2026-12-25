@@ -2,14 +2,16 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { SQL, and, asc, eq, getTableColumns, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { lockBatches } from "@/lib/fab/batchTimes";
 import { undoMoves } from "@/lib/inventory/moves";
 import { deleteObjects, fileKeysFor } from "@/lib/storage/cleanup";
 import { deleteToTrash } from "@/lib/trash";
 import { applyEachPartChanges } from "./apply";
-import type { Plan } from "./changes";
-import { joinArrival } from "./orderHistory";
+import { orderStatus } from "@/lib/status";
+import { COTS_IN_ROUTE, COTS_IN_STOCK } from "@/config/cots";
+import { LOCK_FIELDS, diffPlan, type Plan } from "./changes";
 
-const { parts, partHistory, partDrawings, partFiles } = schema;
+const { parts, partHistory, partDrawings, partFiles, inventoryMoves, systemVersions } = schema;
 
 type Revert = { partId: string; field: string; to: unknown; from: unknown };
 
@@ -63,9 +65,13 @@ async function planUndoRows(rows: (typeof partHistory.$inferSelect)[]) {
     if (!part || !(first.field in part)) continue;
     if (same(first.oldValue, last.newValue)) continue;
     const entry = { partId: first.partId, field: first.field, to: first.oldValue, from: part[first.field] };
-    (same(part[first.field], last.newValue) ? reverts : skipped).push(entry);
+    (sameValue(first.field, part[first.field], last.newValue) ? reverts : skipped).push(entry);
   }
-  return { reverts, skipped, batches: [...new Set(rows.map((r) => r.batchId))] };
+  // A release's fab lock goes back whole and with its status: not when the part was released or updated
+  // again since, or its status is left as it is.
+  const has = (list: Revert[], partId: string, field: string) => list.some((r) => r.partId === partId && r.field === field);
+  const stays = (r: Revert) => LOCK_FIELDS.includes(r.field) && (has(skipped, r.partId, "releasedSnapshot") || has(skipped, r.partId, "designState"));
+  return { reverts: reverts.filter((r) => !stays(r)), skipped: skipped.filter((r) => !LOCK_FIELDS.includes(r.field)), batches: [...new Set(rows.map((r) => r.batchId))] };
 }
 
 // The value an undo writes back: a field recorded as empty that can't be empty gets its default
@@ -81,6 +87,9 @@ export function restorable(field: string, to: unknown) {
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+// The locked picture's name may be renewed for the same lock (the pictures route): its time tells.
+const sameValue = (field: string, a: unknown, b: unknown) =>
+  field === "releasedSnapshot" ? (a as { at?: string } | null)?.at === (b as { at?: string } | null)?.at : same(a, b);
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // `batches`: the batches being undone. Their stock moves (an order arriving on the shelf) go back
@@ -88,27 +97,16 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 export async function applyUndo(reverts: Revert[], memberId: string, via: "ui" | "mcp", batches: string[] = []) {
   const batchId = randomUUID();
   const fileKeys = await db.transaction(async (tx) => {
-    const { applied, fileKeys } = await applyUndoIn(tx, reverts, { memberId, via, batchId });
+    // Part of a delivery (its amount changed, its status never moved): what came goes back too.
+    const boxes = new Set(reverts.filter((r) => r.field === "orderQty").map((r) => r.partId));
+    if (boxes.size && batches.length) {
+      const moved = await tx.select({ partId: partHistory.partId }).from(partHistory).where(and(inArray(partHistory.batchId, batches), inArray(partHistory.partId, [...boxes]), eq(partHistory.field, "designState")));
+      const came = await tx.select({ partId: inventoryMoves.partId }).from(inventoryMoves).where(and(inArray(inventoryMoves.batchId, batches), inArray(inventoryMoves.partId, [...boxes])));
+      for (const id of [...boxes]) if (moved.some((m) => m.partId === id) || !came.some((m) => m.partId === id)) boxes.delete(id);
+    } else boxes.clear();
+    const { applied, fileKeys } = await applyUndoIn(tx, reverts, { memberId, via, batchId, boxes });
     // Only for parts whose status went back: a status changed again since keeps its stock too.
-    const back = new Set(applied.filter((r) => r.field === "designState").map((r) => r.partId));
-    // Part of an order counted in (receive.ts) keeps its status and only lowers the amount still
-    // to come: that amount going back takes its pieces off the shelf again.
-    const lowered = [...new Set(applied.filter((r) => r.field === "orderQty" && !back.has(r.partId)).map((r) => r.partId))];
-    if (lowered.length && batches.length) {
-      const moved = await tx
-        .select({ partId: partHistory.partId, field: partHistory.field })
-        .from(partHistory)
-        .where(and(inArray(partHistory.batchId, batches), inArray(partHistory.partId, lowered), eq(partHistory.field, "designState")));
-      const received = await tx
-        .select({ partId: schema.inventoryMoves.partId })
-        .from(schema.inventoryMoves)
-        .where(and(inArray(schema.inventoryMoves.batchId, batches), inArray(schema.inventoryMoves.partId, lowered), eq(schema.inventoryMoves.reason, "received")));
-      for (const id of lowered) {
-        if (moved.some((m) => m.partId === id) || !received.some((m) => m.partId === id)) continue;
-        back.add(id);
-        await joinArrival(tx, id);
-      }
-    }
+    const back = new Set(applied.filter((r) => r.field === "designState" || (r.field === "orderQty" && boxes.has(r.partId))).map((r) => r.partId));
     if (back.size && batches.length) await undoMoves(tx, batches, { memberId, via, batchId }, (m) => !!m.partId && back.has(m.partId));
     return fileKeys;
   });
@@ -122,9 +120,10 @@ export async function applyUndo(reverts: Revert[], memberId: string, via: "ui" |
 // only if it still holds the value the plan saw: an edit that landed after planning is kept
 // (counted in `kept`), never overwritten. Stock isn't moved here (receive: false): the caller
 // reverses the undone batch's moves.
-export async function applyUndoIn(tx: Tx, reverts: Revert[], { memberId, via, batchId }: { memberId: string; via: "ui" | "mcp"; batchId: string }) {
+export async function applyUndoIn(tx: Tx, reverts: Revert[], { memberId, via, batchId, boxes }: { memberId: string; via: "ui" | "mcp"; batchId: string; boxes?: Set<string> }) {
   let kept = 0;
   const applied: Revert[] = [];
+  await lockBatches(tx, [...new Set(reverts.map((r) => r.partId))]); // before any part, as every part edit does
   const byPart = new Map<string, Revert[]>();
   const created = new Set(reverts.filter((r) => r.field === CREATED).map((r) => r.partId));
   for (const r of reverts) if (!created.has(r.partId) && r.field !== COPIED_SETUP) byPart.set(r.partId, [...(byPart.get(r.partId) ?? []), r]);
@@ -149,6 +148,9 @@ export async function applyUndoIn(tx: Tx, reverts: Revert[], { memberId, via, ba
     const fileKeys = await fileKeysFor({ partId });
     if (await deleteToTrash(tx, { kind: "part", label: part.name ?? part.onshapeName ?? "Manual part", root: parts, where, memberId, fileKeys })) applied.push(...reverts.filter((r) => r.partId === partId));
   }
+  // A version deleted since can't be pointed at again.
+  const versionIds = reverts.flatMap((r) => (r.field === "releasedVersionId" && r.to ? [r.to as string] : []));
+  const versions = new Set(versionIds.length ? (await tx.select({ id: systemVersions.id }).from(systemVersions).where(inArray(systemVersions.id, versionIds))).map((v) => v.id) : []);
   await applyEachPartChanges(
     [...byPart.keys()].map((id) => ({ id, changes: {} })),
     {
@@ -157,13 +159,24 @@ export async function applyUndoIn(tx: Tx, reverts: Revert[], { memberId, via, ba
       batchId,
       tx,
       receive: false,
+      undo: true,
       plan: (row) => {
         const now = row as unknown as Record<string, unknown>;
         const all = byPart.get(row.id) ?? [];
-        const mine = all.filter((r) => same(now[r.field], r.from));
+        const fits = all.filter((r) => sameValue(r.field, now[r.field], r.from));
+        // The fab lock and the status it came with go back together or not at all.
+        const missed = (f: string) => all.some((r) => r.field === f) && !fits.some((r) => r.field === f);
+        const mine = missed("designState") || missed("releasedSnapshot") ? fits.filter((r) => !LOCK_FIELDS.includes(r.field)) : fits;
         kept += all.length - mine.length;
         applied.push(...mine);
-        const set = Object.fromEntries(mine.map((r) => [r.field, restorable(r.field, r.to)]));
+        const set = Object.fromEntries(mine.map((r) => [r.field, restorable(r.field, r.field === "releasedVersionId" && !versions.has(r.to as string) ? null : r.to)]));
+        // A box taken back after the rest came too: that box is what is still on its way.
+        const box = boxes?.has(row.id) && row.classification === "cots" && orderStatus(row) === COTS_IN_STOCK ? mine.find((r) => r.field === "orderQty") : undefined;
+        const missing = box ? Number(box.to ?? 0) - Number(box.from ?? 0) : 0;
+        if (missing > 0) {
+          const { set: fixed, history } = diffPlan(row, { ...(set as Plan["set"]), designState: COTS_IN_ROUTE, orderQty: missing, cotsQa: false });
+          return { set: fixed, history };
+        }
         return { set: set as Plan["set"], history: mine.map((r) => ({ field: r.field, oldValue: now[r.field] ?? null, newValue: set[r.field] ?? null })) };
       },
     },

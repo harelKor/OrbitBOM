@@ -17,7 +17,7 @@ else
   describe("Assembly steps (database)", async () => {
     process.env.DATABASE_URL = url;
     const { db, schema } = await import("@/db");
-    const { eq, sql } = await import("drizzle-orm");
+    const { eq, inArray, sql } = await import("drizzle-orm");
     const { restoreFromTrash, purgeTrash } = await import("@/lib/trash");
     const { saveStep, reorderSteps, tickStep, deleteStep } = await import("./steps");
     const { renameSub, moveSubParts, deleteSub } = await import("./subs");
@@ -42,6 +42,35 @@ else
     const armStep = await saveStep(robot.id, member.id, { ...base, kind: "sub", sub: { name: "Arm", partKeys: ["d:e:P1", "d:e:nope"] }, title: "", partKeys: [] });
     const arm = (await loadAssembly(robot.id)).steps.find((s) => s.id === armStep.id)!.subRef!;
     const order = async () => (await loadAssembly(robot.id)).steps.filter((s) => !s.subCode && s.systemId && s.kind === "step").map((s) => s.title);
+
+    // What the readiness line reads (stock.ts), with the shelf split between the robots as everywhere.
+    it("loads how many copies are here, where the rest are and their drawer", async () => {
+      const [drawer, shelf] = await db.insert(schema.inventoryLocations).values([{ name: `Drawer ${userId}` }, { name: `Shelf ${userId}` }]).returning();
+      const [bot] = await db.insert(schema.robots).values({ name: "Stock bot", year: 2027 }).returning();
+      const [sys] = await db.insert(schema.systems).values({ robotId: bot.id, name: "Arm", drawers: { "In Stock": drawer.id } }).returning();
+      const [bolt] = await db.insert(schema.inventoryItems).values({ name: `Bolt ${userId}`, inStock: 3, locationId: shelf.id }).returning();
+      const src = { systemId: sys.id, sourceDid: "s", sourceEid: "e" };
+      const rows = await db
+        .insert(schema.parts)
+        .values([
+          { ...src, onshapePartId: "made", onshapeName: "Made", quantity: 2, classification: "inhouse", process1: "cnc", designState: "In Stock" },
+          { ...src, onshapePartId: "qa", onshapeName: "QA", quantity: 1, classification: "inhouse", process1: "cnc", designState: "Ready for QA" },
+          { ...src, onshapePartId: "bolt", onshapeName: "Bolt", quantity: 8, classification: "cots", designState: "In Route", cotsDeliveryDate: "2027-02-12", inventoryItemId: bolt.id },
+        ])
+        .returning();
+      try {
+        expect((await loadAssembly(bot.id)).parts.every((p) => !p.stock)).toBe(true);
+        const stock = Object.fromEntries((await loadAssembly(bot.id, { stock: true })).parts.map((p) => [p.name, p.stock]));
+        expect(stock.Made).toMatchObject({ have: 2, place: drawer.id });
+        expect(stock.QA).toMatchObject({ have: 0, where: { kind: "qa" } });
+        expect(stock.Bolt).toMatchObject({ have: 3, where: { kind: "route" }, due: "2027-02-12", item: bolt.id, place: shelf.id });
+      } finally {
+        await db.delete(schema.parts).where(inArray(schema.parts.id, rows.map((r) => r.id)));
+        await db.delete(schema.robots).where(eq(schema.robots.id, bot.id));
+        await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, bolt.id));
+        await db.delete(schema.inventoryLocations).where(inArray(schema.inventoryLocations.id, [drawer.id, shelf.id]));
+      }
+    });
 
     it("adds steps at the end or before another, and reorders them", async () => {
       const a = await saveStep(robot.id, member.id, { ...base, title: "A", partKeys: ["d:e:P2"] });

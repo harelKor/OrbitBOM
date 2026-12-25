@@ -102,57 +102,102 @@ function segSeg(p1: V3, q1: V3, p2: V3, q2: V3): [V3, V3] {
   return [addk(p1, d1, s), addk(p2, d2, t)];
 }
 
-type Shape = { points: V3[]; segs: [V3, V3][]; tris: [V3, V3, V3][] };
-function shapeOf(x: Picked): Shape {
-  if (x.type === "point") return { points: [x.p], segs: [], tris: [] };
-  if (x.type === "edge") {
-    const p = x.edge.points;
-    const segs: [V3, V3][] = p.slice(1).map((q, i) => [p[i], q]);
-    if (x.edge.closed && p.length > 2) segs.push([p[p.length - 1], p[0]]);
-    return { points: p, segs, tris: [] };
-  }
-  const seen = new Map<string, V3>();
-  for (const t of x.tris) for (const v of t) seen.set(v.join(","), v);
-  return { points: [...seen.values()], segs: [], tris: x.tris };
+// A face, edge or point as its triangles, straight pieces or itself: lists of 3, 2 or 1 corners.
+type Piece = V3[];
+function piecesOf(x: Picked): Piece[] {
+  if (x.type === "point") return [[x.p]];
+  if (x.type === "face") return x.tris;
+  const p = x.edge.points;
+  if (p.length < 2) return [p];
+  const out: Piece[] = p.slice(1).map((q, i) => [p[i], q]);
+  if (x.edge.closed && p.length > 2) out.push([p[p.length - 1], p[0]]);
+  return out;
 }
 
-// Points of A against B's shapes; long lists are thinned so a big face stays quick.
-function best(A: Shape, B: Shape, flip: boolean, found: { d: number; a: V3; b: V3 }) {
-  const work = B.tris.length + B.segs.length + B.points.length;
-  const step = Math.max(1, Math.ceil((A.points.length * work) / 1.5e6));
+const onPiece = (p: V3, q: Piece): V3 => (q.length === 3 ? onTriangle(p, q[0], q[1], q[2]) : q.length === 2 ? onSegment(p, q[0], q[1]) : q[0]);
+const sidesOf = (p: Piece): [V3, V3][] => (p.length === 3 ? [[p[0], p[1]], [p[1], p[2]], [p[2], p[0]]] : p.length === 2 ? [[p[0], p[1]]] : []);
+
+// Where segment ab goes through triangle t, or null.
+function pierce(a: V3, b: V3, t: Piece): V3 | null {
+  const n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+  const da = dot(n, sub(a, t[0])), db = dot(n, sub(b, t[0]));
+  if (da * db > 0 || da === db) return null; // one side, or flat along it (its corners and sides say then)
+  const p = addk(a, sub(b, a), da / (da - db));
+  for (let i = 0; i < 3; i++) if (dot(n, cross(sub(t[(i + 1) % 3], t[i]), sub(p, t[i]))) < 0) return null;
+  return p;
+}
+
+type Found = { d: number; a: V3; b: V3 };
+// Two pieces' closest points: a corner of one against the other, or side against side, or 0 where
+// a side of one goes through the other.
+function pieceGap(P: Piece, Q: Piece, found: Found) {
   const take = (a: V3, b: V3) => {
     const d = dist(a, b);
-    if (d < found.d) Object.assign(found, flip ? { d, a: b, b: a } : { d, a, b });
+    if (d < found.d) Object.assign(found, { d, a, b });
   };
-  for (let i = 0; i < A.points.length; i += step) {
-    const p = A.points[i];
-    for (const t of B.tris) take(p, onTriangle(p, t[0], t[1], t[2]));
-    for (const s of B.segs) take(p, onSegment(p, s[0], s[1]));
-    for (const q of B.points) take(p, q);
-  }
+  for (const p of P) take(p, onPiece(p, Q));
+  for (const q of Q) take(onPiece(q, P), q);
+  const S = sidesOf(P), T = sidesOf(Q);
+  for (const s of S) for (const t of T) take(...segSeg(s[0], s[1], t[0], t[1]));
+  const through = (sides: [V3, V3][], tri: Piece) => {
+    if (tri.length === 3) for (const [a, b] of sides) {
+      const x = pierce(a, b, tri);
+      if (x) take(x, x);
+    }
+  };
+  through(S, Q);
+  through(T, P);
 }
 
-export function closest(x: Picked, y: Picked): { d: number; a: V3; b: V3 } {
-  const A = shapeOf(x), B = shapeOf(y);
-  const found = { d: Infinity, a: A.points[0], b: B.points[0] };
-  best(A, B, false, found);
-  best(B, A, true, found);
-  // Edge against edge: their segments can pass closest between their points.
-  if (A.segs.length * B.segs.length <= 1.5e6)
-    for (const s of A.segs)
-      for (const t of B.segs) {
-        const [a, b] = segSeg(s[0], s[1], t[0], t[1]);
-        const d = dist(a, b);
-        if (d < found.d) Object.assign(found, { d, a, b });
-      }
+type Box = [number, number, number, number, number, number];
+const boxOf = (points: V3[]): Box => {
+  const b: Box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const p of points) for (let k = 0; k < 3; k++) {
+    if (p[k] < b[k]) b[k] = p[k];
+    if (p[k] > b[k + 3]) b[k + 3] = p[k];
+  }
+  return b;
+};
+const boxGap = (a: Box, b: Box) => Math.hypot(Math.max(0, a[0] - b[3], b[0] - a[3]), Math.max(0, a[1] - b[4], b[1] - a[4]), Math.max(0, a[2] - b[5], b[2] - a[5]));
+
+// The exact closest points of two picks. Pieces go in runs of 24 with a box round each run and
+// each piece, so big faces compare only what could still be closer than the best so far.
+export function closest(x: Picked, y: Picked): Found {
+  const runs = (pieces: Piece[]) => {
+    const out: { box: Box; pieces: { p: Piece; box: Box }[] }[] = [];
+    for (let i = 0; i < pieces.length; i += 24) {
+      const part = pieces.slice(i, i + 24);
+      out.push({ box: boxOf(part.flat()), pieces: part.map((p) => ({ p, box: boxOf(p) })) });
+    }
+    return out;
+  };
+  const A = runs(piecesOf(x)), B = runs(piecesOf(y));
+  const found: Found = { d: Infinity, a: A[0].pieces[0].p[0], b: B[0].pieces[0].p[0] };
+  const pairs = A.flatMap((r) => B.map((s) => ({ r, s, d: boxGap(r.box, s.box) }))).sort((p, q) => p.d - q.d);
+  for (const { r, s, d } of pairs) {
+    if (d >= found.d) break;
+    for (const p of r.pieces) {
+      if (boxGap(p.box, s.box) >= found.d) continue;
+      for (const q of s.pieces) if (boxGap(p.box, q.box) < found.d) pieceGap(p.p, q.p, found);
+    }
+    if (found.d === 0) break;
+  }
   return found;
 }
+
+const cornersOf = (x: Picked): V3[] => {
+  if (x.type === "point") return [x.p];
+  if (x.type === "edge") return x.edge.points;
+  const seen = new Map<string, V3>();
+  for (const t of x.tris) for (const v of t) seen.set(v.join(","), v);
+  return [...seen.values()];
+};
 
 // The farthest pair, one point on each, like Onshape's maximum distance. Faces and edges are
 // flat triangles and straight pieces, so the farthest pair is always two of their corners: only
 // the corners are compared (thinned on huge faces, which then makes it approximate).
 export function farthest(x: Picked, y: Picked): { d: number; a: V3; b: V3; thinned: boolean } {
-  const A = shapeOf(x).points, B = shapeOf(y).points;
+  const A = cornersOf(x), B = cornersOf(y);
   const step = Math.max(1, Math.ceil(Math.sqrt((A.length * B.length) / 1.5e6)));
   const found = { d: -1, a: A[0], b: B[0], thinned: step > 1 };
   for (let i = 0; i < A.length; i += step)
@@ -167,6 +212,8 @@ export function farthest(x: Picked, y: Picked): { d: number; a: V3; b: V3; thinn
 
 const dirOf = (x: Picked): V3 | null =>
   x.type === "face" ? (x.face.normal ?? x.face.axis ?? null) : x.type === "edge" ? (x.edge.dir ?? x.edge.normal ?? null) : null;
+// Flat things (a flat face, a circle) point the way they face; the rest along themselves.
+const facesOut = (x: Picked) => (x.type === "face" ? !!x.face.normal : x.type === "edge" && !x.edge.dir);
 const centreOf = (x: Picked): { c: V3; axis?: V3 } | null =>
   x.type === "face" && x.face.kind === "cylinder" ? { c: x.face.point!, axis: x.face.axis } : x.type === "edge" && x.edge.kind === "circle" ? { c: x.edge.center!, axis: x.edge.normal } : null;
 
@@ -212,10 +259,12 @@ export function measure(picks: Picked[]): { rows: Row[]; line: [V3, V3] | null }
     if (cx.axis && cy.axis && Math.abs(dot(cx.axis, cy.axis)) > 0.99999 && (x.type === "face" || y.type === "face")) d = len(cross([cy.c[0] - cx.c[0], cy.c[1] - cx.c[1], cy.c[2] - cx.c[2]], cx.axis));
     rows.splice(1, 0, lenRow("Centre distance", d));
   }
-  // The angle between their directions (normals, axes, lines).
+  // The angle between them. A line or an axis against a flat face is measured from the face, not
+  // from the way it points: square to it is 90°, lying along it 0°.
   const dx = dirOf(x), dy = dirOf(y);
   if (dx && dy) {
-    const a = Math.acos(Math.min(1, Math.abs(dot(dx, dy))));
+    const between = Math.acos(Math.min(1, Math.abs(dot(dx, dy))));
+    const a = facesOut(x) === facesOut(y) ? between : Math.PI / 2 - between;
     rows.push({ label: "Angle", value: a < 1e-4 ? "0° (parallel)" : deg(a) });
   }
   return { rows, line: c.d > 0 ? [c.a, c.b] : null };

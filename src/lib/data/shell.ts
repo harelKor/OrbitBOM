@@ -12,6 +12,7 @@ import type { PrototypeMain } from "@/db/schema";
 import { listSystemSync, type SystemSync } from "@/lib/versions/sync";
 import { countInventoryReviews } from "@/lib/review/inventory";
 import { cachedQuery } from "./cache";
+import { openIssueCounts } from "./issues";
 import { liveStatusRows } from "./liveStatus";
 
 const { robots, systems, parts, partReviews } = schema;
@@ -45,6 +46,7 @@ export type ShellRobot = {
   // Parts waiting at a team 3D printer, in total and per printer.
   print: { total: number; byPrinter: Record<string, number> };
   review: number; // parts waiting in To Review
+  issues: number; // robot issues not closed yet (plan/robot-issues.md)
 };
 
 // The right sidebar: every robot with its systems, completion and a picture. A system's
@@ -55,7 +57,7 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
   // One read of the systems for the panel and their sync state (a Drizzle query runs again each
   // time it is awaited, so it is turned into a promise once).
   const systemsRead = cachedQuery(db.select().from(systems).orderBy(asc(systems.name)), ["systems"]);
-  const [robotRows, systemRows, statusRows, partThumbs, reviewRows, sync, inventoryReviews] = await Promise.all([
+  const [robotRows, systemRows, statusRows, partThumbs, reviewRows, sync, inventoryReviews, issues] = await Promise.all([
     cachedQuery(db.select().from(robots).orderBy(desc(robots.year), asc(robots.name)), ["robots"]),
     systemsRead,
     liveStatusRows(),
@@ -79,6 +81,7 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
     systemsRead.then((rows) => listSystemSync(rows)),
     // Inventory changes waiting in To Review count on every active robot (one shared shelf).
     countInventoryReviews(),
+    openIssueCounts(),
   ]);
   const partThumb = new Map(partThumbs.map((t) => [t.systemId, thumbKey(t.id, t.rev!)]));
   const reviewsOf = new Map(reviewRows.map((r) => [r.systemId, r.n]));
@@ -139,6 +142,7 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
         factory,
         print,
         review: own.reduce((n, s) => n + (reviewsOf.get(s.id) ?? 0), 0) + (r.folder === "old" ? 0 : inventoryReviews),
+        issues: issues.get(r.id) ?? 0,
         id: r.id,
         name: r.name,
         year: r.year,

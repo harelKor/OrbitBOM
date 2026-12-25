@@ -47,7 +47,7 @@ else
       expect(await receiveOrders([{ ids, got: 6, expect: 10, rest: "coming" }], me.id)).toMatchObject({ shelved: 6 });
       expect(await stock(itemId)).toBe(6);
       expect(await part(ids[0])).toMatchObject({ designState: "In Route", orderQty: 4 });
-      expect((await cards(ids[0])).map((c) => [c.quantity, !!c.arrivedAt])).toEqual([[4, false], [6, true]]);
+      expect((await cards(ids[0])).map((c) => [c.quantity, !!c.arrivedAt])).toEqual([[6, true], [4, false]]);
       // The second box.
       await receiveOrders([{ ids, got: 4, expect: 4, rest: "coming" }], me.id);
       expect(await stock(itemId)).toBe(10);

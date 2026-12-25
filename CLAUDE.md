@@ -19,9 +19,9 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   server over (~5 min; check with `gh run list --workflow deploy.yml`). A red check deploys
   nothing, so a push isn't done until that run is green. No branches or PRs unless he asks.
   Pushes touching only `plan/`, `docs/`, `*.md` don't run it; a newer push cancels an older run's
-  checks. Actions minutes are tight (private repo, 2,000/month): batch pushes. They ran out on
-  2026-11-16 (runs fail to start: "spending limit"); until they reset at the start of the month,
-  deploy from Harel's PC: `docs/runbook.md` → "Deploy from a PC".
+  checks. The repo is public (Harel, 2026-12-24), so Actions minutes are free, and everyone reads
+  what's pushed: no audits listing open holes, neutral messages on security fixes. If runs fail to start
+  ("spending limit", 2026-11-16, when it was private), deploy from Harel's PC: `docs/runbook.md` → "Deploy from a PC".
 - Everything must cost nothing. Before any new cloud resource or plan change, check it's inside
   the free tier and say so; he asked to be sure he pays nothing.
 - Build what he asks for (or what blocks real use), nothing optional. Big features: post the plan,
@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0133. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0139. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -58,10 +58,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   on 127.0.0.1:3000 as systemd service `orbitparts`. Admin SSH from Harel's PC:
   `ssh -i ~/.ssh/orbitparts_admin ubuntu@80.225.254.7`; logs `sudo journalctl -u orbitparts -f`.
 - Spare VM `orbitparts-micro`, 130.210.0.82 (free AMD E2.1.Micro, x86, 1 GB + 2 GB swap): the
-  first home, same setup, app still running but its daily timer disabled. **Since the database moved
-  (2026-12-24) it can't simply take over**: the data is on the live VM's own Postgres, and Supabase's copy
-  is frozen at the move, so first restore the newest SQL backup there (`docs/runbook.md`). Then point
-  DuckDNS and the `DEPLOY_HOST` / `DEPLOY_KNOWN_HOSTS` secrets at it and enable the timer.
+  first home, set up while the data was on Supabase. **Never just point DuckDNS at it**: it would show
+  Supabase's copy, frozen on 2026-12-24, and take people's work into it. It needs the newest backup
+  loaded first: `docs/runbook.md` → "The spare VM".
 - Deploy: `.github/workflows/deploy.yml` runs `next build` on GitHub (the VM is too small), uploads
   the bundle, `deploy/release.sh` extracts it to its own `releases/<sha>.<time>`, swaps
   `/opt/orbitparts/current`, restarts, and rolls back to the release that was live if `/api/ready`
@@ -72,19 +71,22 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   then `sudo systemctl restart orbitparts`; Harel enters real secrets with
   `bash deploy/enter-secrets.sh 80.225.254.7 KEY…` (Git Bash). `NEXT_PUBLIC_*` are baked in at
   build time, so they are also GitHub secrets. Writing GitHub secrets is blocked for Claude: hand
-  Harel the `gh secret set` command. The DB URL comes from `PRODUCTION_DIRECT_URL` via Actions →
-  "Server env".
+  Harel the `gh secret set` command. Supabase's address (sign-in only) comes from
+  `PRODUCTION_DIRECT_URL` via Actions → "Server env". Harel keeps an encrypted copy of `.env` off the
+  server (`deploy/env-copy.sh`; never run it or read `.env` for him).
 - **Database: on the live VM since 2026-12-24** (Harel, to get off Supabase's 5 GB of traffic a month):
   Postgres 17, 127.0.0.1 only, database `orbitparts`. Supabase only signs people in; its old copy is
   frozen at the move. `SUPABASE_DIRECT_URL` in `.env` = moved (`src/db/home.ts`); the Deploy workflow
   migrates through SSH. The way back (`deploy/move-db.sh back`), a psql, and hourly backups (only once
-  the season starts): `docs/runbook.md` → "Move the database".
+  the season starts): `docs/runbook.md` → "Move the database". A backup becomes the live database with
+  `deploy/move-db.sh restore` ("Go back to a backup", "A new server"). Deploy saves a copy to R2
+  before migrations and stops if it can't.
 - Scheduled work: systemd timers on the VM (`vercel.json` is deleted). The old Vercel project
   `orbit-bom` is emptied (no env vars, no Git link, no deployment since 2026-11-06; checked
   2026-12-20) and only waits to be deleted. Daily `orbitparts-keep-alive.timer` (06:00 UTC) calls
   `/api/cron/keep-alive` (JSON backup, storage recount, prunes; 500 when a step failed);
   `orbitparts-backup.timer` (01:30 UTC) runs `deploy/backup.sh`: `pg_dump` 17 of the whole
-  database → R2 `backups/sql/` (14 daily + 8 weekly). A new cron = a new timer in
+  database → R2 `backups/sql/` (14 daily + 8 weekly; also `before/` and `hourly/`). A new cron = a new timer in
   `deploy/setup.sh` (and on the VM); its route checks `cronAllowed(request)` (`src/lib/cron.ts`).
 - Alerts: `/api/cron/health` answers 503 (database down or > 80%, migrations out of step, a
   backup > 26 h old) for an UptimeRobot monitor; `docs/runbook.md` → "Alerts", restore drill in
@@ -98,8 +100,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   unused. Free VMs that look idle for 7 days can be stopped by Oracle: if the site is down, start
   the instance in the console. Mumbai is usually out of A1 capacity: `~/.oci/grab_server.py` on
   Harel's PC (OCI API config in `~/.oci/config`) retries a launch about once a minute, which is
-  Oracle's rate limit. Moving to another VM = `deploy/setup.sh`, copy the `.env` and the current
-  release, point DuckDNS and the `DEPLOY_HOST` / `DEPLOY_KNOWN_HOSTS` secrets at it.
+  Oracle's rate limit. Moving to another VM: `docs/runbook.md` → "A new server" (data
+  before Deploy, DuckDNS last).
 
 ## Rules
 
@@ -139,6 +141,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - Onshape: `onshapeClient(memberId, baseUrl, { background })` (`src/lib/onshape/client.ts`) counts
   every call against the team budget (`src/config/onshapeBudget.ts`, `onshape_usage`); automatic
   work (thumbnails, previews) passes `background: true` so it stops first.
+  The year is 25,000 calls (Harel, 2026-12-24), paced by season weights (`SEASON`; January most, unused
+  days roll forward up to `MOST_A_DAY`; CAD week 16-23 January is about 910 a day; Profile has "Allow 300 more today"). The last 2,000 are only for `priority: true` (Update BOM / CAD), from
+  1 March. A member's limit is the team's. After a 402 nothing is sent for an hour (`quotaUsedUp`).
+  `checkSystem`'s `priority` = a member asked for it; `force` = read again even if nothing moved.
 - Versions: `src/lib/versions/` (check → draft → commit; `checkSystem` re-checks under a lock).
   A system with `followVersions` is read at its CAD document's newest Onshape version (no
   Manufacture document). The panel's Update system = Update BOM (commit makes Onshape's
@@ -193,9 +199,12 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   over the 3D view (`Dialog` `floating`); a comment's `anchor` is the face / edge / corner picked
   (`src/lib/reviews/anchor.ts` signatures, found again on newer meshes; `viewer/anchors.ts`), its
   part tag frames it close up and picks it; 3D tags are author bubbles (`viewer/pins.ts`, popup
-  `CommentBubble`) shown by the ☐ beside "Comments". A comment on a picked part goes to
+  `CommentBubble`) shown by the ☐ beside "Comments". Add comment folds from its title and resizes (`SizeTitle`); each linked edge
+  has its own × (`dropAnchor`); a comment's version tag highlights its version in the tree
+  (`VersionContext.lit`) (Harel, 2026-12-24). A comment on a picked part goes to
   the system that copy is drawn in (`lib/reviews/partSystem.ts`; the BOM row only when the model can't say). "Add comment here" links the very edge under the pointer (`MenuAt.pick`). In the Onshape
-  panel a part tag opens the system in 3D with it highlighted (`panel/comments/CommentView3D.tsx`, 2026-12-24). Design Reviews: `design_reviews`,
+  panel a part tag opens the system in 3D with it highlighted (`panel/comments/CommentView3D.tsx`, 2026-12-24). A tag's
+  picks are bright green and bold (`MeasureLayer.link`); picks by hand stay orange. Design Reviews: `design_reviews`,
   `src/lib/reviews/designReviews.ts` (admins start / finish, one open per robot, new comments in
   its scope join it), UI `src/components/review/DesignReviews.tsx`. Sandbox: `/dev/cad-review`.
   The whole 3D view as data (camera, hidden / isolated, section, edges, colours):
@@ -253,6 +262,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `src/lib/assembly/steps.ts` (CAD writes with `instruct`, any team member ticks with `work`), page
   logic in `src/lib/assembly/view.ts` (`piecesModel`: each step's parts from its own system's
   copies), UI in `src/components/assembly/`. `/dev/assembly` = sandbox.
+  What's missing to start (plan/missing-to-start.md, 2026-12-24): each part's copies here and where the rest
+  are (`lib/assembly/stock.ts`, loaded with `loadAssembly(id, { stock: true })`; Ready for QA isn't here yet),
+  handed to the steps in build order (`ready.ts`: `makeReadiness`, `kit`; `blockingParts` = the parts that
+  hold up the most steps, for To Fab). Shown as `ReadyLine`, `MissingWindow`, `KitList`.
 - Scan anything (plan/item-recognition.md): Inventory's Scan on phones (`ScanButton.tsx`) reads
   barcodes as before; a gear in the aim ring gets a live green lock (`scan/lock.ts`) with its count
   and a Use button (teeth counter `src/lib/recognize/teeth.ts` in a worker, `public/teeth-worker.js`
@@ -306,6 +319,12 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   processes after it (`parts/buyFirst.ts`, Harel 2026-12-24): the material's card orders, the part's orders 0,
   and its "In Stock?" shows once the material is on the shelf. Picking a Raw Stock material that has run out does
   the same (`applyMemberChanges` in `parts/runOut.ts`, for members' edits; orders through `inventory/restock.ts`).
+- A robot's Inventory page (plan/raw-stock-season.md, Harel 2026-12-24): the raw stock cards say how many pieces
+  to order. `src/lib/fab/rawStock.ts` (pure, laid out in the browser): copies still to cut (`leftToCut`: a part has its
+  material once its cutting starts; `fromOurStock`: not Zivudim, Beth El, prints) go on the shelf's pieces, then on
+  what's on order (`stockOnOrder` in `inventory/restock.ts`), then on new ones. Order = `orderPieces` there.
+  `?robots=both` shows a season's Robot A and Robot B together (`lib/robotPair.ts`; Robot B's systems Robot A doesn't
+  have yet count twice).
 - Lending (2026-12-04): Inventory → Lent to teams (also in the side menu) (`/inventory/lending`, box at the bottom of the
   Inventory home). `lends` + `lend_items`; logic `src/lib/inventory/lends.ts` (stock leaves as
   "lent" moves through `moveStock`, comes back per item as "returned", on the variant it came off),
@@ -320,6 +339,23 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   there for New item): its items come onto the shelf as "borrowed" moves and leave as "gave_back"
   (only what's there; the rest stays owed), amber "N borrowed" tag (`item.borrowed`). An item made
   for it (`lend_items.made_for_it`) asks keep at 0 or delete once all given back (`giveBack.ts`).
+- Robot issues (plan/robot-issues.md, 2026-12-24): what broke, as a job with an owner, only on a robot in the
+  Playing phase (`hasIssues`, Harel; the server checks it on every write). "This broke" in the part window
+  (`components/issues/PartIssues.tsx`), page `/robots/<id>/issues` (Open / Closed / Lessons), table `robot_issues`.
+  Rules `src/lib/issues/rules.ts`, every write in `issues.ts`, `brokenParts(year)` in `broken.ts` for other pages, loader
+  `lib/data/issues.ts`. What goes in the part's place moves counts through the shared helpers and is put back when
+  the choice changes: a spare (`in_robot` of its copy up), the shelf (`moveStock` "broke", bought parts only: a made
+  part's item is its material), a new one (`releaseCopy` in `parts/spares.ts`). Never Reproduction, which remakes
+  every copy. Any team works an issue; CAD, mentors and admins close it, with the cause.
+- Pit (2026-12-24, plan/pit-page.md): `/pit` (newest open event) and `/pit/<event>`: spares and tools packed for a
+  competition, ticked packed / second check / came back. Not used at the competition itself (Harel): no after-match checks,
+  nothing offline; Print is the copy that goes along. `pit_events`, `pit_lines`, `pit_ticks` (first name stays); saves
+  `src/lib/pit/events.ts` (a closed event is read only), loader `src/lib/data/pit.ts`, UI `src/components/pit/`. Admins run
+  events, any member ticks and edits lines. The robot's parts with spares needed are lines by themselves (their `pit_lines` row
+  is made when first touched); `src/lib/pit/spares.ts` compares each spare's released shape with the robot part's. Packing
+  never moves stock. Sandbox `/dev/pit`. Only the event's own robot's spares join: a new event takes the robot whose parts need
+  spares (`robotFor` in `pit/view.ts`), and the page says when another robot's do. Spares are set on the tag of the part
+  window's Quantity line, which has no Spares line (`SpareTag` in `PartDetails.tsx`; Harel, 2026-12-25).
 - Projects, phases, assembly, spares (2026-12-13): `robots.kind` (robot_a / robot_b / project /
   practice) and `robots.phase` (cad / fab / assembly / playing), `src/config/robotKinds.ts`, set in
   the robot card's gear. A Project's parts live in one hidden system (`src/lib/projects.ts`: its
@@ -359,8 +395,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   other machined parts only warn; prints and bought parts need none.
   **QA**: approving a Ready for QA part opens its checklist (`src/components/qa/QaChecklist.tsx`, from
   the big check, and the part window's QA row); every line must pass (strict; `qa: "approve"` anywhere
-  else is refused in `statusChangeDeniedFor`), a fail goes to Reproduction or Secondary Production, the
-  checker's choice. Lines: the team's (`qa_checklist_items`, Settings → QA checklists, each with a
+  else is refused in `statusChangeDeniedFor`). A fail says how many pieces failed (Harel, 2026-12-24:
+  "it should be possible to fail only a certain amount of pieces"; `qa/fail.ts`, `qa_checks.failed_count`):
+  some = Reproduction with the good ones still counted (`isRemake` in `status.ts`, kept at the version they
+  were released at), all = Reproduction or Secondary Production, a bought part = the failed ones back on the
+  Order List and off the shelf. Shop Fab, Factory Fab and 3D Printing show why (`withQaFails`, `SecondaryNotes`). Lines: the team's (`qa_checklist_items`, Settings → QA checklists, each with a
   rule: part type, made / bought, machines done by this QA, category / group of its item, last QA
   only, has a drawing), the part's own (`part_qa_items`, a spare copy uses its part's) and its
   drawing's (`qaMarks`: overall sizes, tolerances and fits by themselves, `edits.qaOff` takes one off,
@@ -390,11 +429,25 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   renamed part (`sync/merge.ts` step 4) instead of removed + added. Admins and CAD name parts
   (`draw`). Robot A's letter bump: `lib/naming/bump.ts` (after Update BOM and daily) suggests the next
   letter in To Review for a part changed since Robot B's copy was made; ✕ keeps `bump_declined_sig`.
+  The kept draft is `lib/naming/kept.ts`: set aside and offered when names changed since, forgotten after Apply.
 - Setting up a new system with Claude (plan/claude-setup.md, 2026-12-22): Harel runs `/setup-system`
   (`.claude/skills/setup-system/`, its `knowledge/` notes grow with each system) in a session here;
   `npm run cad` (`scripts/cad/`) reads the kept 3D model through MCP `get_system_model` (no Onshape
   calls), draws it, checks strength (`check/section.ts`, `stress.ts`) and sends names, materials and
   processes with `set_up_parts` to To Review (codes counted by `naming/assign.ts`).
+- Order amounts (2026-12-24): a card being ordered at a set amount asks the shelf only for the rest (`asks` in
+  `inventory/usage.ts`). In Stock on an order of more than one asks "How many arrived?" (`ArrivedWindow`,
+  `arrivedQty`, `lib/cotsArrival.ts`): fewer = shelved, the rest stays In Route and its Order History card
+  splits. An amount left over from an order that's behind the part is cleared (`amountIsOld` in `parts/apply.ts`).
+- Join requests (2026-12-24): "Approve as Build / CAD" makes the member with the team in one transaction
+  (`approveJoinRequest`, `src/lib/membership.ts`); a new request pushes kind `join` to admins. The count
+  beside Members comes from `GET /api/members/waiting` (admins' browsers, `useWaiting` in `LeftNav.tsx`), as
+  `join_requests` isn't `Watched`. `/pending` refreshes itself every 20 s.
+- Fab times (plan/fab-time-estimates.md, Harel 2026-12-24: nothing on the pages): every Shop Fab batch is timed by itself
+  in `applyEachPartChanges` (`src/lib/fab/batchTimes.ts`, rules `batchRun.ts`, table `fab_times`); it locks batches before
+  parts, so lock `part_groups` first in any transaction that edits both. Claude estimates with the `/fab-times` skill
+  (`.claude/skills/fab-times/`, its `knowledge/shop.md` grows) through MCP `get_fab_work` / `set_fab_time`; a plate's
+  cutting work is `parts.geometry.cut` (`fab/cut.ts`, kept by `measureParts`), the range `fab/estimate.ts`.
 - Web Push (plan/web-push.md, 2026-12-21): kinds, who picks them and defaults in `src/config/push.ts`
   (Profile → Notifications, `members.push_kinds`); devices in `push_subscriptions` (gone on 404 / 410);
   `src/lib/push/` sends (`send.ts`, Hebrew per device), detects (`partEvents.ts` from
@@ -438,6 +491,18 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   registry) and take holes, fits, dimensions, views and ticks (`toolEdits.ts`, `looks.ts`, pure). The draft adds an
   isometric and a back view (`firstViews`), turned steps, ±0.1 on shaft and standoff lengths, and draws any
   other part from the kept 3D mesh (kind `block`, `readBlock`).
+  Out of date (2026-12-24): `heal.ts` runs after the pictures route, with no Onshape calls. A part that only
+  moved takes its new picture name (`moved.ts`), an older reader's drawing is read again, and sizes are checked
+  against the mesh (`sizes.ts`, `part.sizesOff`). A rev ending in `~` = an added view is older: compare with
+  `plainRev` / `revWithViews` (`remake.ts`). Making a drawing again goes through `remake` → `carryEdits`: edits
+  follow their step, hole or corner; doubtful ones go in `edits.look` until changed or confirmed (`look.ts`);
+  hand ticks go when the shape changed. A better reader = bump `READER`.
+- Stickers with a QR code (plan/part-stickers.md, Harel 2026-12-24): `printStickers({ kind, ids })` (`src/components/stickers/StickerHost.tsx`)
+  opens the print window from a part's or batch's Download menu and an item window's printer icon. A row in `stickers` = one code
+  per part and release (`releasedSnapshot.at`), one per item for good; `/s/<code>` compares what was made (`made`) with the part now
+  (`src/lib/stickers/state.ts`; a spare copy with its part's shape) and is never kept offline (`sw.js`). Printers over Web Bluetooth
+  (Chrome / Edge, Android; no iPhone): `src/lib/labelPrinters/` (NIIMBOT B1 through `@mmote/niimbluelib`, Marklife P15 our own bytes).
+  No A4 sheets and no list to print later; the window's QR code button leaves the code off, and then no `stickers` row is made (Harel, 2026-12-25). Try printers on `/dev/label-printer`.
 - Name collision (Harel, 2026-12-23): its tag opens `src/components/bom/Collision.tsx`; Dismiss
   (`src/lib/parts/dismiss.ts`) sets `parts.dismissed_at` and `removed_from_cad_at`, so every count
   leaves the part out and a BOM update doesn't bring it back; Use again undoes it.
@@ -458,13 +523,22 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   rules `lib/inventory/work.ts`); `/robots/<id>/cad-work` is `components/cad/CadWork.tsx` (which part is in which
   step: `lib/cad/work.ts`). All use `components/ui/Steps.tsx`. The left menu is per mode (`NAV` in `LeftNav.tsx`);
   Home opens with the team's own page. `config/season.ts` = the season the shelf is counted for.
-  `/robots/<id>/fab/stickers` prints a QR per machine (→ `/go/fab?machine=`).
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
+  Queue (Harel, 2026-12-24): unfinished batches go by `batchOrder` (`src/lib/fab.ts`: priority, then
+  what assembly steps wait for (`assemblyNeed`, `src/lib/data/assemblyNeed.ts`), then oldest). With a machine picked, `NextUp.tsx` shows the first one nobody is on
+  (`batchWaiting`; Gcoded still counts as waiting) and "I'm on it" = `startFabBatch` (maker + In process, checked
+  under a lock).
   Its "Create layout in Onshape" (`fab/onshapeLayout.ts`) places another document's parts only from a version:
   Onshape answers 400 for a microversion, so `versions/versionAt.ts` finds or makes one (2026-12-24).
   A new version is slow the first time (over a minute), so a part unchanged since its release goes in from its
   system's current BOM version. `layoutSig` (`fab/layout.ts`) says whether Update layout is needed.
+  A batch's sheet (plan/batch-stock-moves.md, Harel 2026-12-24): starting a batch asks which sheet it takes, the end
+  of its cutting which offcut goes back. `batch_stock` holds the answers; what to ask is worked out from the parts
+  (`batchCut` in `lib/fab.ts`, `stockQuestion` and the suggested sizes in `fab/stockPlan.ts`, pure), the moves are in
+  `fab/batchStock.ts`, the window in `BatchStockWindow.tsx`. It opens by itself only for the member whose change
+  raised it (`didMove` in `FabView`); others get the card's button. Factory and print packs never ask. "Season needs"
+  is for the whole season, so what batches took counts toward it (`takenForBatches`, `seasonLeft`).
 - Long lists of cards (speed check, 2026-12-23): `PartCard`, `PartListRow` and `ItemCard` are `memo`, so a
   save or a tap redraws only the cards it changed. Keep it that way: server lists go through `useSame`,
   a handler per card through `useById`, context values are memoized (no `() => …` or `{…}` made per card).
@@ -499,6 +573,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `/api/cron/health` report.
 - Supabase's transaction pooler (6543; only if the data moves back): node-postgres, no prepared statements, don't add pool
   startup options without testing them there.
+- "Couldn't check the sign-in" isn't "signed out": use `checkSession` (`src/lib/supabase/session.ts`), whose
+  "down" gets a 503 page, never `/login`, which makes the service worker clear the device (2026-12-24).
 - Sign-in is checked with `getClaims()` (`src/lib/auth.ts`, `src/lib/supabase/proxy.ts`): the project
   signs sessions with ES256 keys, so it verifies locally. Don't call `getUser()` per request (a Supabase
   Auth round trip). The pool keeps connections 10 min idle (`src/db/index.ts`): each new one is

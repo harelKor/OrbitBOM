@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { fanOutChanges, mergedRow } from "./merge";
 import { resolveCounterAdds } from "@/lib/parts/changes";
+import { computeStatus } from "@/lib/status";
 
 it("fans counters out by quantity and keeps the name on the merge", () => {
   const members = [
@@ -26,6 +27,21 @@ it("builds the merged row", () => {
     { ...base, id: "b", quantity: 2, doneProcess1: 1 },
   ] as never[]);
   expect(row).toMatchObject({ id: "merge:m1", displayName: "Spacers", quantity: 6, doneProcess1: 5, memberIds: ["a", "b"] });
+});
+
+it("is finished only when every member is, against what they were released at", () => {
+  const base = { partNumber: "P1", displayName: null, classification: "inhouse", process1: "cnc", stockCount: 0, addedProcesses: [], qaHeld: false, cotsQa: false, designState: null, inRobot: null };
+  const m = (id: string, quantity: number, released: number, doneProcess1: number, more = {}) => ({ ...base, id, quantity, doneProcess1, releasedSnapshot: { quantity: released }, ...more });
+  const merged = (...members: object[]) => mergedRow({ id: "m1", name: "Spacers" }, members as never[]);
+  const status = (...members: object[]) => computeStatus(merged(...members));
+  expect(status(m("a", 4, 4, 4), m("b", 2, 2, 0))).toBe("In Process 1");
+  expect(status(m("a", 4, 4, 4), m("b", 2, 2, 2))).toBe("Ready for QA");
+  // CAD's quantity moved after the release: still the released ones.
+  expect(status(m("a", 6, 4, 4), m("b", 2, 2, 2))).toBe("Ready for QA");
+  expect(status(m("a", 4, 4, 0, { designState: "Ready for QA" }), m("b", 2, 2, 0, { designState: "Released" }))).toBe("Released");
+  expect(status(m("a", 4, 4, 0, { designState: "In Stock" }), m("b", 2, 2, 0, { designState: "Ready for QA" }))).toBe("Ready for QA");
+  const members = [m("a", 6, 4, 4), m("b", 2, 2, 0)] as never[];
+  expect(fanOutChanges(members, resolveCounterAdds(mergedRow({ id: "m1", name: "S" }, members), { add: { doneProcess1: 1 } })).perMember.map((p) => p.changes.doneProcess1)).toEqual([4, 1]);
 });
 
 it("counts one piece on a merged row's added process once (BOM-5)", () => {

@@ -141,7 +141,13 @@ function SeasonBox({ item, onChange, onError }: { item: Item; onChange: ChangeIt
   const withNew = !item.sheet && (item.variants?.length ?? 0) > 0;
   return (
     <div className="flex min-w-40 flex-1 items-center justify-between gap-2 rounded-xl border border-line bg-raised px-3 py-1.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]">
-      <span className="text-xs leading-tight font-semibold tracking-wide text-subtle uppercase">Season needs</span>
+      <span className="text-xs leading-tight font-semibold tracking-wide text-subtle uppercase">
+        Season needs
+        {/* The need is for the whole season: what batches cut already counts (lib/inventory/season.ts). */}
+        {(item.seasonNeed ?? 0) > 0 && (item.seasonTaken ?? 0) > 1e-3 && (
+          <span className="block font-normal tracking-normal normal-case tabular-nums">{`${formatStockExact(item.seasonTaken!, item.sheet)} already cut`}</span>
+        )}
+      </span>
       <span className="flex items-center gap-2">
         <NeedInput item={item} field="seasonNeed" label="Season needs" work={work} onChange={onChange} onError={onError} />
         {withNew && (
@@ -651,7 +657,7 @@ export function ItemBody({
           )}
           {order && showsOrder(order.info.status) && (
             <div className={wide}>
-              <CotsOrderBox key={`${order.info.status}:${order.info.quantity}:${order.info.deliveryDate ?? ""}`} info={order.info} onSave={order.save} editable={orderEditable} onLeave={onClose} />
+              <CotsOrderBox key={`${order.info.status}:${order.info.quantity}:${order.info.deliveryDate ?? ""}`} info={order.info} title={item.name} onSave={order.save} editable={orderEditable} onLeave={onClose} />
             </div>
           )}
         </div>

@@ -32,7 +32,7 @@ it("each part type has its own lines", () => {
   const ids = (p: Part, machines: string[]) => drawingChecks(p, {}, machines).map((c) => c.id);
   expect(ids(part("square-tube"), ["laser"])).toEqual(["size", "length", "holes", "tool", "tolerances", "fits"]);
   expect(open(part("square-tube"), {}, ["laser"])).toEqual(["tolerances", "fits"]);
-  expect(ids(part("hex-shaft"), ["lathe"])).toEqual(["step-diameters", "step-lengths", "caliper", "tolerances", "fits"]);
+  expect(ids(part("hex-shaft"), ["lathe"])).toEqual(["step-diameters", "step-lengths", "bores", "caliper", "tolerances", "fits"]);
   expect(ids(part("plate"), ["cots", "laser"]).at(-1)).toBe("original");
 });
 

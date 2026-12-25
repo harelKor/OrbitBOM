@@ -49,7 +49,7 @@ export default tutorial({
       body: `Press **Restore…** on the night you want. Tick what to put back:
 
 - **Inventory**: items, stock and stock moves, categories and their fields, materials, bores, places and conditions.
-- **BOM**: robots, systems, parts with their status, counts and notes, fab batches, merges, file and drawing links.
+- **BOM**: robots, systems, parts with their status, counts and notes, fab batches with their sheets, times and stickers, merges, file and drawing links, robot issues and pit lists.
 
 Everything changed since then **in what you tick** goes back. Things added since stay, unless you tick **Also remove what was added since**.`,
       video: "backups-restore/3",

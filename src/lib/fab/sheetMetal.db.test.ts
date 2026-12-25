@@ -42,7 +42,7 @@ else
     const { encrypt } = await import("@/lib/crypto");
     const { batchFlatParts } = await import("./batchLayout");
     const { pushOnshapeLayout } = await import("./onshapeLayout");
-    const { plateDxf } = await import("@/lib/drawing/plateDxf");
+    const { PLATE_DXF_VERSION, plateDxf } = await import("@/lib/drawing/plateDxf");
     const { onshapeClient } = await import("@/lib/onshape/client");
 
     const bucket = new Map<string, Uint8Array>();
@@ -123,6 +123,11 @@ else
       const before = onshape.length;
       expect((await batchFlatParts(group.id)).parts[0]).toMatchObject({ onshapePartId: "AF", sheetMetal: true });
       expect(onshape.length).toBe(before);
+
+      // One of its two failed QA: only that one is laid out again (2026-12-25).
+      await db.update(schema.parts).set({ designState: "Reproduction", process1: "laser", doneProcess1: 1 }).where(eq(schema.parts.id, part.id));
+      await db.insert(schema.qaChecks).values({ partId: part.id, stage: "final", items: [], outcome: "Reproduction", memberId: member.id, failedCount: 1, checkedCount: 2 });
+      expect((await batchFlatParts(group.id)).parts[0].quantity).toBe(1);
     });
 
     it("draws its flat DXF from the flat pattern, without an Onshape DXF translation", async () => {
@@ -130,7 +135,7 @@ else
       const text = await plateDxf(row, member, true, Date.now() + 10_000);
       expect(text).toContain("CUT");
       expect(onshape.length).toBe(before);
-      expect([...bucket.keys()].some((k) => k === `exports/${part.id}/mvA1.flat1.dxf`)).toBe(true);
+      expect([...bucket.keys()].some((k) => k === `exports/${part.id}/mvA1.flat${PLATE_DXF_VERSION}.dxf`)).toBe(true);
     });
 
     it("places its imported flat STEP in Onshape Layout, imported once", async () => {

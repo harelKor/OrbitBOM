@@ -2,12 +2,13 @@
 # Run once by Harel from Git Bash on his PC, from the repo root, after deploy/setup.sh:
 #   bash deploy/enter-secrets.sh <server-ip>              (everything)
 #   bash deploy/enter-secrets.sh <server-ip> KEY1 KEY2    (only those server keys, again)
-# 1. Gives GitHub what the Deploy and Server env workflows need (deploy key, host, public
-#    Supabase values).
+# 1. Gives GitHub what the Deploy and Server env workflows need (deploy key, host, and at the end
+#    the public Supabase values).
 # 2. Asks for each outside service's secret and sends it straight to the
 #    server's /opt/orbitparts/shared/.env. Nothing is printed, logged or kept on this PC.
 #    Press Enter on one to skip it.
-# Vercel marks these "Sensitive" and never shows them again, so they come from each service.
+# 3. Makes the app's own random secrets the server doesn't have yet.
+# Rebuilding a lost server: deploy/env-copy.sh put is faster and keeps everyone's Onshape sign-in.
 set -euo pipefail
 HOST="${1:?usage: bash deploy/enter-secrets.sh <server-ip> [KEY ...]}"
 shift
@@ -21,8 +22,6 @@ echo "== GitHub secrets"
 "$GH" secret set DEPLOY_HOST --body "$HOST"
 "$GH" secret set DEPLOY_SSH_KEY < "$DEPLOY_KEY"
 ssh-keyscan -t ed25519,ecdsa,rsa "$HOST" 2>/dev/null | "$GH" secret set DEPLOY_KNOWN_HOSTS
-"$GH" secret set NEXT_PUBLIC_SUPABASE_URL --body "$(ssh -i "$ADMIN_KEY" "ubuntu@$HOST" "sudo sed -n 's/^NEXT_PUBLIC_SUPABASE_URL=//p' /opt/orbitparts/shared/.env")"
-"$GH" secret set NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY --body "$(ssh -i "$ADMIN_KEY" "ubuntu@$HOST" "sudo sed -n 's/^NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=//p' /opt/orbitparts/shared/.env")"
 fi
 
 echo
@@ -47,6 +46,9 @@ ask() {
   echo "  received ${#value} characters"
   printf '%s' "$value" | ssh -i "$ADMIN_KEY" "ubuntu@$HOST" "sudo -u orbit /opt/orbitparts/bin/set-env $key"
 }
+ask NEXT_PUBLIC_SUPABASE_URL "Supabase → Project Settings → API: Project URL (public)"
+ask NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY "same page: publishable key (public)"
+ask R2_BUCKET              "the bucket's name in Cloudflare → R2: orbitbom"
 ask R2_ACCOUNT_ID          "Cloudflare → R2 → Overview, right side: Account ID"
 ask R2_ACCESS_KEY_ID       "Cloudflare → R2 → Manage API tokens → Create: Object Read & Write, bucket orbitbom"
 ask R2_SECRET_ACCESS_KEY   "same new R2 token: Secret Access Key"
@@ -55,6 +57,18 @@ ask ONSHAPE_CLIENT_SECRET  "same app; if it can't be shown again, reset/regenera
 ask SERPER_API_KEY         "serper.dev → Dashboard → API key"
 ask GEMINI_API_KEY         "aistudio.google.com → Get API key; a project with NO billing account, so it stays free"
 ask ADMIN_EMAILS          "optional: emails made admin on first sign-in, comma-separated"
+
+if [ "$ONLY" = "  " ]; then
+  # The app's own secrets are only random: made on the server, and never replaced here (a new
+  # ONSHAPE_TOKEN_KEY makes everyone connect Onshape again).
+  # shellcheck disable=SC2016  # $k is the server's
+  ssh -i "$ADMIN_KEY" "ubuntu@$HOST" 'for k in CRON_SECRET MCP_SECRET ONSHAPE_TOKEN_KEY PUSH_VAPID_SECRET; do sudo grep -q "^$k=" /opt/orbitparts/shared/.env || sudo -u orbit /opt/orbitparts/bin/set-env "$k" --generate; done'
+  # The build bakes these two in. A new server that wasn't given them must not empty GitHub's.
+  for key in NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; do
+    value="$(ssh -i "$ADMIN_KEY" "ubuntu@$HOST" "sudo sed -n 's/^$key=//p' /opt/orbitparts/shared/.env")"
+    if [ -n "$value" ]; then "$GH" secret set "$key" --body "$value"; else echo "$key isn't on the server: GitHub's was left as it is"; fi
+  done
+fi
 
 ssh -i "$ADMIN_KEY" "ubuntu@$HOST" "sudo systemctl restart orbitparts" || true
 echo

@@ -55,7 +55,7 @@ When it's done it says who ran it and when. If the CAD changed since, it says *t
 
 Parts with no known material count as aluminium and are listed under **Weight unknown**: tap a part's weight to type the real one (grams, one copy) and press **Save**.
 
-**Size** shows the **Frame perimeter**, the frame and the **Height**, in red when over the limit.`,
+**Size** shows the **Frame perimeter**, the frame and the **Height**, in red when over the limit. *No limits set* beside the heading means nobody typed this season's limits yet.`,
       video: "design-check/2",
       shot: "PC. Design check results: point at the Weight total and the limit bar; open Weight unknown, tap one part's weight, type 120, press Save; scroll to Size.",
     },
@@ -67,7 +67,9 @@ Parts with no known material count as aluminium and are listed under **Weight un
 - **Comment**: opens **Add a comment** already filled in, pinned to the parts.
 - **It's fine**: it's meant to be like that (a press fit, a thread), so it's not listed again.
 
-Screws, inserts, gears and belts usually overlap a little on purpose; they're folded under **Usually fine**.`,
+A screw in its own hole, or gears and belts in each other, overlap a little on purpose; they're folded under **Usually fine**.
+
+Only the position drawn in CAD is checked: moving parts can still hit something along their way.`,
       video: "design-check/3",
       shot: "PC. In Overlapping parts press Show on the first row (the red overlap shows); press Esc; press Comment on it (Add a comment opens filled in), close it; press It's fine on a press-fit row.",
     },
@@ -81,7 +83,7 @@ Screws, inserts, gears and belts usually overlap a little on purpose; they're fo
       title: "Stress-test a plate",
       body: `Under **Plate stress**, tap a plate in the 3D view, then press **Stress test**. In its window tap holes: the first tap bolts a hole down (blue), the second marks where the load goes in (red), a third clears it. Set the force, where it **Pushes** and the **Material**, then press **Run** (or **Suggest with AI** to let the AI pick the holes).
 
-It shows the highest stress and a **safety factor**: under 1 the plate bends for good or breaks; under 2 it's thin for a robot that gets hit.`,
+It shows the highest stress and a **safety factor**: under 1 the plate bends for good or breaks; under 2 it's thin for a robot that gets hit. It needs at least two bolted holes. *Can't judge* means don't trust it for this plate: it has pockets, or a part too thin for the test. Work that out by hand.`,
       video: "design-check/5",
       shot: "PC. Tap a flat plate in 3D, press Stress test …; tap one hole twice (red) and two holes once (blue); set the force to 200 N and Pushes ↓ down; press Run; point at the result's safety factor.",
     },
@@ -94,7 +96,7 @@ It shows the highest stress and a **safety factor**: under 1 the plate bends for
   ],
   tips: [
     "Put moved or exploded parts back first: the check measures where the CAD places them.",
-    "Admins in Edit set the robot's weight, perimeter and height limits, the frame zone and each system's weight budget with **Limits**.",
+    "Admins in Edit set the robot's weight, perimeter and height limits, the frame zone and each system's weight budget with **Limits**, in lb and inches or kg and mm.",
     "It works on the model you're viewing, so switch **Basepart | Final** first to check the other one.",
   ],
   troubleshoot: [

@@ -2,14 +2,14 @@ import { count, desc, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
-import { YEAR_KEPT, YEARLY_CALLS } from "@/config/onshapeBudget";
+import { ALLOW_MORE_CALLS, PROTECTED_CALLS, YEARLY_CALLS } from "@/config/onshapeBudget";
 import { PUSH_KINDS, PUSH_KIND_INFO, canPick, kindsOf } from "@/config/push";
 import { vapidKeys } from "@/lib/push/vapid";
-import { DAILY_CALL_BUDGET, teamUsage } from "@/lib/onshape/client";
+import { teamUsage } from "@/lib/onshape/client";
 import { TEAMS } from "@/config/teams";
 import { TeamPicker } from "@/components/teams/TeamPicker";
 import { listTeamSystems } from "@/lib/teams";
-import { disconnectOnshape, setOwnTeam } from "./actions";
+import { allowMoreOnshapeCalls, disconnectOnshape, setOwnTeam } from "./actions";
 import { McpTokens } from "./McpTokens";
 import { NameForm } from "./NameForm";
 import { Notifications } from "./Notifications";
@@ -80,23 +80,30 @@ export default async function ProfilePage({
 
       <section className="panel space-y-3 p-5">
         <h2 className="font-semibold">Onshape</h2>
-        {/* The team shares one yearly allowance (config/onshapeBudget.ts), paced: each day's cap is
-            what's left spread over the days left, plus a reserve for Update BOM; thumbnails and
-            previews stop first when it runs low. */}
+        {/* The team shares one yearly allowance (config/onshapeBudget.ts), paced by the
+            season: each day's cap is its share of what's left, and updates may go past it;
+            thumbnails and previews stop first when it runs low. */}
+        {team.usedUp && <Notice tone="error">Onshape says this year&rsquo;s calls are used up, so OrbitParts stopped calling it. It tries again every hour.</Notice>}
         <p className="text-sm text-fg-2">
-          Team: <span className="font-mono tabular-nums">{team.today}</span> of {team.cap} Onshape calls today (+{team.reserve} kept for Update BOM) ·{" "}
+          Team: <span className="font-mono tabular-nums">{team.today}</span> of {team.cap.toLocaleString("en-US")} Onshape calls today ·{" "}
           <span className={`font-mono tabular-nums ${team.year >= YEARLY_CALLS * 0.75 ? "font-semibold text-amber-600 dark:text-amber-300" : ""}`}>{team.year.toLocaleString("en-US")}</span> of{" "}
           {YEARLY_CALLS.toLocaleString("en-US")} this year.
         </p>
         <p className="text-xs text-muted">
-          Forecast: <span className="font-mono tabular-nums">{Math.max(0, YEARLY_CALLS - team.year).toLocaleString("en-US")}</span> calls left for {team.daysLeft} days, about{" "}
-          <span className="font-mono tabular-nums">{team.perDayLeft}</span> a day. Quiet days raise later days&rsquo; caps. The last{" "}
-          {YEAR_KEPT.toLocaleString("en-US")} are kept for Update BOM and Update CAD.
+          Forecast: <span className="font-mono tabular-nums">{Math.max(0, YEARLY_CALLS - team.year).toLocaleString("en-US")}</span> calls left until the year renews in {team.daysLeft} days,{" "}
+          {Math.min(PROTECTED_CALLS, Math.max(0, YEARLY_CALLS - team.year)).toLocaleString("en-US")} of them kept for Update BOM and Update CAD from 1 March on. Each day&rsquo;s share follows the season,
+          most of it in CAD week; quiet days raise later days&rsquo; caps. Update BOM and Update CAD may go past the day&rsquo;s share.
         </p>
+        {member.isAdmin && !team.usedUp && (
+          <form action={allowMoreOnshapeCalls} className="flex flex-wrap items-center gap-3">
+            <button className="btn">Allow {ALLOW_MORE_CALLS} more today</button>
+            <span className="text-xs text-muted">For everyone. Later days get that much less.</span>
+          </form>
+        )}
         {member.onshapeConnected ? (
           <>
             <p className="text-sm text-fg-2">
-              Connected. Syncs you start run on your Onshape account: {calls} of {DAILY_CALL_BUDGET} API calls used today.
+              Connected. Syncs you start run on your Onshape account: {calls} of the team&rsquo;s calls today.
             </p>
             <form action={disconnectOnshape}>
               <button className="btn">Disconnect</button>
@@ -106,7 +113,7 @@ export default async function ProfilePage({
           <>
             <p className="text-sm text-fg-2">
               Connect your Onshape account once so you can update BOMs from Onshape. Each member uses their own
-              account, which spreads the daily API limit across the team.
+              account; the calls come out of the one allowance the team shares.
             </p>
             <a href="/api/onshape/connect" className="btn-primary">
               Connect Onshape

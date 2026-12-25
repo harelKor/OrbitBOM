@@ -9,7 +9,7 @@ import { isUuid } from "@/lib/uuid";
 const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("unlock"), reason: z.string().max(300) }),
   z.object({ action: z.literal("lock") }),
-  z.object({ action: z.literal("seen") }),
+  z.object({ action: z.literal("seen"), changedAt: z.iso.datetime().optional() }),
 ]);
 
 // A released part's drawing lock (plan/drawing-lock.md): Unlock to edit and Lock again (admins
@@ -28,7 +28,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ par
       ? await unlockDrawing(partId, { id: member.id, name: member.name }, body.data.reason)
       : body.data.action === "lock"
         ? await relockDrawing(partId)
-        : await seeDrawingChange(partId, member.id);
+        : await seeDrawingChange(partId, member.id, body.data.changedAt);
   if (done.error) return NextResponse.json({ error: done.error }, { status: 409 });
   revalidatePath("/robots", "layout");
   return NextResponse.json({ ok: true });

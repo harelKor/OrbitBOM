@@ -15,7 +15,6 @@ export const FEATURES: Feature[] = [
   { title: "Robot inventory", href: "/robots/{robot}/inventory", icon: "box", keywords: ["robot inventory", "raw stock planner", "what the robot uses", "material needed", "shortfall"] },
   { title: "New project", href: "/robots/new", icon: "cube", cap: "manage", keywords: ["create robot", "add robot", "new project", "new season"] },
   { title: "CAD work", href: "/robots/{robot}/cad-work", icon: "note", keywords: ["cad work", "to do", "what to do", "set up", "drawings to make", "release", "waiting for qa", "changed parts"] },
-  { title: "Machine stickers", href: "/robots/{robot}/fab/stickers", icon: "printer", keywords: ["qr", "qr code", "stickers", "label", "machine label", "print stickers"] },
   { title: "Orders", href: "/cots", icon: "cart", keywords: ["orders", "buy", "to buy", "on the way", "put away", "package arrived"] },
   { title: "Orders: Released", href: "/cots/released", icon: "cart", keywords: ["cots", "released", "to buy", "purchase", "orders", "buy parts"] },
   { title: "Orders: Order list", href: "/cots/order-list", icon: "cart", keywords: ["order list", "shopping list", "vendor carts", "copy list", "what to buy", "in route", "arrived"] },

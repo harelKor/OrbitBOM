@@ -5,6 +5,8 @@ import { partTitle, type CardPart } from "@/components/bom/types";
 import type { PartChanges } from "@/lib/parts/changes";
 import { BatchLayoutDialog } from "@/components/fab/BatchLayoutDialog";
 import { GcodeRow } from "@/components/fab/BatchCard";
+import { ASK_LABEL } from "@/components/fab/BatchStockWindow";
+import type { StockQuestion } from "@/lib/fab/stockPlan";
 import { priorityColor, BATCH_PRIORITIES, type Batch } from "@/components/fab/fabModel";
 import { downloadExport } from "@/components/bom/downloadExport";
 import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
@@ -31,6 +33,8 @@ export function JobPage({
   count,
   save,
   onTake,
+  question,
+  onAsk,
   onStart,
   onFinish,
 }: {
@@ -43,6 +47,8 @@ export function JobPage({
   count: (part: CardPart, n: number, delta: number) => void;
   save: (id: string, changes: PartChanges) => void;
   onTake: (partIds: string[]) => void;
+  question?: StockQuestion; // what its sheet waits for, asked by itself and here when put off
+  onAsk: (ask: Exclude<StockQuestion, null>) => void;
   onStart: (takeOver: boolean) => void;
   onFinish: (to: FinishTo) => void;
 }) {
@@ -89,13 +95,19 @@ export function JobPage({
         </div>
       </header>
 
-      {(item || (batch && tools.length > 0)) && (
+      {(item || question || (batch && tools.length > 0)) && (
         // What to fetch before starting: the stock, and the machine's file.
         <div className="flex flex-wrap items-center gap-2">
           {item && (
             <button type="button" onClick={() => openItem(item)} className={TOOL}>
               <Icon name="map" className="h-5 w-5" />
               Find the material
+            </button>
+          )}
+          {question && work && (
+            <button type="button" className={TOOL} onClick={() => onAsk(question)}>
+              <Icon name="layers" className="h-5 w-5" />
+              {ASK_LABEL[question]}
             </button>
           )}
           {batch && tools.includes("dxf") && (

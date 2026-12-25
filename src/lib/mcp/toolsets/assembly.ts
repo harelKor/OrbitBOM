@@ -85,6 +85,7 @@ write(
       count: rows.length,
       summary: `Marked ${rows.length} assembly ${rows.length === 1 ? "step" : "steps"} ${done ? "done" : "not done"}${where.length ? ` on ${where.join(", ")}` : ""}`,
       preview: rows.map((r) => ({ id: r.id, system: r.system ? (robotScope(r.kind, r.system) ?? r.system) : `${r.robot} (whole robot)`, step: r.title })),
+      inSteps: { batchId: null },
       apply: async () => {
         try {
           for (const r of rows) await tickStep(r.robotId, member.id, r.id, done);
@@ -172,6 +173,7 @@ write(
       count: changes.length,
       summary: `Sub-assemblies of ${sys.name}: ${plan.length} change${plan.length === 1 ? "" : "s"}`,
       preview: { system: sys.name, changes: plan.map((p) => p.text) },
+      inSteps: { batchId: null },
       apply: async () => {
         const made = new Map<string, string>();
         try {

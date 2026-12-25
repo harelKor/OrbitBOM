@@ -11,7 +11,7 @@ import { planPartUpdate } from "@/lib/parts/changes";
 import { applySuggestions } from "@/lib/review/review";
 import { orderStatus } from "@/lib/status";
 import { onRobots, partRobotLabels } from "@/lib/data/robotScope";
-import { uuid, read, write, ToolError, nameOf, normaliseChanges, readable } from "../registry";
+import { uuid, read, write, afterSaved, ToolError, nameOf, normaliseChanges, readable } from "../registry";
 import { robotNotOld } from "@/lib/robotFolders";
 
 const { parts, systems } = schema;
@@ -135,7 +135,7 @@ write(
       apply: async () => {
         const { batchId, changed } = await applySuggestions(edits, { memberId: member.id, source: "ai", via: "mcp", aiName });
         // A product link an inventory item already has links the part to it (into To Review).
-        const auto_linked = await autoLink({ partIds: edits.map((e) => e.id) }, { memberId: member.id, via: "mcp" });
+        const auto_linked = await afterSaved(() => autoLink({ partIds: edits.map((e) => e.id) }, { memberId: member.id, via: "mcp" }));
         return { changed, batch_id: batchId, auto_linked, undo: `undo_batch with batch_id ${batchId}`, next: "The parts also wait in To Review for their designer." };
       },
     };

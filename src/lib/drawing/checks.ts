@@ -6,7 +6,7 @@
 import { COTS_PROCESS } from "@/config/machines";
 import type { DrawingEdits } from "@/db/schema";
 import type { PartKind } from "@/lib/parts/kind";
-import { applyEdits, layoutFor, overallDrawn } from "./layout";
+import { applyEdits, fmt, layoutFor, overallDrawn } from "./layout";
 import type { Part } from "./read";
 import type { Drawing } from "./types";
 
@@ -35,6 +35,9 @@ export function drawingKind(part: Pick<Part, "kind">, machines: string[]): Drawi
   return part.kind === "plate" ? "plate" : part.kind === "block" ? "other" : "tube";
 }
 
+// The line that stands for every item in `edits.look`: ticking it confirms them all (confirmLook).
+export const LOOK = "look";
+
 const COUNTERSINK = /c.?sink|countersunk|countersink|csk|שיקוע/i;
 
 export function drawingChecks(part: Part, edits: DrawingEdits, machines: string[]): DrawingCheck[] {
@@ -47,10 +50,11 @@ export function drawingChecks(part: Part, edits: DrawingEdits, machines: string[
 
   // Every hole of a tap's size still has its note, and a countersunk part says so somewhere.
   const holes =
-    base.notes.filter((n) => n.kind === "tap").every((n) => note(n.id)) &&
+    base.notes.filter((n) => n.kind === "tap" || n.id.startsWith("hole:")).every((n) => note(n.id)) &&
     (!machines.includes("countersunk") || [...shown.notes.map((n) => n.text), ...shown.dims.map((d) => d.after ?? "")].some((t) => COUNTERSINK.test(t)));
   const tool = !("minInnerRadius" in part && part.minInnerRadius) || note("tool");
 
+  const drilled = turnedHoles(part, base, shown);
   const kind = drawingKind(part, machines);
   const own =
     kind === "plate"
@@ -73,14 +77,38 @@ export function drawingChecks(part: Part, edits: DrawingEdits, machines: string[
             // The app reads a shaft's or round part's steps and draws them (Harel, 2026-12-23).
             line("step-diameters", "Diameter of every step", stepsShown(part, dim, "d"), { hint: "Front view" }),
             line("step-lengths", "Length of every step", stepsShown(part, dim, "l"), { hint: "Right or top view" }),
+            ...(drilled ? [line("bores", "Holes and taps noted", drilled === "noted", drilled === "unread" ? { hint: "It has a hole or cut the app can't size: a hex bore, a slot" } : {})] : []),
             line("caliper", "Each size can be measured with a caliper"),
           ];
   return [
+    // What a changed part put in doubt (carry.ts): done only by confirming each, never by a tick kept
+    // from before.
+    ...(edits.look?.length ? [{ id: LOOK, text: "Sizes and notes to check since the part changed", hint: "Marked amber on the sheet", every: true, seen: false, done: false }] : []),
+    ...(part.sizesOff ? [line("sizes", "Sizes don't match the model", false, { every: true, hint: "The overall sizes differ from the 3D model's. Tick it when you've checked them" })] : []),
     ...own,
     line("tolerances", "Tolerance beside each important size", false, { every: true, hint: "Such as ±0.1" }),
     line("fits", "Each fit names its part or bearing", false, { every: true, hint: "Such as bearing 8-16" }),
     ...(machines[0] === COTS_PROCESS ? [line("original", "The bought part's name and the sizes to cut", false, { every: true, hint: "Such as 80T gear" })] : []),
   ];
+}
+
+// Whether a part checked as turned says every hole it has: a shop turning a bar has nothing else to
+// find a blind bore or a cross hole from. Null when it has none, or its reader didn't look (7 and older).
+function turnedHoles(part: Part, base: Drawing, shown: Drawing): "noted" | "open" | "unread" | null {
+  if ((part.reader ?? 0) < 8) return null;
+  if (part.kind === "hex-shaft" || part.kind === "round-tube") {
+    if (part.unread) return "unread";
+    if (!part.bores?.length && !part.drilled?.length) return null;
+    const auto = [...base.notes.filter((n) => /^(bore|hole):/.test(n.id)), ...base.dims.filter((d) => d.id === "dim:id")];
+    return auto.length && auto.every((n) => [...shown.notes, ...shown.dims].some((s) => s.id === n.id && s.text.trim())) ? "noted" : "open";
+  }
+  // A plate's holes come from its DXF, so only its taps and fits are written; on a lathe each needs its size.
+  const holes = [...new Set(base.holes.filter((h) => !h.circle).map((h) => fmt(h.d)))];
+  if (!holes.length) return null;
+  const said = (d: string) =>
+    base.notes.some((n) => n.points?.some((p) => base.holes.some((h) => h.id === p.hole && fmt(h.d) === d)) && shown.notes.some((s) => s.id === n.id && s.text.trim())) ||
+    [...shown.notes, ...shown.dims].some((s) => new RegExp(`Ø\\s?${d.replace(".", "\\.")}(?![\\d.])`).test(s.text));
+  return holes.every(said) ? "noted" : "open";
 }
 
 // Every step's size on the drawing: only for drawings whose reader knew steps (6 on).
@@ -91,7 +119,7 @@ function stepsShown(part: Part, dim: (...ids: string[]) => boolean, which: "d" |
 
 function tubeSize(part: Part, shown: Drawing, dim: (...ids: string[]) => boolean, note: (id: string) => boolean) {
   if (part.kind === "square-tube") return dim("dim:width", "dim:height") && (!part.wall || dim("dim:wall"));
-  if (part.kind === "round-tube") return dim("dim:od") && (!part.id || dim("dim:id") || note("wall") || shown.notes.some((n) => n.kind === "bore" && n.text.trim()));
+  if (part.kind === "round-tube") return dim("dim:od") && (!part.id || dim("dim:id") || note("wall") || shown.notes.some((n) => (n.kind === "bore" || n.id.startsWith("bore:")) && n.text.trim()));
   return false;
 }
 

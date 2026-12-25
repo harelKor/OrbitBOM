@@ -48,3 +48,24 @@ it("fills parts in order", () => {
     ["b", 1],
   ]);
 });
+
+// Two cards on one item (2026-12-24): the shelf has 3, each needs 4, so 5 are bought whichever card
+// was ordered first and whatever amount it was ordered at.
+it("shows a card with a set amount what the shelf has for it, after everyone else", () => {
+  const typed = { ...part("a", "r1", 10, "In Order List"), orderQty: 10 };
+  const covered = (stock: number, parts: UsagePart[]) => [...computeUsage(new Map([["bearing", stock]]), parts).get("bearing")!.coveredOf];
+  expect(covered(3, [typed])).toEqual([["a", 3]]);
+  expect(covered(3, [typed, part("b", "r1", 4)])).toEqual([["a", 0], ["b", 3]]);
+});
+
+it("a card ordered at a set amount asks the shelf only for the rest", () => {
+  const buys = (parts: UsagePart[]) => {
+    const u = computeUsage(new Map([["bearing", 3]]), parts).get("bearing")!;
+    return parts.reduce((n, p) => n + (p.orderQty ?? p.quantity - (u.coveredOf.get(p.partId) ?? 0)), 0);
+  };
+  const ordered = (id: string, status: string, orderQty: number) => ({ ...part(id, "r1", 4, status), orderQty });
+  expect(buys([part("a", "r1", 4, "Released"), part("b", "r1", 4, "Released")])).toBe(5);
+  expect(buys([ordered("a", "In Route", 1), part("b", "r1", 4, "Released")])).toBe(5);
+  expect(buys([part("a", "r1", 4, "Released"), ordered("b", "In Route", 4)])).toBe(5);
+  expect(buys([part("a", "r1", 4, "Released"), ordered("b", "In Order List", 2)])).toBe(5);
+});

@@ -3,18 +3,17 @@
 Everything belongs to a team or mentor Google account, not a student's, so it outlives
 graduation. Steps marked **(Harel)** need the Onshape Enterprise admin.
 
-## 1. Supabase (database and sign-in)
+## 1. Supabase (sign-in)
+
+It was also the database until 2026-12-24; the data is now in Postgres on our own server (§3).
 
 1. Create a free project at supabase.com. Pick the region closest to Israel (e.g. Frankfurt).
 2. **Project Settings → API**: copy the Project URL and the publishable key into
    `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
-3. **Connect → ORMs**: copy the transaction pooler string (port 6543) into `DATABASE_URL` and the
-   session pooler string (port 5432) into `DIRECT_URL`.
-4. Create the tables: in GitHub → the repo → **Settings → Secrets and variables → Actions**, add
-   the secret `PRODUCTION_DIRECT_URL` with the session pooler string (port 5432, password filled
-   in). Then **Actions → Deploy → Run workflow**: after its checks it applies every migration
-   production doesn't have, as it does on each push to `main`. (Or run `npm run db:migrate`
-   locally with the values in `.env.local`.)
+3. **Connect → ORMs**: in GitHub → the repo → **Settings → Secrets and variables → Actions**, add the
+   secret `PRODUCTION_DIRECT_URL` with the session pooler string (port 5432, password filled in,
+   ending in `?sslmode=require`). Actions → "Server env" hands it to the server, which asks Supabase
+   one small query a day so the project isn't paused.
 
 ## 2. Google sign-in
 
@@ -32,8 +31,7 @@ graduation. Steps marked **(Harel)** need the Onshape Enterprise admin.
 
 Until 2026-11-06 the site ran on Vercel Hobby; its 4 Active-CPU-hours a month ran out and paused
 it, so it moved to an Oracle Cloud Always Free VM in Mumbai (home region `ap-mumbai-1`, next to
-the Supabase database: every page makes several queries, so a server on another continent adds a
-visible delay to each click). Full steps and day-to-day commands: `docs/runbook.md` → "The server".
+the Supabase project). Full steps and day-to-day commands: `docs/runbook.md` → "The server".
 
 1. Oracle: one free VM (Ubuntu 24.04; Ampere A1 up to 2 OCPU / 12 GB, or the AMD
    `VM.Standard.E2.1.Micro`), public subnet with TCP 80/443 open, a quota policy capping compute at
@@ -42,9 +40,11 @@ visible delay to each click). Full steps and day-to-day commands: `docs/runbook.
 2. `deploy/setup.sh` over SSH (Node 22, Caddy, the `orbitparts` service, the daily keep-alive and
    nightly database backup timers, 2 GB swap, user `orbit` for deploys).
 3. A DuckDNS name pointing at the VM's IP (Caddy gets the HTTPS certificate itself).
-4. `bash deploy/enter-secrets.sh <ip>` from Git Bash: GitHub deploy secrets plus each service's key
-   (typed hidden, straight to the server). `CRON_SECRET`, `MCP_SECRET`, `ONSHAPE_TOKEN_KEY` are
-   generated on the server; Actions → "Server env" adds the database URL; Actions → "Deploy".
+4. `deploy/database.sh` over SSH: Postgres 17 on the server. `bash deploy/enter-secrets.sh <ip>` from
+   Git Bash: GitHub deploy secrets plus each service's key (typed hidden, straight to the server); the
+   app's own secrets are generated there. Then Actions → "Server env", the data
+   (`deploy/move-db.sh restore latest`), Actions → "Deploy", in that order: exact commands in
+   `docs/runbook.md` → "A new server".
 5. **Background refresh** (off: `REFRESH.scheduled` in `src/config/refresh.ts` is false to save
    Onshape's yearly API allowance, so `/api/cron/refresh` answers `{ disabled: true }` and nothing
    calls it). To turn it on: set it true and add a 10-minute systemd timer in `deploy/setup.sh`

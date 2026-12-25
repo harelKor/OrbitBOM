@@ -39,8 +39,9 @@ Build mode opens on Work, the others on Plan; each device remembers its pick.
 - **Report a problem** adds a line to the part's note.
 - The screen stays on while a job is open (`useWakeLock.ts`).
 - `/go/fab?machine=cnc` opens Shop Fab at a machine: the address for a QR sticker on it.
-  Plan → Machine stickers prints one per machine.
 - A job nobody started for 5 days or more says how long it has waited (`stuckFor`).
+- "Up next" follows Plan's order (`batchOrder`: priority, what assembly waits for, oldest), and the sheet
+  questions (Which sheet? Keep the offcut?) are asked in Work too (`useSheetAsk`).
 - Notifications: your name put on a batch, and a part you made that failed QA (`config/push.ts`).
 
 ## Changed for everyone
