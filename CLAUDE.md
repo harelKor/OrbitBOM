@@ -584,8 +584,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - Next 16 `error.tsx` gets `retry`, not `reset`. Read `node_modules/next/dist/docs/` before using
   an API you haven't checked.
 - Dates are written one way, "4 Dec" (the year only when it isn't this one): `shortDay` / `dayAndTime` in `src/lib/dates.ts` (Harel, 2026-12-25).
-- A new page exports its tab title: `metadata = { title: "Shop Fab · OrbitParts" }`. Accent text in dark mode is lighter than
-  `--color-accent` by itself (`--text-color-accent` in `globals.css`); on a white fill use `text-(--color-accent)`.
+- A new page exports its tab title: `metadata = { title: "Shop Fab · OrbitParts" }`. Accent text is the classic Orbit blue
+  in dark mode too: never lighten it (Harel, 2026-12-25).
 - Dates in client components: `LocalTime` (`src/components/ui/LocalTime.tsx`), or hydration breaks.
 - UI: tokens and utilities in `src/app/globals.css`, primitives in `src/components/ui/`, windows in
   `src/components/Dialog.tsx`. Touch targets ≥ 36px on `pointer-coarse`, `tabular-nums` for numbers,
