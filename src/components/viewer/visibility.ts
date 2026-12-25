@@ -72,6 +72,7 @@ export function createVisibility(
     sketches?: (shown: boolean) => void; // Geometry sketches turned on or off
     hoverOff: () => void; // a copy was hidden: drop the hover wash
     fit: (box: THREE.Box3) => void;
+    keepView: () => void; // Isolate turned on or off: the camera stays put
   },
 ): Visibility {
   // Hidden instances keep their place here and are drawn at no size meanwhile.
@@ -228,7 +229,7 @@ export function createVisibility(
     applyVisible();
     on.isolated(isolated && [...isolated]);
     ghostMoved();
-    on.fit(shownBox());
+    on.keepView();
   };
   const showAll = () => {
     if (goneList.length) show(goneList);

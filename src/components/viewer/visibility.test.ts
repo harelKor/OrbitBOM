@@ -18,13 +18,14 @@ function scene() {
   const meshes = [mk([0, 1], "a", 0), mk([2], "b", 1)];
   root.updateMatrixWorld(true);
   const looks = { ghost: new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.14 }) } as Looks;
-  const log = { hidden: [] as Gone[], isolated: undefined as string[] | null | undefined, fit: 0 };
+  const log = { hidden: [] as Gone[], isolated: undefined as string[] | null | undefined, fit: 0, kept: 0 };
   const v = createVisibility(meshes, root, looks, {
     changed: () => {},
     hidden: (g) => (log.hidden = g),
     isolated: (k) => (log.isolated = k),
     hoverOff: () => {},
     fit: () => log.fit++,
+    keepView: () => log.kept++,
   });
   const ray = (x: number) => {
     const r = new THREE.Raycaster();
@@ -59,6 +60,7 @@ describe("visibility", () => {
     v.tools.showAll();
     expect(meshes.map((p) => p.mesh.visible)).toEqual([true, true]);
     expect(log.isolated).toBeNull();
+    expect([log.fit, log.kept]).toEqual([0, 3]); // the camera never framed the parts anew
   });
 
   it("makes a part see-through and back, over whatever the paint gave it", () => {

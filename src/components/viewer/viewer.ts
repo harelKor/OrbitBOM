@@ -69,6 +69,10 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
     sketches: (shown) => host.sketches?.(shown),
     hoverOff: () => picking?.setHover(null),
     fit: (box) => camera.fit(box),
+    keepView: () => {
+      touched = true; // still loading: the end of it doesn't frame the model again either
+      camera.tools.keepView();
+    },
   });
   const camera = createCamera(stage, visibility.shownBox, meshes);
   // Repainting a batch that arrived late doesn't frame the located part again (quietFit).

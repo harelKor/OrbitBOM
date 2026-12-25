@@ -402,7 +402,11 @@ export function ReviewScreen({
     void tools.whenLoaded().then(() => {
       if (!live) return;
       setVdiff({ of: vReady, list: diffVersions(vReady.model, vReady.names, tools.shapeSig) });
-      if (vt?.mode === "compare" && vt.only?.length) tools.isolate([...vt.only, ...vt.only.map((k) => OLD + k)]);
+      if (vt?.mode === "compare" && vt.only?.length) {
+        const only = [...vt.only, ...vt.only.map((k) => OLD + k)];
+        tools.isolate(only);
+        tools.zoomTo(only); // a view of its own, just opened
+      }
     });
     return () => {
       live = false;
@@ -430,14 +434,17 @@ export function ReviewScreen({
     for (const [k, n] of Object.entries(vReady.names)) m.set(k, n).set(OLD + k, `${n} (older)`);
     return m;
   }, [vReady]);
-  // Isolate on the robot's page (Harel, 2026-11-10): the other systems' groups aren't drawn, and
-  // the view frames what's left.
+  // Isolate on the robot's page (Harel, 2026-11-10): the other systems' groups aren't drawn.
+  // The view stays where it is, going in and coming out (Harel, 2026-12-25).
   const hiddenGroups = useMemo(() => {
     if (!model || !onlySystem) return NO_GROUPS;
     return new Set((model.groups ?? []).flatMap((g, i) => (g.systemIds.includes(onlySystem) ? [] : [i])));
   }, [model, onlySystem]);
+  const framedTools = useRef<SceneTools | null>(null);
   useEffect(() => {
-    tools?.view("fit");
+    if (framedTools.current === tools) tools?.keepView();
+    else tools?.view("fit"); // a new 3D view: framed once
+    framedTools.current = tools;
   }, [tools, hiddenGroups]);
   const shownHidden = useMemo(() => (vt ? (vt.mode === "visit" && vReady ? new Set(vReady.older) : NO_GROUPS) : hiddenGroups), [vt, vReady, hiddenGroups]);
   const shownModel = vt ? (vReady?.model ?? null) : model;

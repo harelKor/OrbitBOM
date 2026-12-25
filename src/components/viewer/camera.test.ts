@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { clipPlanes, closePose, cubeMatrix, fitPose, keyCommand, lookFrom, orbitDir } from "./camera";
+import { clipPlanes, closePose, cubeMatrix, fitPose, keyCommand, lookFrom, orbitDir, outOfView } from "./camera";
 
 const key = (code: string, mods: Partial<{ shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean; key: string }> = {}) =>
   keyCommand({ code, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...mods });
@@ -57,6 +57,20 @@ describe("lookFrom", () => {
     // Top view: the model's front (scene +Z) at the bottom of the screen.
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(lookFrom(new THREE.Vector3(0, 1, 0)));
     expect(up.z).toBeLessThan(-0.99);
+  });
+});
+
+describe("outOfView", () => {
+  const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 10);
+  cam.position.set(0, 0, 5);
+  cam.updateMatrixWorld();
+  const at = (x: number, y: number, z: number, size = 0.2) => new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, y, z), new THREE.Vector3(size, size, size));
+  it("is only true when nothing of the box is on screen", () => {
+    expect(outOfView(cam, at(0, 0, 0))).toBe(false);
+    expect(outOfView(cam, at(2.1, 0, 0))).toBe(false); // half over the edge
+    expect(outOfView(cam, at(0, 0, 0, 50))).toBe(false); // all round the camera
+    expect(outOfView(cam, at(4, 0, 0))).toBe(true);
+    expect(outOfView(cam, at(0, -4, 0))).toBe(true);
   });
 });
 

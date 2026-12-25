@@ -31,6 +31,9 @@ export type ViewPose = { target: [number, number, number]; dir: [number, number,
 export type CameraTools = {
   view: (name: ViewName | "fit") => void; // animated, framed on what's shown
   look: (dir: [number, number, number]) => void; // from a direction (scene frame), framed on what's shown: the view cube
+  // What's shown changed (Isolate, on or off): the view stays exactly where it is (Harel, 2026-12-25),
+  // framed again only when nothing of it would be on screen.
+  keepView: () => void;
   orbit: (right: number, up: number) => void; // turn the view about its centre, in degrees (camera moves right / up)
   frameBox: (box: THREE.Box3) => void; // frame a box (world space) from the current direction, animated
   frameClose: (points: THREE.Vector3[]) => void; // close up on these (world space), filling the view, same direction
@@ -153,6 +156,14 @@ export function clipPlanes(d: number, r: number, toTarget: number, ortho: boolea
   const far = Math.max(d + r * 1.05, 1e-3);
   const near = ortho ? Math.max(d - r * 1.05, far * 1e-4) : Math.max(d - r * 1.05, toTarget * 0.02, far * 1e-6);
   return { near: Math.min(near, far * 0.99), far };
+}
+
+// Whether nothing of `box` is inside the view's four sides (near and far follow the model by themselves).
+export function outOfView(camera: THREE.Camera, box: THREE.Box3): boolean {
+  if (box.isEmpty()) return false;
+  const sides = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)).planes.slice(0, 4);
+  const far = new THREE.Vector3(); // the box's corner farthest to the plane's inner side
+  return sides.some((p) => p.distanceToPoint(far.set(p.normal.x > 0 ? box.max.x : box.min.x, p.normal.y > 0 ? box.max.y : box.min.y, p.normal.z > 0 ? box.max.z : box.min.z)) < 0);
 }
 
 type Pose = { target: THREE.Vector3; quat: THREE.Quaternion; half: number };
@@ -337,6 +348,10 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     if (pose) animateTo(pose);
   };
   const view = (name: ViewName | "fit") => frameTo(shown(), name === "fit" ? direction() : new THREE.Vector3(...VIEWS[name]));
+  const keepView = () => {
+    camera.updateMatrixWorld();
+    if (outOfView(camera, shown())) fit(shown());
+  };
   const look = (dir: [number, number, number]) => frameTo(shown(), new THREE.Vector3(...dir));
   const orbit = (right: number, up: number) => {
     const from = goal ?? current();
@@ -516,6 +531,7 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
       view,
       look,
       orbit,
+      keepView,
       frameBox,
       frameClose,
       projection: () => (camera.ortho ? "ortho" : "perspective"),
