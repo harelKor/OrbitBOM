@@ -52,6 +52,7 @@ import { Icon } from "@/components/ui/Icon";
 import { SuggestIcon } from "@/components/ui/SuggestIcon";
 import { useNamingDraft, type NamingSetup } from "@/components/naming/useNamingDraft";
 import { usePartSave } from "@/components/bom/usePartSave";
+import { useSavedAhead } from "@/components/bom/useSavedAhead";
 
 // Parts grouped by system, systems in name order.
 function bySystem(parts: CardPart[]): [string, CardPart[]][] {
@@ -132,9 +133,7 @@ export function BomView({
     window.history.replaceState(null, "", `${pathname}${params.size ? `?${params}` : ""}`);
   };
 
-  const [optimisticParts, addOptimistic] = useOptimistic(
-    parts,
-    (state, { ids, changes }: { ids: string[]; changes: PartChanges }) => {
+  const show = (state: typeof parts, { ids, changes }: { ids: string[]; changes: PartChanges }) => {
       // A merged row's edit lands on its members, the way the server applies it.
       const perPart = new Map<string, PartChanges>();
       for (const id of ids) {
@@ -148,8 +147,9 @@ export function BomView({
         }
       }
       return state.map((p) => (perPart.has(p.id) ? { ...p, ...planPartUpdate(p, perPart.get(p.id)!, "ui").set } : p));
-    },
-  );
+    };
+  const [saved, ahead] = useSavedAhead(parts, sentParts, show);
+  const [optimisticParts, addOptimistic] = useOptimistic(saved, show);
   // Merged listings replace their members with one row, where the first member was.
   const optimistic = useMemo(() => {
     if (!merges.length) return optimisticParts;
@@ -180,7 +180,7 @@ export function BomView({
   function save(ids: string[], changes: PartChanges) {
     startTransition(async () => {
       addOptimistic({ ids, changes });
-      const result = await savePart(ids, changes);
+      const result = await savePart(ids, changes, ahead({ ids, changes }));
       if (result.error) {
         const part = ids.length === 1 ? parts.find((p) => p.id === ids[0]) : undefined;
         toast(`Couldn't save ${part ? partTitle(part) : `${ids.length} parts`}: ${result.error}`, true);

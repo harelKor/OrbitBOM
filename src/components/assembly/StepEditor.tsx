@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { toast } from "@/components/ui/Toaster";
 import { ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { byPart, copiesIn, copyItem, countOf, dropAll, forCopy, itemKey, splitModel, toggleAll, toggleCopy } from "@/lib/assembly/copies";
+import { LoadFailed } from "@/components/dashboard/LoadFailed";
 import { earlierKeys, earlierPieces, piecesModel, stepKeys, stepRefsOf, stepTitle, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { NEW_PART, OLD_PART, REST_PART } from "./colors";
@@ -29,6 +30,7 @@ export function StepEditor({
   place,
   list,
   model,
+  onReload,
   target,
   onClose,
 }: {
@@ -37,7 +39,8 @@ export function StepEditor({
   data: AssemblyData;
   place: Place;
   list: AssemblyStep[];
-  model: ViewerModel | null;
+  model: ViewerModel | null | undefined;
+  onReload?: () => void; // set when the model couldn't be fetched
   target: EditorTarget;
   onClose: () => void;
 }) {
@@ -222,7 +225,7 @@ export function StepEditor({
             {shown ? (
               <StepCanvas model={shown} colors={colors} camera={step?.camera} names={names} onPick={onPick} onTools={setTools} />
             ) : (
-              <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted">{model === null ? "No 3D model yet: the step saves without a view." : "Loading the 3D view…"}</div>
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted">{onReload ? <LoadFailed onRetry={onReload} /> : model === null ? "No 3D model yet: the step saves without a view." : "Loading the 3D view…"}</div>
             )}
           </div>
           <p className="mt-1.5 text-xs text-subtle">

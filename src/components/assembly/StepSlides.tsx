@@ -39,6 +39,7 @@ export function StepSlides({
   ready,
   place,
   model,
+  onReload,
   canEdit,
   canTick,
   onOpen,
@@ -50,7 +51,8 @@ export function StepSlides({
   data: AssemblyData;
   ready: Readiness; // what can be built now, and what the rest waits for
   place: Place;
-  model: ViewerModel | null;
+  model: ViewerModel | null | undefined;
+  onReload?: () => void; // set when the model couldn't be fetched
   canEdit: boolean;
   canTick: boolean;
   onOpen: (p: Place | null, stepId?: string) => void;
@@ -245,6 +247,7 @@ export function StepSlides({
         list={list}
         index={i}
         model={model}
+        onReload={onReload}
         live={active === s.id}
         onLive={() => setActive(s.id)}
         done={isDone(s)}
@@ -373,7 +376,7 @@ export function StepSlides({
         </form>
       </Dialog>
 
-      {editor && <StepEditor robotId={robotId} book={book} data={data} place={place} list={list} model={model} target={editor} onClose={() => setEditor(null)} />}
+      {editor && <StepEditor robotId={robotId} book={book} data={data} place={place} list={list} model={model} onReload={onReload} target={editor} onClose={() => setEditor(null)} />}
 
       {missingOf && <MissingWindow book={book} ready={ready} target={missingOf} onClose={() => setMissingOf(null)} />}
       {kitOf && (
@@ -423,6 +426,7 @@ function Slide({
   list,
   index,
   model,
+  onReload,
   live,
   onLive,
   done,
@@ -441,7 +445,8 @@ function Slide({
   onKit: () => void;
   list: AssemblyStep[];
   index: number;
-  model: ViewerModel | null;
+  model: ViewerModel | null | undefined;
+  onReload?: () => void; // set when the model couldn't be fetched
   live: boolean;
   onLive: () => void;
   done: boolean;
@@ -567,12 +572,12 @@ function Slide({
             {live && shown ? (
               <StepCanvas model={shown} colors={colors} camera={step.camera} names={names} cube={false} onPick={openPart} />
             ) : (
-              <button onClick={onLive} className="absolute inset-0 flex items-center justify-center" aria-label="Show this step in 3D">
+              <button onClick={onReload ?? onLive} className="absolute inset-0 flex items-center justify-center" aria-label={onReload ? "Load the 3D again" : "Show this step in 3D"}>
                 {step.imageUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={step.imageUrl} alt="" className="h-full w-full object-contain" loading="lazy" />
                 ) : (
-                  <span className="text-sm text-muted">{model ? "Tap to show in 3D" : model === null ? "No 3D model yet" : "Loading the 3D view…"}</span>
+                  <span className="text-sm text-muted">{onReload ? "The 3D didn't load. Tap to try again" : model ? "Tap to show in 3D" : model === null ? "No 3D model yet" : "Loading the 3D view…"}</span>
                 )}
                 {step.imageUrl && model && <span className="absolute right-2 bottom-2 rounded bg-surface/90 px-2 py-0.5 text-[0.6875rem] font-semibold text-fg-2 shadow-sm">Tap for 3D</span>}
               </button>
