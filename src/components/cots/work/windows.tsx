@@ -15,9 +15,8 @@ import { Icon } from "@/components/ui/Icon";
 
 const noop = () => () => {};
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export const dayText = (due: string) => `${Number(due.slice(8, 10))} ${MONTHS[Number(due.slice(5, 7)) - 1]}`;
-// A delivery date as "3 Jan", and whether it has passed (null on the server, so hydration matches).
+export const dayText = (due: string) => `${due.slice(8, 10)}/${due.slice(5, 7)}`;
+// A delivery date as "03/01", like the rest of the order pages, and whether it has passed (null on the server, so hydration matches).
 export function useDayOf(due: string | null) {
   const today = useSyncExternalStore(noop, () => iso(new Date()), () => null);
   return { text: due ? dayText(due) : "", late: !!due && !!today && due < today };
@@ -40,7 +39,8 @@ export function BoughtWindow({ name, rows, due: was, usual, moving, onClose, onS
           <span translate="no" className="font-semibold text-fg">
             {name}
           </span>
-          {rows.length === 1 ? ", 1 thing" : `, ${rows.length} things`}
+          {" · "}
+          <span>{rows.length === 1 ? "1 thing" : `${rows.length} things`}</span>
         </p>
         <div className="grid grid-cols-3 gap-2">
           {[
@@ -93,7 +93,8 @@ export function ReceiveWindow({ name, rows, nameOf, busy, onClose, onSave }: { n
           <span translate="no" className="font-semibold text-fg">
             {name}
           </span>
-          . Count each thing; change the number if some are missing.
+          {" · "}
+          <span>Count each thing. Change the number if some are missing.</span>
         </p>
         <ul className="divide-y divide-line rounded-2xl border border-line">
           {rows.map((r) => {

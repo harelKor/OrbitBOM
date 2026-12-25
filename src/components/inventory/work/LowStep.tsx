@@ -83,8 +83,14 @@ function Has({ row }: { row: LowItem }) {
   return (
     <>
       <span className="font-semibold text-rose-700 dark:text-rose-300">{`Has ${formatStock(i.inStock, i.sheet)}`}</span>
-      {`, needs ${formatStock(row.need, i.sheet)}`}
-      {row.order > 0 && row.missing > row.order && `, ${formatStock(row.missing - row.order, i.sheet)} coming`}
+      {" · "}
+      <span>{`needs ${formatStock(row.need, i.sheet)}`}</span>
+      {row.order > 0 && row.missing > row.order && (
+        <>
+          {" · "}
+          <span>{`${formatStock(row.missing - row.order, i.sheet)} coming`}</span>
+        </>
+      )}
     </>
   );
 }

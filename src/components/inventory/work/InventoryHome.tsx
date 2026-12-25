@@ -74,7 +74,7 @@ export function InventoryHome({ items: sent, actions, lending, ...lookupsSent }:
         label="Inventory"
         steps={[
           { id: "find", name: "Find" },
-          { id: "low", name: "Low", n: low.toOrder.length, alert: true },
+          { id: "low", name: "Missing", n: low.toOrder.length, alert: true },
           { id: "count", name: "Count" },
           { id: "all", name: "All items" },
         ]}

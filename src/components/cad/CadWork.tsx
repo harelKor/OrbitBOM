@@ -51,7 +51,7 @@ type Props = {
   canApprove: boolean;
 };
 
-const NAMES: Record<CadStep, string> = { comments: "Comments", qa: "QA", changed: "Changed", setup: "Set up", draw: "Draw", release: "Release" };
+const NAMES: Record<CadStep, string> = { comments: "Comments", qa: "QA", changed: "Changed", setup: "Set up", draw: "Drawings", release: "Release" };
 const EMPTY: Record<CadStep, string> = {
   comments: "No comments are waiting.",
   qa: "Nothing is waiting for QA.",
@@ -108,12 +108,12 @@ export function CadWork({ robotId, robotName, systems, parts: sent, comments, in
             <h1 className="display text-3xl text-accent">CAD work</h1>
           </div>
           <div className="flex min-w-0 items-center gap-2">
-            <select translate="no" value={system ?? "all"} onChange={(e) => pushQuery({ system: e.target.value })} aria-label="System" className="input min-h-11 w-auto max-w-[11rem] text-base font-semibold">
-              <option translate="yes" value="all">
+            <select value={system ?? "all"} onChange={(e) => pushQuery({ system: e.target.value })} aria-label="System" className="input min-h-11 w-auto max-w-[11rem] text-base font-semibold">
+              <option value="all">
                 All systems
               </option>
               {systems.map((s) => (
-                <option key={s.id} value={s.id}>
+                <option translate="no" key={s.id} value={s.id}>
                   {s.name}
                 </option>
               ))}
@@ -132,7 +132,7 @@ export function CadWork({ robotId, robotName, systems, parts: sent, comments, in
                 <Link href={`/robots/${robotId}/systems/${s.id}`} className="press flex min-h-12 items-center gap-3 rounded-xl border border-amber-500/60 bg-amber-500/10 px-4 text-base font-semibold">
                   <span className="min-w-0 flex-1">
                     <span translate="no">{s.name}</span>
-                    {s.waiting === 1 ? ": 1 change from Onshape to commit" : `: ${s.waiting} changes from Onshape to commit`}
+                    <span className="block text-sm font-normal text-muted">{s.waiting === 1 ? "1 change from Onshape to commit" : `${s.waiting} changes from Onshape to commit`}</span>
                   </span>
                   <Icon name="chevron" className="h-5 w-5 shrink-0" />
                 </Link>
@@ -188,10 +188,10 @@ function Row({ part, save, showSystem, line, tags, check, action, children }: { 
             <span translate="no" dir="auto" className="line-clamp-2 text-base leading-snug font-bold">
               {partTitle(part)}
             </span>
-            <span className="block truncate text-sm text-muted">
+            <span className="block text-sm text-muted">
               {showSystem && <span translate="no">{part.systemName}</span>}
               {showSystem && line && " · "}
-              {line}
+              <span>{line}</span>
             </span>
           </span>
         </button>
@@ -295,7 +295,7 @@ function QaStep({ parts, showSystem, save }: { parts: CardPart[]; showSystem: bo
               part={p}
               save={save}
               showSystem={showSystem}
-              line={<>{`×${p.quantity}`}{days > 0 && (days === 1 ? ", waiting 1 day" : `, waiting ${days} days`)}</>}
+              line={<>{`×${p.quantity}`}{days > 0 && <> · <span>{days === 1 ? "waiting 1 day" : `waiting ${days} days`}</span></>}</>}
               action={
                 review && (
                   <button type="button" onClick={() => setChecking(p)} className="btn-primary min-h-11 px-4 text-base">
@@ -426,7 +426,7 @@ function SetupStep({ parts, showSystem, save, busy }: { parts: CardPart[]; showS
       {suggested.length > 0 && (
         <section className="space-y-2">
           <h2 className="text-lg font-bold">
-            Right? <span className="font-mono font-semibold text-muted tabular-nums">{suggested.length}</span>
+            Is this right? <span className="font-mono font-semibold text-muted tabular-nums">{suggested.length}</span>
           </h2>
           <p className="text-sm text-muted">Filled in by a suggestion. ✓ keeps it, ✕ puts the old values back.</p>
           <List>{suggested.map(row)}</List>
@@ -504,7 +504,7 @@ function DrawStep({ parts, showSystem, save, refresh }: { parts: CardPart[]; sho
               action={
                 draw && (
                   <button type="button" disabled={making.size > 0} onClick={() => (need === "check" ? setOpen(p.id) : make([p], p.id))} className="btn-primary min-h-11 px-4 text-base whitespace-nowrap" {...(need === "check" ? {} : costHint(makeDrawingsCost(1)))}>
-                    {making.has(p.id) ? "Making…" : need === "none" ? "Draw" : need === "old" ? "Update" : "Check"}
+                    {making.has(p.id) ? "Making…" : need === "none" ? "Make drawing" : need === "old" ? "Update" : "Check"}
                   </button>
                 )
               }
