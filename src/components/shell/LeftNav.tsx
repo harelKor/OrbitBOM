@@ -272,9 +272,6 @@ export function LeftNav({
           <Item href={base && `${base}/assembly`} icon="screw" active={pathname.endsWith("/assembly")}>
             Assembly
           </Item>
-          <Item href={base && `${base}/assembly-parts`} icon="cog" active={pathname.endsWith("/assembly-parts")}>
-            Assembly parts
-          </Item>
           {/* What broke on it and why: only a robot that's playing (Harel, 2026-12-24). */}
           {base && robot!.phase === "playing" && (
             <div className="relative flex items-center">

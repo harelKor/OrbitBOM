@@ -3,10 +3,12 @@ import { and, eq, inArray, isNull, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { assemblySteps, assemblySubs, assemblyTicks, robots, systems, type StepCamera } from "@/db/schema";
 import { deleteObject } from "@/lib/storage/r2";
-import { systemPartKeys } from "@/lib/data/assembly";
+import { loadAssembly, systemPartKeys } from "@/lib/data/assembly";
+import { applyEachPartChanges } from "@/lib/parts/apply";
 import { deleteToTrash } from "@/lib/trash";
 import { itemKey } from "./copies";
 import { nextCode, SUB_CODE } from "./groups";
+import { stepRobot, type StepRobot } from "./stepRobot";
 import { dropSub, MAX_SUB_NAME, setSubParts, trashedSubCodes } from "./subs";
 
 // Writing the Assembly page's steps (CAD, the action checks `instruct`) and ticking them (any
@@ -210,13 +212,25 @@ export async function deleteStep(robotId: string, memberId: string | null, id: s
   });
 }
 
-export async function tickStep(robotId: string, memberId: string, id: string, done: boolean) {
+// Ticks a step or takes its tick back, with its parts' In Robot counts in the same save (Harel,
+// 2026-12-25; stepRobot.ts). Ticked already (two phones): nothing is counted again.
+export async function tickStep(robotId: string, memberId: string, id: string, done: boolean, via: "ui" | "mcp" = "ui"): Promise<StepRobot> {
   const [s] = await db
     .select({ id: assemblySteps.id })
     .from(assemblySteps)
     .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
     .where(and(eq(assemblySteps.id, id), ofRobot(robotId)));
   if (!s) throw new StepError("That step is gone. Reload the page.");
-  if (done) await db.insert(assemblyTicks).values({ stepId: id, memberId }).onConflictDoNothing();
-  else await db.delete(assemblyTicks).where(eq(assemblyTicks.stepId, id));
+  const counts = stepRobot(await loadAssembly(robotId, { stock: true }), id, done);
+  return db.transaction(async (tx) => {
+    const moved = done
+      ? await tx.insert(assemblyTicks).values({ stepId: id, memberId }).onConflictDoNothing().returning({ id: assemblyTicks.stepId })
+      : await tx.delete(assemblyTicks).where(eq(assemblyTicks.stepId, id)).returning({ id: assemblyTicks.stepId });
+    if (!moved.length) return { add: [], left: 0 };
+    await applyEachPartChanges(
+      counts.add.map(({ id: part, n }) => ({ id: part, changes: { add: { inRobot: n } } })),
+      { memberId, via, tx },
+    );
+    return counts;
+  });
 }

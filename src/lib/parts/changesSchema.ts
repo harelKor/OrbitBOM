@@ -109,7 +109,7 @@ export const partChangesSchema = z
     // Release's bar: only a part not released yet takes the status; the rest stay as they are
     // (audit 2026-11-25, BOM-4). Not a part field.
     ifUnreleased: z.literal(true),
-    // Assembly (Harel, 2026-12-13): sent to the robot's Assembly parts page (true) or taken off it,
+    // Assembly (Harel, 2026-12-13): sent to the robot's assembly table (true) or taken off it,
     // and how many copies are in the robot. Only a done part goes to assembly; a part that stops
     // being done leaves it.
     sendToAssembly: z.boolean(),

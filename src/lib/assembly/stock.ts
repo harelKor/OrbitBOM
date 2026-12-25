@@ -13,6 +13,7 @@ export type Where =
 export type PartStock = {
   have: number; // copies here, the ones in the robot included
   inRobot: number;
+  inStock: boolean; // its card is In Stock (or in the robot): its copies can be counted into the robot
   made: number; // finished copies of a part still being made: shown, never counted (QA passes the part whole)
   status: string; // its status as its pill says it
   where: Where; // where the copies that aren't here are
@@ -34,7 +35,7 @@ export function stockOf(part: StockRow, shelf: ShelfOf | null, place: string | n
   const need = Math.max(part.quantity, 0);
   const inRobot = Math.min(Math.max(part.inRobot ?? 0, 0), need);
   const status = computeStatus(part);
-  const base = { inRobot, status: partStatusLabel(part), place, sent: !!part.assemblySentAt, made: 0, due: null, item: null };
+  const base = { inRobot, inStock: status === COTS_IN_STOCK, status: partStatusLabel(part), place, sent: !!part.assemblySentAt, made: 0, due: null, item: null };
   if (part.classification === "cots") {
     // The shelf's count holds the copies in the robot too (moving a part in doesn't take it off), so
     // the bigger of the two, never their sum.

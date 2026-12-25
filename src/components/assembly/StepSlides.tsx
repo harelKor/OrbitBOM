@@ -10,13 +10,15 @@ import { LocalTime } from "@/components/ui/LocalTime";
 import { toast } from "@/components/ui/Toaster";
 import { byPart, holds, itemKey, perCopy, splitModel } from "@/lib/assembly/copies";
 import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
-import { whereText, type Readiness, type Target } from "@/lib/assembly/ready";
+import { whereText, type Need, type Readiness, type Target } from "@/lib/assembly/ready";
 import { childOf, earlierKeys, earlierPieces, piecesModel, standsFor, stepKeys, stepPiece, stepRefsOf, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { NEW_PART, OLD_PART } from "./colors";
 import { MissingWindow } from "./MissingWindow";
 import { Thumb } from "./PartSearch";
+import { PartsWindow, partsOf, robotProgress } from "./PartsWindow";
 import { Progress } from "./Progress";
+import { StepRobotButton } from "./RobotCount";
 import { ReadyLine, ReadySummary } from "./ReadyLine";
 import { StepCanvas } from "./StepCanvas";
 import { StepEditor, type EditorTarget } from "./StepEditor";
@@ -90,7 +92,13 @@ export function StepSlides({
     if (r.error) {
       setTicks((t) => ({ ...t, [s.id]: !done }));
       toast(r.error, true);
+      return;
     }
+    // Its parts went into the robot with it, or came out (lib/assembly/stepRobot.ts).
+    const n = r.parts ?? 0;
+    const said = n ? (done ? `${n} part${n === 1 ? "" : "s"} now in the robot` : `${n} part${n === 1 ? "" : "s"} taken out of the robot`) : "";
+    const left = r.left ? `${r.left} part${r.left === 1 ? "" : "s"} not in stock yet, not counted` : "";
+    if (said || left) toast([said, left].filter(Boolean).join(" · "));
   };
 
   const [editing, setEditing] = useState(false);
@@ -225,6 +233,8 @@ export function StepSlides({
   };
   const [missingOf, setMissingOf] = useState<Target | null>(null);
   const [kitOf, setKitOf] = useState<Target | null>(null);
+  const [partsOpen, setPartsOpen] = useState(false);
+  const inRobot = useMemo(() => robotProgress(partsOf(book, data, place)), [book, data, place]);
 
   const used = new Set(list.flatMap((s) => stepKeys(book, s)));
   const done = list.filter(isDone).length;
@@ -252,6 +262,7 @@ export function StepSlides({
         onLive={() => setActive(s.id)}
         done={isDone(s)}
         canTick={canTick && !innerSteps(book, s)}
+        canWork={canTick}
         onTick={(d) => tick(s, d)}
         onOpenInner={() => {
           const inner = standsFor(s);
@@ -288,6 +299,11 @@ export function StepSlides({
         {sys && ready.known && done < list.length + (list.length ? 0 : 1) && (
           <button className="btn h-9 px-3 text-sm" onClick={() => setKitOf({ place })}>
             <Icon name="list" className="h-4 w-4" /> Kit list
+          </button>
+        )}
+        {inRobot.total > 0 && (
+          <button className="btn h-9 px-3 text-sm" onClick={() => setPartsOpen(true)} title="Every part here, and how many are in the robot">
+            <Icon name="cube" className="h-4 w-4" /> <span>Parts</span> <Progress {...inRobot} />
           </button>
         )}
         {canEdit && editing && place.sub && (
@@ -379,6 +395,7 @@ export function StepSlides({
       {editor && <StepEditor robotId={robotId} book={book} data={data} place={place} list={list} model={model} onReload={onReload} target={editor} onClose={() => setEditor(null)} />}
 
       {missingOf && <MissingWindow book={book} ready={ready} target={missingOf} onClose={() => setMissingOf(null)} />}
+      {partsOpen && <PartsWindow book={book} data={data} place={place} title={title} canWork={canTick} onClose={() => setPartsOpen(false)} />}
       {kitOf && (
         <Suspense>
           <KitList robotId={robotId} book={book} ready={ready} target={kitOf} onClose={() => setKitOf(null)} />
@@ -431,6 +448,7 @@ function Slide({
   onLive,
   done,
   canTick,
+  canWork,
   onTick,
   onOpenInner,
   edit,
@@ -451,6 +469,7 @@ function Slide({
   onLive: () => void;
   done: boolean;
   canTick: boolean;
+  canWork: boolean;
   onTick: (done: boolean) => void;
   onOpenInner: () => void;
   edit: SlideEdit | null;
@@ -503,6 +522,13 @@ function Slide({
     }
     return m;
   }, [ready, step, done]);
+
+  // What this step takes of each part, for its In Robot button.
+  const needsOf = useMemo(() => {
+    const m = new Map<string, Need[]>();
+    if (ready.known) for (const x of ready.step(step).needs) m.set(x.part.key, [...(m.get(x.part.key) ?? []), x]);
+    return m;
+  }, [ready, step]);
 
   return (
     <>
@@ -619,19 +645,23 @@ function Slide({
                 </div>
                 <ul className="space-y-1 text-[0.9375rem]">
                   {ownParts.map((p) => (
-                    <li key={p.key} className="flex items-center gap-2">
-                      <Thumb url={p.thumbUrl} small />
-                      <span className="min-w-0 flex-1">
-                        <span translate="no" className="block truncate">{p.name}</span>
-                        {waits.get(p.key)?.where && <span className="block truncate text-xs text-amber-600">{waits.get(p.key)!.where}</span>}
-                      </span>
-                      {p.cots && <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[0.625rem] font-bold text-amber-600">COTS</span>}
-                      {p.number && <span className="shrink-0 font-mono text-[0.6875rem] text-subtle">{p.number}</span>}
-                      {waits.get(p.key)?.where ? (
-                        <span className="shrink-0 text-xs font-semibold text-amber-600 tabular-nums">{`${waits.get(p.key)!.here} of ${waits.get(p.key)!.copies}`}</span>
-                      ) : (
-                        <span className="shrink-0 text-xs text-fg-2 tabular-nums">×{p.qty}</span>
-                      )}
+                    <li key={p.key} className="flex items-center gap-1.5">
+                      {/* A tap opens the part's window, as in the 3D (Harel, 2026-12-25). */}
+                      <button type="button" onClick={() => void openPartWindow(p.id)} className="press -mx-1 flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-0.5 text-left hover:bg-raised pointer-coarse:min-h-10">
+                        <Thumb url={p.thumbUrl} small />
+                        <span className="min-w-0 flex-1">
+                          <span translate="no" className="block truncate">{p.name}</span>
+                          {/* The number goes under the name: the row also holds the In Robot button. */}
+                          {(p.number || p.cots) && <span className={`block truncate text-[0.6875rem] ${p.number ? "font-mono text-subtle" : "font-semibold text-amber-600"}`}>{p.number ?? "COTS"}</span>}
+                          {waits.get(p.key)?.where && <span className="block truncate text-xs text-amber-600">{waits.get(p.key)!.where}</span>}
+                        </span>
+                        {waits.get(p.key)?.where ? (
+                          <span className="shrink-0 text-xs font-semibold text-amber-600 tabular-nums">{`${waits.get(p.key)!.here} of ${waits.get(p.key)!.copies}`}</span>
+                        ) : (
+                          <span className="shrink-0 text-xs text-fg-2 tabular-nums">×{p.qty}</span>
+                        )}
+                      </button>
+                      <StepRobotButton needs={needsOf.get(p.key) ?? []} canWork={canWork} />
                     </li>
                   ))}
                 </ul>

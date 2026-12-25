@@ -30,7 +30,7 @@ const step = (title: string, over: Partial<AssemblyStep> = {}): AssemblyStep => 
   tick: null,
   ...over,
 });
-const stock = (have: number, over: Partial<PartStock> = {}): PartStock => ({ have, inRobot: 0, made: 0, status: "In Stock", where: CNC, due: null, item: null, place: null, sent: false, ...over });
+const stock = (have: number, over: Partial<PartStock> = {}): PartStock => ({ have, inStock: true, inRobot: 0, made: 0, status: "In Stock", where: CNC, due: null, item: null, place: null, sent: false, ...over });
 const part = (key: string, qty: number, st: PartStock, over: Partial<AssemblyPart> = {}): AssemblyPart => ({
   key,
   id: `${over.systemId ?? A}-${key}`,

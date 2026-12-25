@@ -38,9 +38,11 @@ export default tutorial({
     },
     {
       title: "Tick Done when a step is finished",
-      body: `When you finish a step, tick **Done** on its slide. Your name and the time appear next to it, and the count at the top goes up.
+      body: `When you finish a step, tick **Done** on its slide. Your name and the time appear next to it, and the count at the top goes up. The step's parts that are in stock are counted into the robot with it (**In Robot**).
 
-Ticked by mistake? Tap **Done** again to untick it.`,
+Only some of them are in? Press **In Robot** beside each one instead, and tick **Done** later: nothing is counted twice.
+
+Ticked by mistake? Tap **Done** again to untick it: its parts come out too.`,
       video: "assembly-tick/2",
       shot: "Phone as Build. On the first slide tap Done; the name and time show beside it and the count goes to 1/5. Tap Done again to untick, then tick it again.",
       phone: true,

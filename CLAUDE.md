@@ -362,7 +362,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   name and assembly follow the project's; the side panel shows no systems; its system page
   redirects to the dashboard, which shows `ProjectBom`). Dashboard: CAD dims the fab / QA / post
   boxes, Assembly and Playing swap Factory Fab + 3D Printing for the Assembly box →
-  `/robots/<id>/assembly-parts`. Send to assembly (`assemblySentAt`) and In Robot (`inRobot` count,
+  `/robots/<id>/assembly` (the Assembly parts page is gone, Harel 2026-12-25: ticking a step counts its in-stock parts
+  In Robot, `assembly/stepRobot.ts`; a step's part has its own In Robot button, and `PartsWindow` lists every part of a
+  place). Send to assembly (`assemblySentAt`) and In Robot (`inRobot` count,
   shown over In Stock, `isInRobot` in `status.ts`, rules in `src/lib/assembly/inRobot.ts`, checked in
   `statusChangeDeniedFor`) go through `planPartUpdate` (`sendToAssembly`, `inRobot`, `allInRobot`);
   select bars in `bom/AssemblyBar.tsx`, chips in `bom/AssemblyTags.tsx`. Robot A spares: `spareQty`

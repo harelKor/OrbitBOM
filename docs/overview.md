@@ -50,7 +50,7 @@ GitHub Actions, or by hand when Actions minutes run out (see `CLAUDE.md`).
 | CAD page | The whole robot in 3D with comments pinned to parts, a version tree, Design check (weight, frame perimeter, interference…). |
 | Assembly page | Step-by-step build guide, with pictures and ticks: the robot's own steps, each system's, and each sub-assembly's (the team makes sub-assemblies on the page). |
 | QA checklist | What CAD checks before approving a part's QA: the team's lines for its type (plate, tube, turned, print, bought; Settings → QA checklists), its drawing's overall sizes, tolerances and fits, and its own lines. Every line must pass; a fail says how many pieces failed: those are made again (Reproduction, or Secondary Production when all failed) or ordered again. |
-| Assembly parts | Parts a member **sent to assembly** (`parts.assembly_sent_at`), by system and the team's sub-assemblies, each counted into the robot (In Robot). |
+| In Robot | How many copies of a part are built in (`parts.in_robot`): counted by ticking an assembly step, or in the Assembly page's Parts window. |
 | Spare (Robot A) | An admin sets how many spares a part needs (`parts.spare_qty`); once it is in stock its card offers **Fabricate spare?**, which releases a spare copy (a manual part with `spare_of`, `src/lib/parts/spares.ts`) wearing a SPARE tag. |
 | To Review / AI review | Changes made automatically (by "Suggest setup" or a member's Claude) waiting for a person to approve. |
 | AI logs | Every change a member's Claude made, with Revert. |
@@ -86,7 +86,6 @@ hidden in the UI.
 | `/s/<code>` | What a sticker's QR code opens: is the part still the right version, its status, drawing, Open part | everyone |
 | `/robots/<id>/cad-review` | CAD page: 3D, comments, versions, Design check (`?system=` isolates one system) | CAD, mentors |
 | `/robots/<id>/assembly` | Assembly guide | Build |
-| `/robots/<id>/assembly-parts` | Assembly parts: what was sent to assembly, counted into the robot (the dashboard's Assembly box) | Build |
 | `/robots/<id>/issues` | Issues: what broke and why, each a job with an owner, and the season's Lessons (only a robot in the Playing phase) | Build, CAD, mentors |
 | `/robots/<id>/review` | To Review (automatic changes to approve) | CAD |
 | `/robots/<id>/inventory` | What this robot draws from the shelf; raw-stock planner | Build, mentors |

@@ -68,7 +68,7 @@ read(
 write(
   "tick_assembly_steps",
   { cap: "work", destructive: true },
-  "Mark assembly steps done (or not done, with done: false), as ticking them on the Assembly page. Step ids from list_assembly_steps. Any member with a team may. A sub_assembly or system step with steps of its own is done by ticking those.",
+  "Mark assembly steps done (or not done, with done: false), as ticking them on the Assembly page. A step's parts that are in stock are counted into the robot with it (In Robot), and taken out again when it is unticked. Step ids from list_assembly_steps. Any member with a team may. A sub_assembly or system step with steps of its own is done by ticking those.",
   z.object({ step_ids: z.array(uuid).min(1).max(100), done: z.boolean().optional() }),
   async ({ step_ids, done = true }, { member }) => {
     // A step of a system's column or of the robot's own column (system_id null).
@@ -88,12 +88,13 @@ write(
       inSteps: { batchId: null },
       apply: async () => {
         try {
-          for (const r of rows) await tickStep(r.robotId, member.id, r.id, done);
+          const parts = new Set<string>();
+          for (const r of rows) for (const p of (await tickStep(r.robotId, member.id, r.id, done, "mcp")).add) parts.add(p.id);
+          return { ticked: rows.length, done, [done ? "parts_into_robot" : "parts_out_of_robot"]: parts.size };
         } catch (err) {
           if (err instanceof StepError) throw new ToolError(err.message);
           throw err;
         }
-        return { ticked: rows.length, done };
       },
     };
   },

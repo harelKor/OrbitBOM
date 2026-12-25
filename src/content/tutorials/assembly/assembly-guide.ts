@@ -65,7 +65,7 @@ It's a tree: the **robot** has its own steps, some of which stand for a whole **
       title: "Read the steps as slides",
       body: `An opened system or sub-assembly shows its steps one under another. Each slide has a picture of the step, a title, **what to do**, and the list of **Parts in this step**. A **⚠ Critical step** needs extra care.
 
-Tap the picture (**Tap for 3D**) to turn the step in 3D (the step in the middle of the screen turns live by itself); tap a part there to open its part window. **Brings in** lists earlier steps that join this one, each in its own colour.`,
+Tap the picture (**Tap for 3D**) to turn the step in 3D (the step in the middle of the screen turns live by itself); tap a part there, or in the list, to open its part window. **Brings in** lists earlier steps that join this one, each in its own colour.`,
       video: "assembly-guide/3",
       shot: "Phone. An opened sub-assembly: scroll through two slides, tap a slide's picture so it turns into live 3D, rotate it, tap a part so its window opens; close.",
       phone: true,
@@ -76,7 +76,9 @@ Tap the picture (**Tap for 3D**) to turn the step in 3D (the step in the middle 
 
 Each step says it too: **Parts ready**, or **Waiting on 3 parts: 2 at the CNC, 1 on order**. Tap that line for **What's missing**: the step's missing parts and those of the steps before it, by where they are. A part waiting for QA isn't ready yet.
 
-**Kit list** shows what to collect, drawer by drawer: the map icon shows where, and the ticks stay on your phone only.`,
+**Kit list** shows what to collect, drawer by drawer: the map icon shows where, and the ticks stay on your phone only.
+
+**Parts** at the top lists every part of the robot, a system or a sub-assembly, the ones in no step too, with **−** and **+** for how many are in the robot.`,
       video: "assembly-guide/5",
       shot: "Phone. Opened system: point at Build now, tap a Waiting on line so What's missing opens, close it; tap Kit list, tick two parts and tap a map icon.",
       phone: true,

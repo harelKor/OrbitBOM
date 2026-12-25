@@ -1,6 +1,6 @@
 // Assembly and In Robot (Harel, 2026-12-13). A done part (In Stock) is sent to assembly by a member
-// (the system page's Send to assembly, or the part window), shows on the robot's Assembly parts
-// page, and its copies are counted into the robot there (parts.in_robot, 0..quantity). Once all of
+// (the system page's Send to assembly, or the part window), and its copies are counted into the
+// robot on the Assembly page (its steps and Parts window; parts.in_robot, 0..quantity). Once all of
 // them are in, it shows as In Robot: a state on top of In Stock, so every page that reads In Stock
 // (the shelf, the COTS page, To Fab's Finished) keeps working. An In Robot part's status can only go
 // to Reproduction (a remake) or back to In Stock (taken out); a COTS part's to In Stock or the

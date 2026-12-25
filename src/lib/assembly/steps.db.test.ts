@@ -72,6 +72,32 @@ else
       }
     });
 
+    // Ticking a step puts its in-stock parts in the robot, once; unticking takes them out (Harel, 2026-12-25).
+    it("counts a ticked step's parts into the robot", async () => {
+      const [bot] = await db.insert(schema.robots).values({ name: "Count bot", year: 2027 }).returning();
+      const [sys] = await db.insert(schema.systems).values({ robotId: bot.id, name: "Arm" }).returning();
+      const src = { systemId: sys.id, sourceDid: "c", sourceEid: "e", classification: "inhouse" as const, process1: "cnc" };
+      const [plate, late] = await db
+        .insert(schema.parts)
+        .values([
+          { ...src, onshapePartId: "plate", onshapeName: "Plate", quantity: 2, designState: "In Stock" },
+          { ...src, onshapePartId: "late", onshapeName: "Late", quantity: 1, designState: "Ready for QA" },
+        ])
+        .returning();
+      const inRobot = async (id: string) => (await db.select({ n: schema.parts.inRobot }).from(schema.parts).where(eq(schema.parts.id, id)))[0].n;
+      try {
+        const s = await saveStep(bot.id, member.id, { ...base, systemId: sys.id, title: "Mount", partKeys: ["c:e:plate", "c:e:late"] });
+        expect(await tickStep(bot.id, member.id, s.id, true)).toEqual({ add: [{ id: plate.id, n: 2 }], left: 1 });
+        expect([await inRobot(plate.id), await inRobot(late.id)]).toEqual([2, 0]);
+        expect(await tickStep(bot.id, member.id, s.id, true)).toEqual({ add: [], left: 0 });
+        await tickStep(bot.id, member.id, s.id, false);
+        expect(await inRobot(plate.id)).toBe(0);
+        expect((await loadAssembly(bot.id)).steps[0].tick).toBeNull();
+      } finally {
+        await db.delete(schema.robots).where(eq(schema.robots.id, bot.id));
+      }
+    });
+
     it("adds steps at the end or before another, and reorders them", async () => {
       const a = await saveStep(robot.id, member.id, { ...base, title: "A", partKeys: ["d:e:P2"] });
       const c = await saveStep(robot.id, member.id, { ...base, title: "C", partKeys: [] });

@@ -188,7 +188,7 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
         </ArrivalMark>
         {assembling ? (
           <LaunchCard
-            href={`/robots/${robot.id}/assembly-parts`}
+            href={`/robots/${robot.id}/assembly`}
             icon="wrench"
             title="Assembly"
             count={assembly.count}

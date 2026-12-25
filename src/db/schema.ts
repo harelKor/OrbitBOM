@@ -474,7 +474,7 @@ export const parts = pgTable(
     restock: boolean("restock").notNull().default(false),
 
     // Assembly (Harel, 2026-12-13): when a member sent the part to assembly (it shows on the robot's
-    // Assembly parts page), and how many of its copies are in the robot (0..quantity; all of them =
+    // Assembly page), and how many of its copies are in the robot (0..quantity; all of them =
     // In Robot, lib/assembly/inRobot.ts).
     assemblySentAt: timestamp("assembly_sent_at", { withTimezone: true }),
     inRobot: integer("in_robot").notNull().default(0),

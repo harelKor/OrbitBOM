@@ -23,7 +23,7 @@ import { selectRobot, useRobotContext } from "./useRobotContext";
 // links and its systems follow it, the page stays). Clicking the selected one opens its dashboard.
 // For the Build Team, once a project is marked as theirs, it's the selected one and the others are
 // dimmed: pressing one opens the window that asks an admin for it (Harel, 2026-12-23).
-const ROBOT_PAGE = /^\/robots\/[0-9a-f-]{36}((?:\/(?:fab|review|cad-review|assembly|assembly-parts|inventory|main|(?:factory|printing)(?:\/[\w-]+)?))?)\/?$/;
+const ROBOT_PAGE = /^\/robots\/[0-9a-f-]{36}((?:\/(?:fab|review|cad-review|assembly|inventory|main|(?:factory|printing)(?:\/[\w-]+)?))?)\/?$/;
 export function RobotSwitcher({ robots, lastRobotId, isAdmin, onClose }: { robots: ShellRobot[]; lastRobotId: string | null; isAdmin: boolean; onClose?: () => void }) {
   const { pathname, robot: current, systemId } = useRobotContext(robots, lastRobotId);
   const query = useSearchParams().toString();
