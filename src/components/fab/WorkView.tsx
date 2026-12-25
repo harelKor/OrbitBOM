@@ -1,102 +1,103 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { createContext, useContext, useMemo, useState, useTransition } from "react";
 import { getMachine } from "@/config/machines";
 import { startFabBatch, takeFabParts, updateGroup } from "@/app/(app)/groups/actions";
-import { partTitle, type CardPart } from "@/components/bom/types";
+import type { CardPart } from "@/components/bom/types";
 import { heldForQa } from "@/components/bom/heldForQa";
 import { wouldGoToQa } from "@/components/bom/MoveToQa";
 import { useMode } from "@/components/shell/ModeContext";
 import { pickableStatuses } from "@/components/shell/mode";
 import { Chevron } from "@/components/ui/Chevron";
-import { Icon } from "@/components/ui/Icon";
+import { Gradual } from "@/components/ui/Gradual";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
-import { FINISHED_STATUS, IN_PROCESS_STATUS, READY_STATUS, fabBatchProblems } from "@/lib/fab";
+import { FINISHED_STATUS, IN_PROCESS_STATUS, READY_STATUS } from "@/lib/fab";
 import type { StockQuestion } from "@/lib/fab/stockPlan";
 import type { PartChanges } from "@/lib/parts/changes";
 import { safeAction } from "@/lib/safeAction";
-import { BatchDownloadMenu, GcodeRow } from "./BatchCard";
-import { BatchLayoutDialog } from "./BatchLayoutDialog";
-import { ASK_LABEL, type StockAsk } from "./BatchStockWindow";
-import { BATCH_PRIORITIES, atProcess, isPostProcessing } from "./fabModel";
+import { BatchCard, OpenBatchContext } from "./BatchCard";
+import type { StockAsk } from "./BatchStockWindow";
+import { BATCH_PRIORITIES, atProcess, isPostProcessing, type Batch } from "./fabModel";
 import { MachineBox } from "./MachineFilters";
 import { TO_POST, TO_QA } from "./MadeWindow";
-import { allMade, cantTake, nothingMade, planWork, type Work } from "./workModel";
+import { allMade, cantTake, machineCounts, nothingMade, planWork, type Work } from "./workModel";
 
 type Save = (ids: string[], changes: PartChanges, moves?: boolean) => void;
 type Shared = {
   robotId: string;
   me: string;
-  row: (p: CardPart, material: boolean, asks: boolean) => React.ReactNode;
-  arrived: (p: CardPart) => boolean;
-  questionOf: (batchId: string) => StockQuestion;
-  onAskSheet: (batchId: string, ask: StockAsk) => void;
   save: Save;
   onMoved: (ids: string[]) => void; // after "I'm on it": the sheet's question follows
   onAskQa: (ids: string[]) => void;
 };
+type Cards = {
+  card: (p: CardPart, inBatch?: { batch: Batch; members: CardPart[] }, action?: React.ReactNode) => React.ReactNode;
+  arrived: (p: CardPart) => boolean;
+  questionOf: (batchId: string) => StockQuestion;
+  onAskSheet: (batchId: string, ask: StockAsk) => void;
+};
+// What the big buttons need, handed past the cards: a card (memo) is only drawn again when its own part changes.
+const ActionContext = createContext<Shared | null>(null);
 
 const machineLabel = (id: string) => getMachine(id)?.name ?? id;
 
-// Shop Fab for whoever makes the parts (Harel, 2026-12-25: "simple and quick"): what you're on, what
-// is for you, then your machines; the others are boxes below. Each card has one big button for its
-// next step, and its parts keep every control they have in Plan.
-export function WorkView({ jobs, machines, picked, ...shared }: Shared & { jobs: Work[]; machines: string[]; picked?: string }) {
-  const { me, robotId } = shared;
-  const plan = planWork(jobs, { me, machines, picked });
+// Shop Fab for whoever makes the parts (Harel, 2026-12-25: "simple and quick"): machine boxes on top,
+// then what you're on, what is for you, and the machines picked. The cards are Plan's, picture first,
+// each with one big button for its next step.
+export function WorkView({ jobs, machines, picked, all, robotId, me, save, onMoved, onAskQa, ...cards }: Shared & Cards & { jobs: Work[]; machines: string[]; picked?: string; all: boolean }) {
+  const counts = machineCounts(jobs);
+  const total = (list: { parts: number }[]) => list.reduce((n, m) => n + m.parts, 0);
+  // One machine of their own is the My machines box itself.
+  const own = !picked && !all && machines.length > 0;
+  const mineOnly = own || (machines.length === 1 && picked === machines[0]);
+  const everything = !picked && !own;
+  const plan = planWork(jobs, { me, shown: picked ? [picked] : own ? machines : counts.map((c) => c.machine) });
   const base = `/robots/${robotId}/fab`;
-  const cards = (list: Work[], where = false) => (
-    <div className="grid items-start gap-3 xl:grid-cols-2">
-      {list.map((w) => (
-        <WorkCard key={w.key} work={w} where={where} {...shared} />
-      ))}
-    </div>
-  );
+  const grid = (list: Work[]) => list.map((w) => <WorkCard key={w.key} work={w} me={me} save={save} {...cards} />);
   return (
-    <div className="space-y-6">
-      {plan.making.length > 0 && (
-        <WorkSection title="You're making" count={plan.making.length}>
-          {cards(plan.making, true)}
-        </WorkSection>
-      )}
-      {plan.forMe.length > 0 && (
-        <WorkSection title="For you" count={plan.forMe.length}>
-          {cards(plan.forMe, true)}
-        </WorkSection>
-      )}
-      {plan.sections.map((s) => (
-        <WorkSection key={s.machine} title={machineLabel(s.machine)} count={s.work.length}>
-          {s.work.length ? cards(s.work) : <p className="text-sm text-subtle">Nothing is waiting here.</p>}
-        </WorkSection>
-      ))}
-      {!machines.length && !picked && (
-        <p className="text-sm text-fg-2">{plan.others.length ? "Pick a machine to see its parts. An admin can set your machines on the Members page, and they'll open here first." : "No parts are waiting to be made."}</p>
-      )}
-      {(plan.others.length > 0 || (picked && machines.length > 0)) && (
-        <section className="space-y-3">
-          <h2 className="display text-xl font-bold">{machines.length || picked ? "Other machines" : "Machines"}</h2>
-          <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
-            {picked && machines.length > 0 && (
-              <MachineBox href={base} name="My machines" count={jobs.filter((w) => w.state !== "post" && machines.includes(w.machine)).reduce((n, w) => n + w.parts.length, 0)} active={false} />
-            )}
-            {plan.others.map((o) => (
-              <MachineBox key={o.machine} href={`${base}?machine=${o.machine}`} name={machineLabel(o.machine)} count={o.parts} active={false} />
+    <ActionContext.Provider value={{ robotId, me, save, onMoved, onAskQa }}>
+      <div className="space-y-6">
+        <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
+          {machines.length > 0 && <MachineBox href={base} name="My machines" count={total(counts.filter((c) => machines.includes(c.machine)))} active={mineOnly} />}
+          {counts
+            .filter((c) => machines.length !== 1 || c.machine !== machines[0])
+            .map((c) => (
+              <MachineBox key={c.machine} href={`${base}?machine=${c.machine}`} name={machineLabel(c.machine)} count={c.parts} active={picked === c.machine} />
             ))}
-          </div>
-        </section>
-      )}
-      {plan.post.length > 0 && (
-        <WorkSection title="To Post Process" count={plan.post.length} defaultOpen={false}>
-          {cards(plan.post, true)}
-        </WorkSection>
-      )}
-    </div>
+          <MachineBox href={`${base}?show=all`} name="All machines" count={total(counts)} active={everything} />
+        </div>
+        {!jobs.length && <p className="text-sm text-subtle">No parts are waiting to be made.</p>}
+        {plan.making.length > 0 && (
+          <WorkSection title="You're making" count={plan.making.length}>
+            {grid(plan.making)}
+          </WorkSection>
+        )}
+        {plan.forMe.length > 0 && (
+          <WorkSection title="For you" count={plan.forMe.length}>
+            {grid(plan.forMe)}
+          </WorkSection>
+        )}
+        {plan.sections
+          .filter((s) => s.work.length || !everything)
+          .map((s) => (
+            <WorkSection key={s.machine} title={machineLabel(s.machine)} count={s.work.length}>
+              {grid(s.work)}
+            </WorkSection>
+          ))}
+        {plan.post.length > 0 && (
+          <WorkSection title="To Post Process" count={plan.post.length} defaultOpen={false}>
+            {grid(plan.post)}
+          </WorkSection>
+        )}
+      </div>
+    </ActionContext.Provider>
   );
 }
 
 function WorkSection({ title, count, defaultOpen = true, children }: { title: string; count: number; defaultOpen?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
+  const [openBatch, setOpenBatch] = useState<string | null>(null);
   return (
     <section className="space-y-3">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="press flex min-h-9 w-full items-center gap-3 text-left">
@@ -105,31 +106,64 @@ function WorkSection({ title, count, defaultOpen = true, children }: { title: st
         <span className="rounded-full bg-raised px-2.5 py-0.5 text-sm font-bold text-fg-2 tabular-nums">{count}</span>
         <span className="h-0.5 flex-1 bg-line-strong" />
       </button>
-      {open && children}
+      {!open ? null : count ? (
+        <OpenBatchContext.Provider value={{ id: openBatch, set: setOpenBatch }}>
+          {/* Two cards side by side on a phone. */}
+          <div className="card-grid fab-grid" style={{ "--card-min": "180px" } as React.CSSProperties}>
+            <Gradual>{children}</Gradual>
+          </div>
+        </OpenBatchContext.Provider>
+      ) : (
+        <p className="text-sm text-subtle">Nothing is waiting here.</p>
+      )}
     </section>
   );
 }
 
-function WorkCard({ work: w, where, robotId, me, row, arrived, questionOf, onAskSheet, save, onMoved, onAskQa }: Shared & { work: Work; where: boolean }) {
+// A batch is Plan's batch card (a tap opens its parts), a loose part its own card. Parts that moved
+// on together from another machine's batch show as one batch card with none of a batch's own tools.
+function WorkCard({ work: w, me, save, card, arrived, questionOf, onAskSheet }: Cards & { work: Work; me: string; save: Save }) {
+  const action = useMemo(() => <WorkAction work={w} />, [w]);
+  if (!w.batch && w.parts.length === 1) return card(w.parts[0], undefined, action);
+  const batch: Batch = w.batch ?? { ...w.from!, id: w.key, machine: w.machine, madeBy: null, gcode: null, onshapeLayoutUrl: null, stock: null };
+  return (
+    <BatchCard
+      batch={batch}
+      members={w.members}
+      save={(ids, changes) => save(ids, changes)}
+      card={card}
+      draggable={false}
+      memberNames={[]}
+      me={me}
+      arrival={w.parts.some(arrived)}
+      question={w.batch ? questionOf(w.batch.id) : null}
+      onAsk={w.batch ? (ask) => onAskSheet(w.batch!.id, ask) : undefined}
+      work={{
+        action,
+        loose: !w.batch,
+        who: w.owner && w.owner !== me && (
+          <>
+            {w.state === "waiting" ? "For" : "On it:"} <bdi translate="no">{w.owner}</bdi>
+          </>
+        ),
+      }}
+    />
+  );
+}
+
+// The card's next step.
+function WorkAction({ work: w }: { work: Work }) {
+  const { robotId, me, save, onMoved, onAskQa } = useContext(ActionContext)!;
   const { mode } = useMode();
   const statuses = pickableStatuses(mode);
   const canWork = mode !== "none" && (!statuses || statuses.includes(IN_PROCESS_STATUS));
   const [busy, startTransition] = useTransition();
-  const [layout, setLayout] = useState(false);
   const mine = w.owner === me;
-  const given = w.batch ?? w.from;
-  const priority = BATCH_PRIORITIES.find((p) => p.value === given?.priority);
-  const materials = [...new Set(w.members.map((p) => p.material ?? ""))];
-  const material = materials.length === 1 ? materials[0] || "No material" : "Mixed materials";
-  const what = `the ${machineLabel(w.machine)} ${material} batch`;
-  const problems = w.batch ? fabBatchProblems(w.batch.machine, w.batch ? w.members : []) : [];
+  // The batch card shows its own priority; a single part shows the one it brought along.
+  const priority = !w.batch && w.parts.length === 1 && BATCH_PRIORITIES.find((p) => p.value === w.from?.priority);
   const blocked = cantTake(w);
-  const question = w.batch ? questionOf(w.batch.id) : null;
   const held = w.parts.filter(heldForQa).map((p) => p.id);
   const post = w.parts.filter(isPostProcessing).map((p) => p.id);
-  // A loose part's row says it all; a batch says its material, who it's for and how urgent it is.
-  const header = !!given || where || !!w.owner;
-  const madeAlready = w.members.length - w.parts.length;
 
   const take = async () => {
     if (w.owner && !mine) {
@@ -166,14 +200,16 @@ function WorkCard({ work: w, where, robotId, me, row, arrived, questionOf, onAsk
       else save(w.parts.map((p) => p.id), atProcess(READY_STATUS));
     });
 
-  const big = "min-h-12 flex-1 basis-40 justify-center text-lg font-bold active:scale-[0.98]";
-  const buttons = !canWork ? null : !mine ? (
+  const big = "min-h-11 w-full justify-center px-2 text-base font-bold active:scale-[0.98]";
+  // Made, with nobody on it: anyone can send it on.
+  const taken = mine || (!w.owner && (w.state === "made" || w.state === "post"));
+  const buttons = !canWork ? null : !taken ? (
     w.owner ? (
-      <button type="button" className="btn min-h-10 active:scale-[0.98]" onClick={() => void take()} disabled={busy}>
+      <button type="button" className="btn min-h-10 w-full justify-center active:scale-[0.98]" onClick={() => void take()} disabled={busy}>
         {w.state === "waiting" ? "I'm on it" : "Take over"}
       </button>
     ) : (
-      <button type="button" className={`btn-primary ${big}`} onClick={() => void take()} disabled={busy || !!blocked}>
+      <button type="button" className={`btn-primary ${big}`} onClick={() => void take()} disabled={busy || !!blocked} title={blocked ?? undefined}>
         {busy ? "Starting…" : "I'm on it"}
       </button>
     )
@@ -187,7 +223,7 @@ function WorkCard({ work: w, where, robotId, me, row, arrived, questionOf, onAsk
         All made
       </button>
       {w.batch && nothingMade(w) && (
-        <button type="button" className="press min-h-9 px-2 text-sm font-semibold text-muted hover:text-fg active:scale-[0.98]" onClick={putBack} disabled={busy} title="Not started after all: anyone can take it again">
+        <button type="button" className="press min-h-9 w-full px-2 text-sm font-semibold text-muted hover:text-fg active:scale-[0.98]" onClick={putBack} disabled={busy} title="Not started after all: anyone can take it again">
           Put back
         </button>
       )}
@@ -208,51 +244,13 @@ function WorkCard({ work: w, where, robotId, me, row, arrived, questionOf, onAsk
   );
 
   return (
-    <article
-      aria-label={w.batch || w.from ? what : partTitle(w.parts[0])}
-      data-arrival={w.parts.some(arrived) ? "" : undefined}
-      className={`min-w-0 space-y-3 rounded-2xl border-2 bg-surface p-3 shadow-sm ${mine ? "border-sky-400" : "border-line-strong"}`}
-    >
-      {header && (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h3 dir="auto" className="min-w-0 truncate text-base font-bold text-fg">
-            {material}
-            {where && ` · ${machineLabel(w.machine)}`}
-          </h3>
-          {priority && (
-            <span className="rounded-full px-2.5 py-0.5 text-xs font-bold text-white" style={{ backgroundColor: priority.color }} title="Priority">
-              {priority.label}
-            </span>
-          )}
-          {w.owner && !mine && (
-            <span className="min-w-0 truncate rounded-full border border-line-strong px-2 py-0.5 text-xs font-semibold text-fg-2">
-              {w.state === "waiting" ? "For" : "On it:"} <bdi translate="no">{w.owner}</bdi>
-            </span>
-          )}
-          {w.batch && (
-            <span className="ml-auto">
-              <BatchDownloadMenu batch={w.batch} members={w.members} what={what} onLayout={() => setLayout(true)} />
-            </span>
-          )}
-        </div>
+    <div className="space-y-1.5">
+      {priority && (
+        <span className="inline-block rounded-full px-2.5 py-0.5 text-xs font-bold text-white" style={{ backgroundColor: priority.color }} title="Priority">
+          {priority.label}
+        </span>
       )}
-      {problems.length > 0 && <p className="text-xs font-semibold text-red-600 dark:text-red-400">⚠ {problems.join(" · ")}</p>}
-      <div className="divide-y divide-line">{w.parts.map((p) => row(p, !header, mine && w.state === "made"))}</div>
-      {madeAlready > 0 && <p className="text-xs text-muted">{madeAlready === 1 ? "1 more part of it is already made." : `${madeAlready} more parts of it are already made.`}</p>}
-      {w.batch && (w.batch.gcode || w.machine === "cnc") && <GcodeRow batch={w.batch} />}
-      {question && canWork && w.batch && (
-        <button
-          type="button"
-          onClick={() => onAskSheet(w.batch!.id, question)}
-          className="press flex min-h-9 items-center gap-1 rounded-full bg-amber-400 px-3 text-xs font-bold text-slate-950 hover:bg-amber-300 active:scale-[0.98]"
-        >
-          <Icon name="layers" className="h-3.5 w-3.5" />
-          {ASK_LABEL[question]}
-        </button>
-      )}
-      {buttons && <div className="flex flex-wrap items-center gap-2">{buttons}</div>}
-      {blocked && canWork && !mine && <p className="text-xs font-semibold text-red-600 dark:text-red-400">{blocked}: open the part to give it one.</p>}
-      {layout && w.batch && <BatchLayoutDialog groupId={w.batch.id} name={[machineLabel(w.machine), material].join(" · ")} machine={w.batch.machine} open onClose={() => setLayout(false)} />}
-    </article>
+      {buttons}
+    </div>
   );
 }

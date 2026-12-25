@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CardPart } from "@/components/bom/types";
 import type { Batch } from "./fabModel";
-import { allMade, buildWork, cantTake, nothingMade, onNow, planWork } from "./workModel";
+import { allMade, buildWork, cantTake, machineCounts, nothingMade, onNow, planWork } from "./workModel";
 
 const part = (id: string, more: Record<string, unknown> = {}, batch?: string) =>
   ({ id, classification: "inhouse", quantity: 2, designState: "Released", process1: "laser", doneProcess1: 0, addedProcesses: [], qaHeld: false, cotsQa: false, inRobot: 0, postDone: 0, material: "3mm 6061-T6", groups: batch ? [{ id: batch, name: batch, color: null }] : [], ...more }) as unknown as CardPart;
@@ -11,24 +11,22 @@ const on = { designState: "In Process 1" };
 const keys = (l: { key: string }[]) => l.map((w) => w.key);
 
 describe("Shop Fab's Work mode", () => {
-  it("shows a member's own work, then their machines, then the others as counts", () => {
+  it("shows a member's own work, then the machines picked", () => {
     const batches = [batch("mine", { madeBy: "Noa" }), batch("given", { madeBy: "Noa" }), batch("free"), batch("urgent", { priority: "critical" }), batch("busy", { madeBy: "Dan" }), batch("dans", { madeBy: "Dan" })];
     const parts = [
       part("a", on, "mine"), part("b", {}, "given"), part("c", {}, "free"), part("d", {}, "urgent"), part("e", on, "busy"), part("f", {}, "dans"),
       part("loose"), part("other", { process1: "lathe" }), part("new", { designState: "Not Started" }), part("bought", { classification: "cots" }), part("printed", { process1: "3d-bambu" }),
     ];
     const work = buildWork(batches, parts);
-    const plan = planWork(work, { me: "Noa", machines: ["laser"] });
+    const plan = planWork(work, { me: "Noa", shown: ["laser"] });
     expect(keys(plan.making)).toEqual(["mine"]);
     expect(keys(plan.forMe)).toEqual(["given"]);
     // Free work first (batches by priority, then loose parts), then what is someone else's.
     expect(plan.sections.map((s) => [s.machine, keys(s.work)])).toEqual([["laser", ["urgent", "free", "part:loose", "dans", "busy"]]]);
-    expect(plan.others).toEqual([{ machine: "lathe", parts: 1 }]);
     expect(onNow(work)).toEqual(new Map([["laser", ["Noa", "Dan"]]]));
-    // A machine picked takes the place of theirs, which joins the boxes.
-    const picked = planWork(work, { me: "Noa", machines: ["laser"], picked: "lathe" });
-    expect(picked.sections.map((s) => keys(s.work))).toEqual([["part:other"]]);
-    expect(picked.others).toEqual([{ machine: "laser", parts: 5 }]);
+    // The boxes count everything still to make, theirs too.
+    expect(machineCounts(work)).toEqual([{ machine: "laser", parts: 7 }, { machine: "lathe", parts: 1 }]);
+    expect(planWork(work, { me: "Noa", shown: ["lathe"] }).sections.map((s) => keys(s.work))).toEqual([["part:other"]]);
   });
 
   it("puts a batch's parts at their next machine on one card there, for anyone to take", () => {

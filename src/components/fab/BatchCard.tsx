@@ -85,6 +85,7 @@ export function BatchCard({
   position,
   question = null,
   onAsk,
+  work,
 }: {
   batch: Batch;
   members: CardPart[];
@@ -103,6 +104,9 @@ export function BatchCard({
   position?: number; // its place in its section: a new priority can move an open batch, and its strip must follow
   question?: StockQuestion; // what its sheet waits for (lib/fab/stockPlan.ts), as a button on the card
   onAsk?: (ask: StockAsk) => void; // opens that window; left out where the batch's sheet isn't shown
+  // Shop Fab's Work mode: its next step as a big button, and whose it is, in place of the maker and
+  // priority boxes. `loose`: parts taken together that aren't a batch at this machine yet.
+  work?: { action: React.ReactNode; who: React.ReactNode; loose: boolean };
 }) {
   // Fab batches are Build Team work: any team renames, deletes and re-statuses them.
   const edit = useCan("work");
@@ -278,7 +282,9 @@ export function BatchCard({
   const cardTint: React.CSSProperties = tintBorder
     ? { ...tintFill, borderTopColor: tintBorder, borderRightColor: tintBorder, borderBottomColor: tintBorder, borderLeftColor: tintBorder }
     : tintFill;
-  const userBox = (
+  const userBox = work ? (
+    work.who && <span className="block max-w-full truncate rounded-full border border-line-strong bg-surface/90 px-2 py-0.5 text-[0.6875rem] font-bold text-fg shadow-sm backdrop-blur-md">{work.who}</span>
+  ) : (
     <select
       value={madeBy}
       disabled={!edit}
@@ -351,7 +357,14 @@ export function BatchCard({
       )}
     </Popover>
   );
-  const prioritySelect = (
+  const priorityName = BATCH_PRIORITIES.find((p) => p.value === priority)?.label;
+  const prioritySelect = work ? (
+    priorityName && (
+      <span className="rounded-full px-2.5 py-0.5 text-xs font-bold text-white" style={{ backgroundColor: priorityColor(priority) }} title="Priority">
+        {priorityName}
+      </span>
+    )
+  ) : (
     <select
       value={priority}
       disabled={!edit}
@@ -394,7 +407,7 @@ export function BatchCard({
     );
   // A factory's pack downloads as one zip; a printer's as each part's own file, nothing to unzip
   // (Harel, 2026-11-04).
-  const downloadButtons = cart ? (
+  const downloadButtons = work?.loose ? null : cart ? (
     cart.button
   ) : pack && areaOfMachine(batch.machine) === "print" ? (
     downloads.length > 0 && (
@@ -460,7 +473,7 @@ export function BatchCard({
     </button>
   );
   const removeButton = (p: CardPart) =>
-    edit && (
+    edit && !work?.loose && (
       <button className={`press self-start ${TEXT_BTN}`} onClick={() => (cart ? cart.onRemove(p.id) : startTransition(async () => {
                 const r = await safeAction(async (): Promise<{ error?: string }> => { await removeFromGroup(batch.id, p.id); return {}; });
                 if (r.error) toast(r.error, true);
@@ -580,14 +593,14 @@ export function BatchCard({
               </span>
             )}
             {pack && !cart && prioritySelect}
-            {!pack && (
+            {!pack && !work?.loose && (
               <>
                 {autoLayoutButton}
                 <OnshapeLayoutButton groupId={batch.id} url={batch.onshapeLayoutUrl} old={batch.onshapeLayoutOld} where="card" />
                 <GcodeRow batch={batch} />
               </>
             )}
-            {edit && <span className="ml-auto">{deleteButton}</span>}
+            {edit && !work?.loose && <span className="ml-auto">{deleteButton}</span>}
           </div>
           {warn}
           {onAsk && edit && batch.stock && <BatchStockLines batch={batch} info={batch.stock} onAsk={onAsk} />}
@@ -732,6 +745,11 @@ export function BatchCard({
             )}
             <BatchDate at={batch.createdAt} overlay />
           </div>
+          {work && (
+            <span className="absolute right-2 bottom-2 z-10 flex items-center gap-1.5" onClick={stop}>
+              {downloadButtons}
+            </span>
+          )}
           {/* A part in it changed after release: open the batch for its Changed tag and Update (Harel, 2026-12-22). */}
           {/* A part QA sent back: open the batch for its notes (Harel, 2026-12-22). */}
           {(members.some(fabOutdated) || members.some(isSentBack)) && (
@@ -779,10 +797,13 @@ export function BatchCard({
             <span onClick={stop} className={pack ? "min-w-0 flex-1" : undefined}>{statusMenu}</span>
             {!pack && prioritySelect}
             {layoutDialog}
-            <span className="ml-auto flex items-center gap-1.5" onClick={stop}>
-              {downloadButtons}
-            </span>
+            {!work && (
+              <span className="ml-auto flex items-center gap-1.5" onClick={stop}>
+                {downloadButtons}
+              </span>
+            )}
           </div>
+          {work?.action && <div onClick={stop}>{work.action}</div>}
         </div>
         )}
       </div>

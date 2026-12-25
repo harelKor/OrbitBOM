@@ -89,6 +89,7 @@ function MadePartCard({
   thumbBadge,
   statusButton,
   nameNote,
+  action,
 }: {
   part: CardPart;
   save: SaveFn;
@@ -108,6 +109,7 @@ function MadePartCard({
   thumbBadge?: React.ReactNode; // To Fab, inside a batch: a control at the very start of the thumbnail's top-left
   statusButton?: React.ReactNode; // Factory Fab: the name, then only this big status button
   nameNote?: string; // Factory Fab (Zivudim): the material, beside the name
+  action?: React.ReactNode; // Shop Fab's Work mode: its next step, a big button at the bottom
 }) {
   // Edit: name, type and the manual part menu. Work (any team): status, amount, material, counters.
   const { canManage: edit, canWork: work, canClassify, canReview } = usePermissions();
@@ -336,6 +338,7 @@ function MadePartCard({
           {part.qaFail && <SecondaryNotes part={part} />}
         </div>
       )}
+      {action && <div className="mt-auto px-2.5 pb-2.5">{action}</div>}
     </div>
   );
 }

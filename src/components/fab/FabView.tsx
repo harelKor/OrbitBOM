@@ -41,7 +41,6 @@ import { askConfirm } from "@/components/ui/useConfirm";
 import { MachineBox, MobileMachines, MaterialFilters } from "./MachineFilters";
 import { OpenBatchContext, BatchCard } from "./BatchCard";
 import { MadeWindow } from "./MadeWindow";
-import { WorkRow } from "./WorkRow";
 import { WorkView } from "./WorkView";
 import { buildWork, onNow } from "./workModel";
 import { BATCH_PRIORITIES } from "./fabModel";
@@ -64,6 +63,7 @@ export function FabView({
   parts,
   batches: sentBatches,
   robotId,
+  robotName,
   inventory: sentInventory,
   isAdmin,
   memberNames,
@@ -76,6 +76,7 @@ export function FabView({
   parts: CardPart[];
   batches: Batch[];
   robotId: string;
+  robotName: string;
   inventory: InventoryName[];
   isAdmin: boolean;
   memberNames: string[];
@@ -203,8 +204,6 @@ export function FabView({
   const [pickedLayout, setLayout] = useStoredChoice("orbit-fab-view", LAYOUTS, "cards");
   const phone = usePhone();
   const [fab, setFab] = useState(false);
-  // Picking parts on a phone is always small rows: one big card filled the screen (Harel, 2026-12-25).
-  const layout: FabLayout = fab && phone ? "list" : pickedLayout;
   const searchParams = useSearchParams();
   const { mode: team } = useMode();
   const [storedMode, storeMode] = useStoredChoice<FabMode>("orbit-fab-mode", VIEWS, team === "build" ? "work" : "plan");
@@ -212,6 +211,8 @@ export function FabView({
   const [toMine, setToMine] = useState(() => searchParams.get("mine") === "1");
   const mode: FabMode = toMine ? "work" : storedMode;
   const planning = mode === "plan";
+  // Picking parts on a phone is always small rows: one big card filled the screen (Harel, 2026-12-25). Work is always cards.
+  const layout: FabLayout = !planning ? "cards" : fab && phone ? "list" : pickedLayout;
   const setMode = (m: FabMode) => {
     setToMine(false);
     startFab(false);
@@ -401,7 +402,8 @@ export function FabView({
   // A To Fab card; its status can be changed on its own, inside a batch or loose: a Released part may
   // start without a batch (Harel, 2026-12-25). Inside a batch a part missing its
   // machine or material gets a glowing button that copies them from the rest of the batch.
-  const card = (p: CardPart, inBatch?: { batch: Batch; members: CardPart[] }) => {
+  // `action`: Work mode's big button.
+  const card = (p: CardPart, inBatch?: { batch: Batch; members: CardPart[] }, action?: React.ReactNode) => {
     const pickable = fab && canPick(p);
     const ownStatus = !!inBatch || (!fab && (partStage(p) === "ready" || partStage(p) === "inProcess"));
     const inherit = inBatch && (!p.material || !machinesOf(p).length) ? inheritFromBatch(p, inBatch.batch, inBatch.members) : null;
@@ -415,7 +417,7 @@ export function FabView({
       </span>
     );
     // A loose Released card: a long press on a phone starts the Fab picking with it.
-    const longPress = work && !fab && !inBatch && partStage(p) === "ready";
+    const longPress = work && planning && !fab && !inBatch && partStage(p) === "ready";
     const spark = inherit && work && (
       <button
         type="button"
@@ -430,7 +432,7 @@ export function FabView({
     return (
       <div
         key={p.id}
-        draggable={!fab && work}
+        draggable={!fab && work && planning}
         onDragStart={(e) => {
           endPress();
           e.stopPropagation(); // a card inside an open batch moves alone
@@ -489,14 +491,15 @@ export function FabView({
             selected={selected.has(p.id)}
             onToggleSelect={pickable ? toggleFor(p.id) : undefined}
             thumbBadge={spark || noStock}
+            action={action}
           />
         )}
       </div>
     );
   };
-  const workRow = (p: CardPart, material: boolean, asks: boolean) => (
-    <WorkRow key={p.id} part={p} save={saveFor(p.id)} material={material} asks={asks} post={isPostProcessing(p) ? { done: p.postDone, onChange: (n) => countPost(p, n) } : undefined} />
-  );
+  // Work's cards are Plan's own; a part in Post Processing counts the pieces post-processed.
+  const workCard = (p: CardPart, inBatch?: { batch: Batch; members: CardPart[] }, action?: React.ReactNode) =>
+    isPostProcessing(p) ? <PartCard key={p.id} part={p} save={saveFor(p.id)} post={{ done: p.postDone, onChange: (n) => countPost(p, n) }} action={action} /> : card(p, inBatch, action);
   // Parts dropped on a batch show in it straight away; a failed save puts them back.
   // A drag that would take counted pieces away asks first (audit 2026-11-25, FAB-2).
   const askIfClearing = async (ids: string[], changes: PartChanges) => {
@@ -586,16 +589,19 @@ export function FabView({
   return (
     <BomProvider value={bom}>
       <div className={`space-y-6 ${fab ? "hold-area" : ""}`} ref={boxRef}>
-        <div className="max-w-xs">
-          <Segmented
-            label="Shop Fab mode"
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: "work", label: "Work" },
-              { value: "plan", label: "Plan" },
-            ]}
-          />
+        <div className="flex items-end justify-between gap-3">
+          <FabHeading robotName={robotName} />
+          <div className="shrink-0">
+            <Segmented
+              label="Shop Fab mode"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: "work", label: "Work" },
+                { value: "plan", label: "Plan" },
+              ]}
+            />
+          </div>
         </div>
         {planning && <FabUpdates parts={optimistic} notices={updates} />}
         {askQa && (
@@ -628,7 +634,8 @@ export function FabView({
             me={me}
             machines={myMachines}
             picked={machine}
-            row={workRow}
+            all={searchParams.get("show") === "all"}
+            card={workCard}
             arrived={arrived}
             questionOf={(id) => sheets.get(id)?.question ?? null}
             onAskSheet={(id, ask) => setAsked({ id, ask })}
@@ -853,10 +860,10 @@ function useFabMachine() {
   return id && getMachine(id) ? id : undefined;
 }
 
-export function FabHeading({ robotName }: { robotName: string }) {
+function FabHeading({ robotName }: { robotName: string }) {
   const machine = useFabMachine();
   return (
-    <div>
+    <div className="min-w-0">
       <div translate="no" className="text-xs font-semibold tracking-wide text-subtle uppercase">{robotName}</div>
       <h1 className="display text-3xl text-accent">Shop Fab{machine && ` · ${getMachine(machine)!.name}`}</h1>
     </div>

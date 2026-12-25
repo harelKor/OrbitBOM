@@ -1,4 +1,4 @@
-import { areaOfMachine, getMachine } from "@/config/machines";
+import { areaOfMachine, MACHINES } from "@/config/machines";
 import type { Priority } from "@/config/priorities";
 import type { CardPart } from "@/components/bom/types";
 import { heldForQa } from "@/components/bom/heldForQa";
@@ -77,24 +77,24 @@ export type WorkPlan = {
   forMe: Work[]; // given to them, not started
   sections: { machine: string; work: Work[] }[]; // the machines shown, with everyone else's work on them
   post: Work[]; // in Post Processing and not theirs
-  others: { machine: string; parts: number }[]; // the other machines with work, as boxes
 };
 
-// What a member sees: their own work, then their machines (or the one they picked), then the rest.
-export function planWork(work: Work[], { me, machines, picked }: { me: string; machines: readonly string[]; picked?: string }): WorkPlan {
+// The parts to make at each machine, in the shop's order, for the boxes on top.
+export function machineCounts(work: Work[]): { machine: string; parts: number }[] {
+  const n = (m: string) => work.reduce((sum, w) => sum + (w.machine === m && w.state !== "post" ? w.parts.length : 0), 0);
+  return MACHINES.map((m) => ({ machine: m.id, parts: n(m.id) })).filter((m) => m.parts > 0);
+}
+
+// What a member sees: their own work, then the machines of the box picked.
+export function planWork(work: Work[], { me, shown }: { me: string; shown: readonly string[] }): WorkPlan {
   const sorted = [...work].sort(inOrder);
   const mine = sorted.filter((w) => w.owner === me);
   const rest = sorted.filter((w) => w.owner !== me);
-  const onMachine = rest.filter((w) => w.state !== "post");
-  const shown = picked ? [picked] : machines;
-  const counts = new Map<string, number>();
-  for (const w of onMachine) if (!shown.includes(w.machine)) counts.set(w.machine, (counts.get(w.machine) ?? 0) + w.parts.length);
   return {
     making: mine.filter((w) => w.state !== "waiting"),
     forMe: mine.filter((w) => w.state === "waiting"),
-    sections: shown.map((machine) => ({ machine, work: onMachine.filter((w) => w.machine === machine) })),
+    sections: shown.map((machine) => ({ machine, work: rest.filter((w) => w.machine === machine && w.state !== "post") })),
     post: rest.filter((w) => w.state === "post"),
-    others: [...counts].map(([machine, parts]) => ({ machine, parts })).sort((a, b) => (getMachine(a.machine)?.name ?? "").localeCompare(getMachine(b.machine)?.name ?? "")),
   };
 }
 
