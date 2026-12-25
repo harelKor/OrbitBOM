@@ -57,19 +57,19 @@ export default tutorial({
   ],
   open: { href: "/robots/{robot}/fab", label: "Open Shop Fab" },
   help: ["/robots/*/fab", "/robots/*/fab?machine"],
-  intro: `**Shop Fab** is where the Build Team makes the parts the CAD Team released (see [Change a part's status](/tutorials/bom/part-status) for releasing). Parts are made in **batches**: parts of the same material, cut together on one machine. The switch at the top has two modes. **Work** is for making parts: yours first, one button at a time. **Plan** is for handing out the work, and reads top to bottom like the work itself: **Released** parts waiting, **Batched** batches, **In process**, and **Finished**. The Build Team starts in Work, everyone else in Plan, and your device remembers what you picked.
+  intro: `**Shop Fab** is where the Build Team makes the parts the CAD Team released (see [Change a part's status](/tutorials/bom/part-status) for releasing). Parts are made in **batches**: parts of the same material, cut together on one machine. The switch at the top right has two modes. **Work** is for making parts: yours first, one button at a time. **Plan** is for handing out the work, and reads top to bottom like the work itself: **Released** parts waiting, **Batched** batches, **In process**, and **Finished**. The Build Team starts in Work, everyone else in Plan, and your device remembers what you picked.
 
 > 3D printer parts are on [3D Printing](/tutorials/fab/print-parts) and partner factories' parts on [Factory Fab](/tutorials/fab/factory-fab), not here. Bought (COTS) parts go to [Orders](/tutorials/orders/how-ordering-works).`,
   steps: [
     {
       title: "Make your parts in Work",
-      body: `Open **Shop Fab** (or press \`Shift F\`) and pick **Work**. From the top: what **You're making**, what's **For you**, then the parts at your machines. **Other machines** are boxes at the bottom; tap one to see its parts. An admin sets your machines in **Members**.
+      body: `Open **Shop Fab** (or press \`Shift F\`) and pick **Work**. The boxes on top pick the machines: **My machines**, any other one, or **All machines**. Under them: what **You're making**, what's **For you**, then the parts at those machines. An admin sets your machines in **Members**.
 
 1. Press **I'm on it** on a batch or a single part. It's yours and already in process.
-2. Make the parts. Count them with **−** and **+**, or press **All made** when everything is done.
-3. Answer **Move to QA?**: **Move to QA**, or **Post processing first** if it still needs that.
+2. Make the parts. Count them with **−** and **+** (tap a batch to open its parts), or press **All made** when everything is done.
+3. Answer **Move to QA?**: **Move to QA**, or **P-P first** if it still needs post processing. When that's finished, press **P-P done**.
 
-Every part keeps its status, drawing and downloads right there, and a tap on it opens its part window. If a part has another machine, it shows up there next. Pressed **I'm on it** by mistake? **Put back** frees it until you count a piece.`,
+Every card keeps its status and downloads, and a tap on a part opens its part window. If a part has another machine, it shows up there next. Pressed **I'm on it** by mistake? The small **×** on its picture puts it back, until you count a piece.`,
       video: "shop-fab-batches/9",
       shot: "Phone. Shop Fab in Work: press I'm on it on the first laser batch, answer Take the sheet?, press + on a part, then All made and Move to QA.",
       phone: true,

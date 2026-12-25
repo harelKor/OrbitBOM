@@ -527,8 +527,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   what assembly steps wait for (`assemblyNeed`, `src/lib/data/assemblyNeed.ts`), then oldest). "I'm on it" = `startFabBatch` (maker + In process,
   checked under a lock against the maker the member saw).
   Work and Plan (Harel, 2026-12-25): Plan is the lead's page (batches, who for, priority, statuses). Work
-  (`WorkView`, `WorkRow`, rules in `workModel.ts`, pure) shows a member what they're making, what's for them, then their
-  machines (`members.machines`, set by admins on Members), the others as boxes. I'm on it on a loose part, or on parts at
+  (`WorkView`, rules in `workModel.ts`, pure) has machine boxes on top (My machines, each other one, All), then what the
+  member is making, what's for them and those machines' parts, as Plan's own cards with one big button (`action` on
+  `PartCard`, `work` on `BatchCard`), priority as colour only. A member's machines: `members.machines`, set by admins on Members. I'm on it on a loose part, or on parts at
   their next machine, makes a batch of the member's own (`takeFabParts`). A new batch has no maker. The Build Team opens
   in Work, others in Plan; the device keeps the choice. Nothing about robot assembly is written on Shop Fab.
   Its "Create layout in Onshape" (`fab/onshapeLayout.ts`) places another document's parts only from a version:
