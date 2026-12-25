@@ -1,15 +1,15 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/components/fab/FabView.tsx (sections, ＋ Fab bar, drag and drop, long press, My
-// batches), BatchCard.tsx (maker, priority, one status, download menu, GcodeRow, Delete fab,
+// Sources: src/components/fab/FabView.tsx (Work / Plan, sections, ＋ Fab bar, drag and drop, long
+// press), WorkView.tsx (Work mode), BatchCard.tsx (maker, priority, one status, download menu, GcodeRow, Delete fab,
 // Remove from batch), MachineFilters.tsx (machine boxes, phone Machines, Filters / Materials),
 // fabModel.ts (sections, statuses), src/components/shell/Shortcuts.tsx (Shift F), LeftNav.tsx.
 export default tutorial({
   slug: "shop-fab-batches",
   category: "fab",
-  title: "Make a batch on Shop Fab",
+  title: "Work and plan on Shop Fab",
   summary:
-    "Group released parts of one material into a batch for one machine (the laser, the CNC…), say who's making it, download its files and move it along until it's finished.",
+    "Work mode shows you your own parts: press I'm on it, make them, press All made. Plan mode is where parts are grouped into batches, given to people and put in order.",
   who: ["build"],
   minutes: 5,
   keywords: [
@@ -35,6 +35,11 @@ export default tutorial({
     "in process",
     "finished",
     "my batches",
+    "work mode",
+    "plan mode",
+    "i'm on it",
+    "all made",
+    "my machines",
     "who makes",
     "priority",
     "dxf",
@@ -52,17 +57,30 @@ export default tutorial({
   ],
   open: { href: "/robots/{robot}/fab", label: "Open Shop Fab" },
   help: ["/robots/*/fab", "/robots/*/fab?machine"],
-  intro: `**Shop Fab** is where the Build Team makes the parts the CAD Team released (see [Change a part's status](/tutorials/bom/part-status) for releasing). Parts are made in **batches**: parts of the same material, cut together on one machine. The page reads top to bottom like the work itself: **Released** parts waiting, **Batched** batches, **In process**, and **Finished**.
+  intro: `**Shop Fab** is where the Build Team makes the parts the CAD Team released (see [Change a part's status](/tutorials/bom/part-status) for releasing). Parts are made in **batches**: parts of the same material, cut together on one machine. The switch at the top has two modes. **Work** is for making parts: yours first, one button at a time. **Plan** is for handing out the work, and reads top to bottom like the work itself: **Released** parts waiting, **Batched** batches, **In process**, and **Finished**. The Build Team starts in Work, everyone else in Plan, and your device remembers what you picked.
 
 > 3D printer parts are on [3D Printing](/tutorials/fab/print-parts) and partner factories' parts on [Factory Fab](/tutorials/fab/factory-fab), not here. Bought (COTS) parts go to [Orders](/tutorials/orders/how-ordering-works).`,
   steps: [
     {
-      title: "Open Shop Fab and pick a machine",
-      body: `In the left panel, open **Shop Fab** (or press \`Shift F\`). The boxes at the top are the machines, each with how many parts wait for it; tap one to see only its work. **Filters** beside them shows one box per material, so you can narrow it to one stock, for example *6 mm aluminum*.
+      title: "Make your parts in Work",
+      body: `Open **Shop Fab** (or press \`Shift F\`) and pick **Work**. From the top: what **You're making**, what's **For you**, then the parts at your machines. **Other machines** are boxes at the bottom; tap one to see its parts. An admin sets your machines in **Members**.
+
+1. Press **I'm on it** on a batch or a single part. It's yours and already in process.
+2. Make the parts. Count them with **−** and **+**, or press **All made** when everything is done.
+3. Answer **Move to QA?**: **Move to QA**, or **Post processing first** if it still needs that.
+
+Every part keeps its status, drawing and downloads right there, and a tap on it opens its part window. If a part has another machine, it shows up there next. Pressed **I'm on it** by mistake? **Put back** frees it until you count a piece.`,
+      video: "shop-fab-batches/9",
+      shot: "Phone. Shop Fab in Work: press I'm on it on the first laser batch, answer Take the sheet?, press + on a part, then All made and Move to QA.",
+      phone: true,
+    },
+    {
+      title: "Plan: pick a machine",
+      body: `The rest of this page is **Plan**. The boxes at the top are the machines, each with how many parts wait for it and who is on it **now**; tap one to see only its work. **Filters** beside them shows one box per material, so you can narrow it to one stock, for example *6 mm aluminum*.
 
 On a phone the machines fold behind a **Machines** button, and the materials behind **Materials**.`,
       video: "shop-fab-batches/1",
-      shot: "Phone. Open the left panel, tap Shop Fab; tap Machines at the top and pick Laser; tap Materials and pick one material box.",
+      shot: "Phone. Shop Fab in Plan; tap Machines at the top and pick Laser; tap Materials and pick one material box.",
       phone: true,
     },
     {
@@ -77,19 +95,19 @@ On a phone you can also hold a Released card for a moment: Fab turns on with tha
     },
     {
       title: "Create the batch, or add to one",
-      body: `In the bar, leave **New batch** picked (or pick an unfinished batch to add to), check the machine, and press **✓ Create batch** (or **✓ Add to batch**). If you picked parts of two materials, each material gets its own batch. The batch appears under **Batched**.
+      body: `In the bar, leave **New batch** picked (or pick an unfinished batch to add to), check the machine, and press **✓ Create batch** (or **✓ Add to batch**). You can also say who it's for and how urgent it is. If you picked parts of two materials, each material gets its own batch. The batch appears under **Batched**.
 
 Dragging a Released card onto a batch, or onto the Batched section, does the same on a PC.`,
       video: "shop-fab-batches/3",
       shot: "PC. With cards picked, leave New batch, press ✓ Create batch; the batch appears under Batched. Then drag one more Released card onto it.",
     },
     {
-      title: "Say who's making it",
-      body: `A new batch already names whoever pressed **✓ Create batch** as its maker, so the card glows blue on your screen and **My batches** at the top shows only yours. To hand it to someone else, pick their name in that box (**Nobody yet** clears it). Tap the card to open it and see each part; tap it again (or anywhere else) to close it.
+      title: "Say who it's for, and what comes first",
+      body: `A new batch belongs to nobody, so anyone at that machine can take it. To give it to someone, pick their name in the box on the card: it shows under **For you** in their Work mode. Whoever presses **I'm on it** becomes its maker. Your own batches glow blue.
 
-An open batch also has a priority box (**High**, **Mid**, **Low**) that colours the batch's text, so the urgent ones stand out. Batches are listed by priority, then the oldest first.`,
+The priority box beside the status (**High**, **Mid**, **Low**) colours the batch's text and moves it up or down everyone's list. Tap the card to open it and see each part; tap it again (or anywhere else) to close it.`,
       video: "shop-fab-batches/4",
-      shot: "PC. On the new batch card pick your name in the maker box (the card glows), open the batch, set priority to High, then press My batches at the top.",
+      shot: "PC. On the new batch card pick your name in the maker box (the card glows), then set the priority box to High.",
     },
     {
       title: "Download the files for the machine",
@@ -116,9 +134,7 @@ Files come from Onshape, so the first download of a part can take a few seconds.
     },
     {
       title: "Move the batch along as you work",
-      body: `With a machine picked, the big **Next up** card at the top is the first batch nobody has started: its material, drawings and G-code. Press **I'm on it** and it's yours, already **In process**.
-
-Tap the batch's status and pick the next one. One status covers every part in it, so the whole batch moves to **In process** (it reads *Cutting* on the laser, *Machining* on the CNC), then to **Finished**. Dragging a batch to another section does the same on a PC.
+      body: `In Work the big button does this for you. In Plan, tap the batch's status and pick the next one. One status covers every part in it, so the whole batch moves to **In process** (it reads *Cutting* on the laser, *Machining* on the CNC), then to **Finished**. Dragging a batch to another section does the same on a PC.
 
 Inside an open batch each part has its own status and counter, so one part can be re-cut while the rest move on. Counting pieces is in [Count parts as you make them](/tutorials/fab/count-parts-made).`,
       video: "shop-fab-batches/7",

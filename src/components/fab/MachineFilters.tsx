@@ -10,7 +10,7 @@ import { ShallowLink } from "@/components/ui/FastLink";
 import { NO_MATERIAL_KEY } from "./fabModel";
 
 // To Fab's machine boxes (and the phone's Machines panel) and material filter boxes.
-export function MachineBox({ href, name, count, active, className = "flex", onClick }: { href: string; name: string; count: number; active: boolean; className?: string; onClick?: () => void }) {
+export function MachineBox({ href, name, count, active, className = "flex", onClick, now }: { href: string; name: string; count: number; active: boolean; now?: string[]; className?: string; onClick?: () => void }) {
   return (
     <ShallowLink
       href={href}
@@ -20,6 +20,12 @@ export function MachineBox({ href, name, count, active, className = "flex", onCl
     >
       <span className="display text-xl text-accent tabular-nums sm:text-2xl">{count}</span>
       <span className="truncate text-xs font-medium text-fg-2">{name}</span>
+      {/* Who is on it (first names). */}
+      {!!now?.length && (
+        <span className="max-w-36 truncate text-[0.6875rem] text-muted" title={now.join(", ")}>
+          Now: <bdi translate="no">{now.map((n) => n.split(" ")[0]).join(", ")}</bdi>
+        </span>
+      )}
     </ShallowLink>
   );
 }
@@ -29,7 +35,7 @@ export function MachineBox({ href, name, count, active, className = "flex", onCl
 // boxes take their own row under the toolbar and close again once one is picked.
 export function MobileMachines({ total, machines, active, activeId, href }: {
   total: number;
-  machines: { id: string; name: string; count: number }[];
+  machines: { id: string; name: string; count: number; now?: string[] }[];
   active: string | null;
   activeId: string | null;
   href: (id: string | null) => string;
@@ -62,7 +68,7 @@ export function MobileMachines({ total, machines, active, activeId, href }: {
         <div className="order-last grid basis-full grid-cols-3 gap-2 sm:hidden">
           <MachineBox href={href(null)} name="All machines" count={total} active={!activeId} onClick={close} />
           {machines.map((m) => (
-            <MachineBox key={m.id} href={href(m.id)} name={m.name} count={m.count} active={activeId === m.id} onClick={close} />
+            <MachineBox key={m.id} href={href(m.id)} name={m.name} count={m.count} now={m.now} active={activeId === m.id} onClick={close} />
           ))}
         </div>
       )}

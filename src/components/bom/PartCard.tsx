@@ -116,7 +116,7 @@ function MadePartCard({
   const { machines, current, at: working, gate, counted, finished, made, full, takeBack, addOne, setMade } = fabSteps(part, save, count);
   const showCounter = !!current && part.classification !== "cots" && fabStage(part) !== null;
   const at = currentSlotN(part);
-  const fabControls = fabCounter && work && part.classification !== "cots" && machines.length > 0;
+  const fabControls = fabCounter && work && !onToggleSelect && part.classification !== "cots" && machines.length > 0;
   // Count by typing: a held "+" or a tap on the footer's "3/24" (audit 2026-12-20 §2.8).
   const [typing, setTyping] = useState(false);
   const typeCount = fabControls && current ? () => setTyping(true) : undefined;
@@ -155,6 +155,8 @@ function MadePartCard({
           <CheckBadge checked={!!selected} />
         </button>
       )}
+      {/* Picking for ＋ Fab: a tap picks, so the part window has its own button (Harel, 2026-12-25). */}
+      {onToggleSelect && fabCounter && <OpenPart onOpen={showDetails} className="absolute top-2 left-2 z-30" />}
 
       <div className="thumb-well thumb-made relative flex aspect-[4/3] items-center justify-center">
         {part.isManual && !part.spareOf ? (
@@ -363,6 +365,21 @@ export function fabSteps(part: CardPart, save: SaveFn, count: SaveFn = save) {
   // While the next process waits for QA, the part is still at the one before (the one counted).
   const at = c.current ?? (c.gate ? c.counted : undefined);
   return { machines, current: slot(c.current), at: slot(at), gate: c.gate, counted: slot(c.counted), finished: c.finished, made: c.made, full, takeBack, addOne, setMade };
+}
+
+export function OpenPart({ onOpen, className = "" }: { onOpen: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen();
+      }}
+      className={`press min-h-8 rounded-full border border-line-strong bg-surface px-3 text-xs font-bold text-fg shadow-sm hover:border-accent/60 active:scale-[0.98] pointer-coarse:min-h-9 ${className}`}
+    >
+      Open
+    </button>
+  );
 }
 
 // To Fab's rows: the status (its own menu inside a batch, else read-only) and how many are made of

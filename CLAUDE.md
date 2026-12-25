@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0138. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0139. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -524,9 +524,13 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   A batch nobody started is **Batched** (was "Ready to Fab"); a loose Released part may start with no batch, from its own
   status or by dragging it to In process (Harel, 2026-12-25). Picking for a batch on a phone is always list rows.
   Queue (Harel, 2026-12-24): unfinished batches go by `batchOrder` (`src/lib/fab.ts`: priority, then
-  what assembly steps wait for (`assemblyNeed`, `src/lib/data/assemblyNeed.ts`), then oldest). With a machine picked, `NextUp.tsx` shows the first one nobody is on
-  (`batchWaiting`; Gcoded still counts as waiting) and "I'm on it" = `startFabBatch` (maker + In process, checked
-  under a lock).
+  what assembly steps wait for (`assemblyNeed`, `src/lib/data/assemblyNeed.ts`), then oldest). "I'm on it" = `startFabBatch` (maker + In process,
+  checked under a lock against the maker the member saw).
+  Work and Plan (Harel, 2026-12-25): Plan is the lead's page (batches, who for, priority, statuses). Work
+  (`WorkView`, `WorkRow`, rules in `workModel.ts`, pure) shows a member what they're making, what's for them, then their
+  machines (`members.machines`, set by admins on Members), the others as boxes. I'm on it on a loose part, or on parts at
+  their next machine, makes a batch of the member's own (`takeFabParts`). A new batch has no maker. The Build Team opens
+  in Work, others in Plan; the device keeps the choice. Nothing about robot assembly is written on Shop Fab.
   Its "Create layout in Onshape" (`fab/onshapeLayout.ts`) places another document's parts only from a version:
   Onshape answers 400 for a microversion, so `versions/versionAt.ts` finds or makes one (2026-12-24).
   A new version is slow the first time (over a minute), so a part unchanged since its release goes in from its

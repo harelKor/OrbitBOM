@@ -26,6 +26,7 @@ import { type PartChanges } from "@/lib/parts/changes";
 import { computeStatus, isDone } from "@/lib/status";
 import { statusTint, tint } from "@/components/ui/statusTint";
 import { downloadExport, prepareExport } from "@/components/bom/downloadExport";
+import { MakerOptions } from "./MakerOptions";
 import { BatchLayoutDialog } from "./BatchLayoutDialog";
 import { OnshapeLayoutButton } from "./OnshapeLayoutButton";
 import { FactoryStatusButton } from "@/components/factory/FactoryStatusButton";
@@ -167,21 +168,7 @@ export function BatchCard({
   );
   // What the batch is called in labels and questions, now that it shows no name.
   const what = cart ? `the ${title} cart` : pack ? (title ? `the ${title} pack` : "the pack") : `the ${[machineName, material].filter(Boolean).join(" ")} batch`;
-  const downloads = members.flatMap((p) => {
-    const f = cadFormat(p);
-    return f ? [`/api/parts/${p.id}/export?format=${f}${p.fabView ? "&fab=1" : ""}`] : [];
-  });
-  // All STEP is every part's STEP, laser parts too (Harel, 2026-11-19); a sheet metal part on a
-  // machine that takes flat STEPs gets its flat pattern.
-  const steps = members.flatMap((p) => {
-    const f = cadFormat(p);
-    return f ? [`/api/parts/${p.id}/export?format=${f === "STEP_FLAT" ? "STEP_FLAT" : "STEP"}${p.fabView ? "&fab=1" : ""}`] : [];
-  });
-  // A machine that takes neither STEP nor DXF (Bending: Parasolid) keeps its own "All <format>".
-  const otherFormats = [...new Set(members.map(cadFormat).filter((f) => f && !["STEP", "STEP_FLAT", "DXF", "DXF_FLAT"].includes(f)))];
-  const otherFormat = otherFormats.length === 1 ? exportLabel(otherFormats[0]!) : otherFormats.length > 1 ? "machine files" : null;
-  // A laser batch (or one whose parts all cut from flat DXFs) downloads them as one zip.
-  const dxfZip =batch.machine === "laser" || (members.length > 0 && members.every((p) => ["DXF", "DXF_FLAT"].includes(cadFormat(p) ?? "")));
+  const downloads = machineFiles(members);
   const notDone = members.filter((p) => !isDone(p));
   // "Set status for all" leaves finished parts alone (it would send them back to the machine);
   // a batch that is all finished takes it on every part.
@@ -192,7 +179,6 @@ export function BatchCard({
   // Released P2+ / In Process 2+ are each part's own numbered status: not set for a whole batch.
   const statusOptions = STATUSES.filter((s) => (!pickable || pickable.includes(s.name)) && !processStatusOf(s.name)).map((s) => ({ value: s.name, label: s.name === READY_STATUS ? "Batched" : statusLabel(s.name, batch.machine), color: s.color }));
   const thumbs = members.slice(0, 9);
-  const stickers = stickerIds(members);
 
   const mine = !pack && !!madeBy && madeBy === me;
   const ref = useRef<HTMLDivElement>(null);
@@ -308,24 +294,7 @@ export function BatchCard({
       }`}
     >
       <option value="">Nobody yet</option>
-      {buildNames.length > 0 && (
-        <optgroup label="Build team">
-          {buildNames.map((n) => (
-            <option key={n} value={n} className="bg-amber-100 font-bold text-amber-900">
-              {n}
-            </option>
-          ))}
-        </optgroup>
-      )}
-      <optgroup label={buildNames.length ? "Everyone else" : "Members"}>
-        {[...new Set([...(batch.madeBy ? [batch.madeBy] : []), ...memberNames])]
-          .filter((n) => !buildNames.includes(n))
-          .map((n) => (
-            <option key={n} value={n} className="bg-surface font-normal text-fg">
-              {n}
-            </option>
-          ))}
-      </optgroup>
+      <MakerOptions buildNames={buildNames} memberNames={memberNames} current={batch.madeBy} />
     </select>
   );
   // Controls inside the card don't open or close it.
@@ -386,6 +355,7 @@ export function BatchCard({
     <select
       value={priority}
       disabled={!edit}
+      onClick={(e) => e.stopPropagation()}
       onChange={(e) => {
         const next = e.target.value as Priority;
         setPriority(next);
@@ -446,76 +416,7 @@ export function BatchCard({
     )
   ) : (
     <>
-      {/* One download icon; its menu holds every batch download, items that don't apply left out
-          (Harel, 2026-11-19). */}
-      <Popover
-        align="right"
-        hideCaret
-        width={240}
-        triggerClassName="overlay-btn active:scale-[0.98]"
-        trigger={
-          <>
-            <Icon name="download" />
-            <span className="sr-only">Download {what}</span>
-          </>
-        }
-      >
-        {(close) => {
-          const pick = (run: () => unknown) => () => {
-            close();
-            void run();
-          };
-          return (
-            <div className="space-y-0.5 text-sm">
-              <button type="button" className={MENU_ITEM} onClick={pick(() => setLayoutOpen(true))} title="Lay the parts flat and nest them on the smallest plate on the shelf">
-                <span className="font-medium text-fg">Layout</span>
-                <span className="text-[0.6875rem] text-subtle">Auto Layout</span>
-              </button>
-              {batch.onshapeLayoutUrl && (
-                <button
-                  type="button"
-                  className={MENU_ITEM}
-                  onClick={pick(() => downloadExport(`/api/groups/${batch.id}/onshape-layout/step`, "POST"))}
-                  {...costHint(CALL_COSTS.layoutStep)}
-                  title="The batch's Onshape layout assembly as one STEP file"
-                >
-                  <span className="font-medium text-fg">Layout STEP</span>
-                  {batch.onshapeLayoutOld && <span className="text-[0.6875rem] font-bold text-red-600 dark:text-red-300">Out of date</span>}
-                </button>
-              )}
-              {steps.length > 0 && (
-                <button type="button" className={MENU_ITEM} onClick={pick(() => downloadAll(steps))} {...costHint(exportManyCost(steps.length))} title={`Every part's STEP, ${steps.length} files`}>
-                  <span className="font-medium text-fg">All STEP</span>
-                  <span className="text-[0.6875rem] text-subtle tabular-nums">{steps.length} {steps.length === 1 ? "file" : "files"}</span>
-                </button>
-              )}
-              {otherFormat && (
-                <button type="button" className={MENU_ITEM} onClick={pick(() => downloadAll(downloads))} {...costHint(exportManyCost(downloads.length))} title={`Each part in its machine's format, ${downloads.length} files`}>
-                  <span className="font-medium text-fg">All {otherFormat}</span>
-                  <span className="text-[0.6875rem] text-subtle tabular-nums">{downloads.length} {downloads.length === 1 ? "file" : "files"}</span>
-                </button>
-              )}
-              {batch.machine === "laser" && (
-                <button type="button" className={MENU_ITEM} onClick={pick(() => downloadExport(`/api/groups/${batch.id}/layout-dxf`))} title="The whole sheet as one DXF: every copy where Auto Layout put it">
-                  <span className="font-medium text-fg">Layout DXF</span>
-                </button>
-              )}
-              {dxfZip && downloads.length > 0 && (
-                <button type="button" className={MENU_ITEM} onClick={pick(() => downloadExport(`/api/groups/${batch.id}/dxf`))} title="All flat DXFs in one zip, named with each part's quantity">
-                  <span className="font-medium text-fg">All DXF</span>
-                  <span className="text-[0.6875rem] text-subtle">zip</span>
-                </button>
-              )}
-              {stickers.length > 0 && (
-                <button type="button" className={MENU_ITEM} onClick={pick(() => printStickers({ kind: "part", ids: stickers }))} title="Print a sticker with a QR code for every part">
-                  <span className="font-medium text-fg">Stickers</span>
-                  <span className="text-[0.6875rem] text-subtle tabular-nums">{stickers.length} {stickers.length === 1 ? "part" : "parts"}</span>
-                </button>
-              )}
-            </div>
-          );
-        }}
-      </Popover>
+      <BatchDownloadMenu batch={batch} members={members} what={what} onLayout={() => setLayoutOpen(true)} />
       {!open && batch.gcode && (
         <a
           className={`overlay-btn ${gcodeOld(batch) ? "!bg-red-600 !text-white" : ""}`}
@@ -678,7 +579,7 @@ export function BatchCard({
                 {!pack && machineName && ` · ${machineName}`}
               </span>
             )}
-            {!cart && prioritySelect}
+            {pack && !cart && prioritySelect}
             {!pack && (
               <>
                 {autoLayoutButton}
@@ -758,6 +659,7 @@ export function BatchCard({
               {!pack && <span className="min-w-0 max-w-40">{userBox}</span>}
               {cart && <span onClick={stop}>{cart.delivery}</span>}
               <span onClick={stop}>{statusMenu}</span>
+              {!pack && prioritySelect}
               <span className="ml-auto flex shrink-0 items-center gap-1" onClick={stop}>
                 {downloadButtons}
               </span>
@@ -875,6 +777,7 @@ export function BatchCard({
           {/* Only the controls keep their clicks: the rest of the card opens the batch. */}
           <div className="flex flex-wrap items-center gap-2">
             <span onClick={stop} className={pack ? "min-w-0 flex-1" : undefined}>{statusMenu}</span>
+            {!pack && prioritySelect}
             {layoutDialog}
             <span className="ml-auto flex items-center gap-1.5" onClick={stop}>
               {downloadButtons}
@@ -886,6 +789,101 @@ export function BatchCard({
     </div>
     {panel}
     </>
+  );
+}
+
+// Each part's file in its machine's format.
+const machineFiles = (members: CardPart[]) =>
+  members.flatMap((p) => {
+    const f = cadFormat(p);
+    return f ? [`/api/parts/${p.id}/export?format=${f}${p.fabView ? "&fab=1" : ""}`] : [];
+  });
+
+// Every download of a Shop Fab batch in one menu, on its card in Plan and in Work.
+export function BatchDownloadMenu({ batch, members, what, onLayout }: { batch: Batch; members: CardPart[]; what: string; onLayout: () => void }) {
+  const downloads = machineFiles(members);
+  // All STEP is every part's STEP, laser parts too (Harel, 2026-11-19); a sheet metal part on a
+  // machine that takes flat STEPs gets its flat pattern.
+  const steps = members.flatMap((p) => {
+    const f = cadFormat(p);
+    return f ? [`/api/parts/${p.id}/export?format=${f === "STEP_FLAT" ? "STEP_FLAT" : "STEP"}${p.fabView ? "&fab=1" : ""}`] : [];
+  });
+  // A machine that takes neither STEP nor DXF (Bending: Parasolid) keeps its own "All <format>".
+  const otherFormats = [...new Set(members.map(cadFormat).filter((f) => f && !["STEP", "STEP_FLAT", "DXF", "DXF_FLAT"].includes(f)))];
+  const otherFormat = otherFormats.length === 1 ? exportLabel(otherFormats[0]!) : otherFormats.length > 1 ? "machine files" : null;
+  // A laser batch (or one whose parts all cut from flat DXFs) downloads them as one zip.
+  const dxfZip =batch.machine === "laser" || (members.length > 0 && members.every((p) => ["DXF", "DXF_FLAT"].includes(cadFormat(p) ?? "")));
+  const stickers = stickerIds(members);
+  // One download icon; items that don't apply are left out (Harel, 2026-11-19).
+  return (
+    <Popover
+    align="right"
+    hideCaret
+    width={240}
+    triggerClassName="overlay-btn active:scale-[0.98]"
+    trigger={
+      <>
+        <Icon name="download" />
+        <span className="sr-only">Download {what}</span>
+      </>
+    }
+  >
+    {(close) => {
+      const pick = (run: () => unknown) => () => {
+        close();
+        void run();
+      };
+      return (
+        <div className="space-y-0.5 text-sm">
+          <button type="button" className={MENU_ITEM} onClick={pick(onLayout)} title="Lay the parts flat and nest them on the smallest plate on the shelf">
+            <span className="font-medium text-fg">Layout</span>
+            <span className="text-[0.6875rem] text-subtle">Auto Layout</span>
+          </button>
+          {batch.onshapeLayoutUrl && (
+            <button
+              type="button"
+              className={MENU_ITEM}
+              onClick={pick(() => downloadExport(`/api/groups/${batch.id}/onshape-layout/step`, "POST"))}
+              {...costHint(CALL_COSTS.layoutStep)}
+              title="The batch's Onshape layout assembly as one STEP file"
+            >
+              <span className="font-medium text-fg">Layout STEP</span>
+              {batch.onshapeLayoutOld && <span className="text-[0.6875rem] font-bold text-red-600 dark:text-red-300">Out of date</span>}
+            </button>
+          )}
+          {steps.length > 0 && (
+            <button type="button" className={MENU_ITEM} onClick={pick(() => downloadAll(steps))} {...costHint(exportManyCost(steps.length))} title={`Every part's STEP, ${steps.length} files`}>
+              <span className="font-medium text-fg">All STEP</span>
+              <span className="text-[0.6875rem] text-subtle tabular-nums">{steps.length} {steps.length === 1 ? "file" : "files"}</span>
+            </button>
+          )}
+          {otherFormat && (
+            <button type="button" className={MENU_ITEM} onClick={pick(() => downloadAll(downloads))} {...costHint(exportManyCost(downloads.length))} title={`Each part in its machine's format, ${downloads.length} files`}>
+              <span className="font-medium text-fg">All {otherFormat}</span>
+              <span className="text-[0.6875rem] text-subtle tabular-nums">{downloads.length} {downloads.length === 1 ? "file" : "files"}</span>
+            </button>
+          )}
+          {batch.machine === "laser" && (
+            <button type="button" className={MENU_ITEM} onClick={pick(() => downloadExport(`/api/groups/${batch.id}/layout-dxf`))} title="The whole sheet as one DXF: every copy where Auto Layout put it">
+              <span className="font-medium text-fg">Layout DXF</span>
+            </button>
+          )}
+          {dxfZip && downloads.length > 0 && (
+            <button type="button" className={MENU_ITEM} onClick={pick(() => downloadExport(`/api/groups/${batch.id}/dxf`))} title="All flat DXFs in one zip, named with each part's quantity">
+              <span className="font-medium text-fg">All DXF</span>
+              <span className="text-[0.6875rem] text-subtle">zip</span>
+            </button>
+          )}
+          {stickers.length > 0 && (
+            <button type="button" className={MENU_ITEM} onClick={pick(() => printStickers({ kind: "part", ids: stickers }))} title="Print a sticker with a QR code for every part">
+              <span className="font-medium text-fg">Stickers</span>
+              <span className="text-[0.6875rem] text-subtle tabular-nums">{stickers.length} {stickers.length === 1 ? "part" : "parts"}</span>
+            </button>
+          )}
+        </div>
+      );
+    }}
+  </Popover>
   );
 }
 

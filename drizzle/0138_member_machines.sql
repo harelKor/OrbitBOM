@@ -1,0 +1,1 @@
+ALTER TABLE "members" ADD COLUMN "machines" text[] DEFAULT '{}'::text[] NOT NULL;

@@ -15,6 +15,7 @@ import {
   setMentor,
   signOutAllPanels,
 } from "./actions";
+import { getMachine } from "@/config/machines";
 import { TEAMS } from "@/config/teams";
 import { listAccess } from "@/lib/projectAccess";
 import { listTeamSystems } from "@/lib/teams";
@@ -120,7 +121,7 @@ export default async function MembersPage() {
       <MemberSearch
         rows={members.map((m) => ({
           id: m.id,
-          search: [m.name, me.isAdmin && m.email, TEAMS.find((t) => t.id === m.team)?.label, m.systemId && systemName.get(m.systemId), m.isAdmin && "admin", m.isMentor && "mentor"]
+          search: [m.name, me.isAdmin && m.email, TEAMS.find((t) => t.id === m.team)?.label, m.systemId && systemName.get(m.systemId), ...m.machines.map((x) => getMachine(x)?.name), m.isAdmin && "admin", m.isMentor && "mentor"]
             .filter(Boolean)
             .join(" ")
             .toLowerCase(),
@@ -160,7 +161,7 @@ export default async function MembersPage() {
                   </div>
                 )}
               </div>
-              {me.isAdmin && <MemberTeam memberId={m.id} team={m.team} systemId={m.systemId} systems={systems} />}
+              {me.isAdmin && <MemberTeam memberId={m.id} team={m.team} systemId={m.systemId} systems={systems} machines={m.machines} />}
               {me.isAdmin && (
                 <form action={setMentor.bind(null, m.id, !m.isMentor)}>
                   <button className="btn" title="Mentors approve or reject ticked-off CAD comments">
