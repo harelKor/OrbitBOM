@@ -116,9 +116,7 @@ Files come from Onshape, so the first download of a part can take a few seconds.
     },
     {
       title: "Move the batch along as you work",
-      body: `With a machine picked, the big **Next up** card at the top is the first batch nobody has started: its material, drawings and G-code. Press **I'm on it** and it's yours, already **In process**.
-
-Tap the batch's status and pick the next one. One status covers every part in it, so the whole batch moves to **In process** (it reads *Cutting* on the laser, *Machining* on the CNC), then to **Finished**. Dragging a batch to another section does the same on a PC.
+      body: `Tap the batch's status and pick the next one. One status covers every part in it, so the whole batch moves to **In process** (it reads *Cutting* on the laser, *Machining* on the CNC), then to **Finished**. Dragging a batch to another section does the same on a PC.
 
 Inside an open batch each part has its own status and counter, so one part can be re-cut while the rest move on. Counting pieces is in [Count parts as you make them](/tutorials/fab/count-parts-made).`,
       video: "shop-fab-batches/7",

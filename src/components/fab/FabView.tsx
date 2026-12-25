@@ -22,7 +22,7 @@ import { useEscape } from "@/components/ui/useEscape";
 import { useBoxSelect } from "@/components/ui/useBoxSelect";
 import { Segmented } from "@/components/ui/Segmented";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
-import { FINISHED_STATUS, batchCut, batchWaiting, fabStage, machinesOf, sortBatches, stockOf } from "@/lib/fab";
+import { FINISHED_STATUS, batchCut, fabStage, machinesOf, sortBatches, stockOf } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { stockQuestion } from "@/lib/fab/stockPlan";
 import { computeStatus, statusMachine, statusQuantity } from "@/lib/status";
@@ -37,7 +37,6 @@ import { type FabLayout, DRAG_TYPE, SECTION_STATUS, partStage, batchStage, POST_
 import { askConfirm } from "@/components/ui/useConfirm";
 import { MachineBox, MobileMachines, MaterialFilters } from "./MachineFilters";
 import { OpenBatchContext, BatchCard } from "./BatchCard";
-import { NextUp } from "./NextUp";
 import { BatchStockWindow, type StockAsk } from "./BatchStockWindow";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
@@ -285,8 +284,6 @@ export function FabView({
     // Batches still to make go by priority, then the oldest first; finished ones stay by name.
     const queue = sortBatches(shownBatches);
     const batchesIn = (stage: Stage) => (stage === "finished" ? shownBatches : queue).filter((b) => batchStage(b.members) === stage);
-    // One machine's Next up: the first batch in its list nobody is on (NextUp).
-    const next = machine ? queue.map((batch) => ({ batch, waiting: batchWaiting(batch.machine, batch.members) })).find((b) => b.waiting.length > 0) : undefined;
     // A batch with parts in Post Processing also shows them at the top (and stays where it is
     // below); checked-off parts keep their place.
     const post = queue
@@ -294,7 +291,6 @@ export function FabView({
       .filter((b) => b.post.length > 0);
     // Each part shows once per section: in its batch, or in the section of its status.
     return {
-      next,
       post,
       batches: { readyToFab: batchesIn("readyToFab"), inProcess: batchesIn("inProcess"), finished: batchesIn("finished").filter((b) => b.members.some(thisWeek)) },
       ready: mine ? [] : loose.filter((p) => partStage(p) === "ready"),
@@ -620,7 +616,6 @@ export function FabView({
 
         {error && <Notice tone="error">Couldn&apos;t save: {error}</Notice>}
 
-        {view.next && !fab && <NextUp key={view.next.batch.id} {...view.next} onStarted={didMove} />}
 
         {view.post.length > 0 && (
           <div id="post-process" className="scroll-mt-20 rounded-xl border p-3" style={{ borderColor: "color-mix(in srgb, #f302f7 40%, transparent)", backgroundColor: "color-mix(in srgb, #f302f7 4%, transparent)" }}>

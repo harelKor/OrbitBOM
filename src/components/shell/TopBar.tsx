@@ -68,7 +68,8 @@ export function TopBar({ onMenu, onRobots, navHidden, robotsHidden }: { onMenu: 
 
   return (
     <header ref={header} data-wco-bar="" className={`sticky top-0 z-20 flex min-h-11 flex-wrap items-center bg-bar py-1 ${isAdmin ? "gap-1 px-1.5" : "gap-1.5 px-3"} sm:gap-2 sm:px-4 text-white shadow-[0_2px_8px_rgba(0,0,120,0.25)] md:px-6`}>
-      <button onClick={onMenu} className={`${square} ${narrow} flex`} aria-label="Pages" title={navHidden ? "Show pages" : "Pages"}>
+      {/* Each panel's button goes while its column is open: the column's × closes it (Harel, 2026-12-25). */}
+      <button onClick={onMenu} className={`${square} ${narrow} flex ${navHidden ? "" : "lg:hidden"}`} aria-label="Pages" title={navHidden ? "Show pages" : "Pages"}>
         ☰
       </button>
       {/* The mark stays on screen whenever the left panel isn't showing it. */}
@@ -123,7 +124,7 @@ export function TopBar({ onMenu, onRobots, navHidden, robotsHidden }: { onMenu: 
         <HelpButton className={`${square} ${narrow} flex`} />
         <ModeToggle />
         {/* Not a second ☰: this one opens the robots and systems, the left one the pages. */}
-        <button onClick={onRobots} className={`${square} ${narrow} flex`} aria-label="Projects and systems" title={robotsHidden ? "Show projects and systems" : "Projects and systems"}>
+        <button onClick={onRobots} className={`${square} ${narrow} flex ${robotsHidden ? "" : "xl:hidden"}`} aria-label="Projects and systems" title={robotsHidden ? "Show projects and systems" : "Projects and systems"}>
           <Icon name="layers" className="h-5 w-5" />
         </button>
       </div>

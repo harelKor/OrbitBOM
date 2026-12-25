@@ -942,7 +942,6 @@ const exact: Record<string, string> = {
   "Move the parts in the Onshape assembly to this layout": "הזזת החלקים בהרכבה ב-Onshape לסידור הזה",
   "Moving here starts the process over: the pieces counted at it go back to 0.": "מעבר לכאן מתחיל את התהליך מחדש: היחידות שנספרו בו חוזרות ל-0.",
   "My batches": "האצוות שלי",
-  "Next up": "הבא בתור",
   "I'm on it": "אני על זה",
   "Someone already started this batch.": "מישהו כבר התחיל את האצווה הזו.",
   "Nested size": "גודל מסודר",

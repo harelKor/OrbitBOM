@@ -529,9 +529,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   A batch nobody started is **Batched** (was "Ready to Fab"); a loose Released part may start with no batch, from its own
   status or by dragging it to In process (Harel, 2026-12-25). Picking for a batch on a phone is always list rows.
   Queue (Harel, 2026-12-24): unfinished batches go by `batchOrder` (`src/lib/fab.ts`: priority, then
-  what assembly steps wait for (`assemblyNeed`, `src/lib/data/assemblyNeed.ts`), then oldest). With a machine picked, `NextUp.tsx` shows the first one nobody is on
-  (`batchWaiting`; Gcoded still counts as waiting) and "I'm on it" = `startFabBatch` (maker + In process, checked
-  under a lock).
+  what assembly steps wait for (`assemblyNeed`, `src/lib/data/assemblyNeed.ts`), then oldest). The Next up card is gone
+  (Harel, 2026-12-25); `startFabBatch` (maker + In process, under a lock) stays for Work mode.
   Its "Create layout in Onshape" (`fab/onshapeLayout.ts`) places another document's parts only from a version:
   Onshape answers 400 for a microversion, so `versions/versionAt.ts` finds or makes one (2026-12-24).
   A new version is slow the first time (over a minute), so a part unchanged since its release goes in from its

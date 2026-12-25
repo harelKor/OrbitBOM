@@ -395,7 +395,7 @@ export async function createFabBatch(
   return { message: result.made.length === 1 ? `Created ${result.made[0]} with ${count}.` : `Created ${result.made.length} batches, one per stock, with ${count}.` };
 }
 
-// Next up's "I'm on it" (Harel, 2026-12-24): whoever presses becomes the batch's maker and its
+// Taking a batch (Harel, 2026-12-24; no button calls it since Next up was removed, 2026-12-25): whoever presses becomes the batch's maker and its
 // waiting parts go In process at the process they are at, saved together. Checked under a lock: a
 // phone still showing the batch after someone started it changes nothing (it would restart the parts).
 export async function startFabBatch(groupId: string): Promise<ActionResult> {
