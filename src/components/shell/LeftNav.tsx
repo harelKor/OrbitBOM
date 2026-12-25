@@ -145,7 +145,7 @@ export function LeftNav({
               </div>
             )}
           </div>
-          <NavHeading>Make</NavHeading>
+          <NavGroup id="make" label="Make">
           <div>
             <div className="relative flex items-center">
               <Item href={base && `${base}/fab`} icon="fab" active={onFab && !machine} glow={!!robot && arrivals.page(`fab:${robot.id}`)} className="flex-1 pr-14 pointer-coarse:pr-[4.5rem]">
@@ -209,7 +209,8 @@ export function LeftNav({
             counts={robot?.factory.byFactory ?? {}}
             glowOf={(id) => !!robot && arrivals.page(`factory:${robot.id}:${id}`)}
           />
-          <NavHeading>Stock &amp; orders</NavHeading>
+          </NavGroup>
+          <NavGroup id="stock" label="Stock & orders">
           <div>
             <div className="relative flex items-center">
               <Item href="/cots" icon="cart" active={pathname === "/cots"} glow={arrivals.page("cots:released") || arrivals.page("cots:order")} className="flex-1 pr-8 pointer-coarse:pr-11">
@@ -251,7 +252,8 @@ export function LeftNav({
           <Item href="/inventory/lending" icon="lend" active={pathname.startsWith("/inventory/lending")}>
             Lent to teams
           </Item>
-          <NavHeading>Design</NavHeading>
+          </NavGroup>
+          <NavGroup id="design" label="Design">
           <Item href={base && `${base}/cad-review`} icon="gears" active={pathname.includes("/cad-review")}>
             CAD
           </Item>
@@ -265,7 +267,8 @@ export function LeftNav({
           <Item href="/ai-logs" icon="spark" active={pathname.startsWith("/ai-logs")}>
             AI logs
           </Item>
-          <NavHeading>Robot</NavHeading>
+          </NavGroup>
+          <NavGroup id="robot" label="Robot">
           <Item href={base && `${base}/assembly`} icon="screw" active={pathname.endsWith("/assembly")}>
             Assembly
           </Item>
@@ -285,6 +288,7 @@ export function LeftNav({
           <Item href="/pit" icon="list" active={pathname.startsWith("/pit")}>
             Pit
           </Item>
+          </NavGroup>
         </nav>
         <InstallApp />
         <AppearanceSection />
@@ -363,11 +367,36 @@ function useWaiting(isAdmin: boolean) {
   return waiting;
 }
 
-// A group's name in the menu; a thin line once the column shows only icons.
-function NavHeading({ children }: { children: React.ReactNode }) {
+// A group of pages in the menu: its name folds it, in the team's yellow and without an icon, so it
+// doesn't look like a page (Harel, 2026-12-25). Each browser remembers which are folded. Once the
+// column shows only icons the name is a thin line and every page shows.
+const FOLDED_KEY = "orbit-nav-folded:";
+function NavGroup({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only memory
+      setOpen(localStorage.getItem(FOLDED_KEY + id) !== "1");
+    } catch {}
+  }, [id]);
+  const toggle = () => {
+    setOpen(!open);
+    try {
+      localStorage.setItem(FOLDED_KEY + id, open ? "1" : "0");
+    } catch {}
+  };
   return (
-    <div className="px-3 pt-3 pb-0.5 @max-[10rem]:my-1.5 @max-[10rem]:border-t @max-[10rem]:border-line @max-[10rem]:p-0">
-      <span className="text-[0.6875rem] font-semibold tracking-wide text-subtle uppercase @max-[10rem]:sr-only">{children}</span>
+    <div className="pt-2 @max-[10rem]:my-1.5 @max-[10rem]:border-t @max-[10rem]:border-line @max-[10rem]:pt-1">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        className="press flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[0.6875rem] font-bold tracking-wider text-amber-700 uppercase hover:bg-raised @max-[10rem]:hidden pointer-coarse:min-h-9 dark:text-amber-400"
+      >
+        <Icon name="chevron" className={`h-3 w-3 shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
+        {label}
+      </button>
+      <div className={`space-y-0.5 ${open ? "" : "hidden @max-[10rem]:block"}`}>{children}</div>
     </div>
   );
 }
