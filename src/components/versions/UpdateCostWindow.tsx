@@ -57,7 +57,7 @@ export function UpdateCostWindow({ open, onClose, onConfirm, title, query, confi
     }
   };
 
-  const short = cost && (cost.left.team < cost.high || cost.left.member < cost.high);
+  const short = cost && cost.left < cost.high;
   return (
     <Dialog open={open} onClose={onClose} title={title} width="w-[min(30rem,calc(100vw-2rem))]">
       <div className="space-y-3 text-sm">
@@ -70,7 +70,7 @@ export function UpdateCostWindow({ open, onClose, onConfirm, title, query, confi
               <span className="text-xs text-subtle">{cost.exact ? "exact" : "estimate"}</span>
             </p>
             <p className={`rounded-md border px-3 py-2 tabular-nums ${short ? "border-rose-500/40 bg-rose-500/10 text-rose-600" : "border-line bg-raised text-muted"}`}>
-              Left today: <span className="font-semibold">{cost.left.team}</span> team · <span className="font-semibold">{cost.left.member}</span> you
+              Left today: <span className="font-semibold">{cost.left.toLocaleString("en-US")}</span> for the whole team
             </p>
             <details className="text-xs text-muted">
               <summary className="cursor-pointer select-none">Why?</summary>

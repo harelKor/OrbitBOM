@@ -68,7 +68,7 @@ export type StatusInput = {
 // only when the part is released again (or its fab version is updated). So CAD raising the
 // quantity after release doesn't send a finished part back to In Process, and lowering it doesn't
 // finish one early (Harel, 2026-12-16). COTS parts have no lock.
-type Lockable = Pick<StatusInput, "classification" | "quantity" | "releasedQuantity" | "releasedSnapshot" | "fabLock">;
+export type Lockable = Pick<StatusInput, "classification" | "quantity" | "releasedQuantity" | "releasedSnapshot" | "fabLock">;
 export function releasedQuantityOf(part: Lockable): number | null {
   return part.classification === "cots" ? null : (part.releasedQuantity ?? part.releasedSnapshot?.quantity ?? part.fabLock?.quantity ?? null);
 }
@@ -120,9 +120,11 @@ export function stageOf(part: StatusInput): Stage {
   const inProcess = (i: number): Stage => ({ status: i === 0 ? "In Process 1" : IN_PROCESS_LATER, index: i, midQa: false, buying: false });
   if (c === -1) return part.qaHeld ? inProcess(last) : { status: READY_FOR_QA, index: last, midQa: false, buying: false };
   const p = procs[c];
+  const picked = part.designState ? storedStatus(part.designState) : null;
+  // Some pieces failed QA and are made again: the good ones stay counted under the picked status.
+  if (picked && isRemake(part)) return { status: picked, index: c, midQa: false, buying: false };
   if (p.done > 0 || c === 0) return inProcess(c);
   // A status picked at this process ("In Process 3", a factory's In Factory) reads here.
-  const picked = part.designState ? storedStatus(part.designState) : null;
   if (picked && picked !== RELEASED_LATER && (PICKED_AT_PROCESS as string[]).includes(picked)) return { status: picked, index: c, midQa: false, buying: false };
   if (p.qa && !p.qaDone) return part.qaHeld ? inProcess(c - 1) : { status: READY_FOR_QA, index: c, midQa: true, buying: false };
   return { status: RELEASED_LATER, index: c, midQa: false, buying: false };
@@ -130,6 +132,17 @@ export function stageOf(part: StatusInput): Stage {
 
 // Statuses picked for the process a part is at, kept with the earlier processes' counts.
 const PICKED_AT_PROCESS: StatusName[] = ["Released", "Gcoded", "In Process 1", IN_PROCESS_LATER, "In Factory", "Post Processing", "Reproduction", "Secondary Production"];
+
+// Part of the pieces failed QA (lib/qa/fail.ts, Harel 2026-12-24): the process it is at already has
+// the good pieces counted, and a status is stored beside them. Any count clears the stored status,
+// so nothing else looks like this.
+export function isRemake(part: StatusInput): boolean {
+  if (part.classification === "cots" || !part.designState || !(REMAKE_STATUSES as string[]).includes(storedStatus(part.designState))) return false;
+  const needed = statusQuantity(part);
+  const at = processesOf(part).find((p) => p.machine && p.done < needed);
+  return !!at && at.done > 0;
+}
+const REMAKE_STATUSES: StatusName[] = ["Released", "In Factory", "Reproduction"];
 
 // Every process's machine, in order (a bought Process 1 is "cots").
 export const processMachines = (part: Pick<StatusInput, "process1" | "addedProcesses">) =>
@@ -296,13 +309,24 @@ export function isDone(part: StatusInput): boolean {
 // picks at a later process keeps the earlier processes (Harel, 2026-11-20). A shop part with added
 // processes does the same: a status picked (or a To Fab drop) at Process 2 or later keeps the
 // earlier processes' counts and QA (Harel, 2026-11-26); only Reproduction, a remake, still starts
-// over from Process 1. A part with only Process 1 resets as FRCBOM does.
+// over from Process 1. Released and the working statuses keep the pieces already counted on a
+// half-made part (Harel, 2026-12-25); any other pick on a part with only Process 1 resets it.
 export function applyStatus(status: string, part?: StatusInput) {
   if (!isPickableStatus(status) && !isCotsStatusName(status)) throw new Error(`Unknown status: ${status}`);
   const added = part?.addedProcesses ?? [];
   const needed = part ? statusQuantity(part) : 1;
   const later = processStatusOf(status);
   const made = !!part && part.classification !== "cots";
+  // Half made (some pieces counted at the process it is at, a remake's good ones too): they stay
+  // counted while it's released and worked on (Harel, 2026-12-25). Reproduction picked by hand is
+  // every piece again, and so is a finished part released again.
+  const current = made ? processesOf(part).findIndex((p) => p.machine && p.done < needed) : -1;
+  if (part && current >= 0 && processesOf(part)[current].done > 0 && (!later || later.n - 1 === current || isRemake(part))) {
+    const group = later?.group ?? status;
+    const working = ["Gcoded", "In Process 1", IN_PROCESS_LATER].includes(group);
+    if (working || group === RELEASED_LATER || group === "Released" || group === "In Factory")
+      return { designState: working ? null : group === "In Factory" ? group : "Released", doneProcess1: part.doneProcess1, addedProcesses: added, qaHeld: false };
+  }
   const area = made && !!areaOf(part);
   const shop = made && !area && added.length > 0;
   const keeps = (PICKED_AT_PROCESS as string[]).includes(status) && (area || (shop && status !== "Reproduction"));
@@ -313,11 +337,14 @@ export function applyStatus(status: string, part?: StatusInput) {
     return shop && s.midQa ? s.index - 1 : s.index;
   };
   const at = later ? later.n - 1 : keeps ? here(part!) : 0;
+  // Pieces already counted at that process or after it (a remake's good ones) stay counted, unless
+  // the part goes back to an earlier process.
+  const kept = (p: AddedProcess) => (at >= current && p.done < needed ? p.done : 0);
   if (at > 0 && at <= added.length) {
     return {
       designState: status,
       doneProcess1: needed,
-      addedProcesses: added.map((p, i) => ({ ...p, done: i < at - 1 ? needed : 0, qaDone: i < at })),
+      addedProcesses: added.map((p, i) => ({ ...p, done: i < at - 1 ? needed : status === "Post Processing" ? 0 : kept(p), qaDone: i < at })),
       qaHeld: false,
     };
   }
@@ -329,7 +356,7 @@ export function applyStatus(status: string, part?: StatusInput) {
       return {
         designState: null,
         doneProcess1: needed,
-        addedProcesses: added.map((p, i) => ({ ...p, done: i < index ? needed : 0, qaDone: i < index || (i === index && !!p.qaDone) })),
+        addedProcesses: added.map((p, i) => ({ ...p, done: i < index ? needed : p.done, qaDone: i < index || (i === index && !!p.qaDone) })),
         qaHeld: false,
       };
     }

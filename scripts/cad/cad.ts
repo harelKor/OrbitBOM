@@ -238,7 +238,7 @@ async function stress(sys: System, n: number) {
   if (!material) throw new Error(`Say what it's made of: --material "${MATERIAL_LIST.map((m) => m.name).join('" | "')}"`);
   const t = Number(options.get("thickness") ?? plate.t);
   const r = await solveStress({ plate: { ...plate, t }, held, load: { hole, N, deg }, material });
-  console.log(`${material.name}, ${f(t, 2)} mm: at most ${f(r.max)} MPa of ${material.yield} at ${f(r.at[0])}, ${f(r.at[1])}; safety ${f(r.safety, 1)}; moves ${f(r.dispMax, 2)} mm${r.converged ? "" : " (did NOT settle: don't use it)"}`);
+  console.log(`${material.name}, ${f(t, 2)} mm: at most ${f(r.max)} MPa of ${material.yield} at ${f(r.at[0])}, ${f(r.at[1])}; ${r.doubt ? `NO safety figure (${r.doubt}: do the hand sums instead)` : `safety ${f(r.safety, 1)}`}; moves ${f(r.dispMax, 2)} mm${r.converged ? "" : " (did NOT settle: don't use it)"}`);
   console.log("Load in the plate's own plane only, solid material. A printed part is weaker: see strength.md.");
 }
 

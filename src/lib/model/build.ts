@@ -414,7 +414,9 @@ export async function buildRobotModel(robotId: string, memberId: string, deadlin
   if (!storageConfigured()) throw new StorageNotConfiguredError();
   const sources = await modelSources(robotId, kind);
   if (!sources.length) throw new OnshapeError(kind === "basepart" ? "Sync a Basepart Part Studio or assembly from the Onshape panel first." : "Link this robot's systems to their Onshape assemblies first.");
-  const client = onshapeClient(memberId, sources[0].baseUrl);
+  // A member pressed Update (or synced a system): the 3D follows on the same calls, or
+  // an update late in the day would land without it. Nothing builds a model in the background.
+  const client = onshapeClient(memberId, sources[0].baseUrl, { priority: true });
   try {
     return await buildStep(robotId, client, sources, deadline, kind);
   } finally {

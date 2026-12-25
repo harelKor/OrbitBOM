@@ -8,7 +8,8 @@ import { packBody, unpackBody } from "./bodyPack";
 import { extraViews, isStraight } from "./extra";
 import { drawingSvg } from "./svg";
 import { drawingSummary } from "./summary";
-import { sliced } from "./fixtures/turned";
+import { blindShaft, hub, sliced, standoff } from "./fixtures/turned";
+import { pocketPlate } from "./fixtures/pocketPlate";
 
 // Real Onshape answers from Harel's test document (2026-10-21), btType keys removed.
 const fixture = (name: string, kind: string) =>
@@ -411,4 +412,42 @@ it("reads a hex standoff shorter than its hex is wide", () => {
   if (p?.kind !== "hex-shaft") throw new Error(`standoff read as ${p?.kind}`);
   expect([p.acrossFlats, p.bore, p.length].map((n) => round(n!))).toEqual([12.7, 4.2, 16]);
   expect(p.steps?.map((s) => [round(s.d), round(s.from), round(s.to)])).toEqual([[9.9, 4, 16]]);
+});
+
+it("a pocketed plate is as thick as its rim, though its floor is the biggest face", () => {
+  const body = pocketPlate().body;
+  // The pocket as wide as the part leaves only a narrow rim at full thickness.
+  const faces = body.faces.map((f) => (f.id === "top" ? { ...f, area: 900 } : f.id === "bottom" ? { ...f, area: 1000 } : f));
+  const p = readPart({ ...body, faces });
+  if (p?.kind !== "plate") throw new Error(`read as ${p?.kind}`);
+  expect(round(p.thickness)).toBe(10);
+  expect(partDrawing(p, { name: "Pocket" }).dims[0].text).toBe("10");
+});
+
+it("reads a drilled flanged hub as turned, with every bore, bolt hole and cross hole noted", () => {
+  const p = readPart(hub());
+  if (p?.kind !== "round-tube") throw new Error(`hub read as ${p?.kind}`);
+  expect([p.od, p.length].map(round)).toEqual([60, 30]);
+  expect(p.steps?.map((s) => [round(s.d), round(s.from), round(s.to)])).toEqual([[30, 6, 30]]);
+  expect(p.bores?.map((b) => [round(b.d), round(b.from), round(b.to), !!b.open])).toEqual([[16.1, 0, 5, true], [10, 5, 30, true]]);
+  const d = partDrawing(p, { name: "Hub" });
+  expect(d.notes.map((n) => n.text)).toEqual(["light press fit for\n8x16x5 Radial Bearing\nØ16.1, 5 deep", "Ø10 through", "4× M5 tapped", "M5 tapped, one side"]);
+  // An arrow to each bolt hole, and the set screw's to the side view.
+  expect(d.notes[2].more).toHaveLength(3);
+  expect(d.notes[3].view).toBe("side");
+  expect(d.dims.map((x) => x.id)).not.toContain("dim:id");
+});
+
+it("says how deep a blind bore goes, whichever end it's drilled from", () => {
+  const words = (b: Body) => partDrawing(readPart(b)!, { name: "Shaft" }).notes.map((n) => n.text);
+  expect(words(blindShaft(60, [20]))).toEqual(["M5 tapped, 20 deep"]);
+  expect(words(blindShaft(60, [20, 20]))).toEqual(["M5 tapped, 20 deep, both ends"]);
+  expect(words(blindShaft(60, [20, 12]))).toHaveLength(2);
+  expect(words(standoff(40).body)).toEqual(["M5 tapped, both ends"]);
+});
+
+it("prints a fine tolerance to three decimals", () => {
+  expect(tolParts([0.018, 0])).toEqual({ up: "+0.018", low: "0" });
+  expect(tolParts([0.005, -0.005])).toEqual({ sym: "±0.005" });
+  expect(tolParts([0.05, -0.1])).toEqual({ up: "+0.05", low: "−0.10" });
 });

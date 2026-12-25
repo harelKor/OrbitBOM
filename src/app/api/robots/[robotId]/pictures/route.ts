@@ -6,7 +6,9 @@ import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { imageHash } from "@/lib/images/dhash";
 import { hasCapability } from "@/lib/mode";
+import { healDrawings } from "@/lib/drawing/heal";
 import { drawingFollowsPicture } from "@/lib/drawing/rev";
+import { afterResponse } from "@/lib/later";
 import { robotModel, robotModelBuiltAt } from "@/lib/model/build";
 import { partKey } from "@/lib/model/assembly";
 import { thumbKey } from "@/lib/onshape/thumbnails";
@@ -46,7 +48,7 @@ async function plan(robotId: string, systemId: string | null) {
     if (!r.did || !r.eid || !r.partId) continue;
     const s = studioOf.get(partKey(r.did, r.eid, r.partId));
     if (s === undefined) continue;
-    // A "g…" picture still has the old drawn background: drawn again (pictures.ts meshRev).
+    // A "g…" picture still has the old drawn background: drawn again (model/meshRev.ts).
     if (r.rev && !r.rev.startsWith("g") && drawn[r.id] === model.keys[s]) continue;
     jobs.parts.push({ id: r.id, s, partId: r.partId, rev: r.rev });
   }
@@ -90,6 +92,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ robo
     if (!built || Date.parse(built) <= after) return NextResponse.json({ wait: true });
   }
   const p = await plan(robotId, system && isUuid(system) ? system : null);
+  // Nothing left to draw: the pictures are the 3D model's, for the drawings to be compared with.
+  if (p && !p.jobs.parts.length) await afterResponse(() => healDrawings(robotId));
   return NextResponse.json(p?.jobs ?? null);
 }
 
@@ -116,6 +120,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ rob
   };
   const drawn = { ...p.drawn };
   let stored = 0;
+  let partStored = false;
 
   // Part pictures are stored six at a time (each an R2 upload and a row update), the rest in order.
   const partJobs: { id: string; rev: string; bytes: Uint8Array; file: string }[] = [];
@@ -152,11 +157,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ rob
       await storePartPicture(job.id, job.rev, job.bytes);
       drawn[job.id] = job.file;
       stored++;
+      partStored = true;
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
   await keepPayload(drawnKey(robotId), drawn);
   if (stored) revalidatePath("/robots", "layout");
+  if (partStored) await afterResponse(() => healDrawings(robotId));
   return NextResponse.json({ stored });
 }
 

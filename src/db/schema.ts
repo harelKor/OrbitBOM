@@ -11,6 +11,7 @@ import type { CheckLimits, CheckResults } from "../lib/check/types";
 import type { Anchor } from "../lib/reviews/anchor";
 import type { AddedProcess } from "../lib/status";
 import type { PartKind } from "../lib/parts/kind";
+import type { CauseKind, ChangeKind, During, FixKind, IssueAbout, IssueKind, IssueState, Taken } from "../lib/issues/rules";
 import {
   bigint,
   boolean,
@@ -342,6 +343,11 @@ export const classification = pgEnum("classification", ["inhouse", "cots", "exte
 export const priority = pgEnum("priority", ["critical", "high", "normal", "low"]);
 export const classSource = pgEnum("class_source", ["rule", "ai", "manual"]);
 
+// What cutting one flat plate takes, for fab time estimates: the length of its outline and holes
+// (mm), its thickness, round holes as [diameter, how many], other openings, and the volume cleared
+// without going through (pockets, counterbores).
+export type PlateCut = { mm: number; t: number; holes: [number, number][]; cutouts: number; clearedCm3: number };
+
 export type PartGeometry = {
   bbox?: [number, number, number]; // sorted extents, mm (smallest first)
   minDim?: number;
@@ -354,6 +360,8 @@ export type PartGeometry = {
   sheetMetal?: { flatPartId: string }; // an Onshape sheet metal part and its flat pattern body
   wallMm?: number; // wall thickness measured from the mesh when the part is a thin wall (flat or bent sheet)
   shape?: Shape; // the stock shape read from the mesh (src/lib/review/shape.ts)
+  cm3?: number; // solid volume of one, from the mesh
+  cut?: PlateCut; // a flat plate's cutting work (src/lib/fab/cut.ts)
   color?: [number, number, number]; // Onshape's colour of the part, 0-1 (Suggest's colour check, review/color.ts)
 };
 
@@ -614,6 +622,10 @@ export type DrawingEdits = {
   qaOff?: string[];
   // The drawing checklist's lines ticked by hand (lib/drawing/checks.ts).
   checks?: string[];
+  // What a member typed or placed that the part's new shape puts in doubt, until someone confirms it
+  // (lib/drawing/carry.ts): the note or dimension, or "gone:<id>" for one that's no longer drawn, and
+  // what it said before.
+  look?: { id: string; was: string }[];
   // The Dimension / Note tool's popup (Harel, 2026-12-17), by dimension or Ø note id: its
   // tolerance in mm ([over, under], e.g. [0.05, -0.1]) and the words after its number.
   tol?: Record<string, [number, number]>;
@@ -688,8 +700,13 @@ export const qaChecks = pgTable(
       .references(() => parts.id, { onDelete: "cascade" }),
     stage: text("stage").notNull(), // "final", "bought" or "before P3"
     items: jsonb("items").$type<QaCheckedItem[]>().notNull(),
-    // "approved", or the status a failed QA sent the part to: "Reproduction" / "Secondary Production".
+    // "approved", or the status a failed QA sent the part to: "Reproduction" / "Secondary Production",
+    // or "In Order List" for a bought part.
     outcome: text("outcome").notNull(),
+    // How many pieces failed, of how many checked (Harel, 2026-12-24); null on an approved QA and on
+    // the ones before it, when every piece failed together.
+    failedCount: integer("failed_count"),
+    checkedCount: integer("checked_count"),
     note: text("note"),
     memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
     createdAt: createdAt(),
@@ -816,6 +833,34 @@ export const groupMembers = pgTable(
   },
   (t) => [primaryKey({ columns: [t.groupId, t.partId] }), index("group_members_part_idx").on(t.partId)],
 );
+
+// How long each Shop Fab batch took (plan/fab-time-estimates.md, Harel 2026-12-24): started when its
+// first part went In process, finished when its last one was made at the batch's machine, both from
+// the status changes and counts themselves (src/lib/fab/batchTimes.ts). No page shows it: Claude
+// reads it to estimate (get_fab_work). Kept when the batch is deleted; one row per batch.
+export const fabTimes = pgTable(
+  "fab_times",
+  {
+    id: id(),
+    groupId: uuid("group_id").references(() => partGroups.id, { onDelete: "set null" }),
+    name: text("name").notNull(), // the batch's name then
+    machine: text("machine").notNull(),
+    stock: text("stock"), // its parts' material ("6mm 6061-T6")
+    startedAt: timestamp("started_at", { withTimezone: true }), // null: only its minutes were given
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    // What was made, saved at the finish: a part that goes on to its next process leaves the batch.
+    pieces: integer("pieces").notNull().default(0),
+    work: jsonb("work").$type<FabTimeWork>().notNull().default([]),
+    // Given through Claude (set_fab_time): the real minutes when the clock is wrong, or not to
+    // learn from it, and why.
+    minutes: real("minutes"),
+    leftOut: boolean("left_out").notNull().default(false),
+    note: text("note"),
+  },
+  (t) => [uniqueIndex("fab_times_group_uq").on(t.groupId), index("fab_times_machine_idx").on(t.machine, t.finishedAt)],
+);
+// Each part cut and how many, with its cutting work when its shape was measured by then.
+export type FabTimeWork = { partId: string; qty: number; cut?: PlateCut }[];
 
 // An Order List cart: COTS parts from one vendor, bought together. Its cart button opens a cart on
 // the vendor's site with them in it (Harel, 2026-11-04). Not per robot, since the Order List isn't.
@@ -1481,6 +1526,63 @@ export const inventoryMoves = pgTable(
   ],
 );
 
+// What a Shop Fab batch took off the shelf and what came back (src/lib/fab/batchStock.ts, Harel
+// 2026-12-24). A row stays when its batch is deleted: the material is still used, and the season's
+// need counts it. The pieces are kept by size, since a move holds only a share of a sheet.
+export const batchStock = pgTable(
+  "batch_stock",
+  {
+    id: id(),
+    groupId: uuid("group_id").references(() => partGroups.id, { onDelete: "set null" }),
+    robotId: uuid("robot_id").references(() => robots.id, { onDelete: "set null" }),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => inventoryItems.id, { onDelete: "cascade" }),
+    answer: text("answer").$type<"taken" | "not_ours">().notNull(),
+    // Cut from the sheet another batch took: that batch's row, which holds the pieces.
+    sharedWith: uuid("shared_with").references((): AnyPgColumn => batchStock.id, { onDelete: "cascade" }),
+    taken: jsonb("taken").$type<PieceRow[]>().notNull().default([]),
+    kept: jsonb("kept").$type<string[]>().notNull().default([]), // the offcuts' sizes
+    // The same in stock units (shares of a full piece), for the season's need.
+    takenShare: doublePrecision("taken_share").notNull().default(0),
+    keptShare: doublePrecision("kept_share").notNull().default(0),
+    memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    closedAt: timestamp("closed_at", { withTimezone: true }), // the offcut is answered (a bar's at once)
+    putBackAt: timestamp("put_back_at", { withTimezone: true }), // undone: everything is back on the shelf
+  },
+  (t) => [
+    index("batch_stock_item_idx").on(t.itemId),
+    // One sheet out at a time per batch.
+    uniqueIndex("batch_stock_open_uq").on(t.groupId).where(sql`${t.closedAt} is null and ${t.putBackAt} is null`),
+  ],
+);
+
+// Printed stickers with a QR code (Harel, 2026-12-24, plan/part-stickers.md): one row per code. A
+// part's holds the state it was released at when the sticker was made (parts.released_snapshot may
+// move on, the pieces already cut don't); a new release gets a new code. An item keeps one code.
+// `part_id` / `item_id` have no foreign key on purpose: the sticker of a deleted one still answers.
+export const stickers = pgTable(
+  "stickers",
+  {
+    code: text("code").primaryKey(), // lib/stickers/code.ts
+    partId: uuid("part_id"),
+    itemId: uuid("item_id"),
+    name: text("name").notNull(), // as printed, for one deleted since
+    made: jsonb("made").$type<StickerMade>(), // a part's
+    printedAt: timestamp("printed_at", { withTimezone: true }),
+    printedBy: uuid("printed_by").references(() => members.id, { onDelete: "set null" }),
+    copies: integer("copies").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("stickers_part_uq").on(t.partId, sql`(${t.made}->>'at')`),
+    uniqueIndex("stickers_item_uq").on(t.itemId),
+  ],
+);
+// `at`: when the part was released to this state.
+export type StickerMade = Pick<ReleasedSnapshot, "name" | "quantity" | "material" | "shapeSig" | "versionLabel" | "at">;
+
 // Parts lent to another team (Inventory → Lending, Harel 2026-12-04): who has them, since when, when
 // they're due back, a note and the member in touch with that team. Its items left the shelf as
 // "lent" moves; each comes back on its own ("returned").
@@ -1793,7 +1895,7 @@ export const deletedRecords = pgTable(
   "deleted_records",
   {
     id: id(),
-    kind: text("kind").$type<"robot" | "system" | "part" | "item" | "step" | "sub">().notNull(),
+    kind: text("kind").$type<"robot" | "system" | "part" | "item" | "step" | "sub" | "issue" | "pit_event" | "pit_line">().notNull(),
     label: text("label").notNull(),
     rows: jsonb("rows").$type<DeletedRows>().notNull(),
     fileKeys: text("file_keys").array().notNull().default(sql`'{}'::text[]`),
@@ -1801,6 +1903,65 @@ export const deletedRecords = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("deleted_records_at_idx").on(t.deletedAt)],
+);
+
+// Robot issues (plan/robot-issues.md, Harel 2026-12-24): what broke on a playing robot, or should
+// change on it, each a job with an owner. `part_key` (did:eid:partId, the same on Robot A's and B's
+// Onshape branches), `part_name` and `part_code` (the code without its letter) stay when the part
+// goes, so "broke before" still finds it. Written only through src/lib/issues/issues.ts.
+export const robotIssues = pgTable(
+  "robot_issues",
+  {
+    id: id(),
+    robotId: uuid("robot_id")
+      .notNull()
+      .references(() => robots.id, { onDelete: "cascade" }),
+    systemId: uuid("system_id").references(() => systems.id, { onDelete: "set null" }),
+    partId: uuid("part_id").references(() => parts.id, { onDelete: "set null" }),
+    partKey: text("part_key"),
+    partName: text("part_name"),
+    partCode: text("part_code"),
+    about: text("about").$type<IssueAbout>().notNull(),
+    // "change": nothing broke, something should change (also the other robot's copy of a fix).
+    kind: text("kind").$type<IssueKind>().notNull().default("broke"),
+    what: text("what").notNull().default(""),
+    photos: text("photos").array().notNull().default(sql`'{}'::text[]`), // R2 keys, issues/photos/
+    quantity: integer("quantity").notNull().default(1),
+    happenedAt: timestamp("happened_at", { withTimezone: true }).notNull().defaultNow(),
+    during: text("during").$type<During>(),
+    event: text("event"),
+    match: text("match"),
+    state: text("state").$type<IssueState>().notNull().default("open"),
+    ownerId: uuid("owner_id").references(() => members.id, { onDelete: "set null" }),
+    reportedBy: uuid("reported_by").references(() => members.id, { onDelete: "set null" }),
+    fixedBy: uuid("fixed_by").references(() => members.id, { onDelete: "set null" }),
+    fixedAt: timestamp("fixed_at", { withTimezone: true }),
+    closedBy: uuid("closed_by").references(() => members.id, { onDelete: "set null" }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    // What goes in its place; null = not decided. `fix_part_id`: the new copy being made.
+    fix: text("fix").$type<FixKind>(),
+    fixPartId: uuid("fix_part_id").references(() => parts.id, { onDelete: "set null" }),
+    // The copies counted into the robot for it, per spare or new copy; put back when it's undone.
+    taken: jsonb("taken").$type<Taken[]>().notNull().default([]),
+    // How many the part's own In Robot count went down by while a new one is made.
+    outCount: integer("out_count").notNull().default(0),
+    // The batch its stock moves are in (inventory_moves.batch_id), reversed when it's undone.
+    fixBatch: uuid("fix_batch"),
+    causeKind: text("cause_kind").$type<CauseKind>(),
+    cause: text("cause"),
+    change: text("change").$type<ChangeKind>(),
+    lesson: text("lesson"),
+    // Make it stronger's CAD comment.
+    commentId: uuid("comment_id").references(() => reviewComments.id, { onDelete: "set null" }),
+    // On the other robot: the issue this one repeats the fix of.
+    fromIssueId: uuid("from_issue_id").references((): AnyPgColumn => robotIssues.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("robot_issues_robot_idx").on(t.robotId, t.createdAt),
+    index("robot_issues_part_idx").on(t.partId),
+    index("robot_issues_fix_part_idx").on(t.fixPartId),
+  ],
 );
 
 // ---------- New parts glow ----------
@@ -1895,6 +2056,58 @@ export const assemblyTicks = pgTable("assembly_ticks", {
   memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
   doneAt: timestamp("done_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// The Pit page (plan/pit-page.md, Harel 2026-12-24): what the team packs for a competition. One list
+// per event, copied from the last one; spares and tools, each line ticked packed, checked by a second
+// person, and back home. Not used at the competition itself.
+export const pitEvents = pgTable("pit_events", {
+  id: id(),
+  name: text("name").notNull(),
+  // The robot going: its parts with "spares needed" are the event's spares.
+  robotId: uuid("robot_id").references(() => robots.id, { onDelete: "set null" }),
+  startsOn: date("starts_on"),
+  closedAt: timestamp("closed_at", { withTimezone: true }), // closed = read only
+  createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+// One line of an event's list. A BOM part's spare gets its row (`part_id`) the first time someone
+// ticks it, boxes it or takes its photo; until then the page shows it from the part itself.
+export const pitLines = pgTable(
+  "pit_lines",
+  {
+    id: id(),
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => pitEvents.id, { onDelete: "cascade" }),
+    list: text("list").$type<"spares" | "tools">().notNull(),
+    section: text("section"), // the heading it's under ("Allen keys")
+    name: text("name").notNull(), // as typed; a linked item or part shows its own name
+    amount: text("amount"), // as typed: "2", "a pack", "all kinds"
+    box: text("box"), // where it's packed ("Drawer 3")
+    itemId: uuid("item_id").references(() => inventoryItems.id, { onDelete: "set null" }),
+    partId: uuid("part_id").references((): AnyPgColumn => parts.id, { onDelete: "set null" }),
+    photoPath: text("photo_path"), // R2 key under inventory/photos/
+    position: integer("position").notNull().default(0),
+    createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("pit_lines_event_idx").on(t.eventId, t.position), unique("pit_lines_part_uq").on(t.eventId, t.partId), index("pit_lines_item_idx").on(t.itemId), index("pit_lines_part_idx").on(t.partId)],
+);
+
+// A line's ticks, with who made each. Two people ticking the same one: the first stays.
+export const pitTicks = pgTable(
+  "pit_ticks",
+  {
+    lineId: uuid("line_id")
+      .notNull()
+      .references(() => pitLines.id, { onDelete: "cascade" }),
+    what: text("what").$type<"packed" | "checked" | "back">().notNull(),
+    memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.lineId, t.what] })],
+);
 
 // One counter per table the server keeps in memory (src/lib/data/cache.ts). Triggers (migration
 // 0083) add one when a transaction that wrote the table commits, so a cached read is reused

@@ -1,7 +1,9 @@
 import "server-only";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
+import type { Team } from "@/config/teams";
 import type { Member, SignedInUser } from "@/lib/auth";
+import { pushJoinRequestLater } from "@/lib/push/events";
 
 export const INVITE_COOKIE = "orbit_invite";
 export const INVITE_TTL_DAYS = 7;
@@ -25,7 +27,7 @@ async function findMember(userId: string) {
   return member ?? null;
 }
 
-async function createMember(user: SignedInUser, isAdmin: boolean): Promise<Member> {
+async function createAdmin(user: SignedInUser): Promise<Member> {
   const [member] = await db
     .insert(schema.members)
     .values({
@@ -33,7 +35,7 @@ async function createMember(user: SignedInUser, isAdmin: boolean): Promise<Membe
       email: user.email,
       name: user.name,
       avatarUrl: user.avatarUrl,
-      isAdmin,
+      isAdmin: true,
     })
     .onConflictDoUpdate({ target: schema.members.userId, set: { name: user.name } })
     .returning();
@@ -79,29 +81,33 @@ export async function resolveMembership(
   const existing = await findMember(user.id);
   if (existing) return existing;
 
-  if (isBootstrapAdmin(user.email)) return createMember(user, true);
+  if (isBootstrapAdmin(user.email)) return createAdmin(user);
 
   if (inviteToken) {
     const member = await redeemInvite(user, inviteToken);
     if (member) return member;
   }
 
-  await db
+  // Admins are told once, when the request is made; signing in again (or after a Deny) isn't news.
+  const made = await db
     .insert(schema.joinRequests)
     .values({ userId: user.id, email: user.email, name: user.name, avatarUrl: user.avatarUrl })
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ userId: schema.joinRequests.userId });
+  if (made.length) pushJoinRequestLater(user.id, user.name);
   return null;
 }
 
-export async function approveJoinRequest(userId: string): Promise<void> {
-  const [request] = await db
-    .select()
-    .from(schema.joinRequests)
-    .where(eq(schema.joinRequests.userId, userId))
-    .limit(1);
-  if (!request) return;
-  await createMember(
-    { id: request.userId, email: request.email, name: request.name, avatarUrl: request.avatarUrl },
-    false,
-  );
+// Lets someone in on a team, in one write: a member with no team is read-only (Harel, 2026-12-24).
+// Taking the request away first means two admins' taps can't both count, and someone who is
+// already a member (an invite, an admin) keeps the row they have.
+export async function approveJoinRequest(userId: string, team: Team): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [request] = await tx.delete(schema.joinRequests).where(eq(schema.joinRequests.userId, userId)).returning();
+    if (!request) return;
+    await tx
+      .insert(schema.members)
+      .values({ userId: request.userId, email: request.email, name: request.name, avatarUrl: request.avatarUrl, team })
+      .onConflictDoNothing({ target: schema.members.userId });
+  });
 }

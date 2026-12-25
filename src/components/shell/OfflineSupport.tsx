@@ -12,6 +12,9 @@ export function OfflineSupport() {
   const [online, setOnline] = useState(true);
   // When this page is a saved copy the service worker served: the time it was saved.
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  // The network came back while this page was open. A saved copy shown with the network there all along
+  // means the site itself didn't answer (sign-in down, the server restarting).
+  const [cameBack, setCameBack] = useState(false);
 
   useEffect(() => {
     if (process.env.NODE_ENV !== "production" || window.top !== window || !("serviceWorker" in navigator)) return;
@@ -28,7 +31,11 @@ export function OfflineSupport() {
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     update();
-    window.addEventListener("online", update);
+    const back = () => {
+      update();
+      setCameBack(true);
+    };
+    window.addEventListener("online", back);
     window.addEventListener("offline", update);
     // A save made offline fails inside whichever component started it; say why, once, here.
     const failed = () => {
@@ -36,7 +43,7 @@ export function OfflineSupport() {
     };
     window.addEventListener("unhandledrejection", failed);
     return () => {
-      window.removeEventListener("online", update);
+      window.removeEventListener("online", back);
       window.removeEventListener("offline", update);
       window.removeEventListener("unhandledrejection", failed);
     };
@@ -48,7 +55,7 @@ export function OfflineSupport() {
   return (
     <TopLayer role="status" className="inset-x-0 bottom-0 z-[60] flex w-auto items-center justify-center gap-3 bg-amber-500 px-4 py-1.5 text-center text-sm font-medium text-black pb-[max(0.375rem,env(safe-area-inset-bottom))]">
       <span>
-        {!online ? "Offline" : "Back online"}
+        {!online ? "Offline" : cameBack ? "Back online" : "OrbitParts isn't answering"}
         {when ? ` · showing this page as it was at ${when}` : " · changes won't save"}
       </span>
       {online && savedAt && (

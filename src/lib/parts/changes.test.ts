@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isCounterOnly, planPartUpdate, type PartRow } from "./changes";
 import { partChangesSchema } from "./changesSchema";
-import { computeStatus } from "@/lib/status";
+import { computeStatus, partStatusLabel } from "@/lib/status";
 
 const part: PartRow = {
   displayName: null,
@@ -150,14 +150,16 @@ describe("added processes (Harel, 2026-11-20)", () => {
   it("takes a To Fab status at the process the part is at", () => {
     const laserCnc: PartRow = { ...part, process1: "laser", designState: null, doneProcess1: 2, addedProcesses: [{ machine: "cnc", done: 1, qa: true, qaDone: true }] };
     const released = planPartUpdate(laserCnc, { status: "Released", atProcess: true }, "ui").set;
-    // The laser's count stays as it is (not in the change), the CNC starts over with its QA kept.
-    expect(released).toEqual({ designState: "Released P2", addedProcesses: [{ machine: "cnc", done: 0, qa: true, qaDone: true }] });
-    expect(planPartUpdate(laserCnc, { status: "In Process 1", atProcess: true }, "ui").set.designState).toBe("In Process 2");
+    // Both machines' counts and the QA stay as they are (not in the change; Harel, 2026-12-25).
+    expect(released).toEqual({ designState: "Released" });
+    expect(partStatusLabel({ ...laserCnc, ...released })).toBe("Released P2");
+    expect(planPartUpdate(laserCnc, { status: "In Process 1", atProcess: true }, "ui").set).toEqual({});
     // Waiting for QA before CNC: still at the laser, and the QA isn't approved by a drag.
     const atQa: PartRow = { ...laserCnc, addedProcesses: [{ machine: "cnc", done: 0, qa: true, qaDone: false }] };
     expect(planPartUpdate(atQa, { status: "Released", atProcess: true }, "ui").set).toMatchObject({ designState: "Released", doneProcess1: 0 });
-    // A single-process part resets as FRCBOM does.
-    expect(planPartUpdate({ ...part, designState: null, doneProcess1: 1 }, { status: "Released", atProcess: true }, "ui").set).toMatchObject({ designState: "Released", doneProcess1: 0 });
+    // A half-made part keeps its count; a finished one starts over.
+    expect(planPartUpdate({ ...part, designState: null, doneProcess1: 1 }, { status: "Released", atProcess: true }, "ui").set).toEqual({ designState: "Released" });
+    expect(planPartUpdate({ ...part, addedProcesses: [], designState: null, doneProcess1: 2 }, { status: "Released", atProcess: true }, "ui").set).toMatchObject({ designState: "Released", doneProcess1: 0 });
     // Picked in the BOM, it stays at CNC too and keeps the laser's count (Harel, 2026-11-26).
     const picked = planPartUpdate(laserCnc, { status: "Released" }, "ui").set;
     expect(picked.designState).toBe("Released");

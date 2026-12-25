@@ -8,6 +8,7 @@ import { deleteManualPart } from "@/app/(app)/parts-actions";
 import type { inventoryPicker } from "@/app/(app)/inventory/actions";
 import { approveParts, rejectParts, suggestPart, type PartReviewState } from "@/app/(app)/robots/[robotId]/review/actions";
 import { read } from "@/lib/reads";
+import { PartIssues } from "@/components/issues/PartIssues";
 import { PartModel, PartStage, type StageView } from "@/components/dashboard/PartStage";
 import { LazyDrawingEditor as DrawingEditor } from "@/components/drawing/LazyDrawingEditor";
 import { DrawingPreview } from "@/components/drawing/DrawingPreview";
@@ -33,11 +34,13 @@ import { FabChangedBox, fabOutdated } from "@/components/versions/FabChanged";
 import { cotsTotal, siteOf } from "@/lib/cots";
 import { fabStage } from "@/lib/fab";
 import { useBom } from "./BomContext";
+import { InputEditor, Popover } from "./Popover";
 import { upload } from "./FilesField";
 import { AddProcessField, MachineField, MaterialField, NameField, QaNeededField, QuantityField, StatusField, TypeField, currentSlotN, machineSlotsShown, type SaveFn } from "./fields";
 import { processMachines } from "@/lib/status";
 import { DownloadMenu, MergedBadge, cadFormat } from "./PartCard";
 import { ownerPartId, partTitle, type CardPart } from "./types";
+import { hasSticker } from "@/components/stickers/StickerHost";
 import { formatReviewValue } from "./reviewFormat";
 import { GoToButton } from "@/components/ui/GoToButton";
 import { ProductName } from "@/components/ui/ProductName";
@@ -80,7 +83,7 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
   const phone = usePhone();
   // Downloads, top left of the 3D view in the notes' yellow so it's seen (Harel, 2026-12-17).
   const download =
-    format || part.files.length > 0 || part.hasDrawing ? (
+    format || part.files.length > 0 || part.hasDrawing || hasSticker(part) ? (
       <DownloadMenu
         part={part}
         format={format}
@@ -269,6 +272,9 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
               </div>
             </div>
 
+            {/* On a robot that's playing: This broke, in sight on a phone too (Harel, 2026-12-24). */}
+            <PartIssues partId={part.id} robotId={placeRobot} onLeave={onClose} />
+
             {edit && part.isManual && (
               <div className="flex">
                 <button
@@ -298,8 +304,8 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-mono tabular-nums">
                     <QuantityField part={part} save={save} />
-                    {!part.spareOf && part.spareQty > 0 && <span className="ml-1.5 text-amber-600"> + {part.spareQty} spare</span>}
                   </span>
+                  <SpareTag part={part} save={save} />
                   {was("classification") !== undefined && <span className="text-xs text-muted line-through decoration-rose-400/80">{was("classification")}</span>}
                   {was("classification") !== undefined ? (
                     <Glow>
@@ -317,7 +323,6 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
                   <AssemblyInline part={part} save={save} />
                 </span>
               </Row>
-              <SpareRow part={part} save={save} />
               {cots ? <CotsRows part={part} save={save} was={was} /> : <MadeRows part={part} save={save} was={was} rounded={suggest.rounded} />}
               <Row label="Last edited">
                 <span className="text-muted">
@@ -410,44 +415,48 @@ function QaButton({ part }: { part: CardPart }) {
   );
 }
 
-// Robot A spares (Harel, 2026-12-13): how many the part needs (admins), and "Fabricate spare?"
-// once it is in stock. A spare copy's own tag is in the title.
-function SpareRow({ part, save }: { part: CardPart; save: SaveFn }) {
+// Robot A spares (Harel, 2026-12-13), a tag on the Quantity line and no line of their own (Harel,
+// 2026-12-25): admins tap it to change how many the part needs. "Fabricate spare?" sits beside it
+// once the part is in stock.
+function SpareTag({ part, save }: { part: CardPart; save: SaveFn }) {
   const { canManage } = usePermissions();
   const { spares } = useBom();
   const short = useSparesShort(part);
-  if (!spares || part.memberIds || part.spareOf) return null;
-  const done = isDone(part);
-  return (
-    <Row label="Spares">
-      <span className="flex flex-wrap items-center gap-2">
-        {canManage ? <SpareCount part={part} save={save} /> : <span className="font-mono tabular-nums">{part.spareQty || "None"}</span>}
-        {part.spareQty > 0 && done && short > 0 && <FabricateSpare part={part} big />}
-        {part.spareQty > 0 && short === 0 && <span className="text-xs text-subtle">Spares made or on their way</span>}
-        {part.spareQty > 0 && short > 0 && !done && <span className="text-xs text-subtle">Fabricate spare? shows once it&apos;s in stock</span>}
-      </span>
-    </Row>
+  if (part.spareOf) return null;
+  const n = part.spareQty;
+  const canEdit = canManage && spares && !part.memberIds;
+  if (!n && !canEdit) return null;
+  const tag = (
+    <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums ${n ? "border-amber-400/70 text-amber-600" : "border-dashed border-line-strong text-muted"}`} title={!n || !spares ? undefined : short === 0 ? "Spares made or on their way" : isDone(part) ? undefined : "Fabricate spare? shows once it's in stock"}>
+      {n ? `+${n} spare` : "+ Spare"}
+    </span>
   );
-}
-
-// How many spares the part needs (admins): saved on Enter or when the field is left.
-function SpareCount({ part, save }: { part: CardPart; save: SaveFn }) {
-  const [text, setText] = useState(String(part.spareQty));
-  const commit = () => {
-    const n = Number(text);
-    if (!Number.isInteger(n) || n < 0 || n > 999) return setText(String(part.spareQty));
-    if (n !== part.spareQty) save({ spareQty: n });
-  };
   return (
-    <input
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
-      inputMode="numeric"
-      aria-label="Spares needed"
-      className="input h-8 w-20 font-mono tabular-nums pointer-coarse:h-9"
-    />
+    <>
+      {canEdit ? (
+        <Popover hideCaret trigger={tag}>
+          {(close) => (
+            <div>
+              <span className="label">Spares needed</span>
+              <InputEditor
+                type="number"
+                value={String(n)}
+                onCancel={close}
+                onSave={(v) => {
+                  const to = Number(v);
+                  if (!Number.isInteger(to) || to < 0 || to > 999) return;
+                  if (to !== n) save({ spareQty: to });
+                  close();
+                }}
+              />
+            </div>
+          )}
+        </Popover>
+      ) : (
+        tag
+      )}
+      {spares && !part.memberIds && n > 0 && isDone(part) && short > 0 && <FabricateSpare part={part} />}
+    </>
   );
 }
 

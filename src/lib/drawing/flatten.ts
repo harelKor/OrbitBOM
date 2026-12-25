@@ -53,8 +53,8 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
     if (a >= nv || b >= nv || c >= nv) continue;
     const cr = cross(sub(P[b], P[a]), sub(P[c], P[a]));
     const len = Math.hypot(...cr);
-    if (len < 1e-12) continue;
-    tris.push({ a, b, c, n: [cr[0] / len, cr[1] / len, cr[2] / len], area: len / 2 });
+    // (A facet with no area still joins its neighbours' edges: without it the outline has a gap there.)
+    tris.push({ a, b, c, n: len < 1e-12 ? [0, 0, 0] : [cr[0] / len, cr[1] / len, cr[2] / len], area: len / 2 });
   }
   if (!tris.length) return null;
 
@@ -73,6 +73,7 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
     buckets.set(key, area);
     if (area > bestArea) [bestKey, bestArea] = [key, area];
   }
+  if (!(bestArea > 0)) return null;
   const rough = unit(bestKey.split(",").map(Number) as P3);
   // Refined: the area-weighted mean of every facet close to it, signs lined up.
   let acc: P3 = [0, 0, 0];
@@ -117,7 +118,12 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
   }
 
   // The back face's facets, and the edges only one of them uses: its outline and holes.
-  const back = flat.filter((t) => Math.abs(depthOf(t) - lo) < LEVEL_TOL);
+  // A long thin facet's normal is mostly the rounding of its corners when the plate is tilted, so what
+  // counts is where its corners are: leaving some out tore the outline and lost holes.
+  const depths = P.map((p) => dot(p, n));
+  const onBack = (i: number) => Math.abs(depths[i] - lo) < LEVEL_TOL;
+  const flats = new Set(flat);
+  const back = tris.filter((t) => (onBack(t.a) && onBack(t.b) && onBack(t.c)) || (flats.has(t) && Math.abs(depthOf(t) - lo) < LEVEL_TOL));
   if (!back.length) return null;
   const key = (i: number) => P[i].map((x) => Math.round(x * 1000)).join(",");
   const keyIdx = new Map<string, number>(); // merge vertices repeated across faces

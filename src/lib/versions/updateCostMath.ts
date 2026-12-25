@@ -18,7 +18,7 @@ export type UpdateCost = CostRange & {
   spent?: number; // the calls the exact count itself used
   // Free estimate only: what "Exact count" will spend.
   exactCost?: CostRange;
-  left: { team: number; member: number }; // calls left today (Update may use the day's reserve)
+  left: number; // the team's calls left today for an Update (it may use the day's reserve)
 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

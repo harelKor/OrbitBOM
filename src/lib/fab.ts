@@ -3,7 +3,9 @@
 // "In Process" covers every status between Released and the done statuses (plan conflict 5).
 
 import { COTS_PROCESS, areaOfMachine, getMachine, type FabArea } from "@/config/machines";
-import type { StatusName } from "@/config/statuses";
+import { PRIORITIES, type Priority } from "@/config/priorities";
+import { RELEASED_LATER, type StatusName } from "@/config/statuses";
+import { atMachine } from "@/lib/fab/batchRun";
 import type { PartChanges } from "@/lib/parts/changes";
 import { areaOf, computeStatus, factoryOf, isCotsProcess, isDone, isMidQa, printerOf, processesOf, qaGate, releasedAfterQa, stageOf, statusMachine, type StatusInput, statusQuantity } from "@/lib/status";
 
@@ -115,7 +117,8 @@ export function fabCounts(part: StatusInput) {
   const made = current ? done(current) : full;
   let takeBack: PartChanges;
   const left = slots.reduce((n, s) => n + done(s), 0) - 1;
-  if (!counted || left <= 0) takeBack = { status: finished ? IN_PROCESS_STATUS : READY_STATUS };
+  // Released keeps what's counted (applyStatus), so the last piece is taken off in the same change.
+  if (!counted || left <= 0) takeBack = finished ? { status: IN_PROCESS_STATUS } : { status: READY_STATUS, ...(progress > 0 && { doneProcess1: 0, ...(part.addedProcesses.length && { addedDone: part.addedProcesses.map(() => 0) }) }) };
   else if (allMade) {
     const value = (s: FabSlot | undefined) => (s === counted ? full - 1 : full);
     const first = slots.find((s) => s.n === 1);
@@ -173,4 +176,55 @@ export function fabBatchProblems(machineId: string | null, members: BatchPart[])
   const off = members.filter((p) => !machinesSoFar(p).includes(machineId)).length;
   if (off) out.push(`${off} part${off === 1 ? " isn't" : "s aren't"} at ${machine}`);
   return out;
+}
+
+// The order a machine works its batches in (Harel, 2026-12-24): High, Mid, no priority, Low, then
+// what assembly waits for (the batch that frees the most steps by itself, then the one the most steps
+// wait for, then the earliest step), then the oldest first.
+export type BatchNeed = { lastFor: number; steps: number; first: number };
+type Queued = { id: string; priority: Priority; createdAt: string; need?: BatchNeed | null };
+const byNeed = (a: BatchNeed | null | undefined, b: BatchNeed | null | undefined) =>
+  a && b ? b.lastFor - a.lastFor || b.steps - a.steps || a.first - b.first : Number(!!b) - Number(!!a);
+export function batchOrder(a: Queued, b: Queued): number {
+  return PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) || byNeed(a.need, b.need) || Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id);
+}
+// What assembly waits for in a batch: its parts' needs (blockingParts) added up, null for none.
+export function batchNeed(partIds: readonly string[], blocking: ReadonlyMap<string, BatchNeed>): BatchNeed | null {
+  const list = partIds.flatMap((id) => blocking.get(id) ?? []);
+  return list.length ? { lastFor: list.reduce((n, b) => n + b.lastFor, 0), steps: list.reduce((n, b) => n + b.steps, 0), first: Math.min(...list.map((b) => b.first)) } : null;
+}
+export const sortBatches = <B extends Queued>(batches: readonly B[]): B[] => [...batches].sort(batchOrder);
+
+// Statuses in which a part waits at its machine with nobody on it. Gcoded too: a file being ready
+// doesn't mean someone started.
+const WAITING: readonly string[] = [...READY_STATUSES, "Gcoded", RELEASED_LATER];
+const SENT_BACK: readonly string[] = ["Reproduction", SECONDARY_PRODUCTION];
+
+// The parts "I'm on it" starts in a batch nobody is on: the ones waiting at its machine. Empty once
+// someone is: a part is being made there, or some are already made and the rest are next on the
+// table. Parts QA sent back to an otherwise made batch wait for someone again.
+export function batchWaiting<P extends StatusInput>(machineId: string | null, members: readonly P[]): P[] {
+  if (!machineId) return [];
+  const here = (p: P) => machinesSoFar(p).includes(machineId);
+  const waits = (p: P) => !isDone(p) && !!fabStage(p) && statusMachine(p) === machineId && WAITING.includes(computeStatus(p));
+  const waiting = members.filter(waits);
+  const rest = members.filter((p) => !waits(p));
+  if (rest.some((p) => !isDone(p) && statusMachine(p) === machineId && fabStage(p) === "inProcess")) return [];
+  const made = rest.some((p) => here(p) && (isDone(p) || statusMachine(p) !== machineId));
+  return made && !waiting.every((p) => SENT_BACK.includes(computeStatus(p))) ? [] : waiting;
+}
+
+// Where a batch's parts are at its machine (Harel, 2026-12-24): "waiting" while nobody started one
+// (Gcoded too: the file is ready, the sheet is still on the shelf), "cut" once every one is past the
+// machine (counted in full, Post Processing, Ready for QA or at its next process), else "cutting".
+export type BatchCut = "waiting" | "cutting" | "cut";
+export function partCut(part: StatusInput, machine: string): BatchCut {
+  // The batch clock's own rule (fab/batchRun.ts), so the sheet and the time start and end together.
+  const { at, counted } = atMachine(part, machine);
+  return at === "made" ? "cut" : at === "making" || counted ? "cutting" : "waiting";
+}
+export function batchCut(machine: string | null, members: readonly StatusInput[]): BatchCut {
+  if (!machine || !members.length) return "waiting";
+  const states = new Set(members.map((p) => partCut(p, machine)));
+  return states.size === 1 ? [...states][0] : "cutting";
 }

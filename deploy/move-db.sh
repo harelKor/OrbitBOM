@@ -10,10 +10,19 @@
 #   switch          stop the site, copy, compare, point the site at our server, start. Anything
 #                   that goes wrong puts it back on Supabase, which is only read.
 #   back            the other way, with everything changed since: replaces Supabase's copy.
+#   list            the backups in R2, newest last
+#   restore <which> [--replace]
+#                   make a backup the live database: after losing the server, or to go back to it.
+#                   <which> is latest, a name from list (hourly/2027-01-09T1500.sql.gz) or a file on
+#                   the server. It is loaded and checked beside the live database first; only then
+#                   does the site stop. A live database that holds data is refused without --replace,
+#                   and is kept, renamed orbitparts_old_<time>. Anything that goes wrong leaves things
+#                   as they were.
 set -euo pipefail
 # In braces: bash reads all of it from stdin before a command in it can.
 {
-CMD="${1:?usage: move-db.sh rehearse [file] | switch | back}"
+USAGE="usage: move-db.sh rehearse [file] | switch | back | list | restore <latest|name|file> [--replace]"
+CMD="${1:?$USAGE}"
 ROOT=/opt/orbitparts
 ENVFILE="$ROOT/shared/.env"
 BIN=/usr/lib/postgresql/17/bin
@@ -21,7 +30,14 @@ BIN=/usr/lib/postgresql/17/bin
 umask 077
 TMP="$(mktemp -d)"
 APP=""
-cleanup() { [ -z "$APP" ] || kill "$APP" 2>/dev/null || true; rm -rf "$TMP"; }
+RETRY=()
+cleanup() {
+  local job
+  [ -z "$APP" ] || kill "$APP" 2>/dev/null || true
+  # The retries idle_jobs put off: they run now, whatever happened in between.
+  for job in "${RETRY[@]}"; do systemctl reset-failed "$job.service" 2>/dev/null || true; systemctl start --no-block "$job.service" || true; done
+  rm -rf "$TMP"
+}
 trap cleanup EXIT
 # A dropped SSH connection ends in the undo below, not half-way.
 trap '' HUP PIPE
@@ -35,7 +51,37 @@ seconds() { echo "$1: $(($(date +%s) - T0)) s"; T0="$(date +%s)"; }
 [ -n "$(env_of LOCAL_DATABASE_URL)" ] || { echo "run deploy/database.sh first" >&2; exit 1; }
 MOVED="$(env_of SUPABASE_DIRECT_URL)"
 SUPABASE="${MOVED:-$(env_of DIRECT_URL)}"
-case "$SUPABASE" in *supabase.com:5432/*) ;; *) echo "no Supabase session pooler address in .env" >&2; exit 1 ;; esac
+case "$CMD:$SUPABASE" in
+  *supabase.com:5432/*|list:*) ;;
+  *) echo "no Supabase session pooler address in .env (sign-in needs it). On a new server run Actions → Server env first." >&2; exit 1 ;;
+esac
+
+# The backups in R2, with the server's own settings (as in deploy/backup.sh).
+r2() {
+  local key secret end
+  key="$(env_of R2_ACCESS_KEY_ID)"; secret="$(env_of R2_SECRET_ACCESS_KEY)"; end="$(env_of R2_ENDPOINT)"
+  if [ -z "$key" ] || [ -z "$secret" ] || [ -z "$(env_of R2_BUCKET)" ]; then echo "R2 settings are missing in .env: bash deploy/enter-secrets.sh <ip>" >&2; return 1; fi
+  RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
+    RCLONE_CONFIG_R2_ACCESS_KEY_ID="$key" RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$secret" \
+    RCLONE_CONFIG_R2_ENDPOINT="${end:-https://$(env_of R2_ACCOUNT_ID).r2.cloudflarestorage.com}" \
+    rclone "$@"
+}
+backups_dir() { echo "r2:$(env_of R2_BUCKET)/backups/sql"; }
+# "<time saved>;<name>;<bytes>", oldest first. By R2's own time: a daily file's name has only its day.
+backups() { r2 lsf -R --files-only --use-server-modtime --format tps "$(backups_dir)" | { grep -E '\.sql\.gz;' || true; } | { grep -v -- '-auth\.sql\.gz;' || true; } | LC_ALL=C sort; }
+exists() { [ -n "$(as_pg -Atc "select 1 from pg_database where datname = '$1'")" ]; }
+rows_in() { fingerprint_sql | as_pg -At -d "$1" | awk -F'|' '{n += $2} END {print n + 0}'; }
+# A job at work is waited for. One that failed and only waits for its next try (deploy/setup.sh: up to
+# 10 minutes, and keep-alive fails every time while the site is broken) is put off until the end.
+idle_jobs() {
+  local job
+  for job in orbitparts-backup orbitparts-backup-hourly orbitparts-keep-alive; do
+    case "$(systemctl show -p ActiveState --value "$job.service"):$(systemctl show -p SubState --value "$job.service")" in
+      activating:auto-restart*) systemctl stop "$job.service"; RETRY+=("$job") ;;
+      activating:*|active:*) echo "$job is running, try again in a minute" >&2; return 1 ;;
+    esac
+  done
+}
 
 # Sorted in the shell (LC_ALL=C), as the two databases may order text differently.
 # Every table's row count and a fingerprint of its rows, computed inside the database, so
@@ -115,6 +161,97 @@ ready() {
 T0="$(date +%s)"
 
 case "$CMD" in
+list)
+  backups | awk -F';' '{printf "%s  %6.1f MB  %s\n", $1, $3 / 1048576, $2}'
+  ;;
+
+restore)
+  WHICH="${2:?$USAGE}"
+  REPLACE="${3:-}"
+  case "$REPLACE" in ""|--replace) ;; *) echo "$USAGE" >&2; exit 1 ;; esac
+  idle_jobs
+  if [ "$WHICH" != latest ] && [ -f "$WHICH" ]; then
+    cp "$WHICH" "$TMP/from.sql.gz"
+  else
+    if [ "$WHICH" = latest ]; then WHICH="$(backups | tail -n 1 | cut -d';' -f2)"; fi
+    [ -n "$WHICH" ] || { echo "no backups in R2" >&2; exit 1; }
+    r2 copyto "$(backups_dir)/$WHICH" "$TMP/from.sql.gz" && [ -s "$TMP/from.sql.gz" ] || { echo "could not fetch $WHICH (see: move-db.sh list)" >&2; exit 1; }
+  fi
+  gzip -dc "$TMP/from.sql.gz" > "$TMP/from.sql"
+  tail -n 5 "$TMP/from.sql" | grep -q "PostgreSQL database dump complete" || { echo "$WHICH is not a complete dump" >&2; exit 1; }
+  seconds "fetched $WHICH ($(du -h "$TMP/from.sql" | cut -f1))"
+
+  HAS=0
+  if exists orbitparts; then HAS="$(rows_in orbitparts)"; fi
+  if [ "$HAS" != 0 ] && [ "$REPLACE" != --replace ]; then
+    echo "NOT RESTORED: the live database holds $HAS rows. Everything done since the backup would be gone from the site." >&2
+    echo "To go back to $WHICH anyway, add --replace (the database of now is kept beside it)." >&2
+    exit 1
+  fi
+
+  NEW=orbitparts_restore
+  as_pg -c "drop database if exists $NEW with (force)"
+  new_db "$NEW"
+  load "$(local_url "$NEW")" "$TMP/from.sql"
+  as_pg -d "$NEW" -c "analyze"
+  MEMBERS="$(as_pg -d "$NEW" -Atc "select count(*) from public.members")"
+  # A dump of an empty database is complete too.
+  [ "$MEMBERS" != 0 ] || { echo "$WHICH holds no members, so it isn't a backup of the site" >&2; exit 1; }
+  seconds "loaded beside the live database: $(rows_in "$NEW") rows, $MEMBERS members"
+
+  OLD=""
+  DONE=""
+  install -m 600 -o orbit -g orbit "$ENVFILE" "$ENVFILE.before-restore"
+  undo() {
+    set +e
+    trap - EXIT
+    if [ -z "$DONE" ]; then
+      systemctl stop orbitparts
+      # The backup goes back to its side name, the database of before to its own.
+      exists "$NEW" || as_pg -c "alter database orbitparts rename to $NEW"
+      if [ -n "$OLD" ] && exists "$OLD"; then as_pg -c "alter database $OLD rename to orbitparts"; fi
+      install -m 600 -o orbit -g orbit "$ENVFILE.before-restore" "$ENVFILE"
+      systemctl start orbitparts
+      echo "NOT RESTORED: everything is as it was." >&2
+    fi
+    cleanup
+  }
+  trap undo EXIT
+  systemctl stop orbitparts
+  # What still holds a connection (a psql, a deploy's tunnel) would stop the renames.
+  as_pg -Atc "select pg_terminate_backend(pid) from pg_stat_activity where datname in ('orbitparts', '$NEW')" > /dev/null
+  if exists orbitparts; then
+    OLD="orbitparts_old_$(date -u +%Y%m%d%H%M%S)"
+    as_pg -c "alter database orbitparts rename to $OLD"
+  fi
+  as_pg -c "alter database $NEW rename to orbitparts"
+  set_env SUPABASE_DIRECT_URL "$SUPABASE"
+  set_env DIRECT_URL "$(local_url orbitparts)"
+  set_env DATABASE_URL "$(local_url orbitparts)"
+  sed -i '/^SUPABASE_IS_LIVE=/d' "$ENVFILE"
+  if [ ! -e "$ROOT/current" ]; then
+    DONE=1
+    echo "restored $WHICH. No release is on this server yet: run Actions → Deploy now."
+  else
+    systemctl start orbitparts
+    if ready 3000; then
+      DONE=1
+      echo "restored $WHICH, and the site runs on it."
+    elif curl -sS -m 5 http://127.0.0.1:3000/api/ready | grep -q '"database":true'; then
+      # The backup is from before the live release's newest migrations; Deploy applies them.
+      DONE=1
+      echo "restored $WHICH. It lacks the live release's newest migrations: $(curl -sS -m 5 http://127.0.0.1:3000/api/ready | sed -n 's/.*"missingMigrations":\[\([^]]*\)\].*/\1/p'). Pages can fail until they are applied."
+      echo "- If one of them is what went wrong, do NOT run Deploy yet: it would apply it to this copy again. First fix or remove that migration in git; pushing that deploys it."
+      echo "- If not: run Actions → Deploy now."
+    else
+      journalctl -u orbitparts -n 30 --no-pager >&2
+      exit 1
+    fi
+  fi
+  if [ -n "$OLD" ]; then echo "The database it replaced is kept as $OLD. Once it's no longer needed: sudo -u postgres dropdb $OLD"; fi
+  seconds "switched"
+  ;;
+
 rehearse)
   DB=orbitparts_rehearsal
   as_pg -c "drop database if exists $DB with (force)"
@@ -160,9 +297,7 @@ switch)
   [ -z "$MOVED" ] || { echo "already on our own server" >&2; exit 1; }
   # Without the code that knows about it, the next deploy would migrate Supabase instead.
   grep -rqs SUPABASE_DIRECT_URL "$ROOT/current/.next/server" || { echo "deploy the release that knows about our own database first" >&2; exit 1; }
-  for job in orbitparts-backup orbitparts-keep-alive; do
-    case "$(systemctl is-active "$job.service" || true)" in activating|active) echo "$job is running, try again in a minute" >&2; exit 1 ;; esac
-  done
+  idle_jobs
   if [ -n "$(as_pg -Atc "select 1 from pg_database where datname = 'orbitparts'")" ]; then
     as_pg -c "alter database orbitparts rename to orbitparts_old_$(date -u +%Y%m%d%H%M%S)"
   fi
@@ -191,6 +326,7 @@ switch)
   set_env SUPABASE_DIRECT_URL "$SUPABASE"
   set_env DIRECT_URL "$(local_url orbitparts)"
   set_env DATABASE_URL "$(local_url orbitparts)"
+  sed -i '/^SUPABASE_IS_LIVE=/d' "$ENVFILE"
   systemctl start orbitparts
   ready 3000 || { journalctl -u orbitparts -n 30 --no-pager >&2; exit 1; }
   DONE=1
@@ -223,12 +359,15 @@ back)
   set_env DIRECT_URL "$SUPABASE"
   set_env DATABASE_URL "$(printf '%s' "$SUPABASE" | sed 's#supabase.com:5432/#supabase.com:6543/#')"
   sed -i '/^SUPABASE_DIRECT_URL=/d' "$ENVFILE"
+  # Tells the Deploy workflow it's meant: any other server on Supabase is one that was never moved
+  # and would show, and change, the old copy.
+  set_env SUPABASE_IS_LIVE 1
   systemctl start orbitparts
   ready 3000 || { journalctl -u orbitparts -n 30 --no-pager >&2; exit 1; }
   DONE=1
   echo "the site is on Supabase again; our server's copy stays until the next switch"
   ;;
-*) echo "usage: move-db.sh rehearse [file] | switch | back" >&2; exit 1 ;;
+*) echo "$USAGE" >&2; exit 1 ;;
 esac
 exit 0
 }

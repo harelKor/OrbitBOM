@@ -1,0 +1,70 @@
+// How many copies of a part are here to build with, and where the rest are (plan/missing-to-start.md,
+// Harel 2026-12-24). Pure: the loader (lib/data/assembly.ts) hands in the part's row and its shelf.
+import { COTS_ARRIVED, COTS_IN_ROUTE, COTS_IN_STOCK, COTS_ORDERED, isCotsStatusName } from "@/config/cots";
+import { getMachine } from "@/config/machines";
+import { READY_FOR_QA } from "@/config/statuses";
+import { computeStatus, partStatusLabel, processesOf, releasedQuantityOf, statusMachine, type StatusInput } from "@/lib/status";
+
+// Where copies that aren't here are. "machine": `name` is the machine's or the factory's.
+export type Where =
+  | { kind: "unreleased" | "production" | "post" | "qa" | "remade" | "unordered" | "orderlist" | "route" | "arrived" | "shelf" }
+  | { kind: "machine"; name: string; factory: boolean };
+
+export type PartStock = {
+  have: number; // copies here, the ones in the robot included
+  inRobot: number;
+  made: number; // finished copies of a part still being made: shown, never counted (QA passes the part whole)
+  status: string; // its status as its pill says it
+  where: Where; // where the copies that aren't here are
+  due: string | null; // an order's expected date (yyyy-mm-dd); made parts have none
+  item: string | null; // a bought part's inventory item: the robot's parts of one item share its stock
+  place: string | null; // the drawer or zone (inventory_locations id) its copies wait in
+  sent: boolean; // sent to assembly: its copies are on the assembly table, not in the drawer
+};
+
+// `covered`: what the shelf covers of a linked bought part (computeUsage); null when it isn't linked,
+// is a sheet item, or its robot isn't counted. `order`: the newest order of its item that is on its way.
+export type ShelfOf = { itemId: string; covered: number; order: { status: string; due: string | null } | null };
+export type StockRow = StatusInput & { stockCount: number; cotsDeliveryDate: string | null; assemblySentAt: Date | null };
+
+const orderWhere = (status: string): Where["kind"] | null =>
+  status === COTS_ARRIVED ? "arrived" : status === COTS_IN_ROUTE ? "route" : status === COTS_ORDERED || status === "Seen" ? "orderlist" : null;
+
+export function stockOf(part: StockRow, shelf: ShelfOf | null, place: string | null): PartStock {
+  const need = Math.max(part.quantity, 0);
+  const inRobot = Math.min(Math.max(part.inRobot ?? 0, 0), need);
+  const status = computeStatus(part);
+  const base = { inRobot, status: partStatusLabel(part), place, sent: !!part.assemblySentAt, made: 0, due: null, item: null };
+  if (part.classification === "cots") {
+    // The shelf's count holds the copies in the robot too (moving a part in doesn't take it off), so
+    // the bigger of the two, never their sum.
+    const loose = status === READY_FOR_QA ? 0 : shelf ? shelf.covered : status === COTS_IN_STOCK ? need : part.stockCount;
+    const own = orderWhere(status);
+    const other = !own && shelf?.order ? orderWhere(shelf.order.status) : null;
+    const kind = status === READY_FOR_QA ? "qa" : (own ?? other ?? (status === COTS_IN_STOCK ? "shelf" : "unordered"));
+    const due = own ? part.cotsDeliveryDate : other ? shelf!.order!.due : null;
+    return { ...base, have: Math.min(need, Math.max(Math.floor(loose), inRobot)), where: { kind } as Where, due: kind === "arrived" ? null : due, item: shelf?.itemId ?? null };
+  }
+  // A made part: everything it was released at once QA passed it (In Stock), else nothing. Ready for
+  // QA isn't here yet (Harel, 2026-12-24), though isDone counts it as done.
+  if (status === COTS_IN_STOCK) {
+    // CAD raised the quantity after the release: the extra copies were never released.
+    return { ...base, have: Math.min(need, Math.max(releasedQuantityOf(part) ?? need, inRobot)), where: { kind: "unreleased" } };
+  }
+  const last = processesOf(part).filter((p) => p.machine).at(-1);
+  return { ...base, have: 0, inRobot: 0, made: Math.min(need, last?.done ?? 0), where: madeWhere(part, status), due: orderWhere(status) && status !== COTS_ARRIVED ? part.cotsDeliveryDate : null };
+}
+
+function madeWhere(part: StatusInput, status: string): Where {
+  if (status === "Not Started") return { kind: "unreleased" };
+  if (status === READY_FOR_QA) return { kind: "qa" };
+  if (status === "Post Processing") return { kind: "post" };
+  if (status === "Reproduction" || status === "Secondary Production") return { kind: "remade" };
+  // Bought as its Process 1 and not here yet.
+  const order = orderWhere(status);
+  if (order) return { kind: order } as Where;
+  const id = statusMachine(part);
+  const m = id ? getMachine(id) : undefined;
+  if (!m) return { kind: id && isCotsStatusName(status) ? "unordered" : "production" };
+  return { kind: "machine", name: m.name, factory: m.kind === "factory" || !!m.factoryFab };
+}

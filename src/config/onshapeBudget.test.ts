@@ -1,5 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { PACE_FLOOR_CALLS, TEAM_DAILY_CALLS, allowanceYearStart, daysLeftInYear, nextRenewal, pacedDailyCap } from "./onshapeBudget";
+import {
+  MOST_A_DAY,
+  PACE_FLOOR_CALLS,
+  PROTECTED_CALLS,
+  YEARLY_CALLS,
+  allowanceYearStart,
+  dayLimit,
+  daysLeftInYear,
+  dayWeight,
+  nextRenewal,
+  pacedDailyCap,
+  protectedOpen,
+  weightLeftInYear,
+  yearLimit,
+} from "./onshapeBudget";
+
+const nextDay = (day: string) => new Date(Date.parse(day) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const SHARED = YEARLY_CALLS - PROTECTED_CALLS;
+
+// The caps of the days from `day` to the renewal when each day spends `spend` of its cap.
+function run(day: string, used: number, spend: (cap: number, day: string) => number) {
+  const end = nextRenewal(day);
+  const caps: Record<string, number> = {};
+  for (let d = day; d < end; d = nextDay(d)) {
+    caps[d] = pacedDailyCap(used, d);
+    used += spend(caps[d], d);
+  }
+  return { caps, used };
+}
 
 describe("Onshape year pacing", () => {
   it("counts the days left to the next renewal, today included", () => {
@@ -9,13 +37,74 @@ describe("Onshape year pacing", () => {
     expect(daysLeftInYear("2027-12-31")).toBe(1);
   });
 
-  it("spreads what's left over the days left, between the floor and the old cap", () => {
-    // A fresh year: 10,000 / 365 ≈ 28 a day, under the floor.
-    expect(pacedDailyCap(0, "2027-01-01")).toBe(PACE_FLOOR_CALLS);
-    // A quiet year saves calls for the end: 6,000 left over 10 days.
-    expect(pacedDailyCap(4_000, "2027-12-22")).toBe(TEAM_DAILY_CALLS);
-    expect(pacedDailyCap(8_000, "2027-12-22")).toBe(200);
-    // Nothing left: still the floor (the year's own limit stops calls at 10,000).
-    expect(pacedDailyCap(10_000, "2027-06-01")).toBe(PACE_FLOOR_CALLS);
+  it("weighs each day by the season, edges included", () => {
+    const at = (days: string[]) => days.map((d) => dayWeight(d));
+    expect(at(["2027-01-01", "2027-01-08"])).toEqual([1, 1]);
+    expect(at(["2027-01-09", "2027-01-15", "2027-01-16", "2027-01-23", "2027-01-24", "2027-01-31"])).toEqual([10, 10, 28, 28, 10, 10]);
+    expect(at(["2027-02-01", "2027-02-28", "2028-02-29"])).toEqual([4, 4, 4]);
+    expect(at(["2027-03-01", "2027-04-25"])).toEqual([2, 2]);
+    expect(at(["2027-04-26", "2027-12-31"])).toEqual([0.4, 0.4]);
+    // 8×1 + 15×10 + 8×28 + 28×4 + 56×2 + 250×0.4
+    expect(weightLeftInYear("2027-01-01")).toBeCloseTo(706);
+  });
+
+  it("gives each day its weight's share of what's left before the protected calls", () => {
+    expect(pacedDailyCap(0, "2027-01-01")).toBe(32); // 23,000 / 706
+    // Every day using its whole cap: January the big days, then February, then competitions.
+    const { caps } = run("2027-01-01", 0, (cap) => cap);
+    // CAD week: about 910 a day (Harel, 2026-12-25).
+    for (const d of ["2027-01-16", "2027-01-20", "2027-01-23"]) expect(Math.abs(caps[d] - 912)).toBeLessThanOrEqual(3);
+    for (const [d, n] of [["2027-01-09", 326], ["2027-01-31", 326], ["2027-02-10", 130], ["2027-03-15", 65]] as const) expect(Math.abs(caps[d] - n)).toBeLessThanOrEqual(2);
+  });
+
+  it("rolls unused calls forward", () => {
+    const quiet = run("2027-01-01", 0, (cap, day) => (day < "2027-01-20" ? 0 : cap));
+    expect(quiet.caps["2027-01-20"]).toBeGreaterThan(1_000);
+    expect(quiet.used).toBeLessThanOrEqual(SHARED);
+  });
+
+  it("starts over on the renewal day", () => {
+    // The year's end hands what's left to its last days, up to the most a day gets; the new year
+    // starts from its own calls.
+    expect(pacedDailyCap(22_000, "2026-12-31")).toBe(1_000);
+    expect(pacedDailyCap(2_000, "2026-12-31")).toBe(MOST_A_DAY);
+    expect(pacedDailyCap(0, "2027-01-01")).toBe(32);
+    // Each year's weights stop at its own renewal: December never counts January's.
+    expect(weightLeftInYear("2026-12-24")).toBeCloseTo(8 * 0.4);
+  });
+
+  it("keeps a small floor that is never added on top, and never passes what's left", () => {
+    // Off season the share (about 16) is under the floor.
+    expect(pacedDailyCap(18_908, "2027-04-26")).toBe(PACE_FLOOR_CALLS);
+    expect(pacedDailyCap(SHARED - 7, "2027-06-01")).toBe(7);
+    expect(pacedDailyCap(SHARED, "2027-06-01")).toBe(0);
+    expect(pacedDailyCap(YEARLY_CALLS + 500, "2027-06-01")).toBe(0);
+    // A year that uses every day's whole cap never touches the protected calls.
+    expect(run("2027-01-01", 0, (cap) => cap).used).toBeLessThanOrEqual(SHARED);
+  });
+
+  it("opens the protected calls on 1 March, for updates only", () => {
+    expect(protectedOpen("2027-01-01")).toBe(false);
+    expect(protectedOpen("2027-02-28")).toBe(false);
+    expect(protectedOpen("2027-03-01")).toBe(true);
+    expect(protectedOpen("2027-12-31")).toBe(true);
+    expect(yearLimit("priority", "2027-02-28")).toBe(SHARED);
+    expect(yearLimit("priority", "2027-03-01")).toBe(YEARLY_CALLS);
+    for (const day of ["2027-02-28", "2027-03-01"]) {
+      expect(yearLimit("normal", day)).toBe(SHARED);
+      expect(yearLimit("background", day)).toBeLessThan(SHARED);
+    }
+  });
+
+  it("lets updates go on once the shared calls are gone", () => {
+    const cap = pacedDailyCap(SHARED, "2027-04-01");
+    expect([dayLimit(cap, "background"), dayLimit(cap, "normal"), dayLimit(cap, "priority")]).toEqual([0, 0, MOST_A_DAY]);
+  });
+
+  it("stops automatic work first in a day", () => {
+    expect([dayLimit(409, "background"), dayLimit(409, "normal"), dayLimit(409, "priority")]).toEqual([245, 409, MOST_A_DAY]);
+    // What an admin added is for members' own work, not automatic work.
+    expect([dayLimit(409, "background", 300), dayLimit(409, "normal", 300), dayLimit(409, "priority", 300)]).toEqual([245, 709, MOST_A_DAY]);
+    expect(dayLimit(MOST_A_DAY, "priority", 300)).toBe(MOST_A_DAY + 300);
   });
 });

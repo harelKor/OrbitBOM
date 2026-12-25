@@ -54,7 +54,7 @@ export function MeasureBox({ measured, className = "bottom-3", onClear, compact 
       <ul className="max-h-36 space-y-0.5 overflow-y-auto">
         {measured.picks.map((p, k) => (
           <li key={k} className="flex items-center gap-1.5 text-fg-2">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-[#ff8a1f]" />
+            <span className={`h-2 w-2 shrink-0 rounded-full ${measured.linked?.includes(k) ? "bg-[#00f060]" : "bg-[#ff8a1f]"}`} />
             <span className="truncate">{p}</span>
           </li>
         ))}

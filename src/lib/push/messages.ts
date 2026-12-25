@@ -49,6 +49,17 @@ export function lendMessage(lend: { id: string; team: string; direction: string 
   };
 }
 
+// A robot issue (plan/robot-issues.md): a job given to its new owner, or something new on a member's
+// system. A tap opens the issue.
+export function issueMessage(issue: { id: string; robotId: string; kind: "broke" | "change" }, why: "new" | "given", place: string): PushMessage {
+  return {
+    title: why === "given" ? "A job for you" : issue.kind === "broke" ? "Something broke" : "Something to change",
+    body: why === "given" ? `${place} is your job now` : issue.kind === "broke" ? `${place} broke` : `${place} needs a change`,
+    url: `/robots/${issue.robotId}/issues?open=${issue.id}`,
+    tag: `issue:${issue.id}`,
+  };
+}
+
 // The team's Onshape year passed a warning line: Profile shows the count and the forecast.
 export function onshapeMessage(percent: number, left: number): PushMessage {
   return {
@@ -56,5 +67,19 @@ export function onshapeMessage(percent: number, left: number): PushMessage {
     body: `The team has used ${percent}% of the year's Onshape calls (${left} left)`,
     url: "/profile",
     tag: "onshape",
+  };
+}
+
+// Someone new signed in and waits for an admin: the Members page. One tag, so a whole team joining
+// at once is one notification with the count, not forty. `name` is null when Google sent none.
+export function joinMessage(name: string | null, waiting: number): PushMessage {
+  return {
+    title: "Join requests",
+    body:
+      waiting > 1
+        ? `${waiting} people are waiting to join${name ? `. Newest: ${name}` : ""}`
+        : `${name ?? "Someone"} asked to join`,
+    url: "/members",
+    tag: "join",
   };
 }

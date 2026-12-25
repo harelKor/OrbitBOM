@@ -143,7 +143,7 @@ export function drawingSvg(d: Drawing, { live = false }: { live?: boolean } = {}
   if (d.image) out.push(`<image href="${esc(d.image.href)}" x="${d.image.x}" y="${d.image.y}" width="${d.image.w}" height="${d.image.h}" preserveAspectRatio="xMidYMid meet"/>`);
   out.push('<g fill="none" stroke-linecap="round" stroke-linejoin="round">');
   for (const l of d.lines) out.push(`<path d="${path(l.pts)}" ${STROKES[l.stroke]}/>`);
-  out.push("</g>", ...(d.letters ?? []).map((l) => text([l.at[0], l.at[1] + 1.6], l.text, { size: 4.5, anchor: "middle", bold: true })), ...d.dims.map(dimension), ...d.notes.map((nt) => note(nt, live)), titleBlock(d), "</svg>");
+  out.push("</g>", ...(d.letters ?? []).map((l) => text([l.at[0], l.at[1] + 1.6], l.text, { size: 4.5, anchor: "middle", bold: true })), ...d.dims.map(dimension), ...d.notes.map((nt) => note(nt, live)), titleBlock(d), d.warning ? text([w / 2, MARGIN - 1.8], d.warning, { size: 4.5, anchor: "middle", bold: true }).replace("<text ", '<text fill="#c00" ') : "", "</svg>");
   return out.join("");
 }
 

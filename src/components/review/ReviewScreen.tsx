@@ -29,7 +29,7 @@ import { toast } from "@/components/ui/Toaster";
 import { Icon } from "@/components/ui/Icon";
 import { CadCommitWindow } from "@/components/versions/CadCommitWindow";
 import { diffVersions, isOld, OLD, plainKey, type VersionChange } from "@/lib/versions/versionDiff";
-import { buildVersion, useVersionModel, VersionContext, type VersionPick, type VersionTarget } from "./versionView";
+import { buildVersion, useVersionModel, VersionContext, type LitVersion, type VersionPick, type VersionTarget } from "./versionView";
 import { openInOnshape } from "@/lib/onshape/partLink";
 
 // Text while the 3D code downloads (seconds on the shop's 4G), not an empty view.
@@ -90,6 +90,7 @@ export function ReviewScreen({
   compareLast,
   reviews,
   onshapeOf,
+  versions,
 }: {
   robotId: string;
   title: string;
@@ -122,6 +123,9 @@ export function ReviewScreen({
   reviews?: { list: DesignReview[]; nextVersion: number; systems: { id: string; name: string }[] };
   // The 3D menu's Open in Onshape: a part at the version shown (null: the current one) (Harel, 2026-11-19).
   onshapeOf?: (key: string, systemId: string | null, view: VersionPick | null, kind: ModelKind) => string | null;
+  // A comment's version tag: `link` gives what a press does (null: its version is in no tree here),
+  // `lit` the version highlighted in the panel (Harel, 2026-12-24).
+  versions?: { lit: LitVersion | null; link: (c: ReviewComment) => (() => void) | null; clear: () => void };
 }) {
   const kind: ModelKind = models?.kind ?? "final";
   const [model, setModel] = useState<ViewerModel | null | undefined>(builtAt ? undefined : null);
@@ -144,7 +148,7 @@ export function ReviewScreen({
   const [measured, setMeasured] = useState<MeasureInfo>({ picks: [], rows: [], parts: [] });
   const [isolated, setIsolated] = useState<string[] | null>(null);
   const [adding, setAdding] = useState<{ key: string; name: string | null; systemId: string | null } | null | false>(false);
-  const [drawer, setDrawer] = useState(false);
+  const [drawer, setDrawer] = useState(() => !!versions?.lit && isPhone()); // open already when a version tag switched the model
   // Snip (Harel, 2026-11-10): the comment window steps aside while a rectangle is dragged over the
   // view, then the drawing window (no flash, Harel 2026-11-10); Confirm brings the comment window
   // back with it.
@@ -223,6 +227,7 @@ export function ReviewScreen({
   const [rotLock, setRotLock] = useState(false);
   // The phone's bottom stack, where the 3D view puts its own bottom panels (G2).
   const [stackHost, setStackHost] = useState<HTMLDivElement | null>(null);
+  const [topHost, setTopHost] = useState<HTMLDivElement | null>(null); // and its top left column
   const [phone, setPhone] = useState(false);
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 63.98rem)");
@@ -380,6 +385,7 @@ export function ReviewScreen({
   const removed = changes?.list.filter((c) => c.change === "removed") ?? [];
   const mode: ViewerMode = vt ? "status" : changes && colors === "compare" ? "status" : "cad";
   const showVersion = (t: VersionTarget | null) => {
+    versions?.clear();
     setVt(t);
     setVdiff(null);
     setFade(0.5);
@@ -634,6 +640,18 @@ export function ReviewScreen({
       });
     }
   };
+  // × on one of them in the comment window (Harel, 2026-12-24): only it goes, here and in the 3D view.
+  // With none left, the comment is about the whole part.
+  const dropLink = (k: number) => {
+    const left = addingAnchors.filter((_, i) => i !== k);
+    tools?.dropAnchor(addingAnchors[k]);
+    setAddingAnchors(left);
+    if (!left.length || !adding) return;
+    setAddingPin(left.at(-1)!.at);
+    if (left.some((a) => a.key === adding.key)) return;
+    const { key } = left[0];
+    setAdding({ key, name: partByKey.get(key)?.name ?? null, systemId: systemOf(key, tools?.pickedGroups().find((x) => x.key === key)?.g) });
+  };
   const pickedPart = selected ? partByKey.get(selected) : undefined;
   const picked = selected ? { key: selected, name: pickedPart?.name ?? null } : null;
   // With several picks, the first one's part, as when they're picked with the window open.
@@ -741,8 +759,17 @@ export function ReviewScreen({
 
   return (
     <SnipMe.Provider value={me.id}>
-    <VersionContext.Provider value={{ target: vt, show: showVersion, kind, robotId, canDelete: me.isAdmin }}>
-    <CommentContext.Provider value={{ me, canTick, canApprove, reply: replyAttach, reviews: reviews?.list, focus: focusComment, hover: { id: hoverId, set: setHoverId }, open: (c) => {
+    <VersionContext.Provider value={{ target: vt, show: showVersion, kind, robotId, canDelete: me.isAdmin, lit: versions?.lit }}>
+    <CommentContext.Provider value={{ me, canTick, canApprove, reply: replyAttach, reviews: reviews?.list, focus: focusComment, hover: { id: hoverId, set: setHoverId }, versionLink: (c) => {
+      const go = versions?.link(c);
+      return go
+        ? () => {
+            closeWindow();
+            if (isPhone()) setDrawer(true);
+            go();
+          }
+        : null;
+    }, open: (c) => {
       // Opening a comment shows what it's about close up; the author's own view is in its menu
       // (Harel, 2026-11-18).
       setWindowed(c.id);
@@ -843,6 +870,7 @@ export function ReviewScreen({
             menu={pageMenu}
             onIsolated={onIsolatedChange}
             bottomHost={phone ? stackHost : null}
+            topHost={phone ? topHost : null}
           />
         ) : vt ? (
           <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted">
@@ -906,8 +934,18 @@ export function ReviewScreen({
           </div>
         )}
 
+        {/* Phones: one column under the Versions icon, so nothing there covers the rest: the isolate
+          popup (Harel, 2026-12-24), the Hidden box, and the version being viewed, which starts under the
+          view cube. Wide screens: `contents`, each placed over the view as before. */}
+        <div className="max-lg:pointer-events-none max-lg:absolute max-lg:top-16 max-lg:right-15 max-lg:left-3 max-lg:z-20 max-lg:flex max-lg:flex-col max-lg:items-start max-lg:gap-2 lg:contents">
+        <div className="max-lg:flex max-lg:min-h-15 max-lg:flex-col max-lg:items-start max-lg:gap-2 lg:contents [&>*]:pointer-events-auto">
+          <div ref={setTopHost} className="contents" />
+          <ViewerToolbar tools={tools} hidden={hidden} stacked>
+            {colourToggle}
+          </ViewerToolbar>
+        </div>
         {vt && (
-          <div className="absolute top-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 animate-pop flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-accent/50 bg-surface/95 px-3 py-1.5 text-xs shadow-md backdrop-blur max-lg:top-[8.25rem] max-lg:right-15 max-lg:left-3 max-lg:max-w-none max-lg:translate-x-0">
+          <div className="pointer-events-auto absolute top-3 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 animate-pop flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-lg border border-accent/50 bg-surface/95 px-3 py-1.5 text-xs shadow-md backdrop-blur max-lg:static max-lg:w-full max-lg:max-w-none max-lg:translate-x-0">
             {vt.mode === "visit" ? (
               <>
                 <span className="font-semibold text-fg">Viewing {vt.a.label}</span>
@@ -938,6 +976,7 @@ export function ReviewScreen({
             </button>
           </div>
         )}
+        </div>
 
         {/* Phones: the panel behind the Versions icon, top left (an icon only, Harel 2026-11-19). */}
         <button
@@ -970,13 +1009,10 @@ export function ReviewScreen({
           part under it along its mate instead of turning the view; pinch still zooms and two
           fingers still move the view. */}
         <button
-          onClick={() => {
-            setRotLock(!rotLock);
-            if (!rotLock) toast("Rotation locked: drag a part to move it");
-          }}
+          onClick={() => setRotLock(!rotLock)}
           aria-pressed={rotLock}
           aria-label={rotLock ? "Unlock rotation" : "Lock rotation"}
-          title={rotLock ? "Rotation locked: one finger moves parts. Tap to unlock" : "Lock rotation: one finger moves parts"}
+          title={rotLock ? "Unlock rotation" : "Lock rotation: one finger moves parts"}
           className={`press absolute bottom-4 left-3 z-10 flex h-12 w-12 items-center justify-center rounded-md border shadow-sm backdrop-blur active:scale-[0.98] lg:hidden ${rotLock ? "border-accent bg-accent text-white shadow-[0_0_14px_-4px_var(--color-accent)]" : "border-line bg-surface/95 text-fg-2"}`}
         >
           <Icon name={rotLock ? "lock" : "unlock"} className="h-5 w-5" />
@@ -994,6 +1030,7 @@ export function ReviewScreen({
             target={target}
             part={adding}
             links={adding ? addingAnchors.map((a) => ({ what: anchorKindName(a), part: a.key === adding.key ? null : (nameByKey.get(a.key) ?? "Another part") })) : []}
+            onDropLink={dropLink}
             onClearPart={() => {
               setAdding(null);
               setAddingAnchors([]);
@@ -1023,7 +1060,8 @@ export function ReviewScreen({
         <div className="max-lg:pointer-events-none max-lg:absolute max-lg:inset-x-3 max-lg:bottom-20 max-lg:z-20 max-lg:flex max-lg:flex-col max-lg:items-center max-lg:gap-2 lg:contents [&>*]:pointer-events-auto">
           <MeasureBox
             measured={measured}
-            className="max-lg:static max-lg:self-end lg:bottom-3"
+            // Phones: the comment sheet is over it, and would leave half of it showing when small.
+            className={`max-lg:static max-lg:self-end lg:bottom-3 ${adding !== false ? "max-sm:hidden" : ""}`}
             onClear={() => {
               setSelected(null);
               tools?.measure(null);
@@ -1062,10 +1100,6 @@ export function ReviewScreen({
           )}
           <div ref={setStackHost} className="contents" />
         </div>
-
-        <ViewerToolbar tools={tools} hidden={hidden}>
-          {colourToggle}
-        </ViewerToolbar>
       </section>
       {/* Open comments, and below them those waiting for approval. Wide screens: a column of
         its own right of the 3D view, so the view (its Fit, its view cube) isn't under it.

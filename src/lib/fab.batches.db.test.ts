@@ -19,7 +19,7 @@ else
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
     const { applyPartChanges } = await import("./parts/apply");
-    const { createFabBatch, moveToFabBatch, setGroupStatus } = await import("@/app/(app)/groups/actions");
+    const { createFabBatch, moveToFabBatch, setGroupStatus, startFabBatch } = await import("@/app/(app)/groups/actions");
     const { computeStatus, partStatusLabel } = await import("./status");
 
     const tag = randomUUID().slice(0, 8);
@@ -103,5 +103,25 @@ else
       const r = await createFabBatch(robot.id, [done.id], "laser");
       expect(r).toHaveProperty("error");
       expect((await read(done.id)).designState).toBe("In Stock");
+    });
+
+    // Next up's "I'm on it" (Harel, 2026-12-24).
+    it("starts a waiting batch once, for whoever pressed first", async () => {
+      const [plateC] = await db.insert(schema.parts).values({ ...row, onshapeName: `Next ${tag}`, designState: "Released" }).returning();
+      expect(await createFabBatch(robot.id, [plateC.id], "laser")).not.toHaveProperty("error");
+      const batch = (await batchOf(plateC.id))!;
+      const maker = async () => (await db.select({ madeBy: schema.partGroups.madeBy }).from(schema.partGroups).where(eq(schema.partGroups.id, batch.id)))[0].madeBy;
+      await db.update(schema.partGroups).set({ madeBy: "Lead" }).where(eq(schema.partGroups.id, batch.id));
+      expect(await startFabBatch(batch.id)).not.toHaveProperty("error");
+      expect(await maker()).toBe(who.name);
+      expect(computeStatus(await read(plateC.id))).toBe("In Process 1");
+      // Another phone still showing it: refused, and neither the maker nor the count changes.
+      await applyPartChanges([plateC.id], { add: { doneProcess1: 1 } }, { memberId: member.id, via: "ui" });
+      const me = who.name;
+      who.name = "Late";
+      expect(await startFabBatch(batch.id)).toHaveProperty("error");
+      who.name = me;
+      expect(await maker()).toBe(me);
+      expect((await read(plateC.id)).doneProcess1).toBe(1);
     });
   });

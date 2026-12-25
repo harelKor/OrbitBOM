@@ -64,9 +64,9 @@ export function Dialog({
       }}
       // Never taller than the visible screen (dvh: a phone's browser bars and keyboard taken off);
       // the window scrolls inside, its title bar staying on top with ✕.
-      className={`${floating ?? "m-auto"} ${width ?? (wide ? "w-[min(40rem,calc(100vw-2rem))]" : "w-[min(28rem,calc(100vw-2rem))]")} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain modal p-0 outline-none ${sheet && !floating ? SHEET : ""}`}
+      className={`${floating ?? "m-auto"} ${width ?? (wide ? "w-[min(40rem,calc(100vw-2rem))]" : "w-[min(28rem,calc(100vw-2rem))]")} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain modal p-0 outline-none ${floating ? "open:flex open:flex-col" : ""} ${sheet && !floating ? SHEET : ""}`}
     >
-      <div className={`flex items-center justify-between gap-2 border-b border-line px-5 py-3 ${actions && !compact ? "max-sm:flex-wrap" : ""} ${compact ? "max-sm:px-3 max-sm:py-2" : ""} sticky top-0 z-[2] bg-surface ${sheet ? "max-sm:px-4" : ""}`}>
+      <div className={`flex items-center justify-between gap-2 border-b border-line px-5 py-3 ${actions && !compact ? "max-sm:flex-wrap" : ""} ${compact ? "max-sm:px-3 max-sm:py-2" : ""} sticky top-0 z-[2] shrink-0 bg-surface ${sheet ? "max-sm:px-4" : ""}`}>
         {/* From sm up the title keeps a floor: many actions (a part window's drawing buttons at
             1280 px) wrap instead of squeezing it to nothing. */}
         <h2 id={titleId} className={`min-w-0 flex-1 font-semibold sm:min-w-[min(26rem,50%)] ${compact ? "max-sm:text-sm max-sm:leading-tight" : ""}`}>{title}</h2>
@@ -82,7 +82,8 @@ export function Dialog({
           ✕
         </button>
       </div>
-      <div className={sheet ? "p-5 max-sm:px-4 max-sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]" : compact ? "p-5 max-sm:p-3" : "p-5"}>{children}</div>
+      {/* A floating window can be made taller than its content, which then fills it. */}
+      <div className={floating ? "flex flex-1 flex-col p-5 max-sm:p-3" : sheet ? "p-5 max-sm:px-4 max-sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]" : compact ? "p-5 max-sm:p-3" : "p-5"}>{children}</div>
     </dialog>
   );
 }

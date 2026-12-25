@@ -7,17 +7,20 @@ import { db, schema } from "@/db";
 import { PANEL_SCOPE_HEADER } from "@/lib/panelScope";
 import { isPanelScope, PANEL_COOKIE, readPanelSession } from "@/lib/panelSession";
 import { createClient } from "@/lib/supabase/server";
+import { checkSession, SignInDownError } from "@/lib/supabase/session";
 
 export type SignedInUser = { id: string; email: string; name: string; avatarUrl: string | null };
 export type Member = typeof schema.members.$inferSelect;
 
-// The signed-in Google user, or null. Cached per request.
+// The signed-in Google user, null when signed out, "down" when Supabase was needed to tell and
+// didn't answer. Cached per request.
 // getClaims verifies the session JWT locally against the project's cached signing keys, so a
 // page doesn't wait on a round trip to Supabase Auth (getUser makes one on every call).
-export const getUser = cache(async (): Promise<SignedInUser | null> => {
+const checkUser = cache(async (): Promise<SignedInUser | null | "down"> => {
   const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
+  const session = await checkSession(supabase.auth);
+  if (session.state === "down") return "down";
+  const claims = session.state === "in" ? session.claims : null;
   if (!claims?.email) return null;
   const meta = claims.user_metadata ?? {};
   return {
@@ -28,13 +31,26 @@ export const getUser = cache(async (): Promise<SignedInUser | null> => {
   };
 });
 
+// The signed-in Google user, or null. Throws while it can't be checked (the proxy answers those
+// requests itself, so that is rare), so nobody is taken for signed out: the error page says to try
+// again, and the service worker shows the page's saved copy.
+export async function getUser(): Promise<SignedInUser | null> {
+  const user = await checkUser();
+  if (user === "down") throw new SignInDownError();
+  return user;
+}
+
 // The member signed in with Google or, inside the Onshape panel, with the panel cookie. The panel
 // cookie counts only on the panel's own paths (the proxy marks them) and only while its epoch is
 // the member's (plan/panel-signin.md).
 export const getMember = cache(async (): Promise<Member | null> => {
-  const user = await getUser();
+  const found = await checkUser();
+  const user = found === "down" ? null : found;
   const panel = user ? null : await panelSession();
-  if (!user && !panel) return null;
+  if (!user && !panel) {
+    if (found === "down") throw new SignInDownError();
+    return null;
+  }
   const [member] = await db
     .select()
     .from(schema.members)
@@ -52,7 +68,8 @@ export async function panelSession() {
 
 // True when this request is signed in through the Onshape panel's cookie, not Google.
 export async function viaPanelCookie(): Promise<boolean> {
-  return !(await getUser()) && !!(await getMember());
+  const user = await checkUser();
+  return (!user || user === "down") && !!(await getMember());
 }
 
 // For pages and actions that need a team member. Signed-out users go to /login, signed-in

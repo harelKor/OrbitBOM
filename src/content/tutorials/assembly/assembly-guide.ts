@@ -3,7 +3,8 @@ import { tutorial } from "@/lib/tutorials/types";
 // Sources: src/app/(app)/robots/[robotId]/assembly/ (page.tsx, Assembly.tsx: TopView, phone
 // Branches), src/components/assembly/StepSlides.tsx (the robot's column, Finished, slides, Tap to show
 // in 3D, Brings in, Parts in this step, Back to step N, not in a step yet), Branches.tsx,
-// StepEditor.tsx (sub-assemblies made as steps), src/lib/assembly/view.ts (done, progress).
+// StepEditor.tsx (sub-assemblies made as steps), src/lib/assembly/view.ts (done, progress), ReadyLine.tsx,
+// MissingWindow.tsx, KitList.tsx and src/lib/assembly/ready.ts (what can be built now, what's missing).
 export default tutorial({
   slug: "assembly-guide",
   category: "assembly",
@@ -11,7 +12,7 @@ export default tutorial({
   summary:
     "The Assembly page is the robot's build guide: the robot in 3D coloured by sub-assembly, and step-by-step slides for each system and sub-assembly, with the parts each step adds.",
   who: ["everyone"],
-  minutes: 3,
+  minutes: 4,
   keywords: [
     "assembly",
     "assembly page",
@@ -31,6 +32,12 @@ export default tutorial({
     "part number",
     "which parts go here",
     "critical step",
+    "what is missing",
+    "missing parts",
+    "parts ready",
+    "can we start wiring",
+    "kit list",
+    "what can we build now",
   ],
   open: { href: "/robots/{robot}/assembly", label: "Open Assembly" },
   help: ["/robots/*/assembly"],
@@ -64,6 +71,17 @@ Tap the picture (**Tap for 3D**) to turn the step in 3D (the step in the middle 
       phone: true,
     },
     {
+      title: "See what you can build now, and what's missing",
+      body: `Under the name of the robot, a system or a sub-assembly, **Build now** lists the steps whose parts are all here. **Waiting for parts** lists the ones that can't start yet. Tap a number to go to that step.
+
+Each step says it too: **Parts ready**, or **Waiting on 3 parts: 2 at the CNC, 1 on order**. Tap that line for **What's missing**: the step's missing parts and those of the steps before it, by where they are. A part waiting for QA isn't ready yet.
+
+**Kit list** shows what to collect, drawer by drawer: the map icon shows where, and the ticks stay on your phone only.`,
+      video: "assembly-guide/5",
+      shot: "Phone. Opened system: point at Build now, tap a Waiting on line so What's missing opens, close it; tap Kit list, tick two parts and tap a map icon.",
+      phone: true,
+    },
+    {
       title: "Jump around",
       body: `- Steps already done when you opened the page fold into **Finished** at the top; tap it to see them.
 - Scrolled away? **Back to step N** (↓ or ↑) brings you to the first step still to do.
@@ -79,6 +97,10 @@ Tap the picture (**Tap for 3D**) to turn the step in 3D (the step in the middle 
     "Ticking steps as you build: see [Tick steps as you build](/tutorials/assembly/assembly-tick).",
   ],
   troubleshoot: [
+    {
+      problem: "A step says it's waiting for a part that is already here",
+      fix: "Its status or the shelf's count is behind. Tap the line, open the part and set its status, or correct the count in Inventory: the step turns ready by itself.",
+    },
     {
       problem: "“The 3D view shows here once the robot's 3D model is exported (Update 3D model on the robot page).”",
       fix: "A CAD member presses **Update 3D model** on the robot dashboard. The steps' text works without it.",

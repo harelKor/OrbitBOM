@@ -11,6 +11,7 @@ import { listRobotGroups } from "@/lib/data/groups";
 import { listInventoryNames } from "@/lib/data/inventory";
 import { listRobotParts } from "@/lib/data/parts";
 import { getRobot } from "@/lib/data/robots";
+import { withQaFails } from "@/lib/qa/qa";
 import { isUuid } from "@/lib/uuid";
 
 // One factory's Factory Fab page: its Released parts, then its packs, then In Stock.
@@ -31,6 +32,8 @@ export default async function FactoryPage({ params }: { params: Promise<{ robotI
   ]);
   if (!data) notFound();
   const factory = getMachine(factoryId)!;
+  // The parts here, those being made again with the failed QA that sent them back.
+  const here = await withQaFails(parts.filter((p) => p.classification !== "cots" && factoryOf(p) === factory.id));
 
   return (
     <div className="space-y-5">
@@ -45,7 +48,7 @@ export default async function FactoryPage({ params }: { params: Promise<{ robotI
         seenAt={seenAt}
         factory={factory.id}
         byMaterial={packsByMaterial(factory.id)}
-        parts={parts.filter((p) => p.classification !== "cots" && factoryOf(p) === factory.id)}
+        parts={here}
         packs={groups
           .filter((g) => g.machine === factory.id)
           .map(({ id, name, machine, madeBy, priority, gcode, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, createdAt: createdAt.toISOString() }))}

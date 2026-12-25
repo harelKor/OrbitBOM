@@ -2,7 +2,7 @@
 
 Paste everything below the line into ChatGPT (agent mode). Before you start:
 
-- **Code:** connect GitHub in ChatGPT and give it access to the private repo `harelKor/OrbitBOM`.
+- **Code:** connect GitHub in ChatGPT and give it access to the repo `harelKor/OrbitBOM`.
 - **Live site:** best done with a separate Google account that you approve on Members and leave on
   **no team** (read-only), so nothing can change. To let it see Build or admin screens, sign it in
   as yourself, but stay with it. Sign in yourself when it hands you the browser; never give it a

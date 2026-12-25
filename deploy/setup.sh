@@ -15,15 +15,18 @@
 #   - 2 GB swap (the micro VM has 1 GB of memory)
 #   - orbitparts.service (Next's standalone server.js) reading secrets from /opt/orbitparts/shared/.env
 #   - orbitparts-keep-alive.timer: the daily /api/cron/keep-alive Vercel Cron used to call
+#   - orbitparts-backup-hourly.timer: installed but left off (docs/runbook.md, "Hourly backups")
 #   - orbitparts-backup.timer: the nightly pg_dump of the database to R2 (deploy/backup.sh), with
 #     pg_dump 17 from apt.postgresql.org (Ubuntu 24.04 has 16, which can't dump Postgres 17) and rclone
 #   - ports 80 and 443 open in the VM's own firewall (Oracle's Ubuntu image rejects them)
 set -euo pipefail
-
+# In braces: bash reads all of it from stdin before a command in it (apt) can.
+{
 SITE_HOST="${1:?usage: setup.sh <site-host> '<deploy public key>'}"
 DEPLOY_KEY="${2:?usage: setup.sh <site-host> '<deploy public key>'}"
 ROOT=/opt/orbitparts
-export DEBIAN_FRONTEND=noninteractive
+# NEEDRESTART_MODE=l: run again on a live server, installing never restarts the site by itself.
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 
 apt-get update -y
 apt-get install -y curl ca-certificates gnupg debian-keyring debian-archive-keyring apt-transport-https iptables-persistent
@@ -99,6 +102,10 @@ Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=127.0.0.1 POR
 ExecStart=/usr/bin/node server.js
 Restart=always
 RestartSec=3
+# Next finishes open requests before it stops, and takes no new ones meanwhile. One slow request
+# (a new Onshape version takes over a minute) must not keep everyone out for systemd's 90 s; with
+# this, a restart fits in the 30 s Caddy holds requests (OPS2-8).
+TimeoutStopSec=20
 
 [Install]
 WantedBy=multi-user.target
@@ -108,11 +115,19 @@ EOF
 cat > /etc/systemd/system/orbitparts-keep-alive.service <<EOF
 [Unit]
 Description=OrbitParts daily keep-alive, backup and clean-up
+After=orbitparts.service
+StartLimitIntervalSec=2h
+StartLimitBurst=3
 
 [Service]
 Type=oneshot
 User=orbit
 EnvironmentFile=$ROOT/shared/.env
+# A run missed while the server was off starts at boot, before the site is up: wait for it. The
+# work itself is asked for once per try, and tried again twice, since a failed step answers 500.
+ExecStartPre=/usr/bin/curl -fsS -o /dev/null -m 5 --retry 60 --retry-delay 3 --retry-connrefused http://127.0.0.1:3000/api/ready
+Restart=on-failure
+RestartSec=10min
 ExecStart=/usr/bin/curl -fsS -m 300 -H "Authorization: Bearer \${CRON_SECRET}" http://127.0.0.1:3000/api/cron/keep-alive
 EOF
 cat > /etc/systemd/system/orbitparts-keep-alive.timer <<'EOF'
@@ -127,22 +142,43 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
-# Nightly database backup to R2 (deploy/backup.sh), well before the shop's day in Israel.
-cat > /etc/systemd/system/orbitparts-backup.service <<EOF
+# Database backups to R2 (deploy/backup.sh): nightly, well before the shop's day in Israel, and
+# hourly for the season. A failed one is tried again: at boot Postgres or the network may not be
+# there yet, and R2 has bad minutes.
+backup_service() {
+  cat > "/etc/systemd/system/$1.service" <<EOF
 [Unit]
-Description=OrbitParts nightly database backup to R2
-After=network-online.target
+Description=OrbitParts $2 database backup to R2
+After=network-online.target postgresql@17-main.service
 Wants=network-online.target
 ConditionPathExists=$ROOT/bin/backup
+StartLimitIntervalSec=30min
+StartLimitBurst=5
 
 [Service]
 Type=oneshot
 User=orbit
 EnvironmentFile=$ROOT/shared/.env
-ExecStart=$ROOT/bin/backup
+ExecStart=$ROOT/bin/backup $3
+Restart=on-failure
+RestartSec=60
 PrivateTmp=yes
 Nice=10
 TimeoutStartSec=30min
+EOF
+}
+backup_service orbitparts-backup nightly daily
+backup_service orbitparts-backup-hourly hourly hourly
+cat > /etc/systemd/system/orbitparts-backup-hourly.timer <<'EOF'
+[Unit]
+Description=Run the OrbitParts database backup hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
 EOF
 cat > /etc/systemd/system/orbitparts-backup.timer <<'EOF'
 [Unit]
@@ -157,17 +193,18 @@ WantedBy=timers.target
 EOF
 
 systemctl daemon-reload
+# Not the hourly backup: it is turned on for the season (docs/runbook.md, "Hourly backups").
 systemctl enable orbitparts.service orbitparts-keep-alive.timer orbitparts-backup.timer
 systemctl start orbitparts-keep-alive.timer orbitparts-backup.timer
 
 # HTTPS in front of Next. Caddy passes X-Forwarded-Proto/Host on, so Next sees the https origin.
-# lb_try_*: while Node restarts (each deploy, about 2 s) Caddy holds a request and retries it
+# lb_try_*: while Node restarts (each deploy: about 2 s, up to 20 more for a slow request) Caddy holds a request and retries it
 # instead of answering 502, which the offline service worker would show (2026-12-16).
 cat > /etc/caddy/Caddyfile <<EOF
 $SITE_HOST {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:3000 {
-		lb_try_duration 20s
+		lb_try_duration 30s
 		lb_try_interval 250ms
 	}
 }
@@ -189,4 +226,6 @@ netfilter-persistent save
 
 echo
 echo "Server ready for $SITE_HOST."
-echo "Next: put the production env vars in $ROOT/shared/.env, then run the Deploy workflow."
+echo "Next: docs/runbook.md, A new server."
+exit 0
+}

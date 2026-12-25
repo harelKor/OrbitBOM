@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 import type { DrawingEdits } from "@/db/schema";
 import { extraViews, sides } from "./extra";
 import { pocketPlate, POCKET } from "./fixtures/pocketPlate";
-import { applyEdits, layoutFor, turnViews } from "./layout";
+import { type Body, type Face, reach, type V3 } from "./brep";
+import { applyEdits, dimLine, layoutFor, placeNew, turnViews, withPlace } from "./layout";
 import { readPart } from "./read";
 import { sectionRight, sectionView } from "./section";
 import { drawingSvg } from "./svg";
@@ -97,4 +98,56 @@ it("lays the section on the sheet: hatched, named, with its cutting line on the 
   expect(d.snaps.some((x) => x.view === "addx")).toBe(true); // it can be dimensioned
   expect(d.lines.filter((l) => l.view === "addx" && l.stroke === "thin").length).toBeGreaterThan(5);
   expect(drawingSvg(d)).toContain("Section A-A");
+});
+
+it("puts a view added in the editor in free space, not over the others", () => {
+  const cut = sectionView(mesh, body, [0, -1, 0], [1, 0, 0], -30);
+  const add = (edits: DrawingEdits, key: string) => {
+    const all: DrawingEdits = { ...edits, extra: [...(edits.extra ?? []), { key, dir: [0, -1, 0], right: [1, 0, 0], sec: { ...cut, name: key === "adda" ? "A" : "B" } }] };
+    const x = extraViews(body, all.extra).find((v) => v.key === key)!;
+    return { ...all, views: withPlace(part, { name: "P" }, edits, extraViews(body, edits.extra), x) };
+  };
+  // Arranged by hand: the front view stays where it was put, and the new one clears its sizes too.
+  const front = { cx: 165, cy: 85, s: 1.6 };
+  const placed = add({ views: { front } }, "adda");
+  expect(placed.views!.front).toEqual(front);
+  const now = layoutFor(part, { name: "P" }, placed, extraViews(body, placed.extra));
+  const own = now.views.find((v) => v.key === "adda")!;
+  for (const m of now.dims.map(dimLine)) expect(own.x < m.x1 && m.x0 < own.x + own.w * own.s && own.y < m.y1 && m.y0 < own.y + own.h * own.s).toBe(false);
+
+  let edits: DrawingEdits = {};
+  for (const key of ["adda", "addb"]) {
+    edits = add(edits, key);
+    const d = turnViews(applyEdits(layoutFor(part, { name: "P" }, edits, extraViews(body, edits.extra)), edits));
+    const boxes = d.views.map((v) => ({ key: v.key, x0: v.x, y0: v.y, x1: v.x + v.w * v.s, y1: v.y + v.h * v.s }));
+    for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect([a.key, b.key, a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1]).toEqual([a.key, b.key, false]);
+    expect(boxes.every((b) => b.x0 >= 10 && b.y0 >= 10 && b.x1 <= 287 && b.y1 <= 200)).toBe(true);
+  }
+  // A sheet with a view over all of it: still on the sheet.
+  const full = turnViews(applyEdits(layoutFor(part, { name: "P" }, { views: { front: { cx: 148, cy: 105, s: 2.7 } } }), {}));
+  const at = placeNew(full, extraViews(body, edits.extra)[0]);
+  expect([at.cx > 10 && at.cx < 287, at.cy > 10 && at.cy < 200, at.s > 0]).toEqual([true, true, true]);
+});
+
+it("reads a round plate's true size though no point of its rim is outermost", () => {
+  const [r, n] = [12.05, 63]; // a point every 0.1 rad, as the kept edges have
+  const circle = (R: number, z: number, turn: number) => Array.from({ length: n + 1 }, (_, i): V3 => [R * Math.cos((2 * Math.PI * (i % n)) / n + turn), R * Math.sin((2 * Math.PI * (i % n)) / n + turn), z]);
+  for (const turn of [0, 0.013, 0.05, 0.7]) {
+    const washer: Body = {
+      id: "w", name: "Washer",
+      faces: [
+        ...[0, 3].map((z): Face => ({ id: `f${z}`, type: "PLANE", area: Math.PI * (r * r - 16), concave: false, dir: [0, 0, 1], out: [0, 0, z ? 1 : -1], loops: 2, center: [0, 0, z] })),
+        { id: "rim", type: "CYLINDER", area: 2 * Math.PI * r * 3, concave: false, dir: [0, 0, 1], radius: r, loops: 2, center: [0, 0, 1.5] },
+        { id: "hole", type: "CYLINDER", area: 2 * Math.PI * 4 * 3, concave: true, dir: [0, 0, 1], radius: 4, loops: 2, center: [0, 0, 1.5] },
+      ],
+      edges: [0, 3].flatMap((z) => [circle(r, z, turn), circle(4, z, turn)]),
+    };
+    const d = layoutFor(readPart(washer)!, { name: "Washer" }, {});
+    expect(d.dims.filter((x) => /overall/.test(x.id)).map((x) => x.text)).toEqual(["24.1", "24.1"]);
+    // Halves of the rim, each its own edge, as Onshape sends some: still the same.
+    const halves = washer.edges.flatMap((e) => [e.slice(0, 32), e.slice(31)]);
+    expect(reach(halves, [1, 0, 0]).map((x) => Math.round(x * 100) / 100)).toEqual([-12.05, 12.05]);
+  }
+  // Straight edges and corners stay where they are.
+  expect(reach([[[0, 0, 0], [5, 5, 0], [10, 0, 0], [5, -5, 0], [0, 0, 0]]], [0, 1, 0])).toEqual([-5, 5]);
 });

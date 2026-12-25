@@ -23,6 +23,7 @@ export type Item = {
   inStock: number;
   pieces: StoredPieces; // a fraction item's piece sizes and counts (lib/inventory/stock.ts)
   seasonNeed: number | null;
+  seasonTaken?: number; // cut by batches this season: counts toward the need (lib/inventory/season.ts)
   // How many of the season need must be New, and its New variants' count (Harel, 2026-11-24).
   seasonNeedNew: number | null;
   newStock: number;

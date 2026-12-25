@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { draftFromCodes, guessSystemNumber, parseCode, parsePrototypeCode, placeDraft, prototypeDraftFromCodes, prototypeTextOf, prototypeToken, systemDigit, textOf, type NamingDraft } from "@/lib/naming/code";
-import { allIds, insertParts, keepKnown, LOOSE, removeParts, sectionParts, type SectionKey } from "@/lib/naming/draft";
+import { allIds, insertParts, LOOSE, removeParts, sectionParts, type SectionKey } from "@/lib/naming/draft";
 import { closeness, homeSection, type Closeness } from "@/lib/naming/home";
+import { openNaming, toKeep, type Kept, type Naming } from "@/lib/naming/kept";
 import type { NamingInput } from "@/lib/naming/suggest";
 import { NAMING_GRAPH_EVENT, type NamingGraphDetail } from "@/components/dashboard/modelEvents";
 
@@ -19,13 +20,32 @@ export type NamingSetup = { systemId: string; year: number; systemName: string; 
 const storeKey = (systemId: string) => `orbit-naming:${systemId}`;
 // What the 3D view lights orange: the picked cards, or a section's parts.
 export type Focus = { parts: string[] } | { section: SectionKey } | null;
-type Kept = { draft: NamingDraft; letters?: Record<string, string>; nums?: Record<string, number>; texts?: Record<string, string> };
+const namesOf = (parts: CardPart[]) => Object.fromEntries(parts.map((p) => [p.id, partTitle(p)]));
 
 // The name a part had before it got a code: the words beside its code, from Onshape's name first.
 export const originalName = (p: CardPart, prototype = false) => {
   const words = prototype ? prototypeTextOf : textOf;
   return words(p.onshapeName) || words(p.displayName) || null;
 };
+
+// What the parts' own codes give. Numbers that don't follow on from their place, and words beside the
+// codes, stay as they are.
+function fromCodes(parts: CardPart[], setup: NamingSetup, number: number | null): Naming {
+  const named = parts.map((p) => ({ id: p.id, name: partTitle(p) }));
+  const proto = !!setup.prototype;
+  const draft = proto ? prototypeDraftFromCodes(named, prototypeToken(setup.systemName)) : number ? draftFromCodes(named, number) : { loose: [], groups: [] };
+  const byId = new Map(named.map((p) => [p.id, p.name]));
+  const nums: Record<string, number> = {};
+  const texts: Record<string, string> = {};
+  for (const p of placeDraft(draft)) {
+    const name = byId.get(p.partId);
+    const c = proto ? parsePrototypeCode(name) : parseCode(name);
+    if (c && c.n !== p.n) nums[p.partId] = c.n;
+    const words = proto ? prototypeTextOf(name) : textOf(name);
+    if (words) texts[p.partId] = words;
+  }
+  return { draft, letters: {}, nums, texts };
+}
 
 // Asks the page's 3D view (RobotViewer) for the graph; undefined when there's no 3D view.
 export function askGraph(partIds: string[], progress: (text: string) => void): Promise<NamingInput | null | undefined> {
@@ -38,7 +58,6 @@ export function askGraph(partIds: string[], progress: (text: string) => void): P
 
 // The panel's state, kept in BomView so the page's taps reach it.
 export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined, open: boolean) {
-  const known = useMemo(() => new Set(parts.map((p) => p.id)), [parts]);
   // The system's digit is its name's (systems are named "300", "200"…, Harel 2026-12-19); a system
   // named otherwise falls back on the codes its parts already have.
   const number = useMemo(() => (setup ? (systemDigit(setup.systemName) ?? guessSystemNumber(parts.map(partTitle))) : null), [setup, parts]);
@@ -49,6 +68,10 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [focus, setFocus] = useState<Focus>(null);
   const loaded = useRef(false);
+  // What the window opened from (`start`, with the parts' names then), and a kept draft set aside
+  // because they were renamed since.
+  const [base, setBase] = useState<{ systemId: string; start: Naming; from: Record<string, string> } | null>(null);
+  const [aside, setAside] = useState<Naming | null>(null);
   // Opening: what this browser kept, else the codes the parts already have.
   useEffect(() => {
     if (!open || !setup) {
@@ -61,37 +84,26 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
     try {
       kept = JSON.parse(localStorage.getItem(storeKey(setup.systemId)) ?? "null");
     } catch {}
-    if (kept?.draft) {
-      setDraft(keepKnown(kept.draft, known));
-      setLetters(kept.letters ?? {});
-      setNums(kept.nums ?? {});
-      setTexts(kept.texts ?? {});
-    } else {
-      const named = parts.map((p) => ({ id: p.id, name: partTitle(p) }));
-      const proto = !!setup.prototype;
-      const next = proto ? prototypeDraftFromCodes(named, prototypeToken(setup.systemName)) : number ? draftFromCodes(named, number) : { loose: [], groups: [] };
-      // Numbers that don't follow on from their place, and words beside the codes, stay as they are.
-      const byId = new Map(named.map((p) => [p.id, p.name]));
-      const n: Record<string, number> = {};
-      const t: Record<string, string> = {};
-      for (const p of placeDraft(next)) {
-        const name = byId.get(p.partId);
-        const c = proto ? parsePrototypeCode(name) : parseCode(name);
-        if (c && c.n !== p.n) n[p.partId] = c.n;
-        const words = proto ? prototypeTextOf(name) : textOf(name);
-        if (words) t[p.partId] = words;
-      }
-      setDraft(next);
-      setLetters({});
-      setNums(n);
-      setTexts(t);
-    }
+    const names = namesOf(parts);
+    const start = fromCodes(parts, setup, number);
+    const { open: now, aside: older } = openNaming(kept, start, names);
+    setDraft(now.draft);
+    setLetters(now.letters);
+    setNums(now.nums);
+    setTexts(now.texts);
+    setBase({ systemId: setup.systemId, start, from: names });
+    setAside(older);
     setActive(LOOSE);
     setFocus(null);
-  }, [open, setup, known, parts, number]);
+  }, [open, setup, parts, number]);
   useEffect(() => {
-    if (open && setup && loaded.current) localStorage.setItem(storeKey(setup.systemId), JSON.stringify({ draft, letters, nums, texts } satisfies Kept));
-  }, [open, setup, draft, letters, nums, texts]);
+    if (!open || !setup || base?.systemId !== setup.systemId) return;
+    const keep = toKeep({ draft, letters, nums, texts }, base.start, base.from, aside);
+    try {
+      if (keep) localStorage.setItem(storeKey(setup.systemId), JSON.stringify(keep));
+      else localStorage.removeItem(storeKey(setup.systemId));
+    } catch {}
+  }, [open, setup, base, aside, draft, letters, nums, texts]);
   const ids = useMemo(() => allIds(draft), [draft]);
 
   // How the parts sit together in the 3D model (Suggest's graph, components/naming/graph.ts), read
@@ -211,7 +223,27 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
     setFocus,
     focusIds,
     drop: (list: string[]) => setDraft((d) => removeParts(d, list)),
-    forget: () => setup && localStorage.removeItem(storeKey(setup.systemId)),
+    aside,
+    // The draft that was set aside, over the names as they are now; or thrown away.
+    restore: () => {
+      if (!aside) return;
+      setDraft(aside.draft);
+      setLetters(aside.letters);
+      setNums(aside.nums);
+      setTexts(aside.texts);
+      setFocus(null);
+      setActive(LOOSE);
+      setBase((b) => b && { ...b, from: namesOf(parts) });
+      setAside(null);
+    },
+    discardAside: () => setAside(null),
+    // Every part's name as the draft knows it, so Apply can tell one a colleague changed since.
+    from: base?.from,
+    // Applied: the parts have these names now, so nothing is left to keep.
+    applied: (names: { id: string; name: string }[]) => {
+      setBase((b) => b && { ...b, start: { draft, letters, nums, texts }, from: { ...b.from, ...Object.fromEntries(names.map((n) => [n.id, n.name])) } });
+      setAside(null);
+    },
   };
 }
 export type NamingState = ReturnType<typeof useNamingDraft>;

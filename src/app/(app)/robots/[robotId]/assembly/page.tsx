@@ -19,7 +19,7 @@ export default async function AssemblyPage({ params }: { params: Promise<{ robot
   const [, mode] = await Promise.all([requireProjectMember(robotId), getMode()]);
   const [[robot], data, builtAt] = await Promise.all([
     db.select({ name: robots.name }).from(robots).where(eq(robots.id, robotId)),
-    loadAssembly(robotId),
+    loadAssembly(robotId, { stock: true }),
     robotModelBuiltAt(robotId),
   ]);
   if (!robot) notFound();

@@ -16,6 +16,7 @@ else
     const { and, eq } = await import("drizzle-orm");
     const { applyPartChanges } = await import("./apply");
     const { applyUndo, planUndo, CREATED } = await import("./undo");
+    const { fabChanged, relockPart } = await import("@/lib/versions/release");
     const { redoBatch } = await import("@/lib/actions/revert");
 
     const tag = randomUUID().slice(0, 8);
@@ -82,6 +83,60 @@ else
       const p = await part(plate.id);
       expect(p.material).toBe("3mm 6061");
       expect(p.overriddenFields).toEqual([]);
+    });
+
+    describe("a release", () => {
+      const made = async (name: string) => {
+        const [p] = await db.insert(schema.parts).values({ systemId: system.id, onshapeName: name, classification: "inhouse", process1: "laser", quantity: 4, shapeSig: "s1" }).returning();
+        const set = (changes: Parameters<typeof applyPartChanges>[1]) => applyPartChanges([p.id], changes, { memberId: member.id, via: "ui" });
+        return { id: p.id, set, now: () => part(p.id), cad: () => db.update(schema.parts).set({ quantity: 6, shapeSig: "s2" }).where(eq(schema.parts.id, p.id)) };
+      };
+
+      it("undone brings back the fab version and Changed it had, and redo the new one", async () => {
+        const p = await made("Lock undo");
+        const first = await p.set({ status: "Released" });
+        const lock = (await p.now()).releasedSnapshot;
+        await p.set({ status: "In Stock" });
+        await p.cad();
+        const again = await p.set({ status: "Released" }); // a mistake
+        expect(fabChanged(await p.now())).toBe(false);
+        const undone = await undo(again.batchId);
+        expect(await p.now()).toMatchObject({ designState: "In Stock", releasedSnapshot: lock });
+        expect(fabChanged(await p.now())).toBe(true);
+        const redone = await redoBatch(undone, member.id);
+        expect(redone.message).toBe("Redid Status on 1 part.");
+        expect(await p.now()).toMatchObject({ designState: "Released", releasedSnapshot: { quantity: 6 } });
+        // The very first release, undone: the part was never released.
+        const q = await made("First undo");
+        await undo((await q.set({ status: "Released" })).batchId);
+        expect(await q.now()).toMatchObject({ designState: null, releasedSnapshot: null, releasedRowId: null });
+        expect(first.changed).toBe(1);
+      });
+
+      it("undoing a later status keeps the lock it was released at", async () => {
+        const p = await made("Later undo");
+        await p.set({ status: "Released" });
+        const lock = (await p.now()).releasedSnapshot;
+        const next = await p.set({ status: "Gcoded" });
+        await p.cad();
+        await undo(next.batchId);
+        expect(await p.now()).toMatchObject({ designState: "Released", releasedSnapshot: lock });
+      });
+
+      it("isn't taken back once the part moved on or its fab version was updated", async () => {
+        const p = await made("Moved on");
+        const r = await p.set({ status: "Released" });
+        await p.set({ status: "Gcoded" });
+        const lock = (await p.now()).releasedSnapshot;
+        await undo(r.batchId);
+        expect(await p.now()).toMatchObject({ designState: "Gcoded", releasedSnapshot: lock });
+        const q = await made("Updated since");
+        const s = await q.set({ status: "Released" });
+        await q.cad();
+        await relockPart(q.id, member.id);
+        await undo(s.batchId);
+        expect((await q.now()).releasedSnapshot).toMatchObject({ quantity: 6 });
+      });
     });
 
     it("moves a part added by hand to Recently deleted", async () => {

@@ -1,14 +1,17 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
-import { and, asc, desc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lte, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { meshVolume } from "@/lib/check/weight";
+import { plateCut } from "@/lib/fab/cut";
+import { flattenMesh } from "@/lib/fab/layout";
 import { partKey } from "@/lib/model/assembly";
 import { builtStudios } from "@/lib/model/build";
 import { decodeMeshes } from "@/lib/model/mesh";
 import { undoMoves } from "@/lib/inventory/moves";
 import { applyEachPartChanges } from "@/lib/parts/apply";
-import type { PartChanges } from "@/lib/parts/changes";
+import { UNSHOWN_FIELDS, type PartChanges } from "@/lib/parts/changes";
 import { applyUndoIn, planUndo, restorable as restoreValue } from "@/lib/parts/undo";
 import { getObject, storageConfigured } from "@/lib/storage/r2";
 import { currentVisit } from "@/lib/visits";
@@ -42,7 +45,8 @@ const MAX_SHAPE_TRIANGLES = 400_000;
 // read before tubes, gears aren't turned spacers. 6: a round part's bore shape (hex-bore spacers).
 // 7: a round surface lying along a plate isn't a plate (roundAlong). 8: the part's colour, for
 // Suggest's colour check (color.ts). 9: plates pocketed from both faces, and stepped round parts (not plain tubes).
-const SIZED_VERSION = 9;
+// 10: volume, and a plate's cutting work for fab time estimates (fab/cut.ts).
+const SIZED_VERSION = 10;
 
 // Measures parts from the robot's built 3D model (R2 files only, no Onshape calls) and stores
 // the size in parts.geometry. A part is measured again only when its Part Studio file changed.
@@ -81,6 +85,13 @@ export async function measureParts<P extends Part>(robotId: string, rows: P[]): 
         else geometry.wallMm = wallMm;
         if (shape === undefined) delete geometry.shape;
         else geometry.shape = shape;
+        const cm3 = meshVolume(mesh.positions, mesh.indices) * 1e6;
+        geometry.cm3 = Math.round(cm3 * 100) / 100;
+        // A bent part's cut is its flat pattern's, which isn't here.
+        const laid = shape?.kind === "plate" && !p.geometry?.sheetMetal ? flattenMesh(mesh.positions, mesh.indices) : null;
+        const cut = laid && plateCut(laid, cm3);
+        if (cut) geometry.cut = cut;
+        else delete geometry.cut;
         if (mesh.appearance) geometry.color = mesh.appearance.color.map((v) => Math.round(v * 1000) / 1000) as [number, number, number];
         else delete geometry.color;
         sized.set(p.id, geometry);
@@ -90,7 +101,7 @@ export async function measureParts<P extends Part>(robotId: string, rows: P[]): 
   await Promise.all(Array.from({ length: 4 }, worker));
   if (!sized.size) return rows;
 
-  const values = [...sized].map(([id, g]) => sql`(${id}::uuid, ${JSON.stringify({ bbox: g!.bbox, minDim: g!.minDim, sizedFrom: g!.sizedFrom, sizedV: g!.sizedV, wallMm: g!.wallMm ?? null, shape: g!.shape ?? null })}::jsonb)`);
+  const values = [...sized].map(([id, g]) => sql`(${id}::uuid, ${JSON.stringify({ bbox: g!.bbox, minDim: g!.minDim, sizedFrom: g!.sizedFrom, sizedV: g!.sizedV, wallMm: g!.wallMm ?? null, shape: g!.shape ?? null, cm3: g!.cm3, cut: g!.cut ?? null })}::jsonb)`);
   await db.execute(
     sql`update parts set geometry = jsonb_strip_nulls(coalesce(parts.geometry, '{}'::jsonb) || v.g) from (values ${sql.join(values, sql`, `)}) as v(id, g) where parts.id = v.id`,
   );
@@ -553,8 +564,8 @@ export async function listAiLogs(limit = 100): Promise<AiLog[]> {
     .innerJoin(parts, eq(parts.id, partHistory.partId))
     .innerJoin(systems, eq(systems.id, parts.systemId))
     .innerJoin(schema.robots, eq(schema.robots.id, systems.robotId))
-    // overriddenFields is recorded with the edit that set it (undo needs it), not shown as a change.
-    .where(and(inArray(partHistory.batchId, batchIds), ne(partHistory.field, "overriddenFields")))
+    // overriddenFields and the fab lock are recorded with the edit that set them (undo needs them), not shown.
+    .where(and(inArray(partHistory.batchId, batchIds), notInArray(partHistory.field, UNSHOWN_FIELDS)))
     .as("ranked");
   const history = batchIds.length ? await db.select().from(ranked).where(lte(ranked.n, CHANGES_PER_LOG)).orderBy(asc(ranked.n)) : [];
   const { inventoryItemHistory, inventoryMoves, inventoryItems, inventoryReviews } = schema;

@@ -1,8 +1,9 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/config/onshapeBudget.ts (10,000 a year, 500 a day for the team, 400 per member,
-// automatic work stops at 60% of a day and 90% of the year), src/config/callCosts.ts (costHint
-// popups, what costs what), src/lib/onshape/client.ts (BudgetError, TeamBudgetError,
+// Sources: src/config/onshapeBudget.ts (25,000 a year, each day's share by season
+// weight, 2,000 kept for updates from 1 March, automatic work stops at 60% of a day and 90% of the
+// year), src/config/callCosts.ts (costHint
+// popups, what costs what), src/lib/onshape/client.ts (TeamBudgetError,
 // RateLimitError, QuotaError messages), src/app/(app)/profile/page.tsx (the counts).
 export default tutorial({
   slug: "onshape-calls",
@@ -28,19 +29,22 @@ export default tutorial({
     "save calls",
   ],
   open: { href: "/profile", label: "See today's calls on your profile" },
-  intro: `Onshape lets the team's OrbitParts app make about **10,000 calls a year**, shared by everyone. A call is one question OrbitParts asks Onshape: "what's in this assembly?", "send me this part's 3D file". When they run out, Update BOM, previews and exports stop for the whole team until the year renews.
+  intro: `Onshape lets the team's OrbitParts app make about **25,000 calls a year**, shared by everyone. A call is one question OrbitParts asks Onshape: "what's in this assembly?", "send me this part's 3D file". When they run out, Update BOM, previews and exports stop for the whole team until the year renews.
 
-So OrbitParts counts every call and stops itself early:
+So OrbitParts counts every call and gives each day its share, by the season:
 
-- **The team**: 500 calls a day. Automatic work (new part pictures, 3D previews) stops at 60% of that, so what members press still works.
-- **You**: 400 calls a day on your own Onshape account.
-- **The year**: from 90% used, automatic work stops for the rest of the year.
+- **January from kickoff** gets the biggest days: about 910 calls a day in CAD week (16 to 23 January) and about 330 on the days around it. February days get about 130, competition days in March and April about 65, and the rest of the year about 20.
+- **Quiet days save calls**: what isn't used goes to the days after it, so the numbers move a little every day.
+- **Automatic work** (new part pictures, 3D previews) stops at 60% of the day, and for the rest of the year from 90% used, so what members press still works.
+- **Update BOM and Update CAD** can go past the day's share, up to 1,500 calls a day, and the 3D they rebuild goes with them. The year's last 2,000 calls are kept for them too, from 1 March on, so competitions never run dry.
+- **Admins** can press **Allow 300 more today** on their profile when a day needs it. The days after it get that much less.
+- **You** have no limit of your own: one CAD lead can do the whole team's updates.
 
 > Looking costs nothing. The CAD page, the 3D views, comments, versions already kept, part pictures and files already downloaded once are all read from OrbitParts' own copy, not from Onshape.`,
   steps: [
     {
       title: "See how many are used",
-      body: `Open **Profile** from the bottom of the left panel. The **Onshape** box says *Team: 120 of 500 Onshape calls today · 2,340 of 10,000 this year*, and how many your own account used today. The year number turns orange from 75% used.`,
+      body: `Open **Profile** from the bottom of the left panel. The **Onshape** box says *Team: 120 of 912 Onshape calls today · 2,340 of 25,000 this year*, and how many of today's calls were yours. The year number turns orange from 75% used.`,
       video: "onshape-calls/1",
       shot: "PC. Profile page: scroll to the Onshape box and point at the Team … calls today · … this year line, then at the Connected line with your own count.",
     },
@@ -61,17 +65,13 @@ So OrbitParts counts every call and stops itself early:
     },
   ],
   tips: [
-    "Everyone connects their own Onshape account on **Profile**, so your 400 a day are yours: a teammate's big sync doesn't use them.",
+    "Everyone connects their own Onshape account on **Profile**, because Onshape opens only what that account may see. The calls themselves come out of the one budget everyone shares.",
     "The server's log counts each flow's real calls, so the cost popups get corrected over time. They're estimates, not promises.",
   ],
   troubleshoot: [
     {
-      problem: "“Your Onshape account reached today's 400-call budget. Try again tomorrow.”",
-      fix: "Your own account is done for today. A teammate on the CAD Team with calls left can press the button instead.",
-    },
-    {
-      problem: "“The team reached today's Onshape call limit. Try again tomorrow.”",
-      fix: "The whole team's daily share is used. Wait for tomorrow (UTC); ask an admin if it's urgent before a competition.",
+      problem: "“The team reached today's Onshape calls…”",
+      fix: "The whole team's share for today is used, so another member's account won't help. Update BOM and Update CAD still work, up to 1,500 calls a day. The rest waits for tomorrow (UTC), or for an admin to press **Allow 300 more today** on their profile.",
     },
     {
       problem: "“The team's Onshape calls for today are kept for Update BOM, so new thumbnails and previews wait until tomorrow.”",
@@ -80,6 +80,14 @@ So OrbitParts counts every call and stops itself early:
     {
       problem: "“The team has used most of this year's Onshape calls…” or “…has used this year's Onshape calls”",
       fix: "Tell an admin. Only press what's really needed until the allowance renews.",
+    },
+    {
+      problem: "“The rest of this year's Onshape calls are kept for Update BOM and Update CAD from 1 March on.”",
+      fix: "Only those two still work, and only from 1 March. Exports, inserts and rebuilds wait until the year renews; tell an admin.",
+    },
+    {
+      problem: "“Onshape stopped answering: OrbitParts's Onshape app has used up its yearly API allowance…”",
+      fix: "Onshape itself says the year is used up, whatever OrbitParts counted. OrbitParts stops calling it and tries again every hour. Tell an admin: only the allowance's owner in Onshape can raise it.",
     },
     {
       problem: "“Onshape is getting too many requests right now. Try again in a minute.”",

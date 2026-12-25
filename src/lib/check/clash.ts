@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { ExtendedTriangle, MeshBVH } from "three-mesh-bvh";
+import { along, axisOffset, cylinders, lengthOf, worldCyl } from "./features";
 import { pairKey, type Clash } from "./types";
 
 // Interference: two placed parts whose solids overlap. Found where their surfaces cross: a part
@@ -24,6 +25,35 @@ export function expectedOverlap(name: string): string | null {
   if (FASTENER.test(name)) return "screw or insert";
   if (GEARS.test(name)) return "gear, belt or chain";
   return null;
+}
+
+const NUT = /\bnuts?\b|nyloc/i;
+
+// Whether a found overlap is one of those, from both parts: gear, belt and chain teeth only against
+// each other ("Chain tensioner plate" in the battery is a real one), and a screw, nut or insert
+// only where it sits in a hole on its own axis about its size (2026-12-25: a screw through a plate
+// with no hole used to be listed as usually fine).
+export function expectedPair(a: ClashInstance, b: ClashInstance): string | null {
+  const [x, y] = [expectedOverlap(a.name), expectedOverlap(b.name)];
+  if (inItsHole(a, b, x) || inItsHole(b, a, y)) return "screw or insert";
+  return GEARS.test(a.name) && GEARS.test(b.name) ? "gear, belt or chain" : null;
+}
+
+function inItsHole(s: ClashInstance, other: ClashInstance, kind: string | null): boolean {
+  if (kind !== "screw or insert") return false;
+  const round = cylinders(s.geometry);
+  const outside = round.filter((c) => !c.hole);
+  // A hex nut has no round outside: its thread's hole stands for it. A bracket named "bolt-on" doesn't.
+  const own = outside.length ? outside : NUT.test(s.name) ? round : [];
+  if (!own.length) return false;
+  const shaft = worldCyl(own.reduce((p, q) => (lengthOf(q) > lengthOf(p) ? q : p)), s.matrix);
+  return cylinders(other.geometry).some((c) => {
+    if (!c.hole || c.r < shaft.r * 0.5 || c.r > shaft.r * 1.6) return false;
+    const h = worldCyl(c, other.matrix);
+    if (axisOffset(shaft, h) > Math.max(3e-4, shaft.r * 0.12)) return false;
+    const [lo, hi] = along(shaft, h);
+    return lo < lengthOf(shaft) + 1e-3 && hi > -1e-3;
+  });
 }
 
 // How far a triangle reaches past a plane on its less-reaching side (≤ 0: all on one side).
@@ -221,6 +251,7 @@ export async function findClashes(
     const mm = Math.round(depth * 1e4) / 10;
     if (was) {
       was.copies++;
+      if (was.expected && !expectedPair(a, b)) was.expected = null; // one real copy makes the pair real
       if (flush) was.flush = true;
       if (mm > was.depthMm) {
         was.depthMm = mm;
@@ -237,7 +268,7 @@ export async function findClashes(
       depthMm: mm,
       at: [at.x * 1000, at.y * 1000, at.z * 1000],
       copies: 1,
-      expected: expectedOverlap(a.name) ?? expectedOverlap(b.name),
+      expected: expectedPair(a, b),
       ...(same && { same: true }),
       ...(flush && { flush: true }),
     });

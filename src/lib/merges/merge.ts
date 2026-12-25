@@ -4,21 +4,34 @@
 // keeps working on each member as usual.
 
 import type { PartChanges, PartRow } from "@/lib/parts/changes";
+import { computeStatus, isDone, releasedQuantityOf, type Lockable } from "@/lib/status";
+import { READY_FOR_QA } from "@/config/statuses";
 
 export const MERGE_PREFIX = "merge:";
 export const isMergeId = (id: string) => id.startsWith(MERGE_PREFIX);
 
 const COUNTERS = ["doneProcess1", "stockCount"] as const;
 
-type Member = PartRow & { id: string };
+type Member = PartRow & { id: string } & Pick<Lockable, "releasedQuantity" | "releasedSnapshot" | "fabLock">;
+
+// How many pieces a member is counted against: what it was released at, else its CAD quantity.
+type Counted = { id: string; quantity: number } & Partial<Lockable>;
+const countOf = (m: Counted) => releasedQuantityOf(m as Lockable) ?? m.quantity;
 
 // The row the BOM shows for a merge: the first member's fields, the merge's name, the summed
-// quantity and counters.
-export function mergedRow<T extends Member>(merge: { id: string; name: string }, members: T[]): T & { memberIds: string[] } {
+// quantity and counters. Finished only once every member is (Harel, 2026-12-25): it's counted against
+// what the members were released at together, and its picked status is one still being made, if any.
+export function mergedRow<T extends Member>(merge: { id: string; name: string }, members: T[]): T & { memberIds: string[]; releasedQuantity: number | null } {
   const [first] = members;
   const sum = (f: "quantity" | (typeof COUNTERS)[number]) => members.reduce((n, m) => n + m[f], 0);
+  const rank = (m: T) => (computeStatus(m) === READY_FOR_QA ? 1 : isDone(m) ? 2 : 0);
+  const behind = members.reduce((a, m) => (rank(m) < rank(a) ? m : a), first);
   return {
     ...first,
+    designState: behind.designState,
+    qaHeld: behind.qaHeld,
+    cotsQa: behind.cotsQa,
+    releasedQuantity: members.some((m) => releasedQuantityOf(m) !== null) ? members.reduce((n, m) => n + countOf(m), 0) : null,
     id: `${MERGE_PREFIX}${merge.id}`,
     displayName: merge.name,
     partNumber: first.partNumber,
@@ -32,10 +45,10 @@ export function mergedRow<T extends Member>(merge: { id: string; name: string },
 }
 
 // Turns an edit of the merged row into per-member edits. A counter is spread over the members
-// in order, each up to its own quantity (any excess goes to the last). The name belongs to the
+// in order, each up to the quantity it's counted against (any excess goes to the last). The name belongs to the
 // merge itself and quantity comes from CAD, so neither reaches the members.
 export function fanOutChanges(
-  members: { id: string; quantity: number }[],
+  members: Counted[],
   changes: PartChanges,
 ): { rename?: string | null; perMember: { id: string; changes: PartChanges }[] } {
   const { displayName, quantity: _quantity, ...rest } = changes;
@@ -46,7 +59,7 @@ export function fanOutChanges(
     if (total === undefined) continue;
     let left = total;
     perMember.forEach((pm, i) => {
-      const take = i === members.length - 1 ? Math.max(left, 0) : Math.min(members[i].quantity, Math.max(left, 0));
+      const take = i === members.length - 1 ? Math.max(left, 0) : Math.min(countOf(members[i]), Math.max(left, 0));
       pm.changes[field] = take;
       left -= take;
     });
@@ -56,7 +69,7 @@ export function fanOutChanges(
     const lefts = [...rest.addedDone];
     perMember.forEach((pm, i) => {
       pm.changes.addedDone = lefts.map((left, j) => {
-        const take = i === members.length - 1 ? Math.max(left, 0) : Math.min(members[i].quantity, Math.max(left, 0));
+        const take = i === members.length - 1 ? Math.max(left, 0) : Math.min(countOf(members[i]), Math.max(left, 0));
         lefts[j] -= take;
         return take;
       });

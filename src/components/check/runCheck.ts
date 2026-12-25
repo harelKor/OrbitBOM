@@ -129,16 +129,18 @@ export async function runCheck(parts: CheckPart[], ctx: RunContext, progress: Pr
   }
   const envelope = counted.length ? buildEnvelope(plan, top - floor) : null;
 
+  // Round faces come from each mesh's topology, worked out in the viewer's workers just after the
+  // meshes arrive: the overlaps (a screw in its hole) and the connections read them.
+  progress("Reading holes and screws", 0, 1);
+  for (let t = 0; t < 150 && placed.some((p) => !p.geometry.userData.topology); t++) await new Promise((r) => setTimeout(r, 200));
+
   // Interference, on every part (the bumpers too).
   const clashes = await findClashes(
     placed.map((p) => ({ key: p.key, name: ctx.names.get(p.key) ?? "Unnamed part", geometry: p.geometry, matrix: p.matrix, flat: p.flat })),
     { ignored: ctx.ignored, pause, progress: (done, total) => progress("Looking for overlaps", done, total) },
   );
 
-  // Connections (phase 2): round faces come from each mesh's topology, worked out in the
-  // viewer's workers just after the meshes arrive.
-  progress("Reading holes and screws", 0, 1);
-  for (let t = 0; t < 150 && placed.some((p) => !p.geometry.userData.topology); t++) await new Promise((r) => setTimeout(r, 200));
+  // Connections (phase 2).
   const list = placed.map((p) => ({ key: p.key, name: ctx.names.get(p.key) ?? "Unnamed part", geometry: p.geometry, matrix: p.matrix }));
   const boxes = worldBoxes(list);
   const touching = await contacts(list, boxes, { pause, progress: (done, total) => progress("Finding what touches what", done, total) });

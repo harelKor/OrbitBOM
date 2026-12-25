@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Loop } from "./plates";
-import { DEFAULT_MATERIAL, materialOf, solveStress } from "./stress";
+import { DEFAULT_MATERIAL, materialOf, solveStress, widths } from "./stress";
 
 const ring = (cx: number, cy: number, r: number): Loop => ({
   pts: Array.from({ length: 32 }, (_, i) => [cx + r * Math.cos((-i * 2 * Math.PI) / 32), cy + r * Math.sin((-i * 2 * Math.PI) / 32)] as [number, number]),
@@ -27,10 +27,48 @@ describe("plate stress", () => {
     expect(r.safety).toBeCloseTo(276 / r.max);
   });
 
+  // A square plate bolted at its corners with an arm out of its right side, pushed at the end:
+  // at the arm's root σ = 6·F·L / (t·b²), L from the push to the root.
+  const arm = (b: number, reach = 150) => {
+    const y0 = 100 - b / 2, y1 = 100 + b / 2, x = 200 + reach;
+    const outer: Loop = { pts: [[0, 0], [200, 0], [200, y0], [x, y0], [x, y0 - 8], [x + 20, y0 - 8], [x + 20, y1 + 8], [x, y1 + 8], [x, y1], [200, y1], [200, 200], [0, 200]], area: 1, circle: null };
+    return { outer, inner: [ring(20, 20, 3), ring(20, 180, 3), ring(180, 20, 3), ring(180, 180, 3), ring(x + 10, 100, 3)], t: 6 };
+  };
+  const push = (plate: ReturnType<typeof arm> & { filled?: number }, held: number[], N: number, maxCells?: number) => solveStress({ plate, held, load: { hole: 4, N, deg: -90 }, material: DEFAULT_MATERIAL, maxCells });
+
+  it.each([8, 16, 30])("a %i mm arm: the hand figure, or no verdict", { timeout: 60000 }, async (b) => {
+    const r = await push(arm(b), [0, 1, 2, 3], 30);
+    const hand = 276 / ((6 * 30 * 160) / (6 * b * b));
+    if (b >= 16) expect(r.doubt).toBeNull();
+    if (r.doubt) return;
+    expect(r.safety).toBeLessThan(hand * 1.2); // hardly ever safer than by hand: the grid can be a square wider than the arm
+    expect(r.safety).toBeGreaterThan(hand * 0.6); // the root's sharp corners add some
+  });
+
+  it("won't judge an arm thinner than its grid can show, a pocketed plate, or one bolt", { timeout: 60000 }, async () => {
+    expect((await push(arm(3), [0, 1, 2, 3], 30)).doubt).toBe("too-thin");
+    expect((await push({ ...arm(30), filled: 0.6 }, [0, 1, 2, 3], 30, 4000)).doubt).toBe("pocketed");
+    expect((await push(arm(30), [0], 30, 4000)).doubt).toBe("one-bolt");
+  });
+
+  it("answers for an ordinary side plate, far from its limit", { timeout: 60000 }, async () => {
+    const side = { outer: rect(300, 200), inner: [ring(20, 20, 2.6), ring(280, 20, 2.6), ring(20, 180, 2.6), ring(280, 180, 2.6), ring(150, 100, 14)], t: 6 };
+    const r = await solveStress({ plate: side, held: [0, 1, 2, 3], load: { hole: 4, N: 500, deg: -90 }, material: DEFAULT_MATERIAL });
+    expect(r.doubt).toBeNull();
+    expect(r.safety).toBeGreaterThan(10);
+  });
+
+  it("measures how wide the plate is between facing sides", () => {
+    const w = widths(arm(8).outer.pts, [], 5).map((x) => x.w);
+    expect(Math.min(...w)).toBeCloseTo(8);
+  });
+
   it("knows the usual materials' strength", () => {
     expect(materialOf("Aluminum - 7075")?.yield).toBe(503);
     expect(materialOf("6061 Aluminum Plate")?.name).toBe("6061-T6 aluminium");
     expect(materialOf("Polycarbonate 1/8")?.E).toBe(2400);
+    expect(materialOf("6063 tube")?.yield).toBe(145);
+    expect(DEFAULT_MATERIAL.name).toBe("6061-T6 aluminium");
     expect(materialOf("mystery")).toBeNull();
   });
 });

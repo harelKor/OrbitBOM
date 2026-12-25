@@ -244,7 +244,7 @@ write(
 
 // The part's mesh and geometry for new views, when the kept 3D model has it as the drawing does.
 async function shapeOf(d: Loaded, body: Body | null): Promise<Shape | null> {
-  if (!body || d.outdated || !d.part.systemId) return null;
+  if (!body || (d.outdated && !d.oldViews) || !d.part.systemId) return null;
   const [system] = await db.select({ robotId: systems.robotId }).from(systems).where(eq(systems.id, d.part.systemId));
   const mesh = system && (await keptMeshes(system.robotId, [d.part])).get(d.part.id);
   return mesh && sameShape(mesh, body) ? { mesh, body, rev: d.drawing.rev } : null;

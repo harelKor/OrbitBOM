@@ -44,4 +44,8 @@ else
       expect(await after(await drawn("g1", 1), "g1", "h1")).toEqual(["h1", "h1"]);
       expect(await after(await drawn("g0", 1), "g1", "h1")).toEqual(["g0", "g0"]);
     });
+    it("follows it with an older view on it too, still out of date by that view", async () => {
+      const id = await drawn("g1~", 1);
+      expect(await after(id, "g1", "h1")).toEqual(["h1~", "g1~"]);
+    });
   });

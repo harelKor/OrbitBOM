@@ -25,7 +25,10 @@ export type VersionCtl = {
   kind: ModelKind;
   robotId: string;
   canDelete: boolean;
+  lit?: LitVersion | null; // highlighted: a comment's version tag was pressed
 };
+// `owner`: a system's id, or "robot"; `n` counts the presses, so the same one again scrolls to it again.
+export type LitVersion = { owner: string; key: string; n: number };
 export const VersionContext = createContext<VersionCtl | null>(null);
 
 type Answer = { state: "ready"; model: ViewerModel & { names: Record<string, string>; groups: { systemIds: string[]; name: string }[] } } | { state: "missing"; why: "plan" | "files"; entry: number } | { state: "error"; error: string };

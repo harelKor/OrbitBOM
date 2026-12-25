@@ -1,3 +1,4 @@
+import { ShapeUtils, Vector2 } from "three";
 import { expect, it } from "vitest";
 import { loopEntities, writeDxf } from "./dxf";
 import { flattenMesh, mul4, rotateZ4, translate4, type P2, type P3 } from "./flatten";
@@ -111,4 +112,37 @@ it("fits arcs to a rounded corner", () => {
   expect(arcs).toHaveLength(1);
   expect(arcs[0].type === "arc" && arcs[0].r).toBeCloseTo(10, 3);
   expect(entities.filter((e) => e.type === "line")).toHaveLength(4);
+});
+
+it("keeps every hole of a plate however it's tilted", () => {
+  // Rows of holes give long thin facets, whose normals are mostly rounding once the plate is tilted.
+  const [W, H, T] = [400, 60, 6];
+  const holes = Array.from({ length: 40 }, (_, i): P2 => [12 + 9.6 * i, i % 2 ? 8 : 52]);
+  const outer: P2[] = [[0, 0], [W, 0], [W, H], [0, H]];
+  const rims = holes.map((c) => Array.from({ length: 18 }, (_, k): P2 => [c[0] + 2.5 * Math.cos((k * Math.PI) / 9), c[1] + 2.5 * Math.sin((k * Math.PI) / 9)]));
+  const flat2 = [outer, ...rims].flat();
+  const pts: P3[] = [];
+  const idx: number[] = [];
+  const add = (...ps: P3[]) => ps.forEach((p) => idx.push(pts.push(p) - 1));
+  for (const [a, b, c] of ShapeUtils.triangulateShape(outer.map((p) => new Vector2(...p)), rims.map((r) => r.map((p) => new Vector2(...p))))) {
+    const [p, q, r] = [flat2[a], flat2[b], flat2[c]];
+    const ccw = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) > 0;
+    const [x, y] = ccw ? [q, r] : [r, q];
+    add([...p, T], [...x, T], [...y, T]);
+    add([...p, 0], [...y, 0], [...x, 0]);
+  }
+  const wall = (l: P2[], out: boolean) => l.forEach((p, i) => ((q) => (add([...p, 0], ...((out ? [[...q, 0], [...q, T]] : [[...q, T], [...q, 0]]) as P3[])), add([...p, 0], ...((out ? [[...q, T], [...p, T]] : [[...p, T], [...q, T]]) as P3[]))))(l[(i + 1) % l.length]));
+  wall(outer, true);
+  rims.forEach((r) => wall(r, false));
+  const wrong: string[] = [];
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let k = 0; k < 60; k++) {
+    const [x, y, z] = [random() * 360, random() * 360, random() * 360];
+    const m = mul4(translate4(random() * 900 - 450, random() * 900 - 450, random() * 600), mul4(rotX(x), mul4(rotateZ4(z), rotX(y))));
+    const out = flattenMesh(Float32Array.from(pts.flatMap((p) => apply(m, p)).map((v) => v / 1000)), Uint32Array.from(idx));
+    const n = out?.loops.filter((l) => l.hole).length;
+    if (n !== 40 || out!.loops.length !== 41 || Math.abs(out!.size[0] - W) > 0.01) wrong.push(`${k}: ${n} holes of ${out?.loops.length}`);
+  }
+  expect(wrong).toEqual([]);
 });

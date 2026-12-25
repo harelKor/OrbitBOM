@@ -10,6 +10,7 @@ import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
 import { itemKey, splitModel, withCopies } from "@/lib/assembly/copies";
 import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
+import { makeReadiness } from "@/lib/assembly/ready";
 import { childOf, makeBook, subModel, type Book } from "@/lib/assembly/view";
 import type { AssemblyData } from "@/lib/data/assembly";
 
@@ -38,6 +39,7 @@ export function Assembly({
 }) {
   const params = useSearchParams();
   const book = useMemo(() => makeBook(data), [data]);
+  const ready = useMemo(() => makeReadiness(book, data), [book, data]);
   const urlAt = useMemo(() => {
     const p = parsePlace(params.get("at"));
     const sys = p && book.systems.find((s) => s.id === p.systemId);
@@ -129,6 +131,7 @@ export function Assembly({
             robotName={robotName}
             book={book}
             data={data}
+            ready={ready}
             place={at}
             model={model ?? null}
             canEdit={canEdit}

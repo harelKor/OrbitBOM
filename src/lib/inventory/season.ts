@@ -15,6 +15,9 @@ export type OpenOrder = { partId: string; status: string };
 type Needs = {
   inStock: number;
   seasonNeed: number | null;
+  // What batches cut this season (lib/fab/batchStock.ts). The need is for the whole season (Harel,
+  // 2026-12-24), so a sheet already cut isn't missing from the shelf.
+  seasonTaken?: number;
   sheet: boolean;
   usage: { need: number } | null;
   openOrder: OpenOrder | null;
@@ -35,9 +38,12 @@ export function newMissing(i: Pick<Needs, "seasonNeedNew" | "variants" | "newSto
 }
 export const usedByRobots = (i: { usage: { parts: unknown[] } | null }) => (i.usage?.parts.length ?? 0) > 0;
 
+// What of the season's need the shelf still has to hold.
+export const seasonLeft = (i: Pick<Needs, "seasonNeed" | "seasonTaken">) => Math.max(0, (i.seasonNeed ?? 0) - (i.seasonTaken ?? 0));
+
 // Y in the card's "X / Y": the view's need; null when nothing is needed.
 export function neededFor(i: Needs, view: NeedView): number | null {
-  const season = hasSeasonNeed(i) ? i.seasonNeed! : 0;
+  const season = seasonLeft(i);
   const robots = i.usage?.need ?? 0;
   const y = view === "season" ? season : view === "robots" ? robots : Math.max(season, robots);
   return y > 0 ? y : null;

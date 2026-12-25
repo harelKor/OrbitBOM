@@ -16,6 +16,7 @@ Kinds (`src/config/push.ts`), each a member's own choice in Profile → Notifica
 | `comments` Comments to approve | mentors (`members.isMentor`) | yes | a CAD comment is set To check (`tickComments`, `setCommentStatus`) | the robot's CAD page (isolated to the system) |
 | `arrived` Your system's parts arrived | members with a system (`members.systemId`) | yes | a COTS part of that system goes Arrived / In Stock from the Order List | the system's page |
 | `lends` Lends overdue | everyone | admins | daily keep-alive: a lend (out or in) past its return date with items not back | Lent to teams |
+| `join` Join requests | admins | yes | someone new asks to join (`resolveMembership`; name only, never the email) | Members |
 | `onshape` Onshape year running low | admins | yes | daily keep-alive: the year's calls pass 75 % and 90 % | Profile (team usage) |
 
 Not someone's own doing: the member who made the change isn't told about it.

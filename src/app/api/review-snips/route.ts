@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
 import { putObject, StorageNotConfiguredError } from "@/lib/storage/r2";
+import { takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
 
 // A snip's picture (a JPEG cut from the 3D view in the browser), stored before its comment is
 // saved; the comment then points at it (Harel, 2026-11-10).
@@ -14,6 +15,7 @@ export async function POST(request: Request) {
   const file = form?.get("file");
   if (!(file instanceof Blob) || !["image/jpeg", "image/png"].includes(file.type)) return NextResponse.json({ error: "Send the snip as a JPEG or PNG." }, { status: 400 });
   if (file.size > MAX_BYTES) return NextResponse.json({ error: "The snip is too big." }, { status: 413 });
+  if (!(await takeUpload(member.id, file.size))) return NextResponse.json({ error: UPLOAD_CAP_REACHED }, { status: 429 });
   const path = `review-snips/${randomUUID()}.${file.type === "image/png" ? "png" : "jpg"}`;
   try {
     await putObject(path, await file.arrayBuffer(), file.type);

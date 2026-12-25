@@ -64,7 +64,8 @@ export type CardPart = PartRow & {
   // Set on To Fab only: the card shows the locked state, downloads it, and tags a newer BOM change.
   // `bomQuantity`: the BOM's amount, as the card shows the released one.
   fabView?: { changed: boolean; bomQuantity?: number };
-  // Shop Fab only: the failed QA that sent a Secondary Production part back (lib/qa/qa.ts lastQaFails).
+  // Shop Fab, Factory Fab and 3D Printing only: the failed QA the part is being made again after
+  // (lib/qa/qa.ts withQaFails).
   qaFail?: QaFailNote | null;
   typeWarning?: string | null; // a COTS-typed part that is really made (lib/parts/dataChecks.ts)
   nameCollision?: boolean; // its part number is on a different shape in its system too

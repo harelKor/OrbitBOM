@@ -9,6 +9,7 @@ import { Dialog } from "@/components/Dialog";
 import { useCan } from "@/components/shell/ModeContext";
 import { drawingFromResponse, fetchDrawing, type DrawingResponse } from "@/lib/drawing/download";
 import { linkNotes } from "@/lib/drawing/layout";
+import { lookWarning } from "@/lib/drawing/look";
 import { drawingSvg } from "@/lib/drawing/svg";
 import { linkTargets, useFitItems, useOpenFitLink } from "./fit";
 import { syncOnshapeDrawings } from "./syncOnshape";
@@ -131,9 +132,10 @@ export function DrawingPreview({
   };
   const gotIt = () =>
     run("Saving…", async () => {
-      const res = await fetch(`/api/parts/${partId}/drawing/lock`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "seen" }) });
+      const res = await fetch(`/api/parts/${partId}/drawing/lock`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "seen", changedAt: data?.lock?.changedAt }) });
       if (!res.ok) return (await res.json().catch(() => ({}))).error ?? "Couldn't save that.";
-      setData((d) => (d?.lock ? { ...d, lock: { ...d.lock, changed: false } } : d));
+      // Fetched again: a change saved while this was open is still to be seen.
+      setLoads((n) => n + 1);
     });
   const resync = () =>
     run("Syncing…", async () => {
@@ -239,11 +241,26 @@ export function DrawingPreview({
             )}
           </Notice>
         )}
+        {source === "app" && data && lookWarning(data.edits) && (
+          // The part changed and nobody has looked at these since: not to be cut from.
+          <Notice tone="warning" className="mb-2">{lookWarning(data.edits)}</Notice>
+        )}
+        {source === "app" && data?.part.sizesOff && !data.edits.checks?.includes("sizes") && (
+          <Notice tone="warning" className="mb-2">The overall sizes here differ from the 3D model&apos;s. Check them.</Notice>
+        )}
         {source === "app" && data?.outdated && (
           // At the machine this matters most: the part was changed after this drawing was made.
           <Notice tone="warning" className="mb-2">
-            The part changed in Onshape since this drawing was made, so it may be out of date.
-            {lock?.state === "locked" ? " It's locked as released: the CAD team can unlock it to update it." : canDraw ? " Regenerate it to update." : " Ask the CAD team to regenerate it."}
+            {data.oldViews ? "A view added to this drawing shows an older version of the part." : "The part changed in Onshape since this drawing was made, so it may be out of date."}
+            {lock?.state === "locked"
+              ? " It's locked as released: the CAD team can unlock it to update it."
+              : canDraw
+                ? data.oldViews
+                  ? " Press Edit, then Draw again."
+                  : " Regenerate it to update."
+                : data.oldViews
+                  ? " Ask the CAD team to draw it again."
+                  : " Ask the CAD team to regenerate it."}
           </Notice>
         )}
         {source === "file" && file ? (

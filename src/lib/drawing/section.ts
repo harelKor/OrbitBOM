@@ -7,7 +7,7 @@
 // (towards the viewer), `h` to the right on the sheet, `at` is where along w it cuts.
 
 import type { DrawingOutline, DrawingSection } from "@/db/schema";
-import { cross, dot, parallel, sub, unit, type Body, type V3 } from "./brep";
+import { cross, dot, parallel, reach, sub, unit, type Body, type V3 } from "./brep";
 import { holesOf } from "./read";
 
 type P2 = [number, number];
@@ -179,13 +179,16 @@ function visible(mesh: Shape, body: Body, w: V3, h: V3, at: number | null, fine:
   if (at !== null && !cut.length) throw new Error("The section doesn't cut the part.");
   if (!all.length) throw new Error("There's nothing to see from there.");
   if (all.length > MAX_POINTS) throw new Error("This view has too many lines for a drawing.");
-  const x0 = Math.min(...all.map((p) => p[0]));
-  const y0 = Math.min(...all.map((p) => p[1]));
+  // As wide as the kept part is: a round edge's outermost place falls between two of its points.
+  const whole = body.edges.filter((e) => e.every((p) => dot(p, w) <= level));
+  const [[ex0, ex1], [ey0, ey1]] = whole.length ? [reach(whole, h), reach(whole, v)] : [[Infinity, -Infinity], [Infinity, -Infinity]];
+  const x0 = Math.min(ex0, ...all.map((p) => p[0]));
+  const y0 = Math.min(ey0, ...all.map((p) => p[1]));
   const place = ([x, y]: P2): P2 => [round(x - x0), round(y - y0)];
   const shown = [...cut, ...lines];
   return {
-    w: round(Math.max(...all.map((p) => p[0])) - x0),
-    h: round(Math.max(...all.map((p) => p[1])) - y0),
+    w: round(Math.max(ex1, ...all.map((p) => p[0])) - x0),
+    h: round(Math.max(ey1, ...all.map((p) => p[1])) - y0),
     o: [round(x0), round(y0)],
     lines: lines.map((l) => l.map(place)),
     cut: cut.map((l) => l.map(place)),

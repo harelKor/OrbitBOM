@@ -3,7 +3,7 @@ import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { deleteObject } from "./r2";
 
-const { partFiles, groupFiles, partGroups, parts, systems } = schema;
+const { partFiles, groupFiles, partGroups, parts, systems, robotIssues } = schema;
 
 // The database cascades file rows when a part, system or robot goes; this removes the R2
 // objects behind them. Call it before the delete, then run the delete.
@@ -30,7 +30,9 @@ export async function fileKeysFor(scope: { partId: string } | { systemId: string
           .innerJoin(partGroups, eq(partGroups.id, groupFiles.groupId))
           .where(eq(partGroups.robotId, scope.robotId))
       : [];
-  return [...rows, ...groupRows].map((r) => r.key);
+  // A robot's issues go with it, and their photos.
+  const issues = "robotId" in scope ? await db.select({ photos: robotIssues.photos }).from(robotIssues).where(eq(robotIssues.robotId, scope.robotId)) : [];
+  return [...[...rows, ...groupRows].map((r) => r.key), ...issues.flatMap((i) => i.photos)];
 }
 
 export async function deleteObjects(keys: string[]) {

@@ -64,20 +64,22 @@ export function BackupsSettings({ backups, scopes, isAdmin }: { backups: BackupF
                 {b.name} · {size(b.bytes)}
               </span>
             </span>
-            <button
-              type="button"
-              className="btn h-9 active:scale-[0.98]"
-              disabled={pending}
-              onClick={() =>
-                start(async () => {
-                  const r = await safeAction(() => downloadBackup(b.key));
-                  if (r.url) window.location.assign(r.url);
-                  else setResult({ error: r.error });
-                })
-              }
-            >
-              Download
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                className="btn h-9 active:scale-[0.98]"
+                disabled={pending}
+                onClick={() =>
+                  start(async () => {
+                    const r = await safeAction(() => downloadBackup(b.key));
+                    if (r.url) window.location.assign(r.url);
+                    else setResult({ error: r.error });
+                  })
+                }
+              >
+                Download
+              </button>
+            )}
             {isAdmin && (
               <button type="button" className="btn h-9 active:scale-[0.98]" disabled={pending} onClick={() => setRestoring(b)}>
                 Restore…
@@ -87,7 +89,7 @@ export function BackupsSettings({ backups, scopes, isAdmin }: { backups: BackupF
         ))}
         {!backups.length && <li className="px-3 py-3 text-sm text-muted">No backup yet. The first one is saved tonight, or press Back up now.</li>}
       </ul>
-      {!isAdmin && <p className="text-xs text-subtle">Only admins can restore a backup.</p>}
+      {!isAdmin && <p className="text-xs text-subtle">Only admins can download or restore a backup.</p>}
 
       {restoring && (
         <RestoreDialog

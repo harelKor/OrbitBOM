@@ -19,11 +19,12 @@
 #   DEPLOY_SSH_KEY      private key whose public half is in /home/orbit/.ssh/authorized_keys
 #   DEPLOY_KNOWN_HOSTS  the server's line(s) from `ssh-keyscan <host>`
 #   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY  baked into the browser bundle
-#   PRODUCTION_DIRECT_URL  Supabase session pooler string (port 5432) ending in ?sslmode=require, for migrations
+#   PRODUCTION_DIRECT_URL  Supabase session pooler string (port 5432) ending in ?sslmode=require, for the
+#                       "Server env" workflow (sign-in), and for migrations only if the data is ever there again
 #
-# GitHub Free gives a private repo 2,000 minutes a month, so: docs-only pushes don't run, a newer
-# push cancels an older run's checks, and the bundle goes straight to the server (no artifact
-# storage).
+# The repo is public, so these minutes are free (a private one gets 2,000 a month). Still: docs-only
+# pushes don't run, a newer push cancels an older run's checks, and the bundle goes straight to the
+# server (no artifact storage).
 name: Deploy
 
 on:
@@ -161,6 +162,7 @@ jobs:
           DIRECT_URL: ${{ secrets.PRODUCTION_DIRECT_URL }}
           HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
+          set -o pipefail
           # The server says which database is live. Once the data is on the server itself
           # (deploy/move-db.sh) its Postgres listens only there, so it's reached through SSH.
           LIVE="$(ssh -i ~/.ssh/deploy "orbit@$HOST" "sed -n 's/^DIRECT_URL=//p' /opt/orbitparts/shared/.env")"
@@ -171,8 +173,15 @@ jobs:
               DIRECT_URL="$(printf '%s' "$LIVE" | sed 's#@127.0.0.1:5432/#@127.0.0.1:54330/#')"
               echo "::add-mask::$DIRECT_URL"
               echo "Database: on our own server." ;;
-            *supabase.com*) echo "Database: Supabase." ;;
-            *) echo "::error::The server's .env has no database address this step knows."; exit 1 ;;
+            *supabase.com*)
+              # Only deploy/move-db.sh back makes Supabase live again, and says so in .env. Any other
+              # server pointing there would serve the copy left at the move of 2026-12-24 (OPS2-1, 2).
+              if [ "$(ssh -i ~/.ssh/deploy "orbit@$HOST" "grep -c '^SUPABASE_IS_LIVE=1' /opt/orbitparts/shared/.env || true")" = 0 ]; then
+                echo "::error::This server points at Supabase's old copy of the data. Load a backup first (deploy/move-db.sh restore latest); docs/runbook.md, A new server."
+                exit 1
+              fi
+              echo "Database: Supabase." ;;
+            *) echo "::error::This server has no database yet. Load a backup first (deploy/move-db.sh restore latest); docs/runbook.md, A new server."; exit 1 ;;
           esac
           if [ -z "$DIRECT_URL" ]; then echo "PRODUCTION_DIRECT_URL is not set; skipping."; exit 0; fi
           # The secret ends in ?sslmode=require (TLS, 2026-12-16). pg 8 reads that as verify-full,
@@ -182,6 +191,12 @@ jobs:
           export DIRECT_URL
           PENDING="$(node scripts/pending-migrations.mjs)"
           if [ -z "$PENDING" ]; then echo "No new migrations."; exit 0; fi
+          # A copy of the database right before, on R2 under backups/sql/before/: a migration can
+          # change data wrongly and still pass every check (OPS2-5). No copy, no migration: a failure
+          # here stops the deploy and the site stays as it is. The repo's own script, so it's never
+          # an older one. Long hex strings (R2's account in an error's address) stay out of this log.
+          echo "Saving a copy of the database first."
+          ssh -i ~/.ssh/deploy "orbit@$HOST" "bash -s before ${GITHUB_SHA::12}" < deploy/backup.sh 2>&1 | sed -E 's/[0-9a-f]{32}/(hidden)/g'
           echo "Applying: $PENDING"
           npm run db:migrate
           # drizzle applies only migrations whose journal `when` is newer than the newest applied

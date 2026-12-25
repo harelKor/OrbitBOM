@@ -5,6 +5,7 @@ import { getMember } from "@/lib/auth";
 import { PlateDxfError, plateDxf, plateDxfName } from "@/lib/drawing/plateDxf";
 import { NeedsOnshapeError } from "@/lib/model/part";
 import { OnshapeError } from "@/lib/onshape/client";
+import { amountsToMake } from "@/lib/qa/qa";
 import { isUuid } from "@/lib/uuid";
 import { zip } from "@/lib/zip";
 import { contentDisposition } from "@/lib/http/disposition";
@@ -33,6 +34,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
     .where(and(eq(schema.groupMembers.groupId, groupId), isNull(schema.parts.removedFromCadAt)));
   if (!rows.length) return new NextResponse("This batch has no parts.", { status: 400 });
 
+  // The same amounts as the pack's zip and Auto Layout.
+  const amounts = await amountsToMake(rows.map((r) => r.part));
   const files: [string, string][] = [];
   const skipped: string[] = [];
   let unfinished = 0;
@@ -46,7 +49,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
       }
       try {
         // Laid on the face chosen in Auto Layout, when one was.
-        files.push([plateDxfName(row.part, row.part.quantity), await plateDxf(row, member, true, deadline, group.saved?.faces?.[row.part.id])]);
+        files.push([plateDxfName(row.part, amounts.get(row.part.id)), await plateDxf(row, member, true, deadline, group.saved?.faces?.[row.part.id])]);
       } catch (err) {
         if (err instanceof NeedsOnshapeError) throw err;
         if (err instanceof PlateDxfError || err instanceof OnshapeError) skipped.push(`${label}: ${err.message}`);

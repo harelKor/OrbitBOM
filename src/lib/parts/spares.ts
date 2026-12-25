@@ -37,13 +37,20 @@ export async function fabricateSpare(partId: string, memberId: string | null): P
     const short = sparesShort(part.spareQty, copies);
     const denied = spareDenied(part, short);
     if (denied) return { error: denied };
-    const spareId = await insertSpare(tx, part, short, memberId);
-    // Released like any part: To Fab keeps the state it was released at; one batch with its making.
-    const batchId = randomUUID();
-    await tx.insert(schema.partHistory).values({ partId: spareId, field: CREATED, oldValue: null, newValue: `Spare of ${part.displayName ?? part.onshapeName ?? "a part"}`, memberId, via: "ui", batchId });
-    await applyPartChanges([spareId], { status: "Released" }, { memberId, via: "ui", tx, batchId });
+    const { spareId, batchId } = await releaseCopy(tx, part, short, memberId);
     return { spareId, batchId, quantity: short };
   });
+}
+
+// Makes a released copy of the part, in the caller's transaction: its spares, or a new one for a copy
+// that broke (Robot issues, lib/issues/issues.ts; on Robot B too).
+export async function releaseCopy(tx: Tx, part: Part, quantity: number, memberId: string | null): Promise<{ spareId: string; batchId: string }> {
+  const spareId = await insertSpare(tx, part, quantity, memberId);
+  // Released like any part: To Fab keeps the state it was released at; one batch with its making.
+  const batchId = randomUUID();
+  await tx.insert(schema.partHistory).values({ partId: spareId, field: CREATED, oldValue: null, newValue: `Spare of ${part.displayName ?? part.onshapeName ?? "a part"}`, memberId, via: "ui", batchId });
+  await applyPartChanges([spareId], { status: "Released" }, { memberId, via: "ui", tx, batchId });
+  return { spareId, batchId };
 }
 
 // The copy: the part's identity (so To Fab's exports and 3D find its shape), setup and pictures,

@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { WAITING_EVENT } from "@/app/(app)/members/WaitingCount";
 import { CATEGORY_GROUPS } from "@/config/inventory";
 import { FACTORY_FAB_MACHINES, MACHINES, PRINTERS, areaOfMachine } from "@/config/machines";
 import type { ShellCategory, ShellRobot } from "@/lib/data/shell";
@@ -31,6 +32,7 @@ export function LeftNav({
   const canManage = useManage();
   // New parts this member hasn't seen glow in their pages' links (src/lib/seen.ts).
   const arrivals = useArrivals();
+  const waiting = useWaiting(member.isAdmin);
   const { pathname, robot } = useRobotContext(robots, lastRobotId);
   const query = useSearchParams();
   const machine = query.get("machine");
@@ -249,6 +251,19 @@ export function LeftNav({
           <Item href={base && `${base}/assembly`} icon="screw" active={pathname.endsWith("/assembly")}>
             Assembly
           </Item>
+          {/* What broke on it and why: only a robot that's playing (Harel, 2026-12-24). */}
+          {base && robot!.phase === "playing" && (
+            <div className="relative flex items-center">
+              <Item href={`${base}/issues`} icon="alert" active={pathname.startsWith(`${base}/issues`)} className="flex-1 pr-14 pointer-coarse:pr-[4.5rem]">
+                Issues
+              </Item>
+              {robot!.issues > 0 && <Count n={robot!.issues} className="pointer-events-none absolute right-8 @max-[10rem]:hidden" />}
+            </div>
+          )}
+          {/* What's packed for a competition (Harel, 2026-12-24). */}
+          <Item href="/pit" icon="list" active={pathname.startsWith("/pit")}>
+            Pit
+          </Item>
           {/* Was To Review, near the top (Harel, 2026-11-11). */}
           <div className="relative flex items-center">
             <Item href={base && `${base}/review`} icon="review" active={!!base && pathname.startsWith(`${base}/review`)} className="flex-1 pr-14 pointer-coarse:pr-[4.5rem]">
@@ -267,9 +282,12 @@ export function LeftNav({
           <Item href="/tutorials" icon="help" active={pathname.startsWith("/tutorials")}>
             Tutorials
           </Item>
-          <Item href="/members" icon="users" active={pathname.startsWith("/members")}>
-            Members
-          </Item>
+          <div className="relative flex items-center">
+            <Item href="/members" icon="users" active={pathname.startsWith("/members")} className={waiting > 0 ? "flex-1 pr-14 pointer-coarse:pr-[4.5rem]" : "flex-1"}>
+              Members
+            </Item>
+            {waiting > 0 && <Count n={waiting} className="pointer-events-none absolute right-8 @max-[10rem]:hidden" />}
+          </div>
           <Item href="/profile" icon="user" active={pathname.startsWith("/profile")}>
             Profile
           </Item>
@@ -296,6 +314,43 @@ export function LeftNav({
 const SUB_ACTIVE = "bg-accent/15 font-semibold text-accent dark:text-white";
 // The open / close arrows beside Shop Fab, 3D Printing, Factory Fab, Orders and Inventory.
 const CHEVRON = "press absolute right-0 flex h-8 w-8 items-center justify-center rounded-md text-subtle hover:bg-line hover:text-fg @max-[10rem]:hidden pointer-coarse:h-10 pointer-coarse:w-10";
+
+// The join and project requests waiting for an admin, asked on load and when the window comes back
+// (at most twice a minute); the Members page says the new number after each approval.
+const WAITING_GAP_MS = 30_000;
+function useWaiting(isAdmin: boolean) {
+  const [waiting, setWaiting] = useState(0);
+  useEffect(() => {
+    if (!isAdmin) return;
+    let asked = 0;
+    let turn = 0; // an answer older than what the page said is dropped
+    const ask = async () => {
+      if (document.visibilityState !== "visible" || Date.now() - asked < WAITING_GAP_MS) return;
+      asked = Date.now();
+      const mine = ++turn;
+      try {
+        const res = await fetch("/api/members/waiting", { cache: "no-store" });
+        const n = res.ok ? (await res.json()).waiting : null;
+        if (mine === turn && typeof n === "number") setWaiting(n);
+      } catch {} // offline: asked again when the window comes back
+    };
+    const told = (e: Event) => {
+      turn++;
+      setWaiting((e as CustomEvent<number>).detail);
+    };
+    void ask();
+    window.addEventListener(WAITING_EVENT, told);
+    window.addEventListener("focus", ask);
+    document.addEventListener("visibilitychange", ask);
+    return () => {
+      turn++;
+      window.removeEventListener(WAITING_EVENT, told);
+      window.removeEventListener("focus", ask);
+      document.removeEventListener("visibilitychange", ask);
+    };
+  }, [isAdmin]);
+  return waiting;
+}
 
 function Count({ n, className = "" }: { n: number; className?: string }) {
   return (

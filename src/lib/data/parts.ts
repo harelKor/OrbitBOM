@@ -353,7 +353,7 @@ export async function cotsCategories(list: CotsNamed[]): Promise<{ categories: I
 }
 
 // COTS parts and parts bought as their Process 1 (Harel, 2026-11-20).
-const boughtParts = or(eq(parts.classification, "cots"), and(eq(parts.process1, COTS_PROCESS), ne(parts.classification, "external")))!;
+export const boughtParts = or(eq(parts.classification, "cots"), and(eq(parts.process1, COTS_PROCESS), ne(parts.classification, "external")))!;
 
 // The COTS page: live COTS parts on active robots, each with its robot (null for a card in the
 // General section, added on the COTS page for no robot); robots newest first.

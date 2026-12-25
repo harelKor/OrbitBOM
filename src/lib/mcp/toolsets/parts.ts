@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { effectiveMode, partChangesCapability } from "@/components/shell/mode";
 import { PRIORITIES } from "@/config/priorities";
@@ -11,15 +11,18 @@ import { hasNewNeed, hasSeasonNeed, missing } from "@/lib/inventory/season";
 import { formatStockExact as formatStock } from "@/lib/inventory/stock";
 import { listRobots } from "@/lib/data/robots";
 import { OnshapeError } from "@/lib/onshape/client";
+import { commitDraft, VersionError } from "@/lib/versions/commit";
+import { checkSystem, loadDraft, type DraftRows } from "@/lib/versions/detect";
+import { partKey } from "@/lib/onshape/bom";
 import { refreshPartData } from "@/lib/onshape/thumbnails";
-import { planPartUpdate } from "@/lib/parts/changes";
+import { planPartUpdate, UNSHOWN_FIELDS } from "@/lib/parts/changes";
 import { applySuggestions } from "@/lib/review/review";
 import { cotsLinkDenied } from "@/lib/parts/cotsLink";
 import { fabSetupDenied } from "@/lib/parts/fabSetup";
 import { statusChangeDeniedFor } from "@/lib/mode";
 import { computeStatus } from "@/lib/status";
 import { statusBreakdown } from "@/lib/stats";
-import { updateBomFromOnshape } from "@/lib/sync/updateBom";
+import { tooManyRemoved } from "@/lib/sync/updateBom";
 import { onRobots, partRobotLabels, systemScope } from "@/lib/data/robotScope";
 import { uuid, read, write, ToolError, nameOf, machineId, normaliseChanges, summarise, readable } from "../registry";
 
@@ -132,7 +135,7 @@ read("get_part", "member", "One part with every field, its files, groups and rec
     db
       .select()
       .from(schema.partHistory)
-      .where(eq(schema.partHistory.partId, part_id))
+      .where(and(eq(schema.partHistory.partId, part_id), notInArray(schema.partHistory.field, UNSHOWN_FIELDS)))
       .orderBy(sql`${schema.partHistory.at} desc`)
       .limit(20),
   ]);
@@ -201,11 +204,11 @@ read(
 
 read(
   "search_online_products",
-  "member",
-  "Search the vendors' stores (WCP, AndyMark, ThriftyBot, SDS, CTRE and more) and the wider web for a product, the same search as the inventory's product search. Each result is one store's offer with its page, price in US dollars and picture. Stores that can't be searched (REV, Redux, VEX...) come back as search links under elsewhere. Use the exact product or variant page with link_inventory_products.",
-  z.object({ query: z.string().trim().min(3).max(80).describe("In English works best, e.g. '4in Colson wheel 1/2 hex'.") }),
-  async ({ query }) => {
-    const { groups, elsewhere, web } = await searchProducts(query, { web: true });
+  "work",
+  "Search the vendors' stores (WCP, AndyMark, ThriftyBot, SDS, CTRE and more) for a product, the same search as the inventory's product search. web: true also searches the wider web; the team has only so many of those searches, so use it when the stores found nothing. Each result is one store's offer with its page, price in US dollars and picture. Stores that can't be searched (REV, Redux, VEX...) come back as search links under elsewhere. Use the exact product or variant page with link_inventory_products.",
+  z.object({ query: z.string().trim().min(3).max(80).describe("In English works best, e.g. '4in Colson wheel 1/2 hex'."), web: z.boolean().default(false).describe("Also search the wider web (few searches a day for the whole team).") }),
+  async ({ query, web: wide }) => {
+    const { groups, elsewhere, web } = await searchProducts(query, { web: wide });
     return {
       results: groups.flatMap((g) => g.offers.map((o) => ({ title: o.title, url: o.url, site: o.vendor, price: o.price, imageUrl: o.image ?? g.image }))),
       elsewhere,
@@ -285,12 +288,14 @@ write(
   },
 );
 
+// The preview reads Onshape and shows what would change, like the app's Update System; applying
+// commits exactly that list, with no second read.
 write(
   "update_bom_from_onshape",
   { cap: "sync", destructive: true },
-  "Pull a system's BOM from Onshape with the member's Onshape account and commit every change as the system's next version (in the app, Update System shows the changes to commit first).",
+  "Update a system's BOM from Onshape with the member's Onshape account, as Update System does in the app. The preview reads Onshape (it uses the team's Onshape calls, so don't repeat it for nothing) and lists every added, changed and removed part; applying commits that list as the system's next version. Changes not applied stay waiting in the app's Update System.",
   z.object({ system_id: uuid }),
-  async ({ system_id }, { member }) => {
+  async ({ system_id }, { member, applying }) => {
     const [system] = await db.select().from(systems).where(eq(systems.id, system_id));
     if (!system) throw new ToolError("No such system.");
     if (!member.onshapeConnected) throw new ToolError("Connect Onshape on your OrbitParts profile first.");
@@ -298,22 +303,61 @@ write(
     // the preview, the AI log and the result name the robot (Harel, 2026-12-16).
     const scope = await systemScope(system_id);
     const where = scope ?? system.name;
+    const inWords = async <T>(run: () => Promise<T>) => {
+      try {
+        return await run();
+      } catch (err) {
+        if (err instanceof OnshapeError || err instanceof VersionError) throw new ToolError(err.message);
+        throw err;
+      }
+    };
+    const check = applying ? null : await inWords(() => checkSystem(system_id, member.id));
+    const draft = check ? check.draft : await loadDraft(system_id);
+    // The rows a commit takes: an added part's quantity isn't in the list of changes, so it is read and
+    // shown from here, and a row that moved since the preview asks for a new one.
+    const v = schema.systemVersions;
+    const [kept] = draft
+      ? await db.select({ bom: sql<DraftRows["bom"] | null>`${v.rows}->'bom'`, sum: sql<string | null>`md5((${v.rows}->'bom')::text)` }).from(v).where(eq(v.id, draft.id))
+      : [];
+    const quantity = new Map<string, number>();
+    for (const r of kept?.bom ?? []) quantity.set(partKey(r), (quantity.get(partKey(r)) ?? 0) + r.quantity);
+    const removed = draft?.changes.filter((c) => c.change === "removed") ?? [];
+    // An empty or cut-off BOM from Onshape: a member looks at it in the app first.
+    const review = removed.length > 0 && (await tooManyRemoved(system_id, removed.length));
+    const seen = draft?.detectedAt.toISOString();
     return {
-      count: 1,
+      count: draft && !review ? draft.changes.length : 0,
+      state: draft ? `${draft.id} ${seen} ${kept?.sum}` : "none",
       summary: `Updated ${where}'s BOM from Onshape`,
-      preview: { system: where, assembly: system.assemblyUrl, note: `Updates ${where}'s BOM. Uses a few of your Onshape API calls.` },
+      preview: {
+        system: where,
+        assembly: system.assemblyUrl,
+        ...(check ? { onshape_calls: check.calls } : {}),
+        ...(draft
+          ? {
+              onshape_version: draft.onshape,
+              changes: draft.changes.map((c) => ({
+                change: c.change,
+                part: c.partNumber ? `${c.partNumber} ${c.name}` : c.name,
+                ...(c.change === "added" && quantity.has(c.key) ? { quantity: quantity.get(c.key) } : {}),
+                ...(c.geometry ? { shape_changed: true } : {}),
+                ...(Object.keys(c.fields).length ? { fields: Object.entries(c.fields).map(([field, v]) => readable({ field, oldValue: v.from, newValue: v.to })) } : {}),
+                ...(c.note ? { note: c.note } : {}),
+              })),
+            }
+          : { note: check?.applied ? "Only the same shapes in newer Onshape versions: already taken." : "The BOM is up to date with Onshape." }),
+        ...(review ? { note: `Onshape's BOM leaves out ${removed.length} parts, so it can't be committed from here. A member reviews it in the app (Update System).` } : {}),
+      },
       apply: async () => {
-        try {
-          const s = await updateBomFromOnshape(system_id, member.id, { force: true });
-          if (s.skipped === "review")
-            return { system: where, ...s, note: `Not committed: Onshape's BOM leaves out ${s.removed.length} parts. A member reviews it in the app (Update System) before it's committed.` };
-          // Sheet metal and body types for the export files; pictures are drawn from the 3D model.
-          const t = await refreshPartData(system_id, member.id);
-          return { system: where, ...s, calls: s.calls + t.calls };
-        } catch (err) {
-          if (err instanceof OnshapeError) throw new ToolError(err.message);
-          throw err;
-        }
+        if (!draft) throw new ToolError("Nothing is waiting to be committed. Preview again.");
+        const c = await inWords(() => commitDraft(system_id, member.id, { draftId: draft.id, seen, name: draft.name }));
+        // Sheet metal and body types for the export files; pictures are drawn from the 3D model. The
+        // BOM is committed by now: Onshape failing here is only said.
+        const t = await refreshPartData(system_id, member.id).catch((err) => {
+          if (!(err instanceof OnshapeError)) console.error("Part data after an MCP update failed", err);
+          return { calls: 0, note: `The BOM is updated, but the parts' sheet metal and body types weren't read: ${err instanceof OnshapeError ? err.message : "the server failed"}` };
+        });
+        return { system: where, version: c.label, added: c.added, updated: c.updated, removed: c.removed, unknownMachines: c.unknownMachines, calls: t.calls, ...("note" in t ? { note: t.note } : {}) };
       },
     };
   },

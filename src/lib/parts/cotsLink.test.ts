@@ -11,6 +11,12 @@ describe("cotsLinkDenied", () => {
     expect(cotsLinkDenied(cots, { status: "Ordered" })).toBe(COTS_LINK_REQUIRED);
     expect(cotsLinkDenied(cots, { status: "Not Started" })).toBeNull();
   });
+  it("lets an order whose item was deleted arrive", () => {
+    expect(cotsLinkDenied({ ...cots, designState: "In Route" }, { status: "In Stock" })).toBeNull();
+    expect(cotsLinkDenied({ ...cots, designState: "In Route" }, { status: "Arrived" })).toBeNull();
+    expect(cotsLinkDenied({ ...cots, designState: "In Route" }, { status: "Seen" })).toBe(COTS_LINK_REQUIRED);
+    expect(cotsLinkDenied({ ...cots, designState: "Released" }, { status: "In Stock" })).toBe(COTS_LINK_REQUIRED);
+  });
   it("allows linked parts, made parts, and linking in the same change", () => {
     expect(cotsLinkDenied(linked, { status: "Released" })).toBeNull();
     expect(cotsLinkDenied({ ...cots, classification: "inhouse" }, { status: "Released" })).toBeNull();

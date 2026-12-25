@@ -1,4 +1,5 @@
 import "server-only";
+import { existsSync } from "node:fs";
 import { statfs } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -44,10 +45,16 @@ export async function readiness() {
 }
 
 export const BACKUP_MAX_AGE_HOURS = 26;
+export const HOURLY_BACKUP_MAX_AGE_HOURS = 3;
 export const DATABASE_ALERT_SHARE = 0.8;
 export const DISK_ALERT_SHARE = 0.85;
-// The server's nightly pg_dump (deploy/backup.sh) and the app's own JSON backup (keep-alive).
-export const SQL_BACKUP_PREFIX = "backups/sql/";
+// The server's nightly pg_dump (deploy/backup.sh) and the app's own JSON backup (keep-alive). Only the
+// nightly folder: a copy made hourly or before a migration must not hide a nightly one that stopped.
+export const SQL_BACKUP_PREFIX = "backups/sql/daily/";
+export const HOURLY_BACKUP_PREFIX = "backups/sql/hourly/";
+// There while the season's hourly backups are turned on (systemctl enable, docs/runbook.md), so
+// they are watched exactly as long as they're meant to run, with no second switch to forget.
+const HOURLY_TIMER = "/etc/systemd/system/timers.target.wants/orbitparts-backup-hourly.timer";
 const JSON_BACKUP_PREFIX = "backups/orbitparts-";
 
 async function newestAgeHours(prefix: string) {
@@ -93,13 +100,14 @@ export async function statusChecks(): Promise<{ ok: boolean; checks: Record<stri
     const m = await migrationState();
     return { ok: m.inSync, detail: m.inSync ? `${m.applied} applied` : `missing ${m.missing.join(", ") || "none"}, ${m.ahead} newer than this code` };
   });
-  const backup = (prefix: string) => async (): Promise<Check> => {
+  const backup = (prefix: string, maxAge = BACKUP_MAX_AGE_HOURS) => async (): Promise<Check> => {
     if (!storageConfigured()) return { ok: false, detail: "R2 isn't configured" };
     const age = await newestAgeHours(prefix);
     if (age === null) return { ok: false, detail: "none yet" };
-    return { ok: age <= BACKUP_MAX_AGE_HOURS, detail: `newest ${age} h old` };
+    return { ok: age <= maxAge, detail: `newest ${age} h old` };
   };
   await run("sqlBackup", backup(SQL_BACKUP_PREFIX));
+  if (existsSync(HOURLY_TIMER)) await run("hourlyBackup", backup(HOURLY_BACKUP_PREFIX, HOURLY_BACKUP_MAX_AGE_HOURS));
   await run("jsonBackup", backup(JSON_BACKUP_PREFIX));
   // Server errors (src/instrumentation.ts → app_errors): a few in the last hour is a problem.
   await run("errors", async () => {

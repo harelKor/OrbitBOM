@@ -19,6 +19,7 @@ import { listInventoryNames, robotInventory } from "@/lib/data/inventory";
 import { listRobotParts } from "@/lib/data/parts";
 import { DONE_STATUSES, STATUSES } from "@/config/statuses";
 import { robotModelBuiltAt } from "@/lib/model/build";
+import { openIssueCounts } from "@/lib/data/issues";
 import { getRobot } from "@/lib/data/robots";
 import { AREA_READY, areaQueue, fabStage } from "@/lib/fab";
 import { can } from "@/components/shell/mode";
@@ -47,7 +48,7 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
   const cad = mode === "cad";
   // Update 3D model is an Onshape sync: CAD Team and Edit.
   const edit = can(mode, "sync");
-  const [data, parts, inventoryNames, inventory, modelBuiltAt, actions, stored, groups] = await Promise.all([
+  const [data, parts, inventoryNames, inventory, modelBuiltAt, actions, stored, groups, issueCounts] = await Promise.all([
     getRobot(robotId),
     listRobotParts(robotId),
     listInventoryNames(),
@@ -56,12 +57,14 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
     listRecentActions({ robotId, memberId: member.id }),
     storageTotal(),
     listRobotGroups(robotId),
+    openIssueCounts(),
   ]);
   if (!data) notFound();
   const { robot, breakdown } = data;
   const phase = shownPhase(robot);
   const dim = phase === "cad";
   const assembling = assemblyPhase(phase);
+  const openIssues = phase === "playing" ? (issueCounts.get(robotId) ?? 0) : 0;
   const projectSystem = isProject(robot.kind) ? data.systems[0] : undefined;
   // The Assembly box: the parts sent to assembly (spare copies aren't the robot's), and how many are
   // all in the robot.
@@ -197,6 +200,15 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
           </div>
         )}
       </div>
+
+      {/* What broke and isn't closed yet, while the robot plays (Harel, 2026-12-24). */}
+      {openIssues > 0 && (
+        <Link href={`/robots/${robot.id}/issues`} className="card-interactive group flex items-center gap-3 border-rose-400/60 px-4 py-3 active:scale-[0.98]">
+          <Icon name="alert" className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-300" />
+          <span className="flex-1 font-medium text-fg-2">{openIssues === 1 ? "1 open issue" : `${openIssues} open issues`}</span>
+          <Icon name="arrow" className="h-5 w-5 shrink-0 text-subtle transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-fg" />
+        </Link>
+      )}
 
       {/* On a PC the 3D view is the widest column and keeps its shape, so it sets the row's height (Harel, 2026-11-07). */}
       {/* The QA column sizes itself (by the page's width); the 3D view takes the rest. */}

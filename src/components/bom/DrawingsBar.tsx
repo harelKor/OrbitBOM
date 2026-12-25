@@ -4,7 +4,7 @@ import { CALL_COSTS, costHint, makeDrawingsCost } from "@/config/callCosts";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { syncOnshapeDrawings } from "@/components/drawing/syncOnshape";
-import type { MakeSummary } from "@/lib/drawing/make";
+import { makeSystemDrawings } from "@/components/drawing/makeDrawings";
 import { partTitle, type CardPart } from "./types";
 
 // System page, Edit mode → Drawings: pick parts (or Select all) and make their fabrication
@@ -62,23 +62,8 @@ export function DrawingsBar({
     setBusy("make");
     setError(null);
     setResult(null);
-    const made = new Set<string>();
-    const skipped = new Map<string, string>();
-    let left = ids;
     try {
-      while (left.length) {
-        const res = await fetch(`/api/systems/${systemId}/drawings`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ partIds: left }),
-        });
-        const body = (await res.json()) as MakeSummary & { error?: string };
-        if (!res.ok) throw new Error(body.error ?? "Couldn't make the drawings.");
-        body.made.forEach((id) => made.add(id));
-        body.skipped.forEach((s) => skipped.set(s.id, s.reason));
-        if (body.left.length >= left.length) break; // no progress: stop rather than loop
-        left = body.left;
-      }
+      const { made, skipped } = await makeSystemDrawings(systemId, ids);
       const names = (id: string) => partTitle(list.find((p) => (p.memberIds ?? [p.id]).includes(id)) ?? { displayName: null, onshapeName: null });
       setResult(
         `${made.size} drawing${made.size === 1 ? "" : "s"} ready` +

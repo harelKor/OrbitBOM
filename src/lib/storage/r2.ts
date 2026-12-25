@@ -46,8 +46,13 @@ function mustConfig() {
 
 export const storageConfigured = () => config() !== null;
 
-const objectUrl = (base: string, key: string) =>
-  new URL(`${base}/${key.split("/").map(encodeURIComponent).join("/")}`);
+// The address of a stored file. "." and ".." are never part of a key the app makes, and a URL would
+// read them as folders, so a key holding one is refused here for every caller.
+export function objectUrl(base: string, key: string) {
+  const pieces = key.split("/");
+  if (pieces.some((p) => p === "." || p === "..")) throw new Error("Bad file key.");
+  return new URL(`${base}/${pieces.map(encodeURIComponent).join("/")}`);
+}
 
 async function presign(method: "GET" | "PUT", key: string, expiresSeconds: number, params: Record<string, string> = {}) {
   const { client, base } = mustConfig();
@@ -208,3 +213,6 @@ export function fileKey(prefix: string, filename: string) {
   const safe = filename.replace(/[^\w.\-]+/g, "_").slice(-120) || "file";
   return `${prefix}/${crypto.randomUUID().slice(0, 8)}-${safe}`;
 }
+
+// Whether a key sent back by a browser is one fileKey made under this prefix.
+export const isFileKey = (prefix: string, key: string) => key.startsWith(`${prefix}/`) && /^[0-9a-f]{8}-[\w.\-]{1,120}$/.test(key.slice(prefix.length + 1));

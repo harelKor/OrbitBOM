@@ -15,6 +15,9 @@ import { variantConds } from "@/lib/inventory/variants";
 import { countItem, stepItem } from "@/lib/inventory/variantStock";
 import { ProductName } from "@/components/ui/ProductName";
 import type { Item } from "./types";
+import { printStickers } from "@/components/stickers/StickerHost";
+import { useCan } from "@/components/shell/ModeContext";
+import { Icon } from "@/components/ui/Icon";
 
 // Anything connected to the inventory (a part card's material or inventory pill, a robot's
 // inventory, an item card) opens this closable window instead of leaving the page (Harel,
@@ -64,6 +67,7 @@ export function InventoryPopupProvider({ children }: { children: React.ReactNode
   const [, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   useHelpTopic("item", state?.kind === "item");
+  const canWork = useCan("work");
 
   // Changes made in the window while its item loads. Saves wait behind the load (the browser runs
   // server actions one at a time), so the loaded item doesn't have them yet: they're applied to
@@ -190,7 +194,16 @@ export function InventoryPopupProvider({ children }: { children: React.ReactNode
   return (
     <Ctx.Provider value={ctx}>
       {children}
-      <Dialog open={!!state} onClose={close} title={title} width={state?.kind === "item" ? "w-[min(42rem,calc(100vw-2rem))]" : undefined} wide compact>
+      <Dialog open={!!state} onClose={close} title={title} width={state?.kind === "item" ? "w-[min(42rem,calc(100vw-2rem))]" : undefined} wide compact
+        actions={
+          // Its sticker with a QR code, at the end of the name line (Harel, 2026-12-24).
+          state?.kind === "item" && !state.missing && item && canWork ? (
+            <button type="button" className="btn h-8 w-8 justify-center p-0 active:scale-[0.98] pointer-coarse:h-10 pointer-coarse:w-10" onClick={() => printStickers({ kind: "item", ids: [state.id] })} aria-label="Print a sticker" title="Print a sticker with a QR code that opens this item">
+              <Icon name="printer" className="h-4 w-4" />
+            </button>
+          ) : undefined
+        }
+      >
         {error && <p className="mb-3 rounded-md bg-rose-50 p-2 text-sm text-rose-700">Couldn&apos;t save: {error}</p>}
         {state?.kind === "item" && state.missing && (
           <div className="py-6 text-center">

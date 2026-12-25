@@ -39,6 +39,9 @@ describe("proxy: the panel cookie's scope", () => {
     expect(res.headers.get("x-middleware-rewrite")).toBeNull();
     expect(scopeOf(res)).toBe(panelScopeToken());
     expect((await run("/api/panel/x/search?q=a")).status).toBe(404);
+    // Only the panel's own routes and the listed ones exist under /api/panel.
+    for (const p of ["/api/panel/X/search", "/api/panel/X/robots/r1/model", "/api/panel/anything", "/api/panel/x"]) expect((await run(p)).status, p).toBe(404);
+    for (const p of ["/api/panel/login", "/api/panel/logout", "/api/panel/version"]) expect((await run(p)).headers.get("x-middleware-next"), p).toBe("1");
     // The route itself, asked directly, isn't marked.
     expect(scopeOf(await run("/api/robots/r1/model"))).toBeNull();
   });

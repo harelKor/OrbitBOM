@@ -31,7 +31,7 @@ export default tutorial({
       title: "Drag a mechanism along its mates",
       body: `Left-drag a part that moves (an arm, a wrist, a slide): it follows its mates and stops at their limits, and the parts attached to it come along. The part Onshape fixes stays put.
 
-On a phone one finger turns the view, so tap the **lock** button bottom left first (*Rotation locked: drag a part to move it*); tap it again to unlock.`,
+On a phone one finger turns the view, so tap the **lock** button bottom left first (it turns blue), then drag the part; tap it again to unlock.`,
       video: "cad-move-parts/1",
       shot: "PC. /dev/viewer with a sample model that has a revolute mate: left-drag the arm up and down to its limits; release.",
     },

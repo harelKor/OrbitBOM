@@ -1,0 +1,39 @@
+import "server-only";
+import { inArray } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { cachedQuery } from "@/lib/data/cache";
+import { allIssues } from "@/lib/data/issues";
+import { unusedSpares } from "@/lib/parts/spareCount";
+import { groupByPart } from "./rules";
+
+const { parts, robots } = schema;
+
+// Every part that broke in a season (robots.year), the most broken first, for the pit page's lists
+// (plan/robot-issues.md). `partIds`: its rows on each robot; `sparesLeft`: their spares, made or on
+// their way, not used yet.
+export type BrokenPart = { partKey: string | null; partCode: string | null; partName: string | null; partIds: string[]; systemId: string | null; robotIds: string[]; times: number; lastAt: string; sparesLeft: number };
+
+export async function brokenParts(year: number): Promise<BrokenPart[]> {
+  const [rows, season] = await Promise.all([allIssues(), cachedQuery(db.select({ id: robots.id, year: robots.year }).from(robots), ["robots"])]);
+  const robotIds = new Set(season.filter((r) => r.year === year).map((r) => r.id));
+  const groups = groupByPart(rows.filter((r) => r.about === "part" && r.kind === "broke" && robotIds.has(r.robotId)));
+  const uniq = <T,>(list: (T | null)[]) => [...new Set(list.filter((v): v is T => v !== null))];
+  const ids = uniq(groups.flat().map((r) => r.partId));
+  const copies = ids.length ? await db.select({ spareOf: parts.spareOf, quantity: parts.quantity, inRobot: parts.inRobot }).from(parts).where(inArray(parts.spareOf, ids)) : [];
+  return groups
+    .map((g) => {
+      const partIds = uniq(g.map((r) => r.partId));
+      return {
+        partKey: g[0].partKey,
+        partCode: g[0].partCode,
+        partName: g[0].partName,
+        partIds,
+        systemId: g[0].systemId,
+        robotIds: uniq(g.map((r) => r.robotId)),
+        times: g.length,
+        lastAt: g.reduce((a, r) => (r.happenedAt > a ? r.happenedAt : a), g[0].happenedAt).toISOString(),
+        sparesLeft: unusedSpares(copies.filter((c) => c.spareOf && partIds.includes(c.spareOf))),
+      };
+    })
+    .sort((a, b) => b.times - a.times || b.lastAt.localeCompare(a.lastAt));
+}

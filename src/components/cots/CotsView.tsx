@@ -26,6 +26,8 @@ import { MERGE_ITEMS_DIFFER, bomTitle, groupSameCots, orderAmount, orderTitle, o
 import { useMaterials } from "@/components/shell/MaterialColors";
 import { toast } from "@/components/ui/Toaster";
 import { formatStock } from "@/lib/inventory/stock";
+import { spreadArrived } from "@/lib/cotsArrival";
+import { ArrivedWindow } from "./ArrivedWindow";
 import type { GroupItem } from "@/lib/parts/bomGroups";
 import { OrderAmount, type AmountProps } from "./OrderAmount";
 import { StockKinds, kindsOf } from "./StockKinds";
@@ -173,6 +175,9 @@ export function CotsView({
       setStruck((s) => {
         const next = new Set(s);
         for (const e of edits) {
+          const part = optimistic.find((p) => p.id === e.id);
+          // Only some came: the rest is still on the list, not crossed out.
+          if (e.changes.status === COTS_IN_STOCK && part && e.changes.arrivedQty !== undefined && e.changes.arrivedQty < orderAmount(part)) continue;
           if (e.changes.status === COTS_IN_STOCK) {
             next.add(e.id);
             if (optimistic.some((p) => p.id === e.id && orderStatus(p) === COTS_ARRIVED)) setArrivedStruck((a) => new Set(a).add(e.id));
@@ -194,8 +199,20 @@ export function CotsView({
       }
     });
   }
-  const saveRow = (row: Row) => (changes: PartChanges) =>
+  // An order set In Stock asks how many came (2026-12-24); "In Stock?" and the card's own count
+  // are about what's already on the shelf, so they don't.
+  const [arriving, setArriving] = useState<{ row: Row; changes: PartChanges; total: number } | null>(null);
+  const arrive = (row: Row, came: number, changes: PartChanges) => 
+    // The item window may stay open past a first box: a lone part's amount is the one it showed.
+    save(spreadArrived(row.members.map((m) => ({ id: m.id, amount: (row.members.length === 1 ? changes.arrivedOf : undefined) ?? orderAmount(m) })), came, changes));
+  const saveRow = (row: Row) => (changes: PartChanges) => {
+    if (changes.status === COTS_IN_STOCK && !changes.fromStock && !changes.fromShelfPrompt && row.members.some((m) => ORDERING.includes(orderStatus(m)))) {
+      if (changes.arrivedQty !== undefined) return arrive(row, changes.arrivedQty, changes);
+      const total = amountOf(row);
+      if (total > 1) return setArriving({ row, changes, total });
+    }
     save(row.members.length === 1 ? [{ id: row.members[0].id, changes }] : spreadCotsChanges(row.members, changes));
+  };
   // A card linked to an inventory item opens the item's window with its order (Need to Order and
   // the order status); a card with no item still opens the part's window.
   const { openItem } = useInventoryPopup();
@@ -511,7 +528,18 @@ export function CotsView({
     });
 
   const placeRows = places.map((place) => ({ place, rows: rowsOf(main.filter((p) => p.robotId === place.robotId)) }));
-  const allRows = placeRows.flatMap((r) => r.rows);
+  const rowsByPlace = (ps: CotsViewPart[]) => places.flatMap((place) => rowsOf(ps.filter((p) => p.robotId === place.robotId)));
+  const vendors = [...new Set(main.map(vendorOf))].sort((a, b) => (a === NO_VENDOR ? 1 : b === NO_VENDOR ? -1 : a.localeCompare(b)));
+  const shownVendors = vendors.filter((v) => !vendorPick || !vendors.includes(vendorPick) || v === vendorPick);
+  // Released: the parts already on the order list, in a small section below.
+  const queued = list === "released" ? optimistic.filter((p) => orderStatus(p) === COTS_ORDERED && ofCategory(p)) : [];
+  // The list's lines as they're drawn now (one vendor's while its box is on), and with them every
+  // other line on the page: Status changes any of them, the other bars only the list's own.
+  const allRows = byVendor ? shownVendors.flatMap((v) => rowsByPlace(main.filter((p) => vendorOf(p) === v))) : placeRows.flatMap((r) => r.rows);
+  const arrivedRows = rowsByPlace(arrived);
+  const pickRows = selecting === "status" ? [...allRows, ...arrivedRows, ...rowsByPlace(queued), ...rowsByPlace(inStock)] : allRows;
+  // What's picked and still shown: a card another filter or vendor hides is left alone.
+  const picked = pickRows.filter((r) => selected.has(r.key));
   // Cart: the first card picked sets the vendor; only cards with a link from it can join.
   const cartPick = selecting === "cart" ? (allRows.find((r) => selected.has(r.key)) ?? null) : null;
   const cartVendor = cartPick && vendorOf(cartPick.part);
@@ -519,7 +547,7 @@ export function CotsView({
   const listKeys = new Set(allRows.map((r) => r.key));
   // Parts with no product link make a cart of their own too, under a name (Harel, 2026-11-24).
   const pickable = (row: Row) =>
-    selecting !== "cart" || (listKeys.has(row.key) && !row.members.some((m) => cartOf.has(m.id)) && (!cartVendor || vendorOf(row.part) === cartVendor));
+    selecting === "status" || (selecting !== "cart" && listKeys.has(row.key)) || (selecting === "cart" && listKeys.has(row.key) && !row.members.some((m) => cartOf.has(m.id)) && (!cartVendor || vendorOf(row.part) === cartVendor));
   const pick = (row: Row) => (ordering && pickable(row) ? () => setSelected((s) => toggle(s, row.key)) : undefined);
   const dim = (row: Row) => (ordering && !pickable(row) ? "opacity-40" : "");
   // While picking, a long press (or a mouse drag) draws a box; the cards it crosses join by the
@@ -532,7 +560,7 @@ export function CotsView({
       const next = new Set(selected);
       let vendor = cartVendor;
       for (const key of keys) {
-        const row = allRows.find((r) => r.key === key);
+        const row = pickRows.find((r) => r.key === key);
         if (!row || next.has(key)) continue;
         if (selecting === "cart" && (!listKeys.has(key) || row.members.some((m) => cartOf.has(m.id)) || (vendor && vendorOf(row.part) !== vendor))) continue;
         vendor ??= vendorOf(row.part);
@@ -541,17 +569,14 @@ export function CotsView({
       setSelected(next);
     },
   });
-  const vendors = [...new Set(main.map(vendorOf))].sort((a, b) => (a === NO_VENDOR ? 1 : b === NO_VENDOR ? -1 : a.localeCompare(b)));
-  // Released: the parts already on the order list, in a small section below.
-  const queued = list === "released" ? optimistic.filter((p) => orderStatus(p) === COTS_ORDERED && ofCategory(p)) : [];
   const sendToOrder = () => {
-    const ids = allRows.filter((r) => selected.has(r.key)).flatMap((r) => r.members.map((m) => m.id));
+    const ids = picked.flatMap((r) => r.members.map((m) => m.id));
     save(ids.map((id) => ({ id, changes: { status: COTS_ORDERED, cotsSentBack: null } })));
     setSelecting(null);
     setSelected(new Set());
   };
   const setStatusOfSelected = (status: string) => {
-    const ids = allRows.filter((r) => selected.has(r.key)).flatMap((r) => r.members.map((m) => m.id));
+    const ids = picked.flatMap((r) => r.members.map((m) => m.id));
     save(ids.map((id) => ({ id, changes: status === COTS_ORDERED ? { status, cotsSentBack: null } : { status } })));
     setSelecting(null);
     setSelected(new Set());
@@ -565,7 +590,7 @@ export function CotsView({
   };
   // Released's Merge: the picked lines' parts become one order line, if they share one inventory
   // item (or have none) (Harel, 2026-11-20).
-  const mergeRows = allRows.filter((r) => selected.has(r.key));
+  const mergeRows = picked;
   const mergeParts = mergeRows.flatMap((r) => r.members);
   const mergeBlocked = mergeParts.length > 0 && !sameItemForMerge(mergeParts);
   const submitMerge = () => {
@@ -582,7 +607,7 @@ export function CotsView({
   const vendorCarts = cartVendor ? shownCarts.filter((c) => c.cart.vendor === (noLink ? "" : cartVendor)) : [];
   const targetCart = vendorCarts.find((c) => c.cart.id === cartTarget)?.cart ?? null;
   const submitCart = () => {
-    const ids = allRows.filter((r) => selected.has(r.key)).flatMap((r) => r.members.map((m) => m.id));
+    const ids = picked.flatMap((r) => r.members.map((m) => m.id));
     setError(null);
     startTransition(async () => {
       const r = await safeAction(() => saveCotsCart(targetCart?.id ?? null, ids, noLink && !targetCart ? cartName : undefined));
@@ -840,7 +865,7 @@ export function CotsView({
         vendors.length === 0 && arrived.length === 0 ? (
           <Empty list={list} />
         ) : (
-          vendors.filter((v) => !vendorPick || !vendors.includes(vendorPick) || v === vendorPick).map((v) => {
+          shownVendors.map((v) => {
             const ps = main.filter((p) => vendorOf(p) === v);
             const rows = rowsOf(ps);
             return (
@@ -910,10 +935,14 @@ export function CotsView({
         </Section>
       )}
 
+      {arriving && (
+        <ArrivedWindow title={lineOf(arriving.row).title} total={arriving.total} onSave={(came) => arrive(arriving.row, came, arriving.changes)} onClose={() => setArriving(null)} />
+      )}
+
       {selecting === "status" && (
         <div className="sticky bottom-3 z-30 rounded-xl border border-line-strong bg-surface/95 p-3 shadow-lg backdrop-blur">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-mono font-semibold tabular-nums">{selected.size} selected</span>
+            <span className="font-mono font-semibold tabular-nums">{picked.length} selected</span>
             <span className="text-subtle">Set to:</span>
             {bulkStatuses.map((s) => {
               const color = getCotsStatus(s)?.color ?? "#94a3b8";
@@ -921,7 +950,7 @@ export function CotsView({
                 <button
                   key={s}
                   type="button"
-                  disabled={pending || selected.size === 0}
+                  disabled={pending || picked.length === 0}
                   onClick={() => setStatusOfSelected(s)}
                   style={{ borderColor: color }}
                   className="press flex items-center gap-1.5 rounded-lg border-2 px-3 py-1.5 text-xs font-bold text-fg transition-colors hover:bg-raised active:scale-[0.98] disabled:opacity-50"
@@ -932,7 +961,7 @@ export function CotsView({
               );
             })}
             <span className="ml-auto" />
-            <button className="btn" onClick={() => setSelected(new Set(allRows.map((r) => r.key)))}>
+            <button className="btn" onClick={() => setSelected(new Set([...allRows, ...arrivedRows].map((r) => r.key)))}>
               Select all
             </button>
             <button className="btn" onClick={() => setSelected(new Set())} disabled={selected.size === 0}>
@@ -948,7 +977,7 @@ export function CotsView({
       {selecting === "cart" && (
         <div className="sticky bottom-3 z-30 rounded-xl border border-line-strong bg-surface/95 p-3 shadow-lg backdrop-blur">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-semibold tabular-nums">{selected.size} selected</span>
+            <span className="font-semibold tabular-nums">{picked.length} selected</span>
             <span className="text-subtle">
               {noLink ? "No product link: tap more parts without one." : cartVendor ? `From ${cartVendor}: tap more of its parts.` : "Tap the parts to buy together, all from one vendor (or all with no link)."}
             </span>
@@ -974,7 +1003,7 @@ export function CotsView({
                 className="input w-full min-w-0 py-1 sm:w-72"
               />
             )}
-            <button className="btn-primary active:scale-[0.98]" disabled={pending || selected.size === 0 || (noLink && !targetCart && !cartName.trim())} onClick={submitCart}>
+            <button className="btn-primary active:scale-[0.98]" disabled={pending || picked.length === 0 || (noLink && !targetCart && !cartName.trim())} onClick={submitCart}>
               {targetCart ? "✓ Add to cart" : "✓ Create cart"}
             </button>
             <button className="btn active:scale-[0.98]" onClick={() => setSelected(new Set())} disabled={selected.size === 0}>
@@ -987,7 +1016,7 @@ export function CotsView({
       {selecting === "merge" && (
         <div className="sticky bottom-3 z-30 rounded-xl border border-line-strong bg-surface/95 p-3 shadow-lg backdrop-blur">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-semibold tabular-nums">{selected.size} selected</span>
+            <span className="font-semibold tabular-nums">{picked.length} selected</span>
             {mergeBlocked ? (
               <span className="text-rose-600 dark:text-rose-400">{MERGE_ITEMS_DIFFER}</span>
             ) : (
@@ -1015,10 +1044,10 @@ export function CotsView({
       {selecting === "order" && (
         <div className="sticky bottom-3 z-30 rounded-xl border border-line-strong bg-surface/95 p-3 shadow-lg backdrop-blur">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-semibold tabular-nums">{selected.size} selected</span>
+            <span className="font-semibold tabular-nums">{picked.length} selected</span>
             <span className="text-subtle">Tap the parts to order.</span>
             <span className="ml-auto" />
-            <button className="btn-primary" disabled={pending || selected.size === 0} onClick={sendToOrder}>
+            <button className="btn-primary" disabled={pending || picked.length === 0} onClick={sendToOrder}>
               ✓ Send to order list
             </button>
             <button className="btn" onClick={() => setSelected(new Set(allRows.map((r) => r.key)))}>

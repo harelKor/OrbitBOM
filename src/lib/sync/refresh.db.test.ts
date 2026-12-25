@@ -112,8 +112,7 @@ else
       expect(draft.changes.map((c) => [c.change, c.name])).toEqual([["added", "Spacer"]]);
     });
 
-    it("never borrows another member's account when the refresh account is out of calls", async () => {
-      const { DAILY_CALL_BUDGET } = await import("@/lib/onshape/client");
+    it("never borrows another member's account when the refresh account can't call Onshape", async () => {
       const backupUser = randomUUID();
       const [backup] = await db
         .insert(schema.members)
@@ -125,17 +124,16 @@ else
         refreshTokenEnc: encrypt("backup-refresh"),
         expiresAt: new Date(Date.now() + 3600_000),
       });
+      const [own] = await db.delete(schema.onshapeTokens).where(eq(schema.onshapeTokens.memberId, member.id)).returning();
       try {
-        const today = new Date().toISOString().slice(0, 10);
-        await db.update(schema.onshapeTokens).set({ callsToday: DAILY_CALL_BUDGET, callsDay: today }).where(eq(schema.onshapeTokens.memberId, member.id));
         await db.update(schema.systems).set({ lastCheckedAt: null, refreshMemberId: member.id }).where(eq(schema.systems.id, system.id));
         const spent = await refreshSystem(system.id, member.id, later, 10);
-        expect(spent?.error).toMatch(/budget/);
+        expect(spent?.error).toMatch(/Connect your Onshape account/);
         expect((await getSystem()).refreshMemberId).toBe(member.id);
         const [b] = await db.select().from(schema.onshapeTokens).where(eq(schema.onshapeTokens.memberId, backup.id));
         expect(b.callsToday).toBe(0);
       } finally {
-        await db.update(schema.onshapeTokens).set({ callsToday: 0 }).where(eq(schema.onshapeTokens.memberId, member.id));
+        await db.insert(schema.onshapeTokens).values(own);
         await db.update(schema.systems).set({ refreshMemberId: member.id }).where(eq(schema.systems.id, system.id));
         await db.delete(schema.members).where(eq(schema.members.id, backup.id));
       }

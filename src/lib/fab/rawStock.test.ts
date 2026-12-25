@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_CATEGORIES } from "@/config/inventory";
 import type { InvCategory } from "@/lib/inventory/categories";
 import { cutLengths, nestOnSheets } from "./layout";
-import { groupRawStock, isMade, parseCustomSize, planGroup, type RawPartRow } from "./rawStock";
+import { fromOurStock, groupRawStock, leftToCut, parseCustomSize, planGroup, toOrder, type RawPart, type RawPartRow } from "./rawStock";
 
 const cats: InvCategory[] = DEFAULT_CATEGORIES.map((c) => ({ id: c.id, label: c.label, noun: c.noun, group: c.group, sheet: !!c.sheet, image: null, defaultLocationId: null, fields: c.fields }));
 
@@ -50,6 +50,20 @@ describe("cutLengths", () => {
   });
 });
 
+describe("cutLengths on bars already there", () => {
+  it("fills them in order, leaves out the ones nothing fits on, and only then opens new ones", () => {
+    const { bars, tooLong } = cutLengths([{ partId: "a", length: 700, quantity: 3 }, { partId: "long", length: 1800, quantity: 1 }], 1000, 3, [500, 800, 2000]);
+    // 1800 fits only the 2000 one; a new bar is too short for it, but it isn't left over.
+    expect(tooLong).toEqual([]);
+    expect(bars.map((b) => [b.open, b.length, b.cuts.length])).toEqual([
+      [1, 800, 1],
+      [2, 2000, 1],
+      [null, 1000, 1],
+      [null, 1000, 1],
+    ]);
+  });
+});
+
 describe("nestOnSheets", () => {
   it("fills sheet after sheet and leaves out parts too big for one", () => {
     const { sheets, tooBig } = nestOnSheets(
@@ -74,7 +88,7 @@ describe("groupRawStock", () => {
   const pla = { id: "i3", name: "PLA black", category: "filament", specs: {}, inStock: 1, pieces: [] };
 
   it("groups by linked item, then by material and shape, and skips filament", () => {
-    const groups = groupRawStock(
+    const { groups, uncounted } = groupRawStock(
       [
         row("p1", { inventoryItemId: "i1", quantity: 2, geometry: { shape: { kind: "plate", t: 3, d1: 100, d2: 300 } } }),
         row("p2", { inventoryItemId: "i1", designState: "In Stock", geometry: { bbox: [3, 50, 80] } }),
@@ -84,6 +98,11 @@ describe("groupRawStock", () => {
         row("u2", { material: "Polycarbonate", geometry: { shape: { kind: "plate", t: 2, d1: 50, d2: 60 } } }),
         row("u3", { material: "Polycarbonate", process1: "3d-bambu", geometry: { shape: { kind: "plate", t: 2, d1: 50, d2: 60 } } }),
         row("n1", { inventoryItemId: "i1" }),
+        row("n2", { inventoryItemId: "i1", designState: "In Stock" }),
+        row("m1"),
+        row("m2", { designState: "In Stock" }),
+        row("m3", { material: "Polycarbonate" }),
+        row("m4", { process1: "3d-bambu" }),
       ],
       [plate, tube, pla],
       cats,
@@ -93,35 +112,134 @@ describe("groupRawStock", () => {
     const [p, t, auto] = groups;
     expect(p.kind).toBe("plate");
     expect(p.size).toBe("p1000x1200");
-    expect(p.parts.map((x) => [x.partId, x.w, x.h, x.approx, x.made])).toEqual([
-      ["p1", 300, 100, false, false],
-      ["p2", 80, 50, true, true],
+    expect(p.parts.map((x) => [x.partId, x.w, x.h, x.approx, x.quantity, x.total])).toEqual([
+      ["p1", 300, 100, false, 2, 2],
+      ["p2", 80, 50, true, 0, 1],
     ]);
+    expect(p.full).toBe("p1000x1200");
     expect(p.missing.map((m) => m.partId)).toEqual(["n1"]);
     expect(t).toMatchObject({ kind: "length", size: "m1000" });
     expect(auto.parts.map((x) => x.partId).sort()).toEqual(["u1", "u2"]);
+    // Only parts that still need stock are worth a warning, and prints never do.
+    expect(uncounted.map((u) => [u.partId, u.reason])).toEqual([
+      ["m1", "No material set."],
+      ["m3", "No size measured yet: update the robot's 3D model."],
+    ]);
+  });
+
+  it("adds spares and Robot A's copy of a system it doesn't have yet", () => {
+    const geometry = { shape: { kind: "plate" as const, t: 3, d1: 100, d2: 300 } };
+    const { groups } = groupRawStock([row("p1", { inventoryItemId: "i1", quantity: 2, designState: "In Stock", geometry, spares: 1 }), row("p2", { inventoryItemId: "i1", quantity: 2, designState: "In Stock", geometry, forTwin: true })], [plate], cats);
+    expect(groups[0].parts.map((x) => [x.quantity, x.total, x.spares, x.forTwin])).toEqual([
+      [1, 3, 1, 0],
+      [2, 4, 0, 2],
+    ]);
   });
 });
 
+describe("leftToCut", () => {
+  const left = (over: Partial<RawPartRow>) => leftToCut(row("p", { quantity: 4, process1: "cnc", ...over }));
+  it("counts every copy until the cutting starts", () => {
+    expect(["Not Started", "Released", "Gcoded"].map((designState) => left({ designState }))).toEqual([4, 4, 4]);
+    expect(left({ designState: "In Process 1" })).toBe(0);
+    expect(left({ doneProcess1: 1 })).toBe(0);
+    expect(["Post Processing", "Ready for QA", "Secondary Production", "In Stock"].map((designState) => left({ designState }))).toEqual([0, 0, 0, 0]);
+  });
+  it("needs it all again for a remake", () => {
+    expect(left({ designState: "Reproduction" })).toBe(4);
+  });
+  it("needs only the failed pieces again when QA failed some", () => {
+    expect(["Reproduction", "Released"].map((designState) => left({ designState, doneProcess1: 3 }))).toEqual([1, 1]);
+    // Cut again, now at Process 2.
+    expect(left({ designState: "Released", doneProcess1: 4, addedProcesses: [{ machine: "lathe", done: 3, qa: false }] })).toBe(0);
+  });
+  it("doesn't ask for a sheet its batch already took", () => {
+    const out = (over: Partial<RawPartRow>) => leftToCut(row("p", { quantity: 4, process1: "cnc", ...over }), true);
+    expect(["Released", "Gcoded"].map((designState) => out({ designState }))).toEqual([0, 0]);
+    expect(out({ designState: "Released", releasedQuantity: 3 })).toBe(1);
+    expect(out({ designState: "Reproduction" })).toBe(4);
+    expect(out({ designState: "Reproduction", doneProcess1: 3 })).toBe(1);
+  });
+  it("doesn't ask again at Process 2", () => {
+    const added = [{ machine: "lathe", done: 0, qa: false }];
+    expect(left({ doneProcess1: 4, addedProcesses: added })).toBe(0);
+    expect(left({ doneProcess1: 4, addedProcesses: [{ ...added[0], qa: true }] })).toBe(0);
+  });
+  it("still needs the copies CAD added after the release", () => {
+    expect(left({ designState: "In Stock", releasedQuantity: 3 })).toBe(1);
+    expect(left({ designState: "Released", releasedQuantity: 6 })).toBe(6);
+  });
+  it("waits for Process 2 when Process 1 buys the material", () => {
+    const added = [{ machine: "cnc", done: 0, qa: true }];
+    expect(left({ process1: "cots", designState: "In Route", addedProcesses: added })).toBe(4);
+    expect(left({ process1: "cots", doneProcess1: 4, addedProcesses: added })).toBe(4); // QA before Process 2
+    expect(left({ process1: "cots", doneProcess1: 4, addedProcesses: [{ ...added[0], qaDone: true }] })).toBe(4);
+    expect(left({ process1: "cots", doneProcess1: 4, addedProcesses: [{ ...added[0], qaDone: true, done: 1 }] })).toBe(0);
+  });
+});
+
+describe("fromOurStock", () => {
+  it("leaves out factories with their own sheets, prints and parts bought on their own card", () => {
+    const ours = (over: Partial<RawPartRow>) => fromOurStock(row("p", over));
+    expect(["cnc", "laser", "hadasas", null].map((process1) => ours({ process1 }))).toEqual([true, true, true, true]);
+    expect(["zivudim", "beth-el", "3d-bambu", "3d-aran"].map((process1) => ours({ process1 }))).toEqual([false, false, false, false]);
+    expect(ours({ classification: "cots" })).toBe(false);
+    expect(ours({ process1: "cots", orderQty: null })).toBe(false);
+    expect(ours({ process1: "cots", orderQty: 0 })).toBe(true);
+  });
+});
+
+const part = (partId: string, quantity: number, w: number, h = 0): RawPart => ({ partId, name: partId, systemName: "", quantity, total: quantity, forTwin: 0, spares: 0, status: "Released", color: "", w, h, approx: false });
+const stock = (sizes: Record<string, number> = {}, over: { full?: string | null; onOrder?: number } = {}) => ({ sizes: Object.entries(sizes).map(([size, onShelf]) => ({ size, label: size, onShelf })), full: null, onOrder: 0, ...over });
+
 describe("planGroup", () => {
-  it("counts pieces, usage and what's made", () => {
-    const parts = [
-      { partId: "a", name: "a", systemName: "", quantity: 3, status: "In Stock", color: "", made: true, w: 400, h: 0, approx: false },
-      { partId: "b", name: "b", systemName: "", quantity: 1, status: "Released", color: "", made: false, w: 400, h: 0, approx: false },
-    ];
-    const plan = planGroup({ kind: "length", parts }, "m1000");
+  it("lays out only what's left to cut", () => {
+    const plan = planGroup({ kind: "length", parts: [part("a", 3, 400), { ...part("b", 0, 400), total: 5 }], ...stock() }, "m1000");
     expect(plan.pieces).toHaveLength(2);
-    expect(plan.usage).toBeCloseTo(0.8);
-    expect([plan.madeCopies, plan.copies]).toEqual([3, 4]);
+    expect(plan.usage).toBeCloseTo(0.6);
+    expect([plan.copies, plan.total]).toEqual([3, 8]);
+  });
+
+  it("uses offcuts, then full pieces, then what's on order, then new ones", () => {
+    const parts = [part("a", 5, 480, 440)]; // one to a 500×460 piece
+    const plan = planGroup({ kind: "plate", parts, ...stock({ p500x460: 1, p520x500: 1, p100x100: 3 }, { full: "p520x500", onOrder: 1 }) }, "p520x500");
+    expect(plan.pieces.map((p) => [p.from, p.w, p.h])).toEqual([
+      ["shelf", 500, 460],
+      ["shelf", 520, 500],
+      ["order", 520, 500],
+      ["new", 520, 500],
+      ["new", 520, 500],
+    ]);
+    expect([plan.fromShelf, plan.fromOrder, plan.fresh]).toEqual([2, 1, 2]);
+  });
+
+  it("does the same with lengths", () => {
+    const plan = planGroup({ kind: "length", parts: [part("a", 4, 900)], ...stock({ m2000: 1, m950: 1 }, { full: "m2000", onOrder: 0 }) }, "m2000");
+    expect(plan.pieces.map((p) => [p.from, p.w, p.items.length])).toEqual([
+      ["shelf", 950, 1],
+      ["shelf", 2000, 2],
+      ["new", 2000, 1],
+    ]);
+  });
+
+  it("says which parts no piece can hold", () => {
+    expect(planGroup({ kind: "plate", parts: [part("big", 1, 2000, 100)], ...stock({ p500x500: 2 }) }, "p1000x500")).toMatchObject({ tooBig: ["big"], pieces: [] });
+  });
+});
+
+describe("toOrder", () => {
+  const plan = planGroup({ kind: "length", parts: [part("a", 2, 900)], ...stock() }, "m1000");
+  it("takes the bigger of the parts' need and the season's, never both", () => {
+    expect(toOrder({ full: "m1000", seasonShort: 0 }, plan, "m1000")).toEqual({ count: 2, forSeason: false });
+    expect(toOrder({ full: "m1000", seasonShort: 5 }, plan, "m1000")).toEqual({ count: 5, forSeason: true });
+  });
+  it("leaves the season's need out for another piece size", () => {
+    expect(toOrder({ full: "m2000", seasonShort: 5 }, plan, "m1000").count).toBe(2);
   });
 });
 
 describe("helpers", () => {
-  it("reads made statuses and typed sizes", () => {
-    expect(isMade("Post Processing")).toBe(true);
-    expect(isMade("In Stock")).toBe(true);
-    expect(isMade("In Factory")).toBe(false);
-    expect(isMade("Ready for Process 2")).toBe(false);
+  it("reads typed sizes", () => {
     expect(parseCustomSize("500 x 900", "plate")).toBe("p500x900");
     expect(parseCustomSize("1000", "length")).toBe("m1000");
     expect(parseCustomSize("1000", "plate")).toBeNull();
@@ -151,8 +269,7 @@ describe("planGroup with real outlines", () => {
     }
     const flat = flattenMesh(new Float32Array(positions), new Uint32Array(indices))!;
     expect([Math.round(flat.w), Math.round(flat.h)]).toEqual([200, 120]);
-    const part = { partId: "L", name: "L", systemName: "", quantity: 5, status: "Released", color: "", made: false, w: 999, h: 999, approx: true };
-    const plan = planGroup({ kind: "plate", parts: [part] }, "p500x450", new Map([["L", flat]]));
+    const plan = planGroup({ kind: "plate", parts: [part("L", 5, 999, 999)], ...stock() }, "p500x450", new Map([["L", flat]]));
     expect(plan.pieces.flatMap((p) => p.items)).toHaveLength(5);
     for (const it of plan.pieces.flatMap((p) => p.items)) {
       for (const pt of flat.outline) {

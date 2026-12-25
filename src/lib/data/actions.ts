@@ -1,9 +1,10 @@
 import "server-only";
-import { and, desc, eq, gte, inArray, isNotNull, like, ne, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, like, notExists, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
 import { versionLabel } from "@/lib/versions/label";
+import { UNSHOWN_FIELDS } from "@/lib/parts/changes";
 import { cachedQuery } from "./cache";
 import { robotLabelOf } from "./robotScope";
 
@@ -113,7 +114,7 @@ async function editActions(scope: ActionScope, limit: number): Promise<RecentAct
         scope.systemId ? eq(parts.systemId, scope.systemId) : undefined,
         isNotNull(partHistory.visitId),
         gte(partHistory.at, since),
-        scope.fabOnly ? and(like(partHistory.page, "/robots/%/fab%"), inArray(partHistory.field, STATUS_FIELDS)) : ne(partHistory.field, "overriddenFields"),
+        scope.fabOnly ? and(like(partHistory.page, "/robots/%/fab%"), inArray(partHistory.field, STATUS_FIELDS)) : notInArray(partHistory.field, UNSHOWN_FIELDS),
         notExists(
           db
             .select({ one: sql`1` })

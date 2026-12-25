@@ -17,7 +17,7 @@ import { fabSetupDenied } from "@/lib/parts/fabSetup";
 import { statusChangeDeniedFor } from "@/lib/mode";
 import { computeStatus } from "@/lib/status";
 import { onRobots, partRobotLabels, robotLabelOf, systemScope } from "@/lib/data/robotScope";
-import { uuid, read, write, ToolError, nameOf, machineId, normaliseChanges, summarise, readable } from "../registry";
+import { uuid, read, write, afterSaved, ToolError, nameOf, machineId, normaliseChanges, summarise, readable } from "../registry";
 
 const { parts, systems, partGroups, groupMembers, inventoryItems, inventoryMoves } = schema;
 
@@ -176,7 +176,7 @@ write(
         const { batchId, changed } = await applySuggestions(edits, { memberId: member.id, source: "ai", via: "mcp", aiName });
         // Parts given no item get auto-link's suggestion (in-house parts are linked through their material).
         const unlinked = input.filter((e) => e.inventory_item_id === undefined && !e.material_item_id && e.material === undefined).map((e) => e.part_id);
-        const auto_linked = unlinked.length ? await autoLink({ partIds: unlinked }, { memberId: member.id, via: "mcp" }) : 0;
+        const auto_linked = unlinked.length ? await afterSaved(() => autoLink({ partIds: unlinked }, { memberId: member.id, via: "mcp" })) : 0;
         return { changed, batch_id: batchId, auto_linked, next: "The parts now wait in the robot's To Review page for their designer." };
       },
     };

@@ -5,6 +5,7 @@ import { sendNotification } from "web-push";
 import { db, schema } from "@/db";
 import { kindsOf, type PushKind } from "@/config/push";
 import { stripIsolates } from "@/lib/hebrew/translate";
+import { isPushService } from "./subscriptions";
 import { vapidKeys, vapidSubject } from "./vapid";
 
 // Sending Web Push notifications (plan/web-push.md). Always called after the answer went out
@@ -65,6 +66,7 @@ export async function sendPush(target: PushTarget, msg: PushMessage): Promise<Pu
     vapidDetails: { subject: vapidSubject(), publicKey: keys.publicKey, privateKey: keys.privateKey },
     TTL: DAY_S, // a phone that's off for a day doesn't get yesterday's news
     urgency: "normal" as const,
+    timeout: 10_000, // one that accepts and never answers mustn't hold up the rest
     // The push service keeps only the newest waiting message per topic (≤ 32 URL-safe characters).
     topic: createHash("sha256").update(msg.tag).digest("base64url").slice(0, 32),
   };
@@ -73,6 +75,8 @@ export async function sendPush(target: PushTarget, msg: PushMessage): Promise<Pu
   for (let i = 0; i < chosen.length; i += AT_ONCE) {
     await Promise.all(
       chosen.slice(i, i + AT_ONCE).map(async (s) => {
+        // One saved before only push services were taken.
+        if (!isPushService(s.endpoint)) return void result.failed++;
         const payload = JSON.stringify(await inLang({ ...msg, body: msg.body.slice(0, 300) }, s.lang));
         try {
           await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, options);

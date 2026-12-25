@@ -10,7 +10,8 @@ import { READY_STATUSES } from "@/lib/fab";
 import { applyPartChanges } from "@/lib/parts/apply";
 import { replacePartFile } from "@/lib/parts/files";
 import { computeStatus } from "@/lib/status";
-import { StorageNotConfiguredError, deleteObject, fileKey, objectSize, presignUpload } from "@/lib/storage/r2";
+import { StorageNotConfiguredError, deleteObject, fileKey, isFileKey, objectSize, presignUpload } from "@/lib/storage/r2";
+import { takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
 import { isUuid } from "@/lib/uuid";
 
 const { partFiles, groupFiles, groupMembers, parts, partGroups } = schema;
@@ -33,12 +34,13 @@ export type UploadStart = { error: string } | { url: string; key: string };
 export async function startUpload(owner: FileOwner, type: string, filename: string, size: number): Promise<UploadStart> {
   if (!validOwner(owner) || !isType(type)) return { error: "Unknown file type." };
   // A part's files (its drawing) are the CAD Team's; a fab batch's G-code is any team's.
-  await requireCapability(owner.kind === "part" ? "draw" : "work");
+  const member = await requireCapability(owner.kind === "part" ? "draw" : "work");
   if (!filename.trim()) return { error: "The file has no name." };
   if (size > MAX_BYTES) return { error: "Files can be at most 200 MB." };
   const table = owner.kind === "part" ? parts : partGroups;
   const [row] = await db.select({ id: table.id }).from(table).where(eq(table.id, owner.id));
   if (!row) return { error: `Unknown ${owner.kind}.` };
+  if (!(await takeUpload(member.id, size))) return { error: UPLOAD_CAP_REACHED };
   try {
     const key = fileKey(prefix(owner, type), filename);
     return { url: await presignUpload(key), key };
@@ -58,7 +60,7 @@ export async function finishUpload(
 ): Promise<{ error?: string }> {
   if (!validOwner(owner)) return { error: "Unknown upload." };
   const member = await requireCapability(owner.kind === "part" ? "draw" : "work");
-  if (!isType(type) || !key.startsWith(`${prefix(owner, type)}/`)) {
+  if (!isType(type) || !isFileKey(prefix(owner, type), key)) {
     return { error: "Unknown upload." };
   }
   const size = await objectSize(key);
@@ -81,7 +83,8 @@ export async function finishUpload(
       await tx.insert(groupFiles).values({ groupId: owner.id, type, r2Key: key, filename: name });
       return previous;
     });
-    await Promise.all(old.map((f) => deleteObject(f.r2Key)));
+    // The same finish sent twice must not delete the file it just saved.
+    await Promise.all(old.filter((f) => f.r2Key !== key).map((f) => deleteObject(f.r2Key)));
   }
   if (owner.kind === "group" && type === "gcode") await markGcoded(owner.id, member.id);
   refresh();

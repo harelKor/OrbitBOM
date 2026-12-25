@@ -22,6 +22,8 @@ describe("Making parts (To Fab) tutorials", () => {
     expect(first("3d printing")).toBe("print-parts");
     expect(first("send parts to zivudim")).toBe("factory-fab");
     expect(first("factory fab")).toBe("factory-fab");
+    expect(first("print a sticker")).toBe("print-stickers");
+    expect(first("label printer")).toBe("print-stickers");
   });
 
   it("puts every To Fab page and window behind the ?", () => {

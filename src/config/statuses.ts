@@ -65,8 +65,15 @@ export const processStatusName = (group: StatusName, n: number): string =>
 // 2026-11-04). A status they carry from before reads as the nearest of them (computeStatus).
 export const FACTORY_STATUSES = ["Not Started", "Released", "In Factory", "Ready for QA", "In Stock"] as const satisfies readonly StatusName[];
 export const IN_FACTORY: StatusName = "In Factory";
-// A part at a factory for its second or later process is Released / In Factory there.
-const FACTORY_EQUIVALENT: Partial<Record<StatusName, StatusName>> = { Gcoded: "Released", "Released P2+": "Released", "In Process 2+": "In Factory" };
+// A part at a factory for its second or later process is Released / In Factory there. One that failed
+// QA is sent to the factory again (Released), or waits for CAD to change and release it (2026-12-24).
+const FACTORY_EQUIVALENT: Partial<Record<StatusName, StatusName>> = {
+  Gcoded: "Released",
+  "Released P2+": "Released",
+  "In Process 2+": "In Factory",
+  Reproduction: "Released",
+  "Secondary Production": "Not Started",
+};
 export const toFactoryStatus = (s: StatusName): StatusName =>
   (FACTORY_STATUSES as readonly string[]).includes(s) ? s : (FACTORY_EQUIVALENT[s] ?? IN_FACTORY);
 export const isFactoryStatus = (s: string) => (FACTORY_STATUSES as readonly string[]).includes(s);
@@ -80,7 +87,7 @@ const PRINT_EQUIVALENT: Partial<Record<StatusName, StatusName>> = {
   "In Process 2+": "In Process 1",
   "Post Processing": "Ready for QA",
   "In Factory": "In Process 1",
-  "Secondary Production": "Reproduction",
+  "Secondary Production": "Not Started", // CAD changes it, then releases it again
 };
 export const toPrintStatus = (s: StatusName): StatusName => ((PRINT_STATUSES as readonly string[]).includes(s) ? s : (PRINT_EQUIVALENT[s] ?? "Released"));
 export const isPrintStatus = (s: string) => (PRINT_STATUSES as readonly string[]).includes(s);

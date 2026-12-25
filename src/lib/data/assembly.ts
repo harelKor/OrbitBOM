@@ -1,17 +1,25 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { COTS_IN_STOCK, COTS_RELEASED, ORDER_STATUSES, cotsStatusOf } from "@/config/cots";
 import { db } from "@/db";
-import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, members, parts, systems, type StepCamera } from "@/db/schema";
+import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, inventoryGroups, members, parts, systems, type StepCamera } from "@/db/schema";
+import { stockOf, type PartStock, type ShelfOf } from "@/lib/assembly/stock";
+import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { partKey } from "@/lib/model/assembly";
 import { thumbKey } from "@/lib/onshape/thumbnails";
+import { releasedQuantity } from "@/lib/parts/released";
 import { imageUrl } from "@/lib/storage/r2";
+import { cachedQuery } from "./cache";
+import { usageOf } from "./inventory";
 
 // Everything the Assembly page shows (plan/assembly-guides.md): the robot's systems, its parts with
 // the sub-assembly the team put each in, the sub-assemblies in the team's order, and the steps
 // (the robot's own column too) with their ticks. Database only, no Onshape.
 // `key`: the part's 3D model key, or `id:<part id>` for a part that isn't placed in the model
 // (a COTS card added by hand): it still joins a step's parts list, just not its 3D.
-export type AssemblyPart = { key: string; id: string; systemId: string; name: string; number: string | null; qty: number; sub: string | null; cots: boolean; thumbUrl: string | null };
+// `stock`: how many copies are here and where the rest are (lib/assembly/ready.ts); only when asked
+// for, and never on a spare copy, which no step builds with.
+export type AssemblyPart = { key: string; id: string; systemId: string; name: string; number: string | null; qty: number; sub: string | null; cots: boolean; thumbUrl: string | null; stock?: PartStock };
 export type AssemblyStep = {
   id: string;
   systemId: string | null; // null: the robot's own column
@@ -53,11 +61,76 @@ export async function systemPartKeys(systemId: string): Promise<Set<string>> {
   return new Set(rows.map(assemblyKey));
 }
 
-export async function loadAssembly(robotId: string): Promise<AssemblyData> {
+// What decides how many copies of each part are here (lib/assembly/stock.ts): the shelf as every page
+// splits it between the robots, the item's order on its way, and the drawer. By part id.
+async function loadStock(systemIds: string[]): Promise<Map<string, PartStock>> {
+  const rows = await cachedQuery(
+    db
+      .select({
+        id: parts.id,
+        classification: parts.classification,
+        quantity: parts.quantity,
+        releasedQuantity,
+        designState: parts.designState,
+        process1: parts.process1,
+        doneProcess1: parts.doneProcess1,
+        addedProcesses: parts.addedProcesses,
+        qaHeld: parts.qaHeld,
+        cotsQa: parts.cotsQa,
+        inRobot: parts.inRobot,
+        stockCount: parts.stockCount,
+        cotsDeliveryDate: parts.cotsDeliveryDate,
+        assemblySentAt: parts.assemblySentAt,
+        itemId: parts.inventoryItemId,
+        drawers: systems.drawers,
+      })
+      .from(parts)
+      .innerJoin(systems, eq(systems.id, parts.systemId))
+      .where(and(inArray(parts.systemId, [...systemIds].sort()), isNull(parts.removedFromCadAt), isNull(parts.spareOf))),
+    ["parts", "systems"],
+  );
+  // A made part's item is its material: only a bought part's is the part itself.
+  const itemIds = [...new Set(rows.flatMap((r) => (r.classification === "cots" && r.itemId ? [r.itemId] : [])))].sort();
+  const [{ items, cats, usage }, groups, orders] = await Promise.all([
+    usageOf(itemIds),
+    cachedQuery(db.select({ id: inventoryGroups.id, locationId: inventoryGroups.locationId }).from(inventoryGroups), ["inventory_groups"]),
+    // Every card of these items, for the newest one on its way (a card Inventory sent to refill the shelf too).
+    itemIds.length
+      ? cachedQuery(
+          db
+            .select({ itemId: parts.inventoryItemId, designState: parts.designState, due: parts.cotsDeliveryDate })
+            .from(parts)
+            .where(and(inArray(parts.inventoryItemId, itemIds), eq(parts.classification, "cots"), isNull(parts.removedFromCadAt)))
+            .orderBy(desc(parts.createdAt)),
+          ["parts"],
+        )
+      : [],
+  ]);
+  const orderOf = new Map<string, ShelfOf["order"]>();
+  for (const o of orders) {
+    const status = cotsStatusOf(o.designState);
+    if (o.itemId && !orderOf.has(o.itemId) && status !== COTS_IN_STOCK && status !== COTS_RELEASED && ORDER_STATUSES.includes(status)) orderOf.set(o.itemId, { status, due: o.due });
+  }
+  const itemById = new Map(items.map((i) => [i.id, i]));
+  const groupPlace = new Map(groups.map((g) => [g.id, g.locationId]));
+  return new Map(
+    rows.map((r) => {
+      const item = r.classification === "cots" && r.itemId ? itemById.get(r.itemId) : undefined;
+      if (!item) return [r.id, stockOf(r, null, r.classification === "cots" ? null : (r.drawers["In Stock"] ?? null))] as const;
+      const cat = getCategory(cats, categoryOf(item, cats));
+      // A sheet item's share isn't known, and an Old-folder robot has none: the card's own status counts.
+      const covered = cat?.sheet ? undefined : usage.get(item.id)?.coveredOf.get(r.id);
+      const place = item.locationId ?? (item.groupId ? groupPlace.get(item.groupId) : null) ?? null;
+      return [r.id, stockOf(r, covered === undefined ? null : { itemId: item.id, covered, order: orderOf.get(item.id) ?? null }, place)] as const;
+    }),
+  );
+}
+
+export async function loadAssembly(robotId: string, { stock: withStock = false } = {}): Promise<AssemblyData> {
   const sysRows = await db.select({ id: systems.id, name: systems.name }).from(systems).where(eq(systems.robotId, robotId)).orderBy(asc(systems.name));
   const ids = sysRows.map((s) => s.id);
   if (!ids.length) return { systems: [], parts: [], subs: [], subItems: [], steps: [] };
-  const [partRows, subRows, memberRows, stepRows] = await Promise.all([
+  const [partRows, subRows, memberRows, stepRows, stock] = await Promise.all([
     db
       .select({
         id: parts.id,
@@ -83,6 +156,7 @@ export async function loadAssembly(robotId: string): Promise<AssemblyData> {
       .leftJoin(members, eq(members.id, assemblyTicks.memberId))
       .where(or(inArray(assemblySteps.systemId, ids), eq(assemblySteps.robotId, robotId)))
       .orderBy(asc(assemblySteps.position), asc(assemblySteps.createdAt)),
+    withStock ? loadStock(ids) : null,
   ]);
   // A membership counts only while its sub-assembly is there.
   const codes = new Set(subRows.map((r) => `${r.systemId}|${r.code}`));
@@ -97,7 +171,8 @@ export async function loadAssembly(robotId: string): Promise<AssemblyData> {
         const name = r.displayName ?? r.onshapeName ?? "Unnamed part";
         const key = assemblyKey(r);
         const thumbUrl = r.thumbnailRev ? await imageUrl(thumbKey(r.id, r.thumbnailRev)) : null;
-        return { key, id: r.id, systemId: r.systemId, name, number: r.partNumber, qty: r.quantity, sub: subOf.get(`${r.systemId}|${key}`) ?? null, cots: r.classification === "cots", thumbUrl };
+        const st = stock?.get(r.id);
+        return { key, id: r.id, systemId: r.systemId, name, number: r.partNumber, qty: r.quantity, sub: subOf.get(`${r.systemId}|${key}`) ?? null, cots: r.classification === "cots", thumbUrl, ...(st && { stock: st }) } satisfies AssemblyPart;
       }),
     )
   ).filter((p): p is AssemblyPart => !!p);

@@ -4,7 +4,7 @@ import { db, schema } from "@/db";
 import { allowanceYearStart, YEARLY_CALLS } from "@/config/onshapeBudget";
 import { ONSHAPE_WARN_AT, SENT_KEEP_DAYS, SENT_WINDOW_MS, type PushKind } from "@/config/push";
 import { afterResponse } from "@/lib/later";
-import { arrivedMessage, commentsMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
+import { arrivedMessage, commentsMessage, issueMessage, joinMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
 import type { PartEvent } from "./partEvents";
 import { sendPush, type PushMessage, type PushTarget } from "./send";
 import { vapidKeys } from "./vapid";
@@ -12,7 +12,7 @@ import { vapidKeys } from "./vapid";
 // The events that send notifications (plan/web-push.md). Each event has a key; a key is claimed
 // before anything is sent, so the same thing never goes out twice (two paths, an undo / redo).
 
-const { pushSent, systems, robots, members, reviewComments, lends, lendItems } = schema;
+const { pushSent, systems, robots, members, reviewComments, lends, lendItems, joinRequests, robotIssues } = schema;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The keys not sent yet (or last sent longer ago than `windowMs`), marked sent now in one atomic
@@ -99,12 +99,55 @@ export async function notifyCommentsToCheck(ids: string[], by: string | null) {
   }
 }
 
+// ---------- Join requests (resolveMembership) ----------
+
+// A new join request, still waiting: admins are told who, never their email (a Google account with
+// no name carries its email as the name).
+export async function notifyJoinRequest(userId: string, name: string) {
+  if (!vapidKeys()) return;
+  const waiting = await db.select({ userId: joinRequests.userId }).from(joinRequests).where(eq(joinRequests.status, "pending"));
+  if (!waiting.some((r) => r.userId === userId)) return;
+  if (!(await claim("join", [`join:${userId}`])).size) return;
+  const shown = name.trim();
+  await send({ kind: "join" }, joinMessage(shown && !shown.includes("@") ? shown : null, waiting.length));
+}
+
+// ---------- Robot issues (lib/issues/issues.ts) ----------
+
+// "given": its owner is told. "new": the members of its system.
+export async function notifyIssue(why: "new" | "given", id: string, by: string | null) {
+  if (!vapidKeys()) return;
+  const [row] = await db
+    .select({ issue: robotIssues, robot: robots.name, system: systems.name })
+    .from(robotIssues)
+    .innerJoin(robots, eq(robots.id, robotIssues.robotId))
+    .leftJoin(systems, eq(systems.id, robotIssues.systemId))
+    .where(eq(robotIssues.id, id));
+  if (!row) return;
+  const { issue } = row;
+  const to = why === "given" ? (issue.ownerId ? [issue.ownerId] : []) : issue.systemId ? (await db.select({ id: members.id }).from(members).where(eq(members.systemId, issue.systemId))).map((m) => m.id) : [];
+  if (!to.length) return;
+  // Given back and forth within a minute tells each owner once.
+  const key = why === "new" ? `issue:new:${id}` : `issue:given:${id}:${issue.ownerId}:${Math.floor(Date.now() / 60_000)}`;
+  if (!(await claim("issues", [key])).size) return;
+  await send({ kind: "issues", to, except: by }, issueMessage(issue, why, issue.partName ?? row.system ?? row.robot));
+}
+
 // After the answer went out; the helpers above never throw into a save.
 export function pushPartEventsLater(events: PartEvent[], by: string | null) {
   if (events.length && vapidKeys()) void afterResponse(() => notifyPartEvents(events, by));
 }
 export function pushCommentsLater(ids: string[], by: string | null) {
   if (ids.length && vapidKeys()) void afterResponse(() => notifyCommentsToCheck(ids, by));
+}
+
+// Part of signing in, so whatever goes wrong here is only logged.
+export function pushJoinRequestLater(userId: string, name: string) {
+  afterResponse(() => notifyJoinRequest(userId, name)).catch((err) => console.error("push join request failed", err));
+}
+
+export function pushIssueLater(why: "new" | "given", id: string, by: string | null) {
+  if (vapidKeys()) void afterResponse(() => notifyIssue(why, id, by));
 }
 
 // ---------- Daily (keep-alive) ----------

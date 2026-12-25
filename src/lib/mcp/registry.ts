@@ -9,7 +9,7 @@ import { logAiAction } from "@/lib/review/review";
 import { DENIED } from "@/lib/mode";
 import { isDone, partStatusLabel, releasedQuantityOf } from "@/lib/status";
 import { partInfill } from "@/config/printMaterials";
-import { checkConfirmToken, claimConfirmToken, confirmToken, releaseConfirmToken } from "./confirm";
+import { checkConfirmToken, claimConfirmToken, confirmToken } from "./confirm";
 
 // The MCP tools (plan §6). They run as the member who owns the token, with the same rules and
 // history as the UI (via = "mcp"). Every write previews first and applies only with the
@@ -20,9 +20,21 @@ export const { parts, systems, robots, partFiles, partGroups, groupMembers, inve
 export const LARGE = 50;
 export const uuid = z.guid(); // any UUID shape, like isUuid
 
-export type Ctx = { member: Member; aiName?: string };
+// `applying`: the call carries a confirm_token (a write tool whose preview does work of its own).
+export type Ctx = { member: Member; aiName?: string; applying?: boolean };
 // `picture`: a PNG shown beside the preview (a drawing's sheet as it would be).
-export type Planned = { preview: unknown; count: number; summary?: string; picture?: () => Promise<Buffer | null>; apply: () => Promise<unknown> };
+// `state`: what the preview was made on; when it has changed by the time of applying, the token no
+// longer fits and the member sees a new preview. `inSteps`: apply saves in several steps, so one that
+// failed is still written in the AI logs, under the batch it used (null: none).
+export type Planned = {
+  preview: unknown;
+  count: number;
+  summary?: string;
+  state?: string;
+  inSteps?: { batchId: string | null };
+  picture?: () => Promise<Buffer | null>;
+  apply: () => Promise<unknown>;
+};
 // A tool's answer with a picture after its words (the MCP route sends both).
 export class WithPicture {
   constructor(
@@ -75,54 +87,67 @@ export function write<S extends z.ZodObject>(
     run: (async (allArgs: z.infer<S> & { ai_name: string; confirm_token?: string; confirm_large?: boolean }, member: Ctx) => {
       // The AI's name labels the action but isn't part of what the member confirms.
       const { ai_name: aiName, ...args } = allArgs;
-      const ctx: Ctx = { ...member, aiName };
+      const ctx: Ctx = { ...member, aiName, applying: !!args.confirm_token };
       const planned = await plan(args as z.infer<S>, ctx);
       if (!args.confirm_token) {
         const png = await planned.picture?.().catch((err) => (console.error(`MCP ${name}: no picture`, err), null));
         const answer = {
           preview: planned.preview,
           count: planned.count,
-          confirm_token: planned.count ? confirmToken(ctx.member.id, name, args) : null,
+          confirm_token: planned.count ? confirmToken(ctx.member.id, name, args, undefined, planned.state) : null,
           next: planned.count
             ? `Show this to the member. To apply, call ${name} again with the same arguments and this confirm_token${planned.count > LARGE ? " and confirm_large: true" : ""}.`
             : "Nothing would change.",
         };
         return png ? new WithPicture(answer, png) : answer;
       }
-      if (!checkConfirmToken(args.confirm_token, ctx.member.id, name, args)) {
-        throw new ToolError("The confirm_token doesn't match these arguments or has expired. Preview again.");
+      if (!checkConfirmToken(args.confirm_token, ctx.member.id, name, args, undefined, planned.state)) {
+        throw new ToolError("The confirm_token doesn't match these arguments, has expired, or what the preview showed has changed since. Preview again.");
       }
       if (planned.count > LARGE && !args.confirm_large) {
         throw new ToolError(`This changes ${planned.count} parts. Confirm with the member, then pass confirm_large: true.`);
       }
       // A token applies once: a second call with it (a retry, a double send) changes nothing.
       if (!claimConfirmToken(args.confirm_token)) {
-        throw new ToolError("This change was already applied. Preview again for another.");
+        throw new ToolError("This confirm_token was already used. Check what is saved now, then preview again.");
       }
+      // Every applied change shows on the AI logs page.
+      const summary = planned.summary ?? `Applied to ${planned.count} ${planned.count === 1 ? "item" : "items"}`;
+      const log = (batchId: unknown, text: string) =>
+        logAiAction({
+          source: "ai",
+          tool: name,
+          memberId: ctx.member.id,
+          aiName,
+          batchId: typeof batchId === "string" ? batchId : null,
+          parts: planned.count,
+          summary: text,
+        }).catch((err) => console.error("AI log failed", err));
       let result: unknown;
       try {
         result = await planned.apply();
       } catch (err) {
-        releaseConfirmToken(args.confirm_token);
+        if (planned.inSteps) await log(planned.inSteps.batchId, `Stopped part-way: ${summary}`);
         throw err;
       }
-      // Every applied change shows on the AI logs page.
-      const batchId = (result as { batch_id?: unknown } | null)?.batch_id;
-      await logAiAction({
-        source: "ai",
-        tool: name,
-        memberId: ctx.member.id,
-        aiName,
-        batchId: typeof batchId === "string" ? batchId : null,
-        parts: planned.count,
-        summary: planned.summary ?? `Applied to ${planned.count} ${planned.count === 1 ? "item" : "items"}`,
-      }).catch((err) => console.error("AI log failed", err));
+      await log((result as { batch_id?: unknown } | null)?.batch_id, summary);
       return result;
     }) as Tool["run"],
   });
 }
 
 export class ToolError extends Error {}
+
+// Work after a tool's changes are saved (auto-link's suggestions): failing there mustn't turn a saved
+// change into an error, which a member's Claude would answer by doing it again.
+export async function afterSaved(run: () => Promise<number>): Promise<number> {
+  try {
+    return await run();
+  } catch (err) {
+    console.error("MCP: work after a saved change failed", err);
+    return 0;
+  }
+}
 
 // ---------- helpers ----------
 

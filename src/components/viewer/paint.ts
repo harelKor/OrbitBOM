@@ -16,6 +16,7 @@ const TINT = 0.3;
 const NOT_STARTED = new THREE.Color("#cbd5e1"); // statuses.ts; not tinted, like UNKNOWN
 export const LOCATED = "#22ff5e"; // the located part: bright green, through a see-through robot
 export const HOVER = "#6f9bff"; // a light blue wash over the part under the mouse, like Onshape's
+export const LINKED = "#00f060"; // what a comment is linked to, once its tag is pressed: seen at once (Harel, 2026-12-24)
 export const FOCUS = "#ff8a1f"; // the Naming panel's pressed part or section: Onshape's picked orange
 export const EDGE = "#15171d"; // Onshape's dark face borders
 

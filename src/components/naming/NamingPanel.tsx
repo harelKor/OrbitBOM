@@ -9,6 +9,7 @@ import { ISOLATE_PARTS_EVENT, setNamingDock, setNamingMenu, type IsolatePartsDet
 import { useMaterials } from "@/components/shell/MaterialColors";
 import { CheckIcon } from "@/components/ui/CheckBadge";
 import { Icon } from "@/components/ui/Icon";
+import { Notice } from "@/components/ui/Notice";
 import { swallowNextClick } from "@/components/ui/longPress";
 import { PopupMenu, type MenuItem } from "@/components/ui/PopupMenu";
 import { toast } from "@/components/ui/Toaster";
@@ -230,12 +231,17 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     )
       return;
     setBusy("apply");
-    const names = changes.map((p) => ({ id: p.partId, name: codeOf.get(p.partId)!.name }));
+    const names = changes.map((p) => ({ id: p.partId, name: codeOf.get(p.partId)!.name, from: state.from?.[p.partId] }));
     const r = await safeAction(() => applyNaming({ systemId: setup.systemId, names }));
     setBusy(null);
     if (r.error) return toast(r.error, true);
-    toast(r.message ?? "Named.");
-    announceRenames(names.map((n) => ({ part: byId.get(n.id)!, to: n.name })));
+    // Renamed by someone else while this was open: theirs stay, and are what a second Apply starts from.
+    const others = new Map((r.others ?? []).map((o) => [o.id, o.now]));
+    if (others.size) toast(`Kept names changed by someone else since you opened Naming: ${[...others.values()].slice(0, 5).join(" / ")}${others.size > 5 ? " / …" : ""}. Apply again to use yours.`, true);
+    else toast(r.message ?? "Named.");
+    state.applied(names.map((n) => ({ id: n.id, name: others.get(n.id) ?? n.name })));
+    const mine = names.filter((n) => !others.has(n.id));
+    if (mine.length) announceRenames(mine.map((n) => ({ part: byId.get(n.id)!, to: n.name })));
     router.refresh();
   };
 
@@ -1107,6 +1113,17 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
         }}
         className="relative min-h-0 flex-1 overflow-y-auto pb-1 select-none"
       >
+        {state.aside && (
+          <Notice tone="warning" className="m-3 flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1">Parts were renamed since your last draft, so this opened with their names as they are now.</span>
+            <button type="button" className="btn h-8 text-xs active:scale-[0.98] pointer-coarse:h-9" onClick={state.restore} disabled={!!busy}>
+              Restore my draft
+            </button>
+            <button type="button" className="btn h-8 text-xs active:scale-[0.98] pointer-coarse:h-9" onClick={state.discardAside} disabled={!!busy}>
+              Discard it
+            </button>
+          </Notice>
+        )}
         {sections}
         <p className="px-3 py-3 text-xs text-subtle">
           {state.ids.length

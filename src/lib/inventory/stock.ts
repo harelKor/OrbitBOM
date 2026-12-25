@@ -245,6 +245,15 @@ function rowOfSize(rows: PieceRow[], size: string, base: PieceBase): PieceRow {
   return row;
 }
 
+// The row holding this very size, a plate either way round (500 × 300 is the 300 × 500 row), or
+// undefined: what a batch checks before it takes a sheet, and where its offcut goes.
+export function findPiece(rows: PieceRow[], size: string, base: PieceBase): PieceRow | undefined {
+  const [x, y] = size[0] === "p" ? size.slice(1).split("x") : [];
+  const names = [size, ...(y ? [`p${y}x${x}`] : [])];
+  const labels = names.map((s) => pieceLabel(s, base).primary);
+  return rows.find((r) => names.includes(r.size)) ?? rows.find((r) => labels.includes(pieceLabel(r.size, base).primary));
+}
+
 // One step on the stock, for the optimistic view and the server alike. With a size, adds or takes
 // one piece of it (taking a size there's none of cuts it from a bigger piece). A plain ±1 adds or
 // takes a full piece (no full left: the biggest). Any other amount adds full pieces or takes material.

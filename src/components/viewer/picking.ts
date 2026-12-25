@@ -7,7 +7,7 @@ import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { topology, type Topology, type V3 } from "@/lib/model/topology";
 import type { MeasureLayer } from "./measureLayer";
-import { HOVER, type Looks } from "./paint";
+import { HOVER, LINKED, type Looks } from "./paint";
 import { nearestCorner, nearestOnLine, seen, seenTolerance, type ScreenPoint } from "./pickSeen";
 import type { Stage } from "./stage";
 import type { Gone, PartMesh } from "./types";
@@ -66,9 +66,10 @@ export function createTopo(meshes: PartMesh[]): Topo {
 }
 
 // The picked faces, edges and corners (hover blue, picked orange), whole parts picked with a box
-// (washed orange), and the measured gap.
+// (washed orange), and the measured gap. `linked`: the ones a comment's tag picked, bright green and
+// bolder, a small edge most of all (Harel, 2026-12-24).
 export type Marks = {
-  draw: (hover: Pick | null, chosen: Pick[], line: [V3, V3] | null, parts?: { m: number; i: number }[]) => void;
+  draw: (hover: Pick | null, chosen: Pick[], line: [V3, V3] | null, parts?: { m: number; i: number }[], linked?: ReadonlySet<object>) => void;
   dispose: () => void;
 };
 
@@ -77,6 +78,8 @@ export function createMarks(stage: Stage, meshes: PartMesh[], topo: Topo): Marks
   const marks = new THREE.Group();
   root.add(marks);
   const PICKED = 0xff8a1f;
+  const LINKED_RIM = 0x00451d;
+  const SMALL_EDGE = 0.06; // m: a shorter linked edge is drawn bolder still
   const roundDot = (() => {
     const c = document.createElement("canvas");
     c.width = c.height = 32;
@@ -95,6 +98,17 @@ export function createMarks(stage: Stage, meshes: PartMesh[], topo: Topo): Marks
     // (Harel, 2026-11-09).
     dot: [HOVER, PICKED].map((color) => new THREE.PointsMaterial({ color, size: 7, sizeAttenuation: false, map: roundDot, alphaTest: 0.5, depthTest: false, transparent: true })),
     part: new THREE.MeshBasicMaterial({ color: PICKED, transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+    // A comment's own: the edge green over a wider dark green line, so it stands out on any part
+    // colour; a face shows through whatever covers it, also from behind.
+    linked: {
+      face: new THREE.MeshBasicMaterial({ color: LINKED, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      through: new THREE.MeshBasicMaterial({ color: LINKED, side: THREE.DoubleSide, transparent: true, opacity: 0.7, depthTest: false, depthWrite: false }),
+      part: new THREE.MeshBasicMaterial({ color: LINKED, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+      line: [6, 10].map((linewidth) => new LineMaterial({ color: LINKED, linewidth, depthTest: false, transparent: true })),
+      rim: [11, 18].map((linewidth) => new LineMaterial({ color: LINKED_RIM, linewidth, depthTest: false, transparent: true })),
+      dot: new THREE.PointsMaterial({ color: LINKED, size: 16, sizeAttenuation: false, map: roundDot, alphaTest: 0.5, depthTest: false, transparent: true }),
+      dotRim: new THREE.PointsMaterial({ color: LINKED_RIM, size: 24, sizeAttenuation: false, map: roundDot, alphaTest: 0.5, depthTest: false, transparent: true }),
+    },
     gap: new THREE.LineDashedMaterial({ color: 0xffd23f, dashSize: 0.004, gapSize: 0.003, depthTest: false, transparent: true }),
   };
   // Lines and dots are made per draw; face geometries are kept (topo.faceGeom).
@@ -102,18 +116,45 @@ export function createMarks(stage: Stage, meshes: PartMesh[], topo: Topo): Marks
     for (const c of marks.children) if ((c as THREE.Line).isLine || (c as THREE.Points).isPoints || (c as Line2).isLine2) (c as THREE.Mesh).geometry.dispose();
     marks.clear();
   };
-  const draw = (hover: Pick | null, chosen: Pick[], line: [V3, V3] | null, parts: { m: number; i: number }[] = []) => {
+  const draw = (hover: Pick | null, chosen: Pick[], line: [V3, V3] | null, parts: { m: number; i: number }[] = [], linked?: ReadonlySet<object>) => {
     clearMarks();
     for (const p of parts) {
-      const lit = new THREE.Mesh(meshes[p.m].mesh.geometry, looks.part);
+      const lit = new THREE.Mesh(meshes[p.m].mesh.geometry, linked?.has(p) ? looks.linked.part : looks.part);
       lit.matrix.copy(topo.placeOf(p.m, p.i));
       lit.matrixAutoUpdate = false;
       lit.renderOrder = 11;
       marks.add(lit);
     }
+    const add = (obj: THREE.Object3D, at: THREE.Matrix4, order: number) => {
+      obj.matrix.premultiply(at);
+      obj.matrixAutoUpdate = false;
+      obj.renderOrder = order;
+      marks.add(obj);
+    };
     const one = (pk: Pick, lit: number) => {
       const at = topo.placeOf(pk.m, pk.i);
       const t = topo.topoOf(pk.m);
+      if (linked?.has(pk)) {
+        const own = looks.linked;
+        if (pk.kind === "face") {
+          add(new THREE.Mesh(topo.faceGeom(pk.m, pk.n), own.through), at, 12);
+          return add(new THREE.Mesh(topo.faceGeom(pk.m, pk.n), own.face), at, 13);
+        }
+        if (pk.kind === "point") {
+          const spot = () => new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...t.corners[pk.n])]);
+          add(new THREE.Points(spot(), own.dotRim), at, 14);
+          return add(new THREE.Points(spot(), own.dot), at, 15);
+        }
+        const e = t.edges[pk.n];
+        const pts = (e.closed ? [...e.points, e.points[0]] : e.points).flat();
+        const size = renderer.getSize(new THREE.Vector2());
+        [own.rim, own.line].forEach((set, k) => {
+          const look = set[e.length < SMALL_EDGE ? 1 : 0];
+          look.resolution.set(size.x, size.y);
+          add(new Line2(new LineGeometry().setPositions(pts), look), at, 14 + k);
+        });
+        return;
+      }
       let obj: THREE.Object3D;
       if (pk.kind === "face") obj = new THREE.Mesh(topo.faceGeom(pk.m, pk.n), looks.face[lit]);
       else if (pk.kind === "edge") {
@@ -125,10 +166,7 @@ export function createMarks(stage: Stage, meshes: PartMesh[], topo: Topo): Marks
       } else {
         obj = new THREE.Points(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...t.corners[pk.n])]), looks.dot[lit]);
       }
-      obj.matrix.premultiply(at);
-      obj.matrixAutoUpdate = false;
-      obj.renderOrder = 12;
-      marks.add(obj);
+      add(obj, at, 12);
     };
     if (hover && !chosen.some((q) => samePick(q, hover))) one(hover, 0);
     for (const pk of chosen) one(pk, 1);
@@ -144,7 +182,7 @@ export function createMarks(stage: Stage, meshes: PartMesh[], topo: Topo): Marks
     draw,
     dispose: () => {
       clearMarks();
-      [...looks.face, ...looks.line, ...looks.dot, looks.part, looks.gap].forEach((m) => m.dispose());
+      [...looks.face, ...looks.line, ...looks.dot, looks.part, looks.gap, ...Object.values(looks.linked).flat()].forEach((m) => m.dispose());
       roundDot.dispose();
     },
   };

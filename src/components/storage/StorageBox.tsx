@@ -140,20 +140,22 @@ function StorageWindow({ onClose }: { onClose: () => void }) {
                 The whole BOM and inventory as JSON, saved every night; the last {BACKUP_DAYS} days are kept.
               </span>
             </span>
-            <button
-              type="button"
-              className="btn h-9 active:scale-[0.98]"
-              disabled={pending || !usage.backups.latest}
-              onClick={() =>
-                start(async () => {
-                  const r = await safeAction(() => downloadLatestBackup());
-                  if (r.url) window.location.assign(r.url);
-                  else setMessage({ text: r.error ?? "No backup yet.", error: true });
-                })
-              }
-            >
-              Download latest backup
-            </button>
+            {edit && (
+              <button
+                type="button"
+                className="btn h-9 active:scale-[0.98]"
+                disabled={pending || !usage.backups.latest}
+                onClick={() =>
+                  start(async () => {
+                    const r = await safeAction(() => downloadLatestBackup());
+                    if (r.url) window.location.assign(r.url);
+                    else setMessage({ text: r.error ?? "No backup yet.", error: true });
+                  })
+                }
+              >
+                Download latest backup
+              </button>
+            )}
             {edit && (
               <button type="button" className="btn h-9 active:scale-[0.98]" disabled={pending} onClick={() => run(backUpNow)}>
                 Back up now

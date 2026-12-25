@@ -87,9 +87,22 @@ describe("unlock, save, lock again, Got it", () => {
     const u = unlocked(row, who, "hole", T1);
     expect(relocked(u.lock)).toBeNull();
     const after = relocked(savedWhileOpen(u.lock, true, T2));
-    expect(after).toEqual({ changedAt: T2 });
+    // The shop still reads who changed it and why, until Got it.
+    expect(after).toEqual({ changedAt: T2, reason: "hole", unlockedByName: "Noa" });
+    expect(lockInfo(true, after)).toMatchObject({ state: "locked", reason: "hole", by: "Noa", changed: true });
+    expect(lockInfo(true, seen(after, "m2", T3, T2))).toEqual({ state: "locked", changed: false, changedAt: T2 });
     expect(drawingState(true, after)).toBe("locked");
     expect(changeFlag(true, after)).toBe(true);
+  });
+
+  it("keeps a change flagged that was saved while the shop looked at the one before", () => {
+    const shown = savedWhileOpen(unlocked(row, who, "hole", T1).lock, true, T2)!;
+    const later = savedWhileOpen(shown, true, T3);
+    const T4 = "2026-12-21T13:00:00.000Z";
+    expect(changeFlag(true, seen(later, "m2", T4, shown.changedAt))).toBe(true);
+    expect(changeFlag(true, seen(later, "m2", T4, later!.changedAt))).toBe(false);
+    // A time from the future is taken as now.
+    expect(seen(shown, "m2", T3, "2030-01-01T00:00:00.000Z")!.seenAt).toBe(T3);
   });
 
   it("a second unlock keeps the copy kept the first time", () => {

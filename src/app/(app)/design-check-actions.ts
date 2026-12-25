@@ -2,7 +2,7 @@
 
 import { requireCapability } from "@/lib/mode";
 import { AiError, reviewRun, suggestLoads, type LoadGuess, type LoadInput } from "@/lib/check/ai";
-import { latestRun, saveCheck, saveReview, setIgnored, setIgnoredId, setLimits, setPartWeight } from "@/lib/check/store";
+import { latestRun, reweighLatest, saveCheck, saveReview, setIgnored, setIgnoredId, setLimits, setPartWeight } from "@/lib/check/store";
 import type { AiReview, CheckLimits, CheckResults } from "@/lib/check/types";
 import { isUuid } from "@/lib/uuid";
 
@@ -32,12 +32,16 @@ export async function saveCheckLimits(robotId: string, limits: CheckLimits): Pro
   return { limits: await setLimits(robotId, limits) };
 }
 
-// A part's real weight in grams (one copy); null goes back to the estimate from its material.
-export async function savePartWeight(key: string, grams: number | null): Promise<CheckActionResult> {
+// A part's real weight in grams (one copy); null goes back to the estimate from its material. The
+// robot's newest run takes it too.
+export async function savePartWeight(robotId: string, model: "final" | "basepart", key: string, grams: number | null): Promise<CheckActionResult> {
   const member = await requireCapability("check");
+  if (!isUuid(robotId) || (model !== "final" && model !== "basepart")) return { error: "Not a robot." };
   if (typeof key !== "string" || !key || key.length > 300) return { error: "Not a part." };
   if (grams != null && !(Number.isFinite(grams) && grams > 0 && grams < 1_000_000)) return { error: "Type the weight in grams." };
-  await setPartWeight(key, grams == null ? null : Math.round(grams * 10) / 10, member.id);
+  const g = grams == null ? null : Math.round(grams * 10) / 10;
+  await setPartWeight(key, g, member.id);
+  await reweighLatest(robotId, model, key, g);
   return {};
 }
 
@@ -77,7 +81,7 @@ export async function aiReviewCheck(robotId: string, model: "final" | "basepart"
   if (!last) return { error: "Run the check first." };
   try {
     const ai = await reviewRun(last.robot, last.limits, last.run.results, last.systems);
-    await saveReview(last.run.id, { ...last.run.results, ai });
+    await saveReview(last.run.id, ai);
     return { ai };
   } catch (err) {
     if (err instanceof AiError) return { error: err.message };

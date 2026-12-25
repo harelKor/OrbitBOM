@@ -4,7 +4,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { describe, expect, it } from "vitest";
 import { sandboxStudio } from "@/lib/model/sandbox";
 import { topology } from "@/lib/model/topology";
-import { contacts, floating, holeOffsets, screwChecks, touchArea, worldBoxes, type Inst } from "./connections";
+import { contacts, floating, holeOffsets, screwChecks, screwThrough, touchArea, worldBoxes, type Inst } from "./connections";
 import { cylinders } from "./features";
 import { accessChecks } from "./access";
 
@@ -69,6 +69,15 @@ describe("connections", () => {
     expect(f[0].text).toContain("0.5 mm off");
     const lined = [inst("a", "Plate A", PLATE, at(0, 0, 0)), inst("b", "Plate B", PLATE, at(0, 0, 0.004))];
     expect(holeOffsets(lined, await contacts(lined, worldBoxes(lined)))).toHaveLength(0);
+  });
+
+  it("says which screw still goes through two holes off each other", () => {
+    // Two Ø5.5 clearance holes 0.3 mm apart leave 5.5 - 0.3 = 5.2 mm: an M5 passes. 0.7 mm: 4.8, it doesn't.
+    expect(screwThrough(0.00275, 0.00275, 0.0003)).toEqual({ most: expect.closeTo(5.2), wants: 5 });
+    expect(screwThrough(0.00275, 0.00275, 0.0007).most).toBeCloseTo(4.8);
+    // An M5 thread (Ø4.2) under a Ø5.5 hole: the M5 has 0.25 mm to give each way.
+    expect(screwThrough(0.0021, 0.00275, 0.0002)).toEqual({ most: expect.closeTo(5.1), wants: 5 });
+    expect(screwThrough(0.0021, 0.00275, 0.0004).most).toBeLessThan(5);
   });
 
   it("checks a screw against its holes, its length, and joints held by one screw", () => {

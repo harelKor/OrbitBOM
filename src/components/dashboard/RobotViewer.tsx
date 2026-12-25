@@ -161,6 +161,9 @@ export function RobotViewer({
     window.addEventListener(NAMING_GRAPH_EVENT, onAsk);
     return () => window.removeEventListener(NAMING_GRAPH_EVENT, onAsk);
   }, [pickTools, partByKey]);
+  // Phones: the isolate popup takes the Done box's corner while it shows (Harel, 2026-12-24).
+  const [isolating, setIsolating] = useState(false);
+  const onIsolated = useCallback((keys: string[] | null) => setIsolating(!!keys), []);
   // The Naming panel's Isolate: its picked cards' parts, as the menu's Isolate would.
   useEffect(() => {
     if (!pickTools) return;
@@ -482,6 +485,7 @@ export function RobotViewer({
               onBox={bulk ? onBox : undefined}
               onTools={picks.setTools}
               onMeasure={picks.setMeasured}
+              onIsolated={onIsolated}
               menu={pageMenu}
               names={nameByKey}
               cube // the view cube and its menu, as on CAD's pages (Harel, 2026-11-11)
@@ -559,7 +563,7 @@ export function RobotViewer({
             </div>
           )}
           {model && view === "status" && progress && progress.total > 0 && (
-            <div onClick={(e) => e.stopPropagation()} className="absolute top-3 left-3 w-44 cursor-auto rounded-md border border-line bg-surface/85 px-2.5 py-2 text-[0.6875rem] shadow-sm backdrop-blur sm:w-48">
+            <div onClick={(e) => e.stopPropagation()} className={`absolute top-3 left-3 w-44 cursor-auto rounded-md border border-line bg-surface/85 px-2.5 py-2 text-[0.6875rem] shadow-sm backdrop-blur sm:w-48 ${isolating ? "max-sm:hidden" : ""}`}>
               <div className="flex items-baseline justify-between gap-2 font-semibold text-fg">
                 <span>Done</span>
                 <span className="tabular-nums">

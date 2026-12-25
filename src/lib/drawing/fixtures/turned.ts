@@ -83,3 +83,56 @@ export const steppedShaft = () => sliced([{ len: 12, d: 8 }, { len: 60, hex: 12.
 export const steppedRound = () => sliced([{ len: 10, d: 12 }, { len: 25, d: 20 }, { len: 8, d: 10 }]);
 export const gear = (teeth = 20) =>
   sliced([{ len: 15, outline: Array.from({ length: teeth * 4 }, (_, i): P2 => { const r = i % 4 < 2 ? 22 : 25; const a = (2 * Math.PI * i) / (teeth * 4); return [r * Math.cos(a), r * Math.sin(a)]; }) }], 16.1);
+
+// A flanged hub (Harel, 2026-12-24): a Ø60 × 6 flange with four M5 holes on its bolt circle, a Ø30
+// hub 24 long, a Ø16.1 seat 5 deep from the flange's end, a Ø10 bore right through and a Ø4.2 set
+// screw through one wall of the hub. Geometry only.
+export function hub(over: { hubD?: number; seat?: number; taps?: number } = {}): Body {
+  const { hubD = 30, seat = 5, taps = 4 } = over;
+  const L = 30;
+  const circle = (c: V3, r: number, way: "x" | "z"): V3[] =>
+    Array.from({ length: N + 1 }, (_, i) => {
+      const [a, b] = [r * Math.cos((2 * Math.PI * i) / N), r * Math.sin((2 * Math.PI * i) / N)];
+      return way === "x" ? [c[0], c[1] + a, c[2] + b] : [c[0] + a, c[1] + b, c[2]];
+    });
+  const round = (id: string, d: number, x0: number, x1: number, concave = false, y = 0, z = 0): Face => ({ id, type: "CYLINDER", area: Math.PI * d * (x1 - x0), concave, dir: [1, 0, 0], radius: d / 2, loops: 2, center: [(x0 + x1) / 2, y, z] });
+  const flat = (id: string, x: number, outer: number, inner: number, out: 1 | -1, loops = 2): Face => ({ id, type: "PLANE", area: (Math.PI * (outer ** 2 - inner ** 2)) / 4, concave: false, dir: [1, 0, 0], out: [out, 0, 0], loops, center: [x, 0, 0] });
+  const bolts = Array.from({ length: taps }, (_, i): P2 => [22 * Math.cos((2 * Math.PI * i) / taps + 0.4), 22 * Math.sin((2 * Math.PI * i) / taps + 0.4)]);
+  return {
+    id: "hub",
+    name: "Hub",
+    faces: [
+      round("flange", 60, 0, 6),
+      round("boss", hubD, 6, L),
+      round("seat", 16.1, 0, seat, true),
+      round("through", 10, seat, L, true),
+      ...bolts.map(([y, z], i) => round(`bolt${i}`, 4.2, 0, 6, true, y, z)),
+      { id: "screw", type: "CYLINDER", area: Math.PI * 4.2 * (hubD / 2 - 5), concave: true, dir: [0, 0, 1], radius: 2.1, loops: 2, center: [18, 0, (hubD / 2 + 5) / 2] },
+      flat("bottom", 0, 60, 16.1, -1, 2 + taps),
+      flat("step", 6, 60, hubD, 1, 2 + taps),
+      flat("top", L, hubD, 10, 1),
+      flat("seat-floor", seat, 16.1, 10, -1),
+    ],
+    edges: [
+      ...[0, 6].flatMap((x) => [circle([x, 0, 0], 30, "x"), ...bolts.map(([y, z]) => circle([x, y, z], 2.1, "x"))]),
+      ...[6, L].map((x) => circle([x, 0, 0], hubD / 2, "x")),
+      ...[0, seat].map((x) => circle([x, 0, 0], 8.05, "x")),
+      ...[seat, L].map((x) => circle([x, 0, 0], 5, "x")),
+      ...[5, hubD / 2].map((z) => circle([18, 0, z], 2.1, "z")),
+    ],
+  };
+}
+// A shaft drilled from one end only, and one drilled from both with metal left between.
+export function blindShaft(length = 60, depths: [number, number?] = [20]): Body {
+  const { body } = standoff(length, 4.2);
+  const faces = body.faces.filter((f) => f.id !== "bore");
+  const edges = body.edges.filter((e) => Math.abs(Math.hypot(e[0][1], e[0][2]) - 2.1) > 0.01);
+  const add = (id: string, x0: number, x1: number, floor: number) => {
+    faces.push({ id, type: "CYLINDER", area: Math.PI * 4.2 * (x1 - x0), concave: true, dir: [1, 0, 0], radius: 2.1, loops: 2, center: [(x0 + x1) / 2, 0, 0] });
+    faces.push({ id: `${id}-tip`, type: "CONE", area: 16, concave: true, dir: [1, 0, 0], loops: 1, center: [floor, 0, 0] });
+    for (const x of [x0, x1]) edges.push([...ring(2.1), ring(2.1)[0]].map((p): V3 => [x, p[0], p[1]]));
+  };
+  add("left", 0, depths[0], depths[0] + 0.6);
+  if (depths[1]) add("right", length - depths[1], length, length - depths[1] - 0.6);
+  return { ...body, faces, edges };
+}

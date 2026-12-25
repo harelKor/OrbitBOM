@@ -3,7 +3,8 @@
 // - Onshape fields refresh unless the part has them in overridden_fields;
 // - app-only fields (status, counters, people, notes, files, groups…) are never touched;
 // - a part missing from the BOM is hidden (removed_from_cad_at), keeping its data;
-// - a part that reappears under a new identity with the same name is re-linked, keeping its data;
+// - a part still in the BOM whose identity changed is re-linked by name, keeping its data; one that left
+//   CAD only comes back for the same identity or shape: a new part may reuse a deleted one's name;
 // - with shape fingerprints (src/lib/versions/shape.ts), a part goes to the same-named part with
 //   the same shape first, so regenerated partIds and same-named mirror parts pair up correctly;
 // - a part renamed in Onshape (same Part Studio and partId, a new name) stays the same part when
@@ -136,9 +137,11 @@ export function planMerge(existing: ExistingPart[], bom: BomRow[], sigOf: (row: 
     if (part && (pushed || sameShape(part, row) || shapeUnknown(part, row))) queueUpdate(part, row, false, pushed ? "pushed" : "hand");
     else next.push(row);
   }
-  // 5. Re-keyed parts: same Onshape name, identity changed.
+  // 5. Re-keyed parts: same Onshape name, identity changed. Not one that left CAD (step 2 took those
+  // with this shape): a new part starts as new, without a deleted one's status and counts (Harel,
+  // 2026-12-25). A dismissed part is still in CAD.
   for (const row of next) {
-    const part = candidates(row)[0];
+    const part = candidates(row).find((p) => p.removedFromCadAt === null || p.dismissedAt);
     if (part) queueUpdate(part, row, true);
     else plan.insert.push(row);
   }

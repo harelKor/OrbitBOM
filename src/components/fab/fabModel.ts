@@ -1,10 +1,11 @@
 import type { Priority } from "@/config/priorities";
 import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, type StatusName } from "@/config/statuses";
 import { type CardPart } from "@/components/bom/types";
-import { FINISHED_STATUS, IN_PROCESS_STATUS, READY_STATUS, fabStage, isFabFinished, machinesOf } from "@/lib/fab";
+import { FINISHED_STATUS, IN_PROCESS_STATUS, READY_STATUS, fabStage, isFabFinished, machinesOf, type BatchNeed } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus, isDone, processesOf } from "@/lib/status";
 import { statusTint, tint } from "@/components/ui/statusTint";
+import type { BatchStockInfo } from "@/lib/fab/stockPlan";
 
 // To Fab's rules, without React: batches, stages, colours and what a part takes from its batch.
 
@@ -37,6 +38,8 @@ export type Batch = {
   priority: Priority;
   gcode: { id: string; filename: string } | null;
   createdAt: string; // ISO; a closed batch shows its date
+  need?: BatchNeed | null; // the assembly steps that wait for it, for the order (batchOrder in lib/fab.ts)
+  stock?: BatchStockInfo | null; // the sheet it took (lib/fab/batchStock.ts); null: nothing to ask about
   onshapeLayoutUrl?: string | null; // the batch's "Batch - <name>" assembly in Onshape, once made
 };
 

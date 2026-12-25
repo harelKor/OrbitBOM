@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { DEFAULT_FIT, FITS, SCREWS, type Fit } from "@/config/drawings";
 import type { DrawingEdits, DrawingRef } from "@/db/schema";
 import { downloadDrawing, fetchDrawing, type DrawingResponse, type FitPart } from "@/lib/drawing/download";
-import { applyEdits, dimFrame, dimHit, dimLine, dimOff, dimRect, fmt, linkNotes, measure, noteBox, overallDrawn, layoutFor, refToSheet, sheetToRef, tolParts, tolWidth, turnDim, turnViews, viewCorners, viewXf } from "@/lib/drawing/layout";
+import { applyEdits, dimFrame, dimHit, dimLabel, dimLine, dimOff, dimRect, fmt, linkNotes, measure, noteBox, noteLabel, overallDrawn, layoutFor, refToSheet, sheetToRef, tolParts, tolWidth, turnDim, turnViews, viewCorners, viewXf, withPlace } from "@/lib/drawing/layout";
 import { dimension, drawingSvg, note as noteSvg } from "@/lib/drawing/svg";
 import type { Dim, DimDir, Drawing, Note, PlacedView, Pt, Ref, Tol } from "@/lib/drawing/types";
 import { Icon } from "@/components/ui/Icon";
@@ -22,7 +22,8 @@ import { decodeMeshes, type Mesh } from "@/lib/model/mesh";
 import { FitPicker, linkTargets, useFitItems, useOpenFitLink, type FitTarget } from "./fit";
 import { Notice } from "@/components/ui/Notice";
 import { askConfirm } from "@/components/ui/useConfirm";
-import { DIM_LABELS, drawingChecks, drawingKind, qaMarks, toggleQaMark } from "@/lib/drawing/checks";
+import { confirmLook, isGone, settled } from "@/lib/drawing/look";
+import { DIM_LABELS, drawingChecks, drawingKind, LOOK, qaMarks, toggleQaMark } from "@/lib/drawing/checks";
 import { DrawingChecklist } from "./DrawingChecklist";
 import { notSavedMessage } from "@/lib/safeAction";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
@@ -89,7 +90,7 @@ type Added = NonNullable<DrawingEdits["added"]>[number];
 const FITS_LONGEST = [...FITS].sort((a, b) => b.length - a.length);
 const fitOfWords = (words: string): Fit | null => FITS_LONGEST.find((f) => words.includes(`${f} fit for`)) ?? null;
 const TOL_STEP = 0.05;
-const round2 = (x: number) => Math.round(x * 100) / 100;
+const round3 = (x: number) => Math.round(x * 1000) / 1000; // a fit's tolerance is in microns
 
 // The point on a hole's edge facing `toward`.
 const onEdge = (hole: Hole, toward: Pt): Pt => {
@@ -184,7 +185,8 @@ function useHistory() {
         setPast((p) => [...p.slice(-99), from ?? edits]);
         setFuture([]);
       }
-      setEdits(next);
+      // What they just changed they have looked at (`edits.look`).
+      setEdits(settled(from ?? edits, next));
       setDirty(true);
     },
     [edits],
@@ -502,7 +504,7 @@ export function DrawingEditor({
   const setTol = (id: string, t: Tol) => {
     const rest = without(edits.tol, id);
     const zero = Math.abs(t[0]) < 1e-9 && Math.abs(t[1]) < 1e-9;
-    change({ ...edits, tol: zero && !ownTol(id) ? rest : { ...rest, [id]: [round2(t[0]), round2(t[1])] } }, { record: false });
+    change({ ...edits, tol: zero && !ownTol(id) ? rest : { ...rest, [id]: [round3(t[0]), round3(t[1])] } }, { record: false });
   };
   function wordsOf(p: Pop): string {
     if (p.type === "dim" || isDiaNote(p.id)) return edits.after?.[p.id] ?? "";
@@ -895,7 +897,7 @@ export function DrawingEditor({
   // The drawing checklist (lib/drawing/checks.ts): ticked by the app as the sheet changes, or by hand.
   const machines = data?.machines ?? [];
   const checks = data ? drawingChecks(data.part, edits, machines) : [];
-  const tickCheck = (id: string, on: boolean) => change({ ...edits, checks: [...(edits.checks ?? []).filter((x) => x !== id), ...(on ? [id] : [])] });
+  const tickCheck = (id: string, on: boolean) => change(id === LOOK ? confirmLook(edits) : { ...edits, checks: [...(edits.checks ?? []).filter((x) => x !== id), ...(on ? [id] : [])] });
   const retype = (it: Item, t: string) => {
     if (it.type === "note" && isAddedNote(it.id)) change({ ...edits, added: added.map((x) => (x.id === it.id ? { ...x, text: t } : x)) });
     else if (it.type === "dim" && isAddedDim(it.id)) change({ ...edits, dims: addedDims.map((x) => (x.id === it.id ? { ...x, text: t } : x)) });
@@ -924,7 +926,7 @@ export function DrawingEditor({
   // A straight view is made from the geometry; an angled one drawn as a picture and kept.
   // A section is cut from the mesh and measured (section.ts), named with the next free letter.
   async function addView(dir: V3, right: V3, cut?: SectionCut) {
-    if (!adding || !base) return;
+    if (!adding || !base || !data) return;
     setAddBusy(true);
     setError(null);
     try {
@@ -946,7 +948,7 @@ export function DrawingEditor({
       }
       const view = shown;
       setExtras((list) => [...list, view]);
-      change({ ...edits, extra: [...(edits.extra ?? []), x], views: { ...edits.views, [key]: { cx: base.sheet.w / 2, cy: base.sheet.h / 2 - 10, s } } });
+      change({ ...edits, extra: [...(edits.extra ?? []), x], views: withPlace(data.part, data.title, edits, shownExtras, view) });
       setSelected({ id: key, type: "view" });
       setAdding(null);
     } catch (e) {
@@ -1000,7 +1002,7 @@ export function DrawingEditor({
         await store(edits);
         return h.setDirty(false);
       }
-      const res = await fetch(`/api/parts/${partId}/drawing`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(edits) });
+      const res = await fetch(`/api/parts/${partId}/drawing${data?.made ? `?made=${data.made}` : ""}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(edits) });
       if (!res.ok) setError((await res.json().catch(() => ({}))).error ?? "Couldn't save.");
       else h.setDirty(false);
     } catch (e) {
@@ -1200,6 +1202,15 @@ export function DrawingEditor({
     return <rect x={r.x0 - 1} y={r.y0 - 1} width={r.x1 - r.x0 + 2} height={r.y1 - r.y0 + 2} rx={0.8} fill={strong ? "rgba(249,115,22,0.10)" : "rgba(56,189,248,0.10)"} stroke={strong ? "#F97316" : "#38BDF8"} strokeWidth={0.3} />;
   };
 
+  // Sizes and notes the part's new shape put in doubt, amber until confirmed or changed.
+  const doubts = () =>
+    drawing &&
+    (edits.look ?? []).map(({ id }) => {
+      const [n, d] = [drawing.notes.find((x) => x.id === id), drawing.dims.find((x) => x.id === id)];
+      const r = n ? textRect(n) : d && dimBox(d);
+      return r && <rect key={id} x={r.x0 - 1} y={r.y0 - 1} width={r.x1 - r.x0 + 2} height={r.y1 - r.y0 + 2} rx={0.8} fill="rgba(245,158,11,0.18)" stroke="#F59E0B" strokeWidth={0.4} />;
+    });
+
   const hoverCursor =
     hover?.part === "move" ? "cursor-move" : hover?.part === "scale" ? (hover.corner! % 2 ? "cursor-nesw-resize" : "cursor-nwse-resize") : hover ? "cursor-grab" : "cursor-default";
   const cursor = dragging ? (dragging === "scale" ? hoverCursor : "cursor-grabbing") : busyMode ? "cursor-crosshair" : hoverCursor;
@@ -1287,7 +1298,7 @@ export function DrawingEditor({
         {!locked && <button className="btn-primary" onClick={save} disabled={!h.dirty || saving} title="Ctrl+S">
           {saving ? "Saving…" : "Save"}
         </button>}
-        <button className="press rounded-md p-2 text-white/70 hover:text-white" onClick={close} aria-label="Close">
+        <button className="press rounded-md p-2 text-white/70 hover:text-white pointer-coarse:p-2.5" onClick={close} aria-label="Close">
           <Icon name="close" />
         </button>
       </div>
@@ -1337,8 +1348,9 @@ export function DrawingEditor({
           {data?.kept ? "The shop still prints the drawing as released. Lock it again to send them this one." : "The shop sees this drawing as it is. Lock it when it's done."}
         </Notice>
       )}
-      {data?.outdated && <Notice tone="warning" className="mb-2">{locked ? "The part changed in Onshape since this drawing was made. Unlock it to regenerate." : "The part changed in Onshape since this drawing was made. Regenerate it to update."}</Notice>}
-      {!data?.outdated && stalePictures.length > 0 && (
+      {data?.part.sizesOff && !edits.checks?.includes("sizes") && <Notice tone="warning" className="mb-2">The overall sizes here differ from the 3D model&apos;s. Check them.</Notice>}
+      {data?.outdated && (!data.oldViews || locked) && <Notice tone="warning" className="mb-2">{locked ? "The part changed in Onshape since this drawing was made. Unlock it to regenerate." : "The part changed in Onshape since this drawing was made. Regenerate it to update."}</Notice>}
+      {(!data?.outdated || (data.oldViews && !locked)) && stalePictures.length > 0 && (
         <Notice tone="warning" className="mb-2">
           {stalePictures.length > 1 ? "Some added views show" : "An added view shows"} an older version of the part.{" "}
           <button className="underline" onClick={redrawPictures} disabled={addBusy}>
@@ -1384,6 +1396,7 @@ export function DrawingEditor({
                     )}
                 {mode.kind === "idle" && hover && hover.id !== selected?.id && outline(hover, false)}
                 {outline(selected, true)}
+                {doubts()}
                 {handles()}
                 {/* The Dimension tool: what it would pick, the points picked, the dimension being placed. */}
                 {mode.kind === "dim2" && <circle cx={mode.a.at[0]} cy={mode.a.at[1]} r={1.2} fill="#F97316" />}
@@ -1414,6 +1427,37 @@ export function DrawingEditor({
           {data && <DrawingChecklist kind={drawingKind(data.part, machines)} checks={checks} onTick={tickCheck} />}
           {base && drawing && (
             <>
+              {!!edits.look?.length && (
+                <Section title="Check: the part changed">
+                  {edits.look.map(({ id, was }) => {
+                    const [n, d] = [drawing.notes.find((x) => x.id === id), drawing.dims.find((x) => x.id === id)];
+                    const now = n ? noteLabel(n) : d ? dimLabel(d) : null;
+                    return (
+                      <div
+                        key={id}
+                        className="flex items-center gap-2 rounded-md border border-amber-400/50 bg-amber-400/5 p-2 text-xs"
+                        onClick={() => (n || d) && setSelected({ id, type: n ? "note" : "dim" })}
+                      >
+                        <div className="min-w-0 flex-1 text-white/80">
+                          <span translate="no" className="whitespace-pre-line tabular-nums">{was}</span>
+                          {isGone(id) || now === null ? (
+                            <span className="block text-amber-200">Not on the new shape</span>
+                          ) : now !== was ? (
+                            <span className="block text-amber-200">
+                              Now: <span translate="no" className="whitespace-pre-line tabular-nums">{now}</span>
+                            </span>
+                          ) : (
+                            <span className="block text-amber-200">Check that it&apos;s still right</span>
+                          )}
+                        </div>
+                        <button className="btn py-0.5 text-xs active:scale-[0.98] pointer-coarse:min-h-9" onClick={(e) => (e.stopPropagation(), change(confirmLook(edits, id)))}>
+                          OK
+                        </button>
+                      </div>
+                    );
+                  })}
+                </Section>
+              )}
               {Object.keys(edits.views ?? {}).length > 0 && (
                 <Section title="Views moved">
                   {drawing.views
@@ -1621,7 +1665,14 @@ function ItemRow(props: {
   const row = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement & HTMLInputElement>(null);
   useEffect(() => {
-    if (props.selected) row.current?.scrollIntoView({ block: "nearest" });
+    const el = row.current;
+    const list = el?.closest("aside");
+    // Only the list itself scrolls to it: on a phone the list is under the sheet, and the whole window
+    // would leave the sheet that was just tapped.
+    if (!props.selected || !el || !list || list.scrollHeight <= list.clientHeight) return;
+    const [r, l] = [el.getBoundingClientRect(), list.getBoundingClientRect()];
+    if (r.top < l.top) list.scrollTop += r.top - l.top;
+    else if (r.bottom > l.bottom) list.scrollTop += r.bottom - l.bottom;
   }, [props.selected]);
   useEffect(() => {
     if (!props.focus) return;

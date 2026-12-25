@@ -10,7 +10,7 @@ import { flatMesh, flatSource, NeedsOnshapeError, partModelFile } from "@/lib/mo
 import { OnshapeError } from "@/lib/onshape/client";
 import { getObject, imageUrl, objectExists, storageConfigured } from "@/lib/storage/r2";
 import { pieceBase, pieceLabel, pieceRows, sortedRows } from "@/lib/inventory/stock";
-import { statusQuantity } from "@/lib/status";
+import { amountsToMake } from "@/lib/qa/qa";
 import { DEFAULT_GAP, DEFAULT_MARGIN, advisePlate, flattenMesh, type FlatGeom, type FlatPart, type Nest, type PlateAdvice, type StockPiece } from "./layout";
 
 const { parts, systems, groupMembers, partGroups, inventoryItems, inventoryGroups } = schema;
@@ -78,6 +78,7 @@ export async function batchFlatParts(
     .leftJoin(systems, eq(systems.id, parts.systemId))
     // A part removed from CAD stays in its batch but isn't cut (Auto Layout, Layout DXF, Onshape Layout).
     .where(and(eq(groupMembers.groupId, groupId), isNull(parts.removedFromCadAt)));
+  const amounts = await amountsToMake(rows.map((r) => r.part));
   const missing: MissingPart[] = [];
   const out: FlatRow[] = [];
   if (!storageConfigured()) {
@@ -101,7 +102,7 @@ export async function batchFlatParts(
         let geom = flatGet(cacheKey);
         if (geom === undefined) geom = flatSet(cacheKey, flattenMesh(got.mesh.positions, got.mesh.indices, face));
         if (!geom) missing.push({ partId: part.id, name: nameOf(part), reason: "Its flat pattern couldn't be read." });
-        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: statusQuantity(part), meshFile: got.file, onshapePartId: got.flatPartId, chosen: !!face, rev: revOf(part), sheetMetal: true });
+        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: amounts.get(part.id)!, meshFile: got.file, onshapePartId: got.flatPartId, chosen: !!face, rev: revOf(part), sheetMetal: true });
       } catch (err) {
         if (!(err instanceof OnshapeError || err instanceof NeedsOnshapeError)) throw err;
         missing.push({ partId: part.id, name: nameOf(part), reason: `Sheet metal: ${err.message}` });
@@ -161,7 +162,7 @@ export async function batchFlatParts(
           geom = flatSet(cacheKey, mesh ? flattenMesh(mesh.positions, mesh.indices, face) : null);
         }
         if (!geom) missing.push({ partId: part.id, name: nameOf(part), reason: "Its saved 3D shape couldn't be read." });
-        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: statusQuantity(part), meshFile: file, onshapePartId: part.onshapePartId!, chosen: !!face, rev: revOf(part) });
+        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: amounts.get(part.id)!, meshFile: file, onshapePartId: part.onshapePartId!, chosen: !!face, rev: revOf(part) });
       }
       for (const p of waiting) {
         if (!out.some((o) => o.partId === p.id) && !missing.some((m) => m.partId === p.id)) missing.push({ partId: p.id, name: nameOf(p), reason: "Its saved 3D shape is gone." });

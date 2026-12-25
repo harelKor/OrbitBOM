@@ -1,13 +1,20 @@
-# Hands the production database connection to the server without anyone seeing it: takes the
-# repo secret PRODUCTION_DIRECT_URL (Supabase session pooler, port 5432), switches it to the
-# transaction pooler on port 6543 (what the app uses, src/db/index.ts) and stores both in
-# /opt/orbitparts/shared/.env through /opt/orbitparts/bin/set-env. Run by hand (Actions → Server
-# env → Run workflow) after setting up a server or changing the database password. Once the data is
-# on our own server (deploy/move-db.sh), only the Supabase address kept for sign-in is updated.
+# Hands Supabase's address (the repo secret PRODUCTION_DIRECT_URL: session pooler, port 5432) to the
+# server without anyone seeing it, through /opt/orbitparts/bin/set-env. Run by hand (Actions →
+# Server env → Run workflow) after setting up a server or changing Supabase's database password.
+#
+# The data is on our own server since 2026-12-24 and Supabase only signs people in, so this writes
+# SUPABASE_DIRECT_URL and never the app's own database address: a new server pointed at Supabase
+# would show, and take changes to, the copy left there at the move (OPS2-1). Its data comes from a
+# backup: deploy/move-db.sh restore. The box below is only for after deploy/move-db.sh back.
 name: Server env
 
 on:
   workflow_dispatch:
+    inputs:
+      supabase_is_live:
+        description: "The app's data is on Supabase again (after move-db.sh back). Leave off otherwise."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,17 +38,25 @@ jobs:
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           DIRECT: ${{ secrets.PRODUCTION_DIRECT_URL }}
+          SUPABASE_IS_LIVE: ${{ inputs.supabase_is_live }}
         run: |
           test -n "$DIRECT"
           POOLED="$(printf '%s' "$DIRECT" | sed -E 's#(pooler\.supabase\.com):5432#\1:6543#')"
           case "$POOLED" in *:6543*) ;; *) echo "PRODUCTION_DIRECT_URL is not a Supabase pooler URL on 5432"; exit 1 ;; esac
-          # Never point a site that runs on its own database back at Supabase's old copy.
-          MOVED="$(ssh -i ~/.ssh/deploy "orbit@$HOST" "grep -c '^SUPABASE_DIRECT_URL=' /opt/orbitparts/shared/.env || true")"
-          if [ "$MOVED" != 0 ]; then
-            printf '%s' "$DIRECT" | ssh -i ~/.ssh/deploy "orbit@$HOST" /opt/orbitparts/bin/set-env SUPABASE_DIRECT_URL
-            ssh -i ~/.ssh/deploy "orbit@$HOST" sudo /usr/bin/systemctl restart orbitparts
-            exit 0
-          fi
+          # Which database the server uses now: ours, Supabase, or none yet (a new server).
+          NOW="$(ssh -i ~/.ssh/deploy "orbit@$HOST" "if grep -q '^SUPABASE_DIRECT_URL=' /opt/orbitparts/shared/.env; then echo ours; elif grep -q '^DIRECT_URL=.*supabase.com' /opt/orbitparts/shared/.env; then echo supabase; else echo none; fi")"
+          case "$NOW:$SUPABASE_IS_LIVE" in
+            ours:false|none:false)
+              printf '%s' "$DIRECT" | ssh -i ~/.ssh/deploy "orbit@$HOST" /opt/orbitparts/bin/set-env SUPABASE_DIRECT_URL
+              ssh -i ~/.ssh/deploy "orbit@$HOST" sudo /usr/bin/systemctl restart orbitparts
+              if [ "$NOW" = none ]; then echo "Next: load the data (deploy/move-db.sh restore latest), then Deploy. docs/runbook.md, A new server."; fi
+              exit 0 ;;
+            supabase:true|none:true) ;;
+            ours:true) echo "::error::This server runs on its own database. To go back to Supabase: deploy/move-db.sh back."; exit 1 ;;
+            supabase:false) echo "::error::This server still points at Supabase's copy, which stopped being the live data on 2026-12-24. Load a backup (deploy/move-db.sh restore latest); docs/runbook.md, A new server."; exit 1 ;;
+            *) echo "::error::Couldn't read the server's settings."; exit 1 ;;
+          esac
+          printf '1' | ssh -i ~/.ssh/deploy "orbit@$HOST" /opt/orbitparts/bin/set-env SUPABASE_IS_LIVE
           printf '%s' "$POOLED" | ssh -i ~/.ssh/deploy "orbit@$HOST" /opt/orbitparts/bin/set-env DATABASE_URL
           printf '%s' "$DIRECT" | ssh -i ~/.ssh/deploy "orbit@$HOST" /opt/orbitparts/bin/set-env DIRECT_URL
           ssh -i ~/.ssh/deploy "orbit@$HOST" sudo /usr/bin/systemctl restart orbitparts

@@ -23,11 +23,15 @@ async function shrink(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't read the picture."))), "image/jpeg", 0.85));
 }
 
+// Where a photo goes: a server action that hands out its key and upload address (inventory photos
+// unless the caller names another).
+export type StartUpload = () => Promise<{ url: string; key: string } | { error: string }>;
+
 // Shrinks and uploads straight to file storage; the item saves the returned key.
-export async function uploadPhoto(file: File): Promise<{ key: string; preview: string } | { error: string }> {
+export async function uploadPhoto(file: File, startUpload: StartUpload = startPhotoUpload): Promise<{ key: string; preview: string } | { error: string }> {
   try {
     const blob = await shrink(file);
-    const start = await startPhotoUpload();
+    const start = await startUpload();
     if ("error" in start) return start;
     const res = await fetch(start.url, { method: "PUT", body: blob }).catch(() => null);
     if (!res?.ok) return { error: "The upload failed. Check your connection and try again." };
@@ -39,7 +43,7 @@ export async function uploadPhoto(file: File): Promise<{ key: string; preview: s
 
 // The camera and file pickers behind "Take photo" and "Upload": `inputs` must stay mounted (put
 // them outside any menu that closes), `take()` and `upload()` open them.
-export function usePhotoPicker(onPhoto: (p: { key: string; preview: string }) => void) {
+export function usePhotoPicker(onPhoto: (p: { key: string; preview: string }) => void, startUpload?: StartUpload) {
   const camera = useRef<HTMLInputElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -48,7 +52,7 @@ export function usePhotoPicker(onPhoto: (p: { key: string; preview: string }) =>
     if (!f) return;
     setBusy(true);
     setError(null);
-    const r = await uploadPhoto(f);
+    const r = await uploadPhoto(f, startUpload);
     setBusy(false);
     if ("error" in r) setError(r.error);
     else onPhoto(r);
@@ -77,8 +81,8 @@ export function usePhotoPicker(onPhoto: (p: { key: string; preview: string }) =>
 
 // "Take photo" opens the phone's camera straight away; "Upload" picks a file (or a photo from
 // the phone's gallery). On a computer both pick a file.
-export function PhotoButtons({ onPhoto, compact = false }: { onPhoto: (p: { key: string; preview: string }) => void; compact?: boolean }) {
-  const { inputs, busy, error, takePhoto, upload } = usePhotoPicker(onPhoto);
+export function PhotoButtons({ onPhoto, compact = false, startUpload }: { onPhoto: (p: { key: string; preview: string }) => void; compact?: boolean; startUpload?: StartUpload }) {
+  const { inputs, busy, error, takePhoto, upload } = usePhotoPicker(onPhoto, startUpload);
   const btn = compact ? "btn min-h-9 px-2.5 text-xs" : "btn min-h-11";
   return (
     <div className="flex flex-wrap items-center gap-2">

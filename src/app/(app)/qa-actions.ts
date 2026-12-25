@@ -19,15 +19,16 @@ const LINE_MAX = 200;
 const Answers = z.record(z.string().max(120), z.object({ pass: z.boolean(), value: z.string().max(60).optional() }));
 const Outcome = z.enum(["approved", ...FAIL_OUTCOMES]);
 
-export async function submitPartQa(partId: string, answers: unknown, outcome: unknown, note: string | null): Promise<Result> {
+export async function submitPartQa(partId: string, answers: unknown, outcome: unknown, note: string | null, failed?: number): Promise<Result> {
   const member = await requireCapability("review");
   const a = Answers.safeParse(answers);
   const o = Outcome.safeParse(outcome);
   if (!isUuid(partId) || !a.success || !o.success) return { error: "That QA doesn't look right." };
-  const r = await submitQa(partId, a.data, o.data, typeof note === "string" ? note : null, member.id);
+  const r = await submitQa(partId, a.data, o.data, typeof note === "string" ? note : null, member.id, failed);
   if ("error" in r) return r;
   revalidatePath("/robots", "layout");
   revalidatePath("/cots", "layout");
+  if (o.data === "In Order List") revalidatePath("/inventory");
   return {};
 }
 

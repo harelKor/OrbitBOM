@@ -1,5 +1,6 @@
+import { ShapeUtils, Vector2 } from "three";
 import { describe, expect, it } from "vitest";
-import { advisePlate, cornerOf, flattenMesh, footprint, layoutSig, nestParts, placementMatrix, sheetLoops, suggestRemoval, type FlatPart } from "./layout";
+import { advisePlate, cornerOf, flattenMesh, footprint, layoutSig, nestParts, placementMatrix, polygonArea, sheetLoops, suggestRemoval, type FlatPart } from "./layout";
 
 type V = [number, number, number];
 // A 200 × 100 × 6 plate with a 100 × 50 pocket 3mm deep in its top face, as triangles (mm).
@@ -60,6 +61,45 @@ describe("flattenMesh", () => {
       expect(g.plate).toBe(true);
     });
   }
+});
+
+it("keeps every hole of a plate however it's tilted", () => {
+  // Rows of holes give long thin facets, whose normals are mostly the rounding of their corners.
+  const [W, H, T] = [400, 60, 6];
+  const outer: [number, number][] = [[0, 0], [W, 0], [W, H], [0, H]];
+  const rims = Array.from({ length: 40 }, (_, i) =>
+    Array.from({ length: 18 }, (_, k): [number, number] => [12 + 9.6 * i + 2.5 * Math.cos((k * Math.PI) / 9), (i % 2 ? 8 : 52) + 2.5 * Math.sin((k * Math.PI) / 9)]),
+  );
+  const flat = [outer, ...rims].flat();
+  const tris: V[][] = [];
+  for (const f of ShapeUtils.triangulateShape(outer.map((p) => new Vector2(...p)), rims.map((r) => r.map((p) => new Vector2(...p)))))
+    for (const z of [0, T]) tris.push(f.map((i): V => [...flat[i], z]));
+  for (const loop of [outer, ...rims])
+    loop.forEach((p, i) => {
+      const q = loop[(i + 1) % loop.length];
+      tris.push([[...p, 0], [...q, 0], [...q, T]], [[...p, 0], [...q, T], [...p, T]]);
+    });
+
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const turnAbout = (axis: number, a: number, p: V): V => {
+    const [i, j] = [(axis + 1) % 3, (axis + 2) % 3];
+    const out: V = [...p];
+    out[i] = p[i] * Math.cos(a) - p[j] * Math.sin(a);
+    out[j] = p[i] * Math.sin(a) + p[j] * Math.cos(a);
+    return out;
+  };
+  const indices = Uint32Array.from({ length: tris.length * 3 }, (_, i) => i);
+  const wrong: string[] = [];
+  for (let k = 0; k < 60; k++) {
+    const turns = [0, 1, 2].map(() => random() * 2 * Math.PI);
+    const move = [random() * 900 - 450, random() * 900 - 450, random() * 600];
+    const pts = tris.flat().map((p) => turns.reduce((q, a, axis) => turnAbout(axis, a, q), p).map((v, i) => (v + move[i]) / 1000));
+    const g = flattenMesh(Float32Array.from(pts.flat()), indices)!;
+    const area = Math.abs(polygonArea(g.outline));
+    if (g.holes.length !== 40 || Math.abs(area - W * H) > 5 || Math.abs(g.w - W) > 0.01) wrong.push(`${k}: ${g.holes.length} holes, outline ${area.toFixed(0)} mm², ${g.w.toFixed(2)} long`);
+  }
+  expect(wrong).toEqual([]);
 });
 
 describe("flattenMesh with a chosen face down", () => {

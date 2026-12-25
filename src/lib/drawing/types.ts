@@ -72,6 +72,7 @@ export type Drawing = {
   edges: { a: Pt; b: Pt; view: string }[];
   image?: { href: string; x: number; y: number; w: number; h: number }; // the part's 3D thumbnail
   letters?: { at: Pt; text: string; view: string }[]; // at the ends of a section's cutting line
+  warning?: string; // printed over the sheet's frame, for whoever cuts from it
   // Laid out with each view's lines, holes, notes and dimensions turned with it (turnViews).
   // Before that they sit unturned around the view's centre, where edits are applied.
   turned?: boolean;

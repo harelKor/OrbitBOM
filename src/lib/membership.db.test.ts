@@ -31,15 +31,41 @@ else describe("membership (database)", async () => {
     expect(boss?.isAdmin).toBe(true);
   });
 
-  it("puts an unknown user on the join-request list, then approval makes them a member", async () => {
+  it("puts an unknown user on the join-request list, then approval makes them a member on that team", async () => {
     const u = user("student@team1690.org");
     expect(await m.resolveMembership(u)).toBeNull();
     expect(await m.resolveMembership(u)).toBeNull(); // signing in again doesn't duplicate
-    await m.approveJoinRequest(u.id);
+    await m.approveJoinRequest(u.id, "cad");
+    await m.approveJoinRequest(u.id, "build"); // a second admin's tap changes nothing
     const member = await m.resolveMembership(u);
-    expect(member?.isAdmin).toBe(false);
+    expect(member).toMatchObject({ isAdmin: false, team: "cad", systemId: null });
     const left = await db.select().from(schema.joinRequests).where(eq(schema.joinRequests.userId, u.id));
     expect(left).toHaveLength(0);
+  });
+
+  it("lets a removed member ask again without signing in again; a denied one stays denied", async () => {
+    const u = user("back@team1690.org");
+    vi.doMock("@/lib/auth", () => ({ getUser: async () => u }));
+    vi.doMock("next/cache", () => ({ revalidatePath: () => {} }));
+    const { askToJoin } = await import("@/app/pending/actions");
+    const mine = () => db.select().from(schema.joinRequests).where(eq(schema.joinRequests.userId, u.id));
+    await db.insert(schema.members).values({ userId: u.id, email: u.email, name: u.name });
+    await db.delete(schema.members).where(eq(schema.members.userId, u.id));
+    expect(await mine()).toEqual([]);
+    await askToJoin();
+    expect(await mine()).toMatchObject([{ status: "pending" }]);
+    await db.update(schema.joinRequests).set({ status: "denied" }).where(eq(schema.joinRequests.userId, u.id));
+    await askToJoin();
+    expect(await mine()).toMatchObject([{ status: "denied" }]);
+  });
+
+  it("leaves someone who is already a member as they are", async () => {
+    const boss = (await db.select().from(schema.members).where(eq(schema.members.isAdmin, true)))[0];
+    await db.insert(schema.joinRequests).values({ userId: boss.userId, email: boss.email, name: "Old request" });
+    await m.approveJoinRequest(boss.userId, "build");
+    const [after] = await db.select().from(schema.members).where(eq(schema.members.userId, boss.userId));
+    expect(after).toEqual(boss);
+    expect(await db.select().from(schema.joinRequests).where(eq(schema.joinRequests.userId, boss.userId))).toHaveLength(0);
   });
 
   it("redeems an invite once", async () => {

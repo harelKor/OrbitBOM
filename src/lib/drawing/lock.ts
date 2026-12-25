@@ -65,14 +65,20 @@ export function unlocked(
 export const savedWhileOpen = (lock: DrawingLock | null, hasCopy: boolean, now: string): DrawingLock | null => (hasCopy ? { ...lock, changedAt: now } : lock);
 
 // Lock again: the drawing as it is now becomes the one the shop prints; a change stays flagged
-// until the shop has seen it.
+// until the shop has seen it, with who changed it and why.
 export function relocked(lock: DrawingLock | null): DrawingLock | null {
-  const rest = dropUnlock(lock);
-  return changeFlag(true, rest) ? rest : null;
+  if (!lock || !changeFlag(true, lock)) return null;
+  const { unlockedByName, reason } = lock;
+  return { ...dropUnlock(lock), ...(reason ? { reason, unlockedByName } : {}) };
 }
 
-// Got it at the shop.
-export const seen = (lock: DrawingLock | null, by: string | null, now: string): DrawingLock | null => (lock ? { ...lock, seenAt: now, seenBy: by } : lock);
+// Got it at the shop, for the change they were looking at (`changedAt`): one saved since then, while
+// their window was open, stays flagged.
+export function seen(lock: DrawingLock | null, by: string | null, now: string, changedAt?: string): DrawingLock | null {
+  if (!lock) return lock;
+  const next = { ...lock, seenAt: changedAt && changedAt < now ? changedAt : now, seenBy: by };
+  return lock.unlockedAt || changeFlag(true, next) ? next : { ...dropUnlock(next) };
+}
 
 function dropUnlock(lock: DrawingLock | null | undefined): DrawingLock {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- taking the unlock fields out

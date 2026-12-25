@@ -12,7 +12,7 @@ import { IN_ROBOT, areaOf, buyingNow, computeStatus, isDone, isInRobot, isUnrele
 import { inRobotNext } from "@/lib/assembly/inRobot";
 import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, getStatus, processStatusName, processStatusOf, statusLabel } from "@/config/statuses";
 import { COTS_ORDERED } from "@/config/cots";
-import { COTS_LINK_REQUIRED, statusNeedsItem } from "@/lib/parts/cotsLink";
+import { COTS_LINK_REQUIRED, cotsLinkDenied } from "@/lib/parts/cotsLink";
 import { toast } from "@/components/ui/Toaster";
 import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
@@ -381,7 +381,7 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
             placeholder="Search status…"
             onPick={(v) => {
               // A COTS part goes to Released or the Order List only once it is linked to its inventory item.
-              if (v && cots && !part.inventoryItemId && statusNeedsItem(mode === "cad" && NOTE_STATUSES.includes(v) ? COTS_ORDERED : v)) toast(COTS_LINK_REQUIRED, true);
+              if (v && cots && cotsLinkDenied(part, { status: mode === "cad" && NOTE_STATUSES.includes(v) ? COTS_ORDERED : v })) toast(COTS_LINK_REQUIRED, true);
               else if (v && NOTE_STATUSES.includes(v) && mode === "cad") setAsking(v);
               else if (v === RELEASE_STATUS && missingFabSetup(part)) toast(FAB_SETUP_REQUIRED, true);
               else if (v === RELEASE_STATUS && isUnreleased(part) && latheWithoutDrawing(part)) toast(LATHE_NEEDS_DRAWING, true);

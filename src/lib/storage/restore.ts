@@ -1,6 +1,6 @@
 import "server-only";
 import { gunzipSync } from "node:zlib";
-import { getTableColumns, getTableName, inArray, notInArray, sql, type Table } from "drizzle-orm";
+import { and, getTableColumns, getTableName, inArray, notInArray, sql, type SQL, type Table } from "drizzle-orm";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { BACKUP_TABLES, isBackupKey, saveNightlyBackup } from "./backup";
@@ -19,8 +19,8 @@ export const RESTORE_SCOPES = {
   },
   bom: {
     label: "BOM",
-    text: "Robots, systems, parts with their status, counts and notes, fab batches, merges, file and drawing links, and the material list.",
-    tables: ["robots", "systems", "parts", "partFiles", "partDrawings", "partGroups", "groupMembers", "groupFiles", "merges", "mergeMembers", "materialGroups", "materialColors"],
+    text: "Robots, systems, parts with their status, counts and notes, fab batches with their sheets, times and stickers, merges, file and drawing links, robot issues, pit lists, and the material list.",
+    tables: ["robots", "systems", "parts", "partFiles", "partDrawings", "partGroups", "groupMembers", "groupFiles", "fabTimes", "batchStock", "stickers", "merges", "mergeMembers", "materialGroups", "materialColors", "robotIssues", "pitEvents", "pitLines", "pitTicks"],
   },
 } as const satisfies Record<string, { label: string; text: string; tables: BackupTable[] }>;
 export type RestoreScope = keyof typeof RESTORE_SCOPES;
@@ -29,8 +29,13 @@ export type RestoreScope = keyof typeof RESTORE_SCOPES;
 // keep their history. Rows added since stay unless `removeAdded` is chosen: removing a robot,
 // system or part also removes its history and versions, which no backup holds.
 const REPLACE_WHOLE: BackupTable[] = ["groupMembers", "mergeMembers"];
+// Rows added since stay even with `removeAdded`: a printed code is on a real part.
+const KEEP_ADDED: BackupTable[] = ["stickers"];
 // Names that must stay unique while rows swap them.
 const UNIQUE_NAMES: Partial<Record<BackupTable, string>> = { inventoryLocations: "name", inventoryConditions: "label", baseMaterials: "name", bores: "name" };
+// One row per batch (one open one, for its sheet), one line per part on a pit list: a row made since
+// for the same one would refuse the backup's, so it gives way.
+const ONE_PER: Partial<Record<BackupTable, string[]>> = { fabTimes: ["groupId"], batchStock: ["groupId"], pitLines: ["eventId", "partId"] };
 
 export type RestoreResult = { safetyCopy: string | null; tables: { table: string; restored: number; removed: number }[] };
 
@@ -88,7 +93,13 @@ async function restoreTable(tx: Tx, name: BackupTable, saved: Row[], inScope: Se
   const ids = rows.map((r) => r[pkKey]);
   // Rows added since the backup go only when asked (with what hangs off them, as deleting them in
   // the app would).
-  const removed = removeAdded ? ((await tx.delete(table).where(ids.length ? notInArray(pkCol, ids) : undefined)).rowCount ?? 0) : 0;
+  const removed = removeAdded && !KEEP_ADDED.includes(name) ? ((await tx.delete(table).where(ids.length ? notInArray(pkCol, ids) : undefined)).rowCount ?? 0) : 0;
+  const per = ONE_PER[name];
+  const owners = per ? rows.filter((r) => per.every((k) => r[k] != null)) : [];
+  if (per && owners.length) {
+    const list = (values: SQL[]) => sql`(${sql.join(values, sql`, `)})`;
+    await tx.delete(table).where(and(sql`${list(per.map((k) => sql`${columns[k]}`))} in ${list(owners.map((r) => list(per.map((k) => sql`${r[k]}`))))}`, notInArray(pkCol, ids)));
+  }
   const unique = UNIQUE_NAMES[name];
   if (unique && ids.length) {
     const col = columns[unique];

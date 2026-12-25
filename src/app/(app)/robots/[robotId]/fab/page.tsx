@@ -10,9 +10,10 @@ import { listMemberNames, listRobotParts } from "@/lib/data/parts";
 import { getRobot } from "@/lib/data/robots";
 import { isUuid } from "@/lib/uuid";
 import { listFabUpdateNotices } from "@/lib/versions/fabUpdates";
-import { lastQaFails } from "@/lib/qa/qa";
-import { computeStatus } from "@/lib/status";
-import { SECONDARY_PRODUCTION } from "@/lib/fab";
+import { assemblyNeed } from "@/lib/data/assemblyNeed";
+import { batchNeed } from "@/lib/fab";
+import { batchStockInfos } from "@/lib/fab/batchStock";
+import { withQaFails } from "@/lib/qa/qa";
 
 // Fab batches are part groups with a machine; groups named "FAB n" come from before batches had one.
 // A factory's or team printer's packs are on Factory Fab or 3D Printing instead.
@@ -37,17 +38,18 @@ export default async function FabPage({ params }: { params: Promise<{ robotId: s
     listFabUpdateNotices(robotId, member.id),
   ]);
   if (!data) notFound();
-  // Secondary Production parts carry the failed QA that sent them back (Harel, 2026-12-22).
-  const secondary = parts.filter((p) => computeStatus(p) === SECONDARY_PRODUCTION).map((p) => p.id);
-  const fails = await lastQaFails(secondary);
+  const fabBatches = batches.filter(isFabBatch);
+  // Parts being made again carry the failed QA that sent them back (Harel, 2026-12-22).
+  const [shown, stock, blocking] = await Promise.all([withQaFails(parts), batchStockInfos(fabBatches.filter((b) => b.machine).map((b) => b.id)), assemblyNeed(robotId)]);
+  const inBatch = (id: string) => parts.filter((p) => p.groups.some((g) => g.id === id)).map((p) => p.id);
 
   return (
     <div className="space-y-5">
       <MarkSeen page={seenPage} />
       <FabHeading robotName={data.robot.name} />
       <FabView
-        parts={fails.size ? parts.map((p) => (fails.has(p.id) ? { ...p, qaFail: fails.get(p.id) } : p)) : parts}
-        batches={batches.filter(isFabBatch).map(({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, createdAt: createdAt.toISOString() }))}
+        parts={shown}
+        batches={fabBatches.map(({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, stock: stock.get(id) ?? null, need: batchNeed(inBatch(id), blocking), createdAt: createdAt.toISOString() }))}
         me={member.name}
         memberNames={memberNames.names}
         buildNames={memberNames.build}

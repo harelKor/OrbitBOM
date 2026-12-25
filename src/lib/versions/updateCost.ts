@@ -2,7 +2,6 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { ModelKind } from "@/db/schema";
-import { MEMBER_DAILY_CALLS, YEARLY_CALLS } from "@/config/onshapeBudget";
 import { comparePlans } from "./cadDiff";
 import { parseBom } from "@/lib/onshape/bom";
 import { logCalls, onshapeClient, OnshapeError, teamUsage } from "@/lib/onshape/client";
@@ -18,7 +17,7 @@ import { bomPathOf, bomPeekKey, readBom, fingerprintStudios, newestVersion, pinn
 import { pendingFingerprints } from "./shape";
 import { bomCheckCost, exactWhy, modelCheckCost, type UpdateCost } from "./updateCostMath";
 
-const { onshapeTokens, parts, robots, systems, systemVersions } = schema;
+const { parts, robots, systems, systemVersions } = schema;
 
 // The update popup (Harel, 2026-12-19): what an Update will spend, before it runs. Free (no
 // Onshape call) by default, from what's stored (updateCostMath.ts); `exact` reads from Onshape what
@@ -27,15 +26,7 @@ const { onshapeTokens, parts, robots, systems, systemVersions } = schema;
 // Studios changed and what is still to read.
 
 // Calls left today for an Update (it may use the day's reserve: config/onshapeBudget.ts).
-async function callsLeft(memberId: string): Promise<UpdateCost["left"]> {
-  const today = new Date().toISOString().slice(0, 10);
-  const [usage, [token]] = await Promise.all([
-    teamUsage(),
-    db.select({ calls: onshapeTokens.callsToday, day: onshapeTokens.callsDay }).from(onshapeTokens).where(eq(onshapeTokens.memberId, memberId)),
-  ]);
-  const team = Math.max(0, Math.min(usage.cap + usage.reserve - usage.today, YEARLY_CALLS - usage.year));
-  return { team, member: Math.max(0, MEMBER_DAILY_CALLS - (token?.day === today ? token.calls : 0)) };
-}
+const callsLeft = async () => (await teamUsage()).forUpdates;
 
 const studioOf = (path: string) => {
   const p = parseStudioPath(path);
@@ -69,7 +60,7 @@ export async function bomUpdateCost(systemId: string, memberId: string, exact: b
       })
       .from(parts)
       .where(eq(parts.systemId, systemId)),
-    callsLeft(memberId),
+    callsLeft(),
   ]);
   const branch = system.follows ? branchOf(robot?.kind, linked) : null;
 
@@ -125,7 +116,7 @@ export async function bomUpdateCost(systemId: string, memberId: string, exact: b
       why: [...exactWhy(masses, studios.size || null, nothing), ...(names ? [`+${names} to name the newer Onshape ${names === 1 ? "version" : "versions"} it uses, if it finds changes`] : [])],
       then: free.then,
       spent: client.calls,
-      left: await callsLeft(memberId),
+      left: await callsLeft(),
     };
   } finally {
     logCalls("update-cost-bom", client);
@@ -138,7 +129,7 @@ export async function modelUpdateCost(kind: ModelKind, owner: ModelOwner, member
   const { robotId, link } = await ownerLink(kind, owner);
   if (!link?.eid) throw new OnshapeError(kind === "final" ? "This system has no Onshape assembly URL." : "No Basepart is linked here.");
   if (link.wvm !== "w") throw new OnshapeError("This is linked to a fixed Onshape version, so it can't move. Link its workspace to update it.");
-  const [{ source, plan }, left] = await Promise.all([keptGroupPlan(robotId, kind, owner), callsLeft(memberId)]);
+  const [{ source, plan }, left] = await Promise.all([keptGroupPlan(robotId, kind, owner), callsLeft()]);
   const what = kind === "basepart" ? "Basepart" : "system";
   // The robot's own Basepart once systems have theirs: only its Geometry sketches are rebuilt.
   if (!source || source.did !== link.did || source.eid !== link.eid) {
@@ -199,7 +190,7 @@ export async function modelUpdateCost(kind: ModelKind, owner: ModelOwner, member
       why: exactWhy(changedStudios, studios.size || null, nothing),
       then: free.then,
       spent: client.calls,
-      left: await callsLeft(memberId),
+      left: await callsLeft(),
     };
   } finally {
     logCalls(kind === "final" ? "update-cost-cad" : "update-cost-basepart", client);

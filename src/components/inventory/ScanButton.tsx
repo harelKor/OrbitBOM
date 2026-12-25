@@ -1,6 +1,7 @@
 "use client";
 
 import { CALL_COSTS, costHint } from "@/config/callCosts";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { useCan } from "@/components/shell/ModeContext";
@@ -9,6 +10,7 @@ import type { Offer } from "@/lib/inventory/productGroups";
 import type { Recognized } from "@/lib/recognize/answer";
 import { shelfMatches } from "@/lib/recognize/shelf";
 import { combineCounts, type TeethResult } from "@/lib/recognize/teeth";
+import { codeIn, stickerPath } from "@/lib/stickers/code";
 import { bestOffer, searchStores } from "./AddBox";
 import { useInventoryPopup } from "./InventoryPopup";
 import type { Draft } from "./ItemForm";
@@ -47,6 +49,7 @@ export function ScanButton({
   categories: InvCategory[];
   show?: boolean;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const canAdd = useCan("work") && !!onNew;
   return (
@@ -71,6 +74,10 @@ export function ScanButton({
             categories={categories}
             onCode={(code) => {
               setOpen(false);
+              // One of our stickers (plan/part-stickers.md): its part or item opens. Anything else is
+              // a barcode or SKU for the search box, as before.
+              const sticker = codeIn(code);
+              if (sticker) return router.push(stickerPath(sticker));
               onCode(code);
             }}
             onNew={(over) => {

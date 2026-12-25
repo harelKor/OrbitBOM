@@ -20,9 +20,10 @@ import { useEscape } from "@/components/ui/useEscape";
 import { useBoxSelect } from "@/components/ui/useBoxSelect";
 import { Segmented } from "@/components/ui/Segmented";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
-import { FINISHED_STATUS, fabStage, machinesOf, stockOf } from "@/lib/fab";
+import { FINISHED_STATUS, batchCut, batchWaiting, fabStage, machinesOf, sortBatches, stockOf } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
-import { statusMachine, statusQuantity } from "@/lib/status";
+import { stockQuestion } from "@/lib/fab/stockPlan";
+import { computeStatus, statusMachine, statusQuantity } from "@/lib/status";
 import { FabPartListRow } from "./FabListRow";
 import { useArrivalHalo } from "@/components/shell/Arrivals";
 import { arrivalPage } from "@/lib/seen";
@@ -34,6 +35,8 @@ import { type FabLayout, DRAG_TYPE, SECTION_STATUS, partStage, batchStage, POST_
 import { askConfirm } from "@/components/ui/useConfirm";
 import { MachineBox, MobileMachines, MaterialFilters } from "./MachineFilters";
 import { OpenBatchContext, BatchCard } from "./BatchCard";
+import { NextUp } from "./NextUp";
+import { BatchStockWindow, type StockAsk } from "./BatchStockWindow";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
 import { usePartSave } from "@/components/bom/usePartSave";
@@ -88,13 +91,51 @@ export function FabView({
   const [pending, startTransition] = useTransition();
   const savePart = usePartSave();
   const [error, setError] = useState<string | null>(null);
+  // Each batch with where its parts are at its machine, as saved (not as tapped), and what its sheet
+  // waits for (plan/batch-stock-moves.md, Harel 2026-12-24).
+  const sheets = useMemo(() => {
+    const all = batches.map((b) => {
+      const members = locked.filter((p) => p.groups.some((g) => g.id === b.id));
+      return { id: b.id, machine: b.machine, stock: b.stock, members, cut: batchCut(b.machine, members) };
+    });
+    return new Map(all.map((b) => [b.id, { ...b, question: stockQuestion(b, all) }]));
+  }, [batches, locked]);
+  // The parts this member just moved, until the page comes back with them: if that started or
+  // finished their batch's cutting, its sheet is asked about here and not on everyone's phone.
+  // `redo`: the ones that were waiting to be remade, which need material again.
+  const [moved, setMoved] = useState<{ ids: string[]; redo: string[]; seen: CardPart[]; before: typeof sheets } | null>(null);
+  const didMove = (ids: string[]) => setMoved({ ids, redo: locked.filter((p) => ids.includes(p.id) && computeStatus(p) === "Reproduction").map((p) => p.id), seen: locked, before: sheets });
   const save = (ids: string[], changes: PartChanges) => {
     setError(null);
     startTransition(async () => {
       addOptimistic({ ids, changes });
       const r = await savePart(ids, changes);
       if (r.error) setError(r.error);
+      else didMove(ids);
     });
+  };
+
+  const [asked, setAsked] = useState<{ id: string; ask: StockAsk } | null>(null);
+  const autoAsk = (() => {
+    if (!moved || moved.seen === locked || !work) return null;
+    for (const b of sheets.values()) {
+      if (!b.members.some((p) => moved.ids.includes(p.id))) continue;
+      // Only a question this change raised: one answered "Later" stays on the card's button.
+      if (b.question && b.question !== moved.before.get(b.id)?.question) return { id: b.id, ask: b.question as StockAsk, only: undefined };
+      const redo = b.members.filter((p) => moved.redo.includes(p.id) && computeStatus(p) !== "Reproduction").map((p) => p.id);
+      if (redo.length && b.cut === "cutting" && b.stock?.lines.length && b.stock.lines.every((l) => !l.open && l.answer === "taken")) return { id: b.id, ask: "take" as StockAsk, only: redo };
+    }
+    return null;
+  })();
+  // The page is back and nothing is asked: a change someone else makes later isn't this member's.
+  if (moved && moved.seen !== locked && !autoAsk) setMoved(null);
+  const sheetOf = asked && sheets.get(asked.id);
+  const stillAsked = asked && sheetOf && (asked.ask === "another" || asked.ask === "offcut" || sheetOf.question === asked.ask) ? { ...asked, only: undefined } : null;
+  const stockAsk = stillAsked ?? autoAsk;
+  const stockBatch = stockAsk && sheets.get(stockAsk.id);
+  const closeStock = () => {
+    setAsked(null);
+    setMoved(null);
   };
 
   const saveFor = useById((id, changes: PartChanges) => save([id], changes));
@@ -234,14 +275,19 @@ export function FabView({
       );
     const batched = new Set(shownBatches.flatMap((b) => b.members.map((p) => p.id)));
     const loose = optimistic.filter((p) => !batched.has(p.id) && onMachine(p) && matchesTopBar(p, filters) && matchesMat(p));
-    const batchesIn = (stage: Stage) => shownBatches.filter((b) => batchStage(b.members) === stage);
+    // Batches still to make go by priority, then the oldest first; finished ones stay by name.
+    const queue = sortBatches(shownBatches);
+    const batchesIn = (stage: Stage) => (stage === "finished" ? shownBatches : queue).filter((b) => batchStage(b.members) === stage);
+    // One machine's Next up: the first batch in its list nobody is on (NextUp).
+    const next = machine ? queue.map((batch) => ({ batch, waiting: batchWaiting(batch.machine, batch.members) })).find((b) => b.waiting.length > 0) : undefined;
     // A batch with parts in Post Processing also shows them at the top (and stays where it is
     // below); checked-off parts keep their place.
-    const post = shownBatches
+    const post = queue
       .map((b) => ({ ...b, post: b.members.filter((p) => isPostProcessing(p) || postChecked.has(p.id)) }))
       .filter((b) => b.post.length > 0);
     // Each part shows once per section: in its batch, or in the section of its status.
     return {
+      next,
       post,
       batches: { readyToFab: batchesIn("readyToFab"), inProcess: batchesIn("inProcess"), finished: batchesIn("finished").filter((b) => b.members.some(thisWeek)) },
       ready: mine ? [] : loose.filter((p) => partStage(p) === "ready"),
@@ -319,7 +365,9 @@ export function FabView({
       if (targetBatch) r = await safeAction(() => moveToFabBatch(targetBatch.id, [...selected], null, batchStatus(targetBatch.members)));
       else r = await safeAction(() => createFabBatch(robotId, [...selected], fabMachine!));
       setError(r.error ?? null);
-      if (!r.error) startFab(false);
+      if (r.error) return;
+      startFab(false);
+      didMove([...selected]);
     });
 
   // A To Fab card; inside a batch its status can be changed on its own, and a part missing its
@@ -435,11 +483,13 @@ export function FabView({
       addOptimistic({ ids: load.ids, changes: status ? atProcess(status) : {}, to: { id: b.id, name: b.name, color }, from: load.batch });
       const r = await safeAction(() => moveToFabBatch(b.id, load.ids, load.batch, status));
       if (r.error) setError(r.error);
+      else didMove(load.ids);
     });
   };
-  const batchCard = (b: Batch & { members: CardPart[] }) => (
+  const batchCard = (b: Batch & { members: CardPart[] }, position: number) => (
     <BatchCard
       key={b.id}
+      position={position}
       batch={b}
       members={b.members}
       save={save}
@@ -451,6 +501,8 @@ export function FabView({
       me={me}
       onDropParts={fab || !work ? undefined : (load) => void moveInto(b, load)}
       arrival={b.members.some(arrived)}
+      question={sheets.get(b.id)?.question}
+      onAsk={(ask) => setAsked({ id: b.id, ask })}
     />
   );
   const machinesWithParts = MACHINES.filter((m) => counts.byMachine.has(m.id));
@@ -486,7 +538,11 @@ export function FabView({
         else save(load.ids, atProcess(status));
         return;
       }
-      run(() => createFabBatch(robotId, load.ids, m, stage === "readyToFab" ? undefined : status));
+      run(async () => {
+        const r = await createFabBatch(robotId, load.ids, m, stage === "readyToFab" ? undefined : status);
+        if (!r.error) didMove(load.ids);
+        return r;
+      });
       return;
     }
     if (load.from !== stage) save(load.ids, atProcess(status));
@@ -496,6 +552,17 @@ export function FabView({
     <BomProvider value={bom}>
       <div className={`space-y-6 ${fab ? "hold-area" : ""}`} ref={boxRef}>
         <FabUpdates parts={optimistic} notices={updates} />
+        {stockAsk && stockBatch?.stock && (
+          <BatchStockWindow
+            key={`${stockAsk.id}:${stockAsk.ask}`}
+            batch={stockBatch}
+            ask={stockAsk.ask}
+            info={stockBatch.stock}
+            only={stockAsk.only}
+            machines={batches}
+            onClose={closeStock}
+          />
+        )}
         <div className="flex flex-wrap items-stretch gap-2">
           <MachineBox href={machineHref(null)} name="All machines" count={counts.total} active={!machine} className="hidden sm:flex" />
           {machinesWithParts.map((m) => (
@@ -539,6 +606,8 @@ export function FabView({
         </div>
 
         {error && <Notice tone="error">Couldn&apos;t save: {error}</Notice>}
+
+        {view.next && !fab && <NextUp key={view.next.batch.id} {...view.next} onStarted={didMove} />}
 
         {view.post.length > 0 && (
           <div id="post-process" className="scroll-mt-20 rounded-xl border p-3" style={{ borderColor: "color-mix(in srgb, #f302f7 40%, transparent)", backgroundColor: "color-mix(in srgb, #f302f7 4%, transparent)" }}>
