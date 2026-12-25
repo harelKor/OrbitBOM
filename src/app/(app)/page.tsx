@@ -2,10 +2,12 @@ import { cookies } from "next/headers";
 import Image from "next/image";
 import { ROBOT_COOKIE } from "@/components/shell/mode";
 import { pickRobot } from "@/components/shell/pickRobot";
+import { Icon } from "@/components/ui/Icon";
 import { FastLink } from "@/components/ui/FastLink";
 import { requireMember } from "@/lib/auth";
 import { waitingOnYou } from "@/lib/data/cadReview";
 import { listMyRobots } from "@/lib/projectAccess";
+import { getMode } from "@/lib/mode";
 
 // The landing page: one full-height picture card per app. Robots are picked in the right sidebar. Every team
 // opens the app here, not on To Fab or a dashboard (Harel, 2026-11-07).
@@ -13,9 +15,17 @@ export default async function HomePage() {
   const member = await requireMember();
   // The robots and their completion come from the shell's read (the layout makes the same one in
   // this render, from the server's memory), not a read of their own.
-  const [robots, jar] = await Promise.all([listMyRobots(), cookies()]);
+  const [robots, jar, mode] = await Promise.all([listMyRobots(), cookies(), getMode()]);
   const robot = pickRobot(robots, jar.get(ROBOT_COOKIE)?.value);
   const waiting = await waitingOnYou(member, robot?.id ?? null);
+
+  // Each team's own page, over the tiles: where most visits go (2026-12-25).
+  const work =
+    robot && mode === "build"
+      ? { href: `/robots/${robot.id}/fab`, name: "Shop Fab", text: robot.fab.total === 1 ? "1 part to make" : `${robot.fab.total} parts to make` }
+      : robot && mode === "cad"
+        ? { href: `/robots/${robot.id}/cad-work${member.systemId ? "" : "?system=all"}`, name: "CAD work", text: "What your parts need next" }
+        : null;
 
   const tiles = [
     {
@@ -43,6 +53,15 @@ export default async function HomePage() {
         <p className="mb-4 hidden select-none text-center text-lg leading-none font-semibold tracking-wide text-muted md:block lg:text-xl">
           Robots change · Spirit remains
         </p>
+        {work && (
+          <FastLink href={work.href} className="press mb-3 flex min-h-14 shrink-0 items-center gap-3 rounded-2xl bg-accent px-5 text-white active:scale-[0.98] md:mb-5">
+            <span className="min-w-0 flex-1">
+              <span className="block text-lg leading-tight font-bold">{work.name}</span>
+              <span className="block truncate text-sm text-white/85">{work.text}</span>
+            </span>
+            <Icon name="arrow" className="h-6 w-6 shrink-0" />
+          </FastLink>
+        )}
         <div className="flex min-h-0 w-full flex-1 flex-col gap-3 md:grid md:grid-cols-2 md:gap-6">
           {tiles.map((t) => (
             <FastLink

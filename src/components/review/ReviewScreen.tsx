@@ -541,6 +541,19 @@ export function ReviewScreen({
     },
     [tools, models, foldOnPhone, shiftOf],
   );
+  // Opened on one comment (?comment=<id>, CAD work's "Show in 3D"): its window at once, and its part
+  // close up as soon as the 3D view is ready.
+  const askedComment = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (askedComment.current === undefined) {
+      askedComment.current = new URLSearchParams(window.location.search).get("comment");
+      if (askedComment.current && comments.some((c) => c.id === askedComment.current)) setWindowed(askedComment.current);
+    }
+    const c = comments.find((x) => x.id === askedComment.current);
+    if (!c?.partKey || !tools) return;
+    askedComment.current = null;
+    focusComment(c);
+  }, [comments, tools, focusComment]);
   // Comment tags in the 3D view (Harel, 2026-11-18): only while the box beside "Comments" is
   // ticked (kept in this browser), for the comments the column lists, on the model shown. A tag
   // sits on its face / edge as found on this model, else where it was written.

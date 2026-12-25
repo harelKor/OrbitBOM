@@ -3,6 +3,7 @@ import { ArrivalMark } from "@/components/shell/Arrivals";
 import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { PhoneFold } from "@/components/ui/PhoneFold";
 import { RecentActions } from "@/components/actions/RecentActions";
 import { BomView } from "@/components/bom/BomView";
 import { partTitle } from "@/components/bom/types";
@@ -254,10 +255,9 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
       {projectSystem ? (
         <ProjectBom robotId={robot.id} system={projectSystem} parts={parts} inventory={inventoryNames} isAdmin={member.isAdmin} spares={hasSpares(robot.kind)} />
       ) : (
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold">All parts</h2>
+        <PhoneFold title="All parts" count={parts.length}>
           <BomView parts={parts} inventory={inventoryNames} isAdmin={member.isAdmin} showSystem allowBulkEdit={false} robotId={robot.id} groupBySystem spares={hasSpares(robot.kind)} />
-        </section>
+        </PhoneFold>
       )}
 
     </div>

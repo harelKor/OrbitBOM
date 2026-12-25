@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { CATEGORY_GROUPS } from "@/config/inventory";
 import { FACTORY_FAB_MACHINES, MACHINES, PRINTERS, areaOfMachine } from "@/config/machines";
 import type { ShellCategory, ShellRobot } from "@/lib/data/shell";
@@ -9,11 +9,25 @@ import { Brand } from "./Brand";
 import { SignOutButton } from "@/components/SignOutButton";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { FastLink, ShallowLink } from "@/components/ui/FastLink";
-import { useManage } from "./ModeContext";
+import type { Mode } from "./mode";
+import { useManage, useMode } from "./ModeContext";
 import { useRobotContext } from "./useRobotContext";
 import { useArrivals } from "./Arrivals";
 import { InstallApp } from "./InstallApp";
 import { AppearanceControls } from "./Appearance";
+
+type NavId = "home" | "dash" | "fab" | "print" | "factory" | "orders" | "inventory" | "lend" | "cadWork" | "cad" | "assembly" | "review" | "logs";
+// Each team's own pages on top, in the order they're used, and the rest one tap away under More
+// (2026-12-25: the Build Team's phone menu had Orders and Inventory below the fold, among pages it
+// never opens). Admins in Edit see them all.
+const NAV: Record<Mode, { main: NavId[]; more: NavId[] }> = {
+  edit: { main: ["home", "dash", "fab", "print", "factory", "orders", "inventory", "lend", "cadWork", "cad", "assembly", "review", "logs"], more: [] },
+  build: { main: ["home", "fab", "assembly", "inventory", "orders", "dash"], more: ["lend", "factory", "print", "cad", "review", "logs"] },
+  cad: { main: ["home", "cadWork", "cad", "dash", "print", "assembly", "inventory", "orders"], more: ["fab", "factory", "lend", "review", "logs"] },
+  none: { main: ["home", "dash", "fab", "print", "factory", "orders", "inventory", "lend", "cad", "assembly", "review", "logs"], more: [] },
+};
+// Where each link leads, under the robot unless it starts with "/": More opens by itself on its pages.
+const PATHS: Record<NavId, string> = { home: "/", dash: "", fab: "fab", print: "printing", factory: "factory", orders: "/cots", inventory: "/inventory", lend: "/inventory/lending", cadWork: "cad-work", cad: "cad-review", assembly: "assembly", review: "review", logs: "/ai-logs" };
 
 export function LeftNav({
   robots,
@@ -29,6 +43,8 @@ export function LeftNav({
   onClose?: () => void; // hides the column, from the column itself (Harel, 2026-12-20)
 }) {
   const canManage = useManage();
+  const { mode } = useMode();
+  const [moreToggled, setMoreToggled] = useState<boolean | null>(null);
   // New parts this member hasn't seen glow in their pages' links (src/lib/seen.ts).
   const arrivals = useArrivals();
   const { pathname, robot } = useRobotContext(robots, lastRobotId);
@@ -49,6 +65,240 @@ export function LeftNav({
   const shownCategory = pathname.startsWith("/inventory/c/") ? categories.find((c) => pathname === `/inventory/c/${c.id}`) : undefined;
   const shownGroup = pathname === "/inventory" ? query.get("group") : (shownCategory?.group ?? null);
 
+  // Every page's link; which come first and which fold under More depends on the team (NAV below).
+  const links: Record<NavId, React.ReactNode> = {
+    home: (
+      <Item href="/" icon="home" active={pathname === "/"}>
+        Home
+      </Item>
+    ),
+    dash: (
+      <Item
+        href={base}
+        icon="gauge"
+        active={!!base && (pathname === base || (pathname.startsWith(`${base}/systems`) && !pathname.endsWith("/cad-review")))}
+      >
+        Robot Dashboard
+      </Item>
+    ),
+    fab: (
+      <div>
+        <div className="relative flex items-center">
+          <Item href={base && `${base}/fab`} icon="fab" active={onFab && !machine} glow={!!robot && arrivals.page(`fab:${robot.id}`)} className="flex-1 pr-14 pointer-coarse:pr-[4.5rem]">
+            Shop Fab
+          </Item>
+          {base && (
+            <>
+              {robot!.fab.total > 0 && <Count n={robot!.fab.total} className="pointer-events-none absolute right-9 @max-[10rem]:hidden pointer-coarse:right-11" />}
+              <button
+                onClick={() => setToggled(!fabOpen)}
+                aria-expanded={fabOpen}
+                aria-label={fabOpen ? "Hide processes" : "Show processes"}
+                className={CHEVRON}
+              >
+                <Icon name="chevron" className={`h-4.5 w-4.5 transition-transform duration-150 ${fabOpen ? "rotate-90" : ""}`} />
+              </button>
+            </>
+          )}
+        </div>
+        {base && fabOpen && (
+          <div className="mt-0.5 mb-1 ml-5 @max-[10rem]:hidden space-y-px border-l border-line pl-2">
+            {/* A factory's or team printer's parts are on Factory Fab or 3D Printing, below. */}
+            {MACHINES.filter((m) => !areaOfMachine(m.id)).map((m) => {
+              const n = robot!.fab.byMachine[m.id] ?? 0;
+              const active = onFab && machine === m.id;
+              return (
+                <ShallowLink
+                  key={m.id}
+                  href={`${base}/fab?machine=${m.id}`}
+                  className={`press flex items-center gap-2 rounded-md px-2 py-1 text-xs pointer-coarse:min-h-9 ${
+                    active ? SUB_ACTIVE : n ? "text-fg-2 hover:bg-raised hover:text-fg" : "text-subtle hover:bg-raised hover:text-fg-2"
+                  }`}
+                >
+                  <span className={`truncate ${arrivals.tab(`fab:${robot!.id}`, m.id) ? "arrival-text" : ""}`}>{m.name}</span>
+                  {n > 0 && <Count n={n} className="ml-auto" />}
+                </ShallowLink>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    ),
+    print: (
+      <AreaNav
+        base={base && `${base}/printing`}
+        pathname={pathname}
+        icon="printer"
+        label="3D Printing"
+        what="printers"
+        machines={PRINTERS}
+        total={robot?.print.total ?? 0}
+        counts={robot?.print.byPrinter ?? {}}
+        glowOf={(id) => !!robot && arrivals.page(`print:${robot.id}:${id}`)}
+      />
+    ),
+    factory: (
+      <AreaNav
+        base={base && `${base}/factory`}
+        pathname={pathname}
+        icon="factory"
+        label="Factory Fab"
+        what="factories"
+        machines={FACTORY_FAB_MACHINES}
+        total={robot?.factory.total ?? 0}
+        counts={robot?.factory.byFactory ?? {}}
+        glowOf={(id) => !!robot && arrivals.page(`factory:${robot.id}:${id}`)}
+      />
+    ),
+    orders: (
+      <div>
+        <div className="relative flex items-center">
+          <Item href="/cots" icon="cart" active={pathname === "/cots"} glow={arrivals.page("cots:released") || arrivals.page("cots:order")} className="flex-1 pr-8 pointer-coarse:pr-11">
+            Orders
+          </Item>
+          <button
+            onClick={() => setCotsToggled(!cotsOpen)}
+            aria-expanded={cotsOpen}
+            aria-label={cotsOpen ? "Hide Orders lists" : "Show Orders lists"}
+            className={CHEVRON}
+          >
+            <Icon name="chevron" className={`h-4.5 w-4.5 transition-transform duration-150 ${cotsOpen ? "rotate-90" : ""}`} />
+          </button>
+        </div>
+        {cotsOpen && (
+          <div className="mt-0.5 mb-1 ml-5 @max-[10rem]:hidden space-y-px border-l border-line pl-2">
+            {[
+              { href: "/cots/released", name: "Released", page: "cots:released" },
+              { href: "/cots/order-list", name: "Order List", page: "cots:order" },
+              { href: "/cots/history", name: "Order History", page: null },
+            ].map((l) => (
+              <FastLink
+                key={l.href}
+                href={l.href}
+                className={`press flex items-center gap-2 rounded-md px-2 py-1 text-xs pointer-coarse:min-h-9 ${
+                  pathname === l.href ? SUB_ACTIVE : "text-fg-2 hover:bg-raised hover:text-fg"
+                }`}
+              >
+                <span className={l.page && arrivals.page(l.page) ? "arrival-text" : undefined}>{l.name}</span>
+              </FastLink>
+            ))}
+          </div>
+        )}
+      </div>
+    ),
+    inventory: (
+      <div>
+        <div className="relative flex items-center">
+          <Item href="/inventory" icon="box" active={pathname === "/inventory"} className="flex-1 pr-8 pointer-coarse:pr-11">
+            Inventory
+          </Item>
+          <button
+            onClick={() => setInventoryToggled(!inventoryOpen)}
+            aria-expanded={inventoryOpen}
+            aria-label={inventoryOpen ? "Hide inventory categories" : "Show inventory categories"}
+            className={CHEVRON}
+          >
+            <Icon name="chevron" className={`h-4.5 w-4.5 transition-transform duration-150 ${inventoryOpen ? "rotate-90" : ""}`} />
+          </button>
+        </div>
+        {inventoryOpen && (
+          <div className="mt-0.5 mb-1 ml-5 @max-[10rem]:hidden space-y-px border-l border-line pl-2">
+            {CATEGORY_GROUPS.map((g) => {
+              const children = categories.filter((c) => c.group === g.id);
+              const open = groupToggled[g.id] ?? shownGroup === g.id;
+              const active = pathname === "/inventory" && query.get("group") === g.id;
+              return (
+                <div key={g.id}>
+                  <div className="relative flex items-center">
+                    <ShallowLink
+                      href={`/inventory?group=${g.id}`}
+                      className={`press flex flex-1 items-center gap-2 rounded-md py-1 pr-7 pl-2 text-xs pointer-coarse:min-h-9 pointer-coarse:pr-10 ${
+                        active ? SUB_ACTIVE : "text-fg-2 hover:bg-raised hover:text-fg"
+                      }`}
+                    >
+                      <span translate="no" className="truncate">{g.label}</span>
+                      {children.length > 0 && <Count n={children.length} className="ml-auto" />}
+                    </ShallowLink>
+                    {children.length > 0 && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          setGroupToggled((t) => ({ ...t, [g.id]: !open }));
+                        }}
+                        aria-expanded={open}
+                        aria-label={`${open ? "Hide" : "Show"} ${g.label} categories`}
+                        className="press absolute right-0 flex h-6 w-6 items-center justify-center rounded-md text-subtle hover:bg-line hover:text-fg pointer-coarse:h-9 pointer-coarse:w-9"
+                      >
+                        <Icon name="chevron" className={`h-3.5 w-3.5 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
+                      </button>
+                    )}
+                  </div>
+                  {open && (
+                    <div className="mt-px mb-1 ml-3 space-y-px border-l border-line pl-2">
+                      {children.map((c) => (
+                        <FastLink
+                          key={c.id}
+                          href={`/inventory/c/${c.id}`}
+                          aria-current={shownCategory?.id === c.id ? "page" : undefined}
+                          className={`press block truncate rounded-md px-2 py-0.5 text-[0.6875rem] pointer-coarse:py-2.5 pointer-coarse:text-xs ${
+                            shownCategory?.id === c.id ? SUB_ACTIVE : "text-muted hover:bg-raised hover:text-fg"
+                          }`}
+                          translate="no"
+                        >
+                          {c.label}
+                        </FastLink>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    ),
+    // Parts lent to other teams (Harel, 2026-12-04).
+    lend: (
+      <Item href="/inventory/lending" icon="lend" active={pathname.startsWith("/inventory/lending")}>
+        Lent to teams
+      </Item>
+    ),
+    // The CAD Team's work, one step at a time (plan/cad-work.md, 2026-12-25).
+    cadWork: (
+      <Item href={base && `${base}/cad-work`} icon="review" active={!!base && pathname.startsWith(`${base}/cad-work`)}>
+        CAD work
+      </Item>
+    ),
+    cad: (
+      <Item href={base && `${base}/cad-review`} icon="gears" active={pathname.includes("/cad-review")}>
+        CAD
+      </Item>
+    ),
+    assembly: (
+      <Item href={base && `${base}/assembly`} icon="screw" active={pathname.endsWith("/assembly")}>
+        Assembly
+      </Item>
+    ),
+    // Was To Review, near the top (Harel, 2026-11-11).
+    review: (
+      <div className="relative flex items-center">
+        <Item href={base && `${base}/review`} icon="review" active={!!base && pathname.startsWith(`${base}/review`)} className="flex-1 pr-14 pointer-coarse:pr-[4.5rem]">
+          AI review
+        </Item>
+        {base && robot!.review > 0 && <Count n={robot!.review} className="pointer-events-none absolute right-8 @max-[10rem]:hidden" />}
+      </div>
+    ),
+    logs: (
+      <Item href="/ai-logs" icon="spark" active={pathname.startsWith("/ai-logs")}>
+        AI logs
+      </Item>
+    ),
+  };
+  const order = NAV[mode];
+  const inMore = order.more.some((id) => (PATHS[id].startsWith("/") ? pathname.startsWith(PATHS[id]) : !!base && pathname.startsWith(`${base}/${PATHS[id]}`)));
+  const moreOpen = moreToggled ?? inMore;
+
   return (
     <div className="flex h-full flex-col">
       {/* Narrower than the full mark, only the round logo stays. */}
@@ -62,203 +312,25 @@ export function LeftNav({
           the icons stay (each link keeps its name as a tooltip). */}
       <div data-nav-body style={{ zoom: "var(--nav-zoom, 1)" }} className="flex min-h-0 flex-1 flex-col border-r border-line">
         <nav className="flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto p-2 text-sm">
-          <Item href="/" icon="home" active={pathname === "/"}>
-            Home
-          </Item>
-          <Item
-            href={base}
-            icon="gauge"
-            active={!!base && (pathname === base || (pathname.startsWith(`${base}/systems`) && !pathname.endsWith("/cad-review")))}
-          >
-            Robot Dashboard
-          </Item>
-          <div>
-            <div className="relative flex items-center">
-              <Item href={base && `${base}/fab`} icon="fab" active={onFab && !machine} glow={!!robot && arrivals.page(`fab:${robot.id}`)} className="flex-1 pr-14 pointer-coarse:pr-[4.5rem]">
-                Shop Fab
-              </Item>
-              {base && (
-                <>
-                  {robot!.fab.total > 0 && <Count n={robot!.fab.total} className="pointer-events-none absolute right-9 @max-[10rem]:hidden pointer-coarse:right-11" />}
-                  <button
-                    onClick={() => setToggled(!fabOpen)}
-                    aria-expanded={fabOpen}
-                    aria-label={fabOpen ? "Hide processes" : "Show processes"}
-                    className={CHEVRON}
-                  >
-                    <Icon name="chevron" className={`h-4.5 w-4.5 transition-transform duration-150 ${fabOpen ? "rotate-90" : ""}`} />
-                  </button>
-                </>
-              )}
-            </div>
-            {base && fabOpen && (
-              <div className="mt-0.5 mb-1 ml-5 @max-[10rem]:hidden space-y-px border-l border-line pl-2">
-                {/* A factory's or team printer's parts are on Factory Fab or 3D Printing, below. */}
-                {MACHINES.filter((m) => !areaOfMachine(m.id)).map((m) => {
-                  const n = robot!.fab.byMachine[m.id] ?? 0;
-                  const active = onFab && machine === m.id;
-                  return (
-                    <ShallowLink
-                      key={m.id}
-                      href={`${base}/fab?machine=${m.id}`}
-                      className={`press flex items-center gap-2 rounded-md px-2 py-1 text-xs pointer-coarse:min-h-9 ${
-                        active ? SUB_ACTIVE : n ? "text-fg-2 hover:bg-raised hover:text-fg" : "text-subtle hover:bg-raised hover:text-fg-2"
-                      }`}
-                    >
-                      <span className={`truncate ${arrivals.tab(`fab:${robot!.id}`, m.id) ? "arrival-text" : ""}`}>{m.name}</span>
-                      {n > 0 && <Count n={n} className="ml-auto" />}
-                    </ShallowLink>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          <AreaNav
-            base={base && `${base}/printing`}
-            pathname={pathname}
-            icon="printer"
-            label="3D Printing"
-            what="printers"
-            machines={PRINTERS}
-            total={robot?.print.total ?? 0}
-            counts={robot?.print.byPrinter ?? {}}
-            glowOf={(id) => !!robot && arrivals.page(`print:${robot.id}:${id}`)}
-          />
-          <AreaNav
-            base={base && `${base}/factory`}
-            pathname={pathname}
-            icon="factory"
-            label="Factory Fab"
-            what="factories"
-            machines={FACTORY_FAB_MACHINES}
-            total={robot?.factory.total ?? 0}
-            counts={robot?.factory.byFactory ?? {}}
-            glowOf={(id) => !!robot && arrivals.page(`factory:${robot.id}:${id}`)}
-          />
-          <div>
-            <div className="relative flex items-center">
-              <Item href="/cots" icon="cart" active={pathname === "/cots"} glow={arrivals.page("cots:released") || arrivals.page("cots:order")} className="flex-1 pr-8 pointer-coarse:pr-11">
-                Orders
-              </Item>
+          {order.main.map((id) => (
+            <Fragment key={id}>{links[id]}</Fragment>
+          ))}
+          {order.more.length > 0 && (
+            <div>
               <button
-                onClick={() => setCotsToggled(!cotsOpen)}
-                aria-expanded={cotsOpen}
-                aria-label={cotsOpen ? "Hide Orders lists" : "Show Orders lists"}
-                className={CHEVRON}
+                type="button"
+                onClick={() => setMoreToggled(!moreOpen)}
+                aria-expanded={moreOpen}
+                title="More"
+                className="press flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-muted hover:bg-raised hover:text-fg pointer-coarse:min-h-10"
               >
-                <Icon name="chevron" className={`h-4.5 w-4.5 transition-transform duration-150 ${cotsOpen ? "rotate-90" : ""}`} />
+                <Icon name="more" className="h-4 w-4 shrink-0" />
+                <span className="flex-1 truncate text-left @max-[10rem]:sr-only">More</span>
+                <Icon name="chevron" className={`h-4.5 w-4.5 shrink-0 text-subtle transition-transform duration-150 @max-[10rem]:hidden ${moreOpen ? "rotate-90" : ""}`} />
               </button>
+              {moreOpen && order.more.map((id) => <Fragment key={id}>{links[id]}</Fragment>)}
             </div>
-            {cotsOpen && (
-              <div className="mt-0.5 mb-1 ml-5 @max-[10rem]:hidden space-y-px border-l border-line pl-2">
-                {[
-                  { href: "/cots/released", name: "Released", page: "cots:released" },
-                  { href: "/cots/order-list", name: "Order List", page: "cots:order" },
-                  { href: "/cots/history", name: "Order History", page: null },
-                ].map((l) => (
-                  <FastLink
-                    key={l.href}
-                    href={l.href}
-                    className={`press flex items-center gap-2 rounded-md px-2 py-1 text-xs pointer-coarse:min-h-9 ${
-                      pathname === l.href ? SUB_ACTIVE : "text-fg-2 hover:bg-raised hover:text-fg"
-                    }`}
-                  >
-                    <span className={l.page && arrivals.page(l.page) ? "arrival-text" : undefined}>{l.name}</span>
-                  </FastLink>
-                ))}
-              </div>
-            )}
-          </div>
-          <div>
-            <div className="relative flex items-center">
-              <Item href="/inventory" icon="box" active={pathname === "/inventory"} className="flex-1 pr-8 pointer-coarse:pr-11">
-                Inventory
-              </Item>
-              <button
-                onClick={() => setInventoryToggled(!inventoryOpen)}
-                aria-expanded={inventoryOpen}
-                aria-label={inventoryOpen ? "Hide inventory categories" : "Show inventory categories"}
-                className={CHEVRON}
-              >
-                <Icon name="chevron" className={`h-4.5 w-4.5 transition-transform duration-150 ${inventoryOpen ? "rotate-90" : ""}`} />
-              </button>
-            </div>
-            {inventoryOpen && (
-              <div className="mt-0.5 mb-1 ml-5 @max-[10rem]:hidden space-y-px border-l border-line pl-2">
-                {CATEGORY_GROUPS.map((g) => {
-                  const children = categories.filter((c) => c.group === g.id);
-                  const open = groupToggled[g.id] ?? shownGroup === g.id;
-                  const active = pathname === "/inventory" && query.get("group") === g.id;
-                  return (
-                    <div key={g.id}>
-                      <div className="relative flex items-center">
-                        <ShallowLink
-                          href={`/inventory?group=${g.id}`}
-                          className={`press flex flex-1 items-center gap-2 rounded-md py-1 pr-7 pl-2 text-xs pointer-coarse:min-h-9 pointer-coarse:pr-10 ${
-                            active ? SUB_ACTIVE : "text-fg-2 hover:bg-raised hover:text-fg"
-                          }`}
-                        >
-                          <span translate="no" className="truncate">{g.label}</span>
-                          {children.length > 0 && <Count n={children.length} className="ml-auto" />}
-                        </ShallowLink>
-                        {children.length > 0 && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              e.preventDefault();
-                              setGroupToggled((t) => ({ ...t, [g.id]: !open }));
-                            }}
-                            aria-expanded={open}
-                            aria-label={`${open ? "Hide" : "Show"} ${g.label} categories`}
-                            className="press absolute right-0 flex h-6 w-6 items-center justify-center rounded-md text-subtle hover:bg-line hover:text-fg pointer-coarse:h-9 pointer-coarse:w-9"
-                          >
-                            <Icon name="chevron" className={`h-3.5 w-3.5 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
-                          </button>
-                        )}
-                      </div>
-                      {open && (
-                        <div className="mt-px mb-1 ml-3 space-y-px border-l border-line pl-2">
-                          {children.map((c) => (
-                            <FastLink
-                              key={c.id}
-                              href={`/inventory/c/${c.id}`}
-                              aria-current={shownCategory?.id === c.id ? "page" : undefined}
-                              className={`press block truncate rounded-md px-2 py-0.5 text-[0.6875rem] pointer-coarse:py-2.5 pointer-coarse:text-xs ${
-                                shownCategory?.id === c.id ? SUB_ACTIVE : "text-muted hover:bg-raised hover:text-fg"
-                              }`}
-                              translate="no"
-                            >
-                              {c.label}
-                            </FastLink>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          {/* Parts lent to other teams (Harel, 2026-12-04). */}
-          <Item href="/inventory/lending" icon="lend" active={pathname.startsWith("/inventory/lending")}>
-            Lent to teams
-          </Item>
-          <Item href={base && `${base}/cad-review`} icon="gears" active={pathname.includes("/cad-review")}>
-            CAD
-          </Item>
-          <Item href={base && `${base}/assembly`} icon="screw" active={pathname.endsWith("/assembly")}>
-            Assembly
-          </Item>
-          {/* Was To Review, near the top (Harel, 2026-11-11). */}
-          <div className="relative flex items-center">
-            <Item href={base && `${base}/review`} icon="review" active={!!base && pathname.startsWith(`${base}/review`)} className="flex-1 pr-14 pointer-coarse:pr-[4.5rem]">
-              AI review
-            </Item>
-            {base && robot!.review > 0 && <Count n={robot!.review} className="pointer-events-none absolute right-8 @max-[10rem]:hidden" />}
-          </div>
-          <Item href="/ai-logs" icon="spark" active={pathname.startsWith("/ai-logs")}>
-            AI logs
-          </Item>
+          )}
         </nav>
         <InstallApp />
         <AppearanceSection />

@@ -13,10 +13,10 @@ export function Steps<T extends string>({ steps, value, onPick, label, redraw, f
     // In braces: newer browsers answer scrollIntoView with a promise, which React refuses from an effect.
     picked.current?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [value, redraw]);
-  // `fit`: a few steps that all show at once on a phone, the count over the name (Orders).
+  // `fit`: a few steps that all show at once on a phone, the count over the name; more than four take two rows.
   if (fit)
     return (
-      <div role="group" aria-label={label} className="grid gap-1.5 sm:flex sm:gap-2" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
+      <div role="group" aria-label={label} className="grid gap-1.5 sm:flex sm:gap-2" style={{ gridTemplateColumns: `repeat(${steps.length > 4 ? 3 : steps.length}, minmax(0, 1fr))` }}>
         {steps.map((s) => {
           const on = s.id === value;
           return (
