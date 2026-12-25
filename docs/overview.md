@@ -83,13 +83,15 @@ hidden in the UI.
 | `/robots/<id>/fab` | Shop Fab: Work (jobs at your machine, drawings, counts) and Plan (parts and batches by status, Auto Layout) | Build |
 | `/robots/<id>/printing`, `/printing/<printer>` | 3D Printing per printer | Build |
 | `/robots/<id>/factory`, `/factory/<factory>` | Factory Fab per partner factory | Build, mentors |
+| `/robots/<id>/cad-work` | CAD work: comments, QA, changed parts, set up, drawings, release, for one system | CAD |
 | `/robots/<id>/cad-review` | CAD page: 3D, comments, versions, Design check (`?system=` isolates one system) | CAD, mentors |
 | `/robots/<id>/assembly` | Assembly guide | Build |
 | `/robots/<id>/assembly-parts` | Assembly parts: what was sent to assembly, counted into the robot (the dashboard's Assembly box) | Build |
 | `/robots/<id>/review` | To Review (automatic changes to approve) | CAD |
 | `/robots/<id>/inventory` | What this robot draws from the shelf; raw-stock planner | Build, mentors |
-| `/cots`, `/cots/<list>`, `/cots/history` | Orders: Released, Order List, Order History | ordering lead |
-| `/inventory` (+ `/c/<category>`, `/condition/<id>`, `/location/<id>`) | Inventory: cards / list / table, add box, Scan (phones), map | everyone |
+| `/cots` | Orders in four steps: New, To buy, On the way, Put away | Build, ordering lead |
+| `/cots/<list>`, `/cots/history` | The full lists: Released, Order List, Order History | ordering lead |
+| `/inventory` (+ `/c/<category>`, `/condition/<id>`, `/location/<id>`) | Inventory: Find, Missing, Count and All items (cards / list / table, add box, map) | everyone |
 | `/inventory/lending` (+ `/pick`) | Parts lent to other teams: a card per lend, Return per item, Lend to team picks from the shelf | everyone (lending: work) |
 | `/ai-logs` | Changes made by members' Claude | admins |
 | `/members`, `/profile`, `/settings` | Team and project requests, own profile (MCP token, Onshape connect), app settings (categories, places, map, backups, recently deleted) | admins / everyone |

@@ -1,4 +1,5 @@
 import type { TutorialHe } from "@/lib/tutorials/types";
+import findOrderCount from "./find-order-count.he";
 import browseInventory from "./browse-inventory.he";
 import changeStock from "./change-stock.he";
 import itemWindow from "./item-window.he";
@@ -12,4 +13,4 @@ import robotInventory from "./robot-inventory.he";
 import moveDeleteItems from "./move-delete-items.he";
 
 // This category's Hebrew copies (Hebrew mode), one beside each tutorial.
-export const hebrew: TutorialHe[] = [browseInventory, changeStock, itemWindow, addItem, scanItem, shopMap, conditionsVariants, pcStations, shortForSeason, robotInventory, moveDeleteItems];
+export const hebrew: TutorialHe[] = [findOrderCount, browseInventory, changeStock, itemWindow, addItem, scanItem, shopMap, conditionsVariants, pcStations, shortForSeason, robotInventory, moveDeleteItems];

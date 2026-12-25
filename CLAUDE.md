@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0132. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0133. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -451,6 +451,14 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - Shop Fab has two views (plan/shop-fab-work.md, 2026-12-25): **Work** (`src/components/fab/work/`, the Build
   Team's: jobs by the machine a part is at now, `workModel.ts`; Start / Take / Finish in `fab/job-actions.ts`,
   `lib/fab/finish.ts`) and **Plan** (`FabView`, the queue by status). `ShopFab.tsx` switches them.
+- Orders, Inventory and CAD work as steps (2026-12-25; plan/orders-work.md, inventory-work.md, cad-work.md):
+  `/cots` is `components/cots/work/` (New → To buy → On the way → Put away; rows and steps `lib/orders/rows.ts`,
+  a box with parts missing `lib/parts/receive.ts`, vendors' usual days `lib/orders/usual.ts`); `/inventory` is
+  `components/inventory/work/` (Find | Missing | Count | All items = `InventoryView`; `inventory_items.counted_at`,
+  rules `lib/inventory/work.ts`); `/robots/<id>/cad-work` is `components/cad/CadWork.tsx` (which part is in which
+  step: `lib/cad/work.ts`). All use `components/ui/Steps.tsx`. The left menu is per mode (`NAV` in `LeftNav.tsx`);
+  Home opens with the team's own page. `config/season.ts` = the season the shelf is counted for.
+  `/robots/<id>/fab/stickers` prints a QR per machine (→ `/go/fab?machine=`).
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
   Its "Create layout in Onshape" (`fab/onshapeLayout.ts`) places another document's parts only from a version:

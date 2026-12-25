@@ -34,19 +34,17 @@ export default tutorial({
     "what does cots mean",
   ],
   open: { href: "/cots", label: "Open Orders" },
-  help: ["/cots"],
   intro: `**COTS** means *commercial off the shelf*: parts you buy instead of make. In the BOM, the CAD Team marks a part COTS and releases it when its design is final. From then on it lives on the **Orders** pages (left panel, or \`Shift C\`), never on Shop Fab.`,
   steps: [
     {
-      title: "The Orders page: three boxes",
-      body: `- **Released**: bought parts whose design is released, waiting for someone to decide to order them.
+      title: "The Orders page and its full lists",
+      body: `**Orders** opens on four steps, enough for a usual order: see [Buy parts, from released to the shelf](/tutorials/orders/order-in-four-steps). Under them are the full lists:
+
+- **Released**: bought parts whose design is released, waiting for someone to decide to order them.
 - **Order List**: what's being bought now, and how many bought parts are in stock.
 - **Order History**: every order that went on its way or arrived, by vendor.
 
-Each box glows when it has parts you haven't seen yet. The left panel's **Orders** arrow opens the same three lists.`,
-      video: "how-ordering-works/1",
-      shot: "Phone. Left panel → Orders; the page shows Released, Order List and Order History boxes; tap the arrow beside Orders in the left panel to show the three lists.",
-      phone: true,
+The left panel's **Orders** arrow opens the same three lists.`,
     },
     {
       title: "The statuses a bought part goes through",

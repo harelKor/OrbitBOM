@@ -2937,6 +2937,8 @@ const exact: Record<string, string> = {
   "Tap the part to link it or add it to Inventory.": "הקישו על החלק כדי לקשר אותו או להוסיף אותו למלאי.",
   "The part changed since its drawing": "החלק השתנה מאז השרטוט",
   "To fix": "לתיקון",
+  "Copy the list": "העתקת הרשימה",
+  "Show in 3D": "הצגה בתלת-ממד",
   "Missing": "חסר",
   "Set up": "הגדרה",
   "Is this right?": "זה נכון?",

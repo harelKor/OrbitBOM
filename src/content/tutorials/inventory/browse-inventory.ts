@@ -34,8 +34,8 @@ export default tutorial({
     "export spreadsheet",
     "condition filter",
   ],
-  open: { href: "/inventory", label: "Open Inventory" },
-  help: ["/inventory", "/inventory?group", "/inventory/c/*"],
+  open: { href: "/inventory?tab=all", label: "Open Inventory" },
+  help: ["/inventory?tab=all", "/inventory?group", "/inventory/c/*"],
   intro: `**Inventory** is the shop's shelf: every item the team owns, in **categories** (Bearings, Gears, Plates…) inside five **groups**: COTS & Motion, Raw Stock, Hardware & Assembly, Electrical & Control, and Shop & Machining Tools. Each item has a count, a place in the shop and a condition.
 
 > Anyone can look. Changing counts and items needs the Build Team or the CAD Team.`,
@@ -44,7 +44,7 @@ export default tutorial({
       title: "Open Inventory",
       body: `In the left panel, tap **Inventory** (or press \`Shift I\` on a PC). On Inventory pages the groups and their categories are listed under it, so you can jump straight to, say, *Bearings*.
 
-The page starts with the search box, the **Short for Season** and **Short for Robots** boxes, then one box per group.`,
+Inventory opens on **Find**, for one item: see [Find, order and count items](/tutorials/inventory/find-order-count). **All items** is the full shelf: it starts with the search box, the **Short for Season** and **Short for Robots** boxes, then one box per group.`,
       video: "browse-inventory/1",
       shot: "Phone. Open the left panel, tap Inventory; the page shows the search box, the two Short boxes and the group boxes. Then open the left panel again and tap the arrow beside Inventory to show the groups.",
       phone: true,

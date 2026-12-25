@@ -40,7 +40,9 @@ describe("inventory tutorials: search", () => {
 
 describe("inventory tutorials: the ? button", () => {
   it.each([
-    ["/inventory", "", "browse-inventory"],
+    ["/inventory", "", "find-order-count"],
+    ["/inventory", "?tab=count", "find-order-count"],
+    ["/inventory", "?tab=all", "browse-inventory"],
     ["/inventory", "?group=cots", "browse-inventory"],
     ["/inventory/c/bearings", "", "browse-inventory"],
     ["/inventory", "?view=season", "short-for-season"],

@@ -36,7 +36,7 @@ export default tutorial({
   ],
   open: { href: "/inventory", label: "Open Inventory" },
   help: ["window:add-item"],
-  intro: `The box at the top of **Inventory** both finds and adds. On a team, it says *Add an item: type a name or paste a link*. As you type, it shows what's already on the shelf first, so the team doesn't end up with the same item twice.
+  intro: `The box at the top of **Inventory → All items** both finds and adds. On a team, it says *Add an item: type a name or paste a link*. As you type, it shows what's already on the shelf first, so the team doesn't end up with the same item twice.
 
 > Adding needs the Build Team or the CAD Team. On a phone you can also [scan the part](/tutorials/inventory/scan-item).`,
   steps: [

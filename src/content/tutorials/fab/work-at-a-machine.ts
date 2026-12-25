@@ -39,7 +39,7 @@ Then it says where to put them: the **Ready for QA** drawer of their system, the
       body: "**End of day: put parts away** lists everything half made by system, so each part goes from the boxes to its system's drawer. Tick them off as you go.",
     },
   ],
-  tips: ["Something broke, or the drawing isn't clear? **Report a problem** on the part writes it in the part's note, where the CAD Team sees it.", "The screen stays on while a job is open."],
+  tips: ["Something broke, or the drawing isn't clear? **Report a problem** on the part writes it in the part's note, where the CAD Team sees it.", "The screen stays on while a job is open.", "**Plan → Machine stickers** prints a QR code for each machine: scan it and Shop Fab opens there."],
   troubleshoot: [{ problem: "I pressed Finish too early", fix: "Press **Undo** at the top of the page: the whole job comes back as it was." }],
   related: ["shop-fab-batches", "count-parts-made"],
 });

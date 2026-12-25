@@ -24,7 +24,7 @@ describe("Ordering (COTS) tutorials", () => {
   });
 
   it("puts every Orders page behind the ?", () => {
-    expect(topics.forPage("/cots")?.slug).toBe("how-ordering-works");
+    expect(topics.forPage("/cots")?.slug).toBe("order-in-four-steps");
     expect(topics.forPage("/cots/released")?.slug).toBe("send-to-order");
     expect(topics.forPage("/cots/order-list")?.slug).toBe("track-orders");
     expect(topics.forPage("/cots/history")?.slug).toBe("order-history");

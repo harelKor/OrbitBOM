@@ -12,6 +12,8 @@ Kinds (`src/config/push.ts`), each a member's own choice in Profile → Notifica
 
 | Kind | Who can pick it | On by default | Sent when | Tap opens |
 | --- | --- | --- | --- | --- |
+| `job` Work given to you | everyone | yes | someone else puts the member's name on a Shop Fab batch (`updateGroup`) | Shop Fab at that machine |
+| `back` Your parts failed QA | everyone | yes | a part goes from Ready for QA to Reproduction or Secondary Production; told to its batch's maker, else the last member who counted it | Shop Fab |
 | `qa` QA waiting | CAD team and admins (`review`) | yes | a part becomes Ready for QA (`applyEachPartChanges`) | the robot's dashboard (QA box) |
 | `comments` Comments to approve | mentors (`members.isMentor`) | yes | a CAD comment is set To check (`tickComments`, `setCommentStatus`) | the robot's CAD page (isolated to the system) |
 | `arrived` Your system's parts arrived | members with a system (`members.systemId`) | yes | a COTS part of that system goes Arrived / In Stock from the Order List | the system's page |

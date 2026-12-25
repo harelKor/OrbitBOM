@@ -65,6 +65,8 @@ Tap a tile to go there.`,
 
 From the top: **Home**, **Robot Dashboard**, **Shop Fab**, **3D Printing**, **Factory Fab**, **Orders**, **Inventory**, **CAD**, **Assembly**, **AI review** and **AI logs**. The small arrows open a page's list (machines, printers, order lists, inventory categories). Numbers show how many parts wait there.
 
+In **Build** and **CAD** your team's own pages come first (the CAD Team also has **CAD work**), and the rest are under **More**.
+
 At the bottom: **Tutorials**, **Members**, **Profile**, your name and **Sign out**. A link that glows has new parts you haven't looked at yet.`,
       video: "app-tour/2",
       shot: "Phone. Tap ☰ (top left); the pages panel slides in. Tap the arrow beside Shop Fab to show the machines, then the arrow beside Inventory; scroll to the bottom to show Tutorials, Members, Profile. Tap outside the panel to close it.",

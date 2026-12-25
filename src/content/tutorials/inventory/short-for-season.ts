@@ -35,7 +35,7 @@ export default tutorial({
   ],
   open: { href: "/inventory?view=season", label: "Open Short for Season" },
   help: ["/inventory?view", "/inventory?view=season", "/inventory?view=robots", "/inventory/short"],
-  intro: `Two boxes at the top of **Inventory** sort the shelf by what's needed:
+  intro: `Two boxes at the top of **Inventory → All items** sort the shelf by what's needed:
 
 - **Short for Season**: items with fewer on the shelf than their **Season needs** number.
 - **Short for Robots**: items the active robots' parts need more of than the shelf has.
