@@ -82,7 +82,8 @@ export function makeBook(data: AssemblyData): Book {
 }
 
 // A step's title as shown: a sub-assembly or system step with none is called what it stands for.
-export function stepTitle(book: Book, s: AssemblyStep): string {
+export function stepTitle(book: Book, s: AssemblyStep, lang: "en" | "he" = "en"): string {
+  if (lang === "he" && s.guide?.titleHe) return s.guide.titleHe;
   if (s.title) return s.title;
   const inner = standsFor(s);
   if (!inner?.systemId) return s.title;

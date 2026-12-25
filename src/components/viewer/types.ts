@@ -15,6 +15,7 @@ import type { Pick } from "./picking";
 import type { PinTools } from "./pins";
 import type { AnchorTools } from "./anchors";
 import type { SectionTools } from "./section";
+import type { ShotTools } from "./shots";
 import type { StageTools } from "./stage";
 import type { VisibilityTools } from "./visibility";
 
@@ -62,4 +63,4 @@ export type HiddenParts = { items: { id: string; name: string }[]; show: (id: st
 
 // CAD Review's viewer tools (plan/design-review.md): standard views, a section plane, measuring
 // between two points on the meshes (≈: the export's chord tolerance), hiding or isolating a part.
-export type SceneTools = CameraTools & SectionTools & MeasureTools & VisibilityTools & PartTools & StageTools & DisplayTools & MotionTools & PinTools & AnchorTools & CheckTools & OverlapTools & { whenLoaded: () => Promise<void>; selectGroup: (c: { m: number; i: number }) => void; pickedCopies: () => { m: number; i: number }[]; pickedGroups: () => { key: string; g: number }[]; groupAt: (m: number) => number | undefined; pickOnly: (pk: Pick | { m: number; i: number }) => void; partAt: (clientX: number, clientY: number) => string | null };
+export type SceneTools = CameraTools & SectionTools & MeasureTools & VisibilityTools & PartTools & StageTools & DisplayTools & MotionTools & PinTools & AnchorTools & CheckTools & OverlapTools & ShotTools & { whenLoaded: () => Promise<void>; selectGroup: (c: { m: number; i: number }) => void; pickedCopies: () => { m: number; i: number }[]; pickedGroups: () => { key: string; g: number }[]; groupAt: (m: number) => number | undefined; pickOnly: (pk: Pick | { m: number; i: number }) => void; partAt: (clientX: number, clientY: number) => string | null };

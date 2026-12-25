@@ -21,6 +21,7 @@ export type VisibilityState = {
 
 export type VisibilityTools = {
   hideKey: (key: string) => void; // every copy of the part
+  hideKeys: (keys: readonly string[]) => void; // several at once
   // Onshape's Hide other instances / Show other instances: the part's other copies than this one.
   hideOthers: (g: Gone) => void;
   showOthers: (g: Gone) => void;
@@ -119,11 +120,13 @@ export function createVisibility(
     return box;
   };
   // A part's every copy hidden (the touch way to Y).
-  const hideKey = (key: string) => {
+  const hideKeys = (want: readonly string[]) => {
+    const set = new Set(want);
     const gs: Gone[] = [];
-    meshes.forEach(({ keys }, m) => keys.forEach((k, i) => k === key && gs.push({ m, i, key })));
+    meshes.forEach(({ keys }, m) => keys.forEach((key, i) => set.has(key) && gs.push({ m, i, key })));
     hideMany(gs);
   };
+  const hideKey = (key: string) => hideKeys([key]);
 
   const hideOthers = (g: Gone) => {
     const gs: Gone[] = [];
@@ -358,7 +361,7 @@ export function createVisibility(
       if (was) was.copy(at);
       else meshes[m].mesh.setMatrixAt(i, at);
     },
-    tools: { hideKey, hideOthers, showOthers, isolate, ghosts: () => ghost, setGhosts, watchGhosts, showAll, setClear, isClear: (k) => clear.has(k), zoomTo, visibilityState, setVisibilityState, showSketches, sketchesShown: () => sketchesOn, hasSketches },
+    tools: { hideKey, hideKeys, hideOthers, showOthers, isolate, ghosts: () => ghost, setGhosts, watchGhosts, showAll, setClear, isClear: (k) => clear.has(k), zoomTo, visibilityState, setVisibilityState, showSketches, sketchesShown: () => sketchesOn, hasSketches },
     // Ghosts share their mesh's matrices: only dropped, never disposed (that would free the
     // shared buffer).
     dispose: () => {

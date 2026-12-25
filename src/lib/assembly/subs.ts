@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { assemblySteps, assemblySubParts, assemblySubs, deletedRecords, systems } from "@/db/schema";
 import { deleteToTrash } from "@/lib/trash";
 import { SUB_CODE } from "./groups";
+import { stillKeys } from "./guide";
 import { StepError } from "./steps";
 
 // A system's sub-assemblies, made by the team (Harel, 2026-12-20): each one is made by a
@@ -36,7 +37,7 @@ export async function setSubParts(tx: Tx, systemId: string, code: string, keys: 
 // puts it all back, stills included; the stills leave R2 only when the entry is purged.
 export async function dropSub(tx: Tx, systemId: string, code: string, memberId: string | null): Promise<{ steps: number }> {
   const doomed = await tx
-    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey })
+    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey, guide: assemblySteps.guide })
     .from(assemblySteps)
     .where(and(eq(assemblySteps.systemId, systemId), or(eq(assemblySteps.subCode, code), and(eq(assemblySteps.kind, "sub"), eq(assemblySteps.subRef, code)))));
   const ids = doomed.map((d) => d.id);
@@ -58,7 +59,7 @@ export async function dropSub(tx: Tx, systemId: string, code: string, memberId: 
     // Steps that brought them in let go of them (ASM-4), and get them back on restore.
     arrays: [{ table: assemblySteps, column: assemblySteps.stepRefs, values: ids }],
     memberId,
-    fileKeys: doomed.flatMap((d) => (d.imageKey ? [d.imageKey] : [])),
+    fileKeys: doomed.flatMap(stillKeys),
   });
   return { steps: ids.length };
 }

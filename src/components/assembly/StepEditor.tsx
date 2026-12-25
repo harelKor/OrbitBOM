@@ -7,20 +7,31 @@ import { Dialog } from "@/components/Dialog";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { toast } from "@/components/ui/Toaster";
 import { ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
-import { byPart, copiesIn, copyItem, countOf, dropAll, forCopy, itemKey, splitModel, toggleAll, toggleCopy } from "@/lib/assembly/copies";
+import { byPart, copiesIn, covers, copyItem, countOf, dropAll, forCopy, itemKey, splitModel, toggleAll, toggleCopy } from "@/lib/assembly/copies";
 import { LoadFailed } from "@/components/dashboard/LoadFailed";
 import { earlierKeys, earlierPieces, piecesModel, stepKeys, stepRefsOf, stepTitle, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { NEW_PART, OLD_PART, REST_PART } from "./colors";
 import { PartSearch, Thumb } from "./PartSearch";
 import { StepCanvas } from "./StepCanvas";
+import { FlipEditor, PictureEditor, WordsInput, type Lang } from "./PictureEditor";
+import { ShotMarks } from "./ShotMarks";
+import { useMarks } from "./ShotStage";
+import { uploadStill } from "./stills";
+import { useLang } from "@/components/shell/Hebrew";
+import { Icon } from "@/components/ui/Icon";
+import { Segmented } from "@/components/ui/Segmented";
+import { ALL_NEW, emptyGuide, flipScene, MAX_SHOTS, newShot, noWords, sceneOf, type StepGuide, type StepShot } from "@/lib/assembly/guide";
 import { safeAction } from "@/lib/safeAction";
+
+const COMMON_TOOLS = ["2.5 mm hex key", "3 mm hex key", "4 mm hex key", "5 mm hex key", "8 mm wrench", "10 mm wrench", "Rubber mallet", "Snap ring pliers", "Arbor press", "Cordless driver"];
 
 export type EditorTarget = { kind: "step" | "sub" | "system"; step?: AssemblyStep; before?: string };
 
 // Writing a step (CAD): set up the 3D, tap the parts this step adds (or tick them in the list),
 // write a title and a few words. Saving keeps the camera and a still of the step as builders see it
-// (the parts it doesn't use left out). A sub-assembly step is the sub-assembly itself (Harel,
+// (the parts it doesn't use left out). Its pictures are the tabs beside "Step" (PictureEditor.tsx,
+// Harel 2026-12-25). A sub-assembly step is the sub-assembly itself (Harel,
 // 2026-12-20): its name and the parts in it, picked like a step's; a system step (the robot's
 // column) picks one of the robot's systems.
 export function StepEditor({
@@ -42,7 +53,7 @@ export function StepEditor({
   model: ViewerModel | null | undefined;
   onReload?: () => void; // set when the model couldn't be fetched
   target: EditorTarget;
-  onClose: () => void;
+  onClose: (saved?: string) => void; // saved: the step's id
 }) {
   const step = target.step;
   // A system step stands for a whole system; a sub-assembly step picks the sub-assembly's parts.
@@ -53,7 +64,25 @@ export function StepEditor({
   const placed = new Set(list.flatMap((s) => (s.id === step?.id ? [] : s.kind === "system" && s.systemRef ? [s.systemRef] : [])));
   const [subRef, setSubRef] = useState<string | null>(step?.systemRef ?? options.find((x) => !placed.has(x.id))?.id ?? options[0]?.id ?? null);
   const picked1 = useMemo(() => options.find((x) => x.id === subRef), [options, subRef]);
-  const [title, setTitle] = useState(step?.title ?? "");
+  const appLang = useLang();
+  const [lang, setLang] = useState<Lang>(appLang); // the language being written
+  // A title written in Hebrew only is kept as both (steps.ts wants one).
+  const [title, setTitle] = useState(() => ({ en: step && step.title !== step.guide?.titleHe ? step.title : "", he: step?.guide?.titleHe ?? "" }));
+  const [guide, setGuide] = useState<StepGuide>(() => step?.guide ?? emptyGuide());
+  const [past, setPast] = useState<StepGuide[]>([]);
+  const lastEdit = useRef({ tag: "", at: 0 });
+  // Undo steps back through the pictures' changes; typing or dragging one thing is one step.
+  const edit = (next: StepGuide, tag = "") => {
+    const now = Date.now();
+    if (!tag || tag !== lastEdit.current.tag || now - lastEdit.current.at > 1200) setPast((p) => [...p.slice(-49), guide]);
+    lastEdit.current = { tag, at: now };
+    setGuide(next);
+  };
+  const [tab, setTab] = useState<"step" | "flip" | number>("step"); // a number: that picture
+  const [tapped, setTapped] = useState<string | null>(null);
+  const [labelling, setLabelling] = useState(false);
+  const [wrong, setWrong] = useState(false);
+  const [toolName, setToolName] = useState("");
   const [subName, setSubName] = useState(() => (subCode && place.systemId ? book.subName(place.systemId, subCode) : ""));
   const [body, setBody] = useState(step?.body ?? "");
   const [critical, setCritical] = useState(step?.critical ?? false);
@@ -121,9 +150,46 @@ export function StepEditor({
     },
     [restCopies, near, allCopies],
   );
+  // A picture's tab shows the picture as builders see it.
+  const shotOn = typeof tab === "number" ? guide.shots[tab] : undefined;
+  const flip = tab === "flip" ? guide.flip : null;
+  const scene = useMemo(
+    () => (typeof tab === "number" && guide.shots[tab] ? sceneOf(allCopies, before, own, guide.shots, tab, lang) : flip ? flipScene(allCopies, before, own, flip, wrong) : null),
+    [tab, guide.shots, flip, wrong, allCopies, before, own, lang],
+  );
+  const showing = useRef("");
   useEffect(() => {
-    if (tools) applyView(tools);
-  }, [tools, applyView]);
+    if (!tools) return;
+    const id = scene ? scene.id.split(":")[0] : "";
+    const fresh = showing.current !== id;
+    if (scene) tools.shot(scene, { time: 1, move: fresh });
+    else {
+      if (showing.current) tools.shot(null);
+      applyView(tools);
+    }
+    showing.current = id;
+  }, [tools, scene, applyView]);
+  const marks = useMarks(tools, area);
+  const copiesOf = (items: string[]) => (items.includes(ALL_NEW) ? allCopies.filter((c) => has(ownSet, c)) : allCopies.filter((c) => items.some((i) => covers(i, c))));
+  const setShot = (s: StepShot, tag?: string) => typeof tab === "number" && edit({ ...guide, shots: guide.shots.map((x, i) => (i === tab ? s : x)) }, tag && `${tab}:${tag}`);
+  const openTab = (t: "step" | "flip" | number) => {
+    setTab(t);
+    setTapped(null);
+    setLabelling(false);
+  };
+  // The first picture starts with the step's parts sliding in the free way, ready to correct.
+  const addShot = () => {
+    const shot = newShot(tools?.shotPose() ?? step?.camera ?? null);
+    const mine = copiesOf([ALL_NEW]);
+    if (!guide.shots.length && tools && mine.length) shot.moves = [{ items: [ALL_NEW], path: [tools.wayOut(mine) ?? [0, 0, 60]], start: 0, end: 1, at: tools.shotCentres(mine) }];
+    edit({ ...guide, shots: [...guide.shots, shot] });
+    openTab(guide.shots.length);
+  };
+  const addTool = () => {
+    const t = toolName.trim();
+    if (t && !guide.tools.includes(t)) edit({ ...guide, tools: [...guide.tools, t] });
+    setToolName("");
+  };
 
   // Which step here already uses each item: a copy shows it on hover, the list counts them, so a
   // screw isn't put in two steps (Harel, 2026-12-21).
@@ -155,6 +221,7 @@ export function StepEditor({
   const toggleWhole = (key: string) => setPicked((p) => toggleAll(p, key));
   const onPick = (c: string | null) => {
     // Parts from earlier steps may join this one too (Harel, 2026-11-10).
+    if (tab !== "step") return setTapped(c);
     if (!c || isSub) return;
     const key = itemKey(c);
     setPicked((p) => (shift.current ? toggleAll(p, key) : toggleCopy(p, c, copies.get(key) ?? [])));
@@ -181,18 +248,25 @@ export function StepEditor({
   const save = async () => {
     if (isSub && !subRef) return toast("Pick a system.", true);
     if (asSub && !subName.trim()) return toast("Give the sub-assembly a name.", true);
-    if (target.kind === "step" && !title.trim()) return toast("Give the step a title.", true);
+    const named = { en: title.en.trim(), he: title.he.trim() };
+    if (target.kind === "step" && !named.en && !named.he) return toast("Give the step a title.", true);
     setBusy(true);
-    const camera = tools?.pose() ?? step?.camera ?? null;
+    // Each picture drawn as builders see it, one after the other from the 3D already open; one that
+    // can't be drawn or sent keeps the still it had. A step with no pictures keeps the view it's in.
+    const draw = async (still: string | null | undefined, kept: string | null) => (still && (await uploadStill(still))) || kept;
+    const g: StepGuide = structuredClone({ ...guide, titleHe: named.he });
+    let camera = tab === "step" ? (tools?.shotPose() ?? step?.camera ?? null) : (step?.camera ?? null);
     let imageKey = step?.imageKey ?? null;
-    if (tools && area.current) {
-      // The still: as builders see it, without the parts it doesn't use.
-      restCopies.forEach((c) => tools.hideKey(c));
-      const bg = getComputedStyle(area.current).backgroundColor;
-      const shot = tools.snapshot({ x: 0, y: 0, w: area.current.clientWidth, h: area.current.clientHeight }, bg);
-      applyView(tools);
-      const uploaded = shot && (await uploadStill(shot.dataUrl));
-      if (uploaded) imageKey = uploaded;
+    if (g.shots.length) {
+      const stills = g.shots.map((_, i) => tools?.still(sceneOf(allCopies, before, own, g.shots, i, lang)));
+      await Promise.all(g.shots.map(async (x, i) => void (x.imageKey = await draw(stills[i], x.imageKey))));
+      camera = g.shots[0].camera ?? camera;
+      imageKey = g.shots[0].imageKey;
+    } else imageKey = await draw(tools?.still({ id: "step", camera, hidden: restCopies, clear: [], cut: null, moves: [], labels: [] }, 1), imageKey);
+    if (g.flip) {
+      const f = g.flip;
+      const [ok, bad] = [false, true].map((w) => tools?.still(flipScene(allCopies, before, own, f, w), 1));
+      [f.okKey, f.badKey] = await Promise.all([draw(ok, f.okKey), draw(bad, f.badKey)]);
     }
     const r = await safeAction(() => saveAssemblyStep(robotId, {
       id: step?.id ?? null,
@@ -202,7 +276,8 @@ export function StepEditor({
       subRef: subCode,
       systemRef: target.kind === "system" ? subRef : null,
       sub: asSub ? { name: subName.trim(), partKeys: [...picked] } : undefined,
-      title: asSub ? "" : title.trim(),
+      title: asSub ? "" : named.en || named.he,
+      guide: g,
       body,
       critical,
       partKeys: target.kind === "step" ? [...picked] : [],
@@ -214,22 +289,82 @@ export function StepEditor({
     setBusy(false);
     if (r.error) return toast(r.error, true);
     // The action's reply already carries the page drawn again (it revalidates).
-    onClose();
+    onClose(r.id);
   };
 
   return (
-    <Dialog open onClose={onClose} title={asSub ? (step ? "Edit sub-assembly" : "New sub-assembly") : step ? "Edit step" : target.kind === "system" ? "New system step" : "New step"} width="w-[min(75rem,96vw)]">
+    <Dialog open onClose={() => onClose()} title={asSub ? (step ? "Edit sub-assembly" : "New sub-assembly") : step ? "Edit step" : target.kind === "system" ? "New system step" : "New step"} width="w-[min(75rem,96vw)]">
+      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+        {(["step", ...guide.shots.map((_, i) => i), ...(guide.flip ? (["flip"] as const) : [])] as const).map((t) => (
+          <button key={t} type="button" onClick={() => openTab(t)} aria-pressed={tab === t} className="btn h-9 px-3 text-sm aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-white">
+            {t === "step" ? "Step" : t === "flip" ? "Right and wrong" : `Picture ${t + 1}`}
+          </button>
+        ))}
+        {guide.shots.length < MAX_SHOTS && (
+          <button type="button" className="btn h-9 px-3 text-sm" onClick={addShot} disabled={!tools}>
+            + Picture
+          </button>
+        )}
+        <span className="flex-1" />
+        {past.length > 0 && (
+          <button
+            type="button"
+            className="btn h-9 px-3 text-sm"
+            onClick={() => {
+              const was = past[past.length - 1];
+              setPast((p) => p.slice(0, -1));
+              setGuide(was);
+              lastEdit.current.tag = "";
+              if (typeof tab === "number" && !was.shots[tab]) openTab(was.shots.length ? was.shots.length - 1 : "step");
+              if (tab === "flip" && !was.flip) openTab("step");
+            }}
+          >
+            <Icon name="undo" className="h-4 w-4" /> Undo
+          </button>
+        )}
+        <Segmented label="Language of the text" value={lang} onChange={setLang} options={[{ value: "en", label: "English" }, { value: "he", label: "עברית" }]} />
+      </div>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div>
-          <div ref={area} className="relative aspect-[4/3] overflow-hidden rounded-md border border-line bg-surface">
+        <div className="max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-surface lg:sticky lg:top-0 lg:self-start">
+          <div ref={area} className="relative aspect-[16/10] overflow-hidden rounded-md border border-line bg-surface">
             {shown ? (
-              <StepCanvas model={shown} colors={colors} camera={step?.camera} names={names} onPick={onPick} onTools={setTools} />
+              <>
+                <StepCanvas model={shown} colors={colors} camera={step?.camera} names={names} onPick={onPick} onTools={setTools} />
+                {scene && (
+                  <ShotMarks
+                    marks={marks.m}
+                    w={marks.w}
+                    h={marks.h}
+                    onDrag={
+                      shotOn &&
+                      ((n, dx, dy) => {
+                        const k = Math.min(1, marks.h / 340) || 1;
+                        setShot({ ...shotOn, labels: shotOn.labels.map((l, i) => (i === n ? { ...l, d: [l.d[0] + dx / k, l.d[1] + dy / k] } : l)) }, `drag${n}`);
+                      })
+                    }
+                  />
+                )}
+                {labelling && shotOn && (
+                  <div
+                    className="absolute inset-0 z-10 cursor-crosshair"
+                    onClick={(e) => {
+                      const hit = tools?.shotPoint(e.clientX, e.clientY);
+                      if (!hit) return toast("Tap a part.");
+                      const text = { ...noWords(), [lang]: lang === "he" ? "כאן" : "Here" };
+                      setShot({ ...shotOn, labels: [...shotOn.labels, { item: hit.key, at: hit.at, d: [shotOn.labels.length % 2 ? -70 : 70, -60], text }] });
+                      setLabelling(false);
+                    }}
+                  />
+                )}
+              </>
             ) : (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted">{onReload ? <LoadFailed onRetry={onReload} /> : model === null ? "No 3D model yet: the step saves without a view." : "Loading the 3D view…"}</div>
             )}
           </div>
           <p className="mt-1.5 text-xs text-subtle">
-            {isSub
+            {tab !== "step"
+              ? "Turn the view the way builders should see it, then Use this view."
+              : isSub
               ? "Turn the view the way builders should see the system; Save keeps it."
               : asSub
                 ? "Tap the parts that make up this sub-assembly (a part in another sub-assembly moves here). Turn the view the way builders should see it; Save keeps it."
@@ -237,6 +372,48 @@ export function StepEditor({
           </p>
         </div>
         <div className="space-y-3">
+          {shotOn && scene && (
+            <PictureEditor
+              key={shotOn.id}
+              shot={shotOn}
+              scene={scene}
+              lang={lang}
+              tools={tools}
+              tapped={tapped}
+              nameOf={(i) => partByKey.get(itemKey(i))?.name ?? ""}
+              copiesOf={copiesOf}
+              hasOwn={own.length > 0}
+              labelling={labelling}
+              onLabelling={setLabelling}
+              onChange={setShot}
+              onDelete={() => {
+                edit({ ...guide, shots: guide.shots.filter((x) => x.id !== shotOn.id) });
+                openTab(guide.shots.length > 1 ? Math.max(0, (tab as number) - 1) : "step");
+              }}
+              onFlip={(item) => {
+                edit({ ...guide, flip: { item, axis: "x", camera: tools?.shotPose() ?? null, cut: null, ok: noWords(), bad: noWords(), okKey: null, badKey: null } });
+                setWrong(true);
+                openTab("flip");
+              }}
+            />
+          )}
+          {flip && (
+            <FlipEditor
+              flip={flip}
+              wrong={wrong}
+              onWrong={setWrong}
+              lang={lang}
+              tools={tools}
+              name={partByKey.get(itemKey(flip.item))?.name ?? ""}
+              onChange={(f, tag) => edit({ ...guide, flip: f }, tag && `flip:${tag}`)}
+              onDelete={() => {
+                edit({ ...guide, flip: null });
+                openTab("step");
+              }}
+            />
+          )}
+          {/* Kept while a picture's tab is open: the part search and the fields keep what was typed. */}
+          <div className={`space-y-3 ${tab === "step" ? "" : "hidden"}`}>
           {isSub && (
             <label className="block">
               <span className="label">System</span>
@@ -259,13 +436,57 @@ export function StepEditor({
           ) : (
             <label className="block">
               <span className="label">Title{isSub ? " (optional)" : ""}</span>
-              <input className="input mt-1 w-full" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder={isSub && picked1 ? picked1.name : "Press bearings into the side plates"} autoFocus />
+              <WordsInput value={title} lang={lang} onChange={setTitle} max={200} label="Title" placeholder={isSub && picked1 ? picked1.name : "Press bearings into the side plates"} />
             </label>
           )}
           <label className="block">
-            <span className="label">What to do</span>
-            <textarea className="input mt-1 min-h-28 w-full" value={body} onChange={(e) => setBody(e.target.value)} maxLength={4000} placeholder="Short and clear: order, orientation, torque, Loctite…" />
+            <span className="label">Note (optional)</span>
+            <textarea dir="auto" className="input min-h-16 w-full" value={body} onChange={(e) => setBody(e.target.value)} maxLength={4000} placeholder="Anything the pictures don't say" />
           </label>
+          <div>
+            <p className="label">Check before you continue</p>
+            <WordsInput value={guide.check} lang={lang} onChange={(check) => edit({ ...guide, check }, "check")} max={300} label="Check before you continue" placeholder="The shaft turns freely by hand" />
+          </div>
+          <div>
+            <p className="label">Tools</p>
+            <div className="flex gap-1.5">
+              <input
+                className="input"
+                dir="auto"
+                value={toolName}
+                maxLength={60}
+                list="step-tools"
+                aria-label="Tools"
+                placeholder="4 mm hex key"
+                onChange={(e) => setToolName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  addTool();
+                }}
+              />
+              <datalist id="step-tools">
+                {[...new Set([...data.steps.flatMap((s) => s.guide?.tools ?? []), ...COMMON_TOOLS])].map((t) => (
+                  <option key={t} value={t} />
+                ))}
+              </datalist>
+              <button type="button" className="btn h-9 px-3 text-sm pointer-coarse:h-10" onClick={addTool} disabled={!toolName.trim()}>
+                Add
+              </button>
+            </div>
+            {guide.tools.length > 0 && (
+              <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                {guide.tools.map((t) => (
+                  <li key={t} className="flex items-center rounded-md bg-raised pl-2 text-sm">
+                    <span translate="no">{t}</span>
+                    <button type="button" className="press flex h-8 w-8 items-center justify-center text-muted hover:text-fg" onClick={() => edit({ ...guide, tools: guide.tools.filter((x) => x !== t) })} aria-label={`Remove ${t}`}>
+                      ✕
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <Checkbox checked={critical} onChange={setCritical}>
             <span className="font-semibold text-rose-600">⚠ Critical step</span>
           </Checkbox>
@@ -319,8 +540,9 @@ export function StepEditor({
               </ul>
             </div>
           )}
+          </div>
           <div className="flex justify-end gap-2 pt-1">
-            <button className="btn h-10 px-4" onClick={onClose} disabled={busy}>
+            <button className="btn h-10 px-4" onClick={() => onClose()} disabled={busy}>
               Cancel
             </button>
             <button className="btn-primary h-10 px-5" onClick={save} disabled={busy}>
@@ -331,27 +553,4 @@ export function StepEditor({
       </div>
     </Dialog>
   );
-}
-
-// The still, made smaller (about 960 px wide) and uploaded; null when storage isn't set up or it fails.
-async function uploadStill(dataUrl: string): Promise<string | null> {
-  try {
-    const img = new Image();
-    img.src = dataUrl;
-    await img.decode();
-    const k = Math.min(1, 960 / img.width);
-    const c = document.createElement("canvas");
-    c.width = Math.round(img.width * k);
-    c.height = Math.round(img.height * k);
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/jpeg", 0.82));
-    if (!blob) return null;
-    const form = new FormData();
-    form.append("file", blob, "still.jpg");
-    const res = await fetch("/api/assembly-stills", { method: "POST", body: form });
-    const r = (await res.json().catch(() => ({}))) as { path?: string };
-    return res.ok && r.path ? r.path : null;
-  } catch {
-    return null;
-  }
 }

@@ -7,6 +7,7 @@ import { loadAssembly, systemPartKeys } from "@/lib/data/assembly";
 import { applyEachPartChanges } from "@/lib/parts/apply";
 import { deleteToTrash } from "@/lib/trash";
 import { itemKey } from "./copies";
+import { cleanCamera, cleanGuide, stillKeys, type StepGuide } from "./guide";
 import { nextCode, SUB_CODE } from "./groups";
 import { stepRobot, type StepRobot } from "./stepRobot";
 import { dropSub, MAX_SUB_NAME, setSubParts, trashedSubCodes } from "./subs";
@@ -36,17 +37,9 @@ export type StepInput = {
   stepRefs?: string[]; // earlier steps of the same column, brought in whole
   camera: StepCamera | null;
   imageKey: string | null; // a still already uploaded (/api/assembly-stills), or the one it has
+  guide?: StepGuide | null; // its pictures, tools and check (guide.ts); left out: as it was
   before?: string | null; // a new step goes before this one; at the end when missing
 };
-
-const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
-const vec = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(num);
-export function cleanCamera(c: unknown): StepCamera | null {
-  if (!c || typeof c !== "object") return null;
-  const { target, dir, half, projection } = c as Record<string, unknown>;
-  if (!vec(target) || !vec(dir) || !num(half) || (half as number) <= 0 || (projection !== "ortho" && projection !== "perspective")) return null;
-  return { target: target as StepCamera["target"], dir: dir as StepCamera["dir"], half: half as number, projection };
-}
 
 async function systemOf(robotId: string, systemId: string) {
   if (!UUID.test(systemId)) throw new StepError("That system isn't on this robot.");
@@ -106,6 +99,7 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     // A brought-in step deleted since is left out: refused, the step could never be saved again (ASM-4).
     stepRefs = stepRefs.filter((id) => found.some((s) => s.id === id));
   }
+  const guide = input.guide === undefined ? undefined : cleanGuide(input.guide);
   const values = {
     kind: input.kind,
     subRef: input.kind === "sub" ? input.subRef : null,
@@ -117,6 +111,7 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     stepRefs,
     camera: cleanCamera(input.camera),
     imageKey: input.imageKey,
+    ...(guide !== undefined && { guide }),
     updatedAt: new Date(),
   };
 
@@ -135,7 +130,8 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
       // A ref to a step deleted since doesn't count as a change.
       const alive = old.stepRefs.length ? new Set((await tx.select({ id: assemblySteps.id }).from(assemblySteps).where(inArray(assemblySteps.id, old.stepRefs))).map((r) => r.id)) : new Set<string>();
       if (!same(old.partKeys, partKeys) || !same(old.stepRefs.filter((r) => alive.has(r)), stepRefs)) await tx.delete(assemblyTicks).where(eq(assemblyTicks.stepId, old.id));
-      if (old.imageKey && old.imageKey !== values.imageKey) await deleteObject(old.imageKey).catch(() => {});
+      const kept = stillKeys({ imageKey: values.imageKey, guide: guide === undefined ? old.guide : guide });
+      for (const key of stillKeys(old)) if (!kept.includes(key)) await deleteObject(key).catch(() => {});
       return { id: old.id };
     });
   }
@@ -187,7 +183,7 @@ export async function reorderSteps(robotId: string, systemId: string | null, sub
 // entry is purged (Harel, 2026-12-21: written guides are hours of work).
 export async function deleteStep(robotId: string, memberId: string | null, id: string) {
   const [s] = await db
-    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey, kind: assemblySteps.kind, subRef: assemblySteps.subRef, systemId: assemblySteps.systemId, title: assemblySteps.title, place: systems.name })
+    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey, guide: assemblySteps.guide, kind: assemblySteps.kind, subRef: assemblySteps.subRef, systemId: assemblySteps.systemId, title: assemblySteps.title, place: systems.name })
     .from(assemblySteps)
     .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
     .where(and(eq(assemblySteps.id, id), ofRobot(robotId)));
@@ -207,7 +203,7 @@ export async function deleteStep(robotId: string, memberId: string | null, id: s
       // Later steps that brought it in let go of it, so they can still be saved (ASM-4).
       arrays: [{ table: assemblySteps, column: assemblySteps.stepRefs, values: [s.id] }],
       memberId,
-      fileKeys: s.imageKey ? [s.imageKey] : [],
+      fileKeys: stillKeys(s),
     });
   });
 }

@@ -2,6 +2,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
+import { emptyGuide, newShot } from "./guide";
+
 vi.mock("server-only", () => ({}));
 const url = process.env.TEST_DATABASE_URL;
 const deletedKeys: string[] = [];
@@ -197,6 +199,26 @@ else
       expect(await items(arm)).toEqual(["d:e:P1", "d:e:P2"]);
       await deleteStep(robot.id, member.id, bolts.id);
       await deleteStep(robot.id, member.id, one.id);
+    });
+
+    it("keeps a step's pictures, and takes the stills nothing uses any more", async () => {
+      const key = () => `assembly-stills/${randomUUID()}.jpg`;
+      const [one, two, three] = [key(), key(), key()];
+      const input = { ...base, title: "Pictures", partKeys: ["d:e:P2"] };
+      const guide = { ...emptyGuide(), titleHe: "תמונות", tools: ["4 mm hex key"], shots: [{ ...newShot(null), imageKey: one }, { ...newShot(null), imageKey: two }] };
+      const { id } = await saveStep(robot.id, member.id, { ...input, imageKey: one, guide });
+      const read = async () => (await loadAssembly(robot.id)).steps.find((s) => s.id === id)!;
+      expect((await read()).guide).toMatchObject({ titleHe: "תמונות", tools: ["4 mm hex key"], shots: [{ imageUrl: `https://r2.test/${one}` }, { imageKey: two }] });
+      // A save that says nothing of the pictures (Claude's tools) leaves them.
+      await saveStep(robot.id, member.id, { ...input, id, title: "Renamed", imageKey: one });
+      expect((await read()).guide?.shots).toHaveLength(2);
+      expect(deletedKeys).not.toContain(two);
+      await saveStep(robot.id, member.id, { ...input, id, imageKey: one, guide: { ...guide, shots: [guide.shots[0], { ...guide.shots[1], imageKey: three }] } });
+      expect(deletedKeys).toContain(two);
+      expect(deletedKeys).not.toContain(one);
+      await deleteStep(robot.id, member.id, id);
+      const [gone] = await db.select().from(schema.deletedRecords).where(eq(schema.deletedRecords.deletedBy, member.id)).orderBy(sql`${schema.deletedRecords.deletedAt} desc`).limit(1);
+      expect([...(gone.fileKeys ?? [])].sort()).toEqual([one, three].sort());
     });
 
     it("deletes a sub-assembly with its step, its steps and its parts list", async () => {

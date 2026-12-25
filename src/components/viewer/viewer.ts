@@ -16,6 +16,7 @@ import { createAnchors } from "./anchors";
 import { createSection } from "./section";
 import { loadSketches, sketchKeys } from "./sketches";
 import { removedBy } from "./sectionMath";
+import { createShots } from "./shots";
 import { createStage, stageTools } from "./stage";
 import type { Gone, PartMesh, SceneTools, ViewerModel } from "./types";
 import { createVisibility } from "./visibility";
@@ -134,6 +135,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
   });
   const red = createRedOverlap(stage); // a Design check overlap's Show
   const pins = createPins(stage, meshes, topo, () => measure?.newest() ?? null); // comment pins (S6)
+  const shots = createShots(stage, meshes, visibility, section.tools, camera.tools, camera.fit); // an assembly step's picture
   let loadedAll: () => void = () => {};
   const allIn = new Promise<void>((r) => (loadedAll = r));
 
@@ -163,6 +165,11 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
     ...createAnchors(stage, meshes, topo, () => measure, camera.tools.frameBox, camera.tools.frameClose),
     ...createCheckTools(meshes, visibility.place),
     ...red.tools,
+    ...shots.tools,
+    shot: (s, opts) => {
+      if (s && opts?.move !== false) touched = true; // as setPose: loading doesn't frame over it
+      shots.tools.shot(s, opts);
+    },
     whenLoaded: () => allIn, // every part file is in (a saved view's hidden parts can be found)
     edges: painter.edges,
     setEdges: painter.setEdges,
@@ -226,6 +233,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
         quietFit = false;
         if (located && !was) host.located?.(true);
       }
+      shots.added();
       if (!shown) firstDraw();
       stage.render();
     });
@@ -297,6 +305,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
       motion.dispose();
       pins.dispose();
       red.dispose();
+      shots.dispose();
       quality.dispose();
       geometries.forEach((g) => g.dispose());
       marks.dispose();
