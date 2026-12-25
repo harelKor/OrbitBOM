@@ -12,6 +12,8 @@ import { KEEP_DAYS, listTrash } from "@/lib/trash";
 import { SettingsView } from "./SettingsView";
 import { robotNotOld } from "@/lib/robotFolders";
 
+export const metadata = { title: "Settings · OrbitParts" };
+
 const { inventoryItems, inventoryConditions } = schema;
 
 // The team's lists in one place: inventory categories, base materials, the Bore list, locations, conditions and

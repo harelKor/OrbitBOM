@@ -1,6 +1,7 @@
 // Inventory categories as the pages use them: their fields, the name an item's values build, the
 // short spec line on a card, and checks on values coming from a form or an AI.
 
+import { itemFastener } from "./fastener";
 import { MATERIALS } from "@/config/materials";
 import { guessCategory, type CategoryGroupId } from "@/config/inventory";
 import type { CategoryField } from "@/db/schema";
@@ -116,6 +117,20 @@ export function stockSize(cat: InvCategory, specs: Record<string, string>): stri
   }
   if (specs.shape === "Cylinder" && od) return length ? `Ø${od}x${length}` : `Ø${od}`;
   return "";
+}
+
+// The size that tells an item from the ones that look just like it, for large text on its card
+// (Harel, 2026-12-25): a bearing's ID x OD x Thick, a tube's or block's size, a screw's "M5x20",
+// a gear's, pulley's, belt's or sprocket's teeth ("36T"). Empty when there's nothing to say.
+export function cardSize(cat: InvCategory | undefined, item: { name: string; specs: Record<string, string> }): string {
+  if (!cat) return "";
+  if (cat.id === "bearings") return bearingSize(item.specs);
+  const stock = stockSize(cat, item.specs);
+  if (stock) return stock;
+  const teeth = item.specs.teeth?.trim();
+  if (teeth) return /^\d+$/.test(teeth) ? `${teeth}T` : teeth;
+  const f = itemFastener({ name: item.name, specs: item.specs, categoryId: cat.id });
+  return f?.thread ? `${f.thread}${f.length ? `x${f.length}` : ""}` : "";
 }
 
 // "Aluminum 25x2 tube", "Brass Ø30 cylinder", "Aluminum 50x50x100 block". A cylinder's length

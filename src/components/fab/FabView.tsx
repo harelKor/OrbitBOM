@@ -1,5 +1,7 @@
 "use client";
 
+import { usePhone } from "@/components/ui/usePhone";
+import { shortDay } from "@/lib/dates";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { MACHINES, getMachine } from "@/config/machines";
@@ -44,7 +46,7 @@ import { FabUpdates } from "./FabUpdates";
 import type { FabUpdateNotice } from "@/lib/versions/fabUpdates";
 
 // To Fab: machine boxes, then To Post Process (batches with parts in Post Processing), Released
-// (loose parts), Ready to Fab (batches), In process and Finished (batches first, then parts), and
+// (loose parts), Batched (batches not started), In process and Finished (batches first, then parts), and
 // for one machine its other parts. Material boxes (?mat=) filter all of it. The Fab button (or a
 // long press on a Released card on a phone) picks cards of one material on one machine and turns
 // them into a batch or adds them to an existing one; dragging a Released part on or a part onto a
@@ -187,8 +189,11 @@ export function FabView({
   // glow until the first press anywhere (Harel, 2026-11-05).
   const halo = useArrivalHalo(seenAt, me);
   const arrived = (p: CardPart) => halo(p) && arrivalPage(p, robotId)?.page === `fab:${robotId}`;
-  const [layout, setLayout] = useStoredChoice("orbit-fab-view", LAYOUTS, "cards");
+  const [pickedLayout, setLayout] = useStoredChoice("orbit-fab-view", LAYOUTS, "cards");
+  const phone = usePhone();
   const [fab, setFab] = useState(false);
+  // Picking parts on a phone is always small rows: one big card filled the screen (Harel, 2026-12-25).
+  const layout: FabLayout = fab && phone ? "list" : pickedLayout;
   const searchParams = useSearchParams();
   // Only the batches made by the signed-in member; the dashboard's My Batches box opens it on (?mine=1).
   const [mine, setMine] = useState(() => searchParams.get("mine") === "1");
@@ -354,11 +359,13 @@ export function FabView({
     setFab(on);
     setSelected(new Set());
     setTarget("");
+    // A phone goes straight to the parts that can be picked, past To Post Process (Harel, 2026-12-25).
+    if (on && phone) requestAnimationFrame(() => document.getElementById("fab-released")?.scrollIntoView({ block: "start" }));
   };
   useEscape(fab, () => startFab(false));
   // Batches show no name (BatchCard): the Fab bar tells them apart by machine, material and day.
   const batchLabel = (b: Batch & { members: CardPart[] }) =>
-    [b.machine && (getMachine(b.machine)?.name ?? b.machine), batchMaterial(b) || "No material", new Date(b.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })].filter(Boolean).join(" · ");
+    [b.machine && (getMachine(b.machine)?.name ?? b.machine), batchMaterial(b) || "No material", shortDay(b.createdAt)].filter(Boolean).join(" · ");
   const submitFab = () =>
     startTransition(async () => {
       let r: { error?: string };
@@ -370,16 +377,18 @@ export function FabView({
       didMove([...selected]);
     });
 
-  // A To Fab card; inside a batch its status can be changed on its own, and a part missing its
+  // A To Fab card; its status can be changed on its own, inside a batch or loose: a Released part may
+  // start without a batch (Harel, 2026-12-25). Inside a batch a part missing its
   // machine or material gets a glowing button that copies them from the rest of the batch.
   const card = (p: CardPart, inBatch?: { batch: Batch; members: CardPart[] }) => {
     const pickable = fab && canPick(p);
+    const ownStatus = !!inBatch || (!fab && (partStage(p) === "ready" || partStage(p) === "inProcess"));
     const inherit = inBatch && (!p.material || !machinesOf(p).length) ? inheritFromBatch(p, inBatch.batch, inBatch.members) : null;
     // A loose Released part with no material says why it can't be batched (audit 2026-11-20).
     const noStock = !inBatch && partStage(p) === "ready" && !stockOf(p) && (
       <span
         className="rounded-full bg-red-600 px-2 py-0.5 text-[0.6875rem] font-bold text-white shadow-sm"
-        title="No material: it can't join a batch or go to Ready to Fab until it has one"
+        title="No material: it can't join a batch until it has one"
       >
         No material
       </span>
@@ -417,6 +426,8 @@ export function FabView({
               setFab(true);
               setTarget("");
               setSelected(new Set(canPick(p) ? [p.id] : []));
+              // The cards turn into rows: keep the held one on screen.
+              if (phone) requestAnimationFrame(() => document.getElementById(`part-${p.id}`)?.scrollIntoView({ block: "center" }));
             }, 500);
           },
           onPointerUp: endPress,
@@ -441,7 +452,7 @@ export function FabView({
           <FabPartListRow
             part={p}
             save={saveFor(p.id)}
-            editStatus={!!inBatch}
+            editStatus={ownStatus}
             style={fabTint(p)}
             selected={selected.has(p.id)}
             onToggleSelect={pickable ? toggleFor(p.id) : undefined}
@@ -452,7 +463,7 @@ export function FabView({
             part={p}
             save={saveFor(p.id)}
             fabCounter
-            fabStatusEditable={!!inBatch}
+            fabStatusEditable={ownStatus}
             style={fabTint(p)}
             selected={selected.has(p.id)}
             onToggleSelect={pickable ? toggleFor(p.id) : undefined}
@@ -529,17 +540,17 @@ export function FabView({
       } else if (load.from !== "ready") save(load.ids, atProcess(status));
       return;
     }
-    // A loose part moved out of Released, or onto Ready to Fab, gets a new batch of its own.
-    if (!load.batch && (load.from === "ready" || stage === "readyToFab") && stage !== "finished") {
+    // A loose part moved onto Batched gets a new batch of its own; onto In process it starts on its
+    // own, with no batch (Harel, 2026-12-25).
+    if (!load.batch && stage === "readyToFab") {
       const p = optimistic.find((x) => x.id === load.ids[0]);
       const m = p && batchMachine(p);
       if (!p || !m || !stockOf(p)) {
-        if (stage === "readyToFab") setError(p && m ? `${partTitle(p)} has no material: give it one before it goes into a batch.` : "Give the part a machine before it goes into a batch.");
-        else save(load.ids, atProcess(status));
+        setError(p && m ? `${partTitle(p)} has no material: give it one before it goes into a batch.` : "Give the part a machine before it goes into a batch.");
         return;
       }
       run(async () => {
-        const r = await createFabBatch(robotId, load.ids, m, stage === "readyToFab" ? undefined : status);
+        const r = await createFabBatch(robotId, load.ids, m);
         if (!r.error) didMove(load.ids);
         return r;
       });
@@ -653,11 +664,11 @@ export function FabView({
             </Section>
           </div>
         )}
-        <Section layout={layout} title="Released" count={view.ready.length} empty="No parts are waiting to be made." onDropParts={fab || !work ? undefined : drop("ready")}>
+        <Section id="fab-released" layout={layout} title="Released" count={view.ready.length} empty="No parts are waiting to be made." onDropParts={fab || !work ? undefined : drop("ready")}>
           {view.ready.map((p) => card(p))}
         </Section>
         <Section layout={layout}
-          title="Ready to Fab"
+          title="Batched"
           count={view.batches.readyToFab.length}
           empty="Drag a Released part here, or use ＋ Fab, to make a batch."
           onDropParts={fab || !work ? undefined : drop("readyToFab")}
@@ -713,7 +724,7 @@ export function FabView({
               </span>
               <span className="ml-auto" />
               <select
-                className="input w-auto py-1"
+                className="input w-auto max-w-full py-1"
                 value={targetBatch?.id ?? ""}
                 onChange={(e) => setTarget(e.target.value)}
                 aria-label="Batch to add to"
@@ -732,7 +743,7 @@ export function FabView({
               ) : (
                 selected.size > 0 && (
                   <select
-                    className="input w-auto py-1"
+                    className="input w-auto max-w-full py-1"
                     value={fabMachine ?? ""}
                     onChange={(e) => setPickedMachine(e.target.value)}
                     aria-label="Machine for this fab"
@@ -782,6 +793,7 @@ export function FabHeading({ robotName }: { robotName: string }) {
 }
 
 function Section({
+  id,
   title,
   count,
   layout = "cards",
@@ -791,6 +803,7 @@ function Section({
   defaultOpen = true,
   children,
 }: {
+  id?: string;
   title: string;
   count: number;
   layout?: FabLayout;
@@ -822,7 +835,7 @@ function Section({
     },
   };
   return (
-    <section {...dropProps} className={`-m-2 space-y-3 rounded-xl p-2 transition-colors ${over ? "bg-accent/5 ring-2 ring-accent/40" : ""}`}>
+    <section id={id} {...dropProps} className={`scroll-mt-28 -m-2 space-y-3 rounded-xl p-2 transition-colors ${over ? "bg-accent/5 ring-2 ring-accent/40" : ""}`}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="press flex w-full items-center gap-3 text-left">
         <Chevron open={open} small={small} />
         <h2 className={small ? "text-base font-semibold text-fg-2" : "display text-2xl font-bold"}>{title}</h2>

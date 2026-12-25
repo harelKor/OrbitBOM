@@ -21,6 +21,7 @@ import { DONE_STATUSES, STATUSES } from "@/config/statuses";
 import { robotModelBuiltAt } from "@/lib/model/build";
 import { openIssueCounts } from "@/lib/data/issues";
 import { getRobot } from "@/lib/data/robots";
+import { listShellRobots } from "@/lib/data/shell";
 import { AREA_READY, areaQueue, fabStage } from "@/lib/fab";
 import { can } from "@/components/shell/mode";
 import { getMode } from "@/lib/mode";
@@ -30,6 +31,13 @@ import { storageTotal } from "@/lib/storage/usage";
 import { assemblyPhase, hasSpares, isProject, shownPhase } from "@/config/robotKinds";
 import { inRobotOf, isInRobot } from "@/lib/assembly/inRobot";
 import { ProjectBom } from "./ProjectBom";
+
+// The tab says which robot; the side panel's list is read once per render, so this costs nothing more.
+export async function generateMetadata({ params }: { params: Promise<{ robotId: string }> }) {
+  const { robotId } = await params;
+  const robot = (await listShellRobots()).find((r) => r.id === robotId);
+  return { title: `${robot?.name ?? "Robot Dashboard"} · OrbitParts` };
+}
 
 // The robot dashboard: launch cards for Shop Fab, Factory Fab and 3D Printing, status and process
 // completion, Ready for QA and Post Process, the 3D stage, a compact Inventory box above Recent

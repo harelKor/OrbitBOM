@@ -45,5 +45,6 @@ export function cotsStatusOf(designState: string | null): CotsStatusName {
 // The COTS page's filter boxes are the inventory categories and their groups (config/inventory.ts,
 // inventory_categories) since 2026-10-27; 0032 moved the old box ids over.
 
-// Prices are kept in US dollars; the card's ₪ button shows them in shekels at this rate.
-export const ILS_PER_USD = 3.7;
+// Prices are kept in US dollars; the card's ₪ button shows them in shekels at this rate. 3.26 since
+// 2026-12-25 (Harel; was 3.7). Shop prices in ₪ are turned into dollars with it too.
+export const ILS_PER_USD = 3.26;

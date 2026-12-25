@@ -5,6 +5,8 @@ import { Icon } from "@/components/ui/Icon";
 import { requireMember } from "@/lib/auth";
 import { categoryById, tutorialsIn } from "@/lib/tutorials";
 
+export const metadata = { title: "Tutorials · OrbitParts" };
+
 // One category's tutorials, in reading order.
 export default async function TutorialCategoryPage({ params }: { params: Promise<{ category: string }> }) {
   await requireMember();

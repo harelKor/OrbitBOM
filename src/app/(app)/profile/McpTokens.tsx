@@ -1,5 +1,6 @@
 "use client";
 
+import { shortDay } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import { Notice } from "@/components/ui/Notice";
 import { askConfirm } from "@/components/ui/useConfirm";
@@ -68,8 +69,8 @@ export function McpTokens({ tokens, origin }: { tokens: Token[]; origin: string 
             <li key={t.id} className="flex items-center gap-3 py-2">
               <span className="flex-1">{t.label ?? "Connector link"}</span>
               <span className="text-xs text-subtle">
-                made {t.createdAt.toISOString().slice(0, 10)}
-                {t.lastUsedAt ? ` · last used ${t.lastUsedAt.toISOString().slice(0, 10)}` : " · never used"}
+                made {shortDay(t.createdAt)}
+                {t.lastUsedAt ? ` · last used ${shortDay(t.lastUsedAt)}` : " · never used"}
               </span>
               <button
                 className="text-xs text-rose-700 hover:text-rose-700"

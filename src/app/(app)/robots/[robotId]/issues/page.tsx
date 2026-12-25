@@ -7,6 +7,8 @@ import { hasIssues } from "@/lib/issues/rules";
 import { requireProjectMember } from "@/lib/projectAccess";
 import { isUuid } from "@/lib/uuid";
 
+export const metadata = { title: "Issues · OrbitParts" };
+
 // What broke on the robot, or should change, as jobs with an owner, and the season's lessons
 // (plan/robot-issues.md). Only while the robot is playing (Harel, 2026-12-24): in any other phase the
 // address leads to its dashboard, and its issues wait.

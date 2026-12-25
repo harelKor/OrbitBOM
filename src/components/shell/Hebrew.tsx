@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { createTranslator, isolate, type WordList } from "@/lib/hebrew/translate";
+import { createTranslator, isolate, stripIsolates, type WordList } from "@/lib/hebrew/translate";
 
 // Hebrew mode (plan/hebrew-mode.md, Harel 2026-12-20): with עברית picked in Appearance, every piece
 // of the app's own text shows in Hebrew; team data stays as typed. Instead of t() calls in every
@@ -52,7 +52,7 @@ function loadTranslator() {
 // Hebrew mode is on and the list knows it, else the English.
 export function he(text: string): string {
   if (currentLang() !== "he" || !translator) return text;
-  return translator(text) ?? text;
+  return stripIsolates(translator(text) ?? text);
 }
 
 const ATTRS = ["title", "placeholder", "aria-label", "alt"] as const;
@@ -154,7 +154,8 @@ export function HebrewMode() {
     const doTitle = (t: (s: string) => string | null) => {
       if (document.title === titleEn || !document.title) return;
       const en = document.title;
-      const out = t(en);
+      const he = t(en);
+      const out = he == null ? null : stripIsolates(he);
       titleEn = out ?? en;
       if (out) document.title = titleEn = out;
     };

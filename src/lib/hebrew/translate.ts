@@ -31,6 +31,10 @@ export const RLI = "⁧";
 export const PDI = "⁩";
 const HEBREW = /[֐-׿]/;
 export const isolate = (s: string) => (HEBREW.test(s) ? RLI + s + PDI : s);
+// A name or code kept inside a Hebrew sentence reads in its own direction (U+2068 … U+2069): without
+// it "6061-T6 3mm Plate" came out as "T6 3mm Plate-6061" (Harel, 2026-12-25).
+export const FSI = "\u2068";
+const kept = (s: string) => (/[A-Za-z0-9]/.test(s) ? FSI + s + PDI : s);
 export const stripIsolates = (s: string) => s.replace(/[⁦-⁩]/g, "");
 
 function escape(s: string) {
@@ -103,7 +107,10 @@ export function createTranslator(list: WordList) {
         else values.set(name, he);
       });
       if (!ok) continue;
-      return c.he.replace(PLACEHOLDER, (all, name: string) => values.get(name) ?? all);
+      return c.he.replace(PLACEHOLDER, (all, name: string) => {
+        const v = values.get(name);
+        return v == null ? all : name === "t" || isNumber(name) ? v : kept(v);
+      });
     }
     return null;
   }
@@ -117,7 +124,7 @@ export function createTranslator(list: WordList) {
     if (core.includes(" · ")) {
       const parts = core.split(" · ");
       const he = parts.map((p) => (/[A-Za-z]/.test(p) ? phrase(p) : null));
-      return he.some((p) => p != null) ? parts.map((p, i) => he[i] ?? p).join(" · ") : null;
+      return he.some((p) => p != null) ? parts.map((p, i) => he[i] ?? kept(p)).join(" · ") : null;
     }
     const m = /^([^A-Za-z0-9{(]*?)([A-Za-z0-9(][\s\S]*?[A-Za-z0-9)]|[A-Za-z])([^A-Za-z0-9)]*)$/.exec(core);
     if (!m || (!m[1] && !m[3])) return null;

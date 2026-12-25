@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { NewRobotForm } from "./NewRobotForm";
 
+export const metadata = { title: "New project · OrbitParts" };
+
 export default function NewRobotPage() {
   return (
     <div className="space-y-6">

@@ -7,6 +7,8 @@ import { countArea } from "@/lib/data/factory";
 import { getRobot } from "@/lib/data/robots";
 import { isUuid } from "@/lib/uuid";
 
+export const metadata = { title: "Factory Fab · OrbitParts" };
+
 // Factory Fab: one big box per partner factory (Zivudim, Beth El, ARAN, PCBway).
 export default async function FactoryFabPage({ params }: { params: Promise<{ robotId: string }> }) {
   const { robotId } = await params;

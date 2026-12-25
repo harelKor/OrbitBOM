@@ -1,5 +1,6 @@
 "use client";
 
+import { shortDay } from "@/lib/dates";
 import { useState } from "react";
 import { isDone } from "@/lib/status";
 import {
@@ -92,7 +93,7 @@ export function TableView({
                 <td><StatusField part={p} save={save} /></td>
                 <td><FilesField part={p} /></td>
                 <td><NoteField part={p} save={save} /></td>
-                <td className="whitespace-nowrap text-muted">{p.lastModifiedAt.toISOString().slice(0, 10)}</td>
+                <td className="whitespace-nowrap text-muted">{shortDay(p.lastModifiedAt)}</td>
                 <td dir="auto" className="whitespace-nowrap text-muted">{p.lastModifiedByName ?? "—"}</td>
               </tr>
             );

@@ -10,6 +10,8 @@ import { listInventoryReviews } from "@/lib/review/inventory";
 import { listRobotReviews } from "@/lib/review/review";
 import { isUuid } from "@/lib/uuid";
 
+export const metadata = { title: "AI review · OrbitParts" };
+
 // To Review: parts whose material, processes or type were set automatically, by Suggest setup
 // or by a member's Claude, and suggested inventory links, waiting for their designer to approve
 // or reject; and a Claude's edits to inventory items and new categories (shared by every robot).

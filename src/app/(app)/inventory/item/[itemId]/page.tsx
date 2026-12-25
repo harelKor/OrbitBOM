@@ -6,6 +6,8 @@ import { inventoryItemDetail } from "@/lib/data/inventory";
 import { listBomTargets } from "@/lib/data/robots";
 import { isUuid } from "@/lib/uuid";
 
+export const metadata = { title: "Inventory · OrbitParts" };
+
 // One inventory item: its stock and history, the parts that use it, and parts that look like it.
 export default async function InventoryItemPage({ params }: { params: Promise<{ itemId: string }> }) {
   await requireMember();

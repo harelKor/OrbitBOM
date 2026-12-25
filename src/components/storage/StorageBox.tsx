@@ -1,5 +1,6 @@
 "use client";
 
+import { shortDay } from "@/lib/dates";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { backUpNow, deletePreviews, downloadLatestBackup, loadStorage, recountAndClean } from "@/app/(app)/storage-actions";
@@ -183,7 +184,7 @@ function StorageWindow({ onClose }: { onClose: () => void }) {
                       <span className="rounded-md bg-accent/10 px-1.5 font-mono text-xs font-bold text-accent">{v.label}</span>
                       <span className="min-w-0 flex-1 truncate text-xs text-muted">
                         {v.name && v.name !== v.label && <span translate="no">{v.name} · </span>}
-                        {v.at ? new Date(v.at).toLocaleDateString(undefined, { dateStyle: "medium" }) : ""}
+                        {v.at ? shortDay(v.at) : ""}
                         {v.protected && " · kept"}
                       </span>
                       <span className="font-mono text-xs tabular-nums">{size(v.bytes)}</span>

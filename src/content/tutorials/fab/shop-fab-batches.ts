@@ -52,7 +52,7 @@ export default tutorial({
   ],
   open: { href: "/robots/{robot}/fab", label: "Open Shop Fab" },
   help: ["/robots/*/fab", "/robots/*/fab?machine"],
-  intro: `**Shop Fab** is where the Build Team makes the parts the CAD Team released (see [Change a part's status](/tutorials/bom/part-status) for releasing). Parts are made in **batches**: parts of the same material, cut together on one machine. The page reads top to bottom like the work itself: **Released** parts waiting, **Ready to Fab** batches, **In process**, and **Finished**.
+  intro: `**Shop Fab** is where the Build Team makes the parts the CAD Team released (see [Change a part's status](/tutorials/bom/part-status) for releasing). Parts are made in **batches**: parts of the same material, cut together on one machine. The page reads top to bottom like the work itself: **Released** parts waiting, **Batched** batches, **In process**, and **Finished**.
 
 > 3D printer parts are on [3D Printing](/tutorials/fab/print-parts) and partner factories' parts on [Factory Fab](/tutorials/fab/factory-fab), not here. Bought (COTS) parts go to [Orders](/tutorials/orders/how-ordering-works).`,
   steps: [
@@ -77,11 +77,11 @@ On a phone you can also hold a Released card for a moment: Fab turns on with tha
     },
     {
       title: "Create the batch, or add to one",
-      body: `In the bar, leave **New batch** picked (or pick an unfinished batch to add to), check the machine, and press **✓ Create batch** (or **✓ Add to batch**). If you picked parts of two materials, each material gets its own batch. The batch appears under **Ready to Fab**.
+      body: `In the bar, leave **New batch** picked (or pick an unfinished batch to add to), check the machine, and press **✓ Create batch** (or **✓ Add to batch**). If you picked parts of two materials, each material gets its own batch. The batch appears under **Batched**.
 
-Dragging a Released card onto a batch, or onto the Ready to Fab section, does the same on a PC.`,
+Dragging a Released card onto a batch, or onto the Batched section, does the same on a PC.`,
       video: "shop-fab-batches/3",
-      shot: "PC. With cards picked, leave New batch, press ✓ Create batch; the batch appears under Ready to Fab. Then drag one more Released card onto it.",
+      shot: "PC. With cards picked, leave New batch, press ✓ Create batch; the batch appears under Batched. Then drag one more Released card onto it.",
     },
     {
       title: "Say who's making it",
@@ -137,6 +137,7 @@ When the cutting is done it asks **Keep the offcut?** with the size filled in: m
     },
   ],
   tips: [
+    "One part, no batch needed: tap the status on its **Released** card and pick the next one, or drag it to **In process** on a PC.",
     "A Released part with no material shows a red **No material** tag and can't join a batch. Give it a material in its part window first.",
     "A part in a batch with no machine or material gets a glowing yellow sparkle button on its picture: tap it to give it the batch's.",
     "Switch between **Cards** and **List** at the top: List is quicker for long batches on a PC.",
@@ -154,7 +155,7 @@ When the cutting is done it asks **Keep the offcut?** with the size filled in: m
     },
     {
       problem: "“Clear the pieces counted?”",
-      fix: "Moving a part back (for example from In process to Ready to Fab) starts its process over, so its count goes back to 0. Press **Move** only if that's what you want.",
+      fix: "Moving a part back (for example from In process to Batched) starts its process over, so its count goes back to 0. Press **Move** only if that's what you want.",
     },
     {
       problem: "A red ⚠ line on a batch",

@@ -4,6 +4,8 @@ import { InventoryView } from "@/components/inventory/InventoryView";
 import { requireMember } from "@/lib/auth";
 import { listInventory, shelfForPage } from "@/lib/data/inventory";
 
+export const metadata = { title: "Inventory · OrbitParts" };
+
 // The item cards in one condition (a card's condition tag opens it).
 export default async function InventoryConditionPage({ params }: { params: Promise<{ conditionId: string }> }) {
   await requireMember();

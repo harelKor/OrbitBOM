@@ -1,5 +1,6 @@
 "use client";
 
+import { shortDay } from "@/lib/dates";
 import { useState } from "react";
 import { timeAgo } from "@/components/actions/RecentActions";
 import type { ItemHistoryEntry, OrderHistoryCard } from "@/lib/data/inventory";
@@ -7,15 +8,7 @@ import { getCategory } from "@/lib/inventory/categories";
 import { formatStockExact as formatStock } from "@/lib/inventory/stock";
 import type { Condition, InvCategory, Location } from "./types";
 
-// DD/MM in Israel time.
-const dayMonth = (d: Date | string) =>
-  new Date(d).toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "2-digit",
-    timeZone: "Asia/Jerusalem",
-  });
-
-// Past orders: one line per COTS order (Sent DD/MM · Arrived DD/MM), falling back to the typed text or "-".
+// Past orders: one line per COTS order (Sent 4 Dec · Arrived 9 Dec), falling back to the typed text or "-".
 function PastOrders({ orders }: { orders: OrderHistoryCard[] }) {
   return (
     <div className="mb-2">
@@ -29,12 +22,12 @@ function PastOrders({ orders }: { orders: OrderHistoryCard[] }) {
             <span className="min-w-0 flex-1 truncate">
               Sent{" "}
               <span className="font-mono font-semibold tabular-nums">
-                {o.inRouteAt ? dayMonth(o.inRouteAt) : o.inRouteText || "-"}
+                {o.inRouteAt ? shortDay(o.inRouteAt) : o.inRouteText || "-"}
               </span>
               <span className="text-muted"> · </span>
               Arrived{" "}
               <span className="font-mono font-semibold tabular-nums">
-                {o.arrivedAt ? dayMonth(o.arrivedAt) : o.arrivedText || "-"}
+                {o.arrivedAt ? shortDay(o.arrivedAt) : o.arrivedText || "-"}
               </span>
             </span>
             {o.vendor && (

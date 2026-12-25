@@ -3,7 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { computeStatus } from "@/lib/status";
 import { categoryOf } from "@/lib/inventory/categories";
-import { searchRank } from "@/lib/inventory/searchWords";
+import { correctQuery, searchRank } from "@/lib/inventory/searchWords";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
 import { cachedQuery } from "./cache";
@@ -21,6 +21,7 @@ const MAX_SECTIONS = 8;
 export type SearchPart = { id: string; name: string; partNumber: string | null; status: string; thumbUrl: string | null };
 export type SearchItem = { id: string; name: string; inStock: number; thumbUrl: string | null };
 export type SearchResults = {
+  meant?: string; // nothing matched what was typed: these are for this spelling instead
   bom: { robotId: string; robotName: string; systemId: string; systemName: string; parts: SearchPart[]; more: number }[];
   inventory: { category: string; label: string; items: SearchItem[]; more: number }[];
 };
@@ -35,7 +36,8 @@ function sections<T extends { rank: number }>(hits: T[], keyOf: (h: T) => string
 // The top bar's global search (Harel, 2026-11-04): every part on an active robot's BOM, by
 // system, then every inventory item, by category. Matches anywhere in the name, part number,
 // material or (items) aliases and specs, the way matchesSearch does everywhere else.
-export async function globalSearch(q: string): Promise<SearchResults> {
+// A search that finds nothing is tried once more with its typing mistakes corrected.
+export async function globalSearch(typed: string): Promise<SearchResults> {
   // Both lists come from the server's memory until a part, system, robot or item changes (one
   // search per keystroke read every part and item from Supabase before, 2026-11-14).
   const [partRows, itemRows, categories] = await Promise.all([
@@ -79,19 +81,28 @@ export async function globalSearch(q: string): Promise<SearchResults> {
     listCategories(),
   ]);
 
-  const partHits = partRows
+  const partsFor = (q: string) => partRows
     .map((r) => {
       const name = r.part.displayName ?? r.part.onshapeName ?? "Unnamed part";
       const rank = Math.max(searchRank(name, q), searchRank([name, r.part.onshapeName, r.part.partNumber, r.part.material].filter(Boolean).join(" "), q) && 1);
       return { ...r, name, rank };
     })
     .filter((h) => h.rank > 0);
-  const itemHits = itemRows
+  const itemsFor = (q: string) => itemRows
     .map((i) => {
       const rank = Math.max(searchRank(i.name, q), searchRank([i.name, ...i.aliases, ...Object.values(i.specs ?? {})].join(" "), q) && 1);
       return { ...i, cat: categoryOf(i, categories), rank };
     })
     .filter((h) => h.rank > 0);
+
+  let partHits = partsFor(typed);
+  let itemHits = itemsFor(typed);
+  let meant: string | null = null;
+  if (!partHits.length && !itemHits.length) {
+    meant = correctQuery(typed, [...partRows.map((r) => r.part.displayName ?? r.part.onshapeName ?? ""), ...itemRows.map((i) => [i.name, ...i.aliases].join(" "))]);
+    if (meant) [partHits, itemHits] = [partsFor(meant), itemsFor(meant)];
+    if (!partHits.length && !itemHits.length) meant = null;
+  }
 
   const bomSections = sections(partHits, (h) => h.systemId);
   const itemSections = sections(itemHits, (h) => h.cat);
@@ -104,6 +115,7 @@ export async function globalSearch(q: string): Promise<SearchResults> {
   const label = new Map(categories.map((c) => [c.id, c.label]));
 
   return {
+    ...(meant && { meant }),
     bom: bomSections.map((list) => ({
       robotId: list[0].robotId,
       robotName: list[0].robotName,

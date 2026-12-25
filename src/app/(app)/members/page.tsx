@@ -1,3 +1,4 @@
+import { shortDay } from "@/lib/dates";
 import { and, asc, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
@@ -25,6 +26,8 @@ import { ProjectTag } from "./ProjectTag";
 import { RemoveMember } from "./RemoveMember";
 import { SignOutPanels } from "./SignOutPanels";
 import { WaitingCount } from "./WaitingCount";
+
+export const metadata = { title: "Members · OrbitParts" };
 
 export default async function MembersPage() {
   const me = await requireMember();
@@ -93,7 +96,7 @@ export default async function MembersPage() {
           <ul className="panel divide-y divide-line">
             {asked.map((a) => (
               <li key={`${a.memberId}|${a.robotId}`} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 max-sm:basis-full">
                   <div dir="auto" translate="no" className="truncate font-medium">{memberName.get(a.memberId)}</div>
                   <div translate="no" className="truncate text-sm text-muted">{a.robotName}</div>
                 </div>
@@ -123,8 +126,10 @@ export default async function MembersPage() {
             .toLowerCase(),
           row: (
             <>
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">
+              {/* On a phone the name has its own line above the team box and buttons, and wraps rather than
+                  being cut (Harel, 2026-12-25). */}
+              <div className="min-w-0 flex-1 max-sm:basis-full">
+                <div className="font-medium wrap-anywhere sm:truncate">
                   <bdi translate="no">{m.name}</bdi>
                   {m.isAdmin && (
                     <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[0.6875rem] text-white">
@@ -197,7 +202,7 @@ export default async function MembersPage() {
                     /invite/{i.token}
                   </code>
                   <span className="text-xs text-muted">
-                    expires {i.expiresAt.toISOString().slice(0, 10)}
+                    expires {shortDay(i.expiresAt)}
                   </span>
                   <CopyLink path={`/invite/${i.token}`} />
                   <form action={revokeInvite.bind(null, i.token)}>

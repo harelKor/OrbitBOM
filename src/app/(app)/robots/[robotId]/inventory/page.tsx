@@ -11,6 +11,8 @@ import { pairOf } from "@/lib/robotPair";
 import { isUuid } from "@/lib/uuid";
 import { RobotInventory } from "../RobotInventory";
 
+export const metadata = { title: "Robot inventory · OrbitParts" };
+
 // The robot's inventory: what its parts draw from the shelf every active robot shares, and the
 // raw stock its plate and tube parts still take, less the shelf's and what's on order (Harel,
 // 2026-11-07 / 2026-12-24). `?robots=both`: a season's Robot A and Robot B together.

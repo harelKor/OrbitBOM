@@ -5,6 +5,8 @@ import { countArea } from "@/lib/data/factory";
 import { getRobot } from "@/lib/data/robots";
 import { isUuid } from "@/lib/uuid";
 
+export const metadata = { title: "3D Printing · OrbitParts" };
+
 // 3D Printing: one big box per team printer (Bambu, Markforged, H2D), like Factory Fab's
 // (Harel, 2026-11-04).
 export default async function PrintingPage({ params }: { params: Promise<{ robotId: string }> }) {

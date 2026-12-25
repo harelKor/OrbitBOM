@@ -23,12 +23,21 @@ import { listInventoryNames } from "@/lib/data/inventory";
 import { listDismissedParts, listSystemMerges, listSystemParts } from "@/lib/data/parts";
 import { DismissedParts } from "@/components/bom/Collision";
 import { getSystem } from "@/lib/data/robots";
+import { listShellRobots } from "@/lib/data/shell";
 import { fabStage } from "@/lib/fab";
 import { robotModelBuiltAt } from "@/lib/model/build";
 import { hasCapability } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 import { loadDraft } from "@/lib/versions/detect";
 import { loadVersionTags } from "@/lib/versions/tags";
+
+// The tab says which system of which robot (the side panel's list, read once per render).
+export async function generateMetadata({ params }: { params: Promise<{ robotId: string; systemId: string }> }) {
+  const { robotId, systemId } = await params;
+  const robot = (await listShellRobots()).find((r) => r.id === robotId);
+  const system = robot?.systems.find((s) => s.id === systemId);
+  return { title: system ? `${system.name} · ${robot!.name} · OrbitParts` : "OrbitParts" };
+}
 
 // Update System checks Onshape in a server action; thumbnails follow from /api/systems/[id]/thumbnails.
 export const maxDuration = 60;

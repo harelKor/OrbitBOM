@@ -1,5 +1,6 @@
 "use client";
 
+import { dayAndTime, shortDay } from "@/lib/dates";
 import { useEffect, useState } from "react";
 import { partVersionHistory } from "@/app/(app)/versions-actions";
 import { Dialog } from "@/components/Dialog";
@@ -9,7 +10,7 @@ import type { PartVersionEntry } from "@/lib/versions/history";
 import { ChangeBox } from "./CommitWindow";
 import { useFabUpdate } from "./FabChanged";
 
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—");
+const when = (iso: string | null) => (iso ? dayAndTime(iso) : "—");
 
 // Released (gold) and Reproduction / Secondary Production (red) on a version the part was sent to fab at.
 const RELEASE_TAG: Record<string, string> = {
@@ -26,7 +27,7 @@ export function FabVersionBadge({ lock }: { lock: FabLock }) {
   return (
     <span
       className={`ml-2 inline-flex min-w-0 shrink-[4] items-center gap-1 rounded-full px-2 py-0.5 align-middle text-[0.6875rem] font-semibold ${lock.changed ? "bg-red-600/15 text-red-500" : "bg-amber-500/15 text-amber-500"}`}
-      title={`Shop Fab shows the part as it was released${lock.label ? ` at ${lock.label}` : ""}, ${new Date(lock.at).toLocaleDateString()}.`}
+      title={`Shop Fab shows the part as it was released${lock.label ? ` at ${lock.label}` : ""}, ${shortDay(lock.at)}.`}
     >
       <Icon name="lock" className="h-3 w-3" />
       <span className="max-w-[8rem] shrink-0 truncate font-mono tabular-nums">Fab: {label}</span>

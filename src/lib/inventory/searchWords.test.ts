@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesSearch, searchAlternatives, toEnglishQuery, searchRank } from "./searchWords";
+import { correctQuery, matchesSearch, searchAlternatives, toEnglishQuery, searchRank } from "./searchWords";
 
 describe("matchesSearch", () => {
   it("finds English names from Hebrew words and back", () => {
@@ -26,6 +26,21 @@ describe("matchesSearch", () => {
   });
   it("keeps the typed word itself", () => {
     expect(searchAlternatives("kraken")).toEqual(["kraken"]);
+  });
+});
+
+describe("correctQuery", () => {
+  const shelf = ["R4 bearing", "Flanged bearing 1/2 hex", "Sprocket 22T", "Belt 5mm HTD", "1690-26-501"];
+  it("fixes a letter missed, changed or swapped", () => {
+    expect(correctQuery("bering", shelf)).toBe("bearing");
+    expect(correctQuery("sprokcet", shelf)).toBe("sprocket");
+    expect(correctQuery("hex bering", shelf)).toBe("hex bearing");
+  });
+  it("leaves numbers, short words, known words and far-off words alone", () => {
+    expect(correctQuery("1690-26-502", shelf)).toBeNull();
+    expect(correctQuery("bet", shelf)).toBeNull();
+    expect(correctQuery("bearing", shelf)).toBeNull();
+    expect(correctQuery("gyroscope", shelf)).toBeNull();
   });
 });
 
