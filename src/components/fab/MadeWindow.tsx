@@ -16,7 +16,7 @@ export function MadeWindow({ count, onPick, onClose }: { count: number; onPick: 
           Move to QA
         </button>
         <button type="button" className={`btn ${btn}`} onClick={() => onPick(TO_POST)}>
-          Post processing first
+          P-P first
         </button>
         <button type="button" className="press min-h-9 w-full text-sm font-semibold text-muted hover:text-fg active:scale-[0.98]" onClick={onClose}>
           Not yet

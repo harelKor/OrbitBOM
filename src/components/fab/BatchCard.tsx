@@ -105,8 +105,8 @@ export function BatchCard({
   question?: StockQuestion; // what its sheet waits for (lib/fab/stockPlan.ts), as a button on the card
   onAsk?: (ask: StockAsk) => void; // opens that window; left out where the batch's sheet isn't shown
   // Shop Fab's Work mode: its next step as a big button, and whose it is, in place of the maker and
-  // priority boxes. `loose`: parts taken together that aren't a batch at this machine yet.
-  work?: { action: React.ReactNode; who: React.ReactNode; loose: boolean };
+  // priority boxes (the priority is only the text's colour). `corner`: a control on the picture's top left. `loose`: parts taken together that aren't a batch at this machine yet.
+  work?: { action: React.ReactNode; who: React.ReactNode; corner: React.ReactNode; loose: boolean };
 }) {
   // Fab batches are Build Team work: any team renames, deletes and re-statuses them.
   const edit = useCan("work");
@@ -283,7 +283,7 @@ export function BatchCard({
     ? { ...tintFill, borderTopColor: tintBorder, borderRightColor: tintBorder, borderBottomColor: tintBorder, borderLeftColor: tintBorder }
     : tintFill;
   const userBox = work ? (
-    work.who && <span className="block max-w-full truncate rounded-full border border-line-strong bg-surface/90 px-2 py-0.5 text-[0.6875rem] font-bold text-fg shadow-sm backdrop-blur-md">{work.who}</span>
+    work.corner || work.who && <span className="block max-w-full truncate rounded-full border border-line-strong bg-surface/90 px-2 py-0.5 text-[0.6875rem] font-bold text-fg shadow-sm backdrop-blur-md">{work.who}</span>
   ) : (
     <select
       value={madeBy}
@@ -357,14 +357,7 @@ export function BatchCard({
       )}
     </Popover>
   );
-  const priorityName = BATCH_PRIORITIES.find((p) => p.value === priority)?.label;
-  const prioritySelect = work ? (
-    priorityName && (
-      <span className="rounded-full px-2.5 py-0.5 text-xs font-bold text-white" style={{ backgroundColor: priorityColor(priority) }} title="Priority">
-        {priorityName}
-      </span>
-    )
-  ) : (
+  const prioritySelect = work ? null : (
     <select
       value={priority}
       disabled={!edit}
@@ -527,7 +520,8 @@ export function BatchCard({
         <span
           aria-hidden
           className="pointer-events-none absolute inset-0"
-          style={{ boxShadow: glow, borderRadius: `${topRadii.tl}px ${topRadii.tr}px ${radius}px ${bottomLeft}px` }}
+          // Sideways it stops at the card, or it would shine on the card's edge.
+          style={{ boxShadow: glow, borderRadius: `${topRadii.tl}px ${topRadii.tr}px ${radius}px ${bottomLeft}px`, ...(side && { clipPath: "inset(-40px -40px -40px 0)" }) }}
         />
       )}
       {/* The neck: the card's sides carried down across a gap left to the strip. The open card
@@ -583,7 +577,8 @@ export function BatchCard({
               maskComposite: "exclude",
             }),
           }}
-          className="space-y-3 border-2 border-accent/60 bg-surface p-3"
+          // Beside the card, at least as tall as it, so the two outlines meet.
+          className={`space-y-3 border-2 border-accent/60 bg-surface p-3 ${side ? "h-full" : ""}`}
         >
           <div className="flex flex-wrap items-center gap-2">
             {(!pack || title) && (
@@ -704,7 +699,8 @@ export function BatchCard({
         // Open, the card reaches down to its strip (the grid's gap is its own padding), so card
         // and strip meet with no seam (Harel, 2026-11-04).
         ...(open && !side && { ...openEdges, marginBottom: 0, paddingBottom: "var(--fab-gap)", clipPath: "inset(-40px -40px 0 -40px)" }),
-        ...(open && side && { ...openEdges, clipPath: "inset(-40px 0 -40px -40px)" }),
+        // As tall as the strip beside it, so their outlines run on in one line.
+        ...(open && side && { ...openEdges, alignSelf: "stretch", clipPath: "inset(-40px 0 -40px -40px)" }),
         ...(open && mine && { boxShadow: glow }),
       }}
       className={`card-interactive flex cursor-pointer flex-col self-start text-sm ${open ? (side ? "rounded-r-none" : "rounded-b-none") : ""} ${over ? "ring-2 ring-accent" : ""}`}

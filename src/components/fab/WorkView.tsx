@@ -9,6 +9,7 @@ import { wouldGoToQa } from "@/components/bom/MoveToQa";
 import { useMode } from "@/components/shell/ModeContext";
 import { pickableStatuses } from "@/components/shell/mode";
 import { Chevron } from "@/components/ui/Chevron";
+import { Icon } from "@/components/ui/Icon";
 import { Gradual } from "@/components/ui/Gradual";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
@@ -18,7 +19,7 @@ import type { PartChanges } from "@/lib/parts/changes";
 import { safeAction } from "@/lib/safeAction";
 import { BatchCard, OpenBatchContext } from "./BatchCard";
 import type { StockAsk } from "./BatchStockWindow";
-import { BATCH_PRIORITIES, atProcess, isPostProcessing, type Batch } from "./fabModel";
+import { atProcess, isPostProcessing, type Batch } from "./fabModel";
 import { MachineBox } from "./MachineFilters";
 import { TO_POST, TO_QA } from "./MadeWindow";
 import { allMade, cantTake, machineCounts, nothingMade, planWork, type Work } from "./workModel";
@@ -124,7 +125,8 @@ function WorkSection({ title, count, defaultOpen = true, children }: { title: st
 // on together from another machine's batch show as one batch card with none of a batch's own tools.
 function WorkCard({ work: w, me, save, card, arrived, questionOf, onAskSheet }: Cards & { work: Work; me: string; save: Save }) {
   const action = useMemo(() => <WorkAction work={w} />, [w]);
-  if (!w.batch && w.parts.length === 1) return card(w.parts[0], undefined, action);
+  const { mode } = useMode();
+  if (!w.batch && !w.from) return card(w.parts[0], undefined, action);
   const batch: Batch = w.batch ?? { ...w.from!, id: w.key, machine: w.machine, madeBy: null, gcode: null, onshapeLayoutUrl: null, stock: null };
   return (
     <BatchCard
@@ -141,6 +143,7 @@ function WorkCard({ work: w, me, save, card, arrived, questionOf, onAskSheet }: 
       work={{
         action,
         loose: !w.batch,
+        corner: w.batch && w.owner === me && w.state === "making" && mode !== "none" && nothingMade(w) && <PutBack work={w} />,
         who: w.owner && w.owner !== me && (
           <>
             {w.state === "waiting" ? "For" : "On it:"} <bdi translate="no">{w.owner}</bdi>
@@ -159,8 +162,6 @@ function WorkAction({ work: w }: { work: Work }) {
   const canWork = mode !== "none" && (!statuses || statuses.includes(IN_PROCESS_STATUS));
   const [busy, startTransition] = useTransition();
   const mine = w.owner === me;
-  // The batch card shows its own priority; a single part shows the one it brought along.
-  const priority = !w.batch && w.parts.length === 1 && BATCH_PRIORITIES.find((p) => p.value === w.from?.priority);
   const blocked = cantTake(w);
   const held = w.parts.filter(heldForQa).map((p) => p.id);
   const post = w.parts.filter(isPostProcessing).map((p) => p.id);
@@ -193,13 +194,6 @@ function WorkAction({ work: w }: { work: Work }) {
     }
     if (toQa.length) onAskQa(toQa);
   };
-  const putBack = () =>
-    startTransition(async () => {
-      const r = await safeAction(() => updateGroup(w.batch!.id, { madeBy: null }));
-      if (r.error) toast(r.error, true);
-      else save(w.parts.map((p) => p.id), atProcess(READY_STATUS));
-    });
-
   const big = "min-h-11 w-full justify-center px-2 text-base font-bold active:scale-[0.98]";
   // Made, with nobody on it: anyone can send it on.
   const taken = mine || (!w.owner && (w.state === "made" || w.state === "post"));
@@ -222,11 +216,6 @@ function WorkAction({ work: w }: { work: Work }) {
       <button type="button" className={`btn-primary ${big}`} onClick={made} disabled={busy}>
         All made
       </button>
-      {w.batch && nothingMade(w) && (
-        <button type="button" className="press min-h-9 w-full px-2 text-sm font-semibold text-muted hover:text-fg active:scale-[0.98]" onClick={putBack} disabled={busy} title="Not started after all: anyone can take it again">
-          Put back
-        </button>
-      )}
     </>
   ) : w.state === "made" ? (
     <>
@@ -234,23 +223,31 @@ function WorkAction({ work: w }: { work: Work }) {
         Move to QA
       </button>
       <button type="button" className={`btn ${big}`} onClick={() => save(held, TO_POST, false)}>
-        Post processing first
+        P-P first
       </button>
     </>
   ) : (
     <button type="button" className={`btn-primary ${big}`} onClick={() => save(post, { status: FINISHED_STATUS, add: { postDone: 1000 } }, false)}>
-      Post processing done
+      P-P done
     </button>
   );
 
+  return buttons && <div className="space-y-1.5">{buttons}</div>;
+}
+
+// A mis-tap on "I'm on it": the small × on the picture gives the batch back until a piece is counted.
+function PutBack({ work: w }: { work: Work }) {
+  const { save } = useContext(ActionContext)!;
+  const [busy, startTransition] = useTransition();
+  const putBack = () =>
+    startTransition(async () => {
+      const r = await safeAction(() => updateGroup(w.batch!.id, { madeBy: null }));
+      if (r.error) toast(r.error, true);
+      else save(w.parts.map((p) => p.id), atProcess(READY_STATUS));
+    });
   return (
-    <div className="space-y-1.5">
-      {priority && (
-        <span className="inline-block rounded-full px-2.5 py-0.5 text-xs font-bold text-white" style={{ backgroundColor: priority.color }} title="Priority">
-          {priority.label}
-        </span>
-      )}
-      {buttons}
-    </div>
+    <button type="button" className="overlay-btn" onClick={putBack} disabled={busy} aria-label="Put back" title="Not started after all: anyone can take it again">
+      <Icon name="close" />
+    </button>
   );
 }
