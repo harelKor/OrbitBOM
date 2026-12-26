@@ -555,6 +555,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   Harel, 2026-12-26: two boxes left of the machines, in both modes (`?show=post`, `?show=organise`): **Post Processing** (glowing purple,
   only while parts wait) and **To organise** (yellow, `PlaceView.tsx`): `parts.kept_in` = P-P Box / Machining Box / system QA Drawer / system
   Drawer, and `homeOf` (`lib/parts/keptIn.ts`) = where its status says it belongs; moving a part to QA asks "In <system> QA Drawer?".
+  A part not in its place has a yellow button that puts it there; no system name on these cards.
   In Work a part moved to QA stays, struck through with Undo, until the member leaves (`sent` in `FabView`); Finished (closed) = their own
   batches. Work's open batch is always below its row, never beside it: a strip beside stretched every card.
   Its "Create layout in Onshape" (`fab/onshapeLayout.ts`) places another document's parts only from a version:

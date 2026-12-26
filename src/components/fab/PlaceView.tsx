@@ -6,6 +6,8 @@ import { isCardBodyClick } from "@/components/bom/PartCard";
 import { statusTint } from "@/components/ui/statusTint";
 import { StatusField, type SaveFn } from "@/components/bom/fields";
 import { partIds, partTitle, type CardPart } from "@/components/bom/types";
+import { CheckIcon } from "@/components/ui/CheckBadge";
+import { Icon } from "@/components/ui/Icon";
 import { useCan } from "@/components/shell/ModeContext";
 import { KEPT_IN, KEPT_IN_COLOR, homeOf, keptInLabel, organiseState, type KeptIn } from "@/lib/parts/keptIn";
 import { computeStatus } from "@/lib/status";
@@ -37,7 +39,7 @@ export function OrganiseView({ parts, placed, saveFor }: { parts: CardPart[]; pl
   );
 }
 
-// Only what it takes to put a part away: its picture, name, amount, system, status and place.
+// Only what it takes to put a part away: its picture, name, amount, status and place. No system name (Harel, 2026-12-26).
 const PlaceCard = memo(function PlaceCard({ part, save }: { part: CardPart; save: SaveFn }) {
   const open = usePartDetails(part, save);
   return (
@@ -63,7 +65,6 @@ const PlaceCard = memo(function PlaceCard({ part, save }: { part: CardPart; save
           </span>
           <span className="font-mono text-xs font-bold text-fg-2 tabular-nums">×{part.quantity}</span>
         </div>
-        <span translate="no" className="-mt-1 w-full truncate text-xs text-muted">{part.systemName}</span>
         <StatusField part={part} save={save} size="sm" />
         <PlacePicker part={part} save={save} />
       </div>
@@ -71,8 +72,8 @@ const PlaceCard = memo(function PlaceCard({ part, save }: { part: CardPart; save
   );
 });
 
-// The system is on the card already.
-const GOES_IN: Record<KeptIn, string> = { pp: "P-P Box", machining: "Machining Box", qa: "QA Drawer", drawer: "Drawer" };
+// Without the system, whose drawer it is stands in the list above.
+const PLACE: Record<KeptIn, string> = { pp: "P-P Box", machining: "Machining Box", qa: "QA Drawer", drawer: "Drawer" };
 
 function PlacePicker({ part, save }: { part: CardPart; save: SaveFn }) {
   const work = useCan("work");
@@ -97,8 +98,21 @@ function PlacePicker({ part, save }: { part: CardPart; save: SaveFn }) {
           </option>
         ))}
       </select>
-      {/* Always a line, so every card is the same height. */}
-      <span className="w-full truncate text-xs text-muted">{home === now ? "In its place" : home && `Goes in ${GOES_IN[home]}`}</span>
+      {/* Not where it belongs: a button that flags it and says it's there now (Harel, 2026-12-26).
+          In its place: a line as tall as the button, so every card is the same height. */}
+      {home && home !== now ? (
+        <button
+          type="button"
+          disabled={!work}
+          onClick={() => save({ keptIn: home })}
+          className="flex min-h-10 w-full min-w-0 cursor-pointer items-center justify-center gap-1 rounded-lg bg-amber-400 px-1 text-[0.8125rem] font-bold tracking-tight text-black active:scale-[0.98] disabled:cursor-default"
+        >
+          <Icon name="alert" className="size-3.5 shrink-0" />
+          <span className="truncate">{`To ${PLACE[home]}`}</span>
+        </button>
+      ) : (
+        <span className="flex min-h-10 w-full items-center justify-center gap-1.5 text-xs text-muted">{home && <><CheckIcon className="size-3.5 shrink-0" /> In its place</>}</span>
+      )}
     </>
   );
 }

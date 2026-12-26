@@ -80,7 +80,7 @@ Every card keeps its status and downloads, and a tap on a part opens its part wi
       title: "Put every part in its place",
       body: `When a part moves to QA the app asks if it's **in its system's QA Drawer**. **Yes** saves that; **Not yet** leaves it in the yellow **To organise** box beside the machines.
 
-Open **To organise** to see every part that isn't where it belongs, and pick where it is: **P-P Box**, **Machining Box** (cut, waiting for its next machine), its system's **QA Drawer** or its system's **Drawer**. The line under it says where it goes. A part comes back here each time its status sends it to a new place, for example after QA passed.`,
+Open **To organise** to see every part that isn't where it belongs, and pick where it is: **P-P Box**, **Machining Box** (cut, waiting for its next machine), its system's **QA Drawer** or its system's **Drawer**. Its yellow button says where it goes: put it there and press it. A part comes back here each time its status sends it to a new place, for example after QA passed.`,
       video: "shop-fab-batches/10",
       shot: "Phone. Shop Fab in Work: press Move to QA on a batch, answer Yes; then press the yellow To organise box and pick P-P Box on a part.",
       phone: true,
