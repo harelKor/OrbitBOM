@@ -135,7 +135,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
   });
   const red = createRedOverlap(stage); // a Design check overlap's Show
   const pins = createPins(stage, meshes, topo, () => measure?.newest() ?? null); // comment pins (S6)
-  const shots = createShots(stage, meshes, visibility, section.tools, camera.tools, camera.fit); // an assembly step's picture
+  const shots = createShots(stage, meshes, visibility, section.tools, camera.tools, camera.fit, (keys) => painter.plain(keys) && visibility.repaint()); // an assembly step's picture
   let loadedAll: () => void = () => {};
   const allIn = new Promise<void>((r) => (loadedAll = r));
 
@@ -169,6 +169,10 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
     shot: (s, opts) => {
       if (s && opts?.move !== false) touched = true; // as setPose: loading doesn't frame over it
       shots.tools.shot(s, opts);
+    },
+    film: (...a) => {
+      touched = true;
+      return shots.tools.film(...a);
     },
     whenLoaded: () => allIn, // every part file is in (a saved view's hidden parts can be found)
     edges: painter.edges,

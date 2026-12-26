@@ -102,8 +102,23 @@ function pictures(rail: string, side: string): StepGuide {
 
 export function SandboxAssembly() {
   const [data, setData] = useState<AssemblyData | null>(null);
+  // ?from=/folder: a real system saved there as data.json and model.json (never committed).
+  const [model, setModel] = useState("/api/dev/assembly");
   useEffect(() => {
     let cancelled = false;
+    const from = new URLSearchParams(location.search).get("from");
+    if (from?.startsWith("/") && !from.startsWith("//")) {
+      fetch(`${from}/data.json`)
+        .then((r) => r.json())
+        .then((d: AssemblyData) => {
+          if (cancelled) return;
+          setModel(`${from}/model.json`);
+          setData(d);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
     fetch("/api/dev/assembly")
       .then((r) => r.json())
       .then((d: { model: ViewerModel; names: Record<string, string> }) => !cancelled && setData(fake(d.model, d.names)));
@@ -112,5 +127,5 @@ export function SandboxAssembly() {
     };
   }, []);
   if (!data) return <p className="p-6 text-sm text-muted">Loading the sandbox…</p>;
-  return <Assembly robotId={ROBOT} robotName="Sandbox bot" data={data} builtAt="sandbox" canEdit canTick modelUrl="/api/dev/assembly" />;
+  return <Assembly robotId={ROBOT} robotName="Sandbox bot" data={data} builtAt="sandbox" canEdit canTick modelUrl={model} />;
 }

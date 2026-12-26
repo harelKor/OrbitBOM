@@ -45,7 +45,8 @@ export type ViewerModel = {
 
 // status: parts in their BOM status colours; cad: as Onshape draws them; tint: Onshape's look with
 // a light wash of the status colour (the BOM pages' 3D views, Harel 2026-11-13).
-export type ViewerMode = "status" | "cad" | "tint";
+// build: an assembly step's picture: the parts with a colour in it, the others as in the CAD, a little greyer.
+export type ViewerMode = "status" | "cad" | "tint" | "build";
 
 // One instanced mesh per (subsystem, Part Studio, part): `keys[i]` is the BOM key of copy i, `g`
 // its subsystem group, `look` Onshape's appearance from the file.

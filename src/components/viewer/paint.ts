@@ -52,6 +52,9 @@ function tinted(onshape: THREE.Color, status: string | undefined): THREE.Color {
   if (!c || c.equals(NOT_STARTED)) return onshape.clone().multiplyScalar(DIM);
   return onshape.clone().lerp(c, TINT).lerp(WHITE, BRIGHTEN);
 }
+// The parts already built: their own colours, greyer, so the new ones stand out and the bench stays calm.
+const building = (onshape: THREE.Color, color: string | undefined, plain: boolean) => (plain ? onshape : color ? new THREE.Color(color) : onshape.clone().lerp(BUILT, 0.4));
+const BUILT = new THREE.Color("#a8b0be");
 const DIM = 0.75;
 const BRIGHTEN = 0.12;
 const WHITE = new THREE.Color(1, 1, 1);
@@ -192,6 +195,7 @@ export type Painter = {
   outlines: (on: boolean) => void; // the Quality slider's silhouettes (quality.ts)
   studio: (on: boolean) => void; // the Quality slider's studio reflections
   fade: (opacity: Map<number, number> | null) => void;
+  plain: (keys: readonly string[]) => boolean; // build mode: these in their own CAD colours; true when it painted again (the caller repaints)
   dispose: () => void;
 };
 
@@ -215,6 +219,7 @@ export function createPaint(stage: Stage, meshes: PartMesh[], looks: Looks, fit:
     m.depthWrite = !clear;
   };
   // The Status view's two see-through copies of the status material (statusOpacity).
+  let unlit: ReadonlySet<string> = new Set();
   let see: number | null = null;
   const seeMore = material.clone();
   const seeLess = material.clone();
@@ -290,7 +295,7 @@ export function createPaint(stage: Stage, meshes: PartMesh[], looks: Looks, fit:
       if (borders) borders.visible = !faded || faded.opacity >= 0.5;
       const onshape = own ? srgb(look.color) : plain;
       keys.forEach((k, i) => {
-        mesh.setColorAt(i, locateKey ? plain : mode === "status" ? new THREE.Color(colors.get(k) ?? UNKNOWN) : mode === "tint" ? tinted(onshape, colors.get(k)) : onshape);
+        mesh.setColorAt(i, locateKey ? plain : mode === "status" ? new THREE.Color(colors.get(k) ?? UNKNOWN) : mode === "tint" ? tinted(onshape, colors.get(k)) : mode === "build" ? building(onshape, colors.get(k), unlit.has(k)) : onshape);
         if (k !== locateKey) return;
         // The located part, drawn solid on top of its see-through instance.
         const lit = new THREE.Mesh(mesh.geometry, glow);
@@ -370,6 +375,13 @@ export function createPaint(stage: Stage, meshes: PartMesh[], looks: Looks, fit:
         render();
       } else if (last) paintNow(...last, false);
       else render();
+    },
+    plain: (keys) => {
+      if (keys.length === unlit.size && keys.every((k) => unlit.has(k))) return false;
+      unlit = new Set(keys);
+      if (last?.[1] !== "build") return false;
+      paintNow(...last, false);
+      return true;
     },
     dispose: () => {
       fades.forEach((m) => m.dispose());

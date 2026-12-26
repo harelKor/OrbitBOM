@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SceneTools } from "@/components/dashboard/ModelCanvas";
 import { fillAssemblyStills } from "@/app/(app)/robots/[robotId]/assembly/actions";
-import type { Scene } from "@/lib/assembly/guide";
+import { LOOK, type Scene } from "@/lib/assembly/guide";
 import type { AssemblyStep } from "@/lib/data/assembly";
 
 // Pictures with no still kept yet (storage off, or written without a browser) are drawn here, one
@@ -13,7 +13,7 @@ const MAX_KEPT = 200;
 
 export type Wanted = { scene: Scene; url: string | null | undefined };
 
-// Each picture's link, in order; null while it isn't there.
+// Each picture's link, in order; null while it isn't there, "" when it couldn't be drawn.
 export function useStills(tools: SceneTools | null, wanted: Wanted[]): (string | null)[] {
   const [, again] = useState(0);
   const ids = wanted.map((w) => (w.url != null ? "" : JSON.stringify({ ...w.scene, id: 0 })));
@@ -32,13 +32,12 @@ export function useStills(tools: SceneTools | null, wanted: Wanted[]): (string |
       const i = keys.findIndex((k) => k && !drawn.has(k));
       if (i < 0 || !list.current[i]) return;
       const url = tools.still(structuredClone(list.current[i].scene));
-      if (!url) return;
       if (drawn.size >= MAX_KEPT) drawn.delete(drawn.keys().next().value!);
-      drawn.set(keys[i], url);
+      drawn.set(keys[i], url ?? "");
       again((n) => n + 1);
-      timer = setTimeout(next, 120);
+      timer = setTimeout(next, 30);
     };
-    void tools.whenLoaded().then(() => !stop && (timer = setTimeout(next, 900)));
+    void tools.whenLoaded().then(() => !stop && (timer = setTimeout(next, 100)));
     return () => {
       stop = true;
       clearTimeout(timer);
@@ -50,10 +49,12 @@ export function useStills(tools: SceneTools | null, wanted: Wanted[]): (string |
 // A step written without a browser (Claude's) has no stills: once this device has drawn them all, they
 // are kept for everyone. `robotId` null: a member who can't write steps. `urls`: useStills's, the
 // pictures first and then the right and wrong one.
+export const oldStill = (x: { imageKey: string | null; look?: number }) => !x.imageKey || x.look !== LOOK;
+export const oldFlip = (f: { okKey: string | null; badKey: string | null; look?: number }) => !f.okKey || !f.badKey || f.look !== LOOK;
 const kept = new Set<string>();
 export function useFillStills(robotId: string | null, step: AssemblyStep, urls: (string | null)[]) {
   const g = step.guide;
-  const need = !!robotId && !!g && (g.shots.some((x) => !x.imageKey) || (!!g.flip && (!g.flip.okKey || !g.flip.badKey)));
+  const need = !!robotId && !!g && (g.shots.some(oldStill) || (!!g.flip && oldFlip(g.flip)));
   const all = need && urls.every(Boolean);
   const list = useRef(urls);
   useEffect(() => {
@@ -65,14 +66,14 @@ export function useFillStills(robotId: string | null, step: AssemblyStep, urls: 
     void (async () => {
       const at = [...list.current];
       const n = Math.max(1, g.shots.length);
-      const send = (has: string | null | undefined, i: number) => (!has && at[i]?.startsWith("data:") ? uploadStill(at[i]) : null);
+      const send = (old: boolean, i: number) => (old && at[i]?.startsWith("data:") ? uploadStill(at[i]) : null);
       const shots: Record<string, string> = {};
       for (const [i, x] of g.shots.entries()) {
-        const key = await send(x.imageKey, i);
+        const key = await send(oldStill(x), i);
         if (key) shots[x.id] = key;
       }
-      const ok = g.flip ? await send(g.flip.okKey, n) : null;
-      const bad = g.flip ? await send(g.flip.badKey, n + 1) : null;
+      const ok = g.flip ? await send(oldFlip(g.flip), n) : null;
+      const bad = g.flip ? await send(oldFlip(g.flip), n + 1) : null;
       if (Object.keys(shots).length || ok || bad) await fillAssemblyStills(robotId, step.id, { shots, ok, bad });
     })().catch(() => {});
   }, [all, robotId, g, step.id]);

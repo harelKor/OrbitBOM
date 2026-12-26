@@ -12,7 +12,7 @@ import { partFinder } from "@/lib/assembly/copySizes";
 import { LoadFailed } from "@/components/dashboard/LoadFailed";
 import { earlierKeys, earlierPieces, piecesModel, stepKeys, stepRefsOf, stepTitle, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
-import { NEW_PART, OLD_PART, REST_PART } from "./colors";
+import { NEW_PART, REST_PART } from "./colors";
 import { PartSearch, Thumb } from "./PartSearch";
 import { StepCanvas } from "./StepCanvas";
 import { FlipEditor, PictureEditor, WordsInput, type Lang } from "./PictureEditor";
@@ -22,7 +22,7 @@ import { uploadStill } from "./stills";
 import { useLang } from "@/components/shell/Hebrew";
 import { Icon } from "@/components/ui/Icon";
 import { Segmented } from "@/components/ui/Segmented";
-import { ALL_NEW, emptyGuide, flipScene, MAX_SHOTS, newShot, noWords, sceneOf, type StepGuide, type StepShot } from "@/lib/assembly/guide";
+import { LOOK, ALL_NEW, emptyGuide, flipScene, MAX_SHOTS, newShot, noWords, sceneOf, type StepGuide, type StepShot } from "@/lib/assembly/guide";
 import { safeAction } from "@/lib/safeAction";
 
 const COMMON_TOOLS = ["2.5 mm hex key", "3 mm hex key", "4 mm hex key", "5 mm hex key", "8 mm wrench", "10 mm wrench", "Rubber mallet", "Snap ring pliers", "Arbor press", "Cordless driver"];
@@ -130,7 +130,7 @@ export function StepEditor({
     const refOf = new Map<string, string>();
     for (const r of refInfo) for (const k of r.keys) refOf.set(k, r.color);
     const mine = isSub && picked1 ? picked1.color : subCode ? subColor(subCode) : NEW_PART;
-    for (const c of allCopies) m.set(c, has(ownSet, c) ? mine : (forCopy(refOf, c) ?? (has(beforeSet, c) ? OLD_PART : REST_PART)));
+    for (const c of allCopies) m.set(c, has(ownSet, c) ? mine : (forCopy(refOf, c) ?? (has(beforeSet, c) ? "" : REST_PART)));
     return m;
   }, [allCopies, refInfo, ownSet, beforeSet, isSub, picked1, subCode]);
   // Unused copies of this column stay see-through, so the new ones are easy to find and tap; the
@@ -255,20 +255,24 @@ export function StepEditor({
     setBusy(true);
     // Each picture drawn as builders see it, one after the other from the 3D already open; one that
     // can't be drawn or sent keeps the still it had. A step with no pictures keeps the view it's in.
-    const draw = async (still: string | null | undefined, kept: string | null) => (still && (await uploadStill(still))) || kept;
+    const sent = async (still: string | null | undefined) => (still && (await uploadStill(still))) || null;
     const g: StepGuide = structuredClone({ ...guide, titleHe: named.he });
     let camera = tab === "step" ? (tools?.shotPose() ?? step?.camera ?? null) : (step?.camera ?? null);
     let imageKey = step?.imageKey ?? null;
     if (g.shots.length) {
       const stills = g.shots.map((_, i) => tools?.still(sceneOf(allCopies, before, own, g.shots, i, lang)));
-      await Promise.all(g.shots.map(async (x, i) => void (x.imageKey = await draw(stills[i], x.imageKey))));
+      await Promise.all(g.shots.map(async (x, i) => {
+        const key = await sent(stills[i]);
+        if (key) Object.assign(x, { imageKey: key, look: LOOK });
+      }));
       camera = g.shots[0].camera ?? camera;
       imageKey = g.shots[0].imageKey;
-    } else imageKey = await draw(tools?.still({ id: "step", camera, hidden: restCopies, clear: [], cut: null, moves: [], labels: [] }, 1), imageKey);
+    } else imageKey = (await sent(tools?.still({ id: "step", camera, hidden: restCopies, clear: [], cut: null, moves: [], labels: [] }, 1))) ?? imageKey;
     if (g.flip) {
       const f = g.flip;
       const [ok, bad] = [false, true].map((w) => tools?.still(flipScene(allCopies, before, own, f, w), 1));
-      [f.okKey, f.badKey] = await Promise.all([draw(ok, f.okKey), draw(bad, f.badKey)]);
+      const [okKey, badKey] = await Promise.all([sent(ok), sent(bad)]);
+      if (okKey && badKey) Object.assign(f, { okKey, badKey, look: LOOK });
     }
     const r = await safeAction(() => saveAssemblyStep(robotId, {
       id: step?.id ?? null,
@@ -331,7 +335,7 @@ export function StepEditor({
           <div ref={area} className="relative aspect-[16/10] overflow-hidden rounded-md border border-line bg-surface">
             {shown ? (
               <>
-                <StepCanvas model={shown} colors={colors} camera={step?.camera} names={names} onPick={onPick} onTools={setTools} />
+                <StepCanvas model={shown} colors={colors} mode="build" camera={step?.camera} names={names} onPick={onPick} onTools={setTools} />
                 {scene && (
                   <ShotMarks
                     marks={marks.m}
@@ -370,7 +374,7 @@ export function StepEditor({
               ? "Turn the view the way builders should see the system; Save keeps it."
               : asSub
                 ? "Tap the parts that make up this sub-assembly (a part in another sub-assembly moves here). Turn the view the way builders should see it; Save keeps it."
-                : "Tap parts to add them to this step (orange). Grey: from earlier steps. Turn the view the way builders should see it; Save keeps it."}
+                : "Tap parts to add them to this step (orange). The others are from earlier steps. Turn the view the way builders should see it; Save keeps it."}
           </p>
         </div>
         <div className="space-y-3">

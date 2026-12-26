@@ -7,7 +7,7 @@ import { isInRobot } from "@/lib/assembly/inRobot";
 import type { CardPart } from "./types";
 
 // The select bars for assembly and spares (Harel, 2026-12-13):
-// - Send to assembly: the picked done parts wait at the assembly table (Kit list's Already at assembly);
+// - Send to assembly: the picked done parts wait at the assembly table;
 // - In Robot: every copy of the picked parts is in the robot (or none, Out of robot);
 // - Spare (Robot A, admins): how many spares each picked part needs, on top of its quantity.
 // Parts not done yet are left as they are (the server checks too); the bar says how many.

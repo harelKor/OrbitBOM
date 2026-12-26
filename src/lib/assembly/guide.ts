@@ -24,14 +24,16 @@ export type StepShot = {
   hidden: string[]; // left out of this picture
   labels: ShotLabel[];
   imageKey: string | null; // a still, drawn when it was saved (R2), without its labels and arrows
+  look?: number; // the look its still was drawn in (LOOK); an older one is drawn again
   imageUrl?: string | null; // added when the page loads it
 };
 // The same part right and turned over, half a turn about one of its own ways through its middle.
-export type StepFlip = { item: string; axis: CutAxis; camera: StepCamera | null; cut: ShotCut | null; ok: Words; bad: Words; okKey: string | null; badKey: string | null; okUrl?: string | null; badUrl?: string | null };
+export type StepFlip = { item: string; axis: CutAxis; camera: StepCamera | null; cut: ShotCut | null; ok: Words; bad: Words; okKey: string | null; badKey: string | null; look?: number; okUrl?: string | null; badUrl?: string | null };
 export type StepGuide = { titleHe: string; shots: StepShot[]; tools: string[]; check: Words; flip: StepFlip | null };
 
 export const ALL_NEW = "*"; // a move's item: every part this step adds
 export const SHOT_ASPECT = 1.6; // a picture's width over its height
+export const LOOK = 2; // the dark bench (2026-12-26); the stills before it were on white
 export const MAX_SHOTS = 12;
 export const MAX_SENTENCE = 300;
 const STILL = /^assembly-stills\/[0-9a-f-]{36}\.jpg$/;
@@ -91,13 +93,14 @@ export function cleanGuide(v: unknown): StepGuide | null {
         return typeof item === "string" && item.length < 300 && vec(at) && (w.en || w.he) ? [{ item, at: vec(at)!, d: Array.isArray(d) && num(d[0]) && num(d[1]) ? [d[0], d[1]] : [30, -60], text: w }] : [];
       }),
       imageKey: still(s.imageKey),
+      ...(num(s.look) && { look: s.look }),
     };
   });
   const f = obj(g.flip);
   const ax = axis(f.axis);
   const flip: StepFlip | null =
     typeof f.item === "string" && f.item && f.item.length < 300 && ax
-      ? { item: f.item, axis: ax, camera: cleanCamera(f.camera), cut: cleanCut(f.cut), ok: words(f.ok, 120), bad: words(f.bad, 120), okKey: still(f.okKey), badKey: still(f.badKey) }
+      ? { item: f.item, axis: ax, camera: cleanCamera(f.camera), cut: cleanCut(f.cut), ok: words(f.ok, 120), bad: words(f.bad, 120), okKey: still(f.okKey), badKey: still(f.badKey), ...(num(f.look) && { look: f.look }) }
       : null;
   const out: StepGuide = { titleHe: text(g.titleHe, 200), shots, tools: [...new Set(list(g.tools, 20).map((t) => text(t, 60)).filter(Boolean))], check: words(g.check, MAX_SENTENCE), flip };
   return out.titleHe || shots.length || out.tools.length || out.check.en || out.check.he || flip ? out : null;
@@ -121,6 +124,7 @@ export type Scene = {
   camera: StepCamera | null; // null: framed on what's shown
   hidden: string[];
   clear: string[];
+  plain?: string[]; // parts of this step that aren't going in in this picture: in their own colours
   cut: ShotCut | null;
   moves: { keys: string[]; path: V3[]; start: number; end: number; at: V3[] }[];
   labels: { key: string; at: V3; d: [number, number]; text: string; n: number }[]; // n: its place in the picture's own list
@@ -140,8 +144,10 @@ export function sceneOf(copies: readonly string[], before: readonly string[], ow
   shots.forEach((s, j) => j > at && s.moves.forEach((m) => moveKeys(m).forEach((k) => isMine.has(k) && later.add(k))));
   shots.forEach((s, j) => j <= at && s.moves.forEach((m) => moveKeys(m).forEach((k) => later.delete(k))));
   const shown = new Set(copies.filter((c) => (isMine.has(c) || anyCovers(before, c)) && !later.has(c) && !anyCovers(shot.hidden, c)));
+  const going = new Set(shot.moves.flatMap(moveKeys));
   return {
     id: shot.id,
+    plain: going.size ? mine.filter((c) => !going.has(c)) : [],
     camera: shot.camera,
     hidden: copies.filter((c) => !shown.has(c)),
     clear: copies.filter((c) => shown.has(c) && anyCovers(shot.clear, c)),

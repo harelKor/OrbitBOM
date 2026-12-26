@@ -270,15 +270,18 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   in R2; "Pictures only" shows the stills. Editor tabs = `PictureEditor.tsx`. No torque, Loctite,
   print page or full-screen building mode (Harel). The steps are cards read by
   scrolling, like LEGO instructions, never one at a time behind buttons (`StepCard.tsx`: the picture nearest the middle is
-  live 3D, the rest stills); `Branches.tsx` holds only systems and sub-assemblies, never steps; `NextSteps` above the
+  live 3D, the rest stills). It plays the step as one film through its pictures (`StepFilm.tsx`, timing `lib/assembly/film.ts`,
+  drawn by `film` / `filmTime` in `shots.ts`): parts wait on a dark bench (`viewer/bench.ts`), go in one by one, a hex key turns the
+  screws; orange = going in now, the rest in CAD colours (mode "build"). A new look for the stills = bump `LOOK` in `guide.ts`. `Branches.tsx` holds only systems and sub-assemblies, never steps; `NextSteps` above the
   cards = what can be built now (Harel, 2026-12-26). A new write of `guide` goes through `cleanGuide`.
   Claude writes the first draft with `/assembly-steps` (`npm run cad -- steps`, MCP `draft_assembly_steps`):
   `assembly_steps.draft`, seen only with `loadAssembly(id, { drafts: true })` (`instruct`), approved on the page;
   `lib/assembly/check.ts` checks the order can be built.
   What's missing to start (plan/missing-to-start.md, 2026-12-24): each part's copies here and where the rest
   are (`lib/assembly/stock.ts`, loaded with `loadAssembly(id, { stock: true })`; Ready for QA isn't here yet),
-  handed to the steps in build order (`ready.ts`: `makeReadiness`, `kit`; `blockingParts` = the parts that
-  hold up the most steps, for To Fab). Shown as `ReadyLine`, `MissingWindow`, `KitList`.
+  handed to the steps in build order (`ready.ts`: `makeReadiness`; `blockingParts` = the parts that
+  hold up the most steps, for To Fab). Shown as `ReadyLine` and `PartsList` (every part under the
+  step that takes it, or by where it is; `partsList.ts`); a step's own is `StepSide`'s Parts check, ticks kept on the device (Harel, 2026-12-26).
 - Scan anything (plan/item-recognition.md): Inventory's Scan on phones (`ScanButton.tsx`) reads
   barcodes as before; a gear in the aim ring gets a live green lock (`scan/lock.ts`) with its count
   and a Use button (teeth counter `src/lib/recognize/teeth.ts` in a worker, `public/teeth-worker.js`
@@ -376,8 +379,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   redirects to the dashboard, which shows `ProjectBom`). Dashboard: CAD dims the fab / QA / post
   boxes, Assembly and Playing swap Factory Fab + 3D Printing for the Assembly box →
   `/robots/<id>/assembly` (the Assembly parts page is gone, Harel 2026-12-25: ticking a step counts its in-stock parts
-  In Robot, `assembly/stepRobot.ts`; a step's part has its own In Robot button, and `PartsWindow` lists every part of a
-  place). Send to assembly (`assemblySentAt`) and In Robot (`inRobot` count,
+  In Robot, `assembly/stepRobot.ts`; a part's own In Robot button is in the Assembly page's Parts list). Send to assembly (`assemblySentAt`) and In Robot (`inRobot` count,
   shown over In Stock, `isInRobot` in `status.ts`, rules in `src/lib/assembly/inRobot.ts`, checked in
   `statusChangeDeniedFor`) go through `planPartUpdate` (`sendToAssembly`, `inRobot`, `allInRobot`);
   select bars in `bom/AssemblyBar.tsx`, chips in `bom/AssemblyTags.tsx`. Robot A spares: `spareQty`

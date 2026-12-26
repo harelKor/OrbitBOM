@@ -7,7 +7,7 @@ import { loadAssembly, systemPartKeys } from "@/lib/data/assembly";
 import { applyEachPartChanges } from "@/lib/parts/apply";
 import { deleteToTrash } from "@/lib/trash";
 import { itemKey } from "./copies";
-import { cleanCamera, cleanGuide, stillKeys, type StepGuide } from "./guide";
+import { cleanCamera, cleanGuide, LOOK, stillKeys, type StepGuide } from "./guide";
 import { nextCode, SUB_CODE } from "./groups";
 import { stepRobot, type StepRobot } from "./stepRobot";
 import { dropSub, MAX_SUB_NAME, setSubParts, trashedSubCodes } from "./subs";
@@ -189,25 +189,31 @@ export async function approveSteps(robotId: string, ids: string[]): Promise<numb
 }
 
 // The stills of a step written without a browser, drawn by the first CAD member who opens it. Only
-// where there is none yet, so it never replaces one drawn when the step was saved.
+// where there is none yet, or one in an older look (LOOK in guide.ts).
 export async function fillStills(robotId: string, id: string, got: { shots: Record<string, string>; ok?: string | null; bad?: string | null }) {
   const good = (k: unknown) => (typeof k === "string" && STILL_PATH.test(k) ? k : null);
-  await db.transaction(async (tx) => {
+  const old = await db.transaction(async (tx) => {
     const [s] = await tx
       .select({ step: assemblySteps, robot: systems.robotId })
       .from(assemblySteps)
       .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
       .where(and(eq(assemblySteps.id, id), ofRobot(robotId)))
       .for("update", { of: assemblySteps });
-    if (!s?.step.guide) return;
+    if (!s?.step.guide) return [];
     const g = structuredClone(s.step.guide);
-    for (const x of g.shots) x.imageKey ??= good(got.shots?.[x.id]);
-    if (g.flip) {
-      g.flip.okKey ??= good(got.ok);
-      g.flip.badKey ??= good(got.bad);
+    for (const x of g.shots) {
+      const key = good(got.shots?.[x.id]);
+      if (key && (!x.imageKey || x.look !== LOOK)) Object.assign(x, { imageKey: key, look: LOOK });
     }
-    await tx.update(assemblySteps).set({ guide: g, imageKey: s.step.imageKey ?? g.shots[0]?.imageKey ?? null }).where(eq(assemblySteps.id, id));
+    const f = g.flip;
+    const [ok, bad] = [good(got.ok), good(got.bad)];
+    if (f && ok && bad && (!f.okKey || !f.badKey || f.look !== LOOK)) Object.assign(f, { okKey: ok, badKey: bad, look: LOOK });
+    const imageKey = g.shots[0]?.imageKey ?? s.step.imageKey;
+    await tx.update(assemblySteps).set({ guide: g, imageKey }).where(eq(assemblySteps.id, id));
+    const kept = stillKeys({ imageKey, guide: g });
+    return stillKeys(s.step).filter((k) => !kept.includes(k));
   });
+  for (const key of old) await deleteObject(key).catch(() => {});
 }
 
 // The column's steps in this order (every id must be one of its steps).

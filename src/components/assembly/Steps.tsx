@@ -10,12 +10,11 @@ import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { holds, itemKey } from "@/lib/assembly/copies";
 import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
-import type { Readiness, Target } from "@/lib/assembly/ready";
+import type { Readiness } from "@/lib/assembly/ready";
 import { childOf, standsFor, stepKeys, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { safeAction } from "@/lib/safeAction";
-import { MissingWindow } from "./MissingWindow";
-import { PartsWindow, partsOf, robotProgress } from "./PartsWindow";
+import type { ListTarget } from "./PartsList";
 import { Progress } from "./Progress";
 import { NextSteps, ReadySummary } from "./ReadyLine";
 import { usePictures } from "./ShotStage";
@@ -25,14 +24,13 @@ import type { EditorTarget } from "./StepEditor";
 
 const cardOf = (id: string) => document.getElementById(`step-${id}`);
 
-// These bring the shop map, or are only for some.
-const KitList = lazy(() => import("./KitList").then((m) => ({ default: m.KitList })));
+const PartsList = lazy(() => import("./PartsList").then((m) => ({ default: m.PartsList })));
 const StepEditor = lazy(() => import("./StepEditor").then((m) => ({ default: m.StepEditor })));
 
 // The robot's, a system's or a sub-assembly's steps as cards down the page, read by scrolling like LEGO
 // instructions (Harel, 2026-11-10 and again 2026-12-26: "not via buttons"). A card
-// a step, its pictures under each other. Only the picture nearest the middle of the screen is live
-// 3D; the others show their still. Steps done when the page opened sit folded under Finished, ones
+// a step, with a film of it on top. Only the card nearest the middle of the screen is live
+// 3D; the others show a still. Steps done when the page opened sit folded under Finished, ones
 // ticked now stay where they are, and an arrow brings back the first one still to do.
 export function Steps({
   robotId,
@@ -101,7 +99,7 @@ export function Steps({
   // Done when the page opened: kept for the visit (the parent remounts this per place).
   const [finished] = useState(() => new Set(list.filter((s) => !s.draft && book.done(s)).map((s) => s.id)));
   const [showFinished, setShowFinished] = useState(false);
-  const [active, setActive] = useState<string | null>(null); // the live picture, "<step>:<n>"
+  const [active, setActive] = useState<string | null>(null); // the step whose picture is live
   // To a step's card. The address keeps it (#step-<id>), so a reload or a sent link opens it.
   const show = useCallback(
     (id: string) => {
@@ -241,10 +239,8 @@ export function Steps({
     else setNaming(null);
   };
 
-  const [missingOf, setMissingOf] = useState<Target | null>(null);
-  const [kitOf, setKitOf] = useState<Target | null>(null);
-  const [partsOpen, setPartsOpen] = useState(false);
-  const inRobot = useMemo(() => robotProgress(partsOf(book, data, place)), [book, data, place]);
+  const [listOf, setListOf] = useState<ListTarget | null>(null);
+  const short = ready.known ? ready.place(sys ? { systemId: sys.id, sub: null } : place).short.length : 0;
   const live = list.length - drafts.length;
   const done = list.filter((s) => !s.draft && isDone(s)).length;
   const [pictures, setPictures] = usePictures();
@@ -265,14 +261,13 @@ export function Steps({
         index={i}
         model={model}
         onReload={onReload}
-        live={!editor && !pictures && active?.startsWith(`${s.id}:`) ? Number(active.split(":")[1]) : null}
-        onLive={(n) => {
+        live={!editor && !pictures && active === s.id}
+        onLive={() => {
           setPictures(false);
-          setActive(`${s.id}:${n}`);
+          setActive(s.id);
         }}
         done={isDone(s)}
         canTick={canTick && !s.draft && !innerSteps(book, s)}
-        canWork={canTick && !s.draft}
         robotId={canEdit ? robotId : null}
         approve={
           s.draft && canEdit ? (
@@ -282,8 +277,7 @@ export function Steps({
           ) : null
         }
         onTick={(d) => tick(s, d)}
-        onMissing={() => setMissingOf({ step: s })}
-        onKit={() => setKitOf({ step: s })}
+        onMissing={() => setListOf({ filter: "missing", step: s })}
         onStep={show}
         onOpen={onOpen}
         tools={
@@ -326,14 +320,10 @@ export function Steps({
         {!sys && <span className="text-sm text-muted">whole robot</span>}
         <Progress done={done} total={live} />
         <span className="flex-1" />
-        {sys && ready.known && done < live + (live ? 0 : 1) && (
-          <button className="btn h-9 px-3 text-sm" onClick={() => setKitOf({ place })}>
-            <Icon name="list" className="h-4 w-4" /> Kit list
-          </button>
-        )}
-        {inRobot.total > 0 && (
-          <button className="btn h-9 px-3 text-sm" onClick={() => setPartsOpen(true)} title="Every part here, and how many are in the robot">
-            <Icon name="cube" className="h-4 w-4" /> <span>Parts</span> <Progress {...inRobot} />
+        {ready.known && (
+          <button className="btn h-9 px-3 text-sm" onClick={() => setListOf({ filter: "all" })}>
+            <Icon name="list" className="h-4 w-4" /> <span>Parts list</span>
+            {short > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 text-[0.6875rem] text-amber-600 tabular-nums">{`${short} missing`}</span>}
           </button>
         )}
         {model && list.length > 0 && (
@@ -364,7 +354,7 @@ export function Steps({
       )}
 
       <div ref={cards} className="space-y-4 pb-[25vh]">
-        <ReadySummary book={book} place={place} ready={ready} onStep={show} onMissing={() => setMissingOf({ place })} />
+        <ReadySummary book={book} place={place} ready={ready} onStep={show} onMissing={() => setListOf({ filter: "missing" })} />
         {!list.length && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
         <NextSteps book={book} place={place} ready={ready} onGo={goTo} />
         <div className="relative space-y-10">
@@ -432,8 +422,6 @@ export function Steps({
         </form>
       </Dialog>
 
-      {missingOf && <MissingWindow book={book} ready={ready} target={missingOf} onClose={() => setMissingOf(null)} />}
-      {partsOpen && <PartsWindow book={book} data={data} place={place} title={title} canWork={canTick} onClose={() => setPartsOpen(false)} />}
       <Suspense>
         {editor && (
           <StepEditor
@@ -451,7 +439,7 @@ export function Steps({
             }}
           />
         )}
-        {kitOf && <KitList robotId={robotId} book={book} ready={ready} target={kitOf} onClose={() => setKitOf(null)} />}
+        {listOf && <PartsList book={book} ready={ready} place={place} title={sys?.name ?? robotName} target={listOf} canWork={canTick} onGo={goTo} onClose={() => setListOf(null)} />}
       </Suspense>
     </main>
   );

@@ -50,7 +50,7 @@ GitHub Actions, or by hand when Actions minutes run out (see `CLAUDE.md`).
 | CAD page | The whole robot in 3D with comments pinned to parts, a version tree, Design check (weight, frame perimeter, interference…). |
 | Assembly page | Step-by-step build guide, with pictures and ticks: the robot's own steps, each system's, and each sub-assembly's (the team makes sub-assemblies on the page). |
 | QA checklist | What CAD checks before approving a part's QA: the team's lines for its type (plate, tube, turned, print, bought; Settings → QA checklists), its drawing's overall sizes, tolerances and fits, and its own lines. Every line must pass; a fail says how many pieces failed: those are made again (Reproduction, or Secondary Production when all failed) or ordered again. |
-| In Robot | How many copies of a part are built in (`parts.in_robot`): counted by ticking an assembly step, or in the Assembly page's Parts window. |
+| In Robot | How many copies of a part are built in (`parts.in_robot`): counted by ticking an assembly step, or in the Assembly page's Parts list. |
 | Spare (Robot A) | An admin sets how many spares a part needs (`parts.spare_qty`); once it is in stock its card offers **Fabricate spare?**, which releases a spare copy (a manual part with `spare_of`, `src/lib/parts/spares.ts`) wearing a SPARE tag. |
 | To Review / AI review | Changes made automatically (by "Suggest setup" or a member's Claude) waiting for a person to approve. |
 | AI logs | Every change a member's Claude made, with Revert. |
