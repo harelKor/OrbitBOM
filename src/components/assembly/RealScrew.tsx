@@ -26,8 +26,12 @@ function RealScrew({ name, pxPerMm }: { name: string; pxPerMm: number | null }) 
   const h = wide + 1;
   const mid = h / 2;
   const x0 = 0.5 + tall;
+  // Never cut off (Harel, 2026-12-26): the window grows to it, and one wider than the screen stands upright.
+  const up = !!pxPerMm && w * pxPerMm > window.innerWidth - 100;
+  const [across, down] = up ? [h, w] : [w, h];
   return (
-    <svg {...(pxPerMm ? { width: w * pxPerMm, height: h * pxPerMm, className: "mx-auto block" } : { className: "mx-auto block max-h-24 w-full" })} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={pxPerMm ? "At its real size" : undefined}>
+    <svg {...(pxPerMm ? { width: across * pxPerMm, height: down * pxPerMm, className: "mx-auto block max-w-none" } : { className: "mx-auto block max-h-24 w-full" })} viewBox={`0 0 ${across} ${down}`} role="img" aria-label={pxPerMm ? "At its real size" : undefined}>
+      <g transform={up ? "matrix(0 1 1 0 0 0)" : undefined}>
       <rect x={x0} y={mid - d / 2} width={length} height={d} fill="#9aa1ad" />
       {Array.from({ length: Math.floor(length / 0.8) }, (_, i) => (
         <path key={i} d={`M${x0 + i * 0.8} ${mid - d / 2}l.4 ${d}`} stroke="#6b7280" strokeWidth=".22" />
@@ -39,6 +43,7 @@ function RealScrew({ name, pxPerMm }: { name: string; pxPerMm: number | null }) 
       ) : tall ? (
         <rect x="0.5" y={mid - wide / 2} width={tall} height={wide} rx="0.5" fill="#6b7280" />
       ) : null}
+      </g>
     </svg>
   );
 }
@@ -50,14 +55,13 @@ export function ScrewWindow({ part, onClose }: { part: { id: string; name: strin
   const drawn = !!screwSize(part.name);
   return (
     <>
-      <Dialog open onClose={onClose} width="w-[min(22rem,calc(100vw-2rem))]" title={<><span translate="no">{part.name}</span> <span className="font-bold tabular-nums">×{part.qty}</span></>}>
+      <Dialog open onClose={onClose} width="w-min min-w-[min(22rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)]" title={<><span translate="no">{part.name}</span> <span className="font-bold tabular-nums">×{part.qty}</span></>}>
         {part.thumbUrl && (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={part.thumbUrl} alt="" className="mb-3 h-44 w-full rounded-lg bg-white object-contain p-2" />
         )}
         {drawn && (
-          // One longer than the window scrolls sideways.
-          <div className="overflow-x-auto rounded-lg bg-white p-3">
+          <div className="rounded-lg bg-white p-3">
             <RealScrew name={part.name} pxPerMm={pxPerMm} />
           </div>
         )}
