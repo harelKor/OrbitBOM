@@ -110,11 +110,11 @@ export function PartsList({
           <Segmented label="Group by" value={view} onChange={setView} options={[{ value: "steps", label: "By step" }, { value: "where", label: "By where it is" }]} />
           <input type="search" className="input h-10 min-w-40 flex-1" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search parts" />
         </div>
-        <div className="space-y-2">
+        <div className="space-y-3">
           {view === "where"
             ? groups.map((g) => (
                 <Fold key={g.key} id={g.key} open={isOpen(g.key, groups.length)} onFold={() => fold(g.key)} color={<span className={`h-5 w-1.5 shrink-0 rounded-full ${STAGE_COLOR[g.stage]}`} />} name={<span className="block truncate first-letter:uppercase">{g.name}</span>} end={<span className="text-sm font-semibold text-muted tabular-nums">{g.needs.length}</span>}>
-                  <ul className="border-t border-line px-2 py-1">
+                  <ul className="divide-y divide-line">
                     {g.needs.map((n) => (
                       <Row key={n.part.id} need={n} plain onPress={() => setPeek({ part: n.part.id })} />
                     ))}
@@ -177,14 +177,14 @@ const AllHere = () => (
 
 function Fold({ id, open, onFold, color, name, end, children }: { id: string; open: boolean; onFold: () => void; color: React.ReactNode; name: React.ReactNode; end: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section data-part-list={id} className="scroll-mt-32 rounded-xl border border-line max-sm:scroll-mt-16">
-      <button type="button" onClick={onFold} aria-expanded={open} className="press flex min-h-12 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left hover:bg-raised/60">
+    <section data-part-list={id} className="scroll-mt-32 overflow-hidden rounded-xl border-2 border-line-strong max-sm:scroll-mt-16">
+      <button type="button" onClick={onFold} aria-expanded={open} className="press flex min-h-12 w-full items-center gap-2.5 bg-raised/60 px-3 py-2 text-left hover:bg-raised">
         {color}
         <h3 className="min-w-0 flex-1 truncate text-lg font-semibold">{name}</h3>
         {end}
         <Icon name="chevron" className={`h-4 w-4 shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
-      {open && children}
+      {open && <div className="space-y-2 border-t-2 border-line-strong p-2">{children}</div>}
     </section>
   );
 }
@@ -193,8 +193,8 @@ const Nothing = ({ missing }: { missing: boolean }) => <p className={`rounded-xl
 
 function StepGroup({ group: g, title, onPress, onGo }: { group: StepRows; title: string | null; onPress: (partId: string) => void; onGo: (() => void) | null }) {
   return (
-    <div data-part-list={g.step?.id} className="scroll-mt-32 border-t border-line px-2 py-1.5 max-sm:scroll-mt-16">
-      <div className="flex min-h-9 items-center gap-2 px-1">
+    <div data-part-list={g.step?.id} className="scroll-mt-32 overflow-hidden rounded-lg border border-line-strong max-sm:scroll-mt-16">
+      <div className="flex min-h-10 items-center gap-2 border-b border-line-strong bg-raised/50 px-2.5">
         {onGo ? (
           <button type="button" onClick={onGo} title="Go to this step" className="press group flex min-w-0 flex-1 items-center gap-2 text-left text-sm pointer-coarse:min-h-10">
             <span className={`flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-1 text-xs font-bold text-white tabular-nums ${g.ticked ? "bg-emerald-600" : "bg-accent"}`}>{g.n}</span>
@@ -206,7 +206,7 @@ function StepGroup({ group: g, title, onPress, onGo }: { group: StepRows; title:
         )}
         {(g.ticked || !g.rows.some((r) => r.short > 0)) && <AllHere />}
       </div>
-      <ul>
+      <ul className="divide-y divide-line px-1.5 py-0.5">
         {g.rows.map((n) => (
           <Row key={n.part.id} need={n} onPress={() => onPress(n.part.id)} />
         ))}

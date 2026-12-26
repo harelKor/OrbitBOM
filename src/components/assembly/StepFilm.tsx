@@ -6,6 +6,7 @@ import type { SceneTools } from "@/components/dashboard/ModelCanvas";
 import { SHOT_BACK } from "@/components/viewer/shots";
 import { Icon } from "@/components/ui/Icon";
 import { itemKey } from "@/lib/assembly/copies";
+import type { Scene } from "@/lib/assembly/guide";
 import { readingTime, type Kind } from "@/lib/assembly/film";
 import type { AssemblyData } from "@/lib/data/assembly";
 import { parseFastener } from "@/lib/inventory/fastener";
@@ -76,6 +77,9 @@ export function StepFilm({
   );
 }
 
+// A step where no part moves in any picture is a plain 3D view, with no player (Harel, 2026-12-26).
+export const hasFilm = (scenes: readonly Scene[]) => scenes.some((s) => s.moves.some((m) => m.keys.length > 0));
+
 const ROUND = "press flex shrink-0 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-sm hover:bg-white/25 active:scale-[0.96]";
 
 function Controls({ tools, view, sentences, chapter, onChapter }: { tools: SceneTools; view: StepView; sentences: string[]; chapter: Chapter; onChapter: (c: Chapter) => void }) {
@@ -88,8 +92,9 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
     [names],
   );
   const n = scenes.length;
+  const still = !hasFilm(scenes);
   const { at } = chapter;
-  const [playing, setPlaying] = useState(() => !calm());
+  const [playing, setPlaying] = useState(() => !still && !calm());
   const [shown, setShown] = useState(0); // 0..1 of this picture
   const [free, setFree] = useState(false);
   const clock = useRef({ sec: 0, long: 1, hold: 1, began: false });
@@ -105,12 +110,12 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
     c.long = tools.film(scenes, at, kindOf, c.began);
     c.began = true;
     c.hold = readingTime(sentences[at] ?? "", c.long);
-    c.sec = start.current !== null ? start.current * (c.long + c.hold) : calm() ? c.long : 0;
+    c.sec = start.current !== null ? start.current * (c.long + c.hold) : still || calm() ? c.long : 0;
     start.current = null;
     tools.filmTime(Math.min(c.sec, c.long));
     const f = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(f);
-  }, [tools, scenes, chapter, at, kindOf, sentences, draw]);
+  }, [tools, scenes, chapter, at, kindOf, sentences, draw, still]);
   useEffect(() => {
     if (!playing) return;
     let frame = 0;
@@ -135,9 +140,10 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
   useEffect(() => {
     if (asked.current === chapter.n) return;
     asked.current = chapter.n;
+    if (still) return;
     const f = requestAnimationFrame(() => setPlaying(true));
     return () => cancelAnimationFrame(f);
-  }, [chapter]);
+  }, [chapter, still]);
   const ended = !playing && at === n - 1 && shown >= 0.999;
   const toggle = () => {
     if (playing) return setPlaying(false);
@@ -167,28 +173,30 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
           <Icon name="replay" className="h-4 w-4" /> <span>Back to the view</span>
         </button>
       )}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center gap-3 bg-gradient-to-t from-black/70 to-transparent px-3 pt-10 pb-2.5">
-        <button type="button" className={`${ROUND} pointer-events-auto h-10 w-10`} onClick={toggle} aria-label={playing ? "Pause" : ended ? "Play again" : "Play"}>
-          <Icon name={playing ? "pause" : ended ? "replay" : "resume"} className="h-5 w-5" />
-        </button>
-        <div className="pointer-events-auto relative flex h-9 min-w-0 flex-1 items-center gap-1 rounded focus-within:outline-2 focus-within:outline-white">
-          {fills.map((i) => (
-            <span key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/25">
-              <span className="block h-full rounded-full bg-white" style={{ width: `${i < at ? 100 : i > at ? 0 : shown * 100}%` }} />
-            </span>
-          ))}
-          <input
-            type="range"
-            min={0}
-            max={1000}
-            value={Math.round(((at + shown) / n) * 1000)}
-            onChange={(e) => seek(Number(e.target.value) / 1000)}
-            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-            aria-label="Move the parts slowly"
-          />
+      {!still && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center gap-3 bg-gradient-to-t from-black/70 to-transparent px-3 pt-10 pb-2.5">
+          <button type="button" className={`${ROUND} pointer-events-auto h-10 w-10`} onClick={toggle} aria-label={playing ? "Pause" : ended ? "Play again" : "Play"}>
+            <Icon name={playing ? "pause" : ended ? "replay" : "resume"} className="h-5 w-5" />
+          </button>
+          <div className="pointer-events-auto relative flex h-9 min-w-0 flex-1 items-center gap-1 rounded focus-within:outline-2 focus-within:outline-white">
+            {fills.map((i) => (
+              <span key={i} className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/25">
+                <span className="block h-full rounded-full bg-white" style={{ width: `${i < at ? 100 : i > at ? 0 : shown * 100}%` }} />
+              </span>
+            ))}
+            <input
+              type="range"
+              min={0}
+              max={1000}
+              value={Math.round(((at + shown) / n) * 1000)}
+              onChange={(e) => seek(Number(e.target.value) / 1000)}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              aria-label="Move the parts slowly"
+            />
+          </div>
+          {n > 1 && <span className="shrink-0 text-sm font-semibold text-white tabular-nums">{`${at + 1}/${n}`}</span>}
         </div>
-        {n > 1 && <span className="shrink-0 text-sm font-semibold text-white tabular-nums">{`${at + 1}/${n}`}</span>}
-      </div>
+      )}
     </>
   );
 }

@@ -17,8 +17,8 @@ import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { Progress } from "./Progress";
 import { ReadyLine } from "./ReadyLine";
 import { StillShot } from "./ShotStage";
-import { StepFilm, type Chapter } from "./StepFilm";
-import { lostParts, StepSide } from "./StepSide";
+import { hasFilm, StepFilm, type Chapter } from "./StepFilm";
+import { lostParts, StepSide, useStepParts } from "./StepSide";
 import { oldFlip, oldStill, useFillStills, useStills } from "./stills";
 import { partOf, useStepView } from "./stepView";
 
@@ -50,9 +50,8 @@ type Props = {
 };
 
 // One step: one film on top that plays through its pictures, a line for each under it (tap one to see it
-// again), and what goes with them beside (Harel, 2026-12-26). Closed at first, only its title; a press anywhere
-// on it that isn't on something of its own (a button, a line of a list, the 3D) opens or closes it.
-const OWN = "button, a, input, select, textarea, label, li, dialog, [data-shot], [data-own]";
+// again), and what goes with them beside (Harel, 2026-12-26). Closed at first, only its title; a press on
+// the header opens or closes it, and nothing else on the card does.
 export function StepCard(p: Props) {
   const { book, data, ready, list, step, index, done, canTick, open } = p;
   const lang = useLang();
@@ -70,13 +69,13 @@ export function StepCard(p: Props) {
   };
   const press = (e: React.MouseEvent) => {
     const at = e.target as Element;
-    if (!e.currentTarget.contains(at) || at.closest(OWN) || !window.getSelection()?.isCollapsed) return;
+    if (!e.currentTarget.contains(at) || at.closest("button, a, dialog") || !window.getSelection()?.isCollapsed) return;
     fold();
   };
   return (
-    <article ref={box} id={`step-${step.id}`} onClick={press} className={`scroll-mt-32 overflow-hidden rounded-xl border-2 bg-surface shadow-md lg:scroll-mt-20 ${open ? "my-4" : "cursor-pointer hover:border-accent/60"} ${done ? "border-emerald-500/50" : "border-line-strong"}`}>
-      <div data-own className="contents">{p.tools}</div>
-      <header className="flex cursor-pointer items-center gap-3 bg-raised/60 px-3 py-3">
+    <article ref={box} id={`step-${step.id}`} className={`scroll-mt-32 overflow-hidden rounded-xl border-2 bg-surface shadow-md lg:scroll-mt-20 ${open ? "my-4" : "hover:border-accent/60"} ${done ? "border-emerald-500/50" : "border-line-strong"}`}>
+      {p.tools}
+      <header onClick={press} className="flex cursor-pointer items-center gap-3 bg-raised/60 px-3 py-3">
         <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : "bg-accent text-white"}`}>{index + 1}</span>
         <div className="min-w-0 flex-1">
           <h2 className="text-lg leading-tight font-semibold">
@@ -141,7 +140,7 @@ function Near(p: Props & FilmAt) {
         view.shown && live && view.scenes[at] ? (
           <StepFilm data={data} view={view} sentences={sentences} chapter={chapter} onChapter={setChapter} picked={picked} stills={drawn} onTools={setTools} />
         ) : (
-          <Asleep url={url} scene={view.scenes[at]} model={model} shown={!!view.shown} onLive={p.onLive} onReload={p.onReload} />
+          <Asleep url={url} scene={view.scenes[at]} model={model} film={hasFilm(view.scenes)} shown={!!view.shown} onLive={p.onLive} onReload={p.onReload} />
         )
       }
     />
@@ -149,7 +148,7 @@ function Near(p: Props & FilmAt) {
 }
 
 // Not the one being read: its still, and a tap makes it live.
-function Asleep({ url, scene, model, shown, onLive, onReload }: { url: string | null; scene: Scene | undefined; model: ViewerModel | null | undefined; shown: boolean; onLive: () => void; onReload?: () => void }) {
+function Asleep({ url, scene, model, film, shown, onLive, onReload }: { url: string | null; scene: Scene | undefined; model: ViewerModel | null | undefined; film: boolean; shown: boolean; onLive: () => void; onReload?: () => void }) {
   if (!scene) return null;
   return (
     <>
@@ -161,7 +160,7 @@ function Asleep({ url, scene, model, shown, onLive, onReload }: { url: string | 
       ) : shown ? (
         <button type="button" className="group absolute inset-0 flex items-center justify-center" onClick={onLive} aria-label="Show this step in 3D">
           <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-sm transition-colors group-hover:bg-white/25">
-            <Icon name="resume" className="h-7 w-7" />
+            <Icon name={film ? "resume" : "cube"} className="h-7 w-7" />
           </span>
         </button>
       ) : (
@@ -219,46 +218,60 @@ function Body({
   const shots = blank ? [] : shotsOf(step);
   const many = shots.length > 1;
   const only = shots.length === 1 ? say(shots[0].text, lang) : "";
+  const rows = useStepParts(book, data, ready, step, done);
+  // About how tall what goes beside the picture is, in px. Nothing: the picture takes the whole width. Little:
+  // the sentences go beside it too, so no half of the card stands empty (Harel, 2026-12-26).
+  const g = step.guide;
+  const lines = rows.parts.length + rows.screws.length;
+  const side = (lines && 75 + lines * 44) + (g?.tools.length ? 65 : 0) + (say(g?.check, lang) ? 75 : 0) + (g?.flip ? 200 : 0) + (refs.length && 30 + refs.length * 32) + (step.body ? 80 : 0);
+  const wide = !blank && !side;
+  const beside = !wide && side + shots.length * 60 < 480;
+  const said = (
+    <>
+      {only && <p translate="no" dir="auto" className={`text-lg leading-snug font-medium ${beside ? "px-1.5" : "p-4"}`}>{only}</p>}
+      {many && (
+        <ol className={`divide-y divide-line ${beside ? "overflow-hidden rounded-xl border border-line" : ""}`}>
+          {shots.map((s, i) => {
+            const on = i === chapter.at;
+            return (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChapter({ at: i, n: chapter.n + 1 });
+                    if (!live) onLive();
+                  }}
+                  aria-current={on ? "step" : undefined}
+                  className={`press flex min-h-12 w-full items-start gap-3 border-l-4 px-3 py-2.5 text-left transition-colors ${on ? "border-accent bg-accent/8" : "border-transparent hover:bg-raised"}`}
+                >
+                  <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${on ? "bg-accent text-white" : "bg-raised text-fg-2"}`}>{i + 1}</span>
+                  <span translate="no" dir="auto" className={`min-w-0 flex-1 leading-snug ${on ? "text-lg font-semibold" : "text-base text-fg-2"}`}>{say(s.text, lang)}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </>
+  );
   return (
     <div className="@container border-t border-line">
-      <div className={blank ? "" : "@3xl:grid @3xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:grid-cols-[minmax(0,1fr)_26rem] @6xl:grid-cols-[minmax(0,1fr)_32rem]"}>
-        <div className={blank ? "hidden" : "min-w-0 @3xl:border-r @3xl:border-line"}>
+      <div className={blank || wide ? "" : "@3xl:grid @3xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:grid-cols-[minmax(0,1fr)_26rem] @6xl:grid-cols-[minmax(0,1fr)_32rem]"}>
+        <div className={blank ? "hidden" : `min-w-0 ${wide ? "" : "@3xl:border-r @3xl:border-line"}`}>
           {/* Dark in the light look too, live or not, so a picture doesn't change as it wakes. */}
-          <div data-shot={step.id} style={{ background: SHOT_BACK }} className="relative aspect-[4/3] overflow-hidden sm:aspect-[16/10] [&_canvas]:bg-transparent!">
+          <div data-shot={step.id} style={{ background: SHOT_BACK }} className={`relative aspect-[4/3] w-full overflow-hidden sm:aspect-[16/10] [&_canvas]:bg-transparent! ${wide ? "sm:max-h-[60vh]" : ""}`}>
             {picture}
           </div>
-          {only && <p translate="no" dir="auto" className="p-4 text-lg leading-snug font-medium">{only}</p>}
-          {many && (
-            <ol className="divide-y divide-line">
-              {shots.map((s, i) => {
-                const on = i === chapter.at;
-                return (
-                  <li key={s.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setChapter({ at: i, n: chapter.n + 1 });
-                        if (!live) onLive();
-                      }}
-                      aria-current={on ? "step" : undefined}
-                      className={`press flex min-h-12 w-full items-start gap-3 border-l-4 px-3 py-2.5 text-left transition-colors ${on ? "border-accent bg-accent/8" : "border-transparent hover:bg-raised"}`}
-                    >
-                      <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${on ? "bg-accent text-white" : "bg-raised text-fg-2"}`}>{i + 1}</span>
-                      <span translate="no" dir="auto" className={`min-w-0 flex-1 leading-snug ${on ? "text-lg font-semibold" : "text-base text-fg-2"}`}>{say(s.text, lang)}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
+          {!beside && said}
         </div>
-        <div className={`space-y-4 p-3 ${blank ? "" : "max-@3xl:border-t max-@3xl:border-line"}`}>
+        <div className={`space-y-4 ${wide && !inner?.systemId ? "" : "p-3"} ${blank ? "" : wide ? "border-t border-line" : "max-@3xl:border-t max-@3xl:border-line"}`}>
+          {beside && said}
           {inner?.systemId && (
-            <button className="btn-primary h-10 px-4" onClick={() => onOpen(inner)}>
+            <button className="btn-primary h-14 w-full justify-center px-4 text-lg" onClick={() => onOpen(inner)}>
               Open {inner.sub ? book.subName(inner.systemId, inner.sub) : book.systemName(inner.systemId)} →
             </button>
           )}
-          <StepSide book={book} data={data} ready={ready} step={step} refs={refs} done={done} canWork={canWork} flipUrls={flipUrls} onStep={onStep} onLight={onLight} />
+          {side > 0 && <StepSide book={book} rows={rows} step={step} refs={refs} done={done} canWork={canWork} flipUrls={flipUrls} onStep={onStep} onLight={onLight} />}
         </div>
       </div>
     </div>

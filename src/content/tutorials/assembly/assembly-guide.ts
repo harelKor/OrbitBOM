@@ -67,7 +67,7 @@ A step with the layers icon is a whole sub-assembly, one with the cube icon a wh
     },
     {
       title: "Scroll through the steps",
-      body: `Each step is a card, one under the other, like LEGO instructions: just scroll. The cards start closed, showing only their title: press one anywhere to open it, press it again to close it. An open card is always laid out the same way: the film and what to do, then **Parts check**, the **Tools** and **Check before you continue**.
+      body: `Each step is a card, one under the other, like LEGO instructions: just scroll. The cards start closed, showing only their title: press a title to open its card, press it again to close it. An open card is always laid out the same way: the film and what to do, then **Parts check**, the **Tools** and **Check before you continue**.
 
 - The film of the card in the middle of the screen plays by itself: the parts wait on the bench, then go in one by one the way they really do, and a hex key turns the screws.
 - A step can have several parts, numbered under the film. It goes through them by itself; tap one to see it again.

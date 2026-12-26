@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Dialog } from "@/components/Dialog";
 import { useLang } from "@/components/shell/Hebrew";
 import { SHOT_BACK } from "@/components/viewer/shots";
 import { Icon } from "@/components/ui/Icon";
@@ -153,35 +154,47 @@ export function CheckLine({ step }: { step: AssemblyStep }) {
   );
 }
 
-// The same part right and turned over, side by side.
+// The same part right and turned over, side by side; pressed, one opens big (Harel, 2026-12-26).
 export function RightWrong({ step, urls }: { step: AssemblyStep; urls: [string | null, string | null] }) {
   const lang = useLang();
+  const [big, setBig] = useState<0 | 1 | null>(null);
   const f = step.guide?.flip;
   if (!f) return null;
+  const words = (i: 0 | 1) => <span translate="no" dir="auto">{say(i ? f.bad : f.ok, lang)}</span>;
+  const head = (i: 0 | 1) => (
+    <span className={`font-bold ${i ? "text-rose-600" : "text-emerald-600"}`}>
+      {i ? "✕" : "✓"} <span>{i ? "Wrong way" : "Right way"}</span>
+    </span>
+  );
   return (
     <section className="grid grid-cols-2 gap-2">
-      {([[true, f.ok, urls[0]], [false, f.bad, urls[1]]] as const).map(([ok, words, url]) => (
-        <figure key={String(ok)} className={`overflow-hidden rounded-md border-2 ${ok ? "border-emerald-500" : "border-rose-500"}`}>
-          <div className="aspect-[16/10]" style={{ background: SHOT_BACK }}>
+      {([0, 1] as const).map((i) => (
+        <button key={i} type="button" disabled={!urls[i]} onClick={() => setBig(i)} className={`press flex flex-col overflow-hidden rounded-md border-2 text-left enabled:hover:brightness-110 ${i ? "border-rose-500" : "border-emerald-500"}`}>
+          <span className="block aspect-[16/10] w-full" style={{ background: SHOT_BACK }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {url && <img src={url} alt="" className="h-full w-full object-contain" />}
-          </div>
-          <figcaption className="px-2 py-1.5 text-sm">
-            <span className={`font-bold ${ok ? "text-emerald-600" : "text-rose-600"}`}>
-              {ok ? "✓" : "✕"} <span>{ok ? "Right way" : "Wrong way"}</span>
-            </span>{" "}
-            <span translate="no" dir="auto">{say(words, lang)}</span>
-          </figcaption>
-        </figure>
+            {urls[i] && <img src={urls[i]} alt="" className="h-full w-full object-contain" />}
+          </span>
+          <span className="block px-2 py-1.5 text-sm">
+            {head(i)} {words(i)}
+          </span>
+        </button>
       ))}
+      {big !== null && urls[big] && (
+        <Dialog open onClose={() => setBig(null)} width="w-[min(70rem,calc(100vw-2rem))]" title={head(big)}>
+          <div className={`overflow-hidden rounded-lg border-2 ${big ? "border-rose-500" : "border-emerald-500"}`} style={{ background: SHOT_BACK }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={urls[big]} alt="" className="mx-auto max-h-[68vh] w-full object-contain" />
+          </div>
+          <p className="mt-3 text-lg font-medium">{words(big)}</p>
+        </Dialog>
+      )}
     </section>
   );
 }
 
 export function StepSide({
   book,
-  data,
-  ready,
+  rows,
   step,
   refs,
   done,
@@ -191,8 +204,7 @@ export function StepSide({
   onLight,
 }: {
   book: Book;
-  data: AssemblyData;
-  ready: Readiness;
+  rows: { parts: Row[]; screws: Row[] };
   step: AssemblyStep;
   refs: StepView["refs"]; // earlier steps it brings in whole
   done: boolean;
@@ -202,7 +214,6 @@ export function StepSide({
   onLight?: (partId: string | null) => void;
 }) {
   const lang = useLang();
-  const rows = useStepParts(book, data, ready, step, done);
   return (
     <div className="space-y-4">
       <Checklist step={step} rows={rows} done={done} canWork={canWork} onLight={onLight} />
