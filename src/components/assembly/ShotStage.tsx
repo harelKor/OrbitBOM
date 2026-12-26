@@ -12,12 +12,12 @@ const NONE: Marks = { arrows: [], labels: [] };
 
 const still = () => () => {}; // a device's memory doesn't change
 
-// Live 3D, or still pictures with arrows: picked per device, stills from the start on one with
-// little memory (Harel, 2026-12-25: older phones must stay usable).
-export function usePictures(): [boolean, (on: boolean) => void] {
-  const [saved, save] = useStoredChoice("orbitparts.assembly.pictures", ["3d", "stills", "auto"] as const, "auto");
+// Live 3D; a device with little memory starts with still pictures (Harel, 2026-12-25: older phones must
+// stay usable) till one is pressed. No button for it (Harel, 2026-12-26).
+export function usePictures(): [boolean, () => void] {
+  const [saved, save] = useStoredChoice("orbitparts.assembly.pictures", ["3d", "auto"] as const, "auto");
   const weak = useSyncExternalStore(still, () => ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 3, () => false);
-  return [saved === "stills" || (saved === "auto" && weak), (on) => save(on ? "stills" : "3d")];
+  return [saved === "auto" && weak, () => save("3d")];
 }
 export const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 

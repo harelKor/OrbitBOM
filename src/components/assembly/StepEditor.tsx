@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { saveAssemblyStep } from "@/app/(app)/robots/[robotId]/assembly/actions";
 import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
-import { Checkbox } from "@/components/ui/Checkbox";
 import { toast } from "@/components/ui/Toaster";
 import { ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { byPart, copiesIn, covers, copyItem, countOf, dropAll, forCopy, itemKey, splitModel, toggleAll, toggleCopy } from "@/lib/assembly/copies";
@@ -86,7 +85,6 @@ export function StepEditor({
   const [toolName, setToolName] = useState("");
   const [subName, setSubName] = useState(() => (subCode && place.systemId ? book.subName(place.systemId, subCode) : ""));
   const [body, setBody] = useState(step?.body ?? "");
-  const [critical, setCritical] = useState(step?.critical ?? false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set(step?.kind === "step" ? step.partKeys : subCode && place.systemId ? book.keys({ systemId: place.systemId, sub: subCode }) : []));
   const [busy, setBusy] = useState(false);
   const [tools, setTools] = useState<SceneTools | null>(null);
@@ -285,7 +283,7 @@ export function StepEditor({
       title: asSub ? "" : named.en || named.he,
       guide: g,
       body,
-      critical,
+      critical: step?.critical ?? false, // no longer shown (Harel, 2026-12-26)
       partKeys: target.kind === "step" ? [...picked] : [],
       stepRefs: refs,
       camera,
@@ -493,9 +491,6 @@ export function StepEditor({
               </ul>
             )}
           </div>
-          <Checkbox checked={critical} onChange={setCritical}>
-            <span className="font-semibold text-rose-600">⚠ Critical step</span>
-          </Checkbox>
           {!isSub && (
             <div>
               <p className="label mb-1">

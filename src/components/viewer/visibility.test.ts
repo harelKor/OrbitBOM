@@ -53,7 +53,21 @@ describe("visibility", () => {
     v.holdGhosts(false);
     v.tools.leaveOut(["a"]);
     expect(drawn()).toBe(1);
+    // All the way: the parts themselves, but not in a picture being taken, and gone again below it.
+    v.tools.setLeftOutGhosts(1);
+    expect(drawn()).toBe(0);
+    expect(v.gone()).toHaveLength(0);
+    v.holdGhosts(true);
+    expect(v.gone()).toHaveLength(2);
+    v.holdGhosts(false);
+    v.tools.leaveOut(["b"]);
+    expect(v.gone()).toHaveLength(0);
+    v.tools.setLeftOutGhosts(0.9);
+    expect(v.gone().map((g) => g.key)).toEqual(["b"]);
+    expect(drawn()).toBe(1);
+    v.tools.setLeftOutGhosts(1);
     v.tools.setLeftOutGhosts(null);
+    expect(v.gone().map((g) => g.key)).toEqual(["b"]);
     expect(drawn()).toBe(0);
     v.tools.leaveOut([]);
     expect(v.gone()).toHaveLength(0);

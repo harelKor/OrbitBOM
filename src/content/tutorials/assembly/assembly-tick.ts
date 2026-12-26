@@ -57,7 +57,7 @@ Finished steps show a green ✓ in the list.`,
     },
   ],
   tips: [
-    "Read **Check before you continue** before ticking. **⚠ Critical step** means a mistake here is hard to fix later.",
+    "Read **Check before you continue** before ticking.",
   ],
   troubleshoot: [
     {

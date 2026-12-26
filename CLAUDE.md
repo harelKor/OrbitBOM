@@ -267,7 +267,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `guide` (jsonb, `src/lib/assembly/guide.ts`, pure: pictures with camera, slides, labels, cut, see-through; tools;
   check; right / wrong; Hebrew and English) drawn by `components/viewer/shots.ts` (`shot`, `shotTime`, `wayOut`,
   `still`) from the kept model, no Onshape calls. A picture's still is drawn in the CAD member's browser and kept
-  in R2; "Pictures only" shows the stills. Editor tabs = `PictureEditor.tsx`. No torque, Loctite,
+  in R2; a weak phone starts with the stills. Cards start closed; a press anywhere on one opens or closes it, no "Critical step" (Harel, 2026-12-26). Editor tabs = `PictureEditor.tsx`. No torque, Loctite,
   print page or full-screen building mode (Harel). The steps are cards read by
   scrolling, like LEGO instructions, never one at a time behind buttons (`StepCard.tsx`: the picture nearest the middle is
   live 3D, the rest stills). It plays the step as one film through its pictures (`StepFilm.tsx`, timing `lib/assembly/film.ts`,

@@ -33,7 +33,6 @@ export default tutorial({
     "branches",
     "part number",
     "which parts go here",
-    "critical step",
     "what is missing",
     "missing parts",
     "parts ready",
@@ -68,18 +67,18 @@ A step with the layers icon is a whole sub-assembly, one with the cube icon a wh
     },
     {
       title: "Scroll through the steps",
-      body: `Each step is a card, one under the other, like LEGO instructions: just scroll. A card is always laid out the same way: the film and what to do, then **Parts check**, the **Tools** and **Check before you continue**. A **⚠ Critical step** needs extra care.
+      body: `Each step is a card, one under the other, like LEGO instructions: just scroll. The cards start closed, showing only their title: press one anywhere to open it, press it again to close it. An open card is always laid out the same way: the film and what to do, then **Parts check**, the **Tools** and **Check before you continue**.
 
 - The film of the card in the middle of the screen plays by itself: the parts wait on the bench, then go in one by one the way they really do, and a hex key turns the screws.
 - A step can have several parts, numbered under the film. It goes through them by itself; tap one to see it again.
 - The parts going in now are orange, the others have their own colours.
 - Pause it with the round button, or drag the bar to move the parts slowly yourself.
-- Turn the 3D with a finger (**Back to the view** puts it back), or tap a part to open its part window. **Pictures only** shows still pictures, which is easier on an old phone.
-- Right-click the 3D (long press on a phone) → **Ghosts** shows the parts that go in later, see-through. The slider makes them clearer or fainter, ✕ takes them away.
+- Turn the 3D with a finger (**Back to the view** puts it back), or tap a part to open its part window.
+- Right-click the 3D (long press on a phone) → **Ghosts** shows the parts that go in later, see-through. The slider makes them clearer or fainter, all the way right makes them solid, ✕ takes them away.
 - **Right way** and **Wrong way** show a part that is easy to put in wrong.
 - Tap a screw in **Parts check** to see its picture. **Show at real size** there draws it as big as the real one, so you can hold yours against the screen. The first time, set the size once with a bank card or student card.
 
-The dots on the right edge of the screen are the steps: hover one (or slide a finger along them) to see which step it is, and click to go there. The arrow on a step folds it.
+The dots on the right edge of the screen are the steps: hover one (or slide a finger along them) to see which step it is, and click to go there.
 
 Steps already done are folded under **Finished**. Scrolled away? **Back to step 4** brings you to the first step still to do. After a sub-assembly's last card, **Continue in Intake** goes on to where it goes in its system.`,
       video: "assembly-guide/3",

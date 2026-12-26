@@ -345,7 +345,8 @@ export function createShots(
     };
     const sorted = scene.moves.map((m) => ({ ...m, keys: [...m.keys].sort((a, b) => deep(a, m.path) - deep(b, m.path)) }));
     const plan = filmOf(tracksOf(sorted, kindOf));
-    const moving = new Set(scene.moves.flatMap((m) => m.keys));
+    // Not in a hex key's way: what goes in with it, and later parts shown solid (Ghosts).
+    const moving = new Set([...scene.hidden, ...scene.moves.flatMap((m) => m.keys)]);
     const takes = plan.takes.flatMap((t): Shot1[] => {
       const thing = things.get(t.keys[0]) ?? thingOf(t.keys);
       if (!thing) return [];

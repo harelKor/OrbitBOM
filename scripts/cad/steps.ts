@@ -32,7 +32,6 @@ type StepIn = {
   in?: string; // the sub-assembly it is built in; left out: the system's own column
   parts: Sel[];
   title?: Say;
-  critical?: boolean;
   bring?: string[]; // earlier steps brought in whole, by id
   shots?: ShotIn[];
   tools?: string[];
@@ -484,7 +483,6 @@ export async function sendSteps(sys: System, apply: boolean) {
     const content = {
       title: t.en || t.he,
       title_he: t.he,
-      critical: !!s.critical,
       parts: s.items,
       ...(s.bring && { brings_in_steps: s.bring.map((r) => sent[r]?.id ?? r) }),
       shots: g.shots.map(({ text, camera, moves, cut, clear, hidden, labels }) => ({ text, camera, moves, cut, clear, hidden, labels })),

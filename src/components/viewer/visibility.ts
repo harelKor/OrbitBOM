@@ -1,7 +1,7 @@
 // What's drawn: parts hidden with Y or Hide (each copy on its own), Isolate (only some parts, the
 // others as see-through ghosts or hidden), parts made see-through, and subsystems hidden by the page.
 import * as THREE from "three";
-import { createGhostLook } from "./ghosts";
+import { createGhostLook, laterReach } from "./ghosts";
 import type { Looks } from "./paint";
 import type { Gone, PartMesh } from "./types";
 
@@ -38,7 +38,8 @@ export type VisibilityTools = {
   // under the mouse nor brought back by Show all (Harel, 2026-12-26). Replaces the ones left out before.
   leaveOut: (keys: readonly string[]) => void;
   anyLeftOut: () => boolean;
-  // Those drawn as ghosts round what is there: the slider, 0 to 1, or null with its window closed.
+  // Those drawn as ghosts round what is there: the slider, 0 to 1 (1: solid, drawn as
+  // the parts they are; Harel, 2026-12-26), or null with its window closed.
   setLeftOutGhosts: (s: number | null) => void;
   watchLeftOutGhosts: (f: (s: number | null) => void) => () => void;
   setClear: (keys: string[], clear: boolean) => void; // Make transparent / Make opaque
@@ -186,7 +187,13 @@ export function createVisibility(
   };
   const drawLeftGhosts = () => {
     clearLeftGhosts();
-    if (!leftGhost || held || isolated || !leftOut.size) return;
+    if (leftOut.size) {
+      if (leftGhost === 1 && !held) {
+        const back = goneList.filter((g) => leftOut.has(g.key));
+        if (back.length) show(back);
+      } else hideKeys([...leftOut]);
+    }
+    if (!leftGhost || leftGhost === 1 || held || isolated || !leftOut.size) return;
     const boxes: THREE.Box3[] = [];
     const at = new THREE.Matrix4();
     meshes.forEach(({ mesh, keys, sketch }, m) => {
@@ -207,7 +214,7 @@ export function createVisibility(
       leftGhosts.add(shade);
     });
     leftBoxes = boxes;
-    ghostLook.around(boxes, modelSize(), leftGhost);
+    ghostLook.around(boxes, modelSize(), leftGhost, laterReach);
   };
   let leftBoxes: THREE.Box3[] = [];
   const applyVisible = () => {
@@ -295,10 +302,11 @@ export function createVisibility(
   };
   const leftWatchers = new Set<(s: number | null) => void>();
   const setLeftOutGhosts = (s: number | null) => {
-    const redraw = !s || !leftGhost;
+    const was = leftGhost;
     leftGhost = s === null ? null : Math.min(1, Math.max(0, s));
+    const redraw = !was || !leftGhost || was === 1 || leftGhost === 1;
     if (redraw) drawLeftGhosts();
-    else if (!isolated) ghostLook.around(leftBoxes, modelSize(), leftGhost!);
+    else if (!isolated) ghostLook.around(leftBoxes, modelSize(), leftGhost!, laterReach);
     on.changed();
     leftWatchers.forEach((f) => f(leftGhost));
   };

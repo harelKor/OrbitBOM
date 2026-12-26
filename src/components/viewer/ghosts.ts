@@ -13,6 +13,11 @@ export function ghostReach(s: number, modelSize: number) {
   return { reach: Math.max(1e-4, modelSize * s), peak: PEAK_MIN + (PEAK_MAX - PEAK_MIN) * s };
 }
 
+// An assembly step's slider: nearly solid just before its end, where the parts themselves are drawn.
+export function laterReach(s: number, modelSize: number) {
+  return { reach: Math.max(1e-4, modelSize * s * (1 + 3 * s ** 4)), peak: PEAK_MIN + (0.85 - PEAK_MIN) * s * s };
+}
+
 // Boxes merged down to `max`: sorted along the longest side of all of them, then cut into
 // even runs, each run one box.
 export function mergeBoxes(boxes: THREE.Box3[], max = MAX_BOXES): THREE.Box3[] {
@@ -37,7 +42,7 @@ export function mergeBoxes(boxes: THREE.Box3[], max = MAX_BOXES): THREE.Box3[] {
 
 export type GhostLook = {
   material: THREE.MeshStandardMaterial;
-  around: (boxes: THREE.Box3[], modelSize: number, s: number) => void;
+  around: (boxes: THREE.Box3[], modelSize: number, s: number, look?: typeof ghostReach) => void;
   dispose: () => void;
 };
 
@@ -93,14 +98,14 @@ export function createGhostLook(): GhostLook {
 
   return {
     material,
-    around: (boxes, modelSize, s) => {
+    around: (boxes, modelSize, s, look = ghostReach) => {
       const merged = mergeBoxes(boxes);
       merged.forEach((b, i) => {
         uniforms.ghostMin.value[i].copy(b.min);
         uniforms.ghostMax.value[i].copy(b.max);
       });
       uniforms.ghostCount.value = merged.length;
-      const { reach, peak } = ghostReach(s, modelSize);
+      const { reach, peak } = look(s, modelSize);
       uniforms.ghostReach.value = reach;
       uniforms.ghostPeak.value = peak;
     },

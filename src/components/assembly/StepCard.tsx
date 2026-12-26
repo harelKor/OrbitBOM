@@ -32,6 +32,8 @@ type Props = {
   index: number;
   model: ViewerModel | null | undefined;
   onReload?: () => void;
+  open: boolean;
+  onFold: () => void; // open it, or close it
   live: boolean; // its picture is the live 3D
   onLive: () => void;
   done: boolean;
@@ -46,21 +48,32 @@ type Props = {
 };
 
 // One step: one film on top that plays through its pictures, a line for each under it (tap one to see it
-// again), and what goes with them beside (Harel, 2026-12-26). The step folds.
+// again), and what goes with them beside (Harel, 2026-12-26). Closed at first, only its title; a press anywhere
+// on it that isn't on something of its own (a button, a line of a list, the 3D) opens or closes it.
+const OWN = "button, a, input, select, textarea, label, li, dialog, [data-shot], [data-own]";
 export function StepCard(p: Props) {
-  const { book, data, ready, list, step, index, done, canTick } = p;
+  const { book, data, ready, list, step, index, done, canTick, open } = p;
   const lang = useLang();
   const inner = standsFor(step);
   const box = useRef<HTMLElement>(null);
   const near = useNear(box);
   // Kept here, not in the pictures: those are drawn anew as the card comes near.
-  const [open, setOpen] = useState(true);
   const [chapter, setChapter] = useState<Chapter>({ at: 0, n: 0 });
   const film: FilmAt = { chapter, setChapter };
+  const fold = () => {
+    p.onFold();
+    // Closed from far down: its title comes back into view, not whatever came up from under it.
+    if (open && box.current!.getBoundingClientRect().top < 0) requestAnimationFrame(() => box.current?.scrollIntoView({ block: "start" }));
+  };
+  const press = (e: React.MouseEvent) => {
+    const at = e.target as Element;
+    if (!e.currentTarget.contains(at) || at.closest(OWN) || !window.getSelection()?.isCollapsed) return;
+    fold();
+  };
   return (
-    <article ref={box} id={`step-${step.id}`} className={`scroll-mt-32 overflow-hidden rounded-xl border-2 bg-surface shadow-md lg:scroll-mt-20 ${step.critical ? "border-rose-500/70" : done ? "border-emerald-500/50" : "border-line-strong"}`}>
-      {p.tools}
-      <header className={`flex items-center gap-3 px-3 py-3 ${step.critical ? "bg-rose-500/10" : "bg-raised/60"}`}>
+    <article ref={box} id={`step-${step.id}`} onClick={press} className={`scroll-mt-32 overflow-hidden rounded-xl border-2 bg-surface shadow-md lg:scroll-mt-20 ${open ? "my-4" : "cursor-pointer hover:border-accent/60"} ${done ? "border-emerald-500/50" : "border-line-strong"}`}>
+      <div data-own className="contents">{p.tools}</div>
+      <header className="flex cursor-pointer items-center gap-3 bg-raised/60 px-3 py-3">
         <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : "bg-accent text-white"}`}>{index + 1}</span>
         <div className="min-w-0 flex-1">
           <h2 className="text-lg leading-tight font-semibold">
@@ -68,12 +81,11 @@ export function StepCard(p: Props) {
             <span translate="no" dir="auto">{stepTitle(book, step, lang)}</span>
           </h2>
           {step.draft && <p className="text-xs font-bold text-amber-600">Draft · only the CAD Team sees it</p>}
-          {step.critical && <p className="text-xs font-bold text-rose-600">⚠ Critical step</p>}
           {!step.draft && <ReadyLine step={step} list={list} ready={ready} done={done} onMissing={p.onMissing} />}
           {p.tools && lostParts(data, step) && <p className="text-xs font-semibold text-amber-600">CAD changed: some of its parts left the BOM. Edit it to check.</p>}
         </div>
         {step.draft ? p.approve : inner && !canTick ? <Progress {...book.progress(inner)} /> : <DoneButton step={step} done={done} canTick={canTick} onTick={p.onTick} />}
-        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={open ? "Fold this step" : "Open this step"} className="press -mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-fg-2 hover:bg-raised">
+        <button type="button" onClick={fold} aria-expanded={open} aria-label={open ? "Fold this step" : "Open this step"} className="press -mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-fg-2 hover:bg-raised">
           <Icon name="chevron" className={`h-4 w-4 transition-transform ${open ? "rotate-90" : ""}`} />
         </button>
       </header>
