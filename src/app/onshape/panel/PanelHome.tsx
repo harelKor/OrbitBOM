@@ -36,11 +36,14 @@ export async function PanelHome({ robotId, systemId, query, model }: { robotId: 
   const commentHref = `/onshape/panel/comments?${query}&${owner}${basepart ? "&model=basepart" : ""}`;
   const cadHref = basepart ? `/robots/${robotId}/cad-review?${systemId ? `system=${systemId}&` : ""}model=basepart` : `${base}/cad-review`;
   const n = open?.n ?? 0;
+  // Four big tiles at most: on a system Insert is a fifth, so it's a short wide one under them (Harel, 2026-12-26).
+  const fifth = !basepart && !!systemId;
   // Robot B and Robot A share these Onshape documents as branches, so the panel says which robot
   // (and system) it acts on, and every button below carries it (Harel, 2026-12-16).
   const robotLabel = branchRobotLabel(robot?.kind);
   const systemName = system?.name ?? null;
   const scope = robotScope(robot?.kind, systemName ?? "Whole robot");
+  const insert = <Tile href={`/onshape/panel/insert?${query}&robotId=${robotId}`} icon="⤓" title="Insert" sub="Parts from a robot or the shelf, at a version" tone="sky" short={fifth} />;
   // Big tiles that fill the panel's height (Harel, 2026-11-10): the panel is tall and narrow,
   // so they stack, and side by side once it's dragged wider.
   return (
@@ -72,8 +75,9 @@ export async function PanelHome({ robotId, systemId, query, model }: { robotId: 
         <Tile href={commentHref} icon="💬" title="Comment" sub={n ? `${n} open comment${n === 1 ? "" : "s"}` : scope ? `On ${scope}: write a comment, snip the model` : "Write a comment, snip the model"} tone="amber" badge={n || null} />
         {!basepart && <Tile href={base} icon="☰" title="View BOM" sub="Opens in a new tab" tone="sky" external />}
         <Tile href={cadHref} icon="◈" title="View CAD" sub="Opens in a new tab" tone="violet" external />
-        <Tile href={`/onshape/panel/insert?${query}&robotId=${robotId}`} icon="⤓" title="Insert" sub="Parts from a robot or the shelf, at a version" tone="sky" />
+        {!fifth && insert}
       </div>
+      {fifth && insert}
       {/* Unsync (Harel, 2026-12-20): a robot's own link is an admin's, as syncing it is. */}
       {(systemId || member?.isAdmin) && (
         <UnsyncButton

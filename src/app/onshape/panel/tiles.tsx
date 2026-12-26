@@ -8,8 +8,8 @@ export const TONES = {
   violet: "text-fg border-violet-500/40 bg-violet-500/10 hover:bg-violet-500/20 [&_.icon]:bg-violet-500/20 [&_.icon]:text-violet-500",
 } as const;
 
-export function Tile({ href, icon, title, sub, tone, badge = null, external = false }: { href: string; icon: string; title: string; sub: string; tone: keyof typeof TONES; badge?: number | null; external?: boolean }) {
-  const cls = tileClass(tone);
+export function Tile({ href, icon, title, sub, tone, badge = null, external = false, short = false }: { href: string; icon: string; title: string; sub: string; tone: keyof typeof TONES; badge?: number | null; external?: boolean; short?: boolean }) {
+  const cls = `${tileClass(tone)} ${short ? "min-h-14! py-2! [&_.icon]:h-9 [&_.icon]:w-9 [&_.icon]:rounded-lg [&_.icon]:text-xl" : ""}`;
   const body = <TileBody icon={icon} title={title} sub={sub} badge={badge} external={external} />;
   return external ? (
     <a href={href} target="_blank" rel="noopener" className={cls}>
