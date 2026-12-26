@@ -18,7 +18,8 @@ const { robots, systems } = schema;
 
 type PartBoxes = Record<string, Box>;
 
-async function fileBoxes(key: string): Promise<PartBoxes | null> {
+// Each part's size and place in one Part Studio file.
+export async function fileBoxes(key: string): Promise<PartBoxes | null> {
   const boxKey = key.replace(/\.bin\.gz$/, "") + ".box.json";
   const kept = await getObject(boxKey).catch(() => null);
   if (kept) return (await kept.json()) as PartBoxes;

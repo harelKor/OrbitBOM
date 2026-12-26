@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import { useLang } from "@/components/shell/Hebrew";
 import { Icon } from "@/components/ui/Icon";
-import { byPart, itemKey } from "@/lib/assembly/copies";
+import { itemKey } from "@/lib/assembly/copies";
+import { rowsOf } from "@/lib/assembly/copySizes";
 import { isFastener, screwSize } from "@/lib/assembly/fastenerSize";
 import { say } from "@/lib/assembly/guide";
 import { whereText, type Need, type Readiness } from "@/lib/assembly/ready";
@@ -23,17 +24,16 @@ type Row = AssemblyPart & { waits: { here: number; copies: number; where: string
 export function useStepParts(book: Book, data: AssemblyData, ready: Readiness, step: AssemblyStep, done: boolean) {
   return useMemo(() => {
     if (standsFor(step)) return { screws: [] as Row[], parts: [] as Row[] };
-    const byKey = new Map(data.parts.map((p) => [p.key, p]));
+    // A step in the robot's own column can take one part from several systems: one line for them.
+    const needKey = (p: AssemblyPart) => (step.systemId ? p.id : `${p.key}|${p.name}`);
     const needs = new Map<string, Need[]>();
-    if (ready.known) for (const x of ready.step(step).needs) needs.set(x.part.key, [...(needs.get(x.part.key) ?? []), x]);
-    const rows = byPart(stepKeys(book, step)).flatMap(({ key, copies }): Row[] => {
-      const p = byKey.get(key);
-      if (!p) return [];
-      const mine = needs.get(key) ?? [];
+    if (ready.known) for (const x of ready.step(step).needs) needs.set(needKey(x.part), [...(needs.get(needKey(x.part)) ?? []), x]);
+    const rows = rowsOf(data, stepKeys(book, step), step.systemId).map(({ part: p, copies }): Row => {
+      const mine = needs.get(needKey(p)) ?? [];
       // How many of the copies this step takes are here (the robot's column can take one part from
       // several systems). Nothing once it's done.
       const short = done ? undefined : mine.find((n) => n.short);
-      return [{ ...p, qty: copies ?? p.qty, needs: mine, waits: short ? { here: mine.reduce((s, n) => s + n.here, 0), copies: mine.reduce((s, n) => s + n.copies, 0), where: whereText(short.where) } : null }];
+      return { ...p, qty: copies ?? p.qty, needs: mine, waits: short ? { here: mine.reduce((s, n) => s + n.here, 0), copies: mine.reduce((s, n) => s + n.copies, 0), where: whereText(short.where) } : null };
     });
     return { screws: rows.filter((r) => isFastener(r.name)), parts: rows.filter((r) => !isFastener(r.name)) };
   }, [book, data, ready, step, done]);
@@ -43,7 +43,7 @@ function PartRows({ rows, canWork, pxPerMm }: { rows: Row[]; canWork: boolean; p
   return (
     <ul className="space-y-1 text-[0.9375rem]">
       {rows.map((p) => (
-        <li key={p.key}>
+        <li key={p.id}>
           <div className="flex items-center gap-1.5">
             {/* A tap opens the part's window, as in the 3D (Harel, 2026-12-25). */}
             <button type="button" onClick={() => void openPartWindow(p.id)} className="press -mx-1 flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-0.5 text-left hover:bg-raised pointer-coarse:min-h-10">

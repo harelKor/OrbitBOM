@@ -4,7 +4,8 @@ import { useMemo } from "react";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { useLang } from "@/components/shell/Hebrew";
 import { useSame } from "@/components/ui/useSame";
-import { itemKey, perCopy, splitModel } from "@/lib/assembly/copies";
+import { perCopy, splitModel } from "@/lib/assembly/copies";
+import { partFinder } from "@/lib/assembly/copySizes";
 import { subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { flipScene, sceneOf, shotsOf, type Scene, type StepShot } from "@/lib/assembly/guide";
 import { earlierKeys, earlierPieces, piecesModel, standsFor, stepKeys, stepPiece, stepRefsOf, type Book } from "@/lib/assembly/view";
@@ -56,9 +57,10 @@ export function useStepView(book: Book, data: AssemblyData, place: Place, list: 
     return shown ? perCopy(shown, m) : m;
   }, [before, refs, own, mine, shown]);
   const names = useMemo(() => {
-    const m = new Map(data.parts.map((p) => [p.key, p.name]));
-    return shown ? perCopy(shown, m) : m;
-  }, [data.parts, shown]);
+    const find = partFinder(data);
+    if (!shown) return new Map(data.parts.map((p) => [p.key, p.name]));
+    return new Map(shown.placements.map((p) => [p.k, find(p.k)?.name ?? ""]));
+  }, [data, shown]);
   const shots = useMemo(() => (step ? shotsOf(step) : []), [step]);
   const copies = useMemo(() => [...new Set((shown?.placements ?? []).map((p) => p.k))], [shown]);
   const drawn = useSame(
@@ -73,4 +75,4 @@ export function useStepView(book: Book, data: AssemblyData, place: Place, list: 
   return { shown, colors, names, shots, scenes: drawn.scenes, flip: drawn.flip, refs };
 }
 
-export const partOf = (data: AssemblyData, key: string) => data.parts.find((p) => p.key === itemKey(key));
+export const partOf = (data: AssemblyData, key: string) => partFinder(data)(key);

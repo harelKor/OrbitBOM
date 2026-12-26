@@ -58,7 +58,11 @@ export type Readiness = {
 
 export function makeReadiness(book: Book, data: AssemblyData): Readiness {
   const parts = data.parts.filter((p): p is Stocked => !!p.stock);
-  const rowOf = new Map(parts.map((p) => [`${p.systemId}|${p.key}`, p]));
+  // Every length of a standard screw shares one key: a copy's own part is in `copyPart`.
+  const rowOf = new Map<string, Stocked[]>();
+  for (const p of parts) rowOf.set(`${p.systemId}|${p.key}`, [...(rowOf.get(`${p.systemId}|${p.key}`) ?? []), p]);
+  const byId = new Map(parts.map((p) => [p.id, p]));
+  const ownRow = (item: string) => byId.get(data.copyPart?.[item] ?? "");
   const rowsOfKey = new Map<string, Stocked[]>();
   for (const p of parts) rowsOfKey.set(p.key, [...(rowsOfKey.get(p.key) ?? []), p]);
   const inBom = new Set(data.parts.map((p) => p.key));
@@ -74,7 +78,7 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
   function claim(list: Unit[]) {
     const claimed = new Map<string, number>(); // part id → copies
     const taken = new Set<string>(); // single copies, "<part id>#<copy>"
-    const rowsFor = (u: Unit, key: string) => (u.place.systemId ? [rowOf.get(`${u.place.systemId}|${key}`)].filter((p) => !!p) : (rowsOfKey.get(key) ?? []));
+    const rowsFor = (u: Unit, key: string) => (u.place.systemId ? (rowOf.get(`${u.place.systemId}|${key}`) ?? []) : (rowsOfKey.get(key) ?? []));
     // A step names a whole part of which its sub-assembly holds only some copies: those copies.
     const itemsOf = (u: Unit) => {
       if (!u.place.sub) return u.items;
@@ -88,7 +92,8 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
       for (const i of itemsOf(u)) {
         const copy = itemCopy(i);
         const row = rowsFor(u, itemKey(i));
-        if (copy && row[0]) singles.set(row[0].id, (singles.get(row[0].id) ?? new Set()).add(copy));
+        const one = ownRow(i) ?? row.at(-1);
+        if (copy && one) singles.set(one.id, (singles.get(one.id) ?? new Set()).add(copy));
         if (!copy && u.place.systemId && (u.step || u.place.sub)) for (const p of row) wholes.add(p.id);
       }
     for (const u of list) {
@@ -108,7 +113,7 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
         }
         const rows = rowsFor(u, key);
         if (copy) {
-          const p = rows[0];
+          const p = ownRow(i) ?? rows.at(-1);
           if (!p || taken.has(`${p.id}#${copy}`)) continue;
           taken.add(`${p.id}#${copy}`);
           take(p, 1);

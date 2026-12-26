@@ -6,7 +6,7 @@ import { can, effectiveMode } from "@/components/shell/mode";
 import { ROBOT } from "@/lib/assembly/groups";
 import { saveStep, StepError, tickStep } from "@/lib/assembly/steps";
 import { deleteSub, moveSubParts, renameSub } from "@/lib/assembly/subs";
-import { byPart } from "@/lib/assembly/copies";
+import { rowsOf } from "@/lib/assembly/copySizes";
 import { shotsOf } from "@/lib/assembly/guide";
 import { makeBook, stepKeys, stepRefsOf, stepTitle } from "@/lib/assembly/view";
 import { loadAssembly } from "@/lib/data/assembly";
@@ -28,9 +28,8 @@ read(
     const data = await loadAssembly(robot_id, { drafts: can(effectiveMode(member), "instruct") });
     const changed = new Map(details && data.steps.length ? (await db.select({ id: assemblySteps.id, at: assemblySteps.updatedAt }).from(assemblySteps).where(inArray(assemblySteps.id, data.steps.map((s) => s.id)))).map((r) => [r.id, r.at.toISOString()]) : []);
     const book = makeBook(data);
-    const partByKey = new Map(data.parts.map((p) => [p.key, p]));
     // Parts with how many copies: every one, or the single copies picked (Harel, 2026-12-21).
-    const parts = (items: string[]) => byPart(items).flatMap(({ key, copies }) => (partByKey.get(key) ? [{ p: partByKey.get(key)!, n: copies ?? partByKey.get(key)!.qty }] : []));
+    const parts = (items: string[], systemId: string | null) => rowsOf(data, items, systemId).map(({ part, copies }) => ({ p: part, n: copies ?? part.qty }));
     const steps = (systemId: string | null, sub: string | null) => {
       const list = book.steps({ systemId, sub });
       return list.map((s, i) => ({
@@ -46,7 +45,7 @@ read(
         sub_assembly: s.kind === "sub" ? s.subRef : undefined,
         system_id: s.kind === "system" ? s.systemRef : undefined,
         brings_in_steps: s.stepRefs.length ? stepRefsOf(book, list, s).map((r) => r.n) : undefined,
-        parts: s.kind !== "step" ? undefined : parts(stepKeys(book, s)).map(({ p, n }) => ({ id: p.id, name: p.name, part_number: p.number, quantity: n, cots: p.cots })),
+        parts: s.kind !== "step" ? undefined : parts(stepKeys(book, s), s.systemId).map(({ p, n }) => ({ id: p.id, name: p.name, part_number: p.number, quantity: n, cots: p.cots })),
         ...(details && {
           items: s.kind === "step" ? s.partKeys : undefined,
           title_he: s.guide?.titleHe || undefined,
@@ -68,7 +67,7 @@ read(
         sub_assemblies: s.subs.map((x) => ({
           code: x.code,
           name: x.name,
-          parts: parts(x.keys).map(({ p, n }) => ({ id: p.id, name: p.name, part_number: p.number, quantity: n })),
+          parts: parts(x.keys, s.id).map(({ p, n }) => ({ id: p.id, name: p.name, part_number: p.number, quantity: n })),
           progress: book.progress({ systemId: s.id, sub: x.code }),
           steps: steps(s.id, x.code),
         })),
