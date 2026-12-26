@@ -34,6 +34,13 @@ export type VisibilityTools = {
   // the page's `#v=` view keep in step with it. Returns the unsubscribe.
   watchGhosts: (f: (s: number) => void) => () => void;
   showAll: () => void; // every hidden copy back, and Isolate ended
+  // An assembly step's parts that aren't there yet: not drawn, and unlike parts hidden by hand never outlined
+  // under the mouse nor brought back by Show all (Harel, 2026-12-26). Replaces the ones left out before.
+  leaveOut: (keys: readonly string[]) => void;
+  anyLeftOut: () => boolean;
+  // Those drawn as ghosts round what is there: the slider, 0 to 1, or null with its window closed.
+  setLeftOutGhosts: (s: number | null) => void;
+  watchLeftOutGhosts: (f: (s: number | null) => void) => () => void;
   setClear: (keys: string[], clear: boolean) => void; // Make transparent / Make opaque
   isClear: (key: string) => boolean;
   zoomTo: (keys: string[]) => void; // frame these parts' shown copies
@@ -49,6 +56,8 @@ export type Visibility = {
   hideOne: (g: Gone) => void;
   show: (back: Gone[]) => void;
   gone: () => Gone[]; // oldest first
+  byHand: () => Gone[]; // the same without the parts left out
+  holdGhosts: (hold: boolean) => void; // a picture being taken has none of the left-out ghosts
   hideGroups: (hidden: Set<number>) => void;
   shownBox: () => THREE.Box3; // what's drawn now, for Fit and the views
   // The hidden copy nearest along the ray (even behind a shown part), and its kept placement.
@@ -135,13 +144,18 @@ export function createVisibility(
   };
   const showOthers = (g: Gone) => show(goneList.filter((x) => x.key === g.key && !(x.m === g.m && x.i === g.i)));
 
+  let leftOut = new Set<string>();
+  let leftGhost: number | null = null;
+  let held = false;
+  const byHand = () => (leftOut.size ? goneList.filter((g) => !leftOut.has(g.key)) : goneList);
+
   // Shift+Y: the hidden copies tested at their kept places, one throwaway mesh each, through
   // intersectObject (so a BVH on the geometry speeds it up too).
   const probe = new THREE.Mesh();
   probe.matrixAutoUpdate = false;
   const hiddenAt = (ray: THREE.Raycaster) => {
     let best: { g: Gone; at: THREE.Matrix4; d: number } | null = null;
-    for (const g of goneList) {
+    for (const g of byHand()) {
       const { mesh } = meshes[g.m];
       const at = kept.get(`${g.m}:${g.i}`);
       if (!at || !mesh.visible) continue;
@@ -164,6 +178,38 @@ export function createVisibility(
   let sketchesOn = true;
   const ghosts = new THREE.Group();
   root.add(ghosts);
+  const leftGhosts = new THREE.Group();
+  root.add(leftGhosts);
+  const clearLeftGhosts = () => {
+    leftGhosts.children.forEach((c) => (c as THREE.InstancedMesh).dispose()); // their places are their own, unlike Isolate's
+    leftGhosts.clear();
+  };
+  const drawLeftGhosts = () => {
+    clearLeftGhosts();
+    if (!leftGhost || held || isolated || !leftOut.size) return;
+    const boxes: THREE.Box3[] = [];
+    const at = new THREE.Matrix4();
+    meshes.forEach(({ mesh, keys, sketch }, m) => {
+      if (sketch || !mesh.visible) return;
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      const places: THREE.Matrix4[] = [];
+      keys.forEach((k, i) => {
+        const was = kept.get(`${m}:${i}`);
+        if (was) return void (leftOut.has(k) && places.push(was));
+        mesh.getMatrixAt(i, at);
+        boxes.push(mesh.geometry.boundingBox!.clone().applyMatrix4(at.premultiply(mesh.matrixWorld)));
+      });
+      if (!places.length) return;
+      const shade = new THREE.InstancedMesh(mesh.geometry, ghostLook.material, places.length);
+      places.forEach((p, i) => shade.setMatrixAt(i, p));
+      shade.frustumCulled = false;
+      shade.raycast = () => {};
+      leftGhosts.add(shade);
+    });
+    leftBoxes = boxes;
+    ghostLook.around(boxes, modelSize(), leftGhost);
+  };
+  let leftBoxes: THREE.Box3[] = [];
   const applyVisible = () => {
     ghosts.clear();
     for (const { mesh, g, keys, sketch } of meshes) {
@@ -180,6 +226,7 @@ export function createVisibility(
       }
     }
     if (isolated && ghost > 0) ghostLook.around(isolatedBoxes(), modelSize(), ghost);
+    drawLeftGhosts();
     on.changed();
   };
   // Each shown copy of an isolated part, as a box in world space: where the ghosts fade from.
@@ -235,8 +282,25 @@ export function createVisibility(
     on.keepView();
   };
   const showAll = () => {
-    if (goneList.length) show(goneList);
+    if (byHand().length) show(byHand());
     if (isolated) isolate(null);
+  };
+  const leaveOut = (keys: readonly string[]) => {
+    const back = goneList.filter((g) => leftOut.has(g.key));
+    leftOut = new Set();
+    if (back.length) show(back);
+    hideKeys(keys);
+    leftOut = new Set(keys);
+    applyVisible();
+  };
+  const leftWatchers = new Set<(s: number | null) => void>();
+  const setLeftOutGhosts = (s: number | null) => {
+    const redraw = !s || !leftGhost;
+    leftGhost = s === null ? null : Math.min(1, Math.max(0, s));
+    if (redraw) drawLeftGhosts();
+    else if (!isolated) ghostLook.around(leftBoxes, modelSize(), leftGhost!);
+    on.changed();
+    leftWatchers.forEach((f) => f(leftGhost));
   };
 
   // Make transparent: the part's meshes get a see-through copy of whatever material the paint gave
@@ -347,6 +411,11 @@ export function createVisibility(
     hideOne,
     show,
     gone: () => goneList,
+    byHand,
+    holdGhosts: (hold) => {
+      held = hold;
+      drawLeftGhosts();
+    },
     hideGroups,
     shownBox,
     hiddenAt,
@@ -361,11 +430,16 @@ export function createVisibility(
       if (was) was.copy(at);
       else meshes[m].mesh.setMatrixAt(i, at);
     },
-    tools: { hideKey, hideKeys, hideOthers, showOthers, isolate, ghosts: () => ghost, setGhosts, watchGhosts, showAll, setClear, isClear: (k) => clear.has(k), zoomTo, visibilityState, setVisibilityState, showSketches, sketchesShown: () => sketchesOn, hasSketches },
+    tools: { hideKey, hideKeys, hideOthers, showOthers, isolate, ghosts: () => ghost, setGhosts, watchGhosts, showAll, leaveOut, anyLeftOut: () => leftOut.size > 0, setLeftOutGhosts, watchLeftOutGhosts: (f) => {
+      leftWatchers.add(f);
+      return () => void leftWatchers.delete(f);
+    }, setClear, isClear: (k) => clear.has(k), zoomTo, visibilityState, setVisibilityState, showSketches, sketchesShown: () => sketchesOn, hasSketches },
     // Ghosts share their mesh's matrices: only dropped, never disposed (that would free the
     // shared buffer).
     dispose: () => {
       ghosts.clear();
+      clearLeftGhosts();
+      leftWatchers.clear();
       ghostWatchers.clear();
       ghostLook.dispose();
       clones.forEach((c) => c.dispose());

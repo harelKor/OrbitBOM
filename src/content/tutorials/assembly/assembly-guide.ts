@@ -75,14 +75,15 @@ A step with the layers icon is a whole sub-assembly, one with the cube icon a wh
 - The parts going in now are orange, the others have their own colours.
 - Pause it with the round button, or drag the bar to move the parts slowly yourself.
 - Turn the 3D with a finger (**Back to the view** puts it back), or tap a part to open its part window. **Pictures only** shows still pictures, which is easier on an old phone.
+- Right-click the 3D (long press on a phone) → **Ghosts** shows the parts that go in later, see-through. The slider makes them clearer or fainter, ✕ takes them away.
 - **Right way** and **Wrong way** show a part that is easy to put in wrong.
-- **Show at real size** draws a screw as big as the real one, so you can hold yours against the screen. The first time, set the size once with a bank card or student card.
+- Tap a screw in **Parts check** to see its picture. **Show at real size** there draws it as big as the real one, so you can hold yours against the screen. The first time, set the size once with a bank card or student card.
 
 The dots on the right edge of the screen are the steps: hover one (or slide a finger along them) to see which step it is, and click to go there. The arrow on a step folds it.
 
 Steps already done are folded under **Finished**. Scrolled away? **Back to step 4** brings you to the first step still to do. After a sub-assembly's last card, **Continue in Intake** goes on to where it goes in its system.`,
       video: "assembly-guide/3",
-      shot: "Phone. An opened sub-assembly: scroll to step 2; the parts slide in; pause it, drag the bar back and forth, tap its second line; tap Show at real size and close it.",
+      shot: "Phone. An opened sub-assembly: scroll to step 2; the parts slide in; pause it, drag the bar back and forth, tap its second line; tap a screw in Parts check, look at its picture and close it.",
       phone: true,
     },
     {

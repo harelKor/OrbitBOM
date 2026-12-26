@@ -8,13 +8,13 @@ import { SHOT_BACK } from "@/components/viewer/shots";
 import { Icon } from "@/components/ui/Icon";
 import { itemKey } from "@/lib/assembly/copies";
 import { rowsOf } from "@/lib/assembly/copySizes";
-import { isFastener, screwSize } from "@/lib/assembly/fastenerSize";
+import { isFastener } from "@/lib/assembly/fastenerSize";
 import { say } from "@/lib/assembly/guide";
 import { whereText, type Need, type Readiness } from "@/lib/assembly/ready";
 import { standsFor, stepKeys, stepTitle, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyPart, AssemblyStep } from "@/lib/data/assembly";
 import { Thumb } from "./PartSearch";
-import { RealScrew, ScreenSizeWindow, useScreenSize } from "./RealScrew";
+import { ScrewWindow } from "./RealScrew";
 import type { StepView } from "./stepView";
 import { useTicks } from "./useTicks";
 
@@ -46,8 +46,7 @@ export function useStepParts(book: Book, data: AssemblyData, ready: Readiness, s
 // The ticks are this device's own. A tap on the part opens its window, the mouse on it lights it up in the 3D.
 function Checklist({ step, rows, done, onLight }: { step: AssemblyStep; rows: { parts: Row[]; screws: Row[] }; done: boolean; onLight?: (partId: string | null) => void }) {
   const [ticks, setTicks] = useTicks(`kit:${step.id}`);
-  const [pxPerMm, setPxPerMm] = useScreenSize();
-  const [sizing, setSizing] = useState(false);
+  const [screw, setScrew] = useState<Row | null>(null);
   const all = [...rows.parts, ...rows.screws];
   if (!all.length) return null;
   // The count is part of the tick: when the step takes more than before, it asks again.
@@ -57,7 +56,8 @@ function Checklist({ step, rows, done, onLight }: { step: AssemblyStep; rows: { 
   const count = all.filter(have).length;
   const here = all.filter((r) => !have(r) && !r.waits);
   const full = count === all.length;
-  const row = (r: Row) => {
+  // Screws are plain lines; a tap opens a small window with the picture (Harel, 2026-12-26).
+  const row = (r: Row, isScrew: boolean) => {
     const on = have(r);
     const inRobot = isIn(r);
     const place = r.needs.find((n) => n.part.stock.place && !n.part.stock.sent)?.part.stock.place;
@@ -83,8 +83,8 @@ function Checklist({ step, rows, done, onLight }: { step: AssemblyStep; rows: { 
               </span>
             </button>
           )}
-          <button type="button" onClick={() => void openPartWindow(r.id)} className="press flex min-w-0 flex-1 items-center gap-2 text-left pointer-coarse:min-h-10">
-            <Thumb url={r.thumbUrl} />
+          <button type="button" onClick={() => (isScrew ? setScrew(r) : void openPartWindow(r.id))} className="press flex min-h-7 min-w-0 flex-1 items-center gap-2 text-left pointer-coarse:min-h-10">
+            {!isScrew && <Thumb url={r.thumbUrl} />}
             <span className="min-w-0 flex-1">
               <span translate="no" className={`line-clamp-2 text-[0.9375rem] leading-tight ${on ? "text-muted" : "font-medium"}`}>{r.name}</span>
               {r.waits ? (
@@ -94,18 +94,13 @@ function Checklist({ step, rows, done, onLight }: { step: AssemblyStep; rows: { 
               ) : inRobot ? (
                 <span className="block text-xs font-semibold text-purple-600">In Robot</span>
               ) : (
-                r.number && <span className="block truncate font-mono text-[0.6875rem] text-subtle">{r.number}</span>
+                !isScrew && r.number && <span className="block truncate font-mono text-[0.6875rem] text-subtle">{r.number}</span>
               )}
             </span>
             <span className={`shrink-0 text-lg font-bold tabular-nums ${on ? "text-muted" : ""}`}>×{r.qty}</span>
           </button>
           {!on && !r.waits && <FindButton placeId={place} />}
         </div>
-        {pxPerMm && screwSize(r.name) && (
-          <div className="my-1 ml-10 w-fit rounded bg-white p-1.5">
-            <RealScrew name={r.name} pxPerMm={pxPerMm} />
-          </div>
-        )}
       </li>
     );
   };
@@ -129,21 +124,14 @@ function Checklist({ step, rows, done, onLight }: { step: AssemblyStep; rows: { 
       <div className="mx-1.5 mt-1 mb-2 h-1 overflow-hidden rounded-full bg-raised">
         <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-300" style={{ width: `${(count / all.length) * 100}%` }} />
       </div>
-      <ul className="space-y-1">{rows.parts.map(row)}</ul>
+      <ul className="space-y-1">{rows.parts.map((r) => row(r, false))}</ul>
       {rows.screws.length > 0 && (
         <>
-          <div className="mt-2 mb-1 flex items-center justify-between gap-2 px-1.5">
-            <h4 className="label mb-0">Screws</h4>
-            {rows.screws.some((r) => screwSize(r.name)) && (
-              <button type="button" className="press rounded px-1.5 text-xs font-semibold text-accent hover:bg-raised pointer-coarse:min-h-9" onClick={() => setSizing(true)}>
-                {pxPerMm ? "Set real size" : "Show at real size"}
-              </button>
-            )}
-          </div>
-          <ul className="space-y-1">{rows.screws.map(row)}</ul>
+          <h4 className="label mt-2 mb-1 px-1.5">Screws</h4>
+          <ul>{rows.screws.map((r) => row(r, true))}</ul>
         </>
       )}
-      {sizing && <ScreenSizeWindow value={pxPerMm} onSave={setPxPerMm} onClose={() => setSizing(false)} />}
+      {screw && <ScrewWindow part={screw} onClose={() => setScrew(null)} />}
     </section>
   );
 }

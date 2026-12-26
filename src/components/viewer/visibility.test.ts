@@ -36,6 +36,29 @@ function scene() {
 }
 
 describe("visibility", () => {
+  it("keeps the parts left out of a step away from the mouse and Show all, and draws them as ghosts when asked", () => {
+    const { v, root, ray } = scene();
+    v.tools.leaveOut(["b"]);
+    v.hideOne({ m: 0, i: 1, key: "a" });
+    expect(v.hiddenAt(ray(2))).toBeNull();
+    expect(v.hiddenAt(ray(1))?.g.key).toBe("a");
+    v.tools.showAll();
+    expect(v.gone().map((g) => g.key)).toEqual(["b"]);
+    const drawn = () => root.children.filter((c) => c.type === "Group").reduce((n, c) => n + c.children.length, 0);
+    expect(drawn()).toBe(0);
+    v.tools.setLeftOutGhosts(0.5);
+    expect(drawn()).toBe(1);
+    v.holdGhosts(true);
+    expect(drawn()).toBe(0);
+    v.holdGhosts(false);
+    v.tools.leaveOut(["a"]);
+    expect(drawn()).toBe(1);
+    v.tools.setLeftOutGhosts(null);
+    expect(drawn()).toBe(0);
+    v.tools.leaveOut([]);
+    expect(v.gone()).toHaveLength(0);
+  });
+
   it("finds the hidden copy under the pointer at its kept place (Shift+Y), and only there", () => {
     const { v, ray, log } = scene();
     v.hideOne({ m: 0, i: 1, key: "a" });

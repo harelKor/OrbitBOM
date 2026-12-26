@@ -16,7 +16,7 @@ import { partOf, type StepView } from "./stepView";
 import { usePageScroll } from "./usePageScroll";
 
 // The bench stands in the dark in light mode too, like the kept pictures.
-const DARK = { "--color-surface": "#151925", "--color-ink": "#0b0d14" } as CSSProperties;
+const DARK = { "--color-surface": "#151925", "--color-ink": "#0b0d14", "--color-raised": "#1d2230", "--color-line": "#272d3d", "--color-line-strong": "#353c50", "--color-fg": "#eef0f6", "--color-fg-2": "#cfd3de", "--color-muted": "#a3a9b8" } as CSSProperties;
 
 export type Chapter = { at: number; n: number }; // the picture playing; a new `n` plays it again
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import { Dialog } from "@/components/Dialog";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
 import { screwSize } from "@/lib/assembly/fastenerSize";
@@ -9,12 +10,12 @@ import { screwSize } from "@/lib/assembly/fastenerSize";
 // phone is measured once by holding a card against it. A bank or student card is 54 mm across.
 const CARD_MM = 54;
 const ANY = { includes: (v: string) => /^\d+(\.\d+)?$/.test(v) } as unknown as readonly string[];
-export function useScreenSize(): [number | null, (pxPerMm: number) => void] {
+function useScreenSize(): [number | null, (pxPerMm: number) => void] {
   const [v, set] = useStoredChoice<string>("orbitparts.px-per-mm", ANY, "");
   return [v ? Number(v) : null, (n) => set(n.toFixed(3))];
 }
 
-export function RealScrew({ name, pxPerMm }: { name: string; pxPerMm: number }) {
+function RealScrew({ name, pxPerMm }: { name: string; pxPerMm: number | null }) { // null: not known yet, drawn to fit
   const s = screwSize(name);
   if (!s) return null;
   const { d, length, head } = s;
@@ -26,7 +27,7 @@ export function RealScrew({ name, pxPerMm }: { name: string; pxPerMm: number }) 
   const mid = h / 2;
   const x0 = 0.5 + tall;
   return (
-    <svg width={w * pxPerMm} height={h * pxPerMm} viewBox={`0 0 ${w} ${h}`} className="shrink-0" role="img" aria-label="At its real size">
+    <svg {...(pxPerMm ? { width: w * pxPerMm, height: h * pxPerMm, className: "mx-auto block" } : { className: "mx-auto block max-h-24 w-full" })} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={pxPerMm ? "At its real size" : undefined}>
       <rect x={x0} y={mid - d / 2} width={length} height={d} fill="#9aa1ad" />
       {Array.from({ length: Math.floor(length / 0.8) }, (_, i) => (
         <path key={i} d={`M${x0 + i * 0.8} ${mid - d / 2}l.4 ${d}`} stroke="#6b7280" strokeWidth=".22" />
@@ -42,7 +43,50 @@ export function RealScrew({ name, pxPerMm }: { name: string; pxPerMm: number }) 
   );
 }
 
-export function ScreenSizeWindow({ value, onSave, onClose }: { value: number | null; onSave: (pxPerMm: number) => void; onClose: () => void }) {
+// A screw's picture, opened from the step's list (Harel, 2026-12-26).
+export function ScrewWindow({ part, onClose }: { part: { id: string; name: string; qty: number; thumbUrl: string | null }; onClose: () => void }) {
+  const [pxPerMm, setPxPerMm] = useScreenSize();
+  const [sizing, setSizing] = useState(false);
+  const drawn = !!screwSize(part.name);
+  return (
+    <>
+      <Dialog open onClose={onClose} width="w-[min(22rem,calc(100vw-2rem))]" title={<><span translate="no">{part.name}</span> <span className="font-bold tabular-nums">×{part.qty}</span></>}>
+        {part.thumbUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={part.thumbUrl} alt="" className="mb-3 h-44 w-full rounded-lg bg-white object-contain p-2" />
+        )}
+        {drawn && (
+          // One longer than the window scrolls sideways.
+          <div className="overflow-x-auto rounded-lg bg-white p-3">
+            <RealScrew name={part.name} pxPerMm={pxPerMm} />
+          </div>
+        )}
+        {drawn && pxPerMm && <p className="mt-1 text-center text-xs text-muted">At its real size</p>}
+        {!part.thumbUrl && !drawn && <p className="rounded-lg bg-raised p-6 text-center text-sm text-muted">No picture</p>}
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          {drawn && (
+            <button type="button" className="btn min-h-10" onClick={() => setSizing(true)}>
+              {pxPerMm ? "Set real size" : "Show at real size"}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn min-h-10"
+            onClick={() => {
+              onClose();
+              void openPartWindow(part.id);
+            }}
+          >
+            Open part
+          </button>
+        </div>
+      </Dialog>
+      {sizing && <ScreenSizeWindow value={pxPerMm} onSave={setPxPerMm} onClose={() => setSizing(false)} />}
+    </>
+  );
+}
+
+function ScreenSizeWindow({ value, onSave, onClose }: { value: number | null; onSave: (pxPerMm: number) => void; onClose: () => void }) {
   const [px, setPx] = useState(value ?? 96 / 25.4);
   return (
     <Dialog open onClose={onClose} title="Set real size">

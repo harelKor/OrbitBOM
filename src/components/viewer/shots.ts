@@ -157,10 +157,10 @@ export function createShots(
       home();
       vis.tools.showAll();
       vis.tools.setClear(every(), false);
+      vis.tools.leaveOut(s?.hidden ?? []);
       now = s;
       plain(s?.plain ?? []);
       if (s) {
-        vis.tools.hideKeys(s.hidden);
         if (s.clear.length) vis.tools.setClear(s.clear, true);
         for (const mv of s.moves) if (!mv.at.length) mv.at = centres(mv.keys);
       }
@@ -587,6 +587,7 @@ export function createShots(
     const was = { s: now, time, pose: camera.pose() };
     reel = null;
     bench.key(null);
+    vis.holdGhosts(true);
     dress(s, t);
     const held = floor;
     if (!s.cut) showFloor(stillFloor(s));
@@ -595,6 +596,7 @@ export function createShots(
     const cw = ch * SHOT_ASPECT;
     const snip = stageTools(stage).snapshot({ x: (w - cw) / 2, y: (h - ch) / 2, w: cw, h: ch }, SHOT_BACK);
     showFloor(null);
+    vis.holdGhosts(false);
     if (playing) {
       // The film goes on where it was.
       const { scenes, scene, sec, free, from } = playing;

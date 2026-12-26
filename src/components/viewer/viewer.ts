@@ -89,7 +89,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
     boxed: () => host.boxed?.(),
     hide: visibility.hideOne,
     hiddenAt: visibility.hiddenAt,
-    anyHidden: () => visibility.gone().length > 0,
+    anyHidden: () => visibility.byHand().length > 0,
     showHidden: (g) => visibility.show([g]),
     names: host.names,
     hovered: (key) => host.hover?.(key),
@@ -106,8 +106,8 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
       const picked = measure?.parts() ?? [];
       const keys = !at.under?.key ? [] : picked.includes(at.under.key) ? picked : [at.under.key];
       const copies = at.under ? meshes.reduce((n, { keys: ks }) => n + ks.filter((k) => k === at.under!.key).length, 0) : 0;
-      const hiddenCopies = at.under ? visibility.gone().filter((g) => g.key === at.under!.key).length : 0;
-      host.menu({ ...at, keys, copies, hidden: visibility.gone().length, hiddenCopies, isolated: visibility.isolated() });
+      const hiddenCopies = at.under ? visibility.byHand().filter((g) => g.key === at.under!.key).length : 0;
+      host.menu({ ...at, keys, copies, hidden: visibility.byHand().length, hiddenCopies, isolated: visibility.isolated() });
     },
   });
   const marks = createMarks(stage, meshes, topo);

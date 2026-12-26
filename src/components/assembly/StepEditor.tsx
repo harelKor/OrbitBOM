@@ -145,7 +145,7 @@ export function StepEditor({
   const applyView = useCallback(
     (t: SceneTools) => {
       t.showAll();
-      for (const c of restCopies) if (!near.has(c)) t.hideKey(c);
+      t.leaveOut(restCopies.filter((c) => !near.has(c)));
       t.setClear(allCopies, false);
       t.setClear(restCopies, true);
     },

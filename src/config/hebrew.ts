@@ -2034,6 +2034,8 @@ const exact: Record<string, string> = {
   "Front, back, left, right, top, bottom, isometric": "קדמי, אחורי, שמאל, ימין, עליון, תחתון, איזומטרי",
   "g each": "גרם כל אחד",
   "Ghosts": "רוחות",
+  "Close and take the ghosts away": "סגירה והסרת הרוחות",
+  "Ghosts of the parts that go in later": "רוחות של החלקים שנכנסים אחר כך",
   "Ghosts round the isolated parts": "רוחות סביב החלקים המבודדים",
   "Grams, one copy": "גרמים, עותק אחד",
   "Hard to reach": "קשה להגיע",
