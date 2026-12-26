@@ -41,8 +41,11 @@ import { askConfirm } from "@/components/ui/useConfirm";
 import { MachineBox, MobileMachines, MaterialFilters } from "./MachineFilters";
 import { OpenBatchContext, BatchCard } from "./BatchCard";
 import { MadeWindow } from "./MadeWindow";
-import { WorkView } from "./WorkView";
-import { buildWork, onNow } from "./workModel";
+import { FabSection, UndoQa, WorkView } from "./WorkView";
+import { QaDrawerWindow } from "./QaDrawerWindow";
+import { OrganiseView } from "./PlaceView";
+import { buildWork, finishedWork, machineNow, sameChanges, undoQa } from "./workModel";
+import { homeOf, organiseState } from "@/lib/parts/keptIn";
 import { BATCH_PRIORITIES } from "./fabModel";
 import { MakerOptions } from "./MakerOptions";
 import type { Priority } from "@/config/priorities";
@@ -54,12 +57,12 @@ import { useSavedAhead } from "@/components/bom/useSavedAhead";
 import { FabUpdates } from "./FabUpdates";
 import type { FabUpdateNotice } from "@/lib/versions/fabUpdates";
 
-// Shop Fab in Work mode is WorkView. In Plan mode: machine boxes, then To Post Process (batches with parts in Post Processing), Released
+// Shop Fab in Work mode is WorkView. In Plan mode: machine boxes, then Released
 // (loose parts), Batched (batches not started), In process and Finished (batches first, then parts), and
 // for one machine its other parts. Material boxes (?mat=) filter all of it. The Fab button (or a
 // long press on a Released card on a phone) picks cards of one material on one machine and turns
 // them into a batch or adds them to an existing one; dragging a Released part on or a part onto a
-// batch does it too.
+// batch does it too. In both modes the Post Processing and To organise boxes (?show=) each show only their own parts.
 export function FabView({
   parts,
   batches: sentBatches,
@@ -96,14 +99,14 @@ export function FabView({
   const bom = useMemo(() => ({ inventory, isAdmin, robotId }), [inventory, isAdmin, robotId]);
   // A change shows at once; `to` / `from` also move the parts between batches while the save runs.
   type Shown = { ids: string[]; changes: PartChanges; to?: CardPart["groups"][number]; from?: string | null };
-  const show = (state: typeof locked, { ids, changes, to, from }: Shown) =>
+  const draw = (state: typeof locked, { ids, changes, to, from }: Shown) =>
     state.map((p) => {
       if (!ids.includes(p.id)) return p;
       const groups = p.groups.filter((g) => g.id !== from && g.id !== to?.id);
       return { ...p, ...planPartUpdate(p, changes, "ui").set, groups: to ? [...groups, to] : groups };
     });
-  const [saved, ahead] = useSavedAhead(locked, parts, show);
-  const [optimistic, addOptimistic] = useOptimistic(saved, show);
+  const [saved, ahead] = useSavedAhead(locked, parts, draw);
+  const [optimistic, addOptimistic] = useOptimistic(saved, draw);
   const [pending, startTransition] = useTransition();
   const savePart = usePartSave();
   const [error, setError] = useState<string | null>(null);
@@ -121,14 +124,32 @@ export function FabView({
   // `redo`: the ones that were waiting to be remade, which need material again.
   const [moved, setMoved] = useState<{ ids: string[]; redo: string[]; seen: CardPart[]; before: typeof sheets } | null>(null);
   const didMove = (ids: string[]) => setMoved({ ids, redo: locked.filter((p) => ids.includes(p.id) && computeStatus(p) === "Reproduction").map((p) => p.id), seen: locked, before: sheets });
+  // Parts this change moves to QA: Work keeps them in their place, struck through, until the member
+  // leaves, with Undo; and they're asked about: "In 400's QA drawer?" (Harel, 2026-12-26).
+  const [sent, setSent] = useState<ReadonlyMap<string, { machine: string; before: CardPart }>>(() => new Map());
+  const [askDrawer, setAskDrawer] = useState<string[]>([]);
+  const [placed, setPlaced] = useState<ReadonlySet<string>>(() => new Set());
   const save = (ids: string[], changes: PartChanges, moves = true) => {
     setError(null);
+    const toQa = optimistic.filter((p) => {
+      if (!ids.includes(p.id) || computeStatus(p) === FINISHED_STATUS) return false;
+      const after = { ...p, ...planPartUpdate(p, changes, "ui").set } as CardPart;
+      return computeStatus(after) === FINISHED_STATUS && homeOf(after) === "qa";
+    });
+    const at = toQa.flatMap((before) => machineNow(before) ? [{ machine: machineNow(before)!, before }] : []);
+    if (at.length && !planning && !show) setSent((s) => new Map([...s, ...at.map((x) => [x.before.id, x] as const)]));
+    if (changes.keptIn !== undefined) setPlaced((s) => new Set([...s, ...ids]));
     startTransition(async () => {
       addOptimistic({ ids, changes });
       const r = await savePart(ids, changes, ahead({ ids, changes }));
-      if (r.error) setError(r.error);
-      else if (moves) didMove(ids);
+      if (r.error) return setError(r.error);
+      if (moves) didMove(ids);
+      if (toQa.length) setAskDrawer((a) => [...new Set([...a, ...toQa.map((p) => p.id)])]);
     });
+  };
+  const undoSent = (ids: string[]) => {
+    const back = ids.flatMap((id) => (sent.has(id) ? [{ id, changes: undoQa(sent.get(id)!.before) }] : []));
+    for (const s of sameChanges(back)) save(s.ids, s.changes, false);
   };
 
   const [asked, setAsked] = useState<{ id: string; ask: StockAsk } | null>(null);
@@ -213,6 +234,9 @@ export function FabView({
   const [toMine, setToMine] = useState(() => searchParams.get("mine") === "1");
   const mode: FabMode = toMine ? "work" : storedMode;
   const planning = mode === "plan";
+  // ?show=: only the parts to post-process, or only the ones to put away.
+  const asksFor = searchParams.get("show");
+  const show = asksFor === "post" || asksFor === "organise" ? asksFor : null;
   // Picking parts on a phone is always small rows: one big card filled the screen (Harel, 2026-12-25). Work is always cards.
   const layout: FabLayout = !planning ? "cards" : fab && phone ? "list" : pickedLayout;
   const setMode = (m: FabMode) => {
@@ -301,14 +325,8 @@ export function FabView({
     // Batches still to make go by priority, then the oldest first; finished ones stay by name.
     const queue = sortBatches(shownBatches);
     const batchesIn = (stage: Stage) => (stage === "finished" ? shownBatches : queue).filter((b) => batchStage(b.members) === stage);
-    // A batch with parts in Post Processing also shows them at the top (and stays where it is
-    // below); checked-off parts keep their place.
-    const post = queue
-      .map((b) => ({ ...b, post: b.members.filter((p) => isPostProcessing(p) || postChecked.has(p.id)) }))
-      .filter((b) => b.post.length > 0);
     // Each part shows once per section: in its batch, or in the section of its status.
     return {
-      post,
       batches: { readyToFab: batchesIn("readyToFab"), inProcess: batchesIn("inProcess"), finished: batchesIn("finished").filter((b) => b.members.some(thisWeek)) },
       ready: loose.filter((p) => partStage(p) === "ready"),
       inProcess: loose.filter((p) => partStage(p) === "inProcess"),
@@ -321,12 +339,24 @@ export function FabView({
       other: machine ? loose.filter((p) => !partStage(p)) : [],
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onMachine, matchesMat and thisWeek only read `machine`, `mat` and `week`
-  }, [optimistic, batches, filters, machine, mat, postChecked, week]);
+  }, [optimistic, batches, filters, machine, mat, week]);
 
-  // Work mode's cards, and who is on each machine for Plan's boxes.
-  const jobs = useMemo(() => buildWork(batches, optimistic), [batches, optimistic]);
-  const now = useMemo(() => onNow(jobs), [jobs]);
-  const shownJobs = useMemo(() => jobs.filter((w) => w.members.some((p) => matchesTopBar(p, filters))), [jobs, filters]);
+  // Work mode's cards.
+  const { shownJobs, finished } = useMemo(() => {
+    const shown = (w: { members: CardPart[] }) => w.members.some((p) => matchesTopBar(p, filters));
+    const jobs = buildWork(batches, optimistic, new Map([...sent].map(([id, s]) => [id, s.machine])));
+    return { shownJobs: jobs.filter(shown), finished: finishedWork(batches, optimistic, jobs, me).filter(shown) };
+  }, [batches, optimistic, filters, sent, me]);
+  // The parts to post-process, by their batches' order; checked-off ones keep their place.
+  const post = useMemo(() => {
+    const order = new Map(sortBatches(batches).map((b, i) => [b.id, i]));
+    const at = (p: CardPart) => Math.min(...p.groups.map((g) => order.get(g.id) ?? Infinity), Infinity);
+    return optimistic
+      .filter((p) => ((isPostProcessing(p) && fabStage(p)) || postChecked.has(p.id)) && matchesTopBar(p, filters))
+      .sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
+  }, [optimistic, batches, filters, postChecked]);
+  const postLeft = post.filter((p) => !postChecked.has(p.id)).length;
+  const organise = useMemo(() => optimistic.filter((p) => organiseState(p) && matchesTopBar(p, filters)), [optimistic, filters]);
   // Parts whose last piece "All made" just counted: Move to QA, or Post Processing first.
   const [askQa, setAskQa] = useState<string[] | null>(null);
 
@@ -383,7 +413,7 @@ export function FabView({
     setTarget("");
     setForWhom("");
     setNewPriority("normal");
-    // A phone goes straight to the parts that can be picked, past To Post Process (Harel, 2026-12-25).
+    // A phone goes straight to the parts that can be picked, past the boxes (Harel, 2026-12-25).
     if (on && phone) requestAnimationFrame(() => document.getElementById("fab-released")?.scrollIntoView({ block: "start" }));
   };
   useEscape(fab, () => startFab(false));
@@ -501,7 +531,36 @@ export function FabView({
   };
   // Work's cards are Plan's own; a part in Post Processing counts the pieces post-processed.
   const workCard = (p: CardPart, inBatch?: { batch: Batch; members: CardPart[] }, action?: React.ReactNode) =>
-    isPostProcessing(p) ? <PartCard key={p.id} part={p} save={saveFor(p.id)} post={{ done: p.postDone, onChange: (n) => countPost(p, n) }} action={action} /> : card(p, inBatch, action);
+    isPostProcessing(p) ? (
+      <PartCard key={p.id} part={p} save={saveFor(p.id)} post={{ done: p.postDone, onChange: (n) => countPost(p, n) }} action={action} />
+    ) : sent.has(p.id) && computeStatus(p) === FINISHED_STATUS ? (
+      <PartCard key={p.id} part={p} save={saveFor(p.id)} fabCounter style={fabTint(p)} checked action={action ?? <UndoQa onUndo={() => undoSent([p.id])} />} />
+    ) : card(p, inBatch, action);
+  const boxes = (
+    <>
+      {(postLeft > 0 || show === "post") && <MachineBox href={`${base}?show=post`} name="Post Processing" count={postLeft} active={show === "post"} tone="post" onClick={() => startFab(false)} />}
+      {(organise.length > 0 || show === "organise") && <MachineBox href={`${base}?show=organise`} name="To organise" count={organise.filter((p) => organiseState(p) === "todo").length} active={show === "organise"} tone="organise" onClick={() => startFab(false)} />}
+    </>
+  );
+  const only = show === "post" ? (
+    <FabSection title="Post Processing" count={postLeft} empty={post.length ? undefined : "No parts are waiting for post-processing."}>
+      {post.map((p) => (
+        <PartCard
+          key={p.id}
+          part={p}
+          save={saveFor(p.id)}
+          showSystem
+          checked={postChecked.has(p.id)}
+          onCheck={() => checkPost(p)}
+          checkFrom={POST_PROCESSING}
+          checkTo={FINISHED_STATUS}
+          post={{ done: p.postDone, onChange: (n) => countPost(p, n) }}
+        />
+      ))}
+    </FabSection>
+  ) : show === "organise" ? (
+    <OrganiseView parts={organise} placed={placed} saveFor={saveFor} />
+  ) : null;
   // Parts dropped on a batch show in it straight away; a failed save puts them back.
   // A drag that would take counted pieces away asks first (audit 2026-11-25, FAB-2).
   const askIfClearing = async (ids: string[], changes: PartChanges) => {
@@ -588,6 +647,10 @@ export function FabView({
     if (load.from !== stage) save(load.ids, atProcess(status));
   };
 
+  // Still in QA, and nobody said where: the ones just moved.
+  const toDrawer = optimistic.filter((p) => askDrawer.includes(p.id) && homeOf(p) === "qa" && p.keptIn !== "qa");
+  const drawers = [...new Set(toDrawer.map((p) => p.systemName))].map((name) => ({ name, count: toDrawer.filter((p) => p.systemName === name).length }));
+
   return (
     <BomProvider value={bom}>
       <div className={`space-y-6 ${fab ? "hold-area" : ""}`} ref={boxRef}>
@@ -617,7 +680,17 @@ export function FabView({
             }}
           />
         )}
-        {stockAsk && stockBatch?.stock && !askQa && (
+        {drawers.length > 0 && !askQa && (
+          <QaDrawerWindow
+            systems={drawers}
+            onClose={() => setAskDrawer([])}
+            onYes={() => {
+              save(toDrawer.map((p) => p.id), { keptIn: "qa" }, false);
+              setAskDrawer([]);
+            }}
+          />
+        )}
+        {stockAsk && stockBatch?.stock && !askQa && !drawers.length && (
           <BatchStockWindow
             key={`${stockAsk.id}:${stockAsk.ask}`}
             batch={stockBatch}
@@ -644,21 +717,27 @@ export function FabView({
             save={save}
             onMoved={didMove}
             onAskQa={setAskQa}
+            onUndo={undoSent}
+            finished={finished}
+            boxes={boxes}
+            only={only}
           />
         )}
         {planning && <>
         <div className="flex flex-wrap items-stretch gap-2">
-          <MachineBox href={machineHref(null)} name="All machines" count={counts.total} active={!machine} className="hidden sm:flex" />
+          {boxes}
+          <MachineBox href={machineHref(null)} name="All machines" count={counts.total} active={!machine && !show} className="hidden sm:flex" />
           {machinesWithParts.map((m) => (
-            <MachineBox key={m.id} href={machineHref(m.id)} name={m.name} count={counts.byMachine.get(m.id)!} now={now.get(m.id)} active={machine === m.id} className="hidden sm:flex" />
+            <MachineBox key={m.id} href={machineHref(m.id)} name={m.name} count={counts.byMachine.get(m.id)!} active={machine === m.id} className="hidden sm:flex" />
           ))}
           <MobileMachines
             total={counts.total}
-            machines={machinesWithParts.map((m) => ({ id: m.id, name: m.name, count: counts.byMachine.get(m.id)!, now: now.get(m.id) }))}
+            machines={machinesWithParts.map((m) => ({ id: m.id, name: m.name, count: counts.byMachine.get(m.id)! }))}
             active={machine ? (getMachine(machine)?.name ?? machine) : null}
             activeId={machine ?? null}
             href={machineHref}
           />
+          {!show && <>
           <MaterialFilters counts={counts.byMaterial} active={mat} />
           <div className="ml-auto self-center">
             <Segmented
@@ -680,53 +759,11 @@ export function FabView({
           >
             {fab ? "Cancel" : "＋ Fab"}
           </button>}
+          </>}
         </div>
+        {only}
+        {!show && <>
 
-
-        {view.post.length > 0 && (
-          <div id="post-process" className="scroll-mt-20 rounded-xl border p-3" style={{ borderColor: "color-mix(in srgb, #f302f7 40%, transparent)", backgroundColor: "color-mix(in srgb, #f302f7 4%, transparent)" }}>
-            <Section layout={layout} title="To Post Process" count={view.post.reduce((n, b) => n + b.post.filter((p) => !postChecked.has(p.id)).length, 0)}>
-              {view.post.map((b) => (
-                <BatchCard
-                  key={b.id}
-                  batch={b}
-                  members={b.post}
-                  save={save}
-                  draggable={false}
-                  layout={layout}
-                  memberNames={memberNames}
-                  buildNames={buildNames}
-                  me={me}
-                  card={(p) =>
-                    layout === "list" ? (
-                      <FabPartListRow
-                        key={p.id}
-                        part={p}
-                        save={(c) => save([p.id], c)}
-                        checked={postChecked.has(p.id)}
-                        onCheck={() => checkPost(p)}
-                        checkFrom={POST_PROCESSING}
-                        checkTo={FINISHED_STATUS}
-                        post={{ done: p.postDone, onChange: (n) => countPost(p, n) }}
-                      />
-                    ) : (
-                    <PartCard
-                      key={p.id}
-                      part={p}
-                      save={(c) => save([p.id], c)}
-                      checked={postChecked.has(p.id)}
-                      onCheck={() => checkPost(p)}
-                      checkFrom={POST_PROCESSING}
-                      checkTo={FINISHED_STATUS}
-                      post={{ done: p.postDone, onChange: (n) => countPost(p, n) }}
-                    />
-                    )
-                  }
-                />
-              ))}
-            </Section>
-          </div>
-        )}
         <Section id="fab-released" layout={layout} title="Released" count={view.ready.length} empty="No parts are waiting to be made." onDropParts={fab || !work ? undefined : drop("ready")}>
           {view.ready.map((p) => card(p))}
         </Section>
@@ -777,6 +814,7 @@ export function FabView({
             {view.other.map((p) => card(p))}
           </Section>
         )}
+        </>}
         </>}
 
         {fab && (

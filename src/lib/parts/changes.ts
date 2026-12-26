@@ -9,6 +9,7 @@ import type { PartChanges } from "./changesSchema";
 import type { PRIORITIES } from "@/config/priorities";
 import { COTS_IN_ROUTE, COTS_IN_STOCK, ORDER_STATUSES } from "@/config/cots";
 import { DONE_STATUSES, processStatusOf } from "@/config/statuses";
+import { homeOf, type KeptIn } from "./keptIn";
 import { applyStatus, computeStatus, hasProgress, isCotsProcess, isDone, isMidQa, isUnreleased, orderStatus, processesOf, stageOf, statusAtProcess, statusQuantity, type AddedProcess, type StatusInput } from "@/lib/status";
 
 const ORDERING: string[] = ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK);
@@ -73,6 +74,7 @@ export type PartRow = {
   assemblySentAt: Date | null;
   inRobot: number;
   spareQty: number;
+  keptIn?: KeptIn | null;
   overriddenFields: string[];
 };
 
@@ -243,6 +245,8 @@ export function planPartUpdate(
     if (sendToAssembly === false && done) next.inRobot = 0;
     if (!done && (now.inRobot > 0 || now.assemblySentAt)) Object.assign(next, { inRobot: 0, assemblySentAt: null });
   }
+  // Back on a machine, or in the robot: where it was kept isn't where it is.
+  if (part.keptIn && !homeOf(after())) next.keptIn = null;
   const setsMachine = !!rest.process1 || !!process2 || !!addedProcesses?.length || !!appendProcess;
   if (via !== "sync" && setsMachine && rest.classification === undefined && (saved.classification === "cots" || saved.classification === "undefined")) next.classification = "inhouse";
 

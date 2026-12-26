@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CardPart } from "@/components/bom/types";
 import type { Batch } from "./fabModel";
-import { allMade, buildWork, cantTake, machineCounts, nothingMade, onNow, planWork } from "./workModel";
+import { computeStatus } from "@/lib/status";
+import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
+import { allMade, buildWork, cantTake, finishedWork, machineCounts, nothingMade, planWork, undoQa } from "./workModel";
 
 const part = (id: string, more: Record<string, unknown> = {}, batch?: string) =>
   ({ id, classification: "inhouse", quantity: 2, designState: "Released", process1: "laser", doneProcess1: 0, addedProcesses: [], qaHeld: false, cotsQa: false, inRobot: 0, postDone: 0, material: "3mm 6061-T6", groups: batch ? [{ id: batch, name: batch, color: null }] : [], ...more }) as unknown as CardPart;
@@ -23,7 +25,6 @@ describe("Shop Fab's Work mode", () => {
     expect(keys(plan.forMe)).toEqual(["given"]);
     // Free work first (batches by priority, then loose parts), then what is someone else's.
     expect(plan.sections.map((s) => [s.machine, keys(s.work)])).toEqual([["laser", ["urgent", "free", "part:loose", "dans", "busy"]]]);
-    expect(onNow(work)).toEqual(new Map([["laser", ["Noa", "Dan"]]]));
     // The boxes count everything still to make, theirs too.
     expect(machineCounts(work)).toEqual([{ machine: "laser", parts: 7 }, { machine: "lathe", parts: 1 }]);
     expect(planWork(work, { me: "Noa", shown: ["lathe"] }).sections.map((s) => keys(s.work))).toEqual([["part:other"]]);
@@ -46,6 +47,41 @@ describe("Shop Fab's Work mode", () => {
     expect(state(part("a", { designState: "Ready for QA" }, "b"))).toBeUndefined();
     // QA sent one back: it waits for someone again.
     expect(state(part("a", { designState: "Reproduction" }, "b"), part("b", { designState: "In Stock" }, "b"))).toBe("waiting");
+  });
+
+  it("keeps what was just moved to QA in its place, then lists it as finished", () => {
+    const qa = part("a", { designState: "Ready for QA" }, "b");
+    const b = batch("b", { madeBy: "Noa" });
+    const sent = buildWork([b], [qa], new Map([["a", "laser"]]));
+    expect(sent.map((w) => [w.state, w.parts.length])).toEqual([["sent", 1]]);
+    expect(keys(planWork(sent, { me: "Noa", shown: ["laser"] }).making)).toEqual(["b"]);
+    expect(machineCounts(sent)).toEqual([]);
+    expect(finishedWork([b], [qa], sent, "Noa")).toEqual([]);
+    // The next visit.
+    const later = buildWork([b], [qa]);
+    expect(keys(finishedWork([b], [qa], later, "Noa"))).toEqual(["b"]);
+    expect(finishedWork([b], [qa], later, "Dan")).toEqual([]);
+    // One of two moved: the card goes on with the other.
+    expect(buildWork([b], [qa, part("c", on, "b")], new Map([["a", "laser"]])).map((w) => [w.state, w.parts.map((p) => p.id)])).toEqual([["making", ["c"]]]);
+  });
+
+  it("puts a part moved to QA back where it was", () => {
+    const go = (p: CardPart, c: PartChanges) => ({ ...p, ...planPartUpdate(p, c, "ui").set }) as CardPart;
+    const cases: [CardPart, PartChanges][] = [
+      [part("held", { doneProcess1: 2, designState: null, qaHeld: true }), { qaHeld: false }],
+      [part("half", { doneProcess1: 1, designState: null }), { status: "Ready for QA" }],
+      [part("held2", { doneProcess1: 2, designState: null, qaHeld: true, addedProcesses: [cnc({ qa: true })] }), { qaHeld: false }],
+      [part("post", { designState: "Post Processing", postDone: 1 }), { status: "Ready for QA", add: { postDone: 1 } }],
+      [part("on", on), { status: "Ready for QA" }],
+      [part("released"), { status: "Ready for QA" }],
+      [part("second", { doneProcess1: 2, designState: null, addedProcesses: [cnc({ done: 1 })] }), { status: "Ready for QA" }],
+    ];
+    for (const [before, change] of cases) {
+      const moved = go(before, change);
+      expect([before.id, computeStatus(moved)]).toEqual([before.id, "Ready for QA"]);
+      const back = go(moved, undoQa(before));
+      expect([before.id, computeStatus(back), back.doneProcess1, back.postDone, back.addedProcesses.map((p) => p.done)]).toEqual([before.id, computeStatus(before), before.doneProcess1, before.postDone, before.addedProcesses.map((p) => p.done)]);
+    }
   });
 
   it("counts what is left of each part for All made", () => {

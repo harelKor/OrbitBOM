@@ -273,7 +273,7 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
               </div>
             </div>
 
-            {/* On a robot that's playing: This broke, in sight on a phone too (Harel, 2026-12-24). */}
+            {/* On a robot that's playing: how often it broke (This broke is in its status menu). */}
             <PartIssues partId={part.id} robotId={placeRobot} onLeave={onClose} />
 
             {edit && part.isManual && (

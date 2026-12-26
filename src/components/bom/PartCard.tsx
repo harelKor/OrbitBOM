@@ -116,7 +116,7 @@ function MadePartCard({
   const { versions } = useBom();
   const { count, prompt: qaPrompt } = useMoveToQa(part, save);
   const { machines, current, at: working, gate, counted, finished, made, full, takeBack, addOne, setMade } = fabSteps(part, save, count);
-  const showCounter = !!current && part.classification !== "cots" && fabStage(part) !== null;
+  const showCounter = !post && !!current && part.classification !== "cots" && fabStage(part) !== null;
   const at = currentSlotN(part);
   const fabControls = fabCounter && work && !onToggleSelect && part.classification !== "cots" && machines.length > 0;
   // Count by typing: a held "+" or a tap on the footer's "3/24" (audit 2026-12-20 §2.8).
@@ -147,8 +147,8 @@ function MadePartCard({
   const cloud = fabCounter ? isSentBack(part) || !!part.note?.trim() : !!part.qaFail;
 
   return (
-    <div id={`part-${part.id}`} data-cloud={cloud ? "" : undefined} data-selected={!!selected} data-part={partIds(part)} style={style ?? statusTint(computeStatus(part))} onClick={openDetails} className={`card-interactive part-card group flex w-full max-w-full min-w-0 scroll-mt-20 cursor-pointer flex-col text-sm target:border-accent target:ring-2 target:ring-accent ${checked ? "opacity-60" : ""} ${part.spareOf ? SPARE_RING : ""}`}>
-      {checked && !post && <span aria-hidden className="pointer-events-none absolute inset-x-3 top-1/2 z-10 h-0.5 -rotate-6 rounded-full bg-emerald-500" />}
+    <div id={`part-${part.id}`} data-cloud={cloud ? "" : undefined} data-selected={!!selected} data-part={partIds(part)} style={style ?? statusTint(computeStatus(part))} onClick={openDetails} className={`card-interactive part-card group flex w-full max-w-full min-w-0 scroll-mt-20 cursor-pointer flex-col text-sm target:border-accent target:ring-2 target:ring-accent ${!checked ? "" : action ? DIM_BUT_UNDO : "opacity-60"} ${part.spareOf ? SPARE_RING : ""}`}>
+      {checked && !post && <StrikeLine />}
       {onToggleSelect && (
         // While selecting, a click anywhere on the card toggles it.
         <button
@@ -338,10 +338,14 @@ function MadePartCard({
           </div>}
         </div>
       )}
-      {action && <div className="mt-auto px-2.5 pb-2.5">{action}</div>}
+      {action && <div data-undo="" className="mt-auto px-2.5 pb-2.5">{action}</div>}
     </div>
   );
 }
+
+// A checked-off card's line, and what dims all of it but its big button (Undo).
+export const StrikeLine = () => <span aria-hidden data-undo="" className="pointer-events-none absolute inset-x-3 top-1/2 z-10 h-0.5 -rotate-6 rounded-full bg-emerald-500" />;
+export const DIM_BUT_UNDO = "[&>*:not([data-undo])]:opacity-45";
 
 // To Fab's − / + on a made part: + counts one more at the machine being worked on (the first slot
 // whose done counter hasn't reached the quantity) and − takes back the last one counted. When −

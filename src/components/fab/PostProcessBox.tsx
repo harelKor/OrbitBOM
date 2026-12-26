@@ -96,7 +96,7 @@ export function PostProcessBox({ robotId, parts, inventory, isAdmin, glow = fals
         title="Post Process"
         wide
         actions={
-          <Link href={`/robots/${robotId}/fab`} onClick={close} className="btn-primary inline-flex items-center gap-1.5">
+          <Link href={`/robots/${robotId}/fab?show=post`} onClick={close} className="btn-primary inline-flex items-center gap-1.5">
             To Fab
             <Icon name="arrow" className="h-4 w-4" />
           </Link>

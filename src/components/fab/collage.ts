@@ -8,12 +8,15 @@ export function collageGrid(count: number): React.CSSProperties {
 }
 
 export type Place = { row: number; column: string | null }; // column set: the strip sits beside the card
-export function placeOf(el: HTMLElement | null, parts: number): Place | null {
+// `beside`: it may open to the right of its card. `own`: its strip, when it has one already.
+export function placeOf(el: HTMLElement | null, parts: number, beside = true, own: HTMLElement | null = null): Place | null {
   const grid = el?.parentElement;
   if (!el || !grid) return null;
   const items = [...grid.children].filter((c): c is HTMLElement => c instanceof HTMLElement && c.dataset.batchPanel === undefined);
   const top = Math.round(el.offsetTop);
-  const row = [...new Set(items.map((c) => Math.round(c.offsetTop)))].sort((a, b) => a - b).indexOf(top) + 1;
+  // Another batch's strip above it (still folding shut) has a grid row of its own.
+  const stripsAbove = [...grid.children].filter((c) => c instanceof HTMLElement && c !== own && c.dataset.batchPanel === "" && c.offsetTop < top).length;
+  const row = [...new Set(items.map((c) => Math.round(c.offsetTop)))].sort((a, b) => a - b).indexOf(top) + 1 + stripsAbove;
   const sameRow = items.filter((c) => Math.round(c.offsetTop) === top);
   // The columns as auto-fill makes them, from the grid's width and its smallest card. Not its
   // computed tracks: an open strip's own column adds a track there.
@@ -33,6 +36,6 @@ export function placeOf(el: HTMLElement | null, parts: number): Place | null {
   const last = !sameRow.some((c) => c.offsetLeft > el.offsetLeft);
   // The strip's own grid (same column rule) must hold every part in one row: its width less the
   // strip's border and padding (2px and 12px a side).
-  if (last && free > 0 && parts > 0 && parts * min + (parts - 1) * gap <= free * track + (free - 1) * gap - 28) return { row, column: `${col + 2} / -1` };
+  if (beside && last && free > 0 && parts > 0 && parts * min + (parts - 1) * gap <= free * track + (free - 1) * gap - 28) return { row, column: `${col + 2} / -1` };
   return { row: row + 1, column: null };
 }

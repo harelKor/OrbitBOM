@@ -8,7 +8,7 @@ import { computeStatus } from "@/lib/status";
 
 // Parts sent back to be made again, on Shop Fab, Factory Fab and 3D Printing (Harel, 2026-12-22, for
 // Secondary Production: "need to appear in shop fab.. with the notes.."; every failed QA since
-// 2026-12-24, with how many pieces failed): an orange box saying so, with why: the checker's note first, then the failed QA's lines
+// 2026-12-24, with how many pieces failed): a red box saying so (red since 2026-12-26), with why: the checker's note first, then the failed QA's lines
 // (and the size found) (lib/qa/qa.ts lastQaFails), and on a list row the part's own note too (a card
 // shows that as its thought cloud, and this as MakeAgainCloud). A tap opens it out when it's longer than its lines.
 export const isSecondary = (part: CardPart) => part.classification !== "cots" && computeStatus(part) === SECONDARY_PRODUCTION;
@@ -25,7 +25,7 @@ export function MakeAgainCloud({ part }: { part: CardPart }) {
   const own = part.note?.trim();
   if (!again && !own) return null;
   const qa = part.qaFail;
-  const ink = `border-[#111318] ${again ? "bg-[#ffb74d]" : "bg-[#fff59d]"}`;
+  const ink = `border-[#111318] ${again ? "bg-red-600 text-white" : "bg-[#fff59d]"}`;
   return (
     <div
       role="note"
@@ -103,9 +103,9 @@ export function SecondaryNotes({ part, withNote = false, className = "" }: { par
         e.stopPropagation();
         setOpen((o) => !o);
       }}
-      className={`cursor-pointer rounded-lg border border-orange-500/60 bg-orange-500/10 px-2 py-1.5 text-[0.75rem] leading-snug text-fg ${className}`}
+      className={`cursor-pointer rounded-lg border border-red-500/60 bg-red-500/10 px-2 py-1.5 text-[0.75rem] leading-snug text-fg ${className}`}
     >
-      <p className="flex flex-wrap items-center gap-x-1.5 font-bold text-orange-600 uppercase dark:text-orange-300">
+      <p className="flex flex-wrap items-center gap-x-1.5 font-bold text-red-600 uppercase dark:text-red-300">
         <span>{headline(part)}</span>
         {qa && (
           <span className="font-normal normal-case text-subtle">

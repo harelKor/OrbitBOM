@@ -95,7 +95,7 @@ Right-click a part (hold it on a phone) for **Open part window**, **Flip** and *
       title: "Or make it an assembly in Onshape",
       body: `Press **Create layout in Onshape**: it makes a *Batch* assembly in Onshape, every part flat where you placed it. Onshape can take a minute or two; you can close the window meanwhile. Use it when a machine's CAM works from Onshape or a STEP of the whole plate.
 
-After that, the window and the open batch card show **Open Layout** (the assembly) and **Export STEP** (the whole layout as one STEP file). Changed the layout since? **Update layout in Onshape** appears; press it.`,
+After that, the window shows **Open Layout** (the assembly) and **Export STEP** (the whole layout as one STEP file). The batch's download menu has the STEP too. Changed the layout since? **Update layout in Onshape** appears; press it.`,
       video: "auto-layout/7",
       shot: "PC. In Auto Layout of a CNC batch press Create layout in Onshape; wait until Open Layout and Export STEP light up; press Open Layout (stop recording before Onshape loads).",
     },

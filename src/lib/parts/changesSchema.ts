@@ -6,6 +6,7 @@ import { PRIORITIES } from "@/config/priorities";
 import { isCotsStatusName } from "@/config/cots";
 import { isPickableStatus } from "@/config/statuses";
 import { MAX_ADDED_PROCESSES } from "./changes";
+import { KEPT_IN } from "./keptIn";
 
 const machineIds = MACHINES.map((m) => m.id) as [string, ...string[]];
 
@@ -116,6 +117,8 @@ export const partChangesSchema = z
     inRobot: count,
     // Every copy in the robot at once (the In Robot bar): each part's own quantity.
     allInRobot: z.literal(true),
+    // Where the made part is kept (Shop Fab's To organise).
+    keptIn: z.enum(KEPT_IN).nullable(),
     // Robot A's spares: how many spares the part needs on top of its quantity.
     spareQty: count,
   })

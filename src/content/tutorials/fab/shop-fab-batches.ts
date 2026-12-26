@@ -67,7 +67,9 @@ export default tutorial({
 
 1. Press **I'm on it** on a batch or a single part. It's yours and already in process.
 2. Make the parts. Count them with **−** and **+** (tap a batch to open its parts), or press **All made** when everything is done.
-3. Answer **Move to QA?**: **Move to QA**, or **P-P first** if it still needs post processing. When that's finished, press **P-P done**.
+3. Answer **Move to QA?**: **Move to QA**, or **P-P first** if it still needs post processing. Parts in post processing are under the glowing purple **Post Processing** box. What you moved to QA stays in its place, crossed out with an **Undo**, until you leave the page.
+
+**Finished** at the bottom holds the batches you made.
 
 Every card keeps its status and downloads, and a tap on a part opens its part window. If a part has another machine, it shows up there next. Pressed **I'm on it** by mistake? The small **×** on its picture puts it back, until you count a piece.`,
       video: "shop-fab-batches/9",
@@ -75,8 +77,17 @@ Every card keeps its status and downloads, and a tap on a part opens its part wi
       phone: true,
     },
     {
+      title: "Put every part in its place",
+      body: `When a part moves to QA the app asks if it's **in its system's QA Drawer**. **Yes** saves that; **Not yet** leaves it in the yellow **To organise** box beside the machines.
+
+Open **To organise** to see every part that isn't where it belongs, and pick where it is: **P-P Box**, **Machining Box** (cut, waiting for its next machine), its system's **QA Drawer** or its system's **Drawer**. The line under it says where it goes. A part comes back here each time its status sends it to a new place, for example after QA passed.`,
+      video: "shop-fab-batches/10",
+      shot: "Phone. Shop Fab in Work: press Move to QA on a batch, answer Yes; then press the yellow To organise box and pick P-P Box on a part.",
+      phone: true,
+    },
+    {
       title: "Plan: pick a machine",
-      body: `The rest of this page is **Plan**. The boxes at the top are the machines, each with how many parts wait for it and who is on it **now**; tap one to see only its work. **Filters** beside them shows one box per material, so you can narrow it to one stock, for example *6 mm aluminum*.
+      body: `The rest of this page is **Plan**. The boxes at the top are the machines, each with how many parts wait for it; tap one to see only its work. **Filters** beside them shows one box per material, so you can narrow it to one stock, for example *6 mm aluminum*.
 
 On a phone the machines fold behind a **Machines** button, and the materials behind **Materials**.`,
       video: "shop-fab-batches/1",

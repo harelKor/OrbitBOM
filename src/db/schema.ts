@@ -12,6 +12,7 @@ import type { Anchor } from "../lib/reviews/anchor";
 import type { StepGuide } from "../lib/assembly/guide";
 import type { AddedProcess } from "../lib/status";
 import type { PartKind } from "../lib/parts/kind";
+import type { KeptIn } from "../lib/parts/keptIn";
 import type { CauseKind, ChangeKind, During, FixKind, IssueAbout, IssueKind, IssueState, Taken } from "../lib/issues/rules";
 import {
   bigint,
@@ -482,6 +483,9 @@ export const parts = pgTable(
     // In Robot, lib/assembly/inRobot.ts).
     assemblySentAt: timestamp("assembly_sent_at", { withTimezone: true }),
     inRobot: integer("in_robot").notNull().default(0),
+    // Where the made part is kept in the shop (Harel, 2026-12-26), lib/parts/keptIn.ts: the P-P box, the
+    // Machining Box, its system's QA Drawer or Drawer. Null: nobody said.
+    keptIn: text("kept_in").$type<KeptIn>(),
     // Robot A's spares (Harel, 2026-12-13): how many spares the part needs, on top of its quantity,
     // and on a spare copy (a manual part made by "Fabricate spare?") the part it is a spare of.
     spareQty: integer("spare_qty").notNull().default(0),

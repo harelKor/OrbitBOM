@@ -1,18 +1,22 @@
 import { areaOfMachine, MACHINES } from "@/config/machines";
 import type { Priority } from "@/config/priorities";
 import type { CardPart } from "@/components/bom/types";
+import { processStatusName, processStatusOf } from "@/config/statuses";
 import { heldForQa } from "@/components/bom/heldForQa";
-import { batchOrder, batchWaiting, countAt, fabCounts, fabStage, isWaiting, stockOf } from "@/lib/fab";
+import { FINISHED_STATUS, batchCut, batchOrder, batchWaiting, countAt, fabCounts, fabStage, isWaiting, stockOf } from "@/lib/fab";
 import type { PartChanges } from "@/lib/parts/changes";
-import { isMidQa, statusMachine, statusQuantity } from "@/lib/status";
+import { computeStatus, isMidQa, stageOf, statusMachine, statusQuantity } from "@/lib/status";
 import { isPostProcessing, type Batch } from "./fabModel";
 
 // Shop Fab's Work mode, without React (Harel, 2026-12-25): the shop's work as cards, one per batch
 // or loose part, and which of them a member sees first.
 
 // waiting: nobody started it. making: being made. made: every piece is counted, and "Move to QA?"
-// waits for an answer. post: in Post Processing.
-export type WorkState = "waiting" | "making" | "made" | "post";
+// waits for an answer. post: in Post Processing (the Post Processing box shows those). sent: moved to
+// QA on this visit, kept in place so it can be undone. done: finished.
+export type WorkState = "waiting" | "making" | "made" | "post" | "sent" | "done";
+// The parts moved to QA on this visit and the machine they were at.
+export type Sent = ReadonlyMap<string, string>;
 export type Work = {
   key: string;
   machine: string;
@@ -26,7 +30,7 @@ export type Work = {
 
 // Work left on the part in the shop, and the machine it's left at. A part waiting for CAD's QA
 // before its next process has none.
-const machineNow = (p: CardPart) => {
+export const machineNow = (p: CardPart) => {
   const m = fabStage(p) && !isMidQa(p) ? statusMachine(p) : null;
   return m && !areaOfMachine(m) ? m : null;
 };
@@ -37,30 +41,38 @@ function stateOf(machine: string, parts: CardPart[], members: CardPart[]): WorkS
   return parts.some(heldForQa) ? "made" : "post";
 }
 
-export function buildWork(batches: Batch[], parts: CardPart[]): Work[] {
+export function buildWork(batches: Batch[], parts: CardPart[], sent: Sent = new Map()): Work[] {
+  const wasSent = (p: CardPart) => sent.has(p.id) && computeStatus(p) === FINISHED_STATUS;
+  const at = (p: CardPart) => (wasSent(p) ? sent.get(p.id)! : machineNow(p));
+  // What is left to do on a card, or, once nothing is, the parts just sent to QA.
+  const left = (machine: string, here: CardPart[], members: CardPart[]): Pick<Work, "parts" | "state"> => {
+    const open = here.filter((p) => !wasSent(p));
+    const state = open.length ? stateOf(machine, open, members) : "sent";
+    return (state === "post" && open.length < here.length) || state === "sent" ? { parts: here.filter(wasSent), state: "sent" } : { parts: open, state };
+  };
   const out: Work[] = [];
   const batched = new Set<string>();
   for (const batch of batches) {
     const members = parts.filter((p) => p.groups.some((g) => g.id === batch.id));
     for (const p of members) batched.add(p.id);
-    const here = members.filter((p) => batch.machine && machineNow(p) === batch.machine);
-    if (batch.machine && here.length) out.push({ key: batch.id, machine: batch.machine, batch, from: null, parts: here, members, state: stateOf(batch.machine, here, members), owner: batch.madeBy });
+    const here = members.filter((p) => batch.machine && at(p) === batch.machine);
+    if (batch.machine && here.length) out.push({ key: batch.id, machine: batch.machine, batch, from: null, members, ...left(batch.machine, here, members), owner: batch.madeBy });
     // Its parts that moved on to another machine: one card there, taken together as a new batch.
     const moved = new Map<string, CardPart[]>();
     for (const p of members) {
-      const m = machineNow(p);
+      const m = at(p);
       if (!m || m === batch.machine) continue;
       const key = `${batch.id}:${m}:${stockOf(p) ?? ""}`;
       moved.set(key, [...(moved.get(key) ?? []), p]);
     }
     for (const [key, list] of moved) {
-      const m = machineNow(list[0])!;
-      out.push({ key, machine: m, batch: null, from: batch, parts: list, members: list, state: stateOf(m, list, list), owner: null });
+      const m = at(list[0])!;
+      out.push({ key, machine: m, batch: null, from: batch, members: list, ...left(m, list, list), owner: null });
     }
   }
   for (const p of parts) {
-    const m = batched.has(p.id) ? null : machineNow(p);
-    if (m) out.push({ key: `part:${p.id}`, machine: m, batch: null, from: null, parts: [p], members: [p], state: stateOf(m, [p], [p]), owner: null });
+    const m = batched.has(p.id) ? null : at(p);
+    if (m) out.push({ key: `part:${p.id}`, machine: m, batch: null, from: null, members: [p], ...left(m, [p], [p]), owner: null });
   }
   return out;
 }
@@ -76,52 +88,73 @@ export type WorkPlan = {
   making: Work[]; // the member is on it
   forMe: Work[]; // given to them, not started
   sections: { machine: string; work: Work[] }[]; // the machines shown, with everyone else's work on them
-  post: Work[]; // in Post Processing and not theirs
 };
 
 // The parts to make at each machine, in the shop's order, for the boxes on top.
 export function machineCounts(work: Work[]): { machine: string; parts: number }[] {
-  const n = (m: string) => work.reduce((sum, w) => sum + (w.machine === m && w.state !== "post" ? w.parts.length : 0), 0);
+  const n = (m: string) => work.reduce((sum, w) => sum + (w.machine === m && w.state !== "post" && w.state !== "sent" ? w.parts.length : 0), 0);
   return MACHINES.map((m) => ({ machine: m.id, parts: n(m.id) })).filter((m) => m.parts > 0);
 }
 
 // What a member sees: their own work, then the machines of the box picked.
 export function planWork(work: Work[], { me, shown }: { me: string; shown: readonly string[] }): WorkPlan {
-  const sorted = [...work].sort(inOrder);
+  const sorted = work.filter((w) => w.state !== "post").sort(inOrder);
   const mine = sorted.filter((w) => w.owner === me);
   const rest = sorted.filter((w) => w.owner !== me);
   return {
     making: mine.filter((w) => w.state !== "waiting"),
     forMe: mine.filter((w) => w.state === "waiting"),
-    sections: shown.map((machine) => ({ machine, work: rest.filter((w) => w.machine === machine && w.state !== "post") })),
-    post: rest.filter((w) => w.state === "post"),
+    sections: shown.map((machine) => ({ machine, work: rest.filter((w) => w.machine === machine) })),
   };
 }
 
-// Who is on each machine now, for Plan's machine boxes.
-export function onNow(work: Work[]): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const w of work) {
-    if (!w.owner || w.state !== "making") continue;
-    const names = out.get(w.machine) ?? [];
-    if (!names.includes(w.owner)) out.set(w.machine, [...names, w.owner]);
-  }
-  return out;
+// A member's own batches that are made: nothing of them is left at their machine. Newest first.
+export function finishedWork(batches: Batch[], parts: CardPart[], work: Work[], me: string): Work[] {
+  const open = new Set(work.map((w) => w.key));
+  const madeAt = (w: Work) => Math.max(...w.members.map((p) => (p.fabFinishedAt ? new Date(p.fabFinishedAt).getTime() : 0)), Date.parse(w.batch!.createdAt));
+  return batches
+    .filter((b) => b.madeBy === me && b.machine && !open.has(b.id))
+    .map((batch): Work => {
+      const members = parts.filter((p) => p.groups.some((g) => g.id === batch.id));
+      return { key: batch.id, machine: batch.machine!, batch, from: null, parts: members, members, state: "done", owner: me };
+    })
+    .filter((w) => batchCut(w.machine, w.members) === "cut")
+    .sort((a, b) => madeAt(b) - madeAt(a));
+}
+
+// What takes a part back out of Ready for QA to where it was: held at its machine, or its status and
+// the pieces counted then.
+export function undoQa(before: CardPart): PartChanges {
+  if (heldForQa(before)) return { qaHeld: true };
+  const status = computeStatus(before);
+  const later = processStatusOf(status);
+  return {
+    status: later ? processStatusName(later.group, stageOf(before).index + 1) : status,
+    doneProcess1: before.doneProcess1,
+    ...(before.postDone > 0 && { postDone: before.postDone }),
+    ...(before.addedProcesses.length && { addedDone: before.addedProcesses.map((p) => p.done) }),
+  };
 }
 
 // "All made": each part still being made, counted in full at its process. Parts that take the same
 // change are saved together.
 export function allMade(w: Work): { ids: string[]; changes: PartChanges }[] {
+  return sameChanges(
+    w.parts.flatMap((p) => {
+      const { current, made } = fabCounts(p);
+      return isPostProcessing(p) || heldForQa(p) || !current ? [] : [{ id: p.id, changes: countAt(current.n, statusQuantity(p) - made) }];
+    }),
+  );
+}
+
+// Several parts' changes, saved together where they're the same.
+export function sameChanges(list: { id: string; changes: PartChanges }[]): { ids: string[]; changes: PartChanges }[] {
   const out = new Map<string, { ids: string[]; changes: PartChanges }>();
-  for (const p of w.parts) {
-    if (isPostProcessing(p) || heldForQa(p)) continue;
-    const { current, made } = fabCounts(p);
-    if (!current) continue;
-    const changes = countAt(current.n, statusQuantity(p) - made);
+  for (const { id, changes } of list) {
     const key = JSON.stringify(changes);
     const same = out.get(key);
-    if (same) same.ids.push(p.id);
-    else out.set(key, { ids: [p.id], changes });
+    if (same) same.ids.push(id);
+    else out.set(key, { ids: [id], changes });
   }
   return [...out.values()];
 }

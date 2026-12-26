@@ -10,7 +10,6 @@ import { usePartDetails } from "@/components/bom/PartDetailsHost";
 import { ownerPartId, partIds, partTitle, type CardPart } from "@/components/bom/types";
 import { ChangedDot, DrawingPreview, drawingButtonLabel, OutdatedDot } from "@/components/drawing/DrawingPreview";
 import { useCan } from "@/components/shell/ModeContext";
-import { CheckIcon } from "@/components/ui/CheckBadge";
 import { Icon } from "@/components/ui/Icon";
 import { ListRow } from "@/components/ui/ListRow";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -35,18 +34,12 @@ const stepBtn = "press flex h-8 w-8 pointer-coarse:h-9 pointer-coarse:w-9 items-
 // Changed tag when the BOM moved past the released version), the name (no system: To Fab doesn't
 // need it, Harel 2026-11-04), then the
 // status (its own menu inside a batch), the material and the machine it's at, and the drawing. At
-// the right end: − made/amount + (or, in To Post Process, − post-processed/amount + and the check
-// that moves it on, struck through once checked). `lead` goes first there (the batch's spark).
+// the right end: − made/amount +. `lead` goes first there (the batch's spark).
 export function FabPartListRow({
   part,
   save,
   editStatus = false,
   lead,
-  post,
-  checked = false,
-  onCheck,
-  checkFrom,
-  checkTo,
   selected,
   onToggleSelect,
   style,
@@ -55,11 +48,6 @@ export function FabPartListRow({
   save: SaveFn;
   editStatus?: boolean;
   lead?: React.ReactNode;
-  post?: { done: number; onChange: (n: number) => void };
-  checked?: boolean;
-  onCheck?: () => void;
-  checkFrom?: string;
-  checkTo?: string;
   selected?: boolean;
   onToggleSelect?: () => void;
   style?: React.CSSProperties;
@@ -73,7 +61,7 @@ export function FabPartListRow({
   const machine = at?.machine ? machineName(at.machine) : null;
   const linked = part.inventoryItemId ? inventory.find((i) => i.id === part.inventoryItemId) : undefined;
   const material = linked?.name ?? part.material;
-  const counter = work && part.classification !== "cots" && machines.length > 0 && !post;
+  const counter = work && part.classification !== "cots" && machines.length > 0;
   const format = cadFormat(part);
   const drawingFile = part.files.find((f) => f.type === "drawing");
   const [drawing, setDrawing] = useState(false);
@@ -83,7 +71,7 @@ export function FabPartListRow({
   const title = partTitle(part);
 
   return (
-    <div className={`relative min-w-0 ${checked ? "opacity-60" : ""}`}>
+    <div className="relative min-w-0">
       {counter && qaPrompt}
       <ListRow
         id={`part-${part.id}`}
@@ -91,13 +79,13 @@ export function FabPartListRow({
         style={style}
         picture={part.thumbUrl ?? null}
         placeholder={<span className="px-1 text-center text-[0.625rem] leading-tight text-slate-500">{part.isManual ? "Manual" : "No picture"}</span>}
-        title={<span className={checked ? "line-through" : undefined}>{title}</span>}
+        title={<span>{title}</span>}
         pills={
           <span className="contents" {...stopAll}>
             {editStatus && work ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={computeStatus(part)} label={partStatusLabel(part)} />}
-            {!post && <span className={pill} title="Material">{material ?? "No material"}</span>}
-            {!post && <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={material} />}
-            {!post && <FabProcesses part={part} current={at} />}
+            <span className={pill} title="Material">{material ?? "No material"}</span>
+            <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={material} />
+            <FabProcesses part={part} current={at} />
             {gate && <QaGateChip n={gate} />}
             <FabChangedTag part={part} size="sm" />
             {(part.hasDrawing || drawingFile) && (
@@ -142,37 +130,10 @@ export function FabPartListRow({
                 )}
               </>
             )}
-            {!counter && !post && (
+            {!counter && (
               <span className="font-mono text-sm font-bold text-fg tabular-nums" title="Made of the amount">
                 {made}/{statusQuantity(part)}
               </span>
-            )}
-            {post && work && (
-              <>
-                <button type="button" onClick={() => post.onChange(post.done - 1)} disabled={post.done === 0} className={stepBtn} aria-label="One less post-processed">
-                  −
-                </button>
-                <span className="min-w-10 text-center font-mono text-sm font-bold text-fg tabular-nums" title="Post-processed of the amount">
-                  {post.done}/{statusQuantity(part)}
-                </span>
-                <button type="button" onClick={() => post.onChange(post.done + 1)} disabled={post.done >= statusQuantity(part)} className={stepBtn} aria-label="One more post-processed">
-                  +
-                </button>
-              </>
-            )}
-            {onCheck && work && (
-              <button
-                type="button"
-                onClick={onCheck}
-                aria-pressed={checked}
-                className={`press flex h-10 w-10 items-center justify-center rounded-full border-2 shadow-md active:scale-[0.98] ${
-                  checked ? "border-emerald-400 bg-surface text-emerald-500 hover:bg-raised" : "border-emerald-400 bg-emerald-500 text-white hover:bg-emerald-400"
-                }`}
-                aria-label={checked ? `Undo: put ${title} back in ${checkFrom}` : `Checked: move ${title} to ${checkTo}`}
-                title={checked ? `Undo: back to ${checkFrom}` : `Checked: move to ${checkTo}`}
-              >
-                <CheckIcon className="h-6 w-6" />
-              </button>
             )}
             {drawing && (
               <DrawingPreview
@@ -192,12 +153,6 @@ export function FabPartListRow({
       />
       {/* A row has no note cloud: the part's own note goes in the box too. */}
       <SecondaryNotes part={part} withNote className="mt-1 mb-1" />
-      {checked && (
-        // Checked off: a red line from the bottom-left corner to the top-right.
-        <svg aria-hidden className="pointer-events-none absolute inset-0 z-10 h-full w-full" preserveAspectRatio="none" viewBox="0 0 100 100">
-          <line x1="2" y1="94" x2="98" y2="6" stroke="#dc2626" strokeWidth="3" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-        </svg>
-      )}
     </div>
   );
 }

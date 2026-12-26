@@ -37,6 +37,7 @@ const FIELD_NAMES: Record<string, string> = {
   qaHeld: "Status",
   cotsQa: "Status",
   postDone: "Post processed",
+  keptIn: "Kept in",
   material: "Material",
   preProcess: "Processes",
   process1: "Processes",

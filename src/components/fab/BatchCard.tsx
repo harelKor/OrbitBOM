@@ -2,7 +2,7 @@
 
 import { CALL_COSTS, costHint, exportManyCost } from "@/config/callCosts";
 import { createContext, useContext, useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { areaOfMachine, getMachine } from "@/config/machines";
 import type { Priority } from "@/config/priorities";
 import { STATUSES, processStatusOf, statusLabel, type StatusName } from "@/config/statuses";
@@ -10,7 +10,7 @@ import { removeBatchGcode } from "@/app/(app)/files-actions";
 import { deleteGroup, removeFromGroup, updateGroup } from "@/app/(app)/groups/actions";
 import { upload } from "@/components/bom/FilesField";
 import { OptionList, Popover } from "@/components/bom/Popover";
-import { cadFormat, label as exportLabel } from "@/components/bom/PartCard";
+import { DIM_BUT_UNDO, StrikeLine, cadFormat, label as exportLabel } from "@/components/bom/PartCard";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { useCan, useMode } from "@/components/shell/ModeContext";
 import { pickableStatuses } from "@/components/shell/mode";
@@ -28,7 +28,6 @@ import { statusTint, tint } from "@/components/ui/statusTint";
 import { downloadExport, prepareExport } from "@/components/bom/downloadExport";
 import { MakerOptions } from "./MakerOptions";
 import { BatchLayoutDialog } from "./BatchLayoutDialog";
-import { OnshapeLayoutButton } from "./OnshapeLayoutButton";
 import { FactoryStatusButton } from "@/components/factory/FactoryStatusButton";
 import { collageGrid, placeOf, type Place } from "./collage";
 import { type FabLayout, BATCH_PRIORITIES, priorityColor, rank, DRAG_TYPE, batchStage, FINISHED_COLOR, type Batch, type DragLoad } from "./fabModel";
@@ -106,7 +105,8 @@ export function BatchCard({
   onAsk?: (ask: StockAsk) => void; // opens that window; left out where the batch's sheet isn't shown
   // Shop Fab's Work mode: its next step as a big button, and whose it is, in place of the maker and
   // priority boxes (the priority is only the text's colour). `corner`: a control on the picture's top left. `loose`: parts taken together that aren't a batch at this machine yet.
-  work?: { action: React.ReactNode; who: React.ReactNode; corner: React.ReactNode; loose: boolean };
+  // `sent`: moved to QA on this visit, struck through until the member leaves (Harel, 2026-12-26).
+  work?: { action: React.ReactNode; who: React.ReactNode; corner: React.ReactNode; loose: boolean; sent?: boolean };
 }) {
   // Fab batches are Build Team work: any team renames, deletes and re-statuses them.
   const edit = useCan("work");
@@ -194,7 +194,8 @@ export function BatchCard({
   // it (`gap` between them) or, opened sideways, to its left (`gapX`).
   const [tab, setTab] = useState<{ left: number; width: number; gap: number; strip: number; top: number; height: number; gapX: number; stripHeight: number } | null>(null);
   const placeNow = () => setPlace((p) => {
-    const next = placeOf(ref.current, members.length);
+    // Work's cards share one height, so a strip beside one would stretch its whole row (Harel, 2026-12-26).
+    const next = placeOf(ref.current, members.length, !work, panelRef.current);
     return p && next && p.row === next.row && p.column === next.column ? p : next;
   });
   // The observer below keeps the part count it was made with, so it asks through an effect event.
@@ -253,6 +254,9 @@ export function BatchCard({
     observer.observe(grid);
     if (ref.current) observer.observe(ref.current);
     if (panelRef.current) observer.observe(panelRef.current);
+    // Another batch's strip coming or going moves the rows: follow before it's drawn.
+    const strips = new MutationObserver(() => flushSync(measure));
+    strips.observe(grid, { childList: true });
     // The tap that opens it leaves the card pressed (scale 0.98) for its 150 ms way back, and rects
     // count that: measured then, the outline's join sat 2 px off (Harel, 2026-12-04). Again once it ends.
     const card = ref.current;
@@ -260,6 +264,7 @@ export function BatchCard({
     card?.addEventListener("transitionend", settled);
     return () => {
       observer.disconnect();
+      strips.disconnect();
       card?.removeEventListener("transitionend", settled);
     };
   }, [mounted, position]);
@@ -501,16 +506,16 @@ export function BatchCard({
   const panel = mounted && (
     <div
       ref={panelRef}
-      data-batch-panel=""
+      data-batch-panel={side ? "side" : ""}
       onClick={stop}
       style={{
         gridColumn: place?.column ?? "1 / -1",
         gridRow: place?.row,
         // Below the card it unfolds downwards; beside it, it slides out of the card to the right and
-        // folds back into it, at full height (Harel, 2026-11-07). The clip leaves room for the glow
-        // and the neck on its left.
+        // folds back into it (Harel, 2026-11-07), its height with it, so the rows below don't jump once
+        // it's gone (2026-12-26). The clip leaves room for the glow and the neck on its left.
         ...(side
-          ? { gridTemplateRows: "1fr", clipPath: shown ? "inset(-40px -40px -40px -40px)" : "inset(-40px 100% -40px -40px)" }
+          ? { gridTemplateRows: shown ? "1fr" : "0fr", clipPath: shown ? "inset(-40px -40px -40px -40px)" : "inset(-40px 100% -40px -40px)" }
           : { gridTemplateRows: shown ? "1fr" : "0fr", ...(!shown && { marginBottom: 0 }) }),
       }}
       className="relative grid cursor-default transition-[grid-template-rows,margin-bottom,clip-path] duration-200 ease-out motion-reduce:transition-none"
@@ -591,15 +596,14 @@ export function BatchCard({
             {!pack && !work?.loose && (
               <>
                 {autoLayoutButton}
-                <OnshapeLayoutButton groupId={batch.id} url={batch.onshapeLayoutUrl} old={batch.onshapeLayoutOld} where="card" />
                 <GcodeRow batch={batch} />
+                {/* Only in the open batch, so every card is the same height (Harel, 2026-12-25). */}
+                {askButton}
               </>
             )}
             {edit && !work?.loose && <span className="ml-auto">{deleteButton}</span>}
           </div>
           {warn}
-          {/* Only in the open batch, so every card is the same height (Harel, 2026-12-25). */}
-          {askButton}
           {onAsk && edit && batch.stock && <BatchStockLines batch={batch} info={batch.stock} onAsk={onAsk} />}
           <div className={list ? "list-stack" : "card-grid"} style={list ? { zoom: 1 } : undefined}>
             {/* A part is never wider than the batch's own card, even when one column fills the strip. */}
@@ -704,7 +708,7 @@ export function BatchCard({
         ...(open && side && { ...openEdges, alignSelf: "stretch", clipPath: "inset(-40px 0 -40px -40px)" }),
         ...(open && mine && { boxShadow: glow }),
       }}
-      className={`card-interactive flex cursor-pointer flex-col text-sm ${work && !open ? "" : "self-start"} ${open ? (side ? "rounded-r-none" : "rounded-b-none") : ""} ${over ? "ring-2 ring-accent" : ""}`}
+      className={`card-interactive flex cursor-pointer flex-col text-sm ${work ? "" : "self-start"} ${open ? (side ? "rounded-r-none" : "rounded-b-none") : ""} ${over ? "ring-2 ring-accent" : ""}`}
     >
       {/* Open: a second pixel inside the card's own border, so its outline is as strong as the strip's. */}
       {open && (
@@ -714,8 +718,9 @@ export function BatchCard({
           style={{ borderColor: edge }}
         />
       )}
+      {work?.sent && <StrikeLine />}
       <div className={`flex flex-col ${work ? "flex-1" : ""}`}>
-        <div className="relative w-full shrink-0">
+        <div className={`relative w-full shrink-0 ${work?.sent ? "opacity-45" : ""}`}>
           <button
             aria-expanded={open}
             aria-label={open ? `Close ${what}` : `Open ${what}`}
@@ -757,7 +762,7 @@ export function BatchCard({
                 </span>
               )}
               {members.some(isSentBack) && (
-                <span className="rounded-full bg-orange-500 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase" title="QA sent back a part in this batch: open the batch for its notes">
+                <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase" title="QA sent back a part in this batch: open the batch for its notes">
                   {members.some(isSecondary) ? "Secondary production" : "QA failed"}
                 </span>
               )}
@@ -774,7 +779,7 @@ export function BatchCard({
             </div>
           </div>
         ) : (
-        <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
+        <div className={`flex min-w-0 flex-1 flex-col gap-2 p-3 ${work?.sent ? DIM_BUT_UNDO : ""}`}>
           {(!pack || title) && (
             <div dir="auto" className={`min-w-0 truncate text-sm font-semibold ${textColor ? "" : "text-fg"}`} style={textColor ? { color: textColor } : undefined}>
               {pack ? title : material}
@@ -799,7 +804,7 @@ export function BatchCard({
               </span>
             )}
           </div>
-          {work?.action && <div className="mt-auto" onClick={stop}>{work.action}</div>}
+          {work?.action && <div data-undo="" className="mt-auto" onClick={stop}>{work.action}</div>}
         </div>
         )}
       </div>

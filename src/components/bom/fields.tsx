@@ -9,7 +9,9 @@ import { COTS_PROCESS, machineName } from "@/config/machines";
 import type { PartChanges } from "@/lib/parts/changes";
 import { PART_TAG_LABELS, partTag, type PartTag } from "@/lib/partTag";
 import { IN_ROBOT, areaOf, buyingNow, computeStatus, isDone, isInRobot, isUnreleased, numberedFor, partStatusLabel, stageOf, statusMachine } from "@/lib/status";
-import { inRobotNext } from "@/lib/assembly/inRobot";
+import { BrokeFromStatus } from "@/components/issues/PartIssues";
+import { useIsPlaying } from "@/components/issues/PlayingRobots";
+import { inRobotNext, inRobotOf } from "@/lib/assembly/inRobot";
 import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, getStatus, processStatusName, processStatusOf, statusLabel } from "@/config/statuses";
 import { COTS_ORDERED } from "@/config/cots";
 import { COTS_LINK_REQUIRED, cotsLinkDenied } from "@/lib/parts/cotsLink";
@@ -339,6 +341,10 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
   const [asking, setAsking] = useState<string | null>(null);
   const [releasing, setReleasing] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [broke, setBroke] = useState(false);
+  const { robotId } = useBom();
+  // This broke: only once the part is in a robot that's playing (Harel, 2026-12-26).
+  const canBreak = useIsPlaying(robotId ?? (part as CardPart & { robotId?: string | null }).robotId) && inRobotOf(part) > 0 && !locked;
   const status = computeStatus(part);
   // A part bought as its Process 1 goes through the COTS statuses until it arrives (Harel, 2026-11-20).
   const cots = part.classification === "cots" || buyingNow(part);
@@ -373,7 +379,7 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
   }
   return (
     <>
-      <Popover locked={locked || !options.length} trigger={<StatusPill status={inRobot ? IN_ROBOT : status} label={partStatusLabel(part)} size={size} />}>
+      <Popover locked={locked || (!options.length && !canBreak)} trigger={<StatusPill status={inRobot ? IN_ROBOT : status} label={partStatusLabel(part)} size={size} />}>
         {(close) => (
           <OptionList
             options={options}
@@ -391,9 +397,25 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
               else if (v) save({ status: v });
               close();
             }}
+            footer={
+              canBreak && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBroke(true);
+                    close();
+                  }}
+                  className="press mt-1.5 flex min-h-10 w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-rose-600 px-3 text-sm font-bold text-white hover:bg-rose-500 active:scale-[0.98] pointer-coarse:min-h-11"
+                >
+                  <Icon name="alert" className="h-4 w-4" />
+                  This broke
+                </button>
+              )
+            }
           />
         )}
       </Popover>
+      {broke && <BrokeFromStatus partId={part.id} onClose={() => setBroke(false)} />}
       {checking && (
         <ReleaseChecklist
           count={1}

@@ -50,6 +50,7 @@ const WORK_PART_FIELDS = new Set([
   "addAt",
   "addedDone",
   "qaHeld",
+  "keptIn", // Shop Fab's To organise
   "material",
   "inventoryItemId",
   "quantity",

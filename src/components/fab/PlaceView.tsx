@@ -1,0 +1,104 @@
+"use client";
+
+import { memo } from "react";
+import { usePartDetails } from "@/components/bom/PartDetailsHost";
+import { isCardBodyClick } from "@/components/bom/PartCard";
+import { statusTint } from "@/components/ui/statusTint";
+import { StatusField, type SaveFn } from "@/components/bom/fields";
+import { partIds, partTitle, type CardPart } from "@/components/bom/types";
+import { useCan } from "@/components/shell/ModeContext";
+import { KEPT_IN, KEPT_IN_COLOR, homeOf, keptInLabel, organiseState, type KeptIn } from "@/lib/parts/keptIn";
+import { computeStatus } from "@/lib/status";
+import { FabSection } from "./WorkView";
+
+// To organise (Harel, 2026-12-26): every machined or post-processed part that isn't where it belongs
+// yet, with a box saying where it is. One put in its place stays in its spot until the member leaves
+// (`placed`), so a wrong tap can be changed; the ones already put away fold below.
+export function OrganiseView({ parts, placed, saveFor }: { parts: CardPart[]; placed: ReadonlySet<string>; saveFor: (id: string) => SaveFn }) {
+  const todo: CardPart[] = [];
+  const away: CardPart[] = [];
+  for (const p of parts) {
+    const state = organiseState(p);
+    if (state) (state === "todo" || placed.has(p.id) ? todo : away).push(p);
+  }
+  const bySystem = (a: CardPart, b: CardPart) => a.systemName.localeCompare(b.systemName, undefined, { numeric: true });
+  const cards = (list: CardPart[]) => list.sort(bySystem).map((p) => <PlaceCard key={p.id} part={p} save={saveFor(p.id)} />);
+  return (
+    <>
+      <FabSection title="To organise" count={todo.filter((p) => organiseState(p) === "todo").length} empty={todo.length ? undefined : "Every part is in its place."}>
+        {cards(todo)}
+      </FabSection>
+      {away.length > 0 && (
+        <FabSection title="In place" count={away.length} defaultOpen={false}>
+          {cards(away)}
+        </FabSection>
+      )}
+    </>
+  );
+}
+
+// Only what it takes to put a part away: its picture, name, amount, system, status and place.
+const PlaceCard = memo(function PlaceCard({ part, save }: { part: CardPart; save: SaveFn }) {
+  const open = usePartDetails(part, save);
+  return (
+    <div
+      id={`part-${part.id}`}
+      data-part={partIds(part)}
+      style={statusTint(computeStatus(part))}
+      onClick={(e) => isCardBodyClick(e) && open()}
+      className="card-interactive part-card flex min-w-0 cursor-pointer flex-col text-sm"
+    >
+      <div className="thumb-well flex aspect-[4/3] items-center justify-center">
+        {part.thumbUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable
+          <img src={part.thumbUrl} alt="" loading="lazy" className="thumb-edge h-full w-full object-contain p-3" />
+        ) : (
+          <span className="text-xs text-muted">No thumbnail yet</span>
+        )}
+      </div>
+      <div className="flex min-w-0 flex-col items-start gap-1.5 p-2.5">
+        <div className="flex w-full min-w-0 items-baseline gap-2">
+          <span dir="auto" translate="no" className="min-w-0 flex-1 truncate font-semibold text-fg" title={partTitle(part)}>
+            {partTitle(part)}
+          </span>
+          <span className="font-mono text-xs font-bold text-fg-2 tabular-nums">×{part.quantity}</span>
+        </div>
+        <span translate="no" className="-mt-1 w-full truncate text-xs text-muted">{part.systemName}</span>
+        <StatusField part={part} save={save} size="sm" />
+        <PlacePicker part={part} save={save} />
+      </div>
+    </div>
+  );
+});
+
+// The system is on the card already.
+const GOES_IN: Record<KeptIn, string> = { pp: "P-P Box", machining: "Machining Box", qa: "QA Drawer", drawer: "Drawer" };
+
+function PlacePicker({ part, save }: { part: CardPart; save: SaveFn }) {
+  const work = useCan("work");
+  const home = homeOf(part);
+  const system = part.systemName;
+  const now = (part.keptIn ?? null) as KeptIn | null;
+  const order = [...KEPT_IN].sort((a, b) => Number(b === home) - Number(a === home));
+  return (
+    <>
+      <select
+        value={now ?? ""}
+        disabled={!work}
+        onChange={(e) => save({ keptIn: (e.target.value || null) as KeptIn | null })}
+        aria-label="Where the part is"
+        className="min-h-10 w-full min-w-0 cursor-pointer truncate rounded-lg border-2 bg-surface px-2 text-sm font-bold text-fg focus:outline-none focus-visible:border-accent"
+        style={{ borderColor: now ? KEPT_IN_COLOR[now] : "rgb(251 191 36)", backgroundColor: `color-mix(in srgb, ${now ? KEPT_IN_COLOR[now] : "rgb(251 191 36)"} 16%, var(--color-surface))` }}
+      >
+        <option value="">Where is it?</option>
+        {order.map((k) => (
+          <option key={k} value={k}>
+            {keptInLabel(k, system)}
+          </option>
+        ))}
+      </select>
+      {/* Always a line, so every card is the same height. */}
+      <span className="w-full truncate text-xs text-muted">{home === now ? "In its place" : home && `Goes in ${GOES_IN[home]}`}</span>
+    </>
+  );
+}

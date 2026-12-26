@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0141. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0142. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -352,8 +352,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   (only what's there; the rest stays owed), amber "N borrowed" tag (`item.borrowed`). An item made
   for it (`lend_items.made_for_it`) asks keep at 0 or delete once all given back (`giveBack.ts`).
 - Robot issues (plan/robot-issues.md, 2026-12-24): what broke, as a job with an owner, only on a robot in the
-  Playing phase (`hasIssues`, Harel; the server checks it on every write). "This broke" in the part window
-  (`components/issues/PartIssues.tsx`), page `/robots/<id>/issues` (Open / Closed / Lessons), table `robot_issues`.
+  Playing phase (`hasIssues`, Harel; the server checks it on every write). "This broke" is a button in the status menu,
+  only once the part is in the robot (Harel, 2026-12-26; `components/issues/PartIssues.tsx`), page `/robots/<id>/issues` (Open / Closed / Lessons), table `robot_issues`.
   Rules `src/lib/issues/rules.ts`, every write in `issues.ts`, `brokenParts(year)` in `broken.ts` for other pages, loader
   `lib/data/issues.ts`. What goes in the part's place moves counts through the shared helpers and is put back when
   the choice changes: a spare (`in_robot` of its copy up), the shelf (`moveStock` "broke", bought parts only: a made
@@ -552,6 +552,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `PartCard`, `work` on `BatchCard`), priority as colour only. A member's machines: `members.machines`, set by admins on Members. I'm on it on a loose part, or on parts at
   their next machine, makes a batch of the member's own (`takeFabParts`). A new batch has no maker. The Build Team opens
   in Work, others in Plan; the device keeps the choice. Nothing about robot assembly is written on Shop Fab.
+  Harel, 2026-12-26: two boxes left of the machines, in both modes (`?show=post`, `?show=organise`): **Post Processing** (glowing purple,
+  only while parts wait) and **To organise** (yellow, `PlaceView.tsx`): `parts.kept_in` = P-P Box / Machining Box / system QA Drawer / system
+  Drawer, and `homeOf` (`lib/parts/keptIn.ts`) = where its status says it belongs; moving a part to QA asks "In <system> QA Drawer?".
+  In Work a part moved to QA stays, struck through with Undo, until the member leaves (`sent` in `FabView`); Finished (closed) = their own
+  batches. Work's open batch is always below its row, never beside it: a strip beside stretched every card.
   Its "Create layout in Onshape" (`fab/onshapeLayout.ts`) places another document's parts only from a version:
   Onshape answers 400 for a microversion, so `versions/versionAt.ts` finds or makes one (2026-12-24).
   A new version is slow the first time (over a minute), so a part unchanged since its release goes in from its

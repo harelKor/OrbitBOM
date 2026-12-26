@@ -478,6 +478,10 @@ body {
   .part-card[data-cloud] > .thumb-well {
     @apply rounded-t-[11px];
   }
+  /* Nor in an open batch: a guessed height made the strip overshoot as it unfolded (2026-12-26). */
+  .card-grid [data-batch-panel] .card-interactive:is([id^="part-"], [data-item]) {
+    content-visibility: visible;
+  }
   /* Two fingers on cards set the card size (Appearance.tsx), not the page zoom. */
   .card-grid,
   .category-grid,

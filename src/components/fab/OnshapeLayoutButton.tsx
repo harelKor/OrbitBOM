@@ -13,15 +13,13 @@ import type { LayoutPlacement } from "@/db/schema";
 // In the Auto Layout window: "Create layout in Onshape" (then "Update layout in Onshape") puts the parts as
 // arranged into a "Batch - <name>" assembly, flat with pockets up. No tab opens by itself (it stood
 // blank while Onshape worked; Harel, 2026-12-24): once made, "Open Layout" (a plain link) and "Export
-// STEP" are the bright buttons, here and on the open batch card. Update shows only when the layout is
+// STEP" are the bright buttons (not on the batch card: Harel, 2026-12-26). Update shows only when the layout is
 // not the one in Onshape (`changed`).
 export function OnshapeLayoutButton({
   groupId,
   placements,
   url: savedUrl = null,
   changed = false,
-  old = false,
-  where = "card",
   before,
   onBusy,
   onDone,
@@ -30,8 +28,6 @@ export function OnshapeLayoutButton({
   placements?: LayoutPlacement[];
   url?: string | null;
   changed?: boolean;
-  where?: "card" | "dialog";
-  old?: boolean; // the batch card: the layout in Onshape isn't the batch's now
   before?: () => Promise<string | null>; // saves the layout first; why it couldn't, or null
   onBusy?: (busy: boolean) => void;
   onDone?: (url: string, sig: string) => void;
@@ -96,10 +92,8 @@ export function OnshapeLayoutButton({
     "press flex items-center gap-1 rounded-full border border-line-strong bg-surface px-2.5 py-1 text-xs font-bold text-fg-2 transition-colors duration-150 hover:border-sky-400/40 hover:text-sky-500 active:scale-[0.98] disabled:opacity-50";
   // Filled and bright once there's something to open; the glow is on what to press next.
   const bright = "press flex min-h-9 items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold transition duration-150 hover:brightness-110 active:scale-[0.98] disabled:opacity-50";
-  const inDialog = where === "dialog";
-  const canPush = inDialog && work && (!url || changed || busy);
-  const next = inDialog && !busy;
-  if (where === "card" && !url) return null;
+  const canPush = work && (!url || changed || busy);
+  const next = !busy;
   return (
     <span className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
       {canPush && (
@@ -133,12 +127,7 @@ export function OnshapeLayoutButton({
           </button>
         </>
       )}
-      {old && !made && (
-        <span className="rounded-full bg-red-600 px-2.5 py-1 text-xs font-bold text-white" title="The batch or its parts changed since this layout was put in Onshape. Update it in Auto Layout.">
-          Out of date
-        </span>
-      )}
-      {error && where === "dialog" && (
+      {error && (
         <span role="alert" className="basis-full text-xs font-medium text-rose-600 dark:text-rose-400">
           {error}
         </span>

@@ -9,23 +9,24 @@ import { Icon } from "@/components/ui/Icon";
 import { ShallowLink } from "@/components/ui/FastLink";
 import { NO_MATERIAL_KEY } from "./fabModel";
 
+// The two boxes beside the machines (Harel, 2026-12-26): Post Processing glows purple, To organise is yellow.
+const TONES = {
+  post: { box: "invite-glow", count: "text-fuchsia-600 dark:text-fuchsia-300", style: { "--invite": "217 70 239", borderColor: "rgb(217 70 239)", backgroundColor: "color-mix(in srgb, rgb(217 70 239) 14%, var(--color-surface))" } as React.CSSProperties },
+  organise: { box: "", count: "text-amber-600 dark:text-amber-300", style: { borderColor: "rgb(251 191 36)", backgroundColor: "color-mix(in srgb, rgb(251 191 36) 26%, var(--color-surface))" } as React.CSSProperties },
+};
+
 // To Fab's machine boxes (and the phone's Machines panel) and material filter boxes.
-export function MachineBox({ href, name, count, active, className = "flex", onClick, now }: { href: string; name: string; count: number; active: boolean; now?: string[]; className?: string; onClick?: () => void }) {
+export function MachineBox({ href, name, count, active, className = "flex", onClick, tone }: { href: string; name: string; count: number; active: boolean; tone?: keyof typeof TONES; className?: string; onClick?: () => void }) {
   return (
     <ShallowLink
       href={href}
       data-selected={active}
       onClick={onClick}
-      className={`card-interactive min-w-0 flex-col px-3 py-1.5 sm:min-w-32 sm:px-4 sm:py-2.5 ${className}`}
+      className={`card-interactive min-w-0 flex-col px-2.5 py-1.5 sm:min-w-32 sm:px-4 sm:py-2.5 ${tone ? TONES[tone].box : ""} ${className}`}
+      style={tone && TONES[tone].style}
     >
-      <span className="display text-xl text-accent tabular-nums sm:text-2xl">{count}</span>
-      <span className="truncate text-xs font-medium text-fg-2">{name}</span>
-      {/* Who is on it (first names). */}
-      {!!now?.length && (
-        <span className="max-w-36 truncate text-[0.6875rem] text-muted" title={now.join(", ")}>
-          Now: <bdi translate="no">{now.map((n) => n.split(" ")[0]).join(", ")}</bdi>
-        </span>
-      )}
+      <span className={`display text-xl tabular-nums sm:text-2xl ${tone ? TONES[tone].count : "text-accent"}`}>{count}</span>
+      <span className="truncate text-xs font-medium tracking-tight text-fg-2 sm:tracking-normal">{name}</span>
     </ShallowLink>
   );
 }
@@ -35,7 +36,7 @@ export function MachineBox({ href, name, count, active, className = "flex", onCl
 // boxes take their own row under the toolbar and close again once one is picked.
 export function MobileMachines({ total, machines, active, activeId, href }: {
   total: number;
-  machines: { id: string; name: string; count: number; now?: string[] }[];
+  machines: { id: string; name: string; count: number }[];
   active: string | null;
   activeId: string | null;
   href: (id: string | null) => string;
@@ -68,7 +69,7 @@ export function MobileMachines({ total, machines, active, activeId, href }: {
         <div className="order-last grid basis-full grid-cols-3 gap-2 sm:hidden">
           <MachineBox href={href(null)} name="All machines" count={total} active={!activeId} onClick={close} />
           {machines.map((m) => (
-            <MachineBox key={m.id} href={href(m.id)} name={m.name} count={m.count} now={m.now} active={activeId === m.id} onClick={close} />
+            <MachineBox key={m.id} href={href(m.id)} name={m.name} count={m.count} active={activeId === m.id} onClick={close} />
           ))}
         </div>
       )}

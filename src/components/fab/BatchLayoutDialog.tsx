@@ -413,7 +413,6 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
               placements={placements}
               url={onshapeUrl}
               changed={(!!pushedSig && pushedSig !== sigNow) || movedSincePush}
-              where="dialog"
               before={save}
               onBusy={(on) => {
                 if (on) setSelected(null);
