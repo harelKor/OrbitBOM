@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 export type Dot = { id: string; n: number; name: string; done: boolean; critical: boolean; draft: boolean };
 
-// A dot a step beside the cards (Harel, 2026-12-26: "a scroller in the side with a dot at each step"):
+// A dot a step at the side of the page (Harel, 2026-12-26: "a scroller in the side with a dot at each step"):
 // hovering says which step it is, a click goes there, the one being read is blue. With a finger: slide
 // along the dots, the name shows, and letting go goes there.
 export function StepDots({ dots, onGo }: { dots: Dot[]; onGo: (id: string) => void }) {
@@ -42,12 +42,12 @@ export function StepDots({ dots, onGo }: { dots: Dot[]; onGo: (id: string) => vo
   const shown = over !== null ? dots[over] : null;
   if (dots.length < 2) return null;
   return (
-    // In the space between the cards and the branches; on a phone, the page's right edge.
-    <div className="pointer-events-none absolute inset-y-0 -right-3 z-20 w-5 lg:-right-5">
+    // The right edge of the screen, past the branches (Harel, 2026-12-26).
+    <div className="pointer-events-none fixed inset-y-0 right-0 z-20 flex w-5 items-center lg:right-1.5 lg:w-6">
       <nav
         ref={bar}
         aria-label="Steps"
-        className="pointer-events-auto sticky top-[calc(var(--topbar-h)+4.5rem)] flex touch-none flex-col select-none"
+        className="pointer-events-auto relative flex w-full touch-none flex-col select-none"
         style={{ height: `min(${dots.length * 1.75}rem, 70vh)` }}
         onPointerDown={(e) => setOver(at(e.clientY))}
         onPointerMove={(e) => setOver(at(e.clientY))}

@@ -69,14 +69,14 @@ A step with the layers icon is a whole sub-assembly, one with the cube icon a wh
       title: "Scroll through the steps",
       body: `Each step is a card, one under the other, like LEGO instructions: just scroll. A card is always laid out the same way: the picture and what to do in it, then the **Screws**, the **Tools**, **Check before you continue** and **Parts in this step**. A **⚠ Critical step** needs extra care.
 
-- A step can have several pictures, one under the other. The one in the middle of the screen turns into live 3D by itself; the others stay pictures until you reach them or tap them.
+- A step can have several pictures, numbered 1/3, 2/3 and closed at first: tap one to open it. The open one in the middle of the screen turns into live 3D by itself; the others stay pictures until you reach them or tap them.
 - New parts are orange, parts from earlier steps grey.
 - Parts slide in the way they really go in. **Replay** shows it again; drag the bar beside it to move them slowly yourself.
 - Turn the 3D with a finger, or tap a part to open its part window. **Pictures only** shows still pictures, which is easier on an old phone.
 - **Right way** and **Wrong way** show a part that is easy to put in wrong.
 - **Show at real size** draws a screw as big as the real one, so you can hold yours against the screen. The first time, set the size once with a bank card or student card.
 
-The dots beside the cards are the steps: hover one (or slide a finger along them) to see which step it is, and click to go there. The arrow on a step folds it, and each picture of a step folds too.
+The dots on the right edge of the screen are the steps: hover one (or slide a finger along them) to see which step it is, and click to go there. The arrow on a step folds it.
 
 Steps already done are folded under **Finished**. Scrolled away? **Back to step 4** brings you to the first step still to do. After a sub-assembly's last card, **Continue in Intake** goes on to where it goes in its system.`,
       video: "assembly-guide/3",
