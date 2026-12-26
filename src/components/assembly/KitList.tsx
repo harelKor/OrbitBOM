@@ -35,8 +35,7 @@ export function KitList({ robotId, book, ready, target, onClose }: { robotId: st
   );
 }
 
-// The list itself: also on Build mode's first screen.
-export function KitBody({ robotId, book, ready, target }: { robotId: string; book: Book; ready: Readiness; target: Target }) {
+function KitBody({ robotId, book, ready, target }: { robotId: string; book: Book; ready: Readiness; target: Target }) {
   const kit = ready.kit(target);
   const key = `kit:${robotId}:${"step" in target ? target.step.id : placeKey(target.place)}`;
   const [ticked, setTicked] = useState(() => read(key));

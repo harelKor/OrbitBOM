@@ -1,4 +1,4 @@
-# Assembly steps with pictures and Build mode
+# Assembly steps with pictures
 
 Harel, 2026-12-25. Builds on `plan/assembly-guides.md`. Four stages, each waits for his OK.
 
@@ -21,7 +21,10 @@ Harel, 2026-12-25. Builds on `plan/assembly-guides.md`. Four stages, each waits 
 - Stills are drawn in the CAD member's browser on Save and kept in R2; a missing one is drawn on the spot.
   "Pictures only" (and "reduce motion") uses them.
 - Real-size screws: the size is read from the name (`fastenerSize.ts`); the screen is set once per device with a card.
-- "Move it" plays the first mechanism the model's mates allow.
+- Getting around (Harel, 2026-12-26): one tree, `Branches.tsx`. Systems are side by side because different students
+  build them at once; the open one unfolds into its numbered steps, a sub-assembly being one of them. The full-screen
+  "Start building" was taken out: the instructions are the page itself.
+- "Move it" (`MoveIt.tsx`, on the whole view) plays the first mechanism the model's mates allow.
 
 ## Drafts
 

@@ -262,12 +262,13 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `src/lib/assembly/steps.ts` (CAD writes with `instruct`, any team member ticks with `work`), page
   logic in `src/lib/assembly/view.ts` (`piecesModel`: each step's parts from its own system's
   copies), UI in `src/components/assembly/`. `/dev/assembly` = sandbox.
-  Step pictures and Build mode (plan/assembly-steps.md, Harel 2026-12-25): one step at a time (`Steps.tsx`), its
+  Step pictures (plan/assembly-steps.md, Harel 2026-12-25): one step at a time (`Steps.tsx`), its
   `guide` (jsonb, `src/lib/assembly/guide.ts`, pure: pictures with camera, slides, labels, cut, see-through; tools;
   check; right / wrong; Hebrew and English) drawn by `components/viewer/shots.ts` (`shot`, `shotTime`, `wayOut`,
   `still`) from the kept model, no Onshape calls. A picture's still is drawn in the CAD member's browser and kept
-  in R2; "Pictures only" shows the stills. Full screen = `BuildMode.tsx`, editor tabs = `PictureEditor.tsx`. No torque,
-  Loctite or print page (Harel). A new write of `guide` goes through `cleanGuide`.
+  in R2; "Pictures only" shows the stills. Editor tabs = `PictureEditor.tsx`. No torque, Loctite,
+  print page or full-screen building mode (Harel). `Branches.tsx` is the one way around: systems side by side, the open
+  one unfolded into its numbered steps (Harel, 2026-12-26). A new write of `guide` goes through `cleanGuide`.
   Claude writes the first draft with `/assembly-steps` (`npm run cad -- steps`, MCP `draft_assembly_steps`):
   `assembly_steps.draft`, seen only with `loadAssembly(id, { drafts: true })` (`instruct`), approved on the page;
   `lib/assembly/check.ts` checks the order can be built.

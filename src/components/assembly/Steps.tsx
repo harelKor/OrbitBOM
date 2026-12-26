@@ -16,6 +16,7 @@ import type { Readiness, Target } from "@/lib/assembly/ready";
 import { childOf, standsFor, stepKeys, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { safeAction } from "@/lib/safeAction";
+import { Branches, StepMark, WHOLE } from "./Branches";
 import { MissingWindow } from "./MissingWindow";
 import { PartsWindow, partsOf, robotProgress } from "./PartsWindow";
 import { Progress } from "./Progress";
@@ -30,9 +31,6 @@ import { useStepView } from "./stepView";
 // These bring the shop map, or are only for some.
 const KitList = lazy(() => import("./KitList").then((m) => ({ default: m.KitList })));
 const StepEditor = lazy(() => import("./StepEditor").then((m) => ({ default: m.StepEditor })));
-const BuildMode = lazy(() => import("./BuildMode").then((m) => ({ default: m.BuildMode })));
-
-const WHOLE = "whole";
 
 // The robot's, a system's or a sub-assembly's steps, one at a time with the list beside it (plan/
 // assembly-steps.md, Harel 2026-12-25; they were slides down the page). First the whole view, then
@@ -50,10 +48,7 @@ export function Steps({
   canTick,
   onOpen,
   jump,
-  building,
-  onBuild,
   overview,
-  branches,
 }: {
   robotId: string;
   robotName: string;
@@ -67,10 +62,7 @@ export function Steps({
   canTick: boolean;
   onOpen: (p: Place | null, stepId?: string) => void;
   jump: { key: string; n: number } | null; // a part tapped in the whole view: go to its next step
-  building: boolean;
-  onBuild: (on: boolean) => void;
   overview: React.ReactNode; // the place's 3D as a whole
-  branches: React.ReactNode;
 }) {
   const lang = useLang();
   const list = useMemo(() => book.steps(place), [book, place]);
@@ -250,11 +242,6 @@ export function Steps({
             <Icon name="pencil" className="h-4 w-4" /> {editing ? "Done editing" : "Edit steps"}
           </button>
         )}
-        {!editing && live > 0 && (
-          <button className="btn-primary h-10 px-4 active:scale-[0.98]" onClick={() => onBuild(true)}>
-            <Icon name="play" className="h-4 w-4" /> Start building
-          </button>
-        )}
       </header>
 
       {canEdit && draftIds.length > 0 && (
@@ -267,29 +254,18 @@ export function Steps({
         </div>
       )}
 
-      <div className="gap-4 max-lg:space-y-3 lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <div className="lg:sticky lg:top-[calc(var(--topbar-h)+1rem)] lg:max-h-[calc(100vh-var(--topbar-h)-2rem)] lg:space-y-5 lg:self-start lg:overflow-y-auto">
-          <ol className="flex gap-1.5 max-lg:overflow-x-auto max-lg:pb-1 lg:flex-col lg:gap-0.5" aria-label="Steps">
-            <StepRow ref={sel === WHOLE || !step ? row : undefined} here={!step} onClick={() => show(WHOLE)} mark={<Icon name="cube" className="h-4 w-4" />} name="Whole view" />
-            {list.map((s, i) => {
-              const inner = standsFor(s);
-              return (
-                <StepRow
-                  key={s.id}
-                  ref={s === step ? row : undefined}
-                  here={s === step}
-                  done={isDone(s)}
-                  critical={s.critical}
-                  draft={s.draft}
-                  onClick={() => show(s.id)}
-                  mark={i + 1}
-                  name={stepTitle(book, s, lang)}
-                  team
-                  icon={inner ? (inner.sub ? "layers" : "cube") : undefined}
-                  end={inner && innerSteps(book, s) ? <Progress {...book.progress(inner)} /> : null}
-                />
-              );
-            })}
+      <div className="gap-4 max-lg:space-y-3 lg:grid lg:grid-cols-[20rem_minmax(0,1fr)]">
+        <div className="lg:sticky lg:top-[calc(var(--topbar-h)+1rem)] lg:max-h-[calc(100vh-var(--topbar-h)-2rem)] lg:space-y-3 lg:self-start lg:overflow-y-auto">
+          {/* PC: the branches, with this place's steps as a path inside its own branch (Harel, 2026-12-26: the
+              steps and the branches were two lists saying the same). Phones: the steps as a strip. */}
+          <div className="rounded-lg border border-line bg-surface p-3 max-lg:hidden">
+            <Branches book={book} robotName={robotName} at={place} onOpen={onOpen} path={{ sel: step?.id ?? WHOLE, show, isDone }} />
+          </div>
+          <ol className="flex gap-1.5 overflow-x-auto pb-1 lg:hidden" aria-label="Steps">
+            <StepChip ref={!step ? row : undefined} here={!step} onClick={() => show(WHOLE)} mark={<Icon name="cube" className="h-4 w-4" />} name="Whole view" />
+            {list.map((s, i) => (
+              <StepChip key={s.id} ref={s === step ? row : undefined} here={s === step} done={isDone(s)} critical={s.critical} draft={s.draft} onClick={() => show(s.id)} mark={i + 1} label={stepTitle(book, s, lang)} />
+            ))}
           </ol>
           {editing && (
             <div className="flex flex-wrap gap-2 max-lg:mt-2">
@@ -303,7 +279,6 @@ export function Steps({
               )}
             </div>
           )}
-          <div className="rounded-lg border border-line bg-surface p-3 max-lg:hidden">{branches}</div>
         </div>
 
         <div ref={top} className="min-w-0 scroll-mt-32 space-y-3">
@@ -319,7 +294,7 @@ export function Steps({
               index={at}
               model={model}
               onReload={onReload}
-              idle={building || !!editor}
+              idle={!!editor}
               pictures={pictures}
               onPictures={setPictures}
               shotAt={shotAt}
@@ -375,7 +350,7 @@ export function Steps({
                   <Icon name="cube" className="h-4 w-4" /> Show in 3D
                 </button>
               ) : (
-                !building && !editor && overview
+                !editor && overview
               )}
               <ReadySummary book={book} place={place} ready={ready} onGo={goTo} onMissing={() => setMissingOf({ place })} />
               {!list.length && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
@@ -446,76 +421,25 @@ export function Steps({
           />
         )}
         {kitOf && <KitList robotId={robotId} book={book} ready={ready} target={kitOf} onClose={() => setKitOf(null)} />}
-        {building && (
-          <BuildMode
-            robotId={robotId}
-            title={title}
-            book={book}
-            data={data}
-            ready={ready}
-            place={place}
-            list={live === list.length ? list : list.filter((s) => !s.draft)}
-            model={model}
-            onReload={onReload}
-            pictures={pictures}
-            onPictures={setPictures}
-            isDone={isDone}
-            canTick={canTick}
-            onTick={tick}
-            onMissing={(s) => setMissingOf({ step: s })}
-            onOpen={onOpen}
-            onClose={(id) => {
-              onBuild(false);
-              if (id) show(id);
-            }}
-          />
-        )}
       </Suspense>
     </main>
   );
 }
 
-function StepRow({
-  ref,
-  here,
-  done = false,
-  critical = false,
-  draft = false,
-  onClick,
-  mark,
-  name,
-  team = false,
-  icon,
-  end,
-}: {
-  ref?: React.Ref<HTMLLIElement>;
-  here: boolean;
-  done?: boolean;
-  critical?: boolean;
-  draft?: boolean; // Claude's, not approved yet
-  onClick: () => void;
-  mark: React.ReactNode;
-  name: string;
-  team?: boolean; // the team's own words, never translated
-  icon?: "layers" | "cube";
-  end?: React.ReactNode;
-}) {
+// A phone's strip: numbers only, the step's name is right under it.
+function StepChip({ ref, here, done = false, critical = false, draft = false, onClick, mark, name, label }: { ref?: React.Ref<HTMLLIElement>; here: boolean; done?: boolean; critical?: boolean; draft?: boolean; onClick: () => void; mark: React.ReactNode; name?: string; label?: string }) {
   return (
     <li ref={ref} className="shrink-0">
       <button
         type="button"
         onClick={onClick}
         aria-current={here ? "step" : undefined}
-        className={`press flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm pointer-coarse:min-h-11 max-lg:border max-lg:border-line max-lg:bg-surface ${here ? "bg-accent/15 font-semibold text-fg ring-2 ring-accent ring-inset" : "text-fg-2 hover:bg-raised hover:text-fg"}`}
+        aria-label={label}
+        translate={label ? "no" : undefined}
+        className={`press flex min-h-11 items-center gap-2.5 rounded-lg border border-line px-2 py-1.5 text-sm whitespace-nowrap ${here ? "bg-accent/15 font-semibold text-fg ring-2 ring-accent ring-inset" : "bg-surface text-fg-2"}`}
       >
-        <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : draft ? "border-2 border-dashed border-amber-500 text-fg" : critical ? "bg-rose-500/15 text-rose-600" : "bg-raised text-fg"}`}>{done ? "✓" : mark}</span>
-        {/* On a phone the strip is numbers; the step's name is right under it. */}
-        <span translate={team ? "no" : undefined} dir={team ? "auto" : undefined} className={`min-w-0 flex-1 truncate ${team ? "max-lg:hidden" : "whitespace-nowrap"}`}>
-          {icon && <Icon name={icon} className="mr-1 inline h-3.5 w-3.5 align-[-2px] text-muted" />}
-          {name}
-        </span>
-        {draft && <span className="shrink-0 rounded bg-amber-500/15 px-1.5 text-[0.6875rem] font-semibold text-amber-600 max-lg:hidden">Draft</span>}
-        <span className="max-lg:hidden">{end}</span>
+        <StepMark done={done} critical={critical} draft={draft}>{mark}</StepMark>
+        {name}
       </button>
     </li>
   );
@@ -571,7 +495,7 @@ function StepCard({
   onMissing: () => void;
   onKit: () => void;
   onStep: (id: string) => void;
-  onOpen: (p: Place) => void;
+  onOpen: (p: Place, stepId?: string) => void;
   tools: React.ReactNode;
 }) {
   const lang = useLang();
@@ -589,6 +513,7 @@ function StepCard({
   const inner = standsFor(step);
   const sentence = say(shot.text, lang);
   const live = !pictures && !!view.shown;
+  const after = place.sub ? book.steps({ systemId: place.systemId, sub: null }).find((s) => s.kind === "sub" && s.subRef === place.sub) : undefined;
   return (
     <article id={`step-${step.id}`} className={`overflow-hidden rounded-lg border bg-surface ${step.critical ? "border-rose-500/70" : done ? "border-emerald-500/40" : "border-line"}`}>
       {editTools}
@@ -657,6 +582,12 @@ function StepCard({
         </button>
         {index < list.length - 1 && (
           <button className={`h-10 px-5 ${done ? "btn-primary" : "btn"}`} onClick={() => onStep(list[index + 1].id)}>
+            Next step
+          </button>
+        )}
+        {/* A sub-assembly's last step leads on to where it goes in its system. */}
+        {index === list.length - 1 && after && (
+          <button className={`h-10 px-5 ${done ? "btn-primary" : "btn"}`} onClick={() => onOpen({ systemId: place.systemId, sub: null }, after.id)}>
             Next step
           </button>
         )}

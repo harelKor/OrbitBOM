@@ -4,10 +4,11 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Branches } from "@/components/assembly/Branches";
 import { LOOSE } from "@/components/assembly/colors";
+import { MoveIt } from "@/components/assembly/MoveIt";
 import { LoadFailed } from "@/components/dashboard/LoadFailed";
 import { StepCanvas } from "@/components/assembly/StepCanvas";
 import { Steps } from "@/components/assembly/Steps";
-import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
+import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
 import { itemKey, splitModel, withCopies } from "@/lib/assembly/copies";
 import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
@@ -18,8 +19,8 @@ import type { AssemblyData } from "@/lib/data/assembly";
 // The Assembly page (plan/assembly-guides.md, Harel 2026-11-10). Opens on the robot's own column
 // (Harel, 2026-12-20: no page of system boxes any more): the robot works like a system, its steps
 // normal steps or system steps that stand for a whole system. A system or sub-assembly opened
-// (?at=<systemId>[:<code>]): its whole 3D first, then its steps one at a time with their list and the
-// branches beside them (Harel, 2026-12-25). A sub-assembly is made by a sub-assembly step in its system's column.
+// (?at=<systemId>[:<code>]): its whole 3D first, then its steps one at a time, with the branches beside
+// them and the steps in their own branch (Harel, 2026-12-26). A sub-assembly is made by a sub-assembly step in its system's column.
 export function Assembly({
   robotId,
   robotName,
@@ -100,7 +101,6 @@ export function Assembly({
   const onReload = failed && !model ? reload : undefined;
 
   const [branches, setBranches] = useState(false);
-  const [building, setBuilding] = useState(false); // Build mode: kept while it goes into a sub-assembly
   // A part tapped in the whole view: on to its next step.
   const [jump, setJump] = useState<{ key: string; n: number } | null>(null);
   const sys = at.systemId ? book.systems.find((s) => s.id === at.systemId) : undefined;
@@ -156,10 +156,7 @@ export function Assembly({
         canTick={canTick}
         onOpen={go}
         jump={jump}
-        building={building}
-        onBuild={setBuilding}
         overview={<TopView model={model} onReload={onReload} book={book} data={data} at={at} onPart={(key) => setJump((j) => ({ key, n: (j?.n ?? 0) + 1 }))} />}
-        branches={<Branches book={book} robotName={robotName} at={at} onOpen={go} />}
       />
     </div>
   );
@@ -185,6 +182,7 @@ function TopView({
 }) {
   const [look, setLook] = useState<"assembly" | "cad">("assembly");
   const [hover, setHover] = useState<string | null>(null); // the hovered part's key
+  const [tools, setTools] = useState<SceneTools | null>(null);
   const keys = useMemo(() => (at.systemId ? book.keys(at) : null), [at, book]);
   // In a system or sub-assembly each copy is drawn on its own, so a copy shows the sub-assembly it's
   // in and a tap finds its own step; the robot stays one mesh per part (thousands of copies).
@@ -226,7 +224,7 @@ function TopView({
   return (
     <section className="relative h-[46vh] min-h-72 overflow-hidden rounded-lg border border-line bg-surface lg:h-[62vh]">
       {shown ? (
-        <StepCanvas model={shown} colors={colors} mode={mode} names={names} onPick={onPick} onHover={setHover} />
+        <StepCanvas model={shown} colors={colors} mode={mode} names={names} onPick={onPick} onHover={setHover} onTools={setTools} />
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted">
           {onReload ? <LoadFailed onRetry={onReload} /> : shown === undefined ? "Loading the 3D view…" : "The 3D view shows here once the robot's 3D model is exported (Update 3D model on the robot page)."}
@@ -245,6 +243,7 @@ function TopView({
           ))}
         </div>
       )}
+      {at.systemId && shown && <MoveIt tools={tools} />}
       {hover && hoveredName && (
         <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-md border border-line bg-surface/95 px-2.5 py-1.5 text-sm shadow-sm backdrop-blur">
           <span className="h-3 w-3 rounded-full" style={{ background: colorOf(hover) ?? LOOSE }} />

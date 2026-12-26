@@ -1,6 +1,6 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/components/assembly/Steps.tsx (Done, who and when, Progress), BuildMode.tsx (Done), src/lib/assembly/view.ts (a sub-assembly step is done when its steps all are),
+// Sources: src/components/assembly/Steps.tsx (Done, who and when, Progress), src/lib/assembly/view.ts (a sub-assembly step is done when its steps all are),
 // src/app/(app)/robots/[robotId]/assembly/actions.ts (tickAssemblyStep: work),
 // src/app/(app)/robots/[robotId]/assembly/page.tsx (canTick = work).
 export default tutorial({
@@ -30,7 +30,7 @@ export default tutorial({
   steps: [
     {
       title: "Open the sub-assembly you're building",
-      body: `On **Assembly**, open the sub-assembly (or the system) you're working on (its step's **Open** button, or **Branches**). Its steps are listed, with a count of steps done at the top. **Start building** shows them full screen with big buttons.`,
+      body: `On **Assembly**, open the sub-assembly (or the system) you're working on (in **Branches**). Its steps are listed, with a count of steps done at the top.`,
       video: "assembly-tick/1",
       shot: "Phone as Build. Assembly page: tap Branches, then a sub-assembly under Intake; its steps show with '0/5' at the top.",
       phone: true,
@@ -50,7 +50,7 @@ Ticked by mistake? Tap **Done** again to untick it: its parts come out too.`,
       title: "Watch sub-assemblies fill up",
       body: `A step that stands for a whole sub-assembly is done by itself once every step inside that sub-assembly is ticked. Its system counts it, and the robot's system steps count the systems, so the robot's progress adds up from the bottom.
 
-Finished steps show a green ✓ in the list. **Start building** begins at the first step still to do, so you start where you stopped.`,
+Finished steps show a green ✓ in the list.`,
       video: "assembly-tick/3",
       shot: "Phone. Tick the last step of a sub-assembly; go back to the system with the path at the top; the sub-assembly step there shows ✓.",
       phone: true,

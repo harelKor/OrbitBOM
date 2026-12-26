@@ -1,4 +1,4 @@
-// A screw's real size in mm from its name, for Build mode's picture at true size.
+// A screw's real size in mm from its name, for its picture at true size.
 import { parseFastener, type Fastener } from "@/lib/inventory/fastener";
 
 const NUMBERED: Record<string, number> = { "#4": 2.84, "#6": 3.51, "#8": 4.17, "#10": 4.83, "#12": 5.49 };
