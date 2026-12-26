@@ -497,6 +497,8 @@ export async function sendSteps(sys: System, apply: boolean) {
     else if (s.sub) changes.push({ action: "add_sub_assembly", ref: s.id, before: next(s), name: s.sub, ...content });
     else changes.push({ action: "add_step", ref: s.id, before: next(s), in: s.in ?? null, ...content });
   }
+  // The system's own column first: a sub-assembly is made by its step there, before the steps inside it.
+  changes.sort((x, y) => Number(!!x.in) - Number(!!y.in));
   const gone = Object.entries(sent).filter(([id, was]) => !b.steps.some((s) => s.id === id) && now.get(was.id)?.draft && now.get(was.id)?.changed_at === was.at);
   // Taken out of steps.json: the last ones first, so a sub-assembly goes after its steps.
   for (const [, was] of gone.reverse()) changes.push({ action: "delete", step: was.id });

@@ -25,7 +25,7 @@ export type ViewerModel = {
   // browser keeps the file under it and skips the download next time (meshCache.ts). Null or
   // missing for a file that can change under its name; that one is always downloaded.
   keys?: (string | null)[];
-  placements: { s: number; k: string; t: number[]; g?: number; b?: number; o?: string }[]; // b: rigid body (mates.ts), o: occurrence id
+  placements: { s: number; k: string; t: number[]; g?: number; b?: number; o?: string; m?: string }[]; // b: rigid body (mates.ts), o: occurrence id, m: its mesh's part id where k names another (assembly/bomKeys.ts)
   // Each placement drawn as a mesh of its own (its k names one copy): the Assembly page's step
   // views, where single copies are coloured, hidden and picked (src/lib/assembly/copies.ts).
   split?: boolean;

@@ -89,7 +89,7 @@ export function loadModel(
   for (const p of model.placements) {
     // A split model's key is "<part key>#<copy>": the part id is before the "#".
     const base = model.split ? p.k.split("#")[0] : p.k;
-    const partId = base.slice(base.lastIndexOf(":") + 1);
+    const partId = p.m ?? base.slice(base.lastIndexOf(":") + 1);
     const groups = byStudio.get(p.s) ?? new Map();
     const id = model.split ? `${p.g ?? 0}|${p.k}` : `${p.g ?? 0}|${partId}`;
     const group = groups.get(id) ?? { partId, g: p.g ?? 0, items: [] };

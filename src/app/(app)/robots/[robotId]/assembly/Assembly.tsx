@@ -15,6 +15,7 @@ import { Dialog } from "@/components/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { itemKey, splitModel, withCopies } from "@/lib/assembly/copies";
 import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
+import { bomKeys } from "@/lib/assembly/bomKeys";
 import { makeReadiness } from "@/lib/assembly/ready";
 import { childOf, makeBook, published, subModel, type Book } from "@/lib/assembly/view";
 import type { AssemblyData } from "@/lib/data/assembly";
@@ -76,7 +77,8 @@ export function Assembly({
     if (!stepId) window.scrollTo({ top: 0 });
   }, []);
 
-  const [model, setModel] = useState<ViewerModel | null | undefined>(builtAt ? undefined : null);
+  const [loaded, setLoaded] = useState<ViewerModel | null | undefined>(builtAt ? undefined : null);
+  const model = useMemo(() => loaded && bomKeys(loaded, data.parts), [loaded, data.parts]);
   // The model couldn't be fetched, which isn't "not exported yet": CAD would export it again for
   // nothing (audit 2026-12-24, UI-5).
   const [failed, setFailed] = useState(false);
@@ -89,7 +91,7 @@ export function Assembly({
       // Every copy named once, on the whole model (copies.ts).
       .then((d: { model: ViewerModel | null }) => {
         if (cancelled) return;
-        setModel(d.model ? withCopies(d.model) : null);
+        setLoaded(d.model ? withCopies(d.model) : null);
         setFailed(false);
       })
       .catch(() => !cancelled && setFailed(true));
