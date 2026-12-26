@@ -4,6 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { approveAssemblySteps, deleteAssemblyStep, renameAssemblySub, reorderAssemblySteps, tickAssemblyStep } from "@/app/(app)/robots/[robotId]/assembly/actions";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
+import { useLang } from "@/components/shell/Hebrew";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
@@ -19,6 +20,7 @@ import { Progress } from "./Progress";
 import { NextSteps, ReadySummary } from "./ReadyLine";
 import { usePictures } from "./ShotStage";
 import { StepCard } from "./StepCard";
+import { StepDots } from "./StepDots";
 import type { EditorTarget } from "./StepEditor";
 
 const cardOf = (id: string) => document.getElementById(`step-${id}`);
@@ -59,6 +61,7 @@ export function Steps({
   onOpen: (p: Place | null, stepId?: string) => void;
   jump: { key: string; n: number } | null; // a part tapped in the whole view: go to its next step
 }) {
+  const lang = useLang();
   const list = useMemo(() => book.steps(place), [book, place]);
   const sys = place.systemId ? book.systems.find((s) => s.id === place.systemId) : undefined;
   const title = sys ? (place.sub ? book.subName(sys.id, place.sub) : sys.name) : robotName;
@@ -361,17 +364,20 @@ export function Steps({
         <ReadySummary book={book} place={place} ready={ready} onStep={show} onMissing={() => setMissingOf({ place })} />
         {!list.length && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
         <NextSteps book={book} place={place} ready={ready} onGo={goTo} />
-        {early.length > 0 && (
-          <section className="rounded-lg border border-line bg-surface">
-            <button className="press flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold pointer-coarse:min-h-11" onClick={() => setShowFinished((v) => !v)} aria-expanded={showFinished}>
-              <span className="text-fg-2">{showFinished ? "▾" : "▸"}</span>
-              <span>Finished</span>
-              <span className="rounded-full bg-emerald-500/15 px-1.5 text-[0.6875rem] text-emerald-600 tabular-nums">{early.length}</span>
-            </button>
-            {showFinished && <div className="space-y-4 border-t border-line p-3">{early.map(card)}</div>}
-          </section>
-        )}
-        {list.filter((s) => !finished.has(s.id)).map(card)}
+        <div className="relative space-y-10">
+          <StepDots dots={list.map((s, i) => ({ id: s.id, n: i + 1, name: stepTitle(book, s, lang), done: isDone(s), critical: s.critical, draft: !!s.draft }))} onGo={show} />
+          {early.length > 0 && (
+            <section className="rounded-lg border border-line bg-surface">
+              <button className="press flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold pointer-coarse:min-h-11" onClick={() => setShowFinished((v) => !v)} aria-expanded={showFinished}>
+                <span className="text-fg-2">{showFinished ? "▾" : "▸"}</span>
+                <span>Finished</span>
+                <span className="rounded-full bg-emerald-500/15 px-1.5 text-[0.6875rem] text-emerald-600 tabular-nums">{early.length}</span>
+              </button>
+              {showFinished && <div className="space-y-10 border-t border-line p-3">{early.map(card)}</div>}
+            </section>
+          )}
+          {list.filter((s) => !finished.has(s.id)).map(card)}
+        </div>
         {/* A sub-assembly's last card leads on to where it goes in its system. */}
         {after && sys && list.length > 0 && (
           <button className="btn h-11 w-full justify-center" onClick={() => onOpen({ systemId: sys.id, sub: null }, after.id)}>

@@ -43,18 +43,25 @@ type Props = {
   tools: React.ReactNode;
 };
 
-// One step: its pictures under each other, each with what to do in it, and what goes with them beside.
+type Fold = { folded: ReadonlySet<string>; toggle: (id: string) => void };
+
+// One step: its pictures under each other, each with what to do in it, and what goes with them beside. The step folds,
+// and so does each of its pictures when it has several (Harel, 2026-12-26: "sub-steps should be collapsable").
 export function StepCard(p: Props) {
   const { book, data, ready, list, step, index, done, canTick } = p;
   const lang = useLang();
   const inner = standsFor(step);
   const box = useRef<HTMLElement>(null);
   const near = useNear(box);
+  // Folded here, not in the pictures: those are drawn anew as the card comes near.
+  const [open, setOpen] = useState(true);
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  const fold: Fold = { folded, toggle: (id) => setFolded((f) => new Set(f.has(id) ? [...f].filter((x) => x !== id) : [...f, id])) };
   return (
-    <article ref={box} id={`step-${step.id}`} className={`scroll-mt-32 overflow-hidden rounded-lg border bg-surface lg:scroll-mt-20 ${step.critical ? "border-rose-500/70" : done ? "border-emerald-500/40" : "border-line"}`}>
+    <article ref={box} id={`step-${step.id}`} className={`scroll-mt-32 overflow-hidden rounded-xl border-2 bg-surface shadow-md lg:scroll-mt-20 ${step.critical ? "border-rose-500/70" : done ? "border-emerald-500/50" : "border-line-strong"}`}>
       {p.tools}
-      <header className={`flex items-center gap-3 px-3 py-2.5 ${step.critical ? "bg-rose-500/10" : ""}`}>
-        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : "bg-raised text-fg"}`}>{index + 1}</span>
+      <header className={`flex items-center gap-3 px-3 py-3 ${step.critical ? "bg-rose-500/10" : "bg-raised/60"}`}>
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : "bg-accent text-white"}`}>{index + 1}</span>
         <div className="min-w-0 flex-1">
           <h2 className="text-lg leading-tight font-semibold">
             {inner && <Icon name={inner.sub ? "layers" : "cube"} className="mr-1.5 inline h-4 w-4 align-[-2px] text-fg-2" />}
@@ -66,8 +73,11 @@ export function StepCard(p: Props) {
           {p.tools && lostParts(data, step) && <p className="text-xs font-semibold text-amber-600">CAD changed: some of its parts left the BOM. Edit it to check.</p>}
         </div>
         {step.draft ? p.approve : inner && !canTick ? <Progress {...book.progress(inner)} /> : <DoneButton step={step} done={done} canTick={canTick} onTick={p.onTick} />}
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={open ? "Fold this step" : "Open this step"} className="press -mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-fg-2 hover:bg-raised">
+          <Icon name="chevron" className={`h-4 w-4 transition-transform ${open ? "rotate-90" : ""}`} />
+        </button>
       </header>
-      {near ? <Near {...p} /> : <Far {...p} />}
+      {open && (near ? <Near {...p} fold={fold} /> : <Far {...p} fold={fold} />)}
     </article>
   );
 }
@@ -84,7 +94,7 @@ function useNear(ref: React.RefObject<HTMLElement | null>) {
   return near;
 }
 
-function Near(p: Props) {
+function Near(p: Props & { fold: Fold }) {
   const { book, data, place, list, step, model, robotId, live } = p;
   const view = useStepView(book, data, place, list, step, model);
   const [tools, setTools] = useState<SceneTools | null>(null);
@@ -105,7 +115,7 @@ function Near(p: Props) {
   );
 }
 
-function Far(p: Props) {
+function Far(p: Props & { fold: Fold }) {
   const { book, list, step } = p;
   const refs = useMemo(() => stepRefsOf(book, list, step), [book, list, step]);
   const flip = step.guide?.flip;
@@ -120,7 +130,7 @@ function Far(p: Props) {
   );
 }
 
-function Body({ book, data, ready, list, step, index, model, done, canWork, onKit, onStep, onOpen, refs, flipUrls, picture }: Props & { refs: ReturnType<typeof stepRefsOf>; flipUrls: [string | null, string | null]; picture: (i: number, url: string | null | undefined) => React.ReactNode }) {
+function Body({ book, data, ready, list, step, index, model, done, canWork, onKit, onStep, onOpen, refs, flipUrls, picture, fold }: Props & { fold: Fold; refs: ReturnType<typeof stepRefsOf>; flipUrls: [string | null, string | null]; picture: (i: number, url: string | null | undefined) => React.ReactNode }) {
   const lang = useLang();
   const inner = standsFor(step);
   // Nothing drawn yet at this point of the build: words only, no empty picture.
@@ -136,18 +146,24 @@ function Body({ book, data, ready, list, step, index, model, done, canWork, onKi
         <ol className={blank ? "hidden" : "min-w-0 @3xl:border-r @3xl:border-line"}>
           {shots.map((s, i) => {
             const sentence = say(s.text, lang);
+            const many = shots.length > 1;
+            const shut = many && fold.folded.has(s.id);
             return (
-              <li key={s.id} className={i ? "border-t border-line" : ""}>
+              <li key={s.id} className={i ? "border-t-4 border-line" : ""}>
+                {many && (
+                  <button type="button" onClick={() => fold.toggle(s.id)} aria-expanded={!shut} className="press flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left hover:bg-raised">
+                    <Icon name="chevron" className={`h-4 w-4 shrink-0 text-muted transition-transform ${shut ? "" : "rotate-90"}`} />
+                    <span className="shrink-0 rounded bg-raised px-2 py-0.5 text-sm font-bold tabular-nums">{`${i + 1}/${shots.length}`}</span>
+                    <span translate="no" dir="auto" className="min-w-0 flex-1 text-lg leading-snug font-medium">{sentence}</span>
+                  </button>
+                )}
                 {/* White like a printed page, live or not, so a picture doesn't change its look as it wakes. */}
-                <div data-shot={`${step.id}:${i}`} className="relative aspect-[4/3] bg-[#f4f5f8] sm:aspect-[16/10] [&_canvas]:[background:#f4f5f8]!">
-                  {picture(i, s.imageUrl)}
-                </div>
-                {(sentence || shots.length > 1) && (
-                  <div className="flex gap-3 border-t border-line p-3">
-                    {shots.length > 1 && <span className="shrink-0 rounded bg-raised px-2 py-0.5 text-sm font-bold tabular-nums self-start">{`${i + 1}/${shots.length}`}</span>}
-                    <p translate="no" dir="auto" className="min-w-0 flex-1 text-lg leading-snug font-medium">{sentence}</p>
+                {!shut && (
+                  <div data-shot={`${step.id}:${i}`} className="relative aspect-[4/3] bg-[#f4f5f8] sm:aspect-[16/10] [&_canvas]:[background:#f4f5f8]!">
+                    {picture(i, s.imageUrl)}
                   </div>
                 )}
+                {!many && sentence && <p translate="no" dir="auto" className="border-t border-line p-3 text-lg leading-snug font-medium">{sentence}</p>}
               </li>
             );
           })}
