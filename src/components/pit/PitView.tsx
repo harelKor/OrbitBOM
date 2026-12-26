@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { addPitTeamTools, closePitEvent, deletePitEvent, editPitEvent, tickPitLine } from "@/app/(app)/pit/actions";
 import { dayLabel } from "@/components/inventory/lending/dates";
 import { usePermissions } from "@/components/shell/ModeContext";
@@ -21,19 +21,31 @@ import { PasteWindow } from "./PasteWindow";
 import { PitRow } from "./PitRow";
 import { PrintSheet } from "./PrintSheet";
 
+// Tailwind's xl, where the sections stand in two columns.
+const WIDE = "(min-width: 80rem)";
+const isWide = () => window.matchMedia(WIDE).matches;
+const onWide = (changed: () => void) => {
+  const m = window.matchMedia(WIDE);
+  m.addEventListener("change", changed);
+  return () => m.removeEventListener("change", changed);
+};
+
 type Window = { kind: "line"; key: string } | { kind: "add" } | { kind: "paste" } | { kind: "event"; edit: boolean } | { kind: "print" } | null;
 
 // The Pit page: an event's spares and tools, each line ticked packed, checked by a second person and
 // back home. The lines are in sections; on a phone one is open at a time, and once it's all ticked the
-// next one with something left opens (Harel, 2026-12-25). Any team member ticks and edits lines; admins start and close events.
+// next one with something left opens (Harel, 2026-12-25). On a computer they start open and each folds (Harel, 2026-12-26). Any team member ticks and edits lines; admins start and close events.
 export function PitView({ events, event, lines: saved, robots, suggested, me }: { events: PitEvent[]; event: PitEvent | null; lines: PitLine[]; robots: PitRobot[]; suggested: string | null; me: string | null }) {
   const router = useRouter();
+  const wide = useSyncExternalStore(onWide, isWide, () => false);
   const { canWork, canManage } = usePermissions();
   // Tools first when no spare is on the list or could be.
   const [list, setList] = useState<PitList>(saved.some((l) => l.list === "spares") || robots.some((r) => r.needs > 0) || !saved.length ? "spares" : "tools");
   const [stage, setStage] = useState<Stage>(event?.closed ? "back" : "packed");
   const [query, setQuery] = useState("");
   const [unfolded, setUnfolded] = useState(() => nextLeft(saved.filter((l) => l.list === list), stage));
+  // Folded on a wide screen, where every section starts open.
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [left, setLeft] = useState(false);
   const [open, setOpen] = useState<Window>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -67,6 +79,17 @@ export function PitView({ events, event, lines: saved, robots, suggested, me }: 
   // A section's counts are of all its lines, whatever is shown.
   const whole = useMemo(() => new Map(bySection(here).map((s) => [keyOf(s.name), { total: s.lines.length, done: ticked(s.lines, stage) }])), [here, stage]);
   const own = here.filter((l) => !l.spare).map((l) => l.section);
+  const groups = bySection(shown);
+  // Two columns on a wide screen, split by the lines in them and not by height: folding a section never moves another across.
+  const lengths = groups.map((s) => whole.get(keyOf(s.name))!.total + 1);
+  const half = lengths.reduce((a, b) => a + b, 0) / 2;
+  const cut = groups.findIndex((_, i) => lengths.slice(0, i + 1).reduce((a, b) => a + b, 0) >= half) + 1;
+  const toggle = (key: string) => {
+    if (!isWide()) return setUnfolded(unfolded === key ? null : key);
+    const next = new Set(folded);
+    if (!next.delete(key)) next.add(key);
+    setFolded(next);
+  };
   const sections = typed(list === "tools" ? [...TOOL_SECTIONS, ...own] : own);
   const pick = (to: PitList, at: Stage) => {
     setList(to);
@@ -83,7 +106,7 @@ export function PitView({ events, event, lines: saved, robots, suggested, me }: 
     const at = `${list} ${stage} ${unfolded}`;
     const finished = seen.current.at === at && !seen.current.done && unfoldedDone;
     seen.current = { at, done: unfoldedDone };
-    if (!finished || q) return;
+    if (!finished || q || isWide()) return;
     const t = setTimeout(() => {
       const next = nextLeft(here, stage, unfolded!);
       setUnfolded(next);
@@ -268,17 +291,20 @@ export function PitView({ events, event, lines: saved, robots, suggested, me }: 
           Add the team&apos;s tool list
         </button>
       )}
-      <div className="xl:columns-2 xl:gap-4">
-        {bySection(shown).map((s) => {
+      <div className="space-y-4 xl:grid xl:grid-cols-2 xl:items-start xl:gap-4 xl:space-y-0">
+        {[groups.slice(0, cut), groups.slice(cut)].map((column, i) => (
+        <div key={i} className="space-y-4 empty:hidden">
+        {column.map((s) => {
           const key = keyOf(s.name);
           const { total, done } = whole.get(key)!;
           const isOpen = !!q || unfolded === key;
+          const isOpenWide = !!q || !folded.has(key);
           return (
-            <section key={key} id={`pit-${key}`} className="panel mb-3 scroll-mt-32 break-inside-avoid overflow-hidden">
-              <div className="flex items-center gap-2 bg-raised/60 pr-1 pl-3">
+            <section key={key} id={`pit-${key}`} className="panel scroll-mt-32 overflow-hidden border-muted/50!">
+              <div className="flex items-center gap-2 bg-raised pr-1 pl-3">
                 <h2 className="min-w-0 flex-1">
-                  <button type="button" aria-expanded={isOpen} onClick={() => setUnfolded(unfolded === key ? null : key)} className="press flex min-h-12 w-full items-center gap-2 text-left xl:pointer-events-none">
-                    <Icon name="chevron" className={`h-4 w-4 shrink-0 text-muted transition-transform duration-150 xl:hidden ${isOpen ? "rotate-90" : ""}`} />
+                  <button type="button" aria-expanded={wide ? isOpenWide : isOpen} onClick={() => toggle(key)} className="press flex min-h-12 w-full items-center gap-2 pr-2 text-left">
+                    <Icon name="chevron" className={`h-4 w-4 shrink-0 text-muted transition-transform duration-150 ${isOpen ? "rotate-90" : ""} ${isOpenWide ? "xl:rotate-90" : "xl:rotate-0"}`} />
                     <span dir="auto" className="min-w-0 truncate text-sm font-semibold text-fg">
                       {s.name === null ? "Other" : <span translate="no">{s.name}</span>}
                     </span>
@@ -289,13 +315,13 @@ export function PitView({ events, event, lines: saved, robots, suggested, me }: 
                   </button>
                 </h2>
                 {STAGES.map((st) => (
-                  <span key={st.key} className={`hidden w-20 shrink-0 text-center text-[0.6875rem] font-medium text-muted ${isOpen ? "sm:block" : "xl:block"}`}>
+                  <span key={st.key} className={`hidden w-20 shrink-0 text-center text-[0.6875rem] font-medium text-muted ${isOpen ? "sm:block" : ""} ${isOpenWide ? "xl:block" : "xl:hidden"}`}>
                     {st.label}
                   </span>
                 ))}
-                <span className={`hidden w-9 shrink-0 ${isOpen ? "sm:block" : "xl:block"}`} />
+                <span className={`hidden w-9 shrink-0 ${isOpen ? "sm:block" : ""} ${isOpenWide ? "xl:block" : "xl:hidden"}`} />
               </div>
-              <ul className={`border-t border-line ${isOpen ? "" : "hidden xl:block"}`}>
+              <ul className={`border-t border-muted/50 ${isOpen ? "" : "hidden"} ${isOpenWide ? "xl:block" : "xl:hidden"}`}>
                 {s.lines.map((l) => (
                   <PitRow key={l.key} line={l} stage={stage} canTick={canEdit} onOpen={openLine} onTick={tick} />
                 ))}
@@ -303,6 +329,8 @@ export function PitView({ events, event, lines: saved, robots, suggested, me }: 
             </section>
           );
         })}
+        </div>
+        ))}
       </div>
       {menu && (
         <PopupMenu

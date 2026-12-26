@@ -13,7 +13,7 @@ export const PitRow = memo(function PitRow({ line, stage, canTick, onOpen, onTic
   const picture = line.photoUrl ?? line.thumbUrl;
   const done = !!line.ticks[stage];
   return (
-    <li className="flex items-center gap-2 border-b border-line py-1 pr-1 pl-3 last:border-b-0">
+    <li className="flex items-center gap-2 border-b border-line-strong py-1 pr-1 pl-3 last:border-b-0">
       <button type="button" onClick={() => (canTick ? onTick(line, stage) : onOpen(line.key))} className="press flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-md text-left active:scale-[0.98]">
         {picture && (
           <span className="thumb-well flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md">
