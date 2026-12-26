@@ -1682,8 +1682,9 @@ const exact: Record<string, string> = {
   "Title": "כותרת",
   "1 sub-assembly": "תת-הרכבה אחת",
   // Assembly: steps with pictures
-  "Putting the robot together": "הרכבת הרובוט השלם",
-  "Whole view": "תצוגה מלאה",
+  "Next steps": "השלבים הבאים",
+  "Show all": "הצגת הכול",
+  "Tap to show in 3D": "הקישו להצגה בתלת-ממד",
   "Draft": "טיוטה",
   "Draft · only the CAD Team sees it": "טיוטה · רק צוות CAD רואה אותה",
   "1 draft to check": "טיוטה אחת לבדיקה",
@@ -1691,7 +1692,6 @@ const exact: Record<string, string> = {
   "Approve all": "אישור הכול",
   "Approve the draft?": "לאשר את הטיוטה?",
   "Everyone sees them after this. Look at each one first.": "אחרי האישור כולם רואים אותן. עברו קודם על כל אחת.",
-  "Next step": "השלב הבא",
   "Pictures only": "רק תמונות",
   "Show in 3D": "הצגה בתלת-ממד",
   "See how it moves": "איך זה זז",
@@ -3583,6 +3583,8 @@ const patterns: Record<string, string> = {
   "calls left until the year renews in {n} days, {m} of them kept for Update BOM and Update CAD from 1 March on. Each day’s share follows the season, most of it in CAD week; quiet days raise later days’ caps. Update BOM and Update CAD may go past the day’s share.": "קריאות נותרו עד שהשנה מתחדשת בעוד {n} ימים, {m} מהן שמורות לעדכון BOM ולעדכון CAD החל מ-1 במרץ. החלק של כל יום הולך לפי העונה, הכי הרבה בשבוע ה-CAD; ימים שקטים מעלים את המכסות של הימים הבאים. עדכון BOM ועדכון CAD יכולים לעבור את החלק של היום.",
   // Missed earlier
   "Open {t} →": "פתיחת {t} →",
+  "Continue in {x} →": "ממשיכים ב-{x} →",
+  "Back to step {n}": "חזרה לשלב {n}",
   "Needs {n} spare": "צריך {n} חלף",
   "Needs {n} spares": "צריך {n} חלפים",
   // Settings (from the live check)

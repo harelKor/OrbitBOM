@@ -1,11 +1,12 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Branches } from "@/components/assembly/Branches";
 import { LOOSE } from "@/components/assembly/colors";
 import { MoveIt } from "@/components/assembly/MoveIt";
 import { LoadFailed } from "@/components/dashboard/LoadFailed";
+import { usePageScroll } from "@/components/assembly/usePageScroll";
 import { StepCanvas } from "@/components/assembly/StepCanvas";
 import { Steps } from "@/components/assembly/Steps";
 import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
@@ -19,8 +20,8 @@ import type { AssemblyData } from "@/lib/data/assembly";
 // The Assembly page (plan/assembly-guides.md, Harel 2026-11-10). Opens on the robot's own column
 // (Harel, 2026-12-20: no page of system boxes any more): the robot works like a system, its steps
 // normal steps or system steps that stand for a whole system. A system or sub-assembly opened
-// (?at=<systemId>[:<code>]): its whole 3D first, then its steps one at a time, with the branches beside
-// them and the steps in their own branch (Harel, 2026-12-26). A sub-assembly is made by a sub-assembly step in its system's column.
+// (?at=<systemId>[:<code>]): its whole 3D first, then its steps as cards to scroll through, with the
+// branches and the next steps beside them (Harel, 2026-12-26). A sub-assembly is made by a sub-assembly step in its system's column.
 export function Assembly({
   robotId,
   robotName,
@@ -180,6 +181,8 @@ function TopView({
   at: Place;
   onPart: (key: string) => void; // a part tapped, to find its step
 }) {
+  const box = useRef<HTMLElement>(null);
+  usePageScroll(box);
   const [look, setLook] = useState<"assembly" | "cad">("assembly");
   const [hover, setHover] = useState<string | null>(null); // the hovered part's key
   const [tools, setTools] = useState<SceneTools | null>(null);
@@ -222,7 +225,7 @@ function TopView({
   const mode = inSub || look === "cad" ? "cad" : "status";
 
   return (
-    <section className="relative h-[46vh] min-h-72 overflow-hidden rounded-lg border border-line bg-surface lg:h-[62vh]">
+    <section ref={box} className="relative h-[46vh] min-h-72 overflow-hidden rounded-lg border border-line bg-surface lg:h-[62vh]">
       {shown ? (
         <StepCanvas model={shown} colors={colors} mode={mode} names={names} onPick={onPick} onHover={setHover} onTools={setTools} />
       ) : (

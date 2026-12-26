@@ -152,7 +152,7 @@ export function StepSide({
   data,
   ready,
   step,
-  view,
+  refs,
   done,
   canWork,
   flipUrls,
@@ -163,7 +163,7 @@ export function StepSide({
   data: AssemblyData;
   ready: Readiness;
   step: AssemblyStep;
-  view: StepView;
+  refs: StepView["refs"]; // earlier steps it brings in whole
   done: boolean;
   canWork: boolean;
   flipUrls: [string | null, string | null];
@@ -191,11 +191,11 @@ export function StepSide({
           <PartRows rows={parts} canWork={canWork} />
         </section>
       )}
-      {view.refs.length > 0 && (
+      {refs.length > 0 && (
         <section>
           <h3 className="label">Brings in</h3>
           <ul className="space-y-1 text-[0.9375rem]">
-            {view.refs.map((r) => (
+            {refs.map((r) => (
               <li key={r.step.id}>
                 <button type="button" onClick={() => onStep(r.step.id)} className="press flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-raised pointer-coarse:min-h-9">
                   <span className="h-3.5 w-3.5 shrink-0 rounded-sm" style={{ background: r.color }} />

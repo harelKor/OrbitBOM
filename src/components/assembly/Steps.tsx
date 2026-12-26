@@ -2,39 +2,37 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { approveAssemblySteps, deleteAssemblyStep, renameAssemblySub, reorderAssemblySteps, tickAssemblyStep } from "@/app/(app)/robots/[robotId]/assembly/actions";
-import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
+import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
-import { useLang } from "@/components/shell/Hebrew";
 import { Icon } from "@/components/ui/Icon";
-import { LocalTime } from "@/components/ui/LocalTime";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { holds, itemKey } from "@/lib/assembly/copies";
 import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
-import { say } from "@/lib/assembly/guide";
 import type { Readiness, Target } from "@/lib/assembly/ready";
 import { childOf, standsFor, stepKeys, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { safeAction } from "@/lib/safeAction";
-import { Branches, StepMark, WHOLE } from "./Branches";
+import { Branches } from "./Branches";
 import { MissingWindow } from "./MissingWindow";
 import { PartsWindow, partsOf, robotProgress } from "./PartsWindow";
 import { Progress } from "./Progress";
-import { ReadyLine, ReadySummary } from "./ReadyLine";
-import { Player, usePictures } from "./ShotStage";
-import { StepPicture } from "./StepPicture";
-import { lostParts, StepSide } from "./StepSide";
+import { NextSteps, ReadySummary } from "./ReadyLine";
+import { usePictures } from "./ShotStage";
+import { StepCard } from "./StepCard";
 import type { EditorTarget } from "./StepEditor";
-import { useFillStills, useStills } from "./stills";
-import { useStepView } from "./stepView";
+
+const cardOf = (id: string) => document.getElementById(`step-${id}`);
 
 // These bring the shop map, or are only for some.
 const KitList = lazy(() => import("./KitList").then((m) => ({ default: m.KitList })));
 const StepEditor = lazy(() => import("./StepEditor").then((m) => ({ default: m.StepEditor })));
 
-// The robot's, a system's or a sub-assembly's steps, one at a time with the list beside it (plan/
-// assembly-steps.md, Harel 2026-12-25; they were slides down the page). First the whole view, then
-// each step: its pictures big, what goes with them beside, the same way round every time.
+// The robot's, a system's or a sub-assembly's steps as cards down the page, read by scrolling like LEGO
+// instructions (Harel, 2026-11-10 and again 2026-12-26: "not via buttons"). First the whole view, then a
+// card a step, its pictures under each other. Only the picture nearest the middle of the screen is live
+// 3D; the others show their still. Steps done when the page opened sit folded under Finished, ones
+// ticked now stay where they are, and an arrow brings back the first one still to do.
 export function Steps({
   robotId,
   robotName,
@@ -64,7 +62,6 @@ export function Steps({
   jump: { key: string; n: number } | null; // a part tapped in the whole view: go to its next step
   overview: React.ReactNode; // the place's 3D as a whole
 }) {
-  const lang = useLang();
   const list = useMemo(() => book.steps(place), [book, place]);
   const sys = place.systemId ? book.systems.find((s) => s.id === place.systemId) : undefined;
   const title = sys ? (place.sub ? book.subName(sys.id, place.sub) : sys.name) : robotName;
@@ -101,23 +98,66 @@ export function Steps({
     if (said || left) toast([said, left].filter(Boolean).join(" · "));
   };
 
-  const [sel, setSel] = useState<string>(WHOLE);
-  const [shotAt, setShotAt] = useState(0);
-  const at = list.findIndex((s) => s.id === sel);
-  const step = at < 0 ? null : list[at];
-  const top = useRef<HTMLDivElement>(null);
-  // The address keeps the step (#step-<id>), so a reload or a sent link opens it.
-  const show = useCallback((id: string) => {
-    setSel(id);
-    setShotAt(0);
-    const { pathname, search } = window.location;
-    window.history.replaceState(null, "", `${pathname}${search}${id === WHOLE ? "" : `#step-${id}`}`);
-    // The step's top in view: on a phone Next is at its bottom.
-    requestAnimationFrame(() => {
-      const el = top.current;
-      if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start" });
-    });
-  }, []);
+  // Done when the page opened: kept for the visit (the parent remounts this per place).
+  const [finished] = useState(() => new Set(list.filter((s) => !s.draft && book.done(s)).map((s) => s.id)));
+  const [showFinished, setShowFinished] = useState(false);
+  const [active, setActive] = useState<string | null>(null); // the live picture, "<step>:<n>"
+  // To a step's card. The address keeps it (#step-<id>), so a reload or a sent link opens it.
+  const show = useCallback(
+    (id: string) => {
+      if (finished.has(id)) setShowFinished(true);
+      const { pathname, search } = window.location;
+      window.history.replaceState(null, "", `${pathname}${search}#step-${id}`);
+      setTimeout(() => cardOf(id)?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+    },
+    [finished],
+  );
+  // The picture nearest the middle goes live once the scrolling rests: starting a 3D view for each one
+  // that passes would make a phone stutter.
+  const cards = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    const pick = () => {
+      const h = window.innerHeight;
+      let best: { id: string; d: number } | null = null;
+      for (const el of cards.current?.querySelectorAll<HTMLElement>("[data-shot]") ?? []) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom < h * 0.3 || r.top > h * 0.7) continue;
+        const d = Math.abs((r.top + r.bottom) / 2 - h / 2);
+        if (!best || d < best.d) best = { id: el.dataset.shot!, d };
+      }
+      setActive(best?.id ?? null);
+    };
+    const later = () => {
+      clearTimeout(rest);
+      rest = setTimeout(pick, 160);
+    };
+    later();
+    window.addEventListener("scroll", later, { passive: true });
+    window.addEventListener("resize", later);
+    return () => {
+      clearTimeout(rest);
+      window.removeEventListener("scroll", later);
+      window.removeEventListener("resize", later);
+    };
+  }, [list.length, showFinished]);
+  // The first step still to do, and whether it's off screen.
+  const next = list.find((s) => !s.draft && !finished.has(s.id) && !isDone(s))?.id ?? null;
+  const [away, setAway] = useState<"up" | "down" | null>(null);
+  useEffect(() => {
+    if (!next) return;
+    const check = () => {
+      const r = cardOf(next)?.getBoundingClientRect();
+      // Down only once the reader has scrolled away (not for the next step just under the 3D).
+      setAway(!r ? null : r.bottom < 80 ? "up" : r.top > window.innerHeight - 80 && window.scrollY > 200 ? "down" : null);
+    };
+    const first = requestAnimationFrame(check);
+    window.addEventListener("scroll", check, { passive: true });
+    return () => {
+      cancelAnimationFrame(first);
+      window.removeEventListener("scroll", check);
+    };
+  }, [next]);
   // A column's drafts with those of the sub-assemblies it opens.
   const draftIds = list.flatMap((s) => [...(s.draft ? [s.id] : []), ...(s.kind === "sub" && s.systemId && s.subRef ? book.steps({ systemId: s.systemId, sub: s.subRef }).flatMap((x) => (x.draft ? [x.id] : [])) : [])]);
   const [approving, setApproving] = useState(false);
@@ -137,14 +177,9 @@ export function Steps({
   useEffect(() => {
     const id = location.hash.match(/^#step-([0-9a-f-]{36})$/)?.[1];
     if (!id) return;
-    const t = setTimeout(() => setSel(id), 0);
+    const t = setTimeout(() => show(id), 0);
     return () => clearTimeout(t);
-  }, []);
-  // The step shown, in view in the list.
-  const row = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    row.current?.scrollIntoView({ block: "nearest", inline: "center" });
-  }, [sel]);
+  }, [show]);
 
   // The part's next step here: the first not done that has it, else the first that has it. A part
   // of a system or sub-assembly no step here uses opens that system or sub-assembly.
@@ -188,7 +223,6 @@ export function Steps({
     if (!(await askConfirm({ title: `Delete ${s.kind === "sub" ? "sub-assembly" : "step"} "${stepTitle(book, s) || "Step"}"?`, body, confirm: "Delete", danger: true }))) return;
     const r = await safeAction(() => deleteAssemblyStep(robotId, s.id));
     if (r.error) toast(r.error, true);
-    else show(list[list.indexOf(s) + 1]?.id ?? list[list.indexOf(s) - 1]?.id ?? WHOLE);
   };
   // The sub-assembly's name, asked in an Orbit window (not the browser's prompt(): Q7, 2026-12-21).
   const [naming, setNaming] = useState<string | null>(null);
@@ -213,6 +247,74 @@ export function Steps({
   const [pictures, setPictures] = usePictures();
   const [whole3D, setWhole3D] = useState(false); // the whole view's 3D, asked for on a pictures-only device
 
+  const early = list.filter((s) => finished.has(s.id));
+  const after = place.sub ? book.steps({ systemId: place.systemId, sub: null }).find((s) => s.kind === "sub" && s.subRef === place.sub) : undefined;
+  const card = (s: AssemblyStep) => {
+    const i = list.indexOf(s);
+    return (
+      <StepCard
+        key={s.id}
+        book={book}
+        data={data}
+        ready={ready}
+        place={place}
+        list={list}
+        step={s}
+        index={i}
+        model={model}
+        onReload={onReload}
+        live={!editor && !pictures && active?.startsWith(`${s.id}:`) ? Number(active.split(":")[1]) : null}
+        onLive={(n) => {
+          setPictures(false);
+          setActive(`${s.id}:${n}`);
+        }}
+        done={isDone(s)}
+        canTick={canTick && !s.draft && !innerSteps(book, s)}
+        canWork={canTick && !s.draft}
+        robotId={canEdit ? robotId : null}
+        approve={
+          s.draft && canEdit ? (
+            <button className="btn-primary h-10 shrink-0 px-4 active:scale-[0.98]" disabled={approving} onClick={() => approve([s.id], (drafts.find((x) => list.indexOf(x) > i) ?? drafts.find((x) => x !== s))?.id)}>
+              Approve
+            </button>
+          ) : null
+        }
+        onTick={(d) => tick(s, d)}
+        onMissing={() => setMissingOf({ step: s })}
+        onKit={() => setKitOf({ step: s })}
+        onStep={show}
+        onOpen={onOpen}
+        tools={
+          editing && (
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-raised/60 px-3 py-2">
+              <button className="btn-primary h-9 px-3 text-sm" onClick={() => setEditor({ kind: s.kind, step: s })}>
+                <Icon name="pencil" className="h-4 w-4" /> Edit
+              </button>
+              <button className="btn h-9 px-3 text-sm" onClick={() => setEditor({ kind: "step", before: s.id })}>
+                + Step here
+              </button>
+              {branchKind && (
+                <button className="btn h-9 px-3 text-sm" onClick={() => setEditor({ kind: branchKind, before: s.id })}>
+                  {`+ ${branchLabel} here`}
+                </button>
+              )}
+              <span className="flex-1" />
+              <button className="btn h-9 w-9 justify-center px-0" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">
+                ↑
+              </button>
+              <button className="btn h-9 w-9 justify-center px-0" onClick={() => move(i, 1)} disabled={i === list.length - 1} aria-label="Move down">
+                ↓
+              </button>
+              <button className="btn h-9 px-3 text-sm text-rose-600" onClick={() => remove(s)}>
+                Delete
+              </button>
+            </div>
+          )
+        }
+      />
+    );
+  };
+
   return (
     <main className="min-w-0 space-y-3">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -230,6 +332,11 @@ export function Steps({
         {inRobot.total > 0 && (
           <button className="btn h-9 px-3 text-sm" onClick={() => setPartsOpen(true)} title="Every part here, and how many are in the robot">
             <Icon name="cube" className="h-4 w-4" /> <span>Parts</span> <Progress {...inRobot} />
+          </button>
+        )}
+        {model && list.length > 0 && (
+          <button className="btn h-9 px-3 text-sm" onClick={() => setPictures(!pictures)}>
+            {pictures ? "Show in 3D" : "Pictures only"}
           </button>
         )}
         {canEdit && editing && place.sub && (
@@ -254,124 +361,69 @@ export function Steps({
         </div>
       )}
 
-      <div className="gap-4 max-lg:space-y-3 lg:grid lg:grid-cols-[20rem_minmax(0,1fr)]">
+      <div className="gap-4 max-lg:space-y-3 lg:grid lg:grid-cols-[18rem_minmax(0,1fr)]">
         <div className="lg:sticky lg:top-[calc(var(--topbar-h)+1rem)] lg:max-h-[calc(100vh-var(--topbar-h)-2rem)] lg:space-y-3 lg:self-start lg:overflow-y-auto">
-          {/* PC: the branches, with this place's steps as a path inside its own branch (Harel, 2026-12-26: the
-              steps and the branches were two lists saying the same). Phones: the steps as a strip. */}
           <div className="rounded-lg border border-line bg-surface p-3 max-lg:hidden">
-            <Branches book={book} robotName={robotName} at={place} onOpen={onOpen} path={{ sel: step?.id ?? WHOLE, show, isDone }} />
+            <Branches book={book} robotName={robotName} at={place} onOpen={onOpen} />
           </div>
-          <ol className="flex gap-1.5 overflow-x-auto pb-1 lg:hidden" aria-label="Steps">
-            <StepChip ref={!step ? row : undefined} here={!step} onClick={() => show(WHOLE)} mark={<Icon name="cube" className="h-4 w-4" />} name="Whole view" />
-            {list.map((s, i) => (
-              <StepChip key={s.id} ref={s === step ? row : undefined} here={s === step} done={isDone(s)} critical={s.critical} draft={s.draft} onClick={() => show(s.id)} mark={i + 1} label={stepTitle(book, s, lang)} />
-            ))}
-          </ol>
+          <NextSteps book={book} place={place} ready={ready} onGo={goTo} />
+        </div>
+
+        <div ref={cards} className="min-w-0 space-y-4 pb-[25vh]">
+          {pictures && !whole3D ? (
+            <button className="btn h-12 w-full justify-center" onClick={() => setWhole3D(true)}>
+              <Icon name="cube" className="h-4 w-4" /> Show in 3D
+            </button>
+          ) : (
+            !editor && overview
+          )}
+          <ReadySummary book={book} place={place} ready={ready} onStep={show} onMissing={() => setMissingOf({ place })} />
+          {!list.length && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
+          {early.length > 0 && (
+            <section className="rounded-lg border border-line bg-surface">
+              <button className="press flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold pointer-coarse:min-h-11" onClick={() => setShowFinished((v) => !v)} aria-expanded={showFinished}>
+                <span className="text-fg-2">{showFinished ? "▾" : "▸"}</span>
+                <span>Finished</span>
+                <span className="rounded-full bg-emerald-500/15 px-1.5 text-[0.6875rem] text-emerald-600 tabular-nums">{early.length}</span>
+              </button>
+              {showFinished && <div className="space-y-4 border-t border-line p-3">{early.map(card)}</div>}
+            </section>
+          )}
+          {list.filter((s) => !finished.has(s.id)).map(card)}
+          {/* A sub-assembly's last card leads on to where it goes in its system. */}
+          {after && sys && list.length > 0 && (
+            <button className="btn h-11 w-full justify-center" onClick={() => onOpen({ systemId: sys.id, sub: null }, after.id)}>
+              {`Continue in ${sys.name} →`}
+            </button>
+          )}
           {editing && (
-            <div className="flex flex-wrap gap-2 max-lg:mt-2">
-              <button className="btn h-9 px-3 text-sm" onClick={() => setEditor({ kind: "step" })}>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-primary h-10 px-4" onClick={() => setEditor({ kind: "step" })}>
                 + Step
               </button>
               {branchKind && (
-                <button className="btn h-9 px-3 text-sm" onClick={() => setEditor({ kind: branchKind })}>
+                <button className="btn h-10 px-4" onClick={() => setEditor({ kind: branchKind })}>
                   {`+ ${branchLabel}`}
                 </button>
               )}
             </div>
           )}
-        </div>
-
-        <div ref={top} className="min-w-0 scroll-mt-32 space-y-3">
-          {step ? (
-            <StepCard
-              key={editing ? "edit" : "read"}
-              book={book}
-              data={data}
-              ready={ready}
-              place={place}
-              list={list}
-              step={step}
-              index={at}
-              model={model}
-              onReload={onReload}
-              idle={!!editor}
-              pictures={pictures}
-              onPictures={setPictures}
-              shotAt={shotAt}
-              onShot={setShotAt}
-              done={isDone(step)}
-              canTick={canTick && !step.draft && !innerSteps(book, step)}
-              canWork={canTick && !step.draft}
-              robotId={canEdit ? robotId : null}
-              approve={
-                step.draft && canEdit ? (
-                  <button className="btn-primary h-10 shrink-0 px-4 active:scale-[0.98]" disabled={approving} onClick={() => approve([step.id], (drafts.find((s) => list.indexOf(s) > at) ?? drafts.find((s) => s !== step))?.id)}>
-                    Approve
-                  </button>
-                ) : null
-              }
-              onTick={(d) => tick(step, d)}
-              onMissing={() => setMissingOf({ step })}
-              onKit={() => setKitOf({ step })}
-              onStep={show}
-              onOpen={onOpen}
-              tools={
-                editing && (
-                  <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-raised/60 px-3 py-2">
-                    <button className="btn-primary h-9 px-3 text-sm" onClick={() => setEditor({ kind: step.kind, step })}>
-                      <Icon name="pencil" className="h-4 w-4" /> Edit
+          {/* What no step here stands for yet: a tap opens it (Harel, 2026-12-20: no system boxes page). */}
+          {unplaced.length > 0 && (
+            <section className="rounded-lg border border-dashed border-line p-2.5">
+              <p className="mb-1.5 text-xs text-subtle">{sys ? "Sub-assemblies not in a step here yet" : "Systems not in a step here yet"}</p>
+              <ul className="flex flex-wrap gap-1.5">
+                {unplaced.map((c) => (
+                  <li key={c.id}>
+                    <button onClick={() => onOpen(c.place)} className="press flex items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-sm text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-10">
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: c.color }} />
+                      <span translate="no">{c.name}</span>
+                      <Progress {...book.progress(c.place)} />
                     </button>
-                    <button className="btn h-9 px-3 text-sm" onClick={() => setEditor({ kind: "step", before: step.id })}>
-                      + Step here
-                    </button>
-                    {branchKind && (
-                      <button className="btn h-9 px-3 text-sm" onClick={() => setEditor({ kind: branchKind, before: step.id })}>
-                        {`+ ${branchLabel} here`}
-                      </button>
-                    )}
-                    <span className="flex-1" />
-                    <button className="btn h-9 w-9 justify-center px-0" onClick={() => move(at, -1)} disabled={at === 0} aria-label="Move up">
-                      ↑
-                    </button>
-                    <button className="btn h-9 w-9 justify-center px-0" onClick={() => move(at, 1)} disabled={at === list.length - 1} aria-label="Move down">
-                      ↓
-                    </button>
-                    <button className="btn h-9 px-3 text-sm text-rose-600" onClick={() => remove(step)}>
-                      Delete
-                    </button>
-                  </div>
-                )
-              }
-            />
-          ) : (
-            <>
-              {pictures && !whole3D ? (
-                <button className="btn h-12 w-full justify-center" onClick={() => setWhole3D(true)}>
-                  <Icon name="cube" className="h-4 w-4" /> Show in 3D
-                </button>
-              ) : (
-                !editor && overview
-              )}
-              <ReadySummary book={book} place={place} ready={ready} onGo={goTo} onMissing={() => setMissingOf({ place })} />
-              {!list.length && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
-              {/* What no step here stands for yet: a tap opens it (Harel, 2026-12-20: no system boxes page). */}
-              {unplaced.length > 0 && (
-                <section className="rounded-lg border border-dashed border-line p-2.5">
-                  <p className="mb-1.5 text-xs text-subtle">{sys ? "Sub-assemblies not in a step here yet" : "Systems not in a step here yet"}</p>
-                  <ul className="flex flex-wrap gap-1.5">
-                    {unplaced.map((c) => (
-                      <li key={c.id}>
-                        <button onClick={() => onOpen(c.place)} className="press flex items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-sm text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-10">
-                          <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: c.color }} />
-                          <span translate="no">{c.name}</span>
-                          <Progress {...book.progress(c.place)} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-            </>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
           {editing && (
             <p className="text-xs text-subtle">
@@ -381,6 +433,12 @@ export function Steps({
           )}
         </div>
       </div>
+
+      {away && next && !editor && (
+        <button onClick={() => show(next)} className="btn-primary fixed right-4 bottom-4 z-30 h-11 animate-pop px-4 shadow-lg active:scale-[0.98]">
+          {away === "up" ? "↑" : "↓"} <span>{`Back to step ${list.findIndex((s) => s.id === next) + 1}`}</span>
+        </button>
+      )}
 
       <Dialog open={naming !== null} onClose={() => setNaming(null)} title="Sub-assembly name">
         <form
@@ -426,202 +484,8 @@ export function Steps({
   );
 }
 
-// A phone's strip: numbers only, the step's name is right under it.
-function StepChip({ ref, here, done = false, critical = false, draft = false, onClick, mark, name, label }: { ref?: React.Ref<HTMLLIElement>; here: boolean; done?: boolean; critical?: boolean; draft?: boolean; onClick: () => void; mark: React.ReactNode; name?: string; label?: string }) {
-  return (
-    <li ref={ref} className="shrink-0">
-      <button
-        type="button"
-        onClick={onClick}
-        aria-current={here ? "step" : undefined}
-        aria-label={label}
-        translate={label ? "no" : undefined}
-        className={`press flex min-h-11 items-center gap-2.5 rounded-lg border border-line px-2 py-1.5 text-sm whitespace-nowrap ${here ? "bg-accent/15 font-semibold text-fg ring-2 ring-accent ring-inset" : "bg-surface text-fg-2"}`}
-      >
-        <StepMark done={done} critical={critical} draft={draft}>{mark}</StepMark>
-        {name}
-      </button>
-    </li>
-  );
-}
-
-function StepCard({
-  book,
-  data,
-  ready,
-  place,
-  list,
-  step,
-  index,
-  model,
-  onReload,
-  idle,
-  pictures,
-  onPictures,
-  shotAt,
-  onShot,
-  done,
-  canTick,
-  canWork,
-  robotId,
-  approve,
-  onTick,
-  onMissing,
-  onKit,
-  onStep,
-  onOpen,
-  tools: editTools,
-}: {
-  book: Book;
-  data: AssemblyData;
-  ready: Readiness;
-  place: Place;
-  list: AssemblyStep[];
-  step: AssemblyStep;
-  index: number;
-  model: ViewerModel | null | undefined;
-  onReload?: () => void;
-  idle: boolean; // a window with its own 3D is open over this one
-  pictures: boolean;
-  onPictures: (on: boolean) => void;
-  shotAt: number;
-  onShot: (i: number) => void;
-  done: boolean;
-  canTick: boolean;
-  canWork: boolean;
-  robotId: string | null; // set for who writes steps: their browser keeps the stills a step has none of yet
-  approve: React.ReactNode; // on a draft
-  onTick: (done: boolean) => void;
-  onMissing: () => void;
-  onKit: () => void;
-  onStep: (id: string) => void;
-  onOpen: (p: Place, stepId?: string) => void;
-  tools: React.ReactNode;
-}) {
-  const lang = useLang();
-  const view = useStepView(book, data, place, list, step, model);
-  const at = Math.min(shotAt, view.shots.length - 1);
-  const shot = view.shots[at];
-  const [tools, setTools] = useState<SceneTools | null>(null);
-  const flip = step.guide?.flip;
-  const urls = useStills(tools, [
-    ...view.scenes.map((scene, i) => ({ scene, url: view.shots.length > 1 ? view.shots[i].imageUrl : (view.shots[i].imageUrl ?? (robotId && step.guide ? null : "")) })),
-    ...(view.flip ? [{ scene: view.flip.ok, url: flip?.okUrl }, { scene: view.flip.bad, url: flip?.badUrl }] : []),
-  ]);
-  const n = view.shots.length;
-  useFillStills(robotId, step, urls);
-  const inner = standsFor(step);
-  const sentence = say(shot.text, lang);
-  const live = !pictures && !!view.shown;
-  const after = place.sub ? book.steps({ systemId: place.systemId, sub: null }).find((s) => s.kind === "sub" && s.subRef === place.sub) : undefined;
-  return (
-    <article id={`step-${step.id}`} className={`overflow-hidden rounded-lg border bg-surface ${step.critical ? "border-rose-500/70" : done ? "border-emerald-500/40" : "border-line"}`}>
-      {editTools}
-      <header className={`flex items-center gap-3 px-3 py-2.5 ${step.critical ? "bg-rose-500/10" : ""}`}>
-        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : "bg-raised text-fg"}`}>{index + 1}</span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg leading-tight font-semibold">
-            {inner && <Icon name={inner.sub ? "layers" : "cube"} className="mr-1.5 inline h-4 w-4 align-[-2px] text-fg-2" />}
-            <span translate="no" dir="auto">{stepTitle(book, step, lang)}</span>
-          </h2>
-          {step.draft && <p className="text-xs font-bold text-amber-600">Draft · only the CAD Team sees it</p>}
-          {step.critical && <p className="text-xs font-bold text-rose-600">⚠ Critical step</p>}
-          {!step.draft && <ReadyLine step={step} list={list} ready={ready} done={done} onMissing={onMissing} />}
-          {editTools && lostParts(data, step) && <p className="text-xs font-semibold text-amber-600">CAD changed: some of its parts left the BOM. Edit it to check.</p>}
-        </div>
-        {step.draft ? approve : inner && !canTick ? <Progress {...book.progress(inner)} /> : <DoneButton step={step} done={done} canTick={canTick} onTick={onTick} />}
-      </header>
-
-      <div className="@container border-t border-line">
-        <div className="@3xl:grid @3xl:grid-cols-[minmax(0,1fr)_19rem]">
-          <div className="min-w-0 @3xl:border-r @3xl:border-line">
-            <div className="relative aspect-[4/3] bg-surface sm:aspect-[16/10]">
-              {!idle && <StepPicture data={data} view={view} shot={at} url={urls[at] || null} pictures={pictures} model={model} onLive={() => onPictures(false)} onReload={onReload} onTools={setTools} />}
-              {view.shown && (
-                <button type="button" onClick={() => onPictures(!pictures)} className="press absolute top-2 right-2 z-10 rounded-md border border-line bg-surface/95 px-2 py-1 text-xs font-semibold text-fg-2 shadow-sm pointer-coarse:min-h-9">
-                  {pictures ? "Show in 3D" : "Pictures only"}
-                </button>
-              )}
-            </div>
-            <div className="space-y-3 border-t border-line p-3">
-              {sentence && (
-                <p translate="no" dir="auto" className="text-lg leading-snug font-medium">
-                  {sentence}
-                </p>
-              )}
-              {live && !idle && <Player key={view.scenes[at].id} tools={tools} scene={view.scenes[at]} />}
-              {n > 1 && (
-                <ul className="flex gap-2 overflow-x-auto pb-1">
-                  {view.shots.map((s, i) => (
-                    <li key={s.id} className="shrink-0">
-                      <button type="button" onClick={() => onShot(i)} aria-label={`Picture ${i + 1}`} aria-current={i === at || undefined} className={`press relative block aspect-[16/10] w-28 overflow-hidden rounded-md border-2 bg-[#f4f5f8] ${i === at ? "border-accent" : "border-line"}`}>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        {urls[i] && <img src={urls[i]} alt="" className="h-full w-full object-cover" />}
-                        <span className={`absolute top-1 left-1 rounded px-1.5 text-xs font-bold tabular-nums ${i === at ? "bg-accent text-white" : "bg-white/90 text-black"}`}>{i + 1}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {inner?.systemId && (
-                <button className="btn-primary h-10 px-4" onClick={() => onOpen(inner)}>
-                  Open {inner.sub ? book.subName(inner.systemId, inner.sub) : book.systemName(inner.systemId)} →
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="p-3 max-@3xl:border-t max-@3xl:border-line">
-            <StepSide book={book} data={data} ready={ready} step={step} view={view} done={done} canWork={canWork} flipUrls={[urls[n] ?? null, urls[n + 1] ?? null]} onKit={onKit} onStep={onStep} />
-          </div>
-        </div>
-      </div>
-
-      <footer className="flex items-center justify-between gap-2 border-t border-line p-3">
-        <button className="btn h-10 px-4" onClick={() => onStep(index ? list[index - 1].id : WHOLE)}>
-          Back
-        </button>
-        {index < list.length - 1 && (
-          <button className={`h-10 px-5 ${done ? "btn-primary" : "btn"}`} onClick={() => onStep(list[index + 1].id)}>
-            Next step
-          </button>
-        )}
-        {/* A sub-assembly's last step leads on to where it goes in its system. */}
-        {index === list.length - 1 && after && (
-          <button className={`h-10 px-5 ${done ? "btn-primary" : "btn"}`} onClick={() => onOpen({ systemId: place.systemId, sub: null }, after.id)}>
-            Next step
-          </button>
-        )}
-      </footer>
-    </article>
-  );
-}
-
-// One tap: done, with who and when; another tap takes it back.
-function DoneButton({ step, done, canTick, onTick }: { step: AssemblyStep; done: boolean; canTick: boolean; onTick: (done: boolean) => void }) {
-  if (!canTick && !done) return null;
-  return (
-    <span className="flex shrink-0 flex-col items-end gap-0.5">
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={done}
-        disabled={!canTick}
-        onClick={() => onTick(!done)}
-        className={`press inline-flex h-10 items-center gap-1.5 rounded-md px-4 font-semibold active:scale-[0.98] ${done ? "bg-emerald-500/15 text-emerald-600" : "bg-emerald-600 text-white hover:bg-emerald-700"}`}
-      >
-        ✓ <span>Done</span>
-      </button>
-      {done && step.tick && (
-        <span className="text-[0.6875rem] text-subtle">
-          <span translate="no">{step.tick.by ?? "Someone"}</span> · <LocalTime at={step.tick.at} />
-        </span>
-      )}
-    </span>
-  );
-}
-
 // How many steps the sub-assembly or system a step stands for has (0 for a plain step).
-export function innerSteps(book: Book, s: AssemblyStep) {
+function innerSteps(book: Book, s: AssemblyStep) {
   const inner = standsFor(s);
   return inner ? book.steps(inner).length : 0;
 }

@@ -3,7 +3,7 @@
 Harel, 2026-12-25. Builds on `plan/assembly-guides.md`. Four stages, each waits for his OK.
 
 1. Clickable sketch: approved ("remove torque and loctite below tools. remove print.").
-2. **The step page (built)**: one step at a time beside the list, always laid out the same: picture and action,
+2. **The step page (built)**: a card a step down the page, always laid out the same: picture and action,
    screws, tools, check before you continue, right / wrong, parts, note.
 3. **Claude drafts (built)**: steps from the CAD through MCP and the skill `/assembly-steps`; only CAD sees a draft
    until it's approved.
@@ -21,9 +21,11 @@ Harel, 2026-12-25. Builds on `plan/assembly-guides.md`. Four stages, each waits 
 - Stills are drawn in the CAD member's browser on Save and kept in R2; a missing one is drawn on the spot.
   "Pictures only" (and "reduce motion") uses them.
 - Real-size screws: the size is read from the name (`fastenerSize.ts`); the screen is set once per device with a card.
-- Getting around (Harel, 2026-12-26): one tree, `Branches.tsx`. Systems are side by side because different students
-  build them at once; the open one unfolds into its numbered steps, a sub-assembly being one of them. The full-screen
-  "Start building" was taken out: the instructions are the page itself.
+- Getting around (Harel, 2026-12-26): the steps are cards you scroll through, like LEGO instructions; no Next / Back and
+  no full-screen "Start building". `Branches.tsx` holds only systems and sub-assemblies, side by side because different
+  students build them at once. "Next steps" under it lists what can be built now, a row per system or sub-assembly.
+- The picture nearest the middle goes live once scrolling rests. Cards more than about a screen away hold only their
+  kept stills (`useNear`), so a long system doesn't work out every step's 3D.
 - "Move it" (`MoveIt.tsx`, on the whole view) plays the first mechanism the model's mates allow.
 
 ## Drafts
