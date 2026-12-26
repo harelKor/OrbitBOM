@@ -33,12 +33,13 @@ export type Bom = {
 };
 type Joint = { name: string; type: string; a: number; b: number; lim?: { turn?: [number, number]; slide?: [number, number] } };
 type Saved = {
-  system: { id: string | null; name: string; robot: string; year: number; kind: string };
+  system: { id: string | null; robotId?: string; name: string; robot: string; year: number; kind: string };
   parts: Bom[]; // a part's number (1, 2, …) is its place here
-  copies: { part: number; mesh: string; t: number[]; b?: number }[]; // part number, "file#body", row-major 4x4 in metres, rigid body
+  copies: { part: number; mesh: string; t: number[]; b?: number; o?: string }[]; // part number, "file#body", row-major 4x4 in metres, rigid body, the copy's own id
   joints: Joint[];
 };
-export type Copy = Inst & { n: number; b?: number };
+// `item`: this copy as the Assembly page names it (lib/assembly/copies.ts); k: its number among the part's copies.
+export type Copy = Inst & { n: number; b?: number; k: number; item: string };
 export type System = Saved & { dir: string; made: (n: number) => boolean; name: (n: number) => string; insts: Copy[] };
 
 const safe = (s: string) => s.replace(/[^\w.-]+/g, "_").slice(0, 120);
@@ -54,7 +55,7 @@ function save(folder: string, data: Saved, files: Map<string, Uint8Array>): stri
 
 type Remote = {
   system: Saved["system"] & { id: string };
-  model: { keys: string[]; studios: (string | null)[]; placements: { s: number; k: string; t: number[]; b?: number }[]; joints: Joint[] };
+  model: { keys: string[]; studios: (string | null)[]; placements: { s: number; k: string; t: number[]; b?: number; o?: string }[]; joints: Joint[] };
   parts: Bom[];
 };
 
@@ -80,7 +81,7 @@ export async function readSystem(systemId: string): Promise<string> {
   const number = new Map(parts.flatMap((p, i) => (p.key ? [[p.key, i + 1] as const] : [])));
   const copies = model.placements.flatMap((p) => {
     const n = number.get(p.k);
-    return n ? [{ part: n, mesh: `${names[p.s]}#${p.k.slice(p.k.lastIndexOf(":") + 1)}`, t: p.t, b: p.b }] : [];
+    return n ? [{ part: n, mesh: `${names[p.s]}#${p.k.slice(p.k.lastIndexOf(":") + 1)}`, t: p.t, b: p.b, o: p.o }] : [];
   });
   const lost = model.placements.length - copies.length;
   if (lost) console.log(`${lost} placed copies aren't in the BOM and were left out.`);
@@ -153,11 +154,14 @@ export function openSystem(dir: string): System {
     return g;
   };
   const name = (n: number) => data.parts[n - 1].title;
+  const count = new Map<number, number>();
   const insts = data.copies.flatMap((c): Copy[] => {
+    const k = (count.get(c.part) ?? 0) + 1;
+    count.set(c.part, k);
     const geometry = shape(c.mesh);
     if (!geometry) return [];
     const t = c.t as [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
-    return [{ n: c.part, b: c.b, key: String(c.part), name: name(c.part), geometry, matrix: new THREE.Matrix4().set(...t) }];
+    return [{ n: c.part, b: c.b, k, item: `${data.parts[c.part - 1].key ?? data.parts[c.part - 1].id}#${c.o ?? `?${k}`}`, key: String(c.part), name: name(c.part), geometry, matrix: new THREE.Matrix4().set(...t) }];
   });
   // Made here: what the app says, and for a part nobody has set a type on, what its name says.
   const made = (n: number) => {

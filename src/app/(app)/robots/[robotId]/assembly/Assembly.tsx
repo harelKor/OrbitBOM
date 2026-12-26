@@ -1,25 +1,29 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Branches } from "@/components/assembly/Branches";
 import { LOOSE } from "@/components/assembly/colors";
+import { MoveIt } from "@/components/assembly/MoveIt";
 import { LoadFailed } from "@/components/dashboard/LoadFailed";
+import { usePictures } from "@/components/assembly/ShotStage";
+import { usePageScroll } from "@/components/assembly/usePageScroll";
 import { StepCanvas } from "@/components/assembly/StepCanvas";
-import { StepSlides } from "@/components/assembly/StepSlides";
-import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
+import { Steps } from "@/components/assembly/Steps";
+import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
+import { Icon } from "@/components/ui/Icon";
 import { itemKey, splitModel, withCopies } from "@/lib/assembly/copies";
 import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { makeReadiness } from "@/lib/assembly/ready";
-import { childOf, makeBook, subModel, type Book } from "@/lib/assembly/view";
+import { childOf, makeBook, published, subModel, type Book } from "@/lib/assembly/view";
 import type { AssemblyData } from "@/lib/data/assembly";
 
 // The Assembly page (plan/assembly-guides.md, Harel 2026-11-10). Opens on the robot's own column
 // (Harel, 2026-12-20: no page of system boxes any more): the robot works like a system, its steps
 // normal steps or system steps that stand for a whole system. A system or sub-assembly opened
-// (?at=<systemId>[:<code>]): its 3D on top, its steps as slides, and the branches on the right to
-// jump anywhere. A sub-assembly is made by a sub-assembly step in its system's column.
+// (?at=<systemId>[:<code>]): its whole 3D across the top, then its steps as cards to scroll through,
+// with the branches on their right (Harel, 2026-12-26: the original layout). A sub-assembly is made by a sub-assembly step in its system's column.
 export function Assembly({
   robotId,
   robotName,
@@ -40,7 +44,11 @@ export function Assembly({
 }) {
   const params = useSearchParams();
   const book = useMemo(() => makeBook(data), [data]);
-  const ready = useMemo(() => makeReadiness(book, data), [book, data]);
+  // What can be built now is about approved steps: Claude's drafts (CAD's page holds them) don't count.
+  const ready = useMemo(() => {
+    const seen = published(data);
+    return makeReadiness(seen === data ? book : makeBook(seen), seen);
+  }, [book, data]);
   const urlAt = useMemo(() => {
     const p = parsePlace(params.get("at"));
     const sys = p && book.systems.find((s) => s.id === p.systemId);
@@ -96,12 +104,20 @@ export function Assembly({
   const onReload = failed && !model ? reload : undefined;
 
   const [branches, setBranches] = useState(false);
-  // A part tapped in the top 3D: the slides go to its next step.
+  const [pictures] = usePictures();
+  const [whole3D, setWhole3D] = useState(false); // the top 3D, asked for on a pictures-only device
+  // A part tapped in the whole view: on to its next step.
   const [jump, setJump] = useState<{ key: string; n: number } | null>(null);
   const sys = at.systemId ? book.systems.find((s) => s.id === at.systemId) : undefined;
   return (
     <div className="mx-auto w-full max-w-[100rem] space-y-4 p-3 sm:p-4">
-      <TopView key={placeKey(at)} model={model} onReload={onReload} book={book} data={data} at={at} onPart={(key) => setJump((j) => ({ key, n: (j?.n ?? 0) + 1 }))} />
+      {pictures && !whole3D ? (
+        <button className="btn h-12 w-full justify-center" onClick={() => setWhole3D(true)}>
+          <Icon name="cube" className="h-4 w-4" /> Show in 3D
+        </button>
+      ) : (
+        <TopView key={placeKey(at)} model={model} onReload={onReload} book={book} data={data} at={at} onPart={(key) => setJump((j) => ({ key, n: (j?.n ?? 0) + 1 }))} />
+      )}
       {/* Phones: where you are, and the branches behind a button. */}
       <div className="sticky top-[var(--topbar-h)] z-20 -mx-3 flex items-center gap-2 border-b border-line bg-bg/95 px-3 py-2 backdrop-blur lg:hidden">
         <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-sm whitespace-nowrap">
@@ -139,21 +155,21 @@ export function Assembly({
         />
       </Dialog>
       <div className="gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_18.75rem]">
-        <StepSlides
-            key={placeKey(at)}
-            robotId={robotId}
-            robotName={robotName}
-            book={book}
-            data={data}
-            ready={ready}
-            place={at}
-            model={model}
-            onReload={onReload}
-            canEdit={canEdit}
-            canTick={canTick}
-            onOpen={go}
-            jump={jump}
-          />
+        <Steps
+          key={placeKey(at)}
+          robotId={robotId}
+          robotName={robotName}
+          book={book}
+          data={data}
+          ready={ready}
+          place={at}
+          model={model}
+          onReload={onReload}
+          canEdit={canEdit}
+          canTick={canTick}
+          onOpen={go}
+          jump={jump}
+        />
         <aside className="sticky top-[calc(var(--topbar-h)+1rem)] max-h-[calc(100vh-var(--topbar-h)-2rem)] self-start overflow-y-auto rounded-lg border border-line bg-surface p-3 max-lg:hidden">
           <Branches book={book} robotName={robotName} at={at} onOpen={go} />
         </aside>
@@ -162,7 +178,7 @@ export function Assembly({
   );
 }
 
-// The 3D on top: the robot coloured by system, an opened system by sub-assembly, an opened
+// The whole view: the robot coloured by system, an opened system by sub-assembly, an opened
 // sub-assembly in Onshape's colours. Hovering a part names its system or sub-assembly (the colours
 // stay: Harel, 2026-12-20); a click goes to the part's next step.
 function TopView({
@@ -180,8 +196,11 @@ function TopView({
   at: Place;
   onPart: (key: string) => void; // a part tapped, to find its step
 }) {
+  const box = useRef<HTMLElement>(null);
+  usePageScroll(box);
   const [look, setLook] = useState<"assembly" | "cad">("assembly");
   const [hover, setHover] = useState<string | null>(null); // the hovered part's key
+  const [tools, setTools] = useState<SceneTools | null>(null);
   const keys = useMemo(() => (at.systemId ? book.keys(at) : null), [at, book]);
   // In a system or sub-assembly each copy is drawn on its own, so a copy shows the sub-assembly it's
   // in and a tap finds its own step; the robot stays one mesh per part (thousands of copies).
@@ -221,16 +240,16 @@ function TopView({
   const mode = inSub || look === "cad" ? "cad" : "status";
 
   return (
-    <section className="relative h-[42vh] min-h-72 overflow-hidden rounded-lg border border-line bg-surface lg:h-[48vh]">
+    <section ref={box} className="relative h-[42vh] min-h-72 overflow-hidden rounded-lg border border-line bg-surface lg:h-[48vh]">
       {shown ? (
-        <StepCanvas model={shown} colors={colors} mode={mode} names={names} onPick={onPick} onHover={setHover} />
+        <StepCanvas model={shown} colors={colors} mode={mode} names={names} onPick={onPick} onHover={setHover} onTools={setTools} />
       ) : (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted">
           {onReload ? <LoadFailed onRetry={onReload} /> : shown === undefined ? "Loading the 3D view…" : "The 3D view shows here once the robot's 3D model is exported (Update 3D model on the robot page)."}
         </div>
       )}
       {!inSub && (
-        <div className="absolute top-3 right-3 z-10 flex rounded-md border border-line bg-surface/95 p-0.5 text-xs font-semibold shadow-sm backdrop-blur">
+        <div className="absolute top-3 left-3 z-10 flex rounded-md border border-line bg-surface/95 p-0.5 text-xs font-semibold shadow-sm backdrop-blur">
           {(["assembly", "cad"] as const).map((v) => (
             <button
               key={v}
@@ -242,6 +261,7 @@ function TopView({
           ))}
         </div>
       )}
+      {at.systemId && shown && <MoveIt tools={tools} />}
       {hover && hoveredName && (
         <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-md border border-line bg-surface/95 px-2.5 py-1.5 text-sm shadow-sm backdrop-blur">
           <span className="h-3 w-3 rounded-full" style={{ background: colorOf(hover) ?? LOOSE }} />

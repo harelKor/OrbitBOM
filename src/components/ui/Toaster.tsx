@@ -39,7 +39,7 @@ export function Toaster() {
   }, []);
   if (!shown.length) return null;
   return (
-    <TopLayer className="bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 flex w-max max-w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-2">
+    <TopLayer className="bottom-[max(var(--toast-b,1.25rem),env(safe-area-inset-bottom))] left-1/2 flex w-max max-w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 flex-col items-center gap-2">
       {shown.map((t) =>
         t.error ? (
           <button

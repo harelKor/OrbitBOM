@@ -11,6 +11,7 @@ export type Stage = {
   camera: ViewCamera; // one object for both projections, so every module can keep its reference
   studio: THREE.Texture; // CAD mode's environment (paint.ts turns it on)
   render: () => void;
+  resize: () => void; // to its element, at once
   // Runs `fn` drawing once at its end instead of at every render() inside it: a part file
   // arriving repaints, re-hides and re-selects, each of which draws the whole scene.
   batch: (fn: () => void) => void;
@@ -117,6 +118,7 @@ export function createStage(el: HTMLElement, { lost }: { lost?: () => void } = {
       }
     }
   };
+  // Also asked for before a picture is taken: the observer only answers with the next frame.
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = el;
     if (!w || !h) return;
@@ -136,6 +138,7 @@ export function createStage(el: HTMLElement, { lost }: { lost?: () => void } = {
     camera,
     studio,
     render,
+    resize,
     batch,
     beforeRender,
     dispose: () => {

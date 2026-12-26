@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0139. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0141. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -262,6 +262,18 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `src/lib/assembly/steps.ts` (CAD writes with `instruct`, any team member ticks with `work`), page
   logic in `src/lib/assembly/view.ts` (`piecesModel`: each step's parts from its own system's
   copies), UI in `src/components/assembly/`. `/dev/assembly` = sandbox.
+  Step pictures (plan/assembly-steps.md, Harel 2026-12-25): each step's (`Steps.tsx`)
+  `guide` (jsonb, `src/lib/assembly/guide.ts`, pure: pictures with camera, slides, labels, cut, see-through; tools;
+  check; right / wrong; Hebrew and English) drawn by `components/viewer/shots.ts` (`shot`, `shotTime`, `wayOut`,
+  `still`) from the kept model, no Onshape calls. A picture's still is drawn in the CAD member's browser and kept
+  in R2; "Pictures only" shows the stills. Editor tabs = `PictureEditor.tsx`. No torque, Loctite,
+  print page or full-screen building mode (Harel). The steps are cards read by
+  scrolling, like LEGO instructions, never one at a time behind buttons (`StepCard.tsx`: the picture nearest the middle is
+  live 3D, the rest stills); `Branches.tsx` holds only systems and sub-assemblies, never steps; `NextSteps` above the
+  cards = what can be built now (Harel, 2026-12-26). A new write of `guide` goes through `cleanGuide`.
+  Claude writes the first draft with `/assembly-steps` (`npm run cad -- steps`, MCP `draft_assembly_steps`):
+  `assembly_steps.draft`, seen only with `loadAssembly(id, { drafts: true })` (`instruct`), approved on the page;
+  `lib/assembly/check.ts` checks the order can be built.
   What's missing to start (plan/missing-to-start.md, 2026-12-24): each part's copies here and where the rest
   are (`lib/assembly/stock.ts`, loaded with `loadAssembly(id, { stock: true })`; Ready for QA isn't here yet),
   handed to the steps in build order (`ready.ts`: `makeReadiness`, `kit`; `blockingParts` = the parts that

@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { Assembly } from "@/app/(app)/robots/[robotId]/assembly/Assembly";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
+import type { StepCamera } from "@/db/schema";
+import { ALL_NEW, newShot, type StepGuide } from "@/lib/assembly/guide";
 import type { PartStock } from "@/lib/assembly/stock";
 import type { AssemblyData, AssemblyPart, AssemblyStep } from "@/lib/data/assembly";
 
@@ -69,16 +71,33 @@ function fake(model: ViewerModel, names: Record<string, string>): AssemblyData {
     const a = of(g, `${g + 1}1`);
     const first = step({ systemId: s.id, subCode: `${g + 1}1`, position: 0, title: "First tubes", body: "Square them up before tightening.", partKeys: a.slice(0, 1), tick: { by: "Ido", at: new Date().toISOString() } });
     steps.push(first);
-    steps.push(step({ systemId: s.id, subCode: `${g + 1}1`, position: 1, title: "The rest of the tubes", body: "Torque to 4 N·m, blue Loctite.", critical: true, partKeys: a.slice(1) }));
+    steps.push(step({ systemId: s.id, subCode: `${g + 1}1`, position: 1, title: "The rest of the tubes", body: "Start every screw by hand first.", critical: true, partKeys: [...a.slice(1), `id:cots-${g}-0`, `id:cots-${g}-1`], guide: g === 0 ? pictures(a[0], a[1]) : null }));
+    if (g === 0) steps.push(step({ systemId: s.id, subCode: "11", position: 3, title: "Bolt the corners", partKeys: [`id:cots-${g}-2`], draft: true, guide: { ...pictures(a[0], a[1]), titleHe: "הברגת הפינות" } }));
     steps.push(step({ systemId: s.id, subCode: `${g + 1}1`, position: 2, title: "Check square", body: "Measure both diagonals; they must match within 1 mm.", partKeys: [], stepRefs: [first.id] }));
   });
-  systems.forEach((s, g) => steps.push(step({ systemId: null, position: g + 1, kind: "system", systemRef: s.id })));
-  steps.push(step({ systemId: null, position: 0, title: "Clear the bench", body: "Every system is built on its own first, then joined here." }));
+  systems.forEach((s, g) => steps.push(step({ systemId: null, position: g, kind: "system", systemRef: s.id })));
   const subs = systems.flatMap((s, g) => [
     { systemId: s.id, code: `${g + 1}1`, name: g === 0 ? "Frame box" : `Tubes ${g + 1}` },
     { systemId: s.id, code: `${g + 1}2`, name: `Gussets ${g + 1}` },
   ]);
   return { systems, parts, subs, steps };
+}
+
+// A step with everything on it: pictures, parts sliding in, labels, a cut, tools, a check, and right
+// and wrong. The numbers are the sandbox frame's (lib/model/sandbox.ts), in mm.
+function pictures(rail: string, side: string): StepGuide {
+  const camera = (dir: [number, number, number], half: number): StepCamera => ({ target: [0.35, 0.04, -0.35], dir, half, projection: "ortho" });
+  return {
+    titleHe: "שאר הקורות",
+    tools: ["4 mm hex key", "Rubber mallet"],
+    check: { en: "Both diagonals are the same, within 1 mm.", he: "שני האלכסונים שווים, עד 1 מ״מ הבדל." },
+    shots: [
+      { ...newShot(camera([1, 0.9, 1], 0.42)), text: { en: "Lower the two side tubes onto the rails.", he: "הורידו את שתי קורות הצד על המסילות." }, moves: [{ items: [ALL_NEW], path: [[0, 0, 160]], start: 0, end: 1, at: [[50, 350, 75], [650, 350, 75]] }] },
+      { ...newShot(camera([0.4, 0.7, 1], 0.3)), text: { en: "Line up the ends with the rail's edge.", he: "ישרו את הקצוות עם שפת המסילה." }, clear: [rail], labels: [{ item: side, at: [62, 25, 50], d: [70, -50], text: { en: "Flush here", he: "ישר כאן" } }] },
+      { ...newShot(camera([0.2, 0.25, 1], 0.2)), text: { en: "The tube sits flat on the rail, no gap.", he: "הקורה יושבת ישר על המסילה, בלי רווח." }, cut: { axis: "y", at: 350, flip: true } },
+    ],
+    flip: { item: side, axis: "x", camera: camera([1, 0.9, 1], 0.42), cut: null, ok: { en: "Holes facing up", he: "חורים כלפי מעלה" }, bad: { en: "Holes facing down", he: "חורים כלפי מטה" }, okKey: null, badKey: null },
+  };
 }
 
 export function SandboxAssembly() {

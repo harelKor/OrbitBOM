@@ -1,10 +1,11 @@
 "use client";
 
+import { useState } from "react";
+import { useLang } from "@/components/shell/Hebrew";
 import { LocalTime } from "@/components/ui/LocalTime";
-import type { Place } from "@/lib/assembly/groups";
-import { placeKey } from "@/lib/assembly/groups";
+import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { byWhere, whereText, type Group, type NowStep, type Readiness } from "@/lib/assembly/ready";
-import type { Book } from "@/lib/assembly/view";
+import { standsFor, stepTitle, type Book } from "@/lib/assembly/view";
 import type { AssemblyStep } from "@/lib/data/assembly";
 
 // What's missing to start (plan/missing-to-start.md, Harel 2026-12-24): one line under a step's
@@ -75,68 +76,89 @@ export function ReadyLine({ step, list, ready, done, onMissing }: { step: Assemb
 }
 
 const CHIP = "press inline-flex min-w-8 items-center justify-center gap-1 rounded-md border px-2 py-0.5 text-sm font-semibold tabular-nums active:scale-[0.98] pointer-coarse:min-h-9";
-// On the whole robot dozens of steps can be ready at once: the first ones in build order do.
-const MAX_CHIPS = 12;
+// On the whole robot many places can go on at once: the first ones in build order, the rest on a tap.
+const MAX_NEXT = 8;
+
+// What can be built now, one row a system or sub-assembly, as different students build them side by
+// side (Harel, 2026-12-26: "next steps so students can see what is available to build").
+export function NextSteps({ book, place, ready, onGo }: { book: Book; place: Place; ready: Readiness; onGo: (p: Place, stepId: string) => void }) {
+  const lang = useLang();
+  const [all, setAll] = useState(false);
+  if (!ready.known) return null;
+  // Each place's first one; the ones after it are ready too, but come after.
+  const rows = new Map<string, NowStep & { more: number }>();
+  for (const x of ready.place(place).now) {
+    // A sub-assembly built on its own bench doesn't wait for the steps round it: a row of its own.
+    const key = standsFor(x.step) ? x.step.id : placeKey(x.place);
+    const row = rows.get(key);
+    if (row) row.more++;
+    else rows.set(key, { ...x, more: 0 });
+  }
+  if (!rows.size && ready.place(place).short.length === 0) return null; // all built
+  const nameOf = (p: Place) => {
+    if (placeKey(p) === placeKey(place) || !p.systemId) return null;
+    const sub = p.sub ? book.subName(p.systemId, p.sub) : null;
+    if (place.systemId) return sub;
+    return sub ? `${book.systemName(p.systemId)} › ${sub}` : book.systemName(p.systemId);
+  };
+  const colorOf = (p: Place) => (p.sub ? subColor(p.sub) : p.systemId ? systemColor(book.systems.findIndex((s) => s.id === p.systemId)) : null);
+  return (
+    <section className="rounded-lg border border-dashed border-line p-2.5">
+      <h2 className="mb-1.5 text-xs text-subtle">Next steps</h2>
+      {!rows.size && <p className="text-sm text-muted">Nothing can be built yet.</p>}
+      <ul className="flex flex-wrap gap-1.5">
+        {[...rows.values()].slice(0, all ? undefined : MAX_NEXT).map((x) => {
+          const name = nameOf(x.place);
+          const color = colorOf(standsFor(x.step) ?? x.place);
+          return (
+            <li key={x.step.id} className="max-w-full">
+              <button type="button" onClick={() => onGo(x.place, x.step.id)} className="press flex max-w-full items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-left text-sm text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-10">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-emerald-500" style={color ? { background: color } : undefined} />
+                {name && <span translate="no" className="shrink-0 font-semibold text-fg">{name}</span>}
+                <span className="shrink-0 tabular-nums">{x.n}.</span>
+                <span translate="no" dir="auto" className="min-w-0 truncate">{stepTitle(book, x.step, lang)}</span>
+                {x.more > 0 && <span className="shrink-0 text-xs text-subtle">{`and ${x.more} more`}</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {rows.size > MAX_NEXT && !all && (
+        <button type="button" className="press mt-1 text-xs font-semibold text-accent pointer-coarse:min-h-9" onClick={() => setAll(true)}>
+          Show all
+        </button>
+      )}
+    </section>
+  );
+}
+
+// What the rest of a column waits for; what can be built is in Next steps.
 
 export function ReadySummary({
   book,
   place,
   ready,
-  onGo,
+  onStep,
   onMissing,
 }: {
   book: Book;
   place: Place;
   ready: Readiness;
-  onGo: (p: Place, stepId: string) => void;
+  onStep: (id: string) => void;
   onMissing: () => void;
 }) {
   if (!ready.known) return null;
   const list = book.steps(place);
   const r = ready.place(place);
-  if (!r.now.length && !r.after.length && !r.waiting.length && !r.short.length) return null;
-  // A step of a place under this one is named by it.
-  const nameOf = (x: NowStep) => {
-    if (placeKey(x.place) === placeKey(place) || !x.place.systemId) return null;
-    const sub = x.place.sub ? book.subName(x.place.systemId, x.place.sub) : null;
-    if (place.systemId) return sub;
-    const sys = book.systemName(x.place.systemId);
-    return sub ? `${sys} › ${sub}` : sys;
-  };
-  // The steps of one place together, under its name once.
-  const shown = new Map<string, NowStep[]>();
-  for (const x of r.now.slice(0, MAX_CHIPS)) shown.set(placeKey(x.place), [...(shown.get(placeKey(x.place)) ?? []), x]);
+  if (!r.after.length && !r.waiting.length && !r.short.length) return null;
   const chips = (steps: AssemblyStep[]) =>
     steps.map((s) => (
-      <button key={s.id} className={`${CHIP} border-line text-fg-2 hover:bg-raised`} onClick={() => onGo(place, s.id)} aria-label={`Step ${list.indexOf(s) + 1}`}>
+      <button key={s.id} className={`${CHIP} border-line text-fg-2 hover:bg-raised`} onClick={() => onStep(s.id)} aria-label={`Step ${list.indexOf(s) + 1}`}>
         {list.indexOf(s) + 1}
       </button>
     ));
   return (
     <section className="space-y-2 rounded-lg border border-line bg-surface px-3 py-2.5 text-sm">
-      {r.now.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-semibold text-emerald-600">Build now</span>
-          {[...shown].map(([k, steps]) => {
-            const name = nameOf(steps[0]);
-            return (
-              <span key={k} className="flex max-w-full flex-wrap items-center gap-1.5">
-                {name && (
-                  <span translate="no" className="ml-1 min-w-0 truncate text-fg-2">
-                    {name}
-                  </span>
-                )}
-                {steps.map((x) => (
-                  <button key={x.step.id} className={`${CHIP} border-emerald-500/40 bg-emerald-500/10 text-emerald-600`} onClick={() => onGo(x.place, x.step.id)} aria-label={`Step ${x.n}`}>
-                    {x.n}
-                  </button>
-                ))}
-              </span>
-            );
-          })}
-          {r.now.length > MAX_CHIPS && <span className="text-xs text-subtle">{`and ${r.now.length - MAX_CHIPS} more`}</span>}
-        </div>
-      )}
       {r.after.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-muted">Parts are here, but earlier steps come first</span>

@@ -1,8 +1,8 @@
 import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/app/(app)/robots/[robotId]/assembly/ (page.tsx, Assembly.tsx: TopView, phone
-// Branches), src/components/assembly/StepSlides.tsx (the robot's column, Finished, slides, Tap to show
-// in 3D, Brings in, Parts in this step, Back to step N, not in a step yet), Branches.tsx,
+// Branches), src/components/assembly/Steps.tsx (the cards), StepCard.tsx, StepPicture.tsx
+// (pictures, Replay), StepSide.tsx (screws, tools, check, parts), MoveIt.tsx, Branches.tsx,
 // StepEditor.tsx (sub-assemblies made as steps), src/lib/assembly/view.ts (done, progress), ReadyLine.tsx,
 // MissingWindow.tsx, KitList.tsx and src/lib/assembly/ready.ts (what can be built now, what's missing).
 export default tutorial({
@@ -10,7 +10,7 @@ export default tutorial({
   category: "assembly",
   title: "Follow the Assembly guide",
   summary:
-    "The Assembly page is the robot's build guide: the robot in 3D coloured by sub-assembly, and step-by-step slides for each system and sub-assembly, with the parts each step adds.",
+    "The Assembly page is the robot's build guide: the robot in 3D coloured by sub-assembly, and one step at a time for each system and sub-assembly, with pictures that move, the parts, the screws and the tools.",
   who: ["everyone"],
   minutes: 4,
   keywords: [
@@ -28,6 +28,8 @@ export default tutorial({
     "sub-assembly",
     "subassembly",
     "slides",
+    "real size screw",
+    "replay",
     "branches",
     "part number",
     "which parts go here",
@@ -55,24 +57,35 @@ It's a tree: the **robot** has its own steps, some of which stand for a whole **
     },
     {
       title: "Pick a system or a sub-assembly",
-      body: `Under the 3D are the robot's own steps. A step with the cube icon stands for a whole system, one with the layers icon for a whole sub-assembly: **Open** goes into it. Systems or sub-assemblies no step stands for yet are listed under the steps, dashed; tap one to open it.
+      body: `**Branches** (on the right on a PC, a button on a phone) shows the robot and its systems like a tree. Systems are built side by side, so every group opens its own: tap a system to go there.
 
-**Branches** (on the right on a PC) goes straight to any system or sub-assembly.`,
+**Next steps**, above the cards, lists what can be built right now, one for each system or sub-assembly whose parts are here. Tap one to go straight to that step.
+
+A step with the layers icon is a whole sub-assembly, one with the cube icon a whole system: **Open** goes into its own steps.`,
       video: "assembly-guide/2",
-      shot: "PC. Assembly page: point at the robot's steps and a system step (cube icon), click Open Intake so its page opens.",
+      shot: "PC. Assembly page: in Branches click Intake; point at Next steps, then click one so the page goes to that step.",
     },
     {
-      title: "Read the steps as slides",
-      body: `An opened system or sub-assembly shows its steps one under another. Each slide has a picture of the step, a title, **what to do**, and the list of **Parts in this step**. A **⚠ Critical step** needs extra care.
+      title: "Scroll through the steps",
+      body: `Each step is a card, one under the other, like LEGO instructions: just scroll. A card is always laid out the same way: the picture and what to do in it, then the **Screws**, the **Tools**, **Check before you continue** and **Parts in this step**. A **⚠ Critical step** needs extra care.
 
-Tap the picture (**Tap for 3D**) to turn the step in 3D (the step in the middle of the screen turns live by itself); tap a part there, or in the list, to open its part window. **Brings in** lists earlier steps that join this one, each in its own colour.`,
+- A step can have several pictures, one under the other. The one in the middle of the screen turns into live 3D by itself; the others stay pictures until you reach them or tap them.
+- New parts are orange, parts from earlier steps grey.
+- Parts slide in the way they really go in. **Replay** shows it again; drag the bar beside it to move them slowly yourself.
+- Turn the 3D with a finger, or tap a part to open its part window. **Pictures only** shows still pictures, which is easier on an old phone.
+- **Right way** and **Wrong way** show a part that is easy to put in wrong.
+- **Show at real size** draws a screw as big as the real one, so you can hold yours against the screen. The first time, set the size once with a bank card or student card.
+
+The dots beside the cards are the steps: hover one (or slide a finger along them) to see which step it is, and click to go there. The arrow on a step folds it, and each picture of a step folds too.
+
+Steps already done are folded under **Finished**. Scrolled away? **Back to step 4** brings you to the first step still to do. After a sub-assembly's last card, **Continue in Intake** goes on to where it goes in its system.`,
       video: "assembly-guide/3",
-      shot: "Phone. An opened sub-assembly: scroll through two slides, tap a slide's picture so it turns into live 3D, rotate it, tap a part so its window opens; close.",
+      shot: "Phone. An opened sub-assembly: scroll to step 2; the parts slide in; tap Replay, drag the bar back and forth, scroll to its second picture; tap Show at real size and close it.",
       phone: true,
     },
     {
       title: "See what you can build now, and what's missing",
-      body: `Under the name of the robot, a system or a sub-assembly, **Build now** lists the steps whose parts are all here. **Waiting for parts** lists the ones that can't start yet. Tap a number to go to that step.
+      body: `**Next steps** lists what can be built now: all its parts are here. **Waiting for parts**, under the 3D, lists the ones that can't start yet. Tap a number to go to that step.
 
 Each step says it too: **Parts ready**, or **Waiting on 3 parts: 2 at the CNC, 1 on order**. Tap that line for **What's missing**: the step's missing parts and those of the steps before it, by where they are. A part waiting for QA isn't ready yet.
 
@@ -80,17 +93,18 @@ Each step says it too: **Parts ready**, or **Waiting on 3 parts: 2 at the CNC, 1
 
 **Parts** at the top lists every part of the robot, a system or a sub-assembly, the ones in no step too, with **−** and **+** for how many are in the robot.`,
       video: "assembly-guide/5",
-      shot: "Phone. Opened system: point at Build now, tap a Waiting on line so What's missing opens, close it; tap Kit list, tick two parts and tap a map icon.",
+      shot: "Phone. Opened system: point at Next steps, tap a Waiting on line so What's missing opens, close it; tap Kit list, tick two parts and tap a map icon.",
       phone: true,
     },
     {
-      title: "Jump around",
-      body: `- Steps already done when you opened the page fold into **Finished** at the top; tap it to see them.
-- Scrolled away? **Back to step N** (↓ or ↑) brings you to the first step still to do.
-- Tap a part in the 3D on top to jump to the next step that uses it.
-- **Branches** (on the right on a PC, a button on a phone) shows the robot, its systems and their sub-assemblies like a tree: tap any row to go there. On a phone the path at the top (*Robot › System › Sub-assembly*) goes back up.`,
+      title: "See the whole thing, and how it moves",
+      body: `The 3D on top shows the robot, system or sub-assembly finished. Tap a part there to jump to the step that uses it.
+
+**Move it** shows how the mechanism should move, if the CAD has it. Then try the real one: it should move the same way, with nothing rubbing.
+
+On a phone the path at the top (*Robot › System › Sub-assembly*) goes back up.`,
       video: "assembly-guide/4",
-      shot: "Phone. Opened system: tap Branches, tap another sub-assembly; then scroll down and tap ↓ Back to step N; tap the robot's name in the path to go back to the robot's steps.",
+      shot: "Phone. Opened sub-assembly: tap Move it on the 3D on top, tap a part to jump to its step; tap the system's name in the path at the top.",
       phone: true,
     },
   ],

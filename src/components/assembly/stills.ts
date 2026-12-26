@@ -1,0 +1,102 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { SceneTools } from "@/components/dashboard/ModelCanvas";
+import { fillAssemblyStills } from "@/app/(app)/robots/[robotId]/assembly/actions";
+import type { Scene } from "@/lib/assembly/guide";
+import type { AssemblyStep } from "@/lib/data/assembly";
+
+// Pictures with no still kept yet (storage off, or written without a browser) are drawn here, one
+// by one, from the 3D already open. By what they show, for the visit.
+const drawn = new Map<string, string>();
+const MAX_KEPT = 200;
+
+export type Wanted = { scene: Scene; url: string | null | undefined };
+
+// Each picture's link, in order; null while it isn't there.
+export function useStills(tools: SceneTools | null, wanted: Wanted[]): (string | null)[] {
+  const [, again] = useState(0);
+  const ids = wanted.map((w) => (w.url != null ? "" : JSON.stringify({ ...w.scene, id: 0 })));
+  const sig = ids.join("|");
+  const list = useRef(wanted);
+  useEffect(() => {
+    list.current = wanted;
+  });
+  useEffect(() => {
+    if (!tools || !sig.replaceAll("|", "")) return;
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const keys = sig === "" ? [] : list.current.map((w) => (w.url != null ? "" : JSON.stringify({ ...w.scene, id: 0 })));
+    const next = () => {
+      if (stop) return;
+      const i = keys.findIndex((k) => k && !drawn.has(k));
+      if (i < 0 || !list.current[i]) return;
+      const url = tools.still(structuredClone(list.current[i].scene));
+      if (!url) return;
+      if (drawn.size >= MAX_KEPT) drawn.delete(drawn.keys().next().value!);
+      drawn.set(keys[i], url);
+      again((n) => n + 1);
+      timer = setTimeout(next, 120);
+    };
+    void tools.whenLoaded().then(() => !stop && (timer = setTimeout(next, 900)));
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [tools, sig]);
+  return wanted.map((w, i) => w.url ?? drawn.get(ids[i]) ?? null);
+}
+
+// A step written without a browser (Claude's) has no stills: once this device has drawn them all, they
+// are kept for everyone. `robotId` null: a member who can't write steps. `urls`: useStills's, the
+// pictures first and then the right and wrong one.
+const kept = new Set<string>();
+export function useFillStills(robotId: string | null, step: AssemblyStep, urls: (string | null)[]) {
+  const g = step.guide;
+  const need = !!robotId && !!g && (g.shots.some((x) => !x.imageKey) || (!!g.flip && (!g.flip.okKey || !g.flip.badKey)));
+  const all = need && urls.every(Boolean);
+  const list = useRef(urls);
+  useEffect(() => {
+    list.current = urls;
+  });
+  useEffect(() => {
+    if (!all || !robotId || !g || kept.has(step.id)) return;
+    kept.add(step.id);
+    void (async () => {
+      const at = [...list.current];
+      const n = Math.max(1, g.shots.length);
+      const send = (has: string | null | undefined, i: number) => (!has && at[i]?.startsWith("data:") ? uploadStill(at[i]) : null);
+      const shots: Record<string, string> = {};
+      for (const [i, x] of g.shots.entries()) {
+        const key = await send(x.imageKey, i);
+        if (key) shots[x.id] = key;
+      }
+      const ok = g.flip ? await send(g.flip.okKey, n) : null;
+      const bad = g.flip ? await send(g.flip.badKey, n + 1) : null;
+      if (Object.keys(shots).length || ok || bad) await fillAssemblyStills(robotId, step.id, { shots, ok, bad });
+    })().catch(() => {});
+  }, [all, robotId, g, step.id]);
+}
+
+// A still, made smaller (about 960 px wide) and uploaded; null when storage isn't set up or it fails.
+export async function uploadStill(dataUrl: string): Promise<string | null> {
+  try {
+    const img = new Image();
+    img.src = dataUrl;
+    await img.decode();
+    const k = Math.min(1, 960 / img.width);
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * k);
+    c.height = Math.round(img.height * k);
+    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/jpeg", 0.82));
+    if (!blob) return null;
+    const form = new FormData();
+    form.append("file", blob, "still.jpg");
+    const res = await fetch("/api/assembly-stills", { method: "POST", body: form });
+    const r = (await res.json().catch(() => ({}))) as { path?: string };
+    return res.ok && r.path ? r.path : null;
+  } catch {
+    return null;
+  }
+}

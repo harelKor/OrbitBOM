@@ -8,7 +8,8 @@ import { Progress } from "./Progress";
 // The branches (Harel, 2026-11-10): the robot, its systems down a line, and each system's
 // sub-assemblies branching off it, like a version tree. Where you are is marked; a tap on any
 // row goes there. The open system's sub-assemblies are unfolded, the others fold. The robot is a
-// branch like the others, with its own steps (Harel, 2026-12-20).
+// branch like the others, with its own steps (Harel, 2026-12-20). Only places to go to: a step is a card
+// on its place's page, never a row here (Harel, 2026-12-26).
 export function Branches({ book, robotName, at, onOpen }: { book: Book; robotName: string; at: Place; onOpen: (p: Place | null) => void }) {
   const [open, setOpen] = useState<Set<string>>(() => new Set(at.systemId ? [at.systemId] : []));
   const toggle = (id: string) =>
@@ -56,7 +57,7 @@ export function Branches({ book, robotName, at, onOpen }: { book: Book; robotNam
                           <li key={x.code} className="relative pt-1 pl-4">
                             <span className="absolute top-[17px] left-0 h-0.5 w-3 bg-line" />
                             <Row here={here === placeKey(p)} dot={subColor(x.code)} onClick={() => onOpen(p)}>
-                              <span className="min-w-0 flex-1 truncate">{x.name}</span>
+                              <span translate="no" className="min-w-0 flex-1 truncate">{x.name}</span>
                               <Progress {...book.progress(p)} />
                             </Row>
                           </li>

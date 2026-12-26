@@ -7,6 +7,7 @@ import { loadAssembly, systemPartKeys } from "@/lib/data/assembly";
 import { applyEachPartChanges } from "@/lib/parts/apply";
 import { deleteToTrash } from "@/lib/trash";
 import { itemKey } from "./copies";
+import { cleanCamera, cleanGuide, stillKeys, type StepGuide } from "./guide";
 import { nextCode, SUB_CODE } from "./groups";
 import { stepRobot, type StepRobot } from "./stepRobot";
 import { dropSub, MAX_SUB_NAME, setSubParts, trashedSubCodes } from "./subs";
@@ -36,17 +37,10 @@ export type StepInput = {
   stepRefs?: string[]; // earlier steps of the same column, brought in whole
   camera: StepCamera | null;
   imageKey: string | null; // a still already uploaded (/api/assembly-stills), or the one it has
+  guide?: StepGuide | null; // its pictures, tools and check (guide.ts); left out: as it was
+  draft?: boolean; // a new step only CAD sees until it is approved (Claude's); a saved step stays what it was
   before?: string | null; // a new step goes before this one; at the end when missing
 };
-
-const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
-const vec = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(num);
-export function cleanCamera(c: unknown): StepCamera | null {
-  if (!c || typeof c !== "object") return null;
-  const { target, dir, half, projection } = c as Record<string, unknown>;
-  if (!vec(target) || !vec(dir) || !num(half) || (half as number) <= 0 || (projection !== "ortho" && projection !== "perspective")) return null;
-  return { target: target as StepCamera["target"], dir: dir as StepCamera["dir"], half: half as number, projection };
-}
 
 async function systemOf(robotId: string, systemId: string) {
   if (!UUID.test(systemId)) throw new StepError("That system isn't on this robot.");
@@ -69,7 +63,7 @@ const sameColumn = (robotId: string, systemId: string | null, subCode: string | 
 // A step of this robot, in any column.
 const ofRobot = (robotId: string) => or(eq(assemblySteps.robotId, robotId), eq(systems.robotId, robotId));
 
-export async function saveStep(robotId: string, memberId: string, input: StepInput): Promise<{ id: string }> {
+export async function saveStep(robotId: string, memberId: string, input: StepInput): Promise<{ id: string; subRef: string | null }> {
   const systemId = input.systemId ?? null;
   if (systemId) await systemOf(robotId, systemId);
   else if (input.subCode !== null) throw new StepError("Unknown sub-assembly.");
@@ -106,6 +100,7 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     // A brought-in step deleted since is left out: refused, the step could never be saved again (ASM-4).
     stepRefs = stepRefs.filter((id) => found.some((s) => s.id === id));
   }
+  const guide = input.guide === undefined ? undefined : cleanGuide(input.guide);
   const values = {
     kind: input.kind,
     subRef: input.kind === "sub" ? input.subRef : null,
@@ -117,6 +112,7 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     stepRefs,
     camera: cleanCamera(input.camera),
     imageKey: input.imageKey,
+    ...(guide !== undefined && { guide }),
     updatedAt: new Date(),
   };
 
@@ -135,8 +131,9 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
       // A ref to a step deleted since doesn't count as a change.
       const alive = old.stepRefs.length ? new Set((await tx.select({ id: assemblySteps.id }).from(assemblySteps).where(inArray(assemblySteps.id, old.stepRefs))).map((r) => r.id)) : new Set<string>();
       if (!same(old.partKeys, partKeys) || !same(old.stepRefs.filter((r) => alive.has(r)), stepRefs)) await tx.delete(assemblyTicks).where(eq(assemblyTicks.stepId, old.id));
-      if (old.imageKey && old.imageKey !== values.imageKey) await deleteObject(old.imageKey).catch(() => {});
-      return { id: old.id };
+      const kept = stillKeys({ imageKey: values.imageKey, guide: guide === undefined ? old.guide : guide });
+      for (const key of stillKeys(old)) if (!kept.includes(key)) await deleteObject(key).catch(() => {});
+      return { id: old.id, subRef: old.subRef };
     });
   }
 
@@ -165,9 +162,51 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     if (sub && values.subRef) await setSubParts(tx, systemId!, values.subRef, sub.keys);
     const [row] = await tx
       .insert(assemblySteps)
-      .values({ ...values, systemId, robotId: systemId ? null : robotId, subCode: input.subCode, position, createdBy: memberId })
-      .returning({ id: assemblySteps.id });
+      .values({ ...values, systemId, robotId: systemId ? null : robotId, subCode: input.subCode, position, draft: !!input.draft, createdBy: memberId })
+      .returning({ id: assemblySteps.id, subRef: assemblySteps.subRef });
     return row;
+  });
+}
+
+// Drafts become steps everyone sees (CAD's Approve). A step inside a sub-assembly that is itself a
+// draft takes that one along: it couldn't be seen without it. Returns how many.
+export async function approveSteps(robotId: string, ids: string[]): Promise<number> {
+  if (!ids.length) return 0;
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select({ id: assemblySteps.id, systemId: assemblySteps.systemId, subCode: assemblySteps.subCode })
+      .from(assemblySteps)
+      .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
+      .where(and(inArray(assemblySteps.id, ids), ofRobot(robotId)));
+    const holders = rows.flatMap((r) => (r.systemId && r.subCode ? [and(eq(assemblySteps.systemId, r.systemId), eq(assemblySteps.kind, "sub"), eq(assemblySteps.subRef, r.subCode))] : []));
+    const done = await tx
+      .update(assemblySteps)
+      .set({ draft: false, updatedAt: new Date() })
+      .where(and(eq(assemblySteps.draft, true), or(inArray(assemblySteps.id, rows.map((r) => r.id)), ...holders)))
+      .returning({ id: assemblySteps.id });
+    return done.length;
+  });
+}
+
+// The stills of a step written without a browser, drawn by the first CAD member who opens it. Only
+// where there is none yet, so it never replaces one drawn when the step was saved.
+export async function fillStills(robotId: string, id: string, got: { shots: Record<string, string>; ok?: string | null; bad?: string | null }) {
+  const good = (k: unknown) => (typeof k === "string" && STILL_PATH.test(k) ? k : null);
+  await db.transaction(async (tx) => {
+    const [s] = await tx
+      .select({ step: assemblySteps, robot: systems.robotId })
+      .from(assemblySteps)
+      .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
+      .where(and(eq(assemblySteps.id, id), ofRobot(robotId)))
+      .for("update", { of: assemblySteps });
+    if (!s?.step.guide) return;
+    const g = structuredClone(s.step.guide);
+    for (const x of g.shots) x.imageKey ??= good(got.shots?.[x.id]);
+    if (g.flip) {
+      g.flip.okKey ??= good(got.ok);
+      g.flip.badKey ??= good(got.bad);
+    }
+    await tx.update(assemblySteps).set({ guide: g, imageKey: s.step.imageKey ?? g.shots[0]?.imageKey ?? null }).where(eq(assemblySteps.id, id));
   });
 }
 
@@ -187,7 +226,7 @@ export async function reorderSteps(robotId: string, systemId: string | null, sub
 // entry is purged (Harel, 2026-12-21: written guides are hours of work).
 export async function deleteStep(robotId: string, memberId: string | null, id: string) {
   const [s] = await db
-    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey, kind: assemblySteps.kind, subRef: assemblySteps.subRef, systemId: assemblySteps.systemId, title: assemblySteps.title, place: systems.name })
+    .select({ id: assemblySteps.id, imageKey: assemblySteps.imageKey, guide: assemblySteps.guide, kind: assemblySteps.kind, subRef: assemblySteps.subRef, systemId: assemblySteps.systemId, title: assemblySteps.title, place: systems.name })
     .from(assemblySteps)
     .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
     .where(and(eq(assemblySteps.id, id), ofRobot(robotId)));
@@ -207,7 +246,7 @@ export async function deleteStep(robotId: string, memberId: string | null, id: s
       // Later steps that brought it in let go of it, so they can still be saved (ASM-4).
       arrays: [{ table: assemblySteps, column: assemblySteps.stepRefs, values: [s.id] }],
       memberId,
-      fileKeys: s.imageKey ? [s.imageKey] : [],
+      fileKeys: stillKeys(s),
     });
   });
 }
@@ -216,11 +255,12 @@ export async function deleteStep(robotId: string, memberId: string | null, id: s
 // 2026-12-25; stepRobot.ts). Ticked already (two phones): nothing is counted again.
 export async function tickStep(robotId: string, memberId: string, id: string, done: boolean, via: "ui" | "mcp" = "ui"): Promise<StepRobot> {
   const [s] = await db
-    .select({ id: assemblySteps.id })
+    .select({ id: assemblySteps.id, draft: assemblySteps.draft })
     .from(assemblySteps)
     .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
     .where(and(eq(assemblySteps.id, id), ofRobot(robotId)));
   if (!s) throw new StepError("That step is gone. Reload the page.");
+  if (s.draft) throw new StepError("That step is a draft. Approve it first.");
   const counts = stepRobot(await loadAssembly(robotId, { stock: true }), id, done);
   return db.transaction(async (tx) => {
     const moved = done

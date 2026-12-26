@@ -9,6 +9,7 @@ import type { Shape } from "../lib/review/shape";
 import type { ViewState } from "../components/viewer/viewState";
 import type { CheckLimits, CheckResults } from "../lib/check/types";
 import type { Anchor } from "../lib/reviews/anchor";
+import type { StepGuide } from "../lib/assembly/guide";
 import type { AddedProcess } from "../lib/status";
 import type { PartKind } from "../lib/parts/kind";
 import type { CauseKind, ChangeKind, During, FixKind, IssueAbout, IssueKind, IssueState, Taken } from "../lib/issues/rules";
@@ -2045,6 +2046,11 @@ export const assemblySteps = pgTable(
     camera: jsonb("camera").$type<StepCamera>(),
     // A still of the step's 3D, taken when it was saved (R2), for the slides not on screen.
     imageKey: text("image_key"),
+    // Its pictures, tools and check line (lib/assembly/guide.ts, Harel 2026-12-25). Null: written
+    // before those, shown as one picture from `camera`.
+    guide: jsonb("guide").$type<StepGuide>(),
+    // Written by Claude and not approved yet: only who can write steps sees it (Harel, 2026-12-25).
+    draft: boolean("draft").notNull().default(false),
     createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

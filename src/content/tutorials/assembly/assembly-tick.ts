@@ -1,7 +1,6 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/components/assembly/StepSlides.tsx (Slide: Done checkbox, who and when, Finished,
-// Progress), src/lib/assembly/view.ts (a sub-assembly step is done when its steps all are),
+// Sources: src/components/assembly/Steps.tsx (Done, who and when, Progress), src/lib/assembly/view.ts (a sub-assembly step is done when its steps all are),
 // src/app/(app)/robots/[robotId]/assembly/actions.ts (tickAssemblyStep: work),
 // src/app/(app)/robots/[robotId]/assembly/page.tsx (canTick = work).
 export default tutorial({
@@ -31,34 +30,34 @@ export default tutorial({
   steps: [
     {
       title: "Open the sub-assembly you're building",
-      body: `On **Assembly**, open the sub-assembly (or the system) you're working on (its step's **Open** button, or **Branches**). Its steps open as slides, with a count of steps done at the top.`,
+      body: `On **Assembly**, open the sub-assembly (or the system) you're working on (in **Branches**). Its steps are listed, with a count of steps done at the top.`,
       video: "assembly-tick/1",
-      shot: "Phone as Build. Assembly page: tap Branches, then a sub-assembly under Intake; its slides open with '0/5' at the top.",
+      shot: "Phone as Build. Assembly page: tap Branches, then a sub-assembly under Intake; its steps show with '0/5' at the top.",
       phone: true,
     },
     {
       title: "Tick Done when a step is finished",
-      body: `When you finish a step, tick **Done** on its slide. Your name and the time appear next to it, and the count at the top goes up. The step's parts that are in stock are counted into the robot with it (**In Robot**).
+      body: `When you finish a step, press **Done** on it. Your name and the time appear next to it, and the count at the top goes up. The step's parts that are in stock are counted into the robot with it (**In Robot**).
 
 Only some of them are in? Press **In Robot** beside each one instead, and tick **Done** later: nothing is counted twice.
 
 Ticked by mistake? Tap **Done** again to untick it: its parts come out too.`,
       video: "assembly-tick/2",
-      shot: "Phone as Build. On the first slide tap Done; the name and time show beside it and the count goes to 1/5. Tap Done again to untick, then tick it again.",
+      shot: "Phone as Build. On the first step tap Done; the name and time show beside it and the count goes to 1/5. Tap Done again to untick, then tick it again.",
       phone: true,
     },
     {
       title: "Watch sub-assemblies fill up",
       body: `A step that stands for a whole sub-assembly is done by itself once every step inside that sub-assembly is ticked. Its system counts it, and the robot's system steps count the systems, so the robot's progress adds up from the bottom.
 
-Next time you open the page, finished steps are folded into **Finished** at the top, so you start where you stopped.`,
+Finished steps show a green ✓ in the list.`,
       video: "assembly-tick/3",
       shot: "Phone. Tick the last step of a sub-assembly; go back to the system with the path at the top; the sub-assembly step there shows ✓.",
       phone: true,
     },
   ],
   tips: [
-    "Read the whole slide before ticking: **⚠ Critical step** means a mistake here is hard to fix later (torque, Loctite, orientation).",
+    "Read **Check before you continue** before ticking. **⚠ Critical step** means a mistake here is hard to fix later.",
   ],
   troubleshoot: [
     {

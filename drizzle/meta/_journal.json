@@ -974,6 +974,20 @@
       "when": 1798206551333,
       "tag": "0138_member_machines",
       "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1798227139486,
+      "tag": "0139_step_guide",
+      "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1798231359963,
+      "tag": "0140_step_drafts",
+      "breakpoints": true
     }
   ]
 }

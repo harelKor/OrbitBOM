@@ -2,10 +2,12 @@ import "server-only";
 import { eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "@/db";
+import { can, effectiveMode } from "@/components/shell/mode";
 import { ROBOT } from "@/lib/assembly/groups";
 import { saveStep, StepError, tickStep } from "@/lib/assembly/steps";
 import { deleteSub, moveSubParts, renameSub } from "@/lib/assembly/subs";
 import { byPart } from "@/lib/assembly/copies";
+import { shotsOf } from "@/lib/assembly/guide";
 import { makeBook, stepKeys, stepRefsOf, stepTitle } from "@/lib/assembly/view";
 import { loadAssembly } from "@/lib/data/assembly";
 import { robotScope } from "@/lib/robotScope";
@@ -20,10 +22,11 @@ const { assemblySteps, systems } = schema;
 read(
   "list_assembly_steps",
   "member",
-  "A robot's assembly steps (the Assembly page): the robot's own column first (its steps in order; a step of kind system stands for a whole system and is done when all that system's steps are), then per system its steps in order and its sub-assemblies (each made by a sub-assembly step in its system's column, with its parts and steps). Each step: title, text, critical, done (who, when), its parts, and the earlier steps (by number) it brings in whole. A step of kind sub_assembly stands for a whole sub-assembly; it's done when all that sub-assembly's steps are. robot_id from list_robots; system_id narrows it to one system.",
-  z.object({ robot_id: uuid, system_id: uuid.optional() }),
-  async ({ robot_id, system_id }) => {
-    const data = await loadAssembly(robot_id);
+  "A robot's assembly steps (the Assembly page): the robot's own column first (its steps in order; a step of kind system stands for a whole system and is done when all that system's steps are), then per system its steps in order and its sub-assemblies (each made by a sub-assembly step in its system's column, with its parts and steps). Each step: title, text, critical, done (who, when), its parts, and the earlier steps (by number) it brings in whole. A step of kind sub_assembly stands for a whole sub-assembly; it's done when all that sub-assembly's steps are. The CAD Team also gets the drafts (draft: true: written by Claude, not approved yet, unseen by everyone else). robot_id from list_robots; system_id narrows it to one system. details: true adds, for a script or to edit drafts, each step's part items (part keys, or <key>#<copy> for one copy), text in Hebrew, pictures, tools, check line and when it was last changed.",
+  z.object({ robot_id: uuid, system_id: uuid.optional(), details: z.boolean().optional() }),
+  async ({ robot_id, system_id, details }, { member }) => {
+    const data = await loadAssembly(robot_id, { drafts: can(effectiveMode(member), "instruct") });
+    const changed = new Map(details && data.steps.length ? (await db.select({ id: assemblySteps.id, at: assemblySteps.updatedAt }).from(assemblySteps).where(inArray(assemblySteps.id, data.steps.map((s) => s.id)))).map((r) => [r.id, r.at.toISOString()]) : []);
     const book = makeBook(data);
     const partByKey = new Map(data.parts.map((p) => [p.key, p]));
     // Parts with how many copies: every one, or the single copies picked (Harel, 2026-12-21).
@@ -37,12 +40,22 @@ read(
         title: stepTitle(book, s),
         text: s.body || null,
         critical: s.critical,
+        draft: s.draft || undefined,
         done: book.done(s),
         ticked: s.tick,
         sub_assembly: s.kind === "sub" ? s.subRef : undefined,
         system_id: s.kind === "system" ? s.systemRef : undefined,
         brings_in_steps: s.stepRefs.length ? stepRefsOf(book, list, s).map((r) => r.n) : undefined,
         parts: s.kind !== "step" ? undefined : parts(stepKeys(book, s)).map(({ p, n }) => ({ id: p.id, name: p.name, part_number: p.number, quantity: n, cots: p.cots })),
+        ...(details && {
+          items: s.kind === "step" ? s.partKeys : undefined,
+          title_he: s.guide?.titleHe || undefined,
+          changed_at: changed.get(s.id),
+          shots: shotsOf(s).map((x) => ({ text: x.text, camera: x.camera, moves: x.moves, cut: x.cut, clear: x.clear, hidden: x.hidden, labels: x.labels })),
+          tools: s.guide?.tools,
+          check: s.guide?.check,
+          flip: s.guide?.flip ? { item: s.guide.flip.item, axis: s.guide.flip.axis, camera: s.guide.flip.camera, cut: s.guide.flip.cut, ok: s.guide.flip.ok, bad: s.guide.flip.bad } : undefined,
+        }),
       }));
     };
     const out = book.systems
@@ -113,7 +126,7 @@ write(
   "Make, rename or delete a system's sub-assemblies on the Assembly page, and put parts in them. A sub-assembly is a step in its system's column (Harel, 2026-12-20): create adds that step at the end of the column (move it on the page), delete deletes the step, the sub-assembly and its own steps (the preview counts them; an admin can bring them back from Settings → Recently deleted for 30 days); its parts go back to the system. As the page's Edit steps: the CAD Team (or admins in Edit). Changes apply in order. A sub-assembly is named by its code or name (from list_assembly_steps); a part by its id (list_assembly_steps or list_parts), and is in at most one sub-assembly (moving it takes it out of the other).",
   z.object({ robot_id: uuid, system_id: uuid, changes: z.array(change).min(1).max(50) }),
   async ({ robot_id, system_id, changes }, { member }) => {
-    const data = await loadAssembly(robot_id);
+    const data = await loadAssembly(robot_id, { drafts: true });
     const book = makeBook(data);
     const sys = book.systems.find((s) => s.id === system_id);
     if (!sys) throw new ToolError("That system isn't on this robot.");
@@ -144,10 +157,8 @@ write(
         plan.push({
           text: `New sub-assembly "${c.name}"${ks.length ? ` with ${ks.length} part${ks.length === 1 ? "" : "s"}` : ""} (a step at the end of ${sys.name})`,
           run: async (made) => {
-            const before = new Set((await loadAssembly(robot_id)).subs.filter((x) => x.systemId === system_id).map((x) => x.code));
-            await saveStep(robot_id, member.id, { systemId: system_id, subCode: null, kind: "sub", subRef: null, sub: { name: c.name, partKeys: ks }, title: "", body: "", critical: false, partKeys: [], camera: null, imageKey: null });
-            const after = (await loadAssembly(robot_id)).subs.find((x) => x.systemId === system_id && !before.has(x.code));
-            if (after) made.set(c.name, after.code);
+            const { subRef } = await saveStep(robot_id, member.id, { systemId: system_id, subCode: null, kind: "sub", subRef: null, sub: { name: c.name, partKeys: ks }, title: "", body: "", critical: false, partKeys: [], camera: null, imageKey: null });
+            if (subRef) made.set(c.name, subRef);
           },
         });
       } else if (c.action === "rename") {

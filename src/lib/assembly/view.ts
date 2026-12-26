@@ -29,6 +29,21 @@ export function standsFor(s: AssemblyStep): Place | null {
   return null;
 }
 
+// What everyone sees: without Claude's drafts, a sub-assembly whose own step is still a draft, and
+// everything in it (its parts are the system's until it is approved). The same data when there are none.
+export function published(data: AssemblyData): AssemblyData {
+  if (!data.steps.some((s) => s.draft)) return data;
+  const off = new Set(data.steps.filter((s) => s.draft && s.kind === "sub").map((s) => `${s.systemId}:${s.subRef}`));
+  const on = (systemId: string | null, code: string | null) => !code || !off.has(`${systemId}:${code}`);
+  return {
+    ...data,
+    parts: data.parts.map((p) => (on(p.systemId, p.sub) ? p : { ...p, sub: null })),
+    subs: data.subs.filter((x) => on(x.systemId, x.code)),
+    subItems: data.subItems?.filter((x) => on(x.systemId, x.code)),
+    steps: data.steps.filter((s) => !s.draft && on(s.systemId, s.subCode)),
+  };
+}
+
 export function makeBook(data: AssemblyData): Book {
   const names = new Map(data.subs.map((x) => [`${x.systemId}:${x.code}`, x.name]));
   const subName = (systemId: string, code: string) => names.get(`${systemId}:${code}`) ?? "Sub-assembly";
@@ -68,13 +83,13 @@ export function makeBook(data: AssemblyData): Book {
   const done = (s: AssemblyStep): boolean => {
     const inner = standsFor(s);
     if (inner) {
-      const list = steps(inner);
+      const list = steps(inner).filter((x) => !x.draft);
       if (list.length) return list.every(done);
     }
     return !!s.tick;
   };
   const progress = (p: Place) => {
-    const list = steps(p);
+    const list = steps(p).filter((s) => !s.draft); // a draft isn't a step to build yet
     return { done: list.filter(done).length, total: list.length };
   };
   const systemName = (id: string) => systems.find((s) => s.id === id)?.name ?? "System";
@@ -82,7 +97,8 @@ export function makeBook(data: AssemblyData): Book {
 }
 
 // A step's title as shown: a sub-assembly or system step with none is called what it stands for.
-export function stepTitle(book: Book, s: AssemblyStep): string {
+export function stepTitle(book: Book, s: AssemblyStep, lang: "en" | "he" = "en"): string {
+  if (lang === "he" && s.guide?.titleHe) return s.guide.titleHe;
   if (s.title) return s.title;
   const inner = standsFor(s);
   if (!inner?.systemId) return s.title;

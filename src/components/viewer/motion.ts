@@ -64,6 +64,8 @@ export type MotionTools = {
   // mates are moved to (saved views).
   groupOf: (c: Copy) => Copy[];
   matesNow: () => Record<string, [number, number]>;
+  // The mates that move something shown, the one moving most first: `turn` or slide, and its limits.
+  matesList: () => { id: string; dof: Dof; limits: [number, number] | null }[];
   setMates: (v: Record<string, [number, number]>) => void;
   onMotion: (cb: (v: MotionView) => void) => () => void;
 };
@@ -478,6 +480,21 @@ export function createMotion(
       motionNow: view,
       groupOf,
       matesNow: () => kin?.values() ?? {},
+      matesList: () => {
+        if (!kin) return [];
+        const was = kin.values();
+        const out = joints.flatMap((jt, j) => {
+          if (!kin.movable(j)) return [];
+          const dof: Dof = turns(jt.type) ? "turn" : "slide";
+          const limits = jt.lim?.[dof] ?? null;
+          kin.reset();
+          const try1 = kin.set(j, dof, limits ? (limits[1] > 0 ? limits[1] : limits[0]) : 0.01);
+          const n = meshes.reduce((sum, { bodies }, m) => sum + (bodies?.filter((b, i) => try1.has(b) && on.shown(m, i)).length ?? 0), 0);
+          return n ? [{ id: jt.id, dof, limits, n }] : [];
+        });
+        kin.restore(was);
+        return out.sort((a, b) => b.n - a.n).map(({ id, dof, limits }) => ({ id, dof, limits }));
+      },
       setMates: (v) => {
         if (!kin) return;
         applyBodies(kin.restore(v));
