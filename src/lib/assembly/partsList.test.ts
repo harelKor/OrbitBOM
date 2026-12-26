@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssemblyStep } from "@/lib/data/assembly";
-import { partRows, passes, sectionsOf, stageOf } from "./partsList";
+import { oneNeed, partRows, passes, sectionsOf, stageOf } from "./partsList";
 import type { Need, Readiness } from "./ready";
 import type { Book } from "./view";
 
@@ -17,7 +17,9 @@ const units = [unit(s1, "n1", [need("x"), qa]), unit(null, null, [need("loose")]
 describe("the Parts list", () => {
   it("says how far a part is", () => {
     expect([need("a", { inRobot: 2 }), need("a"), qa, need("a", { short: 1, where: { kind: "route" } }), need("a", { short: 1, where: { kind: "unordered" } })].map(stageOf)).toEqual([4, 3, 2, 1, 0]);
-    expect([passes(qa, "missing"), passes(qa, "here"), passes(need("a"), "here"), passes(need("a", { inRobot: 2 }), "robot")]).toEqual([true, false, true, true]);
+    expect([passes(qa, "missing"), passes(need("a"), "missing"), passes(need("a"), "all")]).toEqual([true, false, true]);
+    expect(oneNeed([])).toBeNull();
+    expect(oneNeed([need("a"), qa])).toMatchObject({ copies: need("a").copies + qa.copies, short: qa.short, where: qa.where });
   });
   it("puts each part under its step, missing ones first, and what no step holds last", () => {
     const [sub, own] = sectionsOf(book, { units }, { systemId: A, sub: null });

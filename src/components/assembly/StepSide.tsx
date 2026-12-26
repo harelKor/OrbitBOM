@@ -1,9 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import { useLang } from "@/components/shell/Hebrew";
-import { FindButton } from "@/components/map/FindButton";
 import { SHOT_BACK } from "@/components/viewer/shots";
 import { Icon } from "@/components/ui/Icon";
 import { itemKey } from "@/lib/assembly/copies";
@@ -11,17 +9,18 @@ import { rowsOf } from "@/lib/assembly/copySizes";
 import { isFastener } from "@/lib/assembly/fastenerSize";
 import { say } from "@/lib/assembly/guide";
 import { whereText, type Need, type Readiness } from "@/lib/assembly/ready";
+import { oneNeed } from "@/lib/assembly/partsList";
 import { standsFor, stepKeys, stepTitle, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyPart, AssemblyStep } from "@/lib/data/assembly";
+import { PartPeek } from "./PartPeek";
 import { Thumb } from "./PartSearch";
-import { ScrewWindow } from "./RealScrew";
 import type { StepView } from "./stepView";
 import { useTicks } from "./useTicks";
 
 // What goes with a step's pictures, always in the same order (Harel, 2026-12-26): its parts and screws to
 // check off, tools, what to check, right and wrong, and the note.
 
-type Row = AssemblyPart & { waits: { here: number; copies: number; where: string } | null; needs: Need[] };
+type Row = AssemblyPart & { waits: string | null; needs: Need[] };
 
 export function useStepParts(book: Book, data: AssemblyData, ready: Readiness, step: AssemblyStep, done: boolean) {
   return useMemo(() => {
@@ -35,7 +34,7 @@ export function useStepParts(book: Book, data: AssemblyData, ready: Readiness, s
       // How many of the copies this step takes are here (the robot's column can take one part from
       // several systems). Nothing once it's done.
       const short = done ? undefined : mine.find((n) => n.short);
-      return { ...p, qty: copies ?? p.qty, needs: mine, waits: short ? { here: mine.reduce((s, n) => s + n.here, 0), copies: mine.reduce((s, n) => s + n.copies, 0), where: whereText(short.where) } : null };
+      return { ...p, qty: copies ?? p.qty, needs: mine, waits: short ? whereText(short.where) : null };
     });
     return { screws: rows.filter((r) => isFastener(r.name)), parts: rows.filter((r) => !isFastener(r.name)) };
   }, [book, data, ready, step, done]);
@@ -43,10 +42,11 @@ export function useStepParts(book: Book, data: AssemblyData, ready: Readiness, s
 
 // What the step takes, as a list to check off before starting (Harel, 2026-12-26: "a checklist to check
 // that each part is there"): the big box is "it's here"; one that isn't yet says where it is instead.
-// The ticks are this device's own. A tap on the part opens its window, the mouse on it lights it up in the 3D.
-function Checklist({ step, rows, done, onLight }: { step: AssemblyStep; rows: { parts: Row[]; screws: Row[] }; done: boolean; onLight?: (partId: string | null) => void }) {
+// The ticks are this device's own. The rest about a part is in its small window (PartPeek); the mouse on it
+// lights it up in the 3D.
+function Checklist({ step, rows, done, canWork, onLight }: { step: AssemblyStep; canWork: boolean; rows: { parts: Row[]; screws: Row[] }; done: boolean; onLight?: (partId: string | null) => void }) {
   const [ticks, setTicks] = useTicks(`kit:${step.id}`);
-  const [screw, setScrew] = useState<Row | null>(null);
+  const [peek, setPeek] = useState<string | null>(null);
   const all = [...rows.parts, ...rows.screws];
   if (!all.length) return null;
   // The count is part of the tick: when the step takes more than before, it asks again.
@@ -56,51 +56,40 @@ function Checklist({ step, rows, done, onLight }: { step: AssemblyStep; rows: { 
   const count = all.filter(have).length;
   const here = all.filter((r) => !have(r) && !r.waits);
   const full = count === all.length;
-  // Screws are plain lines; a tap opens a small window with the picture (Harel, 2026-12-26).
+  const peeked = all.find((r) => r.id === peek);
+  // Its name, how many, and where it is only when it isn't here (Harel, 2026-12-26). Screws have no picture.
   const row = (r: Row, isScrew: boolean) => {
     const on = have(r);
     const inRobot = isIn(r);
-    const place = r.needs.find((n) => n.part.stock.place && !n.part.stock.sent)?.part.stock.place;
     return (
-      <li key={r.id} onPointerEnter={(e) => e.pointerType === "mouse" && onLight?.(r.id)} onPointerLeave={() => onLight?.(null)}>
-        <div className={`flex items-center gap-2 rounded-lg px-1.5 py-1 transition-colors ${on ? "bg-emerald-500/8" : r.waits ? "bg-amber-500/8" : "hover:bg-raised"}`}>
-          {r.waits ? (
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center text-amber-600 pointer-coarse:h-9 pointer-coarse:w-9" title="Not here yet">
-              <Icon name="clock" className="h-5 w-5" />
+      <li key={r.id} onPointerEnter={(e) => e.pointerType === "mouse" && onLight?.(r.id)} onPointerLeave={() => onLight?.(null)} className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-raised">
+        {r.waits ? (
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center text-amber-600 pointer-coarse:h-9 pointer-coarse:w-9" title="Not here yet">
+            <Icon name="clock" className="h-5 w-5" />
+          </span>
+        ) : (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={on}
+            aria-label={r.name}
+            disabled={done || inRobot}
+            onClick={() => setTicks([idOf(r)], !on)}
+            className="press flex h-7 w-7 shrink-0 items-center justify-center pointer-coarse:h-9 pointer-coarse:w-9"
+          >
+            <span className={`flex h-6 w-6 items-center justify-center rounded-md border-2 transition-colors ${on ? (inRobot ? "border-purple-500 bg-purple-500 text-white" : "border-emerald-600 bg-emerald-600 text-white") : "border-line-strong bg-surface"}`}>
+              {on && <Icon name="check" className="h-4 w-4 animate-pop" />}
             </span>
-          ) : (
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={on}
-              aria-label={r.name}
-              disabled={done || inRobot}
-              onClick={() => setTicks([idOf(r)], !on)}
-              className="press flex h-7 w-7 shrink-0 items-center justify-center pointer-coarse:h-9 pointer-coarse:w-9"
-            >
-              <span className={`flex h-6 w-6 items-center justify-center rounded-md border-2 transition-colors ${on ? (inRobot ? "border-purple-500 bg-purple-500 text-white" : "border-emerald-600 bg-emerald-600 text-white") : "border-line-strong bg-surface"}`}>
-                {on && <Icon name="check" className="h-4 w-4 animate-pop" />}
-              </span>
-            </button>
-          )}
-          <button type="button" onClick={() => (isScrew ? setScrew(r) : void openPartWindow(r.id))} className="press flex min-h-7 min-w-0 flex-1 items-center gap-2 text-left pointer-coarse:min-h-10">
-            {!isScrew && <Thumb url={r.thumbUrl} />}
-            <span className="min-w-0 flex-1">
-              <span translate="no" className={`line-clamp-2 text-[0.9375rem] leading-tight ${on ? "text-muted" : "font-medium"}`}>{r.name}</span>
-              {r.waits ? (
-                <span className="block truncate text-xs font-semibold text-amber-600">
-                  <span>{`${r.waits.here} of ${r.waits.copies} here`}</span> · <span>{r.waits.where}</span>
-                </span>
-              ) : inRobot ? (
-                <span className="block text-xs font-semibold text-purple-600">In Robot</span>
-              ) : (
-                !isScrew && r.number && <span className="block truncate font-mono text-[0.6875rem] text-subtle">{r.number}</span>
-              )}
-            </span>
-            <span className={`shrink-0 text-lg font-bold tabular-nums ${on ? "text-muted" : ""}`}>×{r.qty}</span>
           </button>
-          {!on && !r.waits && <FindButton placeId={place} />}
-        </div>
+        )}
+        <button type="button" onClick={() => setPeek(r.id)} className="press flex min-h-7 min-w-0 flex-1 items-center gap-2 text-left pointer-coarse:min-h-10">
+          {!isScrew && <Thumb url={r.thumbUrl} />}
+          <span className="min-w-0 flex-1">
+            <span translate="no" className={`line-clamp-2 text-[0.9375rem] leading-tight ${on ? "text-muted" : "font-medium"}`}>{r.name}</span>
+            {r.waits && <span className="block truncate text-xs font-semibold text-amber-600 first-letter:uppercase">{r.waits}</span>}
+          </span>
+          <span className={`shrink-0 text-lg font-bold tabular-nums ${on ? "text-muted" : ""}`}>×{r.qty}</span>
+        </button>
       </li>
     );
   };
@@ -131,7 +120,7 @@ function Checklist({ step, rows, done, onLight }: { step: AssemblyStep; rows: { 
           <ul>{rows.screws.map((r) => row(r, true))}</ul>
         </>
       )}
-      {screw && <ScrewWindow part={screw} onClose={() => setScrew(null)} />}
+      {peeked && <PartPeek part={peeked} qty={peeked.qty} need={done ? null : oneNeed(peeked.needs)} canWork={canWork} onClose={() => setPeek(null)} />}
     </section>
   );
 }
@@ -196,6 +185,7 @@ export function StepSide({
   step,
   refs,
   done,
+  canWork,
   flipUrls,
   onStep,
   onLight,
@@ -206,6 +196,7 @@ export function StepSide({
   step: AssemblyStep;
   refs: StepView["refs"]; // earlier steps it brings in whole
   done: boolean;
+  canWork: boolean;
   flipUrls: [string | null, string | null];
   onStep: (id: string) => void;
   onLight?: (partId: string | null) => void;
@@ -214,7 +205,7 @@ export function StepSide({
   const rows = useStepParts(book, data, ready, step, done);
   return (
     <div className="space-y-4">
-      <Checklist step={step} rows={rows} done={done} onLight={onLight} />
+      <Checklist step={step} rows={rows} done={done} canWork={canWork} onLight={onLight} />
       <Tools tools={step.guide?.tools ?? []} />
       <CheckLine step={step} />
       <RightWrong step={step} urls={flipUrls} />

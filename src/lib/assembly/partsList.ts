@@ -36,8 +36,16 @@ export function sectionsOf(book: Book, ready: Pick<Readiness, "units">, place: P
   return [...out.values()];
 }
 
-export type Filter = "all" | "missing" | "here" | "robot";
-export const passes = (n: Need, f: Filter) => f === "all" || (f === "missing" ? n.short > 0 : f === "robot" ? stageOf(n) === 4 : stageOf(n) === 3);
+export type Filter = "all" | "missing";
+export const passes = (n: Need, f: Filter) => f === "all" || n.short > 0;
+
+// What several steps or systems need of one part, as one.
+export function oneNeed(needs: readonly Need[]): Need | null {
+  if (!needs.length) return null;
+  const at = needs.find((n) => n.short > 0) ?? needs[0];
+  const sum = (k: "copies" | "here" | "inRobot" | "short") => needs.reduce((s, n) => s + n[k], 0);
+  return { ...at, copies: sum("copies"), here: sum("here"), inRobot: sum("inRobot"), short: sum("short") };
+}
 
 // Each part once, with the steps that take it, by where it is now.
 export type PartRow = { need: Need; at: { step: AssemblyStep | null; n: number; place: Place; copies: number; short: number }[] };

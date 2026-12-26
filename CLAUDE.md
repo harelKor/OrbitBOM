@@ -281,7 +281,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   are (`lib/assembly/stock.ts`, loaded with `loadAssembly(id, { stock: true })`; Ready for QA isn't here yet),
   handed to the steps in build order (`ready.ts`: `makeReadiness`; `blockingParts` = the parts that
   hold up the most steps, for To Fab). Shown as `ReadyLine` and `PartsList` (every part under the
-  step that takes it, or by where it is; `partsList.ts`); a step's own is `StepSide`'s Parts check, ticks kept on the device (Harel, 2026-12-26).
+  step that takes it, or by where it is; `partsList.ts`); both say only name, amount and where it is, the rest is in a pressed part's `PartPeek`; a step's own is `StepSide`'s Parts check, ticks kept on the device (Harel, 2026-12-26).
 - Scan anything (plan/item-recognition.md): Inventory's Scan on phones (`ScanButton.tsx`) reads
   barcodes as before; a gear in the aim ring gets a live green lock (`scan/lock.ts`) with its count
   and a Use button (teeth counter `src/lib/recognize/teeth.ts` in a worker, `public/teeth-worker.js`

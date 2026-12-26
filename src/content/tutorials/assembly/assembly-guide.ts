@@ -91,11 +91,11 @@ Steps already done are folded under **Finished**. Scrolled away? **Back to step 
 
 Each step says it too: **Parts ready**, or **Waiting on 3 parts: 2 at the CNC, 1 on order**. Tap that line to see them in the **Parts list**. A part waiting for QA isn't ready yet.
 
-**Parts check** on each step is a checklist: tick a part once it's in front of you. The map icon shows its drawer, and a clock marks a part that isn't here yet. The ticks stay on your phone only.
+**Parts check** on each step is a checklist: tick a part once it's in front of you. A clock marks a part that isn't here yet. Tap a part for the rest: its picture, its number, how many are here and the drawer it's in. The ticks stay on your phone only.
 
-**Parts list** at the top has every part under the step that takes it, with how far along it is. **Missing**, **Here** and **In Robot** show only those; **By where it is** groups them by machine, order or QA. Tap a part to open it, or a step to go to it.`,
+**Parts list** at the top shows the sub-assemblies and how many parts each still misses. Tap one to see its parts, step by step, each with where it is now. **By where it is** groups them by machine, order or QA instead. Tap a part for more about it and the steps that take it, or a step to go to it.`,
       video: "assembly-guide/5",
-      shot: "Phone. Opened system: point at Next steps, tap a Waiting on line so the Parts list opens on Missing, switch to By where it is, close it; tick two parts in Parts check and tap a map icon.",
+      shot: "Phone. Opened system: point at Next steps, tap a Waiting on line so the Parts list opens on Missing, switch to By where it is, close it; tick two parts in Parts check and tap one to see its small window.",
       phone: true,
     },
     {

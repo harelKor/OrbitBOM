@@ -264,19 +264,14 @@ export function Steps({
         model={model}
         onReload={onReload}
         open={open.has(s.id)}
-        onFold={() =>
-          setOpen((o) => {
-            const next = new Set(o);
-            if (!next.delete(s.id)) next.add(s.id);
-            return next;
-          })
-        }
+        onFold={() => (open.has(s.id) ? setOpen((o) => new Set([...o].filter((id) => id !== s.id))) : show(s.id))}
         live={!editor && !pictures && active === s.id}
         onLive={() => {
           playIn3D();
           setActive(s.id);
         }}
         done={isDone(s)}
+        canWork={canTick}
         canTick={canTick && !s.draft && !innerSteps(book, s)}
         robotId={canEdit ? robotId : null}
         approve={

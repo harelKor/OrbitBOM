@@ -39,7 +39,7 @@ export default tutorial({
       title: "Tick Done when a step is finished",
       body: `When you finish a step, press **Done** on it. Your name and the time appear next to it, and the count at the top goes up. The step's parts that are in stock are counted into the robot with it (**In Robot**).
 
-Only some of them are in? Open **Parts list** and press **In Robot** beside each one instead, and tick **Done** later: nothing is counted twice.
+Only some of them are in? Open **Parts list** and tap each one and press **In Robot** instead, and tick **Done** later: nothing is counted twice.
 
 Ticked by mistake? Tap **Done** again to untick it: its parts come out too.`,
       video: "assembly-tick/2",

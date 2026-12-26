@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { LoadFailed } from "@/components/dashboard/LoadFailed";
 import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { useLang } from "@/components/shell/Hebrew";
@@ -33,11 +34,12 @@ type Props = {
   model: ViewerModel | null | undefined;
   onReload?: () => void;
   open: boolean;
-  onFold: () => void; // open it, or close it
+  onFold: () => void; // open it (it scrolls to its title), or close it
   live: boolean; // its picture is the live 3D
   onLive: () => void;
   done: boolean;
   canTick: boolean;
+  canWork: boolean;
   robotId: string | null; // set for who writes steps: their browser keeps the stills a step has none of yet
   approve: React.ReactNode; // on a draft
   onTick: (done: boolean) => void;
@@ -61,9 +63,10 @@ export function StepCard(p: Props) {
   const [chapter, setChapter] = useState<Chapter>({ at: 0, n: 0 });
   const film: FilmAt = { chapter, setChapter };
   const fold = () => {
-    p.onFold();
     // Closed from far down: its title comes back into view, not whatever came up from under it.
-    if (open && box.current!.getBoundingClientRect().top < 0) requestAnimationFrame(() => box.current?.scrollIntoView({ block: "start" }));
+    const back = open && box.current!.getBoundingClientRect().top < 0;
+    flushSync(p.onFold);
+    if (back) box.current?.scrollIntoView({ block: "start" });
   };
   const press = (e: React.MouseEvent) => {
     const at = e.target as Element;
@@ -194,6 +197,7 @@ function Body({
   model,
   live,
   done,
+  canWork,
   onStep,
   onOpen,
   onLive,
@@ -254,7 +258,7 @@ function Body({
               Open {inner.sub ? book.subName(inner.systemId, inner.sub) : book.systemName(inner.systemId)} →
             </button>
           )}
-          <StepSide book={book} data={data} ready={ready} step={step} refs={refs} done={done} flipUrls={flipUrls} onStep={onStep} onLight={onLight} />
+          <StepSide book={book} data={data} ready={ready} step={step} refs={refs} done={done} canWork={canWork} flipUrls={flipUrls} onStep={onStep} onLight={onLight} />
         </div>
       </div>
     </div>
