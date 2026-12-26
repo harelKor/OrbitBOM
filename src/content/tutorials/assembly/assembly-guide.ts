@@ -1,16 +1,16 @@
 import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/app/(app)/robots/[robotId]/assembly/ (page.tsx, Assembly.tsx: TopView, phone
-// Branches), src/components/assembly/Steps.tsx (the cards), StepCard.tsx, StepPicture.tsx
-// (pictures, Replay), StepSide.tsx (screws, tools, check, parts), MoveIt.tsx, Branches.tsx,
+// Branches), src/components/assembly/Steps.tsx (the cards), StepCard.tsx, StepFilm.tsx
+// (the film), StepSide.tsx (parts check, tools, check), MoveIt.tsx, Branches.tsx,
 // StepEditor.tsx (sub-assemblies made as steps), src/lib/assembly/view.ts (done, progress), ReadyLine.tsx,
-// MissingWindow.tsx, KitList.tsx and src/lib/assembly/ready.ts (what can be built now, what's missing).
+// PartsList.tsx and src/lib/assembly/ready.ts (what can be built now, what's missing).
 export default tutorial({
   slug: "assembly-guide",
   category: "assembly",
   title: "Follow the Assembly guide",
   summary:
-    "The Assembly page is the robot's build guide: the robot in 3D coloured by sub-assembly, and one step at a time for each system and sub-assembly, with pictures that move, the parts, the screws and the tools.",
+    "The Assembly page is the robot's build guide: the robot in 3D coloured by sub-assembly, and a card for each step, with a short film of the parts going in, a parts check and the tools.",
   who: ["everyone"],
   minutes: 4,
   keywords: [
@@ -27,18 +27,18 @@ export default tutorial({
     "steps",
     "sub-assembly",
     "subassembly",
-    "slides",
+    "film",
     "real size screw",
     "replay",
     "branches",
     "part number",
     "which parts go here",
-    "critical step",
     "what is missing",
     "missing parts",
     "parts ready",
     "can we start wiring",
-    "kit list",
+    "parts list",
+    "parts check",
     "what can we build now",
   ],
   open: { href: "/robots/{robot}/assembly", label: "Open Assembly" },
@@ -57,7 +57,7 @@ It's a tree: the **robot** has its own steps, some of which stand for a whole **
     },
     {
       title: "Pick a system or a sub-assembly",
-      body: `**Branches** (on the right on a PC, a button on a phone) shows the robot and its systems like a tree. Systems are built side by side, so every group opens its own: tap a system to go there.
+      body: `**Branches** (on the right on a PC, a button on a phone) shows the robot and its systems like a tree. Systems are built side by side, so every group opens its own: tap a system to go there. On a PC the arrow beside its title folds it away, so the steps get more room.
 
 **Next steps**, above the cards, lists what can be built right now, one for each system or sub-assembly whose parts are here. Tap one to go straight to that step.
 
@@ -67,33 +67,35 @@ A step with the layers icon is a whole sub-assembly, one with the cube icon a wh
     },
     {
       title: "Scroll through the steps",
-      body: `Each step is a card, one under the other, like LEGO instructions: just scroll. A card is always laid out the same way: the picture and what to do in it, then the **Screws**, the **Tools**, **Check before you continue** and **Parts in this step**. A **⚠ Critical step** needs extra care.
+      body: `Each step is a card, one under the other, like LEGO instructions: just scroll. The cards start closed, showing only their title: press a title to open its card, press it again to close it. An open card is always laid out the same way: the film and what to do, then **Parts check**, the **Tools** and **Check before you continue**.
 
-- A step can have several pictures, numbered 1/3, 2/3 and closed at first: tap one to open it. The open one in the middle of the screen turns into live 3D by itself; the others stay pictures until you reach them or tap them.
-- New parts are orange, parts from earlier steps grey.
-- Parts slide in the way they really go in. **Replay** shows it again; drag the bar beside it to move them slowly yourself.
-- Turn the 3D with a finger, or tap a part to open its part window. **Pictures only** shows still pictures, which is easier on an old phone.
+- The film of the card in the middle of the screen plays by itself: the parts wait on the bench, then go in one by one the way they really do, and a hex key turns the screws.
+- A step can have several parts, numbered under the film. It goes through them by itself; tap one to see it again.
+- The parts going in now are orange, the others have their own colours.
+- Pause it with the round button, or drag the bar to move the parts slowly yourself.
+- Turn the 3D with a finger (**Back to the view** puts it back), or tap a part to open its part window.
+- Right-click the 3D (long press on a phone) → **Ghosts** shows the parts that go in later, see-through. The slider makes them clearer or fainter, all the way right makes them solid, ✕ takes them away.
 - **Right way** and **Wrong way** show a part that is easy to put in wrong.
-- **Show at real size** draws a screw as big as the real one, so you can hold yours against the screen. The first time, set the size once with a bank card or student card.
+- Tap a screw in **Parts check** to see its picture. **Show at real size** there draws it as big as the real one, so you can hold yours against the screen. The first time, set the size once with a bank card or student card.
 
-The dots on the right edge of the screen are the steps: hover one (or slide a finger along them) to see which step it is, and click to go there. The arrow on a step folds it.
+The dots on the right edge of the screen are the steps: hover one (or slide a finger along them) to see which step it is, and click to go there.
 
 Steps already done are folded under **Finished**. Scrolled away? **Back to step 4** brings you to the first step still to do. After a sub-assembly's last card, **Continue in Intake** goes on to where it goes in its system.`,
       video: "assembly-guide/3",
-      shot: "Phone. An opened sub-assembly: scroll to step 2; the parts slide in; tap Replay, drag the bar back and forth, scroll to its second picture; tap Show at real size and close it.",
+      shot: "Phone. An opened sub-assembly: scroll to step 2; the parts slide in; pause it, drag the bar back and forth, tap its second line; tap a screw in Parts check, look at its picture and close it.",
       phone: true,
     },
     {
       title: "See what you can build now, and what's missing",
       body: `**Next steps** lists what can be built now: all its parts are here. **Waiting for parts**, under the 3D, lists the ones that can't start yet. Tap a number to go to that step.
 
-Each step says it too: **Parts ready**, or **Waiting on 3 parts: 2 at the CNC, 1 on order**. Tap that line for **What's missing**: the step's missing parts and those of the steps before it, by where they are. A part waiting for QA isn't ready yet.
+Each step says it too: **Parts ready**, or **Waiting on 3 parts: 2 at the CNC, 1 on order**. Tap that line to see them in the **Parts list**. A part waiting for QA isn't ready yet.
 
-**Kit list** shows what to collect, drawer by drawer: the map icon shows where, and the ticks stay on your phone only.
+**Parts check** on each step is a checklist: tick a part once it's in front of you. A clock marks a part that isn't here yet. Tap a part for the rest: its picture, its number, how many are here and the drawer it's in. The ticks stay on your phone only.
 
-**Parts** at the top lists every part of the robot, a system or a sub-assembly, the ones in no step too, with **−** and **+** for how many are in the robot.`,
+**Parts list** at the top shows the sub-assemblies and how many parts each still misses. Tap one to see its parts, step by step, each with where it is now. **By where it is** groups them by machine, order or QA instead. Tap a part for more about it and the steps that take it, or a step to go to it.`,
       video: "assembly-guide/5",
-      shot: "Phone. Opened system: point at Next steps, tap a Waiting on line so What's missing opens, close it; tap Kit list, tick two parts and tap a map icon.",
+      shot: "Phone. Opened system: point at Next steps, tap a Waiting on line so the Parts list opens on Missing, switch to By where it is, close it; tick two parts in Parts check and tap one to see its small window.",
       phone: true,
     },
     {

@@ -1,26 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { SceneTools, ViewerMode, ViewerModel } from "@/components/dashboard/ModelCanvas";
+import type { SceneTools } from "@/components/dashboard/ModelCanvas";
 import { textWidth, LABEL_PX } from "@/components/viewer/shots";
 import { Icon } from "@/components/ui/Icon";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
 import { marksOf, projector, type Marks, type Scene } from "@/lib/assembly/guide";
 import { ShotMarks } from "./ShotMarks";
-import { StepCanvas } from "./StepCanvas";
 
 const NONE: Marks = { arrows: [], labels: [] };
 
 const still = () => () => {}; // a device's memory doesn't change
 
-// Live 3D, or still pictures with arrows: picked per device, stills from the start on one with
-// little memory (Harel, 2026-12-25: older phones must stay usable).
-export function usePictures(): [boolean, (on: boolean) => void] {
-  const [saved, save] = useStoredChoice("orbitparts.assembly.pictures", ["3d", "stills", "auto"] as const, "auto");
+// Live 3D; a device with little memory starts with still pictures (Harel, 2026-12-25: older phones must
+// stay usable) till one is pressed. No button for it (Harel, 2026-12-26).
+export function usePictures(): [boolean, () => void] {
+  const [saved, save] = useStoredChoice("orbitparts.assembly.pictures", ["3d", "auto"] as const, "auto");
   const weak = useSyncExternalStore(still, () => ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 3, () => false);
-  return [saved === "stills" || (saved === "auto" && weak), (on) => save(on ? "stills" : "3d")];
+  return [saved === "auto" && weak, () => save("3d")];
 }
-const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // The labels and arrows of what the 3D shows now.
 export function useMarks(tools: SceneTools | null, box: React.RefObject<HTMLDivElement | null>) {
@@ -35,59 +34,9 @@ export function useMarks(tools: SceneTools | null, box: React.RefObject<HTMLDivE
   return marks;
 }
 
-// The live 3D with one picture of a step on it. `scene` null: the model as it is.
-export function ShotStage({
-  model,
-  colors,
-  mode,
-  names,
-  scene,
-  onPick,
-  onTools,
-}: {
-  model: ViewerModel;
-  colors: Map<string, string>;
-  mode?: ViewerMode;
-  names?: Map<string, string>;
-  scene: Scene | null;
-  onPick?: (key: string | null) => void;
-  onTools?: (t: SceneTools | null) => void;
-}) {
-  const [tools, setTools] = useState<SceneTools | null>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const marks = useMarks(tools, box);
-  const take = useCallback(
-    (t: SceneTools | null) => {
-      setTools(t);
-      onTools?.(t);
-    },
-    [onTools],
-  );
-  // A new picture moves the camera; the same one with other words or parts leaves it.
-  const seen = useRef<{ id: string; tools: SceneTools } | null>(null);
-  useEffect(() => {
-    if (!tools) return;
-    const id = scene ? `${scene.id}|${JSON.stringify(scene.camera)}` : "";
-    const fresh = seen.current?.tools !== tools || seen.current.id !== id;
-    const first = seen.current?.tools !== tools;
-    seen.current = { id, tools };
-    if (scene) tools.shot(scene, { time: scene.moves.length ? (calm() ? "still" : 0) : 1, move: fresh, animate: !first });
-    else {
-      tools.shot(null);
-      if (!first) tools.view("fit");
-    }
-  }, [tools, scene]);
-  return (
-    <div ref={box} className="absolute inset-0">
-      <StepCanvas model={model} colors={colors} mode={mode} names={names} cube={false} onPick={onPick} onTools={take} />
-      <ShotMarks marks={marks.m} w={marks.w} h={marks.h} />
-    </div>
-  );
-}
-
 const SECONDS = 2.4; // one part sliding in; each more in the same picture adds a second
 
-// Plays a picture's movement; the slider moves the parts slowly by hand.
+// The editor's: plays one picture's movement; the slider moves the parts slowly by hand.
 export function Player({ tools, scene, auto = true, className = "" }: { tools: SceneTools | null; scene: Scene; auto?: boolean; className?: string }) {
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -161,7 +110,7 @@ export function StillShot({ url, scene, children }: { url: string; scene: Scene;
     return marksOf(scene, "still", projector(scene.camera, size.w, size.h), size.w, size.h, LABEL_PX, (x) => textWidth(x));
   }, [scene, size]);
   return (
-    <div ref={box} className="absolute inset-0 bg-[#f4f5f8]">
+    <div ref={box} className="absolute inset-0 ">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={url} alt="" className="h-full w-full object-contain" />
       <ShotMarks marks={marks} {...size} />

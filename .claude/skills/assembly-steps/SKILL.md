@@ -67,7 +67,7 @@ Harel runs Update BOM first.
 - **from** is where you look from (iso, iso2, front, top… or `[x, y, z]`); left out, the view that shows the new parts best,
   the same way round as the picture before when it can. **zoom**, **frame** (what fills the picture), **clear**
   (see-through), **hide**, **cut**.
-- **critical** only for what is hard to undo. **flip** for a part that fits both ways round.
+- **flip** for a part that fits both ways round.
 
 ## 3. Check it and look at it
 

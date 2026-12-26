@@ -13,6 +13,7 @@ import { SectionDialog } from "@/components/viewer/SectionDialog";
 import type { Gone, HiddenParts, SceneTools, ViewerMode, ViewerModel } from "@/components/viewer/types";
 import { ViewCube } from "@/components/viewer/ViewCube";
 import { IsolatePopup } from "@/components/viewer/IsolatePopup";
+import { GhostsPopup } from "@/components/viewer/GhostsPopup";
 import { createViewer } from "@/components/viewer/viewer";
 
 // The viewer itself lives in src/components/viewer/ (plan/cad-3d-viewer.md §3); this is its React
@@ -247,6 +248,7 @@ export function ModelCanvas({
       {menuAt && !progress && <ContextMenu {...menuAt} names={names} page={menu} onClose={closeMenu} />}
       {cube && withCube && <ViewCube tools={cube} />}
       {cube && isolatedKeys && (topHost ? createPortal(<IsolatePopup tools={cube} count={isolatedKeys.length} stacked />, topHost) : <IsolatePopup tools={cube} count={isolatedKeys.length} underCube={withCube} />)}
+      {cube && !isolatedKeys && <GhostsPopup tools={cube} />}
       {cube && withCube && section?.open && (
         // Past the page's own left panels (panelLeft); on narrow screens under the view cube, which
         // it would otherwise cover (R1's report), and under the isolate popup there.

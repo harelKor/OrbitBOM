@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Icon } from "@/components/ui/Icon";
 import { placeKey, ROBOT, subColor, type Place } from "@/lib/assembly/groups";
 import type { Book } from "@/lib/assembly/view";
 import { Progress } from "./Progress";
@@ -10,7 +11,7 @@ import { Progress } from "./Progress";
 // row goes there. The open system's sub-assemblies are unfolded, the others fold. The robot is a
 // branch like the others, with its own steps (Harel, 2026-12-20). Only places to go to: a step is a card
 // on its place's page, never a row here (Harel, 2026-12-26).
-export function Branches({ book, robotName, at, onOpen }: { book: Book; robotName: string; at: Place; onOpen: (p: Place | null) => void }) {
+export function Branches({ book, robotName, at, onOpen, onFold }: { book: Book; robotName: string; at: Place; onOpen: (p: Place | null) => void; onFold?: () => void }) {
   const [open, setOpen] = useState<Set<string>>(() => new Set(at.systemId ? [at.systemId] : []));
   const toggle = (id: string) =>
     setOpen((o) => {
@@ -22,7 +23,14 @@ export function Branches({ book, robotName, at, onOpen }: { book: Book; robotNam
   const here = placeKey(at);
   return (
     <section>
-      <h2 className="label mb-2">Branches</h2>
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="label">Branches</h2>
+        {onFold && (
+          <button type="button" onClick={onFold} aria-expanded title="Hide branches" className="press -my-1 -mr-1 flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-fg pointer-coarse:h-9 pointer-coarse:w-9">
+            <Icon name="chevron" className="h-4 w-4" />
+          </button>
+        )}
+      </div>
       <Row here={here === placeKey(ROBOT)} trail={!!at.systemId} onClick={() => onOpen(null)}>
         <span translate="no" className="min-w-0 flex-1 truncate font-semibold">{robotName}</span>
         <Progress {...book.progress(ROBOT)} />

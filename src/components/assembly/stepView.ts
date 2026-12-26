@@ -10,7 +10,7 @@ import { subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { flipScene, sceneOf, shotsOf, type Scene, type StepShot } from "@/lib/assembly/guide";
 import { earlierKeys, earlierPieces, piecesModel, standsFor, stepKeys, stepPiece, stepRefsOf, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
-import { NEW_PART, OLD_PART } from "./colors";
+import { NEW_PART } from "./colors";
 
 export type StepView = {
   shown: ViewerModel | null;
@@ -22,8 +22,8 @@ export type StepView = {
   refs: ReturnType<typeof stepRefsOf>;
 };
 
-// One step's 3D and its pictures: this step's parts orange, the earlier ones grey, earlier steps
-// brought in whole each in one colour. In a system or a sub-assembly every step is drawn from one
+// One step's 3D and its pictures: this step's parts orange, the earlier ones in their own (greyer) colours,
+// earlier steps brought in whole each in one colour. In a system or a sub-assembly every step is drawn from one
 // model with the rest hidden, so going to the next step moves the camera and doesn't load again; the
 // robot's own column takes a model per step (every copy apart would be thousands of meshes).
 // `step` null: the finished thing.
@@ -51,11 +51,10 @@ export function useStepView(book: Book, data: AssemblyData, place: Place, list: 
   const mine = inner?.systemId ? (inner.sub ? subColor(inner.sub) : systemColor(book.systems.findIndex((s) => s.id === inner.systemId))) : NEW_PART;
   const colors = useMemo(() => {
     const m = new Map<string, string>();
-    for (const k of before) m.set(k, OLD_PART);
     for (const r of refs) for (const k of r.keys) m.set(k, r.color);
     for (const k of own) m.set(k, mine);
     return shown ? perCopy(shown, m) : m;
-  }, [before, refs, own, mine, shown]);
+  }, [refs, own, mine, shown]);
   const names = useMemo(() => {
     const find = partFinder(data);
     if (!shown) return new Map(data.parts.map((p) => [p.key, p.name]));

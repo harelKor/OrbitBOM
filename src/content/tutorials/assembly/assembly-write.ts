@@ -2,8 +2,8 @@ import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/components/assembly/Steps.tsx (Edit steps / Done editing, + Step, + Sub-assembly
 // step, + System step, + Step here, + Sub-assembly here, ↑ ↓ Edit Delete, Rename, "CAD changed…",
-// countUnused), StepEditor.tsx (New step window: tap parts, PartSearch, Title, What to do, Critical
-// step, tools, check, Bring in earlier steps, Save step), PictureEditor.tsx (pictures, labels, right and wrong; New sub-assembly: name and parts),
+// countUnused), StepEditor.tsx (New step window: tap parts, PartSearch, Title, What to do,
+// tools, check, Bring in earlier steps, Save step), PictureEditor.tsx (pictures, labels, right and wrong; New sub-assembly: name and parts),
 // src/app/(app)/robots/[robotId]/assembly/actions.ts (instruct), src/lib/assembly/subs.ts.
 export default tutorial({
   slug: "assembly-write",
@@ -26,7 +26,6 @@ export default tutorial({
     "reorder steps",
     "delete step",
     "rename sub-assembly",
-    "critical step",
     "bring in earlier steps",
     "step picture",
     "add a picture",
@@ -57,7 +56,7 @@ Tap the parts this step adds: they turn orange. A tap takes just that copy (one 
     },
     {
       title: "Title, tools, and the pictures",
-      body: `On **Step**: a short **Title** like *Press bearings into the side plates*, the **Tools**, and **Check before you continue**: one thing the builder can check by hand or eye. **Note** is only for what the pictures don't say. Tick **⚠ Critical step** when a mistake here is hard to undo. **Bring in earlier steps** draws a finished earlier step in one colour.
+      body: `On **Step**: a short **Title** like *Press bearings into the side plates*, the **Tools**, and **Check before you continue**: one thing the builder can check by hand or eye. **Note** is only for what the pictures don't say. **Bring in earlier steps** draws a finished earlier step in one colour.
 
 **+ Picture** adds a picture, one action in each:
 

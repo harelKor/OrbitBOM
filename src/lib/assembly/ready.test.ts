@@ -74,7 +74,6 @@ describe("a step", () => {
     const [s1, s2, s3] = [step("1", { partKeys: ["a"] }), step("2", { partKeys: ["b"] }), step("3", { partKeys: ["c"] })];
     const r = ready([part("a", 1, stock(1)), part("b", 1, stock(0)), part("c", 1, stock(1))], [s1, s2, s3]);
     expect(r.step(s3)).toMatchObject({ state: "after", after: { title: "2" } });
-    expect(r.before(s3).map((x) => x.part.key)).toEqual(["b"]);
     const p = r.place(own);
     expect(titles(p.now)).toEqual(["1"]);
     expect(p.after.map((s) => s.title)).toEqual(["3"]);
@@ -184,28 +183,6 @@ describe("sub-assembly and system steps", () => {
     const wiring = step("Wiring", { systemId: null });
     const r = ready(gears.map((g) => ({ ...g, sub: null })), [a, sys, wiring]);
     expect(r.step(wiring)).toMatchObject({ state: "after", after: { id: "sys" } });
-    expect(r.before(wiring).map((x) => x.part.key)).toEqual(["g2", "g3"]);
-  });
-});
-
-describe("the kit", () => {
-  it("lists what to collect, what is at assembly already and what isn't here, without what's in the robot", () => {
-    const s0 = step("0", { partKeys: ["used"], tick });
-    const s1 = step("1", { partKeys: ["a", "b", "c", "d"] });
-    const parts = [
-      part("used", 1, stock(1)),
-      part("a", 4, stock(3, { inRobot: 1, place: "drawer" })),
-      part("b", 1, stock(1, { sent: true })),
-      part("c", 1, stock(0)),
-      part("d", 1, stock(1, { inRobot: 1 })),
-    ];
-    const k = ready(parts, [s0, s1]).kit({ place: own });
-    expect(k.collect.map((x) => [x.part.key, x.here - x.inRobot])).toEqual([["a", 2]]);
-    expect(k.sent.map((x) => x.part.key)).toEqual(["b"]);
-    expect(k.missing.map((x) => [x.part.key, x.short])).toEqual([
-      ["a", 1],
-      ["c", 1],
-    ]);
   });
 });
 

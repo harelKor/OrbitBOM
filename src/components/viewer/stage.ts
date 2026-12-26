@@ -15,6 +15,7 @@ export type Stage = {
   // Runs `fn` drawing once at its end instead of at every render() inside it: a part file
   // arriving repaints, re-hides and re-selects, each of which draws the whole scene.
   batch: (fn: () => void) => void;
+  around: THREE.Box3 | null; // drawn besides the parts (a step's bench), so the near / far planes keep it too
   beforeRender: (() => void)[]; // run before each frame (camera.ts sets the near / far planes there)
   dispose: () => void;
 };
@@ -132,6 +133,7 @@ export function createStage(el: HTMLElement, { lost }: { lost?: () => void } = {
 
   return {
     el,
+    around: null,
     renderer,
     world,
     root,

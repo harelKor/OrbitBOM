@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-export type Dot = { id: string; n: number; name: string; done: boolean; critical: boolean; draft: boolean };
+export type Dot = { id: string; n: number; name: string; done: boolean; draft: boolean };
 
 // A dot a step at the side of the page (Harel, 2026-12-26: "a scroller in the side with a dot at each step"):
 // hovering says which step it is, a click goes there, the one being read is blue. With a finger: slide
@@ -17,13 +17,10 @@ export function StepDots({ dots, onGo }: { dots: Dot[]; onGo: (id: string) => vo
     const read = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        // The last card whose top has come up past the upper part of the screen.
-        let at = 0;
-        ids.split(",").forEach((id, i) => {
-          const r = document.getElementById(`step-${id}`)?.getBoundingClientRect();
-          if (r && r.top < window.innerHeight * 0.4) at = i;
-        });
-        setNow(at);
+        // The first card not yet gone up under the page's top bar.
+        const tops = ids.split(",").map((id) => document.getElementById(`step-${id}`)?.getBoundingClientRect());
+        const at = tops.findIndex((r) => r && r.bottom > 140);
+        setNow(at < 0 ? tops.length - 1 : at);
       });
     };
     read();
@@ -72,7 +69,7 @@ export function StepDots({ dots, onGo }: { dots: Dot[]; onGo: (id: string) => vo
             className="relative flex min-h-0 w-full flex-1 cursor-pointer items-center justify-center outline-none"
           >
             <span
-              className={`rounded-full border-2 transition-transform ${i === now ? "h-3.5 w-3.5 border-accent bg-accent" : `h-2.5 w-2.5 ${d.done ? "border-emerald-500 bg-emerald-500" : d.draft ? "border-amber-500 bg-bg" : d.critical ? "border-rose-500 bg-bg" : "border-muted bg-bg"}`} ${i === over ? "scale-150" : ""}`}
+              className={`rounded-full border-2 transition-transform ${i === now ? "h-3.5 w-3.5 border-accent bg-accent" : `h-2.5 w-2.5 ${d.done ? "border-emerald-500 bg-emerald-500" : d.draft ? "border-amber-500 bg-bg" : "border-muted bg-bg"}`} ${i === over ? "scale-150" : ""}`}
             />
           </button>
         ))}

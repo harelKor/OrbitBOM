@@ -28,7 +28,6 @@ Team has corrected: change them freely when they turn out wrong.
 - The two sides of the robot: write one in full. The second is one step, "Same on the other side", unless it is mirrored
   in a way that can go wrong: then show that.
 - A check line only when there is something to feel, turn or measure.
-- Critical only for what is hard to undo: pressed, glued, riveted, closed in.
 
 ## A picture (first draft)
 

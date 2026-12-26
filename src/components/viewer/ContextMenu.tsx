@@ -73,6 +73,8 @@ export function ContextMenu({
   }
   const view: MenuItem[] = [];
   if (at.hidden || isolated) view.push({ label: "Show all", run: () => tools.showAll() });
+  // An assembly step's parts that go in later, as ghosts (GhostsPopup; Harel, 2026-12-26).
+  if (tools.anyLeftOut() && !isolated) view.push({ label: "Ghosts", run: () => tools.setLeftOutGhosts(0.4) });
   // The section, always offered, on a part or on empty space (Harel, 2026-11-11), with the same
   // calls as the view cube's menu: Section view cuts on the flat face under the pointer, else
   // opens the panel on the default plane; with a section on, Edit and Turn off instead.

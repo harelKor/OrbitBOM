@@ -42,3 +42,11 @@ Harel, 2026-12-25. Builds on `plan/assembly-guides.md`. Four stages, each waits 
   shut in by earlier ones, no room for a key, a part that touches nothing yet. Rays from both sides; faces slid along
   and 0.3 mm of overlap are let pass. Straight ways only, so a part that must be tilted in is reported too.
 - A draft has no stills; the first CAD member who opens it draws them in the browser and they are kept (`useFillStills`).
+
+## The film and the Parts list (Harel, 2026-12-26)
+
+- A step plays as one film through its pictures, like the LEGO app: the parts wait on a dark bench, go in one by one, a hex
+  key turns the screws. A line per picture under it; tap one to play it. Orange = going in now.
+- The Parts list replaced the Parts window, the Kit list and What's missing. Every part under the step that takes it, or by
+  where it is, with a five-part bar: not started, being made or ordered, at QA, here, in the robot.
+- A step's Parts check is a checklist; its ticks stay on the device.

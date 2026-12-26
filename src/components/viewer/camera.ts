@@ -212,6 +212,7 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
       box.union(part.copy(mesh.boundingBox!).applyMatrix4(mesh.matrixWorld));
     }
     if (box.isEmpty()) return;
+    if (stage.around) box.union(stage.around);
     box.getBoundingSphere(sphere);
     camera.getWorldDirection(fwd);
     let d = sphere.center.clone().sub(camera.position).dot(fwd);

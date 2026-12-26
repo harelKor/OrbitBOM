@@ -13,6 +13,7 @@ import { Steps } from "@/components/assembly/Steps";
 import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
 import { Icon } from "@/components/ui/Icon";
+import { useStoredChoice } from "@/components/ui/useStoredChoice";
 import { itemKey, splitModel, withCopies } from "@/lib/assembly/copies";
 import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { bomKeys } from "@/lib/assembly/bomKeys";
@@ -106,6 +107,7 @@ export function Assembly({
   const onReload = failed && !model ? reload : undefined;
 
   const [branches, setBranches] = useState(false);
+  const [side, setSide] = useStoredChoice("assembly-branches", ["open", "folded"], "open"); // PC: folded gives the steps the width (Harel, 2026-12-26)
   const [pictures] = usePictures();
   const [whole3D, setWhole3D] = useState(false); // the top 3D, asked for on a pictures-only device
   // A part tapped in the whole view: on to its next step.
@@ -156,7 +158,7 @@ export function Assembly({
           }}
         />
       </Dialog>
-      <div className="gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_18.75rem]">
+      <div className={`gap-5 lg:grid ${side === "open" ? "lg:grid-cols-[minmax(0,1fr)_18.75rem]" : "lg:grid-cols-[minmax(0,1fr)_2.5rem]"}`}>
         <Steps
           key={placeKey(at)}
           robotId={robotId}
@@ -172,9 +174,22 @@ export function Assembly({
           onOpen={go}
           jump={jump}
         />
-        <aside className="sticky top-[calc(var(--topbar-h)+1rem)] max-h-[calc(100vh-var(--topbar-h)-2rem)] self-start overflow-y-auto rounded-lg border border-line bg-surface p-3 max-lg:hidden">
-          <Branches book={book} robotName={robotName} at={at} onOpen={go} />
-        </aside>
+        {side === "open" ? (
+          <aside className="sticky top-[calc(var(--topbar-h)+1rem)] max-h-[calc(100vh-var(--topbar-h)-2rem)] self-start overflow-y-auto rounded-lg border border-line bg-surface p-3 max-lg:hidden">
+            <Branches book={book} robotName={robotName} at={at} onOpen={go} onFold={() => setSide("folded")} />
+          </aside>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setSide("open")}
+            aria-expanded={false}
+            title="Show branches"
+            className="press sticky top-[calc(var(--topbar-h)+1rem)] flex w-10 flex-col items-center gap-2 self-start rounded-lg border border-line bg-surface py-3 text-muted hover:bg-raised hover:text-fg max-lg:hidden"
+          >
+            <Icon name="chevron" className="h-4 w-4 rotate-180" />
+            <span className="label [writing-mode:vertical-rl]">Branches</span>
+          </button>
+        )}
       </div>
     </div>
   );

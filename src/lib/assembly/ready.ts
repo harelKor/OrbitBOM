@@ -1,5 +1,5 @@
 // What's missing to start (plan/missing-to-start.md, Harel 2026-12-24): which assembly steps can be
-// built now, what the others wait for, and what to collect. Pure, over the page's book and each
+// built now, and what the others wait for. Pure, over the page's book and each
 // part's stock (stock.ts), so the page works it out again on every tick.
 import type { AssemblyData, AssemblyPart, AssemblyStep } from "@/lib/data/assembly";
 import { itemCopy, itemKey } from "./copies";
@@ -44,16 +44,13 @@ export type PlaceReady = {
   waiting: AssemblyStep[]; // this column's
   short: Need[]; // one per part, everything in the place
 };
-export type Target = { place: Place } | { step: AssemblyStep };
-export type Kit = { collect: Need[]; sent: Need[]; missing: Need[] };
+type Target = { place: Place } | { step: AssemblyStep };
 
 export type Readiness = {
   known: boolean; // false: the parts came without their stock
   units: Unit[]; // in build order
   step: (s: AssemblyStep) => StepReady;
   place: (p: Place) => PlaceReady;
-  before: (s: AssemblyStep) => Need[]; // what the steps before it in its column still miss
-  kit: (t: Target) => Kit;
 };
 
 export function makeReadiness(book: Book, data: AssemblyData): Readiness {
@@ -139,11 +136,6 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
       return kept;
     },
     place: placeReady,
-    before: (s) => {
-      const list = book.steps({ systemId: s.systemId, sub: s.subCode });
-      return shortOf(list.slice(0, list.indexOf(s)).flatMap((e) => unitsOf({ step: e })));
-    },
-    kit,
   };
 
   // The units of a step (a sub-assembly or system step: everything inside) or of a place.
@@ -216,12 +208,6 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
         : (book.systems.find((s) => s.id === p.systemId)?.subs ?? []).map((x) => ({ systemId: p.systemId, sub: x.code }));
     for (const u of under) out.now.push(...placeReady(u).now);
     return out;
-  }
-
-  function kit(t: Target): Kit {
-    const needs = merge(unitsOf(t).filter((u) => !u.ticked).flatMap((u) => u.needs));
-    const loose = needs.filter((n) => n.here > n.inRobot);
-    return { collect: loose.filter((n) => !n.part.stock.sent), sent: loose.filter((n) => n.part.stock.sent), missing: needs.filter((n) => n.short > 0) };
   }
 }
 

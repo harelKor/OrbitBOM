@@ -22,7 +22,7 @@ const { assemblySteps, systems } = schema;
 read(
   "list_assembly_steps",
   "member",
-  "A robot's assembly steps (the Assembly page): the robot's own column first (its steps in order; a step of kind system stands for a whole system and is done when all that system's steps are), then per system its steps in order and its sub-assemblies (each made by a sub-assembly step in its system's column, with its parts and steps). Each step: title, text, critical, done (who, when), its parts, and the earlier steps (by number) it brings in whole. A step of kind sub_assembly stands for a whole sub-assembly; it's done when all that sub-assembly's steps are. The CAD Team also gets the drafts (draft: true: written by Claude, not approved yet, unseen by everyone else). robot_id from list_robots; system_id narrows it to one system. details: true adds, for a script or to edit drafts, each step's part items (part keys, or <key>#<copy> for one copy), text in Hebrew, pictures, tools, check line and when it was last changed.",
+  "A robot's assembly steps (the Assembly page): the robot's own column first (its steps in order; a step of kind system stands for a whole system and is done when all that system's steps are), then per system its steps in order and its sub-assemblies (each made by a sub-assembly step in its system's column, with its parts and steps). Each step: title, text, done (who, when), its parts, and the earlier steps (by number) it brings in whole. A step of kind sub_assembly stands for a whole sub-assembly; it's done when all that sub-assembly's steps are. The CAD Team also gets the drafts (draft: true: written by Claude, not approved yet, unseen by everyone else). robot_id from list_robots; system_id narrows it to one system. details: true adds, for a script or to edit drafts, each step's part items (part keys, or <key>#<copy> for one copy), text in Hebrew, pictures, tools, check line and when it was last changed.",
   z.object({ robot_id: uuid, system_id: uuid.optional(), details: z.boolean().optional() }),
   async ({ robot_id, system_id, details }, { member }) => {
     const data = await loadAssembly(robot_id, { drafts: can(effectiveMode(member), "instruct") });
@@ -38,7 +38,6 @@ read(
         kind: s.kind === "sub" ? "sub_assembly" : s.kind,
         title: stepTitle(book, s),
         text: s.body || null,
-        critical: s.critical,
         draft: s.draft || undefined,
         done: book.done(s),
         ticked: s.tick,
