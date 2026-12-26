@@ -7,7 +7,12 @@ import type { StepGuide } from "@/lib/assembly/guide";
 import { published } from "@/lib/assembly/view";
 import { stockOf, type PartStock, type ShelfOf } from "@/lib/assembly/stock";
 import { categoryOf, getCategory } from "@/lib/inventory/categories";
+import { withCopies } from "@/lib/assembly/copies";
+import { copyParts, sharedKeys } from "@/lib/assembly/copySizes";
+import { screwSize } from "@/lib/assembly/fastenerSize";
 import { partKey } from "@/lib/model/assembly";
+import { robotModel } from "@/lib/model/build";
+import { fileBoxes } from "@/lib/model/spread";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { releasedQuantity } from "@/lib/parts/released";
 import { imageUrl } from "@/lib/storage/r2";
@@ -50,6 +55,9 @@ export type AssemblyData = {
   // Left out (sandbox, tests): from the parts' `sub`.
   subItems?: { systemId: string; item: string; code: string }[];
   steps: AssemblyStep[];
+  // Whose copy each single copy is, for parts that share one 3D key (every length of a standard screw):
+  // "<key>#<copy>" → part id (src/lib/assembly/copySizes.ts).
+  copyPart?: Record<string, string>;
 };
 export type AssemblySub = { systemId: string; code: string; name: string };
 
@@ -128,6 +136,36 @@ async function loadStock(systemIds: string[]): Promise<Map<string, PartStock>> {
       return [r.id, stockOf(r, covered === undefined ? null : { itemId: item.id, covered, order: orderOf.get(item.id) ?? null }, place)] as const;
     }),
   );
+}
+
+// The screws that share a 3D key, told apart by the size of their mesh. Those sizes never change under a
+// file's name, so this server reads each file's once.
+const sizeMemo = new Map<string, ReturnType<typeof fileBoxes>>();
+async function loadCopyParts(robotId: string, list: AssemblyPart[]): Promise<Record<string, string> | null> {
+  const shared = sharedKeys(list.filter((p) => screwSize(p.name)));
+  if (!shared.size) return null;
+  const model = await robotModel(robotId, undefined, "bom");
+  if (!model) return null;
+  const { placements } = withCopies(model);
+  const keys = new Set([...shared.values()].map((rows) => rows[0].key));
+  const used = [...new Set(placements.flatMap((p) => (keys.has(p.k) ? [p.s] : [])))];
+  const boxes = new Map<number, Awaited<ReturnType<typeof fileBoxes>>>();
+  for (let i = 0; i < used.length; i += 8)
+    await Promise.all(
+      used.slice(i, i + 8).map(async (s) => {
+        const file = model.keys[s];
+        const read = sizeMemo.get(file) ?? fileBoxes(file);
+        sizeMemo.set(file, read);
+        const got = await read.catch(() => null);
+        if (!got) sizeMemo.delete(file);
+        boxes.set(s, got);
+      }),
+    );
+  while (sizeMemo.size > 500) sizeMemo.delete(sizeMemo.keys().next().value!);
+  return copyParts(shared, placements, model.groups, (s, key) => {
+    const b = boxes.get(s)?.[key.slice(key.lastIndexOf(":") + 1)];
+    return b ? [0, 1, 2].map((i) => (b[i + 3] - b[i]) * 1000) : null;
+  });
 }
 
 // The guide with a link to each of its stills (signed here, no network).
@@ -214,7 +252,9 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
       draft: s.draft,
     })),
   );
+  const copyPart = stepRows.length ? await loadCopyParts(robotId, partsOut).catch(() => null) : null;
   const all: AssemblyData = {
+    ...(copyPart && { copyPart }),
     systems: sysRows,
     parts: partsOut,
     subs: subRows.map((r) => ({ systemId: r.systemId, code: r.code, name: r.name })),

@@ -258,7 +258,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   (every copy) or `<key>#<copy>` (one copy), the copy being the placement's occurrence id `o` (hash of
   its Onshape path, `occurrenceId` in `model/build.ts`; numbered `n1`… in a model built before it).
   Helpers `src/lib/assembly/copies.ts`; step views draw a `splitModel` (a mesh per copy, `split` in
-  `viewer/load.ts`): a tap takes one copy, Shift-click / the list's All every copy, "+1" the next. Steps and ticks in
+  `viewer/load.ts`): a tap takes one copy, Shift-click / the list's All every copy, "+1" the next. Every length of a standard screw shares one
+  part key: `assembly/copySizes.ts` tells a copy's own BOM part by its mesh's size (`AssemblyData.copyPart`). Steps and ticks in
   `src/lib/assembly/steps.ts` (CAD writes with `instruct`, any team member ticks with `work`), page
   logic in `src/lib/assembly/view.ts` (`piecesModel`: each step's parts from its own system's
   copies), UI in `src/components/assembly/`. `/dev/assembly` = sandbox.

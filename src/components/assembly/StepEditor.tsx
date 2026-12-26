@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { toast } from "@/components/ui/Toaster";
 import { ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { byPart, copiesIn, covers, copyItem, countOf, dropAll, forCopy, itemKey, splitModel, toggleAll, toggleCopy } from "@/lib/assembly/copies";
+import { partFinder } from "@/lib/assembly/copySizes";
 import { LoadFailed } from "@/components/dashboard/LoadFailed";
 import { earlierKeys, earlierPieces, piecesModel, stepKeys, stepRefsOf, stepTitle, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
@@ -199,14 +200,15 @@ export function StepEditor({
     return m;
   }, [list, step, book]);
   const partByKey = useMemo(() => new Map(data.parts.map((p) => [p.key, p])), [data.parts]);
+  const partOfItem = useMemo(() => partFinder(data), [data]);
   const names = useMemo(() => {
     const m = new Map<string, string>();
     for (const c of allCopies) {
       const n = forCopy(usedIn, c);
-      m.set(c, `${partByKey.get(itemKey(c))?.name ?? ""}${n ? ` · step ${n}` : ""}`);
+      m.set(c, `${partOfItem(c)?.name ?? ""}${n ? ` · step ${n}` : ""}`);
     }
     return m;
-  }, [allCopies, usedIn, partByKey]);
+  }, [allCopies, usedIn, partOfItem]);
   // Shift-click takes every copy of the part.
   const shift = useRef(false);
   useEffect(() => {
@@ -380,7 +382,7 @@ export function StepEditor({
               lang={lang}
               tools={tools}
               tapped={tapped}
-              nameOf={(i) => partByKey.get(itemKey(i))?.name ?? ""}
+              nameOf={(i) => partOfItem(i)?.name ?? ""}
               copiesOf={copiesOf}
               hasOwn={own.length > 0}
               labelling={labelling}
@@ -404,7 +406,7 @@ export function StepEditor({
               onWrong={setWrong}
               lang={lang}
               tools={tools}
-              name={partByKey.get(itemKey(flip.item))?.name ?? ""}
+              name={partOfItem(flip.item)?.name ?? ""}
               onChange={(f, tag) => edit({ ...guide, flip: f }, tag && `flip:${tag}`)}
               onDelete={() => {
                 edit({ ...guide, flip: null });

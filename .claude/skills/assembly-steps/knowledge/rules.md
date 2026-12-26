@@ -42,3 +42,14 @@ Team has corrected: change them freely when they turn out wrong.
 
 - Speak to several people: הכניסו, הבריגו, לחצו. Short, the way the shop talks, English names of
   parts and tools as the team says them.
+
+## Traps when drafting (from a shooter, 2026-12-26)
+
+- Look at every screw behind a flywheel, big pulley or guard: what holds it in goes on after that screw.
+- A tube that sits in pockets of both side plates goes in before the second plate, even if its screws come later.
+- A toothed plate goes on before the small gear and the pulley outside it.
+- The checker calls threads, hex fits and belts "shut-in". Check again with the belts left out; what is left that isn't
+  a thread or a tight fit is a real mistake in the order.
+- Which way a button head points: trust the picture, not the checker (it can have it backwards).
+- Only a step's own parts can slide in. What is built on the bench and goes in whole is a sub-assembly.
+- A part shows from the first picture it slides in. On a bench picture slide the main part in too (`by` 1), or it is missing.
