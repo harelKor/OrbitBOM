@@ -221,7 +221,7 @@ function Body({
   const only = shots.length === 1 ? say(shots[0].text, lang) : "";
   return (
     <div className="@container border-t border-line">
-      <div className={blank ? "" : "@3xl:grid @3xl:grid-cols-[minmax(0,1fr)_20rem]"}>
+      <div className={blank ? "" : "@3xl:grid @3xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:grid-cols-[minmax(0,1fr)_26rem] @6xl:grid-cols-[minmax(0,1fr)_32rem]"}>
         <div className={blank ? "hidden" : "min-w-0 @3xl:border-r @3xl:border-line"}>
           {/* Dark in the light look too, live or not, so a picture doesn't change as it wakes. */}
           <div data-shot={step.id} style={{ background: SHOT_BACK }} className="relative aspect-[4/3] overflow-hidden sm:aspect-[16/10] [&_canvas]:bg-transparent!">

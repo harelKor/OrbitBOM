@@ -438,6 +438,8 @@ const exact: Record<string, string> = {
   "Back to the dashboard (Esc)": "חזרה ללוח (Esc)",
   "Basepart": "Basepart",
   "Branches": "ענפים",
+  "Hide branches": "הסתרת הענפים",
+  "Show branches": "הצגת הענפים",
   "Bulk edit": "עריכה מרובה",
   "Bulk edit: tap parts to select them": "עריכה מרובה: הקישו על חלקים כדי לבחור אותם",
   "By process": "לפי תהליך",

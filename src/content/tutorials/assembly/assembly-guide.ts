@@ -57,7 +57,7 @@ It's a tree: the **robot** has its own steps, some of which stand for a whole **
     },
     {
       title: "Pick a system or a sub-assembly",
-      body: `**Branches** (on the right on a PC, a button on a phone) shows the robot and its systems like a tree. Systems are built side by side, so every group opens its own: tap a system to go there.
+      body: `**Branches** (on the right on a PC, a button on a phone) shows the robot and its systems like a tree. Systems are built side by side, so every group opens its own: tap a system to go there. On a PC the arrow beside its title folds it away, so the steps get more room.
 
 **Next steps**, above the cards, lists what can be built right now, one for each system or sub-assembly whose parts are here. Tap one to go straight to that step.
 
