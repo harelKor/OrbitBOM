@@ -269,8 +269,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   in R2; "Pictures only" shows the stills. Editor tabs = `PictureEditor.tsx`. No torque, Loctite,
   print page or full-screen building mode (Harel). The steps are cards read by
   scrolling, like LEGO instructions, never one at a time behind buttons (`StepCard.tsx`: the picture nearest the middle is
-  live 3D, the rest stills); `Branches.tsx` holds only systems and sub-assemblies, never steps; `NextSteps` under it = what
-  can be built now (Harel, 2026-12-26). A new write of `guide` goes through `cleanGuide`.
+  live 3D, the rest stills); `Branches.tsx` holds only systems and sub-assemblies, never steps; `NextSteps` above the
+  cards = what can be built now (Harel, 2026-12-26). A new write of `guide` goes through `cleanGuide`.
   Claude writes the first draft with `/assembly-steps` (`npm run cad -- steps`, MCP `draft_assembly_steps`):
   `assembly_steps.draft`, seen only with `loadAssembly(id, { drafts: true })` (`instruct`), approved on the page;
   `lib/assembly/check.ts` checks the order can be built.

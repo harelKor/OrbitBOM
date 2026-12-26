@@ -57,13 +57,13 @@ It's a tree: the **robot** has its own steps, some of which stand for a whole **
     },
     {
       title: "Pick a system or a sub-assembly",
-      body: `**Branches** (beside the 3D on a PC, a button on a phone) shows the robot and its systems like a tree. Systems are built side by side, so every group opens its own: tap a system to go there.
+      body: `**Branches** (on the right on a PC, a button on a phone) shows the robot and its systems like a tree. Systems are built side by side, so every group opens its own: tap a system to go there.
 
-**Next steps** under it lists what can be built right now, one row for each system or sub-assembly whose parts are here. Tap a row to go straight to that step.
+**Next steps**, above the cards, lists what can be built right now, one for each system or sub-assembly whose parts are here. Tap one to go straight to that step.
 
 A step with the layers icon is a whole sub-assembly, one with the cube icon a whole system: **Open** goes into its own steps.`,
       video: "assembly-guide/2",
-      shot: "PC. Assembly page: in Branches click Intake; point at Next steps, then click one of its rows so the page goes to that step.",
+      shot: "PC. Assembly page: in Branches click Intake; point at Next steps, then click one so the page goes to that step.",
     },
     {
       title: "Scroll through the steps",

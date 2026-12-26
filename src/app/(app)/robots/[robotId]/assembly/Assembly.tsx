@@ -6,11 +6,13 @@ import { Branches } from "@/components/assembly/Branches";
 import { LOOSE } from "@/components/assembly/colors";
 import { MoveIt } from "@/components/assembly/MoveIt";
 import { LoadFailed } from "@/components/dashboard/LoadFailed";
+import { usePictures } from "@/components/assembly/ShotStage";
 import { usePageScroll } from "@/components/assembly/usePageScroll";
 import { StepCanvas } from "@/components/assembly/StepCanvas";
 import { Steps } from "@/components/assembly/Steps";
 import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
+import { Icon } from "@/components/ui/Icon";
 import { itemKey, splitModel, withCopies } from "@/lib/assembly/copies";
 import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { makeReadiness } from "@/lib/assembly/ready";
@@ -20,8 +22,8 @@ import type { AssemblyData } from "@/lib/data/assembly";
 // The Assembly page (plan/assembly-guides.md, Harel 2026-11-10). Opens on the robot's own column
 // (Harel, 2026-12-20: no page of system boxes any more): the robot works like a system, its steps
 // normal steps or system steps that stand for a whole system. A system or sub-assembly opened
-// (?at=<systemId>[:<code>]): its whole 3D first, then its steps as cards to scroll through, with the
-// branches and the next steps beside them (Harel, 2026-12-26). A sub-assembly is made by a sub-assembly step in its system's column.
+// (?at=<systemId>[:<code>]): its whole 3D across the top, then its steps as cards to scroll through,
+// with the branches on their right (Harel, 2026-12-26: the original layout). A sub-assembly is made by a sub-assembly step in its system's column.
 export function Assembly({
   robotId,
   robotName,
@@ -102,11 +104,20 @@ export function Assembly({
   const onReload = failed && !model ? reload : undefined;
 
   const [branches, setBranches] = useState(false);
+  const [pictures] = usePictures();
+  const [whole3D, setWhole3D] = useState(false); // the top 3D, asked for on a pictures-only device
   // A part tapped in the whole view: on to its next step.
   const [jump, setJump] = useState<{ key: string; n: number } | null>(null);
   const sys = at.systemId ? book.systems.find((s) => s.id === at.systemId) : undefined;
   return (
     <div className="mx-auto w-full max-w-[100rem] space-y-4 p-3 sm:p-4">
+      {pictures && !whole3D ? (
+        <button className="btn h-12 w-full justify-center" onClick={() => setWhole3D(true)}>
+          <Icon name="cube" className="h-4 w-4" /> Show in 3D
+        </button>
+      ) : (
+        <TopView key={placeKey(at)} model={model} onReload={onReload} book={book} data={data} at={at} onPart={(key) => setJump((j) => ({ key, n: (j?.n ?? 0) + 1 }))} />
+      )}
       {/* Phones: where you are, and the branches behind a button. */}
       <div className="sticky top-[var(--topbar-h)] z-20 -mx-3 flex items-center gap-2 border-b border-line bg-bg/95 px-3 py-2 backdrop-blur lg:hidden">
         <nav className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-sm whitespace-nowrap">
@@ -143,22 +154,26 @@ export function Assembly({
           }}
         />
       </Dialog>
-      <Steps
-        key={placeKey(at)}
-        robotId={robotId}
-        robotName={robotName}
-        book={book}
-        data={data}
-        ready={ready}
-        place={at}
-        model={model}
-        onReload={onReload}
-        canEdit={canEdit}
-        canTick={canTick}
-        onOpen={go}
-        jump={jump}
-        overview={<TopView model={model} onReload={onReload} book={book} data={data} at={at} onPart={(key) => setJump((j) => ({ key, n: (j?.n ?? 0) + 1 }))} />}
-      />
+      <div className="gap-5 lg:grid lg:grid-cols-[minmax(0,1fr)_18.75rem]">
+        <Steps
+          key={placeKey(at)}
+          robotId={robotId}
+          robotName={robotName}
+          book={book}
+          data={data}
+          ready={ready}
+          place={at}
+          model={model}
+          onReload={onReload}
+          canEdit={canEdit}
+          canTick={canTick}
+          onOpen={go}
+          jump={jump}
+        />
+        <aside className="sticky top-[calc(var(--topbar-h)+1rem)] max-h-[calc(100vh-var(--topbar-h)-2rem)] self-start overflow-y-auto rounded-lg border border-line bg-surface p-3 max-lg:hidden">
+          <Branches book={book} robotName={robotName} at={at} onOpen={go} />
+        </aside>
+      </div>
     </div>
   );
 }
@@ -225,7 +240,7 @@ function TopView({
   const mode = inSub || look === "cad" ? "cad" : "status";
 
   return (
-    <section ref={box} className="relative h-[46vh] min-h-72 overflow-hidden rounded-lg border border-line bg-surface lg:h-[62vh]">
+    <section ref={box} className="relative h-[42vh] min-h-72 overflow-hidden rounded-lg border border-line bg-surface lg:h-[48vh]">
       {shown ? (
         <StepCanvas model={shown} colors={colors} mode={mode} names={names} onPick={onPick} onHover={setHover} onTools={setTools} />
       ) : (

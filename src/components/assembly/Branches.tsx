@@ -89,6 +89,7 @@ function Row({ here, trail = false, dot, onClick, children }: { here: boolean; t
         style={dot && !here ? { background: dot, borderColor: dot } : undefined}
       />
       {children}
+      {here && <span className="shrink-0 text-[0.6875rem] font-bold text-accent">you</span>}
     </button>
   );
 }

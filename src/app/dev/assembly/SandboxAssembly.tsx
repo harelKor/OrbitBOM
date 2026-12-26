@@ -75,8 +75,7 @@ function fake(model: ViewerModel, names: Record<string, string>): AssemblyData {
     if (g === 0) steps.push(step({ systemId: s.id, subCode: "11", position: 3, title: "Bolt the corners", partKeys: [`id:cots-${g}-2`], draft: true, guide: { ...pictures(a[0], a[1]), titleHe: "הברגת הפינות" } }));
     steps.push(step({ systemId: s.id, subCode: `${g + 1}1`, position: 2, title: "Check square", body: "Measure both diagonals; they must match within 1 mm.", partKeys: [], stepRefs: [first.id] }));
   });
-  systems.forEach((s, g) => steps.push(step({ systemId: null, position: g + 1, kind: "system", systemRef: s.id })));
-  steps.push(step({ systemId: null, position: 0, title: "Clear the bench", body: "Every system is built on its own first, then joined here." }));
+  systems.forEach((s, g) => steps.push(step({ systemId: null, position: g, kind: "system", systemRef: s.id })));
   const subs = systems.flatMap((s, g) => [
     { systemId: s.id, code: `${g + 1}1`, name: g === 0 ? "Frame box" : `Tubes ${g + 1}` },
     { systemId: s.id, code: `${g + 1}2`, name: `Gussets ${g + 1}` },

@@ -13,7 +13,6 @@ import type { Readiness, Target } from "@/lib/assembly/ready";
 import { childOf, standsFor, stepKeys, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { safeAction } from "@/lib/safeAction";
-import { Branches } from "./Branches";
 import { MissingWindow } from "./MissingWindow";
 import { PartsWindow, partsOf, robotProgress } from "./PartsWindow";
 import { Progress } from "./Progress";
@@ -29,8 +28,8 @@ const KitList = lazy(() => import("./KitList").then((m) => ({ default: m.KitList
 const StepEditor = lazy(() => import("./StepEditor").then((m) => ({ default: m.StepEditor })));
 
 // The robot's, a system's or a sub-assembly's steps as cards down the page, read by scrolling like LEGO
-// instructions (Harel, 2026-11-10 and again 2026-12-26: "not via buttons"). First the whole view, then a
-// card a step, its pictures under each other. Only the picture nearest the middle of the screen is live
+// instructions (Harel, 2026-11-10 and again 2026-12-26: "not via buttons"). A card
+// a step, its pictures under each other. Only the picture nearest the middle of the screen is live
 // 3D; the others show their still. Steps done when the page opened sit folded under Finished, ones
 // ticked now stay where they are, and an arrow brings back the first one still to do.
 export function Steps({
@@ -46,7 +45,6 @@ export function Steps({
   canTick,
   onOpen,
   jump,
-  overview,
 }: {
   robotId: string;
   robotName: string;
@@ -60,7 +58,6 @@ export function Steps({
   canTick: boolean;
   onOpen: (p: Place | null, stepId?: string) => void;
   jump: { key: string; n: number } | null; // a part tapped in the whole view: go to its next step
-  overview: React.ReactNode; // the place's 3D as a whole
 }) {
   const list = useMemo(() => book.steps(place), [book, place]);
   const sys = place.systemId ? book.systems.find((s) => s.id === place.systemId) : undefined;
@@ -245,7 +242,6 @@ export function Steps({
   const live = list.length - drafts.length;
   const done = list.filter((s) => !s.draft && isDone(s)).length;
   const [pictures, setPictures] = usePictures();
-  const [whole3D, setWhole3D] = useState(false); // the whole view's 3D, asked for on a pictures-only device
 
   const early = list.filter((s) => finished.has(s.id));
   const after = place.sub ? book.steps({ systemId: place.systemId, sub: null }).find((s) => s.kind === "sub" && s.subRef === place.sub) : undefined;
@@ -361,77 +357,45 @@ export function Steps({
         </div>
       )}
 
-      <div className="gap-4 max-lg:space-y-3 lg:grid lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <div className="lg:sticky lg:top-[calc(var(--topbar-h)+1rem)] lg:max-h-[calc(100vh-var(--topbar-h)-2rem)] lg:space-y-3 lg:self-start lg:overflow-y-auto">
-          <div className="rounded-lg border border-line bg-surface p-3 max-lg:hidden">
-            <Branches book={book} robotName={robotName} at={place} onOpen={onOpen} />
+      <div ref={cards} className="space-y-4 pb-[25vh]">
+        <ReadySummary book={book} place={place} ready={ready} onStep={show} onMissing={() => setMissingOf({ place })} />
+        {!list.length && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
+        <NextSteps book={book} place={place} ready={ready} onGo={goTo} />
+        {early.length > 0 && (
+          <section className="rounded-lg border border-line bg-surface">
+            <button className="press flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold pointer-coarse:min-h-11" onClick={() => setShowFinished((v) => !v)} aria-expanded={showFinished}>
+              <span className="text-fg-2">{showFinished ? "▾" : "▸"}</span>
+              <span>Finished</span>
+              <span className="rounded-full bg-emerald-500/15 px-1.5 text-[0.6875rem] text-emerald-600 tabular-nums">{early.length}</span>
+            </button>
+            {showFinished && <div className="space-y-4 border-t border-line p-3">{early.map(card)}</div>}
+          </section>
+        )}
+        {list.filter((s) => !finished.has(s.id)).map(card)}
+        {/* A sub-assembly's last card leads on to where it goes in its system. */}
+        {after && sys && list.length > 0 && (
+          <button className="btn h-11 w-full justify-center" onClick={() => onOpen({ systemId: sys.id, sub: null }, after.id)}>
+            {`Continue in ${sys.name} →`}
+          </button>
+        )}
+        {editing && (
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-primary h-10 px-4" onClick={() => setEditor({ kind: "step" })}>
+              + Step
+            </button>
+            {branchKind && (
+              <button className="btn h-10 px-4" onClick={() => setEditor({ kind: branchKind })}>
+                {`+ ${branchLabel}`}
+              </button>
+            )}
           </div>
-          <NextSteps book={book} place={place} ready={ready} onGo={goTo} />
-        </div>
-
-        <div ref={cards} className="min-w-0 space-y-4 pb-[25vh]">
-          {pictures && !whole3D ? (
-            <button className="btn h-12 w-full justify-center" onClick={() => setWhole3D(true)}>
-              <Icon name="cube" className="h-4 w-4" /> Show in 3D
-            </button>
-          ) : (
-            !editor && overview
-          )}
-          <ReadySummary book={book} place={place} ready={ready} onStep={show} onMissing={() => setMissingOf({ place })} />
-          {!list.length && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
-          {early.length > 0 && (
-            <section className="rounded-lg border border-line bg-surface">
-              <button className="press flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold pointer-coarse:min-h-11" onClick={() => setShowFinished((v) => !v)} aria-expanded={showFinished}>
-                <span className="text-fg-2">{showFinished ? "▾" : "▸"}</span>
-                <span>Finished</span>
-                <span className="rounded-full bg-emerald-500/15 px-1.5 text-[0.6875rem] text-emerald-600 tabular-nums">{early.length}</span>
-              </button>
-              {showFinished && <div className="space-y-4 border-t border-line p-3">{early.map(card)}</div>}
-            </section>
-          )}
-          {list.filter((s) => !finished.has(s.id)).map(card)}
-          {/* A sub-assembly's last card leads on to where it goes in its system. */}
-          {after && sys && list.length > 0 && (
-            <button className="btn h-11 w-full justify-center" onClick={() => onOpen({ systemId: sys.id, sub: null }, after.id)}>
-              {`Continue in ${sys.name} →`}
-            </button>
-          )}
-          {editing && (
-            <div className="flex flex-wrap gap-2">
-              <button className="btn-primary h-10 px-4" onClick={() => setEditor({ kind: "step" })}>
-                + Step
-              </button>
-              {branchKind && (
-                <button className="btn h-10 px-4" onClick={() => setEditor({ kind: branchKind })}>
-                  {`+ ${branchLabel}`}
-                </button>
-              )}
-            </div>
-          )}
-          {/* What no step here stands for yet: a tap opens it (Harel, 2026-12-20: no system boxes page). */}
-          {unplaced.length > 0 && (
-            <section className="rounded-lg border border-dashed border-line p-2.5">
-              <p className="mb-1.5 text-xs text-subtle">{sys ? "Sub-assemblies not in a step here yet" : "Systems not in a step here yet"}</p>
-              <ul className="flex flex-wrap gap-1.5">
-                {unplaced.map((c) => (
-                  <li key={c.id}>
-                    <button onClick={() => onOpen(c.place)} className="press flex items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-sm text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-10">
-                      <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: c.color }} />
-                      <span translate="no">{c.name}</span>
-                      <Progress {...book.progress(c.place)} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {editing && (
-            <p className="text-xs text-subtle">
-              {!sys ? "A system step stands for a whole system; its own steps are written on its page. " : !place.sub ? "A sub-assembly is a step holding some of the system's parts; its own steps are written on its page. " : ""}
-              {countUnused(book, place, new Set(list.flatMap((s) => stepKeys(book, s))))}
-            </p>
-          )}
-        </div>
+        )}
+        {editing && (
+          <p className="text-xs text-subtle">
+            {!sys ? "A system step stands for a whole system; its own steps are written on its page. " : !place.sub ? "A sub-assembly is a step holding some of the system's parts; its own steps are written on its page. " : ""}
+            {countUnused(book, place, new Set(list.flatMap((s) => stepKeys(book, s))))}
+          </p>
+        )}
       </div>
 
       {away && next && !editor && (

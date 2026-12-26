@@ -23,7 +23,7 @@ Harel, 2026-12-25. Builds on `plan/assembly-guides.md`. Four stages, each waits 
 - Real-size screws: the size is read from the name (`fastenerSize.ts`); the screen is set once per device with a card.
 - Getting around (Harel, 2026-12-26): the steps are cards you scroll through, like LEGO instructions; no Next / Back and
   no full-screen "Start building". `Branches.tsx` holds only systems and sub-assemblies, side by side because different
-  students build them at once. "Next steps" under it lists what can be built now, a row per system or sub-assembly.
+  students build them at once. "Next steps" above the cards lists what can be built now, one per system or sub-assembly.
 - The picture nearest the middle goes live once scrolling rests. Cards more than about a screen away hold only their
   kept stills (`useNear`), so a long system doesn't work out every step's 3D.
 - "Move it" (`MoveIt.tsx`, on the whole view) plays the first mechanism the model's mates allow.

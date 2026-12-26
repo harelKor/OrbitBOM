@@ -94,7 +94,7 @@ export function NextSteps({ book, place, ready, onGo }: { book: Book; place: Pla
     if (row) row.more++;
     else rows.set(key, { ...x, more: 0 });
   }
-  if (!rows.size) return null;
+  if (!rows.size && ready.place(place).short.length === 0) return null; // all built
   const nameOf = (p: Place) => {
     if (placeKey(p) === placeKey(place) || !p.systemId) return null;
     const sub = p.sub ? book.subName(p.systemId, p.sub) : null;
@@ -103,24 +103,21 @@ export function NextSteps({ book, place, ready, onGo }: { book: Book; place: Pla
   };
   const colorOf = (p: Place) => (p.sub ? subColor(p.sub) : p.systemId ? systemColor(book.systems.findIndex((s) => s.id === p.systemId)) : null);
   return (
-    <section className="rounded-lg border border-line bg-surface p-3">
-      <h2 className="label mb-1.5">Next steps</h2>
-      <ul className="space-y-0.5">
+    <section className="rounded-lg border border-dashed border-line p-2.5">
+      <h2 className="mb-1.5 text-xs text-subtle">Next steps</h2>
+      {!rows.size && <p className="text-sm text-muted">Nothing can be built yet.</p>}
+      <ul className="flex flex-wrap gap-1.5">
         {[...rows.values()].slice(0, all ? undefined : MAX_NEXT).map((x) => {
           const name = nameOf(x.place);
           const color = colorOf(standsFor(x.step) ?? x.place);
           return (
-            <li key={x.step.id}>
-              <button type="button" onClick={() => onGo(x.place, x.step.id)} className="press -mx-1.5 flex w-[calc(100%+0.75rem)] items-start gap-2 rounded-md px-1.5 py-1.5 text-left text-sm hover:bg-raised pointer-coarse:min-h-11">
-                <span className="mt-1 h-3 w-3 shrink-0 rounded-sm bg-emerald-500" style={color ? { background: color } : undefined} />
-                <span className="min-w-0 flex-1">
-                  {name && <span translate="no" className="block truncate font-semibold">{name}</span>}
-                  <span className={`flex gap-1.5 ${name ? "text-fg-2" : "font-semibold"}`}>
-                    <span className="shrink-0 tabular-nums">{x.n}.</span>
-                    <span translate="no" dir="auto" className="min-w-0 truncate">{stepTitle(book, x.step, lang)}</span>
-                  </span>
-                </span>
-                {x.more > 0 && <span className="shrink-0 pt-0.5 text-xs text-subtle">{`and ${x.more} more`}</span>}
+            <li key={x.step.id} className="max-w-full">
+              <button type="button" onClick={() => onGo(x.place, x.step.id)} className="press flex max-w-full items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-left text-sm text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-10">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-emerald-500" style={color ? { background: color } : undefined} />
+                {name && <span translate="no" className="shrink-0 font-semibold text-fg">{name}</span>}
+                <span className="shrink-0 tabular-nums">{x.n}.</span>
+                <span translate="no" dir="auto" className="min-w-0 truncate">{stepTitle(book, x.step, lang)}</span>
+                {x.more > 0 && <span className="shrink-0 text-xs text-subtle">{`and ${x.more} more`}</span>}
               </button>
             </li>
           );

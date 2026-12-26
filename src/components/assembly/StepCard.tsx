@@ -123,7 +123,7 @@ function Far(p: Props) {
 function Body({ book, data, ready, list, step, index, model, done, canWork, onKit, onStep, onOpen, refs, flipUrls, picture }: Props & { refs: ReturnType<typeof stepRefsOf>; flipUrls: [string | null, string | null]; picture: (i: number, url: string | null | undefined) => React.ReactNode }) {
   const lang = useLang();
   const inner = standsFor(step);
-  // Nothing drawn yet at this point of the build ("Clear the bench"): words only, no empty picture.
+  // Nothing drawn yet at this point of the build: words only, no empty picture.
   const drawn = useMemo(() => new Set(model?.placements.map((x) => x.k)), [model]);
   const blank = useMemo(
     () => !!model && !step.guide?.shots.length && !step.imageUrl && ![...stepKeys(book, step), ...earlierKeys(book, list, index), ...refs.flatMap((x) => x.keys)].some((k) => drawn.has(itemKey(k))),
