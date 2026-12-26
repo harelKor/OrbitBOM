@@ -94,7 +94,7 @@ export function NextSteps({ book, place, ready, onGo }: { book: Book; place: Pla
     if (row) row.more++;
     else rows.set(key, { ...x, more: 0 });
   }
-  if (!rows.size && ready.place(place).short.length === 0) return null; // all built
+  if (!rows.size) return null;
   const nameOf = (p: Place) => {
     if (placeKey(p) === placeKey(place) || !p.systemId) return null;
     const sub = p.sub ? book.subName(p.systemId, p.sub) : null;
@@ -105,7 +105,6 @@ export function NextSteps({ book, place, ready, onGo }: { book: Book; place: Pla
   return (
     <section className="rounded-lg border border-dashed border-line p-2.5">
       <h2 className="mb-1.5 text-xs text-subtle">Next steps</h2>
-      {!rows.size && <p className="text-sm text-muted">Nothing can be built yet.</p>}
       <ul className="flex flex-wrap gap-1.5">
         {[...rows.values()].slice(0, all ? undefined : MAX_NEXT).map((x) => {
           const name = nameOf(x.place);

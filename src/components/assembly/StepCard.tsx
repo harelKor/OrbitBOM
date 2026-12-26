@@ -43,10 +43,11 @@ type Props = {
   tools: React.ReactNode;
 };
 
-type Fold = { folded: ReadonlySet<string>; toggle: (id: string) => void };
+type Fold = { opened: ReadonlySet<string>; toggle: (id: string) => void };
 
 // One step: its pictures under each other, each with what to do in it, and what goes with them beside. The step folds,
-// and so does each of its pictures when it has several (Harel, 2026-12-26: "sub-steps should be collapsable").
+// and so does each of its pictures when it has several (Harel, 2026-12-26: "sub-steps should be collapsable"),
+// closed at first.
 export function StepCard(p: Props) {
   const { book, data, ready, list, step, index, done, canTick } = p;
   const lang = useLang();
@@ -55,8 +56,8 @@ export function StepCard(p: Props) {
   const near = useNear(box);
   // Folded here, not in the pictures: those are drawn anew as the card comes near.
   const [open, setOpen] = useState(true);
-  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-  const fold: Fold = { folded, toggle: (id) => setFolded((f) => new Set(f.has(id) ? [...f].filter((x) => x !== id) : [...f, id])) };
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const fold: Fold = { opened, toggle: (id) => setOpened((f) => new Set(f.has(id) ? [...f].filter((x) => x !== id) : [...f, id])) };
   return (
     <article ref={box} id={`step-${step.id}`} className={`scroll-mt-32 overflow-hidden rounded-xl border-2 bg-surface shadow-md lg:scroll-mt-20 ${step.critical ? "border-rose-500/70" : done ? "border-emerald-500/50" : "border-line-strong"}`}>
       {p.tools}
@@ -147,7 +148,7 @@ function Body({ book, data, ready, list, step, index, model, done, canWork, onKi
           {shots.map((s, i) => {
             const sentence = say(s.text, lang);
             const many = shots.length > 1;
-            const shut = many && fold.folded.has(s.id);
+            const shut = many && !fold.opened.has(s.id);
             return (
               <li key={s.id} className={i ? "border-t-4 border-line" : ""}>
                 {many && (

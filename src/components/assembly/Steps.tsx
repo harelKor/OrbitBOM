@@ -135,10 +135,13 @@ export function Steps({
     later();
     window.addEventListener("scroll", later, { passive: true });
     window.addEventListener("resize", later);
+    const grown = new ResizeObserver(later); // a sub-step opened or folded
+    if (cards.current) grown.observe(cards.current);
     return () => {
       clearTimeout(rest);
       window.removeEventListener("scroll", later);
       window.removeEventListener("resize", later);
+      grown.disconnect();
     };
   }, [list.length, showFinished]);
   // The first step still to do, and whether it's off screen.

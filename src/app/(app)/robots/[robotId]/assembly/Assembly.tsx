@@ -110,7 +110,7 @@ export function Assembly({
   const [jump, setJump] = useState<{ key: string; n: number } | null>(null);
   const sys = at.systemId ? book.systems.find((s) => s.id === at.systemId) : undefined;
   return (
-    <div className="mx-auto w-full max-w-[100rem] space-y-4 p-3 sm:p-4">
+    <div className="mx-auto w-full max-w-[100rem] space-y-4 p-3 sm:p-4 lg:pr-10">
       {pictures && !whole3D ? (
         <button className="btn h-12 w-full justify-center" onClick={() => setWhole3D(true)}>
           <Icon name="cube" className="h-4 w-4" /> Show in 3D

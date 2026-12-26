@@ -1695,7 +1695,6 @@ const exact: Record<string, string> = {
   "you": "את/ה",
   "Fold this step": "קיפול השלב",
   "Open this step": "פתיחת השלב",
-  "Nothing can be built yet.": "עוד אי אפשר לבנות כלום.",
   "Show all": "הצגת הכול",
   "Tap to show in 3D": "הקישו להצגה בתלת-ממד",
   "Draft": "טיוטה",
