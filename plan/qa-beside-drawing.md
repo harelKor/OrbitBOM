@@ -16,8 +16,12 @@ part's own and the drawing's marks, and approval goes only through the checklist
   sizes someone gave a tolerance, and fits. A length cut by hand (a tube, a shaft) and turned sizes stay.
 - To confirm: sizes are Pass / Fail with the right size on the line, nothing typed. Today a measured line needs its size
   typed and one outside its written tolerance can't pass; both would go.
-- Any Fail: how many pieces, then the outcomes there are today. Approve needs every line passed, then opens the next
-  part of that system waiting for QA.
+- The bottom (Harel, 2026-12-27): Fail (a third) and Approve (two thirds; every line passed, then the next part of
+  that system waiting for QA opens). Once a line failed: Secondary-P and Reproduction instead. Each opens a window
+  with the note, the failed lines already written in it, and Confirm. Fail opens the same window with an empty note
+  and Secondary-P / Reproduction in place of Confirm; it needs a note.
+- How many pieces failed is asked in that window, starting at all of them. Secondary-P is for all the pieces, as today.
+  A bought part has one way in both places: Order again.
 - An uploaded or Onshape drawing shows in the same place, not coloured; a part with no drawing shows its picture.
 
 In code: `layout.ts` already knows where each dimension, note and hole sits (`dimFrame`, `noteBox`, `holes`), so a
