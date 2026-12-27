@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
+import type { LendKind } from "@/db/schema";
 import { cachedQuery } from "./cache";
 
 const { lends, lendItems, members } = schema;
@@ -12,6 +13,7 @@ export type Lend = {
   id: string;
   team: string;
   direction: "out" | "in"; // in: lent to us (Harel, 2026-12-17)
+  kind: LendKind; // "use": taken for something else, which `team` names (Harel, 2026-12-27)
   lentOn: string; // YYYY-MM-DD
   returnBy: string | null;
   note: string | null;
@@ -37,6 +39,7 @@ export async function listLends(): Promise<Lend[]> {
     id: l.id,
     team: l.team,
     direction: l.direction === "in" ? ("in" as const) : ("out" as const),
+    kind: l.kind,
     lentOn: l.lentOn,
     returnBy: l.returnBy,
     note: l.note,

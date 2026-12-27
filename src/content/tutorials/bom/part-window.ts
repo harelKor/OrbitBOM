@@ -72,7 +72,7 @@ When the CAD Team sends a part to **Reproduction** or **Secondary Production**, 
 - **Material**: an inventory item. The box button beside it opens that item's stock. See [Give a part its material](/tutorials/bom/materials).
 - **Process 1**, **Process 2**…: the machine for each step, with how many are done there (*3/4*). The step the part is at now says **Now**. **+ Add process** adds another step at the end; **QA after** asks for a QA check before the next step starts.
 
-A bought part has **Where to buy**, **Price** and **Stock** instead of material and machines. **Last edited** says when and by whom.`,
+A bought part has **Where to buy** and **Stock** instead of material and machines. **Last edited** says when and by whom.`,
       video: "part-window/3",
       shot: "PC as Build. Part window of a made part: open Material and pick 6 mm Aluminum, open Process 1 and pick Laser, click + Add process and pick Bending, tick QA after; point at Last edited.",
     },

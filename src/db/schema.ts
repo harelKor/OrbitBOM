@@ -1577,6 +1577,7 @@ export const stickers = pgTable(
     code: text("code").primaryKey(), // lib/stickers/code.ts
     partId: uuid("part_id"),
     itemId: uuid("item_id"),
+    placeId: uuid("place_id"), // a drawer, shelf, bin or zone (inventory_locations; Harel, 2026-12-27)
     name: text("name").notNull(), // as printed, for one deleted since
     made: jsonb("made").$type<StickerMade>(), // a part's
     printedAt: timestamp("printed_at", { withTimezone: true }),
@@ -1587,12 +1588,14 @@ export const stickers = pgTable(
   (t) => [
     uniqueIndex("stickers_part_uq").on(t.partId, sql`(${t.made}->>'at')`),
     uniqueIndex("stickers_item_uq").on(t.itemId),
+    uniqueIndex("stickers_place_uq").on(t.placeId),
   ],
 );
 // `at`: when the part was released to this state.
 export type StickerMade = Pick<ReleasedSnapshot, "name" | "quantity" | "material" | "shapeSig" | "versionLabel" | "at">;
 
-// Parts lent to another team (Inventory → Lending, Harel 2026-12-04): who has them, since when, when
+export type LendKind = "team" | "use";
+// Parts lent to another team (Inventory → Lent items, Harel 2026-12-04): who has them, since when, when
 // they're due back, a note and the member in touch with that team. Its items left the shelf as
 // "lent" moves; each comes back on its own ("returned").
 export const lends = pgTable("lends", {
@@ -1601,6 +1604,8 @@ export const lends = pgTable("lends", {
   // "out": we lent to them. "in": they lent to us (Lend to us, Harel 2026-12-17): its items came
   // onto our shelf as "borrowed" moves and leave as "gave_back" ones; lent_on is the day they came.
   direction: text("direction").notNull().default("out"),
+  // "team", or "use": taken for something else, `team` says what (Take → Else, Harel 2026-12-27).
+  kind: text("kind").$type<LendKind>().notNull().default("team"),
   lentOn: date("lent_on").notNull(),
   returnBy: date("return_by"),
   note: text("note"),

@@ -2,6 +2,7 @@ import "server-only";
 import { takeApiCall } from "@/lib/apiUsage";
 import type { InvCategory } from "@/lib/inventory/categories";
 import { prompt, type ModelAnswer } from "./answer";
+import { cleanQuick, QUICK_SCHEMA, quickPrompt, type QuickAnswer, type QuickItem, type QuickLook } from "./quick";
 
 // Google's Gemini API on its free tier (Harel, 2026-11-11, plan/item-recognition.md). The key is
 // from Google AI Studio with no billing account attached, so it can't be charged: past the free
@@ -47,10 +48,18 @@ let lastGood: string | null = null;
 const failedAt = new Map<string, number>();
 
 export async function askGemini(jpegBase64: string, cats: InvCategory[]): Promise<{ answer: ModelAnswer; model: string }> {
-  const parts = [{ inline_data: { mime_type: "image/jpeg", data: jpegBase64 } }, { text: prompt(cats) }];
+  const { value, model } = await askPhoto<ModelAnswer>(jpegBase64, prompt(cats), SCHEMA);
+  return { answer: value, model };
+}
+
+// Which of our items the part held still in front of the camera could be (quick.ts).
+export async function askQuick(jpegBase64: string, items: QuickItem[], cats: InvCategory[], teeth: number | null): Promise<QuickLook> {
+  return cleanQuick((await askPhoto<QuickAnswer>(jpegBase64, quickPrompt(items, cats, teeth), QUICK_SCHEMA)).value, items);
+}
+
+async function askPhoto<T>(jpegBase64: string, text: string, schema: object) {
   try {
-    const { value, model } = await geminiJson<ModelAnswer>(parts, SCHEMA, "low");
-    return { answer: value, model };
+    return await geminiJson<T>([{ inline_data: { mime_type: "image/jpeg", data: jpegBase64 } }, { text }], schema, "low");
   } catch (err) {
     if (!(err instanceof GeminiError)) throw err;
     if (err.code === "unset") throw new RecognizeError("Recognition isn't set up: the server has no GEMINI_API_KEY.");

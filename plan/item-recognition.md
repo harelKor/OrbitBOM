@@ -179,3 +179,9 @@ results" (the stores by the AI's product name, then Google Lens on the photo, ru
 beside the AI, 60 a day). Each search result opens the add window with that product. The live
 counter runs back to back in the worker and draws a green dotted lock that closes in on the gear
 and snaps tight once 3 frames agree, with "30T · hex bore  Use →" riding above it.
+
+## Round 6 (Harel, 2026-12-27: "you just hold the camera")
+
+Scan looks by itself: once the picture is still, one Gemini question with our own items' names as a numbered
+list, answered by number, opens the likely items with Take on each. QR codes of items and drawers, and a locked
+tooth count, open the same list. Capture stays for parts the shelf doesn't have ("None of these" uses it too).

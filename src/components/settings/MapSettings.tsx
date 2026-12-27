@@ -18,6 +18,8 @@ import { LocationPicker, PlaceTag } from "@/components/inventory/LocationPicker"
 import { MAP_H, MAP_W, WORKSHOP_ROOMS } from "@/config/workshopMap";
 import { STATUSES } from "@/config/statuses";
 import { MIN_SPOT, bounds, spotKindsFor, centroid, circleOfOutline, circleOutline, isPanorama, isPanoramaPicture, kindLabel, spotRect, spotsOf, zoneColor, type MapPoint, type Place, type SpotKind } from "@/lib/inventory/places";
+import { printStickers } from "@/components/stickers/StickerHost";
+import { Icon } from "@/components/ui/Icon";
 import { Notice } from "@/components/ui/Notice";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { safeAction } from "@/lib/safeAction";
@@ -417,6 +419,9 @@ function ZonePanel({ zone, places, run, onDeleted }: { zone: Place; places: Plac
           className="input min-h-9 w-48 text-sm"
         />
         <span className="flex-1" />
+        <button type="button" className="btn min-h-9 text-xs" onClick={() => printStickers({ kind: "place", ids: [zone.id] })}>
+          <Icon name="printer" className="h-3.5 w-3.5" /> Print QR code
+        </button>
         <button
           type="button"
           className="btn min-h-9 text-xs text-rose-600"
@@ -549,6 +554,12 @@ function ZonePanel({ zone, places, run, onDeleted }: { zone: Place; places: Plac
                   {s.label}
                 </button>
               ))}
+              {/* Its QR code: Scan shows what's in the drawer (Harel, 2026-12-27). */}
+              {picked.kind !== "zone" && (
+                <button type="button" className="btn min-h-8 text-xs" onClick={() => printStickers({ kind: "place", ids: [picked.id] })}>
+                  <Icon name="printer" className="h-3.5 w-3.5" /> Print QR code
+                </button>
+              )}
               <button type="button" className="btn min-h-8 text-xs text-rose-600" onClick={() => run(() => deleteSpot(picked.id), () => setSpotSel(null))}>
                 Delete
               </button>

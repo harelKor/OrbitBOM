@@ -7,7 +7,9 @@ export type StickerContent =
   // `version`: the BOM version it was made to; `quantity`: the amount it was released with.
   | { kind: "part"; code: string; name: string; version: string | null; quantity: number; place: string }
   // The amount and the place aren't on it: they change, and the scan shows both.
-  | { kind: "item"; code: string; name: string; spec: string; category: string };
+  | { kind: "item"; code: string; name: string; spec: string; category: string }
+  // A drawer, shelf, bin or zone (Harel, 2026-12-27): its name and the zone it's in.
+  | { kind: "place"; code: string; name: string; zone: string };
 
 export type TextOp = { text: string; x: number; y: number; size: number; bold: boolean; right?: boolean }; // y: the line's top; `right`: x is its right end
 export type StickerLayout = { w: number; h: number; qr: { x: number; y: number; scale: number } | null; texts: TextOp[] };
@@ -116,7 +118,9 @@ export function layoutSticker(c: StickerContent, w: number, h: number, modules: 
           words ? { text: words, max: grow(30), min: 16, lines: 2, bold: true } : null,
           c.place ? { text: c.place, max: grow(24), min: 15, lines: 2, bold: false } : null,
         ])
-      : spaced([spec ? { text: spec, max: grow(34), min: 16, lines: 3, bold: true } : null, c.category ? { text: c.category, max: grow(24), min: 15, lines: 2, bold: false } : null]);
+      : c.kind === "place"
+        ? spaced([c.zone ? { text: c.zone, max: grow(34), min: 16, lines: 2, bold: false } : null])
+        : spaced([spec ? { text: spec, max: grow(34), min: 16, lines: 3, bold: true } : null, c.category ? { text: c.category, max: grow(24), min: 15, lines: 2, bold: false } : null]);
 
   if (h >= 200) {
     const top = fitText(title, { w: w - 2 * PAD, h: grow(64), max: grow(46), min: 20, lines: 2, bold: true }, measure);

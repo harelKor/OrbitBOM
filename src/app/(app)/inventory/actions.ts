@@ -18,7 +18,6 @@ import { listCategories } from "@/lib/data/categories";
 import { inventoryItemWithLists, itemHistory, itemOrderHistory, listFitTargets, listInventory, robotInventory, usageOf } from "@/lib/data/inventory";
 import { autoLink } from "@/lib/inventory/autolink";
 import { categoryOf, getCategory, rawSizeProblem, slugify, storedBoreField, type InvCategory } from "@/lib/inventory/categories";
-import type { ImportRow } from "@/lib/inventory/import";
 import { pushItemToCards } from "@/lib/inventory/cotsSync";
 import { recordItemChanges } from "@/lib/inventory/history";
 import { editPieces, editVariants, moveStock, refitPieces, setStock } from "@/lib/inventory/moves";
@@ -26,7 +25,7 @@ import { storedVariants, type VariantOp } from "@/lib/inventory/variants";
 import { readProduct, saveProductPhoto, toUsd } from "@/lib/inventory/product";
 import { openOrNewOrder, orderMaterial } from "@/lib/inventory/restock";
 import { missing, orderHref } from "@/lib/inventory/season";
-import { type PieceOp, SIZE_KEY, parseStock, snapStock } from "@/lib/inventory/stock";
+import { type PieceOp, SIZE_KEY, parseStock } from "@/lib/inventory/stock";
 import { buyMaterialFirst } from "@/lib/parts/buyFirst";
 import { applyEachPartChanges } from "@/lib/parts/apply";
 import { countedIn } from "@/lib/parts/orderAmount";
@@ -38,7 +37,7 @@ import { DOOR_HOLDS_NOTHING, isDoor } from "@/lib/inventory/places";
 import { itemDevices, stationPanorama } from "@/lib/inventory/devices";
 import { isUuid } from "@/lib/uuid";
 
-const { inventoryItems, inventoryGroups, inventoryConditions, inventoryLocations, inventoryCategories, parts } = schema;
+const { inventoryItems, inventoryConditions, inventoryCategories, parts } = schema;
 
 export type ActionResult = { error?: string; message?: string };
 
@@ -761,166 +760,6 @@ export async function deleteCondition(id: string): Promise<ActionResult> {
   await db.delete(inventoryConditions).where(eq(inventoryConditions.id, id));
   refresh();
   return {};
-}
-
-// ---------- Spreadsheet import ----------
-
-const importRows = z
-  .array(
-    z.object({
-      name: z.string().trim().min(1),
-      inStock: z.number().min(0).nullable(),
-      location: z.string().trim().nullable(),
-      groupPath: z.array(z.string().trim().min(1)),
-      condition: z.string().trim().nullable(),
-      material: z.string().trim().nullable(),
-      seasonNeed: z.number().min(0).nullable(),
-      price: z.number().min(0).nullable(),
-      url: z.url().nullable(),
-      note: z.string().max(2000).nullable(),
-    }),
-  )
-  .max(5000, "Import at most 5000 rows at a time.");
-
-// A row whose name and category match an item already here updates it (stock as a counted move,
-// and only the fields the row fills in); every other row is a new item.
-export async function importItems(rows: ImportRow[]): Promise<ActionResult> {
-  const member = await requireCapability("manage");
-  const parsed = importRows.safeParse(rows);
-  if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const key = (s: string) => s.toLowerCase();
-  const itemKey = (name: string, category: string) => `${category}\u0000${name.toLowerCase().replace(/\s+/g, " ").trim()}`;
-  const ctx = { memberId: member.id, via: "ui" as const };
-
-  const cats = await listCategories();
-  const isSheet = (category: string | null) => !!getCategory(cats, category)?.sheet;
-  const created = await db.transaction(async (tx) => {
-    const locations = new Map(
-      (await tx.select().from(inventoryLocations)).map((l) => [key(l.name), l.id] as const),
-    );
-    const conditionRows = await tx.select().from(inventoryConditions);
-    const conditions = new Map(conditionRows.map((c) => [key(c.label), c.id] as const));
-    // An item imported in Defective holds its stock as a Defective variant, like the item window
-    // does (INV-6), so it counts toward nothing.
-    const uncounted = new Set(conditionRows.filter((c) => c.uncounted).map((c) => c.id));
-    const fitCondition = async (itemId: string, conditionId: string | null | undefined) => {
-      if (conditionId && uncounted.has(conditionId)) await editVariants(tx, itemId, { whole: conditionId }, ctx);
-    };
-    const groups = await tx.select().from(inventoryGroups);
-    const existing = new Map(
-      (await tx.select().from(inventoryItems)).map((i) => [itemKey(i.name, categoryOf(i, cats)), i] as const),
-    );
-    const counts = { locations: 0, groups: 0, conditions: 0, added: 0, updated: 0 };
-
-    const locationId = async (name: string | null) => {
-      if (!name) return null;
-      let id = locations.get(key(name));
-      if (!id) {
-        [{ id }] = await tx.insert(inventoryLocations).values({ name }).returning({ id: inventoryLocations.id });
-        locations.set(key(name), id);
-        counts.locations++;
-      }
-      return id;
-    };
-    const conditionId = async (label: string | null) => {
-      if (!label) return null;
-      let id = conditions.get(key(label));
-      if (!id) {
-        [{ id }] = await tx
-          .insert(inventoryConditions)
-          .values({ label, color: "#64748b" })
-          .returning({ id: inventoryConditions.id });
-        conditions.set(key(label), id);
-        counts.conditions++;
-      }
-      return id;
-    };
-    const groupId = async (path: string[]) => {
-      let parentId: string | null = null;
-      for (const name of path) {
-        let group = groups.find((g) => g.parentId === parentId && key(g.name) === key(name));
-        if (!group) {
-          [group] = await tx.insert(inventoryGroups).values({ name, parentId }).returning();
-          groups.push(group);
-          counts.groups++;
-        }
-        parentId = group.id;
-      }
-      return parentId;
-    };
-
-    for (const row of parsed.data) {
-      const category = importCategory(row, cats);
-      const sheet = isSheet(category);
-      const k = itemKey(row.name, categoryOf({ category, name: row.name }, cats));
-      const before = existing.get(k);
-      // A category column that only names one of our categories (an exported file) makes no group.
-      const path = row.groupPath.length === 1 && cats.some((c) => key(c.label) === key(row.groupPath[0])) ? [] : row.groupPath;
-      if (before) {
-        const links = row.url && !before.cotsLinks.some((l) => l.url === row.url) ? [{ url: row.url, site: vendorOfUrl(row.url) }, ...before.cotsLinks].slice(0, 10) : null;
-        const values = {
-          ...(row.location && { locationId: await locationId(row.location) }),
-          ...(row.condition && { conditionId: await conditionId(row.condition) }),
-          ...(row.material && { specs: { ...before.specs, material: row.material } }),
-          ...(row.seasonNeed !== null && { seasonNeed: snapStock(row.seasonNeed, sheet) || null }),
-          ...(row.price !== null && { price: row.price }),
-          ...(row.note && { note: row.note }),
-          ...(links && { cotsLinks: links }),
-        };
-        if (Object.keys(values).length) {
-          await tx.update(inventoryItems).set(values).where(eq(inventoryItems.id, before.id));
-          await recordItemChanges(tx, before.id, before, values, ctx);
-          await pushItemToCards(tx, before.id, {
-            ...(values.cotsLinks && { cotsLinks: values.cotsLinks }),
-            ...(values.price !== undefined && values.price !== before.price && { price: values.price }),
-          });
-        }
-        // An item with variants keeps its per-variant counts (INV-7).
-        if (row.inStock !== null && !storedVariants(before.variants).length) await setStock(tx, before.id, snapStock(row.inStock, sheet), ctx);
-        await fitCondition(before.id, values.conditionId);
-        counts.updated++;
-        continue;
-      }
-      const values = {
-        name: row.name,
-        specs: (row.material ? { material: row.material } : {}) as Record<string, string>,
-        locationId: await locationId(row.location),
-        conditionId: await conditionId(row.condition),
-        groupId: await groupId(path),
-        category,
-        seasonNeed: row.seasonNeed ? snapStock(row.seasonNeed, sheet) || null : null,
-        price: row.price,
-        note: row.note,
-        cotsLinks: row.url ? [{ url: row.url, site: vendorOfUrl(row.url) }] : [],
-      };
-      // Through createItem, so an imported item has its history line like any other.
-      const id = await createItem(tx, values, snapStock(row.inStock ?? 0, sheet), ctx);
-      await fitCondition(id, values.conditionId);
-      // A later row of the same item in the file updates it.
-      const [item] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, id));
-      existing.set(k, item);
-      counts.added++;
-    }
-    return counts;
-  });
-
-  refresh({ cots: true });
-  const extra = [
-    created.groups && `${created.groups} groups`,
-    created.locations && `${created.locations} locations`,
-    created.conditions && `${created.conditions} conditions`,
-  ].filter(Boolean);
-  const done = [created.added && `added ${created.added} items`, created.updated && `updated ${created.updated} existing items`].filter(Boolean).join(" and ");
-  return {
-    message: `Imported: ${done || "nothing new"}${extra.length ? `; created ${extra.join(", ")}` : ""}.`,
-  };
-}
-
-// An imported row's category: a spreadsheet group named like a category, else a guess from the
-// group names and the item's name. Left unset when nothing fits, so it keeps being guessed.
-function importCategory(row: { name: string; groupPath: string[] }, cats: InvCategory[]) {
-  const named = cats.find((c) => row.groupPath.some((g) => g.toLowerCase() === c.label.toLowerCase()));
-  return named?.id ?? guessCategory([...row.groupPath, row.name].join(" "), cats.map((c) => c.id));
 }
 
 // The item page's Possible matches: link COTS parts to this item.

@@ -17,8 +17,8 @@ import {
   countStock,
 } from "@/app/(app)/inventory/actions";
 import { Dialog } from "@/components/Dialog";
-import { EditOnly, useCan, useManage, usePermissions } from "@/components/shell/ModeContext";
-import { IconButton } from "@/components/ui/IconButton";
+import { useCan, useManage } from "@/components/shell/ModeContext";
+import { useStoredChoice } from "@/components/ui/useStoredChoice";
 import { useEscape } from "@/components/ui/useEscape";
 import { holdTarget, useLongPress } from "@/components/ui/longPress";
 import { useBoxSelect } from "@/components/ui/useBoxSelect";
@@ -49,7 +49,6 @@ import { countItem, stepItem } from "@/lib/inventory/variantStock";
 import { inCondition, variantConds } from "@/lib/inventory/variants";
 import { safeAction } from "@/lib/safeAction";
 import { AddBox, haloItem, type AddBoxHandle } from "./AddBox";
-import { ImportDialog } from "./ImportDialog";
 import { RecentActions } from "@/components/actions/RecentActions";
 import type { RecentAction } from "@/lib/data/actions";
 import { useInventoryPopup } from "./InventoryPopup";
@@ -82,7 +81,6 @@ export type InventoryScope =
   | { kind: "home" }
   | { kind: "category" | "location" | "condition"; id: string };
 
-type Open = { kind: "import" } | null;
 
 // The Inventory pages' body. Home: the add / search box, the Short for Season / Short for Robots
 // toggles, then the group boxes (a group opens its category boxes). A toggle (?view=) turns home
@@ -104,7 +102,7 @@ export function InventoryView({
   // Lend to team: the page picks items to lend instead (search, boxes and filters as usual; a card
   // tap or its + picks it, the bar's Next opens the lend window).
   lend?: LendPick;
-  // Home's Lent to teams box, at the bottom.
+  // Home's Lent items box, at the bottom.
   lending?: LendingSummary;
 }) {
   // A refresh after a save sends everything again: what didn't change stays the same objects.
@@ -112,7 +110,6 @@ export function InventoryView({
   const lookups = useSame(sentLookups);
   const { openItem } = useInventoryPopup();
   const { conditions, locations, categories } = lookups;
-  const [open, setOpen] = useState<Open>(null);
   const [q, setQ] = useState("");
   // Items added on this visit, newest first, stay on top of the list until the page is left. A
   // just-added item glows warm yellow until the next click or tap anywhere, then the light fades
@@ -140,9 +137,8 @@ export function InventoryView({
   }, [lit]);
   const saving = (id: string) => id.startsWith("new:");
   const glowOf = (id: string) => (lit.includes(id) || saving(id) ? "lit" : fading.includes(id) ? "fade" : undefined);
-  // Scan is for phones, and shows only while the add box is focused (Harel, 2026-10-29).
+  // Scan is for phones, always beside the box there (Harel, 2026-12-27).
   const phone = usePhone();
-  const [boxFocus, setBoxFocus] = useState(false);
   const addBox = useRef<AddBoxHandle>(null);
   const [conditionId, setConditionId] = useState("");
   // All items' season filter (Harel, 2026-11-13): one season's items, without their now-identical tag.
@@ -185,14 +181,13 @@ export function InventoryView({
   // Move / Delete: taps select cards, the bar at the bottom acts on them. On a phone a long press
   // on an item selects it and opens the same bar with Edit, Move and Delete (Harel, 2026-11-12).
   const edit = useManage();
+  // Prices on the cards and in the table, remembered on this device (Harel, 2026-12-27).
+  const [prices, setPrices] = useStoredChoice("orbit-inventory-prices", ["on", "off"], "on");
   // Every team member gets the long-press bar: Edit and Move are work, Delete is discard; the
-  // toolbar (import, spreadsheet) stays admin-only (Harel, 2026-11-19).
+  // Move and Delete buttons by the heading stay admin-only (Harel, 2026-11-19).
   const tidy = useCan("work");
   const discard = useCan("discard");
-  // The Build Team has no Export spreadsheet button (Harel, 2026-11-02).
-  const hideExport = usePermissions().mode === "build";
   const [picking, setPicking] = useState<"select" | "move" | "delete" | null>(null);
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [moveCat, setMoveCat] = useState("");
   const [moveLoc, setMoveLoc] = useState(""); // "" keep, "none" clear, else a location id
@@ -304,7 +299,7 @@ export function InventoryView({
     <div className="flex shrink-0 items-center gap-1.5 self-start">
       {!desktop && (
         <button type="button" onClick={() => setMapOpen(true)} className="btn min-h-12 active:scale-[0.98]" title="Open the shop map">
-          <Icon name="map" className="h-4 w-4" /> Map
+          <Icon name="map" className="h-4 w-4" /> <span className="max-sm:sr-only">Map</span>
         </button>
       )}
       {filterChip}
@@ -610,19 +605,6 @@ export function InventoryView({
     } catch {}
     foldListeners.forEach((fn) => fn());
   };
-  // Export spreadsheet: every item, in any mode (a backup any mentor can take).
-  const exportButton = (
-    <button
-      type="button"
-      className="btn min-h-11 active:scale-[0.98]"
-      onClick={async () => {
-        const { downloadInventory } = await import("@/lib/inventory/export");
-        downloadInventory(optimistic, { categories, conditions, locations }, locationOf);
-      }}
-    >
-      <Icon name="download" className="h-4 w-4" /> Export spreadsheet
-    </button>
-  );
   // At the search row's right end, the page's top right (Harel, 2026-11-13).
   const layoutSwitch = <ViewPicker label="Show items as" options={LAYOUTS} value={layout} onChange={setLayout} />;
 
@@ -640,6 +622,7 @@ export function InventoryView({
         hideSeason={hideSeason}
         onStep={step}
         onCount={count}
+        hidePrice={prices === "off"}
         selected={selected}
         onToggleSelect={selecting ? toggleSelected : undefined}
         glowOf={glowOf}
@@ -687,6 +670,7 @@ export function InventoryView({
             locations={locations}
             view={cardView}
             onStep={stepFor(item.id)}
+            hidePrice={prices === "off"}
             onCount={countFor(item.id)}
             hideCategory={scope.kind === "category" || !!cat}
             hideSeason={hideSeason}
@@ -722,39 +706,34 @@ export function InventoryView({
 
   return (
     <div className={`space-y-4 ${selecting || lendMode ? "hold-area pb-20" : ""}`} {...hold} ref={boxRef}>
-      {!lendMode && <EditOnly>
-        {/* Phones open on the search and the shelf: the spreadsheet, Move and Delete wait behind
-            ⋮ (they're shown while Move or Delete is picking, to end it). */}
-        {!toolsOpen && !picking && (
-          // Pulled up beside the page's heading, so it takes no row of its own.
-          <div className="-mt-[3.25rem] flex justify-end sm:hidden">
-            <IconButton label="Spreadsheet, move and delete" tone="outline" onClick={() => setToolsOpen(true)}>
-              <Icon name="more" className="h-5 w-5" />
-            </IconButton>
-          </div>
-        )}
-        <div className={`panel flex-wrap items-center gap-2 p-3 ${toolsOpen || picking ? "flex" : "hidden sm:flex"}`}>
+      {/* On the heading's own line (Harel, 2026-12-27): pulled up beside it, so they take no row. */}
+      {!lendMode && (
+        <div className="-mt-[3.25rem] flex justify-end gap-1.5 sm:gap-2">
           <button
-            className="btn min-h-11"
-            onClick={() => setOpen({ kind: "import" })}
+            type="button"
+            onClick={() => setPrices(prices === "on" ? "off" : "on")}
+            aria-pressed={prices === "on"}
+            aria-label="Show prices"
+            title="Show prices"
+            className={`btn min-h-9 active:scale-[0.98] ${prices === "on" ? "border-accent text-accent" : "text-muted"}`}
           >
-            Import spreadsheet
+            <span aria-hidden translate="no" className="sm:hidden">$</span>
+            <span className="max-sm:hidden">Show prices</span>
           </button>
-          {exportButton}
-          <span className="ml-auto" />
-          {(["move", "delete"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => pick(m)}
-              aria-pressed={picking === m}
-              className={`btn min-h-11 active:scale-[0.98] ${picking === m ? (m === "delete" ? "border-rose-500 bg-rose-500 text-white" : "border-accent bg-accent text-white") : m === "delete" ? "text-rose-600" : ""}`}
-            >
-              {m === "move" ? "Move" : "Delete"}
-            </button>
-          ))}
+          {edit &&
+            (["move", "delete"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => pick(m)}
+                aria-pressed={picking === m}
+                className={`btn min-h-9 active:scale-[0.98] max-sm:px-2.5 ${picking === m ? (m === "delete" ? "border-rose-500 bg-rose-500 text-white" : "border-accent bg-accent text-white") : m === "delete" ? "text-rose-600" : ""}`}
+              >
+                {m === "move" ? "Move" : "Delete"}
+              </button>
+            ))}
         </div>
-      </EditOnly>}
+      )}
 
       {desktop && (
         <ShopMap
@@ -819,10 +798,21 @@ export function InventoryView({
             }
             onAdded={onAdded}
             onAdding={(item) => addOptimistic({ add: item })}
-            onFocusChange={setBoxFocus}
           />
-          <ScanButton onCode={setQ} onNew={(over) => addBox.current?.start(over)} items={items} categories={categories} show={phone && boxFocus} />
+          <ScanButton onCode={setQ} onNew={(over) => addBox.current?.start(over)} items={items} categories={categories} locations={locations} show={phone} />
           </>)}
+          {/* The same Scan picks what goes (Harel, 2026-12-27). A borrow can add an item we never had. */}
+          {lendMode && (
+            <ScanButton
+              onCode={setQ}
+              onNew={borrow ? (over) => addBox.current?.start(over) : undefined}
+              items={items}
+              categories={categories}
+              locations={locations}
+              show={phone}
+              pick={{ countOf: (id) => lendPicks.get(id) ?? 0, maxOf: lendMax, onStep: (id, d) => setLendCount(id, (lendPicks.get(id) ?? 0) + d) }}
+            />
+          )}
           {mapButton}
         </div>
         {!boxes && !showBoxes && filters}
@@ -954,8 +944,7 @@ export function InventoryView({
         <div className="space-y-4">
           {items.length === 0 && (
             <div className="panel p-6 text-sm text-muted">
-              No inventory yet. Add items one by one or import a
-              spreadsheet.
+              No inventory yet. Add items in the box above.
             </div>
           )}
 
@@ -1003,8 +992,6 @@ export function InventoryView({
                   <option value="2027">2027</option>
                 </select>
                 {condFilter && <SpecFilterBar rows={[]} picks={{}} cond={condFilter} open={filtersOpen} onToggle={toggleFilters} onPick={togglePick} onClear={clearFilters} />}
-                <span className="ml-auto" />
-                {!edit && !hideExport && !lendMode && exportButton}
               </div>
               {filtersOpen && condFilter && (
                 <div className="mb-3">
@@ -1032,8 +1019,6 @@ export function InventoryView({
             </span>
             {(specRows.length > 0 || condFilter) && <SpecFilterBar rows={specRows} picks={picks} cond={condFilter} open={filtersOpen} onToggle={toggleFilters} onPick={togglePick} onClear={clearFilters} />}
             {showBoxes && filters}
-            <span className="ml-auto" />
-            {!edit && !hideExport && !lendMode && exportButton}
           </div>
           {filtersOpen && (specRows.length > 0 || condFilter) && <SpecFilterRows rows={specRows} picks={picks} cond={condFilter} onPick={togglePick} />}
           {shownMain.length === 0 ? (
@@ -1265,10 +1250,6 @@ export function InventoryView({
         </div>
       )}
 
-      <ImportDialog
-        open={open?.kind === "import"}
-        onClose={() => setOpen(null)}
-      />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { ScannedItem, ScannedPart, ScanProblem } from "@/components/stickers/ScannedPart";
 import { requireMember } from "@/lib/auth";
 import { getPart } from "@/lib/data/parts";
@@ -17,6 +18,11 @@ export default async function StickerPage({ params }: { params: Promise<{ code: 
   if (!scanned) return <ScanProblem title="Unknown sticker" text="No sticker has this code. If it was just printed, scan it again." />;
   if (scanned.kind === "item") {
     return scanned.gone ? <ScanProblem title="Not in the inventory any more" text="This item was deleted." name={scanned.name} /> : <ScannedItem itemId={scanned.itemId} name={scanned.name} />;
+  }
+  // A drawer's: what's kept there, on Inventory.
+  if (scanned.kind === "place") {
+    if (scanned.gone) return <ScanProblem title="Not on the shop map any more" text="This place was deleted." name={scanned.name} />;
+    redirect(`/inventory?loc=${scanned.placeId}`);
   }
   const found = await getPart(scanned.partId);
   return <ScannedPart scanned={scanned} part={found?.part ?? null} robotId={found?.robotId ?? null} />;

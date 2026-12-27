@@ -5,13 +5,14 @@ import type { StickerMade, ReleasedSnapshot } from "@/db/schema";
 import { listCategories } from "@/lib/data/categories";
 import { isReleased } from "@/lib/drawing/lock";
 import { categoryOf, getCategory, specLine } from "@/lib/inventory/categories";
+import { isDoor } from "@/lib/inventory/places";
 import { versionLabel } from "@/lib/versions/label";
 import { shapeChanged } from "@/lib/versions/shapeChanged";
 import { newCode } from "./code";
 import type { StickerContent } from "./layout";
 import { verdict, type PartNow, type Verdict } from "./state";
 
-const { stickers, parts, systems, robots, partDrawings, partVersions, systemVersions, inventoryItems } = schema;
+const { stickers, parts, systems, robots, partDrawings, partVersions, systemVersions, inventoryItems, inventoryLocations } = schema;
 
 // Stickers with a QR code (Harel, 2026-12-24, plan/part-stickers.md): what a part's or an item's says
 // and its code.
@@ -95,6 +96,26 @@ export async function itemSticker(itemId: string): Promise<StickerDraft[]> {
   return row ? [{ key: itemId, content: { ...content, code: row.code }, changed: false }] : [];
 }
 
+// A place's code, for good too: read by Scan, it shows what's kept there (Harel, 2026-12-27). A door on a
+// 360° picture holds nothing.
+async function placeContent(placeId: string, code: string): Promise<StickerContent | null> {
+  const [place] = await db.select().from(inventoryLocations).where(eq(inventoryLocations.id, placeId));
+  if (!place || isDoor(place)) return null;
+  const [zone] = place.parentId ? await db.select({ name: inventoryLocations.name }).from(inventoryLocations).where(eq(inventoryLocations.id, place.parentId)) : [];
+  return { kind: "place", code, name: place.name, zone: zone?.name ?? "" };
+}
+export async function draftPlaceSticker(placeId: string): Promise<StickerDraft[]> {
+  const content = await placeContent(placeId, NO_CODE);
+  return content ? [{ key: placeId, content, changed: false }] : [];
+}
+export async function placeSticker(placeId: string): Promise<StickerDraft[]> {
+  const content = await placeContent(placeId, NO_CODE);
+  if (!content) return [];
+  await db.insert(stickers).values({ code: newCode(), placeId, name: content.name }).onConflictDoNothing();
+  const [row] = await db.select({ code: stickers.code }).from(stickers).where(eq(stickers.placeId, placeId));
+  return row ? [{ key: placeId, content: { ...content, code: row.code }, changed: false }] : [];
+}
+
 export async function markPrinted(printed: { code: string; copies: number }[], memberId: string) {
   for (const p of printed) {
     await db
@@ -107,6 +128,7 @@ export async function markPrinted(printed: { code: string; copies: number }[], m
 // What a scan shows. A part's: is it still right, and where the part stands now is the caller's to add.
 export type Scanned =
   | { kind: "item"; itemId: string; name: string; gone: boolean }
+  | { kind: "place"; placeId: string; name: string; gone: boolean }
   | { kind: "part"; partId: string; name: string; made: StickerMade; verdict: Verdict; bom: { label: string; at: string } | null };
 
 export async function scanSticker(code: string): Promise<Scanned | null> {
@@ -115,6 +137,10 @@ export async function scanSticker(code: string): Promise<Scanned | null> {
   if (s.itemId) {
     const [item] = await db.select({ id: inventoryItems.id }).from(inventoryItems).where(eq(inventoryItems.id, s.itemId));
     return { kind: "item", itemId: s.itemId, name: s.name, gone: !item };
+  }
+  if (s.placeId) {
+    const [place] = await db.select({ name: inventoryLocations.name }).from(inventoryLocations).where(eq(inventoryLocations.id, s.placeId));
+    return { kind: "place", placeId: s.placeId, name: place?.name ?? s.name, gone: !place };
   }
   if (!s.partId || !s.made) return null;
   const { now, bom } = await partNow(s.partId);

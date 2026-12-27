@@ -80,6 +80,8 @@ function PlacePicker({ part, save }: { part: CardPart; save: SaveFn }) {
   const home = homeOf(part);
   const system = part.systemName;
   const now = (part.keptIn ?? null) as KeptIn | null;
+  // Nobody said where it is: red (Harel, 2026-12-27).
+  const tint = now ? KEPT_IN_COLOR[now] : "#dc2626";
   const order = [...KEPT_IN].sort((a, b) => Number(b === home) - Number(a === home));
   return (
     <>
@@ -89,7 +91,7 @@ function PlacePicker({ part, save }: { part: CardPart; save: SaveFn }) {
         onChange={(e) => save({ keptIn: (e.target.value || null) as KeptIn | null })}
         aria-label="Where the part is"
         className="min-h-10 w-full min-w-0 cursor-pointer truncate rounded-lg border-2 bg-surface px-2 text-sm font-bold text-fg focus:outline-none focus-visible:border-accent"
-        style={{ borderColor: now ? KEPT_IN_COLOR[now] : "rgb(251 191 36)", backgroundColor: `color-mix(in srgb, ${now ? KEPT_IN_COLOR[now] : "rgb(251 191 36)"} 16%, var(--color-surface))` }}
+        style={{ borderColor: tint, backgroundColor: `color-mix(in srgb, ${tint} ${now ? 16 : 30}%, var(--color-surface))` }}
       >
         <option value="">Where is it?</option>
         {order.map((k) => (

@@ -248,9 +248,9 @@ export function LeftNav({
           <Item href={base && `${base}/inventory`} icon="layers" active={!!base && pathname === `${base}/inventory`}>
             Robot inventory
           </Item>
-          {/* Parts lent to other teams (Harel, 2026-12-04). */}
+          {/* Parts lent to other teams or taken for something else (Harel, 2026-12-04 and 2026-12-27). */}
           <Item href="/inventory/lending" icon="lend" active={pathname.startsWith("/inventory/lending")}>
-            Lent to teams
+            Lent items
           </Item>
           </NavGroup>
           <NavGroup id="design" label="Design">

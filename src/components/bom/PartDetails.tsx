@@ -1,7 +1,7 @@
 "use client";
 
 import { shortDay } from "@/lib/dates";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Dialog } from "@/components/Dialog";
@@ -997,6 +997,8 @@ function MadeRows({ part, save, was, rounded }: { part: CardPart; save: SaveFn; 
 // Where to buy it, the price and the shelf.
 function CotsRows({ part, save, was }: { part: CardPart; save: SaveFn; was: Was }) {
   const currency = useCurrency();
+  // No prices on the BOM (Harel, 2026-12-27): they're for Orders. A price change to review still shows.
+  const onBom = usePathname().startsWith("/robots/");
   const total = cotsTotal(part);
   const links = part.cotsLinks ?? [];
   return (
@@ -1014,15 +1016,17 @@ function CotsRows({ part, save, was }: { part: CardPart; save: SaveFn; was: Was 
           <span className="text-subtle">No links yet</span>
         )}
       </Row>
-      <Row label="Price" was={was("unitPrice")}>
-        {part.unitPrice == null || total == null ? (
-          <span className="text-subtle">—</span>
-        ) : (
-          <span className="font-mono tabular-nums">
-            {formatPrice(part.unitPrice, currency)} each · {formatPrice(total, currency)}
-          </span>
-        )}
-      </Row>
+      {(!onBom || was("unitPrice")) && (
+        <Row label="Price" was={was("unitPrice")}>
+          {part.unitPrice == null || total == null ? (
+            <span className="text-subtle">—</span>
+          ) : (
+            <span className="font-mono tabular-nums">
+              {formatPrice(part.unitPrice, currency)} each · {formatPrice(total, currency)}
+            </span>
+          )}
+        </Row>
+      )}
       <Row label="Stock">
         {part.shelf ? <ShelfPill part={part} shelf={part.shelf} save={save} /> : <span className="font-mono tabular-nums">{part.stockCount}/{part.quantity} in stock</span>}
       </Row>

@@ -2,8 +2,8 @@ import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/components/inventory/InventoryView.tsx (long press → "N selected" bar with Edit / Move /
 // Delete, box select, "Category: keep", "Keep location" / "No location", "✓ Confirm move", Select all,
-// Cancel, the delete question; Edit mode's toolbar: Import spreadsheet, Export spreadsheet, Move,
-// Delete behind ⋮ on phones), src/components/ui/useBoxSelect.ts, InventoryPopup.tsx (pencil → Delete),
+// Cancel, the delete question; Edit mode's Move and Delete beside
+// the heading), src/components/ui/useBoxSelect.ts, InventoryPopup.tsx (pencil → Delete),
 // src/app/(app)/inventory/actions.ts (bulkMoveItems, bulkDeleteItems messages), src/lib/trash.ts,
 // src/components/shell/mode.ts ("discard": every team).
 export default tutorial({
@@ -79,7 +79,7 @@ To delete one item from its window: tap the pencil, then **Delete** at the botto
   ],
   tips: [
     "Two items that are really the same thing? Add the count of one to the other with **+** (or type the total), then delete the extra one.",
-    "Admins in Edit mode also have a toolbar with **Import spreadsheet**, **Export spreadsheet**, **Move** and **Delete** (behind **⋮** on a phone).",
+    "Admins in Edit mode also have **Move** and **Delete** beside the page's heading.",
     "Restoring from **Settings → Recently deleted** is an admin's job; see [Bring back something deleted](/tutorials/team/recently-deleted).",
   ],
   troubleshoot: [

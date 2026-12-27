@@ -25,7 +25,7 @@ export type LendView = Omit<Lend, "items"> & { rows: LendRow[]; contactName: str
 
 // The Lending page (Harel, 2026-12-04): a big Lend to team, then a card per lend still out, like a
 // fab batch: its parts' collage, the team big, the day lent and the return date, a ✏ for the
-// details. A tap opens it in place: each item with its Return, and a + that picks more from the
+// details (one per other use too, from Take's + Else: Harel, 2026-12-27). A tap opens it in place: each item with its Return, and a + that picks more from the
 // shelf. Lends that came back fold at the bottom. Lend to us (Harel, 2026-12-17): what other teams
 // lent us, on its own row of cards ("Borrowed from teams"), each item with its Give back.
 export function LendingView({ lends, members, openId }: { lends: LendView[]; members: MemberOption[]; openId: string | null }) {
@@ -134,6 +134,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
   const parts = outRows.reduce((n, r) => n + r.count, 0);
   const overdue = isOut && !!lend.returnBy && !!today && lend.returnBy < today;
   const inward = lend.direction === "in";
+  const use = lend.kind === "use"; // taken for something else, not a team (Harel, 2026-12-27)
 
   // Opens exactly as a fab batch does (BatchCard; Harel, 2026-12-04): the strip takes the grid row
   // under the card, or slides out beside it when the row has room, unfolding over 220 ms, and card
@@ -349,7 +350,8 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
           </span>
           <span className="text-xs text-fg-2">
             {inward && <span className="mr-1 rounded-full bg-amber-400 px-1.5 py-px text-[0.625rem] font-bold text-amber-950 uppercase">Lent to us</span>}
-            {inward ? "Came" : "Lent"} <span className="font-semibold tabular-nums">{dayLabel(lend.lentOn)}</span>
+            {use && <span className="mr-1 rounded-full bg-sky-600 px-1.5 py-px text-[0.625rem] font-bold text-white uppercase">In use</span>}
+            {inward ? "Came" : use ? "Taken" : "Lent"} <span className="font-semibold tabular-nums">{dayLabel(lend.lentOn)}</span>
             {lend.returnBy && (
               <>
                 {" · "}

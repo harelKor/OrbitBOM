@@ -37,7 +37,7 @@ export async function lendingPage() {
   return { lends: views, members };
 }
 
-// Home's Lent to teams box, from the shelf the page already read.
+// Home's Lent items box, from the shelf the page already read.
 export async function lendingSummary(shelf: Shelf): Promise<LendingSummary> {
   const open: Lend[] = (await listLends()).filter(lendOpen);
   const lends = open.filter((l) => l.direction === "out");

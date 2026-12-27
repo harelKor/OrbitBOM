@@ -6,27 +6,37 @@ import { useEffect, useRef, useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { useCan } from "@/components/shell/ModeContext";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
+import { toast } from "@/components/ui/Toaster";
+import { spotsOf } from "@/lib/inventory/places";
 import type { Offer } from "@/lib/inventory/productGroups";
 import type { Recognized } from "@/lib/recognize/answer";
 import { shelfMatches } from "@/lib/recognize/shelf";
+import type { QuickLook } from "@/lib/recognize/quick";
 import { combineCounts, type TeethResult } from "@/lib/recognize/teeth";
+import { read } from "@/lib/reads";
 import { codeIn, stickerPath } from "@/lib/stickers/code";
 import { bestOffer, searchStores } from "./AddBox";
 import { useInventoryPopup } from "./InventoryPopup";
 import type { Draft } from "./ItemForm";
 import { uploadPhoto } from "./photo";
-import { jpegOf, ringBox, ringCrop, shrink } from "./scan/frame";
+import { grayOf, jpegOf, ringBox, ringCrop, shrink } from "./scan/frame";
 import { closeIn, drawLock, type Circle, type LockState } from "./scan/lock";
+import { ScanFound, type ScanPick } from "./scan/ScanFound";
 import { mergeOffers, ScanResults, type LiveSpec, type Pending } from "./scan/ScanResults";
+import { STEADY_SIZE, steadyWatch } from "./scan/steady";
 import { startTeethWorker } from "./scan/teethWorker";
-import type { InvCategory, Item } from "./types";
+import type { InvCategory, Item, Location } from "./types";
 
 // Scan anything (plan/item-recognition.md). A barcode or SKU still goes into the add box as it is
 // read. A gear, pulley or sprocket inside the aim ring gets a live green lock with its tooth count
 // above it and a button to use it (Harel, 2026-11-13). Capture shows results as they arrive:
 // the AI's specs (a card that opens the add window filled in), the items already on the shelf,
 // and search results from the stores and the whole web (each opens the add window with that
-// product). Nothing opens by itself any more.
+// product).
+// Since 2026-12-27 (Harel: "you just hold the camera… the moment it identifies it opens a window with
+// the items") it also looks by itself: a QR code of ours, a gear the counter locks on, or whatever is
+// held still (scan/steady.ts → the AI picks from our own items, lib/recognize/quick.ts) opens
+// ScanFound, each item with Take. Capture stays for what the shelf doesn't have.
 // With show off only the button hides, so a scan already open stays open.
 
 const LIVE_SIZE = 288; // the ring's square for the live count
@@ -35,19 +45,28 @@ const FRAMES = 8; // live frames voted on
 const LIVE_MIN_MS = 90; // live counts run back to back, but not faster than this
 const SEND_SIZE = 704;
 const PHOTO_SIZE = 1200;
+const LOOK_EVERY_MS = 180; // how often the picture is checked for being still
+const LOOK_GAP_MS = 2500; // between two looks by itself
+const MAX_LOOKS = 5; // by itself, until Scan again: a camera left open doesn't spend the day's answers
+const LOCK_HOLD_MS = 700; // a lock this old is real
+const SAME_CODE_MS = 3000; // after Scan again, the code still in view waits this long
 
 export function ScanButton({
   onCode,
   onNew,
   items,
   categories,
+  locations,
   show = true,
+  pick,
 }: {
   onCode: (code: string) => void;
   onNew?: (over: Partial<Draft>) => void;
   items: Item[];
   categories: InvCategory[];
+  locations: Location[];
   show?: boolean;
+  pick?: ScanPick; // lending: a found item's button adds it to the picks
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -72,13 +91,16 @@ export function ScanButton({
             canAdd={canAdd}
             items={items}
             categories={categories}
+            locations={locations}
+            pick={pick}
             onCode={(code) => {
               setOpen(false);
-              // One of our stickers (plan/part-stickers.md): its part or item opens. Anything else is
-              // a barcode or SKU for the search box, as before.
-              const sticker = codeIn(code);
-              if (sticker) return router.push(stickerPath(sticker));
               onCode(code);
+            }}
+            // A made part's sticker: its own page says whether it's the right version.
+            onPart={(code) => {
+              setOpen(false);
+              router.push(stickerPath(code));
             }}
             onNew={(over) => {
               setOpen(false);
@@ -93,19 +115,27 @@ export function ScanButton({
 }
 
 type Results = { photo: string | null; live: LiveSpec | null; spec: Pending<Recognized>; stores: Offer[]; web: Pending<Offer[]>; shelf: Item[] };
+// `ids`: the items, read from the page's list so a Take shows at once.
+type Found = { title: string; note?: string; photo: string | null; ids: string[]; looking?: boolean; live?: LiveSpec | null; photoTaken: boolean };
 
 function Scanner({
   canAdd,
   items,
   categories,
+  locations,
+  pick,
   onCode,
+  onPart,
   onNew,
   onClose,
 }: {
   canAdd: boolean;
   items: Item[];
   categories: InvCategory[];
+  locations: Location[];
+  pick?: ScanPick;
   onCode: (code: string) => void;
+  onPart: (code: string) => void;
   onNew: (over: Partial<Draft>) => void;
   onClose: () => void;
 }) {
@@ -125,10 +155,14 @@ function Scanner({
   const frames = useRef<(TeethResult | null)[]>([]);
   const counter = useRef<ReturnType<typeof startTeethWorker> | null>(null);
   const run = useRef(0); // the current capture; answers from an older one are dropped
-  const done = useRef(onCode);
-  useEffect(() => {
-    done.current = onCode;
-  });
+  const canLook = useCan("work"); // the AI's free answers are for the teams (the route checks too)
+  const [found, setFound] = useState<Found | null>(null);
+  const [looking, setLooking] = useState<"no" | "yes" | "unsure" | "off">("no");
+  const [watch] = useState(steadyWatch);
+  const looks = useRef({ busy: false, n: 0, at: 0, lockedAt: 0 });
+  const lastCode = useRef({ code: "", at: 0, busy: false });
+  const done = useRef<(code: string) => void>(() => {});
+  const look = useRef<(now: number) => void>(() => {});
 
   // The camera, a barcode reader on it (the phone's own where it has one, else zxing every 300 ms),
   // the teeth counter inside the aim ring back to back in a worker, and the lock drawn every frame.
@@ -137,6 +171,7 @@ function Scanner({
     let stream: MediaStream | null = null;
     let stopZxing: (() => void) | null = null;
     let barcodeTimer = 0;
+    let lookTimer = 0;
     let frame = 0;
     const work = document.createElement("canvas");
     counter.current = startTeethWorker();
@@ -216,6 +251,7 @@ function Scanner({
       }
       frame = requestAnimationFrame(paint);
       void count();
+      lookTimer = window.setInterval(() => look.current(performance.now()), LOOK_EVERY_MS);
       const Native = (window as unknown as { BarcodeDetector?: BarcodeDetectorClass }).BarcodeDetector;
       const formats = Native ? await Native.getSupportedFormats().catch(() => []) : [];
       if (cancelled) return;
@@ -227,7 +263,7 @@ function Scanner({
           if (!v.paused) {
             const code = (await detector.detect(v).catch(() => []))[0]?.rawValue;
             if (cancelled) return;
-            if (code) return done.current(code);
+            if (code) done.current(code);
           }
           barcodeTimer = window.setTimeout(look, 250);
         };
@@ -235,9 +271,8 @@ function Scanner({
       } else {
         const { BrowserMultiFormatReader } = await import("@zxing/browser");
         if (cancelled || !video.current) return;
-        const controls = await new BrowserMultiFormatReader(undefined, { delayBetweenScanAttempts: 300 }).decodeFromVideoElement(video.current, (result, _err, c) => {
+        const controls = await new BrowserMultiFormatReader(undefined, { delayBetweenScanAttempts: 300 }).decodeFromVideoElement(video.current, (result) => {
           if (!result || video.current?.paused) return;
-          c.stop();
           done.current(result.getText());
         });
         if (cancelled) controls.stop();
@@ -248,11 +283,41 @@ function Scanner({
       cancelled = true;
       cancelAnimationFrame(frame);
       clearTimeout(barcodeTimer);
+      clearInterval(lookTimer);
       stopZxing?.();
       stream?.getTracks().forEach((t) => t.stop());
       counter.current?.stop();
     };
   }, []);
+
+  // A code in view. One of ours opens what it's on, here; anything else is a barcode or SKU for the
+  // search box, as before.
+  const readCode = async (code: string) => {
+    const seen = lastCode.current;
+    if (seen.busy || (seen.code === code && performance.now() - seen.at < SAME_CODE_MS)) return;
+    const sticker = codeIn(code);
+    if (!sticker) return onCode(code);
+    lastCode.current = { code, at: performance.now(), busy: true };
+    video.current?.pause();
+    const id = ++run.current;
+    try {
+      const s = await read("readSticker", sticker);
+      if (run.current !== id) return;
+      if (s?.kind === "part" && !pick) return onPart(sticker);
+      if (s?.kind === "item" && items.some((i) => i.id === s.id)) return setFound({ title: s.name, photo: null, ids: [s.id], photoTaken: false });
+      if (s?.kind === "place") {
+        const here = new Set([s.id, ...spotsOf(s.id, locations).map((p) => p.id)]);
+        return setFound({ title: s.name, note: "Everything kept here", photo: null, ids: items.filter((i) => i.locationId && here.has(i.locationId)).map((i) => i.id), photoTaken: false });
+      }
+      toast(s?.kind === "part" ? "That's a made part, not an item of the inventory." : s ? "That was deleted from the inventory." : "No sticker has this code.", true);
+    } catch {
+      if (run.current !== id) return;
+      toast("Couldn't reach the server.", true);
+    } finally {
+      lastCode.current = { code, at: performance.now(), busy: false };
+    }
+    void video.current?.play();
+  };
 
   // Freeze the frame and keep the full photo (uploaded in the background: it becomes the new
   // item's picture when no store photo is picked).
@@ -288,8 +353,11 @@ function Scanner({
   const capture = async () => {
     const f = freeze();
     if (!f) return;
+    setLooking("no");
+    await lookUp(f, lockedRef.current);
+  };
+  const lookUp = async (f: { send: HTMLCanvasElement; ring: ReturnType<typeof ringCrop> }, live: LiveSpec | null) => {
     const id = ++run.current;
-    const live = lockedRef.current;
     setResults({ photo: f.send.toDataURL("image/jpeg", 0.7), live, spec: { loading: true, value: null }, stores: [], web: { loading: true, value: null }, shelf: live ? shelfFor(null, live) : [] });
     void searchWeb(id, f.send);
     // The sharp captured ring counts twice, on top of the live frames.
@@ -336,6 +404,72 @@ function Scanner({
     return [...byAi, ...byCount.filter((i) => !byAi.includes(i))].slice(0, 8);
   };
 
+  // Looks by itself: a settled tooth count shows the shelf's gears with it at once; anything else held
+  // still is asked about while the camera keeps running, so a code read meanwhile still wins.
+  const small = useRef<HTMLCanvasElement | null>(null);
+  const lookNow = (now: number) => {
+    const v = video.current;
+    const l = looks.current;
+    if (!v?.videoWidth || v.paused || results || found || lastCode.current.busy) return;
+    const live = lockedRef.current;
+    if (!live) l.lockedAt = 0;
+    else l.lockedAt ||= now;
+    small.current ??= document.createElement("canvas");
+    small.current.width = small.current.height = STEADY_SIZE;
+    small.current.getContext("2d", { willReadFrequently: true })!.drawImage(v, 0, 0, STEADY_SIZE, STEADY_SIZE);
+    const worth = watch.push(grayOf(small.current));
+    const settled = !!live && now - l.lockedAt >= LOCK_HOLD_MS;
+    const byCount = settled ? shelfFor(null, live) : [];
+    if (l.busy || (!worth && !byCount.length)) return;
+    const ask = canLook && l.n < MAX_LOOKS;
+    if (!byCount.length && (!ask || now - l.at < LOOK_GAP_MS)) return;
+    const send = shrink(v, SEND_SIZE);
+    if (!send) return;
+    watch.asked();
+    if (byCount.length) {
+      freeze();
+      setFound({ title: `${live!.teeth}T`, photo: send.toDataURL("image/jpeg", 0.7), ids: byCount.map((i) => i.id), looking: ask, live, photoTaken: true });
+    } else setLooking("yes");
+    if (ask) void askQuick(send, live, byCount.map((i) => i.id));
+  };
+
+  const askQuick = async (send: HTMLCanvasElement, live: LiveSpec | null, byCount: string[]) => {
+    const l = looks.current;
+    const id = ++run.current;
+    l.busy = true;
+    l.n++;
+    let answer: QuickLook | null = null;
+    let refused = false;
+    try {
+      const res = await fetch("/api/inventory/recognize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image: jpegOf(send), teeth: live?.teeth ?? null, quick: true }) });
+      answer = res.ok ? (((await res.json()) as { look?: QuickLook }).look ?? null) : null;
+      refused = !res.ok;
+    } catch {
+      refused = true;
+    }
+    l.busy = false;
+    l.at = performance.now();
+    if (run.current !== id) return;
+    // Out of free answers, or offline: codes, the tooth count and Capture still work.
+    if (refused) l.n = MAX_LOOKS;
+    const ids = (answer?.itemIds ?? []).filter((i) => items.some((x) => x.id === i));
+    if (byCount.length) {
+      // The AI sorts the count's list; something that isn't toothed was never a gear.
+      const list = !answer || !ids.length ? byCount : answer.toothed ? [...ids, ...byCount.filter((i) => !ids.includes(i))].slice(0, 8) : ids;
+      return setFound((f) => f && { ...f, ids: list, looking: false, ...(answer && ids.length && !answer.toothed ? { title: answer.part, live: null } : {}) });
+    }
+    if (!ids.length) return setLooking(refused ? "off" : "unsure");
+    if (video.current?.paused) return;
+    freeze();
+    setLooking("no");
+    setFound({ title: answer!.part, note: ids.length > 1 ? "It looks like one of these" : undefined, photo: send.toDataURL("image/jpeg", 0.7), ids, live, photoTaken: true });
+  };
+
+  useEffect(() => {
+    done.current = (code) => void readCode(code);
+    look.current = lookNow;
+  });
+
   // The add window; with no store photo picked, the scan's own photo is the item's.
   const addNew = async (draft: Partial<Draft>) => {
     if (!draft.imageUrl && upload.current) {
@@ -349,15 +483,34 @@ function Scanner({
   const again = () => {
     run.current++;
     setResults(null);
+    setFound(null);
+    setLooking("no");
+    looks.current = { busy: false, n: 0, at: performance.now(), lockedAt: 0 };
+    lastCode.current.at = performance.now();
+    watch.reset();
     frames.current = [];
     lockedRef.current = null;
     setLocked(null);
     void video.current?.play();
   };
 
+  // None of the items it showed: the same photo looked up on the web, to add it.
+  const none = () => {
+    const full = photo.current;
+    const send = full && shrink(full, SEND_SIZE);
+    if (!full || !send) return;
+    const live = found?.live ?? null;
+    setFound(null);
+    void lookUp({ send, ring: live ? ringCrop(full, STILL_SIZE) : null }, live);
+  };
+  const open = (m: Item) => {
+    onClose();
+    openItem(m.id, m);
+  };
+
   return (
     <div className="space-y-3">
-      <div className={`relative overflow-hidden rounded-lg bg-black ${results ? "hidden" : ""}`}>
+      <div className={`relative overflow-hidden rounded-lg bg-black ${results || found ? "hidden" : ""}`}>
         <video ref={video} className="block h-auto w-full" muted playsInline />
         <canvas ref={overlay} className="pointer-events-none absolute inset-0" />
         {/* The lock's reading, riding just above the gear. */}
@@ -375,9 +528,29 @@ function Scanner({
             </div>
           )}
         </div>
+        {looking !== "no" && !locked && (
+          <p role="status" className={`absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/75 px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap text-white backdrop-blur ${looking === "yes" ? "animate-pulse" : ""}`}>
+            {looking === "yes" ? "Looking…" : looking === "unsure" ? "Not sure. Move closer or turn it" : "Can't recognize parts right now"}
+          </p>
+        )}
       </div>
 
-      {results ? (
+      {found ? (
+        <ScanFound
+          title={found.title}
+          note={found.note}
+          photo={found.photo}
+          items={found.ids.flatMap((id) => items.find((i) => i.id === id) ?? [])}
+          categories={categories}
+          locations={locations}
+          pick={pick}
+          looking={found.looking}
+          onOpenItem={open}
+          onAgain={again}
+          onNone={canAdd && found.photoTaken ? none : undefined}
+          onDone={onClose}
+        />
+      ) : results ? (
         <ScanResults
           photo={results.photo}
           live={results.live}
@@ -386,10 +559,8 @@ function Scanner({
           offers={{ loading: results.web.loading, value: mergeOffers(results.stores, results.web.value ?? []), error: results.web.error }}
           categories={categories}
           onNew={(d) => void addNew(d)}
-          onOpenItem={(m) => {
-            onClose();
-            openItem(m.id, m);
-          }}
+          pick={pick}
+          onOpenItem={open}
           onAgain={again}
         />
       ) : (

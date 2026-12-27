@@ -1,0 +1,108 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import type { LendKind } from "@/db/schema";
+import { COTS_IN_STOCK } from "@/config/cots";
+import { isPrototypes } from "@/config/robotKinds";
+import { applyEachPartChanges } from "@/lib/parts/apply";
+import { CREATED } from "@/lib/parts/undo";
+import { currentVisit } from "@/lib/visits";
+import { addToLend, createLend, unlendable } from "./lends";
+import type { MoveCtx } from "./moves";
+import { planTake } from "./takePlan";
+
+// Take (Harel, 2026-12-27): parts leave the shelf in a few taps, and say where they went.
+// For a system: they're on its BOM as In Stock. The item's count keeps them, held by that system,
+// like any BOM part's (lib/inventory/usage.ts); taking them off it too would count them twice.
+// For a team or anything else: a lend, which does leave the count and comes back with Return.
+
+const { inventoryItems, lends, lendItems, parts, partHistory, robots, systems } = schema;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export type TakeTo =
+  | { kind: "system"; id: string }
+  | { kind: "prototype"; robotId: string; name: string } // makes it
+  | { kind: "lend"; id: string }
+  | { kind: LendKind; name: string }; // makes it, or joins the open one with that name
+export type Taken = { name: string; place: string; counted: number };
+
+export class TakeError extends Error {}
+
+type Ctx = MoveCtx & { memberId: string; day: string };
+
+export async function takeItem(itemId: string, count: number, to: TakeTo, ctx: Ctx): Promise<Taken> {
+  const [item] = await db.select().from(inventoryItems).where(eq(inventoryItems.id, itemId));
+  if (!item) throw new TakeError("That item was deleted.");
+  if ((await unlendable([itemId])).size) throw new TakeError("Raw stock and PC stations aren't taken this way.");
+  if (count > Math.floor(item.inStock)) throw new TakeError(item.inStock < 1 ? "The count says none are left. Fix the count first." : `The count says only ${Math.floor(item.inStock)} are left. Take fewer, or fix the count first.`);
+  if (to.kind === "system" || to.kind === "prototype") return db.transaction((tx) => takeToSystem(tx, item, count, to, ctx));
+
+  const pick = [{ itemId, count }];
+  if (to.kind === "lend") {
+    const [lend] = await db.select({ team: lends.team, direction: lends.direction }).from(lends).where(eq(lends.id, to.id));
+    if (!lend || lend.direction !== "out" || (await addToLend(to.id, pick, ctx)) === null) throw new TakeError("That lend was deleted.");
+    return { name: item.name, place: lend.team, counted: 0 };
+  }
+  const [open] = await db
+    .select({ id: lends.id })
+    .from(lends)
+    .innerJoin(lendItems, and(eq(lendItems.lendId, lends.id), isNull(lendItems.returnedAt)))
+    .where(and(eq(lends.direction, "out"), eq(lends.kind, to.kind), sql`lower(${lends.team}) = lower(${to.name})`))
+    .limit(1);
+  if (!open || (await addToLend(open.id, pick, ctx)) === null) await createLend({ team: to.name, lentOn: ctx.day, returnBy: null, note: null, contactId: null }, pick, ctx, "out", to.kind);
+  return { name: item.name, place: to.name, counted: 0 };
+}
+
+async function takeToSystem(tx: Tx, item: typeof inventoryItems.$inferSelect, count: number, to: Extract<TakeTo, { kind: "system" | "prototype" }>, ctx: Ctx): Promise<Taken> {
+  // The system's row is held, so two phones taking for it at once can't each make a line. Parts are
+  // locked before items everywhere else, so the item's row isn't held here.
+  let system: { id: string; name: string } | undefined;
+  if (to.kind === "system") {
+    [system] = await tx.select({ id: systems.id, name: systems.name }).from(systems).where(eq(systems.id, to.id)).for("update");
+    if (!system) throw new TakeError("That system was deleted.");
+  } else {
+    const [robot] = await tx.select({ kind: robots.kind }).from(robots).where(eq(robots.id, to.robotId)).for("update");
+    if (!isPrototypes(robot?.kind)) throw new TakeError("New prototypes go in a Prototypes project.");
+    // The same name again is the same prototype.
+    [system] = await tx.select({ id: systems.id, name: systems.name }).from(systems).where(and(eq(systems.robotId, to.robotId), sql`lower(${systems.name}) = lower(${to.name})`)).limit(1);
+    system ??= (await tx.insert(systems).values({ robotId: to.robotId, name: to.name }).returning({ id: systems.id, name: systems.name }))[0];
+  }
+  const lines = await tx
+    .select({ id: parts.id, quantity: parts.quantity, designState: parts.designState, isManual: parts.isManual })
+    .from(parts)
+    .where(and(eq(parts.systemId, system.id), eq(parts.inventoryItemId, item.id), eq(parts.classification, "cots"), eq(parts.restock, false), isNull(parts.removedFromCadAt), isNull(parts.spareOf)))
+    .orderBy(asc(parts.id));
+  const plan = planTake(lines, count);
+  const batchId = randomUUID();
+  const grown = lines.find((l) => l.id === plan.grow);
+  await applyEachPartChanges(
+    [...plan.fill.map((id) => ({ id, changes: { status: COTS_IN_STOCK, fromShelfPrompt: true as const } })), ...(grown ? [{ id: grown.id, changes: { quantity: grown.quantity + plan.rest } }] : [])],
+    { memberId: ctx.memberId, via: ctx.via, batchId, tx },
+  );
+  if (plan.rest && !grown) {
+    const now = new Date();
+    const visit = await currentVisit();
+    const [part] = await tx
+      .insert(parts)
+      .values({
+        systemId: system.id,
+        isManual: true,
+        displayName: item.name,
+        classification: "cots",
+        classSource: "manual",
+        inventoryItemId: item.id,
+        cotsLinks: item.cotsLinks,
+        unitPrice: item.price,
+        quantity: plan.rest,
+        designState: COTS_IN_STOCK,
+        // Nothing arrived: it isn't among the orders that just came.
+        cotsInStockAt: now,
+        cotsClearedAt: now,
+        lastModifiedBy: ctx.memberId,
+      })
+      .returning({ id: parts.id });
+    await tx.insert(partHistory).values({ partId: part.id, field: CREATED, oldValue: null, newValue: item.name, memberId: ctx.memberId, via: ctx.via, batchId, visitId: visit?.id, page: visit?.page });
+  }
+  return { name: item.name, place: system.name, counted: plan.counted };
+}

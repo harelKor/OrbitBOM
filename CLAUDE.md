@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0142. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0143. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -282,6 +282,17 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   handed to the steps in build order (`ready.ts`: `makeReadiness`; `blockingParts` = the parts that
   hold up the most steps, for To Fab). Shown as `ReadyLine` and `PartsList` (every part under the
   step that takes it, or by where it is; `partsList.ts`); both say only name, amount and where it is, the rest is in a pressed part's `PartPeek`; a step's own is `StepSide`'s Parts check, ticks kept on the device (Harel, 2026-12-26).
+- Take (Harel, 2026-12-27): `TakeButton` (`components/inventory/TakeWindow.tsx`) in item windows and on Scan's cards →
+  `takeFromShelf` (`inventory/take-actions.ts`, `work`) → `lib/inventory/take.ts`. For a system it fills or adds an In Stock BOM
+  line (`takePlan.ts`, pure) and leaves `in_stock` alone, as the count keeps what systems hold; for a team or "+ Else"
+  (`lends.kind` "use") it's a lend, which does leave the count. "+ New prototype" only in a Prototypes project.
+- Harel, 2026-12-27: Inventory's Show prices, Move and Delete sit on the heading's line (`InventoryView`); no spreadsheet
+  import / export; no prices on the BOM (part window under `/robots`). A fab batch card has its status on the picture's
+  bottom, and its Priority only while closed.
+- Scan by itself (Harel, 2026-12-27): `scan/steady.ts` says when the picture is still, then `/api/inventory/recognize` with `quick`
+  picks from our own items (`lib/recognize/quick.ts`; at most `MAX_LOOKS` until Scan again, never Lens); our QR codes and a locked
+  gear open the same `scan/ScanFound.tsx`. Places have codes too (`stickers.place_id`, printed in Settings → Map). Lending's
+  picking uses the same `ScanButton` with `pick`. Sandbox `/dev/scan`.
 - Scan anything (plan/item-recognition.md): Inventory's Scan on phones (`ScanButton.tsx`) reads
   barcodes as before; a gear in the aim ring gets a live green lock (`scan/lock.ts`) with its count
   and a Use button (teeth counter `src/lib/recognize/teeth.ts` in a worker, `public/teeth-worker.js`
@@ -345,7 +356,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   what's on order (`stockOnOrder` in `inventory/restock.ts`), then on new ones. Order = `orderPieces` there.
   `?robots=both` shows a season's Robot A and Robot B together (`lib/robotPair.ts`; Robot B's systems Robot A doesn't
   have yet count twice).
-- Lending (2026-12-04): Inventory → Lent to teams (also in the side menu) (`/inventory/lending`, box at the bottom of the
+- Lending (2026-12-04): Inventory → Lent items (was Lent to teams; also in the side menu) (`/inventory/lending`, box at the bottom of the
   Inventory home). `lends` + `lend_items`; logic `src/lib/inventory/lends.ts` (stock leaves as
   "lent" moves through `moveStock`, comes back per item as "returned", on the variant it came off),
   loaders `src/lib/data/lends.ts` / `lending.ts`, UI `src/components/inventory/lending/` (cards open

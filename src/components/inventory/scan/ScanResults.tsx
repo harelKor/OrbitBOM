@@ -14,7 +14,9 @@ import { parseQuick } from "@/lib/inventory/quick";
 import { formatStock } from "@/lib/inventory/stock";
 import type { Recognized } from "@/lib/recognize/answer";
 import type { Draft } from "../ItemForm";
+import { TakeButton } from "../TakeWindow";
 import type { InvCategory, Item } from "../types";
+import type { ScanPick } from "./ScanFound";
 
 export type Pending<T> = { loading: boolean; value: T | null; error?: string | null };
 // A gear the live counter locked on: its count (and bore shape, not size) without the AI.
@@ -27,6 +29,7 @@ export function ScanResults({
   shelf,
   offers,
   categories,
+  pick,
   onNew,
   onOpenItem,
   onAgain,
@@ -37,6 +40,7 @@ export function ScanResults({
   shelf: Item[];
   offers: Pending<Offer[]>;
   categories: InvCategory[];
+  pick?: ScanPick;
   onNew: (draft: Partial<Draft>) => void;
   onOpenItem: (item: Item) => void;
   onAgain: () => void;
@@ -125,12 +129,21 @@ export function ScanResults({
         <section className="space-y-2">
           <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">On the shelf</h3>
           {shelf.map((m) => (
-            <button key={m.id} type="button" className="press flex min-h-14 w-full items-center gap-3 rounded-xl border border-line bg-raised/60 p-2 text-left active:scale-[0.98]" onClick={() => onOpenItem(m)}>
+            <div key={m.id} className="flex items-center gap-2 rounded-xl border border-line bg-raised/60 p-2">
+            <button type="button" className="press flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left active:scale-[0.98]" onClick={() => onOpenItem(m)}>
               {/* eslint-disable-next-line @next/next/no-img-element -- R2 thumbnails */}
               {m.thumbUrl ? <img src={m.thumbUrl} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" /> : <span className="h-11 w-11 shrink-0 rounded-lg bg-line" />}
               <span translate="no" className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
               <span className="shrink-0 text-sm tabular-nums text-muted">{`${formatStock(m.inStock, m.sheet)} ${m.sheet ? "sheets" : "in stock"}`}</span>
             </button>
+            {pick ? (
+              <button type="button" className="btn-primary min-h-11 shrink-0 active:scale-[0.98]" disabled={pick.countOf(m.id) >= pick.maxOf(m)} onClick={() => pick.onStep(m.id, 1)}>
+                {pick.countOf(m.id) ? `Added ${pick.countOf(m.id)}` : "Add"}
+              </button>
+            ) : (
+              <TakeButton item={m} className="btn-primary min-h-11 shrink-0 active:scale-[0.98]" />
+            )}
+            </div>
           ))}
         </section>
       )}

@@ -6,7 +6,7 @@ import { listLends, memberOptions } from "@/lib/data/lends";
 import { requireCapability } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 
-export const metadata = { title: "Lent to teams · OrbitParts" };
+export const metadata = { title: "Lent items · OrbitParts" };
 
 // Lend to team's picking (Harel, 2026-12-04): the shelf as on Inventory, where a tap or a card's +
 // picks what goes; Next opens the lend window. `?lend=<id>`: the open card's +, adding to that lend.
@@ -29,7 +29,7 @@ export default async function LendPickPage({ searchParams }: { searchParams: Pro
           </Link>
           <span>/</span>
           <Link href="/inventory/lending" className="press rounded px-1 hover:text-accent active:scale-[0.98] pointer-coarse:min-h-9">
-            Lent to teams
+            Lent items
           </Link>
           <span>/</span>
         </nav>

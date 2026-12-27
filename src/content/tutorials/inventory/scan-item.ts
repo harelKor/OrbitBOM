@@ -1,7 +1,6 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/components/inventory/ScanButton.tsx (Scan shows on phones while the add box is
-// focused; barcode → the box; live lock "36T · hex bore" + "Use →"; "📷 Capture"; camera error),
+// Sources: src/components/inventory/ScanButton.tsx (Scan shows on phones; barcode → the box; live lock "36T · hex bore" + "Use →"; "📷 Capture"; camera error),
 // scan/ScanResults.tsx ("What it is", "Open with these specs →", "On the shelf", "Search results",
 // "↺ Scan again"), src/app/api/inventory/recognize/route.ts (300 a day, "That's enough scans for
 // today"), src/lib/recognize/lens.ts ("The photo search is used up for today."),
@@ -11,7 +10,7 @@ export default tutorial({
   category: "inventory",
   title: "Scan a part with your phone",
   summary:
-    "Point the phone's camera at a part: it reads barcodes, counts a gear's teeth live, and with one photo tells you what the part probably is, whether the shelf already has it, and where to buy it.",
+    "Hold the phone's camera on a part or a QR code: the matching items open by themselves, each with a Take button. If we don't have it, one photo finds where to buy it.",
   who: ["build", "cad"],
   minutes: 3,
   keywords: [
@@ -37,17 +36,24 @@ export default tutorial({
   ],
   open: { href: "/inventory", label: "Open Inventory" },
   help: ["window:scan", "/inventory/scan-test"],
-  intro: `**Scan** is for phones in the shop, when you're holding a part and don't know its name. It never adds anything by itself: it shows what it found, and you choose.
+  intro: `**Scan** is for phones in the shop, when you're holding a part. Hold the camera still and it opens what it found; you choose what to do with it.
 
-> Reading barcodes works for everyone. Capture and adding need the Build Team or the CAD Team.`,
+> Reading barcodes works for everyone. Recognizing parts, Take and adding need the Build Team or the CAD Team.`,
   steps: [
     {
       title: "Open Scan",
-      body: `On your phone, open **Inventory** and tap the search box. A **Scan** button appears beside it; tap it. The first time, allow the camera.
-
-Scan only shows on phones, and only while the box is tapped.`,
+      body: `On your phone, open **Inventory** and tap **Scan** beside the search box. The first time, allow the camera. The same button is there when you pick items to lend.`,
       video: "scan-item/1",
-      shot: "Phone. Inventory: tap the search box; the Scan button appears beside it; tap Scan; the camera view opens in the Scan window.",
+      shot: "Phone. Inventory: tap Scan beside the search box; the camera view opens in the Scan window.",
+      phone: true,
+    },
+    {
+      title: "Hold it on a part, then Take",
+      body: `Point at one part (a motor, a wheel, a gearbox) and hold still for a moment. A list opens with the item it is, or a few that look like it.
+
+Press **Take** on the right one: type how many, choose what for (a system of the robot you're on, a team, or **+ Else**), and press **Take**. **None of these** looks the part up on the web instead.
+
+One of our QR stickers works too: an item's opens that item, a drawer's shows everything kept in it.`,
       phone: true,
     },
     {
@@ -59,16 +65,16 @@ Scan only shows on phones, and only while the box is tapped.`,
     },
     {
       title: "A gear, pulley or sprocket: wait for the green lock",
-      body: `Put the gear inside the round aim ring and hold still, flat to the camera. When the counter is sure, a green ring locks onto the gear with its tooth count above it, for example **36T · hex bore**.
+      body: `Put the gear inside the round aim ring and hold still, flat to the camera. When the counter is sure, a green ring locks onto the gear with its tooth count above it, for example **36T · hex bore**, and our items with that many teeth open.
 
-Tap **Use →** to take that count straight away. The result opens with those specs and the photo search.`,
+Nothing on the shelf has that count? Tap **Use →**: the result opens with those specs and the photo search.`,
       video: "scan-item/3",
       shot: "Phone. Point at a 36-tooth gear on a plain table; the ring closes in and turns green with “36T · hex bore”; tap Use →; the results show.",
       phone: true,
     },
     {
-      title: "Anything else: press Capture",
-      body: `For any other part, frame it well and press **📷 Capture**. The photo freezes and the answers fill in as they arrive:
+      title: "Not on the shelf: press Capture",
+      body: `For a part we don't have, frame it well and press **📷 Capture**. The photo freezes and the answers fill in as they arrive:
 
 - **What it is**: the AI's guess, with its specs. For a toothed part, tap whether it's a gear, pulley or sprocket.
 - **On the shelf**: items that look like it. Tap one to open it.
@@ -90,7 +96,7 @@ Wrong part in the photo? **↺ Scan again**.`,
   ],
   tips: [
     "Light matters: a plain background and no shadows help both the teeth counter and the AI.",
-    "The live count only needs the camera, so it doesn't use any of the team's daily scans. **Use →** spends one photo search; **Capture** spends one AI answer and one photo search.",
+    "The live count only needs the camera, so it doesn't use any of the team's daily scans. A part held still spends one AI answer, up to five until **Scan again**. **Use →** spends one photo search; **Capture** spends one AI answer and one photo search.",
     "*/inventory/scan-test* (not linked anywhere) shows the raw answers and what the counter saw, for checking Scan on real parts.",
   ],
   troubleshoot: [
@@ -111,8 +117,12 @@ Wrong part in the photo? **↺ Scan again**.`,
       fix: "Hold the gear flat and still, fully inside the ring, on a plain background. Very fine or worn teeth may not lock: press **Capture** instead.",
     },
     {
+      problem: "“Not sure. Move closer or turn it”",
+      fix: "Fill more of the picture with the part, on a plain background, and turn any printed number to the camera.",
+    },
+    {
       problem: "There's no Scan button",
-      fix: "Scan shows only on phones, and only while the search box is tapped. Tap the box first.",
+      fix: "Scan shows only on phones.",
     },
   ],
   related: ["add-item", "browse-inventory", "change-stock"],

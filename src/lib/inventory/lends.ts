@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
+import type { LendKind } from "@/db/schema";
 import { listCategories } from "@/lib/data/categories";
 import { categoryOf, getCategory } from "./categories";
 import { deleteToTrash } from "@/lib/trash";
@@ -86,9 +87,9 @@ export class NothingToLend extends Error {
   }
 }
 
-export async function createLend(fields: LendFields, picks: LendPick[], ctx: MoveCtx & { memberId: string }, direction: Direction = "out") {
+export async function createLend(fields: LendFields, picks: LendPick[], ctx: MoveCtx & { memberId: string }, direction: Direction = "out", kind: LendKind = "team") {
   return db.transaction(async (tx) => {
-    const [lend] = await tx.insert(lends).values({ ...fields, direction, createdBy: ctx.memberId }).returning({ id: lends.id });
+    const [lend] = await tx.insert(lends).values({ ...fields, direction, kind, createdBy: ctx.memberId }).returning({ id: lends.id });
     const taken = await takeOut(tx, { id: lend.id, direction }, picks, ctx);
     // Nothing was on the shelf: no empty lend is left behind.
     if (!taken) throw new NothingToLend();

@@ -35,7 +35,7 @@ export function commentsMessage(robotId: string, systemId: string | null, place:
   };
 }
 
-// A lend past its return date with items not back: Lent to teams.
+// A lend past its return date with items not back: Lent items.
 export function lendMessage(lend: { id: string; team: string; direction: string }, daysLate: number): PushMessage {
   const team = lend.team.trim() || "?";
   return {

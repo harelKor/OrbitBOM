@@ -46,6 +46,7 @@ export function ItemTable({
   view,
   hideCategory,
   hideSeason = false,
+  hidePrice = false,
   onStep,
   onCount,
   selected,
@@ -59,6 +60,7 @@ export function ItemTable({
   locationOf: (i: Item) => string | null;
   view: NeedView;
   hideCategory: boolean;
+  hidePrice?: boolean; // Show prices is off (Harel, 2026-12-27)
   hideSeason?: boolean; // filtered to one season: the tag would be the same on every row
   onStep: (id: string, delta: number, size?: string, variantId?: string) => void;
   onCount: (id: string, amount: number) => void;
@@ -81,7 +83,7 @@ export function ItemTable({
             <th>Specs</th>
             <th>Place</th>
             <th className="text-center">Needed for Season</th>
-            <th>Price</th>
+            {!hidePrice && <th>Price</th>}
           </tr>
         </thead>
         <tbody>
@@ -214,9 +216,11 @@ export function ItemTable({
                 <td onClick={stop} className="text-center">
                   <SeasonCell item={item} />
                 </td>
-                <td className="whitespace-nowrap" onClick={stop}>
-                  {item.price != null && <ItemPrice price={item.price} />}
-                </td>
+                {!hidePrice && (
+                  <td className="whitespace-nowrap" onClick={stop}>
+                    {item.price != null && <ItemPrice price={item.price} />}
+                  </td>
+                )}
               </tr>
             );
           })}

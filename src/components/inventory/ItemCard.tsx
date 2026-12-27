@@ -108,6 +108,7 @@ export const ItemCard = memo(function ItemCard({
   onCount,
   hideCategory = false,
   hideSeason = false,
+  hidePrice = false,
   selected,
   onToggleSelect,
   glow,
@@ -122,6 +123,7 @@ export const ItemCard = memo(function ItemCard({
   onLendStep?: (delta: -1 | 1) => void;
   borrow?: boolean; // Lend to us: any count, whatever the shelf has (Harel, 2026-12-17)
   hideCategory?: boolean;
+  hidePrice?: boolean; // Show prices is off (Harel, 2026-12-27)
   hideSeason?: boolean; // All items filtered to one season: its tag would say the same on every card
   glow?: "lit" | "fade"; // just added: a warm light until the next click, then it fades
   selected?: boolean;
@@ -303,7 +305,7 @@ export const ItemCard = memo(function ItemCard({
         <ProductName item={item} wrap className="text-[1.0625rem] leading-snug font-semibold" />
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[0.6875rem]">
           {item.cotsLinks[0] && <span className="truncate rounded-full bg-raised px-2 py-0.5 text-fg-2">{item.cotsLinks[0].site || hostOf(item.cotsLinks[0].url)}</span>}
-          {item.price != null && <ItemPrice price={item.price} />}
+          {item.price != null && !hidePrice && <ItemPrice price={item.price} />}
         </div>
       </div>
     </div>

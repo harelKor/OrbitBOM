@@ -1,0 +1,113 @@
+"use client";
+
+// What Scan recognised, the moment it does (Harel, 2026-12-27): our items it could be, or everything in
+// the drawer whose code was read, each with one button: Take, or Add while picking for a lend.
+
+import { FindButton } from "@/components/map/FindButton";
+import { Icon } from "@/components/ui/Icon";
+import { StepButton } from "@/components/ui/Stepper";
+import { getCategory } from "@/lib/inventory/categories";
+import { formatStock } from "@/lib/inventory/stock";
+import { canTake, TakeButton } from "../TakeWindow";
+import type { InvCategory, Item, Location } from "../types";
+
+// Lending's picking: how many of an item are picked, its limit, and its + / −.
+export type ScanPick = { countOf: (id: string) => number; maxOf: (item: Item) => number; onStep: (id: string, d: -1 | 1) => void };
+
+export function ScanFound({
+  title,
+  note,
+  photo,
+  items,
+  categories,
+  locations,
+  pick,
+  looking = false,
+  onOpenItem,
+  onAgain,
+  onNone,
+  onDone,
+}: {
+  title: string;
+  note?: string;
+  photo: string | null;
+  items: Item[];
+  categories: InvCategory[];
+  locations: Location[];
+  pick?: ScanPick;
+  looking?: boolean; // the AI hasn't answered yet: the list may still change
+  onOpenItem: (item: Item) => void;
+  onAgain: () => void;
+  onNone?: () => void; // not one of these: look it up on the web and add it
+  onDone: () => void;
+}) {
+  const picked = pick ? items.reduce((n, i) => n + pick.countOf(i.id), 0) : 0;
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element -- a local data: URL */}
+        {photo && <img src={photo} alt="The photo" className="h-12 w-12 shrink-0 rounded-lg object-cover" />}
+        <div className="min-w-0 flex-1">
+          <h3 dir="auto" translate="no" className="truncate text-lg leading-tight font-semibold text-fg">{title}</h3>
+          {(looking || note) && <p className={`text-xs text-muted ${looking ? "animate-pulse" : ""}`}>{looking ? "Looking closer…" : note}</p>}
+        </div>
+        <button type="button" className="btn min-h-11 shrink-0 active:scale-[0.98]" onClick={onAgain}>
+          ↺ Scan again
+        </button>
+      </div>
+
+      {items.length === 0 && <p className="panel p-4 text-sm text-muted">No items are kept here.</p>}
+      <ul className="space-y-2">
+        {items.map((item) => {
+          const cat = getCategory(categories, item.category);
+          const picture = item.thumbUrl ?? cat?.imageUrl ?? null;
+          const count = pick?.countOf(item.id) ?? 0;
+          const max = pick?.maxOf(item) ?? 0;
+          return (
+            <li key={item.id} className={`flex items-center gap-3 rounded-xl border bg-raised/60 p-2 ${count ? "border-accent" : "border-line"}`}>
+              <button type="button" className="press flex min-w-0 flex-1 items-center gap-3 text-left active:scale-[0.98]" onClick={() => onOpenItem(item)}>
+                <span className="thumb-well flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg">
+                  {picture ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links
+                    <img src={picture} alt="" className={`h-full w-full object-contain p-1 ${item.thumbUrl ? "" : "opacity-60"}`} />
+                  ) : (
+                    <Icon name="box" className="h-6 w-6 text-subtle" />
+                  )}
+                </span>
+                <span className="min-w-0">
+                  <span dir="auto" translate="no" className="line-clamp-2 leading-snug font-semibold break-words text-fg">{item.name}</span>
+                  <span className={`block text-sm tabular-nums ${item.inStock > 0 ? "text-muted" : "text-rose-600 dark:text-rose-400"}`}>{`${formatStock(item.inStock, item.sheet)} ${item.sheet ? "sheets" : "in stock"}`}</span>
+                </span>
+              </button>
+              {!pick && <FindButton places={locations} placeId={item.locationId} />}
+              {!pick ? (
+                canTake(item) && <TakeButton item={item} className="btn-primary min-h-12 shrink-0 px-5 active:scale-[0.98]" />
+              ) : count > 0 ? (
+                <span className="flex shrink-0 items-center gap-1.5">
+                  <StepButton step={-1} size="lg" onClick={() => pick.onStep(item.id, -1)} />
+                  <span className="min-w-7 text-center font-mono text-lg font-semibold tabular-nums">{count}</span>
+                  <StepButton step={1} size="lg" onClick={() => pick.onStep(item.id, 1)} disabled={count >= max} />
+                </span>
+              ) : (
+                <button type="button" className="btn-primary min-h-12 shrink-0 px-5 active:scale-[0.98]" disabled={max < 1} title={max < 1 ? "Can't be lent" : undefined} onClick={() => pick.onStep(item.id, 1)}>
+                  Add
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {onNone && (
+        <button type="button" className="btn min-h-11 w-full justify-center active:scale-[0.98]" onClick={onNone}>
+          None of these
+        </button>
+      )}
+      {pick && picked > 0 && (
+        <button type="button" className="btn-primary min-h-12 w-full justify-center active:scale-[0.98]" onClick={onDone}>
+          Done
+        </button>
+      )}
+    </div>
+  );
+}

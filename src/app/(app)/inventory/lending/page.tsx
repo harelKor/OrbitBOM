@@ -4,7 +4,7 @@ import { requireMember } from "@/lib/auth";
 import { lendingPage } from "@/lib/data/lending";
 import { isUuid } from "@/lib/uuid";
 
-export const metadata = { title: "Lent to teams · OrbitParts" };
+export const metadata = { title: "Lent items · OrbitParts" };
 
 // Inventory → Lending: parts lent to other teams (Harel, 2026-12-04). `?open=<lend>` opens that
 // lend (an item's "lent" tag, a lend just made).
@@ -20,7 +20,7 @@ export default async function LendingPage({ searchParams }: { searchParams: Prom
           </Link>
           <span>/</span>
         </nav>
-        <h1 className="display text-3xl text-accent max-sm:pr-12">Lent to teams</h1>
+        <h1 className="display text-3xl text-accent max-sm:pr-12">Lent items</h1>
       </div>
       <LendingView lends={data.lends} members={data.members} openId={open && isUuid(open) ? open : null} />
     </div>

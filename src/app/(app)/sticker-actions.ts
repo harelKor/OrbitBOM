@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireMember } from "@/lib/auth";
 import { checkCapability } from "@/lib/mode";
 import { isStickerCode } from "@/lib/stickers/code";
-import { draftItemSticker, draftPartStickers, itemSticker, markPrinted, partStickers, type StickerDraft } from "@/lib/stickers/stickers";
+import { draftItemSticker, draftPartStickers, draftPlaceSticker, itemSticker, markPrinted, partStickers, placeSticker, scanSticker, type StickerDraft } from "@/lib/stickers/stickers";
 import { isUuid } from "@/lib/uuid";
 
 // Printing stickers (plan/part-stickers.md) is any team's work; scanning one is any member's
@@ -21,15 +21,26 @@ export async function stickerDrafts(kind: string, ids: string): Promise<StickerD
   await requireMember();
   const list = idList(ids);
   if (!list.length) return [];
-  return kind === "item" ? draftItemSticker(list[0]) : draftPartStickers(list);
+  return kind === "item" ? draftItemSticker(list[0]) : kind === "place" ? draftPlaceSticker(list[0]) : draftPartStickers(list);
+}
+
+// What a code of ours is on, for Scan, which shows it without leaving the page (a GET read). Null: no
+// such sticker; "gone": deleted since.
+export async function readSticker(code: string): Promise<{ kind: "part" | "gone" } | { kind: "item" | "place"; id: string; name: string } | null> {
+  await requireMember();
+  const s = isStickerCode(code) ? await scanSticker(code) : null;
+  if (!s) return null;
+  if (s.kind === "part") return { kind: "part" };
+  if (s.gone) return { kind: "gone" };
+  return s.kind === "item" ? { kind: "item", id: s.itemId, name: s.name } : { kind: "place", id: s.placeId, name: s.name };
 }
 
 // The same stickers with their codes, made at Print.
-export async function makeStickers(kind: "part" | "item", ids: string[]): Promise<{ stickers?: StickerDraft[]; error?: string }> {
+export async function makeStickers(kind: "part" | "item" | "place", ids: string[]): Promise<{ stickers?: StickerDraft[]; error?: string }> {
   const { error } = await checkCapability("work");
   if (error !== undefined) return { error };
   const list = Array.isArray(ids) ? idList(ids.join(",")) : [];
-  const made = !list.length ? [] : kind === "item" ? await itemSticker(list[0]) : await partStickers(list);
+  const made = !list.length ? [] : kind === "item" ? await itemSticker(list[0]) : kind === "place" ? await placeSticker(list[0]) : await partStickers(list);
   return made.length ? { stickers: made } : { error: "Nothing to print: only released parts get a sticker." };
 }
 

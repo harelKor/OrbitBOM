@@ -4,7 +4,7 @@ import Link from "next/link";
 import { collageGrid } from "@/components/fab/collage";
 import { Icon } from "@/components/ui/Icon";
 
-// Home's Lent to teams box, at the bottom of Inventory: how many lends are out and a few of their
+// Home's Lent items box, at the bottom of Inventory: how many lends are out and a few of their
 // parts; it opens the Lending page (Harel, 2026-12-04).
 // `borrowed`: open borrows from other teams (Lend to us, Harel 2026-12-17); `giveBack`: those of
 // them past their give-back day.
@@ -29,7 +29,7 @@ export function LendingBox({ summary }: { summary: LendingSummary }) {
         )}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block display text-lg leading-tight text-fg sm:text-xl">Lent to teams</span>
+        <span className="block display text-lg leading-tight text-fg sm:text-xl">Lent items</span>
         <span className="block text-xs text-muted">
           {summary.open ? (
             <>
@@ -38,7 +38,7 @@ export function LendingBox({ summary }: { summary: LendingSummary }) {
               {summary.overdue > 0 && <span className="font-semibold text-rose-500"> · {summary.overdue} overdue</span>}
             </>
           ) : !summary.borrowed ? (
-            "Nothing out. Lend parts to another team from here."
+            "Nothing out. Parts lent to teams or taken for something else show here."
           ) : (
             "Nothing out"
           )}

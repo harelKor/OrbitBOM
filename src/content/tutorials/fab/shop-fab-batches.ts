@@ -116,7 +116,7 @@ Dragging a Released card onto a batch, or onto the Batched section, does the sam
       title: "Say who it's for, and what comes first",
       body: `A new batch belongs to nobody, so anyone at that machine can take it. To give it to someone, pick their name in the box on the card: it shows under **For you** in their Work mode. Whoever presses **I'm on it** becomes its maker. Your own batches glow blue.
 
-The priority box beside the status (**High**, **Mid**, **Low**) colours the batch's text and moves it up or down everyone's list. Tap the card to open it and see each part; tap it again (or anywhere else) to close it.`,
+The status is on the bottom of the picture. The priority box under it (**High**, **Mid**, **Low**), there while the batch is closed, colours the batch's text and moves it up or down everyone's list. Tap the card to open it and see each part; tap it again (or anywhere else) to close it.`,
       video: "shop-fab-batches/4",
       shot: "PC. On the new batch card pick your name in the maker box (the card glows), then set the priority box to High.",
     },

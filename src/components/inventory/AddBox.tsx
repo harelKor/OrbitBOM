@@ -62,7 +62,6 @@ export function AddBox({
   floating = false,
   onAdded,
   onAdding,
-  onFocusChange,
   searchFor,
 }: {
   ref?: React.Ref<AddBoxHandle>;
@@ -81,7 +80,6 @@ export function AddBox({
   newStock?: string; // what a new item starts with in stock ("0", Harel 2026-10-29)
   onAdded?: (itemId: string) => void; // Inventory: a new item goes to the top of the list with a glow (the banner's jump icon lights it again)
   onAdding?: (item: Item) => void; // Inventory: shows the item at once while it saves (call it inside the save's transition)
-  onFocusChange?: (focused: boolean) => void; // Inventory on phones: Scan shows only while the box is focused
   searchFor?: string; // a part's details window: a Search "<part name>" chip fills the box with it and opens the results
 }) {
   // Any team adds items; without a team it is only a search box.
@@ -105,11 +103,6 @@ export function AddBox({
   const [, startSave] = useTransition();
   const box = useRef<HTMLInputElement>(null);
   const phone = usePhone();
-  const focusChanged = useRef(onFocusChange);
-  useEffect(() => {
-    focusChanged.current = onFocusChange;
-  });
-  useEffect(() => focusChanged.current?.(focus), [focus]);
 
   const query = q.trim();
   const link = isLink(query);

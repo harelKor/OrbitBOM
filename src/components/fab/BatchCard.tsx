@@ -340,7 +340,7 @@ export function BatchCard({
   const statusMenu = cart ? cart.status : pack ? (
     <FactoryStatusButton
       status={shared}
-      compact={list}
+      compact
       area={areaOfMachine(batch.machine) ?? "factory"}
       machine={batch.machine ?? ""}
       count={members.length}
@@ -362,7 +362,8 @@ export function BatchCard({
       )}
     </Popover>
   );
-  const prioritySelect = work ? null : (
+  // Only while the batch is closed (Harel, 2026-12-27). A cart has none.
+  const prioritySelect = work || open || cart ? null : (
     <select
       value={priority}
       disabled={!edit}
@@ -592,7 +593,6 @@ export function BatchCard({
                 {!pack && machineName && ` · ${machineName}`}
               </span>
             )}
-            {pack && !cart && prioritySelect}
             {!pack && !work?.loose && (
               <>
                 {autoLayoutButton}
@@ -672,7 +672,7 @@ export function BatchCard({
               {!pack && <span className="min-w-0 max-w-40">{userBox}</span>}
               {cart && <span onClick={stop}>{cart.delivery}</span>}
               <span onClick={stop}>{statusMenu}</span>
-              {!pack && prioritySelect}
+              {prioritySelect && <span onClick={stop}>{prioritySelect}</span>}
               <span className="ml-auto flex shrink-0 items-center gap-1" onClick={stop}>
                 {downloadButtons}
               </span>
@@ -747,6 +747,12 @@ export function BatchCard({
             )}
             <BatchDate at={batch.createdAt} overlay />
           </div>
+          {/* On the picture's bottom (Harel, 2026-12-27); a cart's stays beside its button. */}
+          {!cart && (
+            <span className={`absolute bottom-2 left-2 z-10 min-w-0 ${work ? "max-w-[calc(100%-4rem)]" : "max-w-[calc(100%-1rem)]"}`} onClick={stop}>
+              {statusMenu}
+            </span>
+          )}
           {work && (
             <span className="absolute right-2 bottom-2 z-10 flex items-center gap-1.5" onClick={stop}>
               {downloadButtons}
@@ -755,7 +761,7 @@ export function BatchCard({
           {/* A part in it changed after release: open the batch for its Changed tag and Update (Harel, 2026-12-22). */}
           {/* A part QA sent back: open the batch for its notes (Harel, 2026-12-22). */}
           {(members.some(fabOutdated) || members.some(isSentBack)) && (
-            <span className="pointer-events-none absolute inset-x-0 bottom-2 flex flex-wrap justify-center gap-1">
+            <span className="pointer-events-none absolute inset-x-0 bottom-12 flex flex-wrap justify-center gap-1">
               {members.some(fabOutdated) && (
                 <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase shadow-[0_0_10px_2px_rgba(220,38,38,0.45)]" title="A part in this batch changed after it was released">
                   Changed
@@ -794,16 +800,15 @@ export function BatchCard({
             </div>
           )}
           {/* Only the controls keep their clicks: the rest of the card opens the batch. */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span onClick={stop} className={pack ? "min-w-0 flex-1" : undefined}>{statusMenu}</span>
-            {!pack && prioritySelect}
-            {layoutDialog}
-            {!work && (
+          {!work && (
+            <div className="flex flex-wrap items-center gap-2">
+              {prioritySelect}
               <span className="ml-auto flex items-center gap-1.5" onClick={stop}>
                 {downloadButtons}
               </span>
-            )}
-          </div>
+            </div>
+          )}
+          {layoutDialog}
           {work?.action && <div data-undo="" className="mt-auto" onClick={stop}>{work.action}</div>}
         </div>
         )}

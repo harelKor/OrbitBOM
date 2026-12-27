@@ -2,7 +2,7 @@ import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/app/(app)/inventory/page.tsx, c/[category]/page.tsx, src/components/inventory/InventoryView.tsx
 // (search row, group / category boxes, Cards | List | Table, Filters, Any condition / Any season,
-// Other, Recent actions, All items, Export spreadsheet), ItemCard.tsx, src/components/shell/LeftNav.tsx,
+// Other, Recent actions, All items), ItemCard.tsx, src/components/shell/LeftNav.tsx,
 // Shortcuts.tsx (Shift I / Shift V).
 export default tutorial({
   slug: "browse-inventory",
@@ -31,7 +31,6 @@ export default tutorial({
     "table view",
     "all items",
     "recent actions",
-    "export spreadsheet",
     "condition filter",
   ],
   open: { href: "/inventory", label: "Open Inventory" },
@@ -96,7 +95,6 @@ Each card shows the picture, the count (and *3 / 6* when a number is needed), th
   ],
   tips: [
     "Search knows places too: the box matches an item's place, its specs and its store's name, not only its name.",
-    "**Export spreadsheet** saves the whole shelf as a spreadsheet file (at the top of the list; not for the Build Team). Admins also have **Import spreadsheet**.",
     "A category page keeps last season's items (tagged **2026**) in their own fold under this season's, closed at first.",
   ],
   troubleshoot: [

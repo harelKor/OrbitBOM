@@ -24,6 +24,7 @@ export default tutorial({
       body: `- **A part**: open the **Download** menu on its card or in its window and press **Sticker**.
 - **A whole batch**: open the batch's **Download** menu in Shop Fab and press **Stickers**.
 - **An inventory item**: open its window and press the printer icon at the right of its name.
+- **A drawer, shelf or zone**: in **Settings → Map**, pick it and press **Print QR code**.
 
 Only made parts that were released have one: before that, nothing says which version the shop makes.`,
     },
@@ -43,7 +44,7 @@ Turn the printer on and press **Connect and print**. The browser lists the print
 - **Red, Not used any more**: the part was taken out of the robot.
 - **Grey, Can't tell**: ask the CAD Team.
 
-Below it are the part's status, how many were made, its drawing and **Open part**. An item's sticker opens the item.`,
+Below it are the part's status, how many were made, its drawing and **Open part**. An item's sticker opens the item, and a drawer's shows everything kept in it.`,
     },
   ],
   tips: [

@@ -9,7 +9,7 @@ import { computeStatus } from "@/lib/status";
 // from closes under it. Its contents load the first time.
 const PrintWindow = lazy(() => import("./PrintWindow").then((m) => ({ default: m.PrintWindow })));
 
-export type PrintRequest = { kind: "part" | "item"; ids: string[] };
+export type PrintRequest = { kind: "part" | "item" | "place"; ids: string[] };
 const PRINT_EVENT = "orbit:print-stickers";
 export const printStickers = (request: PrintRequest) => window.dispatchEvent(new CustomEvent<PrintRequest>(PRINT_EVENT, { detail: request }));
 

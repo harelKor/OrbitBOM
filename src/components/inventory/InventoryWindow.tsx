@@ -41,6 +41,7 @@ import { ItemHistory } from "./ItemHistory";
 import { usePhotoPicker } from "./photo";
 import { LocationPicker } from "./LocationPicker";
 import { SeasonTag } from "./SeasonTag";
+import { TakeButton } from "./TakeWindow";
 import { UsedIn } from "./UsedIn";
 import { VariantDots, VariantsSection } from "./Variants";
 import { conditionsFor } from "@/lib/inventory/variants";
@@ -637,6 +638,7 @@ export function ItemBody({
                   Spread <Chevron open={spreadOpen} small />
                 </button>
               )}
+              <TakeButton item={item} className="btn-primary ml-1 min-h-11 px-5 active:scale-[0.98]" onTaken={onSaved} />
             </Stepper>
             <SeasonBox item={item} onChange={onChange} onError={setMessage} />
           </div>
