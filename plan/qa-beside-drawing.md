@@ -34,20 +34,19 @@ callers. Sandbox `/dev/qa`.
 - Written by Claude in a session (`/qa-checklists <system>`, also the last step of `/setup-system`) or by a member's
   own Claude, through MCP: read a part's checklist with its drawing, what sits in its holes and earlier failed QAs;
   write a suggestion. No paid API: the server never calls Claude.
-- A suggestion holds lines to add (words, the place on the drawing, a one-sentence why)
-  and lines to take off for this part (a team line or a drawing size), each with its why.
+- It adds lines (words, the place on the drawing, a one-sentence why) and takes off lines this part doesn't need
+  (a team line or a drawing size), each with its why.
 - Never a size cut straight from the CAD. Lines are about what people do: taps, fits, burrs, assembly.
-- It is a draft: it changes no QA until CAD (`review`) approves it, line by line or all at once, on the same
-  screen as the QA. Reached from To Review and from the part's QA window, where a checker finds what nobody
-  approved yet.
-- A new shape or changed drawing after the suggestion marks it as older than the part.
+- No approval of its own (Harel, 2026-12-27: "they are confirmed when the part is approved"). They are on the checklist
+  at once, marked Claude, and approving the part's QA confirms them. What was taken off is listed closed at the end of the
+  checklist with Put back, so nothing goes missing unseen. CAD can remove a line of Claude's like any own line.
+- Writing again replaces Claude's earlier lines nobody has confirmed, never a member's. Lines written for an older shape say so.
 
-In code: migration 0143. `part_qa_items` gets `place` (jsonb: a dimension or note id, or hole ids) and `why`; new
-table `part_qa_plans` (one per part: the draft, who sent it, the shape it was written for, and the approved
-`off` keys). The choices live on the part, never in the drawing's edits: a released part's drawing is locked. A spare
-copy uses its part's.
+In code: migration 0143. `part_qa_items` gets `place` (jsonb: a dimension or note id, or hole ids), `why`, `ai_name` and
+`confirmed_at`; new table `part_qa_off` (part, line key, why, ai name). They live on the part, never in the drawing's
+edits: a released part's drawing is locked. A spare copy uses its part's.
 
 ## Order
 
-1. The QA window with the drawing, on today's lines. 2. Suggestions: table, MCP tools, approval. 3. The skill with its
-`knowledge/` notes. Each with its Hebrew, tutorials (`part-status`, `part-drawings`, `ai-review`) and tests.
+1. The QA window with the drawing, on today's lines. 2. Claude's lines: tables and MCP tools. 3. The skill with its
+`knowledge/` notes. Each with its Hebrew, tutorials (`part-status`, `part-drawings`) and tests.
