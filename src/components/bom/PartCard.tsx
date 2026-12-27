@@ -34,6 +34,7 @@ import { downloadDrawing } from "@/lib/drawing/download";
 import { ChangedDot, DrawingPreview, drawingButtonLabel, OutdatedDot } from "@/components/drawing/DrawingPreview";
 import { usePartDetails } from "./PartDetailsHost";
 import { CotsCard } from "@/components/cots/CotsCard";
+import { CardQa } from "@/components/qa/CardQa";
 import { NoteCloud } from "./NoteCloud";
 import { downloadExport } from "./downloadExport";
 import { LinkTag } from "@/components/cots/ShelfPill";
@@ -217,6 +218,7 @@ function MadePartCard({
         )}
         <div className="absolute top-2 right-2 flex max-w-[60%] items-start gap-1.5">
           {!onCheck && !fabCounter && !post && <LinkTag part={part} save={save} />}
+          {!onCheck && !fabCounter && !post && !statusButton && !onToggleSelect && <CardQa part={part} save={save} />}
           {onCheck && canCheck ? (
             <button
               type="button"

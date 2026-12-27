@@ -285,18 +285,19 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - Take (Harel, 2026-12-27): `TakeButton` (`components/inventory/TakeWindow.tsx`) in item windows and on Scan's cards →
   `takeFromShelf` (`inventory/take-actions.ts`, `work`) → `lib/inventory/take.ts`. For a system it fills or adds an In Stock BOM
   line (`takePlan.ts`, pure) and leaves `in_stock` alone, as the count keeps what systems hold; for a team or "+ Else"
-  (`lends.kind` "use") it's a lend, which does leave the count. "+ New prototype" only in a Prototypes project.
+  (`lends.kind` "use"; "project" from Lent items' Lend to project) it's a lend, which does leave the count. "+ New prototype" only in a Prototypes project.
 - Harel, 2026-12-27: Inventory's Show prices, Move and Delete sit on the heading's line (`InventoryView`); no spreadsheet
   import / export; no prices on the BOM (part window under `/robots`). A fab batch card has its status on the picture's
   bottom, and its Priority only while open.
 - Part cards (Harel, 2026-12-27): the status is on the picture's bottom, between − and + (`ThumbStatus`, `count-btn`), the count on the name's line;
   "S-P" / "P-P" when the status is cut off (`ShortWhenCut`); a make-again cloud says only Secondary production / Reproduction until pressed, and never "X of Y failed"; a note's cloud is one line with "…" until pressed (`NoteCloud`).
   "Ready for QA" is shown as "Ready QA": the saved name stays; a status shown on screen goes through `statusText` / `statusLabel`.
+  A system page has no Ready QA section: those parts come first, each with a QA button (`qa/CardQa.tsx`).
 - Scan by itself (Harel, 2026-12-27): `scan/steady.ts` says when the picture is still, then `/api/inventory/recognize` with `quick`
   picks from our own items (`lib/recognize/quick.ts`; at most `MAX_LOOKS` until Scan again, never Lens); our QR codes and a locked
   gear open the same `scan/ScanFound.tsx`. Places have codes too (`stickers.place_id`, printed in Settings → Map). Lending's
   picking uses the same `ScanButton` with `pick`. Sandbox `/dev/scan`.
-- Scan anything (plan/item-recognition.md): Inventory's Scan on phones (`ScanButton.tsx`) reads
+- Scan anything (plan/item-recognition.md): Inventory's Scan, on phones and laptops (`ScanButton.tsx`; a laptop's camera is shown mirrored), reads
   barcodes as before; a gear in the aim ring gets a live green lock (`scan/lock.ts`) with its count
   and a Use button (teeth counter `src/lib/recognize/teeth.ts` in a worker, `public/teeth-worker.js`
   built by `npm run worker`). Capture shows `scan/ScanResults.tsx` as answers arrive: the AI's
@@ -333,7 +334,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - Bought parts are their inventory item on the BOM (Harel, 2026-12-27): `itemOfPart`, `partTitle` and `partPicture`
   (`components/bom/types.ts`) give the item's name and picture, and the name (`ItemName`) opens the item's window; only order
   pages (`line` / `title`) link to the shop. "In Stock?" on a card is a cloud (`ShelfCoversPrompt` `cloud`). Add Manual Part's
-  name box searches the inventory (`ItemSearch`; not Raw Stock): a picked item is added bought and linked. Sandbox `/dev/bought-parts`.
+  name box searches the inventory (`ItemSearch`, the shared `AddBox`: shelf, shops, Search the web; not Raw Stock): a picked or added item is the part, bought and linked. Sandbox `/dev/bought-parts`.
 - Insert (2026-11-21, like FRCDesignLib): the Onshape panel's `/onshape/panel/insert` (From robot
   3D view, From shelf, Inserted here) puts parts into the open Part Studio (one Derived feature per
   source Part Studio and version) or assembly (instances), always at an Onshape version
@@ -429,7 +430,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `src/lib/releaseChecks.ts`). A lathe part with no drawing can't be released (`statusChangeDeniedFor`);
   other machined parts only warn; prints and bought parts need none.
   **QA**: approving a Ready for QA part opens its checklist (`src/components/qa/QaChecklist.tsx`, from
-  the big check, and the part window's QA row); every line must pass (strict; `qa: "approve"` anywhere
+  the card's QA button, the dashboard box's big check, and the part window's QA row); every line must pass (strict; `qa: "approve"` anywhere
   else is refused in `statusChangeDeniedFor`). A fail says how many pieces failed (Harel, 2026-12-24:
   "it should be possible to fail only a certain amount of pieces"; `qa/fail.ts`, `qa_checks.failed_count`):
   some = Reproduction with the good ones still counted (`isRemake` in `status.ts`, kept at the version they

@@ -36,7 +36,7 @@ export default tutorial({
   steps: [
     {
       title: "Open your profile",
-      body: `Open the left panel (☰) and press **Profile** at the bottom. Your name and email are at the top. **Sign out** is in the same place in the left panel, under your name.`,
+      body: `Open the left panel (☰) and press **Profile** at the bottom. Your name and email are at the top. **Sign out** is beside them.`,
       video: "your-profile/1",
       shot: "Phone. Open ☰, tap Profile at the bottom; the profile page opens with the name and email.",
       phone: true,

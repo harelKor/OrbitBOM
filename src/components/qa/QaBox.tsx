@@ -12,7 +12,7 @@ import type { PartChanges } from "@/lib/parts/changes";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
 import { qaNext } from "@/lib/status";
-import { QaGrid } from "./QaSection";
+import { QaGrid } from "./QaGrid";
 import { QaChecklist } from "./QaChecklist";
 
 export type QaSystem = { id: string; name: string; count: number };

@@ -90,7 +90,7 @@ hidden in the UI.
 | `/robots/<id>/review` | To Review (automatic changes to approve) | CAD |
 | `/robots/<id>/inventory` | What this robot draws from the shelf; raw-stock planner | Build, mentors |
 | `/cots`, `/cots/<list>`, `/cots/history` | Orders: Released, Order List, Order History | ordering lead |
-| `/inventory` (+ `/c/<category>`, `/condition/<id>`, `/location/<id>`) | Inventory: cards / list / table, add box, Scan (phones), map | everyone |
+| `/inventory` (+ `/c/<category>`, `/condition/<id>`, `/location/<id>`) | Inventory: cards / list / table, add box, Scan, map | everyone |
 | `/inventory/lending` (+ `/pick`) | Lent items: parts lent to other teams or taken for another use, a card per lend, Return per item, Lend to team picks from the shelf | everyone (lending: work) |
 | `/pit` (+ `/<event>`) | What's packed for a competition: spares (with a check of their version against the robot's) and tools, ticks, photos, a printed list | everyone (ticks and lines: work; events: admins) |
 | `/ai-logs` | Changes made by members' Claude | admins |

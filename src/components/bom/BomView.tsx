@@ -6,7 +6,7 @@ import { Fragment, Suspense, lazy, useEffect, useMemo, useOptimistic, useRef, us
 import { useById } from "@/components/ui/useById";
 import { useProgressive } from "@/components/ui/useProgressive";
 import { useSame } from "@/components/ui/useSame";
-import { STATUSES, statusText } from "@/config/statuses";
+import { READY_FOR_QA, STATUSES, statusText } from "@/config/statuses";
 import { planPartUpdate, resolveCounterAdds, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus } from "@/lib/status";
 import { BulkEditBar } from "./BulkEditBar";
@@ -60,6 +60,9 @@ function bySystem(parts: CardPart[]): [string, CardPart[]][] {
   for (const p of parts) groups.set(p.systemName, [...(groups.get(p.systemName) ?? []), p]);
   return [...groups].sort(([a], [b]) => a.localeCompare(b));
 }
+
+// A merge's row, with its parts that wait for QA: they are checked one by one.
+const rowOfMerge = (merge: MergeInfo, members: CardPart[]): CardPart => ({ ...mergedRow(merge, members), qaParts: members.filter((m) => computeStatus(m) === READY_FOR_QA) });
 
 type View = "card" | "list" | "table" | "kanban";
 const LOOKS = ["card", "list"] as const; // the views every mode has, remembered by this browser
@@ -160,14 +163,14 @@ export function BomView({
       if (!merge) out.push(p);
       else if (merge.partIds[0] === p.id) {
         const members = merge.partIds.map((id) => optimisticParts.find((x) => x.id === id)).filter((x) => !!x);
-        if (members.length) out.push(mergedRow(merge, members));
+        if (members.length) out.push(rowOfMerge(merge, members));
       }
     }
     // A merge whose first member is filtered out of `parts` still shows via another member.
     for (const merge of merges) {
       if (!optimisticParts.some((p) => p.id === merge.partIds[0])) {
         const members = merge.partIds.map((id) => optimisticParts.find((x) => x.id === id)).filter((x) => !!x);
-        if (members.length) out.push(mergedRow(merge, members));
+        if (members.length) out.push(rowOfMerge(merge, members));
       }
     }
     return out;
@@ -229,16 +232,18 @@ export function BomView({
   // parts whose suggestion waits for review come first, each with its ✓ / ✕ (CardSuggest), instead
   // of a To review filter (Harel, 2026-12-17). The order is the one the page opened with: a part
   // approved or rejected stays where it is on screen until the page is left and opened again
-  // (Harel, 2026-12-19).
-  const [reviewFirst] = useState(() => new Set(optimistic.filter((p) => p.review).map((p) => p.id)));
+  // (Harel, 2026-12-19). Parts waiting for QA come before those, with their QA button (Harel,
+  // 2026-12-27: instead of a Ready QA section above the list).
+  const [first] = useState(() => new Map(optimistic.map((p) => [p.id, p.qaParts?.length || computeStatus(p) === READY_FOR_QA ? 0 : p.review ? 1 : 2] as const).filter(([, place]) => place < 2)));
   const filtered = useMemo(() => {
     const list = optimistic.filter((p) => {
       if (!matchesType(p, type)) return false;
       if (status && computeStatus(p) !== status) return false;
       return matchesTopBar(p, filters) && matchesPills(p, filters);
     });
-    return mergeSystemId && list.some((p) => reviewFirst.has(p.id)) ? [...list.filter((p) => reviewFirst.has(p.id)), ...list.filter((p) => !reviewFirst.has(p.id))] : list;
-  }, [optimistic, filters, type, status, mergeSystemId, reviewFirst]);
+    const place = (p: CardPart): number => first.get(p.id) ?? 2;
+    return mergeSystemId && first.size ? list.sort((a, b) => place(a) - place(b)) : list;
+  }, [optimistic, filters, type, status, mergeSystemId, first]);
   // The group cards are a system page's (mergeSystemId), grouped by the parts' inventory items.
   const materials = useMaterials();
   const groups = useMemo(() => {

@@ -7,7 +7,6 @@ import { CATEGORY_GROUPS } from "@/config/inventory";
 import { FACTORY_FAB_MACHINES, MACHINES, PRINTERS, areaOfMachine } from "@/config/machines";
 import type { ShellCategory, ShellRobot } from "@/lib/data/shell";
 import { Brand } from "./Brand";
-import { SignOutButton } from "@/components/SignOutButton";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { FastLink, ShallowLink } from "@/components/ui/FastLink";
 import { useManage } from "./ModeContext";
@@ -26,7 +25,7 @@ export function LeftNav({
   robots: ShellRobot[];
   lastRobotId: string | null;
   categories: ShellCategory[];
-  member: { name: string; email: string; isAdmin: boolean };
+  member: { isAdmin: boolean };
   onClose?: () => void; // hides the column, from the column itself (Harel, 2026-12-20)
 }) {
   const canManage = useManage();
@@ -308,14 +307,6 @@ export function LeftNav({
               Settings
             </Item>
           )}
-          <div className="px-3 pt-2 @max-[10rem]:hidden">
-            <div translate="no" className="truncate text-xs font-medium text-fg-2">{member.name}</div>
-            <div className="truncate text-[0.6875rem] text-subtle">
-              {member.email}
-              {member.isAdmin && ", admin"}
-            </div>
-            <SignOutButton className="mt-1 text-xs" />
-          </div>
         </div>
       </div>
     </div>

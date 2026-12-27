@@ -101,7 +101,6 @@ const manualPart = z.object({
   description: z.string().trim().default(""),
   process1: process1.default(""),
   process2: machine.default(""), // the first added process
-  drawingUrl: z.union([z.literal(""), z.url("The drawing link must be a URL.")]).default(""),
 });
 
 export async function addManualPart(
@@ -140,7 +139,6 @@ export async function addManualPart(
           description: orNull(d.description),
           process1: orNull(d.process1),
           addedProcesses: d.process2 ? [{ machine: d.process2, done: 0, qa: false, qaDone: false }] : [],
-          drawingUrl: orNull(d.drawingUrl),
         }),
     lastModifiedBy: member.id,
   }).returning({ id: schema.parts.id });

@@ -518,7 +518,6 @@ const exact: Record<string, string> = {
   "Done": "הושלם",
   "Download": "הורדה",
   "Drawing": "שרטוט",
-  "Drawing PDF link (optional, https://…)": "קישור ל-PDF של השרטוט (רשות, https://…)",
   "Drawings": "שרטוטים",
   "e.g. A": "למשל A",
   "e.g. Blitzer": "למשל Blitzer",
@@ -721,8 +720,8 @@ const exact: Record<string, string> = {
   "part is": "החלק",
   "part isn't": "החלק לא",
   "Part name": "שם חלק",
-  "Part name, or search the inventory *": "שם חלק, או חיפוש במלאי *",
-  "Part name, or search the inventory": "שם חלק, או חיפוש במלאי",
+  "Part name: type to search, or paste a link": "שם חלק: הקלידו לחיפוש, או הדביקו קישור",
+  "On the shelf · click to use it": "על המדף · לחצו כדי להשתמש בו",
   "Bought part from the inventory": "חלק קנוי מהמלאי",
   "Pick another item": "בחירת פריט אחר",
   "Part of": "חלק מ-",
@@ -1283,6 +1282,9 @@ const exact: Record<string, string> = {
   "lend to": "להשאיל ל-",
   "Lend to team": "השאלה לקבוצה",
   "Lend to us": "השאלה אלינו",
+  "Lend to project": "השאלה לפרויקט",
+  "Pick a project": "בחרו פרויקט",
+  "Pick a project.": "בחרו פרויקט.",
   "Length (mm)": "אורך (מ\"מ)",
   "Length mm": "אורך מ\"מ",
   "Lent": "הושאל",
@@ -3380,6 +3382,8 @@ const exact: Record<string, string> = {
 };
 
 const patterns: Record<string, string> = {
+  "QA {x}": "QA ל-{x}",
+  "Undo QA of {x}": "ביטול ה-QA של {x}",
   "{x} just took this batch.": "{x} בדיוק לקח/ה את האצווה הזו.",
   "{x} just took it.": "{x} בדיוק לקח/ה את זה.",
   "It's already in {x}. Refresh and look again.": "זה כבר ב-{x}. רעננו ובדקו שוב.",

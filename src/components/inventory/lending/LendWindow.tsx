@@ -33,6 +33,7 @@ export function LendWindow({
   onCount,
   lend,
   members,
+  projects,
   onClose,
   onDone,
 }: {
@@ -42,6 +43,7 @@ export function LendWindow({
   onCount?: (id: string, count: number) => void;
   lend?: Pick<Lend, "id" | "team" | "lentOn" | "returnBy" | "note" | "contactId"> & { out?: number; direction?: Lend["direction"]; kind?: Lend["kind"] };
   members: MemberOption[];
+  projects?: string[]; // a lend to one of our projects (Harel, 2026-12-27): `team` is its name
   onClose: () => void;
   onDone: (lendId: string | null) => void;
 }) {
@@ -70,8 +72,8 @@ export function LendWindow({
     });
   const confirm = () => {
     if (mode !== "edit" && !going.length) return setError("Pick at least one item.");
-    if (mode !== "add" && !team.trim()) return setError(use ? "Write what it's for." : "Write the team's number or name.");
-    if (mode === "new") run(() => (inward ? borrowFromTeam : lendToTeam)(fields(), picks()));
+    if (mode !== "add" && !team.trim()) return setError(projects ? "Pick a project." : use ? "Write what it's for." : "Write the team's number or name.");
+    if (mode === "new") run(() => (inward ? borrowFromTeam(fields(), picks()) : lendToTeam(fields(), picks(), !!projects)));
     else if (mode === "add") run(() => addToLendAction(lend!.id, picks()));
     else run(() => editLend(lend!.id, fields()));
   };
@@ -98,7 +100,7 @@ export function LendWindow({
         ? `Add to ${lend?.team ?? "the borrow"}`
         : `Borrowed from ${lend?.team ?? "team"}`
     : mode === "new"
-      ? "Lend to team"
+      ? projects ? "Lend to project" : "Lend to team"
       : mode === "add"
         ? `Add to ${lend?.team ?? "the lend"}`
         : use
@@ -145,9 +147,21 @@ export function LendWindow({
           <>
             <div>
               <label className="label" htmlFor="lend-team">
-                {use ? "What is it for?" : "Team number or name"}
+                {projects ? "Project" : use ? "What is it for?" : "Team number or name"}
               </label>
-              <input id="lend-team" value={team} onChange={(e) => setTeam(e.target.value)} placeholder={use ? "e.g. School open day" : "e.g. 5654 or Almost Famous"} className="input" autoComplete="off" maxLength={120} />
+              {projects ? (
+                <select id="lend-team" value={team} onChange={(e) => setTeam(e.target.value)} className="input" required>
+                  <option value="">Pick a project</option>
+                  {/* The one it was lent to stays, renamed or put away since. */}
+                  {[...new Set([...(lend?.team ? [lend.team] : []), ...projects])].map((p) => (
+                    <option key={p} value={p} translate="no">
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input id="lend-team" value={team} onChange={(e) => setTeam(e.target.value)} placeholder={use ? "e.g. School open day" : "e.g. 5654 or Almost Famous"} className="input" autoComplete="off" maxLength={120} />
+              )}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="min-w-0">
@@ -165,7 +179,7 @@ export function LendWindow({
             </div>
             <div>
               <label className="label" htmlFor="lend-contact">
-                {use ? "Who has it" : "In contact with the team"}
+                {use || projects ? "Who has it" : "In contact with the team"}
               </label>
               <select id="lend-contact" value={contactId} onChange={(e) => setContactId(e.target.value)} className="input">
                 <option value="">Nobody yet</option>

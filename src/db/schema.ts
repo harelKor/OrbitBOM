@@ -1594,7 +1594,7 @@ export const stickers = pgTable(
 // `at`: when the part was released to this state.
 export type StickerMade = Pick<ReleasedSnapshot, "name" | "quantity" | "material" | "shapeSig" | "versionLabel" | "at">;
 
-export type LendKind = "team" | "use";
+export type LendKind = "team" | "use" | "project";
 // Parts lent to another team (Inventory → Lent items, Harel 2026-12-04): who has them, since when, when
 // they're due back, a note and the member in touch with that team. Its items left the shelf as
 // "lent" moves; each comes back on its own ("returned").
@@ -1605,6 +1605,7 @@ export const lends = pgTable("lends", {
   // onto our shelf as "borrowed" moves and leave as "gave_back" ones; lent_on is the day they came.
   direction: text("direction").notNull().default("out"),
   // "team", or "use": taken for something else, `team` says what (Take → Else, Harel 2026-12-27).
+  // "project": lent to one of our own projects, `team` is its name (Harel, 2026-12-27).
   kind: text("kind").$type<LendKind>().notNull().default("team"),
   lentOn: date("lent_on").notNull(),
   returnBy: date("return_by"),

@@ -83,7 +83,7 @@ export function Shell({
   mode: Mode;
   materialColors: Record<string, string>;
   materialsStamp: number;
-  member: { name: string; email: string; isAdmin: boolean };
+  member: { isAdmin: boolean };
   arrivals: { newest: Record<string, string>; seen: Record<string, string> };
   children: React.ReactNode;
 }) {

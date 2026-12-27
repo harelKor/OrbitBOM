@@ -126,7 +126,7 @@ export const NOTE_STATUSES: readonly string[] = ["Reproduction", "Secondary Prod
 // it (the menu offers each added process's own number).
 export const BUILD_STATUSES: readonly string[] = ["Released", "In Process 1", "Released P2+", "In Process 2+", "Post Processing", "Ready for QA"];
 const COTS_REORDER = "In Order List";
-// The Ready for QA check-off (QaSection, review capability) moves parts to In Stock and back.
+// The Ready for QA check-off (CardQa and QaBox, review capability) moves parts to In Stock and back.
 const QA_STATUSES: readonly string[] = ["Ready for QA", "In Stock"];
 
 // A Factory Fab factory's parts: the Build Team works them through the factory like the Order

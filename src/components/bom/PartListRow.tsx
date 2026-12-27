@@ -12,6 +12,7 @@ import { ShelfCoversPrompt } from "@/components/cots/ShelfPill";
 import { MachineField, MaterialField, StatusField, TypeBadge, TypeField, currentSlotN, slotsOf, type SaveFn } from "./fields";
 import { usePermissions } from "@/components/shell/ModeContext";
 import { usePartDetails } from "./PartDetailsHost";
+import { CardQa } from "@/components/qa/CardQa";
 import { CardSuggest } from "./CardSuggest";
 import { DataBadges } from "./PartCard";
 import { CollisionTag } from "./Collision";
@@ -127,7 +128,12 @@ export const PartListRow = memo(function PartListRow({
           </>
         )
       }
-      actions={<CardSuggest part={part} variant="row" />}
+      actions={
+        <>
+          {!order && <CardQa part={part} save={save} />}
+          <CardSuggest part={part} variant="row" />
+        </>
+      }
       onOpen={onOpen ?? open}
       selected={selected}
       onToggleSelect={onToggleSelect}

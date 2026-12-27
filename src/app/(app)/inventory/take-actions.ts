@@ -31,7 +31,7 @@ export async function takeOptions(): Promise<TakeOptions> {
   // Newest first; a team with two open lends is one line.
   const lends = all.filter((l) => l.direction === "out" && lendOpen(l)).flatMap((l) => {
     const key = `${l.kind}:${l.team.toLowerCase()}`;
-    return seen.has(key) ? [] : (seen.add(key), [{ id: l.id, name: l.team, use: l.kind === "use" }]);
+    return seen.has(key) ? [] : (seen.add(key), [{ id: l.id, name: l.team, use: l.kind !== "team" }]);
   });
   return {
     robot: robot && { id: robot.id, name: robot.name, prototypes: isPrototypes(robot.kind), project: isProject(robot.kind), systems: robot.systems.map((s) => ({ id: s.id, name: s.name })) },

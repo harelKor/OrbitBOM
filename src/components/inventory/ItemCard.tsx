@@ -303,10 +303,12 @@ export const ItemCard = memo(function ItemCard({
       <div className="flex min-w-0 flex-col gap-1.5 p-3 pt-2">
         {size && <span translate="no" className="text-xl leading-tight font-bold break-words text-fg tabular-nums">{size}</span>}
         <ProductName item={item} wrap className="text-[1.0625rem] leading-snug font-semibold" />
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[0.6875rem]">
-          {item.cotsLinks[0] && <span className="truncate rounded-full bg-raised px-2 py-0.5 text-fg-2">{item.cotsLinks[0].site || hostOf(item.cotsLinks[0].url)}</span>}
-          {item.price != null && !hidePrice && <ItemPrice price={item.price} />}
-        </div>
+        {/* No vendor tag (Harel, 2026-12-27): the name's link and the item's window say where it's from. */}
+        {item.price != null && !hidePrice && (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[0.6875rem]">
+            <ItemPrice price={item.price} />
+          </div>
+        )}
       </div>
     </div>
   );

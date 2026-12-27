@@ -16,6 +16,7 @@ export function ManualPartDialog({ systemId, open, onClose }: { systemId: string
   const materials = useMaterials();
   const setOpen = (o: boolean) => !o && onClose();
   const [formKey, setFormKey] = useState(0);
+  const [name, setName] = useState("");
   const [material, setMaterial] = useState<string | null>(null);
   // The inventory item the part is, picked while typing its name.
   const [item, setItem] = useState<PickedItem | null>(null);
@@ -29,6 +30,7 @@ export function ManualPartDialog({ systemId, open, onClose }: { systemId: string
         setFormKey((k) => k + 1);
         setMaterial(null);
         setItem(null);
+        setName("");
       }
       return result;
     },
@@ -50,15 +52,25 @@ export function ManualPartDialog({ systemId, open, onClose }: { systemId: string
   return (
     <>
       <Dialog open={open} onClose={() => setOpen(false)} title="Add Manual Part">
+        {/* Outside the form: adding a product from its results opens a form of its own. */}
+        <div className="mb-3">
+          {open && (
+            <ItemSearch
+              name={name}
+              setName={setName}
+              picked={item}
+              onPick={(i) => {
+                setItem(i);
+                setName(i?.name ?? "");
+                // Only the amount is left to say.
+                if (i) quantity.current?.select();
+              }}
+            />
+          )}
+        </div>
         <form key={formKey} action={action} className="space-y-3">
-          <ItemSearch
-            picked={item}
-            onPick={(i) => {
-              setItem(i);
-              // Only the amount is left to say.
-              if (i) quantity.current?.select();
-            }}
-          />
+          <input type="hidden" name="name" value={name} />
+          <input type="hidden" name="itemId" value={item?.id ?? ""} />
           <div className="grid grid-cols-2 gap-3">
             <input ref={quantity} name="quantity" type="number" inputMode="numeric" min={0} required defaultValue={1} className="input" aria-label="Quantity" />
             {/* An inventory item, Raw Stock first (the server saves its name as the material), or a
@@ -73,7 +85,6 @@ export function ManualPartDialog({ systemId, open, onClose }: { systemId: string
                 {machineSelect("process1", "Process 1", "Process")}
                 {machineSelect("process2", "Process 2", "Process")}
               </div>
-              <input name="drawingUrl" type="url" placeholder="Drawing PDF link (optional, https://…)" className="input" />
             </>
           )}
           {state?.error && <p className="text-sm text-rose-700">{state.error}</p>}
@@ -81,7 +92,7 @@ export function ManualPartDialog({ systemId, open, onClose }: { systemId: string
             <button type="button" className="btn" onClick={() => setOpen(false)}>
               Cancel
             </button>
-            <button className="btn-primary" disabled={pending}>
+            <button className="btn-primary" disabled={pending || !name.trim()}>
               {pending ? "Saving…" : "Save"}
             </button>
           </div>

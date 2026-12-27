@@ -55,7 +55,7 @@ export default async function PendingPage({
             <p className="mt-2 text-sm text-muted">This page opens OrbitParts by itself once you&apos;re approved.</p>
           </>
         )}
-        <SignOutButton className="mt-6" />
+        <SignOutButton className="mt-6 text-sm text-muted hover:text-fg" />
       </div>
     </main>
   );

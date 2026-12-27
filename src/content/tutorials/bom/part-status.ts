@@ -4,7 +4,7 @@ import { tutorial } from "@/lib/tutorials/types";
 // PartCard.tsx (DoneCounter), MoveToQa.tsx, ReleaseBar.tsx, ReleaseChecklist.tsx, config/checklists.ts,
 // src/components/shell/mode.ts (pickableStatuses, statusDenied, BUILD_STATUSES, NOTE_STATUSES),
 // src/lib/status.ts (computeStatus), src/lib/parts/fabSetup.ts, cotsLink.ts, src/config/statuses.ts,
-// src/components/qa/QaSection.tsx, QaBox.tsx, src/components/fab/PostProcessBox.tsx.
+// src/components/qa/CardQa.tsx, QaBox.tsx, src/components/fab/PostProcessBox.tsx.
 export default tutorial({
   slug: "part-status",
   category: "bom",
@@ -81,11 +81,11 @@ On Shop Fab, a part with more processes shows **QA before P2** when the next pro
     },
     {
       title: "QA: check the parts off (CAD Team)",
-      body: `Parts in **Ready QA** collect at the top of their system page and in the dashboard's **Ready QA** box. A CAD member taps the big **check mark** to open the part's **QA checklist**: every line gets **✓ Pass** or **✗ Fail**, measured lines get the size found. **Approve** shows once every line passed: the part goes to **In Stock**, or on to its next process (tap the check again to undo). A failed line or a note asks **How many failed?** (all, unless you change it). When only some did, **Make 3 again** sends just those back to the shop and the good ones stay counted. When all of them did, pick **Reproduction** (make it again from zero) or **Secondary Production** (change it, then release again). A bought part offers **Order again**: it goes back on the Order List for as many as failed. The shop and the order card see why. Each type of part has its own list: plates, tubes, shafts and turned parts, prints, bought parts. The lines come from **Settings → QA checklists**, the drawing (overall sizes, every tolerance and fit, and anything marked **QA** in the drawing editor), and lines added to the one part (its window → **QA**). **View drawing** opens the drawing beside the list.
+      body: `Parts in **Ready QA** come first on their system page, each with a **QA** button, and collect in the dashboard's **Ready QA** box, where they have a big **check mark**. A CAD member taps either one to open the part's **QA checklist**: every line gets **✓ Pass** or **✗ Fail**, measured lines get the size found. **Approve** shows once every line passed: the part goes to **In Stock**, or on to its next process (**Undo**, or the check again, takes it back). A failed line or a note asks **How many failed?** (all, unless you change it). When only some did, **Make 3 again** sends just those back to the shop and the good ones stay counted. When all of them did, pick **Reproduction** (make it again from zero) or **Secondary Production** (change it, then release again). A bought part offers **Order again**: it goes back on the Order List for as many as failed. The shop and the order card see why. Each type of part has its own list: plates, tubes, shafts and turned parts, prints, bought parts. The lines come from **Settings → QA checklists**, the drawing (overall sizes, every tolerance and fit, and anything marked **QA** in the drawing editor), and lines added to the one part (its window → **QA**). **View drawing** opens the drawing beside the list.
 
 Parts in **Post Processing** wait in the dashboard's **Post Process** box, where anyone on a team counts them off.`,
       video: "part-status/5",
-      shot: "PC as CAD. System page with a Ready QA section: click the check on one card (it's struck through, In Stock), click it again to undo, click it once more.",
+      shot: "PC as CAD. System page with Ready QA parts first: click QA on one card, pass every line and approve it (In Stock), click Undo, then QA it once more.",
     },
     {
       title: "Something's wrong: Reproduction or Secondary Production (CAD Team)",

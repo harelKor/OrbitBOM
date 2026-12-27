@@ -70,8 +70,8 @@ async function parsePicks(input: unknown) {
   return [...[...merged].map(([itemId, count]) => ({ itemId, count, ...(made.has(itemId) && { made: true }) })), ...custom];
 }
 
-// Lend to team: the window after Next.
-export async function lendToTeam(fieldsIn: unknown, picksIn: unknown): Promise<LendResult> {
+// Lend to team, or to one of our projects (Harel, 2026-12-27): the window after Next.
+export async function lendToTeam(fieldsIn: unknown, picksIn: unknown, toProject = false): Promise<LendResult> {
   const member = await requireCapability("work");
   const fields = parseFields(fieldsIn);
   if (typeof fields === "string") return { error: fields };
@@ -79,7 +79,7 @@ export async function lendToTeam(fieldsIn: unknown, picksIn: unknown): Promise<L
   if (typeof picks === "string") return { error: picks };
   const cats = await listCategories(); // cached, read before the transaction
   try {
-    const { id } = await createLend(fields, picks, { memberId: member.id, via: "ui", cats });
+    const { id } = await createLend(fields, picks, { memberId: member.id, via: "ui", cats }, "out", toProject === true ? "project" : "team");
     refresh();
     return { id };
   } catch (e) {

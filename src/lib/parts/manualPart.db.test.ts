@@ -44,7 +44,7 @@ else
     });
 
     it("keeps a typed name as a part of its own", async () => {
-      expect(await add({ name: `Bracket ${tag}`, itemId: "", quantity: "1", inventoryItemId: "", material: "PLA", process1: "", process2: "", drawingUrl: "" })).toEqual({});
+      expect(await add({ name: `Bracket ${tag}`, itemId: "", quantity: "1", inventoryItemId: "", material: "PLA", process1: "", process2: "" })).toEqual({});
       expect(await named(`Bracket ${tag}`)).toMatchObject({ inventoryItemId: null, material: "PLA", classification: "inhouse" });
     });
 

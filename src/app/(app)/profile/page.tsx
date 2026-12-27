@@ -13,6 +13,7 @@ import { allowMoreOnshapeCalls, disconnectOnshape, setOwnTeam } from "./actions"
 import { McpTokens } from "./McpTokens";
 import { NameForm } from "./NameForm";
 import { Notifications } from "./Notifications";
+import { SignOutButton } from "@/components/SignOutButton";
 import { Notice } from "@/components/ui/Notice";
 
 export const metadata = { title: "Profile · OrbitParts" };
@@ -60,12 +61,16 @@ export default async function ProfilePage({
 
   return (
     <div className="max-w-2xl space-y-6">
-      <div>
-        <NameForm name={member.name} />
-        <p className="text-sm text-muted">
-          <span translate="no">{member.email}</span>
-          {member.isAdmin && " · Admin"}
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <NameForm name={member.name} />
+          <p className="text-sm text-muted">
+            <span translate="no">{member.email}</span>
+            {member.isAdmin && " · Admin"}
+          </p>
+        </div>
+        {/* Here, not in the left panel (Harel, 2026-12-27). */}
+        <SignOutButton className="btn min-h-10 active:scale-[0.98]" />
       </div>
 
       {member.isAdmin ? (

@@ -1,6 +1,6 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/components/inventory/ScanButton.tsx (Scan shows on phones; barcode → the box; live lock "36T · hex bore" + "Use →"; "📷 Capture"; camera error),
+// Sources: src/components/inventory/ScanButton.tsx (Scan shows everywhere; barcode → the box; live lock "36T · hex bore" + "Use →"; "📷 Capture"; camera error),
 // scan/ScanResults.tsx ("What it is", "Open with these specs →", "On the shelf", "Search results",
 // "↺ Scan again"), src/app/api/inventory/recognize/route.ts (300 a day, "That's enough scans for
 // today"), src/lib/recognize/lens.ts ("The photo search is used up for today."),
@@ -8,9 +8,9 @@ import { tutorial } from "@/lib/tutorials/types";
 export default tutorial({
   slug: "scan-item",
   category: "inventory",
-  title: "Scan a part with your phone",
+  title: "Scan a part with the camera",
   summary:
-    "Hold the phone's camera on a part or a QR code: the matching items open by themselves, each with a Take button. If we don't have it, one photo finds where to buy it.",
+    "Hold a part or a QR code to the camera: the matching items open by themselves, each with a Take button. If we don't have it, one photo finds where to buy it.",
   who: ["build", "cad"],
   minutes: 3,
   keywords: [
@@ -36,13 +36,13 @@ export default tutorial({
   ],
   open: { href: "/inventory", label: "Open Inventory" },
   help: ["window:scan", "/inventory/scan-test"],
-  intro: `**Scan** is for phones in the shop, when you're holding a part. Hold the camera still and it opens what it found; you choose what to do with it.
+  intro: `**Scan** is for when you're holding a part: on a phone, or on a laptop with its own camera. Hold still and it opens what it found; you choose what to do with it.
 
 > Reading barcodes works for everyone. Recognizing parts, Take and adding need the Build Team or the CAD Team.`,
   steps: [
     {
       title: "Open Scan",
-      body: `On your phone, open **Inventory** and tap **Scan** beside the search box. The first time, allow the camera. The same button is there when you pick items to lend.`,
+      body: `Open **Inventory** and tap **Scan** beside the search box. The first time, allow the camera. The same button is there when you pick items to lend.`,
       video: "scan-item/1",
       shot: "Phone. Inventory: tap Scan beside the search box; the camera view opens in the Scan window.",
       phone: true,
@@ -122,7 +122,7 @@ Wrong part in the photo? **↺ Scan again**.`,
     },
     {
       problem: "There's no Scan button",
-      fix: "Scan shows only on phones.",
+      fix: "Open Inventory: Scan is beside the search box. A computer needs a camera for it.",
     },
   ],
   related: ["add-item", "browse-inventory", "change-stock"],

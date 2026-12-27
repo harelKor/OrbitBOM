@@ -28,7 +28,7 @@ export type LendView = Omit<Lend, "items"> & { rows: LendRow[]; contactName: str
 // details (one per other use too, from Take's + Else: Harel, 2026-12-27). A tap opens it in place: each item with its Return, and a + that picks more from the
 // shelf. Lends that came back fold at the bottom. Lend to us (Harel, 2026-12-17): what other teams
 // lent us, on its own row of cards ("Borrowed from teams"), each item with its Give back.
-export function LendingView({ lends, members, openId }: { lends: LendView[]; members: MemberOption[]; openId: string | null }) {
+export function LendingView({ lends, members, projects, openId }: { lends: LendView[]; members: MemberOption[]; projects: string[]; openId: string | null }) {
   const work = useCan("work");
   const [open, setOpen] = useState<string | null>(openId);
   const [editing, setEditing] = useState<LendView | null>(null);
@@ -61,18 +61,24 @@ export function LendingView({ lends, members, openId }: { lends: LendView[]; mem
   return (
     <div className="space-y-5">
       {work && (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3">
           <Link
             href="/inventory/lending/pick"
-            className="press flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-accent px-4 py-4 text-lg font-bold text-white shadow-md hover:brightness-110 active:scale-[0.98] sm:text-2xl"
+            className="press flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl text-center leading-tight max-sm:flex-col max-sm:gap-1.5 bg-accent px-2 py-3 text-base font-bold sm:px-4 sm:py-4 text-white shadow-md hover:brightness-110 active:scale-[0.98] sm:text-2xl"
           >
             <Icon name="users" className="h-7 w-7 shrink-0" /> Lend to team
           </Link>
           <Link
             href="/inventory/lending/pick?to=us"
-            className="press flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl bg-amber-400 px-4 py-4 text-lg font-bold text-amber-950 shadow-md hover:brightness-105 active:scale-[0.98] sm:text-2xl"
+            className="press flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl text-center leading-tight max-sm:flex-col max-sm:gap-1.5 bg-amber-400 px-2 py-3 text-base font-bold sm:px-4 sm:py-4 text-amber-950 shadow-md hover:brightness-105 active:scale-[0.98] sm:text-2xl"
           >
             <Icon name="lend" className="h-7 w-7 shrink-0" /> Lend to us
+          </Link>
+          <Link
+            href="/inventory/lending/pick?to=project"
+            className="press flex min-h-16 w-full items-center justify-center gap-3 rounded-2xl text-center leading-tight max-sm:flex-col max-sm:gap-1.5 bg-emerald-600 px-2 py-3 text-base font-bold sm:px-4 sm:py-4 text-white shadow-md hover:brightness-110 active:scale-[0.98] sm:text-2xl"
+          >
+            <Icon name="cube" className="h-7 w-7 shrink-0" /> Lend to project
           </Link>
         </div>
       )}
@@ -112,6 +118,7 @@ export function LendingView({ lends, members, openId }: { lends: LendView[]; mem
           lend={{ ...editing, out: editing.rows.filter((r) => !r.returnedAt).length }}
           direction={editing.direction}
           members={members}
+          projects={editing.kind === "project" ? projects : undefined}
           onClose={() => setEditing(null)}
           onDone={() => setEditing(null)}
         />
@@ -351,6 +358,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
           <span className="text-xs text-fg-2">
             {inward && <span className="mr-1 rounded-full bg-amber-400 px-1.5 py-px text-[0.625rem] font-bold text-amber-950 uppercase">Lent to us</span>}
             {use && <span className="mr-1 rounded-full bg-sky-600 px-1.5 py-px text-[0.625rem] font-bold text-white uppercase">In use</span>}
+            {lend.kind === "project" && <span className="mr-1 rounded-full bg-emerald-600 px-1.5 py-px text-[0.625rem] font-bold text-white uppercase">Project</span>}
             {inward ? "Came" : use ? "Taken" : "Lent"} <span className="font-semibold tabular-nums">{dayLabel(lend.lentOn)}</span>
             {lend.returnBy && (
               <>

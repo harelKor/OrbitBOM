@@ -74,8 +74,8 @@ import { LendingBox, type LendingSummary } from "./lending/LendingBox";
 
 // Lend to team's picking (Harel, 2026-12-04): `target` is the lend the open card's + adds to (null:
 // a new lend). `direction` "in": Lend to us (Harel, 2026-12-17), what another team lends us: any
-// count of any item, and New item for what the shelf has never had.
-export type LendPick = { target: { id: string; team: string } | null; members: MemberOption[]; direction: "out" | "in" };
+// count of any item, and New item for what the shelf has never had. `projects`: Lend to project.
+export type LendPick = { target: { id: string; team: string } | null; members: MemberOption[]; direction: "out" | "in"; projects?: string[] };
 
 export type InventoryScope =
   | { kind: "home" }
@@ -137,7 +137,6 @@ export function InventoryView({
   }, [lit]);
   const saving = (id: string) => id.startsWith("new:");
   const glowOf = (id: string) => (lit.includes(id) || saving(id) ? "lit" : fading.includes(id) ? "fade" : undefined);
-  // Scan is for phones, always beside the box there (Harel, 2026-12-27).
   const phone = usePhone();
   const addBox = useRef<AddBoxHandle>(null);
   const [conditionId, setConditionId] = useState("");
@@ -799,7 +798,7 @@ export function InventoryView({
             onAdded={onAdded}
             onAdding={(item) => addOptimistic({ add: item })}
           />
-          <ScanButton onCode={setQ} onNew={(over) => addBox.current?.start(over)} items={items} categories={categories} locations={locations} show={phone} />
+          <ScanButton onCode={setQ} onNew={(over) => addBox.current?.start(over)} items={items} categories={categories} locations={locations} />
           </>)}
           {/* The same Scan picks what goes (Harel, 2026-12-27). A borrow can add an item we never had. */}
           {lendMode && (
@@ -809,7 +808,6 @@ export function InventoryView({
               items={items}
               categories={categories}
               locations={locations}
-              show={phone}
               pick={{ countOf: (id) => lendPicks.get(id) ?? 0, maxOf: lendMax, onStep: (id, d) => setLendCount(id, (lendPicks.get(id) ?? 0) + d) }}
             />
           )}
@@ -1132,6 +1130,7 @@ export function InventoryView({
           direction={lend.direction}
           lend={lend.target ? { id: lend.target.id, team: lend.target.team, lentOn: "", returnBy: null, note: null, contactId: null } : undefined}
           members={lend.members}
+          projects={lend.projects}
           rows={[
             ...[...lendPicks].flatMap(([id, count]) => {
               const i = items.find((x) => x.id === id);

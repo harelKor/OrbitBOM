@@ -43,6 +43,11 @@ export const listMyRobots = cache(async (): Promise<ShellRobot[]> => {
   return mine ? all.map((r) => ({ ...r, locked: !mine.open.has(r.id), requested: mine.requested.has(r.id), auto: r.id === mine.auto })) : all;
 });
 
+// The projects things can be lent to (Lent items → Lend to project), by name.
+export async function lendProjects(): Promise<string[]> {
+  return [...new Set((await listMyRobots()).filter((r) => r.folder !== "old" && !r.locked).map((r) => r.name))];
+}
+
 // For every page of a project: the member, or off to the page that asks for access.
 export async function requireProjectMember(robotId: string): Promise<Member> {
   const [member, mine] = await Promise.all([requireMember(), myAccess()]);

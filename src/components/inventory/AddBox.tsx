@@ -16,6 +16,7 @@ import { buildName, getCategory, rawSizeProblem } from "@/lib/inventory/categori
 import { showProblem } from "@/components/ui/useConfirm";
 import type { Offer, ProductGroup } from "@/lib/inventory/productGroups";
 import { parseQuick } from "@/lib/inventory/quick";
+import { matchesSearch } from "@/lib/inventory/searchWords";
 import { formatStock, parseStock } from "@/lib/inventory/stock";
 import { useInventoryPopup } from "./InventoryPopup";
 import { ItemForm, categoryLocation, emptyDraft, type Draft } from "./ItemForm";
@@ -60,6 +61,7 @@ export function AddBox({
   pickHint = "click to link",
   newStock = "0",
   floating = false,
+  loading = false,
   onAdded,
   onAdding,
   searchFor,
@@ -77,6 +79,7 @@ export function AddBox({
   onPick?: (itemId: string, made?: boolean) => void; // a part's details window: an item picked or added links the part to it (`made`: just added)
   pickHint?: string; // what a click on a shelf result does, with onPick
   floating?: boolean; // the results float over the window the box is in (a part's details window), not inside it
+  loading?: boolean; // the shelf's items are still on their way
   newStock?: string; // what a new item starts with in stock ("0", Harel 2026-10-29)
   onAdded?: (itemId: string) => void; // Inventory: a new item goes to the top of the list with a glow (the banner's jump icon lights it again)
   onAdding?: (item: Item) => void; // Inventory: shows the item at once while it saves (call it inside the save's transition)
@@ -111,7 +114,10 @@ export function AddBox({
   const quickName = quickCat && quick && Object.keys(quick.specs).length ? buildName(quickCat, quick.specs) : "";
   const quickWhole = !!quickName && quick!.left.length === 0;
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const onShelf = query && !link ? items.filter((i) => words.every((w) => `${i.name} ${Object.values(i.specs).join(" ")}`.toLowerCase().includes(w))).slice(0, 40) : [];
+  const textOf = (i: Item) => `${i.name} ${Object.values(i.specs).join(" ")}`;
+  const plain = query && !link ? items.filter((i) => words.every((w) => textOf(i).toLowerCase().includes(w))) : [];
+  // Nothing by those very words: the shop's other words for it, in Hebrew too.
+  const onShelf = (plain.length || !query || link ? plain : items.filter((i) => matchesSearch(`${textOf(i)} ${getCategory(categories, i.category)?.label ?? ""}`, query))).slice(0, 40);
 
   // Stores are asked only after a pause in typing, never while the page renders. A search still
   // running is dropped when the typing changes or an item is added.
@@ -314,7 +320,7 @@ export function AddBox({
               <Row key={i.id} onClick={() => (onPick ? onPick(i.id) : openItem(i.id, i))} img={i.thumbUrl} icon="box" title={i.name} team detail={`${formatStock(i.inStock, i.sheet)} ${i.sheet ? "sheets" : "in stock"}`} />
             ))
           ) : (
-            <p className="px-2 py-3 text-xs text-muted">Nothing on the shelf matches.</p>
+            <p className="px-2 py-3 text-xs text-muted">{loading ? "Loading…" : "Nothing on the shelf matches."}</p>
           )}
         </Section>
       )}

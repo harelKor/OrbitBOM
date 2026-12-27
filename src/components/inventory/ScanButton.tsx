@@ -37,7 +37,7 @@ import type { InvCategory, Item, Location } from "./types";
 // the items") it also looks by itself: a QR code of ours, a gear the counter locks on, or whatever is
 // held still (scan/steady.ts → the AI picks from our own items, lib/recognize/quick.ts) opens
 // ScanFound, each item with Take. Capture stays for what the shelf doesn't have.
-// With show off only the button hides, so a scan already open stays open.
+// On laptops too, with their own camera (Harel, 2026-12-27): it faces you, so its picture is mirrored.
 
 const LIVE_SIZE = 288; // the ring's square for the live count
 const STILL_SIZE = 720; // the captured ring's square: fine teeth need the pixels
@@ -57,7 +57,6 @@ export function ScanButton({
   items,
   categories,
   locations,
-  show = true,
   pick,
 }: {
   onCode: (code: string) => void;
@@ -65,7 +64,6 @@ export function ScanButton({
   items: Item[];
   categories: InvCategory[];
   locations: Location[];
-  show?: boolean;
   pick?: ScanPick; // lending: a found item's button adds it to the picks
 }) {
   const router = useRouter();
@@ -73,18 +71,16 @@ export function ScanButton({
   const canAdd = useCan("work") && !!onNew;
   return (
     <>
-      {show && (
-        <button
-          type="button"
-          // mousedown keeps the add box focused, so the button doesn't hide under the tap
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setOpen(true)}
-          className="btn min-h-12 shrink-0 self-start active:scale-[0.98]"
-          title="Scan a part, a barcode or a SKU with the camera"
-        >
-          <span aria-hidden>▥</span> Scan
-        </button>
-      )}
+      <button
+        type="button"
+        // mousedown keeps the add box focused, so the button doesn't hide under the tap
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setOpen(true)}
+        className="btn min-h-12 shrink-0 self-start active:scale-[0.98]"
+        title="Scan a part, a barcode or a SKU with the camera"
+      >
+        <span aria-hidden>▥</span> Scan
+      </button>
       <Dialog open={open} onClose={() => setOpen(false)} title="Scan">
         {open && (
           <Scanner
@@ -147,6 +143,10 @@ function Scanner({
   const [camError, setCamError] = useState<string | null>(null);
   const [results, setResults] = useState<Results | null>(null);
   const [saving, setSaving] = useState(false);
+  // A camera that faces you is shown mirrored, so a part moves the way your hand does. Only the
+  // picture on screen: what is read and photographed stays as it is.
+  const [mirror, setMirror] = useState(false);
+  const mirrored = useRef(false);
   // The live lock's settled reading, shown in the chip above the gear.
   const [locked, setLocked] = useState<LiveSpec | null>(null);
   const lockedRef = useRef<LiveSpec | null>(null);
@@ -207,7 +207,7 @@ function Scanner({
         shown = shown ? closeIn(shown, circle, state === "lock" ? 0.35 : 0.25) : circle;
         drawLock(g, shown, state, time);
         if (chip.current) {
-          chip.current.style.transform = `translate(${shown.x}px, ${Math.max(28, shown.y - shown.r * 1.18)}px) translate(-50%, -100%)`;
+          chip.current.style.transform = `translate(${mirrored.current ? o.width - shown.x : shown.x}px, ${Math.max(28, shown.y - shown.r * 1.18)}px) translate(-50%, -100%)`;
           chip.current.style.opacity = state === "lock" ? "1" : "0";
         }
       }
@@ -244,6 +244,8 @@ function Scanner({
         const v = video.current;
         if (cancelled || !v) return stream.getTracks().forEach((t) => t.stop());
         v.srcObject = stream;
+        mirrored.current = matchMedia("(pointer: fine)").matches && stream.getVideoTracks()[0]?.getSettings().facingMode !== "environment";
+        setMirror(mirrored.current);
         await v.play();
       } catch {
         setCamError("Couldn't open the camera. Allow camera access for this site, or type the name.");
@@ -511,8 +513,8 @@ function Scanner({
   return (
     <div className="space-y-3">
       <div className={`relative overflow-hidden rounded-lg bg-black ${results || found ? "hidden" : ""}`}>
-        <video ref={video} className="block h-auto w-full" muted playsInline />
-        <canvas ref={overlay} className="pointer-events-none absolute inset-0" />
+        <video ref={video} className={`block h-auto w-full ${mirror ? "-scale-x-100" : ""}`} muted playsInline />
+        <canvas ref={overlay} className={`pointer-events-none absolute inset-0 ${mirror ? "-scale-x-100" : ""}`} />
         {/* The lock's reading, riding just above the gear. */}
         <div ref={chip} className="absolute top-0 left-0 opacity-0 transition-opacity duration-150" style={{ willChange: "transform" }}>
           {locked && (

@@ -42,7 +42,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       materialColors={materialColors}
       // A new render (a save, a refresh) has the material pickers fetch their list again.
       materialsStamp={renderStamp()}
-      member={{ name: member.name, email: member.email, isAdmin: member.isAdmin }}
+      member={{ isAdmin: member.isAdmin }}
       arrivals={{ newest, seen }}
     >
       {children}

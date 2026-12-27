@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LendingView } from "@/components/inventory/lending/LendingView";
 import { requireMember } from "@/lib/auth";
 import { lendingPage } from "@/lib/data/lending";
+import { lendProjects } from "@/lib/projectAccess";
 import { isUuid } from "@/lib/uuid";
 
 export const metadata = { title: "Lent items · OrbitParts" };
@@ -10,7 +11,7 @@ export const metadata = { title: "Lent items · OrbitParts" };
 // lend (an item's "lent" tag, a lend just made).
 export default async function LendingPage({ searchParams }: { searchParams: Promise<{ open?: string }> }) {
   await requireMember();
-  const [{ open }, data] = await Promise.all([searchParams, lendingPage()]);
+  const [{ open }, data, projects] = await Promise.all([searchParams, lendingPage(), lendProjects()]);
   return (
     <div className="space-y-4">
       <div>
@@ -22,7 +23,7 @@ export default async function LendingPage({ searchParams }: { searchParams: Prom
         </nav>
         <h1 className="display text-3xl text-accent max-sm:pr-12">Lent items</h1>
       </div>
-      <LendingView lends={data.lends} members={data.members} openId={open && isUuid(open) ? open : null} />
+      <LendingView lends={data.lends} members={data.members} projects={projects} openId={open && isUuid(open) ? open : null} />
     </div>
   );
 }
