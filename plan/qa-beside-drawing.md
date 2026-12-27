@@ -5,20 +5,20 @@ Status (2026-12-27): plan, waiting for Harel's go. Nothing here is built. A tapp
 Kept from before: every line must pass, a fail says how many pieces, lines come from the team's list, the
 part's own and the drawing's marks, and approval goes only through the checklist.
 
-## The QA window
+## The QA window (Harel, 2026-12-27, after the first mockup)
 
-- One screen: the drawing on top (phone) or on the left (computer), the list below or beside it, and
-  the answer buttons always in the same place at the bottom.
-- Lines are numbered in one run, "Look" lines first, then "Measure" lines. A line with a place on the sheet
-  has its number there too. A tap on either opens the other; the sheet zooms to it and lights it up.
-- Look: Pass or Fail, one tap, then the next open line opens. No "pass all".
-- Measure: our own number pad on touch screens (the phone's keyboard would cover the drawing), a typed field and
-  Enter on a computer. "next piece" adds another size. Inside the drawing's tolerance = passed. With no tolerance,
-  within 0.2 mm = passed (Harel to confirm), further off asks Pass or Fail. Outside a written tolerance
-  can't pass, as now.
-- After a Fail: "finish now" or go on; then how many pieces, and the outcomes there are today.
-- After Approve: the next part of that system waiting for QA opens.
-- An uploaded or Onshape drawing shows in the same place without numbers; a part with no drawing shows its picture.
+- One screen: the drawing on top (phone) or on the left (computer), the checklist below or beside it.
+- Every line has its own Fail and Pass, in any order. Not one line at a time, no number pad.
+- No numbers on the drawing: what is checked is bold and coloured on the sheet itself (blue, then green or red
+  once answered). Pressing a line lights its text and holes up, and on a phone zooms to them; pressing the
+  text lights its line up. Nothing covers the drawing.
+- What the machine cuts straight from the CAD isn't checked: no overall X and Y. A drawing brings thickness,
+  sizes someone gave a tolerance, and fits. A length cut by hand (a tube, a shaft) and turned sizes stay.
+- To confirm: sizes are Pass / Fail with the right size on the line, nothing typed. Today a measured line needs its size
+  typed and one outside its written tolerance can't pass; both would go.
+- Any Fail: how many pieces, then the outcomes there are today. Approve needs every line passed, then opens the next
+  part of that system waiting for QA.
+- An uploaded or Onshape drawing shows in the same place, not coloured; a part with no drawing shows its picture.
 
 In code: `layout.ts` already knows where each dimension, note and hole sits (`dimFrame`, `noteBox`, `holes`), so a
 pure `lib/qa/places.ts` maps a line to its box on the sheet. `loadPartQa` sends the sheet the lines were read
@@ -30,8 +30,9 @@ callers. Sandbox `/dev/qa`.
 - Written by Claude in a session (`/qa-checklists <system>`, also the last step of `/setup-system`) or by a member's
   own Claude, through MCP: read a part's checklist with its drawing, what sits in its holes and earlier failed QAs;
   write a suggestion. No paid API: the server never calls Claude.
-- A suggestion holds lines to add (words, looked at or measured, the place on the drawing, a one-sentence why)
+- A suggestion holds lines to add (words, the place on the drawing, a one-sentence why)
   and lines to take off for this part (a team line or a drawing size), each with its why.
+- Never a size cut straight from the CAD. Lines are about what people do: taps, fits, burrs, assembly.
 - It is a draft: it changes no QA until CAD (`review`) approves it, line by line or all at once, on the same
   screen as the QA. Reached from To Review and from the part's QA window, where a checker finds what nobody
   approved yet.
