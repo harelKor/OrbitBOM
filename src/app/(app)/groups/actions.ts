@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { areaOfMachine, getMachine } from "@/config/machines";
 import { PRIORITIES, type Priority } from "@/config/priorities";
-import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, processStatusOf, type StatusName } from "@/config/statuses";
+import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, processStatusOf, type StatusName, statusText } from "@/config/statuses";
 import { db, schema } from "@/db";
 import { requireCapability, statusChangeDenied } from "@/lib/mode";
 import { IN_PROCESS_STATUS, READY_STATUS, READY_STATUSES, batchWaiting, fabBatchName, fabBatchRefusal, fabStage, isWaiting, stockOf } from "@/lib/fab";
@@ -257,7 +257,7 @@ export async function setGroupStatus(groupId: string, status: string): Promise<A
     { memberId: member.id, via: "ui" },
   );
   refresh();
-  return { message: `${changed} parts set to ${status}.` };
+  return { message: `${changed} parts set to ${statusText(status)}.` };
 }
 
 // "Recover": re-link missing members to the live part with the same name in their system.

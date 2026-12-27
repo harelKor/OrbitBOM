@@ -1,5 +1,5 @@
 import type { FabArea } from "@/config/machines";
-import { FACTORY_STATUSES, PRINT_STATUSES, isFactoryStatus, isPrintStatus, processStatusOf } from "@/config/statuses";
+import { FACTORY_STATUSES, PRINT_STATUSES, isFactoryStatus, isPrintStatus, processStatusOf, statusText } from "@/config/statuses";
 
 // The effective mode is what a member can do. Admins pick Edit (everything), CAD or Build (the
 // app exactly as that team sees it); everyone else is locked to their team, or "none" (read only)
@@ -153,7 +153,7 @@ export function statusDenied(mode: Mode, picked: string | undefined, opts: { cot
   // "Released P3" / "In Process 3" follow the rules of their group (Released P2+ / In Process 2+).
   const status = picked && (processStatusOf(picked)?.group ?? picked);
   if (status && opts.print && !opts.cots) {
-    if (!isPrintStatus(status)) return "3D printed parts take Not Started, Released, Sliced, Printing, Ready for QA, In Stock or Reproduction.";
+    if (!isPrintStatus(status)) return "3D printed parts take Not Started, Released, Sliced, Printing, Ready QA, In Stock or Reproduction.";
     if (mode === "edit") return null;
     if (mode !== "build" && mode !== "cad") return "Ask an admin to put you on a team (Build or CAD) to make changes.";
     if (!PRINT_WORK_STATUSES.includes(status)) return "Only an admin sets a 3D printed part back to Not Started.";
@@ -161,8 +161,8 @@ export function statusDenied(mode: Mode, picked: string | undefined, opts: { cot
     return null;
   }
   if (status && opts.factory && !opts.cots) {
-    if (!isFactoryStatus(status)) return `Factory parts take ${FACTORY_STATUSES.join(", ")}.`;
-    if (mode === "build" && !FACTORY_BUILD_STATUSES.includes(status)) return `The Build Team can set ${FACTORY_BUILD_STATUSES.join(", ")} on factory parts.`;
+    if (!isFactoryStatus(status)) return `Factory parts take ${FACTORY_STATUSES.map(statusText).join(", ")}.`;
+    if (mode === "build" && !FACTORY_BUILD_STATUSES.includes(status)) return `The Build Team can set ${FACTORY_BUILD_STATUSES.map(statusText).join(", ")} on factory parts.`;
   }
   if (!status || mode === "edit") return null;
   // The part window's ✕ puts a part back to Not Started along with its specs.
@@ -176,7 +176,7 @@ export function statusDenied(mode: Mode, picked: string | undefined, opts: { cot
   }
   if (mode === "build") {
     if (opts.cots || opts.factory || BUILD_STATUSES.includes(status)) return null;
-    return "The Build Team can set Released, In Process, Post Processing or Ready for QA.";
+    return "The Build Team can set Released, In Process, Post Processing or Ready QA.";
   }
   return "Ask an admin to put you on a team (Build or CAD) to make changes.";
 }

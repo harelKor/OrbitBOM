@@ -10,7 +10,7 @@ export default tutorial({
   category: "fab",
   title: "Count parts as you make them",
   summary:
-    "Tap + on a Shop Fab card each time a piece comes off the machine. The count moves the part's status by itself: In Process while you work, then Ready for QA (or post processing) when all are made.",
+    "Tap + on a Shop Fab card each time a piece comes off the machine. The count moves the part's status by itself: In Process while you work, then Ready QA (or post processing) when all are made.",
   who: ["build"],
   minutes: 3,
   keywords: [
@@ -55,17 +55,17 @@ The first + moves the part to **In Process** (named after the machine: *Cutting*
       title: "The last piece: Move to QA?",
       body: `When your + finishes the last piece the part needs, the card asks **Move to QA?**
 
-- **Yes**: the part goes to **Ready for QA**, where the CAD Team checks it. On Shop Fab it moves to **Finished**.
+- **Yes**: the part goes to **Ready QA**, where the CAD Team checks it. On Shop Fab it moves to **Finished**.
 - **No**: the count is kept but the part stays where it is. A yellow **Move to QA** button stays on the card for later.`,
       video: "count-parts-made/2",
-      shot: "Phone. A part at 3/4: tap +, the card asks Move to QA?, tap Yes; the part turns Ready for QA and the batch moves to Finished.",
+      shot: "Phone. A part at 3/4: tap +, the card asks Move to QA?, tap Yes; the part turns Ready QA and the batch moves to Finished.",
       phone: true,
     },
     {
       title: "Parts that need post processing",
       body: `Some parts need work after the machine: deburring, tapping holes, sanding. Set those parts to **Post Processing** from their status (inside an open batch). They then also show in the glowing purple **Post Processing** box, left of the machines at the top of Shop Fab, in Work and in Plan.
 
-There, **−** / **+** count the pieces finished (**2/8**). When all are done the part goes to **Ready for QA**. For a part that's all done at once, tap its check mark instead: it's struck through and moves to Ready for QA; tap again to undo.`,
+There, **−** / **+** count the pieces finished (**2/8**). When all are done the part goes to **Ready QA**. For a part that's all done at once, tap its check mark instead: it's struck through and moves to Ready QA; tap again to undo.`,
       video: "count-parts-made/3",
       shot: "PC. Inside an open batch set one part to Post Processing; press the purple Post Processing box, tap + twice, then tap the check on another part (it's struck through).",
     },
@@ -78,7 +78,7 @@ There, **−** / **+** count the pieces finished (**2/8**). When all are done th
     },
     {
       title: "Fix a status by hand when you must",
-      body: `Inside an open batch, tap a part's status to pick another: **Released**, **In Process**, **Post Processing** or **Ready for QA**. Use it to fix a mistake or send one part back while its batch moves on.
+      body: `Inside an open batch, tap a part's status to pick another: **Released**, **In Process**, **Post Processing** or **Ready QA**. Use it to fix a mistake or send one part back while its batch moves on.
 
 Dragging a part back to an earlier section starts its process over, so the app asks **Clear the pieces counted?** first. Picking an earlier status from the menu resets the count too, without asking.`,
       video: "count-parts-made/5",

@@ -62,11 +62,11 @@ When all pieces are done there, the part moves on by itself: its status becomes 
     },
     {
       title: "With QA after: wait for the CAD Team",
-      body: `If **QA after** is ticked, the last piece at Process 1 asks **Move to QA?**; **Yes** sends the part to **Ready for QA** instead, and the card shows a yellow **QA before P2** tag and its **+** greys out. The CAD Team checks it from the dashboard's **Ready for QA** box.
+      body: `If **QA after** is ticked, the last piece at Process 1 asks **Move to QA?**; **Yes** sends the part to **Ready QA** instead, and the card shows a yellow **QA before P2** tag and its **+** greys out. The CAD Team checks it from the dashboard's **Ready QA** box.
 
 Once they approve it, the part comes back under **Released**, out of its old batch, ready to be batched for the next machine with [＋ Fab](/tutorials/fab/shop-fab-batches).`,
       video: "multi-process-parts/4",
-      shot: "PC. A part with QA after at 4/4 shows QA before P2 under In process; switch to the dashboard, approve it in Ready for QA; back on Shop Fab it's a loose Released card at CNC.",
+      shot: "PC. A part with QA after at 4/4 shows QA before P2 under In process; switch to the dashboard, approve it in Ready QA; back on Shop Fab it's a loose Released card at CNC.",
     },
     {
       title: "Bought first, then made",
@@ -82,7 +82,7 @@ Once they approve it, the part comes back under **Released**, out of its old bat
   troubleshoot: [
     {
       problem: "The + is gone and the card says QA before P2",
-      fix: "Process 2 waits for the CAD Team's QA. Ask them to approve it in **Ready for QA** on the robot dashboard; the + comes back after that.",
+      fix: "Process 2 waits for the CAD Team's QA. Ask them to approve it in **Ready QA** on the robot dashboard; the + comes back after that.",
     },
     {
       problem: "The part didn't come back to Released after its first machine",

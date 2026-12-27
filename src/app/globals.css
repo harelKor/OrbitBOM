@@ -440,6 +440,17 @@ body {
     @apply press flex h-9 w-9 items-center justify-center rounded-md border border-line bg-surface/90 text-fg-2 shadow-sm backdrop-blur-md hover:border-accent hover:bg-accent hover:text-white;
   }
 
+  /* A card's − / + : a little smaller than the other buttons on the picture (Harel, 2026-12-27);
+     a finger still gets 40px. */
+  .count-btn {
+    @apply relative h-8 w-8 shrink-0 text-lg font-bold;
+  }
+  .count-btn::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+  }
+
   /* Part card grids follow the card size slider (left menu, Appearance). Pass the default card width in
      --card-min; the 220px default matches Inventory's item cards, so a slider position shows as many
      part cards per row as item cards. A card never grows past its column (min-width: 0), so small cards can't overlap.

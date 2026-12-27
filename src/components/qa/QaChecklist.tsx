@@ -1,5 +1,6 @@
 "use client";
 
+import { statusText } from "@/config/statuses";
 import { useEffect, useState, useTransition } from "react";
 import { addPartQaLine, deletePartQaLine, submitPartQa } from "@/app/(app)/qa-actions";
 import { Dialog } from "@/components/Dialog";
@@ -131,7 +132,7 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
             {error && <Notice tone="error">{error}</Notice>}
             <div className="space-y-2">
               <button type="button" className="btn btn-primary h-11 w-full justify-center text-base active:scale-[0.98]" disabled={pending || !!blocker} onClick={() => send("approved")} title={blocker ?? undefined}>
-                ✓ Approve: {checkTo}
+                ✓ Approve: {statusText(checkTo)}
               </button>
               {blocker && lines.length > 0 && <p className="text-center text-xs text-subtle">{blocker}</p>}
               {(failed || note.trim()) && (

@@ -33,11 +33,11 @@ export default tutorial({
     "check off",
     "approve qa",
   ],
-  intro: `A part's **status** says where it is: *Not Started* → **Released** (ready to make) → **In Process 1** → (more processes, **Post Processing**) → **Ready for QA** → **In Stock**. A bought (COTS) part goes *Released* → the Order List → *Arrived* → *In Stock*.
+  intro: `A part's **status** says where it is: *Not Started* → **Released** (ready to make) → **In Process 1** → (more processes, **Post Processing**) → **Ready QA** → **In Stock**. A bought (COTS) part goes *Released* → the Order List → *Arrived* → *In Stock*.
 
 You can pick a status, but most of the time it **moves by itself** as pieces are counted. Each team sees only the statuses it may set:
 
-- **Build Team**: Released, In Process 1, Released P2 / In Process 2 (and later processes), Post Processing, Ready for QA.
+- **Build Team**: Released, In Process 1, Released P2 / In Process 2 (and later processes), Post Processing, Ready QA.
 - **CAD Team**: Released (with the checklist), Reproduction and Secondary Production (with a reason), and the QA check.
 - **Admins** in Edit mode: any status.`,
   steps: [
@@ -71,21 +71,21 @@ The status follows: the first piece moves the part to *In Process*; when every p
       title: "Move to QA?",
       body: `The **+** that finishes the last piece before QA asks **Move to QA?** on the card.
 
-- **Yes**: the part goes to **Ready for QA**.
+- **Yes**: the part goes to **Ready QA**.
 - **No**: the count is kept, but the part stays at its machine (to finish something first). The card then shows **Move to QA** so you can send it later.
 
 On Shop Fab, a part with more processes shows **QA before P2** when the next process has to wait for a QA check.`,
       video: "part-status/4",
-      shot: "Phone as Build. A card at 3/4: tap + (4/4), the Move to QA? question shows, tap No; the card shows Move to QA; tap it; the part turns Ready for QA.",
+      shot: "Phone as Build. A card at 3/4: tap + (4/4), the Move to QA? question shows, tap No; the card shows Move to QA; tap it; the part turns Ready QA.",
       phone: true,
     },
     {
       title: "QA: check the parts off (CAD Team)",
-      body: `Parts in **Ready for QA** collect at the top of their system page and in the dashboard's **Ready for QA** box. A CAD member taps the big **check mark** to open the part's **QA checklist**: every line gets **✓ Pass** or **✗ Fail**, measured lines get the size found. **Approve** shows once every line passed: the part goes to **In Stock**, or on to its next process (tap the check again to undo). A failed line or a note asks **How many failed?** (all, unless you change it). When only some did, **Make 3 again** sends just those back to the shop and the good ones stay counted. When all of them did, pick **Reproduction** (make it again from zero) or **Secondary Production** (change it, then release again). A bought part offers **Order again**: it goes back on the Order List for as many as failed. The shop and the order card see why. Each type of part has its own list: plates, tubes, shafts and turned parts, prints, bought parts. The lines come from **Settings → QA checklists**, the drawing (overall sizes, every tolerance and fit, and anything marked **QA** in the drawing editor), and lines added to the one part (its window → **QA**). **View drawing** opens the drawing beside the list.
+      body: `Parts in **Ready QA** collect at the top of their system page and in the dashboard's **Ready QA** box. A CAD member taps the big **check mark** to open the part's **QA checklist**: every line gets **✓ Pass** or **✗ Fail**, measured lines get the size found. **Approve** shows once every line passed: the part goes to **In Stock**, or on to its next process (tap the check again to undo). A failed line or a note asks **How many failed?** (all, unless you change it). When only some did, **Make 3 again** sends just those back to the shop and the good ones stay counted. When all of them did, pick **Reproduction** (make it again from zero) or **Secondary Production** (change it, then release again). A bought part offers **Order again**: it goes back on the Order List for as many as failed. The shop and the order card see why. Each type of part has its own list: plates, tubes, shafts and turned parts, prints, bought parts. The lines come from **Settings → QA checklists**, the drawing (overall sizes, every tolerance and fit, and anything marked **QA** in the drawing editor), and lines added to the one part (its window → **QA**). **View drawing** opens the drawing beside the list.
 
 Parts in **Post Processing** wait in the dashboard's **Post Process** box, where anyone on a team counts them off.`,
       video: "part-status/5",
-      shot: "PC as CAD. System page with a Ready for QA section: click the check on one card (it's struck through, In Stock), click it again to undo, click it once more.",
+      shot: "PC as CAD. System page with a Ready QA section: click the check on one card (it's struck through, In Stock), click it again to undo, click it once more.",
     },
     {
       title: "Something's wrong: Reproduction or Secondary Production (CAD Team)",
@@ -115,7 +115,7 @@ On a bought part, the same choice puts it back on the Order list.`,
       fix: "Link the bought part to its shelf item first, in the inventory box of its part window.",
     },
     {
-      problem: "“The Build Team can set Released, In Process, Post Processing or Ready for QA.”",
+      problem: "“The Build Team can set Released, In Process, Post Processing or Ready QA.”",
       fix: "Other statuses (In Stock, Reproduction…) belong to the CAD Team's QA and to admins. Ask them.",
     },
     {

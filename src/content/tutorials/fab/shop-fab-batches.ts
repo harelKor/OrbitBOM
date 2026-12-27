@@ -149,7 +149,7 @@ Files come from Onshape, so the first download of a part can take a few seconds.
 
 Inside an open batch each part has its own status and counter, so one part can be re-cut while the rest move on. Counting pieces is in [Count parts as you make them](/tutorials/fab/count-parts-made).`,
       video: "shop-fab-batches/7",
-      shot: "PC. Tap the batch's status pill, pick In Process 1 (shows Cutting); the batch moves to In process. Then pick Ready for QA; it moves to Finished.",
+      shot: "PC. Tap the batch's status pill, pick In Process 1 (shows Cutting); the batch moves to In process. Then pick Ready QA; it moves to Finished.",
     },
     {
       title: "Take the sheet, keep the offcut",
@@ -159,7 +159,7 @@ When the cutting is done it asks **Keep the offcut?** with the size filled in: m
 
 **Later** leaves a yellow button on the batch card, for you or anyone else. The open batch shows what was taken and kept, with **Undo** and **Take another**.`,
       video: "shop-fab-batches/8",
-      shot: "Phone. Move a laser batch to In process; the Take the sheet? window opens, press Take it. Move it to Ready for QA; in Keep the offcut? correct the size and press Keep it.",
+      shot: "Phone. Move a laser batch to In process; the Take the sheet? window opens, press Take it. Move it to Ready QA; in Keep the offcut? correct the size and press Keep it.",
       phone: true,
     },
   ],

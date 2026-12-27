@@ -16,7 +16,7 @@ import {
 } from "@/app/(app)/settings/mapActions";
 import { LocationPicker, PlaceTag } from "@/components/inventory/LocationPicker";
 import { MAP_H, MAP_W, WORKSHOP_ROOMS } from "@/config/workshopMap";
-import { STATUSES } from "@/config/statuses";
+import { STATUSES, statusText } from "@/config/statuses";
 import { MIN_SPOT, bounds, spotKindsFor, centroid, circleOfOutline, circleOutline, isPanorama, isPanoramaPicture, kindLabel, spotRect, spotsOf, zoneColor, type MapPoint, type Place, type SpotKind } from "@/lib/inventory/places";
 import { printStickers } from "@/components/stickers/StickerHost";
 import { Icon } from "@/components/ui/Icon";
@@ -589,7 +589,7 @@ function SystemDrawers({ places, systems, run }: { places: Place[]; systems: Dra
               <th className="p-2">System</th>
               {DRAWER_STATUSES.map((s) => (
                 <th key={s} className="p-2 whitespace-nowrap">
-                  {s}
+                  {statusText(s)}
                 </th>
               ))}
             </tr>

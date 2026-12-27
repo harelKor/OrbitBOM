@@ -66,12 +66,12 @@ Tap a box to open that page.`,
 
 Beside the 3D view:
 
-- **Ready for QA**: parts the shop finished and the CAD Team should check. CAD members check them off there.
+- **Ready QA**: parts the shop finished and the CAD Team should check. CAD members check them off there.
 - **Post Process**: parts that still need deburring, tapping and so on. Anyone on a team counts them off.
 
 On a phone the Status box is folded under the Inventory box; tap **Status** to open it for the completion ring, how many parts are in each status and **By process**.`,
       video: "robot-dashboard/3",
-      shot: "PC. Dashboard: switch the 3D view to Status, hover one machine bar in the box on its left, then click the Ready for QA box so its window opens; close it.",
+      shot: "PC. Dashboard: switch the 3D view to Status, hover one machine bar in the box on its left, then click the Ready QA box so its window opens; close it.",
     },
     {
       title: "The robot in 3D, coloured by status",

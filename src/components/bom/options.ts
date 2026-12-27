@@ -3,11 +3,11 @@ import type { MaterialGroup } from "@/lib/data/materials";
 import { GENERAL_MATERIALS } from "@/config/materials";
 import { PRIORITIES } from "@/config/priorities";
 import { COTS_STATUSES } from "@/config/cots";
-import { STATUSES } from "@/config/statuses";
+import { STATUSES, statusText } from "@/config/statuses";
 import type { Option } from "./Popover";
 
-export const STATUS_OPTIONS: Option[] = STATUSES.map((s) => ({ value: s.name, label: s.name, color: s.color }));
-export const COTS_STATUS_OPTIONS: Option[] = COTS_STATUSES.map((s) => ({ value: s.name, label: s.name, color: s.color }));
+export const STATUS_OPTIONS: Option[] = STATUSES.map((s) => ({ value: s.name, label: statusText(s.name), color: s.color }));
+export const COTS_STATUS_OPTIONS: Option[] = COTS_STATUSES.map((s) => ({ value: s.name, label: statusText(s.name), color: s.color }));
 
 // A general material's option value (the classic list in config/materials.ts), told apart from item ids.
 const GENERAL = "general:";

@@ -26,6 +26,7 @@ import {
   processStatusName,
   processStatusOf,
   statusLabel,
+  statusText,
   toFactoryStatus,
   toPrintStatus,
   type StatusName,
@@ -260,7 +261,7 @@ export const displayStatus = (part: StatusInput): string => (isInRobot(part) ? I
 export function partStatusLabel(part: StatusInput): string {
   if (isInRobot(part)) return IN_ROBOT;
   const status = computeStatus(part);
-  if (part.classification === "cots") return status;
+  if (part.classification === "cots") return statusText(status);
   const stage = stageOf(part);
   const n = stage.index + 1;
   if (status === RELEASED_LATER || status === IN_PROCESS_LATER) return processStatusName(status, n);

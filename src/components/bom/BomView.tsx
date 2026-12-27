@@ -6,7 +6,7 @@ import { Fragment, Suspense, lazy, useEffect, useMemo, useOptimistic, useRef, us
 import { useById } from "@/components/ui/useById";
 import { useProgressive } from "@/components/ui/useProgressive";
 import { useSame } from "@/components/ui/useSame";
-import { STATUSES } from "@/config/statuses";
+import { STATUSES, statusText } from "@/config/statuses";
 import { planPartUpdate, resolveCounterAdds, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus } from "@/lib/status";
 import { BulkEditBar } from "./BulkEditBar";
@@ -468,7 +468,7 @@ export function BomView({
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="input w-auto rounded-full py-1 text-xs" aria-label="Status">
             <option value="">All statuses</option>
             {STATUSES.filter((s) => role !== "build" || BUILD_STATUSES.includes(s.name)).map((s) => (
-              <option translate="no" key={s.name}>{s.name}</option>
+              <option translate="no" key={s.name} value={s.name}>{statusText(s.name)}</option>
             ))}
           </select>
     ),

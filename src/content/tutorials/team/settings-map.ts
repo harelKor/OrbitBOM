@@ -83,11 +83,11 @@ A very wide photo is taken as a **360° panorama** (you look around in it); unti
     },
     {
       title: "System drawers",
-      body: `At the bottom, **System drawers** has one row per system and one column per status from **Ready for QA** on. Pick the drawer where that system's made parts wait in that status.
+      body: `At the bottom, **System drawers** has one row per system and one column per status from **Ready QA** on. Pick the drawer where that system's made parts wait in that status.
 
 A part in that status then shows a map button that flies straight to its drawer.`,
       video: "settings-map/6",
-      shot: "PC. Scroll to System drawers; in Intake's Ready for QA cell pick a drawer; the cell shows its tag.",
+      shot: "PC. Scroll to System drawers; in Intake's Ready QA cell pick a drawer; the cell shows its tag.",
     },
   ],
   tips: [

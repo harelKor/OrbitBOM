@@ -33,7 +33,7 @@ export default tutorial({
   ],
   open: { href: "/robots/{robot}/factory", label: "Open Factory Fab" },
   help: ["/robots/*/factory/*", "/robots/*/factory"],
-  intro: `Some parts are made outside the team. Their machine is a partner factory, so they skip Shop Fab and show on **Factory Fab**, one page per factory, with just a few statuses: **Released** → **In Factory** → **Ready for QA** → **In Stock**.
+  intro: `Some parts are made outside the team. Their machine is a partner factory, so they skip Shop Fab and show on **Factory Fab**, one page per factory, with just a few statuses: **Released** → **In Factory** → **Ready QA** → **In Stock**.
 
 > Hadasa is a factory too, but its parts are worked like an in-house machine, on [Shop Fab](/tutorials/fab/shop-fab-batches).`,
   steps: [
@@ -63,12 +63,12 @@ export default tutorial({
       body: `Tap the pack's wide status button and pick:
 
 1. **In Factory** when the factory has it.
-2. **Ready for QA** when it's back in the shop, for the CAD Team to check.
+2. **Ready QA** when it's back in the shop, for the CAD Team to check.
 3. **In Stock** once it's checked and on the shelf.
 
 A pack whose parts are all In Stock moves to the folded **In Stock** section for 30 days.`,
       video: "factory-fab/4",
-      shot: "Phone. Tap the pack's big status button, pick In Factory; later pick Ready for QA, then In Stock; the pack moves to In Stock.",
+      shot: "Phone. Tap the pack's big status button, pick In Factory; later pick Ready QA, then In Stock; the pack moves to In Stock.",
       phone: true,
     },
   ],
@@ -79,7 +79,7 @@ A pack whose parts are all In Stock moves to the folded **In Stock** section for
   ],
   troubleshoot: [
     {
-      problem: "“The Build Team can set Released, In Factory, Ready for QA, In Stock on factory parts”",
+      problem: "“The Build Team can set Released, In Factory, Ready QA, In Stock on factory parts”",
       fix: "Factory parts use only those statuses. Pick one of them, or ask an admin for anything else.",
     },
     {

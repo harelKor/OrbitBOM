@@ -4,7 +4,7 @@ import { memo } from "react";
 import { BumpedName } from "@/components/naming/BumpedName";
 import { getCotsStatus } from "@/config/cots";
 import { machineName } from "@/config/machines";
-import { getStatus } from "@/config/statuses";
+import { getStatus, statusText } from "@/config/statuses";
 import { computeStatus } from "@/lib/status";
 import { ListPill, ListRow } from "@/components/ui/ListRow";
 import { statusTint } from "@/components/ui/statusTint";
@@ -112,7 +112,7 @@ export const PartListRow = memo(function PartListRow({
                 ))}
               </>
             )}
-            <StatusField part={part} save={save} size="sm" />
+            <span className="flex max-w-full min-w-0 [&_*]:min-w-0"><StatusField part={part} save={save} size="sm" /></span>
             {cots && <ShelfCoversPrompt part={part} shelf={part.shelf ?? null} save={save} />}
             {order?.extra}
           </span>
@@ -122,7 +122,7 @@ export const PartListRow = memo(function PartListRow({
             {!order?.item && <DataBadges part={part} />}
             {!order?.item && part.nameCollision && <CollisionTag part={part} />}
             {!cots && machine && <ListPill>{machine}</ListPill>}
-            <ListPill color={statusColor}>{status}</ListPill>
+            <ListPill color={statusColor}>{statusText(status)}</ListPill>
             {order?.extra}
           </>
         )

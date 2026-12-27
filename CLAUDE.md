@@ -289,6 +289,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - Harel, 2026-12-27: Inventory's Show prices, Move and Delete sit on the heading's line (`InventoryView`); no spreadsheet
   import / export; no prices on the BOM (part window under `/robots`). A fab batch card has its status on the picture's
   bottom, and its Priority only while open.
+- Part cards (Harel, 2026-12-27): the status is on the picture's bottom, between − and + (`ThumbStatus`, `count-btn`), the count on the name's line;
+  "S-P" / "P-P" when the status is cut off (`ShortWhenCut`); a make-again cloud says only Secondary production / Reproduction until pressed, and never "X of Y failed".
+  "Ready for QA" is shown as "Ready QA": the saved name stays; a status shown on screen goes through `statusText` / `statusLabel`.
 - Scan by itself (Harel, 2026-12-27): `scan/steady.ts` says when the picture is still, then `/api/inventory/recognize` with `quick`
   picks from our own items (`lib/recognize/quick.ts`; at most `MAX_LOOKS` until Scan again, never Lens); our QR codes and a locked
   gear open the same `scan/ScanFound.tsx`. Places have codes too (`stickers.place_id`, printed in Settings → Map). Lending's

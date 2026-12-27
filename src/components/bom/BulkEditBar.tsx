@@ -5,7 +5,7 @@ import { COTS_PROCESS, MACHINES } from "@/config/machines";
 import { pickMaterial } from "./options";
 import { MaterialPicker } from "./fields";
 import { useMaterials } from "@/components/shell/MaterialColors";
-import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, processStatusName } from "@/config/statuses";
+import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, processStatusName, statusText } from "@/config/statuses";
 import type { PartChanges } from "@/lib/parts/changes";
 import { RESET_SPECS } from "@/components/shell/mode";
 import { useCan } from "@/components/shell/ModeContext";
@@ -40,7 +40,7 @@ function valueOptions(field: Exclude<FieldId, "material">) {
       return STATUSES.flatMap((s) =>
         s.name === RELEASED_LATER || s.name === IN_PROCESS_LATER
           ? [2, 3, 4, 5].map((n) => <option key={`${s.name}${n}`}>{processStatusName(s.name, n)}</option>)
-          : [<option translate="no" key={s.name}>{s.name}</option>],
+          : [<option translate="no" key={s.name} value={s.name}>{statusText(s.name)}</option>],
       );
     case "appendProcess":
       return [
