@@ -90,17 +90,25 @@ export function QaSection({ parts, inventory, isAdmin, robotId }: { parts: CardP
       </div>
       {checking && (
         <QaChecklist
+          key={checking.id}
           part={checking}
           checkTo={qaNext(checking)}
           onClose={() => setChecking(null)}
           onDone={(outcome) => {
+            // Approved: the next part of this system waiting for QA opens (Harel, 2026-12-27).
             if (outcome === "approved") approved(checking);
-            setChecking(null);
+            setChecking(outcome === "approved" ? nextToCheck(parts.filter((p) => !checked.has(p.id)), checking.id) : null);
           }}
         />
       )}
     </details>
   );
+}
+
+// The part after this one among those still waiting, from the top again at the end.
+export function nextToCheck(waiting: CardPart[], id: string): CardPart | null {
+  const at = waiting.findIndex((p) => p.id === id);
+  return [...waiting.slice(at + 1), ...waiting.slice(0, Math.max(at, 0))][0] ?? null;
 }
 
 // The parts to QA, split into COTS (just bought) and Shop (just made) only when both have parts;

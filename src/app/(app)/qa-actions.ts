@@ -1,6 +1,6 @@
 "use server";
 
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, schema } from "@/db";
@@ -13,10 +13,10 @@ import { isUuid } from "@/lib/uuid";
 // QA checklists (Harel, 2026-12-17, lib/qa/). Doing a QA and a part's own lines are CAD's review;
 // the team's list is admins' (manage), on Settings → QA checklists.
 type Result = { error?: string };
-const { qaChecklistItems, partQaItems, parts } = schema;
+const { qaChecklistItems, partQaItems, partQaOff, parts } = schema;
 const LINE_MAX = 200;
 
-const Answers = z.record(z.string().max(120), z.object({ pass: z.boolean(), value: z.string().max(60).optional() }));
+const Answers = z.record(z.string().max(120), z.object({ pass: z.boolean() }));
 const Outcome = z.enum(["approved", ...FAIL_OUTCOMES]);
 
 export async function submitPartQa(partId: string, answers: unknown, outcome: unknown, note: string | null, failed?: number): Promise<Result> {
@@ -35,13 +35,13 @@ export async function submitPartQa(partId: string, answers: unknown, outcome: un
 const cleanLine = (text: string) => text.trim().replace(/\s+/g, " ").slice(0, LINE_MAX);
 
 // A part's own lines go on the part a spare copy was made from, so both are checked the same.
-export async function addPartQaLine(partId: string, text: string, measure: boolean): Promise<Result> {
+export async function addPartQaLine(partId: string, text: string): Promise<Result> {
   const member = await requireCapability("review");
   const line = cleanLine(text);
   if (!isUuid(partId) || !line) return { error: "Write the line to check." };
   const [part] = await db.select({ id: parts.id, spareOf: parts.spareOf }).from(parts).where(eq(parts.id, partId));
   if (!part) return { error: "Unknown part." };
-  await db.insert(partQaItems).values({ partId: part.spareOf ?? part.id, text: line, measure: !!measure, createdBy: member.id });
+  await db.insert(partQaItems).values({ partId: part.spareOf ?? part.id, text: line, createdBy: member.id });
   return {};
 }
 
@@ -49,6 +49,16 @@ export async function deletePartQaLine(id: string): Promise<Result> {
   await requireCapability("review");
   if (!isUuid(id)) return { error: "Unknown line." };
   await db.delete(partQaItems).where(eq(partQaItems.id, id));
+  return {};
+}
+
+// Puts back a line Claude took off; it stays on the part's list for good.
+export async function putBackQaLine(partId: string, key: string): Promise<Result> {
+  await requireCapability("review");
+  if (!isUuid(partId) || typeof key !== "string") return { error: "Unknown line." };
+  const [part] = await db.select({ id: parts.id, spareOf: parts.spareOf }).from(parts).where(eq(parts.id, partId));
+  if (!part) return { error: "Unknown part." };
+  await db.update(partQaOff).set({ putBackAt: new Date() }).where(and(eq(partQaOff.partId, part.spareOf ?? part.id), eq(partQaOff.lineKey, key)));
   return {};
 }
 
@@ -62,7 +72,7 @@ const Rule = z.object({
   groups: z.array(z.string().max(40)).max(20).optional(),
   categories: z.array(z.string().max(60)).max(80).optional(),
 });
-const Line = z.object({ text: z.string(), measure: z.boolean(), rule: Rule });
+const Line = z.object({ text: z.string(), rule: Rule });
 
 export async function addQaLine(input: unknown): Promise<Result> {
   await requireCapability("manage");
@@ -71,7 +81,6 @@ export async function addQaLine(input: unknown): Promise<Result> {
   if (!p.success || !text) return { error: "Write the line to check." };
   await db.insert(qaChecklistItems).values({
     text,
-    measure: p.data.measure,
     rule: p.data.rule,
     position: sql`(select coalesce(max(${qaChecklistItems.position}), -1) + 1 from ${qaChecklistItems})`,
   });
@@ -89,7 +98,6 @@ export async function updateQaLine(id: string, input: unknown): Promise<Result> 
     if (!text) return { error: "Write the line to check." };
     set.text = text;
   }
-  if (p.data.measure !== undefined) set.measure = p.data.measure;
   if (p.data.rule !== undefined) set.rule = p.data.rule;
   if (Object.keys(set).length) await db.update(qaChecklistItems).set(set).where(eq(qaChecklistItems.id, id));
   revalidatePath("/settings");

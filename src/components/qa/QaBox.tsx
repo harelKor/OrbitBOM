@@ -12,7 +12,7 @@ import type { PartChanges } from "@/lib/parts/changes";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
 import { qaNext } from "@/lib/status";
-import { QaGrid } from "./QaSection";
+import { nextToCheck, QaGrid } from "./QaSection";
 import { QaChecklist } from "./QaChecklist";
 
 export type QaSystem = { id: string; name: string; count: number };
@@ -159,12 +159,14 @@ export function QaBox({
       </Dialog>
       {checking && (
         <QaChecklist
+          key={checking.id}
           part={checking}
           checkTo={qaNext(checking)}
           onClose={() => setChecking(null)}
           onDone={(outcome) => {
+            // Approved: the next part of this system waiting for QA opens (Harel, 2026-12-27).
             if (outcome === "approved") approved(checking);
-            setChecking(null);
+            setChecking(outcome === "approved" ? nextToCheck(own, checking.id) : null);
           }}
         />
       )}

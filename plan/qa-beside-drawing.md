@@ -1,6 +1,6 @@
 # QA beside the drawing, and Claude's checklist lines
 
-Status (2026-12-27): plan, waiting for Harel's go. Nothing here is built. A tappable mockup went with it.
+Status (2026-12-27): built after Harel's go, on `claude/qa-checklist-drawing-c724a1`; not deployed yet.
 
 Kept from before: every line must pass, a fail says how many pieces, lines come from the team's list, the
 part's own and the drawing's marks, and approval goes only through the checklist.
@@ -14,8 +14,7 @@ part's own and the drawing's marks, and approval goes only through the checklist
   text lights its line up. Nothing covers the drawing.
 - What the machine cuts straight from the CAD isn't checked: no overall X and Y. A drawing brings thickness,
   sizes someone gave a tolerance, and fits. A length cut by hand (a tube, a shaft) and turned sizes stay.
-- To confirm: sizes are Pass / Fail with the right size on the line, nothing typed. Today a measured line needs its size
-  typed and one outside its written tolerance can't pass; both would go.
+- Sizes are Pass / Fail with the right size on the line, nothing typed.
 - The bottom (Harel, 2026-12-27): Fail (a third) and Approve (two thirds; every line passed, then the next part of
   that system waiting for QA opens). Once a line failed: Secondary-P and Reproduction instead. Each opens a window
   with the note, the failed lines already written in it, and Confirm. Fail opens the same window with an empty note

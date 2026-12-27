@@ -11,9 +11,11 @@ type View = { z: number; x: number; y: number }; // zoom, then pan in px from th
 // when zoomed in and `leftPan` allows it. On a phone, two fingers pinch to zoom and move to pan
 // (the shop reads drawings on phones). A drag that pans doesn't count as a click on the sheet.
 // A child that handles its own press (a note being dragged) stops the pointerdown from reaching here.
-export function ZoomStage({ aspect, leftPan = true, className = "", children }: { aspect: number; leftPan?: boolean; className?: string; children: React.ReactNode }) {
+// `show`: a part of the sheet to come closer to (0..1 of it); null goes back to all of it.
+type Part = { x0: number; y0: number; x1: number; y1: number };
+export function ZoomStage({ aspect, leftPan = true, className = "", show = null, children }: { aspect: number; leftPan?: boolean; className?: string; show?: Part | null; children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState<{ w: number; h: number } | null>(null);
+  const [fit, setFit] = useState<{ w: number; h: number; W: number; H: number } | null>(null);
   const [view, setView] = useState<View>({ z: 1, x: 0, y: 0 });
   const pan = useRef<{ id: number; sx: number; sy: number; x: number; y: number; moved: boolean } | null>(null);
   const swallowClick = useRef(false);
@@ -32,13 +34,23 @@ export function ZoomStage({ aspect, leftPan = true, className = "", children }: 
       const { width, height } = el.getBoundingClientRect();
       if (!width || !height) return;
       const w = Math.min(width, height * aspect);
-      setFit({ w, h: w / aspect });
+      setFit({ w, h: w / aspect, W: width, H: height });
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
   }, [aspect]);
+
+  // Coming closer to `show`, gliding there; a hand on the sheet takes over from it.
+  const [shown, setShown] = useState<{ show: Part | null; fit: typeof fit }>({ show: null, fit: null });
+  const [glide, setGlide] = useState(false);
+  if (fit && (shown.show !== show || (show && shown.fit !== fit))) {
+    setShown({ show, fit });
+    setGlide(true);
+    const z = show ? Math.min(MAX, Math.max(1, Math.min(fit.W / ((show.x1 - show.x0) * fit.w), fit.H / ((show.y1 - show.y0) * fit.h)))) : 1;
+    setView(show ? { z, x: fit.w / 2 - ((show.x0 + show.x1) / 2) * fit.w * z, y: fit.h / 2 - ((show.y0 + show.y1) / 2) * fit.h * z } : { z: 1, x: 0, y: 0 });
+  }
 
   // The wheel (and a trackpad pinch, which arrives as Ctrl + wheel) zooms toward the cursor.
   // Native and not passive, so the page itself doesn't scroll or zoom.
@@ -51,6 +63,7 @@ export function ZoomStage({ aspect, leftPan = true, className = "", children }: 
       // The cursor relative to where the unzoomed sheet sits (centred in the box).
       const cx = e.clientX - r.left - (r.width - fit.w) / 2;
       const cy = e.clientY - r.top - (r.height - fit.h) / 2;
+      setGlide(false);
       setView((v) => {
         const z = Math.min(MAX, Math.max(MIN, v.z * Math.exp(-e.deltaY * 0.0025)));
         if (z === v.z) return v;
@@ -96,6 +109,7 @@ export function ZoomStage({ aspect, leftPan = true, className = "", children }: 
     if (touches.current.size !== 2) return;
     // A second finger: whatever the first one started (a pan, a note being dragged) gives way.
     pan.current = null;
+    setGlide(false);
     pinch.current = { view, ...pair() };
     swallowClick.current = true;
     box.current?.setPointerCapture(e.pointerId);
@@ -139,6 +153,7 @@ export function ZoomStage({ aspect, leftPan = true, className = "", children }: 
       p.moved = true;
       box.current?.setPointerCapture(e.pointerId);
       setGrab(true);
+      setGlide(false);
     }
     setView((v) => ({ ...v, x: p.x + dx, y: p.y + dy }));
   }
@@ -170,11 +185,12 @@ export function ZoomStage({ aspect, leftPan = true, className = "", children }: 
       }}
     >
       {fit && (
-        <div className="shrink-0 origin-top-left" style={{ width: fit.w, height: fit.h, transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}>
+        <div className={`shrink-0 origin-top-left ${glide ? "transition-transform duration-300 ease-out motion-reduce:transition-none" : ""}`} style={{ width: fit.w, height: fit.h, transform: `translate(${view.x}px, ${view.y}px) scale(${view.z})` }}>
           {children}
         </div>
       )}
-      {zoomed && (
+      {/* Not while it came closer by itself: nothing sits on the drawing then (Harel, 2026-12-27). */}
+      {zoomed && !(show && glide) && (
         <button
           type="button"
           onClick={() => setView({ z: 1, x: 0, y: 0 })}

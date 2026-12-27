@@ -296,7 +296,8 @@ export function DrawingPreview({
 }
 
 // An uploaded or Onshape drawing file: a picture in the zoom stage, a PDF in the browser's viewer.
-function FileView({ file, title }: { file: DrawingFile; title: string }) {
+// `fill`: as tall as what it sits in (beside the QA checklist) instead of its own window.
+export function FileView({ file, title, fill = false }: { file: DrawingFile; title: string; fill?: boolean }) {
   const src = `/api/files/${file.id}`;
   const [aspect, setAspect] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -312,7 +313,7 @@ function FileView({ file, title }: { file: DrawingFile; title: string }) {
   if (failed) return <p className="text-sm text-rose-700">Couldn&apos;t load {file.filename}.</p>;
   if (image) {
     return aspect ? (
-      <ZoomStage aspect={aspect} className="h-[calc(100dvh-9rem)] rounded-md">
+      <ZoomStage aspect={aspect} className={fill ? "h-full" : "h-[calc(100dvh-9rem)] rounded-md"}>
         {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived R2 link */}
         <img src={src} alt={`Drawing of ${title}`} draggable={false} className="h-full w-full select-none rounded-md border border-line bg-white object-contain" />
       </ZoomStage>
@@ -333,8 +334,8 @@ function FileView({ file, title }: { file: DrawingFile; title: string }) {
       );
     }
     return (
-      <div className="space-y-1">
-        <iframe src={`${src}#view=Fit`} title={`Drawing of ${title}`} className="h-[calc(100dvh-11rem)] w-full rounded-md border border-line bg-white" />
+      <div className={fill ? "flex h-full flex-col gap-1" : "space-y-1"}>
+        <iframe src={`${src}#view=Fit`} title={`Drawing of ${title}`} className={fill ? "min-h-0 w-full flex-1 bg-white" : "h-[calc(100dvh-11rem)] w-full rounded-md border border-line bg-white"} />
         <a className="text-xs text-accent underline" href={src} target="_blank" rel="noopener">
           Open in a new tab
         </a>
