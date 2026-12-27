@@ -26,6 +26,7 @@ export function ScanFound({
   onOpenItem,
   onAgain,
   onNone,
+  onTaken,
   onDone,
 }: {
   title: string;
@@ -39,6 +40,7 @@ export function ScanFound({
   onOpenItem: (item: Item) => void;
   onAgain: () => void;
   onNone?: () => void; // not one of these: look it up on the web and add it
+  onTaken?: (item: Item) => void; // Take or Add was pressed on it: that's what the camera saw
   onDone: () => void;
 }) {
   const picked = pick ? items.reduce((n, i) => n + pick.countOf(i.id), 0) : 0;
@@ -81,7 +83,7 @@ export function ScanFound({
               </button>
               {!pick && <FindButton places={locations} placeId={item.locationId} />}
               {!pick ? (
-                canTake(item) && <TakeButton item={item} className="btn-primary min-h-12 shrink-0 px-5 active:scale-[0.98]" />
+                canTake(item) && <TakeButton item={item} className="btn-primary min-h-12 shrink-0 px-5 active:scale-[0.98]" onTaken={() => onTaken?.(item)} />
               ) : count > 0 ? (
                 <span className="flex shrink-0 items-center gap-1.5">
                   <StepButton step={-1} size="lg" onClick={() => pick.onStep(item.id, -1)} />
@@ -89,7 +91,7 @@ export function ScanFound({
                   <StepButton step={1} size="lg" onClick={() => pick.onStep(item.id, 1)} disabled={count >= max} />
                 </span>
               ) : (
-                <button type="button" className="btn-primary min-h-12 shrink-0 px-5 active:scale-[0.98]" disabled={max < 1} title={max < 1 ? "Can't be lent" : undefined} onClick={() => pick.onStep(item.id, 1)}>
+                <button type="button" className="btn-primary min-h-12 shrink-0 px-5 active:scale-[0.98]" disabled={max < 1} title={max < 1 ? "Can't be lent" : undefined} onClick={() => (pick.onStep(item.id, 1), onTaken?.(item))}>
                   Add
                 </button>
               )}

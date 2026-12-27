@@ -12,6 +12,7 @@ import type { Offer } from "@/lib/inventory/productGroups";
 import type { Recognized } from "@/lib/recognize/answer";
 import { shelfMatches } from "@/lib/recognize/shelf";
 import type { QuickLook } from "@/lib/recognize/quick";
+import { judge, sureness, type Look, type Shelf, type Verdict } from "@/lib/recognize/looks";
 import { combineCounts, type TeethResult } from "@/lib/recognize/teeth";
 import { read } from "@/lib/reads";
 import { codeIn, stickerPath } from "@/lib/stickers/code";
@@ -19,17 +20,22 @@ import { bestOffer, searchStores } from "./AddBox";
 import { useInventoryPopup } from "./InventoryPopup";
 import type { Draft } from "./ItemForm";
 import { uploadPhoto } from "./photo";
+import { openCamera } from "./scan/camera";
+import { readCodes } from "./scan/codes";
+import { eyeState, onEye, openEye, restEye, type EyeState } from "./scan/eye";
 import { grayOf, jpegOf, ringBox, ringCrop, shrink } from "./scan/frame";
-import { closeIn, drawLock, type Circle, type LockState } from "./scan/lock";
+import { startHud, type Hud } from "./scan/hud";
 import { ScanFound, type ScanPick } from "./scan/ScanFound";
 import { mergeOffers, ScanResults, type LiveSpec, type Pending } from "./scan/ScanResults";
+import { learn, openShelf } from "./scan/shelfLooks";
+import { startSight, type Sight } from "./scan/sight";
 import { STEADY_SIZE, steadyWatch } from "./scan/steady";
 import { startTeethWorker } from "./scan/teethWorker";
 import type { InvCategory, Item, Location } from "./types";
 
 // Scan anything (plan/item-recognition.md). A barcode or SKU still goes into the add box as it is
-// read. A gear, pulley or sprocket inside the aim ring gets a live green lock with its tooth count
-// above it and a button to use it (Harel, 2026-11-13). Capture shows results as they arrive:
+// read. A gear, pulley or sprocket gets a live green lock with its tooth count above it and a button to
+// use it (Harel, 2026-11-13). Capture shows results as they arrive:
 // the AI's specs (a card that opens the add window filled in), the items already on the shelf,
 // and search results from the stores and the whole web (each opens the add window with that
 // product).
@@ -37,10 +43,15 @@ import type { InvCategory, Item, Location } from "./types";
 // the items") it also looks by itself: a QR code of ours, a gear the counter locks on, or whatever is
 // held still (scan/steady.ts → the AI picks from our own items, lib/recognize/quick.ts) opens
 // ScanFound, each item with Take. Capture stays for what the shelf doesn't have.
+// Since the evening of 2026-12-27 the part is recognised on the device itself, several times a second
+// (scan/sight.ts, scan/eye.ts, lib/recognize/looks.ts), wherever it's held: no aim ring (Harel: "remove the
+// circle… so it recognizes parts instantly"). A clear winner opens at once; lookalikes open as a list the AI
+// then sorts; the AI is asked by itself only about what the shelf's pictures don't know. What's taken from a scan teaches
+// it. The scanner's light is scan/hud.ts.
 // On laptops too, with their own camera (Harel, 2026-12-27): it faces you, so its picture is mirrored.
 
-const LIVE_SIZE = 288; // the ring's square for the live count
-const STILL_SIZE = 720; // the captured ring's square: fine teeth need the pixels
+const LIVE_SIZE = 288; // the part's square for the live count
+const STILL_SIZE = 720; // the captured part's square: fine teeth need the pixels
 const FRAMES = 8; // live frames voted on
 const LIVE_MIN_MS = 90; // live counts run back to back, but not faster than this
 const SEND_SIZE = 704;
@@ -49,6 +60,11 @@ const LOOK_EVERY_MS = 180; // how often the picture is checked for being still
 const LOOK_GAP_MS = 2500; // between two looks by itself
 const MAX_LOOKS = 5; // by itself, until Scan again: a camera left open doesn't spend the day's answers
 const LOCK_HOLD_MS = 700; // a lock this old is real
+const SURE_LOOKS = 3; // looks in a row that it's surely that item, before it opens
+const UNSURE_MS = 1100; // the same best guess for this long, and lookalikes beside it: show them all
+const LONG_MS = 2600; // guesses that keep changing: show them anyway
+const COUNT_MS = 1500; // how long a toothed part waits for its count to settle
+const LOCK_ON_MS = 330; // the lock closing on the part, before the window
 const SAME_CODE_MS = 3000; // after Scan again, the code still in view waits this long
 
 export function ScanButton({
@@ -141,6 +157,17 @@ function Scanner({
   const overlay = useRef<HTMLCanvasElement>(null);
   const chip = useRef<HTMLDivElement>(null);
   const [camError, setCamError] = useState<string | null>(null);
+  const glass = useRef<HTMLCanvasElement>(null);
+  const sight = useRef<Sight | null>(null);
+  const hud = useRef<Hud | null>(null);
+  const shelf = useRef<Shelf | null>(null);
+  const [eye, setEye] = useState<EyeState>(eyeState);
+  // What it's leaning to, live under the part. `judged`: for how long, and how often it was sure.
+  const [guess, setGuess] = useState<{ ids: string[]; sure: number } | null>(null);
+  const judged = useRef({ key: "", since: 0, any: 0, sure: 0, looks: 0, best: [] as string[] });
+  const judgeNow = useRef<(frames: Float32Array[], now: number) => void>(() => {});
+  const taught = useRef<{ looks: Look[] | null; ids: Set<string> }>({ looks: null, ids: new Set() });
+  const stillBox = useRef<{ sx: number; sy: number; side: number } | null>(null); // the frozen part's square, shares of the width
   const [results, setResults] = useState<Results | null>(null);
   const [saving, setSaving] = useState(false);
   // A camera that faces you is shown mirrored, so a part moves the way your hand does. Only the
@@ -159,56 +186,37 @@ function Scanner({
   const [found, setFound] = useState<Found | null>(null);
   const [looking, setLooking] = useState<"no" | "yes" | "unsure" | "off">("no");
   const [watch] = useState(steadyWatch);
-  const looks = useRef({ busy: false, n: 0, at: 0, lockedAt: 0 });
+  const looks = useRef({ busy: false, n: 0, at: 0, lockedAt: 0, teeth: 0 });
   const lastCode = useRef({ code: "", at: 0, busy: false });
   const done = useRef<(code: string) => void>(() => {});
   const look = useRef<(now: number) => void>(() => {});
 
-  // The camera, a barcode reader on it (the phone's own where it has one, else zxing every 300 ms),
-  // the teeth counter inside the aim ring back to back in a worker, and the lock drawn every frame.
+  // The camera, a barcode reader on it (scan/codes.ts),
+  // the part followed and looked at (sight.ts), its teeth counted back to back in a worker, and the light
+  // over it drawn every frame.
   useEffect(() => {
     let cancelled = false;
     let stream: MediaStream | null = null;
-    let stopZxing: (() => void) | null = null;
-    let barcodeTimer = 0;
     let lookTimer = 0;
     let frame = 0;
     const work = document.createElement("canvas");
     counter.current = startTeethWorker();
-    let shown: Circle | null = null;
 
-    // Where the latest count put the gear, on screen.
-    const target = (v: HTMLVideoElement, k: number): { circle: Circle; state: LockState } => {
-      const box = ringBox(v.videoWidth, v.videoHeight);
-      const ring = { x: (box.sx + box.side / 2) * k, y: (box.sy + box.side / 2) * k, r: (box.side / 2) * k };
-      const last = frames.current.at(-1);
-      if (!last) return { circle: ring, state: "search" };
-      if (last.clipped) return { circle: ring, state: "edge" };
-      const m = (box.side / LIVE_SIZE) * k;
-      const circle = { x: box.sx * k + last.center.x * m, y: box.sy * k + last.center.y * m, r: last.radius * m };
-      if (lockedRef.current) return { circle, state: "lock" };
-      // Following something round with a repeat, even before the count settles.
-      return last.teeth || last.candidates.length ? { circle, state: "track" } : { circle: ring, state: "search" };
-    };
-
+    openEye();
+    const offEye = onEye(setEye);
     const paint = (time: number) => {
       if (cancelled) return;
       const v = video.current;
-      const o = overlay.current;
-      if (v && o && v.videoWidth && !v.paused) {
-        if (o.width !== v.clientWidth || o.height !== v.clientHeight) {
-          o.width = v.clientWidth;
-          o.height = v.clientHeight;
-        }
-        const g = o.getContext("2d")!;
-        g.clearRect(0, 0, o.width, o.height);
-        const { circle, state } = target(v, o.width / v.videoWidth);
-        // Close in fast: about a quarter of the way each frame.
-        shown = shown ? closeIn(shown, circle, state === "lock" ? 0.35 : 0.25) : circle;
-        drawLock(g, shown, state, time);
+      if (v?.videoWidth && hud.current && sight.current && v.clientWidth) {
+        const h = hud.current;
+        if (lockedRef.current && !v.paused) h.lock();
+        else if (!v.paused) h.look();
+        h.draw(v, sight.current.view, time);
         if (chip.current) {
-          chip.current.style.transform = `translate(${mirrored.current ? o.width - shown.x : shown.x}px, ${Math.max(28, shown.y - shown.r * 1.18)}px) translate(-50%, -100%)`;
-          chip.current.style.opacity = state === "lock" ? "1" : "0";
+          const at = h.top();
+          const x = Math.min(0.72, Math.max(0.28, mirrored.current ? 1 - at.x : at.x)) * v.clientWidth;
+          chip.current.style.transform = `translate(${x}px, ${Math.max(52, at.y * v.clientHeight - 16)}px) translate(-50%, -100%)`;
+          chip.current.style.opacity = lockedRef.current ? "1" : "0";
         }
       }
       frame = requestAnimationFrame(paint);
@@ -219,7 +227,7 @@ function Scanner({
         const started = performance.now();
         const v = video.current;
         if (v && !v.paused && v.videoWidth) {
-          const crop = ringCrop(v, LIVE_SIZE, work);
+          const crop = ringCrop(v, LIVE_SIZE, work, partSquare(v, sight.current));
           const r = crop ? await counter.current!.count(crop.rgba, crop.size) : null;
           if (cancelled) return;
           frames.current = [...frames.current, r].slice(-FRAMES);
@@ -240,7 +248,7 @@ function Scanner({
 
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false });
+        stream = await openCamera();
         const v = video.current;
         if (cancelled || !v) return stream.getTracks().forEach((t) => t.stop());
         v.srcObject = stream;
@@ -251,45 +259,31 @@ function Scanner({
         setCamError("Couldn't open the camera. Allow camera access for this site, or type the name.");
         return;
       }
+      const v = video.current;
+      if (cancelled || !v || !glass.current || !overlay.current) return;
+      sight.current = startSight(v, () => shelf.current, (frames) => judgeNow.current(frames, performance.now()));
+      hud.current = startHud(glass.current, overlay.current);
       frame = requestAnimationFrame(paint);
       void count();
       lookTimer = window.setInterval(() => look.current(performance.now()), LOOK_EVERY_MS);
-      const Native = (window as unknown as { BarcodeDetector?: BarcodeDetectorClass }).BarcodeDetector;
-      const formats = Native ? await Native.getSupportedFormats().catch(() => []) : [];
-      if (cancelled) return;
-      if (Native && formats.length) {
-        const detector = new Native({ formats });
-        const look = async () => {
-          const v = video.current;
-          if (cancelled || !v) return;
-          if (!v.paused) {
-            const code = (await detector.detect(v).catch(() => []))[0]?.rawValue;
-            if (cancelled) return;
-            if (code) done.current(code);
-          }
-          barcodeTimer = window.setTimeout(look, 250);
-        };
-        void look();
-      } else {
-        const { BrowserMultiFormatReader } = await import("@zxing/browser");
-        if (cancelled || !video.current) return;
-        const controls = await new BrowserMultiFormatReader(undefined, { delayBetweenScanAttempts: 300 }).decodeFromVideoElement(video.current, (result) => {
-          if (!result || video.current?.paused) return;
-          done.current(result.getText());
-        });
-        if (cancelled) controls.stop();
-        else stopZxing = () => controls.stop();
-      }
+      void readCodes(v, (code) => done.current(code), () => cancelled);
     })();
     return () => {
       cancelled = true;
       cancelAnimationFrame(frame);
-      clearTimeout(barcodeTimer);
       clearInterval(lookTimer);
-      stopZxing?.();
       stream?.getTracks().forEach((t) => t.stop());
       counter.current?.stop();
+      sight.current?.stop();
+      offEye();
+      restEye();
     };
+  }, []);
+
+  // The shelf's looks, once a scan: the list on the page changes with every save.
+  const first = useRef({ items, share: canLook });
+  useEffect(() => {
+    void openShelf({ ...first.current, give: (s) => (shelf.current = s), quiet: () => video.current?.paused ?? true });
   }, []);
 
   // A code in view. One of ours opens what it's on, here; anything else is a barcode or SKU for the
@@ -328,7 +322,10 @@ function Scanner({
     if (!v?.videoWidth) return null;
     const send = shrink(v, SEND_SIZE);
     photo.current = shrink(v, PHOTO_SIZE);
-    const ring = ringCrop(v, STILL_SIZE);
+    const part = partSquare(v, sight.current);
+    const ring = ringCrop(v, STILL_SIZE, undefined, part);
+    stillBox.current = { sx: part.sx / v.videoWidth, sy: part.sy / v.videoWidth, side: part.side / v.videoWidth };
+    taught.current = { looks: sight.current?.looks() ?? null, ids: new Set() };
     v.pause();
     const full = photo.current;
     upload.current =
@@ -396,13 +393,16 @@ function Scanner({
     }
   };
 
+  const toothedCats = () => new Set(categories.filter((c) => c.fields.some((f) => f.id === "teeth")).map((c) => c.id));
+  const toothed = (id: string) => toothedCats().has(items.find((i) => i.id === id)?.category ?? "");
+
   // Items on the shelf like it: by the AI's product and the store pages it found, or by the
   // live count (any toothed item with that many teeth).
   const shelfFor = (r: Recognized | null, live: LiveSpec | null, stores: Offer[] = []) => {
-    const toothed = new Set(categories.filter((c) => c.fields.some((f) => f.id === "teeth")).map((c) => c.id));
+    const cats = toothedCats();
     const byAi = r ? shelfMatches(r, stores.map((o) => o.url), items) : [];
     const teeth = r?.specs.teeth ?? (live ? String(live.teeth) : null);
-    const byCount = teeth && (!r || r.toothed) ? items.filter((i) => toothed.has(i.category) && i.specs.teeth === teeth && (!r?.categoryId || i.category === r.categoryId)) : [];
+    const byCount = teeth && (!r || r.toothed) ? items.filter((i) => cats.has(i.category) && i.specs.teeth === teeth && (!r?.categoryId || i.category === r.categoryId)) : [];
     return [...byAi, ...byCount.filter((i) => !byAi.includes(i))].slice(0, 8);
   };
 
@@ -414,28 +414,90 @@ function Scanner({
     const l = looks.current;
     if (!v?.videoWidth || v.paused || results || found || lastCode.current.busy) return;
     const live = lockedRef.current;
-    if (!live) l.lockedAt = 0;
-    else l.lockedAt ||= now;
+    // A count that jumps about isn't a gear's.
+    if (!live) l.lockedAt = l.teeth = 0;
+    else if (l.teeth !== live.teeth) Object.assign(l, { teeth: live.teeth, lockedAt: now });
     small.current ??= document.createElement("canvas");
     small.current.width = small.current.height = STEADY_SIZE;
     small.current.getContext("2d", { willReadFrequently: true })!.drawImage(v, 0, 0, STEADY_SIZE, STEADY_SIZE);
     const worth = watch.push(grayOf(small.current));
     const settled = !!live && now - l.lockedAt >= LOCK_HOLD_MS;
-    const byCount = settled ? shelfFor(null, live) : [];
+    // The gears with that many teeth, the likest first.
+    const likest = judged.current.best;
+    const place = (i: Item) => (likest.includes(i.id) ? likest.indexOf(i.id) : 99);
+    const notGear = judged.current.sure > 0 && !toothed(judged.current.key);
+    const byCount = settled && !notGear ? shelfFor(null, live).sort((a, b) => place(a) - place(b)) : [];
     if (l.busy || (!worth && !byCount.length)) return;
     const ask = canLook && l.n < MAX_LOOKS;
+    // The device is still making up its mind, or has guesses of its own (judgeNow opens those).
+    if (!byCount.length && eyeState().kind === "ready" && shelf.current?.size && (guess || judged.current.looks < (slowEye() ? 1 : 4))) return;
     if (!byCount.length && (!ask || now - l.at < LOOK_GAP_MS)) return;
     const send = shrink(v, SEND_SIZE);
     if (!send) return;
     watch.asked();
     if (byCount.length) {
       freeze();
+      navigator.vibrate?.(25);
       setFound({ title: `${live!.teeth}T`, photo: send.toDataURL("image/jpeg", 0.7), ids: byCount.map((i) => i.id), looking: ask, live, photoTaken: true });
     } else setLooking("yes");
     if (ask) void askQuick(send, live, byCount.map((i) => i.id));
   };
 
-  const askQuick = async (send: HTMLCanvasElement, live: LiveSpec | null, byCount: string[]) => {
+  // The device's own answer, after each look of its eye.
+  const judgeLooks = (frames: Float32Array[], now: number) => {
+    const v = video.current;
+    const s = shelf.current;
+    const j = judged.current;
+    if (!v || v.paused || !s || results || found || lastCode.current.busy) return;
+    const live = lockedRef.current;
+    const gears = live && new Set(shelfFor(null, live).map((i) => i.id));
+    const verdict = judge(s.ids, frames);
+    const key = verdict.best[0]?.itemId ?? "";
+    j.looks++;
+    j.best = (gears?.size ? judge(s.ids, frames, (id) => gears.has(id)) : verdict).best.map((m) => m.itemId);
+    if (!key) j.any = 0;
+    else j.any ||= now;
+    if (key !== j.key) Object.assign(j, { key, since: now, sure: 0 });
+    j.sure = verdict.alone ? j.sure + 1 : 0;
+    const sure = Math.round(sureness(verdict) * 20) / 20;
+    const top = j.best.slice(0, 3);
+    setGuess((g) => (!top.length ? null : g && g.sure === sure && g.ids.join() === top.join() ? g : { ids: top, sure }));
+    if (!key) return;
+    if (live) {
+      // The tooth count opens gears by itself (lookNow). But a heap of chain or a belt has "teeth" too: what's
+      // surely something else opens as that, and so does a sure match while the count won't settle.
+      const at = looks.current.lockedAt;
+      const counting = (at > 0 && now - at >= LOCK_HOLD_MS) || now - j.any < COUNT_MS;
+      if (!verdict.alone || (toothed(key) && counting)) return;
+    }
+    const slow = slowEye();
+    if (j.sure >= (slow ? 1 : SURE_LOOKS)) return lockOn(verdict, true);
+    if (slow ? j.looks >= 2 : now - j.since >= UNSURE_MS || now - j.any >= LONG_MS) lockOn(verdict, false);
+  };
+
+  // The lock closes on the part, then the window with it. Lookalikes also go to the AI, which sorts them.
+  const lockOn = (verdict: Pick<Verdict, "best">, sure: boolean) => {
+    const ids = verdict.best.map((m) => m.itemId);
+    const best = items.find((i) => i.id === ids[0]);
+    const v = video.current;
+    const send = v && shrink(v, SEND_SIZE);
+    if (!best || !send) return;
+    freeze();
+    const id = ++run.current;
+    hud.current?.lock();
+    navigator.vibrate?.(25);
+    setLooking("no");
+    const l = looks.current;
+    const ask = !sure && canLook && l.n < MAX_LOOKS && !l.busy;
+    const title = sure ? best.name : (categories.find((c) => c.id === best.category)?.label ?? best.name);
+    window.setTimeout(() => {
+      if (run.current !== id) return;
+      setFound({ title, note: ids.length > 1 ? "It looks like one of these" : undefined, photo: send.toDataURL("image/jpeg", 0.7), ids, looking: ask, photoTaken: true });
+      if (ask) void askQuick(send, null, ids);
+    }, LOCK_ON_MS);
+  };
+
+  const askQuick = async (send: HTMLCanvasElement, live: LiveSpec | null, before: string[]) => {
     const l = looks.current;
     const id = ++run.current;
     l.busy = true;
@@ -455,10 +517,11 @@ function Scanner({
     // Out of free answers, or offline: codes, the tooth count and Capture still work.
     if (refused) l.n = MAX_LOOKS;
     const ids = (answer?.itemIds ?? []).filter((i) => items.some((x) => x.id === i));
-    if (byCount.length) {
-      // The AI sorts the count's list; something that isn't toothed was never a gear.
-      const list = !answer || !ids.length ? byCount : answer.toothed ? [...ids, ...byCount.filter((i) => !ids.includes(i))].slice(0, 8) : ids;
-      return setFound((f) => f && { ...f, ids: list, looking: false, ...(answer && ids.length && !answer.toothed ? { title: answer.part, live: null } : {}) });
+    if (before.length) {
+      // The AI sorts the list that's already shown; something that isn't toothed was never a gear.
+      const both = [...ids, ...before.filter((i) => !ids.includes(i))].slice(0, 8);
+      const other = live && answer && ids.length && !answer.toothed ? answer.part : null;
+      return setFound((f) => f && { ...f, ids: other ? ids : both, looking: false, ...(other ? { title: other, live: null } : {}) });
     }
     if (!ids.length) return setLooking(refused ? "off" : "unsure");
     if (video.current?.paused) return;
@@ -470,6 +533,7 @@ function Scanner({
   useEffect(() => {
     done.current = (code) => void readCode(code);
     look.current = lookNow;
+    judgeNow.current = judgeLooks;
   });
 
   // The add window; with no store photo picked, the scan's own photo is the item's.
@@ -487,9 +551,13 @@ function Scanner({
     setResults(null);
     setFound(null);
     setLooking("no");
-    looks.current = { busy: false, n: 0, at: performance.now(), lockedAt: 0 };
+    looks.current = { busy: false, n: 0, at: performance.now(), lockedAt: 0, teeth: 0 };
     lastCode.current.at = performance.now();
     watch.reset();
+    judged.current = { key: "", since: 0, any: 0, sure: 0, looks: 0, best: [] };
+    setGuess(null);
+    sight.current?.forget();
+    hud.current?.look();
     frames.current = [];
     lockedRef.current = null;
     setLocked(null);
@@ -502,9 +570,18 @@ function Scanner({
     const send = full && shrink(full, SEND_SIZE);
     if (!full || !send) return;
     const live = found?.live ?? null;
+    const at = stillBox.current ?? undefined;
     setFound(null);
-    void lookUp({ send, ring: live ? ringCrop(full, STILL_SIZE) : null }, live);
+    void lookUp({ send, ring: live ? ringCrop(full, STILL_SIZE, undefined, at && { sx: at.sx * full.width, sy: at.sy * full.width, side: at.side * full.width }) : null }, live);
   };
+  // Taken as this item: the eye knows it by this look too from now on.
+  const teach = (item: Item) => {
+    const t = taught.current;
+    if (!found?.photoTaken || !t.looks || t.ids.has(item.id) || !canLook) return;
+    t.ids.add(item.id);
+    learn(item.id, t.looks);
+  };
+  const guesses = guess?.ids.flatMap((id) => items.find((i) => i.id === id) ?? []) ?? [];
   const open = (m: Item) => {
     onClose();
     openItem(m.id, m);
@@ -514,8 +591,10 @@ function Scanner({
     <div className="space-y-3">
       <div className={`relative overflow-hidden rounded-lg bg-black ${results || found ? "hidden" : ""}`}>
         <video ref={video} className={`block h-auto w-full ${mirror ? "-scale-x-100" : ""}`} muted playsInline />
-        <canvas ref={overlay} className={`pointer-events-none absolute inset-0 ${mirror ? "-scale-x-100" : ""}`} />
-        {/* The lock's reading, riding just above the gear. */}
+        {/* The camera's picture drawn again with the scanner's light, and its lines (scan/hud.ts). */}
+        <canvas ref={glass} className={`pointer-events-none absolute inset-0 h-full w-full opacity-0 ${mirror ? "-scale-x-100" : ""}`} />
+        <canvas ref={overlay} className={`pointer-events-none absolute inset-0 h-full w-full ${mirror ? "-scale-x-100" : ""}`} />
+        {/* The lock's reading, riding just above the part. */}
         <div ref={chip} className="absolute top-0 left-0 opacity-0 transition-opacity duration-150" style={{ willChange: "transform" }}>
           {locked && (
             <div className="flex items-center gap-2 rounded-full border border-emerald-400/70 bg-black/75 py-1 pr-1 pl-3 text-sm font-semibold whitespace-nowrap text-emerald-300 shadow-lg backdrop-blur">
@@ -530,7 +609,32 @@ function Scanner({
             </div>
           )}
         </div>
-        {looking !== "no" && !locked && (
+        {/* What it's leaning to: a tap says it's that one. */}
+        {!locked && guesses.length > 0 && (
+          <div className="absolute inset-x-2 bottom-2 flex justify-center gap-1.5">
+            {guesses.map((i, n) => (
+              <button
+                key={i.id}
+                type="button"
+                onClick={() => lockOn({ best: [i, ...guesses.filter((x) => x !== i)].map((x) => ({ itemId: x.id, score: 1 })) }, true)}
+                className={`relative flex min-h-11 min-w-0 items-center gap-2 overflow-hidden rounded-lg border bg-black/70 py-1 pr-2.5 pl-1 text-left text-sm font-semibold backdrop-blur active:scale-[0.97] ${n ? "hidden border-white/20 text-white/75 sm:flex" : "border-emerald-400/70 text-emerald-300"}`}
+              >
+                {i.thumbUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links
+                  <img src={i.thumbUrl} alt="" className="h-9 w-9 shrink-0 rounded bg-white object-contain p-0.5" />
+                )}
+                <span dir="auto" translate="no" className="truncate">{i.name}</span>
+                {n === 0 && <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-emerald-400 transition-transform duration-200" style={{ transform: `scaleX(${guess!.sure})` }} />}
+              </button>
+            ))}
+          </div>
+        )}
+        {eye.kind === "loading" && eye.share > 0 && eye.share < 1 && !guesses.length && looking === "no" && (
+          <p role="status" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/75 px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap text-white backdrop-blur">
+            {`Getting the scanner ready, ${Math.round(eye.share * 100)}%`}
+          </p>
+        )}
+        {looking !== "no" && !locked && !guesses.length && (
           <p role="status" className={`absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/75 px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap text-white backdrop-blur ${looking === "yes" ? "animate-pulse" : ""}`}>
             {looking === "yes" ? "Looking…" : looking === "unsure" ? "Not sure. Move closer or turn it" : "Can't recognize parts right now"}
           </p>
@@ -547,6 +651,7 @@ function Scanner({
           locations={locations}
           pick={pick}
           looking={found.looking}
+          onTaken={teach}
           onOpenItem={open}
           onAgain={again}
           onNone={canAdd && found.photoTaken ? none : undefined}
@@ -579,8 +684,14 @@ function Scanner({
   );
 }
 
-// The phone's own barcode reader (Android Chrome); only what Scan uses of it.
-type BarcodeDetectorClass = {
-  new (o: { formats: string[] }): { detect(source: CanvasImageSource): Promise<{ rawValue: string }[]> };
-  getSupportedFormats(): Promise<string[]>;
+// Round the part that was found, or the middle of the picture.
+function partSquare(v: HTMLVideoElement, sight: Sight | null) {
+  if (!sight?.view.box) return ringBox(v.videoWidth, v.videoHeight);
+  const s = sight.square();
+  return { sx: s.x, sy: s.y, side: s.side };
+}
+// A device with no graphics chip for it looks about once a second: fewer looks have to do.
+const slowEye = () => {
+  const e = eyeState();
+  return e.kind === "ready" && e.chip === "cpu";
 };

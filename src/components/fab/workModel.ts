@@ -13,10 +13,11 @@ import { isPostProcessing, type Batch } from "./fabModel";
 
 // waiting: nobody started it. making: being made. made: every piece is counted, and "Move to QA?"
 // waits for an answer. post: in Post Processing (the Post Processing box shows those). sent: moved to
-// QA on this visit, kept in place so it can be undone. done: finished.
+// Post Processing or QA on this visit, kept in place so it can be undone (Harel, 2026-12-27). done: finished.
 export type WorkState = "waiting" | "making" | "made" | "post" | "sent" | "done";
-// The parts moved to QA on this visit and the machine they were at.
+// The parts moved on on this visit and the machine they were at.
 export type Sent = ReadonlyMap<string, string>;
+export const isMovedOn = (p: CardPart) => computeStatus(p) === FINISHED_STATUS || isPostProcessing(p);
 export type Work = {
   key: string;
   machine: string;
@@ -42,9 +43,9 @@ function stateOf(machine: string, parts: CardPart[], members: CardPart[]): WorkS
 }
 
 export function buildWork(batches: Batch[], parts: CardPart[], sent: Sent = new Map()): Work[] {
-  const wasSent = (p: CardPart) => sent.has(p.id) && computeStatus(p) === FINISHED_STATUS;
+  const wasSent = (p: CardPart) => sent.has(p.id) && isMovedOn(p);
   const at = (p: CardPart) => (wasSent(p) ? sent.get(p.id)! : machineNow(p));
-  // What is left to do on a card, or, once nothing is, the parts just sent to QA.
+  // What is left to do on a card, or, once nothing is, the parts just sent on.
   const left = (machine: string, here: CardPart[], members: CardPart[]): Pick<Work, "parts" | "state"> => {
     const open = here.filter((p) => !wasSent(p));
     const state = open.length ? stateOf(machine, open, members) : "sent";
@@ -122,10 +123,10 @@ export function finishedWork(batches: Batch[], parts: CardPart[], work: Work[], 
     .sort((a, b) => madeAt(b) - madeAt(a));
 }
 
-// What takes a part back out of Ready for QA to where it was: held at its machine, or its status and
-// the pieces counted then.
+// What takes a part back out of Ready for QA or Post Processing to where it was: held at its machine,
+// or its status, and the pieces counted then.
 export function undoQa(before: CardPart): PartChanges {
-  if (heldForQa(before)) return { qaHeld: true };
+  if (heldForQa(before)) return { qaHeld: true, doneProcess1: before.doneProcess1, ...(before.addedProcesses.length && { addedDone: before.addedProcesses.map((p) => p.done) }) };
   const status = computeStatus(before);
   const later = processStatusOf(status);
   return {

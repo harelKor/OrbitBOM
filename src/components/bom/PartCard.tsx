@@ -128,6 +128,7 @@ function MadePartCard({
   const typeCount = fabControls && current ? () => setTyping(true) : undefined;
   const holdPlus = useHoldToType(() => setTyping(true), !!typeCount);
   const format = cadFormat(part);
+  const sentOn = checked && !!action; // Work: moved on by this member; all dimmed but its status and Undo
   const showDetails = usePartDetails(part, save);
   const openDetails = (e: React.MouseEvent) => {
     if (!onToggleSelect && isCardBodyClick(e)) showDetails();
@@ -172,7 +173,7 @@ function MadePartCard({
       {onToggleSelect && fabCounter && <OpenPart onOpen={showDetails} className="absolute top-2 left-2 z-30" />}
 
       {cloud && <MakeAgainCloud part={part} />}
-      <div className="thumb-well thumb-made relative flex aspect-[4/3] items-center justify-center">
+      <div data-undo={sentOn ? "" : undefined} className={`thumb-well thumb-made relative flex aspect-[4/3] items-center justify-center ${sentOn ? DIM_BUT_UNDO : ""}`}>
         {part.isManual && !part.spareOf && !(item && picture) ? (
           <span className="text-xs text-muted">Manual part</span>
         ) : picture ? (
@@ -243,7 +244,7 @@ function MadePartCard({
         {work && !post && !onCheck && qaPrompt}
         {/* Along the picture's bottom (Harel, 2026-12-27): the status, between − and + where the card
             counts, else beside Suggest, the version tag and a narrow card's Download (globals.css .dl-narrow). */}
-        <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-1.5">
+        <div data-undo={sentOn ? "" : undefined} className={`absolute inset-x-2 bottom-2 flex items-center justify-between gap-1.5 ${sentOn ? DIM_BUT_UNDO : ""}`}>
           {post && work && (
             <button type="button" onClick={() => post.onChange(post.done - 1)} disabled={post.done === 0} className="overlay-btn count-btn disabled:opacity-30" aria-label="One less post-processed">
               −
@@ -350,13 +351,13 @@ function MadePartCard({
   );
 }
 
-// A checked-off card's line, and what dims all of it but its big button (Undo).
-export const StrikeLine = () => <span aria-hidden data-undo="" className="pointer-events-none absolute inset-x-3 top-1/2 z-10 h-0.5 -rotate-6 rounded-full bg-emerald-500" />;
+// A checked-off card's line (across the picture, clear of its status), and what dims all of it but its big button (Undo).
+export const StrikeLine = () => <span aria-hidden data-undo="" className="pointer-events-none absolute inset-x-3 top-[28%] z-10 h-0.5 -rotate-6 rounded-full bg-emerald-500" />;
 export const DIM_BUT_UNDO = "[&>*:not([data-undo])]:opacity-45";
 
 // A card's status on its picture: cut short, never past the buttons beside it.
 export const ThumbStatus = ({ children }: { children: React.ReactNode }) => (
-  <span className="flex min-w-0 text-[#111318] [&_*]:min-w-0 [&>button]:pointer-coarse:min-h-9">{children}</span>
+  <span data-undo="" className="flex min-w-0 text-[#111318] [&_*]:min-w-0 [&>button]:pointer-coarse:min-h-9">{children}</span>
 );
 
 // To Fab's − / + on a made part: + counts one more at the machine being worked on (the first slot

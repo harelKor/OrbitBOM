@@ -1500,6 +1500,25 @@ export const inventoryItems = pgTable("inventory_items", {
   createdAt: createdAt(),
 });
 
+// What Scan's eye read off an item's pictures (lib/recognize/looks.ts, Harel 2026-12-27): numbers, made
+// in a member's browser, no photo. "picture": the item's own picture, `picture` saying which one, one row
+// an item. "scan": the camera's looks of a part someone took as this item, so it's known sooner next time.
+export const itemLooks = pgTable(
+  "item_looks",
+  {
+    id: id(),
+    itemId: uuid("item_id")
+      .notNull()
+      .references(() => inventoryItems.id, { onDelete: "cascade" }),
+    source: text("source").$type<"picture" | "scan">().notNull(),
+    picture: text("picture"),
+    looks: text("looks").notNull(),
+    createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("item_looks_item_idx").on(t.itemId), uniqueIndex("item_looks_picture_uq").on(t.itemId).where(sql`source = 'picture'`)],
+);
+
 // "lent": out to another team on a lend (lends below); it comes back as "returned". "borrowed": in
 // from another team on a borrow (a lend with direction "in"); it leaves as "gave_back".
 export const stockReason = pgEnum("stock_reason", ["received", "used", "broke", "counted", "returned", "lent", "borrowed", "gave_back"]);

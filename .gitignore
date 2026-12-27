@@ -46,6 +46,8 @@ next-env.d.ts
 
 # built by `npm run worker` before every build and dev start
 /public/teeth-worker.js
+/public/scan/*.js
+/public/scan/ort.wasm
 
 # Tutorial videos (scripts/tutorials): recordings, hand-made Onshape clips and the demo seed's
 # placeholder zone pictures

@@ -185,3 +185,20 @@ and snaps tight once 3 frames agree, with "30T · hex bore  Use →" riding abov
 Scan looks by itself: once the picture is still, one Gemini question with our own items' names as a numbered
 list, answered by number, opens the likely items with Take on each. QR codes of items and drawers, and a locked
 tooth count, open the same list. Capture stays for parts the shelf doesn't have ("None of these" uses it too).
+
+## Round 7 (Harel, 2026-12-27: no circle, "a futuristic scanner", "recognizes parts instantly")
+
+The ring is gone. The part is found anywhere in the picture (`find.ts`: colours of the rim, edges and the eye's own
+patch map) and green light scans over it (`scan/hud.ts`, a WebGL shader plus brackets and a point net; calmer with reduced motion).
+
+Recognition moved from Gemini to the device: DINOv2-small (Apache 2.0) turns the camera's picture into 384 numbers, compared with
+every item's pictures. Free, no daily limit, nothing leaves the device but the numbers of a part that was taken. fp16 on WebGPU
+(44 MB), int8 on the CPU (24 MB), plus the 29 MB runtime; downloaded once per device. A q4 model was smaller but clearly worse.
+Gemini is asked only when the looks can't tell.
+
+Measured on 249 WCP parts, many of them near-identical, with **made-up** shop photos (shop pictures turned, shaded and put on benches;
+not real ones): 83 through the whole pipeline: the right part first 59%, among those shown 87%, missing 7%; opened by itself right 19
+times, wrong once. After two scans of each part were learned (50 parts): first 88%, in the top three 98%. So Take teaches it
+(`item_looks`, source "scan", the newest 12 an item). A look takes 50-70 ms on a laptop's graphics chip, about 1.2 s on a CPU.
+
+Still to check on real parts and phones: the numbers above, and how fast an older phone is.

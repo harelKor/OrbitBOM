@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0143. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0144. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -287,18 +287,25 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   line (`takePlan.ts`, pure) and leaves `in_stock` alone, as the count keeps what systems hold; for a team or "+ Else"
   (`lends.kind` "use"; "project" from Lent items' Lend to project) it's a lend, which does leave the count. "+ New prototype" only in a Prototypes project.
 - Harel, 2026-12-27: Inventory's Show prices, Move and Delete sit on the heading's line (`InventoryView`); no spreadsheet
-  import / export; no prices on the BOM (part window under `/robots`). A fab batch card has its status on the picture's
-  bottom, and its Priority only while open.
+  import / export; no prices on the BOM (part window under `/robots`). A fab batch card has its status under its
+  name, on the picture's bottom only in Work, and its Priority only while open.
 - Part cards (Harel, 2026-12-27): the status is on the picture's bottom, between − and + (`ThumbStatus`, `count-btn`), the count on the name's line;
   "S-P" / "P-P" when the status is cut off (`ShortWhenCut`); a make-again cloud says only Secondary production / Reproduction until pressed, and never "X of Y failed"; a note's cloud is one line with "…" until pressed (`NoteCloud`).
   "Ready for QA" is shown as "Ready QA": the saved name stays; a status shown on screen goes through `statusText` / `statusLabel`.
   A system page has no Ready QA section: those parts come first, each with a QA button (`qa/CardQa.tsx`).
-- Scan by itself (Harel, 2026-12-27): `scan/steady.ts` says when the picture is still, then `/api/inventory/recognize` with `quick`
+- Scan by itself (Harel, 2026-12-27; plan/item-recognition.md round 7): no aim ring. Everything about the live picture runs on the
+  device, in workers built by `npm run worker` (`public/scan/`, only the two `eye-*.onnx` models are in git): `find` outlines the part
+  (`lib/recognize/find.ts`), `eye` (DINOv2-small through onnxruntime-web; WebGPU, else the CPU) turns the picture into a "look" of 384
+  numbers, `codes` reads barcodes. `scan/sight.ts` runs them, `scan/hud.ts` draws the green scanning. Looks are compared with every
+  item's (`item_looks`: its picture, read once for the team by the first browser with a graphics chip, and up to 12 learned from
+  Take / Add; `scan/shelfLooks.ts`, `/api/inventory/looks`); when to open is `judge` in `lib/recognize/looks.ts`. A new model needs a
+  new file name (devices keep the old one) and a migration that empties `item_looks`: looks of two models can't be compared.
+  Only when the looks can't tell: still (`scan/steady.ts`), then `/api/inventory/recognize` with `quick`
   picks from our own items (`lib/recognize/quick.ts`; at most `MAX_LOOKS` until Scan again, never Lens); our QR codes and a locked
   gear open the same `scan/ScanFound.tsx`. Places have codes too (`stickers.place_id`, printed in Settings → Map). Lending's
   picking uses the same `ScanButton` with `pick`. Sandbox `/dev/scan`.
 - Scan anything (plan/item-recognition.md): Inventory's Scan, on phones and laptops (`ScanButton.tsx`; a laptop's camera is shown mirrored), reads
-  barcodes as before; a gear in the aim ring gets a live green lock (`scan/lock.ts`) with its count
+  barcodes as before; a gear gets a live green lock with its count
   and a Use button (teeth counter `src/lib/recognize/teeth.ts` in a worker, `public/teeth-worker.js`
   built by `npm run worker`). Capture shows `scan/ScanResults.tsx` as answers arrive: the AI's
   specs card (`/api/inventory/recognize`, Gemini free tier, `answer.ts`), shelf matches
@@ -578,7 +585,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   only while parts wait) and **To organise** (yellow, `PlaceView.tsx`): `parts.kept_in` = P-P Box / Machining Box / system QA Drawer / system
   Drawer, and `homeOf` (`lib/parts/keptIn.ts`) = where its status says it belongs; moving a part to QA asks "In <system> QA Drawer?".
   A part not in its place has a yellow button that puts it there; no system name on these cards.
-  In Work a part moved to QA stays, struck through with Undo, until the member leaves (`sent` in `FabView`); Finished (closed) = their own
+  In Work a part moved to P-P or QA stays, dimmed and struck through with Undo and its status still changeable, until the member
+  leaves (`sent` in `FabView`; Harel, 2026-12-27); Finished (closed) = their own
   batches. Work's open batch is always below its row, never beside it: a strip beside stretched every card.
   Its "Create layout in Onshape" (`fab/onshapeLayout.ts`) places another document's parts only from a version:
   Onshape answers 400 for a microversion, so `versions/versionAt.ts` finds or makes one (2026-12-24).

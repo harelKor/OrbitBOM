@@ -65,7 +65,16 @@ describe("Shop Fab's Work mode", () => {
     expect(buildWork([b], [qa, part("c", on, "b")], new Map([["a", "laser"]])).map((w) => [w.state, w.parts.map((p) => p.id)])).toEqual([["making", ["c"]]]);
   });
 
-  it("puts a part moved to QA back where it was", () => {
+  it("keeps what was just moved to Post Processing in its place too", () => {
+    const post = part("a", { designState: "Post Processing" }, "b");
+    const work = buildWork([batch("b", { madeBy: "Noa" })], [post], new Map([["a", "laser"]]));
+    expect(work.map((w) => w.state)).toEqual(["sent"]);
+    expect(keys(planWork(work, { me: "Noa", shown: ["laser"] }).making)).toEqual(["b"]);
+    // Its status changed back: it's being made again.
+    expect(buildWork([batch("b", { madeBy: "Noa" })], [part("a", on, "b")], new Map([["a", "laser"]]))[0].state).toBe("making");
+  });
+
+  it("puts a part moved to QA or Post Processing back where it was", () => {
     const go = (p: CardPart, c: PartChanges) => ({ ...p, ...planPartUpdate(p, c, "ui").set }) as CardPart;
     const cases: [CardPart, PartChanges][] = [
       [part("held", { doneProcess1: 2, designState: null, qaHeld: true }), { qaHeld: false }],
@@ -73,12 +82,15 @@ describe("Shop Fab's Work mode", () => {
       [part("held2", { doneProcess1: 2, designState: null, qaHeld: true, addedProcesses: [cnc({ qa: true })] }), { qaHeld: false }],
       [part("post", { designState: "Post Processing", postDone: 1 }), { status: "Ready for QA", add: { postDone: 1 } }],
       [part("on", on), { status: "Ready for QA" }],
+      [part("held3", { doneProcess1: 2, designState: null, qaHeld: true }), { status: "Post Processing", atProcess: true }],
+      [part("on2", on), { status: "Post Processing", atProcess: true }],
+      [part("half2", { doneProcess1: 1, designState: null }), { status: "Post Processing", atProcess: true }],
       [part("released"), { status: "Ready for QA" }],
       [part("second", { doneProcess1: 2, designState: null, addedProcesses: [cnc({ done: 1 })] }), { status: "Ready for QA" }],
     ];
     for (const [before, change] of cases) {
       const moved = go(before, change);
-      expect([before.id, computeStatus(moved)]).toEqual([before.id, "Ready for QA"]);
+      expect([before.id, computeStatus(moved)]).toEqual([before.id, change.status ?? "Ready for QA"]);
       const back = go(moved, undoQa(before));
       expect([before.id, computeStatus(back), back.doneProcess1, back.postDone, back.addedProcesses.map((p) => p.done)]).toEqual([before.id, computeStatus(before), before.doneProcess1, before.postDone, before.addedProcesses.map((p) => p.done)]);
     }

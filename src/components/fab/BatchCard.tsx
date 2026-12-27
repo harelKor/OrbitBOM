@@ -340,7 +340,7 @@ export function BatchCard({
   const statusMenu = cart ? cart.status : pack ? (
     <FactoryStatusButton
       status={shared}
-      compact
+      compact={list}
       area={areaOfMachine(batch.machine) ?? "factory"}
       machine={batch.machine ?? ""}
       count={members.length}
@@ -720,7 +720,7 @@ export function BatchCard({
       )}
       {work?.sent && <StrikeLine />}
       <div className={`flex flex-col ${work ? "flex-1" : ""}`}>
-        <div className={`relative w-full shrink-0 ${work?.sent ? "opacity-45" : ""}`}>
+        <div className={`relative w-full shrink-0 ${work?.sent ? DIM_BUT_UNDO : ""}`}>
           <button
             aria-expanded={open}
             aria-label={open ? `Close ${what}` : `Open ${what}`}
@@ -747,9 +747,9 @@ export function BatchCard({
             )}
             <BatchDate at={batch.createdAt} overlay />
           </div>
-          {/* On the picture's bottom (Harel, 2026-12-27); a cart's stays beside its button. */}
-          {!cart && (
-            <span className={`absolute bottom-2 left-2 z-10 min-w-0 ${work ? "max-w-[calc(100%-4rem)]" : "max-w-[calc(100%-1rem)]"}`} onClick={stop}>
+          {/* On the picture's bottom only in Work (Harel, 2026-12-27); never dimmed, so a batch sent on can be called back. */}
+          {work && (
+            <span data-undo="" className="absolute bottom-2 left-2 z-10 max-w-[calc(100%-4rem)] min-w-0" onClick={stop}>
               {statusMenu}
             </span>
           )}
@@ -761,7 +761,7 @@ export function BatchCard({
           {/* A part in it changed after release: open the batch for its Changed tag and Update (Harel, 2026-12-22). */}
           {/* A part QA sent back: open the batch for its notes (Harel, 2026-12-22). */}
           {(members.some(fabOutdated) || members.some(isSentBack)) && (
-            <span className="pointer-events-none absolute inset-x-0 bottom-12 flex flex-wrap justify-center gap-1">
+            <span className={`pointer-events-none absolute inset-x-0 flex flex-wrap justify-center gap-1 ${work ? "bottom-12" : "bottom-2"}`}>
               {members.some(fabOutdated) && (
                 <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase shadow-[0_0_10px_2px_rgba(220,38,38,0.45)]" title="A part in this batch changed after it was released">
                   Changed
@@ -795,13 +795,14 @@ export function BatchCard({
           {warn}
           {/* Which parts, always in words: a pale plate's picture on the pale well can look blank. */}
           {members.length > 0 && (
-            <div dir="auto" className="-mt-1.5 min-w-0 truncate text-xs text-fg-2" title={members.map(partTitle).join(", ")}>
+            <div dir="auto" className={`-mt-1.5 min-w-0 truncate text-xs text-fg-2 ${work?.sent ? "line-through" : ""}`} title={members.map(partTitle).join(", ")}>
               {partNames(members)}
             </div>
           )}
           {/* Only the controls keep their clicks: the rest of the card opens the batch. */}
           {!work && (
             <div className="flex flex-wrap items-center gap-2">
+              <span onClick={stop} className={pack ? "min-w-0 flex-1" : undefined}>{statusMenu}</span>
               {prioritySelect}
               <span className="ml-auto flex items-center gap-1.5" onClick={stop}>
                 {downloadButtons}

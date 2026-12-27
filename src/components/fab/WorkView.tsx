@@ -246,9 +246,9 @@ function WorkAction({ work: w }: { work: Work }) {
   return buttons && <div className="space-y-1.5">{buttons}</div>;
 }
 
-// On a card just moved to QA (Harel, 2026-12-26).
+// On a card just moved to Post Processing or QA (Harel, 2026-12-26).
 export const UndoQa = ({ onUndo }: { onUndo: () => void }) => (
-  <button type="button" className="btn min-h-11 w-full justify-center px-2 text-base font-bold active:scale-[0.98]" onClick={onUndo} title="Not in QA after all: back to where it was">
+  <button type="button" className="btn min-h-11 w-full justify-center px-2 text-base font-bold active:scale-[0.98]" onClick={onUndo} title="Back to where it was">
     Undo
   </button>
 );

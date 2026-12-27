@@ -44,7 +44,7 @@ import { MadeWindow } from "./MadeWindow";
 import { FabSection, UndoQa, WorkView } from "./WorkView";
 import { QaDrawerWindow } from "./QaDrawerWindow";
 import { OrganiseView } from "./PlaceView";
-import { buildWork, finishedWork, machineNow, sameChanges, undoQa } from "./workModel";
+import { buildWork, finishedWork, isMovedOn, machineNow, sameChanges, undoQa } from "./workModel";
 import { homeOf, organiseState } from "@/lib/parts/keptIn";
 import { BATCH_PRIORITIES } from "./fabModel";
 import { MakerOptions } from "./MakerOptions";
@@ -124,19 +124,18 @@ export function FabView({
   // `redo`: the ones that were waiting to be remade, which need material again.
   const [moved, setMoved] = useState<{ ids: string[]; redo: string[]; seen: CardPart[]; before: typeof sheets } | null>(null);
   const didMove = (ids: string[]) => setMoved({ ids, redo: locked.filter((p) => ids.includes(p.id) && computeStatus(p) === "Reproduction").map((p) => p.id), seen: locked, before: sheets });
-  // Parts this change moves to QA: Work keeps them in their place, struck through, until the member
-  // leaves, with Undo; and they're asked about: "In 400's QA drawer?" (Harel, 2026-12-26).
+  // Parts this change moves to Post Processing or QA: Work keeps them in their place, struck through, until
+  // the member leaves, with Undo and their status to change back (Harel, 2026-12-27). In QA they're asked about: "In 400's QA drawer?" (Harel, 2026-12-26).
   const [sent, setSent] = useState<ReadonlyMap<string, { machine: string; before: CardPart }>>(() => new Map());
   const [askDrawer, setAskDrawer] = useState<string[]>([]);
   const [placed, setPlaced] = useState<ReadonlySet<string>>(() => new Set());
   const save = (ids: string[], changes: PartChanges, moves = true) => {
     setError(null);
-    const toQa = optimistic.filter((p) => {
-      if (!ids.includes(p.id) || computeStatus(p) === FINISHED_STATUS) return false;
-      const after = { ...p, ...planPartUpdate(p, changes, "ui").set } as CardPart;
-      return computeStatus(after) === FINISHED_STATUS && homeOf(after) === "qa";
-    });
-    const at = toQa.flatMap((before) => machineNow(before) ? [{ machine: machineNow(before)!, before }] : []);
+    const moving = optimistic.flatMap((p) => (ids.includes(p.id) ? [{ p, after: { ...p, ...planPartUpdate(p, changes, "ui").set } as CardPart }] : []));
+    const toQa = moving.filter(({ p, after }) => computeStatus(p) !== FINISHED_STATUS && computeStatus(after) === FINISHED_STATUS && homeOf(after) === "qa").map((m) => m.p);
+    // One that went to P-P and then to QA goes back to where it was before both.
+    const on = moving.filter(({ p, after }) => isMovedOn(after) && computeStatus(p) !== computeStatus(after) && !(sent.has(p.id) && isMovedOn(p))).map((m) => m.p);
+    const at = on.flatMap((before) => machineNow(before) ? [{ machine: machineNow(before)!, before }] : []);
     if (at.length && !planning && !show) setSent((s) => new Map([...s, ...at.map((x) => [x.before.id, x] as const)]));
     if (changes.keptIn !== undefined) setPlaced((s) => new Set([...s, ...ids]));
     startTransition(async () => {
@@ -531,10 +530,10 @@ export function FabView({
   };
   // Work's cards are Plan's own; a part in Post Processing counts the pieces post-processed.
   const workCard = (p: CardPart, inBatch?: { batch: Batch; members: CardPart[] }, action?: React.ReactNode) =>
-    isPostProcessing(p) ? (
+    sent.has(p.id) && isMovedOn(p) ? (
+      <PartCard key={p.id} part={p} save={saveFor(p.id)} fabCounter fabStatusEditable style={fabTint(p)} checked action={action ?? <UndoQa onUndo={() => undoSent([p.id])} />} />
+    ) : isPostProcessing(p) ? (
       <PartCard key={p.id} part={p} save={saveFor(p.id)} post={{ done: p.postDone, onChange: (n) => countPost(p, n) }} action={action} />
-    ) : sent.has(p.id) && computeStatus(p) === FINISHED_STATUS ? (
-      <PartCard key={p.id} part={p} save={saveFor(p.id)} fabCounter style={fabTint(p)} checked action={action ?? <UndoQa onUndo={() => undoSent([p.id])} />} />
     ) : card(p, inBatch, action);
   const boxes = (
     <>

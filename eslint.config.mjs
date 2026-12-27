@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Built by `npm run worker`.
+    "public/scan/**",
+    "public/teeth-worker.js",
   ]),
 ]);
 

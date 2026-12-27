@@ -67,7 +67,7 @@ export default tutorial({
 
 1. Press **I'm on it** on a batch or a single part. It's yours and already in process.
 2. Make the parts. Count them with **−** and **+** (tap a batch to open its parts), or press **All made** when everything is done.
-3. Answer **Move to QA?**: **Move to QA**, or **P-P first** if it still needs post processing. Parts in post processing are under the glowing purple **Post Processing** box. What you moved to QA stays in its place, crossed out with an **Undo**, until you leave the page.
+3. Answer **Move to QA?**: **Move to QA**, or **P-P first** if it still needs post processing. Parts in post processing are under the glowing purple **Post Processing** box. What you moved to QA or P-P stays in its place, dimmed and crossed out, until you leave the page: press **Undo**, or pick another status on it.
 
 **Finished** at the bottom holds the batches you made.
 
@@ -116,7 +116,7 @@ Dragging a Released card onto a batch, or onto the Batched section, does the sam
       title: "Say who it's for, and what comes first",
       body: `A new batch belongs to nobody, so anyone at that machine can take it. To give it to someone, pick their name in the box on the card: it shows under **For you** in their Work mode. Whoever presses **I'm on it** becomes its maker. Your own batches glow blue.
 
-The status is on the bottom of the picture. Tap the card to open it and see each part. The priority box (**High**, **Mid**, **Low**) shows on the open card: it colours the batch's text and moves it up or down everyone's list. Tap the card again (or anywhere else) to close it.`,
+The status is under the batch's name (in Work, on the bottom of the picture). Tap the card to open it and see each part. The priority box (**High**, **Mid**, **Low**) shows on the open card: it colours the batch's text and moves it up or down everyone's list. Tap the card again (or anywhere else) to close it.`,
       video: "shop-fab-batches/4",
       shot: "PC. On the new batch card pick your name in the maker box (the card glows), then open it and set the priority box to High.",
     },
