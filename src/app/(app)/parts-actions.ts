@@ -95,12 +95,13 @@ const process1 = z.union([machine, z.literal(COTS_PROCESS)]);
 const manualPart = z.object({
   name: z.string().trim().min(1, "Part name is required."),
   quantity: z.coerce.number().int().min(0),
-  inventoryItemId: z.union([z.literal(""), z.uuid()]).default(""),
+  itemId: z.union([z.literal(""), z.uuid()]).default(""), // the inventory item the part is
+  inventoryItemId: z.union([z.literal(""), z.uuid()]).default(""), // the one it's made from
   material: z.string().trim().default(""), // a general material, when no item is picked
   description: z.string().trim().default(""),
-  process1,
-  process2: machine, // the first added process
-  drawingUrl: z.union([z.literal(""), z.url("The drawing link must be a URL.")]),
+  process1: process1.default(""),
+  process2: machine.default(""), // the first added process
+  drawingUrl: z.union([z.literal(""), z.url("The drawing link must be a URL.")]).default(""),
 });
 
 export async function addManualPart(
@@ -118,25 +119,35 @@ export async function addManualPart(
   const [item] = d.inventoryItemId
     ? await db.select({ id: schema.inventoryItems.id, name: schema.inventoryItems.name }).from(schema.inventoryItems).where(eq(schema.inventoryItems.id, d.inventoryItemId))
     : [];
+  // The part is an inventory item, picked by name (Harel, 2026-12-27): a bought part linked to it,
+  // with its links and price, as Inventory's "Add to a BOM" makes it.
+  const [bought] = d.itemId ? await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, d.itemId)) : [];
+  if (d.itemId && !bought) return { error: "That item isn't in the inventory any more. Search again." };
+  const name = bought?.name ?? d.name;
   // Recorded like an edit, so it shows in Recent actions and Undo moves it to Recently deleted.
   const visit = await currentVisit();
   await db.transaction(async (tx) => {
   const [part] = await tx.insert(schema.parts).values({
     systemId,
     isManual: true,
-    displayName: d.name,
+    displayName: name,
     quantity: d.quantity,
-    material: item?.name ?? orNull(d.material),
-    inventoryItemId: item?.id ?? null,
-    description: orNull(d.description),
-    process1: orNull(d.process1),
-    addedProcesses: d.process2 ? [{ machine: d.process2, done: 0, qa: false, qaDone: false }] : [],
-    drawingUrl: orNull(d.drawingUrl),
+    ...(bought
+      ? { classification: "cots" as const, classSource: "manual" as const, inventoryItemId: bought.id, cotsLinks: bought.cotsLinks, unitPrice: bought.price }
+      : {
+          material: item?.name ?? orNull(d.material),
+          inventoryItemId: item?.id ?? null,
+          description: orNull(d.description),
+          process1: orNull(d.process1),
+          addedProcesses: d.process2 ? [{ machine: d.process2, done: 0, qa: false, qaDone: false }] : [],
+          drawingUrl: orNull(d.drawingUrl),
+        }),
     lastModifiedBy: member.id,
   }).returning({ id: schema.parts.id });
-    await tx.insert(schema.partHistory).values({ partId: part.id, field: CREATED, oldValue: null, newValue: d.name, memberId: member.id, via: "ui", batchId: randomUUID(), visitId: visit?.id, page: visit?.page });
+    await tx.insert(schema.partHistory).values({ partId: part.id, field: CREATED, oldValue: null, newValue: name, memberId: member.id, via: "ui", batchId: randomUUID(), visitId: visit?.id, page: visit?.page });
   });
   revalidatePath("/robots", "layout");
+  if (bought) revalidatePath("/cots", "layout");
   return {};
 }
 

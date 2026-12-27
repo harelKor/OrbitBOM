@@ -316,6 +316,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   tubes / one per sheet (by material when > 3) / Not set up, and holds the Type dropdown's
   `matchesType` (All, COTS, In-house, In Factory); UI `src/components/bom/GroupCards.tsx`, sandbox
   `/dev/bom-groups`.
+- Bought parts are their inventory item on the BOM (Harel, 2026-12-27): `itemOfPart`, `partTitle` and `partPicture`
+  (`components/bom/types.ts`) give the item's name and picture, and the name (`ItemName`) opens the item's window; only order
+  pages (`line` / `title`) link to the shop. "In Stock?" on a card is a cloud (`ShelfCoversPrompt` `cloud`). Add Manual Part's
+  name box searches the inventory (`ItemSearch`; not Raw Stock): a picked item is added bought and linked. Sandbox `/dev/bought-parts`.
 - Insert (2026-11-21, like FRCDesignLib): the Onshape panel's `/onshape/panel/insert` (From robot
   3D view, From shelf, Inserted here) puts parts into the open Part Studio (one Derived feature per
   source Part Studio and version) or assembly (instances), always at an Onshape version

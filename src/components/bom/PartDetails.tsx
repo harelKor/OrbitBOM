@@ -40,7 +40,8 @@ import { upload } from "./FilesField";
 import { AddProcessField, MachineField, MaterialField, NameField, QaNeededField, QuantityField, StatusField, TypeField, currentSlotN, machineSlotsShown, type SaveFn } from "./fields";
 import { processMachines } from "@/lib/status";
 import { DownloadMenu, MergedBadge, cadFormat } from "./PartCard";
-import { ownerPartId, partTitle, type CardPart } from "./types";
+import { ItemName } from "./ItemName";
+import { itemOfPart, ownerPartId, partPicture, partTitle, type CardPart } from "./types";
 import { hasSticker } from "@/components/stickers/StickerHost";
 import { formatReviewValue } from "./reviewFormat";
 import { GoToButton } from "@/components/ui/GoToButton";
@@ -74,6 +75,8 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
   const cots = part.classification === "cots";
   const format = cadFormat(part);
   const title = partTitle(part);
+  const item = itemOfPart(part);
+  const picture = partPicture(part);
   // Where the part lives: its system page (the COTS lists' parts carry their robot themselves).
   const placeRobot = robotId ?? (part as CardPart & { robotId?: string | null }).robotId ?? null;
   const place = placeRobot && part.systemId ? `/robots/${placeRobot}/systems/${part.systemId}` : null;
@@ -130,7 +133,10 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
       title={
         <span className="inline-flex min-w-0 max-w-full items-center gap-2 align-middle">
           {/* The name lives here only (Harel, 2026-12-17); Edit mode renames it from here. */}
-          {canDraw ? (
+          {item ? (
+            // A bought part is its inventory item: renamed there, not here (Harel, 2026-12-27).
+            <ItemName item={item} className="font-semibold" />
+          ) : canDraw ? (
             <NameField part={part} save={save} bare />
           ) : part.pendingName ? (
             // A suggested new name waits for ✓ / ✕ (Robot A's letter bump, plan/part-naming.md).
@@ -232,9 +238,9 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
             <div className={`relative h-36 overflow-hidden rounded-xl sm:h-auto sm:aspect-[4/3] ${stage === "thumb" ? "border border-line" : "stage-frame stage-glow"}`}>
               {stage === "thumb" ? (
                 <div className={`thumb-well flex h-full w-full items-center justify-center ${cots ? "thumb-cots" : "thumb-made"}`}>
-                  {part.thumbUrl ? (
+                  {picture ? (
                     // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable
-                    <img src={part.thumbUrl} alt="" className="h-full w-full object-contain p-2 sm:p-4" />
+                    <img src={picture} alt="" className="h-full w-full object-contain p-2 sm:p-4" />
                   ) : (
                     <span className="text-xs text-muted">{part.isManual ? "Manual part" : "No thumbnail yet"}</span>
                   )}

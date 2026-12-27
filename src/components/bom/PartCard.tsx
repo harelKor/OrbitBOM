@@ -27,7 +27,8 @@ import { PART_FILE_TYPES } from "@/config/fileTypes";
 import { MachineField, MaterialField, NameField, QuantityField, StatusField, TypeBadge, TypeField, currentSlotN, slotsOf, type SaveFn, type Slot } from "./fields";
 import { QaGateChip, useMoveToQa } from "./MoveToQa";
 import { Popover } from "./Popover";
-import { ownerPartId, partIds, partTitle, type CardPart } from "./types";
+import { ItemName } from "./ItemName";
+import { itemOfPart, ownerPartId, partIds, partPicture, partTitle, type CardPart } from "./types";
 import { downloadDrawing } from "@/lib/drawing/download";
 import { ChangedDot, DrawingPreview, drawingButtonLabel, OutdatedDot } from "@/components/drawing/DrawingPreview";
 import { usePartDetails } from "./PartDetailsHost";
@@ -129,6 +130,9 @@ function MadePartCard({
     if (!onToggleSelect && isCardBodyClick(e)) showDetails();
   };
   const [drawing, setDrawing] = useState(false);
+  // A bought part in the Ready for QA box: its inventory item's name and picture.
+  const item = itemOfPart(part);
+  const picture = partPicture(part);
   const download = !!(format || part.files.length > 0 || part.hasDrawing || hasSticker(part));
   // On a narrow card Download sits on the thumbnail's bottom-right, unless − / + use that corner.
   const bottomDownload = download && !onCheck && !fabControls && !post;
@@ -166,11 +170,11 @@ function MadePartCard({
 
       {cloud && <MakeAgainCloud part={part} />}
       <div className="thumb-well thumb-made relative flex aspect-[4/3] items-center justify-center">
-        {part.isManual && !part.spareOf ? (
+        {part.isManual && !part.spareOf && !(item && picture) ? (
           <span className="text-xs text-muted">Manual part</span>
-        ) : part.thumbUrl ? (
+        ) : picture ? (
           // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable
-          <img src={part.thumbUrl} alt="" loading="lazy" className="thumb-edge h-full w-full object-contain p-3" />
+          <img src={picture} alt="" loading="lazy" className="thumb-edge h-full w-full object-contain p-3" />
         ) : (
           <span className="text-xs text-muted">No thumbnail yet</span>
         )}
@@ -313,8 +317,8 @@ function MadePartCard({
         <div className="flex min-w-0 flex-col gap-1.5 px-2.5 py-2">
           <div className="flex min-w-0 items-center gap-1">
             {part.spareOf && <SparePill />}
-            <div dir="auto" className={`min-w-0 flex-1 truncate text-[0.8125rem] font-semibold text-fg ${checked ? "line-through" : ""}`} title={part.displayName ?? part.onshapeName ?? undefined}>
-              {edit ? <NameField part={part} save={save} bare /> : <BumpedName name={part.displayName ?? part.onshapeName ?? "Unnamed part"} to={part.pendingName} />}
+            <div dir="auto" className={`min-w-0 flex-1 truncate text-[0.8125rem] font-semibold text-fg ${checked ? "line-through" : ""}`} title={partTitle(part)}>
+              {item ? <ItemName item={item} /> : edit ? <NameField part={part} save={save} bare /> : <BumpedName name={partTitle(part)} to={part.pendingName} />}
               {showSystem && <span translate="no" className="ml-1.5 text-[0.6875rem] font-normal text-subtle">{part.systemName}</span>}
               {nameNote && <span className="ml-1.5 text-[0.6875rem] font-normal text-muted">{nameNote}</span>}
             </div>

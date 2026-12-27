@@ -39,14 +39,15 @@ export default tutorial({
       title: "Add a manual part",
       body: `On the system page right-click the parts (on a phone, tap **⋯** at the end of the bar above them) and pick **Manual part**. In the **Add Manual Part** window fill in:
 
-- **Part Name** (needed) and the quantity.
+- **Part name** (needed). It also searches the inventory as you type: tap an item and the part is that item, bought and linked, and only the quantity is left to set.
+- The **quantity**.
 - **Material** (optional): the same list as a part's material.
 - **Process 1** and **Process 2** (optional): the machines, or **COTS (bought)**.
 - **Drawing PDF link** (optional).
 
-Press **Save**. The part shows with the others, marked *Manual part* where its picture would be.`,
+Press **Save**. The part shows with the others: an inventory item with its own name and picture (tap the name to open the item), any other part marked *Manual part* where its picture would be.`,
       video: "manual-parts/1",
-      shot: `PC as CAD. System page: click + Manual part, type "Zip ties" in Part Name, quantity 20, Process 1 → COTS (bought), Save; the new card shows 'Manual part'.`,
+      shot: `PC as CAD. System page: click + Manual part, type "Zip ties" as the part name, quantity 20, Process 1 → COTS (bought), Save; the new card shows 'Manual part'.`,
     },
     {
       title: "Merge rows that are the same part",

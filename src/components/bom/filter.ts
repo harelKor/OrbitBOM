@@ -9,7 +9,7 @@ import { partTitle, type CardPart } from "./types";
 // words alike, so "alu 1/4" or "מיסב" finds the same things on every page.
 export function matchesTopBar(p: CardPart, { q }: Pick<Filters, "q">): boolean {
   if (!q.trim()) return true;
-  const haystack = [partTitle(p), p.onshapeName, p.partNumber, p.material, ...processMachines(p).map(machineName)]
+  const haystack = [partTitle(p), p.displayName, p.onshapeName, p.partNumber, p.material, ...processMachines(p).map(machineName)]
     .filter(Boolean)
     .join(" ");
   return matchesSearch(haystack, q);

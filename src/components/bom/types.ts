@@ -79,7 +79,21 @@ export const partIds = (p: Pick<CardPart, "id" | "memberIds">) => (p.memberIds ?
 
 export const ownerPartId = (p: Pick<CardPart, "id" | "memberIds">) => p.memberIds?.[0] ?? p.id;
 
-// The app has no part number field: a part goes by its name (the Onshape name unless renamed).
-export function partTitle(p: Pick<CardPart, "displayName" | "onshapeName">): string {
-  return p.displayName ?? p.onshapeName ?? "Unnamed part";
+type Linked = Partial<Pick<CardPart, "classification" | "shelf">>;
+
+// The inventory item a bought part is: it shows as that item on every BOM page, with the item's
+// name and picture, and its name opens the item's window (Harel, 2026-12-27). Null for a made part,
+// whose item is only its material.
+export const itemOfPart = (p: Linked) => (p.classification === "cots" ? (p.shelf ?? null) : null);
+
+// The app has no part number field: a part goes by its name (the Onshape name unless renamed), a
+// bought one by its inventory item's.
+export function partTitle(p: Pick<CardPart, "displayName" | "onshapeName"> & Linked): string {
+  return itemOfPart(p)?.itemName ?? p.displayName ?? p.onshapeName ?? "Unnamed part";
 }
+
+// A row's picture: a bought part's is its item's (not a category's stand-in while it has its own).
+export const partPicture = (p: Pick<CardPart, "thumbUrl"> & Linked) => {
+  const item = itemOfPart(p);
+  return (item && !item.categoryThumb && item.thumbUrl) || p.thumbUrl || item?.thumbUrl || null;
+};

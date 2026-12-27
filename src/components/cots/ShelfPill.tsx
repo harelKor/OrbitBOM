@@ -219,8 +219,9 @@ function useDismissed(id: string) {
 // the item's whole need (its season count). A compact pill so it never makes the card taller: a tap
 // marks the part In Stock, ✕ dismisses it in this browser. Cards and List rows both show it.
 // The count is the whole shelf against what this part needs ("19/1"); a refill card counts it
-// against the item's whole need. On a card it sits on the thumbnail's top-right (`overlay`).
-export function ShelfCoversPrompt({ part, shelf, save, overlay = false }: { part: CardPart; shelf: Shelf | null; save: SaveFn; overlay?: boolean }) {
+// against the item's whole need. On a card it is a comic-book cloud over the picture, whole at any
+// card size (`cloud`: how far down it sits, clear of the top corners' tags; Harel, 2026-12-27).
+export function ShelfCoversPrompt({ part, shelf, save, cloud }: { part: CardPart; shelf: Shelf | null; save: SaveFn; cloud?: string }) {
   const work = useCan("work");
   const dismissed = useDismissed(part.id);
   if (!work || !shelf || dismissed || orderStatus(part) === COTS_IN_STOCK) return null;
@@ -230,12 +231,45 @@ export function ShelfCoversPrompt({ part, shelf, save, overlay = false }: { part
   if (shelf.restock ? !shelf.met : !material && (shelf.sheet || shelf.covered < Math.max(part.quantity, 1))) return null;
   const count = material ? formatStock(shelf.inStock, true) : `${formatStock(shelf.inStock, shelf.sheet)}/${shelf.restock ? formatStock(shelf.total || part.quantity) : part.quantity}`;
   const why = material ? "The material is on the shelf. Mark In Stock" : shelf.restock ? `The shelf has ${count}, all that's needed. Mark In Stock` : `The shelf has ${part.quantity} for this. Mark In Stock`;
+  if (cloud) {
+    const ink = "border-[#111318] bg-emerald-300";
+    return (
+      <div className={`absolute right-2 z-10 text-[#111318] ${cloud}`}>
+        <div className={`relative flex items-stretch overflow-hidden rounded-[1.2rem] border-[3px] font-bold whitespace-nowrap shadow-[3px_4px_0_0_rgba(17,19,24,0.9)] ${ink}`}>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              save({ status: COTS_IN_STOCK, fromShelfPrompt: true });
+            }}
+            className="press py-1 pr-1.5 pl-3 text-left leading-tight hover:bg-emerald-400"
+            title={why}
+            aria-label={why}
+          >
+            <span className="block text-sm font-extrabold">In Stock?</span>
+            <span className="block font-mono text-[0.6875rem] tabular-nums">✓ {count}</span>
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              dismiss(part.id);
+            }}
+            className="press flex items-center border-l-2 border-[#111318]/25 pr-2 pl-1.5 hover:bg-emerald-400 pointer-coarse:pr-3 pointer-coarse:pl-2.5"
+            aria-label="Not now"
+            title="Not now"
+          >
+            <Icon name="close" className="h-3.5 w-3.5" />
+          </button>
+        </div>
+        {/* The cloud's trailing puffs, towards the part. */}
+        <span className={`absolute -bottom-2.5 left-5 h-3 w-3 rounded-full border-[3px] ${ink}`} />
+        <span className={`absolute -bottom-4 left-2.5 h-2 w-2 rounded-full border-2 ${ink}`} />
+      </div>
+    );
+  }
   return (
-    <span
-      className={`inline-flex max-w-full min-w-0 shrink-0 items-center overflow-hidden rounded-full border border-emerald-500/60 text-[0.6875rem] ${
-        overlay ? "bg-surface/90 shadow-sm backdrop-blur-md" : "bg-emerald-500/10"
-      } font-semibold text-emerald-600 dark:text-emerald-400`}
-    >
+    <span className="inline-flex max-w-full min-w-0 shrink-0 items-center overflow-hidden rounded-full border border-emerald-500/60 bg-emerald-500/10 text-[0.6875rem] font-semibold text-emerald-600 dark:text-emerald-400">
       <button
         type="button"
         onClick={(e) => {
@@ -247,11 +281,8 @@ export function ShelfCoversPrompt({ part, shelf, save, overlay = false }: { part
         aria-label={why}
       >
         <span aria-hidden>✓</span>
-        <span className="truncate">
-          <span className="sm:hidden">Stock?</span>
-          <span className="hidden sm:inline">In Stock?</span>
-        </span>
-        <span className="hidden font-mono tabular-nums sm:inline">({count})</span>
+        <span className="whitespace-nowrap">In Stock?</span>
+        <span className="font-mono tabular-nums">({count})</span>
       </button>
       <button
         type="button"

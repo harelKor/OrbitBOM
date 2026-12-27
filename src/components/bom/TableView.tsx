@@ -17,7 +17,8 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { FilesField } from "./FilesField";
 import { usePartDetails } from "./PartDetailsHost";
 import { Thumb } from "./Thumb";
-import { partIds, partTitle, type CardPart } from "./types";
+import { ItemName } from "./ItemName";
+import { itemOfPart, partIds, partPicture, partTitle, type CardPart } from "./types";
 import { SheetViewport } from "@/components/ui/SheetViewport";
 
 // FRCBOM's table (ref §3): the same popover editors in the cells. Order-mode columns are off.
@@ -75,7 +76,7 @@ export function TableView({
                     />
                   </td>
                 )}
-                <td><Thumb part={p} size={44} /></td>
+                <td><Thumb part={{ thumbUrl: partPicture(p) }} size={44} /></td>
                 <td className="sheet-name"><PartName part={p} save={save} /></td>
                 {showSystem && <td translate="no" className="text-muted">{p.systemName}</td>}
                 <td><TypeField part={p} save={save} /></td>
@@ -108,6 +109,8 @@ export function TableView({
 // the window.
 function PartName({ part, save }: { part: CardPart; save: SaveFn }) {
   const show = usePartDetails(part, save);
+  const item = itemOfPart(part);
+  if (item) return <ItemName item={item} className="font-semibold" />;
   return (
     <button type="button" dir="auto" onClick={() => show()} className="press text-left font-semibold text-accent-soft hover:underline active:scale-[0.98]">
       {partTitle(part)}

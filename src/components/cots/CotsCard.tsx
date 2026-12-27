@@ -12,7 +12,8 @@ import { QuantityField, StatusField, TypeBadge, TypeField, type SaveFn } from "@
 import { AssemblyChips, SparePill } from "@/components/bom/AssemblyTags";
 import { textOn } from "@/components/bom/options";
 import { Popover } from "@/components/bom/Popover";
-import { partIds, partTitle, type CardPart } from "@/components/bom/types";
+import { itemOfPart, partIds, partPicture, partTitle, type CardPart } from "@/components/bom/types";
+import { ItemName } from "@/components/bom/ItemName";
 import { VersionTag } from "@/components/versions/VersionTag";
 import { useCan, useManage, useMode } from "@/components/shell/ModeContext";
 import { CheckBadge } from "@/components/ui/CheckBadge";
@@ -28,8 +29,9 @@ import { formatPrice, setCurrency, useCurrency } from "./currency";
 import { OrderAmount, type AmountProps } from "./OrderAmount";
 import { safeAction } from "@/lib/safeAction";
 
-// A COTS part's card, on every page, washed in its status colour: the light-blue name links to the
-// product page (a dropdown when there are several), a small pencil edits the name, links and
+// A COTS part's card, on every page, washed in its status colour: the light-blue name opens its
+// inventory item (ItemName), or on the order pages and with no item links to the product page (a
+// dropdown when there are several), a small pencil edits the name, links and
 // price, the thumbnail (light green: bought) opens the part's place in the robot, red − / green +
 // count how many are in stock (reaching the quantity sets In Stock), and the price sits right of
 // the status with a $ / ₪ switch. No download, material or process: the part is bought, not made.
@@ -130,7 +132,9 @@ export function CotsCard({
     else if (onOpen) onOpen();
     else showDetails();
   };
-  const picture = orderPicture(part);
+  // On the BOM a linked part is its item, picture and all; the order pages keep their own.
+  const item = line ? null : itemOfPart(part);
+  const picture = item ? partPicture(part) : orderPicture(part);
   const thumb = picture ? (
     // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable
     <img src={picture} alt="" loading="lazy" className={`h-full w-full object-contain p-3 ${dimPicture(part) ? "opacity-60" : ""}`} />
@@ -185,7 +189,6 @@ export function CotsCard({
               ⧉ {group.systems} systems
             </span>
           )}
-          {!struck && !waiting && <ShelfCoversPrompt part={part} shelf={shelf} save={save} overlay />}
           {!order && !asItem && !(waiting && part.shelfSuggestion?.pending) && <LinkTag part={part} save={save} />}
           {sentBack && (
             <span className="max-w-full truncate rounded-md bg-rose-600 px-2 py-0.5 text-[0.6875rem] font-bold text-white shadow-md" title={`Sent back: ${part.cotsSentBack}`}>
@@ -194,6 +197,7 @@ export function CotsCard({
           )}
         </div>
         {part.note && <NoteCloud note={part.note} raised={!order} />}
+        {!struck && !waiting && <ShelfCoversPrompt part={part} shelf={shelf} save={save} cloud={sentBack ? "top-17" : "top-10"} />}
         {shelfOnThumb && hasShelfTag && !(wholeShelf && shelf) && (
           <div className={`absolute flex max-w-[90%] rounded-full bg-surface/90 shadow-sm backdrop-blur-md ${order ? "bottom-2 left-2" : "bottom-12 left-1/2 -translate-x-1/2"}`}>
             <ShelfPill part={part} shelf={shelf} save={save} />
@@ -274,7 +278,9 @@ export function CotsCard({
       <div className={`flex min-w-0 flex-col ${order ? "gap-3 p-3" : "gap-1.5 px-2.5 py-2"}`}>
         <div className="flex min-w-0 items-center gap-1">
           <div dir="auto" className={`min-w-0 flex-1 truncate font-semibold ${order ? "text-base" : ""} ${struck ? "line-through decoration-2" : ""}`} title={title}>
-            {links[0] ? (
+            {item ? (
+              <ItemName item={item} />
+            ) : links[0] ? (
               <a
                 href={links[0].url}
                 target="_blank"
@@ -289,7 +295,7 @@ export function CotsCard({
             )}
           </div>
           {line && !menu && <OrderNameEdit line={line} />}
-          {links.length > 1 && <LinksMenu links={links} />}
+          {!item && links.length > 1 && <LinksMenu links={links} />}
           {edit && !order && !group && !asItem && <EditMenu part={part} />}
         </div>
         {showSystem &&

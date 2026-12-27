@@ -8,7 +8,7 @@ import { STATUSES } from "@/config/statuses";
 import { computeStatus, numberedFor, processMachines } from "@/lib/status";
 import { StatusPill, TypeField, type SaveFn } from "./fields";
 import { Thumb } from "./Thumb";
-import { partIds, partTitle, type CardPart } from "./types";
+import { partIds, partPicture, partTitle, type CardPart } from "./types";
 import { statusTint } from "@/components/ui/statusTint";
 import { InfillTag } from "./InfillTag";
 
@@ -87,7 +87,7 @@ function KanbanCard({ part, save, showSystem }: { part: CardPart; save: SaveFn; 
       className={`cursor-grab rounded-lg border border-line-strong bg-surface p-2 text-xs ${isDragging ? "z-50 opacity-80 shadow-xl" : ""}`}
     >
       <div className="flex items-start justify-between gap-1">
-        {part.thumbUrl && <Thumb part={part} size={28} />}
+        {partPicture(part) && <Thumb part={{ thumbUrl: partPicture(part) }} size={28} />}
         <span dir="auto" className="flex-1 font-semibold text-accent-soft">{partTitle(part)}</span>
         <span className="text-muted">×{part.quantity}</span>
       </div>

@@ -15,11 +15,12 @@ import { usePartDetails } from "./PartDetailsHost";
 import { CardSuggest } from "./CardSuggest";
 import { DataBadges } from "./PartCard";
 import { CollisionTag } from "./Collision";
-import { partIds, partTitle, type CardPart } from "./types";
+import { ItemName } from "./ItemName";
+import { itemOfPart, partIds, partPicture, partTitle, type CardPart } from "./types";
 import { InfillTag } from "./InfillTag";
 
-// A part as one row of the List view: thumbnail, name (a link to the product's page when it has
-// one), "Qty · material", the machine it's at, its type badge (coloured like the card's) and its status, washed in
+// A part as one row of the List view: thumbnail, name (a bought part's opens its inventory item, or
+// with no item its product page), "Qty · material", the machine it's at, its type badge (coloured like the card's) and its status, washed in
 // the status colour like its card. Type, material, machines and status edit in place like on a
 // card. A COTS part the shelf covers gets the In Stock? pill. Suggest (or ✓ / ✕ for a waiting
 // suggestion) sits at the end. A tap elsewhere opens the part's details window (or `onOpen`).
@@ -51,7 +52,9 @@ export const PartListRow = memo(function PartListRow({
   const current = slots.find((s) => s.n === atN) ?? slots.at(-1);
   const machine = current?.machine ? machineName(current.machine) : null;
   const cots = part.classification === "cots";
-  const what = cots ? (part.shelf?.itemName ?? null) : part.material;
+  // On the BOM a bought part goes by its item's name and picture; the order pages give their own title.
+  const item = title === undefined && !order ? itemOfPart(part) : null;
+  const what = cots ? (item ? null : (part.shelf?.itemName ?? null)) : part.material;
   const { canWork: work, canClassify } = usePermissions();
   // Outside a selection the type, material, machines and status open their editors like the
   // card's (each field locks itself for a team that can't change it); while selecting they're plain pills.
@@ -61,11 +64,11 @@ export const PartListRow = memo(function PartListRow({
       id={`part-${part.id}`}
       data-part={partIds(part)}
       style={statusTint(status)}
-      picture={part.thumbUrl ?? (cots ? (part.shelf?.thumbUrl ?? null) : null)}
+      picture={item ? partPicture(part) : (part.thumbUrl ?? (cots ? (part.shelf?.thumbUrl ?? null) : null))}
       dimPicture={!part.thumbUrl && cots && !!part.shelf?.categoryThumb}
       placeholder={<span className="px-1 text-center text-[0.625rem] leading-tight text-slate-500">{part.isManual && !order?.item ? "Manual" : "No picture"}</span>}
-      title={title ?? <BumpedName name={partTitle(part)} to={part.pendingName} />}
-      href={part.cotsLinks?.[0]?.url}
+      title={title ?? (item && !onToggleSelect ? <ItemName item={item} /> : <BumpedName name={partTitle(part)} to={item ? null : part.pendingName} />)}
+      href={item ? null : part.cotsLinks?.[0]?.url}
       detail={
         order?.detail ?? <span className="tabular-nums">
           Qty: <span className="font-mono">{part.quantity}</span>

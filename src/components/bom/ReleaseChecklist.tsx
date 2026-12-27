@@ -109,7 +109,7 @@ function PartTiles({ parts, bar, onRemove }: { parts: CardPart[]; bar: boolean; 
   return (
     <ul className="grid max-h-64 grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2 overflow-y-auto">
       {[...parts].sort((a, b) => rank(a, bar) - rank(b, bar)).map((p) => {
-        const name = p.displayName ?? p.onshapeName ?? "Unnamed part";
+        const name = partTitle(p);
         const held = heldBack(p, bar);
         const tag = held ?? (missingDrawing(p) ? "No drawing" : staleDrawing(p) ? "Out of date" : uncheckedDrawing(p) ? "Check drawing" : null);
         const tagColor = held === ALREADY ? "text-muted" : held ? "text-rose-500" : "text-amber-500";

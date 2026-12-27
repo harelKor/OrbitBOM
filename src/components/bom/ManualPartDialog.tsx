@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { MACHINES } from "@/config/machines";
 import { useMaterials } from "@/components/shell/MaterialColors";
 import { addManualPart } from "@/app/(app)/parts-actions";
 import { MaterialPicker } from "./fields";
+import { ItemSearch, type PickedItem } from "./ItemSearch";
 import { pickMaterial } from "./options";
 import { safeAction } from "@/lib/safeAction";
 
@@ -16,6 +17,9 @@ export function ManualPartDialog({ systemId, open, onClose }: { systemId: string
   const setOpen = (o: boolean) => !o && onClose();
   const [formKey, setFormKey] = useState(0);
   const [material, setMaterial] = useState<string | null>(null);
+  // The inventory item the part is, picked while typing its name.
+  const [item, setItem] = useState<PickedItem | null>(null);
+  const quantity = useRef<HTMLInputElement>(null);
   const picked = pickMaterial(materials, material);
   const [state, action, pending] = useActionState(
     async (prev: { error?: string } | undefined, formData: FormData) => {
@@ -24,6 +28,7 @@ export function ManualPartDialog({ systemId, open, onClose }: { systemId: string
         setOpen(false);
         setFormKey((k) => k + 1);
         setMaterial(null);
+        setItem(null);
       }
       return result;
     },
@@ -46,20 +51,31 @@ export function ManualPartDialog({ systemId, open, onClose }: { systemId: string
     <>
       <Dialog open={open} onClose={() => setOpen(false)} title="Add Manual Part">
         <form key={formKey} action={action} className="space-y-3">
-          <input name="name" required placeholder="Part Name *" className="input" />
+          <ItemSearch
+            picked={item}
+            onPick={(i) => {
+              setItem(i);
+              // Only the amount is left to say.
+              if (i) quantity.current?.select();
+            }}
+          />
           <div className="grid grid-cols-2 gap-3">
-            <input name="quantity" type="number" min={0} required defaultValue={1} className="input" aria-label="Quantity" />
+            <input ref={quantity} name="quantity" type="number" inputMode="numeric" min={0} required defaultValue={1} className="input" aria-label="Quantity" />
             {/* An inventory item, Raw Stock first (the server saves its name as the material), or a
-                general material found by searching. */}
-            <MaterialPicker value={material} onChange={setMaterial} placeholder="Material (optional)" className="input justify-between" />
-            <input type="hidden" name="inventoryItemId" value={picked.inventoryItemId ?? ""} />
-            <input type="hidden" name="material" value={picked.inventoryItemId ? "" : (picked.material ?? "")} />
+                general material found by searching. A bought item has no material or machines. */}
+            {!item && <MaterialPicker value={material} onChange={setMaterial} placeholder="Material (optional)" className="input justify-between" />}
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            {machineSelect("process1", "Process 1", "Process")}
-            {machineSelect("process2", "Process 2", "Process")}
-          </div>
-          <input name="drawingUrl" type="url" placeholder="Drawing PDF link (optional, https://…)" className="input" />
+          {!item && (
+            <>
+              <input type="hidden" name="inventoryItemId" value={picked.inventoryItemId ?? ""} />
+              <input type="hidden" name="material" value={picked.inventoryItemId ? "" : (picked.material ?? "")} />
+              <div className="grid grid-cols-2 gap-3">
+                {machineSelect("process1", "Process 1", "Process")}
+                {machineSelect("process2", "Process 2", "Process")}
+              </div>
+              <input name="drawingUrl" type="url" placeholder="Drawing PDF link (optional, https://…)" className="input" />
+            </>
+          )}
           {state?.error && <p className="text-sm text-rose-700">{state.error}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn" onClick={() => setOpen(false)}>
