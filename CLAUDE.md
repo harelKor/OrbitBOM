@@ -288,7 +288,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   (`lends.kind` "use") it's a lend, which does leave the count. "+ New prototype" only in a Prototypes project.
 - Harel, 2026-12-27: Inventory's Show prices, Move and Delete sit on the heading's line (`InventoryView`); no spreadsheet
   import / export; no prices on the BOM (part window under `/robots`). A fab batch card has its status on the picture's
-  bottom, and its Priority only while closed.
+  bottom, and its Priority only while open.
 - Scan by itself (Harel, 2026-12-27): `scan/steady.ts` says when the picture is still, then `/api/inventory/recognize` with `quick`
   picks from our own items (`lib/recognize/quick.ts`; at most `MAX_LOOKS` until Scan again, never Lens); our QR codes and a locked
   gear open the same `scan/ScanFound.tsx`. Places have codes too (`stickers.place_id`, printed in Settings → Map). Lending's
