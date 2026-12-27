@@ -1,5 +1,6 @@
 "use client";
 
+import { statusText } from "@/config/statuses";
 import Link from "next/link";
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { backIssue, changeIssueFix, copyIssueToOther, finishIssue, fixIssue, giveIssue, removeIssue, strongerIssue, type issueDetails, type IssueResult } from "@/app/(app)/robots/[robotId]/issues/actions";
@@ -190,7 +191,7 @@ export function IssueWindow({ issue, owners, who, onClose }: { issue: IssueView;
             )}
             {waiting && (
               <button type="button" className="btn min-h-10 gap-2 active:scale-[0.98]" onClick={() => void openPartWindow(issue.copy!.id)}>
-                <span>The new one:</span> <span>{issue.copy!.status}</span>
+                <span>The new one:</span> <span>{statusText(issue.copy!.status)}</span>
               </button>
             )}
           </div>

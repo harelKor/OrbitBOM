@@ -116,9 +116,9 @@ Dragging a Released card onto a batch, or onto the Batched section, does the sam
       title: "Say who it's for, and what comes first",
       body: `A new batch belongs to nobody, so anyone at that machine can take it. To give it to someone, pick their name in the box on the card: it shows under **For you** in their Work mode. Whoever presses **I'm on it** becomes its maker. Your own batches glow blue.
 
-The status is on the bottom of the picture. The priority box under it (**High**, **Mid**, **Low**), there while the batch is closed, colours the batch's text and moves it up or down everyone's list. Tap the card to open it and see each part; tap it again (or anywhere else) to close it.`,
+The status is on the bottom of the picture. Tap the card to open it and see each part. The priority box (**High**, **Mid**, **Low**) shows on the open card: it colours the batch's text and moves it up or down everyone's list. Tap the card again (or anywhere else) to close it.`,
       video: "shop-fab-batches/4",
-      shot: "PC. On the new batch card pick your name in the maker box (the card glows), then set the priority box to High.",
+      shot: "PC. On the new batch card pick your name in the maker box (the card glows), then open it and set the priority box to High.",
     },
     {
       title: "Download the files for the machine",
@@ -149,7 +149,7 @@ Files come from Onshape, so the first download of a part can take a few seconds.
 
 Inside an open batch each part has its own status and counter, so one part can be re-cut while the rest move on. Counting pieces is in [Count parts as you make them](/tutorials/fab/count-parts-made).`,
       video: "shop-fab-batches/7",
-      shot: "PC. Tap the batch's status pill, pick In Process 1 (shows Cutting); the batch moves to In process. Then pick Ready for QA; it moves to Finished.",
+      shot: "PC. Tap the batch's status pill, pick In Process 1 (shows Cutting); the batch moves to In process. Then pick Ready QA; it moves to Finished.",
     },
     {
       title: "Take the sheet, keep the offcut",
@@ -159,7 +159,7 @@ When the cutting is done it asks **Keep the offcut?** with the size filled in: m
 
 **Later** leaves a yellow button on the batch card, for you or anyone else. The open batch shows what was taken and kept, with **Undo** and **Take another**.`,
       video: "shop-fab-batches/8",
-      shot: "Phone. Move a laser batch to In process; the Take the sheet? window opens, press Take it. Move it to Ready for QA; in Keep the offcut? correct the size and press Keep it.",
+      shot: "Phone. Move a laser batch to In process; the Take the sheet? window opens, press Take it. Move it to Ready QA; in Keep the offcut? correct the size and press Keep it.",
       phone: true,
     },
   ],

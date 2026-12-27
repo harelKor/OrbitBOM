@@ -1,5 +1,6 @@
 "use client";
 
+import { statusText } from "@/config/statuses";
 import { useEffect, useState } from "react";
 import type { Place } from "@/lib/inventory/places";
 import { FindButton } from "./FindButton";
@@ -32,5 +33,5 @@ export function SystemDrawerButton({ systemId, status, className }: { systemId: 
   }, [systemId]);
   const placeId = answer?.drawers[status];
   if (!answer || !placeId || !answer.places.some((p) => p.id === placeId)) return null;
-  return <FindButton places={answer.places} placeId={placeId} title={`Where ${status} parts wait`} className={className} />;
+  return <FindButton places={answer.places} placeId={placeId} title={`Where ${statusText(status)} parts wait`} className={className} />;
 }

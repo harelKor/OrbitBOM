@@ -57,7 +57,7 @@ Each box glows when it has parts you haven't seen yet. The left panel's **Orders
 5. **Arrived**: it's in the shop.
 6. **In Stock**: counted onto the shelf.
 
-When a part reaches In Stock from the Order List, the CAD Team gets it in **Ready for QA** to check it's the right thing.`,
+When a part reaches In Stock from the Order List, the CAD Team gets it in **Ready QA** to check it's the right thing.`,
       video: "how-ordering-works/2",
       shot: "PC. Order List: open one card's big status button to show To order, Seen, In Route, Arrived, In Stock and Send back; close it.",
     },

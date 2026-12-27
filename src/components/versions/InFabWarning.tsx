@@ -1,5 +1,6 @@
 "use client";
 
+import { statusText } from "@/config/statuses";
 import { useEffect, useState } from "react";
 import type { FabMade, FabNow } from "@/app/api/fab-now/route";
 import { Triangle } from "./FabChanged";
@@ -34,7 +35,7 @@ export function InFabWarning({ fab, next }: { fab: FabNow; next: string }) {
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-x-2 text-base leading-tight font-bold">
           <span>{IN[fab.place]}</span>
-          <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold">{fab.status}</span>
+          <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs font-semibold">{statusText(fab.status)}</span>
         </p>
         <p className="mt-0.5 text-[0.8125rem]">{next}</p>
       </div>

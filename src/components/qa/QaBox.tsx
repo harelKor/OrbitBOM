@@ -98,7 +98,7 @@ export function QaBox({
         className="card-interactive group flex min-h-32 flex-col justify-between gap-2 overflow-hidden p-4 text-left active:scale-[0.98] sm:p-5 @5xl/dash:[container-type:size]"
       >
         <span className="min-w-0">
-          <span className="block text-xl leading-tight font-bold text-fg sm:text-2xl @5xl/dash:text-[min(1.5rem,11.5cqw,11cqh)]">Ready for QA</span>
+          <span className="block text-xl leading-tight font-bold text-fg sm:text-2xl @5xl/dash:text-[min(1.5rem,11.5cqw,11cqh)]">Ready QA</span>
           {total > 0 && (
             <span className="mt-1 block truncate text-base text-subtle tabular-nums @5xl/dash:text-[min(1rem,8cqh)]">
               in {systems.length} {systems.length === 1 ? "system" : "systems"}
@@ -107,7 +107,7 @@ export function QaBox({
         </span>
         <span className="display font-mono text-7xl leading-none text-accent tabular-nums sm:text-8xl @5xl/dash:text-[min(6rem,36cqh,40cqw)]">{total}</span>
       </button>
-      <Dialog open={open} onClose={() => setOpen(false)} title="Ready for QA" wide>
+      <Dialog open={open} onClose={() => setOpen(false)} title="Ready QA" wide>
         {systems.length === 0 ? (
           <p className="text-sm text-muted">No parts are waiting for QA.</p>
         ) : (
@@ -127,7 +127,7 @@ export function QaBox({
       <Dialog
         open={!!system}
         onClose={closeSystem}
-        title={system ? `Ready for QA · ${system.name}` : "Ready for QA"}
+        title={system ? `Ready QA · ${system.name}` : "Ready QA"}
         wide
         actions={
           system && (

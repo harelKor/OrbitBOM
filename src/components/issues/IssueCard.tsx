@@ -1,5 +1,6 @@
 "use client";
 
+import { statusText } from "@/config/statuses";
 import { memo } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
@@ -34,7 +35,7 @@ export const IssueCard = memo(function IssueCard({ issue, onOpen }: { issue: Iss
         <span className="mt-auto flex flex-wrap items-center gap-x-2 text-xs text-muted">
           {issue.owner ? <span translate="no">{issue.owner.name}</span> : issue.state !== "closed" && <span className="font-semibold text-amber-600 dark:text-amber-400">Nobody has it</span>}
           <LocalTime at={issue.happenedAt} style="day" />
-          {issue.copy && !issue.copy.in && <span>{issue.copy.status}</span>}
+          {issue.copy && !issue.copy.in && <span>{statusText(issue.copy.status)}</span>}
         </span>
       </span>
     </button>

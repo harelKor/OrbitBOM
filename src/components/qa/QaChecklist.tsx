@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { addPartQaLine, deletePartQaLine, putBackQaLine, submitPartQa } from "@/app/(app)/qa-actions";
 import { Dialog } from "@/components/Dialog";
+import { statusText } from "@/config/statuses";
 import { ownerPartId, partPicture, partTitle, type CardPart } from "@/components/bom/types";
 import { DrawingPreview } from "@/components/drawing/DrawingPreview";
 import { LocalTime } from "@/components/ui/LocalTime";
@@ -158,7 +159,7 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
                   </button>
                   <button type="button" className="btn btn-primary min-h-12 w-full flex-col justify-center gap-0 text-base leading-tight font-semibold active:scale-[0.98]" disabled={pending || !!approveBlocker(lines, answers)} onClick={() => send("approved")}>
                     <span>Approve</span>
-                    <span className="text-xs font-normal">{left ? `${left} left to check` : checkTo}</span>
+                    <span className="text-xs font-normal">{left ? `${left} left to check` : statusText(checkTo)}</span>
                   </button>
                 </div>
               )}

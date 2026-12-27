@@ -4,7 +4,7 @@ import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSe
 import { useId } from "react";
 import { machineName } from "@/config/machines";
 import { COTS_STATUSES } from "@/config/cots";
-import { STATUSES } from "@/config/statuses";
+import { STATUSES, statusText } from "@/config/statuses";
 import { computeStatus, numberedFor, processMachines } from "@/lib/status";
 import { StatusPill, TypeField, type SaveFn } from "./fields";
 import { Thumb } from "./Thumb";
@@ -47,7 +47,7 @@ export function KanbanView({
           const list = byStatus.get(s.name) ?? [];
           const pct = parts.length ? Math.round((list.length / parts.length) * 100) : 0;
           return (
-            <Column key={s.name} id={s.name} color={s.color} title={`${s.name}`} meta={`${list.length} · ${pct}%`}>
+            <Column key={s.name} id={s.name} color={s.color} title={statusText(s.name)} meta={`${list.length} · ${pct}%`}>
               {list.map((p) => (
                 <KanbanCard key={p.id} part={p} save={saveFor(p.id)} showSystem={showSystem} />
               ))}

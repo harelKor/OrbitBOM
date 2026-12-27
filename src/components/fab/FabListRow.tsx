@@ -82,7 +82,7 @@ export function FabPartListRow({
         title={<span>{title}</span>}
         pills={
           <span className="contents" {...stopAll}>
-            {editStatus && work ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={computeStatus(part)} label={partStatusLabel(part)} />}
+            <span className="flex max-w-full min-w-0 [&_*]:min-w-0">{editStatus && work ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={computeStatus(part)} label={partStatusLabel(part)} />}</span>
             <span className={pill} title="Material">{material ?? "No material"}</span>
             <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={material} />
             <FabProcesses part={part} current={at} />

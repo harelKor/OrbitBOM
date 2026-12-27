@@ -1,5 +1,6 @@
 "use client";
 
+import { statusText } from "@/config/statuses";
 import { useState } from "react";
 import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import { Chevron } from "@/components/ui/Chevron";
@@ -96,7 +97,7 @@ function Rows({ parts, usage, sheet }: { parts: UsagePart[]; usage: ItemUsage; s
             >
               <span className="min-w-0 flex-1 truncate">{p.partName}</span>
               {failed === p.partId && <span className="shrink-0 text-xs text-amber-600">Not found</span>}
-              {p.status && <span className="shrink-0 text-xs text-subtle">{p.status}</span>}
+              {p.status && <span className="shrink-0 text-xs text-subtle">{statusText(p.status)}</span>}
               {sheet ? (
                 <span className="shrink-0 font-mono text-xs tabular-nums">×{p.quantity}</span>
               ) : (

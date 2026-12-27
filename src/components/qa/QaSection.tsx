@@ -76,7 +76,7 @@ export function QaSection({ parts, inventory, isAdmin, robotId }: { parts: CardP
     >
       <summary className="flex cursor-pointer list-none items-baseline gap-2 p-4 select-none [&::-webkit-details-marker]:hidden">
         <span aria-hidden className="text-xs text-amber-500 transition-transform group-open:rotate-90">▶</span>
-        <h2 className="text-lg font-bold">Ready for QA</h2>
+        <h2 className="text-lg font-bold">Ready QA</h2>
         <span className="font-mono text-sm text-subtle tabular-nums">{left}</span>
         <span className="hidden text-xs text-subtle sm:inline">Tap a part&apos;s check to open its QA checklist: every line passed approves it (In Stock, or on to its next process).</span>
       </summary>

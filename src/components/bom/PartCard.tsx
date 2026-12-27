@@ -1,5 +1,6 @@
 "use client";
 
+import { statusText } from "@/config/statuses";
 import { BumpedName } from "@/components/naming/BumpedName";
 import { costHint, exportCost } from "@/config/callCosts";
 import { toast } from "@/components/ui/Toaster";
@@ -61,8 +62,9 @@ export const isCardBodyClick = (e: React.MouseEvent) => {
 // The part card: the Onshape thumbnail is the hero, with quantity, type and the Merged tag on its
 // top-left, Download on its top-right (the linked inventory item opens from the details window and
 // the List view's row) and
-// the version tag on its bottom-right, with Suggest (then ✓ / ✕) beside it on Undefined parts; below it two dense rows: the name, then
-// the status and the material → process pills. Properties only open their editors in Edit mode,
+// the version tag on its bottom-right, with Suggest (then ✓ / ✕) beside it on Undefined parts; the status on its
+// bottom-left (between − and + on To Fab); below it two dense rows: the name with the count, then the
+// material → process pills. Properties only open their editors in Edit mode,
 // and a click anywhere else on the card opens the part's details window (3D, notes, drawing,
 // inventory). On To Fab the rows are read-only (status, amount, material, machine) and the
 // drawing icon sits on the thumbnail's top-left. COTS parts get their own card (CotsCard): bought, not made.
@@ -223,8 +225,8 @@ function MadePartCard({
               className={`press flex h-14 w-14 items-center justify-center rounded-full border-2 shadow-lg backdrop-blur-md ${
                 checked ? "border-emerald-400 bg-surface/90 text-emerald-500 hover:bg-raised" : "border-emerald-400 bg-emerald-500/90 text-white hover:bg-emerald-400"
               }`}
-              aria-label={checked ? `Undo: put ${partTitle(part)} back in ${checkFrom}` : `Checked: move ${partTitle(part)} to ${checkTo}`}
-              title={checked ? `Undo: back to ${checkFrom}` : `Checked: move to ${checkTo}`}
+              aria-label={checked ? `Undo: put ${partTitle(part)} back in ${statusText(checkFrom)}` : `Checked: move ${partTitle(part)} to ${statusText(checkTo)}`}
+              title={checked ? `Undo: back to ${statusText(checkFrom)}` : `Checked: move to ${statusText(checkTo)}`}
             >
               <CheckIcon className="h-8 w-8" />
             </button>
@@ -235,41 +237,60 @@ function MadePartCard({
             </>
           )}
         </div>
-        {part.note && !cloud && <NoteCloud note={part.note} raised={fabControls || !!post} />}
+        {part.note && !cloud && <NoteCloud note={part.note} raised={!statusButton} />}
         {work && !post && !onCheck && qaPrompt}
-        {post && work && (
-          <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2">
-            <button type="button" onClick={() => post.onChange(post.done - 1)} disabled={post.done === 0} className="overlay-btn text-lg font-bold disabled:opacity-30" aria-label="One less post-processed">
+        {/* Along the picture's bottom (Harel, 2026-12-27): the status, between − and + where the card
+            counts, else beside Suggest, the version tag and a narrow card's Download (globals.css .dl-narrow). */}
+        <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-1.5">
+          {post && work && (
+            <button type="button" onClick={() => post.onChange(post.done - 1)} disabled={post.done === 0} className="overlay-btn count-btn disabled:opacity-30" aria-label="One less post-processed">
               −
             </button>
-            <span className="rounded-full bg-[#111318]/85 px-2.5 py-1 font-mono text-xs font-bold text-white tabular-nums" title="Post-processed of the amount">
-              {post.done}/{statusQuantity(part)}
-            </span>
+          )}
+          {fabControls && (
+            <button type="button" onClick={takeBack} disabled={!counted && !finished} className="overlay-btn count-btn disabled:opacity-30" aria-label="One less made">
+              −
+            </button>
+          )}
+          {statusButton ? <span /> : <ThumbStatus>{fabCounter && !(fabStatusEditable && work) ? <StatusPill status={displayStatus(part)} label={partStatusLabel(part)} size="md" /> : <StatusField part={part} save={save} />}</ThumbStatus>}
+          {post && work && (
             <button
               type="button"
               onClick={() => post.onChange(post.done + 1)}
               disabled={post.done >= statusQuantity(part)}
-              className="overlay-btn text-lg font-bold disabled:opacity-30"
+              className="overlay-btn count-btn disabled:opacity-30"
               aria-label="One more post-processed"
             >
               +
             </button>
-          </div>
-        )}
-        {!fabControls && !post && (versions || bottomDownload || suggestable) && (
-          // Narrow cards: Download moves here from the top-right (globals.css .dl-narrow), beside the version tag.
-          // Undefined parts get Suggest here, which turns into ✓ / ✕ once it suggested something.
-          <div className="absolute right-2 bottom-2 flex items-center gap-1.5">
-            {suggestable && <CardSuggest part={part} />}
-            {versions && <VersionTag partId={part.id} tags={versions} manual={part.isManual} />}
-            {bottomDownload && <span className="dl-narrow"><DownloadMenu part={part} format={format} onOpenDrawing={() => setDrawing(true)} /></span>}
-          </div>
-        )}
+          )}
+          {fabControls && (
+            <button
+              type="button"
+              onClick={addOne}
+              {...holdPlus}
+              disabled={!current}
+              className="overlay-btn count-btn hold-area disabled:opacity-30"
+              aria-label="One more made"
+              title="One more made (hold to type how many)"
+            >
+              +
+            </button>
+          )}
+          {!fabControls && !post && (versions || bottomDownload || suggestable) && (
+            // Undefined parts get Suggest here, which turns into ✓ / ✕ once it suggested something.
+            <div className="flex shrink-0 items-center gap-1.5">
+              {suggestable && <CardSuggest part={part} />}
+              {versions && <VersionTag partId={part.id} tags={versions} manual={part.isManual} />}
+              {bottomDownload && <span className="dl-narrow"><DownloadMenu part={part} format={format} onOpenDrawing={() => setDrawing(true)} /></span>}
+            </div>
+          )}
+        </div>
         {fabTagged(part) && (
           // A committed version moved past the state this part was released at, while it is on
           // Shop Fab: BOM and Shop Fab cards alike; a tap opens the warning with Update (Harel,
-          // 2026-12-22). Above Post Processing's done count, which sits in the same bottom middle.
-          <div className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center ${post && work ? "bottom-12" : "bottom-2"}`}>
+          // 2026-12-22). Above the status.
+          <div className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center ${statusButton ? "bottom-2" : "bottom-12"}`}>
             <FabChangedTag part={part} />
           </div>
         )}
@@ -283,36 +304,12 @@ function MadePartCard({
             onClose={() => setDrawing(false)}
           />
         )}
-        {fabControls && (
-          <>
-            <button
-              type="button"
-              onClick={takeBack}
-              disabled={!counted && !finished}
-              className="overlay-btn absolute bottom-2 left-2 text-lg font-bold disabled:opacity-30"
-              aria-label="One less made"
-            >
-              −
-            </button>
-            <button
-              type="button"
-              onClick={addOne}
-              {...holdPlus}
-              disabled={!current}
-              className="overlay-btn hold-area absolute right-2 bottom-2 text-lg font-bold disabled:opacity-30"
-              aria-label="One more made"
-              title="One more made (hold to type how many)"
-            >
-              +
-            </button>
-          </>
-        )}
         {typing && current && (
           <MadeCountWindow made={made} full={full} machine={current.machine ? machineName(current.machine) : null} title={partTitle(part)} onSave={setMade} onClose={() => setTyping(false)} />
         )}
       </div>
       {fabCounter ? (
-          <FabFooter part={part} save={save} current={working ?? machines.at(-1)} gate={gate} made={made} editStatus={fabStatusEditable && work} onType={typeCount} oneLine={!!action} />
+          <FabFooter part={part} current={working ?? machines.at(-1)} gate={gate} made={made} onType={typeCount} oneLine={!!action} />
       ) : (
         <div className="flex min-w-0 flex-col gap-1.5 px-2.5 py-2">
           <div className="flex min-w-0 items-center gap-1">
@@ -325,11 +322,15 @@ function MadePartCard({
             {/* Factory and 3D Printing cards show no material row: the infill still shows (Harel, 2026-12-14). */}
             {statusButton && <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={part.material} />}
             {showCounter && <DoneCounter part={part} save={save} slot={current!} count={count} />}
+            {post && (
+              <span className="shrink-0 font-mono text-xs font-semibold text-fg tabular-nums" title="Post-processed of the amount">
+                {post.done}/{statusQuantity(part)}
+              </span>
+            )}
             {edit && <EditMenu part={part} />}
           </div>
 
-          {statusButton ?? <div className="flex min-w-0 flex-wrap items-center gap-1">
-            <StatusField part={part} save={save} size="sm" />
+          {statusButton ?? <div className="flex min-w-0 flex-wrap items-center gap-1 empty:hidden">
             {!post && !qa && (part.material || part.inventoryItemId || work) && <MaterialField part={part} save={save} className={pill} noOpen />}
             {!post && machines.map((slot, i) => (
               <span key={slot.n} className="contents">
@@ -350,6 +351,11 @@ function MadePartCard({
 // A checked-off card's line, and what dims all of it but its big button (Undo).
 export const StrikeLine = () => <span aria-hidden data-undo="" className="pointer-events-none absolute inset-x-3 top-1/2 z-10 h-0.5 -rotate-6 rounded-full bg-emerald-500" />;
 export const DIM_BUT_UNDO = "[&>*:not([data-undo])]:opacity-45";
+
+// A card's status on its picture: cut short, never past the buttons beside it.
+export const ThumbStatus = ({ children }: { children: React.ReactNode }) => (
+  <span className="flex min-w-0 text-[#111318] [&_*]:min-w-0 [&>button]:pointer-coarse:min-h-9">{children}</span>
+);
 
 // To Fab's − / + on a made part: + counts one more at the machine being worked on (the first slot
 // whose done counter hasn't reached the quantity) and − takes back the last one counted. When −
@@ -393,9 +399,8 @@ export function OpenPart({ onOpen, className = "" }: { onOpen: () => void; class
   );
 }
 
-// To Fab's rows: the status (its own menu inside a batch, else read-only) and how many are made of
-// the amount, then the material and the machine it's at.
-function FabFooter({ part, save, current, gate, made, editStatus, onType, oneLine = false }: { part: CardPart; save: SaveFn; current: Slot | undefined; gate: number | null; made: number; editStatus: boolean; onType?: () => void; oneLine?: boolean }) {
+// To Fab's rows: the name with how many are made of the amount, then the material and the machine it's at.
+function FabFooter({ part, current, gate, made, onType, oneLine = false }: { part: CardPart; current: Slot | undefined; gate: number | null; made: number; onType?: () => void; oneLine?: boolean }) {
   const { inventory } = useBom();
   const linked = part.inventoryItemId ? inventory.find((i) => i.id === part.inventoryItemId) : undefined;
   const material = linked?.name ?? part.material;
@@ -408,30 +413,26 @@ function FabFooter({ part, save, current, gate, made, editStatus, onType, oneLin
         <div dir="auto" className="min-w-0 truncate text-[0.8125rem] font-semibold text-fg" title={partTitle(part)}>
           <BumpedName name={partTitle(part)} to={part.pendingName} />
         </div>
-      </div>
-      <div className="flex min-w-0 items-center gap-1">
-        {/* A long status (Secondary Production) is cut short, never the count beside it. */}
-        <span className="flex min-w-0 [&_*]:min-w-0">{editStatus ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={displayStatus(part)} label={partStatusLabel(part)} />}</span>
-        {gate && <QaGateChip n={gate} />}
         {onType ? (
           // Tap to type how many are made (audit 2026-12-20 §2.8).
           <button
             type="button"
             onClick={onType}
-            className="press -my-1 ml-auto flex h-7 min-w-9 shrink-0 items-center justify-center rounded-full border border-line-strong bg-ink px-1.5 pointer-coarse:min-w-12 font-mono text-xs font-semibold text-fg tabular-nums hover:border-accent/60 active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:text-sm"
+            className="press -my-1.5 ml-auto flex h-7 min-w-9 shrink-0 items-center justify-center rounded-full border border-line-strong bg-ink px-1.5 pointer-coarse:min-w-12 font-mono text-xs font-semibold text-fg tabular-nums hover:border-accent/60 active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:text-sm"
             title={machine ? `Made at ${machine} of the amount: tap to type` : "Made of the amount: tap to type"}
             aria-label="Type how many are made"
           >
             {made}/{statusQuantity(part)}
           </button>
         ) : (
-          <span className="ml-auto font-mono text-xs font-semibold text-fg tabular-nums" title={machine ? `Made at ${machine} of the amount` : "Amount"}>
+          <span className="ml-auto shrink-0 font-mono text-xs font-semibold text-fg tabular-nums" title={machine ? `Made at ${machine} of the amount` : "Amount"}>
             {made}/{statusQuantity(part)}
           </span>
         )}
       </div>
       {/* Work mode: one line, so every card is the same height; its section already names the machine. */}
       <div className={`flex min-w-0 items-center gap-1 ${oneLine ? "overflow-hidden" : "flex-wrap"}`}>
+        {gate && <QaGateChip n={gate} />}
         <span className={`${pill} min-w-0 ${oneLine ? "truncate" : ""}`} title={material ?? "Material"}>
           {material ?? "No material"}
         </span>

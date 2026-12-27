@@ -1,5 +1,6 @@
 "use client";
 
+import { statusText } from "@/config/statuses";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
@@ -176,7 +177,7 @@ export function RecentActions({
                       {a.kind === "system" ? (
                         <span className="text-sky-600"> · System update {a.label}</span>
                       ) : a.statusTo ? (
-                        <span className="text-muted"> → {a.statusTo}</span>
+                        <span className="text-muted"> → {statusText(a.statusTo)}</span>
                       ) : (
                         scope === "system" && <span className="text-muted"> · {a.fields.join(", ")}</span>
                       )}

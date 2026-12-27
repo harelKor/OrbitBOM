@@ -362,8 +362,8 @@ export function BatchCard({
       )}
     </Popover>
   );
-  // Only while the batch is closed (Harel, 2026-12-27). A cart has none.
-  const prioritySelect = work || open || cart ? null : (
+  // Only while the batch is open (Harel, 2026-12-27). A cart has none.
+  const prioritySelect = work || !open || cart ? null : (
     <select
       value={priority}
       disabled={!edit}

@@ -1,5 +1,6 @@
 "use client";
 
+import { statusText } from "@/config/statuses";
 import { useMemo, useState, useTransition } from "react";
 import { orderRawStock, setRawStockSize } from "@/app/(app)/robots/[robotId]/inventory/actions";
 import { Dialog } from "@/components/Dialog";
@@ -280,7 +281,7 @@ function PlateSheet({
         const part = byId.get(it.partId);
         const flat = flats.get(it.partId);
         const look = { fill: part?.color ?? "#94a3b8", fillOpacity: 0.85, stroke: "rgba(0,0,0,0.5)", strokeWidth: 1, vectorEffect: "non-scaling-stroke" as const };
-        const tip = `${part?.name ?? ""} · ${part?.status ?? ""} · ${Math.round(it.w)}×${Math.round(it.h)}`;
+        const tip = `${part?.name ?? ""} · ${statusText(part?.status ?? "")} · ${Math.round(it.w)}×${Math.round(it.h)}`;
         return (
           <g key={`${it.partId}-${it.copy}`} onClick={onPart ? () => onPart(it.partId) : undefined} className={onPart ? "cursor-pointer hover:opacity-75" : undefined}>
             {flat && it.place ? (
@@ -313,7 +314,7 @@ function LengthBar({ plan, piece, byId, thin = false, onPart }: { plan: RawPlan;
       {piece.items.map((it) => {
         const part = byId.get(it.partId);
         const style = { left: `${(it.x / L) * 100}%`, width: `${(it.w / L) * 100}%`, background: part?.color ?? "#94a3b8" };
-        const title = `${part?.name ?? ""} · ${part?.status ?? ""} · ${Math.round(it.w)} mm`;
+        const title = `${part?.name ?? ""} · ${statusText(part?.status ?? "")} · ${Math.round(it.w)} mm`;
         const cls = "absolute inset-y-0 flex items-center justify-center overflow-hidden border-r border-black/40 text-[0.625rem] whitespace-nowrap text-[#0b0f17]";
         const label = !thin && it.w / L > 0.12 && <span className="truncate px-1">{part?.name}</span>;
         return onPart ? (
@@ -393,7 +394,7 @@ function PlannerWindow({ group, plan, size, extra, flats, onSize, onClose }: { g
             {statuses.map(([s, color]) => (
               <span key={s} className="flex items-center gap-1">
                 <span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
-                {s}
+                {statusText(s)}
               </span>
             ))}
           </div>
@@ -460,7 +461,7 @@ function PlannerWindow({ group, plan, size, extra, flats, onSize, onClose }: { g
                       </span>
                     )}
                   </span>
-                  <span className="shrink-0 text-xs text-subtle max-sm:hidden">{p.status}</span>
+                  <span className="shrink-0 text-xs text-subtle max-sm:hidden">{statusText(p.status)}</span>
                   <span className="shrink-0 font-mono text-xs text-muted tabular-nums">
                     {group.kind === "plate" ? `${Math.round(p.w)}×${Math.round(p.h)}` : `${Math.round(p.w)} mm`} {p.quantity ? `×${p.quantity}` : "✓"}
                   </span>

@@ -2,7 +2,7 @@
 
 import { memo } from "react";
 import { usePartDetails } from "@/components/bom/PartDetailsHost";
-import { isCardBodyClick } from "@/components/bom/PartCard";
+import { isCardBodyClick, ThumbStatus } from "@/components/bom/PartCard";
 import { statusTint } from "@/components/ui/statusTint";
 import { StatusField, type SaveFn } from "@/components/bom/fields";
 import { partIds, partTitle, type CardPart } from "@/components/bom/types";
@@ -50,13 +50,18 @@ const PlaceCard = memo(function PlaceCard({ part, save }: { part: CardPart; save
       onClick={(e) => isCardBodyClick(e) && open()}
       className="card-interactive part-card flex min-w-0 cursor-pointer flex-col text-sm"
     >
-      <div className="thumb-well flex aspect-[4/3] items-center justify-center">
+      <div className="thumb-well relative flex aspect-[4/3] items-center justify-center">
         {part.thumbUrl ? (
           // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable
           <img src={part.thumbUrl} alt="" loading="lazy" className="thumb-edge h-full w-full object-contain p-3" />
         ) : (
           <span className="text-xs text-muted">No thumbnail yet</span>
         )}
+        <div className="absolute inset-x-2 bottom-2 flex">
+          <ThumbStatus>
+            <StatusField part={part} save={save} />
+          </ThumbStatus>
+        </div>
       </div>
       <div className="flex min-w-0 flex-col items-start gap-1.5 p-2.5">
         <div className="flex w-full min-w-0 items-baseline gap-2">
@@ -65,7 +70,6 @@ const PlaceCard = memo(function PlaceCard({ part, save }: { part: CardPart; save
           </span>
           <span className="font-mono text-xs font-bold text-fg-2 tabular-nums">×{part.quantity}</span>
         </div>
-        <StatusField part={part} save={save} size="sm" />
         <PlacePicker part={part} save={save} />
       </div>
     </div>

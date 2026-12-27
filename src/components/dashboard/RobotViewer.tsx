@@ -1,5 +1,6 @@
 "use client";
 
+import { statusText } from "@/config/statuses";
 import { OPEN_3D_EVENT, OPEN_3D_HASH, type Open3dDetail } from "./open3d";
 import { CALL_COSTS, costHint } from "@/config/callCosts";
 import dynamic from "next/dynamic";
@@ -599,7 +600,7 @@ export function RobotViewer({
               {legend.map((s) => (
                 <span key={s.name} className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full" style={{ background: s.color }} />
-                  {s.name}
+                  {statusText(s.name)}
                 </span>
               ))}
             </div>

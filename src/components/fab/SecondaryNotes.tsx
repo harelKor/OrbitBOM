@@ -17,7 +17,8 @@ export const isSentBack = (part: CardPart) => !!part.qaFail || isSecondary(part)
 
 // The same on a card: a comic-book cloud over its top left corner, a little outside the card, so it
 // takes no room of its own and every card is the same height (Harel, 2026-12-25). The part's own note
-// is in it too: one cloud, not two (yellow when there's only that). A tap opens it out.
+// is in it too: one cloud, not two (yellow when there's only that). Closed it says only what the part
+// is back for, not even the start of the notes (Harel, 2026-12-27); a tap opens it out.
 // The card lets it out with `data-cloud` (globals.css).
 export function MakeAgainCloud({ part }: { part: CardPart }) {
   const [open, setOpen] = useState(false);
@@ -36,8 +37,8 @@ export function MakeAgainCloud({ part }: { part: CardPart }) {
       className={`card-overlay absolute -top-2 -left-2 z-30 cursor-pointer text-[#111318] ${open ? "max-w-[96%]" : "max-w-[72%]"}`}
     >
       <div className={`relative rounded-[1.2rem] border-[3px] px-3 py-1.5 text-xs leading-snug font-bold shadow-[3px_4px_0_0_rgba(17,19,24,0.9)] ${ink}`}>
-        {again && <p className="text-[0.6875rem] leading-tight font-extrabold uppercase">{headline(part)}</p>}
-        <div className={open ? "" : again ? "line-clamp-2" : "line-clamp-3"}>
+        {again && <p className="text-[0.6875rem] leading-tight font-extrabold uppercase">{isSecondary(part) ? "Secondary production" : "Reproduction"}</p>}
+        {(open || !again) && <div className={open ? "" : "line-clamp-3"}>
           {qa?.note && (
             <p dir="auto" translate="no" className="break-words whitespace-pre-line">
               {qa.note}
@@ -49,7 +50,8 @@ export function MakeAgainCloud({ part }: { part: CardPart }) {
               {own}
             </p>
           )}
-        </div>
+          {again && !own && !qa?.note && !qa?.failed.length && <p>No notes were written.</p>}
+        </div>}
         {open && qa && (
           <p className="mt-0.5 font-normal">
             <QaBy qa={qa} />

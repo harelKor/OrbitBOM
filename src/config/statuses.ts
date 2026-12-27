@@ -122,7 +122,11 @@ export const MACHINE_STATUS_LABELS: Record<MachineKind, Partial<Record<StatusNam
   factory: { "In Process 1": "At Factory" },
 };
 
+// The name people read. "Ready for QA" is still what's saved, filtered by and sent to Claude's
+// tools; only what's shown is shorter (Harel, 2026-12-27).
+export const statusText = (status: string): string => (status === READY_FOR_QA ? "Ready QA" : status);
+
 export function statusLabel(status: string, machineId?: string | null): string {
   const kind = machineId ? getMachine(machineId)?.kind : undefined;
-  return (kind && MACHINE_STATUS_LABELS[kind][status as StatusName]) || status;
+  return (kind && MACHINE_STATUS_LABELS[kind][status as StatusName]) || statusText(status);
 }

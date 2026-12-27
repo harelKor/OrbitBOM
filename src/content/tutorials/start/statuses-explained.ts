@@ -55,10 +55,10 @@ There are two kinds of parts, each with its own statuses: parts the team **makes
 3. **Gcoded**: its machine file (G-code) is uploaded and ready.
 4. **In Process 1**: someone is making it on its first machine.
 5. **Post Processing**: made, but still needs finishing (deburring, tapping, painting…).
-6. **Ready for QA**: done; waits for a CAD member to check it.
+6. **Ready QA**: done; waits for a CAD member to check it.
 7. **In Stock**: checked and ready to go on the robot.
 
-**Ready for QA** and **In Stock** both count as *done* in the robot's % complete.`,
+**Ready QA** and **In Stock** both count as *done* in the robot's % complete.`,
       video: "statuses-explained/1",
       shot: "PC. A system page in Kanban view: pan slowly from the Not Started column to In Stock, pausing on each column header with a caption naming it.",
     },
@@ -69,7 +69,7 @@ There are two kinds of parts, each with its own statuses: parts the team **makes
 - **Released P2** (P3, P4…): ready for its next machine;
 - **In Process 2** (3, 4…): being worked on there.
 
-The Kanban and filters group them as **Released P2+** and **In Process 2+**. A process can need QA before it starts: then the part stops at **Ready for QA** in between.`,
+The Kanban and filters group them as **Released P2+** and **In Process 2+**. A process can need QA before it starts: then the part stops at **Ready QA** in between.`,
       video: "statuses-explained/2",
       shot: "PC. Open a part window of a part with Laser then Bending: point at its processes, then at its status reading Released P2.",
     },
@@ -85,18 +85,18 @@ The CAD Team must write a note saying why when it picks Reproduction or Secondar
     },
     {
       title: "The counters move the status for you",
-      body: `You rarely pick In Process or Ready for QA by hand. When the Build Team counts parts made (the **+** on a card), the status follows the count: the first one made puts the part **In Process**; when all of them are made it moves on to its next process or to **Ready for QA** (the card asks **Move to QA?** first; **No** keeps it where it is for now).
+      body: `You rarely pick In Process or Ready QA by hand. When the Build Team counts parts made (the **+** on a card), the status follows the count: the first one made puts the part **In Process**; when all of them are made it moves on to its next process or to **Ready QA** (the card asks **Move to QA?** first; **No** keeps it where it is for now).
 
 Machines also rename the status to what's really happening: **Cutting** on the laser, **Machining** on the CNC, **Bending**, **Countersinking**, **Printing** (and **Sliced** instead of Gcoded) on a 3D printer.`,
       video: "statuses-explained/4",
-      shot: "Phone. On Shop Fab, a Released card with quantity 4: tap + once (status becomes Cutting / In Process 1), then + three more times; the card asks Move to QA?, tap Yes (it moves on to Ready for QA).",
+      shot: "Phone. On Shop Fab, a Released card with quantity 4: tap + once (status becomes Cutting / In Process 1), then + three more times; the card asks Move to QA?, tap Yes (it moves on to Ready QA).",
       phone: true,
     },
     {
       title: "Factory and 3D printed parts",
-      body: `Parts sent to a partner factory use a short list: **Not Started → Released → In Factory → Ready for QA → In Stock**.
+      body: `Parts sent to a partner factory use a short list: **Not Started → Released → In Factory → Ready QA → In Stock**.
 
-Parts on the team's 3D printers use **Not Started → Released → Sliced → Printing → Ready for QA → In Stock**, plus **Reproduction** for a failed print.`,
+Parts on the team's 3D printers use **Not Started → Released → Sliced → Printing → Ready QA → In Stock**, plus **Reproduction** for a failed print.`,
       video: "statuses-explained/5",
       shot: "PC. Open Factory Fab, show a part card In Factory; then open 3D Printing and show a card Printing.",
     },
@@ -115,7 +115,7 @@ Parts on the team's 3D printers use **Not Started → Released → Sliced → Pr
     },
   ],
   tips: [
-    "Who may pick which status: the Build Team sets **Released**, **In Process**, **Post Processing** and **Ready for QA**; the CAD Team releases parts, sends them to Reproduction or Secondary Production, and approves Ready for QA to In Stock; admins in Edit set anything. See [Your team and mode](/tutorials/start/modes-and-teams).",
+    "Who may pick which status: the Build Team sets **Released**, **In Process**, **Post Processing** and **Ready QA**; the CAD Team releases parts, sends them to Reproduction or Secondary Production, and approves Ready QA to In Stock; admins in Edit set anything. See [Your team and mode](/tutorials/start/modes-and-teams).",
     "Filter any part list by status from the filter boxes at the top of the page to see, for example, only what's In Process.",
   ],
   troubleshoot: [
@@ -124,7 +124,7 @@ Parts on the team's 3D printers use **Not Started → Released → Sliced → Pr
       fix: "The done counters win: a part with some made is In Process whatever was picked. Fix the count on the part (or its batch) instead.",
     },
     {
-      problem: "“The Build Team can set Released, In Process, Post Processing or Ready for QA.”",
+      problem: "“The Build Team can set Released, In Process, Post Processing or Ready QA.”",
       fix: "That status belongs to the CAD Team or an admin. Ask them, or count the parts made and let the status move by itself.",
     },
   ],

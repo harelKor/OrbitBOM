@@ -64,7 +64,7 @@ export default tutorial({
 
 An order of more than one asks **How many arrived?**, with all of them typed in already. When only some came, type how many: those go on the shelf and the rest stays **In Route**.
 
-If the part is linked to a shelf item, that item's stock goes up by what arrived by itself, so don't add it again on Inventory. The CAD Team then gets the part in **Ready for QA** to check it's the right thing.`,
+If the part is linked to a shelf item, that item's stock goes up by what arrived by itself, so don't add it again on Inventory. The CAD Team then gets the part in **Ready QA** to check it's the right thing.`,
       video: "track-orders/3",
       shot: "PC. Order List, Arrived section: click a card's status button, pick In Stock; it's crossed out. Open Inventory to that item: its stock went up and its history says Received.",
     },

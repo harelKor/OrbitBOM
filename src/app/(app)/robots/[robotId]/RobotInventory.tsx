@@ -1,5 +1,6 @@
 "use client";
 
+import { statusText } from "@/config/statuses";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { sendShortagesToOrder } from "@/app/(app)/inventory/actions";
@@ -145,7 +146,7 @@ export function RobotInventory({ robotIds, items }: { robotIds: string[]; items:
                           <span translate="no" className="text-muted">{robotIds.length > 1 && `${p.robotName} › `}{p.systemName} › </span>
                           <span className="font-medium">{p.partName}</span>
                         </span>
-                        {p.status && <span className="shrink-0 text-xs text-subtle">{p.status}</span>}
+                        {p.status && <span className="shrink-0 text-xs text-subtle">{statusText(p.status)}</span>}
                         {!item.sheet && (
                           <span className={`shrink-0 font-mono text-xs tabular-nums ${p.covered < p.quantity ? "text-amber-600" : "text-emerald-600"}`}>
                             {p.covered}/{p.quantity}

@@ -1,7 +1,7 @@
 "use client";
 
 // "+" no longer jumps to QA (Harel, 2026-11-20): when a member's "+" finishes a step that would
-// move the part to Ready for QA, the card asks "Move to QA?" first. Yes moves it; No keeps the
+// move the part to Ready QA, the card asks "Move to QA?" first. Yes moves it; No keeps the
 // count but leaves the part at its process (parts.qa_held), and the card offers the move again.
 // The count saves at once, held, before the question (audit 2026-11-25, BOM-7): a piece counted by
 // someone who walks away, or a card that re-mounts, is never lost; Yes then moves it to QA.
@@ -75,7 +75,7 @@ function MoveToQaPrompt({ at, onAnswer }: { at: string; onAnswer: (move: boolean
 function MoveToQaOffer({ at, onMove }: { at: string; onMove: () => void }) {
   return (
     <div className={`${box} ${at} justify-center`} onClick={(e) => e.stopPropagation()}>
-      <button type="button" onClick={onMove} className={`${btn} bg-amber-400 text-[#111318] hover:bg-amber-300`} title="Every piece is done here: move the part to Ready for QA">
+      <button type="button" onClick={onMove} className={`${btn} bg-amber-400 text-[#111318] hover:bg-amber-300`} title="Every piece is done here: move the part to Ready QA">
         Move to QA
       </button>
     </div>

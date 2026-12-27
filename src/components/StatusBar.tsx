@@ -1,3 +1,4 @@
+import { statusText } from "@/config/statuses";
 import type { Breakdown } from "@/lib/stats";
 
 // A stacked status bar with a count and % for each status that has parts.
@@ -10,7 +11,7 @@ export function StatusBar({ breakdown, legend = true }: { breakdown: Breakdown; 
           <div
             key={s.name}
             style={{ width: `${(s.count / breakdown.total) * 100}%`, background: s.color }}
-            title={`${s.name}: ${s.count}`}
+            title={`${statusText(s.name)}: ${s.count}`}
           />
         ))}
       </div>
@@ -19,7 +20,7 @@ export function StatusBar({ breakdown, legend = true }: { breakdown: Breakdown; 
           {shown.map((s) => (
             <span key={s.name} className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full" style={{ background: s.color }} />
-              {s.name}
+              {statusText(s.name)}
               <span className="text-subtle tabular-nums">
                 {s.count} · {s.percent}%
               </span>

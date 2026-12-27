@@ -6,7 +6,7 @@ import { Dialog } from "@/components/Dialog";
 import { statusTint } from "@/components/ui/statusTint";
 import { useBom } from "@/components/bom/BomContext";
 import { CardSuggest, useReviewWaiting } from "@/components/bom/CardSuggest";
-import { EditMenu, MergedBadge, NoteCloud, isCardBodyClick } from "@/components/bom/PartCard";
+import { EditMenu, MergedBadge, NoteCloud, ThumbStatus, isCardBodyClick } from "@/components/bom/PartCard";
 import { usePartDetails } from "@/components/bom/PartDetailsHost";
 import { QuantityField, StatusField, TypeBadge, TypeField, type SaveFn } from "@/components/bom/fields";
 import { AssemblyChips, SparePill } from "@/components/bom/AssemblyTags";
@@ -143,6 +143,9 @@ export function CotsCard({
   );
   // Released: the whole shelf against the item's whole need.
   const wholeShelf = !!origin && onShelf;
+  const itemStock = asItem && shelf ? `${formatStock(shelf.inStock, shelf.sheet)} in stock${shelf.total > 0 ? ` · need ${formatStock(shelf.total, shelf.sheet)}` : ""}` : null;
+  // The card's own − / +: not on orders, a suggestion that waits, or sheets counted by size.
+  const counts = work && !order && !waiting && (!asItem || (!!shelf && !shelf.sheet));
 
   return (
     <div
@@ -204,74 +207,47 @@ export function CotsCard({
           </div>
         )}
         {versions && (
-          <div className={`absolute ${order ? "right-2 bottom-2" : "bottom-9 left-1/2 -translate-x-1/2"}`}>
+          <div className={`absolute ${order ? "right-2 bottom-2" : "bottom-11 left-1/2 -translate-x-1/2"}`}>
             <VersionTag partId={part.id} tags={versions} manual={part.isManual} />
           </div>
         )}
-        {waiting && (
-          <div className="absolute right-2 bottom-2">
-            <CardSuggest part={part} />
-          </div>
-        )}
-        {asItem && shelf && (
-          <>
-            {!order && work && !shelf.sheet && (
+        {/* The status between − and + (Harel, 2026-12-27); an order card's is a button of its own below. */}
+        {!order && (
+          <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-1.5">
+            {counts && (
               <button
                 type="button"
                 onClick={() => addStock(-1)}
-                disabled={shelf.inStock === 0}
-                className="press absolute bottom-2 left-2 flex h-9 w-9 items-center justify-center rounded-md bg-rose-500 text-lg font-bold text-white shadow-sm hover:bg-rose-400 disabled:opacity-30"
-                aria-label="One less on the shelf"
+                disabled={onShelf ? shelf.inStock === 0 : stock === 0}
+                className="press count-btn flex items-center justify-center rounded-md bg-rose-500 text-white shadow-sm hover:bg-rose-400 disabled:opacity-30"
+                aria-label={asItem ? "One less on the shelf" : "One less in stock"}
               >
                 −
               </button>
             )}
-            <span
-              className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-[#111318]/80 px-2.5 py-0.5 font-mono text-xs font-semibold whitespace-nowrap text-white tabular-nums"
-              title={`${shelf.itemName}: on the shelf / needed`}
-            >
-              {formatStock(shelf.inStock, shelf.sheet)} in stock{shelf.total > 0 ? ` · need ${formatStock(shelf.total, shelf.sheet)}` : ""}
-            </span>
-            {!order && work && !shelf.sheet && (
+            <ThumbStatus>
+              <StatusField part={part} save={save} />
+            </ThumbStatus>
+            {counts && (
               <button
                 type="button"
                 onClick={() => addStock(1)}
-                className="press absolute right-2 bottom-2 flex h-9 w-9 items-center justify-center rounded-md bg-emerald-500 text-lg font-bold text-white shadow-sm hover:bg-emerald-400"
-                aria-label="One more on the shelf"
+                className="press count-btn flex items-center justify-center rounded-md bg-emerald-500 text-white shadow-sm hover:bg-emerald-400"
+                aria-label={asItem ? "One more on the shelf" : "One more in stock"}
               >
                 +
               </button>
             )}
-          </>
+            {waiting && <CardSuggest part={part} />}
+          </div>
         )}
-        {!order && !waiting && !asItem && (
-          <>
-            {work && <button
-              type="button"
-              onClick={() => addStock(-1)}
-              disabled={onShelf ? shelf.inStock === 0 : stock === 0}
-              className="press absolute bottom-2 left-2 flex h-9 w-9 items-center justify-center rounded-md bg-rose-500 text-lg font-bold text-white shadow-sm hover:bg-rose-400 disabled:opacity-30"
-              aria-label="One less in stock"
-            >
-              −
-            </button>}
-            <span
-              className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-[#111318]/80 px-2 py-0.5 font-mono text-[0.6875rem] font-semibold whitespace-nowrap text-white tabular-nums"
-              title={onShelf ? (wholeShelf ? `${shelf.itemName} on the shelf / everything needed` : `Covered by ${shelf.itemName} on the shelf`) : "In stock"}
-            >
-              {wholeShelf
-                ? `${formatStock(shelf.inStock)} / ${formatStock(shelf.total || part.quantity)} on shelf`
-                : `${stock}/${part.quantity} ${onShelf ? "on shelf" : "in stock"}`}
-            </span>
-            {work && <button
-              type="button"
-              onClick={() => addStock(1)}
-              className="press absolute right-2 bottom-2 flex h-9 w-9 items-center justify-center rounded-md bg-emerald-500 text-lg font-bold text-white shadow-sm hover:bg-emerald-400"
-              aria-label="One more in stock"
-            >
-              +
-            </button>}
-          </>
+        {order && asItem && shelf && (
+          <span
+            className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-[#111318]/80 px-2.5 py-0.5 font-mono text-xs font-semibold whitespace-nowrap text-white tabular-nums"
+            title={`${shelf.itemName}: on the shelf / needed`}
+          >
+            {itemStock}
+          </span>
         )}
       </div>
 
@@ -294,6 +270,14 @@ export function CotsCard({
               <span className="text-fg">{title}</span>
             )}
           </div>
+          {!order && !waiting && !asItem && (
+            <span
+              className="shrink-0 font-mono text-xs font-semibold text-fg tabular-nums"
+              title={onShelf ? (wholeShelf ? `${shelf.itemName} on the shelf / everything needed` : `Covered by ${shelf.itemName} on the shelf`) : "In stock"}
+            >
+              {wholeShelf ? `${formatStock(shelf.inStock)}/${formatStock(shelf.total || part.quantity)}` : `${stock}/${part.quantity}`}
+            </span>
+          )}
           {line && !menu && <OrderNameEdit line={line} />}
           {!item && links.length > 1 && <LinksMenu links={links} />}
           {edit && !order && !group && !asItem && <EditMenu part={part} />}
@@ -305,9 +289,11 @@ export function CotsCard({
             <div className="-mt-1.5 truncate text-xs text-subtle">{part.systemName}</div>
           ))}
 
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-          <div className="flex min-w-0 max-w-full grow">{order ? <OrderStatusButton part={part} save={save} /> : <StatusField part={part} save={save} />}</div>
-          <Price part={part} big={order} amount={amount?.value} />
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 empty:hidden">
+          {order && <div className="flex min-w-0 max-w-full grow"><OrderStatusButton part={part} save={save} /></div>}
+          {!order && itemStock && <span className="font-mono text-xs font-semibold text-fg tabular-nums" title="On the shelf / needed">{itemStock}</span>}
+          {/* Prices only on the order pages, never on the BOM (Harel, 2026-12-27). */}
+          {(order || shelfOnThumb) && <Price part={part} big={order} amount={amount?.value} />}
         </div>
         {/* Spares and assembly (Harel, 2026-12-13): a spare copy's tag, or the part's own chips. */}
         {part.spareOf ? (

@@ -34,7 +34,7 @@ export default tutorial({
   ],
   open: { href: "/robots/{robot}/printing", label: "Open 3D Printing" },
   help: ["/robots/*/printing/*", "/robots/*/printing"],
-  intro: `Parts whose machine is one of the team's own printers don't show on Shop Fab: they're on **3D Printing**, one page per printer. Printed parts use a short list of statuses: **Released**, **Sliced**, **Printing**, **Ready for QA**, **In Stock** and **Reproduction**.
+  intro: `Parts whose machine is one of the team's own printers don't show on Shop Fab: they're on **3D Printing**, one page per printer. Printed parts use a short list of statuses: **Released**, **Sliced**, **Printing**, **Ready QA**, **In Stock** and **Reproduction**.
 
 > Both the Build Team and the CAD Team work printer parts. ARAN and PCBway print too, but they're outside partners: see [Factory Fab](/tutorials/fab/factory-fab).`,
   steps: [
@@ -61,11 +61,11 @@ A pack has no name: it shows the day it was made and its parts.`,
     },
     {
       title: "Move the pack along with its big status button",
-      body: `Each pack (and each loose card) has one wide coloured status button. Tap it and pick the next status: **Sliced** once it's sliced, **Printing** while it prints, **Ready for QA** when it's off the plate. On a pack it sets every part inside.
+      body: `Each pack (and each loose card) has one wide coloured status button. Tap it and pick the next status: **Sliced** once it's sliced, **Printing** while it prints, **Ready QA** when it's off the plate. On a pack it sets every part inside.
 
 After the check, pick **In Stock**. A pack whose parts are all In Stock moves to the folded **In Stock** section and stays there for 30 days.`,
       video: "print-parts/4",
-      shot: "Phone. Tap the pack's big status button, pick Sliced; tap again, pick Printing; then Ready for QA.",
+      shot: "Phone. Tap the pack's big status button, pick Sliced; tap again, pick Printing; then Ready QA.",
       phone: true,
     },
     {
