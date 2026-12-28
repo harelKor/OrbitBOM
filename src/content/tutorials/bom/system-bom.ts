@@ -10,7 +10,7 @@ export default tutorial({
   category: "bom",
   title: "Find parts on a system's BOM page",
   summary:
-    "A system's page lists every part from its Onshape assembly. Search it, filter by type, material, process or status, tap a group card (Bearings, Screws, 6 mm Aluminum…), and switch between Cards, List, Table and Kanban.",
+    "A system's page lists every part from its Onshape assembly. Search it, tap a group card (Bearings, Screws, 6 mm Aluminum…), filter by process or status, and switch between Cards, List, Table and Kanban.",
   who: ["everyone"],
   minutes: 4,
   keywords: [
@@ -22,11 +22,9 @@ export default tutorial({
     "find a part",
     "search parts",
     "filter",
-    "type filter",
     "cots",
     "in-house",
     "in factory",
-    "material filter",
     "process filter",
     "status filter",
     "group cards",
@@ -68,16 +66,15 @@ Clear the box to see every part again.`,
       phone: true,
     },
     {
-      title: "Filter by type, material, process or status",
+      title: "Filter by process or status",
       body: `In the bar above the parts:
 
-- **Type** picks **All**, **COTS** (bought), **In-house** (made by the team) or **In Factory** (made by a partner factory), each with its count.
-- **Material** and **Process** list only what this system's parts use. **Clear** removes both. They stay set when you move to another system.
+- **Process** lists only the machines this system's parts use, and **COTS** for bought parts. **Clear** removes it. It stays set when you move to another system.
 - **All statuses** shows only parts in one status.
 
-The count under the bar says how many parts are shown, for example *12 of 85 parts*.`,
+The count above the parts says how many are shown, for example *12 of 85 parts*. For one kind of part or one material, tap its **group card** (next step).`,
       video: "system-bom/3",
-      shot: "PC. System page bar: open Type and pick COTS; open Material and pick one; point at the '… of … parts' count; press Clear; set Type back to All; pick Released in the status menu, then All statuses.",
+      shot: "PC. System page bar: open Process and pick one; point at the '… of … parts' count; press Clear; pick Released in the status menu, then All statuses.",
     },
     {
       title: "Tap a group card",
@@ -105,7 +102,7 @@ Your browser remembers Cards or List.`,
     },
     {
       title: "Read and use a part card",
-      body: `A card shows the part's picture with its quantity and type tag (**COTS**, **IN-HOUSE**, **IN FACTORY**, or **UNDEFINED** before anyone set it), its name, its **status** pill, its **material** and its machines in order (the one it's at now is highlighted).
+      body: `A card shows the part's picture with its quantity and type tag (**COTS**, **IN FACTORY**, or **UNDEFINED** before anyone set it; a part the team makes has none), its name, its **status** pill, its **material** and its machines in order (the one it's at now is highlighted).
 
 - Tap the status, material or a machine to change it (if your team may).
 - Released parts show **− n/N +**: how many are done at the machine they're at.
@@ -117,7 +114,7 @@ The **3D View** above the list shows only this system; right-click a part there 
     },
   ],
   tips: [
-    "Parts with a red **Name collision** tag share a part number with a different shape. Tap it to see them side by side and **Dismiss** the one that isn't used (admins and the CAD Team): it's dimmed at the end of the page, counts nowhere, and **Use again** brings it back. Or rename one in Onshape. An amber **Type?** tag means a part marked COTS looks like it's really made.",
+    "Parts with a red **Name collision** tag share a part number with a different shape. Tap it to see them side by side and **Dismiss** the one that isn't used (admins and the CAD Team): it's dimmed at the end of the page, counts nowhere, and **Use again** brings it back. If they are really one part, **Merge** shows them as one card. Or rename one in Onshape. An amber **Type?** tag means a part marked COTS looks like it's really made.",
     "A link to a part (`#part-…` at the end of the address) scrolls to its card and outlines it.",
     "**Recent actions** beside the 3D View lists the latest changes to this system: the arrow in its title switches between To Fab changes and every change.",
   ],
@@ -128,7 +125,7 @@ The **3D View** above the list shows only this system; right-click a part there 
     },
     {
       problem: "A part I know is there doesn't show",
-      fix: "Check the bar: a **Type**, **Material**, **Process** or status filter, a picked group card, or words in the top bar search may be hiding it. The count says *N of M parts* while something filters.",
+      fix: "Check the bar: a **Process** or status filter, a picked group card, or words in the top bar search may be hiding it. The count says *N of M parts* while something filters.",
     },
     {
       problem: "I don't see Table or Kanban",

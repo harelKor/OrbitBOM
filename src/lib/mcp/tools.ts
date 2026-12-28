@@ -6,6 +6,7 @@ import "./toolsets/parts";
 import "./toolsets/review";
 import "./toolsets/inventory";
 import "./toolsets/drawings";
+import "./toolsets/qa";
 import "./toolsets/cots";
 import "./toolsets/cadReview";
 import "./toolsets/assembly";

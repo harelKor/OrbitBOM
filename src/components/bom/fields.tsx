@@ -131,15 +131,16 @@ export function NameField({ part, save, bare = false }: Props & { bare?: boolean
 }
 
 // The bold tag over a part card's thumbnail: gold for bought (COTS), green for made by a partner
-// factory (In factory), Orbit blue for made by the team (In-house).
-const TAG_BADGE: Record<PartTag, string> = {
+// factory (In factory). A part made by the team has none (Harel, 2026-12-28); its type is on the part
+// window's Quantity line.
+const TAG_BADGE: Record<Exclude<PartTag, "inhouse">, string> = {
   cots: "bg-amber-400 text-amber-950",
   factory: "bg-emerald-600 text-white",
-  inhouse: "bg-accent text-white",
   undefined: "bg-slate-500 text-white",
 };
 export function TypeBadge({ part }: { part: CardPart }) {
   const tag = partTag(part);
+  if (tag === "inhouse") return null;
   return (
     <span className={`rounded-full px-2.5 py-1 text-[0.6875rem] leading-none font-bold tracking-wide shadow-sm ${TAG_BADGE[tag]}`}>
       {PART_TAG_LABELS[tag]}
@@ -150,6 +151,7 @@ export function TypeBadge({ part }: { part: CardPart }) {
 export function TypeField({ part, save, badge = false }: Props & { badge?: boolean }) {
   // Admins and the CAD Team switch a part between COTS, In-House and Undefined.
   const locked = !useCan("classify");
+  if (badge && partTag(part) === "inhouse") return null;
   return (
     <Popover locked={locked}
       hideCaret={badge}

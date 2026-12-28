@@ -31,7 +31,7 @@ else
         { text: `Right part ${tag}`, rule: { type: "cots" as const }, position: 1001 },
       ])
       .returning();
-    const [own] = await db.insert(schema.partQaItems).values({ partId: plate.id, text: "Hole spacing", measure: true }).returning();
+    const [own] = await db.insert(schema.partQaItems).values({ partId: plate.id, text: "Hole spacing" }).returning();
 
     afterAll(async () => {
       await db.delete(schema.robots).where(eq(schema.robots.id, robot.id));
@@ -41,7 +41,7 @@ else
 
     const status = async (id: string) => computeStatus((await db.select().from(schema.parts).where(eq(schema.parts.id, id)))[0]);
     // Other tests' team lines may be in the list too: answer every line the part has.
-    const allPass = async (id: string, value = "40.1") => Object.fromEntries((await loadPartQa(id))!.lines.map((l) => [l.key, { pass: true, value }]));
+    const allPass = async (id: string) => Object.fromEntries((await loadPartQa(id))!.lines.map((l) => [l.key, { pass: true }]));
 
     it("lists the team's lines its rules pick and the part's own", async () => {
       const qa = await loadPartQa(plate.id);
@@ -61,8 +61,52 @@ else
       expect(await status(plate.id)).toBe("In Stock");
       const [check] = await db.select().from(schema.qaChecks).where(eq(schema.qaChecks.partId, plate.id));
       expect(check).toMatchObject({ outcome: "approved", stage: "final", memberId: member.id });
-      expect(check.items.find((i) => i.key === `p:${own.id}`)).toMatchObject({ pass: true, value: "40.1", measure: true });
+      expect(check.items.find((i) => i.key === `p:${own.id}`)).toMatchObject({ pass: true });
       expect(await submitQa(plate.id, answers, "approved", null, member.id)).toEqual({ error: "This part isn't waiting for QA any more." });
+    });
+
+    it("Claude's lines count at once, and approving the part confirms them (Harel, 2026-12-27)", async () => {
+      const { planClaudeLines, saveClaudeLines, qaForClaude } = await import("./claude");
+      const [p] = await db.insert(schema.parts).values({ ...ready, onshapeName: "With Claude", shapeSig: "A" }).returning();
+      const row = async () => (await db.select().from(schema.parts).where(eq(schema.parts.id, p.id)))[0];
+      const write = (add: { text: string; why: string }[], takeOff: { key: string; why: string }[] = []) =>
+        db.transaction((tx) => saveClaudeLines(tx, [{ partId: p.id, add, takeOff }], { memberId: member.id, aiName: "Claude Test" }));
+      const why = "It matters";
+      const team = `t:${lines[0].id}`;
+      const [ours] = await db.insert(schema.partQaItems).values({ partId: p.id, text: "Ours" }).returning();
+
+      expect(await planClaudeLines(p, { add: [{ text: "x", why, place: ["note:gone"] }], takeOff: [] })).toHaveProperty("error");
+      expect(await planClaudeLines(p, { add: [], takeOff: [{ key: `p:${ours.id}`, why }] })).toHaveProperty("error");
+      expect(await planClaudeLines(p, { add: [], takeOff: [{ key: team, why }] })).toMatchObject({ takeOff: [{ text: `Deburred ${tag}` }] });
+      await write([{ text: "First try", why }], [{ key: team, why }]);
+      await write([{ text: "Screw goes in", why }], [{ key: team, why }]);
+      const mine = async () => (await loadPartQa(p.id))!;
+      expect((await mine()).own.map((o) => o.text)).toEqual(["Ours", "Screw goes in"]);
+      expect((await mine()).lines.map((l) => l.key)).not.toContain(team);
+      expect((await mine()).off.map((o) => o.key)).toEqual([team]);
+      expect((await qaForClaude(p)).taken_off).toHaveLength(1);
+
+      // For another shape: said on the line, and what was taken off is asked again.
+      await db.update(schema.parts).set({ shapeSig: "B" }).where(eq(schema.parts.id, p.id));
+      expect((await mine()).own[1].ai).toMatchObject({ name: "Claude Test", old: true });
+      expect((await mine()).lines.map((l) => l.key)).toContain(team);
+      await db.update(schema.parts).set({ shapeSig: "A" }).where(eq(schema.parts.id, p.id));
+
+      // Its line has to pass like any other.
+      const claude = `p:${(await mine()).own[1].id}`;
+      const answers = await allPass(p.id);
+      expect(await submitQa(p.id, { ...answers, [claude]: { pass: false } }, "approved", null, member.id)).toHaveProperty("error");
+      expect(await submitQa(p.id, answers, "approved", null, member.id)).toHaveProperty("batchId");
+      // Confirmed: writing again keeps it, and doesn't add it twice.
+      await write([{ text: "screw goes in", why }, { text: "Another", why }]);
+      expect((await mine()).own.map((o) => o.text)).toEqual(["Ours", "Screw goes in", "Another"]);
+      expect((await mine()).off).toHaveLength(1);
+      // Put back by a member: Claude can't take it off again.
+      await db.update(schema.partQaOff).set({ putBackAt: new Date() }).where(eq(schema.partQaOff.partId, p.id));
+      expect((await mine()).lines.map((l) => l.key)).toContain(team);
+      expect(await planClaudeLines(await row(), { add: [], takeOff: [{ key: team, why }] })).toHaveProperty("error");
+      await write([], [{ key: team, why }]);
+      expect((await mine()).off).toEqual([]);
     });
 
     it("nothing but the checklist approves a QA", async () => {

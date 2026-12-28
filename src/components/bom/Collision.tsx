@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { setPartDismissed } from "@/app/(app)/parts-actions";
+import { mergeParts, setPartDismissed } from "@/app/(app)/parts-actions";
 import { Dialog } from "@/components/Dialog";
 import { useCan } from "@/components/shell/ModeContext";
 import { Notice } from "@/components/ui/Notice";
@@ -14,7 +14,8 @@ import { ownerPartId, partTitle, type CardPart } from "./types";
 // Name collision (Harel, 2026-12-23): two different parts with one part number. The red tag opens a
 // window with their cards, and Dismiss takes the one that isn't used out of the BOM
 // (lib/parts/dismiss.ts): dimmed here and at the end of its system page, where Use again brings it back.
-export type CollisionPart = { id: string; name: string; thumbUrl: string | null; status: string; quantity: number; material: string | null; machine: string | null; onshape: string | null; dismissed: boolean };
+// Merge makes them one row, as Merge parts does (Harel, 2026-12-28).
+export type CollisionPart = { id: string; systemId: string; name: string; thumbUrl: string | null; status: string; quantity: number; material: string | null; machine: string | null; onshape: string | null; dismissed: boolean };
 
 const OPEN_EVENT = "orbit:name-collision";
 
@@ -40,12 +41,15 @@ export function CollisionHost() {
   const [partId, setPartId] = useState<string | null>(null);
   const [parts, setParts] = useState<CollisionPart[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [out, setOut] = useState<Set<string>>(new Set()); // left out of the merge, when more than two
+  const [merging, startMerge] = useTransition();
   const canDismiss = useCan("shape");
   useEffect(() => {
     const on = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       setPartId(id);
       setParts(null);
+      setOut(new Set());
       setError(null);
       fetch(`/api/parts/${id}/collision`)
         .then(async (r) => {
@@ -58,12 +62,21 @@ export function CollisionHost() {
     window.addEventListener(OPEN_EVENT, on);
     return () => window.removeEventListener(OPEN_EVENT, on);
   }, []);
-  const used = parts?.filter((p) => !p.dismissed).length ?? 0;
+  const inUse = parts?.filter((p) => !p.dismissed) ?? [];
+  const used = inUse.length;
+  const toMerge = inUse.filter((p) => !out.has(p.id));
+  const merge = () =>
+    startMerge(async () => {
+      const r = await safeAction(() => mergeParts(toMerge[0].systemId, toMerge[0].name, toMerge.map((p) => p.id)));
+      if (r.error) return toast(r.error, true);
+      if (r.message) toast(r.message);
+      setPartId(null);
+    });
   return (
     <Dialog open={!!partId} onClose={() => setPartId(null)} title="Name collision" wide>
       {partId && (
         <div className="space-y-3">
-          <p className="text-sm text-muted">These parts have the same part number but different shapes. Dismiss the one that isn&apos;t used, or rename one in Onshape.</p>
+          <p className="text-sm text-muted">These parts have the same part number but different shapes. Dismiss the one that isn&apos;t used, merge them if they&apos;re really one part, or rename one in Onshape.</p>
           {error && <Notice tone="error">{error}</Notice>}
           {!parts && !error && <p className="text-sm text-subtle">Loading…</p>}
           {parts && (
@@ -74,9 +87,19 @@ export function CollisionHost() {
                   part={p}
                   // One of them has to stay in use.
                   canDismiss={canDismiss && (p.dismissed || used > 1)}
+                  picked={canDismiss && used > 2 && !p.dismissed ? !out.has(p.id) : undefined}
+                  onPick={() => setOut((s) => (s.has(p.id) ? new Set([...s].filter((id) => id !== p.id)) : new Set([...s, p.id])))}
                   onChanged={(dismissed) => setParts((list) => list?.map((x) => (x.id === p.id ? { ...x, dismissed } : x)) ?? null)}
                 />
               ))}
+            </div>
+          )}
+          {canDismiss && used > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+              <p className="min-w-0 flex-1 text-sm text-muted">Merged parts show as one card with their amounts added up. Its Merged tag takes them apart again.</p>
+              <button type="button" onClick={merge} disabled={merging || toMerge.length < 2} className="btn-primary min-h-9 active:scale-[0.98]">
+                {merging ? "Merging…" : `Merge ${toMerge.length} parts`}
+              </button>
             </div>
           )}
         </div>
@@ -86,7 +109,7 @@ export function CollisionHost() {
 }
 
 // A system's dismissed parts, dimmed at the end of its page.
-export function DismissedParts({ parts }: { parts: (Pick<CardPart, "id" | "displayName" | "onshapeName" | "thumbUrl" | "quantity" | "material" | "onshape"> & { status: string })[] }) {
+export function DismissedParts({ parts }: { parts: (Pick<CardPart, "id" | "systemId" | "displayName" | "onshapeName" | "thumbUrl" | "quantity" | "material" | "onshape"> & { status: string })[] }) {
   const can = useCan("shape");
   if (!parts.length) return null;
   return (
@@ -101,7 +124,7 @@ export function DismissedParts({ parts }: { parts: (Pick<CardPart, "id" | "displ
   );
 }
 
-function CollisionCard({ part, canDismiss, onChanged }: { part: CollisionPart; canDismiss: boolean; onChanged?: (dismissed: boolean) => void }) {
+function CollisionCard({ part, canDismiss, picked, onPick, onChanged }: { part: CollisionPart; canDismiss: boolean; picked?: boolean; onPick?: () => void; onChanged?: (dismissed: boolean) => void }) {
   const [pending, start] = useTransition();
   const toggle = () =>
     start(async () => {
@@ -136,6 +159,12 @@ function CollisionCard({ part, canDismiss, onChanged }: { part: CollisionPart; c
           {(part.material || part.machine) && <span className="block truncate text-xs text-muted">{[part.material, part.machine].filter(Boolean).join(" → ")}</span>}
         </span>
       </button>
+      {picked !== undefined && (
+        <label className="flex min-h-9 items-center gap-2 px-2.5 pb-1 text-xs font-medium text-fg-2">
+          <input type="checkbox" checked={picked} onChange={onPick} className="h-4 w-4" />
+          In the merge
+        </label>
+      )}
       {part.onshape && (
         <a href={part.onshape} target="_blank" rel="noreferrer" className={`px-2.5 pb-2 text-xs text-subtle hover:text-fg ${dim}`}>
           Open in Onshape ↗

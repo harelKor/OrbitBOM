@@ -3,9 +3,11 @@
 // - the team's list (Settings → QA checklists), each line with a rule saying which parts it is for:
 //   its type (plate, tube, turned, print, bought: lib/parts/kind.ts), made or bought, the machines
 //   it went through, the inventory category of its material (made) or of the item it is (bought);
-// - lines added to the one part in its window;
-// - its drawing's overall sizes, toleranced sizes and fits, and whatever else is marked "Check at
+// - the one part's own: added in its window, or written by Claude (plan/qa-beside-drawing.md), which
+//   may also take off a line the part doesn't need;
+// - its drawing's thickness, toleranced sizes and fits, and whatever else is marked "Check at
 //   QA" there (lib/drawing/checks.ts), reading what the drawing shows.
+// Each line is Pass or Fail, nothing is typed (Harel, 2026-12-27).
 // A failed QA sends the part to Reproduction (made again from zero) or Secondary Production
 // (changed, then released again), the checker's choice; a bought part is ordered again. Only some
 // of the pieces can fail (Harel, 2026-12-24): fail.ts. Pure: the server and the window share it.
@@ -18,13 +20,19 @@ export const FAIL_OUTCOMES = ["Reproduction", "Secondary Production", "In Order 
 export type QaFailOutcome = (typeof FAIL_OUTCOMES)[number];
 export type QaOutcome = "approved" | QaFailOutcome;
 
-export type TemplateLine = { id: string; text: string; measure: boolean; rule: QaRule };
-export type PartLine = { id: string; text: string; measure: boolean };
+export type TemplateLine = { id: string; text: string; rule: QaRule };
+// `ai`: Claude wrote it; `old`: for a shape the part no longer has.
+export type LineAi = { name: string; why: string | null; old?: boolean };
+export type PartLine = { id: string; text: string; place?: string[] | null; ai?: LineAi };
 export type DrawingLine = { id: string; text: string; name?: string };
 
-// One line to check. `every`: a team line for more than this part's type. `nominal`: what the drawing says (a measured line's size to hit).
-export type QaLine = { key: string; text: string; measure: boolean; nominal?: string; from: "list" | "part" | "drawing"; every?: boolean };
-export type QaAnswer = { pass: boolean; value?: string };
+// One line to check. `nominal`: what the drawing says, the size to hit. `place`: the dimensions,
+// notes or holes it is about on the drawing (places.ts).
+export type QaLine = { key: string; text: string; nominal?: string; from: "list" | "part" | "drawing"; place?: string[]; ai?: LineAi };
+// Its size as shown beside it: "6.7 mm". Undefined when its words already say it.
+export const sizeOf = (l: Pick<QaLine, "text" | "nominal">) => (!l.nominal || l.nominal === l.text ? undefined : /^[\d.]+$/.test(l.nominal) ? `${l.nominal} mm` : l.nominal);
+export type QaAnswer = { pass: boolean };
+export type OffLine = { key: string; why: string; name: string };
 
 // What the rules look at: the part's type, the machines whose work this QA checks, and its
 // inventory item's category (and that category's group), whether it's the last QA, and whether it
@@ -63,90 +71,64 @@ export function ruleMatches(rule: QaRule, ctx: QaContext): boolean {
 // A rule for some parts only (a type, a machine, a kind of item), not for every made or bought one.
 const narrow = (r: QaRule) => !!(r.kinds?.length || r.machines?.length || r.groups?.length || r.categories?.length);
 
-// A team line that measures the same thing as one of the drawing's own dimensions: it's asked once,
+// A team line that checks the same thing as one of the drawing's own dimensions: it's asked once,
 // with the drawing's size beside it.
 const SAME_SIZE: Record<string, string> = { "Plate thickness": "dim:thickness", Length: "dim:length" };
 
 // The part's checklist: the team's lines its rules pick, in their order, then the part's own,
 // then its drawing's. A drawing's marked sizes are checked at the last QA only, when the part is
-// finished; a bought part has no drawing lines.
+// finished; a bought part has no drawing lines. Claude's lines wait for the last QA too: they are
+// about the finished part, and one that can't pass yet would hold up a QA in the middle.
+// `off`: keys Claude took off; they come back in `off`, to be put back.
 export function checklist({
   ctx,
   stage,
   team,
   own,
   drawing,
+  off = [],
 }: {
   ctx: QaContext;
   stage: string;
   team: TemplateLine[];
   own: PartLine[];
   drawing: DrawingLine[];
-}): QaLine[] {
+  off?: OffLine[];
+}): { lines: QaLine[]; off: (OffLine & { text: string })[] } {
   const sizes = new Map(stage === "final" ? drawing.map((d) => [d.id, d.text]) : []);
   const taken = new Set<string>();
-  const lines = team
-    .filter((t) => ruleMatches(t.rule, ctx))
-    .map((t): QaLine => {
-      const dim = t.measure ? SAME_SIZE[t.text] : undefined;
-      const nominal = dim && sizes.get(dim);
-      if (nominal) taken.add(dim);
-      return { key: `t:${t.id}`, text: t.text, measure: t.measure, ...(nominal ? { nominal } : {}), from: "list", ...(narrow(t.rule) ? {} : { every: true }) };
-    });
-  return [
+  const matching = team.filter((t) => ruleMatches(t.rule, ctx));
+  const lines = matching.map((t): QaLine => {
+    const dim = SAME_SIZE[t.text];
+    const nominal = dim && sizes.get(dim);
+    if (nominal) taken.add(dim);
+    return { key: `t:${t.id}`, text: t.text, ...(nominal ? { nominal, place: [dim] } : {}), from: "list" };
+  });
+  const all: QaLine[] = [
     // The general lines first, then the part type's.
-    ...lines.filter((l) => l.every),
-    ...lines.filter((l) => !l.every),
-    ...own.map((p): QaLine => ({ key: `p:${p.id}`, text: p.text, measure: p.measure, from: "part" })),
-    ...(stage === "final" ? drawing.filter((d) => !taken.has(d.id)).map((d): QaLine => ({ key: `d:${d.id}`, text: d.name ?? d.text, measure: true, nominal: d.text, from: "drawing" })) : []),
+    ...lines.filter((_, i) => !narrow(matching[i].rule)),
+    ...lines.filter((_, i) => narrow(matching[i].rule)),
+    ...own
+      .filter((p) => !p.ai || !stage.startsWith("before"))
+      .map((p): QaLine => ({ key: `p:${p.id}`, text: p.text, from: "part", ...(p.place?.length ? { place: p.place } : {}), ...(p.ai ? { ai: p.ai } : {}) })),
+    ...(stage === "final" ? drawing.filter((d) => !taken.has(d.id)).map((d): QaLine => ({ key: `d:${d.id}`, text: d.name ?? d.text, nominal: d.text, from: "drawing", place: [d.id] })) : []),
   ];
+  const gone = new Map(off.map((o) => [o.key, o]));
+  return {
+    lines: all.filter((l) => l.from === "part" || !gone.has(l.key)),
+    off: all.flatMap((l) => (l.from !== "part" && gone.has(l.key) ? [{ ...gone.get(l.key)!, text: l.text }] : [])),
+  };
 }
 
-// The smallest and largest size a drawing's label allows, from the number its tolerance is written
-// right after ("Ø8 ±0.05", "120 +0.1/−0.05"). Null when it has none, or it can't be read (a fit, inches).
-export function sizeLimits(label: string | undefined): [number, number] | null {
-  if (!label || /["″]|\binch|\bin\b/i.test(label)) return null;
-  const num = String.raw`(\d+(?:\.\d+)?|\.\d+)`;
-  const found = [...label.matchAll(new RegExp(String.raw`(?<![\d./-])${num}\s*(?:mm|°)?(?:\s*±\s*${num}|\s+([+−-]?)${num}\s*/\s*([+−-]?)${num})(?![\d./])`, "g"))];
-  if (found.length !== 1) return null;
-  const [, size, both, s1, a, s2, b] = found[0];
-  const at = Number(size);
-  if (both !== undefined) return [at - Number(both), at + Number(both)];
-  // "0" is the only one written without a sign.
-  if ((!s1 && Number(a)) || (!s2 && Number(b)) || (!s1 && !s2)) return null;
-  const by = [s1 === "+" ? Number(a) : -Number(a), s2 === "+" ? Number(b) : -Number(b)];
-  return [at + Math.min(...by), at + Math.max(...by)];
-}
-
-// The sizes a member typed ("119.9", "8,02 mm", "8.01, 8.03"), or null when it isn't only sizes.
-export function typedSizes(value: string): number[] | null {
-  const text = value.replace(/(\d),(\d)/g, "$1.$2").replace(/[Ø⌀°]|mm/gi, " ").trim();
-  return /^(?:\d+(?:\.\d+)?|\.\d+)(?:(?:\s*[/;,–-]\s*|\s+)(?:\d+(?:\.\d+)?|\.\d+))*$/.test(text) ? text.split(/[\s/;,–-]+/).map(Number) : null;
-}
-
-const shortSize = (n: number) => String(Number(n.toFixed(3)));
-
-// Strict (Harel, 2026-12-17): approved only when every line passed, and each measured line has
-// the size typed, inside its drawing's tolerance when both can be read (2026-12-25). Returns the first line that stops it, or null.
+// Strict (Harel, 2026-12-17): approved only when every line passed. Returns the first line that stops it, or null.
 export function approveBlocker(lines: QaLine[], answers: Record<string, QaAnswer | undefined>): string | null {
-  for (const l of lines) {
-    const a = answers[l.key];
-    if (!a?.pass) return `"${l.text}" isn't ticked as passed.`;
-    if (l.measure && !a.value?.trim()) return `Type what "${l.text}" measured.`;
-    const limits = l.measure ? sizeLimits(l.nominal) : null;
-    if (limits && typedSizes(a.value!)?.some((n) => n < limits[0] - 1e-6 || n > limits[1] + 1e-6))
-      return `"${l.text}" measured ${a.value!.trim()}, outside its tolerance (${shortSize(limits[0])} to ${shortSize(limits[1])}).`;
-  }
-  return null;
+  const open = lines.find((l) => !answers[l.key]?.pass);
+  return open ? `"${open.text}" isn't ticked as passed.` : null;
 }
 
 // The lines as they were checked, kept with the QA so a later edit of the list doesn't change it.
 export function checkedItems(lines: QaLine[], answers: Record<string, QaAnswer | undefined>): QaCheckedItem[] {
-  return lines.map((l) => {
-    const a = answers[l.key];
-    const value = a?.value?.trim().slice(0, 60);
-    return { key: l.key, text: l.text, ...(l.measure ? { measure: true } : {}), ...(l.nominal ? { nominal: l.nominal } : {}), pass: !!a?.pass, ...(value ? { value } : {}) };
-  });
+  return lines.map((l) => ({ key: l.key, text: l.text, ...(l.nominal ? { nominal: l.nominal } : {}), pass: !!answers[l.key]?.pass }));
 }
 
 // How a rule reads on Settings, beyond the part type its section already names: "Laser, CNC · Belts".

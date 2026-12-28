@@ -69,7 +69,7 @@ The suggestion waits for **Approve** or **Reject**, here or on the [AI review](/
     },
   ],
   tips: [
-    "The **Material** pill in the bar above the parts filters the list by material; it lists only materials this system uses.",
+    "To see only one sheet's parts on a system page, tap its box above the parts, for example *6 mm Aluminum*.",
     "If the stock you need isn't in the list, add it to Inventory under Raw Stock first: see [Add an item to the inventory](/tutorials/inventory/add-item).",
   ],
   troubleshoot: [

@@ -1,6 +1,12 @@
 import type { CardPart } from "@/components/bom/types";
 import { isBoughtQa } from "@/lib/status";
 
+// The part after this one among those still waiting, from the top again at the end.
+export function nextToCheck(waiting: CardPart[], id: string): CardPart | null {
+  const at = waiting.findIndex((p) => p.id === id);
+  return [...waiting.slice(at + 1), ...waiting.slice(0, Math.max(at, 0))][0] ?? null;
+}
+
 // The parts to QA, split into COTS (just bought) and Shop (just made) only when both have parts;
 // otherwise one grid as before (Harel, 2026-11-20).
 export function QaGrid({ parts, card }: { parts: CardPart[]; card: (p: CardPart) => React.ReactNode }) {

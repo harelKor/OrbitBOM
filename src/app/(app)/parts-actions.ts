@@ -14,6 +14,7 @@ import { fabricateSpare as makeSpare } from "@/lib/parts/spares";
 import { areaOf } from "@/lib/status";
 import { OnshapeError } from "@/lib/onshape/client";
 import { MERGE_PREFIX, isMergeId } from "@/lib/merges/merge";
+import { mergesOfParts } from "@/lib/merges/of";
 import { mergeMembers, updateMerged } from "@/lib/merges/update";
 import { applyMemberChanges } from "@/lib/parts/runOut";
 import { isCounterOnly, type PartChanges } from "@/lib/parts/changes";
@@ -293,8 +294,11 @@ async function updateMergedRow(mergeId: string, changes: PartChanges, memberId: 
 export async function mergeParts(systemId: string, name: string, ids: string[]): Promise<ActionResult> {
   await requireCapability("shape");
   if (!isUuid(systemId) || !name.trim()) return { error: "Give the merged part a name." };
-  const partIds = await expandMerges(ids);
-  if (partIds.length < 2 || partIds.some((id) => !isUuid(id))) return { error: "Pick two or more parts to merge." };
+  const picked = await expandMerges(ids);
+  if (new Set(picked).size < 2 || picked.some((id) => !isUuid(id))) return { error: "Pick two or more parts to merge." };
+  // A part picked by itself (Name collision window) that is in a merge brings the rest of it along.
+  const inMerges = [...new Set((await mergesOfParts(picked)).values())];
+  const partIds = [...new Set([...picked, ...(await Promise.all(inMerges.map((id) => mergeMembers(id)))).flat().map((m) => m.id)])];
   const rows = await db
     .select({ id: schema.parts.id })
     .from(schema.parts)

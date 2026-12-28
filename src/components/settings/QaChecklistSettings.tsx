@@ -13,7 +13,7 @@ import { KIND_LABELS, PART_KINDS, type PartKind } from "@/lib/parts/kind";
 import { ruleText } from "@/lib/qa/checklist";
 import { safeAction } from "@/lib/safeAction";
 
-export type QaLineRow = { id: string; text: string; measure: boolean; rule: QaRule };
+export type QaLineRow = { id: string; text: string; rule: QaRule };
 
 // Settings → QA checklists (Harel, 2026-12-17): the team's lines, in the order they're checked.
 // Each line's rule picks the parts it is for (lib/qa/checklist.ts); a part's drawing sizes and its
@@ -35,7 +35,7 @@ export function QaChecklistSettings({ lines, categories }: { lines: QaLineRow[];
   return (
     <div className="space-y-4">
       <p className="max-w-3xl text-sm text-muted">
-        What CAD checks before approving a part&apos;s QA. A part gets the lines for every part and the ones for its type. All of them must pass; what fails is made or ordered again. Its drawing adds the overall sizes, every size with a tolerance and every fit. A <span className="font-semibold">measured</span> line asks for the size found.
+        What CAD checks before approving a part&apos;s QA. A part gets the lines for every part and the ones for its type. All of them must pass; what fails is made or ordered again. Its drawing adds the thickness, every size with a tolerance and every fit.
       </p>
       {error && <Notice tone="error">{error}</Notice>}
       {SECTIONS.map(({ kind, title, about }) => {
@@ -50,7 +50,6 @@ export function QaChecklistSettings({ lines, categories }: { lines: QaLineRow[];
               {own.map((l, i) => (
                 <li key={l.id} className="flex flex-wrap items-center gap-2 py-1.5">
                   <LineText key={l.text} value={l.text} onSave={(v) => run(() => updateQaLine(l.id, { text: v }))} />
-                  <MeasureToggle on={l.measure} onChange={(v) => run(() => updateQaLine(l.id, { measure: v }))} />
                   <RuleButton rule={l.rule} categories={categories} label={ruleText(l.rule, names)} onSave={(r) => run(() => updateQaLine(l.id, { rule: r }))} />
                   <span className="ml-auto flex gap-1">
                     <Small label="Move up" disabled={i === 0 || pending} onClick={() => run(() => moveQaLine(l.id, own[i - 1].id))}>
@@ -72,7 +71,7 @@ export function QaChecklistSettings({ lines, categories }: { lines: QaLineRow[];
                 </li>
               ))}
             </ol>
-            <NewLine pending={pending} onAdd={(text, measure, done) => run(() => addQaLine({ text, measure, rule: kind ? { kinds: [kind] } : { type: "made" } }), done)} />
+            <NewLine pending={pending} onAdd={(text, done) => run(() => addQaLine({ text, rule: kind ? { kinds: [kind] } : { type: "made" } }), done)} />
           </section>
         );
       })}
@@ -90,22 +89,17 @@ const SECTIONS: { kind: PartKind | null; title: string; about: string }[] = [
   { kind: "bought", title: KIND_LABELS.bought, about: "Checked when it arrives." },
 ];
 
-function NewLine({ pending, onAdd }: { pending: boolean; onAdd: (text: string, measure: boolean, done: () => void) => void }) {
+function NewLine({ pending, onAdd }: { pending: boolean; onAdd: (text: string, done: () => void) => void }) {
   const [text, setText] = useState("");
-  const [measure, setMeasure] = useState(false);
   return (
     <form
       className="mt-2 flex flex-wrap items-center gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        onAdd(text, measure, () => {
-          setText("");
-          setMeasure(false);
-        });
+        onAdd(text, () => setText(""));
       }}
     >
       <input value={text} onChange={(e) => setText(e.target.value)} placeholder="New line, e.g. Edges deburred" aria-label="New line" maxLength={200} className="input min-h-9 min-w-0 flex-1 basis-56 text-sm" />
-      <MeasureToggle on={measure} onChange={setMeasure} />
       <button className="btn min-h-9 active:scale-[0.98]" disabled={pending || !text.trim()}>
         + Add line
       </button>
@@ -131,20 +125,6 @@ function LineText({ value, onSave }: { value: string; onSave: (v: string) => voi
       }}
       className="input min-h-9 min-w-0 flex-1 basis-56 border-transparent bg-transparent text-sm font-semibold hover:border-line-strong focus:border-accent"
     />
-  );
-}
-
-function MeasureToggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={() => onChange(!on)}
-      title="The checker types the size measured"
-      className={`press min-h-9 rounded-full border px-2.5 text-xs font-semibold active:scale-[0.98] ${on ? "border-sky-400/50 bg-sky-500/10 text-accent" : "border-dashed border-line-strong text-muted"}`}
-    >
-      {on ? "Measured" : "Tick only"}
-    </button>
   );
 }
 

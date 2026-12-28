@@ -105,7 +105,12 @@ You make the drawings; the app's own is only the first draft (Harel, 2026-12-22)
   Done when `overlaps` is empty, the checklist is ticked and it looks like one of the team's.
 - **Never type a dimension of your own**: sizes come from the geometry (`add_dimensions` reads them).
 
-## 6. Learn (when To Review is done, or "learn from system X")
+## 6. QA lines (once the drawings are done)
+
+Offer to write what each part should be checked for: `.claude/skills/qa-checklists/SKILL.md`. It has its own preview and needs
+Harel's yes.
+
+## 7. Learn (when To Review is done, or "learn from system X")
 
 - `npm run cad -- compare <folder>` lists what the team changed after your setup. Also read a
   finished system you didn't set up: `read` it and study how it was grouped and what it's made of.
