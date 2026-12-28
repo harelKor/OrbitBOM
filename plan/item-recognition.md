@@ -202,3 +202,34 @@ times, wrong once. After two scans of each part were learned (50 parts): first 8
 (`item_looks`, source "scan", the newest 12 an item). A look takes 50-70 ms on a laptop's graphics chip, about 1.2 s on a CPU.
 
 Still to check on real parts and phones: the numbers above, and how fast an older phone is.
+
+## Round 8, a plan (Harel, 2026-12-28: "a general part identifier for BOM as well… the same button beside the global search bar")
+
+**What was measured.** 228 different parts from three real systems' 3D models, 114 of them "photographed" twice by the computer (turned,
+tilted, relit, on a bench, a hand over part of them). Simulated photos, so real ones will be worse; the comparison between ways is what counts.
+"Among 6" = the right part is in the list the window shows.
+
+| Way | First | Among 3 | Among 6 |
+|---|---|---|---|
+| As today: one picture of each part | 24% | 46% | 61% |
+| 12 views of its 3D model, the photo turned level | 39% | 65% | 82% |
+| 24 views | 44% | 68% | 80% |
+| 24 views, size known within 15% | 58% | 87% | 94% |
+| 24 views, one robot's made parts only (132) | 48% | 86% | 97% |
+| the same, size known | 67% | 91% | 98% |
+
+**A bigger model** (DINOv2-base) on half of those parts, 12 views each: first 55% against 47%, among 6 the same 89%; with the size, first 73%
+against 68%. It's four times slower and 173 MB to download, not 44. So today's model stays.
+
+So: the views matter most, then knowing which robot, then the size. What stays hard: belts and tubes that differ only in length, spacers, mirrored plates.
+
+**What to build**
+1. **Scan beside the search bar**, on every page, PC and phone. The scanner of Inventory, which also knows BOM parts.
+2. **Looks from the 3D model.** When a CAD member's browser draws the part pictures (`viewer/pictures.ts`), it reads each new shape from 24
+   sides too: numbers only, no Onshape calls, about 9 KB a shape, a new table keyed by the mesh (`thumbnailRev`), so parts of one shape share
+   them. Older models once, in the background. A bought part's views go to its inventory item as well.
+3. **The photo turned level** before it's read (the outline's long side), both ways up.
+4. **The window**: the parts it could be, best first, never one alone unless it's clearly ahead. A made part: picture, name, system, status, where it
+   is kept, opens its part window. A bought part: its item, with Take. The robot being looked at first; "All robots" looks wider.
+5. **Size**: "Longest side, mm" in the window, to type from a caliper, drops what doesn't fit. Later maybe a printed mat that gives it by itself.
+6. **It learns**: choosing the right part teaches that look, as Take does for items.
