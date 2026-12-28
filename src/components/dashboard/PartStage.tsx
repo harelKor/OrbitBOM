@@ -273,7 +273,7 @@ export function PartModel({
             </button>
           )}
           {locateButton && robotId && modelKey && view !== "flat" && (
-            <button onClick={() => onView(view === "part" ? "locate" : "part")} className="btn h-8 gap-1.5 bg-surface/95 text-xs shadow-sm">
+            <button onClick={() => onView(view === "part" ? "locate" : "part")} className="btn h-8 gap-1.5 bg-surface/95 text-xs shadow-sm pointer-coarse:h-9">
               <Icon name={view === "part" ? "locate" : "cube"} className="h-3.5 w-3.5" />
               {view === "part" ? "Locate in robot" : "Part only"}
             </button>

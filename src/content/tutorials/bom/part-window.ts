@@ -1,6 +1,6 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/components/bom/PartDetails.tsx (title bar, 3D / Thumbnail / Locate in robot, NotesBox,
+// Sources: src/components/bom/PartDetails.tsx (title bar, 3D / Locate in robot, NotesBox,
 // rows, MadeRows / CotsRows, InventoryLink, useSuggest, MoreMenu, Delete part), fields.tsx
 // (NameField manage, TypeField classify, QuantityField / StatusField / MaterialField / MachineField /
 // AddProcessField / QaNeededField work), PartDetailsHost.tsx, PartCard.tsx (DownloadMenu),
@@ -46,10 +46,9 @@ What you can change depends on your team: anyone on a team sets the status, quan
   steps: [
     {
       title: "See the part in 3D, and where it sits",
-      body: `The left side shows the part in 3D: right-drag to turn it on a PC (one finger on a phone). The expand button at its top left opens it big.
+      body: `The left side shows the part in 3D: right-drag to turn it on a PC (one finger on a phone). Tap the empty space around it to open it big.
 
-- **Locate in robot** shows the whole robot with this part lit up, so you can see where it goes. **Part only** goes back.
-- **Thumbnail** shows its flat picture instead; **3D** goes back.
+- **Locate in robot** shows the whole robot with this part lit up, so you can see where it goes. **Part only** goes back. On a phone it is in the big view only.
 - The **download** button at the bottom right has the CAD files from Onshape (STEP, a DXF for plates and sheet metal), the drawing, and any attached files.`,
       video: "part-window/1",
       shot: "PC. Open a part window: drag the 3D part, click Locate in robot (the robot shows with the part lit), Part only, then open the download menu to show STEP / DXF; close it.",

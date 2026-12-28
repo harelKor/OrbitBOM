@@ -55,7 +55,7 @@ import { BumpedName } from "@/components/naming/BumpedName";
 type Stage = StageView | "thumb";
 
 // Everything about one part in a roomy window, opened by a click anywhere on its card. On the
-// left the live 3D part (Locate in robot and the 2D thumbnail on it); on the right its properties,
+// left the live 3D part (Locate in robot on it; a manual part has only its picture); on the right its properties,
 // its inventory link and the notes under it. Its
 // fields edit by the member's mode (fields.tsx): any team sets status, material and machines, the
 // CAD Team makes drawings, and Edit mode does the rest (name, type, deleting a manual part).
@@ -228,7 +228,11 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
             view={stage}
             onView={setStage}
             flat={bent}
-            onClose={() => setBig(false)}
+            onClose={() => {
+              setBig(false);
+              // Locate has no button on a phone's small view, so it goes back to the part.
+              if (phone && stage === "locate") setStage("part");
+            }}
           />
         )}
         {/* Changed by a commit after release while still on Shop Fab: hard to miss, with Update (Harel, 2026-12-22). */}
@@ -260,19 +264,12 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
                 />
               )}
               {stage === "thumb" && download && <div className="absolute top-2 left-2 sm:top-3 sm:left-3">{download}</div>}
-              {!part.isManual && (
-                <div className="absolute top-2 right-2 flex gap-1.5 sm:top-3 sm:right-3">
-                  <button type="button" className={overlay} aria-pressed={stage === "thumb"} onClick={() => setStage(stage === "thumb" ? "part" : "thumb")}>
-                    <Icon name={stage === "thumb" ? "cube" : "image"} className="h-3.5 w-3.5" />
-                    {stage === "thumb" ? "3D" : "Thumbnail"}
-                  </button>
-                  {canLocate && (
-                    <button type="button" className={overlay} aria-pressed={stage === "locate"} onClick={() => setStage(stage === "locate" ? "part" : "locate")}>
-                      <Icon name={stage === "locate" ? "cube" : "locate"} className="h-3.5 w-3.5" />
-                      {stage === "locate" ? "Part only" : "Locate in robot"}
-                    </button>
-                  )}
-                </div>
+              {/* On a phone Locate is only in the big view (Harel, 2026-12-28). */}
+              {canLocate && !phone && (
+                <button type="button" className={`${overlay} absolute top-2 right-2 sm:top-3 sm:right-3`} aria-pressed={stage === "locate"} onClick={() => setStage(stage === "locate" ? "part" : "locate")}>
+                  <Icon name={stage === "locate" ? "cube" : "locate"} className="h-3.5 w-3.5" />
+                  {stage === "locate" ? "Part only" : "Locate in robot"}
+                </button>
               )}
               <div className="absolute bottom-2 left-2 flex flex-wrap items-center gap-1.5 sm:bottom-3 sm:left-3">
                 <MergedBadge part={part} />

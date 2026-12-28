@@ -842,7 +842,6 @@ const exact: Record<string, string> = {
   "This subsystem isn't in the robot's 3D model yet. Press Update 3D model.": "תת-המערכת הזו עוד לא במודל התלת-ממד של הרובוט. לחצו על עדכון מודל תלת-ממד.",
   "This subsystem shows here once the robot's 3D model is updated by the CAD Team.": "תת-המערכת הזו תופיע כאן אחרי שצוות ה-CAD יעדכן את מודל התלת-ממד של הרובוט.",
   "this system's parts": "חלקי המערכת הזו",
-  "Thumbnail": "תמונה ממוזערת",
   "Tick every box before releasing.": "סמנו כל תיבה לפני השחרור.",
   "to approve": "לאישור",
   "to fabrication?": "לייצור?",
