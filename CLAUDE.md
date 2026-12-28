@@ -556,7 +556,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   No A4 sheets and no list to print later; the window's QR code button leaves the code off, and then no `stickers` row is made (Harel, 2026-12-25). Try printers on `/dev/label-printer`.
 - Name collision (Harel, 2026-12-23): its tag opens `src/components/bom/Collision.tsx`; Dismiss
   (`src/lib/parts/dismiss.ts`) sets `parts.dismissed_at` and `removed_from_cad_at`, so every count
-  leaves the part out and a BOM update doesn't bring it back; Use again undoes it.
+  leaves the part out and a BOM update doesn't bring it back; Use again undoes it. Merge (2026-12-28) makes them one row
+  (`mergeParts`); parts in one merge are no collision (`mergesOfParts`, `lib/merges/of.ts`).
 - Projects panel (Harel, 2026-12-23; was "Robots"): one folder, Old (`robots.folder` "old", left out of
   pickers and background work). `robots.build_team` marks the Build Team's project (its gear): it opens by
   itself for them, the others are dimmed until an admin approves their request on Members

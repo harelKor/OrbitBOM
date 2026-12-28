@@ -13,6 +13,7 @@ import { studioPath } from "@/lib/onshape/parts";
 import { apiPath, parseOnshapeUrl } from "@/lib/onshape/url";
 import { applyBomRows, sigKey } from "@/lib/sync/applyBom";
 import { commitDraft, VersionError } from "./commit";
+import { mergesOfParts } from "@/lib/merges/of";
 import { planMerge } from "@/lib/sync/merge";
 import { readBranchVersions } from "./docVersions";
 import { branchOf, newestOf, type Branch } from "./branches";
@@ -206,6 +207,9 @@ export async function checkSystem(systemId: string, memberId: string, { force = 
     if (part.classification === "cots" || part.dismissedAt) rowSig.set(partKey(u.identity), null);
     else if (!rowSig.get(partKey(u.identity))) rowSig.set(partKey(u.identity), committedSig(part));
   }
+  // Nor are parts merged into one row (Harel, 2026-12-28).
+  const mergeOf = await mergesOfParts(plan.update.map((u) => u.id));
+  for (const u of plan.update) if (mergeOf.has(u.id) && rowSig.get(partKey(u.identity))) rowSig.set(partKey(u.identity), mergeOf.get(u.id)!);
   const colliding = collidingNumbers(parsed.rows, numberOf, (r) => rowSig.get(partKey(r)));
   const collide = (c: VersionChange) => (c.change !== "removed" && colliding.has(numberOf({ partNumber: c.partNumber, onshapeName: c.name }) ?? "") ? { ...c, collision: true } : c);
   changes.splice(0, changes.length, ...changes.map(collide));

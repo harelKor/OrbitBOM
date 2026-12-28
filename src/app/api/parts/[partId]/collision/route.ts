@@ -13,6 +13,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ par
   const parts = (await listCollision(partId)).map(
     (p): CollisionPart => ({
       id: p.id,
+      systemId: p.systemId,
       name: p.displayName ?? p.onshapeName ?? "Unnamed part",
       thumbUrl: p.thumbUrl,
       status: p.status,

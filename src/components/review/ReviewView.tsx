@@ -463,9 +463,7 @@ function ReviewCard({ item, disabled, onDecide }: { item: ReviewItem; disabled: 
         )}
         <div className="absolute top-2 left-2 flex items-center gap-1">
           <span className="rounded-full bg-[#111318]/85 px-2 py-0.5 font-mono text-[0.6875rem] font-bold text-white tabular-nums">×{part.quantity}</span>
-          <span className="rounded-full bg-surface/90 px-1.5 py-0.5 text-[0.625rem] font-semibold text-fg-2 shadow-sm">
-            {part.classification === "cots" ? "COTS" : "IN-HOUSE"}
-          </span>
+          {part.classification === "cots" && <span className="rounded-full bg-surface/90 px-1.5 py-0.5 text-[0.625rem] font-semibold text-fg-2 shadow-sm">COTS</span>}
         </div>
         <span
           className={`absolute top-2 right-2 max-w-[60%] truncate rounded-full px-2 py-0.5 text-[0.625rem] font-bold tracking-wide ${item.source === "ai" ? "bg-accent text-white" : "bg-surface/90 text-fg-2 shadow-sm"}`}

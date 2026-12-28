@@ -102,7 +102,7 @@ Your browser remembers Cards or List.`,
     },
     {
       title: "Read and use a part card",
-      body: `A card shows the part's picture with its quantity and type tag (**COTS**, **IN-HOUSE**, **IN FACTORY**, or **UNDEFINED** before anyone set it), its name, its **status** pill, its **material** and its machines in order (the one it's at now is highlighted).
+      body: `A card shows the part's picture with its quantity and type tag (**COTS**, **IN FACTORY**, or **UNDEFINED** before anyone set it; a part the team makes has none), its name, its **status** pill, its **material** and its machines in order (the one it's at now is highlighted).
 
 - Tap the status, material or a machine to change it (if your team may).
 - Released parts show **− n/N +**: how many are done at the machine they're at.
@@ -114,7 +114,7 @@ The **3D View** above the list shows only this system; right-click a part there 
     },
   ],
   tips: [
-    "Parts with a red **Name collision** tag share a part number with a different shape. Tap it to see them side by side and **Dismiss** the one that isn't used (admins and the CAD Team): it's dimmed at the end of the page, counts nowhere, and **Use again** brings it back. Or rename one in Onshape. An amber **Type?** tag means a part marked COTS looks like it's really made.",
+    "Parts with a red **Name collision** tag share a part number with a different shape. Tap it to see them side by side and **Dismiss** the one that isn't used (admins and the CAD Team): it's dimmed at the end of the page, counts nowhere, and **Use again** brings it back. If they are really one part, **Merge** shows them as one card. Or rename one in Onshape. An amber **Type?** tag means a part marked COTS looks like it's really made.",
     "A link to a part (`#part-…` at the end of the address) scrolls to its card and outlines it.",
     "**Recent actions** beside the 3D View lists the latest changes to this system: the arrow in its title switches between To Fab changes and every change.",
   ],

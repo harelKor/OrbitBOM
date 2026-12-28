@@ -22,6 +22,7 @@ import { fabChanged } from "@/lib/versions/release";
 import { shapeChanged } from "@/lib/versions/shapeChanged";
 import { imageUrl } from "@/lib/storage/r2";
 import { cachedQuery, cachedRows, type Watched } from "./cache";
+import { mergesOfParts } from "@/lib/merges/of";
 import { robotNotOld } from "@/lib/robotFolders";
 import { releasedQuantity } from "@/lib/parts/released";
 import { changeFlag, isReleased } from "@/lib/drawing/lock";
@@ -160,7 +161,13 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
   // Part numbers on two shapes, per system (what Update BOM's check compares).
   const sysNumber = (p: typeof parts.$inferSelect) => (p.isManual || p.removedFromCadAt || !numberOf(p) ? null : `${p.systemId}|${numberOf(p)}`);
   // Bought parts are bought by name: a belt modelled at two lengths isn't a collision.
-  const colliding = collidingNumbers(rows.map((r) => r.part), sysNumber, (p) => (p.classification === "cots" ? null : p.shapeSig));
+  const shapeOf = (p: typeof parts.$inferSelect) => (p.classification === "cots" ? null : p.shapeSig);
+  let colliding = collidingNumbers(rows.map((r) => r.part), sysNumber, shapeOf);
+  if (colliding.size) {
+    // Parts merged into one row are one part: no collision between them (Harel, 2026-12-28).
+    const mergeOf = await mergesOfParts(rows.filter((r) => colliding.has(sysNumber(r.part) ?? "")).map((r) => r.part.id));
+    if (mergeOf.size) colliding = collidingNumbers(rows.map((r) => r.part), sysNumber, (p) => shapeOf(p) && (mergeOf.get(p.id) ?? shapeOf(p)));
+  }
   const filesOf = new Map<string, PartFileRef[]>();
   for (const { partId, r2Key, ...f } of files) {
     filesOf.set(partId, [...(filesOf.get(partId) ?? []), isOnshapeDrawingKey(r2Key) ? { ...f, onshape: true } : f]);
