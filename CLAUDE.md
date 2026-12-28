@@ -97,7 +97,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   R2); a missing origin shows as "The 3D model couldn't load".
 - Oracle: free account (not Pay As You Go), home region Mumbai. Quota policy "pay" caps compute
   at the free shapes (A1 2 OCPU/12 GB in total, one E2 micro); 1 OCPU / 6 GB of A1 is still
-  unused. Free VMs that look idle for 7 days can be stopped by Oracle: if the site is down, start
+  unused. Free VMs that look idle for 7 days can be stopped by Oracle: Postgres holds 1 GB in huge pages (`deploy/database.sh`, 2026-12-28)
+  to stay above their 20% memory line; if the site is down, start
   the instance in the console. Mumbai is usually out of A1 capacity: `~/.oci/grab_server.py` on
   Harel's PC (OCI API config in `~/.oci/config`) retries a launch about once a minute, which is
   Oracle's rate limit. Moving to another VM: `docs/runbook.md` → "A new server" (data
