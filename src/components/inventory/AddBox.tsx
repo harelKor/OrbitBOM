@@ -65,6 +65,7 @@ export function AddBox({
   onAdded,
   onAdding,
   searchFor,
+  lineOnPhone = true,
 }: {
   ref?: React.Ref<AddBoxHandle>;
   q: string;
@@ -84,6 +85,7 @@ export function AddBox({
   onAdded?: (itemId: string) => void; // Inventory: a new item goes to the top of the list with a glow (the banner's jump icon lights it again)
   onAdding?: (item: Item) => void; // Inventory: shows the item at once while it saves (call it inside the save's transition)
   searchFor?: string; // a part's details window: a Search "<part name>" chip fills the box with it and opens the results
+  lineOnPhone?: boolean; // false: the page shows "+ Add without searching" itself on a phone (Inventory)
 }) {
   // Any team adds items; without a team it is only a search box.
   const edit = useCan("work");
@@ -540,7 +542,7 @@ export function AddBox({
         )}
       </label>
       {!query && !draft && !saved && (edit || searchFor) && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <div className={`mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 ${lineOnPhone ? "" : "max-sm:hidden"}`}>
           {searchFor && (
             <button
               type="button"

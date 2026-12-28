@@ -1,7 +1,7 @@
 import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/components/inventory/ScanButton.tsx (Scan shows everywhere; barcode → the box; live lock "36T · hex bore" + "Use →"; "📷 Capture"; "Getting the scanner ready, N%"; camera error),
-// scan/hud.ts (the green scanning), scan/shelfLooks.ts (learns from Take and Add),
+// scan/hud.ts (the blue scanning), scan/shelfLooks.ts (learns from Take and Add),
 // scan/ScanResults.tsx ("What it is", "Open with these specs →", "On the shelf", "Search results",
 // "↺ Scan again"), src/app/api/inventory/recognize/route.ts (300 a day, "That's enough scans for
 // today"), src/lib/recognize/lens.ts ("The photo search is used up for today."),
@@ -30,7 +30,7 @@ export default tutorial({
     "gear teeth",
     "sprocket",
     "pulley",
-    "green lock",
+    "blue lock",
     "ai",
     "google lens",
     "capture",
@@ -67,12 +67,12 @@ One of our QR stickers works too: an item's opens that item, a drawer's shows ev
       phone: true,
     },
     {
-      title: "A gear, pulley or sprocket: wait for the green lock",
-      body: `Hold the gear still, flat to the camera and all of it in the picture. When the counter is sure, a green ring locks onto the gear with its tooth count above it, for example **36T · hex bore**, and our items with that many teeth open.
+      title: "A gear, pulley or sprocket: wait for the blue lock",
+      body: `Hold the gear still, flat to the camera and all of it in the picture. When the counter is sure, a blue frame locks onto the gear with its tooth count above it, for example **36T · hex bore**, and our items with that many teeth open.
 
 Nothing on the shelf has that count? Tap **Use →**: the result opens with those specs and the photo search.`,
       video: "scan-item/3",
-      shot: "Phone. Point at a 36-tooth gear on a plain table; a green ring locks on with “36T · hex bore”; tap Use →; the results show.",
+      shot: "Phone. Point at a 36-tooth gear on a plain table; a blue frame locks on with “36T · hex bore”; tap Use →; the results show.",
       phone: true,
     },
     {
@@ -116,7 +116,7 @@ Wrong part in the photo? **↺ Scan again**.`,
       fix: "Today's web photo searches are spent. **What it is** and **On the shelf** still work.",
     },
     {
-      problem: "A gear never gets its green ring",
+      problem: "A gear never gets its blue frame",
       fix: "Hold the gear flat and still, all of it in the picture, on a plain background. Very fine or worn teeth may not lock: press **Capture** instead.",
     },
     {

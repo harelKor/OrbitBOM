@@ -25,8 +25,7 @@ export default async function HomePage() {
 
   const page = (path: string) => (robot ? `/robots/${robot.id}${path}` : "/robots/new");
   const all: Record<"fab" | "bom" | "inventory" | "orders" | "cad", Tile> = {
-    // Harel sends this card's picture (2026-12-28), to go in public/apps/ like the others; until then it's the accent wash alone.
-    fab: { href: page("/fab"), title: "Shop Fab", text: null, image: null },
+    fab: { href: page("/fab"), title: "Shop Fab", text: null, image: "/apps/fab.webp" },
     bom: {
       href: page(""),
       title: "BOM",

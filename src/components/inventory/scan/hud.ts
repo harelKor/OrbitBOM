@@ -3,13 +3,13 @@ import type { View } from "./sight";
 
 // The scanner's looks (Harel, 2026-12-27: "a futuristic scanner… green scanning animations on parts",
 // and no circle to aim with). Two layers over the camera: a shader that draws the camera's own picture
-// again, with the bench gone dark, the part in full colour, a laser running over it and its real edges
+// again, with the bench a little dimmer, the part in full colour, a laser running over it and its real edges
 // lighting up behind the laser; and thin lines on top: brackets that close in on the part and a net
-// between its corners. Where there's no WebGL only the lines are drawn. Only drawing here.
+// between its corners. Orbit blue, a light picture and few dots (Harel, 2026-12-28). Where there's no WebGL only the lines are drawn. Only drawing here.
 
 export type HudMode = "look" | "lock";
 
-const GREEN = "61,255,150";
+const BLUE = "30,64,255"; // Orbit blue as on dark
 const SWEEP_MS = 1500; // the laser, one way
 const LOCK_MS = 260; // the brackets' snap
 
@@ -34,13 +34,10 @@ void main(){
   float gx = tr+2.*mr+br-tl-2.*ml-bl, gy = bl+2.*bc+br-tl-2.*tc-tr;
   float edge = smoothstep(.16, .7, length(vec2(gx, gy)));
 
-  vec3 neon = vec3(.18, 1., .52);
-  // the bench steps back into the dark, with a faint grid of dots
-  vec3 dark = mix(vec3(g), c, .3) * vec3(.24, .40, .33);
-  vec2 cell = (fract(gl_FragCoord.xy / (15. * dpr)) - .5) * 15.;
-  dark += neon * .13 * (1. - smoothstep(.7, 1.5, length(cell)));
-  dark += neon * edge * .10;
-  vec3 col = mix(c, dark, has * (1. - on) * .92);
+  vec3 neon = vec3(.12, .25, 1.);
+  // the bench steps back a little
+  vec3 bench = mix(vec3(g), c, .85) * vec3(.88, .89, .93);
+  vec3 col = mix(c, bench, has * (1. - on));
 
   // the laser: a thin bright line, and light that fades behind it
   float line = mix(sweep, box.y - .03 + sweep * (box.w + .06), has);
@@ -51,12 +48,13 @@ void main(){
   float trail = step(0., behind) * exp(-behind / mix(70., 95., has));
   float going = 1. - lock;
   col += neon * beam * (inside * .95 + .22 * has * across) * going;
-  col += neon * trail * inside * .20 * going;
-  col = mix(col, neon * (1.05 + .35 * g), edge * inside * clamp(.16 * has + trail * .95 * going + lock * .75, 0., 1.));
+  col += vec3(.35) * exp(-abs(behind) / 1.1) * inside * going; // a white heart, or blue is lost on metal
+  col = mix(col, neon, trail * inside * .30 * going);
+  col = mix(col, neon * (1. + .3 * g), edge * inside * clamp(.06 * has + trail * .7 * going + lock * .6, 0., 1.));
 
   // its outline
   float rim = pow(4. * raw * (1. - raw), 5.) * has;
-  col += neon * rim * (.42 + .16 * sin(t * 5.) * going + .5 * lock);
+  col = mix(col, neon, clamp(rim * (.62 + .16 * sin(t * 5.) * going + .3 * lock), 0., 1.));
   col += neon * (flash * on * .55 + flash * .10);
   gl_FragColor = vec4(col, 1.);
 }`;
@@ -170,7 +168,7 @@ export function startHud(glass: HTMLCanvasElement, lines: HTMLCanvasElement) {
       if (!lit && !calm) {
         // No WebGL: the laser alone.
         const y = (b[1] + b[3] * sweep) * h;
-        g.fillStyle = `rgba(${GREEN},${0.8 * has})`;
+        g.fillStyle = `rgba(${BLUE},${0.8 * has})`;
         g.fillRect(b[0] * w, y, b[2] * w, 2 * dpr);
       }
       if (has < 0.02) {
@@ -203,12 +201,12 @@ export function startHud(glass: HTMLCanvasElement, lines: HTMLCanvasElement) {
         .map((o, j) => ({ o, j, far: Math.hypot((o.x - d.x) * w, (o.y - d.y) * h) }))
         .filter((n) => n.j !== i)
         .sort((m, n) => m.far - n.far)
-        .slice(0, 3)
+        .slice(0, 2)
         .forEach(({ o, j }) => {
           const key = Math.min(i, j) * 1000 + Math.max(i, j);
           if (done.has(key)) return;
           done.add(key);
-          g.strokeStyle = `rgba(${GREEN},${(0.3 + 0.35 * snap) * Math.min(d.life, o.life) * has})`;
+          g.strokeStyle = `rgba(${BLUE},${(0.3 + 0.35 * snap) * Math.min(d.life, o.life) * has})`;
           g.beginPath();
           g.moveTo(d.x * w, d.y * h);
           g.lineTo(o.x * w, o.y * h);
@@ -216,7 +214,7 @@ export function startHud(glass: HTMLCanvasElement, lines: HTMLCanvasElement) {
         });
     });
     for (const d of dots) {
-      g.fillStyle = `rgba(210,255,228,${0.95 * d.life * has})`;
+      g.fillStyle = `rgba(214,224,255,${0.95 * d.life * has})`;
       g.beginPath();
       g.arc(d.x * w, d.y * h, (1.5 + 1.8 * (1 - d.life)) * dpr, 0, 7);
       g.fill();
@@ -233,11 +231,11 @@ export function startHud(glass: HTMLCanvasElement, lines: HTMLCanvasElement) {
     const arm = Math.max(12 * dpr, Math.min(x1 - x0, y1 - y0) * (0.17 + 0.05 * snap));
     g.save();
     g.globalAlpha = has;
-    g.strokeStyle = `rgb(${GREEN})`;
+    g.strokeStyle = `rgb(${BLUE})`;
     g.lineCap = "round";
     g.lineJoin = "round";
     g.lineWidth = (2.5 + 1.5 * snap) * dpr;
-    g.shadowColor = `rgba(${GREEN},.9)`;
+    g.shadowColor = `rgba(${BLUE},.9)`;
     g.shadowBlur = (7 + 9 * snap) * dpr;
     g.beginPath();
     for (const [x, y, sx, sy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x1, y1, -1, -1], [x0, y1, 1, -1]]) {
@@ -249,7 +247,7 @@ export function startHud(glass: HTMLCanvasElement, lines: HTMLCanvasElement) {
     // Fine ticks down the sides, like a gauge.
     g.shadowBlur = 0;
     g.lineWidth = dpr;
-    g.strokeStyle = `rgba(${GREEN},.45)`;
+    g.strokeStyle = `rgba(${BLUE},.45)`;
     g.beginPath();
     for (let i = 1; i < 12; i++) {
       const y = y0 + arm + ((y1 - y0 - 2 * arm) * i) / 12;

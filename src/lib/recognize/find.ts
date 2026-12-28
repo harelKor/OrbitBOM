@@ -255,7 +255,7 @@ function fillHoles(mask: Float32Array, w: number, h: number) {
 }
 
 // Where the part has corners and fine detail: what the scan's light hangs its net on.
-const MOST_POINTS = 34;
+const MOST_POINTS = 12;
 export function corners(rgba: Uint8ClampedArray, w: number, h: number, mask: Float32Array): Point[] {
   const y = new Float32Array(w * h);
   for (let i = 0; i < y.length; i++) y[i] = 0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2];
@@ -281,7 +281,7 @@ export function corners(rgba: Uint8ClampedArray, w: number, h: number, mask: Flo
   }
   list.sort((m, n) => n.s - m.s);
   const out: Point[] = [];
-  const apart = Math.max(4, w * 0.055);
+  const apart = Math.max(4, w * 0.09);
   for (const { p } of list) {
     const at = { x: ((p % w) + 0.5) / w, y: (((p / w) | 0) + 0.5) / h };
     if (out.every((o) => Math.hypot((o.x - at.x) * w, (o.y - at.y) * h) >= apart)) out.push(at);

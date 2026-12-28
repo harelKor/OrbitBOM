@@ -283,12 +283,12 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   hold up the most steps, for To Fab). Shown as `ReadyLine` and `PartsList` (every part under the
   step that takes it, or by where it is; `partsList.ts`); both say only name, amount and where it is, the rest is in a pressed part's `PartPeek`; a step's own is `StepSide`'s Parts check, ticks kept on the device (Harel, 2026-12-26).
 - Home (Harel, 2026-12-28): the Build Team gets Shop Fab, BOM, Inventory; the CAD Team BOM, CAD, Inventory (three tall cards on a PC); admins keep
-  four. By `getMode()`, so an admin's Build / CAD preview shows theirs. Pictures in `public/apps/` (Shop Fab's comes from Harel).
+  four. By `getMode()`, so an admin's Build / CAD preview shows theirs. Pictures in `public/apps/`.
 - Take (Harel, 2026-12-27): `TakeButton` (`components/inventory/TakeWindow.tsx`) in item windows and on Scan's cards →
   `takeFromShelf` (`inventory/take-actions.ts`, `work`) → `lib/inventory/take.ts`. For a system it fills or adds an In Stock BOM
   line (`takePlan.ts`, pure) and leaves `in_stock` alone, as the count keeps what systems hold; for a team or "+ Else"
   (`lends.kind` "use"; "project" from Lent items' Lend to project, a project of the app or a name typed with "+ New project"; its card is tinted green) it's a lend, which does leave the count. "+ New prototype" only in a Prototypes project.
-- Harel, 2026-12-27: Inventory's Show prices, Move and Delete sit on the heading's line (`InventoryView`); no spreadsheet
+- Harel, 2026-12-27: Inventory's Show prices and Move sit on the heading's line (`InventoryView`); no spreadsheet
   import / export; no prices on the BOM (part window under `/robots`). A fab batch card has its status under its
   name, on the picture's bottom only in Work, and its Priority only while open.
 - Part cards (Harel, 2026-12-27): the status is on the picture's bottom, between − and + (`ThumbStatus`, `count-btn`), the count on the name's line;
@@ -298,7 +298,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - Scan by itself (Harel, 2026-12-27; plan/item-recognition.md round 7): no aim ring. Everything about the live picture runs on the
   device, in workers built by `npm run worker` (`public/scan/`, only the two `eye-*.onnx` models are in git): `find` outlines the part
   (`lib/recognize/find.ts`), `eye` (DINOv2-small through onnxruntime-web; WebGPU, else the CPU) turns the picture into a "look" of 384
-  numbers, `codes` reads barcodes. `scan/sight.ts` runs them, `scan/hud.ts` draws the green scanning. Looks are compared with every
+  numbers, `codes` reads barcodes. `scan/sight.ts` runs them, `scan/hud.ts` draws the Orbit blue scanning. Looks are compared with every
   item's (`item_looks`: its picture, read once for the team by the first browser with a graphics chip, and up to 12 learned from
   Take / Add; `scan/shelfLooks.ts`, `/api/inventory/looks`); when to open is `judge` in `lib/recognize/looks.ts`. A new model needs a
   new file name (devices keep the old one) and a migration that empties `item_looks`: looks of two models can't be compared.

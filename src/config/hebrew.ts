@@ -1484,7 +1484,6 @@ const exact: Record<string, string> = {
   "Take from which variant?": "לקחת מאיזה וריאנט?",
   "Take photo": "צילום תמונה",
   "Tap a drawer or shelf to choose it.": "הקישו על מגירה או מדף כדי לבחור.",
-  "Tap the items to delete.": "הקישו על הפריטים למחיקה.",
   "Tap the items to lend, + for more of one, then Next.": "הקישו על הפריטים להשאלה, + ליותר מאחד, ואז \"הבא\".",
   "Team number or name": "מספר או שם קבוצה",
   "Team, dates, note and contact": "קבוצה, תאריכים, הערה ואיש קשר",

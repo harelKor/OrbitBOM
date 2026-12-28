@@ -34,7 +34,7 @@ import { startTeethWorker } from "./scan/teethWorker";
 import type { InvCategory, Item, Location } from "./types";
 
 // Scan anything (plan/item-recognition.md). A barcode or SKU still goes into the add box as it is
-// read. A gear, pulley or sprocket gets a live green lock with its tooth count above it and a button to
+// read. A gear, pulley or sprocket gets a live blue lock with its tooth count above it and a button to
 // use it (Harel, 2026-11-13). Capture shows results as they arrive:
 // the AI's specs (a card that opens the add window filled in), the items already on the shelf,
 // and search results from the stores and the whole web (each opens the add window with that
@@ -597,12 +597,12 @@ function Scanner({
         {/* The lock's reading, riding just above the part. */}
         <div ref={chip} className="absolute top-0 left-0 opacity-0 transition-opacity duration-150" style={{ willChange: "transform" }}>
           {locked && (
-            <div className="flex items-center gap-2 rounded-full border border-emerald-400/70 bg-black/75 py-1 pr-1 pl-3 text-sm font-semibold whitespace-nowrap text-emerald-300 shadow-lg backdrop-blur">
+            <div className="flex items-center gap-2 rounded-full border border-[#1e40ff] bg-black/75 py-1 pr-1 pl-3 text-sm font-semibold whitespace-nowrap text-white shadow-lg backdrop-blur">
               <span className="tabular-nums">
                 {locked.teeth}T{locked.bore ? ` · ${locked.bore === "hex" ? "hex" : "round"} bore` : ""}
               </span>
               {canAdd && (
-                <button type="button" className="rounded-full bg-emerald-500 px-3 py-1.5 text-white active:scale-[0.96]" onClick={useLock} {...costHint(CALL_COSTS.lens)}>
+                <button type="button" className="rounded-full bg-[#1e40ff] px-3 py-1.5 text-white active:scale-[0.96]" onClick={useLock} {...costHint(CALL_COSTS.lens)}>
                   Use →
                 </button>
               )}
@@ -617,14 +617,14 @@ function Scanner({
                 key={i.id}
                 type="button"
                 onClick={() => lockOn({ best: [i, ...guesses.filter((x) => x !== i)].map((x) => ({ itemId: x.id, score: 1 })) }, true)}
-                className={`relative flex min-h-11 min-w-0 items-center gap-2 overflow-hidden rounded-lg border bg-black/70 py-1 pr-2.5 pl-1 text-left text-sm font-semibold backdrop-blur active:scale-[0.97] ${n ? "hidden border-white/20 text-white/75 sm:flex" : "border-emerald-400/70 text-emerald-300"}`}
+                className={`relative flex min-h-11 min-w-0 items-center gap-2 overflow-hidden rounded-lg border bg-black/70 py-1 pr-2.5 pl-1 text-left text-sm font-semibold backdrop-blur active:scale-[0.97] ${n ? "hidden border-white/20 text-white/75 sm:flex" : "border-[#1e40ff] text-white"}`}
               >
                 {i.thumbUrl && (
                   // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links
                   <img src={i.thumbUrl} alt="" className="h-9 w-9 shrink-0 rounded bg-white object-contain p-0.5" />
                 )}
                 <span dir="auto" translate="no" className="truncate">{i.name}</span>
-                {n === 0 && <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-emerald-400 transition-transform duration-200" style={{ transform: `scaleX(${guess!.sure})` }} />}
+                {n === 0 && <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-[#1e40ff] transition-transform duration-200" style={{ transform: `scaleX(${guess!.sure})` }} />}
               </button>
             ))}
           </div>

@@ -86,8 +86,8 @@ export type InventoryScope =
 // toggles, then the group boxes (a group opens its category boxes). A toggle (?view=) turns home
 // into that view's cards in place, coloured red / orange / green and narrowed by the boxes. A
 // category, location or condition page: the item cards, filtered by the same box (which also
-// knows location names) and by condition and location. Edit mode adds the toolbar (import,
-// Move, Delete); categories, locations and conditions are edited on the Settings page.
+// knows location names) and by condition and location. Edit mode adds Move
+// beside the heading; categories, locations and conditions are edited on the Settings page.
 export function InventoryView({
   items: sentItems,
   scope,
@@ -177,16 +177,16 @@ export function InventoryView({
   }, [addedParam, goto]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // Move / Delete: taps select cards, the bar at the bottom acts on them. On a phone a long press
+  // Move: taps select cards, the bar at the bottom acts on them. On a phone a long press
   // on an item selects it and opens the same bar with Edit, Move and Delete (Harel, 2026-11-12).
   const edit = useManage();
   // Prices on the cards and in the table, remembered on this device (Harel, 2026-12-27).
   const [prices, setPrices] = useStoredChoice("orbit-inventory-prices", ["on", "off"], "on");
   // Every team member gets the long-press bar: Edit and Move are work, Delete is discard; the
-  // Move and Delete buttons by the heading stay admin-only (Harel, 2026-11-19).
+  // Move button by the heading stays admin-only (Harel, 2026-11-19), and has no Delete beside it (2026-12-28).
   const tidy = useCan("work");
   const discard = useCan("discard");
-  const [picking, setPicking] = useState<"select" | "move" | "delete" | null>(null);
+  const [picking, setPicking] = useState<"select" | "move" | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [moveCat, setMoveCat] = useState("");
   const [moveLoc, setMoveLoc] = useState(""); // "" keep, "none" clear, else a location id
@@ -488,7 +488,7 @@ export function InventoryView({
       </select>
     </div>
   );
-  const pick = (m: "select" | "move" | "delete") => {
+  const pick = (m: "select" | "move") => {
     setPicking((cur) => (cur === m ? null : m));
     setSelected(new Set());
     setMoveCat("");
@@ -719,18 +719,11 @@ export function InventoryView({
             <span aria-hidden translate="no" className="sm:hidden">$</span>
             <span className="max-sm:hidden">Show prices</span>
           </button>
-          {edit &&
-            (["move", "delete"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => pick(m)}
-                aria-pressed={picking === m}
-                className={`btn min-h-9 active:scale-[0.98] max-sm:px-2.5 ${picking === m ? (m === "delete" ? "border-rose-500 bg-rose-500 text-white" : "border-accent bg-accent text-white") : m === "delete" ? "text-rose-600" : ""}`}
-              >
-                {m === "move" ? "Move" : "Delete"}
-              </button>
-            ))}
+          {edit && (
+            <button type="button" onClick={() => pick("move")} aria-pressed={picking === "move"} className={`btn min-h-9 active:scale-[0.98] max-sm:px-2.5 ${picking === "move" ? "border-accent bg-accent text-white" : ""}`}>
+              Move
+            </button>
+          )}
         </div>
       )}
 
@@ -797,6 +790,7 @@ export function InventoryView({
             }
             onAdded={onAdded}
             onAdding={(item) => addOptimistic({ add: item })}
+            lineOnPhone={false}
           />
           <ScanButton onCode={setQ} onNew={(over) => addBox.current?.start(over)} items={items} categories={categories} locations={locations} />
           </>)}
@@ -814,7 +808,20 @@ export function InventoryView({
           {mapButton}
         </div>
         {!boxes && !showBoxes && filters}
-        {!lendMode && <div className="ml-auto self-center">{layoutSwitch}</div>}
+        {!lendMode && <div className="ml-auto self-center max-sm:hidden">{layoutSwitch}</div>}
+        {/* On a phone Cards / List sits on the line of "+ Add without searching", not on one of its own (Harel, 2026-12-28). */}
+        {!lendMode && (
+          <div className="flex w-full items-center justify-between gap-3 sm:hidden">
+            {tidy ? (
+              <button type="button" onClick={() => addBox.current?.start({ category: scope.kind === "category" ? scope.id : null })} className="min-h-9 text-sm font-medium text-accent">
+                + Add without searching
+              </button>
+            ) : (
+              <span />
+            )}
+            {layoutSwitch}
+          </div>
+        )}
       </div>
 
       {/* The shop map as a window: the Map button on phones, a tap on the docked map on a computer.
@@ -1178,7 +1185,7 @@ export function InventoryView({
                   </button>
                 )}
               </>
-            ) : selecting === "move" ? (
+            ) : (
               <>
                 <select
                   value={moveCat}
@@ -1217,22 +1224,6 @@ export function InventoryView({
                   onClick={confirmMove}
                 >
                   ✓ Confirm move
-                </button>
-              </>
-            ) : (
-              <>
-                <span className="text-subtle">Tap the items to delete.</span>
-                <span className="ml-auto" />
-                <button
-                  className="btn min-h-11 border-rose-500 bg-rose-500 text-white hover:bg-rose-400 active:scale-[0.98] disabled:opacity-50"
-                  disabled={busy || selected.size === 0}
-                  onClick={confirmDelete}
-                >
-                  Delete{" "}
-                  <span className="font-mono tabular-nums">
-                    {selected.size}
-                  </span>{" "}
-                  item{selected.size === 1 ? "" : "s"}
                 </button>
               </>
             )}
