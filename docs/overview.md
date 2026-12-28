@@ -77,7 +77,7 @@ hidden in the UI.
 
 | URL | What it's for | Main users |
 |-----|---------------|------------|
-| `/` | Home: tiles into BOM, Inventory, Orders, CAD | everyone |
+| `/` | Home: big cards. Build Team: Shop Fab, BOM, Inventory; CAD Team: BOM, CAD, Inventory; admins: BOM, Inventory, Orders, CAD | everyone |
 | `/robots/<id>` | Robot dashboard: To Fab counts, status breakdown, 3D status view, systems | everyone |
 | `/robots/<id>/systems/<id>` | A system's BOM: cards / list / table / Kanban, part window, bulk edit, Update from Onshape | CAD, Build |
 | `/robots/<id>/fab` | Shop Fab: parts and batches by machine; count parts made; Auto Layout | Build |

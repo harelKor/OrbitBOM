@@ -46,9 +46,10 @@ export default tutorial({
 Every page has the same frame: a blue **top bar**, the **pages** panel on the left and the **robots** panel on the right.`,
   steps: [
     {
-      title: "Home: four big tiles",
-      body: `The app opens on **Home**. Each tile is one part of the app:
+      title: "Home: big tiles",
+      body: `The app opens on **Home**. Each tile is one part of the app, and you get the ones your team uses most. The Build Team has **Shop Fab**, **BOM** and **Inventory**; the CAD Team has **BOM**, **CAD** and **Inventory**; admins have all but Shop Fab, with **Orders**.
 
+- **Shop Fab**: the parts the team is making.
 - **BOM**: the robot you're working on, and how much of it is done.
 - **Inventory**: everything on the shop's shelves.
 - **Orders**: parts the team needs to buy.
@@ -56,7 +57,7 @@ Every page has the same frame: a blue **top bar**, the **pages** panel on the le
 
 Tap a tile to go there.`,
       video: "app-tour/1",
-      shot: "Phone. Home page with the four tiles; tap nothing, slowly scroll the eye over BOM, Inventory, Orders, CAD (zoom on the CAD tile's orange badge), then tap BOM so the robot dashboard opens.",
+      shot: "Phone. Signed in as an admin, Home page with the four tiles; tap nothing, slowly scroll the eye over BOM, Inventory, Orders, CAD (zoom on the CAD tile's orange badge), then tap BOM so the robot dashboard opens.",
       phone: true,
     },
     {
@@ -111,7 +112,7 @@ The robot you pick here is the one every robot page (Dashboard, Shop Fab, CAD…
     },
   ],
   tips: [
-    "Lost? **Home** in the pages panel always brings you back to the four tiles.",
+    "Lost? **Home** in the pages panel always brings you back to the big tiles.",
     "Drag the edge of the pages panel on a PC to make it wider or narrower. Very narrow, it shows only the icons.",
     "New here? Read the [Getting started](/tutorials/start) tutorials in order: they take about 15 minutes in all.",
   ],

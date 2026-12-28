@@ -282,6 +282,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   handed to the steps in build order (`ready.ts`: `makeReadiness`; `blockingParts` = the parts that
   hold up the most steps, for To Fab). Shown as `ReadyLine` and `PartsList` (every part under the
   step that takes it, or by where it is; `partsList.ts`); both say only name, amount and where it is, the rest is in a pressed part's `PartPeek`; a step's own is `StepSide`'s Parts check, ticks kept on the device (Harel, 2026-12-26).
+- Home (Harel, 2026-12-28): the Build Team gets Shop Fab, BOM, Inventory; the CAD Team BOM, CAD, Inventory (three tall cards on a PC); admins keep
+  four. By `getMode()`, so an admin's Build / CAD preview shows theirs. Pictures in `public/apps/` (Shop Fab's comes from Harel).
 - Take (Harel, 2026-12-27): `TakeButton` (`components/inventory/TakeWindow.tsx`) in item windows and on Scan's cards →
   `takeFromShelf` (`inventory/take-actions.ts`, `work`) → `lib/inventory/take.ts`. For a system it fills or adds an In Stock BOM
   line (`takePlan.ts`, pure) and leaves `in_stock` alone, as the count keeps what systems hold; for a team or "+ Else"
