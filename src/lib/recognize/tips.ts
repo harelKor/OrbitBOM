@@ -19,7 +19,7 @@ export type Ring = { x: number; y: number; a: number; b: number; turn: number };
 export const TIPS_SIZE = 320; // the square picture the network reads, px
 export const TIPS_MAP = 160; // its maps, px
 export type TipsAsk = { id: number; rgba: Uint8ClampedArray };
-export type TipsSay = { kind: "ready"; chip: "gpu" | "cpu" } | { kind: "failed"; why: string } | { kind: "counted"; id: number; tips: Tips | null; ms: number };
+export type TipsSay = { kind: "ready" } | { kind: "failed"; why: string } | { kind: "counted"; id: number; tips: Tips | null; ms: number };
 
 // The same circle in the picture the network was given, `size` px.
 export function ringIn(r: Ring, size: number): Ring {

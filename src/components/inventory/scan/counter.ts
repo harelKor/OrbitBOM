@@ -16,7 +16,7 @@ export type Count = {
 
 const ANSWER_MS = 1000;
 const NET_MS = 4000;
-const REST_MS = 120_000;
+const REST_MS = 300_000;
 const LOST = 5; // pictures in a row it couldn't take: a phone took the graphics chip away meanwhile
 const OLD_SURE = 0.32; // the older counter is wrong more often: three frames have to agree
 

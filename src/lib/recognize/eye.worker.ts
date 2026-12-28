@@ -15,7 +15,7 @@ const say = (m: EyeSay, move: Transferable[] = []) => postMessage(m, { transfer:
 const tell = (share: number) => say({ kind: "loading", share });
 async function open(): Promise<{ session: ort.InferenceSession; chip: "gpu" | "cpu" }> {
   await startRuntime(tell);
-  if (await graphicsChip(true)) {
+  if (await graphicsChip()) {
     try {
       const session = await ort.InferenceSession.create(await keptFile(EYE_GPU, tell), { executionProviders: ["webgpu"], graphOptimizationLevel: "all" });
       // Compiles its programs now, not on the first part; and some chips give the same answer to every
@@ -30,14 +30,30 @@ async function open(): Promise<{ session: ort.InferenceSession; chip: "gpu" | "c
   return { session: await ort.InferenceSession.create(await keptFile(EYE_CPU, tell), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }), chip: "cpu" };
 }
 
-async function run(session: ort.InferenceSession, rgba: Uint8ClampedArray) {
+async function run(session: ort.InferenceSession, pictures: Uint8ClampedArray[]) {
   const n = EYE_SIZE * EYE_SIZE;
-  const input = new Float32Array(3 * n);
-  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) input[c * n + i] = (rgba[i * 4 + c] / 255 - MEAN[c]) / STD[c];
-  const out = await session.run({ pixel_values: new ort.Tensor("float32", input, [1, 3, EYE_SIZE, EYE_SIZE]) });
+  const input = new Float32Array(3 * n * pictures.length);
+  pictures.forEach((rgba, k) => {
+    for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) input[(k * 3 + c) * n + i] = (rgba[i * 4 + c] / 255 - MEAN[c]) / STD[c];
+  });
+  const out = await session.run({ pixel_values: new ort.Tensor("float32", input, [pictures.length, 3, EYE_SIZE, EYE_SIZE]) });
   const t = out.last_hidden_state;
   const data = (await t.getData()) as Float32Array;
-  return { data, dim: t.dims[2] };
+  const size = data.length / pictures.length;
+  return { each: pictures.map((_, k) => data.subarray(k * size, (k + 1) * size)), dim: t.dims[2] };
+}
+// The graphics chip reads six pictures in the time of two (measured: 240 ms together, 120 each alone), but builds its
+// programs anew, for seconds, when a lone one comes after several: one is sent as a pair. The processor gains nothing.
+async function runAll(session: ort.InferenceSession, chip: "gpu" | "cpu", pictures: Uint8ClampedArray[]) {
+  if (chip === "gpu") return run(session, pictures.length > 1 ? pictures : [pictures[0], pictures[0]]);
+  const each: Float32Array[] = [];
+  let dim = 0;
+  for (const p of pictures) {
+    const one = await run(session, [p]);
+    each.push(one.each[0]);
+    dim = one.dim;
+  }
+  return { each, dim };
 }
 
 // Two pictures that have nothing in common must not look alike.
@@ -47,12 +63,8 @@ async function sees(session: ort.InferenceSession): Promise<boolean> {
     for (let i = 0; i < EYE_SIZE * EYE_SIZE; i++) p.fill(at((i % EYE_SIZE) - EYE_SIZE / 2, Math.floor(i / EYE_SIZE) - EYE_SIZE / 2), i * 4, i * 4 + 3);
     return p;
   };
-  const look = async (p: Uint8ClampedArray) => {
-    const { data, dim } = await run(session, p);
-    return unit(data.slice(0, dim));
-  };
-  const a = await look(draw((x, y) => (Math.hypot(x, y) < 70 ? 30 : 235)));
-  const b = await look(draw((x) => ((x >> 3) & 1 ? 40 : 200)));
+  const { each, dim } = await run(session, [draw((x, y) => (Math.hypot(x, y) < 70 ? 30 : 235)), draw((x) => ((x >> 3) & 1 ? 40 : 200))]);
+  const [a, b] = each.map((d) => unit(d.slice(0, dim)));
   const same = a.reduce((s, v, i) => s + v * b[i], 0);
   return Number.isFinite(same) && same < 0.9;
 }
@@ -103,15 +115,15 @@ opened.then(
 
 let queue: Promise<unknown> = opened;
 addEventListener("message", (e: MessageEvent<EyeAsk>) => {
-  const { id, rgba, patches } = e.data;
+  const { id, pictures, patches } = e.data;
   queue = queue
     .then(async () => {
-      const { session } = await opened;
+      const { session, chip } = await opened;
       const from = performance.now();
-      const { data, dim } = await run(session, rgba);
-      const vec = unit(data.slice(0, dim));
-      const part = patches ? standsOut(data, dim) : null;
-      say({ kind: "seen", id, vec, part, ms: performance.now() - from }, part ? [vec.buffer, part.buffer] : [vec.buffer]);
+      const { each, dim } = await runAll(session, chip, pictures);
+      const vecs = pictures.map((_, k) => unit(each[k].slice(0, dim)));
+      const part = patches ? standsOut(each[0], dim) : null;
+      say({ kind: "seen", id, vecs, part, ms: performance.now() - from }, [...vecs.map((v) => v.buffer), ...(part ? [part.buffer] : [])]);
     })
-    .catch(() => say({ kind: "seen", id, vec: null, part: null, ms: 0 }));
+    .catch(() => say({ kind: "seen", id, vecs: null, part: null, ms: 0 }));
 });

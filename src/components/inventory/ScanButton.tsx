@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
+import { useRobotParts } from "@/components/scan/useRobotParts";
 import { useCan } from "@/components/shell/ModeContext";
 import { stickerPath } from "@/lib/stickers/code";
 import type { Draft } from "./ItemForm";
@@ -10,7 +11,9 @@ import type { ScanPick } from "./scan/ScanFound";
 import { Scanner } from "./scan/Scanner";
 import type { InvCategory, Item, Location } from "./types";
 
-// Inventory's Scan, and lending's: the camera (scan/Scanner.tsx) in a window.
+// Inventory's Scan, and lending's: the camera (scan/Scanner.tsx) in a window. Inventory's knows the robots' parts too
+// (Harel, 2026-12-28), as the Scan beside the search does; what's lent is picked from the shelf only.
+const WithParts = (p: Omit<React.ComponentProps<typeof Scanner>, "bom">) => <Scanner {...p} bom={useRobotParts(null, p.items)} />;
 export function ScanButton({
   onCode,
   onNew,
@@ -29,6 +32,7 @@ export function ScanButton({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const canAdd = useCan("work") && !!onNew;
+  const Camera = pick ? Scanner : WithParts;
   return (
     <>
       <button
@@ -43,7 +47,7 @@ export function ScanButton({
       </button>
       <Dialog open={open} onClose={() => setOpen(false)} title="Scan">
         {open && (
-          <Scanner
+          <Camera
             canAdd={canAdd}
             items={items}
             categories={categories}

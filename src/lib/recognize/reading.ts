@@ -115,10 +115,16 @@ export type Clock = {
   guess: number; // ms with the same best guess
   looks: number;
   alone: number; // looks in a row in which one picture stood out
+  held: number; // ms it has lain still in the picture
 };
 export type Move = "wait" | "flat" | "open" | "sure";
 
-export const TIMES = { count: 450, flat: 1100, giveUpCount: 5000, kind: 900, long: 2800, alone: 3 };
+// Harel, 2026-12-28: "for gears and stuff like that it takes long". A count that two frames agree on (tips.ts) was
+// never wrong on 128 gears, and never seen on 281 real photos of things without teeth, so it opens at once: the
+// moment given is for a third frame to speak against it. The rest opens once it lies still, since what's seen on
+// the way into the picture is a hand; more looks than two or three hardly told a robot's plates apart any better.
+export const TIMES = { count: 120, flat: 1100, giveUpCount: 4000, kind: 450, type: 900, still: 300, long: 1000, lies: 700, restless: 2800, alone: 3 };
+const LOOKS = 2;
 
 // What to do now: keep looking, ask for it to be held flat (its teeth can't be counted at this slant),
 // or open the window; "sure" opens it as that one item.
@@ -131,7 +137,7 @@ export function nextMove(s: Senses, t: Clock, slow = false): Move {
   if (t.alone >= (slow ? 1 : TIMES.alone)) return "sure";
   if (s.maybe) return t.toothed >= TIMES.giveUpCount ? "open" : "wait";
   const known = (!!s.group && !!WHOLE[s.group]) || (s.firm && s.kinds[0]?.category === "bearings");
-  if (known && (slow ? t.looks >= 2 : t.guess >= TIMES.kind)) return "open";
-  if ((s.made || Object.keys(s.like).length) && (slow ? t.looks >= 2 : t.seen >= TIMES.long)) return "open";
+  if (known && (slow ? t.looks >= 2 : t.guess >= (s.firm ? TIMES.kind : TIMES.type) && (t.held >= TIMES.still || t.seen >= TIMES.restless))) return "open";
+  if ((s.made || Object.keys(s.like).length) && (slow ? t.looks >= 2 : t.looks >= LOOKS && ((t.seen >= TIMES.long && t.held >= TIMES.lies) || t.seen >= TIMES.restless))) return "open";
   return "wait";
 }

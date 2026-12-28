@@ -1,9 +1,10 @@
 // Made-up plates of a made-up robot for the sandbox: as pictures for its camera, and read from all round by
 // the same code that reads a robot's 3D meshes (components/viewer/partLooks.ts).
 import { look, openEye } from "@/components/inventory/scan/eye";
+import type { PartSet } from "@/components/scan/partFinder";
 import type { FoundPart } from "@/lib/data/partLooks";
 import type { Mesh } from "@/lib/model/mesh";
-import { packViews, type ScanPart, type ShapeLooks } from "@/lib/recognize/parts";
+import { packViews, type ShapeLooks } from "@/lib/recognize/parts";
 
 type P = [number, number];
 type Plate = { name: string; outline: P[]; holes: [number, number, number][]; itemId?: string }; // mm; a hole: centre and radius
@@ -37,16 +38,21 @@ export function platePicture(name: string, colour = "#c9ccd2"): string | null {
 }
 
 const idOf = (i: number) => `00000000-0000-4000-8000-0000000004${String(i).padStart(2, "0")}`;
-const ROBOT = "00000000-0000-4000-8000-000000000500";
-let read: Promise<{ parts: ScanPart[]; shapes: ShapeLooks[]; unread: number }> | null = null;
-export const plateLooks = () => (read ??= readPlates());
+// The last two plates are of a robot in the Old folder, half of it not read yet.
+const ROBOTS = [{ id: "00000000-0000-4000-8000-000000000500", name: "Robot B" }, { id: "00000000-0000-4000-8000-000000000501", name: "Last year" }];
+const isOld = (i: number) => i > 2;
+let read: Promise<ShapeLooks[]> | null = null;
+export async function plateLooks(old = false): Promise<PartSet> {
+  const shapes = await (read ??= readPlates());
+  const mine = PLATES.flatMap((p, i) => (isOld(i) === old ? [{ id: idOf(i), shape: String(i).repeat(16), robotId: ROBOTS[Number(old)].id, itemId: p.itemId ?? null }] : []));
+  return { robots: [{ ...ROBOTS[Number(old)], shapes: mine.length * (old ? 2 : 1), unread: old ? mine.length : 0 }], parts: mine, shapes: shapes.filter((s) => mine.some((p) => p.shape === s.shape)) };
+}
 
 // Kept for the tab, so a reload scans as the app does: with the shapes read long before.
 const KEPT = "dev-scan-plates";
-async function readPlates() {
+async function readPlates(): Promise<ShapeLooks[]> {
   const kept = sessionStorage.getItem(KEPT);
-  const partsOf = () => PLATES.map((p, i) => ({ id: idOf(i), shape: String(i).repeat(16), robotId: ROBOT, itemId: p.itemId ?? null }));
-  if (kept) return { parts: partsOf(), shapes: JSON.parse(kept) as ShapeLooks[], unread: 2 };
+  if (kept) return JSON.parse(kept) as ShapeLooks[];
   const THREE = await import("three");
   const { createShapeDrawer } = await import("@/components/viewer/partLooks");
   const drawer = createShapeDrawer();
@@ -59,23 +65,24 @@ async function readPlates() {
     const positions = g.getAttribute("position").array as Float32Array;
     const drawn = drawer.draw([{ positions, indices: Uint32Array.from({ length: positions.length / 3 }, (_, i) => i) } as unknown as Mesh]);
     const views = [];
-    for (const v of drawn?.views ?? []) {
-      let seen = await look(v.slice());
+    for (let k = 0; k < 24; k += 8) {
+      const eight = drawn!.views.slice(k, k + 8);
+      let seen = await look(eight.map((v) => v.slice()));
       while (!seen) {
         await new Promise((r) => setTimeout(r, 300)); // the eye is still opening
-        seen = await look(v.slice());
+        seen = await look(eight.map((v) => v.slice()));
       }
-      views.push(seen.vec);
+      views.push(...seen.vecs);
     }
     shapes.push({ shape: String(n).repeat(16), size: drawn!.size, looks: packViews(views), learned: [] });
   }
   drawer.dispose();
   sessionStorage.setItem(KEPT, JSON.stringify(shapes));
-  return { parts: partsOf(), shapes, unread: 2 };
+  return shapes;
 }
 
 export const plateCards = (ids: string[]): FoundPart[] =>
   ids.flatMap((id) => {
     const i = PLATES.findIndex((_, n) => idOf(n) === id);
-    return i < 0 ? [] : [{ id, name: PLATES[i].name, thumbUrl: platePicture(PLATES[i].name, "#8d94a3"), itemId: null, systemId: "s", system: "Arm", robotId: ROBOT, robot: "Robot B", status: "In Stock", statusLabel: "In Stock", quantity: 2, place: "drawer", placeLabel: "Arm Drawer", belongs: null }];
+    return i < 0 ? [] : [{ id, name: PLATES[i].name, thumbUrl: platePicture(PLATES[i].name, "#8d94a3"), itemId: null, systemId: "s", system: "Arm", robotId: ROBOTS[Number(isOld(i))].id, robot: ROBOTS[Number(isOld(i))].name, status: "In Stock", statusLabel: "In Stock", quantity: 2, place: "drawer", placeLabel: "Arm Drawer", belongs: null }];
   });

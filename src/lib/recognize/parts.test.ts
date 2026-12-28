@@ -110,6 +110,13 @@ describe("which part it is", () => {
     expect(v.sure).toBe(false);
   });
 
+  it("lists a robot of the Old folder after the others that have the same part", () => {
+    const twins = [part(16, { id: "old", robotId: "O" }), part(16, { id: "now" })];
+    const order = (o: object) => judgeParts(shelf, [...parts.filter((p) => p.id !== "p16"), ...twins], [seen(16)], { last: new Set(["O"]), ...o }).best.slice(0, 2).map((h) => h.partIds[0]);
+    expect(order({})).toEqual(["now", "old"]);
+    expect(order({ first: "O" })).toEqual(["old", "now"]);
+  });
+
   it("answers a bought part once, as its item, wherever it's used", () => {
     const bought = [part(3, { itemId: "bearing" }), part(3, { id: "again", itemId: "bearing", robotId: "B" })];
     const v = judgeParts(shelf, [...parts.filter((p) => p.id !== "p3"), ...bought], [seen(3)]);

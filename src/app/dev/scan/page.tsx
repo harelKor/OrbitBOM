@@ -59,7 +59,7 @@ if (typeof window !== "undefined" && process.env.NODE_ENV !== "production" && wi
     }
     if (url.includes("/api/inventory/shelf")) return answer({ items: shelf(), categories: DEFAULT_CATEGORIES, locations: [] });
     if (url.includes("/api/parts/found")) return answer({ parts: plateCards((new URL(url, window.location.href).searchParams.get("ids") ?? "").split(",")) });
-    if (url.includes("/api/parts/looks")) return init?.method === "POST" ? answer({ saved: 1 }) : plateLooks().then(answer);
+    if (url.includes("/api/parts/looks")) return init?.method === "POST" ? answer({ saved: 1 }) : plateLooks(url.includes("old=1")).then(answer);
     if (url.includes("/api/inventory/recognize")) return answer({ look: null });
     return url.includes("takeOptions") ? Promise.resolve(new Response(JSON.stringify(OPTIONS), { headers: { "content-type": "application/json" } })) : real(input, init);
   };
@@ -76,14 +76,18 @@ if (typeof window !== "undefined" && process.env.NODE_ENV !== "production" && wi
       b.fillRect((i * 397) % 960, (i * 211) % 720, 60 + ((i * 31) % 240), 1 + (i % 3));
     }
     const pictures = new Map<string, HTMLImageElement>();
-    const draw = (t: number) => {
-      const name = shown.name;
+    const pictureOf = (name: string) => {
       let img = pictures.get(name);
       if (!img && name) {
         img = new Image();
         img.src = /^\d+T$/.test(name) ? gearPicture(parseInt(name)) : platePicture(name) ?? `/categories/${name}.png`;
         pictures.set(name, img);
       }
+      return img;
+    };
+    const draw = (t: number) => {
+      const [name, beside] = shown.name.split(" and ");
+      const img = pictureOf(name);
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.drawImage(bench, Math.sin(t / 900) * 5 - 6, Math.cos(t / 700) * 5 - 6, 972, 732);
       if (img?.naturalWidth) {
@@ -96,6 +100,11 @@ if (typeof window !== "undefined" && process.env.NODE_ENV !== "production" && wi
         g.drawImage(img, (-img.naturalWidth * s) / 2, (-img.naturalHeight * s) / 2, img.naturalWidth * s, img.naturalHeight * s);
         g.shadowColor = "transparent";
       }
+      const other = beside && pictureOf(beside);
+      if (other && other.naturalWidth) {
+        g.setTransform(1, 0, 0, 1, 40 + Math.sin(t / 800) * 14, 60 + Math.cos(t / 950) * 12);
+        g.drawImage(other, 0, 0, 210, (210 * other.naturalHeight) / other.naturalWidth);
+      }
       setTimeout(() => draw(performance.now()), 33);
     };
     draw(0);
@@ -103,7 +112,7 @@ if (typeof window !== "undefined" && process.env.NODE_ENV !== "production" && wi
   };
 }
 const shown = { name: "44T" };
-const PARTS = ["44T", "54T", "36T", "47T", "wheels", "motors", "bearings", "belts", "pulleys", "sprockets", "sensors", "chain", ...PLATES.map((p) => p.name)];
+const PARTS = ["44T", "54T", "36T", "47T", "54T and 36T", "wheels", "motors", "bearings", "belts", "pulleys", "sprockets", "sensors", "chain", ...PLATES.map((p) => p.name)];
 
 // Harel's own case (2026-12-28): the 54T has a picture, the 44T has none, and it's the 44T that's shown.
 const own = (n: number, category: string, name: string, specs: Record<string, string>, thumbUrl: string | null = null) => ({ ...item(1, name, 4), id: `00000000-0000-4000-8000-0000000003${String(n).padStart(2, "0")}`, category, categorySet: category, specs, thumbUrl }) as unknown as Item;
