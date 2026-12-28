@@ -285,7 +285,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - Take (Harel, 2026-12-27): `TakeButton` (`components/inventory/TakeWindow.tsx`) in item windows and on Scan's cards →
   `takeFromShelf` (`inventory/take-actions.ts`, `work`) → `lib/inventory/take.ts`. For a system it fills or adds an In Stock BOM
   line (`takePlan.ts`, pure) and leaves `in_stock` alone, as the count keeps what systems hold; for a team or "+ Else"
-  (`lends.kind` "use"; "project" from Lent items' Lend to project) it's a lend, which does leave the count. "+ New prototype" only in a Prototypes project.
+  (`lends.kind` "use"; "project" from Lent items' Lend to project, a project of the app or a name typed with "+ New project"; its card is tinted green) it's a lend, which does leave the count. "+ New prototype" only in a Prototypes project.
 - Harel, 2026-12-27: Inventory's Show prices, Move and Delete sit on the heading's line (`InventoryView`); no spreadsheet
   import / export; no prices on the BOM (part window under `/robots`). A fab batch card has its status under its
   name, on the picture's bottom only in Work, and its Priority only while open.

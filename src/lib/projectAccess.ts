@@ -5,6 +5,7 @@ import { cache } from "react";
 import { db, schema } from "@/db";
 import { getMember, requireMember, type Member } from "@/lib/auth";
 import { cachedQuery } from "@/lib/data/cache";
+import { lendOpen, listLends } from "@/lib/data/lends";
 import { listShellRobots, type ShellRobot } from "@/lib/data/shell";
 import { getMode } from "@/lib/mode";
 
@@ -43,9 +44,12 @@ export const listMyRobots = cache(async (): Promise<ShellRobot[]> => {
   return mine ? all.map((r) => ({ ...r, locked: !mine.open.has(r.id), requested: mine.requested.has(r.id), auto: r.id === mine.auto })) : all;
 });
 
-// The projects things can be lent to (Lent items → Lend to project), by name.
+// The projects things can be lent to (Lent items → Lend to project), by name: the app's, then the ones
+// typed there with "+ New project" that still have something (Harel, 2026-12-28).
 export async function lendProjects(): Promise<string[]> {
-  return [...new Set((await listMyRobots()).filter((r) => r.folder !== "old" && !r.locked).map((r) => r.name))];
+  const [robots, lends] = await Promise.all([listMyRobots(), listLends()]);
+  const typed = lends.filter((l) => l.kind === "project" && lendOpen(l)).map((l) => l.team);
+  return [...new Set([...robots.filter((r) => r.folder !== "old" && !r.locked).map((r) => r.name), ...typed])];
 }
 
 // For every page of a project: the member, or off to the page that asks for access.

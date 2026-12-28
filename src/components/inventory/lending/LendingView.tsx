@@ -8,6 +8,7 @@ import { useCan } from "@/components/shell/ModeContext";
 import { Dialog } from "@/components/Dialog";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
+import { tint } from "@/components/ui/statusTint";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
 import type { Lend, MemberOption } from "@/lib/data/lends";
@@ -128,6 +129,9 @@ export function LendingView({ lends, members, projects, openId }: { lends: LendV
 }
 
 type Tab = { left: number; width: number; top: number; height: number; gap: number; gapX: number; strip: number; stripHeight: number };
+const PROJECT_GREEN = "#059669";
+// Side by side, as the open card colours its sides one by one (React warns when both ways are mixed).
+const sides = (c: string): React.CSSProperties => ({ borderTopColor: c, borderRightColor: c, borderBottomColor: c, borderLeftColor: c });
 const PANEL_MS = 220; // BatchCard's fold
 
 function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boolean; setOpen: (open: boolean) => void; onEdit: () => void }) {
@@ -142,6 +146,8 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
   const overdue = isOut && !!lend.returnBy && !!today && lend.returnBy < today;
   const inward = lend.direction === "in";
   const use = lend.kind === "use"; // taken for something else, not a team (Harel, 2026-12-27)
+
+  const project = lend.kind === "project"; // green (Harel, 2026-12-28)
 
   // Opens exactly as a fab batch does (BatchCard; Harel, 2026-12-04): the strip takes the grid row
   // under the card, or slides out beside it when the row has room, unfolding over 220 ms, and card
@@ -226,7 +232,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
   }, [open]);
 
   const R = 12; // the cards' corners (rounded-xl)
-  const edge = "var(--color-accent)";
+  const edge = project ? PROJECT_GREEN : "var(--color-accent)";
   const joined = open && tab;
   const cardStyle: React.CSSProperties = !open
     ? {}
@@ -314,7 +320,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
         aria-label={`${open ? "Close" : "Open"} the ${inward ? "borrow from" : "lend to"} ${lend.team}`}
         onClick={toggle}
         onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && toggle()}
-        style={cardStyle}
+        style={project ? { backgroundColor: tint(PROJECT_GREEN)!.backgroundColor, ...(!open && !overdue && sides(String(tint(PROJECT_GREEN)!.borderColor))), ...cardStyle } : cardStyle}
         className={`card-interactive relative flex cursor-pointer flex-col self-start text-sm ${open ? (side ? "rounded-r-none" : "rounded-b-none") : overdue ? "border-rose-400/70" : ""}`}
       >
         {/* Open: a second pixel inside the card's own border, so its outline is as strong as the strip's. */}
@@ -358,7 +364,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
           <span className="text-xs text-fg-2">
             {inward && <span className="mr-1 rounded-full bg-amber-400 px-1.5 py-px text-[0.625rem] font-bold text-amber-950 uppercase">Lent to us</span>}
             {use && <span className="mr-1 rounded-full bg-sky-600 px-1.5 py-px text-[0.625rem] font-bold text-white uppercase">In use</span>}
-            {lend.kind === "project" && <span className="mr-1 rounded-full bg-emerald-600 px-1.5 py-px text-[0.625rem] font-bold text-white uppercase">Project</span>}
+            {project && <span className="mr-1 rounded-full bg-emerald-600 px-1.5 py-px text-[0.625rem] font-bold text-white uppercase">Project</span>}
             {inward ? "Came" : use ? "Taken" : "Lent"} <span className="font-semibold tabular-nums">{dayLabel(lend.lentOn)}</span>
             {lend.returnBy && (
               <>

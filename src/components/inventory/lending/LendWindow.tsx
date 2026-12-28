@@ -19,6 +19,8 @@ import { afterGiveBack } from "./giveBack";
 // `made`: a borrow's item made with New item.
 export type PickRow = { id: string; name: string; thumbUrl: string | null; max: number; count: number; custom?: boolean; photoKey?: string | null; made?: boolean };
 
+const NEW_PROJECT = "new:project"; // the list's "+ New project": a name typed here, not one of the app's projects
+
 // The lend window (Harel, 2026-12-04).
 // new: after Lend to team's Next: the picked items with their counts, the team, the day lent
 //   (today), the return date, Add note and the member in touch with the team.
@@ -51,6 +53,7 @@ export function LendWindow({
   const inward = (direction ?? lend?.direction) === "in";
   const use = lend?.kind === "use"; // `team` says what it's for (Take → Else, Harel 2026-12-27)
   const [team, setTeam] = useState(lend?.team ?? "");
+  const [newProject, setNewProject] = useState("");
   const [lentOn, setLentOn] = useState(lend?.lentOn ?? localDay());
   const [returnBy, setReturnBy] = useState(lend?.returnBy ?? "");
   const [note, setNote] = useState(lend?.note ?? "");
@@ -59,7 +62,9 @@ export function LendWindow({
   const [error, setError] = useState<string | null>(null);
   const [busy, startTransition] = useTransition();
   const going = rows.filter((r) => r.count > 0);
-  const fields = () => ({ team: team.trim(), lentOn, returnBy: returnBy || null, note: note.trim() || null, contactId: contactId || null });
+  const naming = !!projects && team === NEW_PROJECT;
+  const to = (naming ? newProject : team).trim();
+  const fields = () => ({ team: to, lentOn, returnBy: returnBy || null, note: note.trim() || null, contactId: contactId || null });
   const picks = () => going.map((r) => (r.custom ? { name: r.name, count: r.count, imagePath: r.photoKey ?? null } : { itemId: r.id, count: r.count, ...(r.made && { made: true }) }));
 
   const run = (task: () => Promise<{ error?: string; id?: string; leftovers?: { id: string; name: string }[]; short?: number }>) =>
@@ -72,7 +77,7 @@ export function LendWindow({
     });
   const confirm = () => {
     if (mode !== "edit" && !going.length) return setError("Pick at least one item.");
-    if (mode !== "add" && !team.trim()) return setError(projects ? "Pick a project." : use ? "Write what it's for." : "Write the team's number or name.");
+    if (mode !== "add" && !to) return setError(naming ? "Name the project." : projects ? "Pick a project." : use ? "Write what it's for." : "Write the team's number or name.");
     if (mode === "new") run(() => (inward ? borrowFromTeam(fields(), picks()) : lendToTeam(fields(), picks(), !!projects)));
     else if (mode === "add") run(() => addToLendAction(lend!.id, picks()));
     else run(() => editLend(lend!.id, fields()));
@@ -150,6 +155,7 @@ export function LendWindow({
                 {projects ? "Project" : use ? "What is it for?" : "Team number or name"}
               </label>
               {projects ? (
+                <>
                 <select id="lend-team" value={team} onChange={(e) => setTeam(e.target.value)} className="input" required>
                   <option value="">Pick a project</option>
                   {/* The one it was lent to stays, renamed or put away since. */}
@@ -158,7 +164,10 @@ export function LendWindow({
                       {p}
                     </option>
                   ))}
+                  <option value={NEW_PROJECT}>+ New project</option>
                 </select>
+                {naming && <input dir="auto" aria-label="Project's name" value={newProject} onChange={(e) => setNewProject(e.target.value)} placeholder="Project's name" className="input mt-2" autoComplete="off" maxLength={120} autoFocus />}
+                </>
               ) : (
                 <input id="lend-team" value={team} onChange={(e) => setTeam(e.target.value)} placeholder={use ? "e.g. School open day" : "e.g. 5654 or Almost Famous"} className="input" autoComplete="off" maxLength={120} />
               )}

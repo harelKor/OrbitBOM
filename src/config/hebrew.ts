@@ -364,6 +364,8 @@ const exact: Record<string, string> = {
   "What is it for?": "בשביל מה זה?",
   "e.g. School open day": "למשל יום פתוח בבית הספר",
   "Write what it's for.": "כתבו בשביל מה זה.",
+  "Name the project.": "תנו שם לפרויקט.",
+  "Project's name": "שם הפרויקט",
   "Name the prototype.": "תנו שם לאב הטיפוס.",
   "Type how many you took.": "הקלידו כמה לקחתם.",
   "Couldn't load the list. Check the connection and try again.": "לא הצלחנו לטעון את הרשימה. בדקו את החיבור ונסו שוב.",
