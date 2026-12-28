@@ -54,7 +54,7 @@ export async function askGemini(jpegBase64: string, cats: InvCategory[]): Promis
 
 // Which of our items the part held still in front of the camera could be (quick.ts).
 export async function askQuick(jpegBase64: string, items: QuickItem[], cats: InvCategory[], teeth: number | null): Promise<QuickLook> {
-  return cleanQuick((await askPhoto<QuickAnswer>(jpegBase64, quickPrompt(items, cats, teeth), QUICK_SCHEMA)).value, items);
+  return cleanQuick((await askPhoto<QuickAnswer>(jpegBase64, quickPrompt(items, cats, teeth), QUICK_SCHEMA)).value, items, cats);
 }
 
 async function askPhoto<T>(jpegBase64: string, text: string, schema: object) {

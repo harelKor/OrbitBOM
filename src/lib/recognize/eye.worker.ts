@@ -5,79 +5,29 @@
 // Built on its own by esbuild (`npm run worker`), like the teeth counter.
 import * as ort from "onnxruntime-web/webgpu";
 import { EYE_SIZE, PATCHES, type EyeAsk, type EyeSay } from "./eye";
+import { dropOld, EYE_CPU, EYE_GPU, graphicsChip, keptFile, startRuntime } from "./kept";
 
-const FILES = "/scan/";
-const KEPT = "orbit-scan-eye"; // the model stays on the device; public/sw.js leaves this cache alone
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
 
 const say = (m: EyeSay, move: Transferable[] = []) => postMessage(m, { transfer: move });
 
-ort.env.wasm.numThreads = 1; // more need a page cut off from other sites, which breaks our R2 pictures
-ort.env.logLevel = "error";
-
-// A file from the device, or fetched once and kept, telling how far it is.
-const used: string[] = [];
-async function file(name: string): Promise<ArrayBuffer> {
-  const url = FILES + name;
-  used.push(url);
-  const cache = await caches.open(KEPT).catch(() => null);
-  const hit = await cache?.match(url);
-  if (hit) return hit.arrayBuffer();
-  const res = await fetch(url);
-  if (!res.ok || !res.body) throw new Error(`${name}: ${res.status}`);
-  const total = Number(res.headers.get("content-length")) || 0;
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    got += value.length;
-    if (total) say({ kind: "loading", share: Math.min(1, got / total) });
-  }
-  const all = new Uint8Array(got);
-  let at = 0;
-  for (const c of chunks) {
-    all.set(c, at);
-    at += c.length;
-  }
-  await cache?.put(url, new Response(all, { headers: { "content-type": "application/octet-stream" } })).catch(() => {});
-  return all.buffer;
-}
-
-async function hasGpu(): Promise<boolean> {
-  try {
-    const gpu = (navigator as unknown as { gpu?: { requestAdapter(o?: object): Promise<{ features: Set<string> } | null> } }).gpu;
-    return !!(await gpu?.requestAdapter({ powerPreference: "high-performance" }))?.features.has("shader-f16");
-  } catch {
-    return false;
-  }
-}
-
-// Files of an older model or runtime.
-async function dropOld() {
-  const cache = await caches.open(KEPT);
-  for (const r of await cache.keys()) {
-    const { pathname, search } = new URL(r.url);
-    if (!used.includes(pathname + search)) await cache.delete(r);
-  }
-}
-
+const tell = (share: number) => say({ kind: "loading", share });
 async function open(): Promise<{ session: ort.InferenceSession; chip: "gpu" | "cpu" }> {
-  // Given as bytes, so the runtime is kept on the device too. Its version is in the name: the two must match.
-  ort.env.wasm.wasmBinary = await file(`ort.wasm?v=${ort.env.versions.web}`);
-  if (await hasGpu()) {
+  await startRuntime(tell);
+  if (await graphicsChip(true)) {
     try {
-      const session = await ort.InferenceSession.create(await file("eye-fp16.onnx"), { executionProviders: ["webgpu"], graphOptimizationLevel: "all" });
-      await run(session, new Uint8ClampedArray(EYE_SIZE * EYE_SIZE * 4)); // compiles its programs now, not on the first part
-      return { session, chip: "gpu" };
+      const session = await ort.InferenceSession.create(await keptFile(EYE_GPU, tell), { executionProviders: ["webgpu"], graphOptimizationLevel: "all" });
+      // Compiles its programs now, not on the first part; and some chips give the same answer to every
+      // picture (seen 2026-12-28 on a laptop, through DirectML), which would make Scan guess blindly.
+      if (await sees(session)) return { session, chip: "gpu" };
+      console.warn("Scan: the graphics chip gets the model wrong, using the processor");
+      void session.release();
     } catch (e) {
       console.warn("Scan: the graphics chip didn't take the model, using the processor", e);
     }
   }
-  return { session: await ort.InferenceSession.create(await file("eye-int8.onnx"), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }), chip: "cpu" };
+  return { session: await ort.InferenceSession.create(await keptFile(EYE_CPU, tell), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }), chip: "cpu" };
 }
 
 async function run(session: ort.InferenceSession, rgba: Uint8ClampedArray) {
@@ -90,6 +40,23 @@ async function run(session: ort.InferenceSession, rgba: Uint8ClampedArray) {
   return { data, dim: t.dims[2] };
 }
 
+// Two pictures that have nothing in common must not look alike.
+async function sees(session: ort.InferenceSession): Promise<boolean> {
+  const draw = (at: (x: number, y: number) => number) => {
+    const p = new Uint8ClampedArray(EYE_SIZE * EYE_SIZE * 4).fill(255);
+    for (let i = 0; i < EYE_SIZE * EYE_SIZE; i++) p.fill(at((i % EYE_SIZE) - EYE_SIZE / 2, Math.floor(i / EYE_SIZE) - EYE_SIZE / 2), i * 4, i * 4 + 3);
+    return p;
+  };
+  const look = async (p: Uint8ClampedArray) => {
+    const { data, dim } = await run(session, p);
+    return unit(data.slice(0, dim));
+  };
+  const a = await look(draw((x, y) => (Math.hypot(x, y) < 70 ? 30 : 235)));
+  const b = await look(draw((x) => ((x >> 3) & 1 ? 40 : 200)));
+  const same = a.reduce((s, v, i) => s + v * b[i], 0);
+  return Number.isFinite(same) && same < 0.9;
+}
+
 const unit = (v: Float32Array) => {
   let s = 0;
   for (const x of v) s += x * x;
@@ -98,7 +65,10 @@ const unit = (v: Float32Array) => {
 };
 
 // How unlike the picture's edge each patch is: the edge is the bench, the hand and whatever else is
-// behind, so what differs from all of it is the part. 0..1 for each of the 16 × 16 patches.
+// behind, so what differs from all of it is the part. 0..1 for each of the 16 × 16 patches. Little that differs stays
+// little: stretched to 1 whatever it was, a bare bench got an outline every time (120 of 120 simulated benches; 13 now,
+// all with other things lying there, and all 120 parts keep theirs).
+const STANDS_OUT = 0.4;
 function standsOut(data: Float32Array, dim: number): Float32Array {
   const P = PATCHES;
   const patch: Float32Array[] = [];
@@ -119,7 +89,7 @@ function standsOut(data: Float32Array, dim: number): Float32Array {
   const sorted = [...far].sort((a, b) => a - b);
   const lo = sorted[Math.floor(sorted.length * 0.1)];
   const hi = sorted[Math.floor(sorted.length * 0.95)];
-  return Float32Array.from(far, (v) => Math.min(1, Math.max(0, (v - lo) / Math.max(0.08, hi - lo))));
+  return Float32Array.from(far, (v) => Math.min(1, Math.max(0, (v - lo) / Math.max(STANDS_OUT, hi - lo))));
 }
 
 const opened = open();
