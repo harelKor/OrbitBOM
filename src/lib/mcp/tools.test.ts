@@ -10,7 +10,7 @@ describe("MCP tool list", async () => {
   const names = listTools().map((t) => t.name);
 
   it("registers every tool once", () => {
-    expect(names).toHaveLength(51);
+    expect(names).toHaveLength(53);
     expect(new Set(names).size).toBe(names.length);
     for (const n of ["list_statuses", "find_parts", "update_parts", "set_up_parts", "undo_batch", "adjust_stock", "set_inventory_info", "update_bom_from_onshape", "edit_drawing", "set_cots_info", "whoami"]) {
       expect(names).toContain(n);
@@ -19,7 +19,7 @@ describe("MCP tool list", async () => {
 
   it("marks the tools that overwrite or remove as destructive", () => {
     const hint = (n: string) => listTools().find((t) => t.name === n)!.annotations.destructiveHint;
-    for (const n of ["undo_batch", "update_parts", "update_bom_from_onshape", "adjust_stock", "set_fab_time"]) expect(hint(n)).toBe(true);
+    for (const n of ["undo_batch", "update_parts", "update_bom_from_onshape", "adjust_stock", "set_fab_time", "set_qa_lines"]) expect(hint(n)).toBe(true);
     for (const n of ["find_parts", "add_inventory_item"]) expect(hint(n)).toBe(false);
   });
 

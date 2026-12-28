@@ -1,17 +1,17 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { DIM_LABELS, qaMarks } from "@/lib/drawing/checks";
 import { lockBatches } from "@/lib/fab/batchTimes";
 import { applyEdits, dimLabel, layoutFor, noteLabel } from "@/lib/drawing/layout";
-import { partKind, type PartKind } from "@/lib/parts/kind";
+import { partKind } from "@/lib/parts/kind";
 import { applyEachPartChanges, applyPartChanges } from "@/lib/parts/apply";
 import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { moveStock } from "@/lib/inventory/moves";
 import { listCategories } from "@/lib/data/categories";
-import { areaOf, computeStatus, isDone, type StatusInput } from "@/lib/status";
-import { approveBlocker, checkedItems, checkedMachines, checklist, qaStage, type DrawingLine, type QaAnswer, type QaLine, type QaOutcome } from "./checklist";
+import { areaOf, computeStatus, isDone, processMachines, type StatusInput } from "@/lib/status";
+import { approveBlocker, checkedItems, checkedMachines, checklist, qaStage, type DrawingLine, type OffLine, type PartLine, type QaAnswer, type QaLine, type QaOutcome } from "./checklist";
 import { piecesToMake, planQaFail, qaFailDenied, qaFailReason, qaPieces, type QaPieces } from "./fail";
 
 // Reading a part's QA checklist and saving a QA (src/lib/qa/checklist.ts has the rules).
@@ -19,7 +19,7 @@ import { piecesToMake, planQaFail, qaFailDenied, qaFailReason, qaPieces, type Qa
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Exec = typeof db | Tx;
 type Part = typeof schema.parts.$inferSelect;
-const { parts, partFiles, qaChecklistItems, partQaItems, qaChecks, partDrawings, inventoryItems, inventoryCategories, inventoryMoves, groupMembers, partGroups, members } = schema;
+const { parts, partFiles, qaChecklistItems, partQaItems, partQaOff, qaChecks, partDrawings, inventoryItems, inventoryCategories, inventoryMoves, groupMembers, partGroups, members } = schema;
 
 export type LastQa = { at: string; outcome: QaOutcome; by: string | null; note: string | null; failed: string[]; pieces: QaFailed | null };
 // "3 of 10 failed"; null when every piece failed together (and on QAs from before 2026-12-24).
@@ -30,24 +30,29 @@ export type PartQa = {
   waiting: boolean; // Ready for QA now
   stage: string;
   pieces: QaPieces; // how many it checks, and what happens to the ones that fail
-  kind: PartKind | null; // the part's type, naming its own section of the list
-  drawing: { app: boolean; file: { id: string; filename: string } | null }; // what View drawing opens
+  drawing: { app: boolean; file: { id: string; filename: string } | null }; // what it's checked beside
   lines: QaLine[];
-  own: { id: string; text: string; measure: boolean }[];
-  marked: number; // drawing lines marked, whether or not this QA checks them
+  own: PartLine[];
+  off: (OffLine & { text: string })[]; // what Claude took off
   last: LastQa[];
 };
 
 // A spare copy is checked against its part's own lines and drawing.
-const sourceOf = (p: Part) => p.spareOf ?? p.id;
+export const sourceOf = (p: Pick<Part, "id" | "spareOf">) => p.spareOf ?? p.id;
+
+// The shape a QA checks: the released one, which the shop made. Claude's lines keep it, so one
+// written for another shape is told apart.
+export const qaShape = (p: Pick<Part, "releasedSnapshot" | "shapeSig">) => p.releasedSnapshot?.shapeSig ?? p.shapeSig;
+export const otherShape = (sig: string | null, now: string | null) => !!sig && !!now && sig !== now;
 
 // The words the drawing shows at each marked dimension or note, as the editor lays it out.
-async function drawingLines(exec: Exec, partId: string): Promise<{ app: boolean; lines: DrawingLine[] }> {
+// `shown`: the sheet itself, for Claude (claude.ts).
+async function drawingLines(exec: Exec, partId: string) {
   const [found] = await exec.select({ part: partDrawings.part, edits: partDrawings.edits, released: partDrawings.released }).from(partDrawings).where(eq(partDrawings.partId, partId));
   // The drawing the shop works from: while it's unlocked after release, the copy kept at unlock
   // (plan/drawing-lock.md).
   const row = found?.released ?? found;
-  if (!row) return { app: false, lines: [] };
+  if (!row) return { app: false, shown: null, lines: [] as DrawingLine[] };
   let shown: ReturnType<typeof applyEdits> | null = null;
   try {
     shown = applyEdits(layoutFor(row.part, { name: "" }, row.edits), row.edits);
@@ -57,15 +62,16 @@ async function drawingLines(exec: Exec, partId: string): Promise<{ app: boolean;
   const texts = new Map<string, string>();
   for (const d of shown?.dims ?? []) texts.set(d.id, dimLabel(d));
   for (const n of shown?.notes ?? []) texts.set(n.id, noteLabel(n).replace(/\s*\n\s*/g, " "));
-  // Marked by hand or by itself (overall sizes, tolerances, fits). A mark on something the drawing
+  // Marked by hand or by itself (thickness, tolerances, fits). A mark on something the drawing
   // no longer has (an added view taken away) is left out.
   const marked = shown ? qaMarks(shown, row.edits) : [];
-  return { app: true, lines: marked.filter((id) => texts.get(id)?.trim()).map((id) => ({ id, text: texts.get(id)!.trim(), name: DIM_LABELS[id] })) };
+  return { app: true, shown, lines: marked.filter((id) => texts.get(id)?.trim()).map((id) => ({ id, text: texts.get(id)!.trim(), name: DIM_LABELS[id] }) satisfies DrawingLine) };
 }
 
-async function linesFor(exec: Exec, part: Part) {
+// `last`: as at its last QA, whichever it is at now (Claude writes its lines ahead).
+export async function linesFor(exec: Exec, part: Part, { last = false }: { last?: boolean } = {}) {
   const source = sourceOf(part);
-  const [item, team, own, { app, lines: drawing }, [file]] = await Promise.all([
+  const [item, team, ownRows, offRows, { app, shown, lines: drawing }, [file]] = await Promise.all([
     part.inventoryItemId
       ? exec
           .select({ category: inventoryItems.category, group: inventoryCategories.group })
@@ -75,23 +81,28 @@ async function linesFor(exec: Exec, part: Part) {
           .then((r) => r[0])
       : undefined,
     exec.select().from(qaChecklistItems).orderBy(asc(qaChecklistItems.position), asc(qaChecklistItems.createdAt)),
-    exec.select({ id: partQaItems.id, text: partQaItems.text, measure: partQaItems.measure }).from(partQaItems).where(eq(partQaItems.partId, source)).orderBy(asc(partQaItems.createdAt)),
+    exec.select().from(partQaItems).where(eq(partQaItems.partId, source)).orderBy(asc(partQaItems.createdAt)),
+    exec.select().from(partQaOff).where(and(eq(partQaOff.partId, source), isNull(partQaOff.putBackAt))),
     drawingLines(exec, source),
     exec.select({ id: partFiles.id, filename: partFiles.filename }).from(partFiles).where(and(eq(partFiles.partId, source), eq(partFiles.type, "drawing"))).limit(1),
   ]);
-  const stage = qaStage(part);
   const cots = part.classification === "cots";
-  const machines = checkedMachines(part);
+  const stage = last && !cots ? "final" : qaStage(part);
+  const machines = last && !cots ? processMachines(part) : checkedMachines(part);
   const category = item?.category ?? null;
   const kind = partKind({ cots, machines, category });
   const ctx = { cots, machines, category, group: item?.group ?? null, kind, final: stage !== "bought" && !stage.startsWith("before"), drawing: app || !!file };
-  return { stage, kind, own, drawing, shows: { app, file: file ?? null }, lines: checklist({ ctx, stage, team, own, drawing }) };
+  const shape = qaShape(part);
+  const own = ownRows.map((o): PartLine => ({ id: o.id, text: o.text, place: o.place, ...(o.aiName ? { ai: { name: o.aiName, why: o.why, ...(otherShape(o.shapeSig, shape) ? { old: true } : {}) } } : {}) }));
+  // A line taken off for a shape the part no longer has is asked again.
+  const off = offRows.filter((o) => !otherShape(o.shapeSig, shape)).map((o) => ({ key: o.lineKey, why: o.why, name: o.aiName }));
+  return { stage, kind, own, shown, shows: { app, file: file ?? null }, ...checklist({ ctx, stage, team, own, drawing, off }) };
 }
 
 export async function loadPartQa(partId: string): Promise<PartQa | null> {
   const [part] = await db.select().from(parts).where(eq(parts.id, partId));
   if (!part) return null;
-  const [{ stage, kind, own, drawing, shows, lines }, history] = await Promise.all([
+  const [{ stage, own, shows, lines, off }, history] = await Promise.all([
     linesFor(db, part),
     db
       .select({ at: qaChecks.createdAt, outcome: qaChecks.outcome, note: qaChecks.note, items: qaChecks.items, failedCount: qaChecks.failedCount, checkedCount: qaChecks.checkedCount, by: members.name })
@@ -105,11 +116,10 @@ export async function loadPartQa(partId: string): Promise<PartQa | null> {
     waiting: computeStatus(part) === "Ready for QA",
     stage,
     pieces: qaPieces(part),
-    kind,
     drawing: shows,
     lines,
     own,
-    marked: drawing.length,
+    off,
     last: history.map((h) => ({ at: h.at.toISOString(), outcome: h.outcome as QaOutcome, by: h.by, note: h.note, failed: h.items.filter((i) => !i.pass).map((i) => i.text), pieces: failedPieces(h) })),
   };
 }
@@ -194,10 +204,17 @@ export async function submitQa(
     }
     const batchId = randomUUID();
     const items = checkedItems(lines, answers);
-    const text = note?.trim().slice(0, 500) || null;
+    const text = note?.trim().slice(0, 1500) || null;
     await tx.insert(qaChecks).values({ partId, stage, items, outcome, note: text, memberId, ...(outcome !== "approved" && { failedCount: failed, checkedCount: pieces.count }) });
     if (outcome === "approved") {
       await applyPartChanges([partId], { qa: "approve" }, { memberId, via: "ui", tx, batchId });
+      // Claude's lines need no approval of their own: "they are confirmed when the part is approved" (Harel, 2026-12-27).
+      // Not at a QA in the middle, which doesn't check them.
+      if (!stage.startsWith("before")) {
+        const confirmedAt = new Date();
+        await tx.update(partQaItems).set({ confirmedAt }).where(and(eq(partQaItems.partId, sourceOf(part)), isNotNull(partQaItems.aiName), isNull(partQaItems.confirmedAt)));
+        await tx.update(partQaOff).set({ confirmedAt }).where(and(eq(partQaOff.partId, sourceOf(part)), isNull(partQaOff.confirmedAt)));
+      }
       return { batchId };
     }
     // The lines the checker failed, not the ones left unanswered.

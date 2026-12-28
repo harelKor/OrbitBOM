@@ -2,7 +2,7 @@
 // leader lines, thin chain centre lines, 3.5 mm lettering, BOM block bottom right.
 
 import { INK } from "@/config/drawings";
-import { dimFrame, dimSpan, MARGIN, noteBox, oneLine, textWidth, TITLE, TOL_SIZE, tolParts, tolWidth } from "./layout";
+import { dimFrame, dimRect, dimSpan, MARGIN, noteBox, oneLine, textWidth, TITLE, TOL_SIZE, tolParts, tolWidth } from "./layout";
 import type { Dim, Drawing, Note, Pt, Stroke, Tol } from "./types";
 
 const STROKES: Record<Stroke, string> = {
@@ -124,8 +124,16 @@ export function note(nt: Note, live: boolean): string {
 const LIVE_STYLE =
   "<style>.fit-link{cursor:pointer}.fit-link:hover .fit-name{fill:#0284c7;text-decoration:underline}.fit-link:hover .fit-hit{fill:rgba(56,189,248,.14)}.fit-box{fill:rgba(56,189,248,.14);stroke:#0284c7;stroke-width:.25}.fit-link:hover .fit-box{fill:rgba(56,189,248,.3)}</style>";
 
+// What a QA checks is bold and coloured (Harel, 2026-12-27): blue, then green or red once answered
+// (`data-state`, set by components/qa/QaSheet.tsx). Bold is a stroke, so nothing moves.
+const QA_STYLE =
+  "<style>.qa{cursor:pointer;--c:#0000cc}.qa[data-state=pass]{--c:#0b8f5a}.qa[data-state=fail]{--c:#d92d4b}.qa text{fill:var(--c);stroke:var(--c);stroke-width:.22}</style>";
+const checkedMark = (id: string, r: { x0: number; y0: number; x1: number; y1: number }, body: string) =>
+  `<g class="qa" data-qa="${esc(id)}">${body}<rect x="${n(r.x0 - 2.5)}" y="${n(r.y0 - 2.5)}" width="${n(r.x1 - r.x0 + 5)}" height="${n(r.y1 - r.y0 + 5)}" fill="transparent"/></g>`;
+
 // `live`: drawn in the app, where linked notes are clickable; files (PNG, PDF) leave it off.
-export function drawingSvg(d: Drawing, { live = false }: { live?: boolean } = {}): string {
+// `checked`: the dimensions and notes the QA window colours.
+export function drawingSvg(d: Drawing, { live = false, checked }: { live?: boolean; checked?: Set<string> } = {}): string {
   const { w, h } = d.sheet;
   const out: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" font-family="Arial, Helvetica, sans-serif">`,
@@ -133,6 +141,9 @@ export function drawingSvg(d: Drawing, { live = false }: { live?: boolean } = {}
     `<rect x="${MARGIN}" y="${MARGIN}" width="${w - 2 * MARGIN}" height="${h - 2 * MARGIN}" fill="none" stroke="#000" stroke-width="0.7"/>`,
   ];
   if (live) out.push(LIVE_STYLE);
+  if (checked?.size) out.push(QA_STYLE);
+  const dims = d.dims.map((x) => (checked?.has(x.id) ? checkedMark(x.id, dimRect(x), dimension(x)) : dimension(x)));
+  const notes = d.notes.map((nt) => (checked?.has(nt.id) ? checkedMark(nt.id, noteBox(nt.text, nt.at, undefined, tolWidth(nt.tol)).rect, note(nt, live)) : note(nt, live)));
   // Added angled views: their picture, turned with the view about its centre.
   for (const v of d.views) {
     if (!v.href) continue;
@@ -143,7 +154,7 @@ export function drawingSvg(d: Drawing, { live = false }: { live?: boolean } = {}
   if (d.image) out.push(`<image href="${esc(d.image.href)}" x="${d.image.x}" y="${d.image.y}" width="${d.image.w}" height="${d.image.h}" preserveAspectRatio="xMidYMid meet"/>`);
   out.push('<g fill="none" stroke-linecap="round" stroke-linejoin="round">');
   for (const l of d.lines) out.push(`<path d="${path(l.pts)}" ${STROKES[l.stroke]}/>`);
-  out.push("</g>", ...(d.letters ?? []).map((l) => text([l.at[0], l.at[1] + 1.6], l.text, { size: 4.5, anchor: "middle", bold: true })), ...d.dims.map(dimension), ...d.notes.map((nt) => note(nt, live)), titleBlock(d), d.warning ? text([w / 2, MARGIN - 1.8], d.warning, { size: 4.5, anchor: "middle", bold: true }).replace("<text ", '<text fill="#c00" ') : "", "</svg>");
+  out.push("</g>", ...(d.letters ?? []).map((l) => text([l.at[0], l.at[1] + 1.6], l.text, { size: 4.5, anchor: "middle", bold: true })), ...dims, ...notes, titleBlock(d), d.warning ? text([w / 2, MARGIN - 1.8], d.warning, { size: 4.5, anchor: "middle", bold: true }).replace("<text ", '<text fill="#c00" ') : "", "</svg>");
   return out.join("");
 }
 

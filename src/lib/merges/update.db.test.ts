@@ -39,4 +39,18 @@ else
       expect((await mergeMembers(merge.id)).map((p) => p.displayName)).toEqual([null, null]);
       expect(await updateMerged(randomUUID(), { note: "x" }, member.id)).toEqual({ error: "Unknown merged part." });
     });
+
+    // Name collision's Merge (Harel, 2026-12-28).
+    it("parts merged into one row no longer collide, a third shape still does", async () => {
+      const { listSystemParts } = await import("@/lib/data/parts");
+      const same = { ...made, partNumber: "1690-T-01", quantity: 1 };
+      const two = await db.insert(schema.parts).values([{ ...same, onshapeName: "C", shapeSig: "s1" }, { ...same, onshapeName: "D", shapeSig: "s2" }]).returning();
+      const colliding = async () => (await listSystemParts(system.id)).filter((p) => p.nameCollision).map((p) => p.onshapeName).sort();
+      expect(await colliding()).toEqual(["C", "D"]);
+      const [one] = await db.insert(schema.merges).values({ systemId: system.id, name: "C" }).returning();
+      await db.insert(schema.mergeMembers).values(two.map((p) => ({ mergeId: one.id, partId: p.id })));
+      expect(await colliding()).toEqual([]);
+      await db.insert(schema.parts).values({ ...same, onshapeName: "E", shapeSig: "s3" });
+      expect(await colliding()).toEqual(["C", "D", "E"]);
+    });
   });

@@ -1009,6 +1009,13 @@
       "when": 1798401419824,
       "tag": "0143_item_looks",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1798401479824,
+      "tag": "0144_claude_qa_lines",
+      "breakpoints": true
     }
   ]
 }

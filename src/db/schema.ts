@@ -560,7 +560,8 @@ export type DrawingRef = { v: string; p: [number, number]; hole?: string; ang?: 
 // `kinds`: part types (lib/parts/kind.ts). `final`: only the last QA, when the part is finished;
 // `drawing`: the same, and only a part that has a drawing.
 export type QaRule = { type?: "made" | "cots"; kinds?: PartKind[]; machines?: string[]; groups?: string[]; categories?: string[]; final?: boolean; drawing?: boolean };
-// One line of a QA as it was checked.
+// One line of a QA as it was checked. `measure` and `value`: only on QAs from before 2026-12-27,
+// when sizes were typed.
 export type QaCheckedItem = { key: string; text: string; measure?: boolean; nominal?: string; pass: boolean; value?: string };
 
 // A section view as kept: its name (A, B…), where it cuts, and its lines, holes and cut outlines in
@@ -692,11 +693,40 @@ export const partQaItems = pgTable(
       .notNull()
       .references(() => parts.id, { onDelete: "cascade" }),
     text: text("text").notNull(),
-    measure: boolean("measure").notNull().default(false),
+    measure: boolean("measure").notNull().default(false), // unused since 2026-12-27: nothing is typed at QA
+    // Where it is on the drawing (lib/qa/places.ts): ids of dimensions, notes or holes.
+    place: jsonb("place").$type<string[]>(),
+    // Written by Claude (plan/qa-beside-drawing.md): its name, why, and the shape it was written for.
+    // Its lines count at once; the part's approval confirms them. Null: a member's line.
+    aiName: text("ai_name"),
+    why: text("why"),
+    shapeSig: text("shape_sig"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [index("part_qa_items_part_idx").on(t.partId)],
+);
+
+// Lines Claude took off one part's checklist, a team line or a drawing's size (`line_key`,
+// lib/qa/checklist.ts), and why. `put_back_at`: a member put it back, so it stays on for good.
+export const partQaOff = pgTable(
+  "part_qa_off",
+  {
+    id: id(),
+    partId: uuid("part_id")
+      .notNull()
+      .references(() => parts.id, { onDelete: "cascade" }),
+    lineKey: text("line_key").notNull(),
+    why: text("why").notNull(),
+    aiName: text("ai_name").notNull(),
+    shapeSig: text("shape_sig"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    putBackAt: timestamp("put_back_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("part_qa_off_part_line_idx").on(t.partId, t.lineKey)],
 );
 
 export const qaChecks = pgTable(

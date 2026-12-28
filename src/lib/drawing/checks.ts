@@ -125,13 +125,14 @@ function tubeSize(part: Part, shown: Drawing, dim: (...ids: string[]) => boolean
 
 export const checksLeft = (part: Part, edits: DrawingEdits, machines: string[]) => drawingChecks(part, edits, machines).filter((c) => !c.done).length;
 
-// What goes to the part's QA without anyone marking it (Harel, 2026-12-22): the overall sizes, any
-// size with a tolerance and every fit. The editor's QA button takes one off (`edits.qaOff`) or
-// adds another (`edits.qa`).
-const OVERALL = ["dim:thickness", "dim:overall-x", "dim:overall-y", "dim:length", "dim:od"];
+// What goes to the part's QA without anyone marking it: the thickness, a length or diameter cut by
+// hand, any size with a tolerance and every fit. Not the overall X and Y: "we dont check stuff that
+// are transfered directly from CAD to cnc" (Harel, 2026-12-27). The editor's QA button takes one off
+// (`edits.qaOff`) or adds another (`edits.qa`).
+const BY_HAND = ["dim:thickness", "dim:length", "dim:od"];
 export function autoQa(shown: Pick<Drawing, "dims" | "notes">): string[] {
   return [
-    ...shown.dims.filter((d) => OVERALL.includes(d.id) || d.tol).map((d) => d.id),
+    ...shown.dims.filter((d) => BY_HAND.includes(d.id) || d.tol).map((d) => d.id),
     ...shown.notes.filter((n) => n.kind === "fit" || n.link || n.tol).map((n) => n.id),
   ];
 }

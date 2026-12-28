@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0144. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0145. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -448,9 +448,16 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   that comes and goes may change a card's height, Harel 2026-12-25). Lines: the team's (`qa_checklist_items`, Settings → QA checklists, each with a
   rule: part type, made / bought, machines done by this QA, category / group of its item, last QA
   only, has a drawing), the part's own (`part_qa_items`, a spare copy uses its part's) and its
-  drawing's (`qaMarks`: overall sizes, tolerances and fits by themselves, `edits.qaOff` takes one off,
+  drawing's (`qaMarks`: thickness, a hand-cut length, turned sizes, tolerances and fits by themselves; never the overall X / Y the CNC cuts from the CAD, `edits.qaOff` takes one off,
   `edits.qa` adds; final QA only). Rules `src/lib/qa/checklist.ts`, load / save `src/lib/qa/qa.ts`
   (`qa_checks` keeps each QA with its lines as checked).
+  The window (Harel, 2026-12-27, plan/qa-beside-drawing.md): drawing and checklist together (`QaSheet.tsx`), never one line
+  at a time; each line only Pass / Fail, nothing typed; what is checked is bold and coloured on the sheet itself
+  (`drawingSvg`'s `checked`), nothing drawn over it; a pressed line lights its place (`qa/places.ts`). Bottom = Fail | Approve, or
+  Secondary-P | Reproduction once a line failed, each through `FailWindow`; Approve opens the system's next part. Claude's lines
+  (`qa/claude.ts`, MCP `get_qa_checklists` / `set_qa_lines`, skill `/qa-checklists`): `part_qa_items` with `ai_name`, and
+  `part_qa_off` for lines it took off; on the last QA only, no approval of their own (approving the part sets `confirmed_at`),
+  never on a drawing's edits. Sandbox `/dev/qa`.
 - Part naming (plan/part-naming.md, 2026-12-19): codes `1690-<yy>-<system><group><sub>-<nn><letter>`
   (`src/lib/naming/code.ts`; the system digit comes from the system's name, "300"). The system page's
   Naming panel (`components/naming/NamingPanel.tsx`, BomView mode "naming", `naming-actions.ts`

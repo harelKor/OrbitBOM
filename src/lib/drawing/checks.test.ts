@@ -62,10 +62,13 @@ it("sends overall sizes, tolerances and fits to QA, and lets a member take one o
   const base = partDrawing(p, { name: "" });
   const fit = base.notes.find((n) => n.kind === "fit")!.id;
   const marks = (e: DrawingEdits) => qaMarks(applyEdits(base, e), e);
-  expect(marks({})).toEqual(["dim:thickness", "dim:overall-x", "dim:overall-y", fit]);
-  const off = toggleQaMark(applyEdits(base, {}), {}, "dim:overall-x");
-  expect(marks(off)).not.toContain("dim:overall-x");
-  expect(marks(toggleQaMark(applyEdits(base, off), off, "dim:overall-x"))).toContain("dim:overall-x");
+  expect(marks({})).toEqual(["dim:thickness", fit]);
+  const off = toggleQaMark(applyEdits(base, {}), {}, "dim:thickness");
+  expect(marks(off)).not.toContain("dim:thickness");
+  expect(marks(toggleQaMark(applyEdits(base, off), off, "dim:thickness"))).toContain("dim:thickness");
+  // Cut straight from the CAD: only when someone gave it a tolerance or marked it.
+  expect(marks({ qa: ["dim:overall-x"] })).toContain("dim:overall-x");
+  expect(marks({ tol: { "dim:overall-y": [0.1, -0.1] } })).toContain("dim:overall-y");
   const tap = base.notes.find((n) => n.kind === "tap")!.id;
   expect(marks({ qa: [tap] })).toContain(tap);
   expect(marks({ tol: { [tap]: [0.1, -0.1] } })).toContain(tap);

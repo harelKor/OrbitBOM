@@ -77,7 +77,7 @@ export default async function SettingsPage() {
         robots={robots}
         deleted={deleted.map((d) => ({ ...d, deletedAt: d.deletedAt.toISOString() }))}
         keepDays={KEEP_DAYS}
-        qaLines={qaLines.map((l) => ({ id: l.id, text: l.text, measure: l.measure, rule: l.rule }))}
+        qaLines={qaLines.map((l) => ({ id: l.id, text: l.text, rule: l.rule }))}
       />
     </div>
   );
