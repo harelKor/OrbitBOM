@@ -92,7 +92,7 @@ CAD members also see **Update 3D model**: it reads the robot from Onshape again.
 
 - The **Inventory** box says how many shelf items are short for this robot. Tap it for the robot's inventory page.
 - **Recent actions** shows the team's latest changes to this robot's parts, with who made them and the parts' pictures. Tap one to jump to those parts; its **X** hides it for you.
-- **All parts** lists every part of the robot, one folding section per system. The search box in the top bar filters it as you type, and the Type, Material and Process filters work as on a system page.`,
+- **All parts** lists every part of the robot, one folding section per system. The search box in the top bar filters it as you type, and the bar above it filters by type, material, process or status.`,
       video: "robot-dashboard/5",
       shot: "PC. Scroll down the dashboard: point at the Inventory box, the Recent actions boxes, then type 'bearing' in the top bar search so All parts filters; clear it.",
     },

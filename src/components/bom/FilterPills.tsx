@@ -9,8 +9,9 @@ import { processMachines } from "@/lib/status";
 
 // The BOM filter row's Material and Process pills. They stay set across robot pages. Each lists only
 // the materials and processes the page's parts (this system or robot) use (Harel, 2026-11-13); a
-// pick carried over from another page stays listed so it can be seen and cleared.
-export function FilterPills({ parts }: { parts: Pick<CardPart, "material" | "process1" | "addedProcesses">[] }) {
+// pick carried over from another page stays listed so it can be seen and cleared. `material` false on
+// a page whose boxes pick the material (Harel, 2026-12-28).
+export function FilterPills({ parts, material = true }: { material?: boolean; parts: Pick<CardPart, "material" | "process1" | "addedProcesses">[] }) {
   const { filters, setFilters } = useFilters();
   const materials = useMaterials();
   const usedMaterials = new Set(parts.map((p) => p.material).filter(Boolean));
@@ -33,7 +34,7 @@ export function FilterPills({ parts }: { parts: Pick<CardPart, "material" | "pro
   ];
   return (
     <div className="flex items-center gap-1.5">
-      <Pill label="Material" value={filters.material || null} options={materialPick} pick={(v) => setFilters({ material: v ?? "" })} />
+      {material && <Pill label="Material" value={filters.material || null} options={materialPick} pick={(v) => setFilters({ material: v ?? "" })} />}
       <Pill
         label="Process"
         value={filters.process || null}
@@ -41,8 +42,8 @@ export function FilterPills({ parts }: { parts: Pick<CardPart, "material" | "pro
         options={processPick}
         pick={(v) => setFilters({ process: v ?? "" })}
       />
-      {(filters.material || filters.process) && (
-        <button onClick={() => setFilters({ material: "", process: "" })} className="press px-1.5 text-xs text-muted hover:text-fg">
+      {((material && filters.material) || filters.process) && (
+        <button onClick={() => setFilters(material ? { material: "", process: "" } : { process: "" })} className="press px-1.5 text-xs text-muted hover:text-fg">
           Clear
         </button>
       )}

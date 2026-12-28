@@ -192,7 +192,12 @@ export function BomView({
   }
   const saveFor = useById((id, changes: PartChanges) => save([id], changes));
 
-  const { filters } = useFilters();
+  const { filters: kept } = useFilters();
+  // The boxes (GroupCards) already pick a type or a material, so a page with them has neither filter
+  // (Harel, 2026-12-28). A material picked on the robot's All parts doesn't filter there either:
+  // nothing on the page would say so.
+  const boxes = !!mergeSystemId;
+  const filters = useMemo(() => (boxes && kept.material ? { ...kept, material: "" } : kept), [boxes, kept]);
   const [type, setType] = useState<PartType>("all");
   const [groupKey, setGroupKey] = useState<string | null>(null);
   const [status, setStatus] = useState("");
@@ -426,18 +431,19 @@ export function BomView({
   // tools with something to do, Status, Material / Process (Harel, 2026-12-21).
   const fitItems = [
     { key: "approve", prio: 1 },
-    { key: "type", prio: 2 },
+    ...(boxes ? [] : [{ key: "type", prio: 2 }]),
     { key: "release", prio: mode === "release" ? 0 : 3 },
     { key: "suggest", prio: mode === "suggest" ? 0 : 4 },
     { key: "assembly", prio: mode === "assembly" ? 0 : 5 },
     { key: "inrobot", prio: mode === "inrobot" ? 0 : 6 },
     { key: "spare", prio: 0 },
     { key: "status", prio: 7 },
-    { key: "material", prio: 8 },
+    { key: "pills", prio: 8 },
   ];
   const { attach: fitRow, hidden: fitHidden } = useFitRow(fitItems);
 
   // All / COTS / In-house / In Factory as one dropdown, with each type's count (Harel, 2026-11-21).
+  // Only on a page without the boxes.
   const typeCount = (t: PartType) => optimistic.filter((p) => matchesType(p, t)).length;
   const chipClass = (on: boolean) =>
     `press rounded-full border px-3 py-1 text-xs font-medium ${on ? "border-accent bg-accent text-white hover:text-white" : "border-line-strong text-fg-2 hover:border-accent/50 hover:bg-raised hover:text-fg"}`;
@@ -468,7 +474,7 @@ export function BomView({
           </Popover>
         </div>
     ),
-    material: <FilterPills parts={optimisticParts} />,
+    pills: <FilterPills parts={optimisticParts} material={!boxes} />,
     status: (
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="input w-auto rounded-full py-1 text-xs" aria-label="Status">
             <option value="">All statuses</option>
@@ -480,12 +486,12 @@ export function BomView({
   };
   const fitClass = (k: string) => (fitHidden.has(k) ? "hidden" : "shrink-0 empty:hidden");
   const toolbarFilters = {
-    type: <div data-fit="type" className={fitClass("type")}>{filterNodes.type}</div>,
-    material: <div data-fit="material" className={fitClass("material")}>{filterNodes.material}</div>,
+    type: !boxes && <div data-fit="type" className={fitClass("type")}>{filterNodes.type}</div>,
+    pills: <div data-fit="pills" className={fitClass("pills")}>{filterNodes.pills}</div>,
     status: <div data-fit="status" className={fitClass("status")}>{filterNodes.status}</div>,
   };
   // The filters that didn't fit, at the top of the ⋯ menu (the hidden tools are in it already).
-  const hiddenFilters = (["type", "material", "status"] as const).filter((k) => fitHidden.has(k));
+  const hiddenFilters = (["type", "pills", "status"] as const).filter((k) => fitHidden.has(k) && !(boxes && k === "type"));
   const overflow = hiddenFilters.length ? <div className="flex flex-wrap items-center gap-2 p-1.5">{hiddenFilters.map((k) => <Fragment key={k}>{filterNodes[k]}</Fragment>)}</div> : null;
 
   return (
@@ -511,7 +517,7 @@ export function BomView({
           {canReview && <ApproveButton parts={optimisticParts} />}
         </div>
         {toolbarFilters.type}
-        {toolbarFilters.material}
+        {toolbarFilters.pills}
         {toolbarFilters.status}
         <div data-fit="release" className={fitClass("release")}>
           {canRelease && (releaseUseful || mode === "release") && (

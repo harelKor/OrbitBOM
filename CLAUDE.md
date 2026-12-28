@@ -337,7 +337,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   touch; `onBox` on `ModelCanvas` for Bulk edit).
 - System page group cards (2026-11-21): `src/lib/parts/bomGroups.ts` sorts a system's parts into
   Bearings / Gears / Belts / Screws (by thread when big) / COTS / 3D prints / Shafts / Tubes / Box
-  tubes / one per sheet (by material when > 3) / Not set up, and holds the Type dropdown's
+  tubes / one per sheet (by material when > 3) / Not set up (a page with these boxes has no Type or Material filter, Harel 2026-12-28; the robot's All parts keeps both), and holds the Type dropdown's
   `matchesType` (All, COTS, In-house, In Factory); UI `src/components/bom/GroupCards.tsx`, sandbox
   `/dev/bom-groups`.
 - Bought parts are their inventory item on the BOM (Harel, 2026-12-27): `itemOfPart`, `partTitle` and `partPicture`
