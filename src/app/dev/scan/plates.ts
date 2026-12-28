@@ -41,7 +41,12 @@ const ROBOT = "00000000-0000-4000-8000-000000000500";
 let read: Promise<{ parts: ScanPart[]; shapes: ShapeLooks[]; unread: number }> | null = null;
 export const plateLooks = () => (read ??= readPlates());
 
+// Kept for the tab, so a reload scans as the app does: with the shapes read long before.
+const KEPT = "dev-scan-plates";
 async function readPlates() {
+  const kept = sessionStorage.getItem(KEPT);
+  const partsOf = () => PLATES.map((p, i) => ({ id: idOf(i), shape: String(i).repeat(16), robotId: ROBOT, itemId: p.itemId ?? null }));
+  if (kept) return { parts: partsOf(), shapes: JSON.parse(kept) as ShapeLooks[], unread: 0 };
   const THREE = await import("three");
   const { createShapeDrawer } = await import("@/components/viewer/partLooks");
   const drawer = createShapeDrawer();
@@ -65,7 +70,8 @@ async function readPlates() {
     shapes.push({ shape: String(n).repeat(16), size: drawn!.size, looks: packViews(views), learned: [] });
   }
   drawer.dispose();
-  return { parts: PLATES.map((p, i) => ({ id: idOf(i), shape: String(i).repeat(16), robotId: ROBOT, itemId: p.itemId ?? null })), shapes, unread: 0 };
+  sessionStorage.setItem(KEPT, JSON.stringify(shapes));
+  return { parts: partsOf(), shapes, unread: 0 };
 }
 
 export const plateCards = (ids: string[]): FoundPart[] =>

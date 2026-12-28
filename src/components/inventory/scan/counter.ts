@@ -2,8 +2,8 @@ import { countTeethInRing, type TeethResult } from "@/lib/recognize/teeth";
 import { TIPS_SIZE, type Ring, type TipsAsk, type TipsSay } from "@/lib/recognize/tips";
 
 // Counts a gear's teeth in the camera's picture, in the background: with our network (tips.worker.ts),
-// kept open between scans like the eye; until it's ready, or where it can't run, with the older counter
-// (teeth.worker.ts), and on the page itself if even that worker fails, so a scan never hangs
+// kept open between scans like the eye; only where it can't run, with the older counter (teeth.worker.ts),
+// which sees teeth on a plate now and then, and on the page itself if even that worker fails, so a scan never hangs
 // (2026-11-12: a build that shipped the worker uncompiled left Capture on "Reading…").
 
 export type Count = {
@@ -70,7 +70,7 @@ const fromOld = (r: TeethResult | null): Count | null => r && { teeth: r.teeth, 
 
 export function startCounter() {
   openNet();
-  const old = startOld();
+  let old: ReturnType<typeof startOld> | null = null;
   return {
     size: TIPS_SIZE,
     ready: () => ready,
@@ -80,10 +80,11 @@ export function startCounter() {
         if (m?.tips) return { teeth: m.tips.teeth, confidence: m.tips.confidence, ring: m.tips.toothed, bore: null, round: m.tips.ring };
         return null;
       }
-      return fromOld(await old.count(rgba, size));
+      if (!failed) return null; // still opening: a moment without a count beats a wrong one
+      return fromOld(await (old ??= startOld()).count(rgba, size));
     },
     stop() {
-      old.stop();
+      old?.stop();
       clearTimeout(resting);
       resting = window.setTimeout(closeNet, REST_MS);
     },

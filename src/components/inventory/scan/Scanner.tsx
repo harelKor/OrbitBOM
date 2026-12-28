@@ -336,8 +336,10 @@ export function Scanner({
     const now = ms();
     const t = clock.current;
     const s = senses.current;
-    // The first look says whether it's something with teeth at all.
-    if (!s.kinds.length && eyeState().kind === "ready" && !clock.current.looks) return;
+    // The first look says whether it's something with teeth at all. While the eye is still opening, only our own
+    // network is believed without it: the older counter takes a plate's holes for teeth.
+    const eyes = eyeState().kind;
+    if (!s.kinds.length && !clock.current.looks && (eyes === "ready" || (eyes === "loading" && !counter.current?.ready()))) return;
     const can = countable(s.kinds, categories);
     s.teeth = can ? settle(counts.current) : null;
     const rings = counts.current.map((c) => c?.ring ?? 0);

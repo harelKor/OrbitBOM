@@ -254,6 +254,7 @@ drawing program as the tests below, so those tests flatter it. The shops' produc
 | Teeth right, one picture (384) | 26% | 91% |
 | the same with a hand on the gear (180) | 4% | 89% |
 | Sure of its count and right | | 317 of 317 |
+| Teeth "counted" on parts that have none (73 robot parts) | 3 | 0 |
 | Whole Scan, 26 of our gears: the right item first | 1 | 18 |
 | the right item in the list | 4 | 26 |
 | first shown has another tooth count | 18 | 0 |
@@ -270,6 +271,7 @@ opened a lookalike on 6 of 75. The limits were set on these same photos.
 ### Measured on real pictures (none from our shop yet)
 - Shops' product photos of 95 gears, sprockets and pulleys, seen from a slant: the count right on 53%, far off on 1; on the rest it asks. Pulleys: none of
   17, their flanges hide the teeth.
+- Teeth "counted" on pictures of things that have none (54 from Wikimedia and about 160 of the shops' other products): none.
 - What kind of part, 43 photos from Wikimedia: the right kind first 63%, in the first three 86%. The rough group (toothed, wheel, belt…) was named
   on 29, all right. So only that group, or a kind it's sure of, rules anything out.
 
@@ -280,5 +282,6 @@ try if real scans disappoint. The AI (Gemini) wasn't measured: there's no key on
 **Still to check on real parts and phones**: all of the above, how fast an older phone is, and the background reading of the robots' shapes (it starts by
 itself once a CAD member's computer has a robot's 3D view open).
 
-Learned on the way: DirectML gives every picture the same look on some computers, so the eye checks itself with two unlike pictures (`sees`) and
+Learned on the way: the older counter answered while our network was still opening, so a phone's first scan of a plate could say "11T"; it now runs only where
+the network can't. DirectML gives every picture the same look on some computers, so the eye checks itself with two unlike pictures (`sees`) and
 falls back to the processor. Tips that also sit on half as many places mean half the count (a 14T pinion read as 28).
