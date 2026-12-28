@@ -57,7 +57,7 @@ What you can change depends on your team: anyone on a team sets the status, quan
       title: "Read and write the note",
       body: `Under the 3D sits the yellow **note**. Write anything whoever makes or orders the part should know: *drill to 8 mm after cutting*, *buy the long version*. It saves when you leave the box.
 
-When the CAD Team sends a part to **Reproduction** or **Secondary Production**, the reason they typed is added to the note too.`,
+When someone sends a part to **Reproduction** or **Secondary Production**, the reason they typed is added to the note too.`,
       video: "part-window/2",
       shot: `Phone. Part window: tap the yellow note, type "Deburr both faces", tap outside; the note stays.`,
       phone: true,

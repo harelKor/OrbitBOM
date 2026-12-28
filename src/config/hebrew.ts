@@ -904,6 +904,8 @@ const exact: Record<string, string> = {
   "Where to buy": "איפה לקנות",
   "Whole robot": "כל הרובוט",
   "Why does this part need": "למה החלק הזה צריך",
+  "Write why the part needs Reproduction or Secondary Production.": "כתבו למה החלק צריך ייצור מחדש או ייצור משני.",
+  "The Build Team can set Released, In Process, Post Processing or Ready QA, or send a part to Reproduction or Secondary Production.": "צוות הבנייה יכול לקבוע שוחרר, בתהליך, עיבוד משלים או מוכן ל-QA, או לשלוח חלק לייצור מחדש או לייצור משני.",
   "Y hides · Shift+Y brings back the one under the mouse": "Y מסתיר · Shift+Y מחזיר את זה שמתחת לעכבר",
   "Year": "שנה",
   "Approve": "אישור",

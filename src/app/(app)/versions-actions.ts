@@ -73,7 +73,7 @@ export async function commitChanges(systemId: string, draftId: string, seen: str
     let unsaved = 0;
     for (const [partId, answer] of Object.entries(pieces)) {
       if (!isUuid(partId) || !isPiecesAnswer(answer) || !c.changed.includes(partId)) continue;
-      const denied = answer === "again" ? await statusChangeDenied([partId], { status: "Reproduction" }) : null;
+      const denied = answer === "again" ? await statusChangeDenied([partId], { status: "Reproduction", note: NEW_SHAPE }) : null;
       if (denied) unsaved++;
       else
         await updateFab(partId, member.id, { pieces: answer }).catch((err) => {
@@ -105,6 +105,8 @@ export type CadOwner = { systemId: string } | { robotId: string };
 export type CadCheck = { error?: string; draftId?: string; changes?: CadChange[]; calls?: number; robotId?: string; rebuildOnly?: string };
 export type CadResult = { error?: string; message?: string; rebuild?: string; calls?: number };
 
+// "Make again" on a part whose design changed: the reason Reproduction asks for.
+const NEW_SHAPE = "The design changed";
 const validOwner = (o: CadOwner) => ("systemId" in o ? isUuid(o.systemId) : isUuid(o.robotId));
 
 export async function checkCad(kind: ModelKind, owner: CadOwner): Promise<CadCheck> {
@@ -180,7 +182,7 @@ export async function updateFabVersion(partId: string, via: FabUpdateVia = "bom"
   const member = await requireCapability("work");
   if (!isUuid(partId)) return { error: "Unknown part." };
   const answer = isPiecesAnswer(pieces) ? pieces : undefined;
-  const denied = answer === "again" ? await statusChangeDenied([partId], { status: "Reproduction" }) : null;
+  const denied = answer === "again" ? await statusChangeDenied([partId], { status: "Reproduction", note: NEW_SHAPE }) : null;
   if (denied) return { error: denied };
   const r = await updateFab(partId, member.id, { via: via === "shop_fab" ? "shop_fab" : "bom", pieces: answer });
   if (!r) return { error: "That part is gone." };

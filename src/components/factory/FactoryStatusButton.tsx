@@ -9,14 +9,14 @@ import { Popover } from "@/components/bom/Popover";
 import { ReleaseChecklist } from "@/components/bom/ReleaseChecklist";
 import type { CardPart } from "@/components/bom/types";
 import { useCan, useMode } from "@/components/shell/ModeContext";
-import { NOTE_STATUSES, RELEASE_STATUS, pickableStatuses } from "@/components/shell/mode";
+import { asksWhy, NOTE_STATUSES, RELEASE_STATUS, pickableStatuses } from "@/components/shell/mode";
 
 // Factory Fab's and 3D Printing's big status button, like the Order List's: one wide coloured
 // button, and a menu of big buttons for the statuses this team may set there, named as the machine
 // calls them (Sliced, Printing on a printer). On a pack it sets every part; `status` null there
 // means its parts differ (Mixed). The CAD Team works printer parts too (Harel, 2026-11-04): its
-// Released goes through the Release checklist, and Reproduction asks why, on one part only
-// (`part`), as the card's status menu does. On factory parts it changes nothing here.
+// Released goes through the Release checklist. Reproduction asks both teams why on a single part
+// (`part`), as the card's status menu does; on a whole pack only Build and admins have it. On factory parts it changes nothing here.
 export function FactoryStatusButton({
   status,
   onPick,
@@ -45,7 +45,7 @@ export function FactoryStatusButton({
   const pick = (s: string) => {
     if (s === status) return;
     if (cad && s === RELEASE_STATUS) setChecking(true);
-    else if (cad && NOTE_STATUSES.includes(s)) setAsking(s);
+    else if (part && asksWhy(mode, s)) setAsking(s);
     else onPick(s);
   };
   return (

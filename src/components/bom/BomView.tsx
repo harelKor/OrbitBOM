@@ -12,7 +12,7 @@ import { computeStatus } from "@/lib/status";
 import { BulkEditBar } from "./BulkEditBar";
 import { useFilters } from "@/components/shell/FilterContext";
 import { usePermissions } from "@/components/shell/ModeContext";
-import { BUILD_STATUSES } from "@/components/shell/mode";
+import { BUILD_STATUSES, NOTE_STATUSES } from "@/components/shell/mode";
 import { useEscape } from "@/components/ui/useEscape";
 import { holdTarget, useLongPress } from "@/components/ui/longPress";
 import { useBoxSelect } from "@/components/ui/useBoxSelect";
@@ -478,7 +478,7 @@ export function BomView({
     status: (
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="input w-auto rounded-full py-1 text-xs" aria-label="Status">
             <option value="">All statuses</option>
-            {STATUSES.filter((s) => role !== "build" || BUILD_STATUSES.includes(s.name)).map((s) => (
+            {STATUSES.filter((s) => role !== "build" || BUILD_STATUSES.includes(s.name) || NOTE_STATUSES.includes(s.name)).map((s) => (
               <option translate="no" key={s.name} value={s.name}>{statusText(s.name)}</option>
             ))}
           </select>

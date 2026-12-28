@@ -13,7 +13,7 @@ import { OptionList, Popover } from "@/components/bom/Popover";
 import { DIM_BUT_UNDO, StrikeLine, cadFormat, label as exportLabel } from "@/components/bom/PartCard";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { useCan, useMode } from "@/components/shell/ModeContext";
-import { pickableStatuses } from "@/components/shell/mode";
+import { asksWhy, pickableStatuses } from "@/components/shell/mode";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
@@ -110,10 +110,10 @@ export function BatchCard({
 }) {
   // Fab batches are Build Team work: any team renames, deletes and re-statuses them.
   const edit = useCan("work");
-  // Setting one status for the whole batch: the CAD Team's statuses need a reason per part, so
-  // they set those on each card; the Build Team picks from its own.
+  // Setting one status for the whole batch: Reproduction and Secondary Production need a reason
+  // per part, so both teams set those on each card; the Build Team picks from its own others.
   const { mode } = useMode();
-  const pickable = pickableStatuses(mode);
+  const pickable = pickableStatuses(mode)?.filter((s) => !asksWhy(mode, s));
   const section = useContext(OpenBatchContext);
   const [ownOpen, setOwnOpen] = useState(false);
   const open = section ? section.id === batch.id : ownOpen;

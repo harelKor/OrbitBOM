@@ -25,7 +25,13 @@ describe("status rules by team", () => {
       expect(statusDenied("build", s, { cots: false })).toBeNull();
     }
     expect(statusDenied("build", "In Stock", { cots: false })).not.toBeNull();
-    expect(statusDenied("build", "Reproduction", { cots: false, note: "x" })).not.toBeNull();
+    // Sending a part back, with a reason (Harel, 2026-12-28).
+    for (const s of ["Reproduction", "Secondary Production"]) {
+      expect(pickableStatuses("build")).toContain(s);
+      expect(statusDenied("build", s, { cots: false })).not.toBeNull();
+      expect(statusDenied("build", s, { cots: false, note: " " })).not.toBeNull();
+      expect(statusDenied("build", s, { cots: false, note: "bore oversize" })).toBeNull();
+    }
     expect(statusDenied("build", "In Stock", { cots: true })).toBeNull();
   });
 

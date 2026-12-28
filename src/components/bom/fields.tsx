@@ -35,7 +35,7 @@ import {
 import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
 import { useCan, useManage, useMode } from "@/components/shell/ModeContext";
 import { formatCode, nextLetter, parseCode, swapCode } from "@/lib/naming/code";
-import { NOTE_STATUSES, RELEASE_STATUS, pickableStatuses } from "@/components/shell/mode";
+import { asksWhy, NOTE_STATUSES, RELEASE_STATUS, pickableStatuses } from "@/components/shell/mode";
 import { latheWithoutDrawing, ReleaseChecklist } from "./ReleaseChecklist";
 import { LATHE_NEEDS_DRAWING } from "@/lib/parts/kind";
 import { FAB_SETUP_REQUIRED, missingFabSetup } from "@/lib/parts/fabSetup";
@@ -334,8 +334,8 @@ export function QuantityField({ part, save }: Props) {
 }
 
 // The status menu names each status as the part's machine calls it ("Printing" on a 3D printer).
-// Each team sees only its own statuses (pickableStatuses in mode.ts); the CAD Team's Reproduction
-// and Secondary Production first ask why, and that reason joins the part's note. The CAD Team can
+// Each team sees only its own statuses (pickableStatuses in mode.ts); both teams' Reproduction
+// and Secondary Production first ask why (Build too: Harel, 2026-12-28), and that reason joins the part's note. The CAD Team can
 // also release a part here, through the Release bar's checklist (Harel, 2026-11-04).
 export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" | "md" | "lg" }) {
   const locked = !useCan("work");
@@ -390,7 +390,7 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
             onPick={(v) => {
               // A COTS part goes to Released or the Order List only once it is linked to its inventory item.
               if (v && cots && cotsLinkDenied(part, { status: mode === "cad" && NOTE_STATUSES.includes(v) ? COTS_ORDERED : v })) toast(COTS_LINK_REQUIRED, true);
-              else if (v && NOTE_STATUSES.includes(v) && mode === "cad") setAsking(v);
+              else if (v && asksWhy(mode, v)) setAsking(v);
               else if (v === RELEASE_STATUS && missingFabSetup(part)) toast(FAB_SETUP_REQUIRED, true);
               else if (v === RELEASE_STATUS && isUnreleased(part) && latheWithoutDrawing(part)) toast(LATHE_NEEDS_DRAWING, true);
               else if (v === RELEASE_STATUS && mode === "cad") setChecking(true);

@@ -119,9 +119,11 @@ export function isSpecReset(changes: object): boolean {
 // Admins in Edit set any status. The CAD Team releases parts with the Release button (its
 // checklist) and otherwise only sends them to Reproduction or Secondary Production, with a note
 // saying why. The Build Team works parts through the shop: Released, In Process, Post Processing,
-// Ready for QA. On a COTS part the CAD Team's two statuses put it back in the Order List.
+// Ready for QA, and sends one back with a reason like CAD (Harel, 2026-12-28). On a COTS part the CAD Team's two statuses put it back in the Order List.
 export const RELEASE_STATUS = "Released";
 export const NOTE_STATUSES: readonly string[] = ["Reproduction", "Secondary Production"];
+// Whether picking it opens the window that asks why: for both teams; an admin in Edit just sets it.
+export const asksWhy = (mode: Mode, status: string) => (mode === "cad" || mode === "build") && NOTE_STATUSES.includes(status);
 // "In Process" is the part's current process: In Process 1, or Released P2+ / In Process 2+ after
 // it (the menu offers each added process's own number).
 export const BUILD_STATUSES: readonly string[] = ["Released", "In Process 1", "Released P2+", "In Process 2+", "Post Processing", "Ready for QA"];
@@ -143,7 +145,7 @@ export function pickableStatuses(mode: Mode, area: FabArea | null = null): reado
   if (area === "print") return mode === "edit" ? PRINT_STATUSES : mode === "build" || mode === "cad" ? PRINT_WORK_STATUSES : [];
   if (area === "factory") return mode === "edit" ? FACTORY_STATUSES : mode === "build" ? FACTORY_BUILD_STATUSES : mode === "cad" ? [RELEASE_STATUS] : [];
   if (mode === "cad") return NOTE_STATUSES;
-  if (mode === "build") return BUILD_STATUSES;
+  if (mode === "build") return [...BUILD_STATUSES, ...NOTE_STATUSES];
   return null;
 }
 
@@ -176,7 +178,8 @@ export function statusDenied(mode: Mode, picked: string | undefined, opts: { cot
   }
   if (mode === "build") {
     if (opts.cots || opts.factory || BUILD_STATUSES.includes(status)) return null;
-    return "The Build Team can set Released, In Process, Post Processing or Ready QA.";
+    if (NOTE_STATUSES.includes(status)) return noted ? null : "Write why the part needs Reproduction or Secondary Production.";
+    return "The Build Team can set Released, In Process, Post Processing or Ready QA, or send a part to Reproduction or Secondary Production.";
   }
   return "Ask an admin to put you on a team (Build or CAD) to make changes.";
 }
