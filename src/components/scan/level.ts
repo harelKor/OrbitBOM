@@ -1,7 +1,6 @@
 // The part in a camera frame, laid level for the eye (lib/recognize/parts.ts): turned so its long side lies flat, cut
 // square round it, as it is and alone on white, each both ways up. The drawn views of the meshes are cut the same way.
 import type { View } from "@/components/inventory/scan/sight";
-import { look } from "@/components/inventory/scan/eye";
 import { EYE_SIZE } from "@/lib/recognize/eye";
 import type { Look } from "@/lib/recognize/looks";
 import { levelOf } from "@/lib/recognize/parts";
@@ -75,17 +74,5 @@ export function createLeveller() {
   };
 }
 
-// The four looks of a cut, as a shelf's `compare` takes them (`quick`, on a device with no graphics chip for it: only the two on white). The cut is used up: its pictures move to the worker. Null: the eye isn't there.
-export async function lookLevel(cuts: LevelCuts, quick = false): Promise<Look[][] | null> {
-  const ways: Look[][] = [];
-  for (const pair of quick ? [cuts.white] : [cuts.white, cuts.plain]) {
-    const both: Look[] = [];
-    for (const picture of pair) {
-      const seen = await look(picture);
-      if (!seen) return null;
-      both.push(seen.vec);
-    }
-    ways.push(both);
-  }
-  return ways;
-}
+// The looks of a cut (on white both ways up, then as it is unless the device is slow), as a shelf's `compare` takes them.
+export const waysOf = (looks: Look[]): Look[][] => (looks.length > 2 ? [looks.slice(0, 2), looks.slice(2)] : [looks]);

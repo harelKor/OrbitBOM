@@ -7,10 +7,9 @@ import { DENIED, hasCapability } from "@/lib/mode";
 import { myAccess } from "@/lib/projectAccess";
 import { goodLooks } from "@/lib/recognize/looks";
 import { goodViews } from "@/lib/recognize/parts";
-import { isUuid } from "@/lib/uuid";
 
-// Scan's looks of BOM parts (lib/recognize/parts.ts). GET ?robot=<id> or ?all=1: the parts and what their shapes
-// look like. POST { shapes }: shapes a CAD member's browser has just read off the 3D model; POST { learn }: a
+// Scan's looks of BOM parts (lib/recognize/parts.ts). GET: the parts of the robots in use and what their shapes look
+// like; ?old=1: of the Old folder's. POST { shapes }: shapes a CAD member's browser has just read off the 3D model; POST { learn }: a
 // part someone picked for what the camera saw.
 
 const MAX_SHAPES = 16;
@@ -27,12 +26,9 @@ const body = z.union([
 
 export async function GET(req: Request) {
   if (!(await getMember())) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  const search = new URL(req.url).searchParams;
-  const robotId = search.get("robot");
-  if (!search.has("all") && !isUuid(robotId ?? "")) return NextResponse.json({ error: "Which project?" }, { status: 400 });
   const mine = await myAccess();
-  const json = JSON.stringify(await listPartLooks(search.has("all") ? null : robotId, mine?.open ?? null));
-  // A few MB for a whole robot: a device that has this answer already gets an empty "same as before".
+  const json = JSON.stringify(await listPartLooks(new URL(req.url).searchParams.has("old"), mine?.open ?? null));
+  // A few MB: a device that has this answer already gets an empty "same as before".
   const etag = `"${createHash("sha1").update(json).digest("base64url")}"`;
   const headers = { ETag: etag, "Cache-Control": "private, no-cache" };
   if (req.headers.get("if-none-match")?.replace(/^W\//, "") === etag) return new Response(null, { status: 304, headers });

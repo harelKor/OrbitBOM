@@ -38,26 +38,41 @@ describe.skipIf(!URL)("part looks", () => {
     try {
       // To read: the robot asked for first, each shape once, only what its 3D model holds.
       const { partKey } = await import("@/lib/model/assembly");
-      robotModel.mockImplementation(async (id: string) => (id === robot.id ? { studios: ["url"], keys: ["key"], placements: [{ k: partKey("d", "e", "P1"), s: 0 }, { k: partKey("d", "e", "P2"), s: 0 }] } : null));
+      robotModel.mockImplementation(async (id: string) => (id === robot.id || id === old.id ? { studios: ["url"], keys: ["key"], placements: [{ k: partKey("d", "e", "P1"), s: 0 }, { k: partKey("d", "e", "P2"), s: 0 }] } : null));
       const job = await nextLooksJob(robot.id, []);
       expect(job).toMatchObject({ robotId: robot.id, studios: ["url"], keys: ["key"] });
       expect(job!.parts.map((p) => p.shape).sort()).toEqual([plate, bearing].sort());
-      expect((await listPartLooks(robot.id, null)).unread).toBe(2);
+      // The Old folder's are read too, after the robots in use.
+      const asked: string[] = [];
+      for (let next = job; next; next = await nextLooksJob(robot.id, asked)) asked.push(next.robotId);
+      expect(asked).toContain(old.id);
+      expect(asked.indexOf(robot.id)).toBe(0);
+      expect((await nextLooksJob(old.id, []))?.robotId).toBe(old.id);
+      const of = async (id: string, open: ReadonlySet<string> | null = null) => {
+        const { robots, parts, shapes } = await listPartLooks(id === old.id, open);
+        const mine = parts.filter((p) => p.robotId === id);
+        return { robot: robots.find((r) => r.id === id), parts: mine, shapes: shapes.filter((x) => mine.some((p) => p.shape === x.shape)) };
+      };
+      expect((await of(robot.id)).robot).toEqual({ id: robot.id, name: "Scan A", shapes: 2, unread: 2 });
+      expect((await of(old.id)).robot).toEqual({ id: old.id, name: "Scan old", shapes: 1, unread: 1 });
 
       const row = (shape: string, n: number) => ({ shape, looks: look(n), size: [100, 20, 5] });
       expect(await savePartLooks([row(plate, 1), row(bearing, 2), row(hash(), 3), row(plate, 4)], m.id)).toBe(2);
       expect((await nextLooksJob(robot.id, []))?.robotId).not.toBe(robot.id);
 
-      const mine = await listPartLooks(robot.id, null);
-      expect(mine.unread).toBe(0);
+      const mine = await of(robot.id);
+      expect(mine.robot!.unread).toBe(0);
       expect(mine.parts).toHaveLength(2);
       expect(mine.parts.find((p) => p.id === b.id)).toMatchObject({ itemId: item.id, shape: bearing });
       expect(mine.shapes.find((x) => x.shape === plate)).toMatchObject({ looks: look(4), size: [100, 20, 5], learned: [] });
-      const all = (await listPartLooks(null, null)).parts.map((p) => p.id);
-      expect(all).toEqual(expect.arrayContaining([a.id, b.id, twin.id]));
-      expect(all).not.toContain(gone.id);
+      const inUse = (await listPartLooks(false, null)).parts.map((p) => p.id);
+      expect(inUse).toEqual(expect.arrayContaining([a.id, b.id, twin.id]));
+      expect(inUse).not.toContain(gone.id);
+      expect(await savePartLooks([row(lost, 7)], m.id)).toBe(1);
+      expect((await of(old.id)).parts.map((p) => p.id)).toEqual([gone.id]);
+      await db.delete(schema.partLooks).where(eq(schema.partLooks.shape, lost));
       // A project the member hasn't been let into.
-      expect((await listPartLooks(robot.id, new Set([other.id]))).parts).toEqual([]);
+      expect(await of(robot.id, new Set([other.id]))).toEqual({ robot: undefined, parts: [], shapes: [] });
       expect(await learnPart(a.id, look(9), new Set([other.id]))).toBe(false);
       expect(await foundParts([a.id], new Set([other.id]))).toEqual([]);
 
@@ -65,15 +80,15 @@ describe.skipIf(!URL)("part looks", () => {
       for (let i = 0; i < MAX_PART_LEARNED + 2; i++) expect(await learnPart(a.id, look(i + 1), null)).toBe(true);
       expect(await learnPart(gone.id, look(1), null)).toBe(false);
       await savePartLooks([row(plate, 5)], m.id);
-      const taught = (await listPartLooks(other.id, null)).shapes[0];
+      const taught = (await of(other.id)).shapes[0];
       expect(taught.learned).toHaveLength(MAX_PART_LEARNED);
       expect(taught.learned[0]).toBe(look(MAX_PART_LEARNED + 2));
       expect(taught.looks).toBe(look(5));
       // Looks of another eye count as not read.
       await db.update(schema.partLooks).set({ eye: "older" }).where(eq(schema.partLooks.shape, plate));
-      expect((await listPartLooks(other.id, null))).toMatchObject({ shapes: [], unread: 1 });
+      expect(await of(other.id)).toMatchObject({ shapes: [], robot: { unread: 1 } });
       await savePartLooks([row(plate, 6)], m.id);
-      expect((await listPartLooks(other.id, null)).shapes[0].learned).toEqual([]);
+      expect((await of(other.id)).shapes[0].learned).toEqual([]);
 
       const cards = await foundParts([b.id, a.id], null);
       expect(cards.map((c) => c.id)).toEqual([b.id, a.id]);

@@ -27,7 +27,7 @@ async function pictureLooks(url: string): Promise<Look[] | null> {
   const c = document.createElement("canvas");
   c.width = c.height = EYE_SIZE;
   const g = c.getContext("2d", { willReadFrequently: true })!;
-  const out: Look[] = [];
+  const views: Uint8ClampedArray[] = [];
   for (let k = 0; k < VIEWS; k++) {
     // straight, seen from the side and tilted, upside down
     const squeeze = [1, 0.75, 1][k];
@@ -43,12 +43,10 @@ async function pictureLooks(url: string): Promise<Look[] | null> {
     g.translate(EYE_SIZE / 2, EYE_SIZE / 2);
     g.rotate(turn);
     g.drawImage(bmp, (-w * s) / 2, (-h * s) / 2, w * s, h * s);
-    const seen = await look(g.getImageData(0, 0, EYE_SIZE, EYE_SIZE).data);
-    if (!seen) return null;
-    out.push(seen.vec);
+    views.push(g.getImageData(0, 0, EYE_SIZE, EYE_SIZE).data);
   }
   bmp.close();
-  return out;
+  return (await look(views))?.vecs ?? null;
 }
 
 const post = (body: object) => fetch("/api/inventory/looks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);

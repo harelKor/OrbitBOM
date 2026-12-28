@@ -16,7 +16,7 @@ const items: MatchItem[] = [
   { id: "x60", name: "Kraken X60", category: "motors", specs: {} },
 ];
 const senses = (s: Partial<Senses>): Senses => ({ kinds: [], group: null, firm: false, teeth: null, ring: 0, like: {}, ...s });
-const clock = (c: Partial<Clock>): Clock => ({ seen: 0, toothed: c.seen ?? 0, counted: 0, guess: 0, looks: 0, alone: 0, ...c });
+const clock = (c: Partial<Clock>): Clock => ({ seen: 0, toothed: c.seen ?? 0, counted: 0, guess: 0, looks: 0, alone: 0, held: c.seen ?? 0, ...c });
 const fit = (s: Senses) => fitItems(readingOf(s, cats), items, cats);
 const ids = (l: MatchItem[]) => l.map((i) => i.id);
 
@@ -28,7 +28,8 @@ describe("a 44T gear whose likest picture is the 54T (Harel, 2026-12-28)", () =>
   });
   it("opens on the count, as the 44T", () => {
     const counted = { ...gear, teeth: 44 };
-    expect(nextMove(counted, clock({ seen: 700, counted: 500 }))).toBe("open");
+    expect(nextMove(counted, clock({ seen: 200, counted: 50 }))).toBe("wait"); // a third frame may still speak against it
+    expect(nextMove(counted, clock({ seen: 300, counted: 150, held: 0 }))).toBe("open"); // before the eye has looked at all
     expect(ids(fit(counted).items)).toEqual(["g44", "s44"]);
   });
   it("a count none of ours has isn't passed over for a picture", () => {
@@ -93,6 +94,20 @@ describe("a wheel", () => {
   it("a wheel of a type it isn't sure of only sorts", () => {
     const f = fit(senses({ kinds: [{ category: "wheels", type: "Stealth", p: 0.6 }, { category: "wheels", type: "Omni", p: 0.35 }], group: "wheel" }));
     expect(ids(f.items)).toEqual(["w4", "o4", "w4gray"]);
+  });
+});
+
+describe("a part of a robot, or one with no kind", () => {
+  const plate = senses({ made: true });
+  it("opens once it lies still and was looked at a few times", () => {
+    expect(nextMove(plate, clock({ seen: 1100, looks: 4 }))).toBe("open");
+    expect(nextMove(plate, clock({ seen: 1100, looks: 1 }))).toBe("wait");
+    expect(nextMove(plate, clock({ seen: 1500, looks: 6, held: 200 }))).toBe("wait"); // the hand is still bringing it
+    expect(nextMove(plate, clock({ seen: 2900, looks: 9, held: 100 }))).toBe("open"); // it never lies still
+  });
+  it("on a slow device after two looks", () => {
+    expect(nextMove(plate, clock({ seen: 900, looks: 1 }), true)).toBe("wait");
+    expect(nextMove(plate, clock({ seen: 2100, looks: 2 }), true)).toBe("open");
   });
 });
 

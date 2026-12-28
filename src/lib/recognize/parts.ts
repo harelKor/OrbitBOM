@@ -37,12 +37,6 @@ export function packViews(looks: Look[]): string {
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s);
 }
-function unpackViews(packed: string): Look[] {
-  const s = atob(packed);
-  return Array.from({ length: Math.floor(s.length / VIEW_BYTES) }, (_, k) =>
-    unit(Float32Array.from({ length: EYE_DIM }, (_, i) => ((s.charCodeAt(k * VIEW_BYTES + (i >> 1)) >> (i % 2 ? 0 : 4)) & 15) - 8)),
-  );
-}
 // A whole shape's views, from a browser.
 export const goodViews = (packed: string): boolean => packed.length === Math.ceil((PART_VIEWS * VIEW_BYTES) / 3) * 4 && /^[A-Za-z0-9+/]+={0,2}$/.test(packed);
 
@@ -167,23 +161,58 @@ const unit = (v: Look): Look => {
 export type PartFrame = { like: Float32Array; sure: Float32Array }; // a number per shape
 const TRUSTED = 3; // picks
 
-// Every shape as the matcher holds it. What all the drawn views have in common (a grey thing on white) is
-// taken off first, so it's the differences that are compared.
+// Every shape as the matcher holds it: with the robots in the Old folder it's over a thousand, so the views stay the
+// small whole numbers they're stored as (11 MB on a phone, not 45). What all the drawn views have in common (a grey
+// thing on white) is taken off first, so it's the differences that are compared.
 export function partShelf(rows: ShapeLooks[]) {
-  const all = rows.map((r) => ({ own: unpackViews(r.looks), learned: r.learned.flatMap(unpackLooks) }));
+  const packed = rows.map((r) => atob(r.looks));
+  const from = [0]; // each shape's first view
+  for (const s of packed) from.push(from[from.length - 1] + Math.floor(s.length / VIEW_BYTES));
+  const total = from[rows.length];
+  const views = new Int8Array(total * EYE_DIM);
+  const long = new Float32Array(total); // each view's own length
   const mean = new Float32Array(EYE_DIM);
-  let n = 0;
-  for (const r of all)
-    for (const v of r.own) {
-      n++;
-      for (let i = 0; i < EYE_DIM; i++) mean[i] += v[i];
+  packed.forEach((s, r) => {
+    for (let k = from[r], b = 0; k < from[r + 1]; k++) {
+      const at = k * EYE_DIM;
+      let sq = 0;
+      for (let i = 0; i < EYE_DIM; i += 2, b++) {
+        const two = s.charCodeAt(b);
+        const [x, y] = [(two >> 4) - 8, (two & 15) - 8];
+        views[at + i] = x;
+        views[at + i + 1] = y;
+        sq += x * x + y * y;
+      }
+      long[k] = Math.sqrt(sq) || 1;
+      for (let i = 0; i < EYE_DIM; i++) mean[i] += views[at + i] / long[k];
     }
+  });
   // With a handful of shapes the common part is the shapes themselves: left in.
   const enough = rows.length >= 20;
-  for (let i = 0; i < EYE_DIM; i++) mean[i] = enough ? mean[i] / n : 0;
+  for (let i = 0; i < EYE_DIM; i++) mean[i] = enough ? mean[i] / total : 0;
+  const common = dot(mean, mean);
+  // A view of length 1 without the common part, back at length 1: view × scale - mean × rest.
+  const scale = new Float32Array(total);
+  const rest = new Float32Array(total);
+  for (let k = 0; k < total; k++) {
+    let m = 0;
+    for (let i = 0, at = k * EYE_DIM; i < EYE_DIM; i++) m += views[at + i] * mean[i];
+    rest[k] = 1 / (Math.sqrt(Math.max(0, 1 - (2 * m) / long[k] + common)) || 1);
+    scale[k] = rest[k] / long[k];
+  }
   const centred = (v: Look) => unit(v.map((x, i) => x - mean[i]));
-  const own = all.map((r) => r.own.map(centred));
-  const learned = all.map((r) => r.learned.map(centred));
+  const learned = rows.map((r) => r.learned.flatMap(unpackLooks).map(centred));
+  // The likest of a shape's views to this look.
+  const likest = (r: number, v: Look, off: number) => {
+    let best = -1;
+    for (let k = from[r]; k < from[r + 1]; k++) {
+      const at = k * EYE_DIM;
+      let s = 0;
+      for (let i = 0; i < EYE_DIM; i += 4) s += views[at + i] * v[i] + views[at + i + 1] * v[i + 1] + views[at + i + 2] * v[i + 2] + views[at + i + 3] * v[i + 3];
+      best = Math.max(best, s * scale[k] - off * rest[k]);
+    }
+    return best;
+  };
   return {
     size: rows.length,
     shapes: rows.map((r) => r.shape),
@@ -193,15 +222,18 @@ export function partShelf(rows: ShapeLooks[]) {
     // What was learned puts a part first at once, but one wrong pick mustn't make the wrong part open by itself for
     // the whole team: it counts toward being sure (`sure`) only once it was picked a few times.
     compare: (ways: Look[][]): PartFrame => {
-      const seen = ways.map((w) => w.map(centred));
+      const seen = ways.map((w) => w.map((look) => {
+        const v = centred(look);
+        return { v, off: dot(mean, v) };
+      }));
       const like = new Float32Array(rows.length);
       const sure = new Float32Array(rows.length);
       rows.forEach((r, i) => {
         for (const way of seen) {
           let a = -1;
           let b = -1;
-          for (const v of way) {
-            for (const l of own[i]) a = Math.max(a, dot(l, v));
+          for (const { v, off } of way) {
+            a = Math.max(a, likest(i, v, off));
             for (const l of learned[i]) b = Math.max(b, dot(l, v));
           }
           like[i] += Math.max(a, b) / seen.length;
@@ -235,6 +267,7 @@ export type PartVerdict = { best: PartHit[]; sure: boolean }; // best first; `su
 export type JudgeOptions = {
   robotId?: string | null; // only this robot's; null: every robot's
   first?: string | null; // of parts that fit as well, this robot's come first
+  last?: ReadonlySet<string>; // and these robots' (the Old folder's) after the others
   longest?: number | null; // mm, when it was measured
 };
 
@@ -261,8 +294,9 @@ export function judgeParts(shelf: PartShelf, parts: ScanPart[], frames: PartFram
       if (s > had.score) Object.assign(had, { shape: p.shape, score: s });
     }
   }
-  const here = new Set(o.first ? parts.filter((p) => p.robotId === o.first).map((p) => p.id) : []);
-  const mine = (h: PartHit) => (h.partIds.some((id) => here.has(id)) ? 0 : 1);
+  const robotOf = new Map(parts.map((p) => [p.id, p.robotId]));
+  const turnOf = (robot: string) => (robot === o.first ? 0 : o.last?.has(robot) ? 2 : 1);
+  const mine = (h: PartHit) => Math.min(...h.partIds.map((id) => turnOf(robotOf.get(id)!)));
   const all = [...hits.values()].sort((a, b) => b.score - a.score || mine(a) - mine(b));
   if (!all.length || all[0].score < MIN_SCORE) return { best: [], sure: false };
   const next = Math.max(0, ...all.slice(1).map((h) => h.surely));

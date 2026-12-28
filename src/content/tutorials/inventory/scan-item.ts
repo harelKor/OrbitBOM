@@ -3,7 +3,7 @@ import { tutorial } from "@/lib/tutorials/types";
 // Sources: src/components/inventory/scan/Scanner.tsx (the camera, what it says live, "Hold it flat to the camera",
 // Capture, "Getting the scanner ready, N%", camera error), src/lib/recognize/reading.ts (when it opens),
 // scan/ScanAnswer.tsx (chips, the question, "Not in the inventory", Add), src/components/scan/ (the button beside the
-// search, "This robot | All robots", "Longest side, mm"), scan/shelfLooks.ts (learns from Take and Add),
+// search, the robots' list, "Longest side, mm"), scan/shelfLooks.ts (learns from Take and Add),
 // scan/ScanResults.tsx ("What it is", "Open with these specs →", "On the shelf", "Search results", "↺ Scan again"),
 // src/app/api/inventory/recognize/route.ts ("That's enough scans for today"), src/lib/recognize/lens.ts ("The
 // photo search is used up for today."), src/config/apiLimits.ts, scan/ScanTest.tsx (/inventory/scan-test).
@@ -46,7 +46,7 @@ export default tutorial({
   steps: [
     {
       title: "Open Scan",
-      body: `Tap the scan button beside the search at the top of any page: it finds the robots' parts and the inventory's items. **Scan** in **Inventory** finds items only, and so does the one you get when you pick items to lend. The first time, allow the camera.
+      body: `Tap the scan button beside the search at the top of any page: it finds the robots' parts and the inventory's items. So does **Scan** in **Inventory**; the one you get when you pick items to lend finds items only. The first time, allow the camera.
 
 The first time on each device it also says **Getting the scanner ready**: it downloads once (about 75 MB), so do it on Wi-Fi. You can already scan codes and gears meanwhile.`,
       video: "scan-item/1",
@@ -55,7 +55,7 @@ The first time on each device it also says **Getting the scanner ready**: it dow
     },
     {
       title: "Hold it on a part, then Take",
-      body: `Point at one part, anywhere in the picture. Blue light scans over it and what Scan reads shows above it, for example **44T Gear**. Then a window opens with what it is and our items that fit, with or without a picture.
+      body: `Point at one part, anywhere in the picture. Several things in view? Tap the one you mean, as you'd focus a camera. Blue light scans over it and what Scan reads shows above it, for example **44T Gear**. Then a window opens with what it is and our items that fit, with or without a picture.
 
 - **More than one fits?** It asks the one thing that tells them apart, like the bore or the diameter: tap the answer, or tap **Take** on the right item.
 - **It read something wrong?** Tap the × on it, and pick the right one.
@@ -77,13 +77,13 @@ If it can't count them, it asks **How many teeth?**: tap the number.`,
     },
     {
       title: "A part of the robot",
-      body: `Use the scan button beside the search. It compares the part with the 3D shapes of the robots' parts, and shows each one's picture, name, system, status and where it's kept. Tap it to open its window.
+      body: `Scan compares the part with the 3D shapes of the robots' parts, and shows each one's picture, name, system, status and where it's kept. Tap it to open its window.
 
-- On a robot's page that robot is searched first. **All robots** looks wider.
+- It looks through every robot, the ones under **Old** too. Pick the robot the part is from and only its parts stay. On a robot's page that one is picked already.
 - Many plates look alike. Measure the part and type its **Longest side, mm**: only parts of that size stay.
 - Tapping the right part teaches Scan that look.
 
-A new robot's parts can be found once a CAD member has had its 3D view open on a computer for a few minutes.`,
+If it says that parts **can't be found yet**, a CAD member has to leave that robot's 3D view open on a computer for a while: it reads the shapes by itself.`,
       phone: true,
     },
     {
@@ -138,8 +138,8 @@ Wrong part in the photo? **↺ Scan again**.`,
       fix: "Hold its round face flat to the camera, all of it in the picture, in good light. In the window, tap the × on the count and pick the right number.",
     },
     {
-      problem: "“Not sure. Move closer or turn it”",
-      fix: "Fill more of the picture with the part, on a plain background, and turn any printed number to the camera.",
+      problem: "“Not sure. Tap the part or move closer”",
+      fix: "Tap the part on the screen. Fill more of the picture with it, on a plain background, and turn any printed number to the camera.",
     },
     {
       problem: "There's no Scan button",

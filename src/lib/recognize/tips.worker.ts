@@ -1,8 +1,9 @@
 // Counts teeth off the page's main thread (Harel, 2026-12-28): our own small network marks every tooth's
-// tip on the camera's picture, on the graphics chip where there is one, and tips.ts counts them. Built on
-// its own by esbuild (`npm run worker`).
+// tip on the camera's picture and tips.ts counts them. On the processor, which it's small enough for: a count takes
+// 50 ms there, and it's ready 0.4 s after Scan opens, where a graphics chip needed 3.4 s to build its programs and
+// then kept the eye waiting (measured). Built on its own by esbuild (`npm run worker`).
 import * as ort from "onnxruntime-web/webgpu";
-import { graphicsChip, keptFile, startRuntime, TEETH } from "./kept";
+import { keptFile, startRuntime, TEETH } from "./kept";
 import { countTips, TIPS_MAP, TIPS_SIZE, type TipsAsk, type TipsSay } from "./tips";
 
 const say = (m: TipsSay) => postMessage(m);
@@ -15,24 +16,14 @@ async function run(session: ort.InferenceSession, rgba: ArrayLike<number>) {
   return (await y.getData()) as Float32Array;
 }
 
-const blank = new Uint8ClampedArray(TIPS_SIZE * TIPS_SIZE * 4);
-async function open(): Promise<{ session: ort.InferenceSession; chip: "gpu" | "cpu" }> {
+async function open(): Promise<ort.InferenceSession> {
   await startRuntime();
-  if (await graphicsChip()) {
-    try {
-      const session = await ort.InferenceSession.create(await keptFile(TEETH), { executionProviders: ["webgpu"], graphOptimizationLevel: "all" });
-      await run(session, blank);
-      return { session, chip: "gpu" };
-    } catch (e) {
-      console.warn("Scan: teeth are counted on the processor", e);
-    }
-  }
-  return { session: await ort.InferenceSession.create(await keptFile(TEETH), { executionProviders: ["wasm"], graphOptimizationLevel: "all" }), chip: "cpu" };
+  return ort.InferenceSession.create(await keptFile(TEETH), { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
 }
 
 const opened = open();
 opened.then(
-  ({ chip }) => say({ kind: "ready", chip }),
+  () => say({ kind: "ready" }),
   (e) => say({ kind: "failed", why: String(e) }),
 );
 
@@ -41,7 +32,7 @@ addEventListener("message", (e: MessageEvent<TipsAsk>) => {
   const { id, rgba } = e.data;
   queue = queue
     .then(async () => {
-      const { session } = await opened;
+      const session = await opened;
       const from = performance.now();
       const y = await run(session, rgba);
       const n = TIPS_MAP * TIPS_MAP;

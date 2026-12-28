@@ -311,11 +311,14 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   up to 12 learned from Take / Add; `scan/shelfLooks.ts`). A new model needs a new file name (devices keep the old one), and a new eye
   also empties `item_looks`, bumps `PART_EYE` and needs `kindWeights.ts` made again. No aim ring; Orbit blue light in `scan/hud.ts`.
   The AI (`/api/inventory/recognize` with `quick`) is asked only when the device leaves a question, at most `MAX_LOOKS` until Scan again.
+  Speed (Harel, 2026-12-28): two agreeing counts of our own network open a gear without the eye; the counter runs on the processor, and the eye reads
+  several pictures in one go (`look([…])`), a robot's parts only when it isn't toothed / wheel / belt / chain; the rest opens once it lies still
+  (`TIMES` in `reading.ts`). A tap on the picture scans that object (`aimAt` in `sight.ts`, `aim` in `find.ts`) and focuses the lens where the phone lets it.
   Our QR codes open `scan/ScanFound.tsx`. Places have codes too (`stickers.place_id`, printed in Settings → Map). Sandbox `/dev/scan`.
 - Scan's BOM parts (2026-12-28): `part_looks`, a row per shape (the mesh's hash in `parts.thumbnail_rev`): 24 drawn views of the kept 3D
   model, its three sides in mm, and up to 12 looks learned from picks. Read in the idle time of a CAD member's computer after the part
-  pictures (`components/viewer/partLooks.ts`, every current robot in turn), no Onshape calls. Matching `lib/recognize/parts.ts`, data
-  `lib/data/partLooks.ts` (projects the member may see), window `components/scan/PartsFound.tsx`: this robot first, "Longest side, mm".
+  pictures (`components/viewer/partLooks.ts`, every robot in turn, the Old folder's last), no Onshape calls. Matching `lib/recognize/parts.ts`, data
+  `lib/data/partLooks.ts` (projects the member may see), used by the top bar's Scan and Inventory's (`components/scan/useRobotParts.tsx`; not lending's), window `PartsFound.tsx`: every robot, Old ones too, or the one picked; "Longest side, mm".
 - Scan anything (plan/item-recognition.md): Inventory's Scan, on phones and laptops (`ScanButton.tsx`; a laptop's camera is shown mirrored), reads
   barcodes as before; the older teeth counter `src/lib/recognize/teeth.ts` is the fallback where the network can't run, and
   serves `/inventory/scan-test`. Capture shows `scan/ScanResults.tsx` as answers arrive: the AI's

@@ -291,3 +291,30 @@ falls back to the processor. What the camera saw before the part must not count:
 times over, was passed over and it opened as a robot's plate; and the eye's map was stretched to full strength even with nothing there, so
 a bare bench had an outline. Something that only may have teeth waits for the count too. A robot's part counts as learned at once in the
 list, but opens by itself on what was learned only after three picks; the part opened last is the one that teaches. Tips that also sit on half as many places mean half the count (a 14T pinion read as 28).
+
+## Round 10 (Harel, 2026-12-28, after trying it live: "the BOM part scanning doesnt work", "for gears and stuff like that it takes long")
+**Parts not found**: the robot was in the Old folder, which Scan skipped, so 3 of its 477 shapes were read. Old robots are now read (after the
+others, or first when it's their 3D view that is open) and looked through, Inventory's Scan finds robots' parts too, and the list has a robot to
+pick. Reading a shape sends its 24 views to the eye 8 at a time. The page asks for the robots in use and the old ones apart, and keeps both for the visit.
+
+**Time**: 44 teeth were counted right after 0.3 s, then the window waited for the eye, for the count to hold and for the lock. Now two agreeing counts open
+it. Checked before trusting the count alone: on 384 made-up frames of 128 gears two agreeing frames were right for 94% and never wrong (the
+rest: no count yet); on 281 real photos of things without teeth, none was counted as a gear. The counter moved to the processor: there it's ready in 0.4 s instead of
+3.4 and leaves the graphics chip to the eye, which now reads the pictures of one moment together (six in 240 ms, against about 120 each).
+
+Sandbox on Harel's PC, from the press to the open window, before / after (after: with the PC heavily loaded by other programs, so rather worse than real):
+
+| | before | after |
+| --- | --- | --- |
+| Gear, first scan of the visit | 7.5 s | 2.7 s (4.5 at worst) |
+| Gear, the next ones | 3.1-3.4 s | 0.9-1.3 s |
+| Plate of a robot | 5.3 s | 1.7-2.4 s |
+| Wheel | 2.7 s | 1.7-2.4 s |
+| No graphics chip: gear, the next ones | 4.0 s | 1.0 s |
+| No graphics chip: plate | 5.9 s | 5-8 s, not faster |
+
+Plates open once they lie still, after two looks: one look has the right part first on 48% of the simulated photos, three on 51%, so waiting bought little.
+**Tried and left out**: comparing outlines as well (first 48% to 52%, first six 77% to 73-76%, on 75 photos).
+
+**Tap** (Harel: "a focus feature like in camera by tapping on the screen at the object"): the piece under the finger is the part, followed from there; the
+lens is focused on it too where the browser allows (Chrome on many Androids, not an iPhone). Not tried on a phone yet.

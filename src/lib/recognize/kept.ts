@@ -58,11 +58,11 @@ export async function dropOld() {
   }
 }
 
-export async function graphicsChip(halves = false): Promise<boolean> {
+export async function graphicsChip(): Promise<boolean> {
   try {
     const gpu = (navigator as unknown as { gpu?: { requestAdapter(o?: object): Promise<{ features: Set<string> } | null> } }).gpu;
     const adapter = await gpu?.requestAdapter({ powerPreference: "high-performance" });
-    return !!adapter && (!halves || adapter.features.has("shader-f16"));
+    return !!adapter?.features.has("shader-f16");
   } catch {
     return false;
   }

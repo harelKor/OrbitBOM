@@ -3,10 +3,10 @@
 import { corners, findPart, type FindAsk, type FindSay } from "./find";
 
 addEventListener("message", (e: MessageEvent<FindAsk>) => {
-  const { id, rgba, w, h, hint } = e.data;
+  const { id, rgba, w, h, hint, aim } = e.data;
   let say: FindSay = { id, found: null, points: [] };
   try {
-    const found = findPart(rgba, w, h, hint);
+    const found = findPart(rgba, w, h, hint, aim);
     if (found) say = { id, found, points: corners(rgba, w, h, found.mask) };
   } catch {
     // nothing found in this frame

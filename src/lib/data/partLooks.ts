@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, isNull, notExists, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, notExists, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { listCategories } from "@/lib/data/categories";
 import { itemThumbs } from "@/lib/data/inventory";
@@ -9,7 +9,6 @@ import { robotModel } from "@/lib/model/build";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { homeOf, KEPT_IN, keptInLabel, type KeptIn } from "@/lib/parts/keptIn";
 import { MAX_PART_LEARNED, PART_EYE, shapeOf, type ScanPart, type ShapeLooks } from "@/lib/recognize/parts";
-import { robotNotOld } from "@/lib/robotFolders";
 import { displayStatus, partStatusLabel } from "@/lib/status";
 import { imageUrl } from "@/lib/storage/r2";
 
@@ -26,32 +25,44 @@ const SHAPE = sql`${parts.thumbnailRev} ~ '^[gh][0-9a-f]{16}$'`;
 async function shapedParts() {
   return cachedQuery(
     db
-      .select({ id: parts.id, rev: parts.thumbnailRev, robotId: systems.robotId, itemId: parts.inventoryItemId, classification: parts.classification })
+      .select({ id: parts.id, rev: parts.thumbnailRev, robotId: systems.robotId, robot: robots.name, folder: robots.folder, itemId: parts.inventoryItemId, classification: parts.classification })
       .from(parts)
       .innerJoin(systems, eq(systems.id, parts.systemId))
       .innerJoin(robots, eq(robots.id, systems.robotId))
-      .where(and(isNull(parts.removedFromCadAt), isNotNull(parts.thumbnailRev), robotNotOld)),
+      .where(and(isNull(parts.removedFromCadAt), isNotNull(parts.thumbnailRev)))
+      .orderBy(desc(robots.year), asc(robots.name)),
     ["parts", "systems", "robots"],
   );
 }
 
-// A robot's parts, or every current robot's. `unread`: shapes nobody's browser has read yet.
-export async function listPartLooks(robotId: string | null, open: Open): Promise<{ parts: ScanPart[]; shapes: ShapeLooks[]; unread: number }> {
-  const rows = (await shapedParts()).filter((r) => (!robotId || r.robotId === robotId) && (!open || open.has(r.robotId)));
+// `shapes`: how many different ones it has; `unread`: of those, the ones nobody's browser has read yet.
+export type ScanRobot = { id: string; name: string; shapes: number; unread: number };
+
+// The parts of the robots in use, or of those in the Old folder (Harel, 2026-12-28, scanning a Blitzer part: it's
+// put away on the site, not in the shop). Two answers, so the old ones, which hardly change, aren't sent again.
+export async function listPartLooks(old: boolean, open: Open): Promise<{ robots: ScanRobot[]; parts: ScanPart[]; shapes: ShapeLooks[] }> {
   const list: ScanPart[] = [];
-  for (const r of rows) {
+  const by = new Map<string, { name: string; shapes: Set<string> }>();
+  for (const r of await shapedParts()) {
     const shape = shapeOf(r.rev);
-    if (shape) list.push({ id: r.id, shape, robotId: r.robotId, itemId: r.classification === "cots" ? r.itemId : null });
+    if (!shape || (r.folder === "old") !== old || (open && !open.has(r.robotId))) continue;
+    list.push({ id: r.id, shape, robotId: r.robotId, itemId: r.classification === "cots" ? r.itemId : null });
+    if (!by.has(r.robotId)) by.set(r.robotId, { name: r.robot, shapes: new Set() });
+    by.get(r.robotId)!.shapes.add(shape);
   }
   const wanted = [...new Set(list.map((p) => p.shape))];
-  if (!wanted.length) return { parts: [], shapes: [], unread: 0 };
+  if (!wanted.length) return { robots: [], parts: [], shapes: [] };
   const shapes = await db
     .select({ shape: partLooks.shape, size: partLooks.size, looks: partLooks.looks, learned: partLooks.learned })
     .from(partLooks)
     .where(and(eq(partLooks.eye, PART_EYE), inArray(partLooks.shape, wanted)))
     .orderBy(partLooks.shape);
   const read = new Set(shapes.map((s) => s.shape));
-  return { parts: list.filter((p) => read.has(p.shape)), shapes, unread: wanted.length - shapes.length };
+  return {
+    robots: [...by].map(([id, r]) => ({ id, name: r.name, shapes: r.shapes.size, unread: [...r.shapes].filter((s) => !read.has(s)).length })),
+    parts: list.filter((p) => read.has(p.shape)),
+    shapes,
+  };
 }
 
 // Shapes a CAD member's browser has read. Only shapes some part has are kept; one read again with the same eye
@@ -102,11 +113,11 @@ export async function learnPart(partId: string, looks: string, open: Open): Prom
 
 export type LooksJob = { robotId: string; studios: (string | null)[]; keys: string[]; parts: { shape: string; s: number; partId: string }[] };
 
-// The next robot with shapes to read, from its kept 3D model: `first` before the others, never one of `skip`
+// The next robot with shapes to read, from its kept 3D model: `first` before the others, the Old folder's last, never one of `skip`
 // (a browser that couldn't read some of its shapes asks for the next).
 export async function nextLooksJob(first: string | null, skip: string[]): Promise<LooksJob | null> {
   const rows = await db
-    .select({ robotId: systems.robotId, rev: parts.thumbnailRev, did: parts.sourceDid, eid: parts.sourceEid, partId: parts.onshapePartId, year: robots.year })
+    .select({ robotId: systems.robotId, rev: parts.thumbnailRev, did: parts.sourceDid, eid: parts.sourceEid, partId: parts.onshapePartId, year: robots.year, folder: robots.folder })
     .from(parts)
     .innerJoin(systems, eq(systems.id, parts.systemId))
     .innerJoin(robots, eq(robots.id, systems.robotId))
@@ -115,13 +126,12 @@ export async function nextLooksJob(first: string | null, skip: string[]): Promis
         isNull(parts.removedFromCadAt),
         isNotNull(parts.onshapePartId),
         SHAPE,
-        robotNotOld,
         notExists(db.select({ one: sql`1` }).from(partLooks).where(and(eq(partLooks.eye, PART_EYE), sql`${partLooks.shape} = substr(${parts.thumbnailRev}, 2)`))),
       ),
     );
   const by = new Map<string, typeof rows>();
   for (const r of rows) if (!skip.includes(r.robotId)) by.set(r.robotId, [...(by.get(r.robotId) ?? []), r]);
-  const order = [...by].sort(([a, x], [b, y]) => Number(b === first) - Number(a === first) || y[0].year - x[0].year);
+  const order = [...by].sort(([a, x], [b, y]) => Number(b === first) - Number(a === first) || Number(x[0].folder === "old") - Number(y[0].folder === "old") || y[0].year - x[0].year);
   for (const [robotId, mine] of order) {
     const model = await robotModel(robotId, undefined, "bom");
     if (!model) continue;
