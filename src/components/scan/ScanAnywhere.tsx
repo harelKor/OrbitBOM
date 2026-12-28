@@ -98,6 +98,7 @@ function useParts(robot: string | null, items: Item[] | undefined): BomFinder {
   const [longest, setLongest] = useState("");
   const [version, setVersion] = useState(0); // a finder has arrived
   const [loading, setLoading] = useState(true);
+  const [unread, setUnread] = useState(0);
   const arrived = useRef(false);
   // The part they opened from the list teaches this look once the scan is over: the last one, since the ones before
   // it were only looked at (Harel, 2026-12-28: "choosing the right part").
@@ -118,6 +119,8 @@ function useParts(robot: string | null, items: Item[] | undefined): BomFinder {
       if (f) for (const ways of frames.current) f.add(ways);
       finder.current = f;
       arrived.current = true;
+      // A few can never be read; it's worth saying only when a good share is missing, as on a robot that's new here.
+      setUnread(set && set.unread > (set.unread + set.shapes.length) / 10 ? set.unread : 0);
       setLoading(false);
       setVersion((n) => n + 1);
     });
@@ -155,6 +158,7 @@ function useParts(robot: string | null, items: Item[] | undefined): BomFinder {
         verdict={verdict}
         version={version}
         loading={loading}
+        unread={unread}
         scope={scope}
         onScope={
           robot
@@ -195,6 +199,7 @@ function Parts({
   verdict: () => PartVerdict;
   version: number;
   loading: boolean;
+  unread: number;
   scope: PartScope;
   onScope?: (s: PartScope) => void;
   longest: string;

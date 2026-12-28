@@ -32,6 +32,7 @@ export function PartsFound({
   onNone,
   extra,
   bare = false,
+  unread = 0,
 }: {
   parts: FoundPart[]; // best first
   photo?: string | null;
@@ -46,6 +47,7 @@ export function PartsFound({
   onNone?: () => void;
   extra?: (part: FoundPart) => React.ReactNode; // a button of the caller's on a card, like Take on a bought part
   bare?: boolean; // inside Scan's own window, which has the photo and Scan again: a short heading only
+  unread?: number; // parts whose 3D shape nobody's computer has read yet: what's listed may only look like it
 }) {
   const { openItem } = useInventoryPopup();
   const open = (p: FoundPart) => {
@@ -134,6 +136,9 @@ export function PartsFound({
         ))}
       </ul>
 
+      {!loading && unread > 0 && (
+        <p className="text-sm text-muted">{unread === 1 ? "1 part can't be found yet: its 3D shape hasn't been read." : `${unread} parts can't be found yet: their 3D shapes haven't been read.`}</p>
+      )}
       {onNone && !loading && parts.length > 0 && (
         <button type="button" className="btn min-h-11 w-full justify-center active:scale-[0.98]" onClick={onNone}>
           None of these

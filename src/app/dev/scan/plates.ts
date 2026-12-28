@@ -46,7 +46,7 @@ const KEPT = "dev-scan-plates";
 async function readPlates() {
   const kept = sessionStorage.getItem(KEPT);
   const partsOf = () => PLATES.map((p, i) => ({ id: idOf(i), shape: String(i).repeat(16), robotId: ROBOT, itemId: p.itemId ?? null }));
-  if (kept) return { parts: partsOf(), shapes: JSON.parse(kept) as ShapeLooks[], unread: 0 };
+  if (kept) return { parts: partsOf(), shapes: JSON.parse(kept) as ShapeLooks[], unread: 2 };
   const THREE = await import("three");
   const { createShapeDrawer } = await import("@/components/viewer/partLooks");
   const drawer = createShapeDrawer();
@@ -71,7 +71,7 @@ async function readPlates() {
   }
   drawer.dispose();
   sessionStorage.setItem(KEPT, JSON.stringify(shapes));
-  return { parts: partsOf(), shapes, unread: 0 };
+  return { parts: partsOf(), shapes, unread: 2 };
 }
 
 export const plateCards = (ids: string[]): FoundPart[] =>
