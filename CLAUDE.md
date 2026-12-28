@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0144. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0145. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -295,21 +295,28 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   "S-P" / "P-P" when the status is cut off (`ShortWhenCut`); a make-again cloud says only Secondary production / Reproduction until pressed, and never "X of Y failed"; a note's cloud is one line with "…" until pressed (`NoteCloud`).
   "Ready for QA" is shown as "Ready QA": the saved name stays; a status shown on screen goes through `statusText` / `statusLabel`.
   A system page has no Ready QA section: those parts come first, each with a QA button (`qa/CardQa.tsx`).
-- Scan by itself (Harel, 2026-12-27; plan/item-recognition.md round 7): no aim ring. Everything about the live picture runs on the
-  device, in workers built by `npm run worker` (`public/scan/`, only the two `eye-*.onnx` models are in git): `find` outlines the part
-  (`lib/recognize/find.ts`), `eye` (DINOv2-small through onnxruntime-web; WebGPU, else the CPU) turns the picture into a "look" of 384
-  numbers, `codes` reads barcodes. `scan/sight.ts` runs them, `scan/hud.ts` draws the Orbit blue scanning. Looks are compared with every
-  item's (`item_looks`: its picture, read once for the team by the first browser with a graphics chip, and up to 12 learned from
-  Take / Add; `scan/shelfLooks.ts`, `/api/inventory/looks`); when to open is `judge` in `lib/recognize/looks.ts`. A new model needs a
-  new file name (devices keep the old one) and a migration that empties `item_looks`: looks of two models can't be compared.
-  Only when the looks can't tell: still (`scan/steady.ts`), then `/api/inventory/recognize` with `quick`
-  picks from our own items (`lib/recognize/quick.ts`; at most `MAX_LOOKS` until Scan again, never Lens); our QR codes and a locked
-  gear open the same `scan/ScanFound.tsx`. Places have codes too (`stickers.place_id`, printed in Settings → Map). Lending's
-  picking uses the same `ScanButton` with `pick`. Sandbox `/dev/scan`.
+- Scan (Harel, 2026-12-28; plan/item-recognition.md round 9): works out WHAT the part is first, then finds it among our items by
+  name and fields, with or without a picture. A picture only sorts what fits: a counted 44T must never come back as the 54T, and
+  when nothing fits it says "Not in the inventory" with Add. The camera is `scan/Scanner.tsx`, shared by Inventory's Scan, lending's
+  picking (`pick`) and the Scan beside the search on every page (`components/scan/ScanAnywhere.tsx`, which also finds BOM parts).
+  Pure rules in `src/lib/recognize/`: `kind.ts` (what it looks like; only its `group` and a firm kind may rule a category out),
+  `tips.ts` (tooth tips → count, `settle` votes the frames), `reading.ts` (what's known, and when to open: `nextMove`), `match.ts`
+  (`fitItems`: `must` rules out, `lean` and `like` sort; the one question that splits the rest), `bore.ts` and `wheel.ts` (sort only).
+  Window `scan/ScanAnswer.tsx`. Nothing may skip `fitItems`: the AI's answer goes through it (`withAi`), so do bought parts known by shape.
+  Workers built by `npm run worker` (`public/scan/`, only the `.onnx` models are in git): `find` outlines the part, `eye`
+  (DINOv2-small, onnxruntime-web; WebGPU, else the CPU, also when the chip gives every picture the same look: `sees`) makes a look
+  of 384 numbers, `tips` counts (`teeth-1.onnx`, our own small network), `codes` reads barcodes. Items' looks: `item_looks` (its picture, and
+  up to 12 learned from Take / Add; `scan/shelfLooks.ts`). A new model needs a new file name (devices keep the old one), and a new eye
+  also empties `item_looks`, bumps `PART_EYE` and needs `kindWeights.ts` made again. No aim ring; Orbit blue light in `scan/hud.ts`.
+  The AI (`/api/inventory/recognize` with `quick`) is asked only when the device leaves a question, at most `MAX_LOOKS` until Scan again.
+  Our QR codes open `scan/ScanFound.tsx`. Places have codes too (`stickers.place_id`, printed in Settings → Map). Sandbox `/dev/scan`.
+- Scan's BOM parts (2026-12-28): `part_looks`, a row per shape (the mesh's hash in `parts.thumbnail_rev`): 24 drawn views of the kept 3D
+  model, its three sides in mm, and up to 12 looks learned from picks. Read in the idle time of a CAD member's computer after the part
+  pictures (`components/viewer/partLooks.ts`, every current robot in turn), no Onshape calls. Matching `lib/recognize/parts.ts`, data
+  `lib/data/partLooks.ts` (projects the member may see), window `components/scan/PartsFound.tsx`: this robot first, "Longest side, mm".
 - Scan anything (plan/item-recognition.md): Inventory's Scan, on phones and laptops (`ScanButton.tsx`; a laptop's camera is shown mirrored), reads
-  barcodes as before; a gear gets a live green lock with its count
-  and a Use button (teeth counter `src/lib/recognize/teeth.ts` in a worker, `public/teeth-worker.js`
-  built by `npm run worker`). Capture shows `scan/ScanResults.tsx` as answers arrive: the AI's
+  barcodes as before; the older teeth counter `src/lib/recognize/teeth.ts` is the fallback where the network can't run, and
+  serves `/inventory/scan-test`. Capture shows `scan/ScanResults.tsx` as answers arrive: the AI's
   specs card (`/api/inventory/recognize`, Gemini free tier, `answer.ts`), shelf matches
   (`shelf.ts`), search results (stores by name + Google Lens through Serper, `/api/inventory/lens`,
   `lens.ts`, 3 credits a search, 60 a day). Nothing opens by itself; each result opens the add

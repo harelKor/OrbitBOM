@@ -61,6 +61,7 @@ import { useSame } from "@/components/ui/useSame";
 import { ItemTable } from "./ItemTable";
 import { useDesktop, usePhone } from "@/components/ui/usePhone";
 import { ScanButton } from "./ScanButton";
+import { takeOver } from "./scan/handOver";
 import { LocationPicker } from "./LocationPicker";
 import { ShopMap } from "@/components/map/ShopMap";
 import { placeStats } from "@/components/map/stats";
@@ -194,6 +195,8 @@ export function InventoryView({
   // Lend to team: each picked item and how many of it go.
   const lendMode = !!lend;
   const borrow = lend?.direction === "in";
+  // Something new from the Scan beside the search (scan/handOver.ts); picking for a lend has its own add.
+  useEffect(() => (lendMode ? undefined : takeOver((draft) => addBox.current?.start(draft))), [lendMode]);
   const router = useRouter();
   const [lendPicks, setLendPicks] = useState<Map<string, number>>(new Map());
   // Lend to us: items made here with New item (their own rows on the borrow; once all given back

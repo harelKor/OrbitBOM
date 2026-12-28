@@ -1009,6 +1009,13 @@
       "when": 1798401419824,
       "tag": "0143_item_looks",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1798455085699,
+      "tag": "0144_part_looks",
+      "breakpoints": true
     }
   ]
 }

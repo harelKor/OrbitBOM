@@ -11,6 +11,7 @@ const FIND_SIDE = 96; // the frame's long side for the outline, px
 const FIND_MS = 55; // no more often than this
 const HINT_MS = 900; // the eye's map is of where the part was: soon out of date
 const GONE = 5; // empty frames in a row before the part is let go
+const RECENT = 8; // looks kept for the kind of part
 const OTHER = 0.5; // two looks less alike than this are of two different things
 
 export type View = { box: Box | null; mask: Float32Array | null; w: number; h: number; points: Point[] };
@@ -18,7 +19,8 @@ export type View = { box: Box | null; mask: Float32Array | null; w: number; h: n
 const dot = (a: Look, b: Look) => a.reduce((s, x, i) => s + x * b[i], 0);
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
-export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, onLook: (frames: Float32Array[]) => void) {
+// `also`: something else that wants the eye after each look (the BOM's parts, scan/partFinder.ts).
+export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, onLook: (frames: Float32Array[]) => void, also?: (video: HTMLVideoElement, view: View) => Promise<void>) {
   let stopped = false;
   let worker: Worker | null = null;
   let answer: ((s: FindSay) => void) | null = null;
@@ -40,10 +42,12 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
   let frames: { shelf: Shelf; likeness: Float32Array[] }[] = [];
   let last: Look | null = null;
   let seen: Look[] | null = null; // the newest looks, for learning
+  let recent: Look[] = []; // and the last few of them, for what kind of part it is
 
   const forget = () => {
     frames = [];
     last = seen = null;
+    recent = [];
   };
   const running = () => !video.paused && !!video.videoWidth;
   const nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -131,8 +135,14 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
       if (last && dot(last, a.vec) < OTHER) forget(); // something else is being shown now
       last = a.vec;
       seen = b ? [a.vec, b.vec] : [a.vec];
+      recent = [...recent, ...seen].slice(-RECENT);
+      if (also) await also(video, view);
+      if (stopped || !running() || !seen) continue;
       const s = shelf();
-      if (!s?.size) continue;
+      if (!s?.size) {
+        onLook([]);
+        continue;
+      }
       frames = [...frames.filter((f) => f.shelf === s), { shelf: s, likeness: seen.map(s.compare) }].slice(-FRAMES);
       onLook(frames.flatMap((f) => f.likeness));
     }
@@ -143,6 +153,7 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
   return {
     view,
     looks: () => seen,
+    recent: () => recent,
     seenFrames: () => frames.length,
     // The square to count teeth in: round the part, whole, with room for its edge.
     square: () => eyeSquare(view.box, video.videoWidth, video.videoHeight, 1.16),

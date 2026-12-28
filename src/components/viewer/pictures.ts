@@ -103,11 +103,14 @@ export async function drawPictures(
   } catch (err) {
     console.warn("Pictures stopped", err);
     return 0;
+  } finally {
+    // The same browser then reads the shapes Scan doesn't know yet, in its idle time.
+    void import("./partLooks").then((m) => m.fillPartLooks(robotId)).catch(() => {});
   }
 }
 
 // Each Part Studio file once, decoded into its parts' meshes.
-function studioFiles(jobs: PictureJobs) {
+export function studioFiles(jobs: Pick<PictureJobs, "studios" | "keys">) {
   const loaded = new Map<number, Promise<Map<string, Mesh[]>>>();
   return (s: number) => {
     let file = loaded.get(s);
