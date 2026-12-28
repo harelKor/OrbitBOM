@@ -45,6 +45,7 @@ export function settle(frames: ({ teeth: number | null; confidence: number } | n
 const MIN_TEETH = 8;
 const MAX_TEETH = 130;
 const MIN_PEAK = 0.3;
+const TWICE = 0.4;
 const TAU = Math.PI * 2;
 
 type Peak = { x: number; y: number; v: number };
@@ -242,8 +243,12 @@ export function countTips(tips: ArrayLike<number>, disc: ArrayLike<number>, n: n
     }
   tries.sort((a, b) => b.fit - a.fit);
   const [best, next] = tries;
+  const lead = best.fit - (next?.fit ?? 0);
   // How many of its places have a tip on them.
   const angles = anglesAt(best.p, best.q);
+  // Tips that also sit on half as many places: every other one is missing or faint (the far edge of a thick
+  // pinion's teeth, a glint between them), so it's half that count. A real 28T's are as clear all the way round.
+  if (best.k % 2 === 0 && best.k / 2 >= MIN_TEETH && evenness(angles, weights, best.k / 2).fit > TWICE) best.k /= 2;
   const { phase } = evenness(angles, weights, best.k);
   const places = new Set<number>();
   for (const a of angles) {
@@ -251,7 +256,6 @@ export function countTips(tips: ArrayLike<number>, disc: ArrayLike<number>, n: n
     if (Math.abs(place - Math.round(place)) < 0.25) places.add(((Math.round(place) % best.k) + best.k) % best.k);
   }
   const seen = places.size / best.k;
-  const lead = best.fit - (next?.fit ?? 0);
   const confidence = Math.max(0, Math.min(1, (best.fit - 0.6) / 0.3)) * Math.min(1, lead / 0.15) * Math.min(1, Math.max(0, seen - 0.35) / 0.3);
   return { teeth: confidence > 0.15 ? best.k : null, confidence, seen, toothed: Math.min(1, on.length / 10) * Math.min(1, seen / 0.5), ring: flat };
 }

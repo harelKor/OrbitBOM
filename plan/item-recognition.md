@@ -203,7 +203,7 @@ times, wrong once. After two scans of each part were learned (50 parts): first 8
 
 Still to check on real parts and phones: the numbers above, and how fast an older phone is.
 
-## Round 8, a plan (Harel, 2026-12-28: "a general part identifier for BOM as well… the same button beside the global search bar")
+## Round 8, the plan for BOM parts, built in round 9 (Harel, 2026-12-28: "a general part identifier for BOM as well… the same button beside the global search bar")
 
 **What was measured.** 228 different parts from three real systems' 3D models, 114 of them "photographed" twice by the computer (turned,
 tilted, relit, on a bench, a hand over part of them). Simulated photos, so real ones will be worse; the comparison between ways is what counts.
@@ -233,3 +233,52 @@ So: the views matter most, then knowing which robot, then the size. What stays h
    is kept, opens its part window. A bought part: its item, with Take. The robot being looked at first; "All robots" looks wider.
 5. **Size**: "Longest side, mm" in the window, to type from a caliper, drops what doesn't fit. Later maybe a printed mat that gives it by itself.
 6. **It learns**: choosing the right part teaches that look, as Take does for items.
+
+## Round 9 (Harel, 2026-12-28: "it should count the teeth and give the correct by name suggestion, since not all parts have an image")
+
+**Why a 44T came up as the 54T.** The likest picture opened after a third of a second, before a tooth was counted. A count that matched
+no item was dropped and the pictures decided. An item with no picture could never be suggested. And the old counter was weak on a tilted
+or hand-held gear. So the 54T, the only one with a picture, won.
+
+**Now**: what it is → which of ours that is, by fields and name → pictures only sort. Something toothed waits for its count, a wheel goes by its
+type, one question splits what's left (bore, diameter), and "Not in the inventory" is an answer. Robot parts come from 24 drawn views of
+their 3D shape. The same window on every page, beside the search.
+
+**The tooth counter** is our own small network (0.5 M numbers, 2 MB, 16-33 ms a picture on a laptop's processor). It marks the tooth tips and
+the gear's face; the maths in `tips.ts` turns those into a count, slant and fingers included. It was trained on made-up pictures from the same
+drawing program as the tests below, so those tests flatter it. The shops' product photos are the independent check.
+
+### Measured on made-up photos
+| | Before | Now |
+|---|---|---|
+| Teeth right, one picture (384) | 26% | 91% |
+| the same with a hand on the gear (180) | 4% | 89% |
+| Sure of its count and right | | 317 of 317 |
+| Whole Scan, 26 of our gears: the right item first | 1 | 18 |
+| the right item in the list | 4 | 26 |
+| first shown has another tooth count | 18 | 0 |
+| the 15 of them with no picture: in the first five | 0 | 15 |
+| 25 more gears, only after: first / in the list / count asked for | | 18 / 25 / 1 |
+| Bore told apart from the others with that count (49) | | 48 |
+
+What keeps the right gear from being first is mostly two of ours that differ only in the bore or the width: the window asks.
+
+BOM parts, 75 made-up photos, 228 shapes: first 51%, in the first six 79%; with the longest side typed 59% / 89%; one robot's 162 shapes 54% / 81%,
+with the size 56% / 94%; a smaller robot's 66 shapes 76% / 95%. It opened by itself on 10 of 75, none wrong; with the right shape not read yet it
+opened a lookalike on 6 of 75. The limits were set on these same photos.
+
+### Measured on real pictures (none from our shop yet)
+- Shops' product photos of 95 gears, sprockets and pulleys, seen from a slant: the count right on 53%, far off on 1; on the rest it asks. Pulleys: none of
+  17, their flanges hide the teeth.
+- What kind of part, 43 photos from Wikimedia: the right kind first 63%, in the first three 86%. The rough group (toothed, wheel, belt…) was named
+  on 29, all right. So only that group, or a kind it's sure of, rules anything out.
+
+**Models compared** for the kind: DINOv2-small, with registers, DINOv2-base (173 MB), SigLIP2-base (186 MB), TinyCLIP. DINOv2-small stays: it's already
+on every device, so it costs nothing more. SigLIP2 asked in words did best on the real photos (84% first) but 26% on the made-up ones; it's the one to
+try if real scans disappoint. The AI (Gemini) wasn't measured: there's no key on the development computer.
+
+**Still to check on real parts and phones**: all of the above, how fast an older phone is, and the background reading of the robots' shapes (it starts by
+itself once a CAD member's computer has a robot's 3D view open).
+
+Learned on the way: DirectML gives every picture the same look on some computers, so the eye checks itself with two unlike pictures (`sees`) and
+falls back to the processor. Tips that also sit on half as many places mean half the count (a 14T pinion read as 28).

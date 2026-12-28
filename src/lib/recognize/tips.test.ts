@@ -4,7 +4,7 @@ import { countTips, settle, TIPS_MAP } from "./tips";
 // The network's two maps as it draws them for a gear with n teeth, seen `tilt`° from flat and `near`: how
 // much of the view it fills (closer = more slanted by perspective), with the teeth from `hide[0]` to
 // `hide[1]` (0..1 of the round) under a hand.
-function maps(n: number, { tilt = 0, near = 0.3, way = 0.4, hide = [0, 0] }: { tilt?: number; near?: number; way?: number; hide?: number[] } = {}) {
+function maps(n: number, { tilt = 0, near = 0.3, way = 0.4, hide = [0, 0], ghosts = 0 }: { tilt?: number; near?: number; way?: number; hide?: number[]; ghosts?: number } = {}) {
   const N = TIPS_MAP;
   const t = (tilt * Math.PI) / 180;
   const at = (angle: number, r: number) => {
@@ -26,12 +26,14 @@ function maps(n: number, { tilt = 0, near = 0.3, way = 0.4, hide = [0, 0] }: { t
       }
       disc[y * N + x] = inside ? 1 : 0;
     }
-  for (let k = 0; k < n; k++) {
-    const share = k / n;
+  // `ghosts`: a faint mark between every two teeth, this strong.
+  for (let k = 0; k < (ghosts ? n * 2 : n); k++) {
+    const strong = !ghosts || k % 2 === 0 ? 1 : ghosts;
+    const share = k / (ghosts ? n * 2 : n);
     if (share >= hide[0] && share < hide[1]) continue;
-    const [cx, cy] = at((k / n) * 2 * Math.PI + 0.1, 1);
+    const [cx, cy] = at(share * 2 * Math.PI + 0.1, 1);
     for (let y = Math.max(0, Math.floor(cy - 4)); y < Math.min(N, cy + 5); y++)
-      for (let x = Math.max(0, Math.floor(cx - 4)); x < Math.min(N, cx + 5); x++) tips[y * N + x] = Math.max(tips[y * N + x], Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / 2));
+      for (let x = Math.max(0, Math.floor(cx - 4)); x < Math.min(N, cx + 5); x++) tips[y * N + x] = Math.max(tips[y * N + x], strong * Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / 2));
   }
   return { tips, disc };
 }
@@ -50,6 +52,10 @@ describe("counting teeth from the network's maps", () => {
   it("counts the teeth under a finger by the room they leave", () => {
     expect(count(44, { hide: [0.2, 0.4] }).teeth).toBe(44);
     expect(count(54, { tilt: 20, hide: [0.6, 0.75] }).teeth).toBe(54);
+  });
+  it("a pinion with faint marks between its teeth isn't twice as many", () => {
+    for (const n of [12, 14, 15, 18]) expect(count(n, { ghosts: 0.38, tilt: 15 }).teeth, `${n}T`).toBe(n);
+    for (const n of [24, 28, 30, 36]) expect(count(n, { tilt: 15, hide: [0.1, 0.3] }).teeth, `${n}T`).toBe(n);
   });
   it("doesn't guess from a small piece of the round, or with no teeth", () => {
     expect(count(44, { hide: [0, 0.75] }).teeth).toBeNull();

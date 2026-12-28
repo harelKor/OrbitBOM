@@ -76,8 +76,10 @@ type Results = { photo: string | null; live: LiveSpec | null; spec: Pending<Reco
 type Coded = { title: string; note?: string; ids: string[] };
 type Found = { base: Reading; said: { field: string; value: string | null }[]; sure: string | null; photo: string; looking: boolean; parts: "first" | "after" };
 
-const FRESH_CLOCK = { since: 0, count: 0, countSince: 0, key: "", keySince: 0, looks: 0, alone: 0 };
-const FRESH_SENSES: Senses = { kinds: [], group: null, firm: false, teeth: null, ring: 0, like: {} };
+// Copied at every start, never handed out itself: a new scan must not begin with what the last one saw.
+type Times = { since: number; count: number; countSince: number; key: string; keySince: number; looks: number; alone: number };
+const FRESH_CLOCK: Readonly<Times> = Object.freeze({ since: 0, count: 0, countSince: 0, key: "", keySince: 0, looks: 0, alone: 0 });
+const FRESH_SENSES: Readonly<Senses> = Object.freeze({ kinds: [], group: null, firm: false, teeth: null, ring: 0, like: {} });
 
 export function Scanner({
   canAdd,
@@ -125,8 +127,8 @@ export function Scanner({
   const canLook = useCan("work"); // the AI's free answers are for the teams (the route checks too)
 
   // What it knows so far, and for how long it has.
-  const senses = useRef<Senses>(FRESH_SENSES);
-  const clock = useRef({ ...FRESH_CLOCK });
+  const senses = useRef<Senses>({ ...FRESH_SENSES });
+  const clock = useRef<Times>({ ...FRESH_CLOCK });
   const counts = useRef<(Count | null)[]>([]);
   const face = useRef<{ rgba: Uint8ClampedArray; size: number; ring: Ring; teeth: number; confidence: number } | null>(null); // the clearest counted picture
   const locking = useRef(false);
@@ -323,7 +325,8 @@ export function Scanner({
     const sure = Math.round(sureness(verdict) * 20) / 20;
     // It may have teeth and they aren't counted yet: no name until they are.
     const waiting = !s.teeth && (isToothed(s) || (s.kinds.length > 0 && countable(s.kinds, categories)));
-    setGuess((g) => (waiting || !near.length ? null : g && g.sure === sure && g.ids.join() === near.join() ? g : { ids: near, sure }));
+    const likelierMade = parts.made[0]?.score > (s.like[near[0]] ?? 0); // a robot's part, which the window shows
+    setGuess((g) => (waiting || likelierMade || !near.length ? null : g && g.sure === sure && g.ids.join() === near.join() ? g : { ids: near, sure }));
     think(now);
   };
 
@@ -356,7 +359,7 @@ export function Scanner({
       return setFlat(false);
     }
     t.since ||= now;
-    const time: Clock = { seen: now - t.since, counted: t.count ? now - t.countSince : 0, guess: now - t.keySince, looks: t.looks, alone: t.alone };
+    const time: Clock = { seen: now - t.since, counted: t.count ? now - t.countSince : 0, guess: t.key ? now - t.keySince : 0, looks: t.looks, alone: t.alone };
     const toothed = isToothed(s);
     const [likely] = s.kinds;
     const cat = s.firm || s.group === "wheel" ? getCategory(categories, s.group === "wheel" ? "wheels" : likely.category) : undefined;
