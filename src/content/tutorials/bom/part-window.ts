@@ -79,7 +79,7 @@ A bought part has **Where to buy** and **Stock** instead of material and machine
       title: "Link it to an inventory item",
       body: `Under the properties, the inventory box shows which shelf item this part is (for a bought part: the item to order and count). Search for an item, paste a product link, or add a new item from there.
 
-Once linked, the part shows on that item's page under *Used in*, and the shelf's count covers the part.`,
+Once linked, the part shows on that item's page under *Needed by* (*Currently in* once the part is In Stock), and the shelf's count covers the part.`,
       video: "part-window/4",
       shot: `PC. Part window of a COTS bearing: in the inventory box type "608", pick the 608 bearing item; the linked item shows.`,
     },

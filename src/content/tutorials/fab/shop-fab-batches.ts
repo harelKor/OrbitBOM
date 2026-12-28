@@ -153,13 +153,13 @@ Inside an open batch each part has its own status and counter, so one part can b
     },
     {
       title: "Take the sheet, keep the offcut",
-      body: `When you start a batch the app asks **Take the sheet?** and suggests one from the shelf that fits its parts. Press **Take it** and Inventory counts it out. **Other size** picks other pieces, **Same sheet as another batch** shares one that's already out, and **Not from our shelf** is for material that isn't in Inventory.
+      body: `A started batch has a yellow **Which sheet?** button. Press it and **Take the sheet?** suggests one from the shelf that fits its parts. Press **Take it** and Inventory counts it out. **Other size** picks other pieces, **Same sheet as another batch** shares one that's already out, and **Not from our shelf** is for material that isn't in Inventory.
 
-When the cutting is done it asks **Keep the offcut?** with the size filled in: measure, correct it and press **Keep it**, or **Nothing left**. A tube or bar asks once, at the start, how much goes back on the rack.
+When the cutting is done the app asks **Keep the offcut?** with the size filled in: measure, correct it and press **Keep it**, or **Nothing left**. A tube or bar asks once, at the start, how much goes back on the rack.
 
-**Later** leaves a yellow button on the batch card, for you or anyone else. The open batch shows what was taken and kept, with **Undo** and **Take another**.`,
+**Later** leaves the yellow button on the batch card, for you or anyone else. The open batch shows what was taken and kept, with **Undo** and **Take another**.`,
       video: "shop-fab-batches/8",
-      shot: "Phone. Move a laser batch to In process; the Take the sheet? window opens, press Take it. Move it to Ready QA; in Keep the offcut? correct the size and press Keep it.",
+      shot: "Phone. Move a laser batch to In process, press its Which sheet? button, then Take it. Move it to Ready QA; in Keep the offcut? correct the size and press Keep it.",
       phone: true,
     },
   ],

@@ -20,7 +20,7 @@ import { PieceStepper, ProductName, conditionColor, hostOf } from "./ItemCard";
 import { ItemForm, draftOf } from "./ItemForm";
 import { ItemHistory } from "./ItemHistory";
 import { ToBomDialog } from "./ToBomDialog";
-import { UsedIn } from "./UsedIn";
+import { NeededBy } from "./NeededBy";
 import type { BomTarget, Condition, Group, InvCategory, Item, Location } from "./types";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { safeAction } from "@/lib/safeAction";
@@ -198,10 +198,10 @@ export function ItemPage({
       <div className="space-y-4">
         <section className="panel p-4">
           {usage?.parts.length ? (
-            <UsedIn usage={usage} sheet={item.sheet} />
+            <NeededBy usage={usage} sheet={item.sheet} />
           ) : (
             <>
-              <h2 className="mb-2 font-semibold">Used in</h2>
+              <h2 className="mb-2 font-semibold">Needed by</h2>
               <p className="text-sm text-muted">No robot part is linked to this item yet.</p>
             </>
           )}

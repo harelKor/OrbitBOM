@@ -33,7 +33,7 @@ import { getPart } from "@/lib/data/parts";
 
 export type ActionResult = { error?: string; message?: string };
 
-// A part's details window, opened in place from another page (an inventory item's Used in).
+// A part's details window, opened in place from another page (an inventory item's Needed by).
 export async function loadPartWindow(partId: string) {
   const member = await requireMember();
   if (!isUuid(partId)) return null;

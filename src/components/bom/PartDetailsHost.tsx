@@ -21,7 +21,7 @@ type Bom = ReturnType<typeof useBom>;
 type Open = { part: CardPart; save: SaveFn; bom: Bom };
 
 // Fired on window to open a part's window from a page that has no card for it (an inventory
-// item's Used in): the provider loads the part and opens it on top of the page. `done` says
+// item's Needed by): the provider loads the part and opens it on top of the page. `done` says
 // whether it opened.
 const OPEN_PART_LOAD_EVENT = "orbit:open-part-load";
 type OpenPartLoadDetail = { partId: string; done: (ok: boolean) => void };

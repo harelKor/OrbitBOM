@@ -615,7 +615,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   Onshape answers 400 for a microversion, so `versions/versionAt.ts` finds or makes one (2026-12-24).
   A new version is slow the first time (over a minute), so a part unchanged since its release goes in from its
   system's current BOM version. `layoutSig` (`fab/layout.ts`) says whether Update layout is needed.
-  A batch's sheet (plan/batch-stock-moves.md, Harel 2026-12-24): starting a batch asks which sheet it takes, the end
+  A batch's sheet (plan/batch-stock-moves.md, Harel 2026-12-24): a started batch has a "Which sheet?" button (no window by itself; Harel, 2026-12-28), the end
   of its cutting which offcut goes back. `batch_stock` holds the answers; what to ask is worked out from the parts
   (`batchCut` in `lib/fab.ts`, `stockQuestion` and the suggested sizes in `fab/stockPlan.ts`, pure), the moves are in
   `fab/batchStock.ts`, the window in `BatchStockWindow.tsx`. It opens by itself only for the member whose change

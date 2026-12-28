@@ -121,9 +121,8 @@ export function FabView({
   }, [batches, locked]);
   // The parts this member just moved, until the page comes back with them: if that started or
   // finished their batch's cutting, its sheet is asked about here and not on everyone's phone.
-  // `redo`: the ones that were waiting to be remade, which need material again.
-  const [moved, setMoved] = useState<{ ids: string[]; redo: string[]; seen: CardPart[]; before: typeof sheets } | null>(null);
-  const didMove = (ids: string[]) => setMoved({ ids, redo: locked.filter((p) => ids.includes(p.id) && computeStatus(p) === "Reproduction").map((p) => p.id), seen: locked, before: sheets });
+  const [moved, setMoved] = useState<{ ids: string[]; seen: CardPart[]; before: typeof sheets } | null>(null);
+  const didMove = (ids: string[]) => setMoved({ ids, seen: locked, before: sheets });
   // Parts this change moves to Post Processing or QA: Work keeps them in their place, struck through, until
   // the member leaves, with Undo and their status to change back (Harel, 2026-12-27). In QA they're asked about: "In 400's QA drawer?" (Harel, 2026-12-26).
   const [sent, setSent] = useState<ReadonlyMap<string, { machine: string; before: CardPart }>>(() => new Map());
@@ -156,17 +155,16 @@ export function FabView({
     if (!moved || moved.seen === locked || !work) return null;
     for (const b of sheets.values()) {
       if (!b.members.some((p) => moved.ids.includes(p.id))) continue;
-      // Only a question this change raised: one answered "Later" stays on the card's button.
-      if (b.question && b.question !== moved.before.get(b.id)?.question) return { id: b.id, ask: b.question as StockAsk, only: undefined };
-      const redo = b.members.filter((p) => moved.redo.includes(p.id) && computeStatus(p) !== "Reproduction").map((p) => p.id);
-      if (redo.length && b.cut === "cutting" && b.stock?.lines.length && b.stock.lines.every((l) => !l.open && l.answer === "taken")) return { id: b.id, ask: "take" as StockAsk, only: redo };
+      // Only a question this change raised: one answered "Later" stays on the card's button. Which sheet to
+      // take is never asked by itself, only from that button (Harel, 2026-12-28).
+      if (b.question && b.question !== "take" && b.question !== moved.before.get(b.id)?.question) return { id: b.id, ask: b.question as StockAsk };
     }
     return null;
   })();
   // The page is back and nothing is asked: a change someone else makes later isn't this member's.
   if (moved && moved.seen !== locked && !autoAsk) setMoved(null);
   const sheetOf = asked && sheets.get(asked.id);
-  const stillAsked = asked && sheetOf && (asked.ask === "another" || asked.ask === "offcut" || sheetOf.question === asked.ask) ? { ...asked, only: undefined } : null;
+  const stillAsked = asked && sheetOf && (asked.ask === "another" || asked.ask === "offcut" || sheetOf.question === asked.ask) ? asked : null;
   const stockAsk = stillAsked ?? autoAsk;
   const stockBatch = stockAsk && sheets.get(stockAsk.id);
   const closeStock = () => {
@@ -695,7 +693,6 @@ export function FabView({
             batch={stockBatch}
             ask={stockAsk.ask}
             info={stockBatch.stock}
-            only={stockAsk.only}
             machines={batches}
             onClose={closeStock}
           />
