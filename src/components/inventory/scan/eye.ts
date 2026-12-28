@@ -8,11 +8,13 @@ export type EyeState = { kind: "off" | "failed" } | { kind: "loading"; share: nu
 export type Seen = { vec: Look; part: Float32Array | null; ms: number };
 
 const REST_MS = 120_000;
+const LOST = 5; // pictures in a row it couldn't take: a phone took the graphics chip away meanwhile
 
 let worker: Worker | null = null;
 let state: EyeState = { kind: "off" };
 let next = 0;
 let resting = 0;
+let lost = 0;
 const waiting = new Map<number, (s: Seen | null) => void>();
 const listeners = new Set<(s: EyeState) => void>();
 
@@ -54,6 +56,12 @@ export function openEye() {
     } else {
       waiting.get(m.id)?.(m.vec && { vec: m.vec, part: m.part, ms: m.ms });
       waiting.delete(m.id);
+      lost = m.vec ? 0 : lost + 1;
+      if (lost >= LOST) {
+        lost = 0;
+        close({ kind: "off" });
+        openEye();
+      }
     }
   };
 }

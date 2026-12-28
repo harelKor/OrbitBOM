@@ -14,6 +14,7 @@ export type FindSay = { id: number; found: Finding | null; points: Point[] };
 const CLUSTERS = 6; // colours the background is made of
 const MIN_SHARE = 0.012; // of the frame: smaller is a speck
 const MAX_SHARE = 0.8; // larger is a wall, not a part
+const HINT_ALONE = 0.04; // smaller than this and only the eye sees it: a streak in the bench
 
 function blur(src: Float32Array, w: number, h: number, r: number): Float32Array {
   const pass = (a: Float32Array, n: number, m: number, at: (i: number, j: number) => number) => {
@@ -186,6 +187,7 @@ export function findPart(rgba: Uint8ClampedArray, w: number, h: number, hint?: H
   }
   const share = count / n;
   if (share < MIN_SHARE || share > MAX_SHARE) return null;
+  if (hint && share < HINT_ALONE && !findPart(rgba, w, h)) return null;
   fillHoles(mask, w, h);
   return { mask: blur(mask, w, h, 1), box: { x: x0 / w, y: y0 / h, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / h }, share };
 }

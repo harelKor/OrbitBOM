@@ -17,12 +17,14 @@ export type Count = {
 const ANSWER_MS = 1000;
 const NET_MS = 4000;
 const REST_MS = 120_000;
+const LOST = 5; // pictures in a row it couldn't take: a phone took the graphics chip away meanwhile
 const OLD_SURE = 0.32; // the older counter is wrong more often: three frames have to agree
 
 let net: Worker | null = null;
 let ready = false;
 let failed = false;
 let resting = 0;
+let lost = 0;
 let next = 0;
 const waiting = new Map<number, (m: Extract<TipsSay, { kind: "counted" }> | null) => void>();
 
@@ -35,7 +37,8 @@ function closeNet() {
 }
 function openNet() {
   clearTimeout(resting);
-  if (net || failed) return;
+  if (net) return;
+  failed = false; // a download that broke off is tried again at the next scan
   const fail = (why: unknown) => {
     console.warn("Scan's tooth network can't run here", why);
     failed = true;
@@ -77,6 +80,12 @@ export function startCounter() {
     async count(rgba: Uint8ClampedArray, size: number): Promise<Count | null> {
       if (ready && net && size === TIPS_SIZE) {
         const m = await askNet(rgba);
+        lost = m?.tips ? 0 : lost + 1;
+        if (lost >= LOST) {
+          lost = 0;
+          closeNet();
+          openNet();
+        }
         if (m?.tips) return { teeth: m.tips.teeth, confidence: m.tips.confidence, ring: m.tips.toothed, bore: null, round: m.tips.ring };
         return null;
       }

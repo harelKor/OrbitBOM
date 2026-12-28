@@ -303,6 +303,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `tips.ts` (tooth tips → count, `settle` votes the frames), `reading.ts` (what's known, and when to open: `nextMove`), `match.ts`
   (`fitItems`: `must` rules out, `lean` and `like` sort; the one question that splits the rest), `bore.ts` and `wheel.ts` (sort only).
   Window `scan/ScanAnswer.tsx`. Nothing may skip `fitItems`: the AI's answer goes through it (`withAi`), so do bought parts known by shape.
+  With no outline there's nothing in view: looks at a bare bench count for nothing (`outlines` in `sight.ts`), and what only may have
+  teeth waits for its count (`maybeToothed`). A learned look sorts at once, but opens a robot's part by itself only after 3 picks.
   Workers built by `npm run worker` (`public/scan/`, only the `.onnx` models are in git): `find` outlines the part, `eye`
   (DINOv2-small, onnxruntime-web; WebGPU, else the CPU, also when the chip gives every picture the same look: `sees`) makes a look
   of 384 numbers, `tips` counts (`teeth-1.onnx`, our own small network), `codes` reads barcodes. Items' looks: `item_looks` (its picture, and

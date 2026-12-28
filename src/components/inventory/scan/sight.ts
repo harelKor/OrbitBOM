@@ -19,8 +19,9 @@ export type View = { box: Box | null; mask: Float32Array | null; w: number; h: n
 const dot = (a: Look, b: Look) => a.reduce((s, x, i) => s + x * b[i], 0);
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
-// `also`: something else that wants the eye after each look (the BOM's parts, scan/partFinder.ts).
-export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, onLook: (frames: Float32Array[]) => void, also?: (video: HTMLVideoElement, view: View) => Promise<void>) {
+// `onOther`: what was in front of the camera isn't any more: it's gone, or something else is shown. `also`:
+// something else that wants the eye after each look (the BOM's parts, scan/partFinder.ts).
+export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, onLook: (frames: Float32Array[]) => void, onOther: (gone: boolean) => void, also?: (video: HTMLVideoElement, view: View) => Promise<void>) {
   let stopped = false;
   let worker: Worker | null = null;
   let answer: ((s: FindSay) => void) | null = null;
@@ -83,6 +84,7 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
         view.box = view.mask = null;
         view.points = [];
         forget();
+        onOther(true);
       }
       return;
     }
@@ -128,11 +130,27 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
       const at = performance.now();
       const a = await look(g.getImageData(0, 0, EYE_SIZE, EYE_SIZE).data, true);
       if (stopped) return;
-      if (!a) continue;
+      if (!a) {
+        await nap(80);
+        continue;
+      }
+      // A bare bench: what it looks like says nothing about the part laid there next (44 teeth counted five times
+      // over were passed over, as the looks at the bench said "fastener").
+      const bare = !!worker && !masked;
       if (a.part) hint = { grid: a.part, size: PATCHES, box: { x: sq.x / vw, y: sq.y / vh, w: sq.side / vw, h: sq.side / vh }, at };
+      if (bare) {
+        if (running() && !view.box) {
+          forget();
+          onLook([]);
+        }
+        continue;
+      }
       const b = masked ? await look(m.getImageData(0, 0, EYE_SIZE, EYE_SIZE).data) : null;
       if (stopped || !running()) continue;
-      if (last && dot(last, a.vec) < OTHER) forget(); // something else is being shown now
+      if (last && dot(last, a.vec) < OTHER) {
+        forget();
+        onOther(false);
+      }
       last = a.vec;
       seen = b ? [a.vec, b.vec] : [a.vec];
       recent = [...recent, ...seen].slice(-RECENT);
@@ -155,6 +173,8 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
     looks: () => seen,
     recent: () => recent,
     seenFrames: () => frames.length,
+    // The outline is being looked for: with none, there's nothing in front of the camera.
+    outlines: () => !!worker,
     // The square to count teeth in: round the part, whole, with room for its edge.
     square: () => eyeSquare(view.box, video.videoWidth, video.videoHeight, 1.16),
     forget,

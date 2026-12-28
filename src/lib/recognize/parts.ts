@@ -164,6 +164,9 @@ const unit = (v: Look): Look => {
   return v.map((x) => x / s);
 };
 
+export type PartFrame = { like: Float32Array; sure: Float32Array }; // a number per shape
+const TRUSTED = 3; // picks
+
 // Every shape as the matcher holds it. What all the drawn views have in common (a grey thing on white) is
 // taken off first, so it's the differences that are compared.
 export function partShelf(rows: ShapeLooks[]) {
@@ -179,24 +182,33 @@ export function partShelf(rows: ShapeLooks[]) {
   const enough = rows.length >= 20;
   for (let i = 0; i < EYE_DIM; i++) mean[i] = enough ? mean[i] / n : 0;
   const centred = (v: Look) => unit(v.map((x, i) => x - mean[i]));
-  const looks = all.map((r) => [...r.own, ...r.learned].map(centred));
+  const own = all.map((r) => r.own.map(centred));
+  const learned = all.map((r) => r.learned.map(centred));
   return {
     size: rows.length,
     shapes: rows.map((r) => r.shape),
     longest: rows.map((r) => Math.max(0, ...r.size)),
     // One frame against every shape. Each entry of `ways` is one way of cutting the part out (as it is, on
     // white), holding its look both ways up: the better way up counts, and the ways of cutting are averaged.
-    compare: (ways: Look[][]): Float32Array => {
+    // What was learned puts a part first at once, but one wrong pick mustn't make the wrong part open by itself for
+    // the whole team: it counts toward being sure (`sure`) only once it was picked a few times.
+    compare: (ways: Look[][]): PartFrame => {
       const seen = ways.map((w) => w.map(centred));
-      return Float32Array.from(looks, (mine) => {
-        let sum = 0;
+      const like = new Float32Array(rows.length);
+      const sure = new Float32Array(rows.length);
+      rows.forEach((r, i) => {
         for (const way of seen) {
-          let best = -1;
-          for (const v of way) for (const l of mine) best = Math.max(best, dot(l, v));
-          sum += best;
+          let a = -1;
+          let b = -1;
+          for (const v of way) {
+            for (const l of own[i]) a = Math.max(a, dot(l, v));
+            for (const l of learned[i]) b = Math.max(b, dot(l, v));
+          }
+          like[i] += Math.max(a, b) / seen.length;
+          sure[i] += (r.learned.length >= TRUSTED ? Math.max(a, b) : a) / seen.length;
         }
-        return sum / Math.max(1, seen.length);
       });
+      return { like, sure };
     },
   };
 }
@@ -205,11 +217,18 @@ export type PartShelf = ReturnType<typeof partShelf>;
 export const SIZE_WITHIN = 0.15; // a longest side typed by hand is off by no more than this
 const MIN_SCORE = 0.3; // under it, it isn't one of these
 // Surely it: alike enough, and this far ahead of the next. Strict, since a part whose shape nobody's browser has
-// read yet looks like its nearest relative.
+// read yet looks like its nearest relative. The fewer shapes there are, the easier one of them stands out: on
+// simulated photos of parts that weren't there, a lead of 0.08 opened a wrong one 9 times in 100 among 227 shapes
+// and 28 among 5. This lead keeps it to about 5 whatever the robot's size (and a robot's only shape is never sure).
 const SURE = 0.5;
-const ALONE = 0.08;
+const leadOf = (shapes: number) => 0.12 + 1 / shapes;
 const NEAR = 0.16; // no further than this behind the best to be offered beside it
 export const MAX_PARTS = 8;
+
+// A robot's part or one of the shelf's items: likelier the first, when its best shape is about as like as the best
+// picture. A photo is less like a drawing of the part than like a shop's picture of it, so the drawing is given a
+// little (simulated: 57 of 60 made parts and 57 of 66 items come up on their own side).
+export const madeLikelier = (shape: number | undefined, picture: number) => shape !== undefined && shape > picture - 0.1;
 
 export type PartHit = { itemId: string | null; partIds: string[]; shape: string; score: number };
 export type PartVerdict = { best: PartHit[]; sure: boolean }; // best first; `sure`: surely the first one
@@ -221,23 +240,24 @@ export type JudgeOptions = {
 
 // The last frames together. Bought parts of one inventory item are one answer, wherever they're used; parts
 // that share a shape can't be told apart, so they're all offered and none is sure.
-export function judgeParts(shelf: PartShelf, parts: ScanPart[], frames: Float32Array[], o: JudgeOptions = {}): PartVerdict {
+export function judgeParts(shelf: PartShelf, parts: ScanPart[], frames: PartFrame[], o: JudgeOptions = {}): PartVerdict {
   if (!frames.length) return { best: [], sure: false };
   const at = new Map(shelf.shapes.map((s, i) => [s, i]));
-  const hits = new Map<string, PartHit>();
+  const mean = (of: "like" | "sure", i: number) => frames.reduce((s, f) => s + f[of][i], 0) / frames.length;
+  const hits = new Map<string, PartHit & { surely: number }>();
   for (const p of parts) {
     if (o.robotId && p.robotId !== o.robotId) continue;
     const i = at.get(p.shape);
     if (i === undefined) continue;
     if (o.longest && Math.abs(shelf.longest[i] / o.longest - 1) > SIZE_WITHIN) continue;
-    let s = 0;
-    for (const f of frames) s += f[i];
-    s /= frames.length;
+    const s = mean("like", i);
+    const surely = mean("sure", i);
     const key = p.itemId ?? p.id;
     const had = hits.get(key);
-    if (!had) hits.set(key, { itemId: p.itemId, partIds: [p.id], shape: p.shape, score: s });
+    if (!had) hits.set(key, { itemId: p.itemId, partIds: [p.id], shape: p.shape, score: s, surely });
     else {
       had.partIds.push(p.id);
+      had.surely = Math.max(had.surely, surely);
       if (s > had.score) Object.assign(had, { shape: p.shape, score: s });
     }
   }
@@ -245,8 +265,9 @@ export function judgeParts(shelf: PartShelf, parts: ScanPart[], frames: Float32A
   const mine = (h: PartHit) => (h.partIds.some((id) => here.has(id)) ? 0 : 1);
   const all = [...hits.values()].sort((a, b) => b.score - a.score || mine(a) - mine(b));
   if (!all.length || all[0].score < MIN_SCORE) return { best: [], sure: false };
+  const next = Math.max(0, ...all.slice(1).map((h) => h.surely));
   return {
-    best: all.filter((h) => h.score >= all[0].score - NEAR).slice(0, MAX_PARTS),
-    sure: all[0].score >= SURE && (!all[1] || all[0].score - all[1].score >= ALONE),
+    best: all.filter((h) => h.score >= all[0].score - NEAR).slice(0, MAX_PARTS).map(({ itemId, partIds, shape, score }) => ({ itemId, partIds, shape, score })),
+    sure: all[0].surely >= SURE && all[0].surely - next >= leadOf(all.length),
   };
 }

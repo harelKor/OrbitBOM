@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EYE_DIM } from "./eye";
 import { packLooks, type Look } from "./looks";
-import { goodViews, judgeParts, levelOf, MAX_PARTS, packViews, PART_VIEWS, partShelf, partViews, shapeOf, sidesOf, type ScanPart } from "./parts";
+import { goodViews, madeLikelier, judgeParts, levelOf, MAX_PARTS, packViews, PART_VIEWS, partShelf, partViews, shapeOf, sidesOf, type ScanPart } from "./parts";
 
 let seed = 11;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) - 0.5;
@@ -118,10 +118,36 @@ describe("which part it is", () => {
     expect(v.best.length).toBeLessThanOrEqual(MAX_PARTS);
   });
 
+  it("is harder to convince when there's little to compare with", () => {
+    // A part that isn't one of them, somewhat like one: ahead of a handful by as much as of many.
+    const among = (n: number) => {
+      const few = partShelf(looks.slice(0, n).map((v, i) => ({ shape: name(i), size: [100, 5, 2], looks: packViews([v]), learned: [] })));
+      const shown = few.compare([[near(looks[0], 1.6)]]);
+      const v = judgeParts(few, parts.slice(0, n), [{ ...shown, sure: shown.sure.map((_, i) => (i ? 0.35 : 0.6)) }]);
+      return v.best[0]?.partIds[0] === "p0" && v.sure;
+    };
+    expect([1, 5, 30].map(among)).toEqual([false, false, true]);
+  });
+
+  it("lists the robots' parts before the items only when they're about as like", () => {
+    expect(madeLikelier(undefined, 0)).toBe(false);
+    expect(madeLikelier(0.45, 0)).toBe(true);
+    expect(madeLikelier(0.45, 0.5)).toBe(true);
+    expect(madeLikelier(0.45, 0.75)).toBe(false); // a sensor with its own picture isn't a plate
+  });
+
   it("learns from a pick", () => {
     const odd = look(); // how the camera really sees part 5: like none of its drawings
     const taught = partShelf(looks.map((v, i) => ({ shape: name(i), size: [100, 5, 2], looks: packViews([v]), learned: i === 5 ? [packLooks([odd])] : [] })));
     const v = judgeParts(taught, parts, [taught.compare([[near(odd, 0.5)]])]);
     expect(v.best[0].partIds).toEqual(["p5"]);
+    expect(v.sure).toBe(false); // one pick could have been a wrong one
+  });
+
+  it("opens by itself on what it learned only once it was picked a few times", () => {
+    const odd = look();
+    const with3 = (n: number) => partShelf(looks.map((v, i) => ({ shape: name(i), size: [100, 5, 2], looks: packViews([v]), learned: i === 5 ? Array.from({ length: n }, () => packLooks([odd])) : [] })));
+    const sure = (n: number) => judgeParts(with3(n), parts, [with3(n).compare([[near(odd, 0.5)]])]).sure;
+    expect([sure(1), sure(2), sure(3)]).toEqual([false, false, true]);
   });
 });

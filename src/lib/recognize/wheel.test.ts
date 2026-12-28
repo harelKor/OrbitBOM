@@ -3,6 +3,10 @@ import { durometerOf, sizeFit, wheelFacts } from "./wheel";
 
 const S = 256;
 type Rgb = [number, number, number];
+// Across the hexagon's three pairs of flats.
+const FLATS = [10, 70, 130].map((d) => [Math.cos((d * Math.PI) / 180), Math.sin((d * Math.PI) / 180)]);
+const BENCH: Rgb = [150, 140, 128];
+const HOLE: Rgb = [40, 40, 44];
 // A flat wheel seen from above, or leaning (`squash` across): tyre, light hub, dark bore.
 function draw({ tyre, hub = [215, 215, 220], bore = 0.25, hex = true, squash = 1 }: { tyre: Rgb; hub?: Rgb; bore?: number; hex?: boolean; squash?: number }) {
   const px = new Uint8ClampedArray(S * S * 4);
@@ -16,11 +20,12 @@ function draw({ tyre, hub = [215, 215, 220], bore = 0.25, hex = true, squash = 1
         for (let i = 0; i < many; i++) {
           const u = x + (i + 0.5) / many - S / 2;
           const v = (y + (j + 0.5) / many - S / 2) / squash;
-          const far = Math.hypot(u, v);
-          const flats = hex ? Math.max(...[0, 60, 120].map((d) => Math.abs(u * Math.cos(((d + 10) * Math.PI) / 180) + v * Math.sin(((d + 10) * Math.PI) / 180)))) : far;
-          const c: Rgb = far > R ? [150, 140, 128] : flats < R * bore ? [40, 40, 44] : far < R * 0.55 ? hub : tyre;
+          const far = Math.sqrt(u * u + v * v);
+          let flats = hex ? 0 : far;
+          if (hex) for (const [c, s] of FLATS) flats = Math.max(flats, Math.abs(u * c + v * s));
+          const c = far > R ? BENCH : flats < R * bore ? HOLE : far < R * 0.55 ? hub : tyre;
           if (far <= R) on++;
-          c.forEach((q, n) => (sum[n] += q));
+          for (let n = 0; n < 3; n++) sum[n] += c[n];
         }
       const p = (y * S + x) * 4;
       for (let n = 0; n < 3; n++) px[p + n] = sum[n] / (many * many);

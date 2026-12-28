@@ -49,6 +49,19 @@ describe("findPart", () => {
   });
 });
 
+describe("a bare bench the eye sees something in", () => {
+  it("has no part on it when that's a small spot with no colour or edge of its own", () => {
+    const spot = (n: number) => {
+      const grid = new Float32Array(256);
+      for (let y = 7; y < 7 + n; y++) for (let x = 7; x < 7 + n; x++) grid[y * 16 + x] = 1;
+      return { grid, size: 16, box: { x: 0.125, y: 0, w: 0.75, h: 1 } };
+    };
+    expect(findPart(scene(() => [120, 120, 124]), W, H, spot(2))).toBeNull();
+    expect(findPart(scene(() => [120, 120, 124]), W, H, spot(6))).not.toBeNull();
+    expect(findPart(scene(() => [120, 120, 124], (x, y) => (Math.hypot(x - 50, y - 36) < 6 ? [20, 20, 25] : null)), W, H, spot(2))).not.toBeNull();
+  });
+});
+
 describe("eyeSquare", () => {
   it("goes round the part with room, or takes the middle", () => {
     expect(eyeSquare(null, 200, 100)).toEqual({ x: 50, y: 0, side: 100 });

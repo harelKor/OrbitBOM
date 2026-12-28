@@ -65,7 +65,10 @@ const unit = (v: Float32Array) => {
 };
 
 // How unlike the picture's edge each patch is: the edge is the bench, the hand and whatever else is
-// behind, so what differs from all of it is the part. 0..1 for each of the 16 × 16 patches.
+// behind, so what differs from all of it is the part. 0..1 for each of the 16 × 16 patches. Little that differs stays
+// little: stretched to 1 whatever it was, a bare bench got an outline every time (120 of 120 simulated benches; 13 now,
+// all with other things lying there, and all 120 parts keep theirs).
+const STANDS_OUT = 0.4;
 function standsOut(data: Float32Array, dim: number): Float32Array {
   const P = PATCHES;
   const patch: Float32Array[] = [];
@@ -86,7 +89,7 @@ function standsOut(data: Float32Array, dim: number): Float32Array {
   const sorted = [...far].sort((a, b) => a - b);
   const lo = sorted[Math.floor(sorted.length * 0.1)];
   const hi = sorted[Math.floor(sorted.length * 0.95)];
-  return Float32Array.from(far, (v) => Math.min(1, Math.max(0, (v - lo) / Math.max(0.08, hi - lo))));
+  return Float32Array.from(far, (v) => Math.min(1, Math.max(0, (v - lo) / Math.max(STANDS_OUT, hi - lo))));
 }
 
 const opened = open();

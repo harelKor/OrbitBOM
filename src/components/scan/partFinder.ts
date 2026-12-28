@@ -2,7 +2,7 @@
 // (/api/parts/looks), the last few frames compared with them, and what a pick teaches.
 import type { FoundPart } from "@/lib/data/partLooks";
 import { FRAMES, packLooks, type Look } from "@/lib/recognize/looks";
-import { judgeParts, partShelf, type JudgeOptions, type PartVerdict, type ScanPart, type ShapeLooks } from "@/lib/recognize/parts";
+import { judgeParts, partShelf, type JudgeOptions, type PartFrame, type PartVerdict, type ScanPart, type ShapeLooks } from "@/lib/recognize/parts";
 
 export type PartSet = { parts: ScanPart[]; shapes: ShapeLooks[]; unread: number };
 
@@ -17,7 +17,7 @@ export async function loadParts(robotId: string | null): Promise<PartSet | null>
 
 export function partFinder(set: PartSet) {
   const shelf = partShelf(set.shapes);
-  let frames: Float32Array[] = [];
+  let frames: PartFrame[] = [];
   let seen: Look[][] | null = null;
   return {
     size: shelf.size,

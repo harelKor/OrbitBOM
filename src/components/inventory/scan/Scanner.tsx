@@ -14,9 +14,9 @@ import { BORE_COUNTS, boreLikes } from "@/lib/recognize/bore";
 import { categoryOf, kindOf } from "@/lib/recognize/kind";
 import { judge, sureness, type Look, type Shelf } from "@/lib/recognize/looks";
 import { answer, fitItems, unanswer, type Reading } from "@/lib/recognize/match";
-import type { PartHit, PartVerdict } from "@/lib/recognize/parts";
+import { madeLikelier, type PartHit, type PartVerdict } from "@/lib/recognize/parts";
 import type { QuickLook } from "@/lib/recognize/quick";
-import { countable, ELSE, isToothed, nextMove, readingOf, surelyThis, withAi, type Clock, type KindGuess, type Senses } from "@/lib/recognize/reading";
+import { countable, ELSE, isToothed, maybeToothed, nextMove, readingOf, surelyThis, withAi, type Clock, type KindGuess, type Senses } from "@/lib/recognize/reading";
 import { shelfMatches } from "@/lib/recognize/shelf";
 import { ringIn, settle, type Ring } from "@/lib/recognize/tips";
 import { codeIn } from "@/lib/stickers/code";
@@ -28,6 +28,7 @@ import type { InvCategory, Item, Location } from "../types";
 import { openCamera } from "./camera";
 import { readCodes } from "./codes";
 import { startCounter, type Count, type Counter } from "./counter";
+import { holdEye } from "@/components/scan/busy";
 import { eyeState, onEye, openEye, restEye, type EyeState } from "./eye";
 import { grayOf, jpegOf, ringBox, ringCrop, shrink } from "./frame";
 import { startHud, type Hud } from "./hud";
@@ -55,6 +56,7 @@ const LIVE_MIN_MS = 90; // live counts run back to back, but not faster than thi
 const SEND_SIZE = 704;
 const PHOTO_SIZE = 1200;
 const LOOK_EVERY_MS = 180; // how often the picture is checked for being still
+const BARE_MS = 3000; // nothing found in front of the camera this long: the AI may see what it is
 const LOOK_GAP_MS = 2500; // between two questions to the AI by itself
 const MAX_LOOKS = 5; // by itself, until Scan again: a camera left open doesn't spend the day's answers
 const LOCK_ON_MS = 330; // the lock closing on the part, before the window
@@ -66,7 +68,7 @@ export type BomFinder = {
   look: (video: HTMLVideoElement, view: View) => Promise<void>;
   verdict: () => PartVerdict;
   ready: () => boolean; // its shapes have arrived
-  forget: () => void;
+  forget: (wrong?: boolean) => void; // another part comes; `wrong`: what was picked wasn't it
   // What it found, or could look for. `teeth`: counted; `folded`: ours fit already, so it's a line to open.
   show: (photo: string, known: { teeth: string | null; folded: boolean }) => React.ReactNode;
 };
@@ -77,8 +79,9 @@ type Coded = { title: string; note?: string; ids: string[] };
 type Found = { base: Reading; said: { field: string; value: string | null }[]; sure: string | null; photo: string; looking: boolean; parts: "first" | "after" };
 
 // Copied at every start, never handed out itself: a new scan must not begin with what the last one saw.
-type Times = { since: number; count: number; countSince: number; key: string; keySince: number; looks: number; alone: number };
-const FRESH_CLOCK: Readonly<Times> = Object.freeze({ since: 0, count: 0, countSince: 0, key: "", keySince: 0, looks: 0, alone: 0 });
+type Times = { since: number; toothed: number; // since when it has looked like something with teeth
+   count: number; countSince: number; key: string; keySince: number; looks: number; alone: number };
+const FRESH_CLOCK: Readonly<Times> = Object.freeze({ since: 0, toothed: 0, count: 0, countSince: 0, key: "", keySince: 0, looks: 0, alone: 0 });
 const FRESH_SENSES: Readonly<Senses> = Object.freeze({ kinds: [], group: null, firm: false, teeth: null, ring: 0, like: {} });
 
 export function Scanner({
@@ -91,6 +94,7 @@ export function Scanner({
   onCode,
   onPart,
   onNew,
+  onTook,
   onClose,
 }: {
   canAdd: boolean;
@@ -102,6 +106,7 @@ export function Scanner({
   onCode: (code: string) => void;
   onPart: (code: string) => void;
   onNew: (over: Partial<Draft>) => void;
+  onTook?: () => void; // the counts changed
   onClose: () => void;
 }) {
   const { openItem } = useInventoryPopup();
@@ -129,6 +134,7 @@ export function Scanner({
   // What it knows so far, and for how long it has.
   const senses = useRef<Senses>({ ...FRESH_SENSES });
   const clock = useRef<Times>({ ...FRESH_CLOCK });
+  const bareSince = useRef(0); // when the camera last had nothing in front of it, or 0
   const counts = useRef<(Count | null)[]>([]);
   const face = useRef<{ rgba: Uint8ClampedArray; size: number; ring: Ring; teeth: number; confidence: number } | null>(null); // the clearest counted picture
   const locking = useRef(false);
@@ -147,13 +153,16 @@ export function Scanner({
   const [watch] = useState(steadyWatch);
   const asks = useRef({ busy: false, n: 0, at: 0 });
   const lastCode = useRef({ code: "", at: 0, busy: false });
-  const latest = useRef<{ code: (code: string) => void; still: (now: number) => void; looked: (frames: Float32Array[]) => void; counted: () => void }>({ code() {}, still() {}, looked() {}, counted() {} });
+  const latest = useRef<{ code: (code: string) => void; still: (now: number) => void; looked: (frames: Float32Array[]) => void; other: (gone: boolean) => void; counted: () => void }>({ code() {}, still() {}, looked() {}, other() {}, counted() {} });
   const finder = useRef(bom);
+  const closed = useRef(false);
 
   // The camera, a barcode reader on it (codes.ts), the part followed and looked at (sight.ts), its teeth
   // counted back to back in a worker, and the light over it drawn every frame.
   useEffect(() => {
     let cancelled = false;
+    closed.current = false;
+    const letGo = holdEye(); // the background reading of shapes waits meanwhile
     let stream: MediaStream | null = null;
     let stillTimer = 0;
     let frame = 0;
@@ -210,7 +219,7 @@ export function Scanner({
       }
       const v = video.current;
       if (cancelled || !v || !glass.current || !overlay.current) return;
-      sight.current = startSight(v, () => shelf.current, (frames) => latest.current.looked(frames), finder.current?.look);
+      sight.current = startSight(v, () => shelf.current, (frames) => latest.current.looked(frames), (gone) => latest.current.other(gone), finder.current?.look);
       hud.current = startHud(glass.current, overlay.current);
       frame = requestAnimationFrame(paint);
       void count();
@@ -219,6 +228,8 @@ export function Scanner({
     })();
     return () => {
       cancelled = true;
+      closed.current = true;
+      letGo();
       cancelAnimationFrame(frame);
       clearInterval(stillTimer);
       stream?.getTracks().forEach((t) => t.stop());
@@ -297,12 +308,34 @@ export function Scanner({
     return { made: v.best.filter((h) => !isOurs(h)), bought: v.best.filter(isOurs), sure: v.sure ? (isOurs(v.best[0]) ? v.best[0].itemId : "made") : null };
   };
 
+  // The part is gone, or another one is shown: nothing seen or timed for the last one may speak for this one
+  // (a bench looked at for five seconds made the gear after it open uncounted).
+  const other = (gone: boolean) => {
+    if (!idle()) return;
+    finder.current?.forget();
+    surest.current = null;
+    setGuess(null);
+    if (gone) {
+      // The outline comes and goes; the teeth are counted without it.
+      Object.assign(senses.current, { made: false, like: {} });
+      clock.current.alone = 0;
+      return;
+    }
+    senses.current = { ...FRESH_SENSES };
+    clock.current = { ...FRESH_CLOCK };
+    counts.current = [];
+    face.current = null;
+    setFlat(false);
+    show("");
+  };
+
   const looked = (frames: Float32Array[]) => {
     if (!idle()) return;
     const now = ms();
     const t = clock.current;
     const s = senses.current;
     Object.assign(s, kindsOf(sight.current?.recent() ?? []));
+    s.maybe = maybeToothed(s, categories);
     const verdict = shelf.current ? judge(shelf.current.ids, frames) : { best: [], alone: false };
     s.like = Object.fromEntries(verdict.best.map((m) => [m.itemId, m.score]));
     const parts = partsNow();
@@ -315,8 +348,10 @@ export function Scanner({
     const fit = fitItems(reading, items, categories);
     const fits = [...fit.items, ...fit.partly];
     const top = verdict.best[0]?.itemId ?? "";
-    const byShape = parts.sure === "made" ? !isToothed(s) : !!parts.sure && fits.some((i) => i.id === parts.sure);
-    const byPicture = verdict.alone && surelyThis(top, fits, (id) => shelf.current!.ids.includes(id), categories) && !(parts.made[0]?.score > verdict.best[0].score);
+    // Something that may have teeth is never one of ours before they're counted.
+    const known = reading.categories.length > 0 || Object.keys(reading.must).length > 0;
+    const byShape = !!parts.sure && !s.maybe && (parts.sure === "made" ? !isToothed(s) : fits.some((i) => i.id === parts.sure));
+    const byPicture = verdict.alone && !s.maybe && surelyThis(top, known ? fits : items, (id) => shelf.current!.ids.includes(id), categories) && !(parts.made[0]?.score > verdict.best[0].score);
     const one = byShape ? parts.sure : byPicture ? top : null;
     t.alone = !one ? 0 : one === surest.current ? t.alone + 1 : 1;
     surest.current = one;
@@ -324,8 +359,8 @@ export function Scanner({
     const near = fits.filter((i) => s.like[i.id]).slice(0, 3).map((i) => i.id);
     const sure = Math.round(sureness(verdict) * 20) / 20;
     // It may have teeth and they aren't counted yet: no name until they are.
-    const waiting = !s.teeth && (isToothed(s) || (s.kinds.length > 0 && countable(s.kinds, categories)));
-    const likelierMade = parts.made[0]?.score > (s.like[near[0]] ?? 0); // a robot's part, which the window shows
+    const waiting = !s.teeth && (isToothed(s) || (s.kinds.length > 0 && countable(s, categories)));
+    const likelierMade = madeLikelier(parts.made[0]?.score, s.like[near[0]] ?? 0); // a robot's part, which the window shows
     setGuess((g) => (waiting || likelierMade || !near.length ? null : g && g.sure === sure && g.ids.join() === near.join() ? g : { ids: near, sure }));
     think(now);
   };
@@ -340,7 +375,7 @@ export function Scanner({
     // network is believed without it: the older counter takes a plate's holes for teeth.
     const eyes = eyeState().kind;
     if (!s.kinds.length && !clock.current.looks && (eyes === "ready" || (eyes === "loading" && !counter.current?.ready()))) return;
-    const can = countable(s.kinds, categories);
+    const can = countable(s, categories, counts.current.some((c) => c?.round));
     s.teeth = can ? settle(counts.current) : null;
     const rings = counts.current.map((c) => c?.ring ?? 0);
     s.ring = can && rings.length >= 3 ? rings.reduce((a, b) => a + b, 0) / rings.length : 0;
@@ -351,17 +386,23 @@ export function Scanner({
     think(now);
   };
 
+  // A bare bench is like some picture or other too: without an outline that says nothing.
+  const inView = () => !!sight.current?.view.box;
+  const liked = () => !!senses.current.made || Object.keys(senses.current.like).length > 0;
   const think = (now: number) => {
     const t = clock.current;
     const s = senses.current;
-    const something = !!sight.current?.view.box || !!s.teeth || s.made || Object.keys(s.like).length > 0;
+    const something = !!s.teeth || inView() || (!sight.current?.outlines() && liked());
     if (!something) {
-      if (t.since) clock.current = { ...FRESH_CLOCK };
+      clock.current = { ...FRESH_CLOCK };
+      bareSince.current ||= now;
       show("");
       return setFlat(false);
     }
+    bareSince.current = 0;
     t.since ||= now;
-    const time: Clock = { seen: now - t.since, counted: t.count ? now - t.countSince : 0, guess: t.key ? now - t.keySince : 0, looks: t.looks, alone: t.alone };
+    t.toothed = isToothed(s) || s.maybe ? t.toothed || now : 0;
+    const time: Clock = { seen: now - t.since, toothed: t.toothed ? now - t.toothed : 0, counted: t.count ? now - t.countSince : 0, guess: t.key ? now - t.keySince : 0, looks: t.looks, alone: t.alone };
     const toothed = isToothed(s);
     const [likely] = s.kinds;
     const cat = s.firm || s.group === "wheel" ? getCategory(categories, s.group === "wheel" ? "wheels" : likely.category) : undefined;
@@ -369,7 +410,7 @@ export function Scanner({
     const move = nextMove(s, time, slowEye());
     // The robots' shapes are still on their way: it may be one of those.
     if (move === "open" && !toothed && time.seen < PARTS_WAIT_MS && finder.current && !finder.current.ready()) return;
-    setFlat(move === "flat" || (toothed && !s.teeth && time.seen > 1100));
+    setFlat(move === "flat" || (toothed && !s.teeth && time.toothed > 1100));
     if (move === "sure") return lockOn(surest.current === "made" ? null : surest.current);
     if (move === "open") lockOn(null);
   };
@@ -403,10 +444,13 @@ export function Scanner({
     setLooking("no");
     const a = asks.current;
     const madeOne = parts.sure === "made";
+    // The robots' parts before the items, or folded under them.
+    const likest = Math.max(0, ...fit.items.map((i) => senses.current.like[i.id] ?? 0));
+    const madeFirst = madeOne || (madeLikelier(parts.made[0]?.score, likest) && !(parts.bought[0]?.score > parts.made[0].score) && !base.categories.length && !base.must.teeth);
     const ask = !sure && !madeOne && canLook && a.n < MAX_LOOKS && !a.busy && fit.items.length !== 1;
     window.setTimeout(() => {
       if (run.current !== id) return;
-      setFound({ base, said: [], sure, photo: send.toDataURL("image/jpeg", 0.7), looking: ask, parts: !sure && (madeOne || (parts.made.length > 0 && !(parts.bought[0]?.score > parts.made[0].score) && !base.categories.length && !base.must.teeth)) ? "first" : "after" });
+      setFound({ base, said: [], sure, photo: send.toDataURL("image/jpeg", 0.7), looking: ask, parts: !sure && madeFirst ? "first" : "after" });
       if (ask) void askAi(send, base);
     }, LOCK_ON_MS);
   };
@@ -424,8 +468,12 @@ export function Scanner({
     const a = asks.current;
     if (!worth || a.busy || !canLook || a.n >= MAX_LOOKS || now - a.at < LOOK_GAP_MS) return;
     const s = senses.current;
-    if (isToothed(s) || s.made || Object.keys(s.like).length || (finder.current && !finder.current.ready()) || s.group === "wheel") return; // it opens by itself
-    if (eyeState().kind === "ready" && shelf.current?.size && clock.current.looks < (slowEye() ? 1 : 4)) return;
+    if (isToothed(s) || (liked() && (inView() || !sight.current?.outlines())) || (finder.current && !finder.current.ready()) || s.group === "wheel") return; // it opens by itself
+    if (eyeState().kind === "ready" && shelf.current?.size) {
+      if (sight.current?.outlines() && !inView()) {
+        if (!bareSince.current || now - bareSince.current < BARE_MS) return; // nothing there, or a part it can't make out
+      } else if (clock.current.looks < (slowEye() ? 1 : 4)) return;
+    }
     const send = shrink(v, SEND_SIZE);
     if (!send) return;
     watch.asked();
@@ -470,7 +518,7 @@ export function Scanner({
   // fills its part of the results as it answers.
   const lookUp = async (send: HTMLCanvasElement, known: Reading | null) => {
     const id = ++run.current;
-    const teeth = Number(known?.must.teeth?.[0]) || senses.current.teeth || null;
+    const teeth = Number(known?.must.teeth?.[0]) || (known ? null : senses.current.teeth); // one they took off stays off
     const live: LiveSpec | null = teeth ? { teeth, bore: null } : null;
     const near = known ? fitItems(known, items, categories).items.slice(0, 6) : [];
     setLooking("no");
@@ -515,7 +563,7 @@ export function Scanner({
   };
 
   useEffect(() => {
-    latest.current = { code: (code) => void readCode(code), still, looked, counted };
+    latest.current = { code: (code) => void readCode(code), still, looked, other, counted };
     finder.current = bom;
   });
 
@@ -524,6 +572,7 @@ export function Scanner({
     if (!draft.imageUrl && upload.current) {
       setSaving(true);
       const up = await upload.current;
+      if (closed.current) return;
       if (up) draft = { ...draft, photo: up };
     }
     onNew(draft);
@@ -557,11 +606,13 @@ export function Scanner({
   const none = (known: Reading) => {
     const send = photo.current && shrink(photo.current, SEND_SIZE);
     if (!send) return;
+    finder.current?.forget(true);
     setFound(null);
     void lookUp(send, known);
   };
   // Taken as this item: the eye knows it by this look too from now on.
   const teach = (item: Item) => {
+    onTook?.();
     const t = taught.current;
     if (!found || !t.looks || t.ids.has(item.id) || !canLook) return;
     t.ids.add(item.id);

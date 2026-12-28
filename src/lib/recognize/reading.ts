@@ -14,6 +14,7 @@ export type Senses = {
   kinds: KindGuess[]; // what it looks like, likeliest first (kind.ts over the last looks)
   group: Group | null; // what it surely is, roughly: on real photos right every time it was named
   firm: boolean; // the likeliest kind is sure too
+  maybe?: boolean; // it isn't named, but may well have teeth (maybeToothed)
   teeth: number | null; // counted, and the frames agree
   ring: number; // 0..1: a ring of teeth is in view, counted or not
   like: Record<string, number>; // item → likeness of its picture, only the near ones
@@ -34,10 +35,21 @@ const byCategory = (kinds: KindGuess[]) => {
 };
 
 // Holes along a plate's edge can pass for a few teeth: a count needs something that looks like a gear, sprocket or
-// pulley at all. `kinds` empty: the eye isn't there, the count is all there is.
-export const countable = (kinds: KindGuess[], cats: InvCategory[]) => {
+// pulley at all. `kinds` empty: the eye isn't there, the count is all there is. `net`: our own network counted, which
+// saw teeth on none of 67 robot parts without any, so only something that surely is another kind speaks against it.
+export const countable = (s: Pick<Senses, "kinds" | "group">, cats: InvCategory[], net = false) => {
   const ring = new Set(ringCategories(cats));
-  return !kinds.length || kinds.reduce((n, k) => n + (ring.has(k.category) ? k.p : 0), 0) >= 0.15;
+  if (net && (!s.group || s.group === "toothed")) return true;
+  return !s.kinds.length || s.kinds.reduce((n, k) => n + (ring.has(k.category) ? k.p : 0), 0) >= 0.15;
+};
+
+// Not surely something toothed, but likelier that than anything else: opened on a picture, a 44T with none would
+// come up as the 54T that has one. So it waits for a count like a sure one, and rules nothing out.
+export const maybeToothed = (s: Pick<Senses, "kinds" | "group" | "firm">, cats: InvCategory[]) => {
+  const ring = new Set(ringCategories(cats));
+  if (s.group) return s.group === "toothed";
+  if (s.firm) return ring.has(s.kinds[0]?.category);
+  return ring.has(byCategory(s.kinds)[0]?.[0]) || s.kinds.reduce((n, k) => n + (ring.has(k.category) ? k.p : 0), 0) >= 0.4;
 };
 
 export const isToothed = (s: Senses) => !!s.teeth || s.ring >= RING || s.group === "toothed";
@@ -86,7 +98,8 @@ export function withAi(r: Reading, look: QuickLook, cats: InvCategory[]): Readin
 }
 
 // The picture that's surely it: only when nothing known about the part speaks against that item, and no
-// item that fits as well is without a picture (it could be that one).
+// item that fits as well is without a picture (it could be that one). `fits`: with nothing read off the part,
+// that's every item, not just the ones with a picture like it.
 export function surelyThis<T extends MatchItem>(id: string, fits: T[], hasLooks: (id: string) => boolean, cats: InvCategory[]): boolean {
   const it = fits.find((i) => i.id === id);
   if (!it) return false;
@@ -97,6 +110,7 @@ export function surelyThis<T extends MatchItem>(id: string, fits: T[], hasLooks:
 
 export type Clock = {
   seen: number; // ms since a part came into view
+  toothed: number; // ms it has looked like something with teeth, surely or maybe
   counted: number; // ms the same tooth count has held
   guess: number; // ms with the same best guess
   looks: number;
@@ -111,10 +125,11 @@ export const TIMES = { count: 450, flat: 1100, giveUpCount: 5000, kind: 900, lon
 export function nextMove(s: Senses, t: Clock, slow = false): Move {
   if (isToothed(s)) {
     if (s.teeth && t.counted >= TIMES.count) return "open";
-    if (t.seen >= TIMES.giveUpCount) return "open"; // it then asks how many teeth
-    return t.seen >= TIMES.flat && !s.teeth ? "flat" : "wait";
+    if (t.toothed >= TIMES.giveUpCount) return "open"; // it then asks how many teeth
+    return t.toothed >= TIMES.flat && !s.teeth ? "flat" : "wait";
   }
   if (t.alone >= (slow ? 1 : TIMES.alone)) return "sure";
+  if (s.maybe) return t.toothed >= TIMES.giveUpCount ? "open" : "wait";
   const known = (!!s.group && !!WHOLE[s.group]) || (s.firm && s.kinds[0]?.category === "bearings");
   if (known && (slow ? t.looks >= 2 : t.guess >= TIMES.kind)) return "open";
   if ((s.made || Object.keys(s.like).length) && (slow ? t.looks >= 2 : t.seen >= TIMES.long)) return "open";

@@ -78,14 +78,23 @@ describe("a wheel", () => {
 });
 
 describe("sizes in words", () => {
-  it.each([['1 5/8"', 1.625], ["2.25", 2.25], ['3/8"', 0.375], ["150mm", 5.905]])("%s", (t, v) => expect(inches(t)).toBeCloseTo(v, 2));
+  it.each([['1 5/8"', 1.625], ["2.25", 2.25], ['3/8"', 0.375], ["150mm", 5.905], ['2-1/4"', 2.25], ['1/2"-20', 0.5]])("%s", (t, v) => expect(inches(t)).toBeCloseTo(v, 2));
   it.each([
     ['4" OD x 1" Wide 6 Spoke Straight Flex Wheel (1/2" Hex, 30A)', '4"'],
     ['Flex 1 5/8" 1/2" Hex 30A Wheel', '1 5/8"'],
     ['9T x 5" OD x 1/2" Wide Star Flex Wheel (1/2" Hex, 30A)', '5"'],
     ['150mm dual omni wheel, 1.5" wide, 1.125" bore', "150mm"],
+    ['1-5/8" Flex Wheel', '1 5/8"'],
     ["Spike Wheel (no tread)", null],
   ])("%s", (t, v) => expect(acrossInName(t)).toBe(v));
+  it.each([
+    ['4" Stealth Wheel, 1/2" Hex, 60A', "Stealth", '4"'],
+    ['6" Mecanum Wheel', "Mecanum", '6"'],
+    ['4" Omni', "Omni", '4"'],
+    ['2-1/4" Compliant Wheel (35A, 1" Wide)', "Compliant", '2 1/4"'],
+  ])("a wheel's type is read from its name: %s", (name, type, diameter) => {
+    expect(factsOf(item("wheels", name), cats.find((c) => c.id === "wheels"))).toMatchObject({ type, diameter });
+  });
   it("the name fills what the fields leave out", () => {
     expect(factsOf(item("gears", '20DP 36T 1/2" Hex Gear'), cats.find((c) => c.id === "gears"))).toMatchObject({ teeth: "36", dp: "20 DP", bore: '1/2" Hex' });
   });

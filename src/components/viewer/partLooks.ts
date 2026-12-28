@@ -82,7 +82,12 @@ export function createShapeDrawer() {
           const px = flat.getImageData(0, 0, DRAWN, DRAWN).data;
           for (let i = 0; i < mask.length; i++) mask[i] = px[i * 4 + 3] / 255;
           const l = levelOf(mask, DRAWN, DRAWN);
-          if (!l) return null; // a hair or a speck: nothing to know it by
+          if (!l) {
+            // A thin panel's edge is a hair from here: the view before it stands in, so there are still 24.
+            if (!views.length) return null;
+            views.push(views[views.length - 1].slice());
+            continue;
+          }
           // Drawn again close up: turned so its long side is level, only the square that holds it.
           camera.rotateZ(-l.angle);
           const x = l.cx - DRAWN / 2;
@@ -139,11 +144,13 @@ function eyeReady(): Promise<boolean> {
 
 let running = false;
 let unfit = false; // not this browser's to do: not tried again this visit
+const unreadable = new Set<string>(); // shapes that couldn't be read: neither are they
 
 // Reads what's missing, `robotId`'s shapes first, then the other robots'. Never throws, never in a hurry.
 export async function fillPartLooks(robotId: string): Promise<void> {
   if (running || unfit) return;
   running = true;
+  let opened = false;
   try {
     await wait(START_MS);
     if (!(await fitForIt())) return void (unfit = true);
@@ -154,14 +161,18 @@ export async function fillPartLooks(robotId: string): Promise<void> {
       if (!res.ok) return;
       const job = (await res.json()) as LooksJob | null;
       if (!job) return; // all read
-      if (!(await readShapes(job))) return;
+      job.parts = job.parts.filter((p) => !unreadable.has(p.shape));
+      if (job.parts.length) {
+        opened = true;
+        if (!(await readShapes(job))) return;
+      }
       skip.push(job.robotId); // what couldn't be read of it waits for another visit
     }
   } catch (err) {
     console.warn("Reading shapes for Scan stopped", err);
   } finally {
     running = false;
-    restEye();
+    if (opened && !scanBusy()) restEye(); // a camera that's open closes it itself
   }
 }
 
@@ -186,11 +197,19 @@ async function readShapes(job: LooksJob): Promise<boolean> {
         await flush();
         return false;
       }
-      const meshes = (await files(part.s).catch(() => null))?.get(part.partId);
+      const file = await files(part.s).catch(() => null);
+      if (!file) continue;
+      const meshes = file.get(part.partId);
       // The picture is of an older mesh: its new name comes with its new picture.
-      if (!meshes || shapeOf(await meshRev(meshes)) !== part.shape) continue;
+      if (!meshes || shapeOf(await meshRev(meshes)) !== part.shape) {
+        unreadable.add(part.shape);
+        continue;
+      }
       const drawn = drawer.draw(meshes);
-      if (!drawn) continue;
+      if (!drawn) {
+        unreadable.add(part.shape);
+        continue;
+      }
       const looks: Look[] = [];
       for (const v of drawn.views) {
         const seen = await look(v);

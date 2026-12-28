@@ -41,7 +41,7 @@ export function PartsFound({
   robotName?: string | null;
   longest: string; // as typed
   onLongest: (text: string) => void;
-  onPick?: (part: FoundPart) => void; // pressed: what the camera saw is this part (before its window opens)
+  onPick?: (part: FoundPart) => void; // pressed, before its window opens: likely what the camera saw
   onAgain: () => void;
   onNone?: () => void;
   extra?: (part: FoundPart) => React.ReactNode; // a button of the caller's on a card, like Take on a bought part

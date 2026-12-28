@@ -26,12 +26,12 @@ export type Fit<T> = {
 };
 
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9./#]+/g, "");
-const SIZE = /(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s*("|''|in\b|inch(?:es)?\b|mm\b)/gi;
+const SIZE = /(\d+[\s-]+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s*("|''|in\b|inch(?:es)?\b|mm\b)/gi;
 const NOT_ACROSS = /^\s*(?:wide|wd\b|width|hex|round|thunder|bore|id\b|bearing|l\b|long|tread|hole)/i;
 
-// A size in inches: '1 5/8"', "2.25", "150mm".
+// A size in inches: '1 5/8"', '1-5/8"', "2.25", "150mm".
 export function inches(text: string): number | null {
-  const m = /(\d+)\s+(\d+)\/(\d+)|(\d+)\/(\d+)|(\d+(?:\.\d+)?)/.exec(text);
+  const m = /(\d+)[\s-]+(\d+)\/(\d+)|(\d+)\/(\d+)|(\d+(?:\.\d+)?)/.exec(text);
   if (!m) return null;
   const n = m[3] ? +m[1] + +m[2] / +m[3] : m[5] ? +m[4] / +m[5] : +m[6];
   return /mm/i.test(text) ? n / 25.4 : n;
@@ -43,7 +43,7 @@ export function acrossInName(name: string): string | null {
   for (const m of name.matchAll(SIZE)) {
     if (NOT_ACROSS.test(name.slice(m.index + m[0].length))) continue;
     const n = inches(m[0]);
-    if (n && n >= 0.75 && n <= 14) return `${m[1].replace(/\s+/g, " ")}${/mm/i.test(m[2]) ? "mm" : '"'}`;
+    if (n && n >= 0.75 && n <= 14) return `${m[1].replace(/[\s-]+/g, " ")}${/mm/i.test(m[2]) ? "mm" : '"'}`;
   }
   return null;
 }
@@ -57,6 +57,9 @@ export function factsOf(item: MatchItem, cat: InvCategory | undefined): Record<s
     const t = teethIn(item.name);
     if (t) facts.teeth = t;
   }
+  // '4" Stealth Wheel': the size rule of the add box uses the word up, so the type is read from the whole name.
+  const type = cat.fields.find((f) => f.id === "type");
+  if (type && !facts.type) facts.type = fieldChoices(type).filter((c) => new RegExp(`(?:^|[^a-z])${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z])`, "i").test(item.name)).sort((a, b) => b.length - a.length)[0] ?? "";
   if (!facts.dp && cat.fields.some((f) => f.id === "dp")) {
     const dp = /(\d{1,2})\s*DP\b/i.exec(item.name)?.[1];
     if (dp) facts.dp = `${dp} DP`;
@@ -133,14 +136,16 @@ export function nameOf(r: Reading, cats: InvCategory[]): string {
   return [sure.teeth && `${sure.teeth}T`, nouns].filter(Boolean).join(" ");
 }
 
+const LIKELY = 0.3;
+
 export function fitItems<T extends MatchItem>(r: Reading, items: T[], cats: InvCategory[]): Fit<T> {
   const read = Object.entries(r.must).filter(([, v]) => v.length);
   const words = [...new Set(r.text.toLowerCase().match(/[a-z0-9][a-z0-9./#-]{2,}/g) ?? [])];
   const fits: { item: T; facts: Record<string, string>; score: number; silent: number }[] = [];
-  // With nothing read off the part there's only what it looks like.
+  // With nothing read off the part there's only what it looks like: its picture, or its kind for those without one.
   const onlyLike = !read.length && !r.categories.length;
   for (const item of items) {
-    if (onlyLike && !r.like[item.id]) continue;
+    if (onlyLike && !r.like[item.id] && (r.lean.category?.[item.category] ?? 0) < LIKELY) continue;
     if (r.categories.length && !r.categories.includes(item.category)) continue;
     const facts = factsOf(item, getCategory(cats, item.category));
     let silent = 0;

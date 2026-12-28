@@ -3,7 +3,7 @@ import { DEFAULT_CATEGORIES } from "@/config/inventory";
 import type { InvCategory } from "@/lib/inventory/categories";
 import { fitItems, type MatchItem } from "./match";
 import type { QuickLook } from "./quick";
-import { countable, nextMove, readingOf, surelyThis, withAi, type Clock, type Senses } from "./reading";
+import { countable, maybeToothed, nextMove, readingOf, surelyThis, withAi, type Clock, type Senses } from "./reading";
 
 const cats = DEFAULT_CATEGORIES as unknown as InvCategory[];
 const items: MatchItem[] = [
@@ -16,7 +16,7 @@ const items: MatchItem[] = [
   { id: "x60", name: "Kraken X60", category: "motors", specs: {} },
 ];
 const senses = (s: Partial<Senses>): Senses => ({ kinds: [], group: null, firm: false, teeth: null, ring: 0, like: {}, ...s });
-const clock = (c: Partial<Clock>): Clock => ({ seen: 0, counted: 0, guess: 0, looks: 0, alone: 0, ...c });
+const clock = (c: Partial<Clock>): Clock => ({ seen: 0, toothed: c.seen ?? 0, counted: 0, guess: 0, looks: 0, alone: 0, ...c });
 const fit = (s: Senses) => fitItems(readingOf(s, cats), items, cats);
 const ids = (l: MatchItem[]) => l.map((i) => i.id);
 
@@ -47,11 +47,40 @@ describe("a 44T gear whose likest picture is the 54T (Harel, 2026-12-28)", () =>
   });
 });
 
+describe("a gear it isn't sure is one", () => {
+  const seen = { kinds: [{ category: "gears", p: 0.55 }, { category: "bearings", p: 0.25 }], group: null, firm: false };
+  const s = senses({ ...seen, maybe: maybeToothed(seen, cats), ring: 0.3, like: { g54: 0.8 } });
+  it("waits for the count, and never opens as the one with the picture", () => {
+    expect(s.maybe).toBe(true);
+    expect(nextMove(s, clock({ seen: 3000, looks: 20 }))).toBe("wait");
+    expect(nextMove(s, clock({ seen: 5100, looks: 40 }))).toBe("open");
+    expect(surelyThis("g54", items, (id) => id === "g54", cats)).toBe(false);
+  });
+  it("then lists the gears without a picture too, and asks for the teeth", () => {
+    const f = fit(s);
+    expect(ids(f.items)).toEqual(["g54", "g44"]);
+    expect(f.ask?.field).toBe("teeth");
+  });
+  it("isn't said of what surely is something else", () => {
+    expect(maybeToothed({ ...seen, group: "wheel" }, cats)).toBe(false);
+    expect(maybeToothed({ kinds: [{ category: "bearings", p: 0.95 }], group: null, firm: true }, cats)).toBe(false);
+    expect(maybeToothed({ kinds: [{ category: "?", p: 0.6 }, { category: "gears", p: 0.2 }], group: null, firm: false }, cats)).toBe(false);
+  });
+  it("a bench looked at first doesn't use up the time for counting", () => {
+    const gear = senses({ kinds: [{ category: "gears", p: 0.97 }], group: "toothed", firm: true });
+    expect(nextMove(gear, clock({ seen: 9000, toothed: 200 }))).toBe("wait");
+  });
+});
+
 describe("a plate whose holes pass for teeth", () => {
   it("has no tooth count when it looks like nothing toothed", () => {
-    expect(countable([{ category: "?", p: 0.7 }, { category: "gears", p: 0.05 }], cats)).toBe(false);
-    expect(countable([{ category: "?", p: 0.5 }, { category: "gears", p: 0.1 }, { category: "sprockets", p: 0.1 }], cats)).toBe(true);
-    expect(countable([], cats)).toBe(true);
+    const by = (kinds: Senses["kinds"], group: Senses["group"] = null) => ({ kinds, group });
+    expect(countable(by([{ category: "?", p: 0.7 }, { category: "gears", p: 0.05 }]), cats)).toBe(false);
+    expect(countable(by([{ category: "?", p: 0.5 }, { category: "gears", p: 0.1 }, { category: "sprockets", p: 0.1 }]), cats)).toBe(true);
+    expect(countable(by([]), cats)).toBe(true);
+    // Our own network is believed until it surely is something else.
+    expect(countable(by([{ category: "fasteners", p: 0.31 }, { category: "belts", p: 0.12 }]), cats, true)).toBe(true);
+    expect(countable(by([{ category: "wheels", p: 0.9 }], "wheel"), cats, true)).toBe(false);
   });
 });
 

@@ -251,10 +251,12 @@ drawing program as the tests below, so those tests flatter it. The shops' produc
 ### Measured on made-up photos
 | | Before | Now |
 |---|---|---|
-| Teeth right, one picture (384) | 26% | 91% |
-| the same with a hand on the gear (180) | 4% | 89% |
-| Sure of its count and right | | 317 of 317 |
-| Teeth "counted" on parts that have none (73 robot parts) | 3 | 0 |
+| Teeth right, one picture (384) | 26% | 92% |
+| the same with a hand on the gear (180) | 4% | 91% |
+| Sure of its count and right | | 327 of 328 |
+| Teeth "counted" on parts that have none (67 robot parts) | 3 | 0 |
+| An outline found on an empty bench (120 benches) | 120 | 13, all with other things on them |
+| the same with a part on it (120) | 120 | 120 |
 | Whole Scan, 26 of our gears: the right item first | 1 | 18 |
 | the right item in the list | 4 | 26 |
 | first shown has another tooth count | 18 | 0 |
@@ -265,12 +267,13 @@ drawing program as the tests below, so those tests flatter it. The shops' produc
 What keeps the right gear from being first is mostly two of ours that differ only in the bore or the width: the window asks.
 
 BOM parts, 75 made-up photos, 228 shapes: first 51%, in the first six 79%; with the longest side typed 59% / 89%; one robot's 162 shapes 54% / 81%,
-with the size 56% / 94%; a smaller robot's 66 shapes 76% / 95%. It opened by itself on 10 of 75, none wrong; with the right shape not read yet it
-opened a lookalike on 6 of 75. The limits were set on these same photos.
+with the size 56% / 94%; a smaller robot's 66 shapes 76% / 95%. It was sure by itself on 4 of 75, none wrong; with the right shape not read yet it
+was sure of a lookalike on 3 of 75. Otherwise it shows the list, the likeliest first. The fewer shapes a robot has, the easier one of them
+stands out, so the lead it needs grows then (`leadOf`). The limits were set on these same photos.
 
 ### Measured on real pictures (none from our shop yet)
-- Shops' product photos of 95 gears, sprockets and pulleys, seen from a slant: the count right on 53%, far off on 1; on the rest it asks. Pulleys: none of
-  17, their flanges hide the teeth.
+- Shops' product photos of 95 gears, sprockets and pulleys, seen from a slant: the count right on 64% (gears 42 of 57, sprockets 17 of
+  21, pulleys 2 of 17: their flanges hide the teeth), off by one or two on 1, far off on 1; on the rest it asks.
 - Teeth "counted" on pictures of things that have none (54 from Wikimedia and about 160 of the shops' other products): none.
 - What kind of part, 43 photos from Wikimedia: the right kind first 63%, in the first three 86%. The rough group (toothed, wheel, belt…) was named
   on 29, all right. So only that group, or a kind it's sure of, rules anything out.
@@ -284,4 +287,7 @@ itself once a CAD member's computer has a robot's 3D view open).
 
 Learned on the way: the older counter answered while our network was still opening, so a phone's first scan of a plate could say "11T"; it now runs only where
 the network can't. DirectML gives every picture the same look on some computers, so the eye checks itself with two unlike pictures (`sees`) and
-falls back to the processor. Tips that also sit on half as many places mean half the count (a 14T pinion read as 28).
+falls back to the processor. What the camera saw before the part must not count: looks at the empty bench said "fastener", so a gear's count, right five
+times over, was passed over and it opened as a robot's plate; and the eye's map was stretched to full strength even with nothing there, so
+a bare bench had an outline. Something that only may have teeth waits for the count too. A robot's part counts as learned at once in the
+list, but opens by itself on what was learned only after three picks; the part opened last is the one that teaches. Tips that also sit on half as many places mean half the count (a 14T pinion read as 28).

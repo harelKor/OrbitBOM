@@ -19,7 +19,6 @@ import { teethIn } from "@/lib/recognize/match";
 import type { PartVerdict } from "@/lib/recognize/parts";
 import { stickerPath } from "@/lib/stickers/code";
 import { isUuid } from "@/lib/uuid";
-import { holdEye } from "./busy";
 import { createLeveller, lookLevel } from "./level";
 import { learnPart, loadFound, loadParts, partFinder, type PartFinder } from "./partFinder";
 import { longestMm, PartsFound, type PartScope } from "./PartsFound";
@@ -36,7 +35,7 @@ export function ScanAnywhere({ onClose }: { onClose: () => void }) {
   const [failed, setFailed] = useState(false);
   const bom = useParts(robot, shelf?.items);
 
-  useEffect(() => holdEye(), []);
+  const [taken, setTaken] = useState(0); // the shelf is read again after each Take
   useEffect(() => {
     let gone = false;
     fetch("/api/inventory/shelf")
@@ -50,7 +49,7 @@ export function ScanAnywhere({ onClose }: { onClose: () => void }) {
     return () => {
       gone = true;
     };
-  }, []);
+  }, [taken]);
 
   return (
     <Dialog open onClose={onClose} title="Scan">
@@ -74,6 +73,7 @@ export function ScanAnywhere({ onClose }: { onClose: () => void }) {
             onClose();
             if (!handOver(draft)) router.push("/inventory");
           }}
+          onTook={() => setTaken((n) => n + 1)}
           onClose={onClose}
         />
       ) : (
@@ -99,6 +99,15 @@ function useParts(robot: string | null, items: Item[] | undefined): BomFinder {
   const [version, setVersion] = useState(0); // a finder has arrived
   const [loading, setLoading] = useState(true);
   const arrived = useRef(false);
+  // The part they opened from the list teaches this look once the scan is over: the last one, since the ones before
+  // it were only looked at (Harel, 2026-12-28: "choosing the right part").
+  const picked = useRef<{ id: string; lesson: Look[] } | null>(null);
+  const teach = () => {
+    if (picked.current) learnPart(picked.current.id, picked.current.lesson);
+    picked.current = null;
+  };
+  const last = useRef(teach);
+  useEffect(() => () => last.current(), []);
   const only = scope === "robot" ? robot : null;
 
   useEffect(() => {
@@ -130,7 +139,10 @@ function useParts(robot: string | null, items: Item[] | undefined): BomFinder {
     },
     verdict,
     ready: () => arrived.current,
-    forget() {
+    forget(wrong) {
+      if (wrong) picked.current = null;
+      teach();
+      setLongest("");
       frames.current = [];
       finder.current?.forget();
     },
@@ -157,7 +169,7 @@ function useParts(robot: string | null, items: Item[] | undefined): BomFinder {
         onLongest={setLongest}
         onPick={(p) => {
           const lesson = finder.current?.lesson();
-          if (lesson) learnPart(p.id, lesson);
+          if (lesson) picked.current = { id: p.id, lesson };
         }}
       />
     ),
@@ -201,7 +213,8 @@ function Parts({
     };
   }, [verdict, version, items]);
   const parts = (got?.parts ?? []).filter((p) => !teeth || (teethIn(p.name) ?? teeth) === teeth);
-  if (folded && !opened)
+  // Under a counted gear, plates that look a bit like it only get in the way: open at once only for one named so.
+  if (!opened && (folded || (teeth && !parts.some((p) => teethIn(p.name) === teeth))))
     return (
       <button type="button" className="btn min-h-11 w-full justify-center active:scale-[0.98]" onClick={() => setOpened(true)}>
         A part of a robot?
