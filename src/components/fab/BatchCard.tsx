@@ -143,7 +143,7 @@ export function BatchCard({
   const statuses = [...new Set(members.map((p) => computeStatus(p)))];
   const shared = statuses.length === 1 ? statuses[0] : null;
   const lowest: CardPart | undefined = members.reduce((a, p) => (rank(p) < rank(a) ? p : a), members[0]);
-  const stage = batchStage(members);
+  const stage = batchStage(members, batch.machine);
   // A finished batch drops its priority colour.
   const textColor = stage === "finished" ? undefined : priorityColor(priority);
   const materials = [...new Set(members.map((p) => p.material ?? ""))];

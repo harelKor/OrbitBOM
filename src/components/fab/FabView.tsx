@@ -51,6 +51,8 @@ import { BATCH_PRIORITIES } from "./fabModel";
 import { MakerOptions } from "./MakerOptions";
 import type { Priority } from "@/config/priorities";
 import { BatchStockWindow, type StockAsk } from "./BatchStockWindow";
+import { SuggestBatches } from "./SuggestBatches";
+import { waitsForBatch } from "@/lib/fab/suggestBatches";
 import { Notice } from "@/components/ui/Notice";
 import { safeAction } from "@/lib/safeAction";
 import { usePartSave } from "@/components/bom/usePartSave";
@@ -328,7 +330,7 @@ export function FabView({
     const loose = optimistic.filter((p) => !batched.has(p.id) && onMachine(p) && matchesTopBar(p, filters) && matchesMat(p));
     // Batches still to make go by priority, then the oldest first; finished ones stay by name.
     const queue = sortBatches(shownBatches);
-    const batchesIn = (stage: Stage) => (stage === "finished" ? shownBatches : queue).filter((b) => batchStage(b.members) === stage);
+    const batchesIn = (stage: Stage) => (stage === "finished" ? shownBatches : queue).filter((b) => batchStage(b.members, b.machine) === stage);
     // Each part shows once per section: in its batch, or in the section of its status.
     return {
       batches: { readyToFab: batchesIn("readyToFab"), inProcess: batchesIn("inProcess"), finished: batchesIn("finished").filter((b) => b.members.some(thisWeek)) },
@@ -364,6 +366,10 @@ export function FabView({
   // Parts whose last piece "All made" just counted: Move to QA, or Post Processing first.
   const [askQa, setAskQa] = useState<string[] | null>(null);
 
+  // Suggest batches: the loose parts on screen that nothing has started on.
+  const [suggesting, setSuggesting] = useState(false);
+  const loose = useMemo(() => [...view.ready, ...view.inProcess].filter((p) => waitsForBatch(p) && !p.groups.some((g) => batches.some((b) => b.id === g.id))), [view, batches]);
+
   const earlierCount = view.earlier.batches.length + view.earlier.parts.length;
 
   // While picking a fab: the machine every pick is at now. Picks of several stocks make one batch
@@ -376,7 +382,7 @@ export function FabView({
   // the picks.
   const openBatches = batches
     .map((b) => ({ ...b, members: optimistic.filter((p) => p.groups.some((g) => g.id === b.id)) }))
-    .filter((b) => b.members.length > 0 && batchStage(b.members) !== "finished");
+    .filter((b) => b.members.length > 0 && batchStage(b.members, b.machine) !== "finished");
   const batchMaterial = (b: { members: CardPart[] }) => b.members.find((p) => p.material)?.material ?? "";
   const fitsBatch = (p: CardPart, b: Batch & { members: CardPart[] }) =>
     !!stockOf(p) && (!b.machine || statusMachine(p) === b.machine) && (!batchMaterial(b) || stockOf(p) === stockOf({ material: batchMaterial(b) }));
@@ -724,6 +730,9 @@ export function FabView({
             onClose={closeStock}
           />
         )}
+        {suggesting && (
+          <SuggestBatches robotId={robotId} loose={loose} parts={optimistic} batches={batches} needs={needs} machine={machine} memberNames={memberNames} buildNames={buildNames} saveFor={saveFor} onClose={() => setSuggesting(false)} />
+        )}
         {error && <Notice tone="error">Couldn&apos;t save: {error}</Notice>}
         <SearchStrip />
         {!planning && (
@@ -774,6 +783,11 @@ export function FabView({
               ]}
             />
           </div>
+          {work && !fab && loose.length > 1 && (
+            <button type="button" onClick={() => setSuggesting(true)} className="btn min-h-11 self-center px-4 font-semibold active:scale-[0.98]">
+              Suggest batches
+            </button>
+          )}
           {work && <button
             onClick={() => startFab(!fab)}
             aria-pressed={fab}

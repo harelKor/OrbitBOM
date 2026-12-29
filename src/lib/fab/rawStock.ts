@@ -146,7 +146,7 @@ export function partSize(row: Pick<RawPartRow, "geometry">, kind: StockKind): { 
 }
 
 // The stock a part with no item is cut from, by its material and measured shape.
-function autoStock(row: RawPartRow): { key: string; title: string; kind: StockKind } | null {
+export function autoStock(row: Pick<RawPartRow, "geometry" | "material">): { key: string; title: string; kind: StockKind } | null {
   const s = row.geometry?.shape;
   const mat = row.material?.trim();
   if (!s || !mat) return null;

@@ -3,9 +3,10 @@ import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, type StatusName } from "@/c
 import { type CardPart } from "@/components/bom/types";
 import { FINISHED_STATUS, IN_PROCESS_STATUS, JOIN_STATUSES, READY_STATUS, fabStage, isFabFinished, machinesOf, type BatchNeed } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
-import { computeStatus, isDone, processesOf } from "@/lib/status";
+import { computeStatus, isDone, processesOf, statusMachine } from "@/lib/status";
 import { statusTint, tint } from "@/components/ui/statusTint";
 import type { BatchStockInfo } from "@/lib/fab/stockPlan";
+import { waitsForBatch } from "@/lib/fab/suggestBatches";
 
 // To Fab's rules, without React: batches, stages, colours and what a part takes from its batch.
 
@@ -70,9 +71,12 @@ export const partStage = (p: CardPart): Stage | null => (isFabFinished(p) ? "fin
 // A batch sits in Batched while any part still waits to start, then in In process, and in
 // Finished once every part is done.
 // One with no parts left is only shown while its sheet is out: in In process, until that's answered.
-export const batchStage = (members: CardPart[]): Stage =>
+// `machine`: its own. Parts that wait for it as their second one (Released P2+) wait in Batched too.
+export const batchStage = (members: CardPart[], machine?: string | null): Stage =>
   !members.length
     ? "inProcess"
+    : machine && members.every((p) => waitsForBatch(p) && statusMachine(p) === machine)
+    ? "readyToFab"
     : members.every(isDone)
     ? "finished"
     : members.some((p) => fabStage(p) === "ready") || !members.some((p) => fabStage(p) === "inProcess")
@@ -140,6 +144,6 @@ export function countsCleared(parts: CardPart[], changes: PartChanges): number {
 // A To Fab status change (batch menu, section drop): at the process each part is at.
 export const atProcess = (status: StatusName): PartChanges => ({ status, atProcess: true });
 
-// To Fab's Fab picks loose parts waiting under Released only (audit 2026-11-25, FAB-3): a finished,
-// in-process or not-released card would lose its place in the batch.
-export const canBatch = (p: CardPart) => partStage(p) === "ready";
+// To Fab's Fab picks loose parts waiting under Released, or for their next machine (Released P2+), only
+// (audit 2026-11-25, FAB-3): a finished, in-process or not-released card would lose its place in the batch.
+export const canBatch = waitsForBatch;
