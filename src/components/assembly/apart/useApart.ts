@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { calm } from "../ShotStage";
 import type { SceneTools } from "@/components/dashboard/ModelCanvas";
 import { toast } from "@/components/ui/Toaster";
 import { cameBack, changeSub, copiesOfGroup, emptyColumn, hanging, newStep, putBack, setDir, stillThere, swap, takeOff, takeSub, takenOf, type Column, type Group, type Take, type TakeMove } from "@/lib/assembly/apart";
@@ -82,7 +83,7 @@ export function useApart({ robotId, place, tools, offered, fixed, nameOf, alone,
   const moving = useRef<{ out?: readonly TakeMove[]; back?: readonly TakeMove[] }>({});
   useEffect(() => {
     if (!tools) return;
-    tools.apartShow(gone, moving.current);
+    tools.apartShow(gone, calm() ? undefined : moving.current);
     moving.current = {};
   }, [tools, gone]);
 

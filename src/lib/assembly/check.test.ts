@@ -48,6 +48,29 @@ describe("ways in", () => {
   });
 });
 
+describe("what only looks shut in", () => {
+  // Round things along z, mm: the outline turned about it.
+  const turned = (name: string, outline: [number, number][], z = 0): Inst => ({
+    key: name,
+    name,
+    geometry: ready(new THREE.LatheGeometry(outline.map(([r, y]) => new THREE.Vector2(r / 1000, y / 1000)), 48).rotateX(Math.PI / 2)),
+    matrix: new THREE.Matrix4().makeTranslation(0, 0, z / 1000),
+  });
+  const ring = (name: string, inner: number, outer: number, half: number, z = 0) => turned(name, [[inner, -half], [outer, -half], [outer, half], [inner, half], [inner, -half]], z);
+  it("lets a belt over the edge of the pulley it is on, not a ring of anything else", () => {
+    const pulley = turned("Pulley", [[0, -8], [20, -8], [20, -6], [17, -6], [17, 6], [20, 6], [20, 8], [0, 8]]);
+    const stopped = (name: string) => makeBuild([ring(name, 17.2, 19, 4.5), pulley]).inTheWay([0], [1], [[0, 0, 60]]);
+    expect(stopped("24T 5M 9mm Wide Belt")).toBeNull();
+    expect(stopped("Snap ring")?.by).toBe(1);
+  });
+  it("lets a shaft a hair bigger than its bore through, not one that is too big", () => {
+    const shaft = (r: number) => turned("Shaft", [[0, -60], [r, -60], [r, 60], [0, 60]]);
+    const stopped = (r: number) => makeBuild([shaft(r), ring("Wheel", 6, 25, 10, 80)]).inTheWay([0], [1], [[0, 0, 200]]);
+    expect(stopped(6.2)).toBeNull();
+    expect(stopped(9)?.by).toBe(1);
+  });
+});
+
 describe("the steps against each other", () => {
   it("has nothing to say about a good order", async () => {
     expect(await kinds([step("1", [floor]), step("2", [a, b, endA, endB]), step("3", [block], [0, 0, 100]), step("4", [lid], [0, 0, 60])])).toEqual([]);

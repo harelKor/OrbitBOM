@@ -159,8 +159,16 @@ export function makePlanner(list: Inst[], build: Build, holds: readonly Hold[]) 
     let along: number[] = [];
     // Screws picked by themselves: their own way, with the nuts and washers on them.
     const onlySmall = parts.every((c) => small.has(c));
-    const going = onlySmall ? own : first;
-    const bits = extra(going);
+    // A screw that only the part itself keeps in (behind a motor, in its own shaft) goes out with it.
+    const others = [...there].filter((c) => !parts.includes(c));
+    const rides = onlySmall ? [] : first.filter((h) => {
+      const way = [round(unit(h.out).multiplyScalar(h.len + 4))];
+      const mine = [h.screw, ...h.on];
+      return !!inTheWay([h.screw], parts, way) && !inTheWay([h.screw], others.filter((c) => !mine.includes(c)), way);
+    });
+    const riding = extra(rides).concat(rides.map((h) => h.screw));
+    const going = onlySmall ? own : first.filter((h) => !rides.includes(h));
+    const bits = extra(going).filter((c) => !riding.includes(c));
     const nuts = bits.filter((c) => !/washer/i.test(list[c].name));
     const besides = (mine: readonly number[]) => [...there].filter((c) => !gone.has(c) && !mine.includes(c));
     const ofScrews = screwsOut(going, besides([...going.map((h) => h.screw), ...bits]));
@@ -177,7 +185,7 @@ export function makePlanner(list: Inst[], build: Build, holds: readonly Hold[]) 
       moves.push({ copies: [w], out: [round(unit(going.find((x) => x.on.includes(w))!.out).multiplyScalar(30))] });
       gone.add(w);
     }
-    const rest = parts.filter((c) => !gone.has(c));
+    const rest = [...parts.filter((c) => !gone.has(c)), ...riding];
     if (rest.length) {
       // The way its screws come out first, or the other side of them; then flat off its widest face.
       const votes = new Map<string, { d: THREE.Vector3; n: number }>();
@@ -194,7 +202,7 @@ export function makePlanner(list: Inst[], build: Build, holds: readonly Hold[]) 
       if (sides[thin] * 4 < [...sides].sort((a, b) => a - b)[1]) prefer.push(...[1, -1].map((s) => new THREE.Vector3().setComponent(thin, s)));
       const way = partOut(rest, besides(rest), prefer, straight);
       const group = way.by.length && !straight ? together(rest, besides(rest), prefer) : null;
-      if (group) along = group.copies.slice(rest.length);
+      along = [...riding, ...(group?.copies.slice(rest.length) ?? [])];
       moves.push(group ?? { copies: rest, out: way.out });
       if (!group) by.push(...way.by);
     }

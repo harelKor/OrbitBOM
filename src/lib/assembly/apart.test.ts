@@ -175,12 +175,12 @@ describe("a box with real screws", () => {
     expect(p.moves[0].out[0][2]).toBeGreaterThan(20);
     expect(p.by).toEqual([]); // under the puck there is still the way to the side
   });
-  it("says what is in the way when nothing lets a part out", () => {
-    // A puck shut in by six walls.
-    const wall = ready(weld(new THREE.BoxGeometry(0.06, 0.06, 0.004)));
+  // A puck shut in by six walls.
+  const wall = ready(weld(new THREE.BoxGeometry(0.06, 0.06, 0.004)));
+  const walls = (): Inst[] => {
     const turned = (x: number, y: number, z: number, m: THREE.Matrix4): THREE.Matrix4 => m.setPosition(x, y, z);
     const flat = () => new THREE.Matrix4();
-    const shut: Inst[] = [
+    return [
       put("puck#1", "Puck", list[6].geometry, 0, 0, 0),
       ...[0.02, -0.02].flatMap((d, i) => [
         { key: `z${i}#1`, name: `Lid ${i}`, geometry: wall, matrix: turned(0, 0, d, flat()) },
@@ -188,10 +188,25 @@ describe("a box with real screws", () => {
         { key: `y${i}#1`, name: `End ${i}`, geometry: wall, matrix: turned(0, d, 0, flat().makeRotationX(Math.PI / 2)) },
       ]),
     ];
-    const b = makeBuild(shut);
-    const p = makePlanner(shut, b, holdsOf(shut, b.boxes)).plan([0], new Set(shut.keys()));
+  };
+  const puckOut = (parts: Inst[]) => {
+    const b = makeBuild(parts);
+    return makePlanner(parts, b, holdsOf(parts, b.boxes)).plan([0], new Set(parts.keys()));
+  };
+  it("says what is in the way when nothing lets a part out", () => {
+    const p = puckOut(walls());
     expect(p.by).toHaveLength(1);
+    expect(p.with).toEqual([]);
     expect(p.moves).toHaveLength(1); // it can be taken all the same
+  });
+  it("takes along the small part that shuts it in, never a belt", () => {
+    const cap = (name: string) => walls().map((w) => (w.key === "z0#1" ? { ...w, name, geometry: ready(weld(new THREE.BoxGeometry(0.008, 0.008, 0.004))) } : w));
+    const p = puckOut(cap("Cap"));
+    expect(p.by).toEqual([]);
+    expect(p.with.map((c) => cap("Cap")[c].name)).toEqual(["Cap"]);
+    expect(p.moves.at(-1)!.copies).toEqual([0, ...p.with]);
+    expect(p.moves.at(-1)!.out[0][2]).toBeGreaterThan(20);
+    expect(puckOut(cap("36T 5M 9mm Wide Belt"))).toMatchObject({ with: [] });
   });
   it("takes a screw or a loose part straight out", () => {
     expect(plan(everything, "m5#1")).toMatchObject({ screws: 0, by: [] });
