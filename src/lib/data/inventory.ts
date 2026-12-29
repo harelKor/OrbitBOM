@@ -67,6 +67,7 @@ async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemId
     displayName: parts.displayName,
     onshapeName: parts.onshapeName,
     orderQty: parts.orderQty,
+    takenQty: parts.takenQty,
     // Everything the row shows or is sorted by.
     v: usageVersion,
   };
@@ -126,6 +127,7 @@ async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemId
     status: r.classification === "cots" ? cotsStatusOf(r.designState) : undefined,
     inStock: isDone(r),
     orderQty: r.orderQty,
+    ...(r.classification === "cots" && r.takenQty > 0 && { taken: r.takenQty }),
   }));
 }
 

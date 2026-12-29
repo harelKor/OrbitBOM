@@ -13,6 +13,9 @@ const jost = Jost({
   subsets: ["latin"],
   style: ["normal", "italic"],
   weight: ["400", "500", "600", "700", "800", "900"],
+  // No stand-in face of its own: it has Hebrew letters, and would draw them before Rubik does.
+  fallback: [],
+  adjustFontFallback: false,
 });
 
 // Hebrew letters for Hebrew mode: Jost has none. Hebrew subset only and no fallback face, so it

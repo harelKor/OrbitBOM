@@ -1,11 +1,12 @@
 // Web Push notifications (plan/web-push.md, Harel 2026-12-21): what a member can be told, who can
 // pick each kind and what is on until they change it in Profile → Notifications.
 
-export const PUSH_KINDS = ["qa", "comments", "arrived", "lends", "issues", "onshape", "join"] as const;
+export const PUSH_KINDS = ["qa", "failed", "comments", "arrived", "lends", "issues", "onshape", "join"] as const;
 export type PushKind = (typeof PUSH_KINDS)[number];
 
 export const PUSH_KIND_INFO: Record<PushKind, { label: string; detail: string }> = {
-  qa: { label: "QA waiting", detail: "A part is ready for QA." },
+  qa: { label: "QA waiting", detail: "A part of your system is ready for QA, or of a system nobody is on." },
+  failed: { label: "Your part failed QA", detail: "A part you made didn't pass, and why." },
   comments: { label: "Comments to approve", detail: "A CAD comment is set To check." },
   arrived: { label: "Your system's parts arrived", detail: "An order for your system arrived." },
   lends: { label: "Lends overdue", detail: "Parts lent out or borrowed are past their return date." },
@@ -26,6 +27,7 @@ export function canPick(kind: PushKind, who: PushWho): boolean {
       return who.isMentor;
     case "arrived":
       return !!who.systemId;
+    case "failed":
     case "lends":
     case "issues":
       return true;
@@ -57,6 +59,7 @@ export function kindsOf(who: PushWho): PushKind[] {
 export const SENT_WINDOW_MS: Record<PushKind, number | null> = {
   qa: 12 * 60 * 60 * 1000,
   arrived: 12 * 60 * 60 * 1000,
+  failed: null, // each QA is its own key
   comments: null,
   lends: null,
   issues: null,

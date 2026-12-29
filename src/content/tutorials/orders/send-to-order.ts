@@ -79,7 +79,7 @@ Parts linked to different inventory items can't be merged: their shelves count a
   troubleshoot: [
     {
       problem: "I don't see Send to order",
-      fix: "Sending to order is for the Build Team and admins. The CAD Team can merge lines, make carts and type amounts; read-only members only see the lists.",
+      fix: "Sending to order is for the Build Team, the CAD Team and admins. Read-only members only see the lists: ask an admin to put you on a team.",
     },
     {
       problem: "“These parts are linked to different inventory items, so they can't be one order”",

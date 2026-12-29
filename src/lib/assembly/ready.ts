@@ -19,6 +19,7 @@ export type Need = {
   where: Where; // where the short ones are
   due: string | null;
   kept: { copies: number; step: AssemblyStep } | null; // copies that are here but an earlier step gets
+  more: number; // a ticked step's: copies CAD added since it was built, not in the robot yet
 };
 
 // A unit takes parts: a plain step, a sub-assembly or system step with no steps inside, or (step
@@ -34,10 +35,12 @@ export type StepReady = {
   short: Need[]; // one per part
   gone: number;
   remade: number; // a ticked step's parts that are being made again
+  more: { copies: number; here: boolean } | null; // a ticked step's: "2 more since it was built" (Harel, 2026-12-29)
   inside: { now: number } | null; // steps inside that can be built now
 };
 
-export type NowStep = { place: Place; step: AssemblyStep; n: number };
+// `more`: a ticked step that only takes the copies CAD added since.
+export type NowStep = { place: Place; step: AssemblyStep; n: number; more?: number };
 export type PlaceReady = {
   now: NowStep[]; // this column's own steps and those of the places under it
   after: AssemblyStep[]; // this column's
@@ -123,7 +126,7 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
           take(p, p.qty - (claimed.get(p.id) ?? 0) - left);
         }
       }
-      u.needs = [...need].map(([part, copies]) => ({ part, copies, here: 0, inRobot: 0, short: 0, where: part.stock.where, due: part.stock.due, kept: null }));
+      u.needs = [...need].map(([part, copies]) => ({ part, copies, here: 0, inRobot: 0, short: 0, where: part.stock.where, due: part.stock.due, kept: null, more: 0 }));
     }
   }
 
@@ -182,6 +185,7 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
       short: shortOf(own),
       gone: own.reduce((n, u) => n + (u.ticked ? 0 : u.gone), 0),
       remade: new Set(own.filter((u) => u.ticked).flatMap((u) => u.needs.filter((n) => n.here < n.copies && n.where.kind === "remade").map((n) => n.part.id))).size,
+      more: moreOf(own),
       inside: inSteps ? { now: placeReady(inner!).now.length } : null,
     };
   }
@@ -192,8 +196,13 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
     const out: PlaceReady = { now: [], after: [], waiting: [], short: shortOf(unitsOf({ place: p })) };
     list.forEach((s, i) => {
       const state = plainState(s);
-      if (state === "done") return;
       const inner = standsFor(s);
+      if (state === "done") {
+        // Built, but CAD asks for more of a part since: on the list once they are here.
+        const more = inner && book.steps(inner).length ? null : moreOf(unitsOf({ step: s }));
+        if (more?.here) out.now.push({ place: p, step: s, n: i + 1, more: more.copies });
+        return;
+      }
       if (inner && book.steps(inner).length) {
         if (state !== "ready") out.waiting.push(s);
       } else if (state !== "ready") out.waiting.push(s);
@@ -211,6 +220,18 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
   }
 }
 
+// How many copies ticked steps still take since CAD asked for more, and whether all of those are here.
+function moreOf(units: Unit[]): StepReady["more"] {
+  const needs = units.flatMap((u) => (u.ticked ? u.needs.filter((n) => n.more > 0) : []));
+  return needs.length ? { copies: needs.reduce((n, x) => n + x.more, 0), here: needs.every((n) => n.here >= n.copies) } : null;
+}
+
+// How much CAD raised a part's amount since `at`.
+function raisedSince(p: Stocked, at: string | undefined): number {
+  const was = at ? p.amounts?.find((a) => a.at > at)?.was : undefined;
+  return was === undefined ? 0 : Math.max(p.qty - was, 0);
+}
+
 const samePlace = (a: Place | null, b: Place) => !!a && placeKey(a) === placeKey(b);
 const shortOf = (units: Unit[]) => merge(units.flatMap((u) => u.needs)).filter((n) => n.short > 0);
 
@@ -226,6 +247,7 @@ function merge(needs: Need[]): Need[] {
       e.inRobot += n.inRobot;
       if (!e.short && n.short) Object.assign(e, { where: n.where, due: n.due });
       e.short += n.short;
+      e.more += n.more;
       e.kept ??= n.kept;
     }
   }
@@ -288,7 +310,11 @@ function hand(units: Unit[], parts: Stocked[]) {
         pile.left -= n.here;
         n.inRobot = Math.min(n.here, pile.robot);
         pile.robot -= n.inRobot;
-        if (ticked) continue;
+        if (ticked) {
+          // A step of single copies holds what it held; only one that names the part whole takes more.
+          if (u.items.includes(n.part.key)) n.more = Math.min(raisedSince(n.part, u.step?.tick?.at), n.copies - n.inRobot);
+          continue;
+        }
         n.short = n.copies - n.here;
         const loose = n.here - n.inRobot;
         if (n.short) {

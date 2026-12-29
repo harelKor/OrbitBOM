@@ -1,4 +1,5 @@
 import type { FabArea } from "@/config/machines";
+import { ORDER_STATUSES, type CotsStatusName } from "@/config/cots";
 import { FACTORY_STATUSES, PRINT_STATUSES, isFactoryStatus, isPrintStatus, processStatusOf, statusText } from "@/config/statuses";
 
 // The effective mode is what a member can do. Admins pick Edit (everything), CAD or Build (the
@@ -78,6 +79,7 @@ const WORK_PART_FIELDS = new Set([
   "cotsDeliveryDate",
   "orderName",
   "orderQty",
+  "takenQty",
   "cotsLinks",
   "unitPrice",
   "cotsCategory",
@@ -120,25 +122,28 @@ export function isSpecReset(changes: object): boolean {
 // Admins in Edit set any status. The CAD Team releases parts with the Release button (its
 // checklist) and otherwise only sends them to Reproduction or Secondary Production, with a note
 // saying why. The Build Team works parts through the shop: Released, In Process, Post Processing,
-// Ready for QA, and sends one back with a reason like CAD (Harel, 2026-12-28). On a COTS part the CAD Team's two statuses put it back in the Order List.
+// Ready for QA, and sends one back with a reason like CAD (Harel, 2026-12-28).
 export const RELEASE_STATUS = "Released";
 export const NOTE_STATUSES: readonly string[] = ["Reproduction", "Secondary Production"];
 // Whether picking it opens the window that asks why: for both teams; an admin in Edit just sets it.
 export const asksWhy = (mode: Mode, status: string) => (mode === "cad" || mode === "build") && NOTE_STATUSES.includes(status);
 // "In Process" is the part's current process: In Process 1, or Released P2+ / In Process 2+ after
 // it (the menu offers each added process's own number).
+// CAD leads run the orders, so the CAD Team sets a bought part's order statuses like the Build Team (Harel, 2026-12-29).
 export const BUILD_STATUSES: readonly string[] = ["Released", "In Process 1", "Released P2+", "In Process 2+", "Post Processing", "Ready for QA"];
-const COTS_REORDER = "In Order List";
+
 // The Ready for QA check-off (CardQa and QaBox, review capability) moves parts to In Stock and back.
 const QA_STATUSES: readonly string[] = ["Ready for QA", "In Stock"];
 
 // A Factory Fab factory's parts: the Build Team works them through the factory like the Order
-// List, from Released to In Stock; the CAD Team only releases them (Harel, 2026-11-04).
-export const FACTORY_BUILD_STATUSES: readonly string[] = ["Released", "In Factory", "Ready for QA", "In Stock"];
+// List, from Released to Ready QA; the CAD Team only releases them (Harel, 2026-11-04). What comes back
+// from a factory or a printer gets In Stock only from its QA; an admin may set it (Harel, 2026-12-29).
+export const FACTORY_BUILD_STATUSES: readonly string[] = ["Released", "In Factory", "Ready for QA"];
+const QA_FIRST = "Move it to Ready QA: its QA checklist puts it In Stock. Only an admin sets In Stock without one.";
 
 // A team printer's parts: the CAD Team works them too, not only the Build Team (Harel, 2026-11-04).
 // Released from CAD goes through the Release checklist, Reproduction with a note, as elsewhere.
-export const PRINT_WORK_STATUSES: readonly string[] = PRINT_STATUSES.filter((s) => s !== "Not Started");
+export const PRINT_WORK_STATUSES: readonly string[] = PRINT_STATUSES.filter((s) => s !== "Not Started" && s !== "In Stock");
 
 // The made-part statuses a mode picks from a card, table, filter or Shop Fab menu; null = all.
 // `area`: the part goes to a Factory Fab factory or a team 3D printer (areaOf in config/machines.ts).
@@ -151,20 +156,23 @@ export function pickableStatuses(mode: Mode, area: FabArea | null = null): reado
 }
 
 // Why the mode can't give these parts this status, or null when it can. `note` is the note sent
-// with the change: Reproduction and Secondary Production need one.
-export function statusDenied(mode: Mode, picked: string | undefined, opts: { cots: boolean; factory?: boolean; print?: boolean; note?: string | null; reset?: boolean }): string | null {
+// with the change: Reproduction and Secondary Production need one. `passed`: the part is In Stock
+// already (taken back out of the robot), so its QA is behind it.
+export function statusDenied(mode: Mode, picked: string | undefined, opts: { cots: boolean; factory?: boolean; print?: boolean; note?: string | null; reset?: boolean; passed?: boolean }): string | null {
   // "Released P3" / "In Process 3" follow the rules of their group (Released P2+ / In Process 2+).
   const status = picked && (processStatusOf(picked)?.group ?? picked);
   if (status && opts.print && !opts.cots) {
     if (!isPrintStatus(status)) return "3D printed parts take Not Started, Released, Sliced, Printing, Ready QA, In Stock or Reproduction.";
     if (mode === "edit") return null;
     if (mode !== "build" && mode !== "cad") return "Ask an admin to put you on a team (Build or CAD) to make changes.";
+    if (status === "In Stock") return opts.passed ? null : QA_FIRST;
     if (!PRINT_WORK_STATUSES.includes(status)) return "Only an admin sets a 3D printed part back to Not Started.";
     if (mode === "cad" && NOTE_STATUSES.includes(status) && !opts.note?.trim()) return "Write why the part needs Reproduction.";
     return null;
   }
   if (status && opts.factory && !opts.cots) {
     if (!isFactoryStatus(status)) return `Factory parts take ${FACTORY_STATUSES.map(statusText).join(", ")}.`;
+    if (status === "In Stock" && (mode === "build" || mode === "cad")) return opts.passed ? null : QA_FIRST;
     if (mode === "build" && !FACTORY_BUILD_STATUSES.includes(status)) return `The Build Team can set ${FACTORY_BUILD_STATUSES.map(statusText).join(", ")} on factory parts.`;
   }
   if (!status || mode === "edit") return null;
@@ -172,9 +180,9 @@ export function statusDenied(mode: Mode, picked: string | undefined, opts: { cot
   if (mode === "cad" && opts.reset && status === RESET_SPECS.status) return null;
   const noted = !!opts.note?.trim();
   if (mode === "cad") {
-    if (status === RELEASE_STATUS || (!opts.cots && QA_STATUSES.includes(status))) return null;
-    const needsNote = opts.cots ? status === COTS_REORDER : NOTE_STATUSES.includes(status);
-    if (needsNote) return noted ? null : "Write why the part needs Reproduction or Secondary Production.";
+    if (status === RELEASE_STATUS || (opts.cots ? ORDER_STATUSES.includes(status as CotsStatusName) : QA_STATUSES.includes(status))) return null;
+    if (!opts.cots && NOTE_STATUSES.includes(status)) return noted ? null : "Write why the part needs Reproduction or Secondary Production.";
+    if (opts.cots) return "The CAD Team can set Released and the Order List's statuses on bought parts.";
     return "The CAD Team releases parts with Release, or sends them to Reproduction or Secondary Production.";
   }
   if (mode === "build") {

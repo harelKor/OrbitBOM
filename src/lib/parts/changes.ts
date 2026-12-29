@@ -7,7 +7,7 @@
 
 import type { PartChanges } from "./changesSchema";
 import type { PRIORITIES } from "@/config/priorities";
-import { COTS_IN_ROUTE, COTS_IN_STOCK, ORDER_STATUSES } from "@/config/cots";
+import { COTS_IN_ROUTE, COTS_IN_STOCK, ORDER_STATUSES, cotsStatusOf } from "@/config/cots";
 import { DONE_STATUSES, processStatusOf } from "@/config/statuses";
 import { homeOf, type KeptIn } from "./keptIn";
 import { applyStatus, computeStatus, hasProgress, isCotsProcess, isDone, isMidQa, isRemake, isUnreleased, orderStatus, processesOf, stageOf, statusAtProcess, statusQuantity, type AddedProcess, type StatusInput } from "@/lib/status";
@@ -71,6 +71,7 @@ export type PartRow = {
   orderName: string | null;
   orderMerge: string | null;
   orderQty: number | null;
+  takenQty?: number;
   assemblySentAt: Date | null;
   inRobot: number;
   spareQty: number;
@@ -112,7 +113,7 @@ export function resolveCounterAdds(part: Saved, changes: PartChanges): PartChang
   const full = statusQuantity(part);
   for (const [field, d] of Object.entries(add ?? {}) as [keyof NonNullable<PartChanges["add"]>, number][]) {
     if (out[field] !== undefined || !d) continue;
-    const next = Math.max(part[field] + d, 0);
+    const next = Math.max((part[field] ?? 0) + d, 0);
     // A COTS card's stock count may go past the quantity (extras on hand); done counts can't.
     out[field] = field === "stockCount" ? next : Math.min(next, full);
   }
@@ -231,9 +232,19 @@ export function planPartUpdate(
     } else if (computeStatus(now) === COTS_IN_STOCK) Object.assign(next, applyStatus("Ready for QA", now));
   }
   if (fabricators) next.fabricators = { ...part.fabricators, ...fabricators };
+  // Units taken so far count toward the item the card had, and only until all of them are there.
+  if ((after().takenQty ?? 0) > 0) {
+    const now = after();
+    const over = now.classification !== "cots" || now.inventoryItemId !== saved.inventoryItemId || cotsStatusOf(now.designState) === COTS_IN_STOCK;
+    if (over) next.takenQty = 0;
+    else if (now.takenQty! > now.quantity) next.takenQty = now.quantity;
+  }
   // A status picked from a menu takes the part out of the robot (In Stock: taken out; Reproduction:
   // remade); one that isn't done takes it off the Assembly page too (Harel, 2026-12-13).
-  if (status !== undefined && "designState" in next && part.inRobot > 0) next.inRobot = 0;
+  // Not when CAD asked for more of it: the ones already in are still in while the rest are made or bought
+  // (Harel, 2026-12-29), so a part that wasn't done keeps its count through the statuses after that too.
+  const wasDone = isDone(part) && via !== "sync";
+  if (status !== undefined && "designState" in next && part.inRobot > 0 && (wasDone || status === "Reproduction")) next.inRobot = 0;
   {
     const now = after();
     const done = isDone(now);
@@ -245,7 +256,7 @@ export function planPartUpdate(
     }
     // Taken off the Assembly page: none of it is counted in the robot any more.
     if (sendToAssembly === false && done) next.inRobot = 0;
-    if (!done && (now.inRobot > 0 || now.assemblySentAt)) Object.assign(next, { inRobot: 0, assemblySentAt: null });
+    if (!done && wasDone && (now.inRobot > 0 || now.assemblySentAt)) Object.assign(next, { inRobot: 0, assemblySentAt: null });
     // CAD asks for fewer than were in: never counted past the quantity.
     const most = Math.max(now.quantity, 1);
     if ((next.inRobot ?? now.inRobot) > most) next.inRobot = most;

@@ -19,7 +19,12 @@ export type UsagePart = {
   status?: string;
   inStock?: boolean; // done, bought or made: it holds its share already ("Currently in")
   orderQty?: number | null; // the amount typed (or frozen at In Route) on the order pages
+  taken?: number; // units it took off the shelf while it waits for the rest ("4/8 taken")
 };
+
+// Units a part has with it, though the item's count keeps them: all of an In Stock one's, or those
+// taken so far (Harel, 2026-12-29).
+export const heldBy = (p: Pick<UsagePart, "status" | "quantity" | "taken">) => (p.status === COTS_IN_STOCK ? p.quantity : Math.min(Math.max(p.taken ?? 0, 0), p.quantity));
 
 export type RobotAllocation = { robotId: string; robotName: string; needed: number; allocated: number };
 
@@ -42,7 +47,8 @@ const ORDERING_CARD = new Set<string>([COTS_RELEASED, ...ORDER_STATUSES.filter((
 // What a part asks of the shelf: a card being ordered at a set amount (typed, or kept at In Route)
 // gets the rest of its need there. Without this, two cards sharing an item each counted on the same
 // units, or neither did, and too few or too many were ordered (2026-12-24).
-const asks = (p: UsagePart) => (p.status && ORDERING_CARD.has(p.status) && p.orderQty != null ? Math.max(0, p.quantity - p.orderQty) : p.quantity);
+// Never less than what it already took.
+const asks = (p: UsagePart) => (p.status && ORDERING_CARD.has(p.status) && p.orderQty != null ? Math.max(0, p.quantity - p.orderQty, heldBy(p)) : p.quantity);
 
 const rank = (status?: string) => (status === COTS_IN_STOCK ? 0 : status && (ORDER_STATUSES as string[]).includes(status) ? 1 : 2);
 
@@ -58,7 +64,9 @@ export function computeUsage(stock: Map<string, number>, parts: UsagePart[], she
     const inStock = stock.get(itemId) ?? 0;
     const sheet = sheetItems.has(itemId);
     const ordered = itemParts.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p.status) - rank(b.p.status) || a.i - b.i);
-    const coveredOf = sheet ? new Map<string, number>() : allocateToParts(inStock, ordered.map(({ p }) => ({ partId: p.partId, quantity: asks(p) })));
+    // First everyone's own units, then the shelf in order: nobody else is promised the 4 a card took.
+    const claims = [...ordered.map(({ p }) => ({ partId: p.partId, quantity: heldBy(p) })), ...ordered.map(({ p }) => ({ partId: p.partId, quantity: asks(p) - heldBy(p) }))];
+    const coveredOf = sheet ? new Map<string, number>() : allocateToParts(inStock, claims);
     // What's left after everyone's ask goes to the cards ordering a set amount, up to their need: their
     // count shows what is on the shelf for them, and nobody's amount changes (theirs is set).
     let left = Math.floor(inStock) - [...coveredOf.values()].reduce((n, c) => n + c, 0);

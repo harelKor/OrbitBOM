@@ -20,6 +20,7 @@ else
     const { applyPartChanges } = await import("@/lib/parts/apply");
     const { updateBomFromOnshape } = await import("./updateBom");
     const { dismissPart } = await import("@/lib/parts/dismiss");
+    const { amountToOrder } = await import("@/lib/parts/orderAmount");
     const { applyUndo, planUndo } = await import("@/lib/parts/undo");
 
     const headers = [
@@ -123,6 +124,57 @@ else
     });
 
     // Name collision's Dismiss (Harel, 2026-12-23).
+    it("orders the rest of a bought part CAD asks more of, unless the shelf has it", async () => {
+      const [item] = await db.insert(schema.inventoryItems).values({ name: `Sync bearing ${userId}`, category: "bearings", inStock: 5 }).returning();
+      const bearing = async () => (await live()).find((p) => p.onshapeName === "Bearing")!;
+      const others = [row("A", "Plate", 4), row("Z", "Tube", 1), row("B", "Bolt", 8, null)];
+      const sync = async (qty: number) => {
+        microversion = `mv-bearing-${qty}`;
+        bomRows = [...others, row("BR", "Bearing", qty, null)];
+        await updateBomFromOnshape(system.id, member.id);
+      };
+      await sync(4);
+      await applyPartChanges([(await bearing()).id], { classification: "cots", inventoryItemId: item.id }, { memberId: member.id, via: "ui" });
+      await applyPartChanges([(await bearing()).id], { status: "In Stock", fromStock: true }, { memberId: member.id, via: "ui" });
+      await sync(5); // the shelf has one more
+      expect(await bearing()).toMatchObject({ quantity: 5, designState: "In Stock", takenQty: 0 });
+      await sync(10);
+      const p = await bearing();
+      expect(p).toMatchObject({ quantity: 10, designState: "In Order List", takenQty: 5, orderQty: null, cotsInStockAt: null });
+      expect(await db.transaction((tx) => amountToOrder(tx, p))).toBe(5);
+      // It arrives: the 5 go on the shelf's count, and all 10 are its.
+      await applyPartChanges([p.id], { status: "In Route" }, { memberId: member.id, via: "ui" });
+      await applyPartChanges([p.id], { status: "In Stock" }, { memberId: member.id, via: "ui" });
+      expect(await bearing()).toMatchObject({ designState: "In Stock", takenQty: 0 });
+      expect((await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, item.id)))[0].inStock).toBe(10);
+      await db.delete(schema.parts).where(eq(schema.parts.id, p.id));
+      await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, item.id));
+    });
+
+    it("orders the rest of one with no item too, and its arrival puts all of them on a shelf", async () => {
+      const spring = async () => (await live()).find((p) => p.onshapeName === "Odd spring")!;
+      const others = [row("A", "Plate", 4), row("Z", "Tube", 1), row("B", "Bolt", 8, null)];
+      const sync = async (qty: number) => {
+        microversion = `mv-spring-${qty}`;
+        bomRows = [...others, row("SP", "Odd spring", qty, null)];
+        await updateBomFromOnshape(system.id, member.id);
+      };
+      const set = async (changes: Parameters<typeof applyPartChanges>[1]) => applyPartChanges([(await spring()).id], changes, { memberId: member.id, via: "ui" });
+      await sync(4);
+      await set({ classification: "cots" });
+      await db.update(schema.parts).set({ designState: "In Stock" }).where(eq(schema.parts.id, (await spring()).id)); // In Stock from before arrivals made items
+      await sync(6);
+      const p = await spring();
+      expect(p).toMatchObject({ quantity: 6, designState: "In Order List", stockCount: 4, takenQty: 0, inventoryItemId: null });
+      expect(await db.transaction((tx) => amountToOrder(tx, p))).toBe(2);
+      await set({ status: "In Route" });
+      await set({ status: "In Stock" });
+      const itemId = (await spring()).inventoryItemId!;
+      expect((await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)))[0].inStock).toBe(6);
+      await db.delete(schema.parts).where(eq(schema.parts.id, p.id));
+      await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId));
+    });
+
     it("keeps a dismissed part out through syncs, until Use again or its undo", async () => {
       const bolt = async () => (await live()).find((p) => p.onshapeName === "Bolt")!;
       const id = (await bolt()).id;

@@ -39,8 +39,16 @@ export function TopBar({ onMenu, onRobots, navHidden, robotsHidden }: { onMenu: 
   const [lastPath, setLastPath] = useState(pathname);
   if (lastPath !== pathname) {
     setLastPath(pathname);
-    if (phoneOpen && !filters.q) setPhoneOpen(false);
+    if (phoneOpen) setPhoneOpen(false);
   }
+  // The search is for the page it was typed on: kept, the next page looked empty for no visible
+  // reason (Harel, 2026-12-29). A reload keeps it; Material and Process stay from page to page.
+  const searchedOn = useRef(pathname);
+  useEffect(() => {
+    if (searchedOn.current === pathname) return;
+    searchedOn.current = pathname;
+    setFilters({ q: "" });
+  }, [pathname, setFilters]);
   useEffect(() => {
     if (phoneOpen) search.current?.focus();
   }, [phoneOpen]);

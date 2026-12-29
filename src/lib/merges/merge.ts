@@ -45,6 +45,7 @@ export function mergedRow<T extends Member>(merge: { id: string; name: string },
     // The first member's added processes, each with the members' counts summed.
     addedProcesses: first.addedProcesses.map((p, i) => ({ ...p, done: members.reduce((n, m) => n + (m.addedProcesses[i]?.done ?? 0), 0) })),
     stockCount: sum("stockCount"),
+    takenQty: members.reduce((n, m) => n + (m.takenQty ?? 0), 0),
     memberIds: members.map((m) => m.id),
   };
 }

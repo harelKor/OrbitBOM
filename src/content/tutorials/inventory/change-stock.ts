@@ -56,6 +56,8 @@ The same − / + are in the item's window, in **List** rows and in **Table** row
       title: "Counted them all? Type the real number",
       body: `Tap the count itself (the number with the dotted line), type how many are really there, and press Enter or tap away. OrbitParts saves the difference as a *Counted* change, so History shows, for example, *Set to 12 (was 9)*.
 
+Type only what's in the drawer. Units that systems already took are still part of the item's count, so OrbitParts adds them by itself: 6 in the drawer and 4 with systems is saved as 10. The box shows how many it adds.
+
 Use this after a stock check instead of tapping + many times.`,
       video: "change-stock/2",
       shot: "Phone. On a card, tap the count 9, type 12, tap away; the card shows 12. Open the item, open History: “Set to 12 (was 9)”.",

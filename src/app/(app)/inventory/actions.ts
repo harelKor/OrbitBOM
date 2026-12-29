@@ -35,6 +35,7 @@ import { photoBytes, takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/upload
 import { webUrl } from "@/lib/webUrl";
 import { deleteToTrash } from "@/lib/trash";
 import { createItem } from "@/lib/inventory/create";
+import { countShelf } from "@/lib/inventory/take";
 import { DOOR_HOLDS_NOTHING, isDoor } from "@/lib/inventory/places";
 import { itemDevices, stationPanorama } from "@/lib/inventory/devices";
 import { isUuid } from "@/lib/uuid";
@@ -487,7 +488,7 @@ export async function updateDevice(deviceId: string, patch: z.input<typeof devic
   return done.length ? {} : { error: "That PC was deleted." };
 }
 
-// The count typed on a card or in the item window: a "Counted" move of the difference.
+// The count typed on a card or in the item window: what's in the drawer, as a "Counted" move.
 export async function countStock(itemId: string, amount: number): Promise<ActionResult> {
   const member = await requireCapability("work");
   if (!isUuid(itemId) || !Number.isFinite(amount) || amount < 0) return { error: "Type a count of 0 or more." };
@@ -496,7 +497,7 @@ export async function countStock(itemId: string, amount: number): Promise<Action
   if (!item) return { error: "That item was deleted." };
   // A typed total would land on one variant (audit 2026-11-25, INV-7).
   if (storedVariants(item.variants).length) return { error: "This item has variants: count each one in the item window." };
-  await db.transaction((tx) => setStock(tx, itemId, amount, { memberId: member.id, via: "ui", cats }));
+  await db.transaction((tx) => countShelf(tx, itemId, amount, { memberId: member.id, via: "ui", cats }));
   refresh();
   return {};
 }

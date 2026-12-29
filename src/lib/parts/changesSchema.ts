@@ -80,9 +80,11 @@ export const partChangesSchema = z
     orderMerge: z.uuid().nullable(),
     // The amount to order, typed on the order pages; null goes back to the worked-out amount.
     orderQty: count.nullable(),
+    // Units taken off the shelf for a card that still waits for the rest; 0 puts them back.
+    takenQty: count,
     // Counts one more (or takes one back) from the saved count rather than the page's copy, so
     // two people counting the same part at once never lose a piece (resolveCounterAdds).
-    add: z.partialRecord(z.enum(["doneProcess1", "postDone", "stockCount", "inRobot"]), delta),
+    add: z.partialRecord(z.enum(["doneProcess1", "postDone", "stockCount", "inRobot", "takenQty"]), delta),
     // The same for an added process: its number (2 = the first added one).
     addAt: z.object({ process: z.number().int().min(2).max(MAX_ADDED_PROCESSES + 1), delta }),
     // "Move to QA?" answered No on a "+" that finished a step leading to QA: the part stays at its

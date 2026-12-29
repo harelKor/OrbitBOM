@@ -80,7 +80,7 @@ Only the CAD Team syncs from Onshape.`,
 - change a part's type (COTS, In-House), bulk edit, merge and add parts;
 - make drawings, write assembly steps and run the Design check.
 
-You can also count parts made, set materials, machines, quantities and notes, make batches, and do everything the Build Team does with inventory and orders. Your status menu is the one difference: Release, Reproduction and Secondary Production (and every print status on 3D printed parts).`,
+You can also count parts made, set materials, machines, quantities and notes, make batches, and do everything the Build Team does with inventory and orders. Your status menu is the one difference: Release, Reproduction and Secondary Production (on 3D printed parts, the print statuses too; on bought parts, the Order List's).`,
       video: "modes-and-teams/4",
       shot: "PC. As a CAD Team member on a system page: open a part's status menu (Release, Reproduction, Secondary Production show), close it; point at Bulk edit at the top.",
     },

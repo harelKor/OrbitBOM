@@ -61,7 +61,7 @@ The first time on each device it also says **Getting the scanner ready**: it dow
 - **It read something wrong?** Tap the × on it, and pick the right one.
 - **Not in the inventory** means none of our items is that part. **+ Add it to the inventory** opens the add form with what it read.
 
-**Take** asks how many and what for (a system of the robot you're on, a team, or **+ Else**). If the system's BOM already has some, it asks whether you took those or more on top; **Undo** on the message takes it back. Each Take teaches Scan what that part looks like in your shop, so it gets better at it for everyone.
+**Take** asks how many and what for (a system of the robot you're on, a team, or **+ Else**). If the system's BOM already has some, it asks whether you took those or more on top; **Undo** on the message takes it back. Took only some of what the system needs? Its part shows *4/8 taken* and turns In Stock with the last ones; if they went back on the shelf, tap that tag. Each Take teaches Scan what that part looks like in your shop, so it gets better at it for everyone.
 
 One of our QR stickers works too: an item's opens that item, a drawer's shows everything kept in it.`,
       phone: true,

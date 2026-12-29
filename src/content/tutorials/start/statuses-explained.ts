@@ -115,7 +115,7 @@ Parts on the team's 3D printers use **Not Started → Released → Sliced → Pr
     },
   ],
   tips: [
-    "Who may pick which status: the Build Team sets **Released**, **In Process**, **Post Processing** and **Ready QA**, and sends parts to Reproduction or Secondary Production with a reason; the CAD Team releases parts, sends them to Reproduction or Secondary Production, and approves Ready QA to In Stock; admins in Edit set anything. See [Your team and mode](/tutorials/start/modes-and-teams).",
+    "Who may pick which status: the Build Team sets **Released**, **In Process**, **Post Processing** and **Ready QA**, and sends parts to Reproduction or Secondary Production with a reason; the CAD Team releases parts, sends them to Reproduction or Secondary Production, and approves Ready QA to In Stock; both move a bought part along the Order List; admins in Edit set anything. A made part, a factory part or a print gets In Stock only from its QA, unless an admin sets it. See [Your team and mode](/tutorials/start/modes-and-teams).",
     "Filter any part list by status from the filter boxes at the top of the page to see, for example, only what's In Process.",
   ],
   troubleshoot: [

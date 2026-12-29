@@ -5,7 +5,7 @@ import { allowanceYearStart, YEARLY_CALLS } from "@/config/onshapeBudget";
 import { ONSHAPE_WARN_AT, SENT_KEEP_DAYS, SENT_WINDOW_MS, type PushKind } from "@/config/push";
 import { reportError } from "@/lib/health/appErrors";
 import { afterResponse } from "@/lib/later";
-import { arrivedMessage, commentsMessage, issueMessage, joinMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
+import { arrivedMessage, commentsMessage, failedMessage, issueMessage, joinMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
 import type { PartEvent } from "./partEvents";
 import { sendPush, type PushMessage, type PushTarget } from "./send";
 import { vapidKeys } from "./vapid";
@@ -13,7 +13,7 @@ import { vapidKeys } from "./vapid";
 // The events that send notifications (plan/web-push.md). Each event has a key; a key is claimed
 // before anything is sent, so the same thing never goes out twice (two paths, an undo / redo).
 
-const { pushSent, systems, robots, members, reviewComments, lends, lendItems, joinRequests, robotIssues } = schema;
+const { pushSent, parts, systems, robots, members, reviewComments, lends, lendItems, joinRequests, robotIssues } = schema;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The keys not sent yet (or last sent longer ago than `windowMs`), marked sent now in one atomic
@@ -55,12 +55,22 @@ export async function notifyPartEvents(events: PartEvent[], by: string | null) {
 
   const qa = events.filter((e) => e.kind === "qa");
   const qaClaimed = await claim("qa", qa.map((e) => `qa:${e.partId}`));
-  const qaByRobot = new Map<string, string[]>();
-  for (const e of qa) {
-    const robot = robotOf(e);
-    if (robot && qaClaimed.has(`qa:${e.partId}`)) qaByRobot.set(robot, [...(qaByRobot.get(robot) ?? []), e.name]);
+  // Its own system's members are told; everyone who does QA only when that reached nobody
+  // (Harel, 2026-12-29): dozens a day to the whole CAD Team taught people to turn it off.
+  const fresh = qa.filter((e) => qaClaimed.has(`qa:${e.partId}`) && robotOf(e));
+  const crew = fresh.length && systemIds.length ? await db.select({ id: members.id, systemId: members.systemId }).from(members).where(inArray(members.systemId, systemIds)) : [];
+  const ownQa = new Map<string, string[]>();
+  for (const e of fresh) if (e.systemId) ownQa.set(e.systemId, [...(ownQa.get(e.systemId) ?? []), e.name]);
+  const forAll = new Map<string, string[]>();
+  const toAll = (robot: string, names: string[]) => forAll.set(robot, [...(forAll.get(robot) ?? []), ...names]);
+  for (const e of fresh) if (!e.systemId) toAll(robotOf(e)!, [e.name]);
+  for (const [systemId, names] of ownQa) {
+    const robot = systemOf.get(systemId)!.robotId;
+    const to = crew.filter((m) => m.systemId === systemId && m.id !== by).map((m) => m.id);
+    const told = to.length ? await send({ kind: "qa", to, except: by }, qaMessage(robot, names, systemId)) : undefined;
+    if (!told?.sent) toAll(robot, names);
   }
-  for (const [robot, names] of qaByRobot) await send({ kind: "qa", except: by }, qaMessage(robot, names));
+  for (const [robot, names] of forAll) await send({ kind: "qa", except: by }, qaMessage(robot, names));
 
   // Arrivals go to the members of the part's system (members.systemId); a card with no system
   // (a shelf restock) tells nobody.
@@ -75,6 +85,25 @@ export async function notifyPartEvents(events: PartEvent[], by: string | null) {
     const s = systemOf.get(systemId)!;
     if (to.length) await send({ kind: "arrived", to, except: by }, arrivedMessage(s.robotId, systemId, s.name, names));
   }
+}
+
+// ---------- A failed QA (submitQa) ----------
+
+// `makers`: member names, as batches keep them. `id`: the QA's own, so a failure is told once.
+export type QaFail = { id: string; partId: string; makers: string[]; failed: number; of: number; why: string };
+
+// Whoever made the part hears that it didn't pass, and why (Harel, 2026-12-29).
+export async function notifyQaFailed(fail: QaFail, by: string | null) {
+  if (!fail.makers.length || !vapidKeys()) return;
+  const to = (await db.select({ id: members.id }).from(members).where(inArray(members.name, fail.makers))).map((m) => m.id);
+  if (!to.length) return;
+  const [part] = await db
+    .select({ id: parts.id, display: parts.displayName, onshape: parts.onshapeName, systemId: parts.systemId, robotId: sql<string | null>`coalesce(${systems.robotId}, ${parts.robotId})` })
+    .from(parts)
+    .leftJoin(systems, eq(systems.id, parts.systemId))
+    .where(eq(parts.id, fail.partId));
+  if (!part?.robotId || !(await claim("failed", [`failed:${fail.id}`])).size) return;
+  await send({ kind: "failed", to, except: by }, failedMessage({ ...part, robotId: part.robotId, name: part.display ?? part.onshape ?? "A part" }, fail.failed, fail.of, fail.why));
 }
 
 // ---------- CAD comments (tickComments, setCommentStatus) ----------
@@ -137,6 +166,9 @@ export async function notifyIssue(why: "new" | "given", id: string, by: string |
 // After the answer went out; the helpers above never throw into a save.
 export function pushPartEventsLater(events: PartEvent[], by: string | null) {
   if (events.length && vapidKeys()) void afterResponse(() => notifyPartEvents(events, by));
+}
+export function pushQaFailedLater(fail: QaFail, by: string | null) {
+  if (fail.makers.length && vapidKeys()) void afterResponse(() => notifyQaFailed(fail, by));
 }
 export function pushCommentsLater(ids: string[], by: string | null) {
   if (ids.length && vapidKeys()) void afterResponse(() => notifyCommentsToCheck(ids, by));

@@ -20,9 +20,9 @@ describe("Web Push choices", () => {
   });
 
   it("turns on what a member can pick, overdue lends only for admins, issues for everyone", () => {
-    expect(defaultKinds(who({ team: "cad", systemId: "s1" }))).toEqual(["qa", "arrived", "issues"]);
-    expect(defaultKinds(who({ isAdmin: true, isMentor: true }))).toEqual(["qa", "comments", "lends", "issues", "onshape", "join"]);
-    expect(defaultKinds(who({ team: "build" }))).toEqual(["issues"]);
+    expect(defaultKinds(who({ team: "cad", systemId: "s1" }))).toEqual(["qa", "failed", "arrived", "issues"]);
+    expect(defaultKinds(who({ isAdmin: true, isMentor: true }))).toEqual(["qa", "failed", "comments", "lends", "issues", "onshape", "join"]);
+    expect(defaultKinds(who({ team: "build" }))).toEqual(["failed", "issues"]);
   });
 
   it("keeps a member's own choice, limited to what they can still pick", () => {

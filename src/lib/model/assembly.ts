@@ -125,5 +125,19 @@ export function flattenAssembly(def: AssemblyDefinition): Placement[] {
   return out;
 }
 
+// Parts used in two configurations (two lengths of a shaft) under one name: the BOM can't tell them apart,
+// so it counts them as one part, and the shop would cut one length (Harel, 2026-12-29: warn).
+export function sharedNames(def: readonly Placement[]): string[] {
+  const sizes = new Map<string, { name: string; configs: Set<string> }>();
+  for (const p of def) {
+    if (!p.name) continue;
+    const key = `${partKey(p.studio.did, p.studio.eid, p.partId)}|${p.name}`;
+    const of = sizes.get(key) ?? { name: p.name, configs: new Set<string>() };
+    of.configs.add(p.studio.configuration ?? "");
+    sizes.set(key, of);
+  }
+  return [...new Set([...sizes.values()].flatMap((s) => (s.configs.size > 1 ? [s.name] : [])))].sort();
+}
+
 // The key a BOM part and a placed part share: Part Studio + partId (the part's identity, ref §6).
 export const partKey = (did: string, eid: string, partId: string) => `${did}:${eid}:${partId}`;

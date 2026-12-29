@@ -4,13 +4,24 @@ import type { PushMessage } from "./send";
 
 const several = (n: number, one: string, many: string) => (n === 1 ? one : many.replace("{n}", String(n)));
 
-// Parts that became Ready for QA on one robot: its dashboard's QA box.
-export function qaMessage(robotId: string, names: string[]): PushMessage {
+// Parts that became Ready for QA on one robot: its dashboard's QA box. `systemId` when they are all
+// one system's, told to its own members.
+export function qaMessage(robotId: string, names: string[], systemId: string | null = null): PushMessage {
   return {
     title: "QA waiting",
     body: names.length === 1 ? `${names[0]} is ready for QA` : `${names.length} parts are ready for QA`,
     url: `/robots/${robotId}`,
-    tag: `qa:${robotId}`,
+    tag: `qa:${robotId}${systemId ? `:${systemId}` : ""}`,
+  };
+}
+
+// A member's own part didn't pass: how many pieces and why. A tap opens the part.
+export function failedMessage(part: { id: string; name: string; robotId: string; systemId: string | null }, failed: number, of: number, why: string): PushMessage {
+  return {
+    title: "Your part failed QA",
+    body: `${part.name}: ${failed} of ${of} failed${why ? `: ${why}` : ""}`,
+    url: part.systemId ? `/robots/${part.robotId}/systems/${part.systemId}#part-${part.id}` : `/robots/${part.robotId}`,
+    tag: `failed:${part.id}`,
   };
 }
 

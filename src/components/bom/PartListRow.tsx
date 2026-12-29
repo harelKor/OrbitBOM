@@ -15,6 +15,7 @@ import { usePartDetails } from "./PartDetailsHost";
 import { CardQa } from "@/components/qa/CardQa";
 import { CardSuggest } from "./CardSuggest";
 import { DataBadges } from "./PartCard";
+import { TakenTag } from "./AssemblyTags";
 import { CollisionTag } from "./Collision";
 import { ItemName } from "./ItemName";
 import { itemOfPart, partIds, partPicture, partTitle, type CardPart } from "./types";
@@ -115,6 +116,7 @@ export const PartListRow = memo(function PartListRow({
             )}
             <span className="flex max-w-full min-w-0 [&_*]:min-w-0"><StatusField part={part} save={save} size="sm" /></span>
             {cots && <ShelfCoversPrompt part={part} shelf={part.shelf ?? null} save={save} />}
+            {cots && <TakenTag part={part} save={save} />}
             {order?.extra}
           </span>
         ) : (

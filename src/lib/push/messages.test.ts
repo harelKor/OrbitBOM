@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { HEBREW } from "@/config/hebrew";
 import { PUSH_KIND_INFO } from "@/config/push";
 import { createTranslator, stripIsolates } from "@/lib/hebrew/translate";
-import { arrivedMessage, commentsMessage, issueMessage, joinMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
+import { arrivedMessage, commentsMessage, failedMessage, issueMessage, joinMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
 
 const t = createTranslator(HEBREW);
 const he = (s: string) => {
@@ -14,6 +14,8 @@ describe("Web Push messages", () => {
   it("says what happened and opens the right page", () => {
     expect(qaMessage("r1", ["Side plate"])).toEqual({ title: "QA waiting", body: "Side plate is ready for QA", url: "/robots/r1", tag: "qa:r1" });
     expect(qaMessage("r1", ["a", "b"]).body).toBe("2 parts are ready for QA");
+    expect(qaMessage("r1", ["a"], "s1").tag).toBe("qa:r1:s1");
+    expect(failedMessage({ id: "p1", name: "Side plate", robotId: "r1", systemId: "s1" }, 2, 8, "hole too small")).toEqual({ title: "Your part failed QA", body: "Side plate: 2 of 8 failed: hole too small", url: "/robots/r1/systems/s1#part-p1", tag: "failed:p1" });
     expect(arrivedMessage("r1", "s1", "Intake", ["Bearing"])).toMatchObject({ body: "Bearing arrived for Intake", url: "/robots/r1/systems/s1" });
     expect(commentsMessage("r1", "s1", "Intake", 3)).toMatchObject({ body: "3 comments on Intake are waiting for approval", url: "/robots/r1/cad-review?system=s1" });
     expect(commentsMessage("r1", null, "Robot A", 1)).toMatchObject({ body: "A comment on Robot A is waiting for approval", url: "/robots/r1/cad-review" });
@@ -30,6 +32,8 @@ describe("Web Push messages", () => {
     const all = [
       qaMessage("r", ["Side plate"]),
       qaMessage("r", ["a", "b"]),
+      failedMessage({ id: "p", name: "Side plate", robotId: "r", systemId: null }, 2, 8, ""),
+      failedMessage({ id: "p", name: "Side plate", robotId: "r", systemId: null }, 2, 8, "hole too small"),
       arrivedMessage("r", "s", "Intake", ["Bearing"]),
       arrivedMessage("r", "s", "Intake", ["a", "b"]),
       commentsMessage("r", null, "Intake", 1),

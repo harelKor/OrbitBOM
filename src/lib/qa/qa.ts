@@ -11,6 +11,7 @@ import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { moveStock } from "@/lib/inventory/moves";
 import { listCategories } from "@/lib/data/categories";
 import { areaOf, computeStatus, isDone, processMachines, type StatusInput } from "@/lib/status";
+import { pushQaFailedLater, type QaFail } from "@/lib/push/events";
 import { approveBlocker, checkedItems, checkedMachines, checklist, qaStage, type DrawingLine, type OffLine, type PartLine, type QaAnswer, type QaLine, type QaOutcome } from "./checklist";
 import { piecesToMake, planQaFail, qaFailDenied, qaFailReason, qaPieces, type QaPieces } from "./fail";
 
@@ -188,7 +189,8 @@ export async function submitQa(
   memberId: string,
   failedCount?: number, // how many pieces failed; all of them by default
 ): Promise<{ error: string } | { batchId: string }> {
-  return db.transaction(async (tx) => {
+  let fail: QaFail | null = null;
+  const saved = await db.transaction(async (tx) => {
     await lockBatches(tx, [partId]); // before the part, as every part edit does
     const [part] = await tx.select().from(parts).where(eq(parts.id, partId)).for("update");
     if (!part) return { error: "Unknown part." };
@@ -223,6 +225,7 @@ export async function submitQa(
     // The lines the checker failed, not the ones left unanswered.
     const wrong = lines.filter((l) => answers[l.key] && !answers[l.key]!.pass).map((l) => l.text);
     const reason = qaFailReason(failed, pieces.count, wrong, text);
+    fail = { id: batchId, partId, makers: await makersOf(tx, part), failed, of: pieces.count, why: [wrong.join(", "), text].filter(Boolean).join(". ") };
     // `receive: false`: what arrived stays on the shelf, only the failed pieces come off it below.
     await applyEachPartChanges([{ id: partId, changes: {} }], {
       memberId,
@@ -244,4 +247,20 @@ export async function submitQa(
     }
     return { batchId };
   });
+  if (fail) pushQaFailedLater(fail, memberId);
+  return saved;
+}
+
+// Who made it, by name: the makers of its batches at the processes this QA checked, and whoever is
+// written on the part for them.
+async function makersOf(tx: Tx, part: Part): Promise<string[]> {
+  const machines = checkedMachines(part);
+  if (!machines.length) return [];
+  const batches = await tx
+    .select({ by: partGroups.madeBy })
+    .from(groupMembers)
+    .innerJoin(partGroups, eq(partGroups.id, groupMembers.groupId))
+    .where(and(eq(groupMembers.partId, part.id), inArray(partGroups.machine, machines), isNotNull(partGroups.madeBy)));
+  const written = machines.map((_, i) => part.fabricators[`process${i + 1}`]);
+  return [...new Set([...batches.map((b) => b.by), ...written].flatMap((n) => n?.trim() || []))];
 }

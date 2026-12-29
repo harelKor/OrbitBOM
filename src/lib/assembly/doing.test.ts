@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssemblyStep } from "@/lib/data/assembly";
-import { nextUp, shownDone } from "./doing";
+import { asksToTakeBack, nextUp, shownDone, TAKE_BACK_MS, ticksWord } from "./doing";
 import type { StepReady } from "./ready";
 
 describe("a step's tick on this phone", () => {
@@ -16,6 +16,20 @@ describe("a step's tick on this phone", () => {
     expect(shownDone({ done: false, until: after }, later, true)).toBe(true);
     expect(shownDone(undefined, later, true)).toBe(true);
   });
+});
+
+it("a page asks for the steps again only when a tick or an edit is new", () => {
+  const a = { at: "2027-02-04T10:00:00.000Z", updatedAt: "2027-02-01T10:00:00.000Z" };
+  const b = { at: null, updatedAt: "2027-02-02T10:00:00.000Z" };
+  expect(ticksWord([a, b])).toBe(ticksWord([b, a]));
+  expect(ticksWord([a, { ...b, at: "2027-02-04T09:00:00.000Z" }])).not.toBe(ticksWord([a, b])); // ticked before the newest
+  expect(ticksWord([a, { ...b, updatedAt: "2027-02-05T10:00:00.000Z" }])).not.toBe(ticksWord([a, b]));
+});
+
+it("takes this phone's own tick of a moment ago back without a question", () => {
+  expect(asksToTakeBack(1000, 1000 + TAKE_BACK_MS)).toBe(false);
+  expect(asksToTakeBack(1000, 1001 + TAKE_BACK_MS)).toBe(true);
+  expect(asksToTakeBack(undefined, 5)).toBe(true);
 });
 
 describe("the step to go back to", () => {

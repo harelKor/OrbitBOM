@@ -19,7 +19,7 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
   const router = useRouter();
   const [checking, startCheck] = useTransition();
   const [committing, startCommit] = useTransition();
-  const [found, setFound] = useState<{ draftId: string; changes: CadChange[] } | null>(null);
+  const [found, setFound] = useState<{ draftId: string; changes: CadChange[]; oneName?: string[] } | null>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -40,7 +40,7 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
         return setNote(b.ok ? { text: scopedMessage(`3D view updated (${b.calls} Onshape calls).`, scope) } : { text: scopedMessage(b.error, scope), bad: true });
       }
       if (r.error || !r.draftId) return setNote({ text: scopedMessage(r.error ?? "The check failed.", scope), bad: true });
-      setFound({ draftId: r.draftId, changes: r.changes ?? [] });
+      setFound({ draftId: r.draftId, changes: r.changes ?? [], oneName: r.oneName });
       setOpen(true);
     });
 
@@ -72,6 +72,7 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
       what={what}
       title={scope ? scopedTitle(`Update ${what}`, scope) : undefined}
       changes={found?.changes ?? []}
+      oneName={found?.oneName}
       committing={committing}
       error={error}
       onCommit={commit}

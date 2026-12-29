@@ -9,6 +9,13 @@ export type StepRobot = {
   left: number; // the step's parts not counted (or not all of them): not in stock yet
 };
 
+// What CAD added to a ticked step since it was built and isn't in the robot yet (ready.ts).
+export function stepMore(data: AssemblyData, stepId: string) {
+  const book = makeBook(data);
+  const step = book.stepById.get(stepId);
+  return step ? makeReadiness(book, data).step(step).more : null;
+}
+
 // A part's copies belong to the steps in build order (ready.ts), so a part several steps use is
 // counted to what its ticked steps took. Counts made by hand are kept: ticking never counts a copy
 // twice, and unticking leaves alone a part with more copies in than its ticked steps took.

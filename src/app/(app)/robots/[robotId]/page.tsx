@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { RecentActions } from "@/components/actions/RecentActions";
 import { BomView } from "@/components/bom/BomView";
 import { partTitle } from "@/components/bom/types";
+import { AllParts } from "@/components/dashboard/AllParts";
 import { CompletionRing } from "@/components/dashboard/CompletionRing";
 import { RobotViewer } from "@/components/dashboard/RobotViewer";
 import { QaBox } from "@/components/qa/QaBox";
@@ -274,10 +275,9 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
       {projectSystem ? (
         <ProjectBom robotId={robot.id} system={projectSystem} parts={parts} inventory={inventoryNames} isAdmin={member.isAdmin} spares={hasSpares(robot.kind)} />
       ) : (
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold">All parts</h2>
+        <AllParts robotId={robot.id} count={parts.length}>
           <BomView parts={parts} inventory={inventoryNames} isAdmin={member.isAdmin} showSystem allowBulkEdit={false} robotId={robot.id} groupBySystem spares={hasSpares(robot.kind)} />
-        </section>
+        </AllParts>
       )}
 
     </div>

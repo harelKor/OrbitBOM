@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { flattenAssembly, partKey } from "./assembly";
+import { flattenAssembly, partKey, sharedNames, type Placement } from "./assembly";
 import { decodeMeshes, encodeMeshes, meshesFromTessellation } from "./mesh";
 
 const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -93,4 +93,9 @@ it("reads Onshape's Base64 face colours and falls back to the Part Studio's appe
     { color: [0, 0, 1], opacity: 0.5 },
     { color: [0, 1, 0], opacity: 1 },
   ]);
+});
+
+it("finds a part used at two lengths under one name, not one whose names tell them apart", () => {
+  const at = (partId: string, name: string, configuration?: string) => ({ studio: { did: "d", eid: "e", ...(configuration ? { configuration } : {}) }, partId, name, transform: [], path: [] }) as Placement;
+  expect(sharedNames([at("A", "Hex shaft", "L=300"), at("A", "Hex shaft", "L=520"), at("B", "Screw 10mm", "L=10"), at("B", "Screw 20mm", "L=20"), at("C", "Plate"), at("C", "Plate")])).toEqual(["Hex shaft"]);
 });

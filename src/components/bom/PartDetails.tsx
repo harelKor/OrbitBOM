@@ -27,7 +27,7 @@ import { usePhone } from "@/components/ui/usePhone";
 import { computeStatus, isDone, qaNext } from "@/lib/status";
 import { QaChecklist } from "@/components/qa/QaChecklist";
 import { inRobotOf, neededInRobot } from "@/lib/assembly/inRobot";
-import { FabricateSpare, SparePill, useSparesShort } from "./AssemblyTags";
+import { FabricateSpare, SparePill, TakenTag, useSparesShort } from "./AssemblyTags";
 import { SystemDrawerButton } from "@/components/map/SystemDrawerButton";
 import { getMachine } from "@/config/machines";
 import { FabVersionBadge, PartVersionsButton } from "@/components/versions/PartVersionsWindow";
@@ -1026,6 +1026,7 @@ function CotsRows({ part, save, was }: { part: CardPart; save: SaveFn; was: Was 
       )}
       <Row label="Stock">
         {part.shelf ? <ShelfPill part={part} shelf={part.shelf} save={save} /> : <span className="font-mono tabular-nums">{part.stockCount}/{part.quantity} in stock</span>}
+        <TakenTag part={part} save={save} />
       </Row>
     </>
   );

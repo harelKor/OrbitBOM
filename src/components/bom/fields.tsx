@@ -13,7 +13,7 @@ import { BrokeFromStatus } from "@/components/issues/PartIssues";
 import { useIsPlaying } from "@/components/issues/PlayingRobots";
 import { inRobotNext, inRobotOf } from "@/lib/assembly/inRobot";
 import { IN_PROCESS_LATER, READY_FOR_QA, RELEASED_LATER, STATUSES, getStatus, processStatusName, processStatusOf, statusLabel } from "@/config/statuses";
-import { COTS_ORDERED } from "@/config/cots";
+
 import { COTS_LINK_REQUIRED, cotsLinkDenied } from "@/lib/parts/cotsLink";
 import { toast } from "@/components/ui/Toaster";
 import { lazy, Suspense, useState } from "react";
@@ -376,6 +376,8 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
   const groupOf = (v: string) => processStatusOf(v)?.group ?? v;
   // A Factory Fab factory's or team printer's part: only that area's statuses.
   if (area) options = options.filter((o) => o.value !== null && pickable!.includes(groupOf(o.value)));
+  // A bought part takes the order statuses from the CAD Team too; only its type's ✕ blanks it.
+  else if (mode === "cad" && cots) options = options.filter((o) => o.value !== null && o.value !== "Not Started");
   else if (mode === "cad") options = [RELEASE_STATUS, ...NOTE_STATUSES].map((name) => ({ value: name, label: name, color: getStatus(name)?.color }));
   else if (pickable && !cots) options = options.filter((o) => o.value !== null && pickable.includes(groupOf(o.value)));
   // The CAD Team doesn't release a part that already is.
@@ -385,8 +387,9 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
   if (inRobot) {
     const next = inRobotNext(part);
     options = options.filter((o) => o.value !== null && next.includes(o.value));
-    // The CAD Team's menu has no In Stock, but taking a part out of the robot is QA's own move.
-    if (mode === "cad" && !cots && !options.some((o) => o.value === "In Stock")) options.push({ value: "In Stock", label: "In Stock", color: getStatus("In Stock")?.color });
+    // The CAD Team's menu has no In Stock, nor has a factory's or printer's part's, but this one passed its QA:
+    // it is only taken out of the robot.
+    if ((mode === "cad" || area) && !cots && !options.some((o) => o.value === "In Stock")) options.push({ value: "In Stock", label: "In Stock", color: getStatus("In Stock")?.color });
   }
   return (
     <>
@@ -398,7 +401,7 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
             placeholder="Search status…"
             onPick={(v) => {
               // A COTS part goes to Released or the Order List only once it is linked to its inventory item.
-              if (v && cots && cotsLinkDenied(part, { status: mode === "cad" && NOTE_STATUSES.includes(v) ? COTS_ORDERED : v })) toast(COTS_LINK_REQUIRED, true);
+              if (v && cots && cotsLinkDenied(part, { status: v })) toast(COTS_LINK_REQUIRED, true);
               else if (v && asksWhy(mode, v)) setAsking(v);
               else if (v === RELEASE_STATUS && missingFabSetup(part)) toast(FAB_SETUP_REQUIRED, true);
               else if (v === RELEASE_STATUS && isUnreleased(part) && latheWithoutDrawing(part)) toast(LATHE_NEEDS_DRAWING, true);
@@ -462,8 +465,7 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
           onConfirm={(reason) => {
             const line = `${asking}: ${reason}`;
             const note = (part.note?.trim() ? `${part.note.trim()}\n\n${line}` : line).slice(-2000);
-            // A bought part that needs making again goes back on the Order List.
-            save(cots ? { status: COTS_ORDERED, cotsSentBack: null, note } : { status: asking, note });
+            save({ status: asking, note });
             setAsking(null);
           }}
         />

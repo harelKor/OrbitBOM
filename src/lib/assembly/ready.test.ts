@@ -99,6 +99,20 @@ describe("a step", () => {
 });
 
 describe("copies", () => {
+  it("says what CAD added since a step was ticked, and offers it once it's here", () => {
+    const amounts = [{ at: "2027-02-05T10:00:00Z", was: 2 }];
+    const at = (over: Partial<PartStock>, x: Partial<AssemblyPart> = {}, items = ["plate"]) => {
+      const s = step("grown", { partKeys: items, tick });
+      const r = ready([part("plate", 4, stock(2, { inRobot: 2, inStock: false, ...over }), { amounts, ...x })], [s]);
+      return { more: r.step(s).more, now: r.place(own).now.map((n) => n.more), state: r.step(s).state };
+    };
+    expect(at({})).toEqual({ more: { copies: 2, here: false }, now: [], state: "done" });
+    expect(at({ have: 4, inStock: true })).toEqual({ more: { copies: 2, here: true }, now: [2], state: "done" });
+    expect(at({ have: 4, inRobot: 4 }).more).toBeNull(); // put in
+    expect(at({}, { amounts: [{ at: "2027-02-03T10:00:00Z", was: 2 }] }).more).toBeNull(); // before the tick
+    expect(at({}, {}, ["plate#n1"]).more).toBeNull(); // one copy: it holds what it held
+  });
+
   it("counts a single copy as one, and the whole part as the rest", () => {
     const s1 = step("1", { partKeys: ["bolt#x"] });
     const s2 = step("2", { partKeys: ["bolt"] });

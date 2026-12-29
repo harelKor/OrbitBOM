@@ -63,8 +63,9 @@ When a part reaches In Stock from the Order List, the CAD Team gets it in **Read
     },
     {
       title: "Who does what",
-      body: `- The **CAD Team** marks parts COTS and releases them in the BOM. On the order pages it can merge lines, make carts and type amounts, but can't send parts to the Order List or move their statuses; from a part's status menu it can put a bought part back on the Order List, with a reason (wrong size, broke).
-- The **Build Team** (and admins) send parts to the Order List, make carts, order, and move statuses up to In Stock.
+      body: `- The **CAD Team** marks parts COTS and releases them in the BOM.
+- The **Build Team**, the **CAD Team** and admins send parts to the Order List, make carts, order, and move statuses up to In Stock.
+- CAD asks for more of a part that's already In Stock? If the shelf can't cover it, the part goes back on the Order List for the missing ones only.
 - Admins can also add a COTS part straight on **Released** with its search box.
 
 Anyone can look.`,

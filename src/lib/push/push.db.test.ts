@@ -131,7 +131,7 @@ else
     it("tells QA once per part and the system's members when its order arrives", async () => {
       const e = { partId: randomUUID(), systemId: system.id, robotId: null, name: "Side plate" };
       await notifyPartEvents([{ kind: "qa", ...e }], build.id);
-      expect(to().sort()).toEqual([cad.id, admin.id].sort());
+      expect(to()).toEqual([cad.id]); // its own system's, not every QA member
       expect(sent[0].payload).toMatchObject({ body: "Side plate is ready for QA", url: `/robots/${robot.id}` });
       sent.length = 0;
       await notifyPartEvents([{ kind: "qa", ...e }], build.id);
@@ -142,6 +142,43 @@ else
       await applyPartChanges([part.id], { status: "In Stock" }, { memberId: build.id, via: "ui" });
       await vi.waitFor(() => expect(sent.some((s) => s.payload.body === "Push bearing arrived for Intake")).toBe(true));
       expect(sent.filter((s) => s.payload.tag === `arrived:${system.id}`).map((s) => s.endpoint.split("/").pop())).toEqual([cad.id]);
+    });
+
+    it("tells each system's own CAD about its QA, everyone when it reaches nobody (Harel, 2026-12-29)", async () => {
+      const [shooter, empty] = await db.insert(schema.systems).values([{ robotId: robot.id, name: "Shooter" }, { robotId: robot.id, name: "Climber" }]).returning();
+      const cad2 = await person("Cad Two", { team: "cad", systemId: shooter.id });
+      people.push(cad2);
+      await device(cad2);
+      const e = (systemId: string | null, name: string) => ({ kind: "qa" as const, partId: randomUUID(), systemId, robotId: robot.id, name });
+      await notifyPartEvents([e(system.id, "Intake plate"), e(shooter.id, "Hood")], build.id);
+      expect(sent.map((s) => [s.endpoint.split("/").pop(), s.payload.body]).sort()).toEqual([[cad.id, "Intake plate is ready for QA"], [cad2.id, "Hood is ready for QA"]].sort());
+      sent.length = 0;
+      await notifyPartEvents([e(empty.id, "Hook"), e(null, "Loose plate")], build.id);
+      expect(to().sort()).toEqual([admin.id, cad.id, cad2.id].sort());
+      expect(sent[0].payload.body).toBe("2 parts are ready for QA");
+      sent.length = 0;
+      // The only one on it moved it there: someone else checks it.
+      await notifyPartEvents([e(shooter.id, "Wheel")], cad2.id);
+      expect(to().sort()).toEqual([admin.id, cad.id].sort());
+      sent.length = 0;
+      // Turned off in Profile, or no phone: it still has to be checked.
+      await db.update(schema.members).set({ pushKinds: [] }).where(eq(schema.members.id, cad2.id));
+      await notifyPartEvents([e(shooter.id, "Belt guard")], build.id);
+      expect(to().sort()).toEqual([admin.id, cad.id].sort());
+      await db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.memberId, cad2.id));
+    });
+
+    it("tells the maker when their part fails QA, and why (Harel, 2026-12-29)", async () => {
+      const { submitQa } = await import("@/lib/qa/qa");
+      const maker = await person(`Maker ${tag}`, { team: "build" });
+      people.push(maker);
+      await device(maker);
+      const [part] = await db.insert(schema.parts).values({ systemId: system.id, classification: "inhouse", displayName: "Push plate", quantity: 8, process1: "cnc", designState: "Ready for QA" }).returning();
+      const [batch] = await db.insert(schema.partGroups).values({ robotId: robot.id, name: `CNC ${tag}`, machine: "cnc", madeBy: maker.name }).returning();
+      await db.insert(schema.groupMembers).values({ groupId: batch.id, partId: part.id, keySnapshot: {} });
+      expect(await submitQa(part.id, {}, "Reproduction", "hole too small", cad.id, 2)).toHaveProperty("batchId");
+      await vi.waitFor(() => expect(to()).toEqual([maker.id]));
+      expect(sent[0].payload).toMatchObject({ body: "Push plate: 2 of 8 failed: hole too small", url: `/robots/${robot.id}/systems/${system.id}#part-${part.id}` });
     });
 
     it("asks mentors to approve comments set To check", async () => {

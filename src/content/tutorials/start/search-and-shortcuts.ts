@@ -56,7 +56,7 @@ The results list scrolls on its own. Hold your finger on a result to see its who
     },
     {
       title: "On a robot's pages, it filters too",
-      body: `On the robot dashboard, a system and Shop Fab, the words you type also narrow the page itself to the parts that match. A strip above the parts says so; press **Show all** (or clear the box) to see everything again.
+      body: `On the robot dashboard, a system and Shop Fab, the words you type also narrow the page itself to the parts that match. A strip above the parts says so; press **Show all** (or clear the box) to see everything again. Going to another page clears the search.
 
 On the CAD page the search doesn't narrow the 3D view, and on a phone it hides behind the 🔍 button so the 3D view gets the room.`,
       video: "search-and-shortcuts/3",

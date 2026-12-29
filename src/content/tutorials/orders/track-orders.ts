@@ -88,7 +88,7 @@ If the part is linked to a shelf item, that item's stock goes up by what arrived
   troubleshoot: [
     {
       problem: "I can't open the status button",
-      fix: "The Build Team and admins move orders. The CAD Team and read-only members only see the Order List.",
+      fix: "The Build Team, the CAD Team and admins move orders. Read-only members only see the Order List: ask an admin to put you on a team.",
     },
     {
       problem: "The shelf's count didn't go up after In Stock",

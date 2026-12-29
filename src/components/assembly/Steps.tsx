@@ -10,7 +10,7 @@ import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { copiesIn, holds, itemKey } from "@/lib/assembly/copies";
-import { nextUp, shownDone, type OwnTick } from "@/lib/assembly/doing";
+import { asksToTakeBack, clock, nextUp, shownDone, type OwnTick } from "@/lib/assembly/doing";
 import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import type { Readiness } from "@/lib/assembly/ready";
 import { childOf, standsFor, stepKeys, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
@@ -94,7 +94,31 @@ export function Steps({
     latest.current = page;
   }, [page]);
   const isDone = (s: AssemblyStep) => (innerSteps(book, s) ? book.done(s) : shownDone(ticks[s.id], page, !!s.tick));
-  const tick = async (s: AssemblyStep, done: boolean) => {
+  // When this phone ticked a step: its own mis-tap goes back without a question.
+  const tickedAt = useRef(new Map<string, number>());
+  // A step whose parts aren't all here, or a tick that isn't this phone's own of a moment ago, is asked
+  // about first (Harel, 2026-12-29).
+  const sure = async (s: AssemblyStep, done: boolean) => {
+    if (!done) {
+      if (!asksToTakeBack(tickedAt.current.get(s.id), clock())) return true;
+      const by = s.tick?.by;
+      return askConfirm({ title: "Take the tick back?", body: by ? `${by} marked this step done. Its parts come out of the robot's count.` : "Its parts come out of the robot's count.", confirm: "Take back" });
+    }
+    const short = ready.known && !isDone(s) ? ready.step(s).short.length : 0;
+    if (!short) return true;
+    return askConfirm({ title: "Mark it done anyway?", body: short === 1 ? "1 part isn't here yet." : `${short} parts aren't here yet.`, confirm: "Mark done" });
+  };
+  // `next`: Done at the end of the open step closes it and opens the one to go on with.
+  const tick = async (s: AssemblyStep, done: boolean, next = false) => {
+    if (!(await sure(s, done))) return;
+    if (done) tickedAt.current.set(s.id, clock());
+    else tickedAt.current.delete(s.id);
+    if (next) {
+      const to = nextUp(list.filter((x) => x.id !== s.id && !x.draft && !finished.has(x.id) && !isDone(x)), ready);
+      setOpen((o) => new Set([...o].filter((id) => id !== s.id)));
+      if (to) show(to.id);
+      else setTimeout(() => cardOf(s.id)?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+    }
     setTicks((t) => ({ ...t, [s.id]: { done, until: null } }));
     const r = await safeAction(() => tickAssemblyStep(robotId, s.id, done));
     if (r.error) {
@@ -316,6 +340,7 @@ export function Steps({
           ) : null
         }
         onTick={(d) => tick(s, d)}
+        onFinish={() => tick(s, true, true)}
         onMissing={() => setListOf({ filter: "missing", step: s })}
         onStep={show}
         onOpen={onOpen}
@@ -432,7 +457,7 @@ export function Steps({
       </div>
 
       {away && next && !editor && (
-        <button onClick={() => show(next)} className="btn-primary fixed right-4 bottom-4 z-30 h-11 animate-pop px-4 shadow-lg active:scale-[0.98]">
+        <button onClick={() => show(next)} className="btn-primary fixed inset-x-0 bottom-4 z-30 mx-auto h-11 w-fit animate-pop px-4 shadow-lg active:scale-[0.98]">
           {away === "up" ? "↑" : "↓"} <span>{`Back to step ${list.findIndex((s) => s.id === next) + 1}`}</span>
         </button>
       )}

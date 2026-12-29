@@ -10,13 +10,13 @@ import { CardQa } from "@/components/qa/CardQa";
 import { EditMenu, MergedBadge, NoteCloud, ThumbStatus, isCardBodyClick } from "@/components/bom/PartCard";
 import { usePartDetails } from "@/components/bom/PartDetailsHost";
 import { QuantityField, StatusField, TypeBadge, TypeField, type SaveFn } from "@/components/bom/fields";
-import { AssemblyChips, SparePill } from "@/components/bom/AssemblyTags";
+import { AssemblyChips, SparePill, TakenTag } from "@/components/bom/AssemblyTags";
 import { textOn } from "@/components/bom/options";
 import { Popover } from "@/components/bom/Popover";
 import { itemOfPart, partIds, partPicture, partTitle, type CardPart } from "@/components/bom/types";
 import { ItemName } from "@/components/bom/ItemName";
 import { VersionTag } from "@/components/versions/VersionTag";
-import { useCan, useManage, useMode } from "@/components/shell/ModeContext";
+import { useCan, useManage } from "@/components/shell/ModeContext";
 import { CheckBadge } from "@/components/ui/CheckBadge";
 import { Icon } from "@/components/ui/Icon";
 import { cotsTotal, orderTotal, siteOf } from "@/lib/cots";
@@ -294,6 +294,7 @@ export function CotsCard({
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 empty:hidden">
           {order && <div className="flex min-w-0 max-w-full grow"><OrderStatusButton part={part} save={save} /></div>}
           {!order && itemStock && <span className="font-mono text-xs font-semibold text-fg tabular-nums" title="On the shelf / needed">{itemStock}</span>}
+          <TakenTag part={part} save={save} />
           {/* Prices only on the order pages, never on the BOM (Harel, 2026-12-27). */}
           {(order || shelfOnThumb) && <Price part={part} big={order} amount={amount?.value} />}
         </div>
@@ -376,9 +377,7 @@ export function OrderStatusButton({ part, save, compact = false }: { part: CardP
   const color = getCotsStatus(status)?.color ?? "#cbd5e1";
   const [sendingBack, setSendingBack] = useState(false);
   const [reason, setReason] = useState("");
-  // The CAD Team sends a bought part back to ordering only from its status menu, with a reason.
-  const { mode } = useMode();
-  const locked = !useCan("work") || mode === "cad";
+  const locked = !useCan("work");
   const option = "press flex w-full items-center justify-center rounded-xl border-2 border-black/25 py-3 text-base font-bold shadow-sm";
   return (
     <>

@@ -30,6 +30,7 @@ import { Icon } from "@/components/ui/Icon";
 import { materialCategory } from "@/config/materials";
 import { activeFields, getCategory } from "@/lib/inventory/categories";
 import { missing } from "@/lib/inventory/season";
+import { heldOf } from "@/lib/inventory/takePlan";
 import { type PieceOp, applyPieceOp, formatStock, formatStockExact, isSheetGoods, parseStock, pieceBase, pieceLabel, pieceRows, snapStock, sortedRows, stepStock } from "@/lib/inventory/stock";
 import { ProductSearch } from "./ProductSearch";
 import { CartButton, CountBox, ItemPrice, LentTag, NewSize, PieceStepper, conditionColor, hostOf } from "./ItemCard";
@@ -66,7 +67,7 @@ function Stepper({
   pieces = true,
   children,
 }: {
-  item: Pick<Item, "inStock" | "sheet" | "pieces" | "specs" | "name" | "category"> & { variants?: Item["variants"] };
+  item: Pick<Item, "inStock" | "sheet" | "pieces" | "specs" | "name" | "category"> & { variants?: Item["variants"]; usage?: Item["usage"] };
   onStep: (d: number, size?: string) => void;
   onCount?: (n: number) => void;
   big?: boolean;
@@ -366,6 +367,8 @@ export function ItemBody({
   const color = condition ? conditionColor(condition.color) : undefined;
   const location = locations.find((l) => l.id === item.locationId);
   const usage = item.usage;
+  // An item in several conditions is counted per variant, which a system's part doesn't name.
+  const held = item.variants?.length ? 0 : heldOf(item);
   // The picture box is always there, so the cart, ⋮ and price sit in the same place on every item:
   // the item's own photo, or its category's drawing dimmed when it has none.
   const picture = photo ?? item.thumbUrl ?? null;
@@ -619,6 +622,14 @@ export function ItemBody({
         <div className="max-sm:contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-col sm:gap-2.5">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-none">
             {chips}
+            {/* What the drawer holds, and what systems took of the count (Harel, 2026-12-29). */}
+            {held > 0 && (
+              <div className="text-sm font-semibold text-fg-2 tabular-nums">
+                <span>{`${Math.max(item.inStock - held, 0)} on the shelf`}</span>
+                <span className="text-muted">{" · "}</span>
+                <span className="text-muted">{`${held} with systems`}</span>
+              </div>
+            )}
             {(item.sheet || usage?.need || gap > 0) && (
               <div className="text-xs text-muted">
                 {/* Each its own text, or Hebrew mode can't find them. */}

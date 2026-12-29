@@ -3,8 +3,8 @@
 import { useFilters } from "./FilterContext";
 import { nothingText } from "./nothingText";
 
-// The top bar's search stays set from page to page, so a page it narrows says so above its parts,
-// with one press to see everything.
+// The top bar's search is far from the parts it narrows, so the page says so above them, with one
+// press to see everything.
 export function SearchStrip() {
   const { filters, setFilters } = useFilters();
   const q = filters.q.trim();

@@ -10,6 +10,7 @@ import { safeAction } from "@/lib/safeAction";
 import { sparesShort } from "@/lib/parts/spareCount";
 import { isDone } from "@/lib/status";
 import { useBom } from "./BomContext";
+import type { SaveFn } from "./fields";
 import { partTitle, type CardPart } from "./types";
 
 // A spare copy's tag (Robot A, Harel 2026-12-13): it runs through the normal statuses, so the
@@ -44,6 +45,30 @@ export function AssemblyChips({ part }: { part: CardPart }) {
       )}
       {offerSpare && <FabricateSpare part={part} />}
     </>
+  );
+}
+
+// "4/8 taken" (Harel, 2026-12-29): some of a bought part's units left the shelf for it, and it waits for
+// the rest. A press puts them back, for ones that went back in the drawer.
+export function TakenTag({ part, save }: { part: CardPart; save: SaveFn }) {
+  const { canWork } = usePermissions();
+  const n = Math.min(part.takenQty ?? 0, part.quantity);
+  if (n < 1 || part.classification !== "cots" || isDone(part)) return null;
+  const look = "shrink-0 rounded-full border border-teal-500/70 px-1.5 py-0.5 text-[0.625rem] font-semibold text-teal-700 tabular-nums dark:text-teal-300";
+  const text = `${n}/${part.quantity} taken`;
+  if (!canWork) return <span className={look}>{text}</span>;
+  return (
+    <button
+      type="button"
+      onClick={async (e) => {
+        e.stopPropagation();
+        if (await askConfirm({ title: `Put ${n} back on the shelf?`, body: `They count as taken for ${partTitle(part)} until all ${part.quantity} are.`, confirm: "Put back" })) save({ takenQty: 0 });
+      }}
+      title="Taken off the shelf so far. Press if they went back"
+      className={`press tap-area ${look} active:scale-[0.98]`}
+    >
+      {text}
+    </button>
   );
 }
 

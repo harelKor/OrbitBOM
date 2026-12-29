@@ -3,7 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 // The top bar's part search and the BOM's Material and Process pills. They live in the app shell,
-// so they stay set while moving between pages, and in sessionStorage, so a reload keeps them.
+// so the pills stay set while moving between pages (the search is cleared by TopBar), and in
+// sessionStorage, so a reload keeps them.
 export type Filters = { q: string; material: string; process: string };
 
 const EMPTY: Filters = { q: "", material: "", process: "" };

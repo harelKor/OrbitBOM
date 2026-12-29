@@ -64,11 +64,11 @@ export default tutorial({
 
 1. **In Factory** when the factory has it.
 2. **Ready QA** when it's back in the shop, for the CAD Team to check.
-3. **In Stock** once it's checked and on the shelf.
+3. It goes **In Stock** once every line of its QA checklist passed. Only an admin sets In Stock without that check.
 
 A pack whose parts are all In Stock moves to the folded **In Stock** section for 30 days.`,
       video: "factory-fab/4",
-      shot: "Phone. Tap the pack's big status button, pick In Factory; later pick Ready QA, then In Stock; the pack moves to In Stock.",
+      shot: "Phone. Tap the pack's big status button, pick In Factory; later pick Ready QA; a CAD member approves its QA and the pack moves to In Stock.",
       phone: true,
     },
   ],
@@ -79,8 +79,8 @@ A pack whose parts are all In Stock moves to the folded **In Stock** section for
   ],
   troubleshoot: [
     {
-      problem: "“The Build Team can set Released, In Factory, Ready QA, In Stock on factory parts”",
-      fix: "Factory parts use only those statuses. Pick one of them, or ask an admin for anything else.",
+      problem: "“The Build Team can set Released, In Factory, Ready QA on factory parts.”",
+      fix: "Factory parts use only those statuses. For **In Stock**, move the part to **Ready QA**: approving its QA puts it there.",
     },
     {
       problem: "A part I expected isn't on the factory's page",

@@ -1023,6 +1023,13 @@
       "when": 1798459175102,
       "tag": "0145_part_looks",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1798543104467,
+      "tag": "0146_taken_qty",
+      "breakpoints": true
     }
   ]
 }

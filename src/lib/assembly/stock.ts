@@ -53,7 +53,8 @@ export function stockOf(part: StockRow, shelf: ShelfOf | null, place: string | n
     return { ...base, have: Math.min(need, Math.max(releasedQuantityOf(part) ?? need, inRobot)), where: { kind: "unreleased" } };
   }
   const last = processesOf(part).filter((p) => p.machine).at(-1);
-  return { ...base, have: 0, inRobot: 0, made: Math.min(need, last?.done ?? 0), where: madeWhere(part, status), due: orderWhere(status) && status !== COTS_ARRIVED ? part.cotsDeliveryDate : null };
+  // The ones in the robot from before CAD asked for more are still in it (Harel, 2026-12-29).
+  return { ...base, have: inRobot, made: Math.min(need, last?.done ?? 0), where: madeWhere(part, status), due: orderWhere(status) && status !== COTS_ARRIVED ? part.cotsDeliveryDate : null };
 }
 
 function madeWhere(part: StatusInput, status: string): Where {

@@ -24,6 +24,9 @@ else
     const { saveStep, reorderSteps, tickStep, deleteStep, fillStills } = await import("./steps");
     const { renameSub, moveSubParts, deleteSub } = await import("./subs");
     const { loadAssembly } = await import("@/lib/data/assembly");
+    const { applyPartChanges } = await import("@/lib/parts/apply");
+    const { makeReadiness } = await import("./ready");
+    const { makeBook } = await import("./view");
 
     const userId = randomUUID();
     const [member] = await db.insert(schema.members).values({ userId, email: `${userId}@t.org`, name: "Noa", team: "build" }).returning();
@@ -99,6 +102,34 @@ else
         await tickStep(bot.id, member.id, s.id, false);
         expect(await inRobot(plate.id)).toBe(0);
         expect((await loadAssembly(bot.id)).steps[0].tick).toBeNull();
+      } finally {
+        await db.delete(schema.robots).where(eq(schema.robots.id, bot.id));
+      }
+    });
+
+    it("keeps the tick when CAD asks for more, and counts the new ones in once", async () => {
+      const [bot] = await db.insert(schema.robots).values({ name: "Grown bot", year: 2027 }).returning();
+      const [sys] = await db.insert(schema.systems).values({ robotId: bot.id, name: "Arm" }).returning();
+      const [plate] = await db.insert(schema.parts).values({ systemId: sys.id, sourceDid: "g", sourceEid: "e", onshapePartId: "plate", onshapeName: "Plate", classification: "inhouse", process1: "cnc", quantity: 2, designState: "In Stock" }).returning();
+      const more = async () => {
+        const data = await loadAssembly(bot.id, { stock: true });
+        return makeReadiness(makeBook(data), data).step(data.steps[0]).more;
+      };
+      const row = async () => (await db.select().from(schema.parts).where(eq(schema.parts.id, plate.id)))[0];
+      try {
+        const s = await saveStep(bot.id, member.id, { ...base, systemId: sys.id, title: "Mount", partKeys: ["g:e:plate"] });
+        await tickStep(bot.id, member.id, s.id, true);
+        expect(await more()).toBeNull();
+        await applyPartChanges([plate.id], { quantity: 4, status: "Secondary Production" }, { memberId: member.id, via: "sync" });
+        expect(await row()).toMatchObject({ quantity: 4, inRobot: 2 });
+        expect(await more()).toEqual({ copies: 2, here: false });
+        expect(await tickStep(bot.id, member.id, s.id, true)).toEqual({ add: [], left: 0 }); // nothing to put in yet
+        await applyPartChanges([plate.id], { status: "In Stock" }, { memberId: member.id, via: "ui" });
+        expect(await more()).toEqual({ copies: 2, here: true });
+        const both = await Promise.all([tickStep(bot.id, member.id, s.id, true), tickStep(bot.id, member.id, s.id, true)]);
+        expect(both.flatMap((c) => c.add)).toEqual([{ id: plate.id, n: 2 }]);
+        expect((await row()).inRobot).toBe(4);
+        expect(await more()).toBeNull();
       } finally {
         await db.delete(schema.robots).where(eq(schema.robots.id, bot.id));
       }

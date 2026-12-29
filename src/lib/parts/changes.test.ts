@@ -249,6 +249,12 @@ describe("assembly and In Robot (Harel, 2026-12-13)", () => {
     const inRobot: PartRow = { ...inStock, quantity: 4, inRobot: 4, assemblySentAt: new Date() };
     expect(planPartUpdate(inRobot, { quantity: 2 }, "sync").set).toMatchObject({ quantity: 2, inRobot: 2 });
     expect(planPartUpdate(inRobot, { quantity: 6 }, "sync").set.inRobot).toBeUndefined();
+    // Back at work for the 2 more: the 4 stay in, also while the shop moves it on (Harel, 2026-12-29).
+    const more = planPartUpdate(inRobot, { quantity: 6, status: "Secondary Production" }, "sync").set;
+    expect(more).not.toHaveProperty("inRobot");
+    const reopened = { ...inRobot, ...more } as PartRow;
+    expect(planPartUpdate(reopened, { status: "In Stock" }, "ui").set).not.toHaveProperty("inRobot");
+    expect(planPartUpdate(reopened, { status: "Reproduction" }, "ui").set.inRobot).toBe(0);
   });
   it("taking it off the Assembly page clears its count", () => {
     const inRobot: PartRow = { ...inStock, inRobot: 1, assemblySentAt: new Date() };

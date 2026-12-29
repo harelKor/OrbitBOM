@@ -110,6 +110,7 @@ function Rows({ parts, usage, sheet }: { parts: UsagePart[]; usage: ItemUsage; s
               <span translate="no" className="min-w-0 flex-1 truncate">{p.partName}</span>
               {failed === p.partId && <span className="shrink-0 text-xs text-amber-600">Not found</span>}
               {p.status && <span className="shrink-0 text-xs text-subtle">{statusText(p.status)}</span>}
+              {!!p.taken && !p.inStock && <span className="shrink-0 text-xs font-semibold text-teal-700 tabular-nums dark:text-teal-300">{`${p.taken}/${p.quantity} taken`}</span>}
               {sheet || p.inStock ? (
                 <span className="shrink-0 font-mono text-xs tabular-nums">×{p.quantity}</span>
               ) : (

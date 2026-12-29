@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0146. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0147. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -535,6 +535,15 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   Many ids in one query: `inIds` (`src/db/ids.ts`). A typed link: `webUrl` (http / https only).
   Screens: `useBackCloses` makes Back close a part window or a phone's side drawer; other windows don't have it. `SearchStrip`
   says on a page that the search is narrowing it.
+- Decided after the review (Harel, 2026-12-29):
+  Stock: `parts.taken_qty` = units a Take took for a bought line that still waits ("4/8 taken", `TakenTag`); the last ones turn it In
+  Stock and clear it (`planPartUpdate`). What systems hold is `heldBy` / `heldOf`; a typed count is the drawer's, so `countShelf` adds
+  what's held. A linked In Stock line CAD asks more of goes back to the Order List for the rest (`orderTheRest` in `sync/applyBom.ts`).
+  Statuses: In Stock on a made, factory or printed part comes only from its QA (admins excepted); the CAD Team moves orders too.
+  Assembly: a ticked step CAD grew keeps its tick and says "N more since it was built" (`more` in `assembly/ready.ts`); ticking again counts
+  just those. Done is at the end of the open step (`onFinish`); other phones ask `/api/robots/<id>/assembly/ticks` every 30 s.
+  Commit windows warn of one name at two sizes (`sharedNames`), never block. Push: Ready QA goes to the system's own CAD members first,
+  a failed QA to the maker. The font is Jost, Rubik only for Hebrew. The top search clears on another page.
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
 - Weak Wi-Fi (2026-12-25): a part save goes through `usePartSave`, which refreshes the page only once the server answers
   (`src/lib/pageRefresh.ts`; a refresh that fails makes Next load the page again, from the service worker's old copy) and

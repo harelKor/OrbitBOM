@@ -20,6 +20,7 @@ import { branchOf, newestOf, type Branch } from "./branches";
 import { onshapeName } from "./label";
 import { heldParts } from "./history";
 import { collidingNumbers, numberOf } from "@/lib/parts/dataChecks";
+import { keptGroupPlan } from "@/lib/model/build";
 import { shapeFingerprints } from "./shape";
 import { sameState, snapshotOfRow } from "./snapshot";
 
@@ -29,7 +30,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 // What a draft keeps to be applied as it is on commit.
 // `held`: parts a Revert holds behind the latest version (history.ts), left alone unless listed.
 // `collisions`: part numbers the BOM has on two different shapes (Name collision, warn only).
-export type DraftRows = { bom: BomRow[]; sigs: Record<string, string>; partSigs: Record<string, string>; unknownMachines: string[]; held?: string[]; collisions?: string[] };
+export type DraftRows = { bom: BomRow[]; sigs: Record<string, string>; partSigs: Record<string, string>; unknownMachines: string[]; held?: string[]; collisions?: string[]; oneName?: string[] };
 
 export type Draft = {
   id: string;
@@ -38,6 +39,7 @@ export type Draft = {
   detectedAt: Date;
   changes: VersionChange[];
   collisions: string[]; // part numbers on two different shapes: a warning, never a block
+  oneName?: string[]; // parts used in two sizes under one name: a warning too
 };
 
 // A change whose shape had nothing stored to compare with, or whose new shape Onshape didn't send
@@ -64,6 +66,7 @@ export const draftOf = (row: Pick<typeof systemVersions.$inferSelect, "id" | "na
   detectedAt: row.detectedAt,
   changes: row.changes,
   collisions: (row.rows as DraftRows | null)?.collisions ?? [...new Set(row.changes.filter((c) => c.collision).map((c) => numberOf({ partNumber: c.partNumber, onshapeName: c.name })!))],
+  oneName: (row.rows as DraftRows | null)?.oneName ?? [],
 });
 
 // For pages: kept until a version row changes, without the draft's BOM rows (the big column, only
@@ -72,12 +75,12 @@ export async function loadDraft(systemId: string): Promise<Draft | null> {
   const v = systemVersions;
   const [row] = await cachedQuery(
     db
-      .select({ id: v.id, name: v.name, onshapeRef: v.onshapeRef, detectedAt: v.detectedAt, changes: v.changes, collisions: sql<string[] | null>`${v.rows}->'collisions'` })
+      .select({ id: v.id, name: v.name, onshapeRef: v.onshapeRef, detectedAt: v.detectedAt, changes: v.changes, collisions: sql<string[] | null>`${v.rows}->'collisions'`, oneName: sql<string[] | null>`${v.rows}->'oneName'` })
       .from(v)
       .where(and(eq(v.systemId, systemId), eq(v.state, "draft"))),
     ["system_versions"],
   );
-  return row ? draftOf({ ...row, rows: row.collisions && { collisions: row.collisions } }) : null;
+  return row ? draftOf({ ...row, rows: row.collisions && { collisions: row.collisions, oneName: row.oneName ?? [] } }) : null;
 }
 
 // Change detection (plan/system-versioning.md §4). Reads the Manufacture assembly's BOM and
@@ -211,6 +214,11 @@ export async function checkSystem(systemId: string, memberId: string, { force = 
   const mergeOf = await mergesOfParts(plan.update.map((u) => u.id));
   for (const u of plan.update) if (mergeOf.has(u.id) && rowSig.get(partKey(u.identity))) rowSig.set(partKey(u.identity), mergeOf.get(u.id)!);
   const colliding = collidingNumbers(parsed.rows, numberOf, (r) => rowSig.get(partKey(r)));
+  // Two lengths under one name, as the 3D model last read the assembly (sharedNames, no Onshape call).
+  // Bought parts are bought by name.
+  const bought = new Set(existing.flatMap((p) => (p.classification === "cots" && p.onshapeName ? [p.onshapeName] : [])));
+  const inBom = new Set(parsed.rows.map((r) => r.onshapeName));
+  const oneName = ((await keptGroupPlan(system.robotId, "final", { systemId })).plan?.oneName ?? []).filter((n) => inBom.has(n) && !bought.has(n));
   const collide = (c: VersionChange) => (c.change !== "removed" && colliding.has(numberOf({ partNumber: c.partNumber, onshapeName: c.name }) ?? "") ? { ...c, collision: true } : c);
   changes.splice(0, changes.length, ...changes.map(collide));
   relinked.splice(0, relinked.length, ...relinked.map(collide));
@@ -225,7 +233,7 @@ export async function checkSystem(systemId: string, memberId: string, { force = 
   const now = new Date();
   const listed = new Set(changes.map((c) => c.partId));
   const keep = [...held.keys()].filter((id) => !listed.has(id));
-  const rows: DraftRows = { bom: parsed.rows, sigs, partSigs, unknownMachines: parsed.unknownMachines, held: keep, collisions: [...colliding] };
+  const rows: DraftRows = { bom: parsed.rows, sigs, partSigs, unknownMachines: parsed.unknownMachines, held: keep, collisions: [...colliding], oneName };
   const seenMv = {
     ...(microversion ? { docMicroversions: { ...system.docMicroversions, [ref.did]: microversion } } : {}),
     ...(followed ? { followedVersionId: followed.id } : {}),

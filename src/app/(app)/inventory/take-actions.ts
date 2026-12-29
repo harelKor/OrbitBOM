@@ -70,7 +70,7 @@ export async function takeFromShelf(raw: { itemId: string; count: number; day: s
   if (closed) return { error: "That project isn't open to you yet." };
   const cats = await listCategories();
   try {
-    const { name, place, counted, already, undo } = await takeItem(itemId, count, to, { memberId: member.id, via: "ui", cats, day }, own);
+    const { name, place, waits, already, undo } = await takeItem(itemId, count, to, { memberId: member.id, via: "ui", cats, day }, own);
     if (to.kind === "prototype") revalidatePath("/", "layout");
     else {
       revalidatePath("/inventory", "layout");
@@ -81,8 +81,8 @@ export async function takeFromShelf(raw: { itemId: string; count: number; day: s
     }
     const took = `Took ${count} × ${name} for ${place}.`;
     return {
-      // Part of what a line needs isn't written down anywhere: the line is the member's to mark.
-      message: counted ? `${place} needs more of ${name}: mark the line In Stock when all of them are there.` : already && !undo ? `${place}'s BOM had them already. Nothing to change.` : took,
+      // The line that needs more remembers them, and turns In Stock with the last ones (Harel, 2026-12-29).
+      message: waits ? `Took ${count} × ${name} for ${place}: ${waits.taken} of ${waits.of} taken.` : already && !undo ? `${place}'s BOM had them already. Nothing to change.` : took,
       ...(undo && { undo }),
     };
   } catch (e) {

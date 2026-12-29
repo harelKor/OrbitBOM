@@ -7,6 +7,7 @@ import { LOOSE } from "@/components/assembly/colors";
 import { MoveIt } from "@/components/assembly/MoveIt";
 import { LoadFailed } from "@/components/dashboard/LoadFailed";
 import { usePictures } from "@/components/assembly/ShotStage";
+import { useOthersTicks } from "@/components/assembly/useOthersTicks";
 import { usePageScroll } from "@/components/assembly/usePageScroll";
 import { StepCanvas } from "@/components/assembly/StepCanvas";
 import { Steps } from "@/components/assembly/Steps";
@@ -48,6 +49,7 @@ export function Assembly({
   const params = useSearchParams();
   // Every tick sends the whole page's data again: only what changed is new, so the 3D views stay (ASM-1).
   const data = useSame(sent);
+  useOthersTicks(robotId, data);
   const book = useMemo(() => makeBook(data), [data]);
   // What can be built now is about approved steps: Claude's drafts (CAD's page holds them) don't count.
   const ready = useMemo(() => {

@@ -193,7 +193,8 @@ export function planMerge(existing: ExistingPart[], bom: BomRow[], sigOf: (row: 
 // how many more to make. A part finished through its counters needs no counter change: with the
 // new quantity they already read as unfinished. A part released to fab is counted against the
 // quantity it was released at until it is released again, so it stays finished and only gets the
-// note (Harel, 2026-12-16). A bought part that is In Stock keeps its status and gets the note.
+// note (Harel, 2026-12-16). A bought part that is In Stock gets the note; one whose item can't cover the
+// rest goes back to the Order List for it (applyBom.ts orderTheRest, Harel 2026-12-29).
 // Null when nothing needs protecting.
 export function moreToMake(
   part: StatusInput & { note: string | null },

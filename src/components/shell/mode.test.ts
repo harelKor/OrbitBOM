@@ -15,9 +15,13 @@ describe("status rules by team", () => {
     expect(statusDenied("cad", "In Process 1", { cots: false, note: "x" })).not.toBeNull();
     // The Ready for QA check-off.
     expect(statusDenied("cad", "In Stock", { cots: false })).toBeNull();
-    // A COTS part goes back on the Order List instead.
-    expect(statusDenied("cad", "In Order List", { cots: true, note: "lost one" })).toBeNull();
-    expect(statusDenied("cad", "In Stock", { cots: true, note: "x" })).not.toBeNull();
+  });
+
+  it("lets CAD run the orders on bought parts, and nothing more (Harel, 2026-12-29)", () => {
+    for (const s of ["Released", "In Order List", "Seen", "In Route", "Arrived", "In Stock"]) expect(statusDenied("cad", s, { cots: true })).toBeNull();
+    for (const s of ["Not Started", "Reproduction"]) expect(statusDenied("cad", s, { cots: true, note: "x" })).not.toBeNull();
+    // Made parts are as they were.
+    for (const s of ["In Order List", "In Route", "Arrived"]) expect(statusDenied("cad", s, { cots: false })).not.toBeNull();
   });
 
   it("keeps Build to the shop statuses", () => {
@@ -76,11 +80,11 @@ describe("Factory Fab statuses", () => {
   it("allow only the factory statuses on factory parts, in every mode", () => {
     expect(statusDenied("edit", "Gcoded", { cots: false, factory: true })).not.toBeNull();
     expect(statusDenied("edit", "In Factory", { cots: false, factory: true })).toBeNull();
-    expect(statusDenied("build", "In Stock", { cots: false, factory: true })).toBeNull();
+
     expect(statusDenied("build", "Not Started", { cots: false, factory: true })).not.toBeNull();
     expect(statusDenied("cad", "Released", { cots: false, factory: true })).toBeNull();
     expect(statusDenied("cad", "In Factory", { cots: false, factory: true })).not.toBeNull();
-    expect(pickableStatuses("build", "factory")).toEqual(["Released", "In Factory", "Ready for QA", "In Stock"]);
+    expect(pickableStatuses("build", "factory")).toEqual(["Released", "In Factory", "Ready for QA"]);
     expect(pickableStatuses("cad", "factory")).toEqual(["Released"]);
   });
 });
@@ -89,12 +93,27 @@ describe("3D Printing statuses", () => {
   it("let both teams work printer parts, admins set anything of theirs", () => {
     expect(statusDenied("cad", "In Process 1", { cots: false, print: true })).toBeNull();
     expect(statusDenied("build", "Gcoded", { cots: false, print: true })).toBeNull();
-    expect(statusDenied("build", "In Stock", { cots: false, print: true })).toBeNull();
+
     expect(statusDenied("cad", "Reproduction", { cots: false, print: true })).not.toBeNull();
     expect(statusDenied("cad", "Reproduction", { cots: false, print: true, note: "warped" })).toBeNull();
     expect(statusDenied("build", "Not Started", { cots: false, print: true })).not.toBeNull();
     expect(statusDenied("edit", "Post Processing", { cots: false, print: true })).not.toBeNull();
-    expect(pickableStatuses("cad", "print")).toEqual(["Released", "Gcoded", "In Process 1", "Ready for QA", "In Stock", "Reproduction"]);
+    expect(pickableStatuses("cad", "print")).toEqual(["Released", "Gcoded", "In Process 1", "Ready for QA", "Reproduction"]);
+  });
+});
+
+describe("In Stock on factory and printer parts (Harel, 2026-12-29)", () => {
+  it("comes only from QA, admins excepted; one taken out of the robot passed it already", () => {
+    for (const area of [{ factory: true }, { print: true }]) {
+      expect(statusDenied("edit", "In Stock", { cots: false, ...area })).toBeNull();
+      for (const team of ["build", "cad"] as const) {
+        expect(statusDenied(team, "In Stock", { cots: false, ...area })).toMatch(/Ready QA/);
+        expect(statusDenied(team, "In Stock", { cots: false, ...area, passed: true })).toBeNull();
+      }
+      expect(statusDenied("none", "In Stock", { cots: false, ...area, passed: true })).not.toBeNull();
+    }
+    // Bought parts arrive on the Order List as before.
+    expect(statusDenied("build", "In Stock", { cots: true, factory: true })).toBeNull();
   });
 });
 

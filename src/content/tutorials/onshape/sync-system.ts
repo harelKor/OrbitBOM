@@ -95,6 +95,7 @@ You can also commit a single change on its own from its row.`,
     "Hold or hover over **Update BOM**, **Update CAD** or **Commit changes** to see roughly how many Onshape calls it will use. The team shares a yearly budget, so check before pressing again and again.",
     "Untick **Update the 3D views and pictures too** when only the BOM and the files the Build Team downloads need to change. It saves Onshape calls; the 3D catches up on the next update that has it ticked.",
     "**Update CAD** (beside Update BOM) moves the system's 3D and its CAD version tree without touching the BOM. See [Update the CAD or the Basepart](/tutorials/onshape/update-cad).",
+    "**Two sizes under one name** in the Commit window: a part (often a shaft) is used at two lengths with the same name, and the BOM counts them as one part. Put the length in the part's name in Onshape, for example *Hex shaft 520*, then press Update system again.",
     "Open comments show on the right of the Commit window: tick the ones this version fixes and they go **To check** for a mentor.",
   ],
   troubleshoot: [

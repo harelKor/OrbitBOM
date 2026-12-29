@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull, max, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, robots, systems, type StepCamera } from "@/db/schema";
 import { deleteObject } from "@/lib/storage/r2";
@@ -9,7 +9,7 @@ import { deleteToTrash } from "@/lib/trash";
 import { itemKey } from "./copies";
 import { cleanCamera, cleanGuide, LOOK, stillKeys, type StepGuide } from "./guide";
 import { nextCode, SUB_CODE } from "./groups";
-import { stepRobot, type StepRobot } from "./stepRobot";
+import { stepMore, stepRobot, type StepRobot } from "./stepRobot";
 import { dropSub, MAX_SUB_NAME, setSubParts, trashedSubCodes } from "./subs";
 
 // Writing the Assembly page's steps (CAD, the action checks `instruct`) and ticking them (any
@@ -288,7 +288,8 @@ export async function deleteStep(robotId: string, memberId: string | null, id: s
 }
 
 // Ticks a step or takes its tick back, with its parts' In Robot counts in the same save (Harel,
-// 2026-12-25; stepRobot.ts). Ticked already (two phones): nothing is counted again.
+// 2026-12-25; stepRobot.ts). Ticked already (two phones): nothing is counted again, unless CAD asked for
+// more of a part since: then "They're in" counts those and the step is built as of now (Harel, 2026-12-29).
 export async function tickStep(robotId: string, memberId: string, id: string, done: boolean, via: "ui" | "mcp" = "ui"): Promise<StepRobot> {
   const [s] = await db
     .select({ id: assemblySteps.id, draft: assemblySteps.draft })
@@ -297,9 +298,14 @@ export async function tickStep(robotId: string, memberId: string, id: string, do
     .where(and(eq(assemblySteps.id, id), ofRobot(robotId)));
   if (!s) throw new StepError("That step is gone. Reload the page.");
   if (s.draft) throw new StepError("That step is a draft. Approve it first.");
-  const counts = stepRobot(await loadAssembly(robotId, { stock: true }), id, done);
+  const data = await loadAssembly(robotId, { stock: true });
+  const built = data.steps.find((x) => x.id === id)?.tick?.at;
+  const more = done && built && stepMore(data, id)?.here;
+  const counts = stepRobot(data, id, done);
   return db.transaction(async (tx) => {
-    const moved = done
+    const moved = more
+      ? await tx.update(assemblyTicks).set({ memberId, doneAt: new Date() }).where(and(eq(assemblyTicks.stepId, id), lte(assemblyTicks.doneAt, new Date(Date.parse(built!) + 1)))).returning({ id: assemblyTicks.stepId })
+      : done
       ? await tx.insert(assemblyTicks).values({ stepId: id, memberId }).onConflictDoNothing().returning({ id: assemblyTicks.stepId })
       : await tx.delete(assemblyTicks).where(eq(assemblyTicks.stepId, id)).returning({ id: assemblyTicks.stepId });
     if (!moved.length) return { add: [], left: 0 };

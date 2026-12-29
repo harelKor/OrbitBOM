@@ -41,11 +41,28 @@ function Groups({ groups }: { groups: Group[] }) {
   ));
 }
 
-export function ReadyLine({ step, list, ready, done, onMissing }: { step: AssemblyStep; list: AssemblyStep[]; ready: Readiness; done: boolean; onMissing: () => void }) {
+export function ReadyLine({ step, list, ready, done, onMissing, onMore }: { step: AssemblyStep; list: AssemblyStep[]; ready: Readiness; done: boolean; onMissing: () => void; onMore?: () => void }) {
   const lang = useLang();
   if (!ready.known) return null;
   const r = ready.step(step);
-  if (done) return r.remade ? <p className="text-xs font-semibold text-amber-600">{r.remade === 1 ? "1 part is being remade" : `${r.remade} parts are being remade`}</p> : null;
+  if (done)
+    return (
+      <>
+        {r.remade > 0 && <p className="text-xs font-semibold text-amber-600">{r.remade === 1 ? "1 part is being remade" : `${r.remade} parts are being remade`}</p>}
+        {/* CAD asked for more after the step was built: the tick stays (Harel, 2026-12-29). */}
+        {r.more && (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-amber-600">
+            <span>{`${r.more.copies} more since it was built`}</span>
+            {!r.more.here && <span className="font-normal text-muted">Not here yet</span>}
+            {r.more.here && onMore && (
+              <button type="button" onClick={onMore} className="press rounded-md border border-amber-500/60 px-2 py-0.5 hover:bg-amber-500/10 active:scale-[0.98] pointer-coarse:min-h-9">
+                They&apos;re in
+              </button>
+            )}
+          </p>
+        )}
+      </>
+    );
   if (r.state === "done") return null; // ticked off a moment ago, the page not drawn again yet
   const n = r.inside?.now ?? 0;
   const inside = n > 0 && <span>{n === 1 ? "1 step can be built now" : `${n} steps can be built now`}</span>;
@@ -88,13 +105,14 @@ export function NextSteps({ book, place, ready, onGo }: { book: Book; place: Pla
   const [all, setAll] = useState(false);
   if (!ready.known) return null;
   // Each place's first one; the ones after it are ready too, but come after.
-  const rows = new Map<string, NowStep & { more: number }>();
+  const rows = new Map<string, NowStep & { next: number }>();
   for (const x of ready.place(place).now) {
     // A sub-assembly built on its own bench doesn't wait for the steps round it: a row of its own.
-    const key = standsFor(x.step) ? x.step.id : placeKey(x.place);
+    // So is a finished step that only takes the copies CAD added.
+    const key = standsFor(x.step) || x.more ? x.step.id : placeKey(x.place);
     const row = rows.get(key);
-    if (row) row.more++;
-    else rows.set(key, { ...x, more: 0 });
+    if (row) row.next++;
+    else rows.set(key, { ...x, next: 0 });
   }
   if (!rows.size) return null;
   const nameOf = (p: Place) => {
@@ -118,7 +136,8 @@ export function NextSteps({ book, place, ready, onGo }: { book: Book; place: Pla
                 {name && <span translate="no" className="shrink-0 font-semibold text-fg">{name}</span>}
                 <span className="shrink-0 tabular-nums">{x.n}.</span>
                 <span translate="no" dir="auto" className="min-w-0 truncate">{stepTitle(book, x.step, lang)}</span>
-                {x.more > 0 && <span className="shrink-0 text-xs text-subtle">{`and ${x.more} more`}</span>}
+                {x.next > 0 && <span className="shrink-0 text-xs text-subtle">{`and ${x.next} more`}</span>}
+                {!!x.more && <span className="shrink-0 text-xs font-semibold text-amber-600">{`${x.more} more to put in`}</span>}
               </button>
             </li>
           );

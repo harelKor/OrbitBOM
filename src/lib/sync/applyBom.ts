@@ -1,15 +1,19 @@
 import "server-only";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { importSetup } from "@/config/autoSetup";
+import { OLD_FOLDER } from "@/config/robotFolders";
 import { db, schema } from "@/db";
 import { movedKeys } from "@/lib/assembly/rekey";
 import { rekeySteps } from "@/lib/assembly/rekeySteps";
 import { partKey as modelKey } from "@/lib/model/assembly";
 import { partKey, type BomRow } from "@/lib/onshape/bom";
+import { COTS_ORDERED } from "@/config/cots";
+import { usageOf } from "@/lib/data/inventory";
+import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { planPartUpdate } from "@/lib/parts/changes";
 import { moreToMake, planMerge } from "./merge";
 
-const { parts, partHistory, inventoryItems } = schema;
+const { parts, partHistory, inventoryItems, robots, systems } = schema;
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -24,6 +28,33 @@ export type BomApplied = {
   idByRow: Map<string, string>;
   removedIds: string[];
 };
+
+// CAD asks for more of a bought part that was In Stock (Harel, 2026-12-29): when its shelf can't cover the
+// rest, it goes back to the Order List. The ones it had stay its own (taken), so it orders only what's
+// missing; a part with no item keeps them as its own count, which arriving puts on its new item's shelf. A
+// sheet item's share isn't known, and a robot in the Old folder isn't counted: those keep the note.
+async function orderTheRest(tx: Tx, grown: Map<string, number>, now: Date) {
+  const found = await tx
+    .select({ part: parts, folder: robots.folder })
+    .from(parts)
+    .innerJoin(systems, eq(systems.id, parts.systemId))
+    .innerJoin(robots, eq(robots.id, systems.robotId))
+    .where(inArray(parts.id, [...grown.keys()]));
+  const rows = found.flatMap((r) => (r.folder === OLD_FOLDER ? [] : [r.part]));
+  const { items, cats, usage } = await usageOf([...new Set(rows.flatMap((r) => r.inventoryItemId ?? []))], tx);
+  const history: { partId: string; field: string; oldValue: unknown; newValue: unknown }[] = [];
+  for (const part of rows) {
+    const had = grown.get(part.id)!;
+    const item = items.find((i) => i.id === part.inventoryItemId);
+    if (item && (item.station || getCategory(cats, categoryOf(item, cats))?.sheet)) continue;
+    const covered = item ? usage.get(item.id)?.coveredOf.get(part.id) : Math.max(part.stockCount, had);
+    if (covered === undefined || covered >= part.quantity) continue;
+    const { set, history: changed } = planPartUpdate(part, { status: COTS_ORDERED, orderQty: null, ...(item ? { takenQty: had } : { stockCount: covered }) }, "sync");
+    await tx.update(parts).set({ ...set, cotsInStockAt: null, cotsClearedAt: null, stageAt: now }).where(eq(parts.id, part.id));
+    history.push(...changed.map((h) => ({ partId: part.id, ...h })));
+  }
+  return history;
+}
 
 // A part's shape fingerprint is looked up by Part Studio + partId (its name can change).
 export const sigKey = (p: { sourceDid: string | null; sourceEid: string | null; onshapePartId: string | null }) =>
@@ -128,10 +159,12 @@ export async function applyBomRows(
   }
 
   const history: (typeof partHistory.$inferInsert)[] = [];
+  const grown = new Map<string, number>(); // bought parts CAD asks more of than they were In Stock with → that amount
   for (const u of plan.update) {
     const part = byId.get(u.id)!;
     // A finished part whose CAD quantity went up goes back to the shop for the extra pieces.
     const reopen = moreToMake(part, u.changes);
+    if (reopen && part.classification === "cots") grown.set(part.id, part.quantity);
     const { set, history: changed } = planPartUpdate(part, reopen ? { ...u.changes, ...reopen } : u.changes, "sync");
     // A part nobody had typed that now has a process from Onshape (a PLA part on the Bambu) is made in-house.
     if (part.classification === "undefined" && (set.process1 || set.addedProcesses?.length)) {
@@ -168,6 +201,7 @@ export async function applyBomRows(
       .where(eq(parts.id, u.id));
     history.push(...changed.map((h) => ({ partId: u.id, ...h, memberId, via: "sync" as const, batchId })));
   }
+  if (grown.size) history.push(...(await orderTheRest(tx, grown, now)).map((h) => ({ ...h, memberId, via: "sync" as const, batchId })));
   // A part Onshape gave another id is still the same part: its assembly steps follow it. The parts
   // looked at are those in the BOM after this, spare copies aside (they keep their part's old key).
   const nowOf = new Map(plan.update.map((u) => [u.id, u.identity]));

@@ -63,7 +63,7 @@ A pack has no name: it shows the day it was made and its parts.`,
       title: "Move the pack along with its big status button",
       body: `Each pack (and each loose card) has one wide coloured status button. Tap it and pick the next status: **Sliced** once it's sliced, **Printing** while it prints, **Ready QA** when it's off the plate. On a pack it sets every part inside.
 
-After the check, pick **In Stock**. A pack whose parts are all In Stock moves to the folded **In Stock** section and stays there for 30 days.`,
+Then a CAD member goes through its QA checklist, and approving it puts it **In Stock** (only an admin sets In Stock without that check). A pack whose parts are all In Stock moves to the folded **In Stock** section and stays there for 30 days.`,
       video: "print-parts/4",
       shot: "Phone. Tap the pack's big status button, pick Sliced; tap again, pick Printing; then Ready QA.",
       phone: true,

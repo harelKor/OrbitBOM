@@ -1,8 +1,8 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { COTS_IN_STOCK, COTS_RELEASED, ORDER_STATUSES, cotsStatusOf } from "@/config/cots";
 import { db } from "@/db";
-import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, inventoryGroups, members, parts, systems, type StepCamera } from "@/db/schema";
+import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, inventoryGroups, members, partHistory, parts, systems, type StepCamera } from "@/db/schema";
 import type { StepGuide } from "@/lib/assembly/guide";
 import { published } from "@/lib/assembly/view";
 import { stockOf, type PartStock, type ShelfOf } from "@/lib/assembly/stock";
@@ -25,8 +25,9 @@ import { usageOf } from "./inventory";
 // `key`: the part's 3D model key, or `id:<part id>` for a part that isn't placed in the model
 // (a COTS card added by hand): it still joins a step's parts list, just not its 3D.
 // `stock`: how many copies are here and where the rest are (lib/assembly/ready.ts); only when asked
-// for, and never on a spare copy, which no step builds with.
-export type AssemblyPart = { key: string; id: string; systemId: string; name: string; number: string | null; qty: number; sub: string | null; cots: boolean; thumbUrl: string | null; stock?: PartStock };
+// for, and never on a spare copy, which no step builds with. `amounts`: its amount before each change made
+// since the robot's first tick, oldest first (with `stock` only), for "2 more since it was built".
+export type AssemblyPart = { key: string; id: string; systemId: string; name: string; number: string | null; qty: number; sub: string | null; cots: boolean; thumbUrl: string | null; stock?: PartStock; amounts?: { at: string; was: number }[] };
 export type AssemblyStep = {
   id: string;
   systemId: string | null; // null: the robot's own column
@@ -169,6 +170,20 @@ async function loadCopyParts(robotId: string, list: AssemblyPart[]): Promise<Rec
   });
 }
 
+// The parts whose amount changed since the first of these ticks. Nothing ticked: no read.
+async function amountsSince(systemIds: string[], ticks: Date[]) {
+  const out = new Map<string, { at: string; was: number }[]>();
+  if (!ticks.length) return out;
+  const rows = await db
+    .select({ id: partHistory.partId, at: partHistory.at, was: partHistory.oldValue })
+    .from(partHistory)
+    .innerJoin(parts, eq(parts.id, partHistory.partId))
+    .where(and(inArray(parts.systemId, systemIds), eq(partHistory.field, "quantity"), gt(partHistory.at, new Date(Math.min(...ticks.map(Number))))))
+    .orderBy(asc(partHistory.at));
+  for (const r of rows) if (typeof r.was === "number") out.set(r.id, [...(out.get(r.id) ?? []), { at: r.at.toISOString(), was: r.was }]);
+  return out;
+}
+
 // The guide with a link to each of its stills (signed here, no network).
 async function withLinks(g: StepGuide): Promise<StepGuide> {
   const link = async (key: string | null) => (key ? await imageUrl(key) : null);
@@ -216,6 +231,7 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
       .orderBy(asc(assemblySteps.position), asc(assemblySteps.createdAt)),
     withStock ? loadStock(ids) : null,
   ]);
+  const amounts = withStock ? await amountsSince(ids, stepRows.flatMap((r) => r.tickAt ?? [])) : null;
   // A membership counts only while its sub-assembly is there.
   const codes = new Set(subRows.map((r) => `${r.systemId}|${r.code}`));
   const held = memberRows.filter((r) => codes.has(`${r.systemId}|${r.code}`));
@@ -230,7 +246,7 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
         const key = assemblyKey(r);
         const thumbUrl = r.thumbnailRev ? await imageUrl(thumbKey(r.id, r.thumbnailRev)) : null;
         const st = stock?.get(r.id);
-        return { key, id: r.id, systemId: r.systemId, name, number: r.partNumber, qty: r.quantity, sub: subOf.get(`${r.systemId}|${key}`) ?? null, cots: r.classification === "cots", thumbUrl, ...(st && { stock: st }) } satisfies AssemblyPart;
+        return { key, id: r.id, systemId: r.systemId, name, number: r.partNumber, qty: r.quantity, sub: subOf.get(`${r.systemId}|${key}`) ?? null, cots: r.classification === "cots", thumbUrl, ...(st && { stock: st }), ...(amounts?.has(r.id) && { amounts: amounts.get(r.id) }) } satisfies AssemblyPart;
       }),
     )
   ).filter((p): p is AssemblyPart => !!p);

@@ -10,8 +10,9 @@ import { applyEachPartChanges } from "@/lib/parts/apply";
 import { CREATED } from "@/lib/parts/undo";
 import { currentVisit } from "@/lib/visits";
 import { addToLend, createLend, lockShelf, unlendable } from "./lends";
-import type { MoveCtx } from "./moves";
-import { leftOnShelf, planTake } from "./takePlan";
+import { categoryOf, getCategory } from "./categories";
+import { setStock, type MoveCtx } from "./moves";
+import { heldOf, leftOnShelf, planTake } from "./takePlan";
 
 // Take (Harel, 2026-12-27): parts leave the shelf in a few taps, and say where they went.
 // For a system: they're on its BOM as In Stock. The item's count keeps them, held by that system,
@@ -28,8 +29,19 @@ export type TakeTo =
   | { kind: LendKind; name: string }; // makes it, or joins the open one with that name
 // What the toast's Undo takes back: the BOM edit, or what went on a lend.
 export type TakeUndo = { batchId: string; lendId?: string };
-// `already`: units the system's BOM had already, so nothing was added for them.
-export type Taken = { name: string; place: string; counted: number; already: number; undo: TakeUndo | null };
+// What a member counted in the drawer. The item's count also holds what systems took, so that is added
+// here, read after any Take before it (Harel, 2026-12-29). Without it a stocktake read as a shortage,
+// and was ordered.
+export async function countShelf(tx: Tx, itemId: string, inDrawer: number, ctx: MoveCtx) {
+  await lockShelf(tx, [itemId]);
+  const { items, usage, cats } = await usageOf([itemId], tx);
+  const sheet = !!items[0] && !!getCategory(cats, categoryOf(items[0], cats))?.sheet;
+  await setStock(tx, itemId, inDrawer + heldOf({ sheet, usage: usage.get(itemId) }), ctx);
+}
+
+// `already`: units the system's BOM had already, so nothing was added for them. `waits`: the line that
+// needs more than was taken, and how many it has by now.
+export type Taken = { name: string; place: string; counted: number; already: number; waits?: { taken: number; of: number }; undo: TakeUndo | null };
 
 export class TakeError extends Error {}
 // The system's own lines may be the very units being taken: nothing is saved until the member says.
@@ -88,6 +100,7 @@ async function takeToSystem(tx: Tx, item: typeof inventoryItems.$inferSelect, co
     .select({
       id: parts.id,
       quantity: parts.quantity,
+      taken: parts.takenQty,
       designState: parts.designState,
       // A line Take made was In Stock from the start; one added by hand and ordered changed status since.
       byTake: sql<boolean>`${parts.isManual} and not exists (select 1 from ${partHistory} where ${partHistory.partId} = ${parts.id} and ${partHistory.field} = 'designState')`,
@@ -105,8 +118,9 @@ async function takeToSystem(tx: Tx, item: typeof inventoryItems.$inferSelect, co
   if (plan.already && !own) throw new TakeAsk({ place: system.name, already: plan.already, more: count <= left });
   const batchId = randomUUID();
   const grown = lines.find((l) => l.id === plan.grow);
+  const part = lines.find((l) => l.id === plan.part);
   await applyEachPartChanges(
-    [...plan.fill.map((id) => ({ id, changes: { status: COTS_IN_STOCK, fromShelfPrompt: true as const } })), ...(grown ? [{ id: grown.id, changes: { quantity: grown.quantity + plan.rest } }] : [])],
+    [...plan.fill.map((id) => ({ id, changes: { status: COTS_IN_STOCK, fromShelfPrompt: true as const } })), ...(grown ? [{ id: grown.id, changes: { quantity: grown.quantity + plan.rest } }] : []), ...(part ? [{ id: part.id, changes: { add: { takenQty: plan.counted } } }] : [])],
     { memberId: ctx.memberId, via: ctx.via, batchId, tx },
   );
   if (plan.rest && !grown) {
@@ -133,5 +147,12 @@ async function takeToSystem(tx: Tx, item: typeof inventoryItems.$inferSelect, co
       .returning({ id: parts.id });
     await tx.insert(partHistory).values({ partId: part.id, field: CREATED, oldValue: null, newValue: item.name, memberId: ctx.memberId, via: ctx.via, batchId, visitId: visit?.id, page: visit?.page });
   }
-  return { name: item.name, place: system.name, counted: plan.counted, already: own === "same" ? plan.already : 0, undo: plan.fill.length || plan.rest ? { batchId } : null };
+  return {
+    name: item.name,
+    place: system.name,
+    counted: plan.counted,
+    already: own === "same" ? plan.already : 0,
+    ...(part && { waits: { taken: part.taken + plan.counted, of: part.quantity } }),
+    undo: plan.fill.length || plan.rest || part ? { batchId } : null,
+  };
 }

@@ -13,6 +13,7 @@ import type { Draft } from "@/lib/versions/detect";
 import { ChangePreviews } from "./ChangePreviews";
 import { InFabCount, InFabWarning, useFabNow } from "./InFabWarning";
 import { OldPiecesQuestion } from "./OldPieces";
+import { OneName } from "./OneName";
 import type { PiecesAnswer } from "@/lib/versions/fabUpdate";
 
 const CHANGE_CHIP: Record<VersionChange["change"] | "props", { label: string; className: string }> = {
@@ -131,6 +132,8 @@ export function CommitWindow({
             {draft.collisions.length === 1 ? "is" : "are each"} on two different shapes. You can still commit; rename one in Onshape.
           </p>
         )}
+
+        <OneName names={draft.oneName} />
 
         {canCommit ? (
           <form

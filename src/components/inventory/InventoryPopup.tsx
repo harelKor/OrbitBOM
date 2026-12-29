@@ -14,6 +14,7 @@ import { orderHref } from "@/lib/inventory/season";
 import type { PartChanges } from "@/lib/parts/changes";
 import type { CotsOrderInfo } from "./CotsOrderBox";
 import { variantConds } from "@/lib/inventory/variants";
+import { heldOf } from "@/lib/inventory/takePlan";
 import { countItem, stepItem } from "@/lib/inventory/variantStock";
 import { ProductName } from "@/components/ui/ProductName";
 import type { Item } from "./types";
@@ -185,7 +186,7 @@ export function InventoryPopupProvider({ children }: { children: React.ReactNode
   };
   const uncounted = variantConds(state?.kind === "item" ? (state.data?.conditions ?? []) : []);
   const step = (itemId: string, delta: number, size?: string) => saveNow(itemId, (i) => stepItem(i, delta, size, undefined, uncounted), () => adjustStock(itemId, delta, size));
-  const count = (itemId: string, amount: number) => saveNow(itemId, (i) => countItem(i, amount, uncounted), () => countStock(itemId, amount));
+  const count = (itemId: string, amount: number) => saveNow(itemId, (i) => countItem(i, amount + heldOf(i), uncounted), () => countStock(itemId, amount));
 
   const item = state?.kind === "item" ? (state.data?.item ?? state.preview) : null;
   // Every item has a picture box (its photo or its category's drawing), so the title is the same for all.

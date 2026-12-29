@@ -7,6 +7,7 @@ import { Icon } from "@/components/ui/Icon";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import type { CadChange } from "@/lib/versions/cadDiff";
 import { ChangePreviews } from "./ChangePreviews";
+import { OneName } from "./OneName";
 import { InFabCount, InFabWarning, useFabNow } from "./InFabWarning";
 
 const CHIP: Record<string, { label: string; className: string }> = {
@@ -27,6 +28,7 @@ export function CadCommitWindow({
   robotId,
   what,
   changes,
+  oneName,
   committing = false,
   error = null,
   onCommit,
@@ -37,6 +39,7 @@ export function CadCommitWindow({
   robotId: string;
   what: "CAD" | "Basepart";
   changes: CadChange[];
+  oneName?: string[];
   committing?: boolean;
   error?: string | null;
   // Absent: a version's Commit window shown again from the version tree (read-only, Harel 2026-11-17).
@@ -68,6 +71,8 @@ export function CadCommitWindow({
           )}
           <InFabCount n={changes.filter((c) => inFab.has(c.key)).length} />
         </div>
+
+        <OneName names={oneName} />
 
         {onCommit && (
         <form

@@ -44,7 +44,7 @@ import {
   type NeedView,
 } from "@/lib/inventory/season";
 import { matchesSearch } from "@/lib/inventory/searchWords";
-import { leftOnShelf } from "@/lib/inventory/takePlan";
+import { heldOf, leftOnShelf } from "@/lib/inventory/takePlan";
 import { keepPicks, matchesPicks, specGroups, togglePickIn, type SpecGroup, type SpecPicks } from "@/lib/inventory/specFilters";
 import { countItem, stepItem } from "@/lib/inventory/variantStock";
 import { inCondition, variantConds } from "@/lib/inventory/variants";
@@ -236,7 +236,7 @@ export function InventoryView({
         ? [change.add, ...state]
         : state.map((i) =>
             i.id === change.id
-              ? { ...i, ...("count" in change ? countItem(i, change.count, uncounted) : stepItem(i, change.delta, change.size, change.variantId, uncounted)) }
+              ? { ...i, ...("count" in change ? countItem(i, change.count + heldOf(i), uncounted) : stepItem(i, change.delta, change.size, change.variantId, uncounted)) }
               : i,
           ),
   );

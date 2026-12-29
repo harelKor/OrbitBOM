@@ -17,6 +17,7 @@ import { safeAction } from "@/lib/safeAction";
 import { softStatusTint } from "@/components/ui/statusTint";
 import { cardSize, getCategory } from "@/lib/inventory/categories";
 import { hasSeasonNeed, missing, neededFor, orderHref, standing, type NeedView, type Standing } from "@/lib/inventory/season";
+import { heldOf } from "@/lib/inventory/takePlan";
 import { type PieceBase, canTakePiece, formatStock, formatStockExact, isSheetGoods, parseSize, parseStock, pieceBase, pieceLabel, pieceRatio, pieceRows, sortedRows } from "@/lib/inventory/stock";
 import { useCan } from "@/components/shell/ModeContext";
 import { useInventoryPopup } from "./InventoryPopup";
@@ -455,15 +456,23 @@ export function CartButton({ item, gap, onLeave, onSent }: { item: Item; gap: nu
 
 // The count on a card or in the item window: tap it to type the real count. Saving moves the
 // stock by the difference (a "Counted" move), so the history shows "Set to 12 (was 9)".
+// What's typed is what's in the drawer (Harel, 2026-12-29): what systems took is added by itself, so the
+// box opens with the drawer's number and says how many more are with systems.
 // An item with variants shows its total read-only: each variant is counted in the item window, as
 // a typed total would land on one of them (audit 2026-11-25, INV-7).
-export function CountBox({ item, onCount, big = false }: { item: Pick<Item, "inStock" | "sheet"> & { variants?: unknown[] }; onCount: (amount: number) => void; big?: boolean }) {
+export function CountBox({ item, onCount, big = false }: { item: Pick<Item, "inStock" | "sheet"> & { variants?: unknown[]; usage?: Item["usage"] }; onCount: (amount: number) => void; big?: boolean }) {
   const work = useCan("work");
   const [text, setText] = useState<string | null>(null);
+  const [typed, setTyped] = useState(false);
+  const held = item.variants?.length ? 0 : heldOf(item);
+  const shelf = Math.max(item.inStock - held, 0);
   const done = () => {
     const n = text === null ? null : parseStock(text, item.sheet);
-    if (n != null && n >= 0 && Math.abs(n - item.inStock) > 1e-9) onCount(n);
     setText(null);
+    // Only looked at: nothing was counted.
+    if (!typed || n == null || n < 0 || Math.abs(n + held - item.inStock) <= 1e-9) return;
+    onCount(n);
+    if (held) toast(`${n} on the shelf + ${held} with systems = ${n + held}`);
   };
   if (!work || item.variants?.length)
     return (
@@ -477,31 +486,42 @@ export function CountBox({ item, onCount, big = false }: { item: Pick<Item, "inS
         type="button"
         onClick={(e) => {
           e.stopPropagation();
-          setText(formatStockExact(item.inStock, item.sheet));
+          setTyped(false);
+          setText(formatStockExact(shelf, item.sheet));
         }}
         className={`rounded px-0.5 underline decoration-dotted decoration-white/40 underline-offset-4 hover:decoration-current ${big ? "text-3xl sm:text-4xl" : ""}`}
-        title="Type the real count"
+        title={held ? `${shelf} on the shelf, ${held} with systems. Tap to type what's on the shelf` : "Type the real count"}
         aria-label="Type the real count"
       >
         {formatStock(item.inStock, item.sheet)}
       </button>
     );
-  return (
+  const box = (
     <input
       autoFocus
       value={text}
       inputMode={item.sheet ? "text" : "decimal"}
       onClick={(e) => e.stopPropagation()}
       onFocus={(e) => e.currentTarget.select()}
-      onChange={(e) => setText(e.target.value)}
+      onChange={(e) => {
+        setTyped(true);
+        setText(e.target.value);
+      }}
       onBlur={done}
       onKeyDown={(e) => {
         if (e.key === "Enter") done();
         if (e.key === "Escape") setText(null);
       }}
       aria-label="Real count"
-      className={`rounded bg-white px-1 text-center text-fg outline-none ${big ? "w-28 text-3xl sm:text-4xl" : "w-14"}`}
+      className={`rounded bg-white px-1 text-center text-fg outline-none ${big ? "w-28 text-3xl sm:text-4xl" : held ? "w-10" : "w-14"}`}
     />
+  );
+  if (!held) return box;
+  return (
+    <span className="inline-flex items-center gap-1">
+      {box}
+      <span className={`font-sans font-normal whitespace-nowrap opacity-80 ${big ? "text-xs" : "text-[0.625rem]"}`}>{big ? `+ ${held} with systems` : `+${held}`}</span>
+    </span>
   );
 }
 

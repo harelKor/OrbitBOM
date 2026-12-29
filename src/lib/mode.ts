@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { can, effectiveMode, isSpecReset, MODE_COOKIE, RELEASE_STATUS, statusDenied, type Capability, type Mode } from "@/components/shell/mode";
-import { areaOf, buyingNow, isUnreleased, type StatusInput } from "@/lib/status";
+import { areaOf, buyingNow, computeStatus, isUnreleased, type StatusInput } from "@/lib/status";
 import { LATHE_NEEDS_DRAWING, mustHaveDrawing } from "@/lib/parts/kind";
 import { db, schema } from "@/db";
 import { getMember, requireMember, type Member } from "@/lib/auth";
@@ -107,11 +107,11 @@ export async function statusChangeDeniedFor(mode: Mode | (() => Promise<Mode>), 
   const kinds = new Map(
     rows.map((r) => {
       // A part bought as its Process 1 follows the COTS rules while it is on the COTS page.
-      const kind = { cots: r.classification === "cots" || buyingNow(r), factory: areaOf(r) === "factory", print: areaOf(r) === "print" };
+      const kind = { cots: r.classification === "cots" || buyingNow(r), factory: areaOf(r) === "factory", print: areaOf(r) === "print", passed: computeStatus(r) === "In Stock" };
       return [JSON.stringify(kind), kind];
     }),
   );
-  if (!kinds.size) kinds.set("", { cots: false, factory: false, print: false });
+  if (!kinds.size) kinds.set("", { cots: false, factory: false, print: false, passed: false });
   for (const kind of kinds.values()) {
     const denied = statusDenied(m, changes.status, { ...kind, note: changes.note, reset: isSpecReset(changes) });
     if (denied) return denied;

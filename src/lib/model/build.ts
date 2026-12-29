@@ -12,7 +12,7 @@ import { fetchSketches } from "@/lib/onshape/sketches";
 import { contextKey, studioRevisions, studioState, type StudioContext } from "@/lib/onshape/studioRevs";
 import { apiPath, onshapeUrl, parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url";
 import { imageUrl, objectExists, putObject, StorageNotConfiguredError, storageConfigured } from "@/lib/storage/r2";
-import { flattenAssembly, partKey, type AssemblyDefinition, type StudioRef } from "./assembly";
+import { flattenAssembly, partKey, sharedNames, type AssemblyDefinition, type StudioRef } from "./assembly";
 import { applyLimits, readMates, type GroupMates, type Joint, type LimitAsk, type ReadMates, type Relation } from "./mates";
 import { saveSnapshot } from "./snapshotStore";
 import { applyShifts, prototypeShifts } from "./spread";
@@ -63,8 +63,9 @@ export type Draft = { rev: string; jobs: Job[]; placements: ModelPlacement[]; gr
 const SKETCH_VERSION = "1"; // bump to fetch every sketch file again after changing its format
 const PLAN_VERSION = "g5"; // g3: mates, g4: fixed parts, g5: mates to an assembly origin (2026-11-18) // bump when the plan's shape changes, so the next Update replans
 // One group's plan (a linked assembly or Part Studio), kept so a rebuild reads only the groups
-// that moved. `sketch`: its Geometry sketches' file (job j) and where they sit.
-export type GroupPlan = { rev: string; jobs: Job[]; placements: { j: number; k: string; t: number[]; o?: string }[]; names: Record<string, string>; sketch?: { j: number; t: number[]; owner: string }; mates?: GroupMates };
+// that moved. `sketch`: its Geometry sketches' file (job j) and where they sit. `oneName`: parts used in
+// two sizes under one name (sharedNames).
+export type GroupPlan = { rev: string; jobs: Job[]; placements: { j: number; k: string; t: number[]; o?: string }[]; names: Record<string, string>; sketch?: { j: number; t: number[]; owner: string }; mates?: GroupMates; oneName?: string[] };
 type State = { built?: Built; draft?: Draft; plans?: Record<string, GroupPlan> };
 
 // The robot's 3D models: the Final (the CAD page, at each system's CAD state: Update CAD moves it),
@@ -622,6 +623,7 @@ export async function planGroup(client: OnshapeClient, ref: ModelSource, rev: st
       ? await client.json<AssemblyDefinition>(`assemblies/${apiPath(ref)}?includeMateFeatures=true&includeNonSolids=false&includeMateConnectors=false`)
       : null;
   const def = raw ? flattenAssembly(raw) : [];
+  const oneName = sharedNames(def);
   // The mates (mates.ts) come in the same answer; only their limits cost calls.
   const mates = raw ? await matesOf(client, ref, raw, def.map((p) => p.path)) : undefined;
   const contexts = [...def.map((p) => p.studio), ...(ref.kind === "partstudio" ? [own] : []), ...(sketchStudio ? [sketchStudio] : [])];
@@ -709,7 +711,7 @@ export async function planGroup(client: OnshapeClient, ref: ModelSource, rev: st
     const placed = def.find((p) => p.studio.did === sketchStudio.did && p.studio.eid === sketchStudio.eid);
     sketch = { j, t: placed?.transform ?? IDENTITY, owner: ref.sketch.owner };
   }
-  return { rev, jobs, placements, names, ...(sketch ? { sketch } : {}), ...(mates ? { mates } : {}) };
+  return { rev, jobs, placements, names, ...(sketch ? { sketch } : {}), ...(mates ? { mates } : {}), ...(oneName.length ? { oneName } : {}) };
 }
 
 const LIMIT_CALLS = 6; // at most this many assembly elements' limits per group (1 call each)

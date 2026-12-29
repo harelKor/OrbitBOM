@@ -12,7 +12,8 @@ else
     process.env.DATABASE_URL = url;
     const { db, schema } = await import("@/db");
     const { and, eq, inArray } = await import("drizzle-orm");
-    const { TakeAsk, takeItem, TakeError } = await import("./take");
+    const { countShelf, TakeAsk, takeItem, TakeError } = await import("./take");
+    const { leftOnShelf } = await import("./takePlan");
     const { undoTaken } = await import("./lends");
     const { undoBatch } = await import("@/lib/actions/revert");
     const { usageOf } = await import("@/lib/data/inventory");
@@ -49,10 +50,42 @@ else
     it("fills the BOM's own line instead of adding another", async () => {
       const [s] = await db.insert(schema.systems).values({ robotId: robot.id, name: "Shooter" }).returning();
       await db.insert(schema.parts).values({ systemId: s.id, displayName: "Motor", classification: "cots", inventoryItemId: item.id, quantity: 2 });
-      expect((await takeItem(item.id, 1, { kind: "system", id: s.id }, ctx)).counted).toBe(1);
-      expect(await lines(s.id)).toHaveLength(1);
-      await takeItem(item.id, 2, { kind: "system", id: s.id }, ctx);
-      expect(await lines(s.id)).toMatchObject([{ quantity: 2, designState: "In Stock" }]);
+      expect(await takeItem(item.id, 1, { kind: "system", id: s.id }, ctx)).toMatchObject({ counted: 1, waits: { taken: 1, of: 2 } });
+      expect(await lines(s.id)).toMatchObject([{ quantity: 2, takenQty: 1, designState: null }]);
+      await takeItem(item.id, 1, { kind: "system", id: s.id }, ctx);
+      expect(await lines(s.id)).toMatchObject([{ quantity: 2, takenQty: 0, designState: "In Stock" }]);
+    });
+
+    it("takes 8 in two goes of 4: one line, 8 off the shelf, and Undo gives the last 4 back", async () => {
+      const [s] = await db.insert(schema.systems).values({ robotId: robot.id, name: "Wrist" }).returning();
+      const [other] = await db.insert(schema.inventoryItems).values({ name: `Take bearing ${tag}`, category, inStock: 10 }).returning();
+      const [p] = await db.insert(schema.parts).values({ systemId: s.id, displayName: "Bearing", classification: "cots", inventoryItemId: other.id, quantity: 8, designState: "Released" }).returning();
+      const row = async () => (await db.select().from(schema.parts).where(eq(schema.parts.id, p.id)))[0];
+      const left = async () => {
+        const { items, usage } = await usageOf([other.id]);
+        return leftOnShelf({ inStock: items[0].inStock, usage: usage.get(other.id) });
+      };
+      const to = { kind: "system" as const, id: s.id };
+      await takeItem(other.id, 4, to, ctx);
+      expect(await row()).toMatchObject({ takenQty: 4, designState: "Released" });
+      expect(await left()).toBe(6);
+      const { undo } = await takeItem(other.id, 4, to, ctx);
+      expect(await row()).toMatchObject({ takenQty: 0, designState: "In Stock", quantity: 8 });
+      expect(await left()).toBe(2);
+      await undoBatch(undo!.batchId, member.id);
+      expect(await row()).toMatchObject({ takenQty: 4, designState: "Released" });
+      expect(await left()).toBe(6);
+
+      // A stocktake counts the drawer (Harel, 2026-12-29): 6 in it and 4 with the Wrist is 10.
+      const count = async (n: number) => {
+        await db.transaction((tx) => countShelf(tx, other.id, n, { memberId: member.id, via: "ui", cats: [] }));
+        const { items, usage } = await usageOf([other.id]);
+        return { stock: items[0].inStock, need: usage.get(other.id)!.need };
+      };
+      expect(await count(6)).toEqual({ stock: 10, need: 8 });
+      expect(await count(3)).toEqual({ stock: 7, need: 8 });
+      await db.delete(schema.systems).where(eq(schema.systems.id, s.id));
+      await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, other.id));
     });
 
     it("makes a new prototype once, only in a Prototypes project", async () => {

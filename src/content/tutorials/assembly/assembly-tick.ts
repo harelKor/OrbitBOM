@@ -37,13 +37,17 @@ export default tutorial({
     },
     {
       title: "Tick Done when a step is finished",
-      body: `When you finish a step, press **Done** on it. Your name and the time appear next to it, and the count at the top goes up. The step's parts that are in stock are counted into the robot with it (**In Robot**).
+      body: `When you finish a step, press the big **Done** at its end. It closes and the next step opens. Your name and the time appear on its title, and the count at the top goes up; other phones show it within half a minute. A closed step that can be built now has a small **Done** on its title too. The step's parts that are in stock are counted into the robot with it (**In Robot**).
 
 Only some of them are in? Open **Parts list** and tap each one and press **In Robot** instead, and tick **Done** later: nothing is counted twice.
 
-Ticked by mistake? Tap **Done** again to untick it: its parts come out too.`,
+Some of its parts aren't here yet? It asks before it marks the step done.
+
+Ticked by mistake? Tap the green **Done** on the title to untick it: its parts come out too. It asks first when someone else ticked it, or some time ago.
+
+CAD asked for more of a part after you built the step? The tick stays and the step says, for example, *2 more since it was built*. Put them in, then press **They're in**.`,
       video: "assembly-tick/2",
-      shot: "Phone as Build. On the first step tap Done; the name and time show beside it and the count goes to 1/5. Tap Done again to untick, then tick it again.",
+      shot: "Phone as Build. Open the first step and tap Done at its end; it closes, the next one opens and the count goes to 1/5. Tap the green Done on its title to untick, then tick it again.",
       phone: true,
     },
     {

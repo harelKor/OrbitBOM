@@ -14,10 +14,11 @@
 }
 
 @theme inline {
-  /* Rubik holds only the Hebrew letters (its unicode-range), so Latin text stays Jost and the
-     Hebrew file loads only when Hebrew shows (Hebrew mode, plan/hebrew-mode.md). */
-  --font-sans: var(--font-hebrew), var(--font-jost);
-  --font-display: var(--font-hebrew), var(--font-jost);
+  /* Jost first, then Rubik for the Hebrew letters Jost has none of (Harel, 2026-12-29). Rubik's file
+     holds Latin letters too: named first, it took the whole English app. The device's own font
+     comes last, or it would draw the Hebrew. */
+  --font-sans: var(--font-jost), var(--font-hebrew), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-jost), var(--font-hebrew), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono);
 }
 
