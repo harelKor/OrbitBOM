@@ -274,6 +274,7 @@ const exact: Record<string, string> = {
   "Search the tutorials": "חיפוש במדריכים",
   "No tutorial matches “": "אין מדריך שמתאים ל\"",
   "”. Try fewer or other words, or pick a category below.": "\". נסו פחות מילים או מילים אחרות, או בחרו קטגוריה למטה.",
+  "Play the OrbitParts film": "הפעלת הסרט של OrbitParts",
   "How to use every part of OrbitParts, step by step, with short videos. Stuck on a page? Press the": "איך משתמשים בכל חלק של OrbitParts, שלב אחר שלב, עם סרטונים קצרים. נתקעתם בעמוד? לחצו על",
   "in the top bar for its tutorial, or ask the search box at the top of any page.": "בסרגל העליון למדריך שלו, או שאלו את תיבת החיפוש בראש כל עמוד.",
   "There’s no tutorial for this page yet. The Tutorials page has every topic, and the search box at the top answers questions like “how do I count parts made”.": "עדיין אין מדריך לעמוד הזה. בעמוד המדריכים יש כל נושא, ותיבת החיפוש למעלה עונה על שאלות כמו \"איך סופרים חלקים שיוצרו\".",

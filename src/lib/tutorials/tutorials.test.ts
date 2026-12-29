@@ -2,7 +2,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { FEATURES } from "@/content/tutorials/features";
-import { CATEGORIES, TUTORIALS, VIDEOS_BY_ID } from "./index";
+import { CATEGORIES, PROMO, TUTORIALS, VIDEOS_BY_ID } from "./index";
 import { helpResults, searchTutorials, topics } from "./help";
 import { stem, words } from "./search";
 
@@ -85,7 +85,7 @@ describe("tutorial content", () => {
 
   it("recorded clips belong to a step", () => {
     const named = new Set(TUTORIALS.flatMap((t) => t.steps.map((s) => s.video).filter(Boolean)));
-    for (const id of Object.keys(VIDEOS_BY_ID)) expect(named.has(id), `clip ${id} isn't used by any step`).toBe(true);
+    for (const id of Object.keys(VIDEOS_BY_ID)) expect(named.has(id) || id === PROMO, `clip ${id} isn't used by any step`).toBe(true);
   });
 
   it("Pages & features go to real pages", () => {

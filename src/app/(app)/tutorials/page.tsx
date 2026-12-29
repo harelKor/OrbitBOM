@@ -1,11 +1,12 @@
 import { HelpSearch } from "@/components/tutorials/HelpSearch";
 import { TUTORIALS_HE } from "@/content/tutorials/he";
 import { Dual } from "@/components/tutorials/Dual";
+import { PromoVideo } from "@/components/tutorials/PromoVideo";
 import { TutorialRow } from "@/components/tutorials/parts";
 import { FastLink } from "@/components/ui/FastLink";
 import { Icon } from "@/components/ui/Icon";
 import { requireMember } from "@/lib/auth";
-import { CATEGORIES, tutorialHref, tutorialsIn } from "@/lib/tutorials";
+import { CATEGORIES, PROMO, tutorialHref, tutorialsIn, videoOf } from "@/lib/tutorials";
 
 export const metadata = { title: "Tutorials · OrbitParts" };
 
@@ -13,6 +14,7 @@ export const metadata = { title: "Tutorials · OrbitParts" };
 // is from the bundled tutorials (src/content/tutorials), so the page reads nothing.
 export default async function TutorialsPage() {
   await requireMember();
+  const film = videoOf(PROMO);
   const start = tutorialsIn("start").slice(0, 4);
 
   return (
@@ -24,6 +26,8 @@ export default async function TutorialsPage() {
         </p>
         <HelpSearch />
       </header>
+
+      {film && <PromoVideo id={film.id} />}
 
       {start.length > 0 && (
         <section>

@@ -12,6 +12,10 @@ export type VideoInfo = { w: number; h: number; s?: number };
 export const VIDEOS_BY_ID: Record<string, VideoInfo> = VIDEOS as Record<string, VideoInfo>;
 export const videoOf = (id: string | undefined): (VideoInfo & { id: string }) | null => (id && VIDEOS_BY_ID[id] ? { id, ...VIDEOS_BY_ID[id] } : null);
 
+// The film at the top of the Tutorials home (scripts/tutorials/out/promo/). A new cut gets a new number:
+// browsers keep the old file.
+export const PROMO = "promo/1";
+
 const bySlug = new Map(TUTORIALS.map((t) => [t.slug, t]));
 export const tutorialBySlug = (slug: string) => bySlug.get(slug) ?? null;
 export const categoryById = (id: string) => CATEGORIES.find((c) => c.id === id) ?? null;
