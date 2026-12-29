@@ -34,6 +34,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import type { IntegrationNumbers } from "../lib/reviews/integration";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -336,6 +337,8 @@ export const robotVersions = pgTable(
     name: text("name").notNull(),
     note: text("note"),
     systems: jsonb("systems").$type<RobotVersionSystem[]>().notNull().default([]),
+    // What the Integration board showed when it was saved (Harel, 2026-12-29); null on a plain version.
+    numbers: jsonb("numbers").$type<IntegrationNumbers>(),
     memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
@@ -2148,6 +2151,18 @@ export const assemblyTicks = pgTable("assembly_ticks", {
     .references(() => assemblySteps.id, { onDelete: "cascade" }),
   memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
   doneAt: timestamp("done_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Who is building a step now ("I'm on it", Harel 2026-12-29), so two students don't build the same one.
+// One row per step; it ends with Done, by hand, or by itself after a few hours (lib/assembly/working.ts).
+export const assemblyWorking = pgTable("assembly_working", {
+  stepId: uuid("step_id")
+    .primaryKey()
+    .references(() => assemblySteps.id, { onDelete: "cascade" }),
+  memberId: uuid("member_id")
+    .notNull()
+    .references(() => members.id, { onDelete: "cascade" }),
+  since: timestamp("since", { withTimezone: true }).notNull().defaultNow(),
 });
 
 // The Pit page (plan/pit-page.md, Harel 2026-12-24): what the team packs for a competition. One list
