@@ -88,8 +88,8 @@ Harel runs Update BOM first.
   FORGOTTEN and TWICE always; BLOCKED = wrong way in or wrong order; SHUT-IN = it had to go in earlier (or it is
   tilted in: say so in the sentence); NO-TOOL = no room for a key at that point; LOOSE = nothing holds it yet.
   ORDER lines are advice against the order found by taking it apart: not starting on the base, the same part in
-  steps far apart, motors or electronics early, a screw before the part it holds, many turn-overs, a group that
-  comes off whole built in place. Change it, or know why the builder's way is better.
+  steps far apart, motors or electronics early in the system's column, many turn-overs, a group that comes off
+  whole built in place. Change it, or know why the builder's way is better.
 - `npm run cad -- steps <folder>` draws every picture, six to a sheet: orange is new, grey is there already, blue arrows are
   the way in, red numbers are the labels. **Look at every sheet.** For each picture ask: would a student see which
   part, where it goes and which way round? `--only <id>` draws one step big.

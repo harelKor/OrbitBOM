@@ -22,7 +22,7 @@ export type OrderStep = {
   tight: boolean; // no straight way in was free: tilted in, pressed, or the order is wrong here
 };
 export type OrderSub = { id: number; parts: number[]; base: number; steps: OrderStep[] };
-export type Order = { base: number; steps: OrderStep[]; subs: OrderSub[]; turns: number };
+export type Order = { base: number; steps: OrderStep[]; subs: OrderSub[]; turns: number; touching: [number, number][] };
 
 const SMALL = /\bnuts?\b|nyloc|keps|\bwashers?\b|\binserts?\b|helicoil/i;
 export const isSmall = (name: string) => isConnector(name) || SMALL.test(name);
@@ -100,7 +100,7 @@ export async function findOrder(list: Inst[], opts: { touching?: [number, number
   lap("taken apart");
   placeFasteners(build, [...small], near, main.steps, subs);
   const turns = turnsOf(main.steps) + subs.reduce((n, s) => n + turnsOf(s.steps), 0);
-  return { base, steps: main.steps, subs, turns };
+  return { base, steps: main.steps, subs, turns, touching };
 }
 
 // Takes `parts` apart from the outside in; returns the steps in build order (the reverse).

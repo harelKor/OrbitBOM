@@ -22,6 +22,7 @@ function said(sys: System, copies: number[]): string {
   for (const c of copies) by.set(sys.insts[c].n, (by.get(sys.insts[c].n) ?? 0) + 1);
   return [...by].map(([n, k]) => `#${n} ${sys.name(n).slice(0, 36)}${k > 1 ? ` ×${k}` : ""}`).join(", ");
 }
+const FRAME = 8; // a copy touching this many others is part of the frame
 const fromWay = (w: V3 | null) => (w ? `from ${wayName(w)}` : "");
 
 let kept: { sys: System; order: Order } | null = null;
@@ -66,34 +67,50 @@ export async function showOrder(sys: System) {
 export async function orderNotes(sys: System, steps: { name: string; column: string; copies: number[]; from: (V3 | null)[] }[]): Promise<string[]> {
   const o = await orderOf(sys);
   const out: string[] = [];
+  const near = new Map<number, Set<number>>();
+  for (const [a, b] of o.touching) {
+    near.set(a, (near.get(a) ?? new Set()).add(b));
+    near.set(b, (near.get(b) ?? new Set()).add(a));
+  }
   const main = steps.filter((s) => s.column === sys.system.name);
-  if (main.length && !main[0].copies.includes(o.base)) {
+  // The base may be in a sub-assembly that is built first: then it is where it should be.
+  const baseIn = steps.find((s) => s.copies.includes(o.base))?.column;
+  if (main.length && baseIn === sys.system.name && !main[0].copies.includes(o.base)) {
     const at = main.findIndex((s) => s.copies.includes(o.base));
     out.push(`ORDER the base: everything hangs on #${sys.insts[o.base].n} ${sys.name(sys.insts[o.base].n)}${at > 0 ? `, which goes in only at ${main[at].name}` : ""}. Start on it, laid flat.`);
   }
   for (const col of new Set(steps.map((s) => s.column))) {
     const list = steps.filter((s) => s.column === col);
-    const stepOf = new Map<number, number>();
-    list.forEach((s, i) => s.copies.forEach((c) => stepOf.set(c, i)));
-    // The same part in steps that aren't back to back.
-    const by = new Map<number, number[]>();
+    // The same job in steps that aren't back to back: the same part on the same kind of part (the rollers'
+    // spacers on their shafts), not merely the same bearing in two places. Frame plates, which touch
+    // everything, don't make two jobs the same.
+    const frame = (j: number) => (near.get(j)?.size ?? 0) >= FRAME;
+    const jobs = new Map<string, number[]>();
     list.forEach((s, i) => {
-      for (const n of new Set(s.copies.filter((c) => !isSmall(sys.insts[c].name)).map((c) => sys.insts[c].n))) by.set(n, [...(by.get(n) ?? []), i]);
+      for (const c of s.copies) {
+        if (isSmall(sys.insts[c].name)) continue;
+        for (const j of near.get(c) ?? []) {
+          if (isSmall(sys.insts[j].name) || frame(j)) continue;
+          const k = `${sys.insts[c].n}|${sys.insts[j].n}`;
+          if (!jobs.get(k)?.includes(i)) jobs.set(k, [...(jobs.get(k) ?? []), i]);
+        }
+      }
     });
-    for (const [n, at] of by) if (at.length > 1 && at.at(-1)! - at[0] >= at.length + 1) out.push(`ORDER #${n} ${sys.name(n)} goes in at ${at.map((i) => list[i].name).join(", ")} with others between: the same job on both sides is easiest back to back.`);
-    // Motors and electronics early.
-    const big = list.filter((s) => s.copies.some((c) => !isSmall(sys.insts[c].name)));
+    const told = new Set<string>();
+    for (const [k, at] of jobs) {
+      const n = Number(k.split("|")[0]);
+      const apart = at.length > 1 && at.at(-1)! - at[0] >= at.length + 1;
+      if (apart && !told.has(at.join())) {
+        told.add(at.join());
+        out.push(`ORDER #${n} ${sys.name(n)} goes in the same way at ${at.map((i) => list[i].name).join(", ")}, with other work between: the same job is easiest done back to back.`);
+      }
+    }
+    // Motors and electronics early in the system's own column (on a plate built on the bench they are fine).
+    const big = col === sys.system.name ? list.filter((s) => s.copies.some((c) => !isSmall(sys.insts[c].name))) : [];
     big.forEach((s, i) => {
       const late = s.copies.filter((c) => LATE.test(sys.insts[c].name) && !isSmall(sys.insts[c].name));
       if (late.length && i < big.length * 0.5 && big.length > 4) out.push(`ORDER ${s.name}: ${said(sys, late)} this early gets in the way of what follows and can be knocked. Can it go later?`);
     });
-    // Screws before the parts they join.
-    for (const [i, s] of list.entries())
-      for (const c of s.copies) {
-        if (!isSmall(sys.insts[c].name)) continue;
-        const later = (o.steps.find((x) => x.fasteners.includes(c))?.parts ?? []).filter((p) => (stepOf.get(p) ?? -1) > i);
-        if (later.length) out.push(`ORDER ${s.name}: ${said(sys, [c])} goes in before ${said(sys, later.slice(0, 2))}, which it holds.`);
-      }
     // Turn-overs: from above after from below and back.
     const ups = list.flatMap((s) => s.from.filter((w): w is V3 => !!w).slice(0, 1)).map((w) => Math.sign(Math.round(w[2])));
     const turns = ups.filter((u, i) => u && i && ups.slice(0, i).reverse().find((x) => x) === -u).length;
