@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0148. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0149. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -208,6 +208,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   picks are bright green and bold (`MeasureLayer.link`); picks by hand stay orange. Design Reviews: `design_reviews`,
   `src/lib/reviews/designReviews.ts` (admins start / finish, one open per robot, new comments in
   its scope join it), UI `src/components/review/DesignReviews.tsx`. Sandbox: `/dev/cad-review`.
+  Claude comments (Harel, 2026-12-29): any Claude session writes them through MCP `add_review_comment(s)` /
+  `reply_to_review_comment` (skill `/cad-comments`); `ai_name` on the row makes it Claude's (`lib/reviews/claude.ts`:
+  name, picture, bold / bullets / links; shown by `CommentText`), the author stays the member who asked. With a part and
+  no pin it takes the part's middle (`partPoint.ts`). `as_member` = a member's dictated words.
   The whole 3D view as data (camera, hidden / isolated, section, edges, colours):
   `src/components/viewer/viewState.ts`, in the URL hash (`#v=`) and on each comment with its pin
   (`pins.ts`, assembly mm). The view cube's menu has Quality (`viewer/quality.ts`: pixel ratio,

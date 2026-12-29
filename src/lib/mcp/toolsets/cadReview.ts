@@ -6,11 +6,14 @@ import { db, schema } from "@/db";
 import { listComments, loadSystemReview } from "@/lib/data/cadReview";
 import { partKey } from "@/lib/model/assembly";
 import { cleanView } from "@/components/viewer/viewState";
-import { addComment, addReply, canApprove, canTick, cleanPin, CommentError, setCommentStatus } from "@/lib/reviews/comments";
+import { addComment, addReply, canApprove, canTick, cleanPin, CommentError, deleteComment, deleteReply, editComment, editReply, MAX_BODY, setCommentStatus } from "@/lib/reviews/comments";
+import { aiAuthor, MAX_AI_BODY } from "@/lib/reviews/claude";
+import { partPoints } from "@/lib/reviews/partPoint";
+import type { Member } from "@/lib/auth";
 import { allowedStatuses, isActive, needsNote } from "@/lib/reviews/status";
 import { anchorKindName } from "@/lib/reviews/anchor";
 import { finishDesignReview, listDesignReviews, openDesignReview, reviewName, setCommentReview, startDesignReview } from "@/lib/reviews/designReviews";
-import { read, uuid, write, ToolError } from "../registry";
+import { read, uuid, write, ToolError, type Planned } from "../registry";
 import { systemScope } from "@/lib/data/robotScope";
 
 const { reviewComments, systems } = schema;
@@ -29,44 +32,122 @@ const asTool = async <T,>(fn: () => Promise<T>) => {
 read(
   "list_review_comments",
   "member",
-  "A system's CAD Review comments (snip: a picture cut from the 3D view with lines drawn on it): status (open; on_it = someone is working on it; to_check = waiting for a mentor to check; done = a mentor approved it), text, the part it's about, who wrote it and when, the version it is on, its replies (a thread like Onshape's; a mentor sending it back writes why there), its pin (x, y, z in assembly mm: the point in the 3D view it was written about), linked_to (the face, edge or point of its part it's about, when one was picked), design_review (the Design Review it belongs to; design_review_id filters to one) and view (the 3D view it was written in: camera, hidden / isolated parts, section, edges on or off), and the version tree (Onshape versions, newest first, which ones the BOM was updated to, and the comment ids added and set To check or Done at each).",
-  z.object({ system_id: uuid, state: z.enum(["open", "on_it", "to_check", "done"]).optional(), design_review_id: uuid.optional() }),
-  async ({ system_id, state, design_review_id }) => {
-    const review = await loadSystemReview(system_id);
+  "A system's CAD Review comments, or with robot_id every one of a robot (its own and its systems'; no version tree then). written_by_ai: Claude's or another AI's, and asked_by, the member whose session wrote it (snip: a picture cut from the 3D view with lines drawn on it): status (open; on_it = someone is working on it; to_check = waiting for a mentor to check; done = a mentor approved it), text, the part it's about, who wrote it and when, the version it is on, its replies (a thread like Onshape's; a mentor sending it back writes why there), its pin (x, y, z in assembly mm: the point in the 3D view it was written about), linked_to (the face, edge or point of its part it's about, when one was picked), design_review (the Design Review it belongs to; design_review_id filters to one) and view (the 3D view it was written in: camera, hidden / isolated parts, section, edges on or off), and the version tree (Onshape versions, newest first, which ones the BOM was updated to, and the comment ids added and set To check or Done at each).",
+  z.object({ system_id: uuid.optional(), robot_id: uuid.optional(), state: z.enum(["open", "on_it", "to_check", "done"]).optional(), design_review_id: uuid.optional() }),
+  async ({ system_id, robot_id, state, design_review_id }) => {
+    if (!system_id === !robot_id) throw new ToolError("Give system_id, or robot_id for a whole robot.");
+    const review = system_id ? await loadSystemReview(system_id) : { comments: await listComments({ robotId: robot_id! }), tree: [] };
     if (!review) throw new ToolError("Unknown system.");
     return {
       comments: review.comments
         .filter((c) => (!state || c.state === state) && (!design_review_id || c.designReview?.id === design_review_id))
-        .map((c) => ({ id: c.id, state: c.state, text: c.body, part: c.partName, by: c.author, at: c.createdAt, on_it_by: c.onItBy, to_check_by: c.doneBy, done_by: c.approvedBy, version: c.version?.name ?? null, edited: c.editedAt, replies: c.replies.map((r) => ({ text: r.body, by: r.author, at: r.createdAt, edited: r.editedAt })), snip: c.snip ? { picture: c.snip.url, lines: c.snip.strokes.length, changed_by: (c.snip.changed ?? []).map((x) => x.name) } : null, pin: c.pin, design_review: c.designReview ? { id: c.designReview.id, name: c.designReview.name, robot_version: c.designReview.version } : null, linked_to: c.anchor ? { what: anchorKindName(c.anchor).toLowerCase(), part: c.partName, at_mm: c.anchor.at } : null, view: c.view })),
+        .map((c) => ({ id: c.id, state: c.state, text: c.body, part: c.partName, ...(system_id ? {} : { system: c.systemName }), by: c.author, ...(c.ai ? { written_by_ai: true, asked_by: c.ai.askedBy } : {}), at: c.createdAt, on_it_by: c.onItBy, to_check_by: c.doneBy, done_by: c.approvedBy, version: c.version?.name ?? null, edited: c.editedAt, replies: c.replies.map((r) => ({ id: r.id, text: r.body, by: r.author, ...(r.ai ? { written_by_ai: true, asked_by: r.ai.askedBy } : {}), at: r.createdAt, edited: r.editedAt })), snip: c.snip ? { picture: c.snip.url, lines: c.snip.strokes.length, changed_by: (c.snip.changed ?? []).map((x) => x.name) } : null, pin: c.pin, design_review: c.designReview ? { id: c.designReview.id, name: c.designReview.name, robot_version: c.designReview.version } : null, linked_to: c.anchor ? { what: anchorKindName(c.anchor).toLowerCase(), part: c.partName, at_mm: c.anchor.at } : null, view: c.view })),
       versions: review.tree.map((n) => ({ name: n.name, at: n.at, bom: n.bom.map((b) => b.label), bom_current: n.bom.some((b) => b.current), added: n.added, checked: n.done })),
     };
   },
 );
 
+// Claude comments like a member does (Harel, 2026-12-29): a design review's findings, a Slack talk
+// summed up. What it writes shows as Claude's; `as_member` is for a member's own words.
+const HOW = "It shows as written by Claude, with the member whose session it is as who asked. as_member: true only when the member dictated the words: then it's posted as theirs. **bold**, \"- \" bullets and web addresses show as such. Write short and plain, for students: one matter per comment, what's wrong, where, and what to do; a summary of a talk says what was decided and what is still open, with a link to it. Everyone on the team reads it: nothing from a private talk unless the member asked for that.";
+const asMember = z.boolean().optional();
+const commentText = z.string().trim().min(1).max(MAX_AI_BODY);
+const pinPoint = z.tuple([z.number(), z.number(), z.number()]);
+const oneComment = z.object({
+  system_id: uuid.optional().describe("Left out: on the whole robot."),
+  part_id: uuid.optional().describe("The part it's about, from find_parts."),
+  text: commentText,
+  pin: pinPoint.optional().describe("The point it's about, assembly mm. Left out with a part: the part's middle."),
+  view: z.record(z.string(), z.unknown()).optional(),
+});
+
+async function planComments(member: Member, robotId: string | undefined, list: z.infer<typeof oneComment>[], aiName: string | null): Promise<Planned> {
+  const systemIds = [...new Set(list.flatMap((c) => c.system_id ?? []))];
+  const partIds = [...new Set(list.flatMap((c) => c.part_id ?? []))];
+  const [rows, partRows] = await Promise.all([
+    systemIds.length ? db.select({ id: systems.id, name: systems.name, robotId: systems.robotId }).from(systems).where(inArray(systems.id, systemIds)) : [],
+    partIds.length ? db.select().from(schema.parts).where(inArray(schema.parts.id, partIds)) : [],
+  ]);
+  const robot = robotId ?? rows[0]?.robotId;
+  const [r] = robot ? await db.select({ name: schema.robots.name }).from(schema.robots).where(eq(schema.robots.id, robot)) : [];
+  if (!robot || !r) throw new ToolError(systemIds.length ? "Unknown system." : "Give system_id, or robot_id for a comment on the whole robot.");
+  if (rows.length < systemIds.length || rows.some((x) => x.robotId !== robot)) throw new ToolError("A system isn't on that robot.");
+  // "Robot B · Intake" on Robot A / Robot B (Harel, 2026-12-16): they share the CAD as branches.
+  const where = new Map(await Promise.all(rows.map(async (x) => [x.id, (await systemScope(x.id)) ?? x.name] as const)));
+  const planned = list.map((c, i) => {
+    const at = list.length > 1 ? `Comment ${i + 1}: ` : "";
+    if (!aiName && c.text.length > MAX_BODY) throw new ToolError(`${at}a member's comment holds ${MAX_BODY} characters.`);
+    let part: { key: string; name: string } | null = null;
+    if (c.part_id) {
+      const p = partRows.find((x) => x.id === c.part_id);
+      if (!p || p.systemId !== c.system_id) throw new ToolError(`${at}that part isn't in this system.`);
+      if (!p.sourceDid || !p.sourceEid || !p.onshapePartId) throw new ToolError(`${at}that part isn't placed in the 3D model; leave part_id out.`);
+      part = { key: partKey(p.sourceDid, p.sourceEid, p.onshapePartId), name: p.displayName ?? p.onshapeName ?? "Unnamed part" };
+    }
+    if (c.pin && !cleanPin(c.pin)) throw new ToolError(`${at}pin: three numbers in mm, within 100 m.`);
+    if (c.view && !cleanView(c.view)) throw new ToolError(`${at}view: not a 3D view (use one list_review_comments gave).`);
+    return { ...c, part, place: c.system_id ? where.get(c.system_id)! : r.name };
+  });
+  const places = [...new Set(planned.map((c) => c.place))];
+  return {
+    count: planned.length,
+    summary: planned.length === 1 ? `Commented on ${places[0]}` : `Wrote ${planned.length} comments on ${places.length === 1 ? places[0] : r.name}`,
+    preview: { as: aiName ? aiAuthor(aiName).name : member.name, comments: planned.map((c) => ({ system: c.place, part: c.part?.name ?? null, text: c.text, pin: c.pin ?? null, view: c.view ? "saved" : null })) },
+    inSteps: { batchId: null },
+    apply: () =>
+      asTool(async () => {
+        const keys = planned.flatMap((c) => (c.part && !c.pin ? [c.part.key] : []));
+        // A comment without its 3D tag is still a comment.
+        const points = await partPoints(robot, keys).catch((err) => (console.error("No 3D points for comments", err), new Map<string, [number, number, number]>()));
+        const ids: string[] = [];
+        for (const c of planned)
+          ids.push((await addComment(member, { robotId: robot, systemId: c.system_id ?? null, body: c.text, partKey: c.part?.key, partName: c.part?.name, pin: c.pin ?? (c.part && points.get(c.part.key)), view: c.view, aiName })).id);
+        return { ids };
+      }),
+  };
+}
+
 write(
   "add_review_comment",
   { cap: "member", destructive: false },
-  "Add a CAD Review comment to a system, optionally about one of its parts (part_id from find_parts), with a pin (x, y, z in assembly mm) and a view (as list_review_comments gives one, e.g. copied from another comment). Anyone on the team may.",
-  z.object({ system_id: uuid, text: z.string().trim().min(1).max(2000), part_id: uuid.optional(), pin: z.tuple([z.number(), z.number(), z.number()]).optional(), view: z.record(z.string(), z.unknown()).optional() }),
-  async ({ system_id, text, part_id, pin, view }, { member }) => {
-    const [system] = await db.select({ name: systems.name }).from(systems).where(eq(systems.id, system_id));
-    if (!system) throw new ToolError("Unknown system.");
-    let part: { key: string; name: string } | null = null;
-    if (part_id) {
-      const [p] = await db.select().from(schema.parts).where(and(eq(schema.parts.id, part_id), eq(schema.parts.systemId, system_id)));
-      if (!p) throw new ToolError("That part isn't in this system.");
-      if (!p.sourceDid || !p.sourceEid || !p.onshapePartId) throw new ToolError("That part isn't placed in the 3D model; leave part_id out.");
-      part = { key: partKey(p.sourceDid, p.sourceEid, p.onshapePartId), name: p.displayName ?? p.onshapeName ?? "Unnamed part" };
-    }
-    if (pin && !cleanPin(pin)) throw new ToolError("pin: three numbers in mm, within 100 m.");
-    if (view && !cleanView(view)) throw new ToolError("view: not a 3D view (use one list_review_comments gave).");
-    // "Robot B · Intake" on Robot A / Robot B (Harel, 2026-12-16): they share the CAD as branches.
-    const where = (await systemScope(system_id)) ?? system.name;
+  `Add a comment on the CAD page: on a system, optionally about one of its parts, or with robot_id alone on the whole robot. While a Design Review is open there, it joins it. ${HOW} Anyone on the team may.`,
+  oneComment.extend({ robot_id: uuid.optional(), as_member: asMember }),
+  async ({ robot_id, as_member, ...c }, { member, aiName }) => planComments(member, robot_id, [c], as_member ? null : (aiName ?? "Claude")),
+);
+
+write(
+  "add_review_comments",
+  { cap: "member", destructive: false },
+  `Add several comments on one robot at once, with one preview: a design review's findings, or a talk's decisions by system. Read list_review_comments (robot_id) first and leave out what is already there. ${HOW} Anyone on the team may.`,
+  z.object({ robot_id: uuid, comments: z.array(oneComment).min(1).max(40) }),
+  async ({ robot_id, comments }, { member, aiName }) => planComments(member, robot_id, comments, aiName ?? "Claude"),
+);
+
+write(
+  "edit_review_comment",
+  { cap: "member", destructive: true },
+  "Change the text of a comment or a reply an AI wrote in this member's sessions (written_by_ai in list_review_comments), or delete it (delete: true; a comment only while it's open, and its replies go with it). People's own comments are changed in the app.",
+  z.object({ comment_id: uuid.optional(), reply_id: uuid.optional(), text: commentText.optional(), delete: z.literal(true).optional() }),
+  async ({ comment_id, reply_id, text, delete: remove }, { member }) => {
+    if (!comment_id === !reply_id) throw new ToolError("Give comment_id or reply_id.");
+    if (!text === !remove) throw new ToolError("Give the new text, or delete: true.");
+    const table = comment_id ? reviewComments : schema.reviewCommentReplies;
+    const id = (comment_id ?? reply_id)!;
+    const [c] = await db.select({ body: table.body, authorId: table.authorId, aiName: table.aiName }).from(table).where(eq(table.id, id));
+    if (!c) throw new ToolError("Unknown comment.");
+    if (!c.aiName || c.authorId !== member.id) throw new ToolError("Only a comment an AI wrote in this member's own sessions.");
+    const what = comment_id ? "comment" : "reply";
     return {
       count: 1,
-      summary: `Commented on ${where}`,
-      preview: { system: where, part: part?.name ?? null, text, pin: pin ?? null, view: view ? "saved" : null },
-      apply: () => asTool(async () => ({ id: (await addComment(member, { systemId: system_id, body: text, partKey: part?.key, partName: part?.name, pin, view })).id })),
+      summary: `${remove ? "Deleted" : "Changed"} Claude's ${what}`,
+      state: c.body,
+      preview: { was: c.body, ...(remove ? { deleted: true } : { now: text }) },
+      apply: () =>
+        asTool(async () => {
+          if (remove) await (comment_id ? deleteComment : deleteReply)(member, id);
+          else await (comment_id ? editComment : editReply)(member, id, text!);
+          return { id };
+        }),
     };
   },
 );
@@ -102,16 +183,16 @@ write(
 write(
   "reply_to_review_comment",
   { cap: "member", destructive: false },
-  "Reply in a CAD Review comment's thread (comment_id from list_review_comments). Anyone on the team may. part_key / part_name link a part (keys as list_review_comments gives them).",
-  z.object({ comment_id: uuid, text: z.string().trim().min(1).max(2000), part_key: z.string().max(300).optional(), part_name: z.string().max(200).optional() }),
-  async ({ comment_id, text, part_key, part_name }, { member }) => {
+  `Reply in a CAD Review comment's thread (comment_id from list_review_comments). ${HOW} Anyone on the team may. part_key / part_name link a part (keys as list_review_comments gives them).`,
+  z.object({ comment_id: uuid, text: commentText, as_member: asMember, part_key: z.string().max(300).optional(), part_name: z.string().max(200).optional() }),
+  async ({ comment_id, text, part_key, part_name, as_member }, { member, aiName }) => {
     const [c] = await db.select({ body: reviewComments.body }).from(reviewComments).where(eq(reviewComments.id, comment_id));
     if (!c) throw new ToolError("Unknown comment.");
     return {
       count: 1,
       summary: "Replied to a CAD Review comment",
-      preview: { comment: c.body, reply: text, ...(part_key ? { part: part_name ?? part_key } : {}) },
-      apply: () => asTool(async () => ({ id: (await addReply(member, comment_id, text, { partKey: part_key ?? null, partName: part_name ?? null })).id })),
+      preview: { comment: c.body, as: as_member ? member.name : aiAuthor(aiName ?? "Claude").name, reply: text, ...(part_key ? { part: part_name ?? part_key } : {}) },
+      apply: () => asTool(async () => ({ id: (await addReply(member, comment_id, text, { partKey: part_key ?? null, partName: part_name ?? null, aiName: as_member ? null : (aiName ?? "Claude") })).id })),
     };
   },
 );

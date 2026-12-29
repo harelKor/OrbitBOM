@@ -9,6 +9,7 @@ import { cleanView, type ViewState } from "@/components/viewer/viewState";
 import { plainKey } from "@/lib/versions/versionDiff";
 import { deleteObject } from "@/lib/storage/r2";
 import { cleanAnchor } from "./anchor";
+import { MAX_AI_BODY } from "./claude";
 import { reviewForNewComment } from "./designReviews";
 import { maySnip } from "./snipPath";
 import { cleanStrokes, mergeStrokes } from "./snipStrokes";
@@ -41,11 +42,9 @@ export function canApprove(mode: Mode, member: Pick<Member, "isMentor">) {
 // written in (viewState.ts), `pin`: the newest pick's point there, assembly mm (S6).
 export async function addComment(
   member: Member,
-  input: { robotId?: string; systemId: string | null; body: string; partKey?: string | null; partName?: string | null; onshapeVersion?: { id: string; name: string } | null; snip?: SnipInput | null; view?: unknown; pin?: unknown; anchor?: unknown; anchors?: unknown; model?: ModelKind },
+  input: { robotId?: string; systemId: string | null; body: string; partKey?: string | null; partName?: string | null; onshapeVersion?: { id: string; name: string } | null; snip?: SnipInput | null; view?: unknown; pin?: unknown; anchor?: unknown; anchors?: unknown; model?: ModelKind; aiName?: string | null },
 ) {
-  const body = input.body.trim();
-  if (!body) throw new CommentError("Write the comment first.");
-  if (body.length > MAX_BODY) throw new CommentError(`Keep a comment under ${MAX_BODY} characters.`);
+  const body = cleanBody(input.body, "comment", input.aiName);
   let robotId = input.robotId ?? null;
   if (input.systemId) {
     const [system] = await db.select({ id: systems.id, robotId: systems.robotId }).from(systems).where(eq(systems.id, input.systemId));
@@ -65,6 +64,7 @@ export async function addComment(
       robotId: robotId!,
       systemId: input.systemId,
       authorId: member.id,
+      aiName: input.aiName?.slice(0, 60) || null,
       body,
       partKey,
       partName: partKey ? input.partName?.slice(0, 200) || null : null,
@@ -196,17 +196,18 @@ export async function setCommentStatus(member: Member, mode: Mode, id: string, t
   return c;
 }
 
-function cleanBody(text: string, what: string) {
+function cleanBody(text: string, what: string, aiName?: string | null) {
+  const max = aiName ? MAX_AI_BODY : MAX_BODY;
   const body = text.trim();
   if (!body) throw new CommentError(`Write the ${what} first.`);
-  if (body.length > MAX_BODY) throw new CommentError(`Keep a ${what} under ${MAX_BODY} characters.`);
+  if (body.length > max) throw new CommentError(`Keep a ${what} under ${max} characters.`);
   return body;
 }
 
 // Its author changes a comment's text, whatever its status; it shows as edited.
 export async function editComment(member: Member, id: string, text: string) {
-  const body = cleanBody(text, "comment");
   const c = await commentOf(id);
+  const body = cleanBody(text, "comment", c.aiName);
   if (c.authorId !== member.id) throw new CommentError("Only its author edits a comment.");
   if (c.body !== body) await db.update(reviewComments).set({ body, editedAt: new Date() }).where(eq(reviewComments.id, id));
   return c;
@@ -214,14 +215,14 @@ export async function editComment(member: Member, id: string, text: string) {
 
 // A reply in a comment's thread: anyone signed in, like the comment itself. It may carry a snip
 // and a linked part, like a comment (Harel, 2026-11-17).
-export async function addReply(member: Member, commentId: string, text: string, extra: { snip?: SnipInput | null; partKey?: string | null; partName?: string | null } = {}) {
-  const body = cleanBody(text, "reply");
+export async function addReply(member: Member, commentId: string, text: string, extra: { snip?: SnipInput | null; partKey?: string | null; partName?: string | null; aiName?: string | null } = {}) {
+  const body = cleanBody(text, "reply", extra.aiName);
   await commentOf(commentId);
   const snip = await cleanSnip(member, extra.snip);
   const partKey = plainPart(extra.partKey);
   const [row] = await db
     .insert(reviewCommentReplies)
-    .values({ commentId, authorId: member.id, body, snip, partKey, partName: partKey ? extra.partName?.slice(0, 200) || null : null })
+    .values({ commentId, authorId: member.id, aiName: extra.aiName?.slice(0, 60) || null, body, snip, partKey, partName: partKey ? extra.partName?.slice(0, 200) || null : null })
     .returning();
   return row;
 }
@@ -233,8 +234,8 @@ async function replyOf(id: string) {
 }
 
 export async function editReply(member: Member, id: string, text: string) {
-  const body = cleanBody(text, "reply");
   const r = await replyOf(id);
+  const body = cleanBody(text, "reply", r.aiName);
   if (r.authorId !== member.id) throw new CommentError("Only its author edits a reply.");
   if (r.body !== body) await db.update(reviewCommentReplies).set({ body, editedAt: new Date() }).where(eq(reviewCommentReplies.id, id));
   return r;

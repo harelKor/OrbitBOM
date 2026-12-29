@@ -10,6 +10,7 @@ import type { CommentReply, ReviewComment } from "@/lib/data/cadReview";
 import { allowedStatuses, isActive, needsNote, quickStatus, statusOf, type CommentStatus } from "@/lib/reviews/status";
 import { anchorKindName } from "@/lib/reviews/anchor";
 import type { DesignReview } from "@/lib/reviews/designReviews";
+import { MAX_AI_BODY, textLines } from "@/lib/reviews/claude";
 import { AddToReviewWindow, removeFromReview, ReviewTag } from "./DesignReviews";
 import { CommentSnip, SnipPicture, uploadSnip, type SnipDraft } from "./Snip";
 import { askConfirm } from "@/components/ui/useConfirm";
@@ -178,6 +179,37 @@ export function Avatar({ name, src, id, small = false }: { name: string | null; 
   );
 }
 
+// A comment's or reply's words. Claude's may hold bold, bullets and links (Harel, 2026-12-29); a long
+// one is cut in the list, where a tap opens it whole (no links there: the text is a button).
+export function CommentText({ c, short = false }: { c: { body: string; ai?: unknown }; short?: boolean }) {
+  if (!c.ai) return <span translate="no">{c.body}</span>;
+  return (
+    <span translate="no" className={short ? "line-clamp-8" : "block"}>
+      {textLines(c.body).map((line, i) => (
+        <span key={i} className="block min-h-[1lh] text-start [unicode-bidi:plaintext]">
+          {line.map((p, j) => {
+            const look = p.bold ? "font-semibold" : undefined;
+            return p.href && !short ? (
+              <a key={j} href={p.href} target="_blank" rel="noopener noreferrer" className={`break-all text-accent-hover hover:underline ${look ?? ""}`}>{p.text}</a>
+            ) : (
+              <span key={j} className={look}>{p.text}</span>
+            );
+          })}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+// Who a comment is from; Claude's says who asked for it.
+function Author({ c, className }: { c: { author: string | null; ai?: { askedBy: string | null } | null }; className: string }) {
+  return (
+    <span dir="auto" className={className} title={c.ai?.askedBy ? `Asked by ${c.ai.askedBy}` : undefined}>
+      {c.author ?? "Someone"}
+    </span>
+  );
+}
+
 function When({ at, edited }: { at: string; edited?: string | null }) {
   return (
     <span className="shrink-0 text-[0.6875rem] whitespace-nowrap text-subtle tabular-nums">
@@ -310,7 +342,7 @@ function TextBox({ initial = "", placeholder, action, pending, onSave, onCancel,
           }
         }}
         rows={Math.min(8, Math.max(2, text.split("\n").length))}
-        maxLength={2000}
+        maxLength={initial.length > 2000 ? MAX_AI_BODY : 2000}
         className="input w-full resize-none text-sm"
       />
       <div className="flex items-center justify-end gap-1.5">
@@ -342,7 +374,7 @@ function ReplyItem({ c, r, onFocus }: { c: ReviewComment; r: CommentReply; onFoc
       <Avatar name={r.author} src={r.authorAvatar} id={r.authorId} small />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span dir="auto" className="truncate text-xs font-semibold text-fg">{r.author ?? "Someone"}</span>
+          <Author c={r} className="truncate text-xs font-semibold text-fg" />
           <When at={r.createdAt} edited={r.editedAt} />
           <span className="ml-auto">
             <MoreMenu items={items} />
@@ -351,7 +383,7 @@ function ReplyItem({ c, r, onFocus }: { c: ReviewComment; r: CommentReply; onFoc
         {editing ? (
           <TextBox initial={r.body} action="Save" pending={pending} onCancel={() => setEditing(false)} onSave={(t) => run(() => editReviewReply(r.id, t), () => setEditing(false))} />
         ) : (
-          <p translate="no" dir="auto" className="text-sm whitespace-pre-wrap break-words text-fg-2">{r.body}</p>
+          <p dir="auto" className="text-sm whitespace-pre-wrap break-words text-fg-2"><CommentText c={r} /></p>
         )}
         {r.partKey && (
           <button
@@ -550,8 +582,9 @@ export function CommentRow({
         <div className="min-w-0 flex-1 text-sm">
           {/* With the button too, a narrow panel gives the name and the status a line each. */}
           <div className={`flex items-center gap-x-1.5 gap-y-1 ${next ? "flex-wrap" : ""}`}>
-            <span dir="auto" className="min-w-0 truncate font-semibold text-fg">{c.author ?? "Someone"}</span>
+            <Author c={c} className="min-w-0 truncate font-semibold text-fg" />
             {full && <When at={c.createdAt} edited={c.editedAt} />}
+            {full && c.ai?.askedBy && <span className="truncate text-[0.6875rem] text-subtle">{`Asked by ${c.ai.askedBy}`}</span>}
             <span className="ml-auto flex shrink-0 items-center gap-1">
               {next && (
                 <button
@@ -587,10 +620,10 @@ export function CommentRow({
           ) : (
             tappable ? (
               <button dir="auto" className={`${bodyClass} press`} onClick={() => ctx?.open?.(c)} title="Open the comment">
-                <span translate="no">{c.body}</span>
+                <CommentText c={c} short />
               </button>
             ) : (
-              <p translate="no" dir="auto" className={bodyClass}>{c.body}</p>
+              <p dir="auto" className={bodyClass}><CommentText c={c} /></p>
             )
           )}
           <CommentSnip c={c} />
@@ -1042,13 +1075,13 @@ export function CommentBubble({ c, onClose, onOpen }: { c: ReviewComment; onClos
       />
       <div className="flex items-center gap-2">
         <Avatar name={c.author} src={c.authorAvatar} id={c.authorId} small />
-        <span dir="auto" className="min-w-0 flex-1 truncate font-semibold text-fg">{c.author ?? "Someone"}</span>
+        <Author c={c} className="min-w-0 flex-1 truncate font-semibold text-fg" />
         <CommentStatusPill status={c.state} />
         <button type="button" onClick={onClose} aria-label="Close" className="press -mr-1 flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-raised hover:text-fg pointer-coarse:h-9 pointer-coarse:w-9">
           ✕
         </button>
       </div>
-      <p translate="no" dir="auto" className="mt-2 max-h-40 overflow-y-auto break-words whitespace-pre-wrap text-fg">{c.body}</p>
+      <p dir="auto" className="mt-2 max-h-40 overflow-y-auto break-words whitespace-pre-wrap text-fg"><CommentText c={c} /></p>
       <CommentSnip c={c} />
       <div className="mt-2 flex items-center gap-2 text-[0.6875rem] text-subtle">
         <When at={c.createdAt} edited={c.editedAt} />

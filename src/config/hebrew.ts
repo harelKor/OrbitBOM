@@ -3726,6 +3726,7 @@ const patterns: Record<string, string> = {
   "(BOM: {x})": "(BOM: {x})",
   "{n} MPa": "{n} MPa",
   "{n}% · Reset": "{n}% · איפוס",
+  "Asked by {x}": "לבקשת {x}",
   "{x} is on it": "{x} עובד/ת על זה",
   "{n} kg": "{n} ק\"ג",
   "{n} lb": "{n} ליב'",

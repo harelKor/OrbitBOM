@@ -40,6 +40,7 @@ function fake(i: number, k: string | null, name: string | null, systemId: string
     onItAt: null,
     onItBy: STATES[i % STATES.length] === "on_it" ? PEOPLE[1] : null,
     createdAt: new Date(Date.now() - (10 - i) * 3600e3).toISOString(),
+    ai: null,
     author: PEOPLE[i % PEOPLE.length],
     authorId: `author-${i % PEOPLE.length}`,
     doneAt: null,

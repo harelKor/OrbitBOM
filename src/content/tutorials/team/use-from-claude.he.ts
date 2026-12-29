@@ -48,7 +48,8 @@ export default hebrew({
   ],
   tips: [
     "בקשו מ-Claude קודם לקרוא ורק אחר כך לשנות: *Show me the parts in Shooter without a material* לפני *Set them all to 6061*.",
-    "‏Claude יכול גם לחפש קישורי מוצר ומחירים לחלקי COTS, למלא מפרט של מלאי, לקשר חלקי BOM לפריטי מלאי, להגיב בעמוד ה-CAD, לסמן שלבי הרכבה ולהציע מה לבדוק ב-QA של חלק (*What should we check on the parts of Intake?*), תמיד בתוך ההרשאות של הצוות שלכם.",
+    "‏Claude יכול גם לחפש קישורי מוצר ומחירים לחלקי COTS, למלא מפרט של מלאי, לקשר חלקי BOM לפריטי מלאי, לסמן שלבי הרכבה ולהציע מה לבדוק ב-QA של חלק (*What should we check on the parts of Intake?*), תמיד בתוך ההרשאות של הצוות שלכם.",
+    "‏Claude יכול גם להגיב בעמוד ה-CAD: *Review Intake and comment what you find*, או *Sum up this Slack talk on Robot B*. התגובות שלו מופיעות בשם **Claude**, עם מי שביקש, ועונים להן כמו לכל תגובה.",
   ],
   troubleshoot: [
     {

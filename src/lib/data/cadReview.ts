@@ -8,6 +8,7 @@ import { db, schema } from "@/db";
 import { cachedQuery } from "@/lib/data/cache";
 import type { Member } from "@/lib/auth";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
+import { aiAuthor } from "@/lib/reviews/claude";
 import type { CommentStatus } from "@/lib/reviews/status";
 import { buildTree, type FrozenRef, type TreeNode } from "@/lib/reviews/tree";
 import { imageUrl } from "@/lib/storage/r2";
@@ -36,7 +37,8 @@ export type ReviewComment = {
   onItBy: string | null; // who is on it
   createdAt: string;
   author: string | null;
-  authorId: string | null;
+  authorId: string | null; // for one Claude wrote: the member whose session it was
+  ai: { askedBy: string | null } | null; // Claude wrote it (Harel, 2026-12-29)
   doneAt: string | null; // set To check
   doneBy: string | null;
   doneVersionId: string | null;
@@ -68,6 +70,7 @@ export type CommentReply = {
   body: string;
   author: string | null;
   authorId: string | null;
+  ai: { askedBy: string | null } | null;
   authorAvatar: string | null;
   createdAt: string;
   editedAt: string | null;
@@ -97,6 +100,8 @@ export async function listComments(scope: string | { robotId: string }): Promise
   const people = new Map((ids.length ? await db.select({ id: members.id, name: members.name, avatarUrl: members.avatarUrl }).from(members).where(inArray(members.id, ids)) : []).map((m) => [m.id, m]));
   const name = (id: string | null) => (id ? (people.get(id)?.name ?? null) : null);
   const avatar = (id: string | null) => (id ? (people.get(id)?.avatarUrl ?? null) : null);
+  const writer = (r: { authorId: string | null; aiName: string | null }) =>
+    r.aiName ? { author: aiAuthor(r.aiName).name, authorAvatar: aiAuthor(r.aiName).avatar, ai: { askedBy: name(r.authorId) } } : { author: name(r.authorId), authorAvatar: avatar(r.authorId), ai: null };
   const iso = (d: Date | null) => d?.toISOString() ?? null;
   const paths = [...rows, ...replies].flatMap((r) => (r.snip ? [r.snip.path] : []));
   const urls = new Map(await Promise.all(paths.map(async (p) => [p, await imageUrl(p)] as const)));
@@ -106,9 +111,8 @@ export async function listComments(scope: string | { robotId: string }): Promise
     list.push({
       id: r.id,
       body: r.body,
-      author: name(r.authorId),
+      ...writer(r),
       authorId: r.authorId,
-      authorAvatar: avatar(r.authorId),
       createdAt: r.createdAt.toISOString(),
       editedAt: r.editedAt?.toISOString() ?? null,
       snip: r.snip ? { ...r.snip, url: urls.get(r.snip.path) ?? null } : null,
@@ -130,7 +134,7 @@ export async function listComments(scope: string | { robotId: string }): Promise
     onItAt: iso(r.onItAt),
     onItBy: name(r.onItBy),
     createdAt: r.createdAt.toISOString(),
-    author: name(r.authorId),
+    ...writer(r),
     authorId: r.authorId,
     doneAt: iso(r.doneAt),
     doneBy: name(r.doneBy),
@@ -147,7 +151,6 @@ export async function listComments(scope: string | { robotId: string }): Promise
     anchors: r.anchors ?? null,
     designReview: r.dr?.id ? { id: r.dr.id, name: reviewName(r.dr.seq), version: r.dr.version, state: r.dr.state, open: !r.dr.finishedAt } : null,
     model: r.model,
-    authorAvatar: avatar(r.authorId),
     editedAt: iso(r.editedAt),
     replies: thread.get(r.id) ?? [],
     version: r.onshapeVersionId ? { name: r.onshapeVersionName || "Onshape version", ahead: false } : null,

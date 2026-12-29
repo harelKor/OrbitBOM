@@ -134,7 +134,7 @@ export function createPins(stage: Stage, meshes: PartMesh[], topo: Topo, newest:
           img.alt = "";
           b.appendChild(img);
         }
-        if (img.src !== pin.avatar) img.src = pin.avatar;
+        if (img.getAttribute("src") !== pin.avatar) img.src = pin.avatar;
       } else b.textContent = pin.initials;
       el.title = pin.title;
       el.setAttribute("aria-label", pin.title);

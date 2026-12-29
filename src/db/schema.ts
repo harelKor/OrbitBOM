@@ -1205,6 +1205,9 @@ export const reviewComments = pgTable(
     // Null: a comment on the whole robot (the robot's CAD page, Harel 2026-11-09).
     systemId: uuid("system_id").references(() => systems.id, { onDelete: "cascade" }),
     authorId: uuid("author_id").references(() => members.id, { onDelete: "set null" }),
+    // Written by an AI (its own name, "Claude Opus 5.5"): shown as Claude's; the author is then the
+    // member whose session it was (Harel, 2026-12-29; lib/reviews/claude.ts).
+    aiName: text("ai_name"),
     body: text("body").notNull(),
     // The part it is about (the 3D model's key, did:eid:partId) and its name then, kept for when
     // the part is gone from a newer version.
@@ -1267,6 +1270,7 @@ export const reviewCommentReplies = pgTable(
       .notNull()
       .references(() => reviewComments.id, { onDelete: "cascade" }),
     authorId: uuid("author_id").references(() => members.id, { onDelete: "set null" }),
+    aiName: text("ai_name"), // as on a comment
     body: text("body").notNull(),
     // A snip and a linked part, like a comment's (Harel, 2026-11-17).
     snip: jsonb("snip").$type<Snip>(),

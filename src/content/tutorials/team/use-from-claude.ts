@@ -84,7 +84,8 @@ Some changes then wait in **AI review** for the part's designer to approve: set-
   ],
   tips: [
     "Ask Claude to read first and change second: *Show me the parts in Shooter without a material* before *Set them all to 6061*.",
-    "Claude can also look up COTS parts' product links and prices, fill in inventory specs, link BOM parts to inventory items, comment on the CAD page, tick assembly steps and suggest what to check at a part's QA (*What should we check on the parts of Intake?*), always within your team's rights.",
+    "Claude can also look up COTS parts' product links and prices, fill in inventory specs, link BOM parts to inventory items, tick assembly steps and suggest what to check at a part's QA (*What should we check on the parts of Intake?*), always within your team's rights.",
+    "Claude can comment on the CAD page too: *Review Intake and comment what you find*, or *Sum up this Slack talk on Robot B*. Its comments show as **Claude**, with who asked, and you answer them like anyone's.",
   ],
   troubleshoot: [
     {
