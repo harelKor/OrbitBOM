@@ -59,6 +59,12 @@ export async function requireProjectMember(robotId: string): Promise<Member> {
   return member;
 }
 
+// The same for an address that answers with a robot's data in place of its page.
+export async function robotClosed(robotId: string): Promise<boolean> {
+  const mine = await myAccess();
+  return !!mine && !mine.open.has(robotId);
+}
+
 // The same for an address that answers with a system's data in place of its page: true when the
 // system's project is closed to the member.
 export async function systemClosed(systemId: string): Promise<boolean> {

@@ -44,7 +44,7 @@ export type VisibilityTools = {
   watchLeftOutGhosts: (f: (s: number | null) => void) => () => void;
   setClear: (keys: string[], clear: boolean) => void; // Make transparent / Make opaque
   isClear: (key: string) => boolean;
-  zoomTo: (keys: string[]) => void; // frame these parts' shown copies
+  zoomTo: (keys: string[], room?: number) => void; // frame these parts' shown copies; `room` leaves that much of their size around them
   // Geometry sketches (sketches.ts) on or off, like Onshape's Shift+H (Harel, 2026-11-12).
   showSketches: (on: boolean) => void;
   sketchesShown: () => boolean;
@@ -366,21 +366,27 @@ export function createVisibility(
   };
 
   // Zoom to: the box of the parts' shown copies.
-  const zoomTo = (keys: string[]) => {
+  const zoomTo = (keys: string[], room = 0) => {
     const want = new Set(keys);
     const box = new THREE.Box3();
+    const all = new THREE.Box3(); // room never goes past the model: copies all over it are framed as the whole
     const piece = new THREE.Box3();
     const at = new THREE.Matrix4();
     meshes.forEach(({ mesh, keys: ks }, m) => {
-      if (!mesh.visible) return;
+      if (!mesh.visible && !room) return;
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       ks.forEach((k, i) => {
-        if (!want.has(k) || kept.has(`${m}:${i}`)) return;
+        const mine = mesh.visible && want.has(k) && !kept.has(`${m}:${i}`);
+        if (!mine && !room) return;
         mesh.getMatrixAt(i, at);
-        box.union(piece.copy(mesh.geometry.boundingBox!).applyMatrix4(at.premultiply(mesh.matrixWorld)));
+        piece.copy(mesh.geometry.boundingBox!).applyMatrix4(at.premultiply(mesh.matrixWorld));
+        if (mine) box.union(piece);
+        all.union(piece);
       });
     });
-    if (!box.isEmpty()) on.fit(box);
+    if (box.isEmpty()) return;
+    if (room) box.expandByScalar(box.getSize(new THREE.Vector3()).length() * room).intersect(all);
+    on.fit(box);
   };
 
   const visibilityState = (): VisibilityState => ({

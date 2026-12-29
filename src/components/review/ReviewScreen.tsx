@@ -28,7 +28,9 @@ import type { ReviewComment } from "@/lib/data/cadReview";
 import { toast } from "@/components/ui/Toaster";
 import { Icon } from "@/components/ui/Icon";
 import { CadCommitWindow } from "@/components/versions/CadCommitWindow";
-import { diffVersions, isOld, OLD, plainKey, type VersionChange } from "@/lib/versions/versionDiff";
+import { changesBySystem, diffVersions, isOld, OLD, plainKey, type SystemChanges, type VersionChange } from "@/lib/versions/versionDiff";
+import { ChangeList, type ShownChange } from "./ChangeList";
+import type { PageTools } from "./IntegrationBoard";
 import { buildVersion, useVersionModel, VersionContext, type Entry, type LitVersion, type VersionPick, type VersionTarget } from "./versionView";
 import { openInOnshape } from "@/lib/onshape/partLink";
 import { hashWithLink, linkFromHash, linkText, type VersionLink } from "@/lib/reviews/versionLink";
@@ -86,6 +88,7 @@ export function ReviewScreen({
   onlySystem = null,
   onIsolate,
   panel,
+  top,
   models,
   check,
   canBuild = false,
@@ -112,6 +115,9 @@ export function ReviewScreen({
   onlySystem?: string | null; // the robot's page with one system isolated: only its parts drawn
   onIsolate?: (systemId: string) => void; // the robot's page: Isolate on each system's comments
   panel: (onFocus: (key: string) => void, openComments: ReviewComment[]) => React.ReactNode;
+  // Over the panel's Design check: the whole robot's Integration (Harel, 2026-12-29), which opens a
+  // compare or a system's comments on this page.
+  top?: (page: PageTools) => React.ReactNode;
   // The Basepart and Final 3D models (Harel, 2026-11-12): which one shows, whether both exist (the
   // toggle), and switching. Comments of both are listed; a tap on one written on the other model
   // switches to it, at its view.
@@ -151,7 +157,10 @@ export function ReviewScreen({
   const vReady = vload?.state === "ready" ? vload : null;
   // Visited, but the version before it isn't kept: drawn in its CAD colours, its changes not known.
   const noOlder = vReady?.noOlder ?? null;
-  const [vdiff, setVdiff] = useState<{ of: unknown; list: VersionChange[] } | null>(null);
+  const [vdiff, setVdiff] = useState<{ of: unknown; list: VersionChange[]; systems: SystemChanges[] } | null>(null);
+  // Compare's list of what changed (Harel, 2026-12-29): open with each Compare; `change` the part it shows.
+  const [listOpen, setListOpen] = useState(true);
+  const [change, setChange] = useState<ShownChange | null>(null);
   const [fade, setFade] = useState(0.5);
   const [building, setBuilding] = useState<string | null>(null);
   const buildNow = async (entry: Entry) => {
@@ -414,22 +423,58 @@ export function ReviewScreen({
   const mode: ViewerMode = vt ? (noOlder ? "cad" : "status") : changes && colors === "compare" ? "status" : "cad";
   const showVersion = (t: VersionTarget | null) => {
     versions?.clear();
+    // A part What changed showed close up, the rest faint, isn't the view the next one opens at: it's framed whole.
+    if (change || (vt?.mode === "compare" && vt.only)) history.replaceState(history.state, "", location.pathname + location.search + hashWithView(null));
     setVt(t);
     setVdiff(null);
     setFade(0.5);
+    setListOpen(true);
+    setChange(null);
     setSelected(null);
     setFocus(null);
     setIsolated(null);
     setBuilding(null);
   };
   const diffNow = !noOlder && vdiff && vdiff.of === vReady ? vdiff.list : null;
+  const compared = vt?.mode === "compare" && diffNow ? vdiff!.systems : null;
+  const showChange = useCallback(
+    (c: ShownChange | null) => {
+      setChange(c);
+      setSelected(null);
+      setFocus(null);
+      const keys = c && (c.kind === "added" ? [c.key] : c.kind === "removed" ? [OLD + c.key] : [c.key, OLD + c.key]);
+      tools?.isolate(keys, keys ? { ghost: 0.35 } : undefined);
+      if (keys) tools?.zoomTo(keys, 0.4); // with what it sits on around it
+      else tools?.view("fit");
+    },
+    [tools],
+  );
+  const pageTools: PageTools = {
+    toNow: () => {
+      if (!vt) return;
+      showVersion(null);
+      setTools(null); // the version's own; the live view brings its tools once it's drawn
+    },
+    compare: (t) => {
+      setDrawer(false);
+      foldOnPhone();
+      showVersion(t);
+    },
+    openComments: (id) => {
+      if (vt) showVersion(null);
+      if (id) onIsolate?.(id);
+      setReviewFilter(null);
+      setDrawer(false);
+      setSide(true);
+    },
+  };
   // What changed between the two versions, once every file is in (the shapes are compared).
   useEffect(() => {
     if (!tools || !vReady) return;
     let live = true;
     void tools.whenLoaded().then(() => {
       if (!live) return;
-      setVdiff({ of: vReady, list: diffVersions(vReady.model, vReady.names, tools.shapeSig) });
+      setVdiff({ of: vReady, list: diffVersions(vReady.model, vReady.names, tools.shapeSig), systems: vt?.mode === "compare" ? changesBySystem(vReady.model, vReady.older, vReady.names, tools.shapeSig) : [] });
       if (vt?.mode === "compare" && vt.only?.length) {
         const only = [...vt.only, ...vt.only.map((k) => OLD + k)];
         tools.isolate(only);
@@ -870,13 +915,15 @@ export function ReviewScreen({
           + Add comment
         </button>
         {colourToggle && <div className="flex flex-col items-start gap-2 lg:hidden">{colourToggle}</div>}
+        {top?.(pageTools)}
         {check && (
           <DesignCheck
             key={kind}
             robotId={robotId}
             kind={kind}
             model={model}
-            tools={tools}
+            // Not while a version or a compare is drawn: it would weigh those parts and save them as now's.
+            tools={vt ? null : tools}
             names={checkNames}
             systemsOf={systemsOf}
             systems={check.systems}
@@ -1033,7 +1080,12 @@ export function ReviewScreen({
                 <Dot c={VCOMP.newer}>{vt.a.label}</Dot>
               </span>
             )}
-            {diffNow && (vt.mode === "compare" || vt.b) && <span className="text-subtle tabular-nums">{diffNow.length ? `${diffNow.length} changed` : "No changes"}</span>}
+            {compared && (
+              <button type="button" onClick={() => setListOpen(!listOpen)} aria-expanded={listOpen} title="The list of what changed" className="press font-semibold text-accent-hover tabular-nums hover:underline pointer-coarse:min-h-9">
+                {compared.length ? `${compared.reduce((sum, s) => sum + s.rows.length, 0)} changed` : "No changes"}
+              </button>
+            )}
+            {diffNow && vt.mode === "visit" && vt.b && <span className="text-subtle tabular-nums">{diffNow.length ? `${diffNow.length} changed` : "No changes"}</span>}
             {vt.mode === "visit" && diffNow && diffNow.some((c) => c.change === "removed") && (
               <span className="text-subtle">Removed: {diffNow.filter((c) => c.change === "removed").map((c) => c.name).join(", ")}</span>
             )}
@@ -1139,6 +1191,7 @@ export function ReviewScreen({
               tools?.measure("any");
             }}
           />
+          {compared && listOpen && <ChangeList systems={compared} shown={change && isolated?.some((k) => plainKey(k) === change.key) ? change : null} onShow={showChange} onClose={() => setListOpen(false)} phone={phone} />}
           {vt?.mode === "compare" && vReady && (
             <div className="flex w-[min(26rem,calc(100%-1.5rem))] items-center gap-3 rounded-lg border border-line bg-surface/95 px-3 py-2 text-xs shadow-md backdrop-blur max-lg:w-full lg:absolute lg:bottom-4 lg:left-1/2 lg:z-20 lg:-translate-x-1/2">
               <span className="max-w-[7rem] shrink-0 truncate font-semibold" style={{ color: VCOMP.older }}>

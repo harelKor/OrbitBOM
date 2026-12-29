@@ -50,20 +50,6 @@ export function systemOf(ctx: RunContext, key: string, g: number): string | null
   return own.find((s) => group.includes(s)) ?? (group.length === 1 ? group[0] : (own[0] ?? group[0] ?? null));
 }
 
-// A short signature of the model: the same placements and files give the same one, so the page
-// can tell when saved results are from an older model.
-export function modelSig(model: ViewerModel): string {
-  const text = JSON.stringify([model.keys ?? model.studios, model.placements.map((p) => [p.k, p.g ?? 0, p.t.map((x) => Math.round(x * 1e5))])]);
-  let h1 = 0x811c9dc5;
-  let h2 = 0x01000193;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193);
-    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
-  }
-  return `${model.placements.length}-${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
-}
-
 const AXES = { z: [0, 1, 2], y: [2, 0, 1], x: [1, 2, 0] } as const; // [plan u, plan v, up]
 
 export async function runCheck(parts: CheckPart[], ctx: RunContext, progress: Progress): Promise<CheckResults> {

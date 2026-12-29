@@ -14,11 +14,8 @@ export type VersionChange = CadChange & { moved?: boolean };
 type Placement = { s: number; k: string; t: number[] };
 
 // Copies' places, rounded to a hundredth of a mm, sorted: the same set in both versions is no move.
-const placesOf = (list: Placement[]) =>
-  list
-    .map((p) => p.t.map((x, i) => (i % 4 === 3 && i < 12 ? Math.round(x * 1e5) : Math.round(x * 1e4))).join(","))
-    .sort()
-    .join("|");
+const placeOf = (p: Placement) => p.t.map((x, i) => (i % 4 === 3 && i < 12 ? Math.round(x * 1e5) : Math.round(x * 1e4))).join(",");
+const placesOf = (list: Placement[]) => list.map(placeOf).sort().join("|");
 
 export function diffVersions(model: { keys: (string | null)[]; placements: Placement[] }, names: Record<string, string>, shapeSig?: (key: string) => string | null): VersionChange[] {
   const newer = new Map<string, Placement[]>();
@@ -62,4 +59,70 @@ export function diffVersions(model: { keys: (string | null)[]; placements: Place
   }
   for (const [k, b] of older) if (!newer.has(k)) out.push({ key: k, name: name(k), change: "removed", geometry: false, before: { file: file(b[0]), k: OLD + k } });
   return sortChanges(out) as VersionChange[];
+}
+
+// The same changes as a list to read, system by system (Harel, 2026-12-29: "What changed" only said how
+// many). Each system is compared with itself: a screw two systems share is listed under the one that
+// changed. A part's copies are one row.
+export type ChangeRow = {
+  key: string;
+  name: string;
+  kind: "added" | "changed" | "removed" | "moved";
+  copies: number; // in the newer version; a removed part's in the older one
+  was?: number; // copies before, when their number changed
+  shape: boolean; // its shape changed too ("changed" with only `was`: just the number)
+  unsure?: boolean; // its file differs and the shapes couldn't be compared
+  moved?: number; // copies that sit somewhere else now
+};
+export type SystemChanges = { id: string; name: string; whole: "added" | "removed" | null; rows: ChangeRow[] };
+
+const KINDS: ChangeRow["kind"][] = ["added", "changed", "removed", "moved"];
+
+export function changesBySystem(
+  model: { keys: (string | null)[]; placements: (Placement & { g?: number })[]; groups?: { systemIds: string[]; name: string }[] },
+  older: number[], // the groups that are the older version's
+  names: Record<string, string>,
+  shapeSig?: (key: string) => string | null,
+): SystemChanges[] {
+  const old = new Set(older);
+  const groups = model.groups ?? [];
+  const idOf = (g: number) => groups[g]?.systemIds.join("+") || "robot";
+  const systems = new Map<string, { name: string; now: boolean; then: boolean; placements: Placement[] }>();
+  groups.forEach((group, g) => {
+    const s = systems.get(idOf(g)) ?? { name: group.name.replace(/ \(older\)$/, ""), now: false, then: false, placements: [] };
+    if (old.has(g)) s.then = true;
+    else s.now = true;
+    systems.set(idOf(g), s);
+  });
+  for (const p of model.placements) systems.get(idOf(p.g ?? 0))?.placements.push(p);
+  const out: SystemChanges[] = [];
+  for (const [id, s] of systems) {
+    const at = new Map<string, string[]>();
+    for (const p of s.placements) at.set(p.k, [...(at.get(p.k) ?? []), placeOf(p)]);
+    const rows = diffVersions({ keys: model.keys, placements: s.placements }, names, shapeSig).map((c): ChangeRow => {
+      const now = at.get(c.key) ?? [];
+      const then = [...(at.get(OLD + c.key) ?? [])];
+      if (c.change !== "modified") return { key: c.key, name: c.name, kind: c.change, copies: (c.change === "added" ? now : then).length, shape: false };
+      const moved = now.filter((x) => {
+        const i = then.indexOf(x);
+        if (i < 0) return true;
+        then.splice(i, 1);
+        return false;
+      }).length;
+      return {
+        key: c.key,
+        name: c.name,
+        kind: c.geometry || c.count ? "changed" : "moved",
+        copies: now.length,
+        shape: c.geometry,
+        ...(c.count && { was: c.count.from }),
+        ...(c.geometry && c.note === "Shape not compared" && { unsure: true }),
+        ...(c.moved && { moved }),
+      };
+    });
+    if (!rows.length) continue;
+    rows.sort((x, y) => KINDS.indexOf(x.kind) - KINDS.indexOf(y.kind) || x.name.localeCompare(y.name, undefined, { numeric: true }));
+    out.push({ id, name: s.name, whole: s.now && s.then ? null : s.now ? "added" : "removed", rows });
+  }
+  return out.sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true }));
 }

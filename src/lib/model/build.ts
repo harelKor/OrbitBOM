@@ -5,6 +5,7 @@ import { gzip as gzipCb } from "node:zlib";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { GeometrySketch, ModelKind, VersionRef } from "@/db/schema";
+import { modelSig } from "@/lib/check/sig";
 import { isNoAnswer, logCalls, onshapeClient, OnshapeError, type OnshapeClient } from "@/lib/onshape/client";
 import { partsList } from "@/lib/onshape/partsList";
 import { keepPeek, takePeek } from "@/lib/onshape/peek";
@@ -168,6 +169,21 @@ async function loadWithSketches(robotId: string, kind: "final" | "bom"): Promise
     { key: cacheKey(robotId, "basepart"), part: "sketches" },
   ]);
   return { built, basepart };
+}
+
+// The Final model's signature as the CAD page works it out from what `robotModel` sends (lib/check/sig.ts):
+// tells the server whether the newest Design check ran on this model. Once per built model.
+const sigs = new WeakMap<Built, string>();
+export async function builtSig(robotId: string): Promise<string | null> {
+  const built = await loadBuilt(robotId);
+  if (!built) return null;
+  let sig = sigs.get(built);
+  if (!sig) {
+    const sketches = new Set((built.sketches ?? []).map((s) => built.studios[s.s]));
+    sig = modelSig({ studios: [], keys: built.studios.map((k) => (sketches.has(k) ? "" : k)), placements: built.placements });
+    sigs.set(built, sig);
+  }
+  return sig;
 }
 
 async function saveState(robotId: string, state: State, kind: BuildKind = "final") {

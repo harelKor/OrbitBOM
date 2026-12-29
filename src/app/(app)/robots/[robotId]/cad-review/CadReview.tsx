@@ -3,6 +3,7 @@
 import { isActive } from "@/lib/reviews/status";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { IntegrationButtons } from "@/components/review/IntegrationBoard";
 import { ReviewScreen, type CommentDraft, type ReviewPart } from "@/components/review/ReviewScreen";
 import { targetOf, VersionTree } from "@/components/review/VersionTree";
 import type { Entry, LitVersion, VersionPick, VersionTarget } from "@/components/review/versionView";
@@ -18,7 +19,7 @@ import type { ReviewComment, RobotReview } from "@/lib/data/cadReview";
 import type { Draft } from "@/lib/versions/detect";
 import { rememberModel, startModel, type ModelKind } from "@/components/dashboard/ModelToggle";
 import { safeAction } from "@/lib/safeAction";
-import { branchRobotLabel, isPrototypes } from "@/config/robotKinds";
+import { branchRobotLabel, isProject, isPrototypes } from "@/config/robotKinds";
 import { robotScope, scopedMessage, scopedTitle } from "@/lib/robotScope";
 
 export type IsolatedExtras = {
@@ -279,6 +280,12 @@ export function CadReview({
       canTick={canTick}
       canApprove={canApprove}
       canBuild={canBuild}
+      // Integration (Harel, 2026-12-29): a robot's Final; a project or prototypes aren't put together.
+      top={
+        kind === "final" && !isProject(robotKind) && !isPrototypes(robotKind)
+          ? (page) => <IntegrationButtons robotId={robotId} robotLabel={robotLabel} hasBase={review.robotVersions.length > 0} hasModel={!!builtAt.final} canSync={canSync} canCheck={canCheck} page={page} />
+          : undefined
+      }
       reviews={{ list: review.designReviews, nextVersion: (review.robotVersions[0]?.seq ?? 0) + 1, systems }}
       panel={(onFocus) => (
         <div className="space-y-2">

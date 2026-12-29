@@ -18,6 +18,7 @@ import type { ReleaseTick, SystemRelease } from "@/lib/releaseChecks";
 import { safeAction } from "@/lib/safeAction";
 import { isUnreleased } from "@/lib/status";
 import { openPartWindow } from "./PartDetailsHost";
+import { ReleaseComments, ReleaseFact } from "./ReleaseNumbers";
 import { Thumb } from "./Thumb";
 import { partTitle, type CardPart } from "./types";
 
@@ -287,6 +288,7 @@ function SystemLines({ systemId, report }: { systemId: string; report: (id: stri
       {!data && !error && <p className="px-3 pb-3 text-sm text-muted">Loading the checklist…</p>}
       {data && !folded && (
         <div className="space-y-3 px-3 pb-3">
+          {data.now && <ReleaseComments systemId={systemId} now={data.now} />}
           <p className="text-xs text-muted">Ticked once for each BOM version. The next one asks again.</p>
           {data.groups.map((g) => (
             <div key={g.id}>
@@ -304,6 +306,7 @@ function SystemLines({ systemId, report }: { systemId: string; report: (id: stri
                         <span translate="no">{t.by}</span>, <LocalTime at={t.at} />
                       </span>
                     )}
+                    {data.now && <ReleaseFact line={l.id} now={data.now} />}
                   </div>
                 );
               })}

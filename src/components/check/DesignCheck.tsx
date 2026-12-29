@@ -1,7 +1,7 @@
 "use client";
 
 import { CALL_COSTS, costHint } from "@/config/callCosts";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 import { aiReviewCheck, aiSuggestLoads, saveCheckLimits, saveDesignCheck, savePartWeight, setFindingIgnored, setOverlapIgnored } from "@/app/(app)/design-check-actions";
 import { plateOf, type Plate } from "@/lib/check/plates";
 import { readLimit, unitOf, writeLimit, type LimitUnits, type Quantity } from "@/lib/check/limits";
@@ -16,7 +16,9 @@ import { toast } from "@/components/ui/Toaster";
 import type { CheckData } from "@/lib/check/store";
 import { pairKey, type CheckLimits, type CheckResults, type Clash, type DesignFinding, type FindingKind, type WeightPart } from "@/lib/check/types";
 import { reweigh } from "@/lib/check/weight";
-import { modelSig, runCheck } from "./runCheck";
+import { modelSig } from "@/lib/check/sig";
+import { checkEnded, checkProgress, checkStarted, useCheckRun } from "./checkRun";
+import { runCheck } from "./runCheck";
 import { safeAction } from "@/lib/safeAction";
 import { InfillTag } from "@/components/bom/InfillTag";
 
@@ -66,7 +68,10 @@ export function DesignCheck({
   picked: string | null; // the part picked in the 3D view (the stress test's plate)
   sandbox?: CheckData; // /dev/viewer: this data, and nothing saved
 }) {
-  const [open, setOpen] = useState(false);
+  const [unfolded, setOpen] = useState(false);
+  // Asked for from the Integration board: it opens, loads and runs by itself (below `run`).
+  const { asked } = useCheckRun();
+  const open = unfolded || (asked && canCheck);
   // While it's unfolded, the top bar's "?" explains the Design check.
   useHelpTopic("design-check", open);
   const [data, setData] = useState<CheckData | null>(sandbox ?? null);
@@ -102,21 +107,44 @@ export function DesignCheck({
 
   const run = async () => {
     if (!tools || !model || !data || running) return;
-    if (tools.motionNow().moved) return toast("Put the parts back first (Exploded view → Reset): the check measures the CAD places.", true);
-    setRunning({ step: "Waiting for the 3D model", done: 0, total: 1 });
+    if (tools.motionNow().moved) {
+      const put = "Put the parts back first (Exploded view → Reset): the check measures the CAD places.";
+      checkEnded(put);
+      return toast(put, true);
+    }
+    const onStep = (now: { step: string; done: number; total: number }) => {
+      setRunning(now);
+      checkProgress(now);
+    };
+    checkStarted();
+    onStep({ step: "Waiting for the 3D model", done: 0, total: 1 });
+    let failure: string | null = null;
     try {
       await tools.whenLoaded();
-      const r = await runCheck(tools.checkParts(), { model, names, systemsOf, facts: data.facts, limits: data.limits, ignored }, (step, done, total) => setRunning({ step, done, total }));
+      const r = await runCheck(tools.checkParts(), { model, names, systemsOf, facts: data.facts, limits: data.limits, ignored }, (step, done, total) => onStep({ step, done, total }));
       setResults(r);
       const saved = sandbox ? {} : await saveDesignCheck(robotId, kind, modelSig(model), r);
-      if (saved.error) toast(saved.error, true);
+      if (saved.error) toast((failure = saved.error), true);
       else setData({ ...data, latest: { id: "", model: kind, sig: modelSig(model), ranAt: new Date().toISOString(), ranBy: "you", results: r } });
     } catch {
-      toast("The design check stopped. Reload the page and run it again.", true);
+      failure = "The design check stopped. Reload the page and run it again.";
+      toast(failure, true);
     } finally {
       setRunning(null);
+      checkEnded(failure);
     }
   };
+  // The board's ask, once the 3D view and the check's data are here.
+  const start = useEffectEvent(() => void run());
+  const ready = asked && canCheck && !!tools && !!model && !!data;
+  useEffect(() => {
+    if (!ready) return;
+    const t = setTimeout(start, 0);
+    return () => clearTimeout(t);
+  }, [ready]);
+  useEffect(() => {
+    if (asked && failed) checkEnded("The design check couldn't load. Reload the page.");
+  }, [asked, failed]);
 
   // A part's weight set by hand: the totals change at once, and the
   // server puts it into the newest run (reweighLatest).

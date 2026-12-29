@@ -5,7 +5,10 @@ import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
 import type { ModelKind } from "@/db/schema";
 import { requireMember } from "@/lib/auth";
+import { loadRobotNumbers } from "@/lib/data/integration";
 import { hasCapability } from "@/lib/mode";
+import { robotClosed } from "@/lib/projectAccess";
+import { numbersOf } from "@/lib/reviews/integration";
 import { VersionError } from "@/lib/versions/commit";
 import { deleteVersion } from "@/lib/versions/deleteVersion";
 import { draftOf, type Draft } from "@/lib/versions/detect";
@@ -62,6 +65,23 @@ export async function makeRobotVersion(robotId: string, name: string, note: stri
   if (!isUuid(robotId)) return { error: "Unknown robot." };
   try {
     const v = await createRobotVersion(robotId, member.id, name, note);
+    revalidatePath("/robots", "layout");
+    return { label: v.name };
+  } catch (err) {
+    if (err instanceof VersionError) return { error: err.message };
+    throw err;
+  }
+}
+
+// Save integration on the Integration board (Harel, 2026-12-29): a robot version that keeps the board's
+// numbers, read here again, so what's kept is what's true now and not what a page showed.
+export async function saveIntegration(robotId: string, name: string): Promise<{ error?: string; label?: string }> {
+  const member = await requireMember();
+  if (!(await hasCapability("sync"))) return { error: "Only the CAD Team creates robot versions." };
+  const now = isUuid(robotId) && !(await robotClosed(robotId)) ? await loadRobotNumbers(robotId) : null;
+  if (!now) return { error: "Unknown robot." };
+  try {
+    const v = await createRobotVersion(robotId, member.id, typeof name === "string" ? name : "", "", numbersOf(now));
     revalidatePath("/robots", "layout");
     return { label: v.name };
   } catch (err) {

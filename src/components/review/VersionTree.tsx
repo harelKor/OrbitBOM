@@ -179,7 +179,8 @@ function NodeHead({ node, list, owner, did, onshape, current, big = false, folde
         aria-pressed={viewing}
       >
         <span className="flex flex-wrap items-center gap-2">
-          <span className={big ? "font-mono text-2xl font-bold text-accent tabular-nums" : "font-mono text-sm font-semibold text-fg tabular-nums"}>{node.name || "Unnamed"}</span>
+          {/* A saved integration's name ("R7 · Mon 18 Jan 13:00") is a line of its own size. */}
+          <span className={big ? `font-mono ${node.name.length > 12 ? "text-base" : "text-2xl"} font-bold text-accent tabular-nums` : "font-mono text-sm font-semibold text-fg tabular-nums"}>{node.name || "Unnamed"}</span>
           <BomMarks node={node} />
           {viewing && <span className="rounded-full bg-accent px-2 py-0.5 text-[0.625rem] font-bold text-white">Viewing</span>}
         </span>

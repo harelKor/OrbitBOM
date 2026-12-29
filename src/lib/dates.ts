@@ -18,3 +18,7 @@ export function shortDay(at: Date | string, zone: string | undefined = TEAM_ZONE
 }
 
 export const dayAndTime = (at: Date | string, zone: string | undefined = TEAM_ZONE, now: Date = new Date()): string => `${shortDay(at, zone, now)}, ${partsOf(new Date(at), zone).time}`;
+
+// "Mon 18 Jan 13:00": a saved integration's name (CAD page, Harel 2026-12-29).
+export const weekDayTime = (at: Date | string, zone: string | undefined = TEAM_ZONE, now: Date = new Date()): string =>
+  `${new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: zone }).format(new Date(at))} ${shortDay(at, zone, now)} ${partsOf(new Date(at), zone).time}`;

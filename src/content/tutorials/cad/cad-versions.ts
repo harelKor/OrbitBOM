@@ -3,7 +3,8 @@ import { tutorial } from "@/lib/tutorials/types";
 // Sources: src/components/review/VersionTree.tsx (marks, ⋮ menu, sub-version branch),
 // versionView.tsx, ReviewScreen.tsx (Viewing banner, colours, Compare slider, Delete version
 // confirm), src/app/(app)/robots/[robotId]/cad-review/CadReview.tsx (+ Create version, Refresh from
-// Onshape), src/lib/versions/deleteVersion.ts, robotVersions.ts (errors), versionDiff.ts.
+// Onshape), src/lib/versions/deleteVersion.ts, robotVersions.ts (errors), versionDiff.ts,
+// IntegrationBoard.tsx, ChangeList.tsx.
 export default tutorial({
   slug: "cad-versions",
   category: "cad",
@@ -11,7 +12,7 @@ export default tutorial({
   summary:
     "The version tree on the CAD page lists every BOM and CAD update of a system. Tap one to see the robot as it was, coloured by what changed, compare two versions, and save robot versions.",
   who: ["everyone"],
-  minutes: 4,
+  minutes: 5,
   keywords: [
     "version tree",
     "versions",
@@ -23,6 +24,9 @@ export default tutorial({
     "compare versions",
     "diff",
     "commit window",
+    "integration",
+    "who updated",
+    "weight budget",
     "delete version",
     "create version",
     "robot version",
@@ -54,7 +58,9 @@ The banner says *Viewing V11*, since which version, and how many changed. **Back
     },
     {
       title: "Compare two versions",
-      body: `Open a version's **⋮** menu → **Compare with …**. Both are drawn at once: the newer in green, the older in yellow. Drag the slider (*Fade between the two versions*) to fade from one to the other; **Close compare** ends it.`,
+      body: `Open a version's **⋮** menu → **Compare with …**. Both are drawn at once: the newer in green, the older in yellow. Drag the slider (*Fade between the two versions*) to fade from one to the other; **Close compare** ends it.
+
+**What changed** lists every part that was added, changed, moved or removed, by system. Press one to see it close up; press it again to see everything.`,
       video: "cad-versions/3",
       shot: "PC. Open a version's ⋮ → Compare with Current; drag the fade slider from one end to the other slowly; press Close compare.",
     },
@@ -69,6 +75,10 @@ The banner says *Viewing V11*, since which version, and how many changed. **Back
       body: `The whole robot's tree has **+ Create version** (CAD Team): it saves every system at the version it's on now, as one robot version. Give it a **Name** (by default the next *R* number) and an optional **Note**, then press **Create version**. Finishing a Design Review can do the same.`,
       video: "cad-versions/5",
       shot: `PC as CAD. Demo robot CAD page, Whole robot fold: press + Create version; leave the name, type "Before week 1" in Note; press Create version; the new R version shows on top.`,
+    },
+    {
+      title: "Put the whole robot together: Integration",
+      body: `On the whole robot, **Integration** opens a list of the systems: who updated since the last integration (the others are orange), each one's weight against its budget and its open comments. **Save integration** (CAD Team) keeps it all as a robot version, and from then on **What changed** shows every part that's different since.`,
     },
   ],
   tips: [
