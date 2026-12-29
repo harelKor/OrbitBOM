@@ -13,7 +13,7 @@ else
     process.env.DATABASE_URL = url;
     process.env.MCP_SECRET = "test-secret";
     const { db, schema } = await import("@/db");
-    const { eq, inArray } = await import("drizzle-orm");
+    const { inArray } = await import("drizzle-orm");
     const { callTool } = await import("./tools");
     const { listComments } = await import("@/lib/data/cadReview");
 
