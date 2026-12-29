@@ -14,6 +14,7 @@ export function Dialog({
   compact = false,
   floating,
   fill = false,
+  guard = false,
   children,
 }: {
   open: boolean;
@@ -30,6 +31,8 @@ export function Dialog({
   // The window takes the height there is and its content lays itself out in it, scrolling inside
   // (a QA: the drawing stays while its checklist scrolls).
   fill?: boolean;
+  // Work inside would be lost: Escape only asks (onClose), the window stays until its parent closes it.
+  guard?: boolean;
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -61,10 +64,24 @@ export function Dialog({
     <dialog
       ref={ref}
       tabIndex={-1}
+      // The page under it is still used, so the page's keys still work with it open.
+      data-floating={floating ? "" : undefined}
       aria-labelledby={titleId}
+      onCancel={(e) => {
+        // Not cancelable: the browser closes it anyway, and onClose below asks.
+        if (!guard || e.target !== e.currentTarget || !e.cancelable) return;
+        e.preventDefault();
+        onClose();
+      }}
       // React hands a window inside this one its close event too; only this window's own counts.
       onClose={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target !== e.currentTarget) return;
+        // Chrome closes on a second Escape whatever was said to the first: open again, then ask.
+        if (guard && open && !e.currentTarget.open) {
+          e.currentTarget.showModal();
+          modalOpened(e.currentTarget);
+        }
+        onClose();
       }}
       // Never taller than the visible screen (dvh: a phone's browser bars and keyboard taken off);
       // the window scrolls inside, its title bar staying on top with ✕.

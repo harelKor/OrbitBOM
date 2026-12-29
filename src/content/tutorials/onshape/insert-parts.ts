@@ -47,7 +47,7 @@ Insert has three tabs: **From robot**, **From shelf** and **Inserted here**.`,
     },
     {
       title: "Pick the robot and the version",
-      body: `If there's more than one robot, pick it under **Which robot?**. The robot's 3D view opens, each system at its newest CAD update; the line under the buttons says what it shows (*Showing: V12 (CAD update Nov 20)*). A system that only had its BOM updated shows, and inserts from, its BOM version (*V12 (BOM update Nov 20)*).
+      body: `If there's more than one robot, pick it under **Which robot?**. The robot's 3D view opens, each system at its newest CAD update; the line under the buttons says what it shows (*Showing: V12 (CAD update Nov 20)*). A system whose BOM was updated after its CAD, or that only had its BOM updated, shows, and inserts from, its BOM version (*V12 (BOM update Nov 20)*).
 
 - **Basepart | Final** picks which model to take parts from.
 - **Whole robot** list: pick a system to isolate it. Its version tree shows below the view: tap a version to insert from it instead. Sub-versions like *V12 v1* can't be inserted: pick a **V…** version.`,
@@ -70,9 +70,9 @@ Press **Insert** (or right-click a part → **Insert**). When it's done the pane
     },
     {
       title: "Keep inserts up to date (Inserted here)",
-      body: `**Inserted here** lists everything OrbitParts put into this tab: what, how many parts, **Derived** or **Instances**, and when. When the source system has a newer CAD update, the row shows **Newer: V13** and an **Update** button.
+      body: `**Inserted here** lists everything OrbitParts put into this tab: what, how many parts, **Derived** or **Instances**, and when. When the source system has a newer version, the row shows **Newer: V13** and an **Update** button.
 
-- In a Part Studio, **Update** moves the Derived feature to the newest CAD update.
+- In a Part Studio, **Update** moves the Derived feature to that version.
 - In an assembly, OrbitParts can't switch instances yet: the panel tells you to right-click each instance in Onshape → **Change version…** and pick the new version.`,
       video: "insert-parts/5",
       shot: "onshape: open the Inserted here tab in a tab that has inserts; point at a row with Newer: V13; rest the pointer on Update (press it only on the Tutorial Demo document).",

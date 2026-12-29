@@ -62,7 +62,7 @@ export default tutorial({
       title: "Receive it: set In Stock",
       body: `When the parts are counted and put away, pick **In Stock**. The card is crossed out and drops to **In stock** once you leave the page.
 
-An order of more than one asks **How many arrived?**, with all of them typed in already. When only some came, type how many: those go on the shelf and the rest stays **In Route**.
+An order of more than one asks **How many arrived?**, with all of them typed in already. When only some came, type how many: those go on the shelf and the rest stays **In Route**. A whole cart asks the same for each of its parts, with **All of it came** on top.
 
 If the part is linked to a shelf item, that item's stock goes up by what arrived by itself, so don't add it again on Inventory. The CAD Team then gets the part in **Ready QA** to check it's the right thing.`,
       video: "track-orders/3",

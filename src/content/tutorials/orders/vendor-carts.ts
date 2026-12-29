@@ -45,13 +45,13 @@ export default tutorial({
     },
     {
       title: "Press Cart and tap that vendor's parts",
-      body: `Press the yellow **Cart** button and tap the parts to buy together. The first one you tap sets the vendor; only that vendor's parts can join after it. Keep **New cart** (or pick one of that vendor's carts to add to) and press **✓ Create cart**.`,
+      body: `Press the yellow **Cart** button and tap the parts to buy together. The first one you tap sets the vendor; only that vendor's parts can join after it, and **All of** that vendor picks the rest of them. Keep **New cart** (or pick one of that vendor's carts to add to) and press **✓ Create cart**.`,
       video: "vendor-carts/2",
       shot: "PC. Order List: press Cart, tap three parts in one vendor's section (others go pale), press ✓ Create cart; the cart appears under Carts.",
     },
     {
       title: "Open the vendor's site with the cart filled",
-      body: `On the cart card, press the yellow **Cart** button: the vendor's site opens in a new tab with these parts and amounts in its cart. Check it and pay there as the team usually does.
+      body: `On the cart card, press the yellow **Cart** button: the vendor's site opens in a new tab with these parts and amounts in its cart. Check it and pay there as the team usually does. When a part can't go in by itself (no size picked, say), a page lists it with its link first, then opens the cart with the rest.
 
 If the button is grey, that vendor's site has no link that fills a cart: open each part's own link from its name instead.`,
       video: "vendor-carts/3",
@@ -70,7 +70,7 @@ Its button is **Copy list**: it copies the parts and how many as a plain list (*
       title: "Set the delivery date when you've ordered",
       body: `Tap **Delivery date** on the cart's picture and pick the date the shop gave you. Parts still at To order or Seen move to **In Route** by themselves. The date turns red if it passes and the order isn't here yet.
 
-The cart's own status button sets every part in it at once; see [Track an order until it's on the shelf](/tutorials/orders/track-orders).`,
+The cart's own status button sets every part in it at once (In Stock asks what came); see [Track an order until it's on the shelf](/tutorials/orders/track-orders).`,
       video: "vendor-carts/5",
       shot: "Phone. On a cart card tap Delivery date, pick a date three days ahead; the cart's status turns In Route.",
       phone: true,

@@ -72,7 +72,7 @@ export function RobotInventory({ robotIds, items }: { robotIds: string[]; items:
             {pending ? "Sending…" : "Send shortages to Order List"}
           </button>
       </div>
-      {result?.error && <p className="text-sm text-rose-700">{result.error}</p>}
+      {result?.error && <p className="text-sm text-rose-700 dark:text-rose-300">{result.error}</p>}
       {result?.message && <p className="text-sm text-emerald-700">{result.message}</p>}
 
       <div className="card-grid" style={{ "--card-min": "280px" } as React.CSSProperties}>

@@ -66,8 +66,9 @@ export function TopBar({ onMenu, onRobots, navHidden, robotsHidden }: { onMenu: 
     return () => ro.disconnect();
   }, []);
 
+  // Above the pages' own sticky rows (z-20): the search's results open out of it, over them.
   return (
-    <header ref={header} data-wco-bar="" className={`sticky top-0 z-20 flex min-h-11 flex-wrap items-center bg-bar py-1 ${isAdmin ? "gap-1 px-1.5" : "gap-1.5 px-3"} sm:gap-2 sm:px-4 text-white shadow-[0_2px_8px_rgba(0,0,120,0.25)] md:px-6`}>
+    <header ref={header} data-wco-bar="" className={`sticky top-0 z-30 flex min-h-11 flex-wrap items-center bg-bar py-1 ${isAdmin ? "gap-1 px-1.5" : "gap-1.5 px-3"} sm:gap-2 sm:px-4 text-white shadow-[0_2px_8px_rgba(0,0,120,0.25)] md:px-6`}>
       {/* Each panel's button goes while its column is open: the column's × closes it (Harel, 2026-12-25). */}
       <button onClick={onMenu} className={`${square} ${narrow} flex ${navHidden ? "" : "lg:hidden"}`} aria-label="Pages" title={navHidden ? "Show pages" : "Pages"}>
         ☰

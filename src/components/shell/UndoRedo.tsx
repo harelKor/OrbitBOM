@@ -29,6 +29,11 @@ function save(s: Stacks) {
   } catch {}
 }
 
+// A toast's Undo undid an edit: this tab counts it as undone here too, or the next Undo would take the
+// undoing back.
+const UNDONE_EVENT = "orbit:undone";
+export const announceUndone = (undone: string, batchId: string) => window.dispatchEvent(new CustomEvent(UNDONE_EVENT, { detail: { undone, batchId } }));
+
 // Undo / Redo (plan/system-versioning.md §8): buttons in the top bar in Edit mode, and
 // Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) in either mode, not while typing. Undo puts back this member's newest part
 // edit; it is a new change, so a field someone changed since is left alone and the toast says
@@ -42,6 +47,16 @@ export function UndoRedo({ className = "" }: { className?: string }) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage is browser-only
     setCanRedo(load().redo.length > 0);
+    const on = (e: Event) => {
+      const { undone, batchId } = (e as CustomEvent<{ undone: string; batchId: string }>).detail;
+      const s = load();
+      s.exclude.push(undone, batchId);
+      s.redo.push(batchId);
+      save(s);
+      setCanRedo(true);
+    };
+    window.addEventListener(UNDONE_EVENT, on);
+    return () => window.removeEventListener(UNDONE_EVENT, on);
   }, []);
 
   const run = async (kind: "undo" | "redo") => {

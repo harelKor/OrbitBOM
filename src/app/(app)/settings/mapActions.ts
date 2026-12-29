@@ -11,6 +11,7 @@ import { requireCapability } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 import { MIN_SPOT, ZONE_COLORS, circleOf, isPanorama, isPanoramaPicture, nextSpotName, nextZoneName, placeInUseMessage, type MapPoint, type SpotKind } from "@/lib/inventory/places";
 import { StorageNotConfiguredError, checkUpload, deleteObject, presignUpload } from "@/lib/storage/r2";
+import { photoBytes, takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
 
 const { inventoryLocations, inventoryItems, inventoryGroups, inventoryCategories, systems } = schema;
 
@@ -84,8 +85,9 @@ export async function updateZone(id: string, patch: z.infer<typeof zonePatch>): 
 
 // Step 1 of a zone picture: a presigned PUT for the browser's shrunk WebP (JPEG where the
 // browser can't write WebP).
-export async function startZoneImageUpload(ext: "webp" | "jpg" = "webp"): Promise<{ url: string; key: string } | { error: string }> {
-  await requireCapability("manage");
+export async function startZoneImageUpload(ext: "webp" | "jpg" = "webp", bytes?: number): Promise<{ url: string; key: string } | { error: string }> {
+  const member = await requireCapability("manage");
+  if (!(await takeUpload(member.id, photoBytes(bytes)))) return { error: UPLOAD_CAP_REACHED };
   try {
     const key = `map/zones/${randomUUID()}.${ext === "jpg" ? "jpg" : "webp"}`;
     return { url: await presignUpload(key), key };

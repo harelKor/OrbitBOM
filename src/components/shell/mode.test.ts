@@ -42,6 +42,8 @@ describe("part type", () => {
     expect(partChangesCapability({ classification: "external" })).toBe("manage");
     // The order card's "In Stock?" is any team's (ORD-1).
     expect(partChangesCapability({ status: "In Stock", fromShelfPrompt: true })).toBe("work");
+    // Shop Fab's "Put back" and "−" to 0.
+    expect(partChangesCapability({ status: "Released", atProcess: true, keepLock: true })).toBe("work");
     expect(can("cad", "classify")).toBe(true);
     expect(can("edit", "classify")).toBe(true);
     expect(can("build", "classify")).toBe(false);

@@ -109,7 +109,7 @@ function LogRow({ log }: { log: AiLog }) {
               {r}
             </span>
           ))}
-          <span dir="auto" className="min-w-0 flex-1 truncate text-sm text-muted" title={log.summary}>
+          <span dir="auto" className="min-w-0 flex-1 truncate text-sm text-muted max-sm:basis-full max-sm:whitespace-normal" title={log.summary}>
             {log.summary}
           </span>
           {log.itemChangeCount > 0 && (
@@ -131,8 +131,9 @@ function LogRow({ log }: { log: AiLog }) {
         </summary>
         {(parts.length > 0 || items.length > 0) && (
           <div className="space-y-2 border-t border-line p-3 text-sm">
-            {parts.map((p) => (
-              <div key={p.part + p.where}>
+            {parts.map((p, i) => (
+              // By its place: two parts of a system can share a name.
+              <div key={i}>
                 <div className="flex min-w-0 items-baseline gap-2">
                   <span dir="auto" className="truncate font-medium text-fg">{p.part}</span>
                   <span className="shrink-0 text-xs text-subtle">{p.where}</span>

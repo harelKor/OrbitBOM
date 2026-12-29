@@ -301,7 +301,7 @@ function LaunchCard({ href, icon, title, count, detail, tag, glow, dim }: { href
         <div className="display text-6xl text-accent tabular-nums">
           {count} <span className="text-2xl font-medium text-muted">{count === 1 ? "part" : "parts"}</span>
         </div>
-        <div className="truncate text-sm text-subtle">{detail}</div>
+        <div className="text-sm text-subtle sm:truncate">{detail}</div>
       </div>
       {/* A wide card's tag fills its empty right side, bigger the more room there is (Harel, 2026-11-07). */}
       {tag && (

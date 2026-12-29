@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
+import { reportCrash } from "@/lib/reportCrash";
 
 // A page that failed to load (a database hiccup, a dropped connection on the shop Wi-Fi) shows
 // this inside the app's frame, with the menus still there, instead of Next's bare error page.
 export default function PageError({ error, retry }: { error: unknown; retry: () => void }) {
-  useEffect(() => console.error(error), [error]);
+  useEffect(() => reportCrash(error), [error]);
   return (
     <div className="mx-auto max-w-md py-16 text-center">
       <h1 className="display text-2xl text-accent">This page didn&apos;t load</h1>

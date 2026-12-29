@@ -8,8 +8,7 @@ import { OnshapeError } from "@/lib/onshape/client";
 import { isUuid } from "@/lib/uuid";
 import { commitDraft, VersionError } from "@/lib/versions/commit";
 import { checkSystem, type Draft } from "@/lib/versions/detect";
-import { checkModelUpdate, commitModelUpdate, pinModelToVersion } from "@/lib/versions/cad";
-import { forgetSystemPlan } from "@/lib/model/build";
+import { checkModelUpdate, commitModelUpdate, pinModelToVersion, rebuildAtLastCheck } from "@/lib/versions/cad";
 import type { CadChange } from "@/lib/versions/cadDiff";
 import type { ModelKind } from "@/db/schema";
 import { releaseBomVersion } from "@/lib/versions/onshapeName";
@@ -23,12 +22,13 @@ import { scopedMessage } from "@/lib/robotScope";
 export type CheckResult = { draft?: Draft | null; error?: string; calls?: number; applied?: boolean };
 
 // Rebuild model, offered when Update system finds nothing new (Harel, 2026-11-18): the next 3D
-// build reads this system's assembly again (its mates included). The browser runs the build.
+// build reads this system's assembly again, where that check read it (its mates, and parts that were
+// only moved). The browser runs the build.
 export async function rebuildSystemModel(systemId: string): Promise<{ error?: string; robotId?: string }> {
   const member = await requireCapability("sync");
   if (!isUuid(systemId)) return { error: "Unknown system." };
   if (!member.onshapeConnected) return { error: "Connect your Onshape account first (Profile → Connect Onshape)." };
-  const robotId = await forgetSystemPlan(systemId);
+  const robotId = await rebuildAtLastCheck(systemId);
   return robotId ? { robotId } : { error: "Unknown system." };
 }
 
@@ -66,8 +66,9 @@ export async function commitChanges(systemId: string, draftId: string, seen: str
     const name = note.trim().slice(0, 120);
     const c = await commitDraft(systemId, member.id, { draftId, seen, name, only });
     const ticked = await tickComments(member, await getMode(), systemId, tick.filter(isUuid), c.versionId);
-    // Onshape failing never undoes the commit. A single part's commit makes no Onshape version.
-    const named = only ? {} : await releaseBomVersion(systemId, c.versionId, name, member);
+    // Making Onshape's version can take minutes, so what must not be lost to a restart meanwhile comes
+    // before it: the 3D on this BOM version (and on Onshape's own once it's made), the answers below.
+    if (update3d) await pinModelToVersion(systemId, c.versionId);
     // The pieces already made at the old shape, as answered in the window. One that can't be saved
     // never undoes the commit: its part keeps the red Changed tag, which asks again.
     let unsaved = 0;
@@ -81,6 +82,8 @@ export async function commitChanges(systemId: string, draftId: string, seen: str
           unsaved++;
         });
     }
+    // Onshape failing never undoes the commit. A single part's commit makes no Onshape version.
+    const named = only ? {} : await releaseBomVersion(systemId, c.versionId, name, member);
     const rebuild = update3d ? ((await pinModelToVersion(systemId, c.versionId)) ?? undefined) : undefined;
     revalidatePath("/robots", "layout");
     const label = named.label ?? c.label;

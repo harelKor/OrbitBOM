@@ -20,12 +20,13 @@ export const inPanelScope = (path: string) => PANEL_COOKIE_PATHS.some((p) => und
 // The API routes (after /api/) the panel's pages and shared components call: Update system's
 // windows (preview, update cost, CAD preview, part data, the model build and pictures), comments
 // (version, snips, Onshape versions), Insert's 3D view and the Basepart's Geometry. A new fetch from
-// a panel page to another route answers 404 until it's added here.
+// a panel page to another route answers 404 until it's added here. client-error: a page of it crashed.
 const PANEL_API: RegExp[] = [
   /^robots\/[\w-]+\/(model|model\/version|cad-preview|pictures)$/,
   /^systems\/[\w-]+\/(part-data|preview|onshape-versions)$/,
   /^onshape\/(update-cost|sketches)$/,
   /^review-snips$/,
+  /^client-error$/,
 ];
 
 // The real route for /api/panel/x/<route>, or null when the panel may not call it.

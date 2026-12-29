@@ -25,5 +25,12 @@ describe("spreadArrived", () => {
     expect(spreadArrived(typed, 6).map((e) => e.id)).toEqual(["a"]);
     expect(spreadArrived(typed, 10).map((e) => e.id)).toEqual(["a", "b"]);
   });
+  it("a cart's lines, each with what came of it: one done, one keeps the rest on its way", () => {
+    const came = new Map([["a", 4], ["b", 2]]);
+    expect(line.flatMap((l) => spreadArrived([l], came.get(l.id)!))).toEqual([
+      { id: "a", changes: { status: "In Stock", arrivedOf: 4 } },
+      { id: "b", changes: { status: "In Stock", arrivedQty: 2, arrivedOf: 6 } },
+    ]);
+  });
   it("nothing came: nothing changes", () => expect(spreadArrived(line, 0)).toEqual([]));
 });

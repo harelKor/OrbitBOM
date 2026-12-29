@@ -11,11 +11,13 @@ import { Toaster } from "@/components/ui/Toaster";
 import { ConfirmHost } from "@/components/ui/useConfirm";
 import { RenameWindowHost } from "@/components/naming/RenameWindow";
 import { StickerHost } from "@/components/stickers/StickerHost";
+import { useBackCloses, useBackPages } from "@/components/ui/useBackCloses";
 import { useEscape } from "@/components/ui/useEscape";
 import { ArrivalsProvider } from "./Arrivals";
 import { ColumnResizer, type ResizePlan } from "@/components/ui/ColumnResizer";
 import { uiScale } from "./boot-scripts";
 import { FilterProvider } from "./FilterContext";
+import { remember } from "./lately";
 import { LeftNav } from "./LeftNav";
 import { MaterialColorsProvider } from "./MaterialColors";
 import { ModeProvider, ReadOnlyNote } from "./ModeContext";
@@ -114,6 +116,14 @@ export function Shell({
     };
   }, []);
   useEscape(!!open, () => setDrawer(null));
+  useBackPages(pathname);
+  // The system on screen, for the search box's Lately.
+  const [, robotId, systemId] = pathname.match(/^\/robots\/([0-9a-f-]{36})\/systems\/([0-9a-f-]{36})$/) ?? [];
+  const systemName = robots.find((r) => r.id === robotId)?.systems.find((s) => s.id === systemId)?.name;
+  useEffect(() => {
+    if (systemName) remember({ kind: "system", id: systemId, robotId, name: systemName });
+  }, [robotId, systemId, systemName]);
+  useBackCloses(!!open, () => setDrawer(null));
   // On a phone a sideways swipe anywhere opens a drawer: to the right the pages, to the left the
   // robots (Harel, 2026-11-06, was edge strips only). An open drawer follows the finger anywhere on
   // the screen: dragged toward closed it slides out, back the other way it comes back in; let go

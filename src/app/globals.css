@@ -897,9 +897,10 @@ html[data-lang="he"] :is(input, textarea)[placeholder*="\2067"]:placeholder-show
    status/material/machine should change, less the buttons on the thumbnail"). Unlayered, so it
    wins over Tailwind's utilities. */
 /* Nothing smaller than 11px on a laptop, where the root size shrinks (Harel, 2026-12-25). An element
-   that changes size with the screen keeps its own steps. */
-:is(.text-\[0\.5625rem\], .text-\[0\.625rem\]):not([class*=":text-"]) { font-size: max(11px, 0.625rem); }
-.text-\[0\.6875rem\]:not([class*=":text-"]) { font-size: max(11px, 0.6875rem); }
+   that changes size with the screen keeps its own steps: the sizes are named, as "dark:text-…" and
+   "hover:text-…" are colours. */
+:is(.text-\[0\.5625rem\], .text-\[0\.625rem\]):not([class*=":text-[0"], [class*=":text-[1"], [class*=":text-xs"], [class*=":text-sm"], [class*=":text-base"], [class*=":text-lg"], [class*=":text-xl"]) { font-size: max(11px, 0.625rem); }
+.text-\[0\.6875rem\]:not([class*=":text-[0"], [class*=":text-[1"], [class*=":text-xs"], [class*=":text-sm"], [class*=":text-base"], [class*=":text-lg"], [class*=":text-xl"]) { font-size: max(11px, 0.6875rem); }
 :is(.card-grid, .category-grid) .text-\[0\.625rem\] { font-size: max(11px, calc(0.625rem * var(--card-font))); }
 :is(.card-grid, .category-grid) .text-\[0\.6875rem\] { font-size: max(11px, calc(0.6875rem * var(--card-font))); }
 :is(.card-grid, .category-grid) .text-\[0\.8125rem\] { font-size: calc(0.8125rem * var(--card-font)); }

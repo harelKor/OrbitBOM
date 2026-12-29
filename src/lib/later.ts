@@ -9,7 +9,9 @@ export async function afterResponse(task: () => Promise<unknown>) {
       try {
         await task();
       } catch (err) {
-        console.error("Background task failed", err);
+        // Nobody is waiting for an answer, so it is kept where the health check looks.
+        const { reportError } = await import("@/lib/health/appErrors");
+        await reportError("Background task failed", err);
       }
     });
   } catch {

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Team } from "@/config/teams";
 import type { Member, SignedInUser } from "@/lib/auth";
@@ -109,5 +109,24 @@ export async function approveJoinRequest(userId: string, team: Team): Promise<vo
       .insert(schema.members)
       .values({ userId: request.userId, email: request.email, name: request.name, avatarUrl: request.avatarUrl, team })
       .onConflictDoNothing({ target: schema.members.userId });
+  });
+}
+
+// Everyone who was waiting on the page, in one go: a briefing brings twenty at once. Only the ones the
+// admin saw and nobody has answered since; returns how many came in.
+export async function approveJoinRequests(userIds: string[], team: Team): Promise<number> {
+  if (!userIds.length) return 0;
+  return db.transaction(async (tx) => {
+    const requests = await tx
+      .delete(schema.joinRequests)
+      .where(and(inArray(schema.joinRequests.userId, userIds), eq(schema.joinRequests.status, "pending")))
+      .returning();
+    if (!requests.length) return 0;
+    const made = await tx
+      .insert(schema.members)
+      .values(requests.map((r) => ({ userId: r.userId, email: r.email, name: r.name, avatarUrl: r.avatarUrl, team })))
+      .onConflictDoNothing({ target: schema.members.userId })
+      .returning({ id: schema.members.id });
+    return made.length;
   });
 }

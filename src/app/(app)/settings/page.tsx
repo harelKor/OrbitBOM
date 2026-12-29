@@ -25,7 +25,7 @@ export default async function SettingsPage() {
   if (!(await isEditMode()))
     return (
       <div className="max-w-xl space-y-2">
-        <h1 className="text-2xl font-semibold">Settings</h1>
+        <h1 className="display text-3xl text-accent">Settings</h1>
         <p className="text-muted">
           {member.isAdmin ? "Settings is available in Edit mode. Switch to Edit to open it." : "Settings is available in Edit mode, which admins use."}
         </p>

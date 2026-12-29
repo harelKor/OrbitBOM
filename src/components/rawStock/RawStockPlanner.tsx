@@ -80,7 +80,7 @@ export function RawStockPlanner({ robotId, withId, groups, uncounted, canEdit }:
           );
         })}
       </div>
-      {error && <p className="text-sm text-rose-700">{error}</p>}
+      {error && <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
       {current && (
         <PlannerWindow
           group={current}

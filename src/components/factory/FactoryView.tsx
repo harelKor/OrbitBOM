@@ -8,8 +8,9 @@ import { matchesTopBar } from "@/components/bom/filter";
 import { PartCard } from "@/components/bom/PartCard";
 import { type CardPart } from "@/components/bom/types";
 import { BatchCard, OpenBatchContext } from "@/components/fab/BatchCard";
-import { batchStatus, fabState, type Batch } from "@/components/fab/fabModel";
+import { joinStatus, fabState, type Batch } from "@/components/fab/fabModel";
 import { useFilters } from "@/components/shell/FilterContext";
+import { SearchStrip, useNothingText } from "@/components/shell/SearchStrip";
 import { useCan } from "@/components/shell/ModeContext";
 import { Chevron } from "@/components/ui/Chevron";
 import { statusTint } from "@/components/ui/statusTint";
@@ -78,6 +79,7 @@ export function FactoryView({
     });
   };
   const { filters } = useFilters();
+  const nothing = useNothingText();
   // Parts that arrived since this member's last visit glow until the first press (Harel, 2026-11-05).
   const halo = useArrivalHalo(seenAt, me);
   const page = `${area}:${robotId}:${factory}`;
@@ -138,7 +140,7 @@ export function FactoryView({
     `${shortDay(b.createdAt)} · ${b.members.length} part${b.members.length === 1 ? "" : "s"}`;
   const submitPack = () =>
     startTransition(async () => {
-      const r = targetPack ? await safeAction(() => moveToFabBatch(targetPack.id, [...selected], null, batchStatus(targetPack.members))) : await safeAction(() => createFabBatch(robotId, [...selected], factory));
+      const r = targetPack ? await safeAction(() => moveToFabBatch(targetPack.id, [...selected], null, joinStatus(targetPack.members))) : await safeAction(() => createFabBatch(robotId, [...selected], factory));
       setError(r.error ?? null);
       if (!r.error) startPack(false);
     });
@@ -180,12 +182,13 @@ export function FactoryView({
     <BomProvider value={{ inventory, isAdmin, robotId }}>
       <div className={`space-y-6 ${packing ? "hold-area" : ""}`} ref={boxRef}>
         {error && <Notice tone="error">Couldn&apos;t save: {error}</Notice>}
+        <SearchStrip />
 
         {/* Zivudim packs by itself, so Released only shows for the moment before the page reloads. */}
         {(!byMaterial || view.released.length > 0) && <Section
           title="Released"
           count={view.released.length}
-          empty="No parts are waiting to be packed."
+          empty={nothing("No parts are waiting to be packed.")}
           action={
             work && !byMaterial && (
               <button
@@ -203,12 +206,12 @@ export function FactoryView({
           {view.released.map((p) => card(p))}
         </Section>}
 
-        <Section title="Packs" count={view.packs.length + view.atFactory.length} empty={byMaterial ? "Released parts are packed by material here by themselves." : "Use ＋ Pack to put Released parts in a pack."}>
+        <Section title="Packs" count={view.packs.length + view.atFactory.length} empty={nothing(byMaterial ? "Released parts are packed by material here by themselves." : "Use ＋ Pack to put Released parts in a pack.")}>
           {view.packs.map(packCard)}
           {view.atFactory.map((p) => card(p))}
         </Section>
 
-        <Section title="In Stock" count={view.inStockPacks.length + view.inStockParts.length} empty={`Nothing has come back in the last ${FACTORY_IN_STOCK_DAYS} days.`} collapsible small>
+        <Section title="In Stock" count={view.inStockPacks.length + view.inStockParts.length} empty={nothing(`Nothing has come back in the last ${FACTORY_IN_STOCK_DAYS} days.`)} collapsible small>
           {view.inStockPacks.map(packCard)}
           {view.inStockParts.map((p) => card(p))}
         </Section>

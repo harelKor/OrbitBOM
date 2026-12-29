@@ -6,12 +6,14 @@ import { TopLayer } from "./TopLayer";
 const TOAST_EVENT = "orbit:toast";
 
 // A short message at the bottom of the screen (Undo, Redo, Recent actions' Revert, failed saves).
-// Errors stay until tapped, so one raised while you looked away is still there to read.
-export function toast(text: string, error = false) {
-  window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: { text, error } }));
+// Errors stay until tapped, so one raised while you looked away is still there to read. `action`: a
+// button on it (Take's Undo); such a toast stays longer, so there's time to press.
+export type ToastAction = { label: string; run: () => void };
+export function toast(text: string, error = false, action?: ToastAction) {
+  window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: { text, error, action } }));
 }
 
-type Shown = { text: string; error: boolean; id: number };
+type Shown = { text: string; error: boolean; id: number; action?: ToastAction };
 
 export function Toaster() {
   const [shown, setShown] = useState<Shown[]>([]);
@@ -19,15 +21,15 @@ export function Toaster() {
     let next = 0;
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const on = (e: Event) => {
-      const { text, error } = (e as CustomEvent<{ text: string; error: boolean }>).detail;
+      const { text, error, action } = (e as CustomEvent<Omit<Shown, "id">>).detail;
       const id = ++next;
       // A new message replaces the passing ones; errors stay (the newest three) until tapped.
-      setShown((s) => [...s.filter((t) => t.error && t.text !== text).slice(-2), { text, error, id }]);
+      setShown((s) => [...s.filter((t) => t.error && t.text !== text).slice(-2), { text, error, id, action }]);
       if (!error) {
         const timer = setTimeout(() => {
           timers.delete(timer);
           setShown((s) => s.filter((t) => t.id !== id));
-        }, 5000);
+        }, action ? 10_000 : 5000);
         timers.add(timer);
       }
     };
@@ -55,8 +57,22 @@ export function Toaster() {
             </span>
           </button>
         ) : (
-          <div key={t.id} role="status" className="animate-pop rounded-lg bg-[#111318]/90 px-4 py-2.5 text-sm font-medium text-white shadow-lg dark:bg-[#2a3042]/95">
-            {t.text}
+          <div key={t.id} role="status" className="flex animate-pop items-center gap-3 rounded-lg bg-[#111318]/90 px-4 py-2.5 text-sm font-medium text-white shadow-lg dark:bg-[#2a3042]/95">
+            <span className="min-w-0">{t.text}</span>
+            {t.action && (
+              <button
+                type="button"
+                className="press -my-1 -mr-2 min-h-9 shrink-0 rounded-md bg-white/15 px-3 font-semibold hover:bg-white/25 active:scale-[0.98]"
+                onClick={(e) => {
+                  // Shown inside the newest window: the press isn't the window's.
+                  e.stopPropagation();
+                  setShown((s) => s.filter((x) => x.id !== t.id));
+                  t.action!.run();
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ),
       )}

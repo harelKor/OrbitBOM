@@ -61,8 +61,9 @@ export function LeftNav({
           links zoom when the column is dragged wider than they need (Shell's NavResizer); the
           logo bar doesn't, so it stays level with the top bar. Dragged narrower than 10rem only
           the icons stay (each link keeps its name as a tooltip). */}
-      <div data-nav-body style={{ zoom: "var(--nav-zoom, 1)" }} className="flex min-h-0 flex-1 flex-col border-r border-line">
-        <nav className="flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto p-2 text-sm">
+      <div data-nav-body style={{ zoom: "var(--nav-zoom, 1)" }} className="flex min-h-0 flex-1 flex-col border-r border-line max-lg:overflow-y-auto">
+        {/* In the phone's drawer everything scrolls as one: an open Appearance left the links a sliver. */}
+        <nav className="flex-1 space-y-0.5 overflow-x-hidden overflow-y-auto p-2 text-sm max-lg:flex-none max-lg:overflow-visible">
           {/* The groups are Harel's (2026-12-25): what everyone opens on top, then by the work. */}
           <Item href="/" icon="home" active={pathname === "/"}>
             Home

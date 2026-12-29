@@ -1,6 +1,6 @@
 export const TEAMS = [
-  { id: "build", label: "Build Team", text: "Opens on Shop Fab" },
-  { id: "cad", label: "CAD Team", text: "Opens on your subsystem" },
+  { id: "build", label: "Build Team", text: "Makes, prints and assembles the parts" },
+  { id: "cad", label: "CAD Team", text: "Designs, reviews and releases the parts" },
 ] as const;
 export type Team = (typeof TEAMS)[number]["id"];
 

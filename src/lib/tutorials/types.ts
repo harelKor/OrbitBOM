@@ -71,6 +71,7 @@ export type Feature = {
   keywords: string[];
   // Hidden when the member's mode can't use it (Settings is manage only).
   cap?: import("@/components/shell/mode").Capability;
+  playing?: true; // only while the robot is in the Playing phase, as the page itself
 };
 
 export const tutorial = (t: Tutorial) => t;

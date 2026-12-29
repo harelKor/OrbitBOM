@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
+import { usePlayingRobots } from "@/components/issues/PlayingRobots";
 import { Icon } from "@/components/ui/Icon";
 import { peekProps, usePeek } from "@/components/ui/longPress";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -12,10 +13,12 @@ import type { SearchResults } from "@/lib/data/search";
 import type { HelpResult } from "@/lib/tutorials/help";
 import { loadHebrewTutorials } from "@/lib/tutorials/hebrew";
 import { useLang } from "./Hebrew";
+import { type Recent, readLately } from "./lately";
 import { useMode } from "./ModeContext";
 import { ROBOT_COOKIE } from "./mode";
 
-type Hit = { kind: "part" | "item"; id: string } | { kind: "page" | "tutorial"; id: string; href: string };
+type Hit = { kind: "part" | "item"; id: string } | { kind: "page" | "tutorial" | "system"; id: string; href: string };
+const hrefOf = (s: { robotId: string; id: string }) => `/robots/${s.robotId}/systems/${s.id}`;
 
 // The robot the left panel points at (useRobotContext keeps the cookie on it), for page links.
 const robotNow = () => document.cookie.match(new RegExp(`(?:^|; )${ROBOT_COOKIE}=([0-9a-f-]{36})`))?.[1] ?? null;
@@ -28,18 +31,23 @@ const robotNow = () => document.cookie.match(new RegExp(`(?:^|; )${ROBOT_COOKIE}
 // Under them, Pages & features and Tutorials (Harel, 2026-12-01; under since 2026-12-25): "order list" offers the page,
 // "syncing system in onshape" the tutorial at the matching step. They're matched in the browser
 // (src/lib/tutorials/help.ts, loaded on the first search), so they show before the parts arrive.
-// Enter waits for the parts: it would open a tutorial while they load.
+// Enter waits for the parts: it would open a tutorial while they load. Systems come first, and with
+// nothing typed the box offers what this device opened lately.
 export function SearchDropdown({ q, open, onClose, input }: { q: string; open: boolean; onClose: () => void; input: React.RefObject<HTMLInputElement | null> }) {
   const { openItem } = useInventoryPopup();
-  const [results, setResults] = useState<SearchResults | null>(null);
+  const [loaded, setResults] = useState<SearchResults | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0); // "Try again" asks the same text once more
   const [active, setActive] = useState(0);
   const [answered, setAnswered] = useState(""); // the last text the server answered, or failed on
   const panel = useRef<HTMLDivElement>(null);
   const query = q.trim();
+  const results = query ? loaded : null; // a cleared box forgets the last answer
   const peek = usePeek();
   const router = useRouter();
   const { mode } = useMode();
+  const playing = usePlayingRobots();
   const lang = useLang();
   const [help, setHelp] = useState<{ q: string; pages: HelpResult[]; tutorials: HelpResult[] } | null>(null);
 
@@ -48,15 +56,22 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
     if (query.length < 2) return;
     const ctrl = new AbortController();
     const timer = setTimeout(async () => {
+      let ok = true;
       setLoading(true);
+      setFailed(false);
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal: ctrl.signal });
         if (res.ok) {
           setResults(await res.json());
           setActive(0);
-        }
-      } catch {}
+        } else ok = false;
+      } catch {
+        ok = false;
+      }
       if (!ctrl.signal.aborted) {
+        // The last text's results would pass for this one's.
+        if (!ok) setResults(null);
+        setFailed(!ok);
         setLoading(false);
         setAnswered(query);
       }
@@ -65,23 +80,33 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [query]);
+  }, [query, tries]);
   useEffect(() => {
     if (query.length < 2) return;
     let live = true;
     // In Hebrew mode the tutorials' Hebrew copies are searched and shown too.
     void Promise.all([import("@/lib/tutorials/help"), lang === "he" ? loadHebrewTutorials() : undefined]).then(([m, he]) => {
-      if (live) setHelp({ q: query, ...m.helpResults(query, mode, robotNow(), he) });
+      const robot = robotNow();
+      if (live) setHelp({ q: query, ...m.helpResults(query, mode, robot, he, !!robot && playing.has(robot)) });
     });
     return () => {
       live = false;
     };
-  }, [query, mode, lang]);
+  }, [query, mode, lang, playing]);
   const helpNow = help && help.q === query ? help : null;
 
+  // With nothing typed: what this device opened last.
+  const [recent, setRecent] = useState<Recent[]>([]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read from the device as the box opens
+    if (open && !query) setRecent(readLately());
+  }, [open, query]);
+  const lately = query ? [] : recent;
+
   const hits: Hit[] = [
+    ...lately.map((r): Hit => (r.kind === "system" ? { kind: "system", id: r.id, href: hrefOf(r) } : { kind: r.kind, id: r.id })),
     ...(results
-      ? [...results.bom.flatMap((s) => s.parts.map((p) => ({ kind: "part" as const, id: p.id }))), ...results.inventory.flatMap((s) => s.items.map((i) => ({ kind: "item" as const, id: i.id })))]
+      ? [...results.systems.map((s) => ({ kind: "system" as const, id: s.id, href: hrefOf(s) })), ...results.bom.flatMap((s) => s.parts.map((p) => ({ kind: "part" as const, id: p.id }))), ...results.inventory.flatMap((s) => s.items.map((i) => ({ kind: "item" as const, id: i.id })))]
       : []),
     ...(helpNow?.pages ?? []).map((r) => ({ kind: "page" as const, id: r.key, href: r.href })),
     ...(helpNow?.tutorials ?? []).map((r) => ({ kind: "tutorial" as const, id: r.key, href: r.href })),
@@ -89,7 +114,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
   const pick = (h: Hit) => {
     onClose();
     input.current?.blur();
-    if (h.kind === "page" || h.kind === "tutorial") router.push(h.href);
+    if ("href" in h) router.push(h.href);
     else if (h.kind === "part") void openPartWindow(h.id);
     else openItem(h.id);
   };
@@ -106,7 +131,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
         setActive((a) => (a + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length);
       } else if (e.key === "Enter") {
         e.preventDefault();
-        if (active === 0 && answered !== query) return;
+        if (query && active === 0 && answered !== query) return;
         pick(hits[Math.min(active, hits.length - 1)]);
       }
     };
@@ -127,10 +152,10 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
     return () => document.removeEventListener("pointerdown", onDown);
   }, [open, onClose, input]);
 
-  if (!open || query.length < 2) return null;
+  if (!open || (query ? query.length < 2 : !lately.length)) return null;
   const helpCount = (helpNow?.pages.length ?? 0) + (helpNow?.tutorials.length ?? 0);
-  const found = !!results && results.bom.length + results.inventory.length > 0;
-  const empty = results && !results.bom.length && !results.inventory.length && !helpCount;
+  const found = !!results && results.systems.length + results.bom.length + results.inventory.length > 0;
+  const empty = results && !failed && !results.systems.length && !results.bom.length && !results.inventory.length && !helpCount;
   // A row's place in the arrow keys' order is its place in `hits`.
   const row = (h: Hit, peekOf: ReturnType<typeof peekProps> | null, content: React.ReactNode) => {
     const i = hits.findIndex((x) => x.kind === h.kind && x.id === h.id);
@@ -158,6 +183,24 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
       )}
     </span>
   );
+  const tile = (icon: "cube" | "box" | "layers") => (
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent/12 text-accent dark:text-[#8aa0ff]">
+      <Icon name={icon} className="h-4.5 w-4.5" />
+    </span>
+  );
+  const systemRow = (s: { id: string; name: string; robotId: string; robotName: string | null }) =>
+    row(
+      { kind: "system", id: s.id, href: hrefOf(s) },
+      null,
+      <>
+        {tile("layers")}
+        <span translate="no" className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{s.name}</span>
+          {s.robotName && <span className="block truncate text-xs text-subtle">{s.robotName}</span>}
+        </span>
+        <Icon name="arrow" className="h-4 w-4 shrink-0 text-subtle" />
+      </>,
+    );
   const helpRow = (kind: "page" | "tutorial", r: HelpResult) =>
     row(
       { kind, id: r.key, href: r.href },
@@ -196,8 +239,29 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
       )}
       {!results && loading && <p className="px-2 py-3 text-sm text-subtle">Searching…</p>}
       {empty && <p className="px-2 py-3 text-sm text-subtle">Nothing on the BOM, the shelf or in the tutorials matches “{query}”.</p>}
+      {failed && query && !loading && (
+        <div className="flex flex-wrap items-center gap-2 px-2 py-2 text-sm text-rose-700 dark:text-rose-300">
+          <span className="min-w-0 flex-1">Couldn&apos;t search. Check the connection.</span>
+          <button type="button" onClick={() => setTries((n) => n + 1)} className="btn active:scale-[0.98] pointer-coarse:min-h-9">Try again</button>
+        </div>
+      )}
+      {lately.length > 0 && <div className="px-2 pt-1 pb-0.5 text-xs font-bold text-muted">Lately</div>}
+      {lately.map((r) =>
+        r.kind === "system"
+          ? systemRow({ ...r, robotName: null })
+          : row(
+              { kind: r.kind, id: r.id },
+              null,
+              <>
+                {tile(r.kind === "part" ? "cube" : "box")}
+                <span translate="no" className="min-w-0 flex-1 truncate text-sm font-semibold">{r.name}</span>
+              </>,
+            ),
+      )}
+      {!!results?.systems.length && <div className="px-2 pt-1 pb-0.5 text-xs font-bold text-muted">Systems</div>}
+      {results?.systems.map(systemRow)}
       {results && results.bom.length > 0 && (
-        <div className="px-2 pt-1 text-xs font-bold text-muted">BOM</div>
+        <div className={`px-2 pt-1 text-xs font-bold text-muted ${results.systems.length ? "mt-1 border-t border-line pt-2" : ""}`}>BOM</div>
       )}
       {results?.bom.map((s) => (
         <section key={s.systemId}>
@@ -219,7 +283,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
         </section>
       ))}
       {results && results.inventory.length > 0 && (
-        <div className={`px-2 pt-1 text-xs font-bold text-muted ${results.bom.length ? "mt-1 border-t border-line pt-2" : ""}`}>Inventory</div>
+        <div className={`px-2 pt-1 text-xs font-bold text-muted ${results.bom.length || results.systems.length ? "mt-1 border-t border-line pt-2" : ""}`}>Inventory</div>
       )}
       {results?.inventory.map((s) => (
         <section key={s.category}>
@@ -230,7 +294,10 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
               peekProps(it.name, it.thumbUrl, `${s.label} · ${formatStock(it.inStock)} on the shelf`),
               <>
                 {thumb(it.thumbUrl)}
-                <span translate="no" className="min-w-0 flex-1 truncate text-sm font-semibold">{it.name}</span>
+                <span translate="no" className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold">{it.name}</span>
+                  {it.place && <span className="block truncate text-xs text-subtle">{it.place}</span>}
+                </span>
                 <span className="shrink-0 text-xs text-muted tabular-nums">{formatStock(it.inStock)} on the shelf</span>
               </>,
             ),

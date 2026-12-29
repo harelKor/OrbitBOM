@@ -54,7 +54,7 @@ The first time on each device it also says **Getting the scanner ready**: it dow
       title: "Hold it on a part, then Take",
       body: `Point at one part (a motor, a wheel, a gearbox), anywhere in the picture. Green light scans over it and its likely names show under it; when it's sure, a list opens with the item it is, or a few that look like it. In a hurry? Tap a name.
 
-Press **Take** on the right one: type how many, choose what for (a system of the robot you're on, a team, or **+ Else**), and press **Take**. **None of these** looks the part up on the web instead. Each Take teaches Scan what that part looks like in your shop, so it gets better at it for everyone.
+Press **Take** on the right one: type how many, choose what for (a system of the robot you're on, a team, or **+ Else**), and press **Take**. If the system's BOM already has some, it asks whether you took those or more on top; **Undo** on the message takes it back. **None of these** looks the part up on the web instead. Each Take teaches Scan what that part looks like in your shop, so it gets better at it for everyone.
 
 One of our QR stickers works too: an item's opens that item, a drawer's shows everything kept in it.`,
       phone: true,

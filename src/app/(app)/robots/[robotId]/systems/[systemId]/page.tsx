@@ -88,7 +88,9 @@ export default async function SystemPage({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-        <div className="min-w-0 flex-1">
+        {/* On a phone the name has the whole width and the progress goes under it: side by side the name
+            was cut and its buttons lay over the status list. */}
+        <div className="min-w-0 flex-1 max-sm:basis-full">
           <Link href={`/robots/${robot.id}`} className="text-sm text-subtle hover:text-fg">
             {robot.name}
           </Link>
@@ -111,7 +113,7 @@ export default async function SystemPage({
             </a>
           )}
         </div>
-        <div className="w-full max-w-md min-w-60 flex-1">
+        <div className="w-full flex-1 max-sm:basis-full sm:max-w-md sm:min-w-60">
           <div className="mb-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold tabular-nums">{breakdown.percent}%</span>
             <span className="text-sm text-subtle tabular-nums">
@@ -157,7 +159,9 @@ export default async function SystemPage({
             ? edit
               ? "No parts yet. Click Update System to pull this system\u2019s parts from Onshape."
               : "No parts yet. The CAD Team clicks Update System to pull this system\u2019s parts from Onshape."
-            : "No parts yet. An admin adds manual parts in Edit mode, or gives this system an Onshape assembly."}
+            : isPrototypes(robot.kind)
+              ? "No parts yet. That\u2019s fine for a prototype: sync it from Onshape once there is CAD."
+              : "No parts yet. An admin adds manual parts in Edit mode, or gives this system an Onshape assembly."}
         </p>
       )}
     </div>
@@ -172,8 +176,8 @@ function ReviewChip({ href, open, waiting }: { href: string; open: number; waiti
       className="press inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-sm font-semibold text-fg-2 hover:border-accent/50 hover:text-fg active:scale-[0.98] pointer-coarse:min-h-9"
     >
       CAD
-      {open > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 text-xs text-amber-600 tabular-nums">{open} open</span>}
-      {waiting > 0 && <span className="rounded-full bg-sky-500/15 px-1.5 text-xs text-sky-600 tabular-nums">{waiting} to approve</span>}
+      {open > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 text-xs whitespace-nowrap text-amber-600 tabular-nums">{open} open</span>}
+      {waiting > 0 && <span className="rounded-full bg-sky-500/15 px-1.5 text-xs whitespace-nowrap text-sky-600 tabular-nums">{waiting} to approve</span>}
     </Link>
   );
 }

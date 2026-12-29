@@ -37,7 +37,7 @@ describe("fabCounts", () => {
 
   it("sends a single finished piece back to In process", () => {
     expect(fabCounts({ ...part, quantity: 1, designState: "Ready for QA" }).takeBack).toEqual({ status: "In Process 1" });
-    expect(fabCounts({ ...part, doneProcess1: 1, designState: null }).takeBack).toEqual({ status: "Released", doneProcess1: 0 });
+    expect(fabCounts({ ...part, doneProcess1: 1, designState: null }).takeBack).toEqual({ status: "Released", keepLock: true, doneProcess1: 0 });
     // Saved, nothing is left counted.
     expect(planPartUpdate({ ...part, doneProcess1: 1 } as never, fabCounts({ ...part, doneProcess1: 1 }).takeBack, "ui").set).toMatchObject({ designState: "Released", doneProcess1: 0 });
   });

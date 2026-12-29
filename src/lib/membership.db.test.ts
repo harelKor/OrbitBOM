@@ -43,6 +43,19 @@ else describe("membership (database)", async () => {
     expect(left).toHaveLength(0);
   });
 
+  it("lets in everyone the admin saw at once, and nobody else", async () => {
+    const [a, b, denied, later] = ["a", "b", "denied", "later"].map((n) => user(`${n}@briefing.org`));
+    for (const u of [a, b, denied, later]) await m.resolveMembership(u);
+    await db.update(schema.joinRequests).set({ status: "denied" }).where(eq(schema.joinRequests.userId, denied.id));
+    const seen = [a.id, b.id, denied.id];
+    expect(await m.approveJoinRequests(seen, "build")).toBe(2);
+    expect(await m.approveJoinRequests(seen, "build")).toBe(0); // a second admin's press
+    expect(await m.approveJoinRequests([], "build")).toBe(0);
+    expect(await m.resolveMembership(a)).toMatchObject({ isAdmin: false, team: "build" });
+    expect(await m.resolveMembership(denied)).toBeNull();
+    expect(await m.resolveMembership(later)).toBeNull();
+  });
+
   it("lets a removed member ask again without signing in again; a denied one stays denied", async () => {
     const u = user("back@team1690.org");
     vi.doMock("@/lib/auth", () => ({ getUser: async () => u }));

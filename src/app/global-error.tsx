@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { OrbitFrame } from "@/components/shell/OrbitFrame";
+import { reportCrash } from "@/lib/reportCrash";
 import "./globals.css";
 
 // The root layout itself failed: Next renders this in place of the whole document, so it brings its
 // own <html>, styles and theme (it follows the device's light or dark).
 export default function GlobalError({ error, retry }: { error: unknown; retry: () => void }) {
-  useEffect(() => console.error(error), [error]);
+  useEffect(() => reportCrash(error), [error]);
   return (
     <html lang="en">
       <body className="flex min-h-dvh flex-col font-sans antialiased">

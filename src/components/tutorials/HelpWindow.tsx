@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useMemo } from "react";
 import { Dialog } from "@/components/Dialog";
+import { PAGE_KEYS } from "@/components/shell/shortcutKeys";
 import { FastLink } from "@/components/ui/FastLink";
 import { Icon } from "@/components/ui/Icon";
 import { categoryById, tutorialHref, videoOf } from "@/lib/tutorials";
@@ -106,6 +107,36 @@ export default function HelpWindow({ open, onClose }: { open: boolean; onClose: 
           </FastLink>
         </div>
       )}
+      <ShortcutList />
     </Dialog>
+  );
+}
+
+const KBD = "rounded border border-line-strong bg-raised px-1.5 py-0.5 font-sans text-xs font-semibold text-fg-2";
+
+// The keyboard's shortcuts, closed at first; not on a phone, which has no keys.
+function ShortcutList() {
+  const row = (keys: string[], label: string) => (
+    <div key={label} className="flex items-center gap-2">
+      <span translate="no" className="flex w-24 shrink-0 gap-1">
+        {keys.map((k) => <kbd key={k} className={KBD}>{k}</kbd>)}
+      </span>
+      <span>{label}</span>
+    </div>
+  );
+  return (
+    <details className="group/keys mt-4 border-t border-line pt-3 text-sm text-fg-2 pointer-coarse:hidden">
+      <summary className="press flex cursor-pointer list-none items-center gap-2 font-semibold hover:text-fg [&::-webkit-details-marker]:hidden">
+        <Icon name="chevron" className="h-4 w-4 transition-transform group-open/keys:rotate-90" />
+        Keyboard shortcuts
+      </summary>
+      <div className="mt-3 grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+        {PAGE_KEYS.map((p) => row(["Shift", p.key], p.label))}
+        {row(["Ctrl", "K"], "Search")}
+        {row(["Ctrl", "Z"], "Undo")}
+        {row(["Ctrl", "Y"], "Redo")}
+        {row(["?"], "Help for this page")}
+      </div>
+    </details>
   );
 }

@@ -38,10 +38,10 @@ export default tutorial({
       body: `Type at least two letters in the search box at the top. A list drops down with:
 
 - **Pages & features** and **Tutorials** that match;
-- **BOM**: parts from every active robot, by system;
+- **Systems**, and **BOM**: parts from every active robot, by system;
 - **Inventory**: items from the whole shelf, by category.
 
-Tap a part or item to open its window over the page you're on, so you don't lose your place. The × at the right of the box clears it.`,
+Tap a part or item to open its window over the page you're on, so you don't lose your place. Before you type, the list shows what you opened **Lately** on this device. The × at the right of the box clears it.`,
       video: "search-and-shortcuts/1",
       shot: "PC. On the robot dashboard, click the search box, type “bearing”; the dropdown shows BOM parts and Inventory items; click an inventory item so its window opens over the page; close it, click × in the search box.",
     },
@@ -56,7 +56,7 @@ The results list scrolls on its own. Hold your finger on a result to see its who
     },
     {
       title: "On a robot's pages, it filters too",
-      body: `On the robot dashboard, a system and Shop Fab, the words you type also narrow the page itself to the parts that match. Clear the box to see everything again.
+      body: `On the robot dashboard, a system and Shop Fab, the words you type also narrow the page itself to the parts that match. A strip above the parts says so; press **Show all** (or clear the box) to see everything again.
 
 On the CAD page the search doesn't narrow the 3D view, and on a phone it hides behind the 🔍 button so the 3D view gets the room.`,
       video: "search-and-shortcuts/3",
@@ -65,9 +65,9 @@ On the CAD page the search doesn't narrow the 3D view, and on a phone it hides b
     {
       title: "Keyboard shortcuts (PC)",
       body: `- \`Ctrl K\`: jump to the search box. Then \`↑\` \`↓\` move through the results, \`Enter\` opens one, \`Esc\` closes the list.
-- \`Shift D\`: the robot's **Dashboard**. \`Shift F\`: **Shop Fab**. \`Shift R\`: **AI review**.
+- \`Shift H\`: **Home**. \`Shift D\`: the robot's **Dashboard**. \`Shift F\`: **Shop Fab**. \`Shift A\`: **Assembly**. \`Shift M\`: **CAD**. \`Shift R\`: **AI review**.
 - \`Shift C\`: **Orders**. \`Shift V\` or \`Shift I\`: **Inventory**.
-- \`?\`: help for this page.
+- \`?\`: help for this page, with these shortcuts at its bottom.
 - \`Ctrl Z\`: undo your last change; \`Ctrl Shift Z\` or \`Ctrl Y\`: redo.
 - \`Ctrl\` + mouse wheel over cards: card size. \`Shift\` + wheel: card text size.
 

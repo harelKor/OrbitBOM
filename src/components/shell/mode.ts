@@ -64,6 +64,7 @@ const WORK_PART_FIELDS = new Set([
   "stockCount",
   "fromStock",
   "atProcess",
+  "keepLock",
   "ifUnreleased",
   "arrivedQty", // "How many arrived?" with In Stock
   "arrivedOf",

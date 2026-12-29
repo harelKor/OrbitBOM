@@ -9,6 +9,7 @@ import { requireAdmin, requireMember } from "@/lib/auth";
 import { createMcpToken } from "@/lib/mcp/tokens";
 import { sendPush } from "@/lib/push/send";
 import { allowMoreToday, disconnect } from "@/lib/onshape/client";
+import { RefusedError } from "@/lib/refused";
 import { saveTeam } from "@/lib/teams";
 import { isUuid } from "@/lib/uuid";
 
@@ -55,7 +56,7 @@ export async function renameSelf(name: string): Promise<{ error?: string }> {
 // everyone else's team is set by an admin on /members.
 export async function setOwnTeam(team: Team | null, systemId: string | null) {
   const member = await requireMember();
-  if (!member.isAdmin) throw new Error("Only an admin can change your team.");
+  if (!member.isAdmin) throw new RefusedError("Only an admin can change your team.");
   await saveTeam(member.id, team, systemId);
   // The team is the member's mode, so every page's controls change with it.
   revalidatePath("/", "layout");

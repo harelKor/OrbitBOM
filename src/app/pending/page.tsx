@@ -4,6 +4,7 @@ import { SignOutButton } from "@/components/SignOutButton";
 import { db, schema } from "@/db";
 import { getMember, getUser } from "@/lib/auth";
 import { Notice } from "@/components/ui/Notice";
+import { LangSwitch } from "@/components/shell/LangSwitch";
 import { askToJoin } from "./actions";
 import { Waiting } from "./Waiting";
 
@@ -53,9 +54,18 @@ export default async function PendingPage({
           <>
             <Waiting />
             <p className="mt-2 text-sm text-muted">This page opens OrbitParts by itself once you&apos;re approved.</p>
+            <h2 className="mt-6 text-sm font-semibold text-fg">What&apos;s inside</h2>
+            <ul className="mt-2 list-disc space-y-1 ps-5 text-sm text-fg-2">
+              <li>Shop Fab: the parts to make, machine by machine.</li>
+              <li>BOM and CAD: every part of the robot, and the whole robot in 3D.</li>
+              <li>Inventory: everything on our shelves and where it is.</li>
+            </ul>
           </>
         )}
-        <SignOutButton className="mt-6 text-sm text-muted hover:text-fg" />
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <SignOutButton className="text-sm text-muted hover:text-fg" />
+          <LangSwitch />
+        </div>
       </div>
     </main>
   );

@@ -143,6 +143,24 @@ describe("help search", () => {
     expect(helpResults("settings", "edit", R).pages[0]?.title).toBe("Settings");
     expect(helpResults("shop fab", "build", null).pages.map((p) => p.title)).not.toContain("Shop Fab");
   });
+
+  it("finds pages by Hebrew words too", () => {
+    const page = (q: string) => helpResults(q, "build", R).pages[0]?.title;
+    expect(page("ייצור")).toBe("Shop Fab");
+    expect(page("לייזר")).toBe("Shop Fab");
+    expect(page("מלאי")).toBe("Inventory");
+    expect(page("הרכבה")).toBe("Assembly guide");
+    expect(page("הדפסות")).toBe("3D Printing");
+  });
+
+  it("has the pit, lent items and post processing, and a playing robot's issues", () => {
+    expect(helpResults("pit", "build", R).pages[0]?.title).toBe("Pit");
+    expect(helpResults("lend", "build", R).pages[0]?.href).toBe("/inventory/lending");
+    expect(helpResults("post processing", "build", R).pages[0]?.href).toBe(`/robots/${R}/fab?show=post`);
+    expect(helpResults("notifications", "build", R).pages[0]?.title).toBe("Profile");
+    expect(helpResults("broken", "build", R).pages.map((p) => p.title)).not.toContain("Robot issues");
+    expect(helpResults("broken", "build", R, undefined, true).pages[0]?.title).toBe("Robot issues");
+  });
 });
 
 describe("? topics", () => {

@@ -51,6 +51,7 @@ export default async function FabPage({ params }: { params: Promise<{ robotId: s
       <FabView
         parts={shown}
         batches={fabBatches.map(({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, onshapeLayoutOld, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, onshapeLayoutUrl, onshapeLayoutOld, stock: stock.get(id) ?? null, need: batchNeed(inBatch(id), blocking), createdAt: createdAt.toISOString() }))}
+        needs={Object.fromEntries(blocking)}
         me={member.name}
         myMachines={member.machines}
         memberNames={memberNames.names}

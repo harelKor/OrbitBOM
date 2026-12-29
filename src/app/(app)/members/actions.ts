@@ -7,9 +7,10 @@ import { db, schema } from "@/db";
 import { SHOP_MACHINES } from "@/config/machines";
 import { isTeam, type Team } from "@/config/teams";
 import { requireAdmin } from "@/lib/auth";
-import { approveJoinRequest, INVITE_TTL_DAYS } from "@/lib/membership";
+import { approveJoinRequest, approveJoinRequests, INVITE_TTL_DAYS } from "@/lib/membership";
 import { signOutPanels } from "@/lib/panelLogin";
 import { endAccess, grantAccess } from "@/lib/projectAccess";
+import { RefusedError } from "@/lib/refused";
 import { saveTeam } from "@/lib/teams";
 import { isUuid } from "@/lib/uuid";
 
@@ -39,6 +40,16 @@ export async function approveRequest(userId: string, team: Team) {
   revalidatePath("/members");
 }
 
+// "All as Build": the people the page showed, never someone who asked since.
+export async function approveRequests(userIds: string[], team: Team): Promise<{ error?: string; approved?: number }> {
+  await requireAdmin();
+  if (!isTeam(team)) return { error: "Unknown team." };
+  if (!Array.isArray(userIds) || userIds.length > 200) return { error: "Too many at once." };
+  const approved = await approveJoinRequests([...new Set(userIds)].filter(isUuid), team);
+  revalidatePath("/members");
+  return { approved };
+}
+
 // Ends one of a member's connector links for Claude.
 export async function revokeClaudeLink(tokenId: string) {
   await requireAdmin();
@@ -58,7 +69,7 @@ export async function denyRequest(userId: string) {
 
 export async function setAdmin(memberId: string, isAdmin: boolean) {
   const admin = await requireAdmin();
-  if (memberId === admin.id && !isAdmin) throw new Error("You can't remove your own admin flag.");
+  if (memberId === admin.id && !isAdmin) throw new RefusedError("You can't remove your own admin flag.");
   await db.update(schema.members).set({ isAdmin }).where(eq(schema.members.id, memberId));
   revalidatePath("/members");
 }
@@ -83,7 +94,7 @@ export async function setMemberMachines(memberId: string, machines: string[]) {
 // and a member who rejoins gets a new id.
 export async function removeMember(memberId: string) {
   const admin = await requireAdmin();
-  if (memberId === admin.id) throw new Error("You can't remove yourself.");
+  if (memberId === admin.id) throw new RefusedError("You can't remove yourself.");
   await db.delete(schema.members).where(eq(schema.members.id, memberId));
   revalidatePath("/members");
 }

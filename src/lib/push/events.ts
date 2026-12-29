@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { allowanceYearStart, YEARLY_CALLS } from "@/config/onshapeBudget";
 import { ONSHAPE_WARN_AT, SENT_KEEP_DAYS, SENT_WINDOW_MS, type PushKind } from "@/config/push";
+import { reportError } from "@/lib/health/appErrors";
 import { afterResponse } from "@/lib/later";
 import { arrivedMessage, commentsMessage, issueMessage, joinMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
 import type { PartEvent } from "./partEvents";
@@ -38,7 +39,7 @@ async function send(target: PushTarget, msg: PushMessage) {
   try {
     return await sendPush(target, msg);
   } catch (err) {
-    console.error("push send failed", err);
+    await reportError("Notifications failed to send", err);
   }
 }
 

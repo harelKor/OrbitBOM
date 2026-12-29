@@ -172,6 +172,17 @@ export async function restoreFromTrash(id: string): Promise<{ restored: number; 
   return db.transaction(async (tx) => {
     const [entry] = await tx.select().from(schema.deletedRecords).where(eq(schema.deletedRecords.id, id)).for("update");
     if (!entry) throw new Error("That was already restored or has been purged.");
+    // A sub-assembly's step has only its code to hold on to (no foreign key): put back without the
+    // sub-assembly it would be on no page.
+    for (const { table, rows } of entry.rows.tables) {
+      if (table !== getTableName(schema.assemblySteps)) continue;
+      const back = new Set(entry.rows.tables.filter((t) => t.table === getTableName(schema.assemblySubs)).flatMap((t) => t.rows.map((r) => `${r.systemId}|${r.code}`)));
+      for (const { systemId, subCode } of rows as { systemId?: string | null; subCode?: string | null }[]) {
+        if (!systemId || !subCode || back.has(`${systemId}|${subCode}`)) continue;
+        const [sub] = await tx.select({ code: schema.assemblySubs.code }).from(schema.assemblySubs).where(and(eq(schema.assemblySubs.systemId, systemId), eq(schema.assemblySubs.code, subCode)));
+        if (!sub) throw new Error(`Can't restore "${entry.label}": its sub-assembly was deleted too. Restore that first.`);
+      }
+    }
     const later: { table: PgTable; keys: Row; column: string; value: unknown; target: PgTable; targetColumn: PgColumn; owner: boolean }[] = [];
     let restored = 0;
     for (const { table: name, rows } of entry.rows.tables) {

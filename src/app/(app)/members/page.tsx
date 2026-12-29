@@ -19,6 +19,7 @@ import { getMachine } from "@/config/machines";
 import { TEAMS } from "@/config/teams";
 import { listAccess } from "@/lib/projectAccess";
 import { listTeamSystems } from "@/lib/teams";
+import { ApproveAll } from "./ApproveAll";
 import { ClaudeLinks } from "./ClaudeLinks";
 import { CopyLink } from "./CopyLink";
 import { MemberSearch } from "./MemberSearch";
@@ -62,12 +63,15 @@ export default async function MembersPage() {
 
   return (
     <div className="max-w-3xl space-y-8">
-      <h1 className="text-2xl font-semibold">Members</h1>
+      <h1 className="display text-3xl text-accent">Members</h1>
       {me.isAdmin && <WaitingCount n={requests.length + asked.length} />}
 
       {me.isAdmin && requests.length > 0 && (
         <section>
-          <h2 className="mb-2 font-medium">Join requests</h2>
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <h2 className="font-medium">Join requests</h2>
+            {requests.length > 1 && <ApproveAll people={requests.map((r) => ({ id: r.userId, name: r.name }))} />}
+          </div>
           <ul className="panel divide-y divide-line">
             {requests.map((r) => (
               <li key={r.userId} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -207,7 +211,7 @@ export default async function MembersPage() {
                   </span>
                   <CopyLink path={`/invite/${i.token}`} />
                   <form action={revokeInvite.bind(null, i.token)}>
-                    <button className="text-sm text-rose-700">Revoke</button>
+                    <button className="text-sm text-rose-700 dark:text-rose-300">Revoke</button>
                   </form>
                 </li>
               ))}

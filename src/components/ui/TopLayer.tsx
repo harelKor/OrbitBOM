@@ -6,13 +6,16 @@ import { createPortal } from "react-dom";
 // The newest open modal window, or the page. A modal <dialog> (Dialog's showModal) sits in the
 // browser's top layer above every z-index and makes the rest of the page inert, so a toast or the
 // offline bar must live inside it to be seen and tapped.
-function topHost(): HTMLElement {
+const topHost = (): HTMLElement => topModal() ?? document.body;
+
+// The newest open modal window.
+export function topModal(): HTMLElement | null {
   for (let i = opened.length - 1; i >= 0; i--) {
     const el = opened[i];
     if (el.isConnected && el.matches(":modal")) return el;
   }
   const open = document.querySelectorAll<HTMLDialogElement>("dialog:modal");
-  return open[open.length - 1] ?? document.body;
+  return open[open.length - 1] ?? null;
 }
 
 // Windows in the order they opened: page order says nothing about which one is on top (a confirm

@@ -5,11 +5,12 @@ import { revalidatePath } from "next/cache";
 import { PART_FILE_TYPES, type PartFileType } from "@/config/fileTypes";
 import { db, schema } from "@/db";
 import { requireAdmin } from "@/lib/auth";
+import { RELEASED_LATER } from "@/config/statuses";
 import { requireCapability } from "@/lib/mode";
 import { READY_STATUSES } from "@/lib/fab";
 import { applyPartChanges } from "@/lib/parts/apply";
 import { replacePartFile } from "@/lib/parts/files";
-import { computeStatus } from "@/lib/status";
+import { computeStatus, statusMachine } from "@/lib/status";
 import { StorageNotConfiguredError, deleteObject, fileKey, isFileKey, objectSize, presignUpload } from "@/lib/storage/r2";
 import { takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
 import { isUuid } from "@/lib/uuid";
@@ -91,19 +92,22 @@ export async function finishUpload(
   return {};
 }
 
-// A fab batch's G-code is in: its parts that haven't started yet move to Gcoded ("Sliced" on a
-// printer); parts further along keep their status.
-const NOT_STARTED: string[] = ["Not Started", ...READY_STATUSES];
+// A fab batch's G-code is in: its parts waiting at the batch's machine move to Gcoded ("Sliced" on
+// a printer), at a later process too; parts further along keep their status, and so does one that
+// was never released (nothing says which shape it's made at).
+const TO_START: string[] = [...READY_STATUSES, RELEASED_LATER];
 async function markGcoded(groupId: string, memberId: string) {
   const rows = await db
-    .select({ part: parts })
+    .select({ part: parts, machine: partGroups.machine })
     .from(groupMembers)
+    .innerJoin(partGroups, eq(partGroups.id, groupMembers.groupId))
     .innerJoin(parts, eq(parts.id, groupMembers.partId))
     .where(and(eq(groupMembers.groupId, groupId), isNull(parts.removedFromCadAt)));
-  const ids = rows.filter(({ part }) => NOT_STARTED.includes(computeStatus(part))).map(({ part }) => part.id);
+  const waits = (part: typeof parts.$inferSelect) => TO_START.includes(computeStatus(part)) && (!rows[0].machine || statusMachine(part) === rows[0].machine);
+  const ids = rows.filter(({ part }) => waits(part)).map(({ part }) => part.id);
   // Checked again on the locked row: a piece counted meanwhile keeps its count.
   if (ids.length) {
-    await applyPartChanges(ids, { status: "Gcoded" }, { memberId, via: "ui", onlyIf: (part) => NOT_STARTED.includes(computeStatus(part)) });
+    await applyPartChanges(ids, { status: "Gcoded" }, { memberId, via: "ui", onlyIf: waits });
   }
 }
 

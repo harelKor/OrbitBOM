@@ -13,7 +13,7 @@ export function NameForm({ name }: { name: string }) {
   if (!editing) {
     return (
       <div className="flex items-baseline gap-3">
-        <h1 translate="no" className="text-2xl font-semibold">{name}</h1>
+        <h1 translate="no" className="display text-3xl text-accent">{name}</h1>
         <button type="button" onClick={() => setEditing(true)} className="press text-sm text-subtle hover:text-accent">
           Rename
         </button>
@@ -41,7 +41,7 @@ export function NameForm({ name }: { name: string }) {
       <button type="button" onClick={() => setEditing(false)} className="btn">
         Cancel
       </button>
-      {error && <p className="w-full text-sm text-rose-700">{error}</p>}
+      {error && <p className="w-full text-sm text-rose-700 dark:text-rose-300">{error}</p>}
     </form>
   );
 }

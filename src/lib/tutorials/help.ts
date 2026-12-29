@@ -35,10 +35,10 @@ export function searchFeatures(q: string, limit = 4) {
 // the robot filled in) and tutorials (opening at the step that matched; in Hebrew with `he`).
 export type HelpResult = { key: string; title: string; sub: string; href: string; icon: IconName };
 
-export function helpResults(q: string, mode: Mode, robotId: string | null, he?: HebrewTutorials): { pages: HelpResult[]; tutorials: HelpResult[] } {
+export function helpResults(q: string, mode: Mode, robotId: string | null, he?: HebrewTutorials, playing = false): { pages: HelpResult[]; tutorials: HelpResult[] } {
   const pages = searchFeatures(q, 6)
     .map(({ item }) => ({ item, href: fillHref(item.href, robotId) }))
-    .filter(({ item, href }) => href && (!item.cap || can(mode, item.cap)))
+    .filter(({ item, href }) => href && (!item.cap || can(mode, item.cap)) && (!item.playing || playing))
     .slice(0, 4)
     .map(({ item, href }) => ({ key: `page:${item.href}`, title: item.title, sub: "Go to the page", href: href!, icon: item.icon }));
   const tutorials = searchTutorials(q, 3, he).map(({ item: en, section }) => {

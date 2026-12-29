@@ -116,7 +116,7 @@ export function CommitWindow({
       <div className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
           {draft.onshape && <span className="rounded-full bg-accent/10 px-2 py-0.5 font-mono text-xs font-semibold text-accent">Onshape {draft.onshape}</span>}
-          <span>Found {new Date(draft.detectedAt).toLocaleString()}</span>
+          <span>Found <LocalTime at={new Date(draft.detectedAt).toISOString()} /></span>
           {counts.map(({ k, n }) => (
             <span key={k} className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${CHANGE_CHIP[k].className}`}>
               <span className="font-mono">{n}</span> {CHANGE_CHIP[k].label.toLowerCase()}

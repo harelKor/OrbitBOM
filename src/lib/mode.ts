@@ -9,6 +9,7 @@ import { getMember, requireMember, type Member } from "@/lib/auth";
 import { cotsLinkDenied } from "@/lib/parts/cotsLink";
 import { inRobotDenied } from "@/lib/assembly/inRobot";
 import { fabSetupDenied } from "@/lib/parts/fabSetup";
+import { RefusedError } from "@/lib/refused";
 import { isUuid } from "@/lib/uuid";
 import { releasedQuantity } from "@/lib/parts/released";
 
@@ -31,7 +32,7 @@ export async function hasCapability(cap: Capability) {
 // For server actions: the member, if their mode allows `cap`; otherwise the action fails.
 export async function requireCapability(cap: Capability): Promise<Member> {
   const member = await requireMember();
-  if (!can(effectiveMode(member, (await cookies()).get(MODE_COOKIE)?.value), cap)) throw new Error(DENIED[cap]);
+  if (!can(effectiveMode(member, (await cookies()).get(MODE_COOKIE)?.value), cap)) throw new RefusedError(DENIED[cap]);
   return member;
 }
 

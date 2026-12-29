@@ -33,6 +33,21 @@ else
       expect(await counts()).toEqual([4, 1]);
     });
 
+    it("counting and releasing the row leaves a finished part as it is", async () => {
+      const add = await db.insert(schema.parts).values([
+        { ...made, onshapeName: "F", quantity: 2, designState: "In Stock" },
+        { ...made, onshapeName: "G", quantity: 3, designState: "Not Started", addedProcesses: [{ machine: "cnc", done: 0, qa: false, qaDone: false }] },
+        { ...made, onshapeName: "H", quantity: 3, doneProcess1: 3, addedProcesses: [{ machine: "cnc", done: 2, qa: false, qaDone: false }] },
+      ]).returning();
+      const [row] = await db.insert(schema.merges).values({ systemId: system.id, name: "Mixed" }).returning();
+      await db.insert(schema.mergeMembers).values(add.map((p) => ({ mergeId: row.id, partId: p.id })));
+      const now = async () => new Map((await mergeMembers(row.id)).map((p) => [p.onshapeName, [p.designState, p.doneProcess1, p.addedProcesses?.[0]?.done ?? null]]));
+      expect(await updateMerged(row.id, { add: { doneProcess1: 1 } }, member.id)).toEqual({});
+      expect(Object.fromEntries(await now())).toEqual({ F: ["In Stock", 0, null], G: [null, 1, 0], H: [null, 3, 2] });
+      expect(await updateMerged(row.id, { status: "Released" }, member.id)).toEqual({});
+      expect((await now()).get("F")).toEqual(["In Stock", 0, null]);
+    });
+
     it("renames the merge, not its parts", async () => {
       expect(await updateMerged(merge.id, { displayName: "" }, member.id)).toEqual({ error: "A merged part needs a name." });
       expect(await updateMerged(merge.id, { displayName: "Long spacers" }, member.id)).toEqual({});

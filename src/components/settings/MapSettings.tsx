@@ -341,7 +341,7 @@ function ZonePanel({ zone, places, run, onDeleted }: { zone: Place; places: Plac
     setUploadError(null);
     try {
       const img = await shrink(f);
-      const start = await startZoneImageUpload(img.ext);
+      const start = await startZoneImageUpload(img.ext, img.blob.size);
       if ("error" in start) throw new Error(start.error);
       const res = await fetch(start.url, { method: "PUT", body: img.blob }).catch(() => null);
       if (!res?.ok) throw new Error("The upload failed. Check your connection and try again.");

@@ -36,7 +36,7 @@ export default async function RobotInventoryPage({ params, searchParams }: { par
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div translate={both ? undefined : "no"} className="text-xs font-semibold tracking-wide text-subtle uppercase">{both ? "Both robots" : data.robot.name}</div>
-          <h1 className="display text-3xl text-accent">Inventory</h1>
+          <h1 className="display text-3xl text-accent">Robot inventory</h1>
         </div>
         {pair && <RobotsSwitch robotId={robotId} both={!!both} />}
       </div>
