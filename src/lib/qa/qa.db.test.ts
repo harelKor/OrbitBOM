@@ -139,6 +139,8 @@ else
 
     it("fails only some of the pieces: the good ones stay counted at the version they were made at", async () => {
       const [p] = await db.insert(schema.parts).values({ ...ready, onshapeName: "Ten", quantity: 10, doneProcess1: 10 }).returning();
+      const { round } = (await loadPartQa(p.id))!;
+      expect((await loadPartQa(p.id))!.round).toBe(round);
       expect(await submitQa(p.id, {}, "Reproduction", "Cracked", member.id, 11)).toMatchObject({ error: expect.any(String) });
       expect(await submitQa(p.id, {}, "Secondary Production", "Cracked", member.id, 3)).toMatchObject({ error: expect.any(String) });
       expect(await submitQa(p.id, {}, "Reproduction", "Cracked", member.id, 3)).toHaveProperty("batchId");
@@ -147,6 +149,11 @@ else
       expect(computeStatus(now)).toBe("Reproduction");
       expect((await loadPartQa(p.id))!.last[0]).toMatchObject({ outcome: "Reproduction", pieces: { failed: 3, of: 10 } });
       expect((await withQaFails([now]))[0].qaFail).toMatchObject({ note: "Cracked", pieces: { failed: 3, of: 10 } });
+      // Made again just as it was: still another QA, so answers kept on a phone don't come back.
+      await db.update(schema.parts).set({ doneProcess1: p.doneProcess1, designState: p.designState, releasedSnapshot: p.releasedSnapshot, stageAt: p.stageAt }).where(eq(schema.parts.id, p.id));
+      const again = (await loadPartQa(p.id))!;
+      expect(again.waiting).toBe(true);
+      expect(again.round).not.toBe(round);
       // Failing all of them locks the newest version, as sending it to Reproduction always did.
       expect(await submitQa(other.id, {}, "Reproduction", "x", member.id)).toEqual({ error: "This part isn't waiting for QA any more." });
     });

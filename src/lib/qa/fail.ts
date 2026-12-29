@@ -42,6 +42,9 @@ export function qaFailDenied(part: Saved, outcome: QaFailOutcome, failed: number
 // fits; a part started over, or released at a bigger quantity, asks for what is missing.
 export function piecesToMake(part: StatusInput, last: { failed: number } | null | undefined): number {
   const needed = statusQuantity(part);
+  // More of a finished part (madeBefore in versions/release.ts): the rest, like pieces to make again.
+  const before = part.releasedSnapshot?.madeBefore;
+  last ??= before ? { failed: Math.max(needed - before, 1) } : null;
   if (!last) return needed;
   if (!hasProgress(part)) return isDone(part) ? Math.min(last.failed, needed) : needed;
   const procs = processesOf(part).filter((p) => p.machine);

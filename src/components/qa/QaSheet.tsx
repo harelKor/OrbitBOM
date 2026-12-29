@@ -91,7 +91,7 @@ export function QaSheet({
   }, [small, place, drawing]);
 
   let body: React.ReactNode;
-  if (error) body = <p className="m-auto p-4 text-sm text-rose-700">{error}</p>;
+  if (error) body = <p className="m-auto p-4 text-sm text-rose-700 dark:text-rose-300">{error}</p>;
   else if (has.app)
     body =
       svg && drawing ? (

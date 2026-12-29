@@ -29,6 +29,7 @@ const failedPieces = (r: { failedCount: number | null; checkedCount: number | nu
 export type PartQa = {
   waiting: boolean; // Ready for QA now
   stage: string;
+  round: string; // which QA of the part this is, for answers kept on a device (keptAnswers.ts)
   pieces: QaPieces; // how many it checks, and what happens to the ones that fail
   drawing: { app: boolean; file: { id: string; filename: string } | null }; // what it's checked beside
   lines: QaLine[];
@@ -105,17 +106,19 @@ export async function loadPartQa(partId: string): Promise<PartQa | null> {
   const [{ stage, own, shows, lines, off }, history] = await Promise.all([
     linesFor(db, part),
     db
-      .select({ at: qaChecks.createdAt, outcome: qaChecks.outcome, note: qaChecks.note, items: qaChecks.items, failedCount: qaChecks.failedCount, checkedCount: qaChecks.checkedCount, by: members.name })
+      .select({ id: qaChecks.id, at: qaChecks.createdAt, outcome: qaChecks.outcome, note: qaChecks.note, items: qaChecks.items, failedCount: qaChecks.failedCount, checkedCount: qaChecks.checkedCount, by: members.name })
       .from(qaChecks)
       .leftJoin(members, eq(members.id, qaChecks.memberId))
       .where(eq(qaChecks.partId, partId))
       .orderBy(desc(qaChecks.createdAt))
       .limit(5),
   ]);
+  const pieces = qaPieces(part);
   return {
     waiting: computeStatus(part) === "Ready for QA",
     stage,
-    pieces: qaPieces(part),
+    round: [stage, part.releasedSnapshot?.at, qaShape(part), pieces.count, part.stageAt?.getTime(), history[0]?.id].join("|"),
+    pieces,
     drawing: shows,
     lines,
     own,

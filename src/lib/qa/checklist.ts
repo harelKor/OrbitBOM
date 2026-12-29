@@ -127,8 +127,9 @@ export function approveBlocker(lines: QaLine[], answers: Record<string, QaAnswer
 }
 
 // The lines as they were checked, kept with the QA so a later edit of the list doesn't change it.
+// Only the answered ones: a line nobody looked at didn't fail, and the shop read it as if it had.
 export function checkedItems(lines: QaLine[], answers: Record<string, QaAnswer | undefined>): QaCheckedItem[] {
-  return lines.map((l) => ({ key: l.key, text: l.text, ...(l.nominal ? { nominal: l.nominal } : {}), pass: !!answers[l.key]?.pass }));
+  return lines.flatMap((l) => (answers[l.key] ? [{ key: l.key, text: l.text, ...(l.nominal ? { nominal: l.nominal } : {}), pass: answers[l.key]!.pass }] : []));
 }
 
 // How a rule reads on Settings, beyond the part type its section already names: "Laser, CNC · Belts".

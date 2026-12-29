@@ -64,6 +64,8 @@ describe("a part's checklist", () => {
       { key: "t:a", text: "Deburred", pass: true },
       { key: "d:d1", text: "120", nominal: "120", pass: false },
     ]);
+    // A line nobody answered didn't fail: the shop is told only what did.
+    expect(checkedItems(lines, { "d:d1": { pass: false } }).map((i) => i.key)).toEqual(["d:d1"]);
   });
 });
 

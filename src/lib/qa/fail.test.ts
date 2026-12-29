@@ -66,6 +66,9 @@ describe("making the failed pieces", () => {
     expect(piecesToMake(does(fail(part(), "Reproduction", 3), { status: "Reproduction" }), last)).toBe(3 + 7);
     expect(piecesToMake({ ...fail(part(), "Reproduction", 3), quantity: 12 }, last)).toBe(5);
     expect(piecesToMake(part({ doneProcess1: 4 }), null)).toBe(10);
+    // More of a finished part: the rest, the same number while they're counted in.
+    const more = (doneProcess1: number) => ({ ...part({ designState: "Released", doneProcess1 }), releasedSnapshot: { quantity: 10, madeBefore: 7 } });
+    expect([more(7), more(8), more(10)].map((p) => piecesToMake(p, null))).toEqual([3, 3, 3]);
   });
 });
 

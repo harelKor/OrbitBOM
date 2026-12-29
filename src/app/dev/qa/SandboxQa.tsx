@@ -28,6 +28,7 @@ export function SandboxQa({ part, lines, off }: { part: Part } & Pick<PartQa, "l
       const qa: PartQa = {
         waiting: kind !== "watching",
         stage: kind === "bought" ? "bought" : "final",
+        round: "dev",
         pieces: { count: 4, failed: 4, again: kind === "bought" ? "order" : "make" },
         drawing: { app: kind !== "bought", file: null },
         lines: kind === "bought" ? [{ key: "t:1", text: "It's the right part", from: "list" }] : lines,

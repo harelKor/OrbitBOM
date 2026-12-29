@@ -9,6 +9,7 @@ import { DrawingPreview } from "@/components/drawing/DrawingPreview";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { Notice } from "@/components/ui/Notice";
 import { approveBlocker, sizeOf, type QaAnswer, type QaFailOutcome, type QaLine, type QaOutcome } from "@/lib/qa/checklist";
+import { forgetAnswers, keepAnswers, keptAnswers } from "@/lib/qa/keptAnswers";
 import type { PartQa } from "@/lib/qa/qa";
 import { safeAction } from "@/lib/safeAction";
 import { usePermissions } from "@/components/shell/ModeContext";
@@ -29,12 +30,13 @@ export async function fetchPartQa(partId: string): Promise<PartQa> {
   return body;
 }
 
-export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart; checkTo: string; onClose: () => void; onDone: (outcome: QaOutcome) => void }) {
+export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: { part: CardPart; checkTo: string; failAs?: FailWay | null /* opens on sending it back this way */; onClose: () => void; onDone: (outcome: QaOutcome) => void }) {
   const [qa, setQa] = useState<PartQa | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, QaAnswer>>({});
+  const [goneOn, setGoneOn] = useState<string | null>(null); // when the answers it goes on from were kept
   const [picked, setPicked] = useState<string | null>(null);
-  const [failing, setFailing] = useState<FailWay | null>(null);
+  const [failing, setFailing] = useState<FailWay | null>(failAs);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null); // about the drawing
   const [viewing, setViewing] = useState(false);
@@ -42,12 +44,27 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
   const list = useRef<HTMLDivElement>(null);
   const reload = () =>
     fetchPartQa(part.id)
-      .then(setQa)
+      .then((q) => {
+        if (qa && q.round !== qa.round) {
+          // Checked, or made again, while the window was open.
+          setAnswers({});
+          setGoneOn(null);
+        }
+        setQa(q);
+      })
       .catch((e: Error) => setLoadError(e.message));
   useEffect(() => {
     let live = true;
     fetchPartQa(part.id)
-      .then((q) => live && setQa(q))
+      .then((q) => {
+        if (!live) return;
+        const kept = q.waiting ? keptAnswers(part.id, q.round, q.lines.map((l) => l.key)) : null;
+        if (kept) {
+          setAnswers(kept.answers);
+          setGoneOn(kept.at);
+        }
+        setQa(q);
+      })
       .catch((e: Error) => live && setLoadError(e.message));
     return () => {
       live = false;
@@ -58,9 +75,12 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
     if (picked) list.current?.querySelector(`[data-line="${CSS.escape(picked)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [picked]);
 
+  const put = (next: Record<string, QaAnswer>) => {
+    setAnswers(next);
+    if (qa) keepAnswers(part.id, qa.round, next);
+  };
   // Pressed again, an answer is taken back.
-  const answer = (key: string, pass: boolean) =>
-    setAnswers((a) => (a[key]?.pass === pass ? Object.fromEntries(Object.entries(a).filter(([k]) => k !== key)) : { ...a, [key]: { pass } }));
+  const answer = (key: string, pass: boolean) => put(answers[key]?.pass === pass ? Object.fromEntries(Object.entries(answers).filter(([k]) => k !== key)) : { ...answers, [key]: { pass } });
   const lines = useMemo(() => qa?.lines ?? [], [qa]);
   const states = Object.fromEntries(lines.map((l) => [l.key, answers[l.key]?.pass]));
   // Doing the QA is CAD's (review) while the part waits for it; otherwise the window shows the
@@ -74,7 +94,10 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
     start(async () => {
       setError(null);
       const r = await safeAction(() => submitPartQa(part.id, answers, outcome, note, bad));
-      if (!r.error) return onDone(outcome);
+      if (!r.error) {
+        forgetAnswers(part.id);
+        return onDone(outcome);
+      }
       setError(r.error);
       reload(); // its lines may have changed while the window was open
     });
@@ -116,6 +139,23 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
                       ? "Waiting for CAD's QA. The lines it is checked against:"
                       : "Not waiting for QA now. Its next QA checks these lines (its drawing's sizes at the final QA):"}
                 </p>
+                {doing && goneOn && (
+                  <div className="flex items-center gap-2 px-4 pb-2 text-sm text-muted">
+                    <span className="min-w-0 flex-1">
+                      <span>Continued from</span> <LocalTime at={goneOn} />
+                    </span>
+                    <button
+                      type="button"
+                      className="btn min-h-9 shrink-0 px-3 text-xs active:scale-[0.98]"
+                      onClick={() => {
+                        put({});
+                        setGoneOn(null);
+                      }}
+                    >
+                      Start over
+                    </button>
+                  </div>
+                )}
                 {notice && <Notice tone="warning" className="mx-3 mb-2">{notice}</Notice>}
                 {lines.length === 0 ? (
                   <p className="mx-3 rounded-lg border border-dashed border-line-strong p-4 text-center text-sm text-muted">No checklist lines for this part yet. Settings → QA checklists, its drawing&apos;s sizes or a line of its own add them.</p>
@@ -167,7 +207,7 @@ export function QaChecklist({ part, checkTo, onClose, onDone }: { part: CardPart
           )}
         </div>
       </div>
-      {failing && (
+      {failing && qa && (
         <FailWindow
           way={failing}
           failed={failed}
