@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { makeSuggestedBatches, type SuggestedResult } from "@/app/(app)/groups/suggest-actions";
 import { getMachine } from "@/config/machines";
 import type { Priority } from "@/config/priorities";
@@ -63,6 +63,11 @@ export function SuggestBatches({ robotId, loose, parts, batches, needs, machine,
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [left, setLeft] = useState<{ id: string; name: string; why: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // What didn't go in is said on top, where the button isn't.
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (left.length || error) top.current?.scrollIntoView({ block: "center" });
+  }, [left, error]);
   const [pending, start] = useTransition();
 
   const byId = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
@@ -99,9 +104,10 @@ export function SuggestBatches({ robotId, loose, parts, batches, needs, machine,
       const n = (r.made ?? 0) + (r.added ?? 0);
       if (n) toast(r.made ? (r.made === 1 ? "Made 1 batch" : `Made ${r.made} batches`) : r.added === 1 ? "Added to 1 batch" : `Added to ${r.added} batches`);
       if (!r.left?.length) return onClose();
-      // What was made leaves the list with the page's refresh; the rest is suggested anew.
+      // What was made leaves the list with the page's refresh; the rest is suggested anew, what the lead
+      // didn't want still unticked.
       setLeft(r.left.map((l) => ({ ...l, name: nameOf.get(l.id) ?? "" })));
-      setEdits(NO_EDITS);
+      setEdits({ ...NO_EDITS, out: new Set([...edits.out, ...shown.filter((r) => !r.on).flatMap((r) => r.ids)]) });
       setHands({});
       setOpenRow(null);
     });
@@ -110,20 +116,22 @@ export function SuggestBatches({ robotId, loose, parts, batches, needs, machine,
   return (
     <Dialog open onClose={onClose} title="Suggested batches" sheet width="w-[min(46rem,calc(100vw-2rem))]">
       <div className="space-y-4">
-        {error && <Notice tone="error">{error}</Notice>}
-        {failed && !data && <Notice tone="error">Couldn&apos;t load. Close this and try again.</Notice>}
-        {left.length > 0 && (
-          <Notice tone="warning">
-            <p className="font-semibold">Left out</p>
-            <ul>
-              {left.map((l) => (
-                <li key={l.id}>
-                  <span translate="no" className="font-semibold">{l.name}</span> · <span>{l.why}</span>
-                </li>
-              ))}
-            </ul>
-          </Notice>
-        )}
+        <div ref={top} className="space-y-4 empty:hidden">
+          {error && <Notice tone="error">{error}</Notice>}
+          {failed && !data && <Notice tone="error">Couldn&apos;t load. Close this and try again.</Notice>}
+          {left.length > 0 && (
+            <Notice tone="warning">
+              <p className="font-semibold">Left out</p>
+              <ul>
+                {left.map((l) => (
+                  <li key={l.id}>
+                    <span translate="no" className="font-semibold">{l.name}</span> · <span>{l.why}</span>
+                  </li>
+                ))}
+              </ul>
+            </Notice>
+          )}
+        </div>
         {!data && !failed && <p className="py-10 text-center text-sm text-muted">Loading…</p>}
         {data && !shown.length && <p className="py-6 text-center text-sm text-muted">{cant ? "No part can start yet." : "No parts are waiting to be made."}</p>}
         {data && shown.length > 0 && (
@@ -183,11 +191,11 @@ function makeLabel(making: number, adding: number) {
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-// "2 sheets, 1 offcut on the shelf"
+// "2 full sheets · 1 offcut"
 function shelfText({ kind, full, rest }: ShelfFact): string {
-  if (kind === "other") return `${full + rest} on the shelf`;
-  const whole = full ? (kind === "plate" ? plural(full, "sheet", "sheets") : plural(full, "bar", "bars")) : "";
-  return `${[whole, rest && plural(rest, "offcut", "offcuts")].filter(Boolean).join(" + ")} on the shelf`;
+  if (kind === "other") return plural(full + rest, "piece", "pieces");
+  const whole = full ? (kind === "plate" ? plural(full, "full sheet", "full sheets") : plural(full, "full bar", "full bars")) : null;
+  return [whole, rest ? plural(rest, "offcut", "offcuts") : null].filter(Boolean).join(" · ");
 }
 
 const FIRST_PICTURES = 7;
@@ -224,7 +232,7 @@ function Row({ row, all, byId, shelf, short, joins, joinsParts, hand, makers, me
   const pieces = taking.reduce((n, p) => n + piecesLeft(p), 0);
   return (
     <li className={`rounded-xl border bg-surface transition-opacity ${row.on ? "border-line-strong" : "border-line opacity-60"}`}>
-      <div className="flex items-start gap-1 p-2">
+      <div className="flex items-start gap-1 p-2 max-sm:flex-wrap">
         <Checkbox checked={row.on} onChange={onTick} label={`${machine} · ${row.title}`} />
         <button type="button" onClick={onOpen} aria-expanded={open} className="press min-w-0 flex-1 space-y-1.5 rounded-lg py-1.5 text-left active:scale-[0.99]">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 leading-tight">
@@ -236,11 +244,12 @@ function Row({ row, all, byId, shelf, short, joins, joinsParts, hand, makers, me
           <span className="flex flex-wrap gap-x-2 text-sm text-muted tabular-nums">
             <span>{`${plural(taking.length, "part", "parts")}, ${plural(pieces, "piece", "pieces")}`}</span>
             {shelf && takesStock(taking) && (
-              <>
-                <span aria-hidden>·</span>
+              <span className="flex flex-wrap gap-x-1">
+                <span>On the shelf:</span>
                 <span>{shelfText(shelf)}</span>
-              </>
+              </span>
             )}
+            {!row.itemId && takesStock(taking) && <span>Not linked to an inventory item</span>}
             {short && <span className="font-semibold text-amber-700 dark:text-amber-400">Not enough for all of it</span>}
           </span>
           {!open && (
@@ -252,6 +261,29 @@ function Row({ row, all, byId, shelf, short, joins, joinsParts, hand, makers, me
             </span>
           )}
         </button>
+        <div className="flex items-center gap-2 max-sm:order-last max-sm:w-full max-sm:pl-12 sm:w-44 sm:flex-col sm:items-stretch sm:py-1">
+          {joins ? (
+            <span className="flex min-h-9 flex-wrap items-center gap-x-1.5 text-sm font-semibold text-accent">
+              <span>{`Joins the batch of ${joinsParts} from ${shortDay(joins.createdAt)}`}</span>
+              {joins.madeBy && <span translate="no">· {joins.madeBy}</span>}
+            </span>
+          ) : (
+            <>
+              <select className="input min-h-9 min-w-0 py-1 text-sm max-sm:flex-1 sm:w-full" value={hand.madeBy ?? ""} onChange={(e) => onHand({ madeBy: e.target.value })} aria-label="Who the batch is for">
+                <option value="">For nobody yet</option>
+                <MakersByLoad machine={row.machine} makers={makers} memberNames={memberNames} buildNames={buildNames} load={load} />
+              </select>
+              <select className="input min-h-9 py-1 text-sm max-sm:w-auto sm:w-full" value={priority} onChange={(e) => onHand({ priority: e.target.value as Priority })} aria-label="Priority of the new batch">
+                <option value="normal">No priority</option>
+                {BATCH_PRIORITIES.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+        </div>
         <button type="button" onClick={onOpen} aria-label={open ? "Hide the parts" : "Show the parts"} className="press flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-raised pointer-coarse:h-11 pointer-coarse:w-11">
           <Chevron open={open} small />
         </button>
@@ -263,29 +295,6 @@ function Row({ row, all, byId, shelf, short, joins, joinsParts, hand, makers, me
           ))}
         </ul>
       )}
-      <div className="flex flex-wrap items-center gap-2 border-t border-line p-2 pl-11">
-        {joins ? (
-          <span className="flex min-h-9 flex-wrap items-center gap-x-1.5 text-sm font-semibold text-accent">
-            <span>{`Joins the batch of ${joinsParts} from ${shortDay(joins.createdAt)}`}</span>
-            {joins.madeBy && <span translate="no">· {joins.madeBy}</span>}
-          </span>
-        ) : (
-          <>
-            <select className="input min-h-9 w-auto max-w-full min-w-0 flex-1 py-1 text-sm sm:max-w-64" value={hand.madeBy ?? ""} onChange={(e) => onHand({ madeBy: e.target.value })} aria-label="Who the batch is for">
-              <option value="">For nobody yet</option>
-              <MakersByLoad machine={row.machine} makers={makers} memberNames={memberNames} buildNames={buildNames} load={load} />
-            </select>
-            <select className="input min-h-9 w-auto py-1 text-sm" value={priority} onChange={(e) => onHand({ priority: e.target.value as Priority })} aria-label="Priority of the new batch">
-              <option value="normal">No priority</option>
-              {BATCH_PRIORITIES.map((p) => (
-                <option key={p.value} value={p.value}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
-      </div>
     </li>
   );
 }
@@ -326,9 +335,11 @@ function PartLine({ part, save, on, onTake, targets, onMove }: { part: CardPart;
         <Thumb part={part} size={40} />
         <span className="min-w-0 flex-1">
           <span translate="no" className="block truncate text-sm font-semibold">{title}</span>
-          <span translate="no" className="block truncate text-xs text-muted">{part.systemName}</span>
+          <span translate="no" className="block truncate text-xs text-muted">
+            <span className="mr-1.5 font-mono text-sm font-bold text-fg tabular-nums">×{piecesLeft(part)}</span>
+            {part.systemName}
+          </span>
         </span>
-        <span className="shrink-0 px-1 font-mono text-sm font-bold tabular-nums">×{piecesLeft(part)}</span>
       </button>
       {targets.length > 0 && on && (
         <select className="input min-h-9 w-auto max-w-28 shrink-0 py-1 text-sm" value="" onChange={(e) => onMove(e.target.value)} aria-label="Move to another batch">

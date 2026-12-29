@@ -783,20 +783,21 @@ export function FabView({
               ]}
             />
           </div>
-          {work && !fab && loose.length > 1 && (
-            <button type="button" onClick={() => setSuggesting(true)} className="btn min-h-11 self-center px-4 font-semibold active:scale-[0.98]">
-              Suggest batches
-            </button>
-          )}
-          {work && <button
+          {work && <div className="flex items-center gap-2 self-center"><button
             onClick={() => startFab(!fab)}
             aria-pressed={fab}
-            className={`press self-center rounded-xl px-7 py-3 text-lg font-bold shadow-lg transition-colors ${
+            className={`press rounded-xl px-7 py-3 text-lg font-bold shadow-lg transition-colors ${
               fab ? "border border-line-strong bg-surface text-fg" : "bg-amber-400 text-slate-950 shadow-amber-400/40 hover:bg-amber-300"
             }`}
           >
             {fab ? "Cancel" : "＋ Fab"}
-          </button>}
+          </button>
+          {!fab && loose.length > 1 && (
+            <button type="button" onClick={() => setSuggesting(true)} className="btn min-h-11 px-4 font-semibold active:scale-[0.98]">
+              Suggest batches
+            </button>
+          )}
+          </div>}
           </>}
         </div>
         {only}
