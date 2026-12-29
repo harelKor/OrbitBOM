@@ -9,7 +9,8 @@ import { SHOT_BACK } from "@/components/viewer/shots";
 import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { covers, itemKey } from "@/lib/assembly/copies";
-import { partFinder } from "@/lib/assembly/copySizes";
+import { partFinder, rowsOf } from "@/lib/assembly/copySizes";
+import { isFastener } from "@/lib/assembly/fastenerSize";
 import type { Place } from "@/lib/assembly/groups";
 import { say, shotsOf, type Scene } from "@/lib/assembly/guide";
 import type { Readiness } from "@/lib/assembly/ready";
@@ -21,6 +22,7 @@ import { StillShot } from "./ShotStage";
 import { hasFilm, StepFilm, type Chapter } from "./StepFilm";
 import { lostParts, StepSide, useStepParts } from "./StepSide";
 import { Flyers, makeFeed, Tray, type FilmFeed } from "./Tray";
+import { NEW_PART } from "./colors";
 import { oldFlip, oldStill, useFillStills, useStills } from "./stills";
 import { partOf, useStepView } from "./stepView";
 
@@ -77,7 +79,7 @@ export function StepCard(p: Props) {
     fold();
   };
   return (
-    <article ref={box} id={`step-${step.id}`} className={`scroll-mt-[calc(var(--topbar-h)+4rem)] overflow-hidden rounded-xl border-2 bg-surface shadow-md lg:scroll-mt-20 ${open ? "my-4" : "hover:border-accent/60"} ${done ? "border-emerald-500/50" : "border-line-strong"}`}>
+    <article ref={box} id={`step-${step.id}`} className={`scroll-mt-[calc(var(--topbar-h)+4rem)] overflow-hidden rounded-xl border-2 bg-surface shadow-md lg:scroll-mt-20 ${open ? "my-4" : "hover:border-accent/60"} ${done ? "border-emerald-500/50 border-l-[6px] border-l-emerald-500" : "border-line-strong"}`}>
       {p.tools}
       <header onClick={press} className="flex cursor-pointer items-center gap-3 bg-raised/60 px-3 py-3">
         <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : "bg-accent text-white"}`}>{index + 1}</span>
@@ -86,6 +88,7 @@ export function StepCard(p: Props) {
             {inner && <Icon name={inner.sub ? "layers" : "cube"} className="mr-1.5 inline h-4 w-4 align-[-2px] text-fg-2" />}
             <span translate="no" dir="auto">{stepTitle(book, step, lang)}</span>
           </h2>
+          {!inner && <Takes book={book} data={data} step={step} />}
           {step.draft && <p className="text-xs font-bold text-amber-600">Draft · only the CAD Team sees it</p>}
           {!step.draft && <ReadyLine step={step} list={list} ready={ready} done={done} onMissing={p.onMissing} />}
           {p.tools && lostParts(data, step, p.copies) && <p className="text-xs font-semibold text-amber-600">Some of its parts aren&apos;t in CAD any more. Edit it to take them out.</p>}
@@ -240,43 +243,49 @@ function Body({
   // About how tall what goes beside the picture is, in px. Nothing: the picture takes the whole width. Little:
   // the sentences go beside it too, so no half of the card stands empty (Harel, 2026-12-26).
   const g = step.guide;
-  const side = (g?.tools.length ? 65 : 0) + (say(g?.check, lang) ? 75 : 0) + (g?.flip ? 200 : 0) + (refs.length && 30 + refs.length * 32) + (step.body ? 80 : 0);
-  const wide = !blank && !side;
-  const beside = !wide && side + shots.length * 60 < 480;
+  // What goes in the column beside the picture: what to do, then tools, what to check, right and wrong, the
+  // note. Only one sentence and nothing else: it goes under a picture the whole width (Harel, 2026-12-26).
+  const side = (g?.tools.length ? 1 : 0) + (say(g?.check, lang) ? 1 : 0) + (g?.flip ? 1 : 0) + refs.length + (step.body ? 1 : 0);
+  const column = many || side > 0 || !!inner?.systemId || blank;
+  const wide = !blank && !column;
   const said = (
     <>
-      {only && <p translate="no" dir="auto" className={`text-lg leading-snug font-medium ${beside ? "px-1.5" : "p-4"}`}>{only}</p>}
+      {only && <p translate="no" dir="auto" className={`text-lg leading-snug font-medium ${wide ? "p-4" : "px-1"}`}>{only}</p>}
       {many && (
-        <ol className={`divide-y divide-line ${beside ? "overflow-hidden rounded-xl border border-line" : ""}`}>
-          {shots.map((s, i) => {
-            const on = i === chapter.at;
-            return (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setChapter({ at: i, n: chapter.n + 1 });
-                    if (!live) onLive();
-                  }}
-                  aria-current={on ? "step" : undefined}
-                  className={`press flex min-h-12 w-full items-start gap-3 border-l-4 px-3 py-2.5 text-left transition-colors ${on ? "border-accent bg-accent/8" : "border-transparent hover:bg-raised"}`}
-                >
-                  <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${on ? "bg-accent text-white" : "bg-raised text-fg-2"}`}>{i + 1}</span>
-                  <span translate="no" dir="auto" className={`min-w-0 flex-1 leading-snug ${on ? "text-lg font-semibold" : "text-base text-fg-2"}`}>{say(s.text, lang)}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
+        <section>
+          <h3 className="label px-1">What to do</h3>
+          <ol className="overflow-hidden rounded-xl border border-line">
+            {shots.map((s, i) => {
+              const on = i === chapter.at;
+              return (
+                <li key={s.id} className="border-line not-first:border-t">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChapter({ at: i, n: chapter.n + 1 });
+                      if (!live) onLive();
+                    }}
+                    aria-current={on ? "step" : undefined}
+                    style={on ? { borderLeftColor: NEW_PART } : undefined}
+                    className={`press flex min-h-12 w-full items-start gap-3 border-l-4 px-3 py-2.5 text-left transition-colors ${on ? "bg-orange-500/8" : "border-transparent hover:bg-raised"}`}
+                  >
+                    <span style={on ? { background: NEW_PART } : undefined} className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${on ? "text-white" : "bg-raised text-fg-2"}`}>{i + 1}</span>
+                    <span translate="no" dir="auto" className={`min-w-0 flex-1 leading-snug ${on ? "text-lg font-semibold" : "text-base text-fg-2"}`}>{say(s.text, lang)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
       )}
     </>
   );
   return (
     <div className="@container border-t border-line">
-      <div className={blank || wide ? "" : "@3xl:grid @3xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:grid-cols-[minmax(0,1fr)_26rem] @6xl:grid-cols-[minmax(0,1fr)_32rem]"}>
-        <div className={blank && !tray ? "hidden" : `min-w-0 ${wide || blank ? "" : "@3xl:border-r @3xl:border-line"}`}>
+      <div className={wide || (blank && !tray) ? "" : "@3xl:grid @3xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:grid-cols-[minmax(0,1fr)_26rem] @6xl:grid-cols-[minmax(0,1fr)_30rem]"}>
+        <div className={blank && !tray ? "hidden" : `min-w-0 ${wide ? "" : "@3xl:flex @3xl:flex-col @3xl:border-r @3xl:border-line"}`}>
           {/* Dark in the light look too, live or not, so a picture doesn't change as it wakes. The tray is part of it. */}
-          <div ref={frame} className="relative" style={{ background: SHOT_BACK }}>
+          <div ref={frame} className="relative @3xl:flex-1" style={{ background: SHOT_BACK }}>
             {!blank && (
               <div ref={stage} data-shot={step.id} className={`relative aspect-[4/3] w-full overflow-hidden sm:aspect-[16/10] [&_canvas]:bg-transparent! ${wide ? "sm:max-h-[60vh]" : ""}`}>
                 {picture}
@@ -285,19 +294,91 @@ function Body({
             {tray && <Tray data={data} step={step} rows={rows} done={done} canWork={canWork} feed={feed} drawn={inModel} onLight={onLight} />}
             {feed && tray && <Flyers data={data} feed={feed} frameRef={frame} stageRef={stage} rows={rows} />}
           </div>
-          {!beside && said}
+          {wide && said}
         </div>
-        <div className={`space-y-4 ${wide && !inner?.systemId ? "" : "p-3"} ${blank ? "" : wide ? "border-t border-line" : "max-@3xl:border-t max-@3xl:border-line"}`}>
-          {beside && said}
-          {inner?.systemId && (
-            <button className="btn-primary h-14 w-full justify-center px-4 text-lg" onClick={() => onOpen(inner)}>
-              Open {inner.sub ? book.subName(inner.systemId, inner.sub) : book.systemName(inner.systemId)} →
-            </button>
-          )}
-          {side > 0 && <StepSide book={book} step={step} refs={refs} flipUrls={flipUrls} onStep={onStep} />}
-        </div>
+        {!wide && (
+          <div className={`space-y-4 p-3 ${blank && !tray ? "" : "max-@3xl:border-t max-@3xl:border-line"}`}>
+            {said}
+            {inner?.systemId && <Inside book={book} inner={{ systemId: inner.systemId, sub: inner.sub }} onOpen={onOpen} />}
+            {side > 0 && <StepSide book={book} step={step} refs={refs} flipUrls={flipUrls} onStep={onStep} />}
+          </div>
+        )}
       </div>
     </div>
+  );
+}
+
+// A step that stands for a sub-assembly or a system: its own steps, built before it goes in here, and the way in.
+function Inside({ book, inner, onOpen }: { book: Book; inner: Place & { systemId: string }; onOpen: (p: Place) => void }) {
+  const lang = useLang();
+  const list = book.steps(inner).filter((s) => !s.draft);
+  const { done, total } = book.progress(inner);
+  const name = inner.sub ? book.subName(inner.systemId, inner.sub) : book.systemName(inner.systemId);
+  const MOST = 8;
+  return (
+    <section className="space-y-3">
+      <div>
+        <h3 className="label px-1">{inner.sub ? "Built on the bench first" : "Built first, in its own steps"}</h3>
+        {total > 0 && (
+          <div className="flex items-center gap-2 px-1">
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-raised">
+              <div className="h-full rounded-full bg-emerald-500 transition-[width]" style={{ width: `${(done / total) * 100}%` }} />
+            </div>
+            <span className="text-xs font-semibold text-fg-2 tabular-nums">{`${done}/${total}`}</span>
+          </div>
+        )}
+      </div>
+      {list.length > 0 ? (
+        <ol className="space-y-0.5">
+          {list.slice(0, MOST).map((s, i) => {
+            const ok = book.done(s);
+            return (
+              <li key={s.id} className="flex items-center gap-2 rounded px-1 py-0.5 text-[0.9375rem]">
+                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[0.6875rem] font-bold tabular-nums ${ok ? "bg-emerald-500 text-white" : "bg-raised text-fg-2"}`}>{ok ? <Icon name="check" className="h-3 w-3" /> : i + 1}</span>
+                <span translate="no" dir="auto" className={`min-w-0 flex-1 truncate ${ok ? "text-muted line-through decoration-1" : ""}`}>{stepTitle(book, s, lang)}</span>
+              </li>
+            );
+          })}
+          {list.length > MOST && <li className="px-1 text-xs text-muted">{`and ${list.length - MOST} more`}</li>}
+        </ol>
+      ) : (
+        <p className="px-1 text-sm text-muted">No steps written yet.</p>
+      )}
+      <button className="btn-primary h-12 w-full justify-center px-4 text-base" onClick={() => onOpen(inner)}>
+        Open <span translate="no">{name}</span> →
+      </button>
+    </section>
+  );
+}
+
+// What a step takes, on its title's card, so a closed one says what to bring: "2 parts · 16 screws · 4 mm hex key".
+function Takes({ book, data, step }: { book: Book; data: AssemblyData; step: AssemblyStep }) {
+  const { parts, screws } = useMemo(() => {
+    const rows = rowsOf(data, stepKeys(book, step), step.systemId).map((r) => ({ screw: isFastener(r.part.name), n: r.copies ?? r.part.qty }));
+    return { parts: rows.filter((r) => !r.screw).reduce((n, r) => n + r.n, 0), screws: rows.filter((r) => r.screw).reduce((n, r) => n + r.n, 0) };
+  }, [book, data, step]);
+  const tools = step.guide?.tools ?? [];
+  if (!parts && !screws && !tools.length) return null;
+  const bit = "inline-flex items-center gap-1 whitespace-nowrap";
+  return (
+    <p className="mt-0.5 flex min-w-0 items-center gap-x-3 text-xs text-muted sm:flex-wrap sm:gap-y-0.5">
+      {parts > 0 && (
+        <span className={bit}>
+          <Icon name="box" className="h-3.5 w-3.5" /> <span>{parts === 1 ? "1 part" : `${parts} parts`}</span>
+        </span>
+      )}
+      {screws > 0 && (
+        <span className={bit}>
+          <Icon name="screw" className="h-3.5 w-3.5" /> <span>{screws === 1 ? "1 screw" : `${screws} screws`}</span>
+        </span>
+      )}
+      {tools.length > 0 && (
+        <span className={`${bit} min-w-0 max-sm:hidden`}>
+          <Icon name="wrench" className="h-3.5 w-3.5 shrink-0" />{" "}
+          <span translate="no" dir="auto" className="truncate">{tools.join(", ")}</span>
+        </span>
+      )}
+    </p>
   );
 }
 
