@@ -11,9 +11,15 @@ import type { Plate } from "./plates";
 // instead of a safety factor (2026-12-25). A sketch of where the stress goes and roughly how much, not a certified answer: the grid is
 // coarse round small holes, and the plate is loaded only in its own plane.
 
-export type Material = { name: string; E: number; nu: number; yield: number };
+export type Material = { name: string; E: number; nu: number; yield: number; printed?: true };
 
-// Young's modulus and yield strength (MPa) by material name; first match wins.
+// Young's modulus and yield strength (MPa) by material name; first match wins. Plastics before carbon
+// fibre: "PLA Carbon" is a plastic with chopped fibre in it, a tenth as strong as a carbon sheet.
+// The printed ones are the low end of a data sheet's strength along the layers (ISO 527, X-Y):
+// Onyx: Markforged. PLA, its carbon-filled one too: Bambu PLA Basic V2.0 (39 ± 2) and PLA-CF V3 (38 ± 4).
+// ASA / ABS: Bambu ASA V3.0 (37 ± 3), PolyLite ABS V5.4 (33.4 ± 0.6). PETG: Bambu PETG HF (34 ± 4).
+// Nylon: EOS PA 2200 (45 ± 3). TPU, Bambu 95A, has no yield, it stretches: its stress at about twice
+// its length. Brass: C360 half hard.
 const MATERIALS: [RegExp, Material][] = [
   [/7075/, { name: "7075-T6 aluminium", E: 71700, nu: 0.33, yield: 503 }],
   [/5052/, { name: "5052 aluminium", E: 70300, nu: 0.33, yield: 193 }],
@@ -21,20 +27,23 @@ const MATERIALS: [RegExp, Material][] = [
   [/alumin|\b6061\b/, { name: "6061-T6 aluminium", E: 68900, nu: 0.33, yield: 276 }],
   [/stainless/, { name: "stainless steel", E: 193000, nu: 0.29, yield: 215 }],
   [/steel|chromoly|4130|4140/, { name: "steel", E: 200000, nu: 0.29, yield: 250 }],
-  [/polycarb|lexan/, { name: "polycarbonate", E: 2400, nu: 0.37, yield: 62 }],
+  [/brass/, { name: "brass", E: 97000, nu: 0.31, yield: 140 }],
+  [/onyx/, { name: "Onyx", E: 2400, nu: 0.35, yield: 40, printed: true }],
+  [/nylon|\bpa\s?6|\bpa\s?12|pa612/, { name: "nylon", E: 1550, nu: 0.39, yield: 42, printed: true }],
+  [/petg/, { name: "PETG", E: 2000, nu: 0.38, yield: 30, printed: true }],
+  [/\bpla\b/, { name: "PLA", E: 2600, nu: 0.36, yield: 34, printed: true }],
+  [/\basa\b|\babs\b/, { name: "ASA / ABS", E: 2000, nu: 0.38, yield: 32, printed: true }],
+  [/\btpu\b/, { name: "TPU", E: 7.8, nu: 0.48, yield: 8, printed: true }],
+  [/polycarb|lexan|\bpc\b/, { name: "polycarbonate", E: 2400, nu: 0.37, yield: 62 }],
   [/carbon/, { name: "carbon fibre", E: 70000, nu: 0.1, yield: 600 }],
   [/delrin|acetal|\bpom\b/, { name: "acetal", E: 2900, nu: 0.35, yield: 65 }],
-  [/onyx/, { name: "Onyx", E: 2400, nu: 0.35, yield: 40 }],
-  [/nylon|\bpa\s?6|\bpa\s?12|pa612/, { name: "nylon", E: 2700, nu: 0.39, yield: 70 }],
-  [/petg/, { name: "PETG", E: 2100, nu: 0.38, yield: 50 }],
-  [/\bpla\b/, { name: "PLA", E: 3500, nu: 0.36, yield: 50 }],
   [/hdpe|uhmw/, { name: "polyethylene", E: 1000, nu: 0.42, yield: 25 }],
   [/birch|plywood|wood/, { name: "plywood", E: 9000, nu: 0.3, yield: 40 }],
   [/g-?10|fr-?4|garolite/, { name: "G10", E: 18000, nu: 0.12, yield: 260 }],
 ];
-export const DEFAULT_MATERIAL = MATERIALS.find(([, m]) => m.name === "6061-T6 aluminium")![1];
 export const MATERIAL_LIST = MATERIALS.map(([, m]) => m);
 
+// Null when no name is known: whoever asks picks one, never a guess on the strong side.
 export function materialOf(...names: (string | null | undefined)[]): Material | null {
   for (const name of names) {
     if (!name) continue;

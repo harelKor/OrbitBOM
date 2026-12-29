@@ -127,6 +127,14 @@ it("draws every drilled face of a square bar, and its tapped ends", () => {
   expect(d.notes.map((n) => n.text).sort()).toEqual(["3× M5 tapped", "M5 tapped", "M5 tapped, both ends"]);
 });
 
+it("doesn't take an angle or a channel for a square tube", () => {
+  const long = (outline: [number, number][]) => readPart(sliced([{ len: 200, outline }]).body);
+  expect(long([[0, 0], [40, 0], [40, 3], [3, 3], [3, 40], [0, 40]])).toBeNull();
+  expect(long([[0, 0], [40, 0], [40, 20], [37, 20], [37, 3], [3, 3], [3, 20], [0, 20]])).toBeNull();
+  expect(long([[0, 0], [20, 0], [20, 20], [0, 20]])).toMatchObject({ kind: "square-tube", solid: true });
+  expect(part("square-tube")).toMatchObject({ kind: "square-tube", wall: expect.any(Number) });
+});
+
 it("keeps notes clear of each other and of the sizes", () => {
   for (const d of [partDrawing(readPart(bar())!, { name: "Bar" }), partDrawing(part("plate")!, { name: "Plate" })]) {
     const notes = d.notes.map((n) => noteBox(n.text, n.at, n.leader).rect);

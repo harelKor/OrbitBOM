@@ -12,7 +12,7 @@ import { flattenMesh } from "./flatten";
 // its flat pattern's mesh instead (Onshape won't translate a flat body to DXF, spike 2026-11-04).
 // Kept in R2 per part revision: downloading it again, or in a batch zip, reads the stored file.
 
-export const PLATE_DXF_VERSION = 2; // bump when the DXF output changes, so every file is made again
+export const PLATE_DXF_VERSION = 3; // bump when the DXF output changes, so every file is made again. 3: only what goes right through is cut
 
 type Row = { part: typeof schema.parts.$inferSelect; robotId: string; assemblyUrl: string | null };
 type Member = { id: string; onshapeConnected: boolean };

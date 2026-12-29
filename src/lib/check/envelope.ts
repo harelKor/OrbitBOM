@@ -25,6 +25,25 @@ export function hull(pts: ArrayLike<number>): number[] {
   return ids.flatMap((i) => [pts[2 * i], pts[2 * i + 1]]);
 }
 
+// Where a mesh's edges cross a height, in plan view: [x, y, …]. A sloping part is flat triangles whose
+// corners may all be above or below the frame's height, so its corners alone miss how far out it is
+// at that height. `corners` = x, y and height of each corner, three corners a triangle through `index`.
+export function crossingsAt(corners: ArrayLike<number>, index: ArrayLike<number> | null, height: number): number[] {
+  const out: number[] = [];
+  const n = index ? index.length : corners.length / 3;
+  for (let t = 0; t + 2 < n; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const a = 3 * (index ? index[t + e] : t + e);
+      const b = 3 * (index ? index[t + ((e + 1) % 3)] : t + ((e + 1) % 3));
+      const [ha, hb] = [corners[a + 2] - height, corners[b + 2] - height];
+      if (ha * hb >= 0) continue;
+      const k = ha / (ha - hb);
+      out.push(corners[a] + (corners[b] - corners[a]) * k, corners[a + 1] + (corners[b + 1] - corners[a + 1]) * k);
+    }
+  }
+  return out;
+}
+
 export function perimeter(h: number[]): number {
   const n = h.length / 2;
   let p = 0;

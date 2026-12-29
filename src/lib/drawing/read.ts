@@ -16,11 +16,12 @@ export type ViewAxes = { w: V3; h: V3; o: [number, number] };
 export type View = { w: number; h: number; lines: [number, number][][]; holes: Hole[]; axis?: boolean; axes?: ViewAxes; cut?: [number, number][][]; iso?: true };
 
 // Bumped when the reader changes, so drawings made by an older one are made again.
-export const READER = 9;
+export const READER = 10;
 
 // `sizesOff`: its overall sizes aren't the 3D model's (sizes.ts), found when it was read.
 export type Part = { reader?: number; sizesOff?: true } & (
-  | { kind: "plate"; thickness: number; front: View; side: View; minInnerRadius?: number }
+  // `sharp`: inside corners with no radius at all, which a round bit can't cut.
+  | { kind: "plate"; thickness: number; front: View; side: View; minInnerRadius?: number; sharp?: number }
   // `solid`: a square bar (no inner walls), drawn from its real outline.
   | { kind: "square-tube"; size: [number, number]; wall?: number; solid?: boolean; length: number; long: View[]; end: View; minInnerRadius?: number }
   | ({ kind: "hex-shaft"; acrossFlats: number; length: number; bore?: number; boreBoth?: boolean; steps?: Step[]; side: View; end: View } & Holed)
@@ -226,6 +227,22 @@ const holesAndCorners = (body: Body, isAcross: (f: Face) => boolean) => {
   return { holes, ...(corners.length ? { minInnerRadius: Math.min(...corners.map((f) => f.radius!)) } : {}) };
 };
 
+// Inside corners where two flat walls meet with no radius. The edges don't say whose they are, so a
+// wall is taken as an edge's own when the edge lies in its plane and the wall's far end, as far past
+// its middle, is an edge too.
+function sharpCorners(body: Body, n: V3): number {
+  const upright = body.edges.filter((e) => e.length === 2 && parallel(unit(sub(e[1], e[0])), n)).map((e) => e[0]);
+  const flat = (a: V3): V3 => sub(a, n.map((x) => x * dot(a, n)) as V3);
+  const near = (a: V3, b: V3) => Math.hypot(...flat(sub(a, b))) < 0.02;
+  const spots = upright.filter((p, i) => upright.findIndex((q) => near(p, q)) === i);
+  const walls = planes(body).filter((f) => perp(f.out!, n));
+  return spots.filter((p) => {
+    const own = walls.filter((f) => Math.abs(dot(unit(f.out!), sub(p, f.center))) < EPS && spots.some((q) => !near(p, q) && near(q, sub([f.center[0] * 2, f.center[1] * 2, f.center[2] * 2], p))));
+    // Each wall stands on the empty side of the other.
+    return own.some((f, i) => own.slice(i + 1).some((g) => Math.abs(dot(unit(f.out!), unit(g.out!))) < 0.9 && dot(f.out!, flat(sub(g.center, p))) > EPS && dot(g.out!, flat(sub(f.center, p))) > EPS));
+  }).length;
+}
+
 function readPlate(body: Body): Part | null {
   const flats = planes(body);
   const big = flats.reduce<Face | undefined>((a, b) => (!a || b.area > a.area ? b : a), undefined);
@@ -241,12 +258,14 @@ function readPlate(body: Body): Part | null {
   if (size(v) > size(u)) [u, v] = [v, cross(n, v)]; // long side across the sheet
   if (!(thickness > 0) || thickness > 0.25 * Math.min(size(u), size(v))) return null;
   const { holes, minInnerRadius } = holesAndCorners(body, (f) => parallel(f.dir!, n));
+  const sharp = sharpCorners(body, n);
   return {
     kind: "plate",
     thickness,
     front: view(body, n, u, { flat: true, holes }),
     side: view(body, u, n, { box: true }),
     ...(minInnerRadius ? { minInnerRadius } : {}),
+    ...(sharp ? { sharp } : {}),
   };
 }
 
@@ -483,7 +502,7 @@ function readHex(body: Body, axis: V3, sides: Face[]): Part {
   };
 }
 
-function readSquare(body: Body, axis: V3, sides: Face[]): Part {
+function readSquare(body: Body, axis: V3, sides: Face[]): Part | null {
   const d1 = unit(sides[0].out!);
   const d2 = unit(cross(axis, d1));
   const [a0, a1] = range(body, axis);
@@ -492,14 +511,18 @@ function readSquare(body: Body, axis: V3, sides: Face[]): Part {
   // Inner walls face the middle of the tube; the wall is their distance from the outside.
   const mid: V3 = [0, 0, 0].map((_, i) => d1[i] * (r1[0] + r1[1]) / 2 + d2[i] * (r2[0] + r2[1]) / 2) as V3;
   let wall: number | undefined;
+  const walled = new Set<string>();
   for (const f of planes(body)) {
     if (!perp(f.dir!, axis) || dot(f.out!, sub(mid, f.center)) <= 0) continue;
     const d = parallel(f.dir!, d1) ? d1 : d2;
     const [lo, hi] = d === d1 ? r1 : r2;
     const at = dot(f.center, d);
     const t = Math.min(hi - at, at - lo);
+    if (t > 0) walled.add(`${d === d1}${hi - at < at - lo}`);
     if (t > 0 && (wall === undefined || t < wall)) wall = t;
   }
+  // An angle or a channel is walled on two or three sides: not a tube, so it's drawn from the 3D model.
+  if (wall !== undefined && walled.size < 4) return null;
   const { holes, minInnerRadius } = holesAndCorners(body, (f) => perp(f.dir!, axis));
   // A tube's long views are its near face and its outline box (the inner walls behind stay
   // hidden). A solid bar has no inner walls, so every edge lying flat in the view is its real

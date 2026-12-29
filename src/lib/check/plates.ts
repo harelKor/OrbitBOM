@@ -182,7 +182,7 @@ export function plateChecks(list: Inst[], facts: Record<string, PartFacts>): Des
     const p = plateOf(it.geometry);
     if (!p) continue;
     const f = facts[it.key];
-    if (f?.printed) continue; // printed parts: printed.ts
+    if (f?.printed || f?.cots) continue; // printed parts: printed.ts; a bought one's webs are the maker's
     const at = (x: number, y: number): [number, number, number] => {
       const w = p.frame.origin.clone().addScaledVector(p.frame.u, x / 1000).addScaledVector(p.frame.v, y / 1000).applyMatrix4(it.matrix);
       return [w.x * 1000, w.y * 1000, w.z * 1000];
@@ -210,7 +210,7 @@ export function plateChecks(list: Inst[], facts: Record<string, PartFacts>): Des
         if (g.d < webMin && (!thin || g.d < thin.d)) thin = g;
       }
     }
-    if (thin) add("plate-web", `${it.name}: a web only ${thin.d.toFixed(1)} mm wide (the plate is ${t} mm; aim for at least ${webMin.toFixed(1)} mm).`, thin.at, "warn");
+    if (thin) add("plate-web", `${it.name}: a web only ${thin.d.toFixed(2)} mm wide (the plate is ${t} mm; aim for at least ${webMin.toFixed(2)} mm).`, thin.at, "warn");
     // Material round holes: bolt holes and bearing bores.
     let worst: { meat: number; r: number; at: [number, number] } | null = null;
     for (const h of p.inner) {

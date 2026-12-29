@@ -25,6 +25,7 @@ else
     await db.insert(schema.parts).values([
       { systemId: drive.id, sourceDid: did, sourceEid: "e", onshapePartId: "PLATE", onshapeName: "Plate", material: "6061 Aluminum 1/4\"" },
       { systemId: drive.id, sourceDid: did, sourceEid: "e", onshapePartId: "BRACKET", onshapeName: "Bracket", process1: "3d-bambu", geometry: { onshapeMaterial: "PLA" } },
+      { systemId: drive.id, sourceDid: did, sourceEid: "e", onshapePartId: "GEAR", onshapeName: "Gear 40T", classification: "cots" },
     ]);
     afterAll(async () => {
       await db.delete(schema.robots).where(eq(schema.robots.id, robot.id));
@@ -37,6 +38,7 @@ else
       const data = (await loadCheckData(robot.id, "final"))!;
       expect(data.facts[`${did}:e:PLATE`]).toEqual({ material: "6061 Aluminum 1/4\"", onshapeMaterial: null, printed: false, setG: 812.5, machines: [] });
       expect(data.facts[`${did}:e:BRACKET`]).toMatchObject({ onshapeMaterial: "PLA", printed: true, setG: null, machines: ["3d-bambu"] });
+      expect(data.facts[`${did}:e:GEAR`]).toMatchObject({ cots: true });
       await setPartWeight(`${did}:e:PLATE`, null, m.id);
       expect((await loadCheckData(robot.id, "final"))!.facts[`${did}:e:PLATE`].setG).toBeNull();
       expect(await loadCheckData(randomUUID(), "final")).toBeNull();

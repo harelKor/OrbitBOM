@@ -5,6 +5,7 @@ import type { DrawingEdits } from "@/db/schema";
 import { readBodies } from "./brep";
 import { checksLeft, drawingChecks, qaMarks, toggleQaMark } from "./checks";
 import { applyEdits, dimRect, noteBox, partDrawing } from "./layout";
+import { sliced } from "./fixtures/turned";
 import { type Part, readPart } from "./read";
 
 const fixture = (name: string, kind: string) => JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/${name}.${kind}.json.gz`, import.meta.url))).toString());
@@ -26,6 +27,19 @@ it("unticks a line when its dimension or note is hidden, and takes a hand tick i
   // A countersunk plate has to say so.
   expect(open(p, {}, ["laser", "countersunk"])).toContain("holes");
   expect(open(p, { after: { "dim:thickness": "countersunk both sides" } }, ["laser", "countersunk"])).not.toContain("holes");
+});
+
+it("doesn't tick the smallest endmill for a square inside corner a router can't cut", () => {
+  // 100 × 60 × 6 with one corner taken out: one inside corner, five outside ones.
+  const notched = readPart(sliced([{ len: 6, outline: [[0, 0], [100, 0], [100, 60], [50, 60], [50, 30], [0, 30]] }]).body)!;
+  expect(notched).toMatchObject({ kind: "plate", sharp: 1 });
+  expect(open(notched, {}, ["cnc"])).toContain("tool");
+  expect(drawingChecks(notched, {}, ["cnc"]).find((c) => c.id === "tool")?.hint).toContain("1 square inside corner");
+  expect(open(notched, { checks: ["tool"] }, ["cnc"])).not.toContain("tool");
+  expect(open(notched, {}, ["laser"])).not.toContain("tool");
+  // Rounded corners and a plain rectangle have none.
+  expect(part("plate")).not.toHaveProperty("sharp");
+  expect(readPart(sliced([{ len: 6, outline: [[0, 0], [100, 0], [100, 60], [0, 60]] }]).body)).not.toHaveProperty("sharp");
 });
 
 it("each part type has its own lines", () => {

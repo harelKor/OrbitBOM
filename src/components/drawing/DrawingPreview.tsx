@@ -220,7 +220,7 @@ export function DrawingPreview({
             ))}
           </div>
         )}
-        {error && <p className="mb-2 text-sm text-rose-700">{error}</p>}
+        {error && <p className="mb-2 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
         {source === "app" && lock?.changed && (
           // CAD changed the drawing after the part was released: the shop should know before cutting.
           <Notice tone="warning" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -310,7 +310,7 @@ export function FileView({ file, title, fill = false }: { file: DrawingFile; tit
     img.src = src;
   }, [image, src]);
 
-  if (failed) return <p className="text-sm text-rose-700">Couldn&apos;t load {file.filename}.</p>;
+  if (failed) return <p className="text-sm text-rose-700 dark:text-rose-300">Couldn&apos;t load {file.filename}.</p>;
   if (image) {
     return aspect ? (
       <ZoomStage aspect={aspect} className={fill ? "h-full" : "h-[calc(100dvh-9rem)] rounded-md"}>

@@ -21,7 +21,7 @@ export type FlatPlate = {
   v: P3;
   n: P3; // up: from the back face toward the pockets
   flipped: boolean; // the pockets were on the side the largest face's normal points away from
-  // Through-cut loops on the back face, flat mm. Outer loops counter-clockwise, holes clockwise.
+  // Through-cut loops, flat mm: a blind hole or a pocket isn't one, a countersunk hole is its drill size. Outer loops counter-clockwise, holes clockwise.
   loops: { pts: P2[]; hole: boolean }[];
 };
 
@@ -121,46 +121,50 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
   // A long thin facet's normal is mostly the rounding of its corners when the plate is tilted, so what
   // counts is where its corners are: leaving some out tore the outline and lost holes.
   const depths = P.map((p) => dot(p, n));
-  const onBack = (i: number) => Math.abs(depths[i] - lo) < LEVEL_TOL;
   const flats = new Set(flat);
-  const back = tris.filter((t) => (onBack(t.a) && onBack(t.b) && onBack(t.c)) || (flats.has(t) && Math.abs(depthOf(t) - lo) < LEVEL_TOL));
-  if (!back.length) return null;
-  const key = (i: number) => P[i].map((x) => Math.round(x * 1000)).join(",");
-  const keyIdx = new Map<string, number>(); // merge vertices repeated across faces
-  const id = (i: number) => {
-    const k = key(i);
-    let v = keyIdx.get(k);
-    if (v === undefined) keyIdx.set(k, (v = i));
-    return v;
+  const loopsAt = (z: number): number[][] => {
+    const onBack = (i: number) => Math.abs(depths[i] - z) < LEVEL_TOL;
+    const back = tris.filter((t) => (onBack(t.a) && onBack(t.b) && onBack(t.c)) || (flats.has(t) && Math.abs(depthOf(t) - z) < LEVEL_TOL));
+    if (!back.length) return [];
+    const key = (i: number) => P[i].map((x) => Math.round(x * 1000)).join(",");
+    const keyIdx = new Map<string, number>(); // merge vertices repeated across faces
+    const id = (i: number) => {
+      const k = key(i);
+      let v = keyIdx.get(k);
+      if (v === undefined) keyIdx.set(k, (v = i));
+      return v;
+    };
+    const uses = new Map<string, number>();
+    const directed: [number, number][] = [];
+    for (const t of back) {
+      const [a, b, c] = [id(t.a), id(t.b), id(t.c)];
+      for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
+        const k = p < q ? `${p}|${q}` : `${q}|${p}`;
+        uses.set(k, (uses.get(k) ?? 0) + 1);
+        directed.push([p, q]);
+      }
+    }
+    const boundary = directed.filter(([p, q]) => uses.get(p < q ? `${p}|${q}` : `${q}|${p}`) === 1);
+    const next = new Map<number, number[]>();
+    for (const [p, q] of boundary) next.set(p, [...(next.get(p) ?? []), q]);
+    const loops3: number[][] = [];
+    for (;;) {
+      const start = [...next.keys()].find((k) => next.get(k)!.length);
+      if (start === undefined) break;
+      const loop = [start];
+      let at = start;
+      for (let guard = 0; guard < boundary.length + 1; guard++) {
+        const outs = next.get(at);
+        const to = outs?.pop();
+        if (to === undefined || to === start) break;
+        loop.push(to);
+        at = to;
+      }
+      if (loop.length >= 3) loops3.push(loop);
+    }
+    return loops3;
   };
-  const uses = new Map<string, number>();
-  const directed: [number, number][] = [];
-  for (const t of back) {
-    const [a, b, c] = [id(t.a), id(t.b), id(t.c)];
-    for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
-      const k = p < q ? `${p}|${q}` : `${q}|${p}`;
-      uses.set(k, (uses.get(k) ?? 0) + 1);
-      directed.push([p, q]);
-    }
-  }
-  const boundary = directed.filter(([p, q]) => uses.get(p < q ? `${p}|${q}` : `${q}|${p}`) === 1);
-  const next = new Map<number, number[]>();
-  for (const [p, q] of boundary) next.set(p, [...(next.get(p) ?? []), q]);
-  const loops3: number[][] = [];
-  for (;;) {
-    const start = [...next.keys()].find((k) => next.get(k)!.length);
-    if (start === undefined) break;
-    const loop = [start];
-    let at = start;
-    for (let guard = 0; guard < boundary.length + 1; guard++) {
-      const outs = next.get(at);
-      const to = outs?.pop();
-      if (to === undefined || to === start) break;
-      loop.push(to);
-      at = to;
-    }
-    if (loop.length >= 3) loops3.push(loop);
-  }
+  const loops3 = loopsAt(lo);
   if (!loops3.length) return null;
 
   // The level direction: a side of the smallest rectangle around the outline.
@@ -185,7 +189,60 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
   const [y0, y1] = extent(v);
 
   const to2 = (i: number): P2 => [dot(P[i], u) - x0, dot(P[i], v) - y0];
-  const raw = loops3.map((l) => l.map(to2));
+  const back2 = loops3.map((l) => l.map(to2));
+  // Only what goes right through is cut (a laser follows every loop): a hole on the back that is a
+  // recess or a countersink there is taken where it is narrowest, and a blind one is left out.
+  // "Material" is any facet over the point, walls left out.
+  const cover = tris.filter((t) => t.area > 0 && Math.abs(dot(t.n, n)) > 0.02).map((t) => [to2(t.a), to2(t.b), to2(t.c)] as const);
+  const covered = (p: P2, near: typeof cover) => near.some(([a, b, c]) => {
+    const d1 = (p[0] - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (p[1] - b[1]);
+    const d2 = (p[0] - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (p[1] - c[1]);
+    const d3 = (p[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (p[1] - a[1]);
+    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+  });
+  // Clear of material all along its inside edge (0.15 mm in from the middle of each side).
+  const through = (l: P2[]) => {
+    const s = Math.sign(signedArea(l)) || 1;
+    const every = Math.max(1, Math.floor(l.length / 12));
+    const [x0, x1, y0, y1] = [Math.min(...l.map((p) => p[0])), Math.max(...l.map((p) => p[0])), Math.min(...l.map((p) => p[1])), Math.max(...l.map((p) => p[1]))];
+    const near = cover.filter(([a, b, c]) => Math.max(a[0], b[0], c[0]) >= x0 && Math.min(a[0], b[0], c[0]) <= x1 && Math.max(a[1], b[1], c[1]) >= y0 && Math.min(a[1], b[1], c[1]) <= y1);
+    return l.every((a, i) => {
+      if (i % every) return true;
+      const b = l[(i + 1) % l.length];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const p: P2 = [(a[0] + b[0]) / 2 - (s * 0.15 * (b[1] - a[1])) / len, (a[1] + b[1]) / 2 + (s * 0.15 * (b[0] - a[0])) / len];
+      return !covered(p, near);
+    });
+  };
+  const isHole = (l: P2[], all: P2[][]) => all.filter((o) => o !== l && pointIn(l[0], o)).length % 2 === 1;
+  const holes = back2.filter((l) => isHole(l, back2));
+  const blind = holes.filter((l) => !through(l));
+  const raw = back2.filter((l) => !blind.includes(l));
+  if (blind.length) {
+    const levels = [...new Set(flat.map((t) => Math.round(depthOf(t) * 100) / 100))].filter((z) => Math.abs(z - lo) > LEVEL_TOL);
+    const inner = levels.flatMap((z) => loopsAt(z).map((l) => l.map(to2))).filter((l) => blind.some((o) => pointIn(l[0], o)));
+    const middle = (l: P2[]): P2 => [l.reduce((t, p) => t + p[0], 0) / l.length, l.reduce((t, p) => t + p[1], 0) / l.length];
+    const take = (l: P2[] | null) => {
+      if (!l || raw.some((o) => holes.includes(o) && pointIn(middle(l), o))) return;
+      raw.push(l);
+      holes.push(l);
+    };
+    for (const l of inner) if (through(l)) take(l);
+    // Countersunk from both sides: its narrowest ring is inside the hole, on no flat face.
+    const waist = (l: P2[]): P2[] | null => {
+      const c = middle(l);
+      if (covered(c, cover)) return null;
+      const far = (p: P2) => Math.hypot(p[0] - c[0], p[1] - c[1]);
+      const inside = P.map((_, i) => to2(i)).filter((p) => pointIn(p, l));
+      const r = Math.min(...inside.map(far));
+      const ring = inside.filter((p) => far(p) < r + 0.03).sort((a, b) => Math.atan2(a[1] - c[1], a[0] - c[0]) - Math.atan2(b[1] - c[1], b[0] - c[0]));
+      const once = ring.filter((p, i) => Math.hypot(p[0] - ring.at(i - 1)![0], p[1] - ring.at(i - 1)![1]) > 0.01);
+      return once.length >= 8 && through(once) ? once : null;
+    };
+    for (const l of [...inner, ...blind]) take(waist(l));
+    // Open in the middle and still not read: its size on the back face, never a hole lost.
+    for (const l of blind) if (!covered(middle(l), cover)) take(l);
+  }
   const loops = raw.map((pts, i) => {
     const inside = raw.filter((o, j) => j !== i && pointIn(pts[0], o)).length;
     const hole = inside % 2 === 1;

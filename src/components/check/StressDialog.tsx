@@ -29,7 +29,7 @@ export function StressDialog({
 }: {
   plate: Plate;
   name: string;
-  material: Material;
+  material: Material | null; // null: its material isn't known, so the member picks one
   // Phase 7: the AI's guess of the holes and the load (null: not set up or failed).
   suggest?: () => Promise<{ held: number[]; load: { hole: number; N: number; deg: number }; why: string } | null>;
   onClose: () => void;
@@ -37,7 +37,7 @@ export function StressDialog({
   const [roles, setRoles] = useState<Record<number, Role>>({});
   const [force, setForce] = useState("500");
   const [deg, setDeg] = useState(-90);
-  const [material, setMaterial] = useState<Material>(initial);
+  const [material, setMaterial] = useState<Material | null>(initial);
   const [result, setResult] = useState<StressResult | null>(null);
   const [running, setRunning] = useState(false);
   const [why, setWhy] = useState<string | null>(null);
@@ -85,7 +85,7 @@ export function StressDialog({
 
   const run = async () => {
     const N = Number(force);
-    if (!load || held.length < 2 || !(N > 0)) return;
+    if (!load || held.length < 2 || !(N > 0) || !material) return;
     setRunning(true);
     const pause = () => new Promise<void>((r) => setTimeout(r, 0));
     const r = await solveStress({ plate, held, load: { hole: Number(load[0]), N, deg }, material }, pause);
@@ -100,7 +100,7 @@ export function StressDialog({
     const ctx = cv.getContext("2d");
     if (!ctx) return;
     ctx.clearRect(0, 0, cv.width, cv.height);
-    if (!result) return;
+    if (!result || !material) return;
     for (let j = 0; j < result.ny; j++) {
       for (let i = 0; i < result.nx; i++) {
         const v = result.vm[j * result.nx + i];
@@ -193,7 +193,8 @@ export function StressDialog({
           </label>
           <label className="block">
             <span className="label">Material</span>
-            <select className="input h-9" value={material.name} onChange={(e) => (setMaterial(MATERIAL_LIST.find((m) => m.name === e.target.value) ?? material), setResult(null))}>
+            <select className="input h-9" value={material?.name ?? ""} onChange={(e) => (setMaterial(MATERIAL_LIST.find((m) => m.name === e.target.value) ?? material), setResult(null))}>
+              {!material && <option value="">Pick a material</option>}
               {MATERIAL_LIST.map((m) => (
                 <option key={m.name} value={m.name}>
                   {m.name}
@@ -201,7 +202,7 @@ export function StressDialog({
               ))}
             </select>
           </label>
-          <button className="btn-primary h-9 px-3 active:scale-[0.98]" disabled={running || !load || held.length < 2} onClick={run}>
+          <button className="btn-primary h-9 px-3 active:scale-[0.98]" disabled={running || !load || held.length < 2 || !material} onClick={run}>
             {running ? "Working…" : "Run"}
           </button>
           {suggest && (
@@ -212,7 +213,8 @@ export function StressDialog({
         </div>
         {why && <p className="rounded-md bg-raised px-3 py-2 text-xs text-fg-2">{why}</p>}
         {(!load || held.length < 2) && <p className="text-xs text-muted">Pick at least two bolted holes and the hole the load goes in.</p>}
-        {result && (
+        {!material && <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">This plate&apos;s material isn&apos;t known. Pick one first.</p>}
+        {result && material && (
           <div className="space-y-1 text-xs">
             <p>
               Highest stress <span className="font-semibold tabular-nums">{result.max.toFixed(0)} MPa</span> (ringed). {material.name} yields at {material.yield} MPa:{" "}
@@ -225,6 +227,7 @@ export function StressDialog({
                 </>
               )}
             </p>
+            {material.printed && <p className="text-amber-700 dark:text-amber-300">For a solid print lying flat. Less infill, or a push that pulls the layers apart, breaks sooner.</p>}
             <p className="text-muted">
               Moves up to {result.dispMax.toFixed(2)} mm. Grid {result.h.toFixed(1)} mm{result.converged ? "" : " (the solver didn't fully settle: treat the numbers as rough)"}.
             </p>

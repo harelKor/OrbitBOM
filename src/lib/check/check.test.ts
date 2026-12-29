@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { topology } from "@/lib/model/topology";
 import { crossDepth, expectedOverlap, findClashes, type ClashInstance } from "./clash";
 import { densityOf } from "./density";
-import { buildEnvelope, hull, minRect, outside, perimeter } from "./envelope";
+import { buildEnvelope, crossingsAt, hull, minRect, outside, perimeter } from "./envelope";
 import { meshVolume, weigh } from "./weight";
 
 // A box of w × h × d metres centred at (x, y, z), with its BVH as load.ts gives it.
@@ -54,6 +54,36 @@ describe("interference", () => {
     expect(same[0].same).toBe(true);
   });
 
+  it("measures how deep, whatever the triangles", async () => {
+    const deep = async (a: ClashInstance, b: ClashInstance) => (await findClashes([a, b]))[0]?.depthMm;
+    const roller = (key: string, r: number, x: number): ClashInstance => ({ key, name: key, geometry: round(new THREE.CylinderGeometry(r, r, 0.3, 64)), matrix: new THREE.Matrix4().makeTranslation(x, 0, 0) });
+    expect(Math.abs((await deep(box("a", 0.1, 0.1, 0.1, 0), box("b", 0.1, 0.1, 0.1, 0.06))) - 40)).toBeLessThan(1.3); // found to 3%
+    expect(await deep(box("a", 0.3, 0.3, 0.006, 0), box("b", 0.3, 0.3, 0.006, 0.02, 0.03, 0.005))).toBeCloseTo(1, 1); // two plates, 1 mm into each other
+    expect(await deep(box("plate", 0.2, 0.006, 0.1, 0), box("pin", 0.01, 0.05, 0.01, 0.02, 0.0265))).toBeCloseTo(1.5, 1);
+    expect(Math.abs((await deep(roller("a", 0.025, 0), roller("b", 0.025, 0.049))) - 1)).toBeLessThan(0.15);
+    // A Ø10 pin right through the middle of a plate: half its own width, not the length it sticks out.
+    const thin = { ...holed("Plate", null), matrix: new THREE.Matrix4().makeScale(1, 1, 1) };
+    expect(await deep(rod("Pin", 0.005), thin)).toBeCloseTo(5, 0);
+    expect(await deep(rod("Pin", 0.0065), holed("Plate", 0.006))).toBeCloseTo(0.5, 0); // Ø13 in a Ø12 hole
+  });
+
+  it("gives no number for a mesh that doesn't close", async () => {
+    const open = box("open", 0.1, 0.1, 0.1, 0);
+    open.geometry.setIndex([...open.geometry.index!.array].slice(6));
+    open.geometry.boundsTree = new MeshBVH(open.geometry);
+    const c = await findClashes([open, box("b", 0.1, 0.1, 0.1, 0.03, 0.03, 0.03)]);
+    expect(c[0].depthMm).toBe(0);
+  });
+
+  it("finds a part wholly inside another's material, not one in its bore", async () => {
+    const c = await findClashes([box("big", 0.1, 0.1, 0.1, 0), box("small", 0.02, 0.02, 0.02, 0.01)]);
+    expect(c).toHaveLength(1);
+    expect(Math.abs(c[0].depthMm - 50)).toBeLessThan(1.6); // found to 3%
+    const hub = holed("Hub", 0.03);
+    const pin: ClashInstance = { ...rod("Pin", 0.005), geometry: round(new THREE.CylinderGeometry(0.005, 0.005, 0.004, 24)), matrix: new THREE.Matrix4().makeTranslation(0, -0.005, 0) };
+    expect(await findClashes([hub, pin])).toHaveLength(0);
+  });
+
   it("skips ignored pairs and knows screws and gears by name", async () => {
     const pair = [box("a", 0.1, 0.1, 0.1, 0), box("b", 0.1, 0.1, 0.1, 0.098, 0, 0, "SHCS #10-32 x 1.0")];
     expect(await findClashes(pair, { ignored: new Set(["a|b"]) })).toHaveLength(0);
@@ -93,6 +123,12 @@ describe("interference", () => {
     const two = (name: string) => box("b", 0.1, 0.1, 0.1, 0.09, 0, 0, name);
     expect(await kind(one("Chain tensioner plate"), two("Battery"))).toBeNull();
     expect(await kind(one("36T gear"), two("18T pinion"))).toBe("gear, belt or chain");
+  });
+
+  it("calls a belt fine on a round part turning with it, whatever that part is called", async () => {
+    const belt: ClashInstance = { key: "belt", name: "36T 5mm belt", geometry: round(new THREE.CylinderGeometry(0.03, 0.03, 0.009, 48)), matrix: new THREE.Matrix4().makeTranslation(0.02, 0, 0) };
+    expect(await kind(belt, rod("1690-26-421-06A", 0.012))).toBe("gear, belt or chain");
+    expect(await kind(belt, box("a", 0.1, 0.004, 0.06, 0, 0, 0, "1690-26-421-07A"))).toBeNull();
   });
 
   it("only counts triangles going through each other", () => {
@@ -159,6 +195,28 @@ describe("frame perimeter", () => {
     expect(env.out).toEqual([{ key: "intake", name: "Intake", mm: 100 }]);
     expect(env.outlineMm).toBeGreaterThan(2800);
     expect(env.heightMm).toBe(900);
+  });
+});
+
+describe("the frame measured up to a height", () => {
+  const at = (g: THREE.BufferGeometry, height: number) => {
+    const pos = g.attributes.position.array;
+    const corners: number[] = [];
+    for (let k = 0; k < pos.length; k += 3) corners.push(pos[k], pos[k + 2], pos[k + 1]); // y is up here
+    return { cross: crossingsAt(corners, g.index!.array, height), corners };
+  };
+  it("counts a sloping arm as far out as it is there", () => {
+    // 600 long and 40 thick, leaning 45° out of the corner at the floor.
+    const arm = new THREE.BoxGeometry(600, 40, 40).translate(300, 0, 0).rotateZ(Math.PI / 4);
+    const { cross } = at(arm, 200);
+    const xs = cross.filter((_, i) => i % 2 === 0);
+    // Its underside crosses 200 mm up at x = 200 + 40 / √2 · 1 = 228.3, its top at 171.7.
+    expect(Math.max(...xs)).toBeCloseTo(200 + 20 * Math.SQRT2, 3);
+    expect(Math.min(...xs)).toBeCloseTo(200 - 20 * Math.SQRT2, 3);
+  });
+  it("adds nothing for a part wholly under or over it", () => {
+    expect(at(new THREE.BoxGeometry(700, 100, 700).translate(0, 50, 0), 200).cross).toEqual([]);
+    expect(at(new THREE.BoxGeometry(700, 100, 700).translate(0, 500, 0), 200).cross).toEqual([]);
   });
 });
 

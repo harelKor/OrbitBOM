@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeGeometries, mergeVertices, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { describe, expect, it } from "vitest";
 import { sandboxStudio } from "@/lib/model/sandbox";
 import { topology } from "@/lib/model/topology";
-import { contacts, floating, holeOffsets, screwChecks, screwThrough, touchArea, worldBoxes, type Inst } from "./connections";
+import { contacts, floating, holeOffsets, nominalOf, screwChecks, screwOf, screwThrough, touchArea, worldBoxes, type Inst } from "./connections";
 import { cylinders } from "./features";
 import { accessChecks } from "./access";
 
@@ -90,6 +90,107 @@ describe("connections", () => {
     expect(findings.find((f) => f.kind === "hole-size")?.text).toContain("loose");
     expect(findings.some((f) => f.kind === "screw-length" && f.text.includes("sticks out"))).toBe(true);
     expect(findings.find((f) => f.kind === "one-screw")?.names.sort()).toEqual(["Plate A", "Plate B"]);
+  });
+});
+
+// A mesh prepared as the viewer does.
+const ready = (g: THREE.BufferGeometry) => {
+  g.boundsTree = new MeshBVH(g);
+  g.userData.topology = topology(g.attributes.position.array, g.index!.array);
+  return g;
+};
+// Corners shared inside a face, split along its sharp edges, as Onshape's meshes come. (In mm
+// meanwhile: three.js joins corners less than a hundredth of a unit apart.)
+const weld = (g: THREE.BufferGeometry) => mergeVertices(toCreasedNormals(g.deleteAttribute("normal").deleteAttribute("uv").scale(1000, 1000, 1000), 0.6).scale(1e-3, 1e-3, 1e-3), 1e-7);
+const slabShape = () => new THREE.Shape([new THREE.Vector2(-0.03, -0.03), new THREE.Vector2(0.03, -0.03), new THREE.Vector2(0.03, 0.03), new THREE.Vector2(-0.03, 0.03)]);
+// A slab lying on z = 0..t with holes [x, y, r], outlined by `edge` or 60 × 60 round the middle.
+const slab = (t: number, holes: [number, number, number][] = [], s = slabShape()) => {
+  for (const [x, y, r] of holes) s.holes.push(new THREE.Path().absarc(x, y, r, 0, 2 * Math.PI, true));
+  return weld(new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: false, curveSegments: 24 }));
+};
+const disc = (r: number) => new THREE.Shape().absarc(0, 0, r, 0, 2 * Math.PI, false) as THREE.Shape;
+// A screw pointing down, the underside of its head at z = 0.
+const screw = (d: number, len: number, head: THREE.BufferGeometry) => {
+  const shaft = new THREE.CylinderGeometry(d / 2, d / 2, len, 32).rotateX(Math.PI / 2).translate(0, 0, -len / 2);
+  return ready(mergeGeometries([shaft, head].map(weld))!);
+};
+const cap = (r: number, h: number) => new THREE.CylinderGeometry(r, r, h, 32).rotateX(Math.PI / 2).translate(0, 0, h / 2);
+
+describe("a screw longer than its blind hole", () => {
+  // A 4 mm plate on a block with an M5 thread 8 mm deep: 12 mm under the head.
+  const plate = ready(slab(0.004, [[0, 0, 0.00275]]));
+  const block = ready(mergeGeometries([slab(0.01).translate(0, 0, -0.022), slab(0.008, [[0, 0, 0.0021]]).translate(0, 0, -0.012)])!);
+  it.each([
+    [10, null],
+    [12, null],
+    [14, "2.0 mm longer"],
+    [20, "8.0 mm longer"],
+  ])("M5 × %i: %s", (len, says) => {
+    const list = [inst("p", "Plate", plate, at(0, 0, -0.004)), inst("b", "Block", block, at(0, 0, 0)), inst("s", `SHCS M5x0.80 x ${len}`, screw(0.005, len / 1000, cap(0.00425, 0.005)), at(0, 0, 0))];
+    const { findings } = screwChecks(list, worldBoxes(list));
+    const f = findings.find((x) => x.text.includes("blind hole"));
+    if (!says) return expect(f).toBeUndefined();
+    expect(f).toMatchObject({ kind: "screw-length", level: "warn", names: [expect.any(String), "Block"] });
+    expect(f!.text).toContain(says);
+  });
+});
+
+describe("a screw's size and shape", () => {
+  it("reads the size its name gives", () => {
+    expect(nominalOf("SHCS M5x0.80 x 12")).toBeCloseTo(0.005);
+    expect(nominalOf("M3 Button Head")).toBeCloseTo(0.003);
+    expect(nominalOf("Screw #10-32 x 0.75")).toBeCloseTo(0.00483);
+    expect(nominalOf("1/4-20 x 1")).toBeCloseTo(0.00635);
+    expect(nominalOf("1690-27-411-01A")).toBeNull();
+  });
+  const cone = new THREE.CylinderGeometry(0.005, 0.0025, 0.0028, 32).rotateX(Math.PI / 2).translate(0, 0, 0.0014);
+  const dome = new THREE.SphereGeometry(0.00475, 32, 12, 0, 2 * Math.PI, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, 0.58);
+  it.each([
+    ["cap", cap(0.00425, 0.005), 0.012, 0.012],
+    ["button", dome, 0.012, 0.012],
+    ["flat", cone, 0.0092, 0.012], // sold by its whole length, its head sits in the part
+    ["short cap", cap(0.00425, 0.005), 0.005, 0.005], // its head is as long as its shaft
+  ])("%s head: Ø5, its own length, its head up", (_, head, shaft, len) => {
+    const s = screwOf([inst("s", "M5 x 0.8 screw", screw(0.005, shaft, head.clone()), at(0, 0, 0))], 0)!;
+    expect(s.d * 1000).toBeCloseTo(5, 1);
+    expect(s.head).not.toBeNull();
+    expect(s.dir.z).toBeCloseTo(-1);
+    expect(s.len * 1000).toBeCloseTo(len * 1000, 1);
+  });
+});
+
+describe("one screw", () => {
+  const plate = ready(slab(0.004, [[0, 0, 0.00275]]));
+  const joint = async (g: THREE.BufferGeometry) => {
+    const list = [inst("p", "Plate", plate, at(0, 0, -0.004)), inst("x", "1690-27-411-02A", ready(g), at(0, 0, 0)), inst("s", "SHCS M5 x 16", screw(0.005, 0.016, cap(0.00425, 0.005)), at(0, 0, 0))];
+    return screwChecks(list, worldBoxes(list)).findings.filter((f) => f.kind === "one-screw");
+  };
+  const hex = () => new THREE.Shape(Array.from({ length: 6 }, (_, i) => new THREE.Vector2(Math.cos((i * Math.PI) / 3) * 0.0073, Math.sin((i * Math.PI) / 3) * 0.0073)));
+  it("says nothing of a standoff, round or hex, whatever its name", async () => {
+    expect(await joint(slab(0.04, [[0, 0, 0.0021]], disc(0.0065)).translate(0, 0, -0.044))).toEqual([]);
+    expect(await joint(slab(0.04, [[0, 0, 0.0021]], hex()).translate(0, 0, -0.044))).toEqual([]);
+  });
+  it("still names a plate or block that can turn", async () => {
+    expect(await joint(slab(0.012, [[0, 0, 0.0021]]).translate(0, 0, -0.016))).toHaveLength(1);
+  });
+});
+
+describe("holes that aren't for a screw", () => {
+  it("leaves out bores and rounded corners half a millimetre off", async () => {
+    const pair = async (a: THREE.BufferGeometry, b: THREE.BufferGeometry) => {
+      const list = [inst("a", "Gear A", ready(a), at(0, 0, 0)), inst("b", "Gear B", ready(b), at(0.0005, 0, 0.004))];
+      return holeOffsets(list, await contacts(list, worldBoxes(list)));
+    };
+    expect(await pair(slab(0.004, [[0, 0, 0.0025]]), slab(0.004, [[0, 0, 0.0025]]))).toHaveLength(1);
+    expect(await pair(slab(0.004, [[0, 0, 0.011]]), slab(0.004, [[0, 0, 0.011]]))).toEqual([]);
+    // A slot: its two ends are half circles.
+    const slot = () => {
+      const s = slabShape();
+      const p = new THREE.Path().moveTo(-0.01, -0.0025).lineTo(0.01, -0.0025).absarc(0.01, 0, 0.0025, -Math.PI / 2, Math.PI / 2, false).lineTo(-0.01, 0.0025).absarc(-0.01, 0, 0.0025, Math.PI / 2, (3 * Math.PI) / 2, false);
+      s.holes.push(p as THREE.Path);
+      return slab(0.004, [], s);
+    };
+    expect(await pair(slot(), slot())).toEqual([]);
   });
 });
 

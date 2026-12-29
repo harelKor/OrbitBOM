@@ -57,6 +57,8 @@ describe("plates", () => {
     const f = plateChecks([inst("s", "Side plate", solid), inst("g", "Gusset", sandbox("PLATE"))], facts);
     expect(f.map((x) => x.id)).toEqual(["plate-solid|s|"]);
     expect(f[0].text).toContain("isn't lightened");
+    // A bought one is the maker's: nothing to change on it.
+    expect(plateChecks([inst("s", "Solid", solid)], { s: { ...facts.s, cots: true } })).toEqual([]);
   });
 
   it("measures webs and finds sharp inside corners", () => {

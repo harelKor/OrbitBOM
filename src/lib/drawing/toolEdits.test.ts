@@ -194,7 +194,8 @@ it("tells the tools each hole's place, depth and side, and the pockets", () => {
   expect(s.holes.find((h) => h.id === "seat")).toMatchObject({ view: "front", diameter_mm: 16.1, depth_mm: 6, opens: "only to the back", fits: "8x16x5 Radial Bearing" });
   expect(s.holes.find((h) => h.id === "bearing")).toMatchObject({ x: 50, y: 30, depth_mm: 5 });
   expect(pockets(plate, body).find((p) => p.from === "front")).toMatchObject({ depth: 5 });
-  expect(s.checklist!.filter((c) => !c.done).map((c) => c.id)).toEqual(["tolerances", "fits"]);
+  // Its pocket is drawn with square corners.
+  expect(s.checklist!.filter((c) => !c.done).map((c) => c.id)).toEqual(["tool", "tolerances", "fits"]);
   expect(s.corners!.front.length).toBeGreaterThan(3);
   expect(s.overlaps).toEqual([]);
 });

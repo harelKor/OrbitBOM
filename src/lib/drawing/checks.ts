@@ -52,7 +52,10 @@ export function drawingChecks(part: Part, edits: DrawingEdits, machines: string[
   const holes =
     base.notes.filter((n) => n.kind === "tap" || n.id.startsWith("hole:")).every((n) => note(n.id)) &&
     (!machines.includes("countersunk") || [...shown.notes.map((n) => n.text), ...shown.dims.map((d) => d.after ?? "")].some((t) => COUNTERSINK.test(t)));
-  const tool = !("minInnerRadius" in part && part.minInnerRadius) || note("tool");
+  // A square inside corner has no radius to note and no bit fits it, so on a router a person has to say
+  // it's fine. A laser cuts it as it is.
+  const sharp = "sharp" in part && machines.includes("cnc") ? (part.sharp ?? 0) : 0;
+  const tool = !sharp && (!("minInnerRadius" in part && part.minInnerRadius) || note("tool"));
 
   const drilled = turnedHoles(part, base, shown);
   const kind = drawingKind(part, machines);
@@ -62,7 +65,7 @@ export function drawingChecks(part: Part, edits: DrawingEdits, machines: string[
           line("thickness", "Thickness", dim("dim:thickness")),
           line("overall", "Overall X and Y", (["x", "y"] as const).every((a) => dim(`dim:overall-${a}`) || overallDrawn(base, edits, a))),
           line("holes", "Taps and countersinks noted", holes),
-          line("tool", "Smallest endmill", tool),
+          line("tool", "Smallest endmill", tool, sharp ? { hint: sharp === 1 ? "1 square inside corner: a round bit can't make it" : `${sharp} square inside corners: a round bit can't make them` } : {}),
         ]
       : kind === "tube"
         ? [

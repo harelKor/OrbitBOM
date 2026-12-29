@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { ExtendedTriangle, MeshBVH } from "three-mesh-bvh";
+import { buriedIn, overlapDepth } from "./depth";
 import { along, axisOffset, cylinders, lengthOf, worldCyl } from "./features";
 import { pairKey, type Clash } from "./types";
 
@@ -15,7 +16,7 @@ const FLAT_TOL = 0.05e-3; // m
 const ROUND_TOL = 0.6e-3;
 const ENOUGH = 5e-3;
 const SHARED_MIN = 1e-6; // m²: 1 mm² of shared face before two parts count as overlapping
-const SHARED_STOP = 1e-4; // m²: 100 mm² shared, clearly overlapping: stop looking // deeper than this the pair is clearly overlapping: stop looking for more
+const SHARED_STOP = 1e-4; // m²: 100 mm² shared, clearly overlapping: stop looking
 
 // Parts that overlap in CAD on purpose or by habit: a screw drawn at its full size in a tapped
 // hole, a gear's teeth in another's, a belt on its pulley. Listed apart, so the real ones stand out.
@@ -36,7 +37,26 @@ const NUT = /\bnuts?\b|nyloc/i;
 export function expectedPair(a: ClashInstance, b: ClashInstance): string | null {
   const [x, y] = [expectedOverlap(a.name), expectedOverlap(b.name)];
   if (inItsHole(a, b, x) || inItsHole(b, a, y)) return "screw or insert";
-  return GEARS.test(a.name) && GEARS.test(b.name) ? "gear, belt or chain" : null;
+  if (GEARS.test(a.name) && GEARS.test(b.name)) return "gear, belt or chain";
+  return (BELT.test(a.name) && onBelt(a, b)) || (BELT.test(b.name) && onBelt(b, a)) ? "gear, belt or chain" : null;
+}
+
+// The team's own pulleys are named by a part code, so no word says it: a belt ("36T 5mm belt") on a round
+// part turning about the belt's axis is on its pulley.
+const BELT = /\b\d+\s?t\b.*\bbelt\b/i;
+const round = (it: ClashInstance): THREE.Vector3 | null => {
+  if (!it.geometry.boundingBox) it.geometry.computeBoundingBox();
+  const z = it.geometry.boundingBox!.getSize(new THREE.Vector3()).toArray();
+  for (let i = 0; i < 3; i++) if (Math.abs(z[(i + 1) % 3] - z[(i + 2) % 3]) < 0.03 * z[(i + 1) % 3]) return new THREE.Vector3().setComponent(i, 1).transformDirection(it.matrix);
+  return null;
+};
+function onBelt(belt: ClashInstance, other: ClashInstance): boolean {
+  const axis = round(other);
+  if (!axis) return false;
+  if (!belt.geometry.boundingBox) belt.geometry.computeBoundingBox();
+  const z = belt.geometry.boundingBox!.getSize(new THREE.Vector3()).toArray(); // a belt is thinnest across its width
+  const w = new THREE.Vector3().setComponent(z.indexOf(Math.min(...z)), 1).transformDirection(belt.matrix);
+  return Math.abs(w.dot(axis)) > 0.999;
 }
 
 function inItsHole(s: ClashInstance, other: ClashInstance, kind: string | null): boolean {
@@ -274,6 +294,18 @@ export async function findClashes(
     });
   };
 
+  // How deep, once for every two copies placed alike. Not for screws, teeth and belts, whose overlap
+  // is a drawing habit; 0 = no number to show (depth.ts couldn't tell).
+  const depths = new Map<string, number>();
+  const ids = new Map<THREE.BufferGeometry, number>();
+  const idOf = (g: THREE.BufferGeometry) => ids.get(g) ?? (ids.set(g, ids.size), ids.size - 1);
+  const depthOf = (a: ClashInstance, b: ClashInstance, bToA: THREE.Matrix4) => {
+    if (expectedPair(a, b)) return 0;
+    const k = `${idOf(a.geometry)}|${idOf(b.geometry)}|${bToA.elements.map((x) => Math.round(x * 1e5)).join()}`;
+    if (!depths.has(k)) depths.set(k, overlapDepth(a.geometry, b.geometry, bToA) ?? 0);
+    return depths.get(k)!;
+  };
+
   const toLocal = new THREE.Matrix4();
   const inv = new THREE.Matrix4();
   const best = new THREE.Vector3();
@@ -353,7 +385,13 @@ export async function findClashes(
         });
         // Only shared faces: the pin goes in the middle of where the two parts' boxes overlap.
         const at = deepest > 0 ? best.clone().applyMatrix4(a.matrix) : world[pairs[p][0]].clone().intersect(world[pairs[p][1]]).getCenter(new THREE.Vector3());
-        if (deepest > 0 || shared > SHARED_MIN) add(a, b, deepest, at, false, shared > SHARED_MIN);
+        if (deepest > 0 || shared > SHARED_MIN) add(a, b, depthOf(a, b, toLocal), at, false, shared > SHARED_MIN);
+        else {
+          // One wholly inside the other: no surfaces cross.
+          const [boxA, boxB] = [world[pairs[p][0]], world[pairs[p][1]]];
+          const buried = boxA.containsBox(boxB) ? buriedIn(a.geometry, b.geometry, toLocal, ROUND_TOL) : boxB.containsBox(boxA) && buriedIn(b.geometry, a.geometry, toLocal.clone().invert(), ROUND_TOL);
+          if (buried) add(a, b, depthOf(a, b, toLocal), at);
+        }
       }
     }
     opts.progress?.(p + 1, pairs.length);

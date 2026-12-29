@@ -1,7 +1,8 @@
 import { ShapeUtils, Vector2 } from "three";
 import { expect, it } from "vitest";
 import { loopEntities, writeDxf } from "./dxf";
-import { flattenMesh, mul4, rotateZ4, translate4, type P2, type P3 } from "./flatten";
+import { pocketPlate } from "./fixtures/pocketPlate";
+import { flattenMesh, mul4, rotateZ4, signedArea, translate4, type P2, type P3 } from "./flatten";
 
 // A synthetic 120 × 50 × 6 plate with a Ø10 hole at (30, 25): through, or a 3 mm deep pocket
 // from the top. Facets are wound outward, as Onshape's are.
@@ -98,6 +99,57 @@ it("turns an upside-down pocketed plate so the pocket faces up, never mirrored",
   expect(back[2]).toBeCloseTo(0, 2);
   // Only the outline is cut; the pocket isn't.
   expect(flat.loops).toHaveLength(1);
+});
+
+// The holes a flat DXF cuts, by diameter.
+const cuts = (f: ReturnType<typeof flattenMesh>) => f!.loops.filter((l) => l.hole).map((l) => Math.round(20 * Math.sqrt(Math.abs(signedArea(l.pts)) / Math.PI)) / 10).sort((a, b) => a - b);
+
+it("cuts a countersunk hole at its drill size, whichever side is up, or both", () => {
+  // 100 × 40 × 4 with three Ø5.2 holes: countersunk to Ø10 from the top, the bottom, and both.
+  const pts: P3[] = [];
+  const idx: number[] = [];
+  const add = (...ps: P3[]) => ps.forEach((p) => idx.push(pts.push(p) - 1));
+  const N = 48;
+  const ring = (x: number, d: number): P2[] => Array.from({ length: N }, (_, i) => [x + (d / 2) * Math.cos((2 * Math.PI * i) / N), 20 + (d / 2) * Math.sin((2 * Math.PI * i) / N)]);
+  const outer: P2[] = [[0, 0], [100, 0], [100, 40], [0, 40]];
+  // Each hole's diameter at each height, bottom to top.
+  const holes: [number, [number, number][]][] = [
+    [20, [[0, 5.2], [1.6, 5.2], [4, 10]]],
+    [50, [[0, 10], [2.4, 5.2], [4, 5.2]]],
+    [80, [[0, 8], [1.4, 5.2], [2.6, 5.2], [4, 8]]],
+  ];
+  const cap = (z: number, up: boolean) => {
+    const rims = holes.map(([x, l]) => ring(x, l.find((s) => s[0] === z)![1]));
+    const all = [outer, ...rims].flat();
+    for (const t of ShapeUtils.triangulateShape(outer.map((p) => new Vector2(...p)), rims.map((r) => r.map((p) => new Vector2(...p))))) {
+      const [p, q, r] = t.map((i) => all[i]);
+      const ccw = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) > 0;
+      add([...p, z], ...((ccw === up ? [[...q, z], [...r, z]] : [[...r, z], [...q, z]]) as P3[]));
+    }
+  };
+  const band = (a: P2[], z0: number, b: P2[], z1: number, out: boolean) =>
+    a.forEach((p, i) => {
+      const j = (i + 1) % a.length;
+      const [q, r, s]: P3[] = [[...a[j], z0], [...b[j], z1], [...b[i], z1]];
+      add([...p, z0], ...(out ? [q, r] : [r, q]));
+      add([...p, z0], ...(out ? [r, s] : [s, r]));
+    });
+  cap(0, false);
+  cap(4, true);
+  band(outer, 0, outer, 4, true);
+  for (const [x, l] of holes) for (let k = 0; k + 1 < l.length; k++) band(ring(x, l[k][1]), l[k][0], ring(x, l[k + 1][1]), l[k + 1][0], false);
+  for (const over of [false, true]) {
+    const { positions, indices } = tilt(pts, idx, over);
+    expect(cuts(flattenMesh(positions, indices))).toEqual([5.2, 5.2, 5.2]);
+  }
+});
+
+it("leaves out a seat that doesn't go through", () => {
+  const { mesh } = pocketPlate();
+  // Its bearing hole, the two M5 holes in the pocket's floor and the two beside it; not the Ø16.1 seat.
+  const got = cuts(flattenMesh(mesh.positions, mesh.indices));
+  expect(got).toHaveLength(5);
+  expect(got.some((d) => Math.abs(d - 16.1) < 0.4)).toBe(false);
 });
 
 it("fits arcs to a rounded corner", () => {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Loop } from "./plates";
-import { DEFAULT_MATERIAL, materialOf, solveStress, widths } from "./stress";
+import { MATERIAL_LIST, materialOf, solveStress, widths } from "./stress";
 
+const DEFAULT_MATERIAL = materialOf("6061")!;
 const ring = (cx: number, cy: number, r: number): Loop => ({
   pts: Array.from({ length: 32 }, (_, i) => [cx + r * Math.cos((-i * 2 * Math.PI) / 32), cy + r * Math.sin((-i * 2 * Math.PI) / 32)] as [number, number]),
   area: Math.PI * r * r,
@@ -70,5 +71,25 @@ describe("plate stress", () => {
     expect(materialOf("6063 tube")?.yield).toBe(145);
     expect(DEFAULT_MATERIAL.name).toBe("6061-T6 aluminium");
     expect(materialOf("mystery")).toBeNull();
+    expect(new Set(MATERIAL_LIST.map((m) => m.name)).size).toBe(MATERIAL_LIST.length); // the window picks by name
+  });
+
+  it.each([
+    ["ASA", "ASA / ABS"],
+    ["ABS Black", "ASA / ABS"],
+    ["PLA Carbon", "PLA"],
+    ["PLA-CF", "PLA"],
+    ["PLA High", "PLA"],
+    ["Nylon Carbon Fiber", "nylon"],
+    ["PA-612 Low", "nylon"],
+    ["Nylon SLS", "nylon"],
+    ["Markforged", "Onyx"],
+    ["TPU 95A", "TPU"],
+    ["PC sheet 6mm", "polycarbonate"],
+    ["Carbon Fiber Plate 3mm", "carbon fibre"],
+    ["Brass Rod", "brass"],
+    ["SRPP", null],
+  ])("tests %s as %s", (name, want) => {
+    expect(materialOf(name)?.name ?? null).toBe(want);
   });
 });

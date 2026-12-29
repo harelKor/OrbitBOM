@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { ExtendedTriangle, MeshBVH } from "three-mesh-bvh";
 import { crossDepth, sharedFacePolygon } from "./clash";
+import { signedDistance } from "./depth";
 
 // What two overlapping parts have in common, to draw in red like Onshape's interference
 // (Harel, 2026-11-13): the surface of the overlap (each part's surface lying inside the other,
@@ -12,45 +13,12 @@ export type OverlapPart = { geometry: THREE.BufferGeometry; matrix: THREE.Matrix
 
 const MAX_TRIS = 150_000;
 
-// Whether a point (model space) is inside a closed mesh: the nearest point of its surface faces
-// away from it. Near an edge the nearest point can sit on two faces; rays settle those (an odd
-// number of crossings along two skewed directions).
+// Whether a point (model space) is inside a closed mesh.
 function insideOf(part: OverlapPart) {
-  const bvh = part.geometry.boundsTree as MeshBVH;
-  const pos = part.geometry.attributes.position.array;
-  const idx = part.geometry.index!.array;
+  const depth = signedDistance(part.geometry);
   const toLocal = part.matrix.clone().invert();
   const q = new THREE.Vector3();
-  const tri = new THREE.Triangle();
-  const nrm = new THREE.Vector3();
-  const hit = { point: new THREE.Vector3(), distance: 0, faceIndex: 0 };
-  const rays = [new THREE.Vector3(0.5773, 0.5774, 0.5775).normalize(), new THREE.Vector3(-0.3127, 0.8341, -0.4545).normalize()];
-  const ray = new THREE.Ray();
-  const byRays = () => {
-    let votes = 0;
-    for (const d of rays) {
-      ray.set(q, d);
-      let n = 0;
-      for (const h of bvh.raycast(ray, THREE.DoubleSide)) if (h.distance > 1e-7) n++;
-      if (n % 2 === 1) votes++;
-    }
-    return votes === 2;
-  };
-  return (p: THREE.Vector3) => {
-    q.copy(p).applyMatrix4(toLocal);
-    if (!bvh.closestPointToPoint(q, hit)) return false;
-    if (hit.distance < 1e-7) return false; // on the surface: not inside
-    const f = hit.faceIndex * 3;
-    tri.a.fromArray(pos, idx[f] * 3);
-    tri.b.fromArray(pos, idx[f + 1] * 3);
-    tri.c.fromArray(pos, idx[f + 2] * 3);
-    tri.getNormal(nrm);
-    // The nearest point well inside a face: its side of that face decides.
-    const toP = q.clone().sub(hit.point);
-    const along = toP.dot(nrm) / hit.distance;
-    if (Math.abs(along) > 0.99) return along < 0;
-    return byRays();
-  };
+  return (p: THREE.Vector3) => depth(q.copy(p).applyMatrix4(toLocal)) > 0;
 }
 
 export function overlapShape(a: OverlapPart, b: OverlapPart): OverlapShape | null {

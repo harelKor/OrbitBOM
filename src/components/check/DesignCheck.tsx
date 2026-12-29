@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { aiReviewCheck, aiSuggestLoads, saveCheckLimits, saveDesignCheck, savePartWeight, setFindingIgnored, setOverlapIgnored } from "@/app/(app)/design-check-actions";
 import { plateOf, type Plate } from "@/lib/check/plates";
 import { readLimit, unitOf, writeLimit, type LimitUnits, type Quantity } from "@/lib/check/limits";
-import { DEFAULT_MATERIAL, materialOf } from "@/lib/check/stress";
+import { materialOf } from "@/lib/check/stress";
 import { StressDialog } from "./StressDialog";
 import { Dialog } from "@/components/Dialog";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
@@ -364,7 +364,7 @@ Likely fix: ${ai.fixes[id]}` : text);
         <StressDialog
           plate={stress.plate}
           name={stress.name}
-          material={materialOf(data?.facts[stress.key]?.material, data?.facts[stress.key]?.onshapeMaterial) ?? DEFAULT_MATERIAL}
+          material={materialOf(data?.facts[stress.key]?.material, data?.facts[stress.key]?.onshapeMaterial)}
           onClose={() => setStress(null)}
           suggest={
             canCheck && !sandbox
@@ -375,8 +375,8 @@ Likely fix: ${ai.fixes[id]}` : text);
                   const y0 = Math.min(...ys);
                   const holes = stress.plate.inner.flatMap((l, i) => (l.circle ? [{ i, x: l.circle.cx - x0, y: l.circle.cy - y0, d: l.circle.r * 2 }] : []));
                   const sys = pickSystem(systemsOf, stress.key, onlySystem);
-                  const mat = materialOf(data?.facts[stress.key]?.material, data?.facts[stress.key]?.onshapeMaterial) ?? DEFAULT_MATERIAL;
-                  const r = await safeAction(() => aiSuggestLoads({ name: stress.name, system: sys ? (sysName.get(sys) ?? null) : null, material: mat.name, t: stress.plate.t, size: [Math.max(...xs) - x0, Math.max(...ys) - y0], holes }));
+                  const mat = materialOf(data?.facts[stress.key]?.material, data?.facts[stress.key]?.onshapeMaterial);
+                  const r = await safeAction(() => aiSuggestLoads({ name: stress.name, system: sys ? (sysName.get(sys) ?? null) : null, material: mat?.name ?? "material not known", t: stress.plate.t, size: [Math.max(...xs) - x0, Math.max(...ys) - y0], holes }));
                   if (r.error || !r.guess) {
                     toast(r.error ?? "The AI didn't answer.", true);
                     return null;
@@ -506,7 +506,8 @@ function Weight({
   onShow: (p: WeightPart) => void;
 }) {
   const over = limitKg != null && totalG / 1000 > limitKg;
-  const guessed = parts.filter((p) => p.source === "guess");
+  const rows = onePerPart(parts);
+  const guessed = rows.filter((p) => p.source === "guess");
   return (
     <Block title="Weight">
       <div className="flex items-baseline gap-2">
@@ -545,19 +546,29 @@ function Weight({
         </ul>
       )}
       {guessed.length > 0 && (
-        <List title={`Weight unknown (${guessed.length})`} initial>
+        <List title={`Weight unknown (${guessed.length})`} initial={guessed.length <= 8}>
           {guessed.map((p) => (
-            <WeightRow key={`${p.key}|${p.systemId}`} p={p} canSet={canSet} onSet={onSet} onShow={onShow} />
+            <WeightRow key={p.key} p={p} canSet={canSet} onSet={onSet} onShow={onShow} />
           ))}
         </List>
       )}
       <List title="Heaviest parts">
-        {parts.slice(0, 15).map((p) => (
-          <WeightRow key={`${p.key}|${p.systemId}`} p={p} canSet={canSet} onSet={onSet} onShow={onShow} />
+        {rows.slice(0, 15).map((p) => (
+          <WeightRow key={p.key} p={p} canSet={canSet} onSet={onSet} onShow={onShow} />
         ))}
       </List>
     </Block>
   );
+}
+
+// A part in several systems is one row with all its copies: a weight set by hand is for every one.
+function onePerPart(parts: WeightPart[]): WeightPart[] {
+  const by = new Map<string, WeightPart>();
+  for (const p of parts) {
+    const was = by.get(p.key);
+    by.set(p.key, was ? { ...was, count: was.count + p.count } : p);
+  }
+  return [...by.values()].sort((a, b) => b.eachG * b.count - a.eachG * a.count);
 }
 
 // One copy's weight; "each" when the row stands for several.

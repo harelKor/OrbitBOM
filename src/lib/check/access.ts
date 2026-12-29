@@ -56,6 +56,8 @@ export function accessChecks(list: Inst[], boxes: THREE.Box3[], screws: Screw[])
     side.cross(outward).normalize();
     const side2 = outward.clone().cross(side);
     const skip = new Set([s.i]);
+    // The same screw placed twice in one spot is the overlaps' finding, not a head in the way.
+    for (const o of screws) if (o.i !== s.i && list[o.i].geometry === list[s.i].geometry && o.from.distanceTo(s.from) < 1e-4) skip.add(o.i);
     let hit: { j: number; d: number } | null = null;
     for (const [x, y] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
       ray.set(start.clone().addScaledVector(side, x * s.head.r * 0.5).addScaledVector(side2, y * s.head.r * 0.5), outward);

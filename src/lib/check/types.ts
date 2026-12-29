@@ -38,11 +38,11 @@ export type EnvelopeResult = {
   out: { key: string; name: string; mm: number }[]; // parts reaching past the frame perimeter
 };
 
-// Two parts overlapping. `depthMm`: how far one pokes into the other (about); `at`: a point of
+// Two parts overlapping. `depthMm`: the deepest any point of one lies inside the other (0: not known, don't show it); `at`: a point of
 // the overlap in model mm, for the comment pin. `expected`: one of them is a screw, insert, gear,
 // belt… where an overlap in CAD is usual (threads, teeth), listed apart.
 // `flush`: they also share a face facing the same way (overlapping side by side, so the depth
-// can read 0); `same`: one part placed twice in the same spot.
+// can be small); `same`: one part placed twice in the same spot.
 export type Clash = { a: string; b: string; aName: string; bName: string; depthMm: number; at: [number, number, number]; copies: number; expected: string | null; same?: boolean; flush?: boolean };
 
 // Everything else the check finds (phases 2-6, Harel 2026-11-13), one shape for all: the parts

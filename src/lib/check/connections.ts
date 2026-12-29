@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { MeshBVH } from "three-mesh-bvh";
 import { expectedOverlap } from "./clash";
-import { along, axisOffset, cylinders, lengthOf, worldCyl, type Cyl } from "./features";
+import { along, axisOf, axisOffset, cylinders, lengthOf, worldCyl, type Cyl } from "./features";
 import { findingId, type DesignFinding } from "./types";
 
 // Phase 2 of the Design check (Harel's list, 2026-11-13): connections. Parts not attached to the
@@ -163,7 +163,8 @@ export function screwThrough(r1: number, r2: number, off: number): { most: numbe
 // Holes in two touching parts that should be one hole but are slightly apart.
 export function holeOffsets(list: Inst[], touching: [number, number][]): DesignFinding[] {
   const out: DesignFinding[] = [];
-  const holes = (i: number) => cylinders(list[i].geometry).filter((c) => c.hole && c.r < 0.02).map((c) => worldCyl(c, list[i].matrix));
+  // Holes a screw goes through: a whole circle, not a fillet or a slot's end, and not a bearing's bore.
+  const holes = (i: number) => cylinders(list[i].geometry).filter((c) => c.hole && c.r > 1.2e-3 && c.r < 0.0085 && c.area > 0.9 * 2 * Math.PI * c.r * lengthOf(c)).map((c) => worldCyl(c, list[i].matrix));
   const cache = new Map<number, Cyl[]>();
   const of = (i: number) => cache.get(i) ?? (cache.set(i, holes(i)), cache.get(i)!);
   for (const [i, j] of touching) {
@@ -204,19 +205,73 @@ export function holeOffsets(list: Inst[], touching: [number, number][]): DesignF
 // A screw's shaft, head and which way it goes in, from its round faces.
 export type Screw = { i: number; d: number; head: Cyl | null; shaft: Cyl; from: THREE.Vector3; dir: THREE.Vector3; len: number };
 
+// The size a screw's name gives ("M5 x 12", "#10-32", 1/4-20), in metres.
+const INCH: Record<string, number> = { "4": 2.84, "6": 3.51, "8": 4.17, "10": 4.83 }; // number sizes, mm
+export function nominalOf(name: string): number | null {
+  const m = /\bM(\d+(?:\.\d+)?)(?![\d.])/i.exec(name);
+  if (m) return Number(m[1]) / 1000;
+  const n = /(?:#|\b)(4|6|8|10)-(?:24|32|40)\b/.exec(name);
+  if (n) return INCH[n[1]] / 1000;
+  return /1\/4"?\s*-\s*20/.test(name) ? 6.35e-3 : null;
+}
+
 export function screwOf(list: Inst[], i: number): Screw | null {
-  const outer = cylinders(list[i].geometry).filter((c) => !c.hole).map((c) => worldCyl(c, list[i].matrix));
+  const outer = cylinders(list[i].geometry).filter((c) => !c.hole);
   if (!outer.length) return null;
-  const shaft = outer.reduce((a, b) => (lengthOf(b) > lengthOf(a) ? b : a));
-  const heads = outer.filter((c) => c !== shaft && c.r > shaft.r * 1.2 && axisOffset(shaft, c) < 2e-4);
-  const head = heads.length ? heads.reduce((a, b) => (b.r > a.r ? b : a)) : null;
-  let from = shaft.a.clone();
-  let to = shaft.b.clone();
-  if (head) {
-    const hm = head.a.clone().add(head.b).multiplyScalar(0.5);
-    if (hm.distanceTo(to) < hm.distanceTo(from)) [from, to] = [to, from];
+  const longest = (l: Cyl[]) => l.reduce((a, b) => (lengthOf(b) > lengthOf(a) ? b : a));
+  const d = nominalOf(list[i].name);
+  // A short cap screw's head is longer than its shaft: the name's size says which one is the shaft.
+  const sized = d ? outer.filter((c) => Math.abs(c.r * 2 - d) < d * 0.12) : [];
+  const shaft = longest(sized.length ? sized : outer);
+  // Only the head is round enough to read (an M5 x 5 cap screw): the name gives the shaft's size.
+  const onlyHead = !!d && !sized.length && shaft.r * 2 > d * 1.3;
+  const R = onlyHead ? d / 2 : shaft.r;
+  // Its whole shape along its axis: the head is where it's wider than the shaft (a cap's cylinder, a
+  // button's dome, a flat head's cone), the tip its other end (past the thread's chamfer).
+  const axis = axisOf(shaft);
+  const pos = list[i].geometry.attributes.position.array;
+  const v = new THREE.Vector3();
+  let lo = Infinity, hi = -Infinity, wLo = Infinity, wHi = -Infinity, wide = 0;
+  for (let k = 0; k < pos.length; k += 3) {
+    v.fromArray(pos, k).sub(shaft.a);
+    const x = v.dot(axis);
+    const r = v.addScaledVector(axis, -x).length();
+    lo = Math.min(lo, x); hi = Math.max(hi, x);
+    if (r > R * 1.2) { wLo = Math.min(wLo, x); wHi = Math.max(wHi, x); wide = Math.max(wide, r); }
   }
-  return { i, d: shaft.r * 2, head, shaft, from, dir: to.clone().sub(from).normalize(), len: from.distanceTo(to) };
+  const at = (x: number) => shaft.a.clone().addScaledVector(axis, x).applyMatrix4(list[i].matrix);
+  const w = worldCyl(shaft, list[i].matrix);
+  if (!wide) return { i, d: R * 2, head: null, shaft: w, from: w.a.clone(), dir: axisOf(w), len: lengthOf(w) };
+  const up = hi - wHi < wLo - lo; // the head is at the far end
+  const from = at(onlyHead ? (up ? wLo : wHi) : up ? Math.max(wLo, lengthOf(shaft)) : Math.min(wHi, 0));
+  const tip = at(up ? lo : hi);
+  const head: Cyl = { r: wide, a: at(wLo), b: at(wHi), hole: false, area: 0 };
+  return { i, d: R * 2, head, shaft: w, from, dir: tip.clone().sub(from).normalize(), len: from.distanceTo(tip) };
+}
+
+// Whether a part is a round, or a hex bar at least as long as it's wide, with the screw up its middle.
+export function roundAbout(it: Inst, s: Screw): boolean {
+  const inv = it.matrix.clone().invert();
+  const o = s.from.clone().applyMatrix4(inv);
+  const axis = s.dir.clone().transformDirection(inv);
+  const e1 = new THREE.Vector3(...(Math.abs(axis.x) < 0.9 ? [1, 0, 0] : [0, 1, 0])).cross(axis).normalize();
+  const e2 = axis.clone().cross(e1);
+  // How far it reaches from the axis, every 7.5° round it: a circle reaches the same everywhere, a hex
+  // up to 15% more at its corners.
+  const reach = new Array<number>(48).fill(-Infinity);
+  const dirs = reach.map((_, k) => [Math.cos((k * Math.PI) / 24), Math.sin((k * Math.PI) / 24)]);
+  const pos = it.geometry.attributes.position.array;
+  let lo = Infinity, hi = -Infinity;
+  const v = new THREE.Vector3();
+  for (let k = 0; k < pos.length; k += 3) {
+    v.fromArray(pos, k).sub(o);
+    const [x, y, z] = [v.dot(e1), v.dot(e2), v.dot(axis)];
+    lo = Math.min(lo, z); hi = Math.max(hi, z);
+    dirs.forEach(([c, d], i) => { reach[i] = Math.max(reach[i], x * c + y * d); });
+  }
+  const [most, least] = [Math.max(...reach), Math.min(...reach)];
+  if (!(least > 0)) return false;
+  return most < least * 1.05 || (most < least * 1.17 && hi - lo > least * 2);
 }
 
 // Every screw against the holes it goes through, and which parts each screw holds together.
@@ -225,7 +280,7 @@ export function screwOf(list: Inst[], i: number): Screw | null {
 export function screwChecks(list: Inst[], boxes: THREE.Box3[]): { findings: DesignFinding[]; screws: Screw[]; held: { a: number; b: number; screws: number }[] } {
   const out: DesignFinding[] = [];
   const screws: Screw[] = [];
-  const joints = new Map<string, { a: number; b: number; screws: number; at: THREE.Vector3 }>();
+  const joints = new Map<string, { a: number; b: number; screws: number; at: THREE.Vector3; by: Screw }>();
   const segBox = new THREE.Box3();
   for (let i = 0; i < list.length; i++) {
     if (!isConnector(list[i].name)) continue;
@@ -267,6 +322,15 @@ export function screwChecks(list: Inst[], boxes: THREE.Box3[]): { findings: Desi
         else if (q > 1.2 && q < 2 && (!s.head || s.head.r > h.r) && h.lo < s.len - GAP)
           add("hole-size", h.j, `The ${dia(h.r)} hole in ${list[h.j].name} is loose for the ${dia(s.d / 2)} screw (${name}): a clearance hole is about ${dia((s.d * 1.06) / 2)}–${dia((s.d * 1.13) / 2)}.`, (h.lo + h.hi) / 2, "info");
       }
+      // A blind hole the screw is longer than: it bottoms out before it clamps, or pushes on what's behind.
+      for (const h of on) {
+        if (h.nut || (h.r * 2) / s.d >= 1.6 || s.len < h.hi + 2e-4 || h.hi < 1e-3) continue;
+        const inv = list[h.j].matrix.clone().invert();
+        const ray = new THREE.Ray(s.from.clone().addScaledVector(s.dir, (Math.max(h.lo, 0) + h.hi) / 2), s.dir.clone()).applyMatrix4(inv);
+        const hit = (list[h.j].geometry.boundsTree as MeshBVH).raycastFirst(ray, THREE.DoubleSide);
+        if (!hit || hit.distance - (h.hi - (Math.max(h.lo, 0) + h.hi) / 2) > h.r * 1.5) continue; // open, or a wider hole goes on
+        add("screw-bottoms", h.j, `${name} is ${mm(s.len - h.hi)} mm longer than the blind hole in ${list[h.j].name}: it hits the bottom before it clamps.`, h.hi);
+      }
       // The far end: a nut, a tapped hole, or nothing.
       const nut = on.filter((h) => h.nut).sort((a, b) => b.hi - a.hi)[0];
       const tapped = on.filter((h) => !h.nut && (h.r * 2) / s.d >= 0.72 && (h.r * 2) / s.d < 0.97);
@@ -284,14 +348,14 @@ export function screwChecks(list: Inst[], boxes: THREE.Box3[]): { findings: Desi
       }
     }
     // The parts it holds together (not round ones that sit on a screw by design).
-    const held = [...new Set(on.filter((h) => !h.nut && h.lo < s.len && h.hi > 0 && !ROUND.test(list[h.j].name)).map((h) => h.j))];
+    const held = [...new Set(on.filter((h) => !h.nut && h.lo < s.len && h.hi > 0 && h.r * 2 < s.d * 1.6 && !ROUND.test(list[h.j].name)).map((h) => h.j))];
     for (let x = 0; x < held.length; x++) {
       for (let y = x + 1; y < held.length; y++) {
         const [a, b] = held[x] < held[y] ? [held[x], held[y]] : [held[y], held[x]];
         const k = `${a}|${b}`;
         const was = joints.get(k);
         if (was) was.screws++;
-        else joints.set(k, { a, b, screws: 1, at: s.from.clone() });
+        else joints.set(k, { a, b, screws: 1, at: s.from.clone(), by: s });
       }
     }
   }
@@ -300,6 +364,8 @@ export function screwChecks(list: Inst[], boxes: THREE.Box3[]): { findings: Desi
     const A = list[jn.a];
     const B = list[jn.b];
     if (A.key === B.key) continue;
+    // A standoff with a part-code name: turning about its own screw changes nothing.
+    if (roundAbout(A, jn.by) || roundAbout(B, jn.by)) continue;
     const keys = [A.key, B.key].sort();
     out.push({
       id: findingId("one-screw", keys),

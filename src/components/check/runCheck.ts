@@ -9,7 +9,7 @@ import { findClashes } from "@/lib/check/clash";
 import { plateChecks } from "@/lib/check/plates";
 import { printedChecks } from "@/lib/check/printed";
 import { contacts, floating, holeOffsets, merge, screwChecks, worldBoxes } from "@/lib/check/connections";
-import { buildEnvelope, hull, type PlanPart } from "@/lib/check/envelope";
+import { buildEnvelope, crossingsAt, hull, type PlanPart } from "@/lib/check/envelope";
 import type { CheckLimits, CheckResults } from "@/lib/check/types";
 import { meshVolume, weigh, type PartFacts, type WeighInput } from "@/lib/check/weight";
 
@@ -117,12 +117,16 @@ export async function runCheck(parts: CheckPart[], ctx: RunContext, progress: Pr
     const el = e(p.matrix);
     const all: number[] = [];
     const low: number[] = [];
+    const corners: number[] = []; // with their heights, only when the frame is measured up to one
     for (let k = 0; k < pos.length; k += 3) {
       const x = at(el, u, pos[k], pos[k + 1], pos[k + 2]);
       const y = at(el, w, pos[k], pos[k + 1], pos[k + 2]);
       all.push(x, y);
-      if (zone == null || at(el, up, pos[k], pos[k + 1], pos[k + 2]) - floor <= zone) low.push(x, y);
+      const h = zone == null ? 0 : at(el, up, pos[k], pos[k + 1], pos[k + 2]) - floor;
+      if (zone == null || h <= zone) low.push(x, y);
+      if (zone != null) corners.push(x, y, h);
     }
+    if (zone != null) for (const v of crossingsAt(corners, p.geometry.index?.array ?? null, zone)) low.push(v);
     plan.push({ key: p.key, name: ctx.names.get(p.key) ?? "Unnamed part", outline: hull(all), frame: low.length >= 6 ? hull(low) : low });
     progress("Measuring the frame", counted.length + i, counted.length * 2);
     await pause();

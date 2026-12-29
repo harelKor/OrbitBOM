@@ -18,7 +18,7 @@ export async function loadCheckData(robotId: string, model: "final" | "basepart"
   if (!robot) return null;
   const [rows, ignores, latest] = await Promise.all([
     db
-      .select({ did: parts.sourceDid, eid: parts.sourceEid, pid: parts.onshapePartId, material: parts.material, geometry: parts.geometry, process1: parts.process1, addedProcesses: parts.addedProcesses })
+      .select({ did: parts.sourceDid, eid: parts.sourceEid, pid: parts.onshapePartId, material: parts.material, geometry: parts.geometry, process1: parts.process1, addedProcesses: parts.addedProcesses, classification: parts.classification })
       .from(parts)
       .innerJoin(systems, eq(systems.id, parts.systemId))
       .where(eq(systems.robotId, robotId)),
@@ -36,7 +36,7 @@ export async function loadCheckData(robotId: string, model: "final" | "basepart"
     if (!r.did || !r.eid || !r.pid) continue;
     const machines = [r.process1, ...r.addedProcesses.map((p) => p.machine)].filter((m): m is string => !!m);
     const printed = machines.some((m) => getMachine(m)?.kind === "print");
-    facts[partKey(r.did, r.eid, r.pid)] = { material: r.material, onshapeMaterial: r.geometry?.onshapeMaterial ?? null, printed, setG: null, machines };
+    facts[partKey(r.did, r.eid, r.pid)] = { material: r.material, onshapeMaterial: r.geometry?.onshapeMaterial ?? null, printed, setG: null, machines, ...(r.classification === "cots" && { cots: true }) };
   }
   const keys = Object.keys(facts);
   const weights = keys.length ? await db.select({ key: partWeights.key, grams: partWeights.grams }).from(partWeights).where(inArray(partWeights.key, keys)) : [];

@@ -30,9 +30,9 @@ async function rowsFor(tx: Tx, partId: string) {
 export const MADE_AGAIN = "This drawing was made again from the changed part while you had it open, so your changes would land in the wrong places. Close it, open it again and redo them.";
 
 // What the drawing shows of its part, as a short name: edits are kept against it, so a save made on
-// another one is refused. Where the part stands in its Part Studio and which reader read it don't count.
+// another one is refused. Where the part stands in its Part Studio, which reader read it and what only its checklist reads don't count.
 export function madeOf(part: typeof partDrawings.$inferSelect.part): string {
-  const said = JSON.stringify(part, (k, v) => (k === "reader" || k === "sizesOff" || k === "axes" ? undefined : v));
+  const said = JSON.stringify(part, (k, v) => (k === "reader" || k === "sizesOff" || k === "axes" || k === "sharp" ? undefined : v));
   return createHash("sha256").update(said).digest("hex").slice(0, 16);
 }
 
