@@ -16,6 +16,7 @@ import type { Readiness } from "@/lib/assembly/ready";
 import { childOf, standsFor, stepKeys, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { safeAction } from "@/lib/safeAction";
+import { useKeptWork } from "./apart/kept";
 import type { ListTarget } from "./PartsList";
 import { Progress } from "./Progress";
 import { NextSteps, ReadySummary } from "./ReadyLine";
@@ -27,6 +28,7 @@ import type { EditorTarget } from "./StepEditor";
 const cardOf = (id: string) => document.getElementById(`step-${id}`);
 
 const PartsList = lazy(() => import("./PartsList").then((m) => ({ default: m.PartsList })));
+const TakeApart = lazy(() => import("./apart/TakeApart").then((m) => ({ default: m.TakeApart })));
 const StepEditor = lazy(() => import("./StepEditor").then((m) => ({ default: m.StepEditor })));
 
 // The robot's, a system's or a sub-assembly's steps as cards down the page, read by scrolling like LEGO
@@ -298,6 +300,14 @@ export function Steps({
     else setNaming(null);
   };
 
+  const [apart, setApart] = useState(false);
+  const goesOn = useKeptWork(robotId, place);
+  // The finished system taken apart in 3D, for a computer or a tablet (Harel, 2026-12-29).
+  const apartButton = canEdit && sys && (
+    <button className="btn h-9 px-3 text-sm max-sm:hidden" disabled={!model && !onReload} onClick={() => setApart(true)}>
+      <Icon name="cube" className="h-4 w-4" /> {goesOn ? "Go on taking it apart" : "Take it apart"}
+    </button>
+  );
   const [listOf, setListOf] = useState<ListTarget | null>(null);
   const short = ready.known ? ready.place(sys ? { systemId: sys.id, sub: null } : place).short.length : 0;
   const live = list.length - drafts.length;
@@ -323,7 +333,7 @@ export function Steps({
         onReload={onReload}
         open={open.has(s.id)}
         onFold={() => (open.has(s.id) ? setOpen((o) => new Set([...o].filter((id) => id !== s.id))) : show(s.id))}
-        live={!editor && !pictures && active === s.id}
+        live={!editor && !apart && !pictures && active === s.id}
         onLive={() => {
           playIn3D();
           setActive(s.id);
@@ -395,6 +405,7 @@ export function Steps({
             Rename
           </button>
         )}
+        {apartButton}
         {canEdit && (
           <button className={`h-9 px-3 text-sm ${editing ? "btn-primary" : "btn"}`} onClick={() => setEditing((e) => !e)}>
             <Icon name="pencil" className="h-4 w-4" /> {editing ? "Done editing" : "Edit steps"}
@@ -414,7 +425,7 @@ export function Steps({
 
       <div ref={cards} className="space-y-4 pb-[25vh]">
         <ReadySummary book={book} place={place} ready={ready} onStep={show} onMissing={() => setListOf({ filter: "missing" })} />
-        {!list.length && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
+        {!list.length && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? sys ? "No steps yet. Take it apart in 3D, or edit steps to write the first one." : "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
         <NextSteps book={book} place={place} ready={ready} onGo={goTo} />
         <div className="relative flex flex-col gap-3">
           <StepDots dots={list.map((s, i) => ({ id: s.id, n: i + 1, name: stepTitle(book, s, lang), done: isDone(s), draft: !!s.draft }))} onGo={show} />
@@ -448,6 +459,7 @@ export function Steps({
             )}
           </div>
         )}
+        {editing && sys && <p className="text-xs text-subtle sm:hidden">To write the steps by taking the 3D apart, open this page on a computer or a tablet.</p>}
         {editing && (
           <p className="text-xs text-subtle">
             {!sys ? "A system step stands for a whole system; its own steps are written on its page. " : !place.sub ? "A sub-assembly is a step holding some of the system's parts; its own steps are written on its page. " : ""}
@@ -494,6 +506,22 @@ export function Steps({
             target={editor}
             onClose={(id) => {
               setEditor(null);
+              if (id) show(id);
+            }}
+          />
+        )}
+        {apart && place.systemId && (
+          <TakeApart
+            robotId={robotId}
+            title={title}
+            book={book}
+            data={data}
+            place={place as Place & { systemId: string }}
+            list={list}
+            model={model}
+            onReload={onReload}
+            onClose={(id) => {
+              setApart(false);
               if (id) show(id);
             }}
           />

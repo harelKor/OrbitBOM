@@ -47,6 +47,16 @@ The note under the list says how many parts here aren't in a step yet (not every
       shot: "PC as CAD. Assembly page: open the Intake system, click Edit steps; point at the ↑ ↓ Edit Delete buttons, + Step here / + Sub-assembly here, and the + Step / + Sub-assembly buttons under the list.",
     },
     {
+      title: "Or take the finished system apart",
+      body: `The fastest way to write a whole system, on a computer or a tablet: on its page press **Take it apart**. Tap a part and it slides off; when screws hold it, **Take them too** takes them first. The app turns the list round: the last thing off is the first step.
+
+- **New step** closes what you just took off, and the next part starts another step. **Undo** puts the last one back, as many times as you like.
+- **Pick several** (or **Shift**, or a box) takes parts off together. **Make a sub-assembly** takes a bunch off whole; open it in the list and press **Take it apart** to write its own steps.
+- In the list a step can be renamed, split, joined with the step before, or moved **Earlier** and **Later**.
+
+Closing the window loses nothing: it goes on where you were, on the same device. **Save the steps** adds them as drafts, each with its picture and movement already made; go over them, add what a builder should know, and approve.`,
+    },
+    {
       title: "Add a step: pick its parts",
       body: `Press **+ Step** (or **+ Step here** to put it before that step). The **New step** window shows the system in 3D: parts not used yet are see-through, parts from earlier steps are grey.
 
