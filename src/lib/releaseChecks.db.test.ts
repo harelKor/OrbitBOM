@@ -42,6 +42,10 @@ else
     it("a project has no whole-robot lines", async () => {
       expect((await loadSystemRelease(system.id))!.groups.map((g) => g.id)).toEqual(["system", "robot", "go"]);
       expect((await loadSystemRelease(side.id))!.groups.map((g) => g.id)).toEqual(["system", "go"]);
+      // Its numbers go with them; a member the project is closed to gets none, and still ticks.
+      expect((await loadSystemRelease(system.id))!.now!.robot).toMatchObject({ check: null, last: null });
+      expect((await loadSystemRelease(side.id))!.now!.robot).toBeNull();
+      expect((await loadSystemRelease(side.id, false))!.now).toBeNull();
     });
 
     it("a lathe part is released only with a drawing", async () => {

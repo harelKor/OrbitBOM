@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffVersions, OLD } from "./versionDiff";
+import { changesBySystem, diffVersions, OLD } from "./versionDiff";
 
 const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const at = (x: number) => [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -38,5 +38,58 @@ describe("diffVersions", () => {
   it("marks a file change it can't compare as a shape change", () => {
     const model = { keys: ["f1", "f2"], placements: [{ s: 0, k: "a:b:c", t: I }, { s: 1, k: `${OLD}a:b:c`, t: I }] };
     expect(diffVersions(model, {})).toMatchObject([{ change: "modified", geometry: true, note: "Shape not compared" }]);
+  });
+});
+
+describe("changesBySystem", () => {
+  // Groups 0 and 1 now, 2 and 3 as they were.
+  const groups = [
+    { systemIds: ["i"], name: "Intake" },
+    { systemIds: ["a"], name: "Arm" },
+    { systemIds: ["i"], name: "Intake (older)" },
+    { systemIds: ["a"], name: "Arm (older)" },
+  ];
+  const put = (k: string, g: number, x = 0, s = 0) => ({ s, k: g > 1 ? OLD + k : k, t: at(x), g });
+
+  it("lists each system's own changes: a screw two systems share is under the one that changed", () => {
+    const model = {
+      keys: ["f1", "f2"],
+      groups,
+      placements: [
+        // The screw: the same 2 in the Intake, 1 → 3 in the Arm.
+        ...[0, 1].flatMap((x) => [put("d:e:screw", 0, x), put("d:e:screw", 2, x)]),
+        ...[5, 6, 7].map((x) => put("d:e:screw", 1, x)),
+        put("d:e:screw", 3, 5),
+        // Three rollers, one of them moved.
+        ...[0, 1, 2].map((x) => put("d:e:roller", 0, x)),
+        ...[0, 1, 9].map((x) => put("d:e:roller", 2, x)),
+        put("d:e:plate", 1, 0, 1),
+        put("d:e:plate", 3, 0, 0),
+        put("d:e:new", 1),
+        put("d:e:new", 1, 1),
+        put("d:e:gone", 3),
+      ],
+    };
+    const names = { "d:e:screw": "Screw", "d:e:roller": "Roller", "d:e:plate": "Plate", "d:e:new": "New", "d:e:gone": "Gone" };
+    const list = changesBySystem(model, [2, 3], names, (k) => (k === "d:e:plate" ? "B" : "A"));
+    expect(list.map((s) => [s.name, s.whole])).toEqual([["Arm", null], ["Intake", null]]);
+    expect(list[0].rows).toEqual([
+      { key: "d:e:new", name: "New", kind: "added", copies: 2, shape: false },
+      { key: "d:e:plate", name: "Plate", kind: "changed", copies: 1, shape: true },
+      { key: "d:e:screw", name: "Screw", kind: "changed", copies: 3, was: 1, shape: false },
+      { key: "d:e:gone", name: "Gone", kind: "removed", copies: 1, shape: false },
+    ]);
+    expect(list[1].rows).toEqual([{ key: "d:e:roller", name: "Roller", kind: "moved", copies: 3, shape: false, moved: 1 }]);
+  });
+
+  it("names a system that's only in one of the two, and leaves out one that didn't change", () => {
+    const model = { keys: ["f1"], groups: [groups[0], groups[1], groups[2]], placements: [put("d:e:p", 0), put("d:e:p", 2), put("d:e:q", 1)] };
+    const list = changesBySystem(model, [2], {}, () => "A");
+    expect(list).toMatchObject([{ id: "a", whole: "added", rows: [{ kind: "added", copies: 1 }] }]);
+  });
+
+  it("says when the shapes couldn't be compared", () => {
+    const model = { keys: ["f1", "f2"], groups: [groups[0], groups[2]], placements: [{ s: 0, k: "a:b:c", t: I, g: 0 }, { s: 1, k: `${OLD}a:b:c`, t: I, g: 1 }] };
+    expect(changesBySystem(model, [1], {})[0].rows).toMatchObject([{ kind: "changed", shape: true, unsure: true }]);
   });
 });

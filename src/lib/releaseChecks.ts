@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { releaseGroups, type ReleaseGroup } from "@/config/checklists";
 import { db, schema } from "@/db";
+import { loadReleaseNumbers, type ReleaseNumbers } from "@/lib/data/integration";
 import { versionLabel } from "@/lib/versions/label";
 
 // The release checklist's ticks (Harel, 2026-12-22): kept per system's BOM version, so releasing
@@ -9,29 +10,36 @@ import { versionLabel } from "@/lib/versions/label";
 const { releaseChecks, systems, systemVersions, robots, members } = schema;
 
 export type ReleaseTick = { line: string; by: string | null; at: string };
-export type SystemRelease = { systemId: string; name: string; version: string | null; groups: ReleaseGroup[]; ticks: ReleaseTick[] };
+export type SystemRelease = { systemId: string; name: string; version: string | null; groups: ReleaseGroup[]; ticks: ReleaseTick[]; now: ReleaseNumbers | null };
 
 const atVersion = (systemId: string, versionId: string | null) => and(eq(releaseChecks.systemId, systemId), sql`${releaseChecks.versionId} is not distinct from ${versionId}::uuid`);
 
-export async function loadSystemRelease(systemId: string): Promise<SystemRelease | null> {
+// `numbers`: false for a member the project is closed to, who still ticks (Orders hold every project)
+// but isn't shown its comments.
+export async function loadSystemRelease(systemId: string, numbers = true): Promise<SystemRelease | null> {
   const [s] = await db
-    .select({ name: systems.name, versionId: systems.currentVersionId, kind: robots.kind, seq: systemVersions.seq, onshapeRef: systemVersions.onshapeRef })
+    .select({ name: systems.name, versionId: systems.currentVersionId, kind: robots.kind, robotId: systems.robotId, seq: systemVersions.seq, onshapeRef: systemVersions.onshapeRef })
     .from(systems)
     .innerJoin(robots, eq(robots.id, systems.robotId))
     .leftJoin(systemVersions, eq(systemVersions.id, systems.currentVersionId))
     .where(eq(systems.id, systemId));
   if (!s) return null;
-  const ticks = await db
-    .select({ line: releaseChecks.line, by: members.name, at: releaseChecks.createdAt })
-    .from(releaseChecks)
-    .leftJoin(members, eq(members.id, releaseChecks.memberId))
-    .where(atVersion(systemId, s.versionId));
+  const groups = releaseGroups(s.kind);
+  const [ticks, now] = await Promise.all([
+    db
+      .select({ line: releaseChecks.line, by: members.name, at: releaseChecks.createdAt })
+      .from(releaseChecks)
+      .leftJoin(members, eq(members.id, releaseChecks.memberId))
+      .where(atVersion(systemId, s.versionId)),
+    numbers ? loadReleaseNumbers(systemId, s.robotId, groups.some((g) => g.id === "robot")) : null,
+  ]);
   return {
     systemId,
     name: s.name,
     version: s.versionId ? versionLabel({ seq: s.seq, onshapeRef: s.onshapeRef }) : null,
-    groups: releaseGroups(s.kind),
+    groups,
     ticks: ticks.map((t) => ({ ...t, at: t.at.toISOString() })),
+    now,
   };
 }
 
