@@ -558,6 +558,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   parts not the same, dropped on an edit. A part's own QA lines go along (`parts/qaCopy.ts`), only onto a part with none, unconfirmed. Fetch for the
   next steps: `assembly/fetch.ts`, its ticks are the Parts check's. "I'm on it": `assembly_working`, rules `assembly/working.ts` (one a step, one
   step a member, 3 hours), part of `ticksWord`. An open step keeps a touch screen on (`useWakeLock.ts`).
+  Take it apart (a system's or sub-assembly's column, `instruct`, not on a phone): parts are pulled off in 3D and the steps saved backwards as drafts.
+  UI `components/assembly/apart/`, motion `viewer/apart.ts`; rules pure in `lib/assembly/apart.ts` (list, titles, turning round) and `apartPlan.ts`
+  (screws, ways out, what comes along), run in `apartWorker.ts`, never on the main thread. `saveApart` = one transaction, refuses parts already in a
+  step; unfinished work stays in localStorage. `check.ts` serves it and the drafts check: a belt never stops its pulley, a slight touch counts only
+  if a hair to every side meets it too (`SNUG`).
   The film on Tutorials: `PROMO` (`lib/tutorials`), files `scripts/tutorials/out/promo/` → R2 `tutorials/promo/`; a new cut = a new number.
   Hebrew made of pieces: `he-rtl` on its block, `<bdi dir="ltr">` around number pairs.
 - Decided after the review (Harel, 2026-12-29):
