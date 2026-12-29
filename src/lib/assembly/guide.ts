@@ -25,6 +25,7 @@ export type StepShot = {
   hidden: string[]; // left out of this picture
   labels: ShotLabel[];
   imageKey: string | null; // a still, drawn when it was saved (R2), without its labels and arrows
+  turn?: boolean; // the build is turned over before this picture: the film swings round to it, slowly, and says so
   look?: number; // the look its still was drawn in (LOOK); an older one is drawn again
   sig?: string; // what the still shows (stillSig); drawn again once the picture shows something else
   imageUrl?: string | null; // added when the page loads it
@@ -33,13 +34,16 @@ export type StepShot = {
 export type StepFlip = { item: string; axis: CutAxis; camera: StepCamera | null; cut: ShotCut | null; ok: Words; bad: Words; okKey: string | null; badKey: string | null; look?: number; sig?: string; okUrl?: string | null; badUrl?: string | null };
 // `copied`: a draft copied from the pair's other robot (copyGuide.ts), and the parts that aren't the same here.
 // Saving the step in the editor drops it (cleanGuide): somebody looked.
-export type StepGuide = { titleHe: string; shots: StepShot[]; tools: string[]; check: Words; flip: StepFlip | null; copied?: { robot: string; parts: string[] } };
+// `warn`: what goes wrong here if you don't know (Watch out, red); `why`: why this step comes now, one line
+// (Harel, 2026-12-29: "clear, important notes and explanations"). Left out by guides written before them.
+export type StepGuide = { titleHe: string; shots: StepShot[]; tools: string[]; check: Words; flip: StepFlip | null; copied?: { robot: string; parts: string[] }; warn?: Words; why?: Words };
 
 export const ALL_NEW = "*"; // a move's item: every part this step adds
 export const SHOT_ASPECT = 1.6; // a picture's width over its height
 export const LOOK = 2; // the dark bench (2026-12-26); the stills before it were on white
 export const MAX_SHOTS = 12;
 export const MAX_SENTENCE = 300;
+export const MAX_WHY = 160;
 const STILL = /^assembly-stills\/[0-9a-f-]{36}\.jpg$/;
 
 export const noWords = (): Words => ({ en: "", he: "" });
@@ -98,6 +102,7 @@ export function cleanGuide(v: unknown): StepGuide | null {
         return typeof item === "string" && item.length < 300 && vec(at) && (w.en || w.he) ? [{ item, at: vec(at)!, d: Array.isArray(d) && num(d[0]) && num(d[1]) ? [d[0], d[1]] : [30, -60], text: w }] : [];
       }),
       imageKey: still(s.imageKey),
+      ...(s.turn === true && { turn: true }),
       ...(num(s.look) && { look: s.look }),
       ...sigOf(s.sig),
     };
@@ -109,7 +114,11 @@ export function cleanGuide(v: unknown): StepGuide | null {
       ? { item: f.item, axis: ax, camera: cleanCamera(f.camera), cut: cleanCut(f.cut), ok: words(f.ok, 120), bad: words(f.bad, 120), okKey: still(f.okKey), badKey: still(f.badKey), ...(num(f.look) && { look: f.look }), ...sigOf(f.sig) }
       : null;
   const out: StepGuide = { titleHe: text(g.titleHe, 200), shots, tools: [...new Set(list(g.tools, 20).map((t) => text(t, 60)).filter(Boolean))], check: words(g.check, MAX_SENTENCE), flip };
-  return out.titleHe || shots.length || out.tools.length || out.check.en || out.check.he || flip ? out : null;
+  const warn = words(g.warn, MAX_SENTENCE);
+  const why = words(g.why, MAX_WHY);
+  if (warn.en || warn.he) out.warn = warn;
+  if (why.en || why.he) out.why = why;
+  return out.titleHe || shots.length || out.tools.length || out.check.en || out.check.he || flip || out.warn || out.why ? out : null;
 }
 
 // Every still a step holds in R2.
@@ -135,6 +144,7 @@ export type Scene = {
   moves: { keys: string[]; path: V3[]; start: number; end: number; at: V3[] }[];
   labels: { key: string; at: V3; d: [number, number]; text: string; n: number }[]; // n: its place in the picture's own list
   turned?: { key: string; axis: CutAxis } | null; // the wrong picture: this part half a turn round
+  turn?: boolean; // the build was turned over for this picture (StepShot.turn)
 };
 
 const anyCovers = (its: readonly string[], copy: string) => its.some((i) => covers(i, copy));
@@ -156,6 +166,7 @@ export function sceneOf(copies: readonly string[], before: readonly string[], ow
   const going = new Set(shot.moves.filter((m) => m.path.some((p) => Math.hypot(...p) >= GOES_IN)).flatMap(moveKeys));
   return {
     id: shot.id,
+    ...(shot.turn && { turn: true }),
     plain: going.size ? mine.filter((c) => !going.has(c)) : [],
     camera: shot.camera,
     hidden: copies.filter((c) => !shown.has(c)),

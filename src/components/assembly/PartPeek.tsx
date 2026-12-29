@@ -27,7 +27,7 @@ export function PartStatus({ need, className = "" }: { need: Need; className?: s
   );
 }
 
-// A part pressed in a step's Parts check or in the Parts list: everything the lists leave out, in one
+// A part pressed in a step's parts tray or in the Parts list: everything the lists leave out, in one
 // small window (Harel, 2026-12-26: "so many details at once"). A screw is drawn, at its real size if asked.
 export function PartPeek({ part, qty, need, canWork = false, children, onClose }: { part: AssemblyPart; qty: number; need: Need | null; canWork?: boolean; children?: React.ReactNode; onClose: () => void }) {
   const [pxPerMm, setPxPerMm] = useScreenSize();

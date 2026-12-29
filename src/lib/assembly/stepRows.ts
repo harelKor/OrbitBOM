@@ -1,4 +1,4 @@
-// The parts a step takes, one line each: what its Parts check lists and what Fetch looks for (fetch.ts).
+// The parts a step takes, one line each: what its parts tray holds and what Fetch looks for (fetch.ts).
 // Pure, so both name a tick the same way.
 import type { AssemblyData, AssemblyPart, AssemblyStep } from "@/lib/data/assembly";
 import { rowsOf } from "./copySizes";

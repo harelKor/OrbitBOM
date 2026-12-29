@@ -30,10 +30,17 @@ Harel runs Update BOM first.
   PNGs**; `--parts 3,5 --only --zoom` for what's hidden.
 - `npm run cad -- copies <folder>`: which copy of a screw, bearing or spacer is where, what it touches and which side
   the screw goes in from.
-- Decide the order by `rules.md`: what is built on the bench as a sub-assembly, what everything
-  else hangs on, what gets shut in and so must go in early.
-- Show Harel the order in a few lines (sub-assemblies, then the steps) with your questions, all in one go,
-  **before writing the pictures**. Ask only what the CAD can't say.
+- `npm run cad -- order <folder>`: the computer takes the 3D apart, outside first, and reads it backwards as a build
+  order that surely can be built: the base, the groups that come off whole as sub-assemblies (S1, S2…), each part
+  or the copies of one part with their screws, nuts and washers, the way each goes in, and **why** it comes where it
+  does ("before #12: it closes the way in"). It writes `order.json` in the steps.json form to start from. TIGHT = no
+  straight way in was free: tilted in, pressed, or a mistake in the order.
+- Then **read it as the builder** (`rules.md` → "The order"). The computer knows what *can* go in; you decide what a
+  person *would* do: join steps that are one job, put the two sides back to back, keep turn-overs few, move motors
+  and wires late, make a group a sub-assembly when a person would build it on the bench (or not, when it is two
+  parts). Every place you differ from the computer, know why.
+- Show Harel the order in a few lines (sub-assemblies, then the steps, each with its why when it isn't plain) with
+  your questions, all in one go, **before writing the pictures**. Ask only what the CAD can't say.
 
 ## 2. Write `steps.json` in the folder
 
@@ -68,12 +75,21 @@ Harel runs Update BOM first.
   the same way round as the picture before when it can. **zoom**, **frame** (what fills the picture), **clear**
   (see-through), **hide**, **cut**.
 - **flip** for a part that fits both ways round.
+- **warn** (Watch out, red, at the top of the step): the one mistake that is easy and costly here, said plainly
+  ("The bearing goes in flange first: pressed in the wrong way it can't come out"). Only when there is one.
+- **why** (Why now, one line under the step): why this step comes at this point, when a builder would wonder
+  ("Before the side plate: after it, the shaft can't get in"). Take it from the order's why lines.
+- **turn** on a picture (`"turn": true`): the build is turned over before it; the film swings round slowly with
+  "Turn it over" on it. Its view looks from the other side.
 
 ## 3. Check it and look at it
 
 - `npm run cad -- steps <folder> --check`. Fix all it finds, or know why not:
   FORGOTTEN and TWICE always; BLOCKED = wrong way in or wrong order; SHUT-IN = it had to go in earlier (or it is
   tilted in: say so in the sentence); NO-TOOL = no room for a key at that point; LOOSE = nothing holds it yet.
+  ORDER lines are advice against the order found by taking it apart: not starting on the base, the same part in
+  steps far apart, motors or electronics early in the system's column, many turn-overs, a group that comes off
+  whole built in place. Change it, or know why the builder's way is better.
 - `npm run cad -- steps <folder>` draws every picture, six to a sheet: orange is new, grey is there already, blue arrows are
   the way in, red numbers are the labels. **Look at every sheet.** For each picture ask: would a student see which
   part, where it goes and which way round? `--only <id>` draws one step big.

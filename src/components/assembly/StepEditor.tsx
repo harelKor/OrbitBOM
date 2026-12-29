@@ -481,6 +481,14 @@ export function StepEditor({
             <WordsInput value={guide.check} lang={lang} onChange={(check) => edit({ ...guide, check }, "check")} max={300} label="Check before you continue" placeholder="The shaft turns freely by hand" />
           </div>
           <div>
+            <p className="label">Watch out (optional)</p>
+            <WordsInput value={guide.warn ?? noWords()} lang={lang} onChange={(warn) => edit({ ...guide, warn }, "warn")} max={300} label="Watch out" placeholder="The bearing goes in flange first" />
+          </div>
+          <div>
+            <p className="label">Why now (optional)</p>
+            <WordsInput value={guide.why ?? noWords()} lang={lang} onChange={(why) => edit({ ...guide, why }, "why")} max={160} label="Why now" placeholder="Before the side plate closes the way in" />
+          </div>
+          <div>
             <p className="label">Tools</p>
             <div className="flex gap-1.5">
               <input

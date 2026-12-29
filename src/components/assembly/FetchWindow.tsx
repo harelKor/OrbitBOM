@@ -15,7 +15,7 @@ import { Thumb } from "./PartSearch";
 import { useManyTicks } from "./useTicks";
 
 // One walk to the drawers for the steps that come next (Harel, 2026-12-29): the parts by where they wait.
-// Its ticks are the steps' own Parts check, both ways. The rules are in lib/assembly/fetch.ts.
+// Its ticks are those of the steps' own parts trays, both ways. The rules are in lib/assembly/fetch.ts.
 type Props = { book: Book; data: AssemblyData; ready: Readiness; first: NowStep[]; all: NowStep[] }; // first: one a bench; all: everything that can be built
 
 const keysOf = (lines: readonly FetchLine[]) => [...new Set(lines.flatMap((l) => l.ticks.map((t) => t.key)))];

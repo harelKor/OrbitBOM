@@ -10,6 +10,7 @@ import { makeBuild, wayName, WAYS, type BuildStep, type StepIssue } from "../../
 import { ALL_NEW, emptyGuide, flipScene, inTurn, marksOf, MAX_SHOTS, newShot, offsetAt, projector, sceneOf, type CutAxis, type Scene, type ShotCut, type StepFlip, type StepShot, type V3, type Words } from "../../src/lib/assembly/guide";
 import type { StepCamera } from "../../src/db/schema";
 import { call } from "./client";
+import { orderNotes } from "./order";
 import { fill, flatten, layer, number, png, VIEWS } from "./draw";
 import type { Copy, System } from "./system";
 
@@ -22,6 +23,7 @@ type ShotIn = {
   frame?: Sel[]; // what fills the picture; the new parts when left out
   slide?: { parts?: Sel[]; from?: string | V3; by?: number; path?: V3[] }[] | "auto"; // parts going in; "auto": all of the step's, the way that is free
   cut?: ShotCut | null;
+  turn?: boolean; // the build is turned over first: the film swings round and says so; look from the other side
   clear?: Sel[]; // see-through
   hide?: Sel[];
   labels?: { part: Sel; text: Say; at?: V3; d?: [number, number] }[];
@@ -36,6 +38,8 @@ type StepIn = {
   shots?: ShotIn[];
   tools?: string[];
   check?: Say;
+  warn?: Say; // Watch out: the one costly mistake easy to make here
+  why?: Say; // Why now: one line, when the order isn't plain
   flip?: { part: Sel; axis: CutAxis; from?: string | V3; zoom?: number; cut?: ShotCut | null; ok: Say; bad: Say };
 };
 type File = { ai_name: string; steps: StepIn[] };
@@ -301,7 +305,7 @@ async function build(sys: System) {
         const c = pick.copies(l.part)[0] ?? fail(`${name}: a label's part isn't in the 3D.`);
         return { item: c.item.includes("#?") ? keyOf(sys, c.n) : c.item, at: l.at ?? mm(world.boxes[index.get(c)!].getCenter(new THREE.Vector3())), d: l.d ?? ([i % 2 ? -70 : 70, -50 - 20 * Math.floor(i / 2)] as [number, number]), text: words(l.text) };
       });
-      const shot: StepShot = { ...newShot(null), text: words(x.text), moves: inTurn(moves), cut: x.cut ?? null, clear: pick.items(x.clear ?? []).items, hidden: pick.items(x.hide ?? []).items, labels };
+      const shot: StepShot = { ...newShot(null), text: words(x.text), moves: inTurn(moves), cut: x.cut ?? null, ...(x.turn && { turn: true }), clear: pick.items(x.clear ?? []).items, hidden: pick.items(x.hide ?? []).items, labels };
       // What fills the picture: the new parts, with where they come from.
       const focus = x.frame ? pick.items(x.frame).copies : copies.length ? copies : there;
       const frame = boxes(focus);
@@ -363,6 +367,8 @@ function wordNotes(steps: Step[]): string[] {
       if (x.labels.length > 4) out.push(`${s.name}, picture ${i + 1}: ${x.labels.length} labels. Four at most are read.`);
     });
     if (s.check) say(words(s.check), "the check line", 90);
+    if (s.warn) say(words(s.warn), "the Watch out line", 110);
+    if (s.why) say(words(s.why), "the Why now line", 80);
     const kinds = new Set(s.copies.map((c) => c.n)).size;
     if (!s.sub && kinds > 7) out.push(`${s.name}: ${kinds} different parts in one step. Split it.`);
   }
@@ -396,7 +402,12 @@ async function problems(sys: System, { steps, world, notes, nums }: Built): Prom
   const used = new Set(steps.flatMap((s) => s.loose));
   const lost = sys.parts.flatMap((p, i) => (sys.insts.some((c) => c.n === i + 1) || used.has(p.key ?? p.id) ? [] : [`#${i + 1} ${p.title}`]));
   if (lost.length) out.push(`FORGOTTEN (not in the 3D, still to go in a step): ${lost.join("; ")}`);
-  return [...out, ...notes, ...wordNotes(steps)];
+  // Against the order found by taking the 3D apart (order.ts): advice a builder would give.
+  const advice = await orderNotes(
+    sys,
+    steps.filter((s) => !s.sub).map((s) => ({ name: s.name, column: s.column || sys.system.name, copies: nums(s.copies), from: s.shotsOut.flatMap((x) => x.moves.map((m) => m.path[0] ?? null)) })),
+  );
+  return [...out, ...notes, ...wordNotes(steps), ...advice];
 }
 
 // ---------- The commands ----------
@@ -485,9 +496,11 @@ export async function sendSteps(sys: System, apply: boolean) {
       title_he: t.he,
       parts: s.items,
       ...(s.bring && { brings_in_steps: s.bring.map((r) => sent[r]?.id ?? r) }),
-      shots: g.shots.map(({ text, camera, moves, cut, clear, hidden, labels }) => ({ text, camera, moves, cut, clear, hidden, labels })),
+      shots: g.shots.map(({ text, camera, moves, cut, clear, hidden, labels, turn }) => ({ text, camera, moves, cut, clear, hidden, labels, ...(turn && { turn }) })),
       tools: s.tools ?? [],
       check: words(s.check),
+      ...(s.warn && { warn: words(s.warn) }),
+      ...(s.why && { why: words(s.why) }),
       flip: s.flipOut && { item: s.flipOut.item, axis: s.flipOut.axis, camera: s.flipOut.camera, cut: s.flipOut.cut, ok: s.flipOut.ok, bad: s.flipOut.bad },
     };
     mine.push(s.id);

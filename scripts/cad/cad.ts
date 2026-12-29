@@ -19,6 +19,7 @@ import { score } from "../../src/lib/naming/score";
 import { mirrorTwins, suggestDraft } from "../../src/lib/naming/suggest";
 import { call } from "./client";
 import { colourOf, draw, hex, VIEW_NAMES } from "./draw";
+import { showOrder } from "./order";
 import { checkSteps, drawSteps, sendSteps, showCopies } from "./steps";
 import { blind, openSystem, readStep, readSystem, type Bom, type System } from "./system";
 
@@ -39,8 +40,10 @@ const HELP = `npm run cad -- <command>
   send <folder> [--apply]               the folder's setup.json: check and preview, or send to To Review
   compare <folder>                      what was sent against what OrbitParts has now
   copies <folder> [--parts 3,5]         what each copy touches, and where each screw goes in from
+  order <folder>                        the most practical order, from taking the 3D apart: a tree with reasons,
+                                        and order.json to start steps.json from
   steps <folder> [--only id,id]         the folder's steps.json: draw every picture (sheets of six), or some steps big
-  steps <folder> --check                forgotten and repeated parts, ways in, room for tools, words
+  steps <folder> --check                forgotten and repeated parts, ways in, room for tools, words, the order
   steps <folder> --send [--apply]       preview, or send them as drafts only the CAD Team sees`;
 
 const argv = process.argv.slice(2);
@@ -372,6 +375,8 @@ async function main() {
       return send(system());
     case "copies":
       return showCopies(system(), numbers(options.get("parts")));
+    case "order":
+      return showOrder(system());
     case "steps":
       if (options.has("check")) return checkSteps(system());
       if (options.has("send")) return sendSteps(system(), options.has("apply"));

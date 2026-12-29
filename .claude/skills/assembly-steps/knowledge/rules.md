@@ -12,6 +12,12 @@ Team has corrected: change them freely when they turn out wrong.
 
 ## The order (first draft)
 
+Start from `npm run cad -- order <folder>` (2026-12-29): taken apart outside first, read backwards, it is an order
+that can be built, with why. It doesn't know how people work: these rules do. Harel, 2026-12-29: "the most practical
+order, the way someone would really build it"; some approved orders didn't make sense (Blitzer 400: rollers in
+after the side that shuts them in, the radio on the rear plate early, squaring the frame late, one wheel and its
+shaft in two steps).
+
 - What can be finished on the bench is a sub-assembly: gearboxes, rollers with their shaft, bearings
   and pulleys, anything with more than about five steps of its own that goes in as one.
 - Then the part everything hangs on, usually a side plate lying flat. The other side plate goes on
@@ -20,6 +26,12 @@ Team has corrected: change them freely when they turn out wrong.
 - Belts and chains go on before the shaft end closes.
 - Screws of a frame: all in by hand first, tightened in a step of their own once it is square.
 - Motors and wires late, where they don't get in the way.
+- Square the frame and tighten as soon as the frame is closed, before anything rides on it.
+- One job is one step: a wheel and the shaft through it, a roller with its bearings. Don't split what is done
+  with the part in one hand.
+- The same job on both sides back to back, never with other work between.
+- Few turn-overs: everything that goes in from below in one go, then turn it back.
+- Screws, nuts and washers with the part they hold, never before it.
 
 ## A step (first draft)
 
@@ -28,11 +40,14 @@ Team has corrected: change them freely when they turn out wrong.
 - The two sides of the robot: write one in full. The second is one step, "Same on the other side", unless it is mirrored
   in a way that can go wrong: then show that.
 - A check line only when there is something to feel, turn or measure.
+- Watch out only for the one costly mistake easy to make here; Why now only when a builder would wonder why this
+  comes now. Neither on every step: shown everywhere, they're read nowhere.
 
 ## A picture (first draft)
 
 - One action and one short sentence, up to about ten words, that starts with the verb.
-- Keep looking from the same side. Turn only when the part can't be seen, and then say "Turn it over" in a picture of its own.
+- Keep looking from the same side. Turn only when the part can't be seen, and then mark that picture `"turn": true`:
+  the film swings round and says "Turn it over".
 - First where it goes (wide enough to know the place), then a close or cut picture of how it sits.
 - Labels only on what can be done wrong: which side, which hole, flush or not. One to three.
 - A screw that goes in where you can't see it: `clear` the part in front, don't hide it.
