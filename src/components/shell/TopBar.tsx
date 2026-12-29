@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFilters } from "./FilterContext";
 import { Icon } from "@/components/ui/Icon";
+import { ScanAnywhereButton } from "@/components/scan/ScanAnywhereButton";
 import { HelpButton } from "@/components/tutorials/HelpButton";
 import { Brand } from "./Brand";
 import { ModeToggle, useMode } from "./ModeContext";
@@ -14,9 +15,9 @@ import { UndoRedo } from "./UndoRedo";
 // 36px on touch screens: the bar's menus are tapped all day in the shop. They're the same at every
 // width, as on a phone: on wide screens they collapse and reopen the columns (Harel, 2026-11-04).
 const square = "press h-8 w-8 shrink-0 items-center justify-center rounded-md border border-white/30 hover:bg-white/10 pointer-coarse:h-9 pointer-coarse:w-9";
-// An admin's bar also holds the mode switch: on phones its buttons are a little narrower (28px on
-// a 360px screen, as tall as ever) so all of them stay on one line (Harel, 2026-12-23).
-const NARROW = "max-sm:w-[clamp(1.75rem,7.8vw,2.25rem)]!";
+// An admin's bar also holds the mode switch: on phones its buttons are a little narrower (25px on
+// a 360px screen, as tall as ever) so all of them, Scan too, stay on one line (Harel, 2026-12-23).
+const NARROW = "max-sm:w-[clamp(1.5rem,6.9vw,2.25rem)]!";
 
 export function TopBar({ onMenu, onRobots, navHidden, robotsHidden }: { onMenu: () => void; onRobots: () => void; navHidden: boolean; robotsHidden: boolean }) {
   const pathname = usePathname();
@@ -114,12 +115,15 @@ export function TopBar({ onMenu, onRobots, navHidden, robotsHidden }: { onMenu: 
             </div>
             <SearchDropdown q={filters.q} open={dropdown} onClose={closeDropdown} input={search} />
           </div>
+      {/* Scan a part from any page (Harel, 2026-12-28): beside the search box on a PC, with the buttons on phones. */}
+      <ScanAnywhereButton className={`${square} flex max-md:hidden`} />
       <div className={`ml-auto flex items-center ${isAdmin ? "gap-1" : "gap-1.5"} sm:gap-2`}>
         {!shown && (
           <button onClick={() => setPhoneOpen(true)} className={`${square} ${narrow} flex md:hidden`} aria-label="Search parts and inventory" title="Search">
             <Icon name="search" className="h-5 w-5" />
           </button>
         )}
+        <ScanAnywhereButton className={`${square} ${narrow} flex md:hidden`} />
         <UndoRedo className={narrow} />
         {/* Help for what's on screen: the page's tutorial, or the open window's (Harel, 2026-12-01). */}
         <HelpButton className={`${square} ${narrow} flex`} />

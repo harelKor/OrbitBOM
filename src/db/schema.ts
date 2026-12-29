@@ -1556,6 +1556,20 @@ export const itemLooks = pgTable(
   (t) => [index("item_looks_item_idx").on(t.itemId), uniqueIndex("item_looks_picture_uq").on(t.itemId).where(sql`source = 'picture'`)],
 );
 
+// What Scan's eye reads off a BOM part's 3D mesh, drawn from all round (lib/recognize/parts.ts). A row a
+// shape, `shape` being the mesh's hash: parts.thumbnail_rev without its first letter, so parts of one shape
+// share it. `eye`: the model and the views it was read with; `size`: its three sides in mm, longest
+// first; `learned`: what the camera saw when people picked it, newest first.
+export const partLooks = pgTable("part_looks", {
+  shape: text("shape").primaryKey(),
+  eye: text("eye").notNull(),
+  looks: text("looks").notNull(),
+  size: real("size").array().notNull(),
+  learned: text("learned").array().notNull().default([]),
+  createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
 // "lent": out to another team on a lend (lends below); it comes back as "returned". "borrowed": in
 // from another team on a borrow (a lend with direction "in"); it leaves as "gave_back".
 export const stockReason = pgEnum("stock_reason", ["received", "used", "broke", "counted", "returned", "lent", "borrowed", "gave_back"]);

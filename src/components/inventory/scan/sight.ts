@@ -11,6 +11,7 @@ const FIND_SIDE = 96; // the frame's long side for the outline, px
 const FIND_MS = 55; // no more often than this
 const HINT_MS = 900; // the eye's map is of where the part was: soon out of date
 const GONE = 5; // empty frames in a row before the part is let go
+const RECENT = 8; // looks kept for the kind of part
 const OTHER = 0.5; // two looks less alike than this are of two different things
 
 export type View = { box: Box | null; mask: Float32Array | null; w: number; h: number; points: Point[] };
@@ -18,7 +19,12 @@ export type View = { box: Box | null; mask: Float32Array | null; w: number; h: n
 const dot = (a: Look, b: Look) => a.reduce((s, x, i) => s + x * b[i], 0);
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
-export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, onLook: (frames: Float32Array[]) => void) {
+// More pictures of the same moment for the eye to take in one go, and what it made of them (the robots' parts,
+// components/scan/useRobotParts.tsx). Null: none this time.
+export type AlsoLook = { cut: (video: HTMLVideoElement, view: View) => Uint8ClampedArray[] | null; take: (looks: Look[]) => void };
+
+// `onOther`: what was in front of the camera isn't any more: it's gone, or something else is shown.
+export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, onLook: (frames: Float32Array[]) => void, onOther: (gone: boolean) => void, also?: AlsoLook) {
   let stopped = false;
   let worker: Worker | null = null;
   let answer: ((s: FindSay) => void) | null = null;
@@ -36,14 +42,17 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
 
   const view: View = { box: null, mask: null, w: 0, h: 0, points: [] };
   let hint: (Hint & { at: number }) | null = null;
+  let aim: Point | null = null; // tapped: that object, wherever it goes from there
   let empty = 0;
   let frames: { shelf: Shelf; likeness: Float32Array[] }[] = [];
   let last: Look | null = null;
   let seen: Look[] | null = null; // the newest looks, for learning
+  let recent: Look[] = []; // and the last few of them, for what kind of part it is
 
   const forget = () => {
     frames = [];
     last = seen = null;
+    recent = [];
   };
   const running = () => !video.paused && !!video.videoWidth;
   const nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -64,7 +73,7 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
         const fresh = hint && from - hint.at < HINT_MS ? { grid: hint.grid, size: hint.size, box: hint.box } : null;
         const s = await new Promise<FindSay>((r) => {
           answer = r;
-          worker!.postMessage({ id: ++id, rgba, w, h, hint: fresh } satisfies FindAsk, [rgba.buffer]);
+          worker!.postMessage({ id: ++id, rgba, w, h, hint: fresh, aim } satisfies FindAsk, [rgba.buffer]);
         });
         if (stopped) return;
         take(s, w, h);
@@ -75,10 +84,12 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
   function take(s: FindSay, w: number, h: number) {
     const f = s.found;
     if (!f) {
-      if (++empty >= GONE && view.box) {
+      if (++empty >= GONE) aim = null;
+      if (empty >= GONE && view.box) {
         view.box = view.mask = null;
         view.points = [];
         forget();
+        onOther(true);
       }
       return;
     }
@@ -87,6 +98,7 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
     view.mask = old && view.w === w && view.h === h ? f.mask.map((v, i) => mix(old[i], v, 0.55)) : f.mask;
     const b = view.box;
     view.box = b ? { x: mix(b.x, f.box.x, 0.5), y: mix(b.y, f.box.y, 0.5), w: mix(b.w, f.box.w, 0.5), h: mix(b.h, f.box.h, 0.5) } : f.box;
+    if (aim) aim = { x: view.box.x + view.box.w / 2, y: view.box.y + view.box.h / 2 };
     Object.assign(view, { w, h, points: s.points });
   }
 
@@ -109,7 +121,10 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
       g.drawImage(video, sq.x, sq.y, sq.side, sq.side, 0, 0, EYE_SIZE, EYE_SIZE);
       // The same picture with only the part on white, like a shop's picture of it.
       const masked = !!view.mask && !!view.box;
-      if (masked) {
+      // With no graphics chip each picture takes half a second or more: after the first look only the plain one.
+      const eye = eyeState();
+      const white = masked && !(eye.kind === "ready" && eye.chip === "cpu" && seen);
+      if (white) {
         paintMask(shape, view);
         const k = view.w / vw;
         m.globalCompositeOperation = "copy";
@@ -122,18 +137,43 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
         m.fillRect(0, 0, EYE_SIZE, EYE_SIZE);
       }
       const at = performance.now();
-      const a = await look(g.getImageData(0, 0, EYE_SIZE, EYE_SIZE).data, true);
+      const pictures = [g.getImageData(0, 0, EYE_SIZE, EYE_SIZE).data];
+      if (white) pictures.push(m.getImageData(0, 0, EYE_SIZE, EYE_SIZE).data);
+      const own = pictures.length;
+      const more = masked && also ? also.cut(video, view) : null;
+      const all = await look(more ? [...pictures, ...more] : pictures, true);
       if (stopped) return;
-      if (!a) continue;
-      if (a.part) hint = { grid: a.part, size: PATCHES, box: { x: sq.x / vw, y: sq.y / vh, w: sq.side / vw, h: sq.side / vh }, at };
-      const b = masked ? await look(m.getImageData(0, 0, EYE_SIZE, EYE_SIZE).data) : null;
-      if (stopped || !running()) continue;
-      if (last && dot(last, a.vec) < OTHER) forget(); // something else is being shown now
-      last = a.vec;
-      seen = b ? [a.vec, b.vec] : [a.vec];
+      if (!all) {
+        await nap(80);
+        continue;
+      }
+      // A bare bench: what it looks like says nothing about the part laid there next (44 teeth counted five times
+      // over were passed over, as the looks at the bench said "fastener").
+      const bare = !!worker && !masked;
+      if (all.part) hint = { grid: all.part, size: PATCHES, box: { x: sq.x / vw, y: sq.y / vh, w: sq.side / vw, h: sq.side / vh }, at };
+      if (bare) {
+        if (running() && !view.box) {
+          forget();
+          onLook([]);
+        }
+        continue;
+      }
+      if (!running() || (masked && !view.box)) continue; // taken away meanwhile
+      const looks = all.vecs.slice(0, own);
+      if (last && dot(last, looks[0]) < OTHER) {
+        forget();
+        onOther(false);
+      }
+      last = looks[0];
+      seen = [...looks, ...(seen ?? []).slice(own)]; // the newest of each
+      recent = [...recent, ...looks].slice(-RECENT);
+      if (more) also!.take(all.vecs.slice(own));
       const s = shelf();
-      if (!s?.size) continue;
-      frames = [...frames.filter((f) => f.shelf === s), { shelf: s, likeness: seen.map(s.compare) }].slice(-FRAMES);
+      if (!s?.size) {
+        onLook([]);
+        continue;
+      }
+      frames = [...frames.filter((f) => f.shelf === s), { shelf: s, likeness: looks.map(s.compare) }].slice(-FRAMES);
       onLook(frames.flatMap((f) => f.likeness));
     }
   }
@@ -143,10 +183,21 @@ export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, o
   return {
     view,
     looks: () => seen,
+    recent: () => recent,
     seenFrames: () => frames.length,
+    // The outline is being looked for: with none, there's nothing in front of the camera.
+    outlines: () => !!worker,
     // The square to count teeth in: round the part, whole, with room for its edge.
     square: () => eyeSquare(view.box, video.videoWidth, video.videoHeight, 1.16),
     forget,
+    aimAt(p: Point) {
+      aim = p;
+      hint = null;
+      empty = 0;
+      view.box = view.mask = null;
+      view.points = [];
+      forget();
+    },
     stop() {
       stopped = true;
       worker?.terminate();

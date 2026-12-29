@@ -36,6 +36,22 @@ describe("findPart", () => {
     expect(at.every((p) => p.x > 0.33 && p.x < 0.72 && p.y > 0.28 && p.y < 0.72)).toBe(true);
   });
 
+  it("takes the object that was tapped, not the biggest", () => {
+    const w = 96;
+    const h = 72;
+    const px = new Uint8ClampedArray(w * h * 4).fill(255);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const big = Math.hypot(x - 40, y - 36) < 16;
+        const small = Math.hypot(x - 76, y - 20) < 6;
+        px.set(big ? [20, 20, 24] : small ? [30, 60, 170] : [150, 115, 80], (y * w + x) * 4);
+      }
+    const x = (f: ReturnType<typeof findPart>) => Math.round((f!.box.x + f!.box.w / 2) * w);
+    expect(Math.abs(x(findPart(px, w, h)) - 40)).toBeLessThan(3);
+    expect(Math.abs(x(findPart(px, w, h, null, { x: 78 / w, y: 22 / h })) - 76)).toBeLessThan(3);
+    expect(findPart(px, w, h, null, { x: 0.1, y: 0.9 })).toBeNull();
+  });
+
   it("finds nothing on an empty bench", () => {
     expect(findPart(scene(() => [120, 120, 124]), W, H)).toBeNull();
   });
@@ -46,6 +62,19 @@ describe("findPart", () => {
     const f = findPart(scene(() => [120, 120, 124]), W, H, { grid, size: 16, box: { x: 0, y: 0, w: 1, h: 1 } })!;
     expect(f.box.x).toBeGreaterThan(0.25);
     expect(f.box.x + f.box.w).toBeLessThan(0.85);
+  });
+});
+
+describe("a bare bench the eye sees something in", () => {
+  it("has no part on it when that's a small spot with no colour or edge of its own", () => {
+    const spot = (n: number) => {
+      const grid = new Float32Array(256);
+      for (let y = 7; y < 7 + n; y++) for (let x = 7; x < 7 + n; x++) grid[y * 16 + x] = 1;
+      return { grid, size: 16, box: { x: 0.125, y: 0, w: 0.75, h: 1 } };
+    };
+    expect(findPart(scene(() => [120, 120, 124]), W, H, spot(2))).toBeNull();
+    expect(findPart(scene(() => [120, 120, 124]), W, H, spot(6))).not.toBeNull();
+    expect(findPart(scene(() => [120, 120, 124], (x, y) => (Math.hypot(x - 50, y - 36) < 6 ? [20, 20, 25] : null)), W, H, spot(2))).not.toBeNull();
   });
 });
 

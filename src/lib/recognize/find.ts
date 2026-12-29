@@ -8,12 +8,15 @@ export type Box = { x: number; y: number; w: number; h: number }; // 0..1 of the
 export type Hint = { grid: Float32Array; size: number; box: Box }; // box: what the eye was shown
 export type Finding = { mask: Float32Array; box: Box; share: number };
 export type Point = { x: number; y: number }; // 0..1 of the frame
-export type FindAsk = { id: number; rgba: Uint8ClampedArray; w: number; h: number; hint: Hint | null };
+export type FindAsk = { id: number; rgba: Uint8ClampedArray; w: number; h: number; hint: Hint | null; aim: Point | null }; // aim: where they tapped
 export type FindSay = { id: number; found: Finding | null; points: Point[] };
 
 const CLUSTERS = 6; // colours the background is made of
 const MIN_SHARE = 0.012; // of the frame: smaller is a speck
+const TAPPED_SHARE = 0.004; // they said there's something
+const TAPPED_NEAR = 0.07; // a tap lands this far off a thin part
 const MAX_SHARE = 0.8; // larger is a wall, not a part
+const HINT_ALONE = 0.04; // smaller than this and only the eye sees it: a streak in the bench
 
 function blur(src: Float32Array, w: number, h: number, r: number): Float32Array {
   const pass = (a: Float32Array, n: number, m: number, at: (i: number, j: number) => number) => {
@@ -96,7 +99,9 @@ function background(c: Float32Array, w: number, h: number) {
   return centres.map((at, k) => ({ at, wide: 7 + wide[k] * 1.6 })).filter((_, k) => share[k] > 0.03);
 }
 
-export function findPart(rgba: Uint8ClampedArray, w: number, h: number, hint?: Hint | null): Finding | null {
+// `aim`: the piece there is the part, however much more there is elsewhere (Harel, 2026-12-28: "a focus feature like in
+// camera by tapping on the screen at the object").
+export function findPart(rgba: Uint8ClampedArray, w: number, h: number, hint?: Hint | null, aim?: Point | null): Finding | null {
   const n = w * h;
   const c = colours(rgba, n);
   const bench = background(c, w, h);
@@ -128,36 +133,40 @@ export function findPart(rgba: Uint8ClampedArray, w: number, h: number, hint?: H
         const seen = sample(hint.grid, hint.size, gx, gy);
         s = seen < 0 ? s * 0.8 : s * 0.45 + 0.55 * seen;
       }
-      const dx = (x + 0.5) / w - 0.5;
-      const dy = (y + 0.5) / h - 0.5;
+      const dx = (x + 0.5) / w - (aim?.x ?? 0.5);
+      const dy = (y + 0.5) / h - (aim?.y ?? 0.5);
       score[i] = s * Math.exp(-(dx * dx + dy * dy) / 0.22); // a part is held near the middle
     }
   score = blur(score, w, h, 1);
   const cut = Math.max(0.24, otsu(score));
 
-  // One piece: the one with the most to it.
+  // One piece: the one with the most to it, or the one tapped.
   const seen = new Int32Array(n);
   let best = 0;
   let most = 0;
+  let nearest = TAPPED_NEAR * Math.max(w, h);
   let label = 0;
   const stack: number[] = [];
   for (let i = 0; i < n; i++) {
     if (seen[i] || score[i] < cut) continue;
     label++;
     let sum = 0;
+    let off = Infinity;
     seen[i] = label;
     stack.push(i);
     while (stack.length) {
       const p = stack.pop()!;
       sum += score[p];
       const x = p % w;
+      if (aim) off = Math.min(off, Math.hypot(x + 0.5 - aim.x * w, ((p / w) | 0) + 0.5 - aim.y * h));
       if (x > 0) visit(p - 1);
       if (x < w - 1) visit(p + 1);
       if (p >= w) visit(p - w);
       if (p < n - w) visit(p + w);
     }
-    if (sum > most) {
+    if (aim ? off < nearest : sum > most) {
       most = sum;
+      nearest = off;
       best = label;
     }
   }
@@ -185,7 +194,8 @@ export function findPart(rgba: Uint8ClampedArray, w: number, h: number, hint?: H
     y1 = Math.max(y1, y);
   }
   const share = count / n;
-  if (share < MIN_SHARE || share > MAX_SHARE) return null;
+  if (share < (aim ? TAPPED_SHARE : MIN_SHARE) || share > MAX_SHARE) return null;
+  if (hint && !aim && share < HINT_ALONE && !findPart(rgba, w, h)) return null;
   fillHoles(mask, w, h);
   return { mask: blur(mask, w, h, 1), box: { x: x0 / w, y: y0 / h, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / h }, share };
 }

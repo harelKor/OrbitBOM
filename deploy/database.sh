@@ -34,13 +34,18 @@ fi
 
 # Sized for the 6 GB VM it shares with Node; the data is about 40 MB. The spare VM has 1 GB, where
 # those sizes would leave Node none. statement_timeout and jit as on Supabase, so a query behaves the same.
-SHARED=512MB CACHE=2GB WORK=16MB MAINTENANCE=128MB
-if [ "$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)" -lt 2000000 ]; then SHARED=96MB CACHE=256MB WORK=4MB MAINTENANCE=32MB; fi
+# 1 GB is more than the data needs. It sits in huge pages, which count as used memory from the start:
+# Oracle may stop a free VM whose CPU, network and memory all stay under 20% (Harel, 2026-12-28).
+SHARED=1GB CACHE=2GB WORK=16MB MAINTENANCE=128MB HUGE=560
+if [ "$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)" -lt 2000000 ]; then SHARED=96MB CACHE=256MB WORK=4MB MAINTENANCE=32MB HUGE=0; fi
+echo "vm.nr_hugepages = $HUGE" > /etc/sysctl.d/60-orbitparts-postgres.conf
+sysctl -q -p /etc/sysctl.d/60-orbitparts-postgres.conf
 cat > /etc/postgresql/17/main/conf.d/orbitparts.conf <<CONF
 listen_addresses = '127.0.0.1'
 port = 5432
 max_connections = 60
 shared_buffers = $SHARED
+huge_pages = try
 effective_cache_size = $CACHE
 work_mem = $WORK
 maintenance_work_mem = $MAINTENANCE
