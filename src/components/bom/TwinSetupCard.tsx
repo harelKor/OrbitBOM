@@ -53,7 +53,7 @@ export function TwinSetupCard({ systemId, offer }: { systemId: string; offer: Tw
           <span className="font-semibold">{offer.twin}</span> has <span className="tabular-nums">{offer.unchanged}</span> of these <span className="tabular-nums">{offer.total}</span> parts unchanged. Copy their setup from {offer.robot}?
         </p>
         <p className="text-xs text-muted">
-          Names, part numbers, type, material, processes, COTS links, notes, drawings and files, only where a part has none of its own. Statuses and counts stay.
+          Names, part numbers, type, material, processes, COTS links, notes, drawings, QA lines and files, only where a part has none of its own. Statuses and counts stay.
           {changed > 0 && ` ${changed} ${changed === 1 ? "part changed shape and stays" : "parts changed shape and stay"} as ${changed === 1 ? "it is" : "they are"}: ${offer.changed.slice(0, 5).join(", ")}${changed > 5 ? "…" : ""}.`}
         </p>
         <div className="flex flex-wrap gap-2">

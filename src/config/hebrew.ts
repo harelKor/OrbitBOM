@@ -696,7 +696,7 @@ const exact: Record<string, string> = {
   "Name": "שם",
   "Name *": "שם *",
   "Name collision": "התנגשות שמות",
-  "Names, part numbers, type, material, processes, COTS links, notes, drawings and files, only where a part has none of its own. Statuses and counts stay.": "שמות, מספרי חלקים, סוג, חומר, תהליכים, קישורי COTS, הערות, שרטוטים וקבצים, רק איפה שלחלק אין משלו. סטטוסים וספירות נשארים.",
+  "Names, part numbers, type, material, processes, COTS links, notes, drawings, QA lines and files, only where a part has none of its own. Statuses and counts stay.": "שמות, מספרי חלקים, סוג, חומר, תהליכים, קישורי COTS, הערות, שרטוטים, שורות QA וקבצים, רק איפה שלחלק אין משלו. סטטוסים וספירות נשארים.",
   "Naming": "שמות",
   "Need spare": "צריך ספייר",
   "Needs": "צריך",
@@ -3492,6 +3492,24 @@ const exact: Record<string, string> = {
   "That part was deleted.": "החלק נמחק.",
   "That part isn't on this event's robot.": "החלק לא שייך לרובוט של האירוע.",
   "This spare comes from the BOM. Set the part's spares needed to 0 to take it off.": "הספייר הזה מגיע מה-BOM. כדי להוריד אותו, קבעו 0 ספיירים נדרשים בחלק.",
+  // Assembly: the other robot's guide, Fetch, "I'm on it"
+  "On the assembly table": "על שולחן ההרכבה",
+  "No place written": "לא כתוב מקום",
+  "Fetch for the next steps": "להביא לשלבים הבאים",
+  "All that can be built": "כל מה שאפשר לבנות",
+  "How far ahead": "כמה קדימה",
+  "Couldn't load where things are. Check the connection.": "לא הצלחנו לטעון איפה הדברים נמצאים. בדקו את החיבור.",
+  "You're on it": "אתם על זה",
+  "You": "אתם",
+  "No steps yet.": "עדיין אין שלבים.",
+  "1 step copied": "הועתק שלב אחד",
+  "QA lines for 1 part": "שורות QA לחלק אחד",
+  "1 step": "שלב אחד",
+  "There is no other robot to copy from.": "אין רובוט אחר להעתיק ממנו.",
+  "Steps are written here already. Reload the page.": "כבר כתובים כאן שלבים. טענו את העמוד מחדש.",
+  "That step is gone. Reload the page.": "השלב הזה כבר לא קיים. טענו את העמוד מחדש.",
+  "That step is done already.": "השלב הזה כבר הושלם.",
+  "Unknown step.": "שלב לא מוכר.",
 };
 
 const patterns: Record<string, string> = {
@@ -3585,7 +3603,7 @@ const patterns: Record<string, string> = {
   "{n} lines {x} took off": "{n} שורות ש-{x} הוריד",
   "All {n} pieces. CAD changes the part, then releases it again.": "כל {n} היחידות. ה-CAD משנה את החלק ואז משחרר אותו שוב.",
   "Hidden · {n}": "מוסתרים · {n}",
-  "Names, part numbers, type, material, processes, COTS links, notes, drawings and files, only where a part has none of its own. Statuses and counts stay. {x}": "שמות, מספרי חלקים, סוג, חומר, תהליכים, קישורי COTS, הערות, שרטוטים וקבצים, רק איפה שלחלק אין משלו. סטטוסים וספירות נשארים. {x}",
+  "Names, part numbers, type, material, processes, COTS links, notes, drawings, QA lines and files, only where a part has none of its own. Statuses and counts stay. {x}": "שמות, מספרי חלקים, סוג, חומר, תהליכים, קישורי COTS, הערות, שרטוטים, שורות QA וקבצים, רק איפה שלחלק אין משלו. סטטוסים וספירות נשארים. {x}",
   "Part name {x}": "שם חלק {x}",
   "Part of {x}": "חלק מ-{x}",
   "QA before P{n}": "QA לפני תהליך {n}",
@@ -4402,6 +4420,14 @@ const patterns: Record<string, string> = {
   "{n} parts aren't here yet.": "{n} חלקים עוד לא כאן.",
   "{x} marked this step done. Its parts come out of the robot's count.": "{x} סימן/ה את השלב הזה כהושלם. החלקים שלו יוצאים מהספירה של הרובוט.",
   "Added {n}": "נוספו {n}",
+  // Assembly: the other robot's guide, Fetch, "I'm on it"
+  "Copy {x}'s guide": "העתקת המדריך של {x}",
+  "{n} steps copied": "הועתקו {n} שלבים",
+  "{n} to look at: their parts changed": "{n} לבדיקה: החלקים שלהם השתנו",
+  "QA lines for {n} parts": "שורות QA ל-{n} חלקים",
+  "Not the same as on {x}": "לא כמו ב-{x}",
+  "{x} has no steps here any more. Reload the page.": "ל-{x} כבר אין שלבים כאן. טענו את העמוד מחדש.",
+  "None of {x}'s parts here are on this robot.": "אף חלק של {x} מכאן לא נמצא ברובוט הזה.",
 };
 
 export const HEBREW: WordList = { exact, patterns };

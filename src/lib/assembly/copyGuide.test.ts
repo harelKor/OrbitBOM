@@ -88,7 +88,7 @@ describe("the guide on the other robot", () => {
   });
 
   it("brings the pictures' words, moves and tools, never the other robot's stills", () => {
-    const shot = { ...newShot({ ...camera, target: [0, 0, 0], dir: [1, 1, 1] }), text: { en: "Slide it in", he: "" }, moves: [{ items: ["a"], path: [[0, 0, 10]] as [number, number, number][], start: 0, end: 1 }], clear: ["b"], imageKey: "assembly/old.webp", look: 3, sig: "x" };
+    const shot = { ...newShot({ ...camera, target: [0, 0, 0], dir: [1, 1, 1] }), text: { en: "Slide it in", he: "" }, moves: [{ items: ["a"], path: [[0, 0, 10]] as [number, number, number][], start: 0, end: 1, at: [] }], clear: ["b"], imageKey: "assembly/old.webp", look: 3, sig: "x" };
     const g = copy([step("1", { partKeys: ["a"], guide: { ...emptyGuide(), tools: ["4 mm hex key"], check: { en: "Flat", he: "" }, shots: [shot] } })], {
       to: [part("a2", { shape: "a" }), part("b", { shape: "b" })],
     }).steps[0].guide!;

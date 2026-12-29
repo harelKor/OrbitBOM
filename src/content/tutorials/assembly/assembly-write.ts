@@ -32,6 +32,8 @@ export default tutorial({
     "add a label to a step",
     "right and wrong picture",
     "hebrew step text",
+    "copy guide",
+    "copy steps from robot b",
   ],
   open: { href: "/robots/{robot}/assembly", label: "Open Assembly" },
   intro: `Writing steps is for the CAD Team (and admins). Each step adds some parts, shows them from a good angle and says what to do. A system's own column lists its loose parts' steps and places its sub-assemblies in order; each sub-assembly gets its own steps on its own page.
@@ -90,7 +92,9 @@ On a sub-assembly's page in **Edit steps**, **Rename** changes its name.`,
       title: "Check Claude's drafts",
       body: `Claude can write the first draft of a system's steps from the CAD. A draft has a dashed number and a **Draft** tag, and only the CAD Team sees it: builders don't, and it can't be ticked.
 
-Open each one, play it, and fix what's wrong with **Edit** (or **Delete** it). **Approve** shows it to everyone and goes on to the next draft. **Approve all**, above the list, does the whole column with its sub-assemblies: only after you looked at each one.`,
+Open each one, play it, and fix what's wrong with **Edit** (or **Delete** it). **Approve** shows it to everyone and goes on to the next draft. **Approve all**, above the list, does the whole column with its sub-assemblies: only after you looked at each one.
+
+**Robot A** and **Robot B** of a season share a guide: on a system with no steps, whose twin on the other robot has some, press **Copy Robot B's guide**. Its steps, sub-assemblies and pictures come as drafts to check, with the parts' own QA lines. Steps whose parts changed are listed above: each says which part isn't the same. Fix it with **Edit**, then **Approve**.`,
     },
     {
       title: "Reorder, edit, and finish",
