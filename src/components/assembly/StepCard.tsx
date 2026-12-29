@@ -9,6 +9,7 @@ import { SHOT_BACK } from "@/components/viewer/shots";
 import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { covers, itemKey } from "@/lib/assembly/copies";
+import { partFinder } from "@/lib/assembly/copySizes";
 import type { Place } from "@/lib/assembly/groups";
 import { say, shotsOf, type Scene } from "@/lib/assembly/guide";
 import type { Readiness } from "@/lib/assembly/ready";
@@ -19,10 +20,12 @@ import { ReadyLine } from "./ReadyLine";
 import { StillShot } from "./ShotStage";
 import { hasFilm, StepFilm, type Chapter } from "./StepFilm";
 import { lostParts, StepSide, useStepParts } from "./StepSide";
+import { Flyers, makeFeed, Tray, type FilmFeed } from "./Tray";
 import { oldFlip, oldStill, useFillStills, useStills } from "./stills";
 import { partOf, useStepView } from "./stepView";
 
 type FilmAt = { chapter: Chapter; setChapter: (c: Chapter) => void };
+const NONE: ReadonlySet<string> = new Set();
 type Props = {
   book: Book;
   data: AssemblyData;
@@ -115,6 +118,7 @@ function Near(p: Props & FilmAt) {
   const view = useStepView(book, data, place, list, step, model);
   const [tools, setTools] = useState<SceneTools | null>(null);
   const [picked, setPicked] = useState<readonly string[] | null>(null);
+  const [feed] = useState(makeFeed);
   const flip = step.guide?.flip;
   // A still in the look before this one is drawn again; until then it's better than nothing.
   const old = !!flip && oldFlip(flip, view.sigs[view.scenes.length], !!robotId);
@@ -128,6 +132,12 @@ function Near(p: Props & FilmAt) {
   const sentences = useMemo(() => view.shots.map((x) => say(x.text, lang)), [view.shots, lang]);
   const own = useMemo(() => new Set(stepKeys(book, step)), [book, step]);
   // The copies this step takes of a part, for a row of the checklist.
+  // The parts that have a copy in this step's 3D: only those fly out of the tray.
+  const drawnParts = useMemo(() => {
+    const find = partFinder(data);
+    const mine = [...own];
+    return new Set([...view.names.keys()].flatMap((k) => (mine.some((i) => covers(i, k)) ? [find(k)?.id ?? ""] : [])));
+  }, [view.names, own, data]);
   const light = (partId: string | null) =>
     setPicked(partId === null || !live ? null : [...view.names.keys()].filter((k) => partOf(data, k)?.id === partId && [...own].some((i) => covers(i, k))));
   const url = drawn[at] || view.shots[at]?.imageUrl || null;
@@ -137,9 +147,11 @@ function Near(p: Props & FilmAt) {
       refs={view.refs}
       flipUrls={[drawn[n] || flip?.okUrl || null, drawn[n + 1] || flip?.badUrl || null]}
       onLight={light}
+      feed={view.shown && live && view.scenes[at] ? feed : null}
+      inModel={drawnParts}
       picture={
         view.shown && live && view.scenes[at] ? (
-          <StepFilm data={data} view={view} sentences={sentences} chapter={chapter} onChapter={setChapter} picked={picked} stills={drawn} onTools={setTools} />
+          <StepFilm data={data} view={view} sentences={sentences} chapter={chapter} onChapter={setChapter} picked={picked} stills={drawn} feed={feed} onTools={setTools} />
         ) : (
           <Asleep url={url} scene={view.scenes[at]} model={model} film={hasFilm(view.scenes)} shown={!!view.shown} onLive={p.onLive} onReload={p.onReload} />
         )
@@ -207,7 +219,9 @@ function Body({
   chapter,
   setChapter,
   onLight,
-}: Props & FilmAt & { refs: ReturnType<typeof stepRefsOf>; flipUrls: [string | null, string | null]; picture: React.ReactNode; onLight?: (partId: string | null) => void }) {
+  feed = null,
+  inModel = NONE,
+}: Props & FilmAt & { refs: ReturnType<typeof stepRefsOf>; flipUrls: [string | null, string | null]; picture: React.ReactNode; onLight?: (partId: string | null) => void; feed?: FilmFeed | null; inModel?: ReadonlySet<string> }) {
   const lang = useLang();
   const inner = standsFor(step);
   // Nothing drawn yet at this point of the build: words only, no empty picture.
@@ -220,11 +234,13 @@ function Body({
   const many = shots.length > 1;
   const only = shots.length === 1 ? say(shots[0].text, lang) : "";
   const rows = useStepParts(book, data, ready, step, done);
+  const frame = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const tray = rows.parts.length + rows.screws.length > 0;
   // About how tall what goes beside the picture is, in px. Nothing: the picture takes the whole width. Little:
   // the sentences go beside it too, so no half of the card stands empty (Harel, 2026-12-26).
   const g = step.guide;
-  const lines = rows.parts.length + rows.screws.length;
-  const side = (lines && 75 + lines * 44) + (g?.tools.length ? 65 : 0) + (say(g?.check, lang) ? 75 : 0) + (g?.flip ? 200 : 0) + (refs.length && 30 + refs.length * 32) + (step.body ? 80 : 0);
+  const side = (g?.tools.length ? 65 : 0) + (say(g?.check, lang) ? 75 : 0) + (g?.flip ? 200 : 0) + (refs.length && 30 + refs.length * 32) + (step.body ? 80 : 0);
   const wide = !blank && !side;
   const beside = !wide && side + shots.length * 60 < 480;
   const said = (
@@ -258,10 +274,16 @@ function Body({
   return (
     <div className="@container border-t border-line">
       <div className={blank || wide ? "" : "@3xl:grid @3xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:grid-cols-[minmax(0,1fr)_26rem] @6xl:grid-cols-[minmax(0,1fr)_32rem]"}>
-        <div className={blank ? "hidden" : `min-w-0 ${wide ? "" : "@3xl:border-r @3xl:border-line"}`}>
-          {/* Dark in the light look too, live or not, so a picture doesn't change as it wakes. */}
-          <div data-shot={step.id} style={{ background: SHOT_BACK }} className={`relative aspect-[4/3] w-full overflow-hidden sm:aspect-[16/10] [&_canvas]:bg-transparent! ${wide ? "sm:max-h-[60vh]" : ""}`}>
-            {picture}
+        <div className={blank && !tray ? "hidden" : `min-w-0 ${wide || blank ? "" : "@3xl:border-r @3xl:border-line"}`}>
+          {/* Dark in the light look too, live or not, so a picture doesn't change as it wakes. The tray is part of it. */}
+          <div ref={frame} className="relative" style={{ background: SHOT_BACK }}>
+            {!blank && (
+              <div ref={stage} data-shot={step.id} className={`relative aspect-[4/3] w-full overflow-hidden sm:aspect-[16/10] [&_canvas]:bg-transparent! ${wide ? "sm:max-h-[60vh]" : ""}`}>
+                {picture}
+              </div>
+            )}
+            {tray && <Tray data={data} step={step} rows={rows} done={done} canWork={canWork} feed={feed} drawn={inModel} onLight={onLight} />}
+            {feed && tray && <Flyers data={data} feed={feed} frameRef={frame} stageRef={stage} rows={rows} />}
           </div>
           {!beside && said}
         </div>
@@ -272,7 +294,7 @@ function Body({
               Open {inner.sub ? book.subName(inner.systemId, inner.sub) : book.systemName(inner.systemId)} →
             </button>
           )}
-          {side > 0 && <StepSide book={book} rows={rows} step={step} refs={refs} done={done} canWork={canWork} flipUrls={flipUrls} onStep={onStep} onLight={onLight} />}
+          {side > 0 && <StepSide book={book} step={step} refs={refs} flipUrls={flipUrls} onStep={onStep} />}
         </div>
       </div>
     </div>

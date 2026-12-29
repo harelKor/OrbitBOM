@@ -2,7 +2,7 @@ import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/app/(app)/robots/[robotId]/assembly/ (page.tsx, Assembly.tsx: TopView, phone
 // Branches), src/components/assembly/Steps.tsx (the cards), StepCard.tsx, StepFilm.tsx
-// (the film), StepSide.tsx (parts check, tools, check), MoveIt.tsx, Branches.tsx,
+// (the film), Tray.tsx (the parts tray, the flight out of it), StepSide.tsx (tools, check), MoveIt.tsx, Branches.tsx,
 // StepEditor.tsx (sub-assemblies made as steps), src/lib/assembly/view.ts (done, progress), ReadyLine.tsx,
 // PartsList.tsx and src/lib/assembly/ready.ts (what can be built now, what's missing).
 export default tutorial({
@@ -10,7 +10,7 @@ export default tutorial({
   category: "assembly",
   title: "Follow the Assembly guide",
   summary:
-    "The Assembly page is the robot's build guide: the robot in 3D coloured by sub-assembly, and a card for each step, with a short film of the parts going in, a parts check and the tools.",
+    "The Assembly page is the robot's build guide: the robot in 3D coloured by sub-assembly, and a card for each step, with a short film of the parts flying out of its parts tray into place, and the tools.",
   who: ["everyone"],
   minutes: 4,
   keywords: [
@@ -39,6 +39,7 @@ export default tutorial({
     "can we start wiring",
     "parts list",
     "parts check",
+    "parts tray",
     "what can we build now",
   ],
   open: { href: "/robots/{robot}/assembly", label: "Open Assembly" },
@@ -67,22 +68,23 @@ A step with the layers icon is a whole sub-assembly, one with the cube icon a wh
     },
     {
       title: "Scroll through the steps",
-      body: `Each step is a card, one under the other, like LEGO instructions: just scroll. The cards start closed, showing only their title: press a title to open its card, press it again to close it. An open card is always laid out the same way: the film and what to do, then **Parts check**, the **Tools** and **Check before you continue**.
+      body: `Each step is a card, one under the other, like LEGO instructions: just scroll. The cards start closed, showing only their title: press a title to open its card, press it again to close it. An open card is always laid out the same way: the film with its **Parts** tray right under it and what to do, then the **Tools** and **Check before you continue**.
 
-- The film of the card in the middle of the screen plays by itself: the parts wait on the bench, then go in one by one the way they really do, and a hex key turns the screws.
+- The film of the card in the middle of the screen plays by itself: each part flies out of its tile in the **Parts** tray under the film, its name beside it, and goes in the way it really does; a hex key turns the screws. A tile lights orange while its part goes in, and greys once all its copies are in.
+- Point at a tile to light its part in the 3D, or at a part in the 3D to light its tile.
 - A step can have several parts, numbered under the film. It goes through them by itself; tap one to see it again.
 - The parts going in now are orange, the others have their own colours.
 - Pause it with the round button, or drag the bar to move the parts slowly yourself.
 - Turn the 3D with a finger (**Back to the view** puts it back), or tap a part to open its part window.
 - Right-click the 3D (long press on a phone) → **Ghosts** shows the parts that go in later, see-through. The slider makes them clearer or fainter, all the way right makes them solid, ✕ takes them away.
 - **Right way** and **Wrong way** show a part that is easy to put in wrong.
-- Tap a screw in **Parts check** to see its picture. **Show at real size** there draws it as big as the real one, so you can hold yours against the screen. The first time, set the size once with a bank card or student card.
+- Tap a screw in the **Parts** tray to see its picture. **Show at real size** there draws it as big as the real one, so you can hold yours against the screen. The first time, set the size once with a bank card or student card.
 
 The dots on the right edge of the screen are the steps: hover one (or slide a finger along them) to see which step it is, and click to go there.
 
 Steps already done are folded under **Finished**. Scrolled away? **Back to step 4** brings you to the first step still to do. After a sub-assembly's last card, **Continue in Intake** goes on to where it goes in its system.`,
       video: "assembly-guide/3",
-      shot: "Phone. An opened sub-assembly: scroll to step 2; the parts slide in; pause it, drag the bar back and forth, tap its second line; tap a screw in Parts check, look at its picture and close it.",
+      shot: "Phone. An opened sub-assembly: scroll to step 2; the parts slide in; pause it, drag the bar back and forth, tap its second line; tap a screw in the Parts tray, look at its picture and close it.",
       phone: true,
     },
     {
@@ -91,11 +93,11 @@ Steps already done are folded under **Finished**. Scrolled away? **Back to step 
 
 Each step says it too: **Parts ready**, or **Waiting on 3 parts: 2 at the CNC, 1 on order**. Tap that line to see them in the **Parts list**. A part waiting for QA isn't ready yet.
 
-**Parts check** on each step is a checklist: tick a part once it's in front of you. A clock marks a part that isn't here yet. Tap a part for the rest: its picture, its number, how many are here and the drawer it's in. The ticks stay on your phone only.
+The **Parts** tray on each step is also a checklist: tick the box in a tile's corner once that part is in front of you. A clock marks a part that isn't here yet. Tap a part for the rest: its picture, its number, how many are here and the drawer it's in. The ticks stay on your phone only.
 
 **Parts list** at the top shows the sub-assemblies and how many parts each still misses. Tap one to see its parts, step by step, each with where it is now. **By where it is** groups them by machine, order or QA instead. Tap a part for more about it and the steps that take it, or a step to go to it.`,
       video: "assembly-guide/5",
-      shot: "Phone. Opened system: point at Next steps, tap a Waiting on line so the Parts list opens on Missing, switch to By where it is, close it; tick two parts in Parts check and tap one to see its small window.",
+      shot: "Phone. Opened system: point at Next steps, tap a Waiting on line so the Parts list opens on Missing, switch to By where it is, close it; tick two parts in the Parts tray and tap one to see its small window.",
       phone: true,
     },
     {

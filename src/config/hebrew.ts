@@ -3511,6 +3511,7 @@ const patterns: Record<string, string> = {
   "In {x}": "ב-{x}",
   "{x} in AI review": "{x} בבדיקת AI",
   "{x} on the shelf": "{x} על המדף",
+  "{x} is here": "{x} כאן",
   "{x} short": "חסרים {x}",
   "Inventory › {x}": "מלאי › {x}",
   "and {x} more changes": "ועוד {x} שינויים",

@@ -6,7 +6,7 @@ import * as THREE from "three";
 import type { StepCamera } from "@/db/schema";
 import { cover, marksOf, offsetAt, SHOT_ASPECT, type CutAxis, type Marks, type Scene, type Time, type V3 } from "@/lib/assembly/guide";
 import type { Inst } from "@/lib/check/connections";
-import { filmOf, HOP, layOut, span, tracksOf, type Kind, type Take } from "@/lib/assembly/film";
+import { filmOf, HOP, span, tracksOf, type Kind, type Take } from "@/lib/assembly/film";
 import { createBench } from "./bench";
 import { closePose, lookFrom, type CameraTools } from "./camera";
 import type { SectionTools } from "./section";
@@ -23,6 +23,7 @@ export type ShotTools = {
   film: (scenes: readonly Scene[], at: number, kindOf: (key: string) => Kind, on: boolean) => number;
   filmTime: (seconds: number) => void;
   watchFree: (cb: (free: boolean) => void) => () => void; // turned by hand: the film leaves the camera alone
+  watchFilm: (cb: (f: FilmFrame | null) => void) => () => void; // where the film's parts are, at every frame of it
   backToFilm: () => void;
   watchShot: (cb: (m: Marks) => void) => () => void; // its labels and arrows, at every frame drawn
   shotPose: () => StepCamera; // the view now, as a picture keeps it
@@ -34,18 +35,26 @@ export type ShotTools = {
   still: (s: Scene, t?: Time) => string | null; // the picture as a JPEG data link; the view is as it was after
 };
 
+// What the tray under the picture needs at a frame of the film (components/assembly/Tray.tsx): the step's
+// copies still waiting in it, and the ones on their way, with where (px in the view) their way in begins, how
+// big they are there, and where they are now.
+export type FilmFrame = {
+  waiting: string[];
+  going: { keys: string[]; fly: number; from: [number, number] | null; r: number; at: [number, number] | null }[];
+};
+
 const V = (p: readonly number[]) => new THREE.Vector3(p[0], p[1], p[2]);
-const UP = new THREE.Vector3(0, 0, 1);
 type Copy = { m: number; i: number; home: THREE.Matrix4 };
-// What lies on the bench as one: its copies, their middle in place, and how it lies.
-type Thing = { copies: Copy[]; middle: THREE.Vector3; at: THREE.Vector3; turn: THREE.Quaternion; foot: THREE.Box2 };
-type Shot1 = Take & { thing: Thing; path: V3[]; axis: THREE.Vector3; from: "bench" | "air"; key: { r: number; out: number } | null };
+// What goes in as one: its copies, their middle in place and how far out they reach from it.
+type Thing = { copies: Copy[]; middle: THREE.Vector3; r: number };
+// `from`: "tray" flies out of the parts tray; "here" was moved in an earlier picture and is in the 3D already.
+type Shot1 = Take & { thing: Thing; path: V3[]; axis: THREE.Vector3; from: "tray" | "here"; key: { r: number; out: number } | null };
 type Reel = {
   scenes: readonly Scene[];
   things: Map<string, Thing>; // by its first copy's key
   scene: Scene;
   takes: Shot1[];
-  waiting: Thing[]; // for the pictures after this one
+  later: string[]; // copies the pictures after this one move: still in the tray
   aim: [number, number];
   long: number;
   from: StepCamera | null; // where the camera was when it began
@@ -82,7 +91,7 @@ export function createShots(
   const base = new Map<string, { m: number; i: number; at: THREE.Matrix4 }>(); // copies moved off their place
   const watchers = new Set<(m: Marks) => void>();
   const tmp = new THREE.Matrix4();
-  const bench = createBench(stage.root);
+  const bench = createBench(stage.root); // the dark floor under the build, and the hex key
   let reel: Reel | null = null;
 
   const copiesOf = (keys: readonly string[]) => {
@@ -201,6 +210,7 @@ export function createShots(
     bench.set(null);
     bench.key(null);
     stage.around = null;
+    filmWatchers.forEach((cb) => cb(null));
   };
   const cornersOf = (b: THREE.Box3) => [0, 1, 2, 3, 4, 5, 6, 7].map((n) => new THREE.Vector3(n & 1 ? b.max.x : b.min.x, n & 2 ? b.max.y : b.min.y, n & 4 ? b.max.z : b.min.z));
   const localBox = (m: number) => {
@@ -214,86 +224,21 @@ export function createShots(
     const copies = copiesOf(keys).map(({ m, i }) => ({ m, i, home: homeOf(m, i).clone() }));
     if (!copies.length) return null;
     const box = new THREE.Box3().setFromPoints(copies.flatMap(corners));
-    return { copies, middle: box.getCenter(new THREE.Vector3()), at: new THREE.Vector3(), turn: new THREE.Quaternion(), foot: new THREE.Box2() };
+    return { copies, middle: box.getCenter(new THREE.Vector3()), r: box.getSize(new THREE.Vector3()).length() / 2 };
   };
-  // A single part lies on its biggest face, the long way along `right`; parts that go in together stay as they are.
-  const lieDown = (t: Thing, right: THREE.Vector3) => {
-    if (t.copies.length > 1) return;
-    const [c] = t.copies;
-    const size = localBox(c.m).getSize(new THREE.Vector3()).toArray();
-    const axis = (n: number) => new THREE.Vector3().setFromMatrixColumn(c.home, n).normalize();
-    const order = [0, 1, 2].sort((a, b) => size[a] - size[b]);
-    const thin = axis(order[0]);
-    if (thin.z < 0) thin.negate();
-    t.turn.setFromUnitVectors(thin, UP);
-    const long = axis(order[2]).applyQuaternion(t.turn);
-    const yaw = Math.atan2(long.x * right.y - long.y * right.x, long.x * right.x + long.y * right.y);
-    // The shorter way round, so nothing spins on its way in for no reason.
-    const less = Math.abs(yaw) > Math.PI / 2 ? yaw - Math.sign(yaw) * Math.PI : yaw;
-    t.turn.premultiply(new THREE.Quaternion().setFromAxisAngle(UP, less));
-  };
-  const lying = (t: Thing) => new THREE.Box3().setFromPoints(t.copies.flatMap(corners).map((p) => p.sub(t.middle).applyQuaternion(t.turn)));
-
-  // Where everything the step moves waits: on the bench beside the build, on the side it is seen from.
-  const layBench = (scenes: readonly Scene[], kindOf: (key: string) => Kind) => {
+  // Everything the step's pictures move, once.
+  const thingsOf = (scenes: readonly Scene[], kindOf: (key: string) => Kind) => {
     const things = new Map<string, Thing>();
     const taken = new Set<string>();
-    const build = new THREE.Box3();
-    const lowest = new THREE.Box3();
     for (const s of scenes)
       for (const t of tracksOf(s.moves, kindOf)) {
-        if (t.keys.some((k) => taken.has(k))) continue; // moved in an earlier picture: it isn't on the bench any more
+        if (t.keys.some((k) => taken.has(k))) continue;
         t.keys.forEach((k) => taken.add(k));
         const thing = thingOf(t.keys);
-        if (!thing) continue;
-        things.set(t.keys[0], thing);
-        const b = new THREE.Box3().setFromPoints(thing.copies.flatMap(corners));
-        lowest.union(b).union(b.clone().translate(V(t.path[0]).divideScalar(1000)));
+        if (thing) things.set(t.keys[0], thing);
       }
-    const last = scenes.at(-1)!;
-    const hidden = new Set(last.hidden);
-    meshes.forEach(({ keys, sketch }, m) => !sketch && keys.forEach((k, i) => !hidden.has(k) && build.union(boxOf(m, i))));
-    if (build.isEmpty()) build.copy(lowest);
-    buildBox = build.clone();
-    const z = lowest.union(build).min.z - 0.001;
-    const dir = scenes.find((s) => s.camera)?.camera?.dir ?? [1, 0.7, 1];
-    // The scene's Y is up, the model's Z. Straight to one side, so the rows run along the build.
-    const f = Math.abs(dir[0]) > Math.abs(dir[2]) ? new THREE.Vector3(Math.sign(dir[0]), 0, 0) : new THREE.Vector3(0, -Math.sign(dir[2]) || -1, 0);
-    const r = new THREE.Vector3(-f.y, f.x, 0);
-    const size = build.getSize(new THREE.Vector3());
-    const mid = build.getCenter(new THREE.Vector3());
-    const list = [...things.values()];
-    const boxes = list.map((t) => {
-      lieDown(t, r);
-      return lying(t);
-    });
-    const along = (b: THREE.Box3, a: THREE.Vector3) => Math.abs(b.getSize(new THREE.Vector3()).dot(new THREE.Vector3(Math.abs(a.x), Math.abs(a.y), 0)));
-    const laid = layOut(boxes.map((b, id) => ({ id, w: along(b, r), d: along(b, f) })), along(build, r));
-    const front = mid.dot(f) + (Math.abs(f.x) * size.x + Math.abs(f.y) * size.y) / 2;
-    const gap = Math.max(0.02, Math.min(0.08, Math.max(size.x, size.y) * 0.15));
-    const flat = (b: THREE.Box3) => new THREE.Box2(new THREE.Vector2(b.min.x, b.min.y), new THREE.Vector2(b.max.x, b.max.y));
-    const all = flat(build);
-    list.forEach((t, id) => {
-      const [x, y] = laid.at.get(id)!;
-      const b = boxes[id];
-      const off = b.getCenter(new THREE.Vector3());
-      t.at.copy(r).multiplyScalar(mid.dot(r) + x).addScaledVector(f, front + gap + y).sub(new THREE.Vector3(off.x, off.y, 0));
-      t.at.z = z - b.min.z;
-      t.foot = flat(b.clone().translate(t.at));
-      all.union(t.foot);
-    });
-    const side = all.getSize(new THREE.Vector2());
-    all.expandByScalar(Math.max(0.03, Math.max(side.x, side.y) * 0.1));
-    // The build throws its shadow only where it is near the bench.
-    const under = new THREE.Box3();
-    meshes.forEach(({ keys, sketch }, m) => !sketch && keys.forEach((k, i) => {
-      if (hidden.has(k)) return;
-      const b = boxOf(m, i);
-      if (b.min.z < z + 0.03) under.union(b);
-    }));
-    return { things, bench: { box: all, z, on: under.isEmpty() ? [] : [flat(under)] } };
+    return things;
   };
-  let buildBox: THREE.Box3 | null = null; // what the step has built at its end
   let floor: { box: THREE.Box2; z: number; on: THREE.Box2[] } | null = null;
 
   const between = (a: StepCamera, b: StepCamera, k: number): StepCamera => {
@@ -301,20 +246,23 @@ export function createShots(
     const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(qa.slerp(lookFrom(V(b.dir)), k));
     return { target: V(a.target).lerp(V(b.target), k).toArray(), dir: dir.toArray(), half: a.half * (b.half / a.half) ** k, projection: b.projection };
   };
-  // From a little higher, wide enough for what's on the bench and where it goes.
+  // From a little higher, wide enough for where the parts come in from and where they go.
   const wideOf = (close: StepCamera, takes: readonly Shot1[]): StepCamera => {
     const own = V(close.dir).normalize();
     const dir = own.y > -0.05 && own.y < 0.55 ? own.setY(0.62).normalize() : own;
     const q = lookFrom(dir);
     const { w, h } = size();
-    const pts = takes.flatMap((t) => (t.from === "air" ? [] : [new THREE.Vector3(t.thing.foot.min.x, t.thing.foot.min.y, t.thing.at.z), new THREE.Vector3(t.thing.foot.max.x, t.thing.foot.max.y, t.thing.at.z)]));
+    const pts = takes.flatMap((t) => {
+      const c = t.thing.middle.clone().add(V(t.path[0]).divideScalar(1000));
+      return [-1, 1].map((k) => c.clone().addScalar(k * t.thing.r * 0.6));
+    });
     const seen = pts.map((p) => p.applyMatrix4(stage.root.matrixWorld));
     const c = V(close.target);
     for (const x of [-1, 1]) for (const y of [-1, 1]) seen.push(c.clone().add(new THREE.Vector3(x * close.half * 0.8, y * close.half * 0.8, 0).applyQuaternion(q)));
     const wide = w && h ? w / h : 1.6;
     let fit = closePose(seen, q, wide);
     // With all of the build too, unless that would push the camera far off.
-    const all = closePose([...seen, ...(buildBox ? cornersOf(buildBox).map((p) => p.applyMatrix4(stage.root.matrixWorld)) : [])], q, wide);
+    const all = closePose([...seen, ...(floor ? [new THREE.Vector3(floor.box.min.x, floor.box.min.y, floor.z), new THREE.Vector3(floor.box.max.x, floor.box.max.y, floor.z)].map((p) => p.applyMatrix4(stage.root.matrixWorld)) : [])], q, wide);
     if (fit && all && all.half < fit.half * 1.5) fit = all;
     return { target: (fit?.target ?? c).toArray(), dir: dir.toArray(), half: Math.max(close.half * 1.12, (fit?.half ?? close.half) * 1.02), projection: close.projection };
   };
@@ -324,22 +272,13 @@ export function createShots(
     lastKinds = kindOf;
     const from = on ? camera.pose() : null;
     const scene = scenes[at];
-    const same = reel?.scenes === scenes ? reel.things : null;
-    if (!same) {
-      dress({ ...scene, moves: [], labels: [] }, 1);
-      const laid = layBench(scenes, kindOf);
-      floor = laid.bench;
-      reel = { scenes, things: laid.things } as Reel;
-    }
-    const things = same ?? reel!.things;
-    // Cut open, the parts on the bench would be cut too: they come in from the air there.
-    const air = !!scene.cut;
-    const later = new Set(scenes.slice(at + 1).flatMap((s) => tracksOf(s.moves, kindOf).map((t) => t.keys[0])));
-    const earlier = new Set(scenes.slice(0, at).flatMap((s) => tracksOf(s.moves, kindOf).map((t) => t.keys[0])));
-    const waits = air ? [] : [...things].filter(([k]) => later.has(k) && !earlier.has(k) && scene.hidden.includes(k));
-    const shownToo = new Set(waits.flatMap(([, t]) => t.copies.map((c) => meshes[c.m].keys[c.i])));
-    dress({ ...scene, hidden: scene.hidden.filter((k) => !shownToo.has(k)), moves: [], labels: [] }, 1);
+    const things = reel?.scenes === scenes ? reel.things : thingsOf(scenes, kindOf);
+    dress({ ...scene, moves: [], labels: [] }, 1);
     now = scene;
+    // The floor under what this picture ends with; cut open, none.
+    floor = scene.cut ? null : stillFloor(scene);
+    const later = [...new Set(scenes.slice(at + 1).flatMap((s) => tracksOf(s.moves, kindOf).flatMap((t) => t.keys)))];
+    const earlier = new Set(scenes.slice(0, at).flatMap((s) => tracksOf(s.moves, kindOf).map((t) => t.keys[0])));
     // The deepest first (wheels on a shaft), then across the picture.
     const deep = (k: string, p: readonly V3[]) => {
       const c = copiesOf([k])[0];
@@ -353,14 +292,14 @@ export function createShots(
       const thing = things.get(t.keys[0]) ?? thingOf(t.keys);
       if (!thing) return [];
       const axis = V(t.path.at(-1)!).normalize();
-      return [{ ...t, thing, axis, from: air || earlier.has(t.keys[0]) || !things.has(t.keys[0]) ? "air" : "bench", key: t.kind === "screw" ? keyFor(thing, axis, moving) : null }];
+      return [{ ...t, thing, axis, from: earlier.has(t.keys[0]) ? "here" : "tray", key: t.kind === "screw" ? keyFor(thing, axis, moving) : null }];
     });
     const { w, h } = size();
     aim(scene, false);
     const close: StepCamera = scene.camera ? { ...scene.camera, half: scene.camera.half * cover(w, h) } : camera.pose();
-    reel = { scenes, things, scene, takes, waiting: waits.map(([, t]) => t), aim: plan.aim, long: plan.long, from, wide: takes.length ? wideOf(close, takes) : close, close, sec: 0, free: false, put: null };
+    reel = { scenes, things, scene, takes, later, aim: plan.aim, long: plan.long, from, wide: takes.length ? wideOf(close, takes) : close, close, sec: 0, free: false, put: null };
     freeWatchers.forEach((cb) => cb(false));
-    floor!.on = [...floor!.on.slice(0, 1)];
+    showFloor(floor);
     filmTime(0);
     return reel.long;
   };
@@ -380,17 +319,19 @@ export function createShots(
   };
 
   const q1 = new THREE.Quaternion();
-  const q2 = new THREE.Quaternion();
   const pos = new THREE.Vector3();
-  const lay = (t: Thing, at: THREE.Vector3, turn: THREE.Quaternion, moved: Set<number>) => {
+  const sc = new THREE.Vector3();
+  const lay = (t: Thing, at: THREE.Vector3, turn: THREE.Quaternion, size: number, moved: Set<number>) => {
     for (const c of t.copies) {
-      tmp.makeTranslation(-t.middle.x, -t.middle.y, -t.middle.z).premultiply(new THREE.Matrix4().makeRotationFromQuaternion(turn)).premultiply(new THREE.Matrix4().makeTranslation(at));
+      tmp.compose(at, turn, sc.setScalar(size)).multiply(new THREE.Matrix4().makeTranslation(-t.middle.x, -t.middle.y, -t.middle.z));
       put(c.m, c.i, tmp.clone().multiply(c.home));
       moved.add(c.m);
     }
   };
   const TURNS = 3;
-  // How far a take is along its way in (0 where it begins, 1 in place), where its middle is and how it's turned.
+  const GONE = 1e-4; // still in the tray: drawn this small, so nothing in the 3D shows it
+  const GROWS = 0.55; // of its flight, when the part starts to show in the 3D, as its picture fades
+  // Where a take's middle is along its way in (0 where it begins, 1 in place), how it's turned and how big.
   const poseOf = (t: Shot1, sec: number, at: THREE.Vector3, turn: THREE.Quaternion) => {
     const pts = [...t.path, [0, 0, 0] as V3].map((p) => V(p).divideScalar(1000).add(t.thing.middle));
     const go = span(sec, t.go);
@@ -399,13 +340,9 @@ export function createShots(
     at.copy(pts[k]).lerp(pts[k + 1], f - k);
     const spin = t.kind === "other" ? 0 : TURNS * 2 * Math.PI * (1 - go);
     turn.setFromAxisAngle(t.axis, spin);
-    if (go > 0 || t.from === "air") return spin;
-    const up = span(sec, t.lift);
-    const rise = Math.min(0.15, t.thing.at.distanceTo(pts[0]) * 0.3);
-    at.copy(t.thing.at).lerp(pts[0], up);
-    at.z += Math.sin(Math.PI * up) * rise;
-    turn.copy(t.thing.turn).slerp(q2.identity(), up);
-    return spin;
+    if (t.from === "here" || go > 0) return { spin, size: 1 };
+    const fly = (sec - t.fly[0]) / Math.max(1e-6, t.fly[1] - t.fly[0]);
+    return { spin, size: fly <= GROWS ? GONE : 0.7 + 0.3 * span(fly, [GROWS, 1]) };
   };
   const filmTime: ShotTools["filmTime"] = (sec) => {
     const r = reel;
@@ -413,17 +350,13 @@ export function createShots(
     r.sec = sec;
     stage.batch(() => {
       const moved = new Set<number>();
-      for (const t of r.waiting) lay(t, t.at, t.turn, moved);
       for (const t of r.takes) {
-        poseOf(t, sec, pos, q1);
-        lay(t.thing, pos, q1, moved);
+        const { size } = poseOf(t, sec, pos, q1);
+        lay(t.thing, pos, q1, size, moved);
       }
       touched(moved);
       // The key goes from screw to screw, and fades in and out at the ends of a row of them.
       bench.key(keyAt(r, sec));
-      const lies = [...r.waiting, ...r.takes.filter((t) => t.from === "bench" && sec < t.lift[0] + 0.12).map((t) => t.thing)];
-      floor!.on = [...floor!.on.slice(0, 1), ...lies.map((t) => t.foot)];
-      showFloor(r.scene.cut ? null : floor);
       if (!r.free) {
         const back = r.from ? between(r.from, r.wide, span(sec, [0, r.aim[0]])) : r.wide;
         const pose = sec <= r.aim[0] ? back : between(r.wide, r.close, span(sec, r.aim));
@@ -433,8 +366,39 @@ export function createShots(
       }
       stage.render();
     });
+    tellFilm(r, sec);
     clearTimeout(settle);
     if (r.scene.cut) settle = setTimeout(recut, 150);
+  };
+  // Where the film's parts are on the screen, for the tray to fly them out of their tiles.
+  const filmWatchers = new Set<(f: FilmFrame | null) => void>();
+  const right = new THREE.Vector3();
+  const tellFilm = (r: Reel, sec: number) => {
+    if (!filmWatchers.size) return;
+    const { w, h } = size();
+    stage.root.updateMatrixWorld();
+    stage.camera.updateMatrixWorld();
+    right.setFromMatrixColumn(stage.camera.matrixWorld, 0).normalize();
+    const scale = stage.root.matrixWorld.getMaxScaleOnAxis();
+    const screen = (p: THREE.Vector3): [number, number] | null => {
+      v.copy(p).applyMatrix4(stage.root.matrixWorld).project(stage.camera);
+      return v.z > 1 || v.z < -1 ? null : [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h];
+    };
+    const frame: FilmFrame = { waiting: [...r.later], going: [] };
+    for (const t of r.takes) {
+      if (sec >= t.go[1]) continue;
+      if (t.from === "tray" && sec < t.fly[0]) {
+        frame.waiting.push(...t.keys);
+        continue;
+      }
+      const start = t.thing.middle.clone().add(V(t.path[0]).divideScalar(1000));
+      const from = screen(start);
+      const edge = screen(start.clone().addScaledVector(right.clone().divideScalar(scale), t.thing.r));
+      poseOf(t, sec, pos, q1);
+      const fly = t.from === "here" ? 1 : Math.min(1, Math.max(0, (sec - t.fly[0]) / Math.max(1e-6, t.fly[1] - t.fly[0])));
+      frame.going.push({ keys: t.keys, fly, from, r: from && edge ? Math.hypot(edge[0] - from[0], edge[1] - from[1]) : 0, at: screen(pos) });
+    }
+    filmWatchers.forEach((cb) => cb(frame));
   };
   const showFloor = (f: typeof floor) => {
     bench.set(f);
@@ -445,7 +409,7 @@ export function createShots(
     const i = row.findIndex((t) => sec < t.go[1] + HOP);
     if (i < 0) return null;
     const tipOf = (t: Shot1, at: number) => {
-      const spin = poseOf(t, at, pos, q1);
+      const { spin } = poseOf(t, at, pos, q1);
       return { tip: pos.clone().addScaledVector(t.axis, t.key!.out - 0.0005), spin };
     };
     const t = row[i];
@@ -593,7 +557,7 @@ export function createShots(
     vis.holdGhosts(true);
     dress(s, t);
     const held = floor;
-    if (!s.cut) showFloor(stillFloor(s));
+    showFloor(s.cut ? null : stillFloor(s));
     aim(s, false);
     const ch = Math.min(h, w / SHOT_ASPECT);
     const cw = ch * SHOT_ASPECT;
@@ -631,6 +595,11 @@ export function createShots(
         freeWatchers.add(cb);
         return () => void freeWatchers.delete(cb);
       },
+      watchFilm: (cb) => {
+        filmWatchers.add(cb);
+        if (reel?.scene) tellFilm(reel, reel.sec);
+        return () => void filmWatchers.delete(cb);
+      },
       backToFilm: () => {
         if (!reel?.scene) return;
         setFree(false);
@@ -665,6 +634,7 @@ export function createShots(
       clearTimeout(settle);
       watchers.clear();
       freeWatchers.clear();
+      filmWatchers.clear();
       bench.dispose();
       for (const f of [mark, taken]) {
         const i = stage.beforeRender.indexOf(f);

@@ -13,6 +13,7 @@ import { parseFastener } from "@/lib/inventory/fastener";
 import { ShotMarks } from "./ShotMarks";
 import { calm, StillShot, useMarks } from "./ShotStage";
 import { StepCanvas } from "./StepCanvas";
+import type { FilmFeed } from "./Tray";
 import { partOf, type StepView } from "./stepView";
 import { usePageScroll } from "./usePageScroll";
 
@@ -21,9 +22,9 @@ const DARK = { "--color-surface": "#151925", "--color-ink": "#0b0d14", "--color-
 
 export type Chapter = { at: number; n: number }; // the picture playing; a new `n` plays it again
 
-// A step as one film (Harel, 2026-12-26, like the LEGO app's): the parts wait on the bench, go in one by
-// one, and it carries on through the step's pictures by itself till the last. Turning the view by hand
-// leaves the film running and the camera where it was put.
+// A step as one film (Harel, 2026-12-26, like the LEGO app's): the parts wait in the tray under it (Tray.tsx),
+// fly out and go in one by one, and it carries on through the step's pictures by itself till the last.
+// Turning the view by hand leaves the film running and the camera where it was put.
 export function StepFilm({
   data,
   view,
@@ -32,6 +33,7 @@ export function StepFilm({
   onChapter,
   picked,
   stills,
+  feed,
   onTools,
 }: {
   data: AssemblyData;
@@ -41,6 +43,7 @@ export function StepFilm({
   onChapter: (c: Chapter) => void;
   picked: readonly string[] | null; // copies to light up (a row of the checklist under the mouse)
   stills: (string | null)[]; // one still to be drawn (null) holds the film back a moment
+  feed: FilmFeed; // tells the tray where the parts are
   onTools: (t: SceneTools | null) => void;
 }) {
   const [tools, setTools] = useState<SceneTools | null>(null);
@@ -64,13 +67,20 @@ export function StepFilm({
     if (p) void openPartWindow(p.id);
   };
   const ready = loaded && stills.every((s) => s !== null);
+  useEffect(() => {
+    if (!tools || !ready) return;
+    const off = tools.watchFilm(feed.setFrame);
+    return () => {
+      off();
+      feed.setFrame(null);
+    };
+  }, [tools, ready, feed]);
   const still = stills[chapter.at];
   return (
     // A finger up or down scrolls on, sideways turns it.
     <div className="absolute inset-0" style={DARK}>
-      {/* On a phone the player has a strip of its own: the parts waiting on the bench lay under it. */}
-      <div ref={box} className={`absolute inset-0 [&_canvas]:[touch-action:pan-y]! ${hasFilm(view.scenes) ? "max-sm:bottom-14" : ""}`}>
-        <StepCanvas model={view.shown!} colors={view.colors} mode="build" names={view.names} selected={picked} cube={false} onPick={open} onTools={setTools} />
+      <div ref={box} className="absolute inset-0 [&_canvas]:[touch-action:pan-y]!">
+        <StepCanvas model={view.shown!} colors={view.colors} mode="build" names={view.names} selected={picked} cube={false} onPick={open} onHover={feed.setHover} onTools={setTools} />
         <ShotMarks marks={marks.m} w={marks.w} h={marks.h} />
       </div>
       {/* Its still stays until the parts are in, so waking up doesn't blink. */}
@@ -177,7 +187,7 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
         </button>
       )}
       {!still && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center gap-3 bg-gradient-to-t from-black/70 to-transparent px-3 pt-10 pb-2.5 max-sm:bg-none max-sm:pb-2">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center gap-3 bg-gradient-to-t from-black/70 to-transparent px-3 pt-10 pb-2.5 max-sm:pb-2">
           <button type="button" className={`${ROUND} pointer-events-auto h-10 w-10`} onClick={toggle} aria-label={playing ? "Pause" : ended ? "Play again" : "Play"}>
             <Icon name={playing ? "pause" : ended ? "replay" : "resume"} className="h-5 w-5" />
           </button>
