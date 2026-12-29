@@ -675,7 +675,8 @@ export function ItemBody({
         <p className="text-sm leading-relaxed">
           {specs.map((f, i) => (
             <span key={f.id} className="inline">
-              {i > 0 && <span className="mx-2 text-subtle" aria-hidden>·</span>}
+              {/* The spaces let the line wrap: without them a phone cut the last specs off. */}
+              {i > 0 && <> <span className="mx-1 text-subtle" aria-hidden>·</span> </>}
               <span className="whitespace-nowrap">
                 <span className="text-muted">{f.label}</span> <span className="font-semibold text-fg">{item.specs[f.id]}</span>
               </span>

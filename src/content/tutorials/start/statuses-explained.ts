@@ -124,7 +124,7 @@ Parts on the team's 3D printers use **Not Started → Released → Sliced → Pr
       fix: "The done counters win: a part with some made is In Process whatever was picked. Fix the count on the part (or its batch) instead.",
     },
     {
-      problem: "“The Build Team can set Released, In Process, Post Processing or Ready QA.”",
+      problem: "“The Build Team can set Released, In Process, Post Processing or Ready QA, or send a part to Reproduction or Secondary Production.”",
       fix: "That status belongs to the CAD Team or an admin. Ask them, or count the parts made and let the status move by itself.",
     },
   ],

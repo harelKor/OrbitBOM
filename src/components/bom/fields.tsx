@@ -355,8 +355,10 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
   const status = computeStatus(part);
   // A part bought as its Process 1 goes through the COTS statuses until it arrives (Harel, 2026-11-20).
   const cots = part.classification === "cots" || buyingNow(part);
-  // Sent back while it waits for QA: that's failing its QA, whose window asks how many pieces failed.
-  const asksQa = !cots && !part.memberIds && status === READY_FOR_QA;
+  // Sent back while it waits for QA: that's failing its QA, whose window asks how many pieces failed. Only for
+  // who may do a QA: the Build Team, which sends parts back too, is asked why like anywhere else.
+  const canQa = useCan("review");
+  const asksQa = canQa && !cots && !part.memberIds && status === READY_FOR_QA;
   const machine = cots ? null : statusMachine(part);
   const area = cots ? null : areaOf(part);
   const pickable = pickableStatuses(mode, area);
