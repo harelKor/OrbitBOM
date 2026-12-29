@@ -196,12 +196,12 @@ const statusNames = STATUSES.map((s) => s.name).filter((s) => !processStatusOf(s
 const plainStatus = (s: string): StatusName | null =>
   s === RELEASED_LATER ? READY_STATUS : s === IN_PROCESS_LATER ? "In Process 1" : statusNames.includes(s) ? (s as StatusName) : null;
 // Why a Shop Fab part can't be batched as it is now (audit 2026-11-25, FAB-3): a batch starts from
-// parts waiting under Released; parts already in process may move between batches; finished parts
-// and parts not released yet stay out.
+// parts waiting under Released, or for their next machine (Released P2+); parts already in process may
+// move between batches; finished parts and parts not released yet stay out.
 function notBatchable(list: (typeof parts.$inferSelect)[], inProcessToo: boolean): string | null {
   const off = list.find((p) => {
     const stage = fabStage(p);
-    return stage !== "ready" && !(inProcessToo && stage === "inProcess");
+    return stage !== "ready" && !(inProcessToo && stage === "inProcess") && computeStatus(p) !== RELEASED_LATER;
   });
   if (!off) return null;
   const name = off.displayName ?? off.onshapeName ?? "A part";
@@ -247,7 +247,7 @@ export async function createFabBatch(
     }
     // A Shop Fab part waiting under Released stays as it is: a part approved at QA for its next
     // process is Released P2+ there and keeps its earlier processes (audit 2026-11-25, FAB-1).
-    const move = status ? rows : rows.filter((part) => (area ? !(READY_STATUSES as string[]).includes(computeStatus(part)) : fabStage(part) !== "ready"));
+    const move = status ? rows : rows.filter((part) => (area ? !(READY_STATUSES as string[]).includes(computeStatus(part)) : fabStage(part) !== "ready" && computeStatus(part) !== RELEASED_LATER));
     return { byStock, move: move.map((p) => p.id) };
   };
   const rows = (

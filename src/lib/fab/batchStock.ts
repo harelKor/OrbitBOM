@@ -11,6 +11,7 @@ import { amountsToMake } from "@/lib/qa/qa";
 import { batchFlatParts } from "./batchLayout";
 import { DEFAULT_GAP, DEFAULT_MARGIN, layoutBox } from "./layout";
 import { partSize } from "./rawStock";
+import type { ShelfFact } from "./suggestBatches";
 import type { BatchStockInfo, CutPart, SavedNest, ShelfPiece, StockKind, StockLine } from "./stockPlan";
 
 // The sheet a Shop Fab batch takes off the shelf and the offcut that comes back
@@ -143,6 +144,25 @@ const sizeOf = (size: string, base: PieceBase): { x: number; y: number } => {
   return base.kind === "mm" ? { x: Math.round(base.length * share), y: 0 } : { x: base.x, y: Math.round(base.y * share) };
 };
 
+// What the shelf holds of a raw stock item, the biggest piece first.
+function shelfPieces(item: Pick<Item, "name" | "specs" | "category" | "inStock" | "pieces">, cats: InvCategory[]): { kind: StockKind; shelf: ShelfPiece[] } {
+  const base = baseOf(item, cats);
+  const kind: StockKind = base.kind === "mm" || (base.kind === "none" && !isSheetGoods(getCategory(cats, categoryOf(item, cats))?.label ?? item.name)) ? "length" : "plate";
+  const shelf = sortedRows(pieceRows(item.inStock, item.pieces, base), base)
+    .filter((r) => r.count > 0)
+    .map((r) => ({ size: r.size, label: label(r.size, base), share: pieceLabel(r.size, base).sub, ...sizeOf(r.size, base), count: r.count }));
+  return { kind, shelf };
+}
+
+// The same for Suggest batches (lib/data/fabSuggest.ts): full pieces and offcuts counted apart.
+// "other": a block or a rope, counted but never laid out.
+export function shelfFact(item: Parameters<typeof shelfPieces>[0], cats: InvCategory[]): ShelfFact {
+  const base = baseOf(item, cats);
+  const { kind, shelf } = shelfPieces(item, cats);
+  const full = shelf.reduce((n, p) => n + (pieceRatio(p.size, base) >= 0.999 ? p.count : 0), 0);
+  return { name: item.name, kind: cutFrom(item, cats) ? kind : "other", full, rest: shelf.reduce((n, p) => n + p.count, 0) - full, pieces: shelf };
+}
+
 // The parts' sizes from what is saved already: flat outlines from the 3D meshes, else the size
 // measured for the BOM. Never calls Onshape.
 async function cutParts(groupIds: string[], kind: StockKind) {
@@ -182,10 +202,7 @@ export async function stockWindow(groupId: string): Promise<StockWindowData | nu
   if (!found) return null;
   const { item } = found;
   const base = baseOf(item, cats);
-  const kind: StockKind = base.kind === "mm" || (base.kind === "none" && !isSheetGoods(getCategory(cats, categoryOf(item, cats))?.label ?? item.name)) ? "length" : "plate";
-  const shelf = sortedRows(pieceRows(item.inStock, item.pieces, base), base)
-    .filter((r) => r.count > 0)
-    .map((r) => ({ size: r.size, label: label(r.size, base), share: pieceLabel(r.size, base).sub, ...sizeOf(r.size, base), count: r.count }));
+  const { kind, shelf } = shelfPieces(item, cats);
   const on = sheet ? openRows.filter(({ row }) => row.id === sheet || row.sharedWith === sheet).map(({ row }) => row.groupId).filter((id): id is string => !!id) : [];
   const { parts: cut, flats, unmeasured } = await cutParts([...new Set([groupId, ...on])], kind);
 

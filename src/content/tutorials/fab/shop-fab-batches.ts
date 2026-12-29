@@ -19,6 +19,7 @@ export default tutorial({
     "create batch",
     "new batch",
     "add to batch",
+    "suggest batches",
     "laser",
     "cnc",
     "router",
@@ -108,7 +109,9 @@ On a phone you can also hold a Released card for a moment: Fab turns on with tha
       title: "Create the batch, or add to one",
       body: `In the bar, leave **New batch** picked (or pick an unfinished batch to add to), check the machine, and press **✓ Create batch** (or **✓ Add to batch**). You can also say who it's for and how urgent it is. If you picked parts of two materials, each material gets its own batch. The batch appears under **Batched**.
 
-Dragging a Released card onto a batch, or onto the Batched section, does the same on a PC.`,
+Dragging a Released card onto a batch, or onto the Batched section, does the same on a PC.
+
+Many parts waiting? Press **Suggest batches** beside ＋ Fab. It puts them into batches by machine and material: untick what you don't want, open a row to take a part out or move it, pick who each batch is for, and press **Make**. **Can't start** below lists the parts that miss something: tap one to fix it.`,
       video: "shop-fab-batches/3",
       shot: "PC. With cards picked, leave New batch, press ✓ Create batch; the batch appears under Batched. Then drag one more Released card onto it.",
     },
