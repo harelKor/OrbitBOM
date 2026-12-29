@@ -2,11 +2,13 @@ import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 import Link from "next/link";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
+import { loadCadPair } from "@/lib/data/cadPair";
 import { loadRobotReview, loadSystemReview } from "@/lib/data/cadReview";
 import { getMode } from "@/lib/mode";
 import { partKey } from "@/lib/model/assembly";
 import { canApprove, canTick } from "@/lib/reviews/comments";
 import { listDesignReviews } from "@/lib/reviews/designReviews";
+import { tagComments } from "@/lib/reviews/robots";
 import { isUuid } from "@/lib/uuid";
 import { branchRobotLabel } from "@/config/robotKinds";
 import { PanelSignIn } from "../PanelSignIn";
@@ -40,7 +42,7 @@ export default async function PanelCommentsPage({ searchParams }: { searchParams
   const [robot] = robotId ? await db.select({ name: robots.name, kind: robots.kind }).from(robots).where(eq(robots.id, robotId)) : [];
   if (!robotId || !robot) return <p className="p-4 text-sm text-muted">That system is gone. Reopen the panel.</p>;
 
-  const [mode, comments, systemRows, partRows, designReviews, allSystems, [lastVersion]] = await Promise.all([
+  const [mode, comments, systemRows, partRows, designReviews, allSystems, [lastVersion], pair] = await Promise.all([
     getMode(),
     // Through the version trees (database only), so each comment shows the version it is on;
     // without what each version changed, which only the CAD page shows.
@@ -57,6 +59,9 @@ export default async function PanelCommentsPage({ searchParams }: { searchParams
     listDesignReviews(robotId),
     db.select({ id: systems.id, name: systems.name }).from(systems).where(eq(systems.robotId, robotId)).orderBy(asc(systems.name)),
     db.select({ seq: schema.robotVersions.seq }).from(schema.robotVersions).where(eq(schema.robotVersions.robotId, robotId)).orderBy(desc(schema.robotVersions.seq)).limit(1),
+    // Each comment says its robot, as on the CAD page (Harel, 2026-12-29). Only this branch's are listed:
+    // the other's 3D isn't what's open in Onshape.
+    loadCadPair(robotId, null),
   ]);
   // Robot B and Robot A share these Onshape documents as branches: the page and its comment box
   // say which robot the comment goes on (Harel, 2026-12-16).
@@ -84,7 +89,7 @@ export default async function PanelCommentsPage({ searchParams }: { searchParams
         systemId={systemId}
         systems={systemRows}
         parts={partList}
-        comments={comments}
+        comments={pair ? tagComments(comments, pair.label) : comments}
         place={{ did: ref?.did ?? null, wv: ref?.wvm === "v" ? "v" : ref ? "w" : null, wvId: ref?.wvmid ?? null }}
         me={{ id: member.id, isAdmin: member.isAdmin, isMentor: member.isMentor }}
         canTick={canTick(mode, member)}

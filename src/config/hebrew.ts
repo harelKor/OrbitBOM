@@ -3492,6 +3492,8 @@ const exact: Record<string, string> = {
   "That part was deleted.": "החלק נמחק.",
   "That part isn't on this event's robot.": "החלק לא שייך לרובוט של האירוע.",
   "This spare comes from the BOM. Set the part's spares needed to 0 to take it off.": "הספייר הזה מגיע מה-BOM. כדי להוריד אותו, קבעו 0 ספיירים נדרשים בחלק.",
+  // Robot A | Robot B on the CAD page.
+  "Written on the other robot. Tap the comment to see it there": "נכתב על הרובוט השני. הקישו על התגובה כדי לראות אותה שם",
 };
 
 const patterns: Record<string, string> = {

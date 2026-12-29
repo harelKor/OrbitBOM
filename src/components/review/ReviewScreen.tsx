@@ -23,7 +23,9 @@ import type { Clash, DesignFinding } from "@/lib/check/types";
 import { MeasureBox } from "@/components/viewer/MeasureBox";
 import { applyView, captureView, cleanView, hashWithView, viewFromHash, type ViewState } from "@/components/viewer/viewState";
 import { Segmented } from "@/components/ui/Segmented";
-import { ModelToggle, type ModelKind } from "@/components/dashboard/ModelToggle";
+import type { ModelKind } from "@/components/dashboard/ModelToggle";
+import { useArrival, ViewSwitches, type RobotsHere } from "@/components/review/RobotSwitch";
+import { sectionOf } from "@/lib/reviews/robots";
 import type { ReviewComment } from "@/lib/data/cadReview";
 import { toast } from "@/components/ui/Toaster";
 import { Icon } from "@/components/ui/Icon";
@@ -96,6 +98,7 @@ export function ReviewScreen({
   openVersion,
   draft = null,
   onDraft,
+  robots,
 }: {
   robotId: string;
   title: string;
@@ -136,6 +139,9 @@ export function ReviewScreen({
   // telling the page about it as it changes.
   draft?: CommentDraft | null;
   onDraft?: (d: CommentDraft | null) => void;
+  // Robot A | Robot B, once the season's Robot A was uploaded (Harel, 2026-12-29). The list holds the other
+  // robot's comments too; a tap on one opens it there. `comments` stay this robot's, and so do the pins.
+  robots?: RobotsHere;
 }) {
   const kind: ModelKind = models?.kind ?? "final";
   const [model, setModel] = useState<ViewerModel | null | undefined>(builtAt ? undefined : null);
@@ -554,9 +560,21 @@ export function ReviewScreen({
     },
     [tools, changes],
   );
+  // The other robot's page at this view: its switch, or one of its comments here. The address already has the
+  // view while its parts are still coming in, and it's the one to keep then.
+  const toRobot = useCallback(
+    (goal?: Parameters<RobotsHere["go"]>[1]) => {
+      const seen = tools && writeHash.current && !vt ? hashWithView(captureView(tools, colorsRef.current)) : location.hash;
+      robots?.go(goal?.how === "view" && goal.comment.view ? hashWithView(goal.comment.view) : seen, goal);
+    },
+    [robots, tools, vt],
+  );
+  // Both robots' comments, for the list.
+  const others = robots?.comments;
+  const everyones = useMemo(() => (others?.length ? [...comments, ...others].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : comments), [comments, others]);
   // Open and On it, newest first, then To check: a comment whose status moves it out stays where it
   // was, struck through, until the page is left (Harel, 2026-11-13).
-  const newest = useMemo(() => [...comments].reverse(), [comments]);
+  const newest = useMemo(() => [...everyones].reverse(), [everyones]);
   const open = newest.filter((c) => isActive(c.state));
   // The State filter on the column's header (Harel, 2026-11-18); Open + On it as before.
   const [stateFilter, setStateFilter] = useState<StateFilter>("active");
@@ -565,19 +583,29 @@ export function ReviewScreen({
   const setReviewFilter = (id: string | null) => {
     setReviewFilterNow(id);
     setStateFilter(id ? "all" : "active");
+    setRobotFilter(null);
   };
-  const inFilters = useCallback((c: ReviewComment) => inStateFilter(c.state, stateFilter) && (!reviewFilter || c.designReview?.id === reviewFilter), [stateFilter, reviewFilter]);
-  const openRows = useStickyList(newest, inFilters, `${stateFilter}|${reviewFilter ?? ""}`);
+  const [robotFilter, setRobotFilter] = useState<string | null>(null); // one robot's comments only
+  const pickRobotFilter = (r: string | null) => {
+    setRobotFilter(r);
+    if (r) setReviewFilterNow(null); // a Design Review is one robot's
+  };
+  const inFilters = useCallback(
+    (c: ReviewComment) => inStateFilter(c.state, stateFilter) && (!reviewFilter || c.designReview?.id === reviewFilter) && (!robotFilter || c.robot?.label === robotFilter),
+    [stateFilter, reviewFilter, robotFilter],
+  );
+  const openRows = useStickyList(newest, inFilters, `${stateFilter}|${reviewFilter ?? ""}|${robotFilter ?? ""}`);
   const listed = useMemo(() => newest.filter(inFilters), [newest, inFilters]);
   const openReview = reviews?.list.find((d) => d.open) ?? null;
-  const waitingRows = useStickyList(comments, (c) => c.state === "to_check");
-  const waiting = comments.filter((c) => c.state === "to_check");
-  const [windowed, setWindowed] = useState<string | null>(null);
+  const waitingRows = useStickyList(everyones, (c) => c.state === "to_check");
+  const waiting = everyones.filter((c) => c.state === "to_check");
+  const [windowed, setWindowed] = useState<string | null>(robots?.goal?.how === "open" ? robots.goal.comment.id : null);
   const windowComment = windowed ? comments.find((c) => c.id === windowed) : undefined;
   const pinNo = useMemo(() => new Map(comments.map((c, i) => [c.id, i + 1])), [comments]);
   // The author's whole view, kept on the comment (S6): its menu's Author's view (Harel, 2026-11-18).
   const viewComment = useCallback(
     (c: ReviewComment) => {
+      if (c.robot?.away) return toRobot({ comment: c, how: "view" });
       if (models && c.model !== models.kind) {
         // The other model: its view goes in the address for the new 3D view to put back.
         if (c.view) history.replaceState(history.state, "", location.pathname + location.search + hashWithView(c.view));
@@ -587,13 +615,14 @@ export function ReviewScreen({
       foldOnPhone();
       if (c.view) goToView(c.view);
     },
-    [goToView, models, foldOnPhone],
+    [goToView, models, foldOnPhone, toRobot],
   );
   // A comment's part tag: a close view of its face / edge / corner from where the camera is, picked;
   // an older comment with no anchor: its part (the copy nearest its pin). No see-through, no
   // isolate, no turning to the author's view (Harel, 2026-11-18).
   const focusComment = useCallback(
     (c: ReviewComment) => {
+      if (c.robot?.away) return toRobot({ comment: c, how: "show" });
       if (models && c.model !== models.kind) return models.onKind(c.model);
       setFocus(null);
       setDrawer(false);
@@ -602,8 +631,9 @@ export function ReviewScreen({
       if (c.anchor && tools?.showAnchor(moveAnchorBy(shiftOf, c.anchor, 1)!)) return;
       if (c.partKey && tools && !tools.showPartAt(c.partKey, movePoint(shiftOf, c.pin, c.partKey, 1))) toast("That part isn't in this 3D model.", true);
     },
-    [tools, models, foldOnPhone, shiftOf],
+    [tools, models, foldOnPhone, shiftOf, toRobot],
   );
+  useArrival(robots, tools, kind, focusComment);
   // Comment tags in the 3D view (Harel, 2026-11-18): only while the box beside "Comments" is
   // ticked (kept in this browser), for the comments the column lists, on the model shown. A tag
   // sits on its face / edge as found on this model, else where it was written.
@@ -636,7 +666,7 @@ export function ReviewScreen({
   const tagged = useMemo(() => {
     if (!tools || !showTags || allIn < 0) return [];
     return listed.flatMap((c) => {
-      if (c.model !== kind) return [];
+      if (c.model !== kind || c.robot?.away) return [];
       const anchor = moveAnchorBy(shiftOf, c.anchor, 1);
       const at = anchor ? (tools.anchorPoint(anchor) ?? anchor.at) : movePoint(shiftOf, c.pin, c.partKey, 1);
       return at ? [{ c, at }] : [];
@@ -829,7 +859,8 @@ export function ReviewScreen({
         : null;
     }, open: (c) => {
       // Opening a comment shows what it's about close up; the author's own view is in its menu
-      // (Harel, 2026-11-18).
+      // (Harel, 2026-11-18). The other robot's opens there.
+      if (c.robot?.away) return toRobot({ comment: c, how: "open" });
       setWindowed(c.id);
       if (c.partKey) focusComment(c);
     } }}>
@@ -855,9 +886,9 @@ export function ReviewScreen({
         </div>
         {/* Phones: Basepart | Final first (Harel, 2026-11-19); the panel's title row is hidden,
           so Start / Finish DR sits on top of it, then the Part colours. */}
-        {models?.both && (
+        {(models?.both || robots) && (
           <div className="lg:hidden">
-            <ModelToggle value={models.kind} onChange={models.onKind} />
+            <ViewSwitches models={models} robots={robots} onRobot={() => toRobot()} />
           </div>
         )}
         {reviews && me.isAdmin && (
@@ -890,7 +921,7 @@ export function ReviewScreen({
             onComment={commentFinding}
           />
         )}
-        {panel(showPart, open)}
+        {panel(showPart, open.filter((c) => !c.robot?.away))}
       </aside>
       <PanelResizer root={root} />
 
@@ -906,9 +937,9 @@ export function ReviewScreen({
           />
         )}
         {snipStep === "drag" && <SnipOverlay onSnip={takeSnip} onCancel={() => setSnipStep(null)} />}
-        {models?.both && (
-          <div className="absolute top-3 left-1/2 z-10 -translate-x-1/2 max-lg:hidden">
-            <ModelToggle value={models.kind} onChange={models.onKind} />
+        {(models?.both || robots) && (
+          <div className="absolute top-3 left-1/2 z-10 w-max max-w-[calc(100%-17rem)] -translate-x-1/2 max-lg:hidden">
+            <ViewSwitches models={models} robots={robots} onRobot={() => toRobot()} />
           </div>
         )}
         {shownModel ? (
@@ -1114,6 +1145,7 @@ export function ReviewScreen({
             onRemoveSnip={() => setSnipDraft(null)}
             at={addingAt}
             model={kind}
+            robot={robots?.label}
             initialBody={addingBody}
             ownWords={ownWords}
             onBody={(t) => {
@@ -1213,7 +1245,7 @@ export function ReviewScreen({
           }
           tools={
             <>
-              <StateFilterMenu value={stateFilter} onChange={setStateFilter} />
+              <StateFilterMenu value={stateFilter} onChange={setStateFilter} robot={robots && { value: robotFilter, onChange: pickRobotFilter }} />
               {reviews && <ReviewFilterMenu list={reviews.list} value={reviewFilter} onChange={setReviewFilter} />}
             </>
           }
@@ -1326,17 +1358,18 @@ const initialsOf = (name: string | null) =>
 type Row = { c: ReviewComment; gone: boolean };
 
 function BySystem({ rows, onIsolate, children }: { rows: Row[]; onIsolate?: (systemId: string) => void; children: (r: Row) => React.ReactNode }) {
-  const groups = new Map<string, { id: string | null; name: string; list: Row[] }>();
+  const groups = new Map<string, { id: string | null; name: string; here: boolean; list: Row[] }>();
   for (const r of rows) {
-    const c = r.c;
-    const k = c.systemId ?? "";
-    const g = groups.get(k) ?? { id: c.systemId, name: c.systemId ? (c.systemName ?? "System") : "Whole robot", list: [] };
+    // The other robot's comments stand with the same system's here (Harel, 2026-12-29).
+    const at = sectionOf(r.c);
+    const k = at.id ?? "";
+    const g = groups.get(k) ?? { id: at.id, name: at.id ? (at.name ?? "System") : "Whole robot", here: at.here, list: [] };
     g.list.push(r);
     groups.set(k, g);
   }
   const list = [...groups.values()].sort((a, b) => (a.id === null ? -1 : b.id === null ? 1 : a.name.localeCompare(b.name)));
   return list.map((g) => (
-    <SystemSection key={g.id ?? "robot"} name={g.name} team={!!g.id} count={g.list.filter((r) => !r.gone).length} onIsolate={g.id && onIsolate ? () => onIsolate(g.id!) : undefined}>
+    <SystemSection key={g.id ?? "robot"} name={g.name} team={!!g.id} count={g.list.filter((r) => !r.gone).length} onIsolate={g.here && onIsolate ? () => onIsolate(g.id!) : undefined}>
       {g.list.map(children)}
     </SystemSection>
   ));

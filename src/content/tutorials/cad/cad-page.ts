@@ -4,7 +4,7 @@ import { tutorial } from "@/lib/tutorials/types";
 // ← Robot · whole robot), cad-review/robot/page.tsx and systems/[systemId]/cad-review/page.tsx
 // (redirects), src/components/review/ReviewScreen.tsx (PC columns, phone layout, Versions icon,
 // "<name> ✕" chip, comments column fold), src/components/dashboard/ModelToggle.tsx,
-// src/components/shell/LeftNav.tsx ("CAD").
+// src/components/review/RobotSwitch.tsx (Robot A | Robot B), src/components/shell/LeftNav.tsx ("CAD").
 export default tutorial({
   slug: "cad-page",
   category: "cad",
@@ -23,6 +23,8 @@ export default tutorial({
     "one system",
     "whole robot",
     "basepart final",
+    "robot a",
+    "robot b",
     "versions panel",
     "comments column",
     "layout",
@@ -52,8 +54,10 @@ Press **← Robot · whole robot** at the top to go back. The address keeps the 
       shot: "PC. Demo robot CAD page: press Isolate on the Intake fold; only Intake shows in 3D and its Versions tree appears; press ← Demo Bot · whole robot to go back.",
     },
     {
-      title: "Switch Basepart | Final",
-      body: `When a robot has both models, a **Basepart | Final** switch sits at the top of the 3D view. **Final** is the real assembly the BOM comes from; **Basepart** is the early design. Each has its own comments and versions. See [Start a system from its Basepart](/tutorials/onshape/basepart-final).`,
+      title: "Switch Basepart | Final and Robot A | Robot B",
+      body: `When a robot has both models, a **Basepart | Final** switch sits at the top of the 3D view. **Final** is the real assembly the BOM comes from; **Basepart** is the early design. Each has its own comments and versions. See [Start a system from its Basepart](/tutorials/onshape/basepart-final).
+
+Once the season's Robot A is in OrbitParts in 3D, **Robot A | Robot B** sits beside it. It opens the other robot at the same place: the same model, system and view. The **Comments** column then lists both robots' comments, each with its robot's tag; tap one of the other robot's to see it there. The funnel above them can show one robot only.`,
       video: "cad-page/3",
       shot: "PC. CAD page of a robot with both models (demo robot or /dev/cad-review): click Basepart at the top of the 3D view, wait for the model, click Final.",
     },
@@ -61,7 +65,7 @@ Press **← Robot · whole robot** at the top to go back. The address keeps the 
       title: "On a phone",
       body: `The 3D view fills the screen:
 
-- Top left, the **Versions** button slides in the panel (Basepart | Final, Design Review, the version trees).
+- Top left, the **Versions** button slides in the panel (Basepart | Final, Robot A | Robot B, Design Review, the version trees).
 - An isolated system shows as a chip with **✕**: tap it to go back to the whole robot.
 - **+ Add comment** is at the bottom.
 - Comments open full screen; tap their header to close them.`,
@@ -86,6 +90,10 @@ Press **← Robot · whole robot** at the top to go back. The address keeps the 
     {
       problem: "There's no Basepart | Final switch",
       fix: "It only shows when the robot has both models. A robot with no Basepart only has its Final.",
+    },
+    {
+      problem: "There's no Robot A | Robot B switch",
+      fix: "It shows once both robots of the season are in **Projects**, none of them in Old, and Robot A has a 3D model from Onshape.",
     },
   ],
   related: ["cad-3d-view", "cad-comments", "cad-versions", "design-check"],

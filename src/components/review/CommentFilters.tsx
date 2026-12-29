@@ -7,7 +7,8 @@ import { STATE_FILTERS, statusOf, type StateFilter } from "@/lib/reviews/status"
 const TRIGGER =
   "press flex h-7 items-center gap-1 rounded-md border border-line bg-surface px-2 text-xs font-semibold text-fg-2 hover:bg-raised hover:text-fg active:scale-[0.98] pointer-coarse:h-9";
 
-export function StateFilterMenu({ value, onChange }: { value: StateFilter; onChange: (v: StateFilter) => void }) {
+// `robot`: one robot's comments only, on the CAD page of a season with a Robot A (Harel, 2026-12-29).
+export function StateFilterMenu({ value, onChange, robot }: { value: StateFilter; onChange: (v: StateFilter) => void; robot?: { value: string | null; onChange: (v: string | null) => void } }) {
   const now = STATE_FILTERS.find((f) => f.key === value) ?? STATE_FILTERS[0];
   return (
     <Popover
@@ -20,11 +21,13 @@ export function StateFilterMenu({ value, onChange }: { value: StateFilter; onCha
           <FunnelIcon />
           {/* Just the icon until a state is chosen (and always on phones), so "Comments" keeps its room. */}
           {value !== "active" && <span className="max-sm:hidden">{now.label}</span>}
+          {robot?.value && <span className="whitespace-nowrap">{robot.value}</span>}
           <span aria-hidden className="text-subtle">▾</span>
         </span>
       }
     >
       {(close) => (
+        <>
         <ul className="text-sm" role="listbox" aria-label="State filter">
           {STATE_FILTERS.map((f) => (
             <li key={f.key}>
@@ -45,6 +48,28 @@ export function StateFilterMenu({ value, onChange }: { value: StateFilter; onCha
             </li>
           ))}
         </ul>
+        {robot && (
+          <ul className="mt-1 border-t border-line pt-1 text-sm" role="listbox" aria-label="Robot">
+            {[null, "Robot A", "Robot B"].map((r) => (
+              <li key={r ?? "both"}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={r === robot.value}
+                  onClick={() => {
+                    close();
+                    robot.onChange(r);
+                  }}
+                  className={`flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-raised active:scale-[0.98] ${r === robot.value ? "font-semibold text-fg" : "text-fg-2"}`}
+                >
+                  <span className="flex-1">{r ?? "Both robots"}</span>
+                  {r === robot.value && <span aria-hidden>✓</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        </>
       )}
     </Popover>
   );

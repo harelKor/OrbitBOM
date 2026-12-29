@@ -154,4 +154,14 @@ describe("visibility", () => {
     expect(v.tools.isClear("b")).toBe(true);
     expect(v.isolated()).toEqual({ keys: ["a", "b"], ghost: 0 });
   });
+
+  it("puts back a view from the season's other robot with only the parts this one has", () => {
+    const { v, log } = scene();
+    const view = (isolated: string[]) => ({ hidden: [{ key: "gone", at: [1, 0, 0] as [number, number, number] }], isolated, ghost: 0, clear: [] });
+    v.tools.setVisibilityState(view(["b", "gone"]));
+    expect(v.isolated()?.keys).toEqual(["b"]);
+    expect(log.hidden).toHaveLength(0);
+    v.tools.setVisibilityState(view(["gone"])); // not an empty view
+    expect(v.isolated()).toBeNull();
+  });
 });
