@@ -228,6 +228,15 @@ export async function robotModelsBuiltAt(robotId: string): Promise<Record<ModelK
   return { final: at("final"), basepart: at("basepart") };
 }
 
+// Which of a robot's models really hold parts: an empty assembly builds a model with none.
+export async function modelsWithParts(robotId: string): Promise<Record<ModelKind, boolean>> {
+  const [final, basepart] = await memoBuilt([
+    { key: cacheKey(robotId, "final"), part: "all" },
+    { key: cacheKey(robotId, "basepart"), part: "all" },
+  ]);
+  return { final: !!final?.placements.length, basepart: !!basepart?.placements.length };
+}
+
 // The built model with short-lived links to its mesh files, for the viewer. With `systemId` (a
 // system page, which only ever draws its own subsystem) just the placements of the groups that
 // system is in, and only the Part Studio files they use: a phone downloads and decodes a few

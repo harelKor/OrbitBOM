@@ -6,6 +6,7 @@ import { Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { IntegrationButtons } from "@/components/review/IntegrationBoard";
 import { ReviewScreen, type CommentDraft, type ReviewPart } from "@/components/review/ReviewScreen";
 import { useMeetingStore } from "@/components/review/Meeting";
+import { useRobotSwitch, type RobotPair } from "@/components/review/RobotSwitch";
 import { targetOf, VersionTree } from "@/components/review/VersionTree";
 import type { Entry, LitVersion, VersionPick, VersionTarget } from "@/components/review/versionView";
 import { Dialog } from "@/components/Dialog";
@@ -55,6 +56,7 @@ export function CadReview({
   canManage,
   hasBasepart,
   initialModel,
+  pair,
 }: {
   robotId: string;
   robotName: string;
@@ -73,6 +75,7 @@ export function CadReview({
   canManage: boolean; // the Design check's limits
   hasBasepart: boolean; // a Basepart is linked (Harel, 2026-11-12)
   initialModel?: ModelKind;
+  pair: RobotPair | null; // the season's other robot, once Robot A was uploaded (Harel, 2026-12-29)
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -83,10 +86,19 @@ export function CadReview({
   const meeting = useMeetingStore();
   // A comment being written goes along to the other model: each one is a screen of its own.
   const draftNow = useRef<CommentDraft | null>(null);
-  const [draft, setDraft] = useState<CommentDraft | null>(null);
   const keepDraft = useCallback((d: CommentDraft | null) => {
     draftNow.current = d;
   }, []);
+  // The isolated system: set at once on a tap, then kept in step with the address (Back, links).
+  const [iso, setIso] = useState(isolatedId);
+  const [seen, setSeen] = useState(isolatedId);
+  if (seen !== isolatedId) {
+    setSeen(isolatedId);
+    setIso(isolatedId);
+  }
+  // Robot A | Robot B: a comment being written goes along there too.
+  const { robots, draft: came } = useRobotSwitch(robotId, pair, { systemId: iso, kind, draft: () => draftNow.current });
+  const [draft, setDraft] = useState<CommentDraft | null>(came);
   const models = {
     kind,
     both: hasFinal && (hasBasepart || !!builtAt.basepart),
@@ -118,13 +130,6 @@ export function CadReview({
   // up with it. Other kinds keep one address, so Isolate doesn't load the model again.
   const modelBase = `/api/robots/${robotId}/model${kind === "basepart" ? "?model=basepart" : ""}`;
   const modelUrl = (whole: boolean) => (whole && isPrototypes(robotKind) ? `${modelBase}${kind === "basepart" ? "&" : "?"}spread=1` : modelBase);
-  // The isolated system: set at once on a tap, then kept in step with the address (Back, links).
-  const [iso, setIso] = useState(isolatedId);
-  const [seen, setSeen] = useState(isolatedId);
-  if (seen !== isolatedId) {
-    setSeen(isolatedId);
-    setIso(isolatedId);
-  }
   const isolate = (id: string | null) => {
     setLit(null);
     setIso(id);
@@ -211,6 +216,7 @@ export function CadReview({
         openVersion={openVersion}
         draft={draft}
         onDraft={keepDraft}
+        robots={robots}
         panel={(onFocus, open) => (
           <>
             {extra?.assemblyUrl && (canSync || extra.draft) && (
@@ -278,6 +284,7 @@ export function CadReview({
       openVersion={openVersion}
       draft={draft}
       onDraft={keepDraft}
+      robots={robots}
       check={check}
       me={me}
       canTick={canTick}

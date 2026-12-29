@@ -12,6 +12,7 @@ import { anchorKindName } from "@/lib/reviews/anchor";
 import type { DesignReview } from "@/lib/reviews/designReviews";
 import { MAX_AI_BODY, textLines } from "@/lib/reviews/claude";
 import { AddToReviewWindow, removeFromReview, ReviewTag } from "./DesignReviews";
+import { RobotTag } from "./RobotTag";
 import { CommentSnip, SnipPicture, uploadSnip, type SnipDraft } from "./Snip";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { safeAction } from "@/lib/safeAction";
@@ -569,7 +570,8 @@ export function CommentRow({
   const [toReview, setToReview] = useState(false);
   const mine = !!ctx && c.authorId === ctx.me.id;
   // Its author or an admin moves it into a Design Review or out of one (Harel, 2026-11-18).
-  const canReview = !!ctx?.reviews && (mine || ctx.me.isAdmin);
+  // `ctx.reviews` are this robot's, so not for a comment of the other robot's in the list.
+  const canReview = !!ctx?.reviews && !c.robot?.away && (mine || ctx.me.isAdmin);
   const items = [
     ...(canReview ? [{ label: c.designReview ? "Move to another DR…" : "Add to DR…", run: () => setToReview(true) }] : []),
     ...(canReview && c.designReview ? [{ label: "Remove from DR", run: () => void removeFromReview(c) }] : []),
@@ -623,6 +625,7 @@ export function CommentRow({
             {/* The column is narrow: beside the name it left the name a few letters. */}
             {!full && <When at={c.createdAt} edited={c.editedAt} />}
             {where && <span className="rounded-full bg-raised px-2 py-0.5 text-[0.6875rem] font-semibold text-fg-2">{c.systemName ?? "Robot"}</span>}
+            <RobotTag robot={c.robot} />
             <VersionChip c={c} />
             {c.model === "basepart" && (
               <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-violet-600 dark:text-violet-300" title="Written on the Basepart 3D model">
@@ -669,7 +672,7 @@ export function CommentRow({
             )}
           </div>
           {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
-          <Thread c={c} full={full} big={big} onFocus={onFocus} />
+          <Thread c={c} full={full} big={big} onFocus={c.robot?.away ? undefined : onFocus} />
         </div>
       </div>
     </li>
@@ -846,6 +849,7 @@ export function AddCommentDialog({
   onRemoveSnip,
   at,
   model = "final",
+  robot,
   initialBody = "",
   ownWords = false,
   onBody,
@@ -864,6 +868,7 @@ export function AddCommentDialog({
   onRemoveSnip: () => void;
   at?: () => { view: unknown; pin: [number, number, number] | null } | null; // the 3D view as it is when saved, and the newest pick's point (S6)
   model?: "basepart" | "final"; // the 3D model it's written on (Harel, 2026-11-12)
+  robot?: string; // "Robot A": the robot it goes on, when the season has both (Harel, 2026-12-29)
   initialBody?: string; // a Design check finding's words, to edit before saving; or what was written before the model was switched
   ownWords?: boolean; // `initialBody` was written by the member: ✕ asks about it too
   onBody?: (text: string) => void; // each change of the text
@@ -926,7 +931,7 @@ export function AddCommentDialog({
       onClose={() => void leave()}
       title={
         <SizeTitle small={small} onSmall={setSmall}>
-          Add a comment
+          {robot ? `Comment · ${robot}` : "Add a comment"}
         </SizeTitle>
       }
       // Top left of the 3D view, no blur: the model can still be turned and picked while writing

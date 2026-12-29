@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
-import { requireProjectMember } from "@/lib/projectAccess";
+import { myAccess, requireProjectMember } from "@/lib/projectAccess";
 import { can } from "@/components/shell/mode";
+import type { RobotPair } from "@/components/review/RobotSwitch";
+import { loadCadPair, otherComments } from "@/lib/data/cadPair";
 import { loadRobotReview } from "@/lib/data/cadReview";
 import { listSystemParts, modelPartsOfRobot } from "@/lib/data/parts";
 import { basepartLinked, getSystem } from "@/lib/data/robots";
@@ -8,6 +10,7 @@ import { listShellRobots } from "@/lib/data/shell";
 import { getMode } from "@/lib/mode";
 import { robotModelsBuiltAt } from "@/lib/model/build";
 import { canApprove, canTick } from "@/lib/reviews/comments";
+import { tagComments } from "@/lib/reviews/robots";
 import { isUuid } from "@/lib/uuid";
 import { loadDraft } from "@/lib/versions/detect";
 import { loadVersionTags } from "@/lib/versions/tags";
@@ -25,23 +28,26 @@ export default async function CadPage({ params, searchParams }: { params: Promis
   if (!isUuid(robotId)) notFound();
   const systemId = typeof sp.system === "string" && isUuid(sp.system) ? sp.system : null;
   const [member, mode] = await Promise.all([requireProjectMember(robotId), getMode()]);
-  const [robots, review, parts, builtAt, extras, hasBasepart] = await Promise.all([
+  const [robots, review, parts, builtAt, extras, hasBasepart, pair] = await Promise.all([
     listShellRobots(),
     loadRobotReview(robotId),
     modelPartsOfRobot(robotId),
     robotModelsBuiltAt(robotId),
     systemId ? isolatedExtras(robotId, systemId) : null,
     basepartLinked(robotId),
+    loadPair(robotId),
   ]);
   const robot = robots.find((r) => r.id === robotId);
   if (!robot) notFound();
   const thumbs = Object.fromEntries(robot.systems.map((s) => [s.id, s.thumbUrl]));
   return (
     <CadReview
+      key={robotId}
       robotId={robotId}
       robotName={robot.name}
       robotKind={robot.kind}
-      review={review}
+      review={pair ? { ...review, comments: tagComments(review.comments, pair.label) } : review}
+      pair={pair}
       parts={parts}
       thumbs={thumbs}
       builtAt={builtAt}
@@ -57,6 +63,12 @@ export default async function CadPage({ params, searchParams }: { params: Promis
       canManage={can(mode, "manage")}
     />
   );
+}
+
+// The season's other robot and its comments, once Robot A was uploaded; null when it's closed to the member.
+async function loadPair(robotId: string): Promise<RobotPair | null> {
+  const pair = await loadCadPair(robotId, (await myAccess())?.open ?? null);
+  return pair && { ...pair, comments: await otherComments(pair) };
 }
 
 // What only an isolated system's panel shows: Update system's draft, the newest version tag and

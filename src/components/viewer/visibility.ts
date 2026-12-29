@@ -422,7 +422,11 @@ export function createVisibility(
     clear.clear();
     s.clear.forEach((k) => clear.add(k));
     applyClear();
-    isolated = s.isolated?.length ? new Set(s.isolated) : null;
+    // Parts this model doesn't have (a view from the season's other robot, or an older one) are left out:
+    // isolating only those would show nothing.
+    const has = new Set(meshes.flatMap((pm) => pm.keys));
+    const found = s.isolated?.filter((k) => has.has(k)) ?? [];
+    isolated = found.length ? new Set(found) : null;
     ghost = Math.min(1, Math.max(0, s.ghost));
     if (s.sketches !== undefined && sketchesOn !== s.sketches) {
       sketchesOn = s.sketches;

@@ -122,12 +122,16 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
   const finals = linkedAt(systemRows, (s) => [s.assemblyUrl], (s) => s.kind, ref, kept);
   const final = finals.hit;
   if (final) return <PanelHome robotId={final.robotId} systemId={final.id} query={query} model="final" />;
-  const base = systemRows.find((s) => isAt(s.basepartUrl, ref) || isAt(s.basepartStudioUrl, ref));
+  // A Basepart on both robots' branches is this branch's robot's, so its comments go on the right one
+  // (Harel, 2026-12-29); linked on one of them only, it's that one's, as before.
+  const bases = linkedAt(systemRows, (s) => [s.basepartUrl, s.basepartStudioUrl], (s) => s.kind, ref, kept);
+  const base = bases.hit ?? bases.other;
   if (base) return <PanelHome robotId={base.robotId} systemId={base.id} query={query} model="basepart" />;
   const mains = linkedAt(robotRows, (r) => [r.mainAssemblyUrl], (r) => r.kind, ref, kept);
   const main = mains.hit;
   if (main) return <PanelHome robotId={main.id} systemId={null} query={query} model="final" />;
-  const robotBase = robotRows.find((r) => isAt(r.basepartUrl, ref) || isAt(r.basepartStudioUrl, ref));
+  const robotBases = linkedAt(robotRows, (r) => [r.basepartUrl, r.basepartStudioUrl], (r) => r.kind, ref, kept);
+  const robotBase = robotBases.hit ?? robotBases.other;
   if (robotBase) return <PanelHome robotId={robotBase.id} systemId={null} query={query} model="basepart" />;
 
   const what = kind === "partstudio" ? "Part Studio" : "assembly";

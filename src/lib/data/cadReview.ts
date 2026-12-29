@@ -9,6 +9,7 @@ import { cachedQuery } from "@/lib/data/cache";
 import type { Member } from "@/lib/auth";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
 import { aiAuthor } from "@/lib/reviews/claude";
+import type { CommentRobot } from "@/lib/reviews/robots";
 import type { CommentStatus } from "@/lib/reviews/status";
 import { commentsWord } from "@/lib/reviews/word";
 import { buildTree, type FrozenRef, type TreeNode } from "@/lib/reviews/tree";
@@ -64,6 +65,8 @@ export type ReviewComment = {
   // `ahead`: newer than the version the BOM is on.
   // `key`: that node's, for the tag to show it in the tree (null: it isn't in one).
   version: { name: string; ahead: boolean; key?: string } | null;
+  // Which robot it's on, once the season's Robot A was uploaded (lib/reviews/robots.ts; Harel, 2026-12-29).
+  robot?: CommentRobot;
 };
 
 export type CommentReply = {

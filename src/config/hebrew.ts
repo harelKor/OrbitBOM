@@ -3602,6 +3602,10 @@ const exact: Record<string, string> = {
   "Has moved on": "כבר התקדם",
   "Its material changed": "החומר שלו השתנה",
   "That batch was started or deleted": "הקבוצה כבר התחילה או נמחקה",
+  // Robot A | Robot B on the CAD page.
+  "Comment · Robot A": "תגובה · רובוט A",
+  "Comment · Robot B": "תגובה · רובוט B",
+  "Written on the other robot. Tap the comment to see it there": "נכתב על הרובוט השני. הקישו על התגובה כדי לראות אותה שם",
 };
 
 const patterns: Record<string, string> = {

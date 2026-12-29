@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pairOf, twinSystems } from "./robotPair";
+import { otherOf, pairOf, twinSystems } from "./robotPair";
 
 const url = (w: string, e = "b".repeat(24)) => `https://cad.onshape.com/documents/${"a".repeat(24)}/w/${w.repeat(24)}/e/${e}`;
 const system = (id: string, name: string, over: { assemblyUrl?: string; total?: number } = {}) => ({ id, name, assemblyUrl: null as string | null, total: 5, ...over });
@@ -30,9 +30,27 @@ describe("pairOf", () => {
   });
 });
 
-it("finds each system's twin once: by its Onshape link, then by its name", () => {
-  const b = [system("b1", "100 Drive", { assemblyUrl: url("1") }), system("b2", "200 Arm"), system("b3", "300 Intake")];
-  const a = [system("a2", " 200  arm"), system("a1", "300 Intake", { assemblyUrl: url("2") }), system("a4", "400 Climber")];
-  // The link wins over the name: Robot A's "300 Intake" is the drive's document.
-  expect([...twinSystems(b, a)]).toEqual([["b1", "a1"], ["b2", "a2"]]);
+describe("otherOf", () => {
+  it("takes the robot on branches of the same documents when a year has several", () => {
+    const b = robot("b", "robot_b", [system("b1", "Drive", { assemblyUrl: url("1") })]);
+    const first = robot("a-first", "robot_a", [system("x1", "Drive")]);
+    const twin = robot("a-twin", "robot_a", [system("a1", "Drivetrain", { assemblyUrl: url("2") })]);
+    expect(otherOf([first, twin, b], b)?.id).toBe("a-twin");
+    expect(otherOf([first, b], b)?.id).toBe("a-first");
+    expect(otherOf([b, robot("p", "project")], b)).toBeNull();
+  });
+});
+
+describe("twinSystems", () => {
+  it("matches by the Onshape branch first, then by name, one each", () => {
+    const mine = [system("b1", "Drive", { assemblyUrl: url("1") }), system("b2", "Arm"), system("b3", "Only on B")];
+    // The same document under another name wins over a system that only has the name.
+    const theirs = [system("a0", "Drive"), system("a1", "Drivetrain", { assemblyUrl: url("2") }), system("a2", " arm ")];
+    expect([...twinSystems(mine, theirs)]).toEqual([["b1", "a1"], ["b2", "a2"]]);
+  });
+
+  it("knows a system by its Basepart's branch too", () => {
+    const at = (w: string) => ({ basepartUrl: url(w, "c".repeat(24)) });
+    expect([...twinSystems([{ ...system("b1", "300"), ...at("1") }], [{ ...system("a1", "Shooter"), ...at("2") }])]).toEqual([["b1", "a1"]]);
+  });
 });
