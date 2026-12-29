@@ -50,6 +50,7 @@ const round = (it: ClashInstance): THREE.Vector3 | null => {
   for (let i = 0; i < 3; i++) if (Math.abs(z[(i + 1) % 3] - z[(i + 2) % 3]) < 0.03 * z[(i + 1) % 3]) return new THREE.Vector3().setComponent(i, 1).transformDirection(it.matrix);
   return null;
 };
+export const isBelt = (name: string) => BELT.test(name);
 // Either way round.
 export const beltAndPulley = (a: ClashInstance, b: ClashInstance) => (BELT.test(a.name) && onBelt(a, b)) || (BELT.test(b.name) && onBelt(b, a));
 function onBelt(belt: ClashInstance, other: ClashInstance): boolean {

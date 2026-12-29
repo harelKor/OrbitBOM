@@ -5,6 +5,7 @@
 // placed copies; metres, ways in mm.
 import * as THREE from "three";
 import type { MeshBVH } from "three-mesh-bvh";
+import { isBelt } from "@/lib/check/clash";
 import { goesThrough, holesOn, isConnector, screwOf, type Inst } from "@/lib/check/connections";
 import type { TakeMove } from "./apart";
 import type { makeBuild } from "./check";
@@ -100,8 +101,8 @@ export function makePlanner(list: Inst[], build: Build, holds: readonly Hold[]) 
     const long = Math.max(...parts.map((i) => sizeOf(i).long));
     const vol = Math.max(...parts.map((i) => sizeOf(i).vol));
     const isThere = new Set(there);
-    // A screw from it to something that stays keeps it where it is.
-    const mayCome = (i: number) => sizeOf(i).long <= long && sizeOf(i).vol <= 2 * vol && !holds.some((h) => (h.screw === i || h.parts.includes(i)) && isThere.has(h.screw));
+    // A belt goes round something else too, and a screw to what stays keeps a part where it is.
+    const mayCome = (i: number) => !isBelt(list[i].name) && sizeOf(i).long <= long && sizeOf(i).vol <= 2 * vol && !holds.some((h) => (h.screw === i || h.parts.includes(i)) && isThere.has(h.screw));
     let best: { copies: number[]; out: V3[] } | null = null;
     ways: for (const { way } of waysOut(parts, [], far(parts), { prefer })) {
       const all = [...parts];

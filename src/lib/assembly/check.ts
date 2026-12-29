@@ -17,6 +17,10 @@ export type BuildStep = { name: string; column: string; adds: number[]; moves: {
 export type StepIssue = { step: string | null; kind: "forgotten" | "twice" | "blocked" | "shut-in" | "no-tool" | "loose"; copies: number[]; by: number | null; text: string };
 
 const INSET = 0.3e-3; // points are taken this far inside a part: round faces are only about that exact
+// A shaft drawn a hair bigger than its bore (the corners of a hex, a press fit) still slides through: a part
+// met by this little of another is stopped only where a hair to any side meets it too.
+const SNUG = 0.8e-3;
+const SLIGHT = 0.15;
 const FRONT = 0.25; // a face met flatter than this is slid along, not run into
 const SHARE = 0.02;
 const ENOUGH = 3;
@@ -53,7 +57,7 @@ export function makeBuild(list: Inst[]) {
   const ray = new THREE.Ray();
 
   // How many of copy a's points run into copy b, a moved by `from` and then along `way` (metres).
-  const runsInto = (a: number, b: number, from: THREE.Vector3, way: THREE.Vector3) => {
+  const runsInto = (a: number, b: number, from: THREE.Vector3, way: THREE.Vector3, snug = false) => {
     const bvh = list[b].geometry.boundsTree as MeshBVH | undefined;
     if (!bvh) return { hits: 0, of: 0 };
     const far = way.length();
@@ -64,14 +68,28 @@ export function makeBuild(list: Inst[]) {
     const pts = pointsOf(list[a].geometry);
     const span = new THREE.Box3();
     const end = new THREE.Vector3();
+    // Only going in counts: a screw in its tapped hole starts inside the other part and comes out.
+    const goesIn = () => bvh.raycast(ray, THREE.DoubleSide).some((h) => h.distance <= far && h.face!.normal.dot(localDir) < -FRONT);
+    const [u, v] = [new THREE.Vector3(), new THREE.Vector3()];
+    if (snug) u.crossVectors(localDir, Math.abs(localDir.x) < 0.7 ? v.set(1, 0, 0) : v.set(0, 1, 0)).normalize();
+    v.crossVectors(localDir, u);
+    const start = new THREE.Vector3();
+    const besideToo = () => {
+      start.copy(ray.origin);
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4;
+        ray.origin.copy(start).addScaledVector(u, SNUG * Math.cos(a)).addScaledVector(v, SNUG * Math.sin(a));
+        if (!goesIn()) return false;
+      }
+      return true;
+    };
     for (const q of pts) {
       ray.origin.copy(q).applyMatrix4(list[a].matrix).add(from);
       span.makeEmpty().expandByPoint(ray.origin).expandByPoint(end.copy(ray.origin).add(way));
       if (!span.intersectsBox(reach)) continue;
       ray.origin.applyMatrix4(inverse[b]);
       ray.direction.copy(localDir);
-      // Only going in counts: a screw in its tapped hole starts inside the other part and comes out.
-      if (bvh.raycast(ray, THREE.DoubleSide).some((h) => h.distance <= far && h.face!.normal.dot(localDir) < -FRONT)) hits++;
+      if (goesIn() && (!snug || besideToo())) hits++;
     }
     return { hits, of: pts.length };
   };
@@ -94,11 +112,12 @@ export function makeBuild(list: Inst[]) {
         for (const b of there) {
           if (!swept.intersectsBox(boxes[b]) || bends(m, b)) continue;
           // Both ways round: a pin through a big plate is found from the pin's side.
-          const one = runsInto(m, b, at, way);
-          const two = runsInto(b, m, at.clone().negate(), back);
-          for (const r of [one, two]) {
-            const share = r.of ? r.hits / r.of : 0;
-            if (r.hits < ENOUGH || share < SHARE) continue;
+          for (const turned of [false, true]) {
+            const run = (snug: boolean) => (turned ? runsInto(b, m, at.clone().negate(), back, snug) : runsInto(m, b, at, way, snug));
+            const met = (r: { hits: number; of: number }) => r.hits >= ENOUGH && r.hits / r.of >= SHARE;
+            const r = run(false);
+            if (!met(r) || (r.hits / r.of < SLIGHT && !met(run(true)))) continue;
+            const share = r.hits / r.of;
             if (share > (found.get(b) ?? 0)) found.set(b, share);
             if (share > enough) break search;
           }
