@@ -101,7 +101,7 @@ type Models = { kind: ModelKind; both: boolean; onKind: (k: ModelKind) => void }
 // Basepart | Final and Robot A | Robot B side by side; each only when there are two to choose from.
 export function ViewSwitches({ models, robots, onRobot }: { models?: Models; robots?: RobotsHere; onRobot: () => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 lg:justify-center">
       {models?.both && <ModelToggle value={models.kind} onChange={models.onKind} />}
       {robots && (
         <div onPointerEnter={robots.warm} onPointerDown={robots.warm} onFocus={robots.warm}>

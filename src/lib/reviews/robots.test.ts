@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { robotHref, sectionOf, tagComments } from "./robots";
+import { robotHref, sectionOf, tagComments, type CommentRobot } from "./robots";
 
-const comment = (id: string, systemId: string | null, systemName: string | null = null) => ({ id, systemId, systemName });
+const comment = (id: string, systemId: string | null, systemName: string | null = null): { id: string; systemId: string | null; systemName: string | null; robot?: CommentRobot } => ({ id, systemId, systemName });
 
 describe("tagComments", () => {
   it("puts the robot on each comment, and the other robot's beside the same system here", () => {

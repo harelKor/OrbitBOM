@@ -938,7 +938,7 @@ export function ReviewScreen({
         )}
         {snipStep === "drag" && <SnipOverlay onSnip={takeSnip} onCancel={() => setSnipStep(null)} />}
         {(models?.both || robots) && (
-          <div className="absolute top-3 left-1/2 z-10 w-max max-w-[calc(100%-17rem)] -translate-x-1/2 max-lg:hidden">
+          <div className="absolute top-3 left-1/2 z-10 w-max max-w-[calc(100%-12.5rem)] -translate-x-1/2 max-lg:hidden">
             <ViewSwitches models={models} robots={robots} onRobot={() => toRobot()} />
           </div>
         )}

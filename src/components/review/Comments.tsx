@@ -875,12 +875,7 @@ export function AddCommentDialog({
       onClose={() => void leave()}
       title={
         <SizeTitle small={small} onSmall={setSmall}>
-          <span>Add a comment</span>
-          {robot && (
-            <span className="ml-2 inline-block align-[0.1em]">
-              <RobotTag robot={{ label: robot, away: false }} />
-            </span>
-          )}
+          {robot ? `Comment · ${robot}` : "Add a comment"}
         </SizeTitle>
       }
       // Top left of the 3D view, no blur: the model can still be turned and picked while writing
