@@ -184,7 +184,7 @@ function RobotCard({
           <div translate="no" className="truncate text-sm font-semibold">{robot.name}</div>
           <div className="text-xs text-subtle tabular-nums">
             {robot.year}
-            {robot.kind !== "robot_a" && `, ${robotKindLabel(robot.kind)}`}, {robot.percent}% done
+            {robot.kind !== "robot_a" && <>, <span>{robotKindLabel(robot.kind)}</span></>}, <span>{`${robot.percent}% done`}</span>
           </div>
           <EditOnly>{robot.buildTeam && <div className="text-xs font-medium text-accent">Build Team&apos;s project</div>}</EditOnly>
         </div>

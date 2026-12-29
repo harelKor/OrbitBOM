@@ -85,7 +85,7 @@ export function ArrivedLinesWindow({
         <ul className="max-h-[45vh] divide-y divide-line overflow-y-auto overscroll-contain rounded-xl border border-line">
           {lines.map((l) => (
             <li key={l.key} className="flex flex-wrap items-center justify-end gap-2 px-3 py-2">
-              <span dir="auto" translate="no" className="min-w-40 flex-1 text-sm font-semibold break-words text-fg">{l.title}</span>
+              <span dir="auto" translate="no" className="min-w-0 flex-1 basis-full text-sm font-semibold break-words text-fg sm:basis-0">{l.title}</span>
               <StepButton step={-1} disabled={!came.get(l.key)} onClick={() => set(l, (came.get(l.key) ?? 0) - 1)} />
               <input
                 value={came.get(l.key) ?? 0}

@@ -872,7 +872,7 @@ export function BatchDownloadMenu({ batch, members, what, onLayout }: { batch: B
     trigger={
       <>
         <Icon name="download" />
-        <span className="sr-only">Download {what}</span>
+        <span className="sr-only">{`Download ${what}`}</span>
       </>
     }
   >

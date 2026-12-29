@@ -92,7 +92,7 @@ export function TopBar({ onMenu, onRobots, navHidden, robotsHidden }: { onMenu: 
                 if (!partPages && !filters.q) setPhoneOpen(false);
               }}
               placeholder="Search parts, inventory, pages, help"
-              className={`input border-white bg-white text-[#111318] ${filters.q ? "pr-9 sm:pr-[5.5rem]" : "sm:pr-16"}`}
+              className={`input border-white bg-white text-[#111318] ${filters.q ? "pr-9 sm:pr-[5.5rem]" : "sm:pr-20"}`}
             />
             {/* Right edge of the box: the shortcut hint, then the clear button in the far corner. */}
             <div className="absolute inset-y-0 right-1.5 flex items-center gap-1.5">

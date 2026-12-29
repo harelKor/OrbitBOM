@@ -521,6 +521,20 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   daily part from keep-alive (`pushDaily`: overdue lends, Onshape year). Key from env `PUSH_VAPID_SECRET`,
   public half at `/api/push/key`; `public/sw.js` shows them. A new kind: config, a message in
   `messages.ts` (+ its Hebrew), a sender in `events.ts`.
+- Added by the whole-app review (2026-12-29):
+  Fab: the status a part takes when it joins a batch, or none, is `joinStatus` (`fab/fabModel.ts`, `JOIN_STATUSES`); an edit on a merged row
+  spreads over its parts with `fanOutEdit`; pieces good before a part's amount went up are `madeBefore` (`versions/release.ts`);
+  saved layouts are read through `keptLayout`.
+  Stock: Take and lending lock the item first (`lockShelf` in `inventory/lends.ts`) and never give away what a system holds; Take asks
+  when the BOM already has the parts. A cart set In Stock opens `ArrivedLinesWindow`. Which item a part links to: `inventory/linkScore.ts`.
+  Assembly: parts whose Onshape ids changed are followed in steps by `rekeySteps`; what a phone shows as done or next is
+  `assembly/doing.ts`; a film's parts go in one by one (`inTurn` in `guide.ts`).
+  Design check: how deep parts overlap is `check/depth.ts`. A half-done QA is kept on the device a day (`qa/keptAnswers.ts`).
+  Server: a refusal the member should read is a `RefusedError` (`src/lib/refused.ts`); a real failure goes to `reportError`
+  (`health/appErrors.ts`), which the health check reads. Onshape not answering is `isNoAnswer`, never "up to date".
+  Many ids in one query: `inIds` (`src/db/ids.ts`). A typed link: `webUrl` (http / https only).
+  Screens: `useBackCloses` makes Back close a part window or a phone's side drawer; other windows don't have it. `SearchStrip`
+  says on a page that the search is narrowing it.
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
 - Weak Wi-Fi (2026-12-25): a part save goes through `usePartSave`, which refreshes the page only once the server answers
   (`src/lib/pageRefresh.ts`; a refresh that fails makes Next load the page again, from the service worker's old copy) and
