@@ -18,7 +18,7 @@ import type { VersionTarget } from "./versionView";
 // keeps a robot version with these numbers, so the next board says what changed.
 // Beside its button, What changed compares now with that saved version, one press.
 
-export type PageTools = { compare: (t: VersionTarget) => void; openComments: (systemId: string | null) => void };
+export type PageTools = { toNow: () => void; compare: (t: VersionTarget) => void; openComments: (systemId: string | null) => void };
 
 async function readNumbers(robotId: string): Promise<RobotNumbers> {
   const res = await fetch(`/api/robots/${robotId}/integration`, { cache: "no-store" }).catch(() => null);
@@ -67,7 +67,10 @@ export function IntegrationButtons({ robotId, robotLabel, hasBase, hasModel, can
           <span>What changed</span>
         </button>
       )}
-      {open && <Board robotId={robotId} robotLabel={robotLabel} hasModel={hasModel} canSync={canSync} canCheck={canCheck} onClose={() => setOpen(false)} onCompare={compare} onComments={(id) => {
+      {open && <Board robotId={robotId} robotLabel={robotLabel} hasModel={hasModel} canSync={canSync} canCheck={canCheck} onClose={() => setOpen(false)} onCompare={compare} onCheck={() => {
+        page.toNow(); // the check weighs what's drawn
+        askCheck();
+      }} onComments={(id) => {
         setOpen(false);
         page.openComments(id);
       }} />}
@@ -78,7 +81,7 @@ export function IntegrationButtons({ robotId, robotLabel, hasBase, hasModel, can
 const amber = "text-amber-600 dark:text-amber-400";
 const red = "text-red-600 dark:text-red-400";
 
-function Board({ robotId, robotLabel, hasModel, canSync, canCheck, onClose, onCompare, onComments }: { robotId: string; robotLabel: string | null; hasModel: boolean; canSync: boolean; canCheck: boolean; onClose: () => void; onCompare: (n: RobotNumbers) => void; onComments: (systemId: string | null) => void }) {
+function Board({ robotId, robotLabel, hasModel, canSync, canCheck, onClose, onCompare, onCheck, onComments }: { robotId: string; robotLabel: string | null; hasModel: boolean; canSync: boolean; canCheck: boolean; onClose: () => void; onCompare: (n: RobotNumbers) => void; onCheck: () => void; onComments: (systemId: string | null) => void }) {
   const [data, setData] = useState<{ n: RobotNumbers; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -171,7 +174,7 @@ function Board({ robotId, robotLabel, hasModel, canSync, canCheck, onClose, onCo
             <Total n={n} />
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
               {n.check ? (
-                <span className={`min-w-0 flex-1 basis-60 ${n.check.moved ? amber : "text-subtle"}`}>
+                <span className={`he-rtl min-w-0 flex-1 basis-60 text-left ${n.check.moved ? amber : "text-subtle"}`}>
                   <span>Design check</span> <LocalTime at={n.check.at} style="ago" />
                   {n.check.moved && <span>, the 3D model changed since</span>}
                 </span>
@@ -179,19 +182,19 @@ function Board({ robotId, robotLabel, hasModel, canSync, canCheck, onClose, onCo
                 <span className={`min-w-0 flex-1 basis-60 ${amber}`}>No Design check yet, so no weights</span>
               )}
               {canCheck && hasModel && (n.check?.moved !== false || running) && (
-                <button type="button" className="btn tabular-nums active:scale-[0.98]" disabled={running} onClick={askCheck}>
+                <button type="button" className="btn tabular-nums active:scale-[0.98]" disabled={running} onClick={onCheck}>
                   {run.progress && run.progress.total > 1 ? `Checking… ${Math.round((100 * run.progress.done) / run.progress.total)}%` : running ? "Checking…" : "Run Design check"}
                 </button>
               )}
             </div>
             {run.failed && <p className={`text-sm ${red}`}>{run.failed}</p>}
-            {canSync && (
+            {canSync && linked.length > 0 && (
               <div className="flex flex-wrap items-end gap-2">
                 <label className="min-w-0 flex-1 basis-56">
                   <span className="label">Name</span>
                   <input className="input h-11" value={name} maxLength={120} placeholder={data.name} onChange={(e) => setName(e.target.value)} />
                 </label>
-                <button className="btn-primary h-11 justify-center active:scale-[0.98] max-sm:w-full" disabled={saving || running || !linked.length} title="Keeps the whole robot as it is now, with these numbers">
+                <button className="btn-primary h-11 justify-center active:scale-[0.98] max-sm:w-full" disabled={saving || running} title="Keeps the whole robot as it is now, with these numbers">
                   {saving ? "Saving…" : "Save integration"}
                 </button>
               </div>
@@ -258,7 +261,7 @@ function Row({ s, n, onComments }: { s: SystemNumbers; n: RobotNumbers; onCommen
       <span translate="no" className="truncate font-semibold">{s.name}</span>
       <span className={`flex min-w-0 items-center gap-1.5 max-sm:order-3 max-sm:text-xs ${late ? `font-semibold ${amber}` : "text-fg-2"}`}>
         <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${late ? "bg-amber-500" : n.last ? "bg-emerald-500" : "bg-line-strong"}`} />
-        <span className="min-w-0 truncate" title={s.updated?.label ?? undefined}>
+        <span className="he-rtl min-w-0 truncate" title={s.updated?.label ?? undefined}>
           {s.updated ? (
             <>
               {late && <span>Not updated: </span>}

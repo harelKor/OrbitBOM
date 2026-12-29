@@ -7,6 +7,7 @@ import type { ModelKind } from "@/db/schema";
 import { requireMember } from "@/lib/auth";
 import { loadRobotNumbers } from "@/lib/data/integration";
 import { hasCapability } from "@/lib/mode";
+import { robotClosed } from "@/lib/projectAccess";
 import { numbersOf } from "@/lib/reviews/integration";
 import { VersionError } from "@/lib/versions/commit";
 import { deleteVersion } from "@/lib/versions/deleteVersion";
@@ -77,7 +78,7 @@ export async function makeRobotVersion(robotId: string, name: string, note: stri
 export async function saveIntegration(robotId: string, name: string): Promise<{ error?: string; label?: string }> {
   const member = await requireMember();
   if (!(await hasCapability("sync"))) return { error: "Only the CAD Team creates robot versions." };
-  const now = isUuid(robotId) ? await loadRobotNumbers(robotId) : null;
+  const now = isUuid(robotId) && !(await robotClosed(robotId)) ? await loadRobotNumbers(robotId) : null;
   if (!now) return { error: "Unknown robot." };
   try {
     const v = await createRobotVersion(robotId, member.id, typeof name === "string" ? name : "", "", numbersOf(now));

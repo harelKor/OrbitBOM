@@ -423,6 +423,8 @@ export function ReviewScreen({
   const mode: ViewerMode = vt ? (noOlder ? "cad" : "status") : changes && colors === "compare" ? "status" : "cad";
   const showVersion = (t: VersionTarget | null) => {
     versions?.clear();
+    // A part What changed showed close up, the rest faint, isn't the view the next one opens at: it's framed whole.
+    if (change || (vt?.mode === "compare" && vt.only)) history.replaceState(history.state, "", location.pathname + location.search + hashWithView(null));
     setVt(t);
     setVdiff(null);
     setFade(0.5);
@@ -442,11 +444,17 @@ export function ReviewScreen({
       setFocus(null);
       const keys = c && (c.kind === "added" ? [c.key] : c.kind === "removed" ? [OLD + c.key] : [c.key, OLD + c.key]);
       tools?.isolate(keys, keys ? { ghost: 0.35 } : undefined);
-      if (keys) tools?.zoomTo(keys);
+      if (keys) tools?.zoomTo(keys, 0.4); // with what it sits on around it
+      else tools?.view("fit");
     },
     [tools],
   );
   const pageTools: PageTools = {
+    toNow: () => {
+      if (!vt) return;
+      showVersion(null);
+      setTools(null); // the version's own; the live view brings its tools once it's drawn
+    },
     compare: (t) => {
       setDrawer(false);
       foldOnPhone();
@@ -914,7 +922,8 @@ export function ReviewScreen({
             robotId={robotId}
             kind={kind}
             model={model}
-            tools={tools}
+            // Not while a version or a compare is drawn: it would weigh those parts and save them as now's.
+            tools={vt ? null : tools}
             names={checkNames}
             systemsOf={systemsOf}
             systems={check.systems}

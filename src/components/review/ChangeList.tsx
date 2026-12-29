@@ -107,7 +107,7 @@ function System({ s, shown, onShow }: { s: SystemChanges; shown: string | null; 
               type="button"
               aria-pressed={shown === r.key}
               onClick={() => onShow(shown === r.key ? null : { system: s.id, key: r.key, kind: r.kind })}
-              className={`press flex min-h-9 w-full items-center gap-2 px-3 py-1 text-left hover:bg-raised ${shown === r.key ? "bg-accent/15" : ""}`}
+              className={`press flex min-h-9 w-full items-center gap-2 px-3 py-1 text-left hover:bg-raised ${shown === r.key ? "bg-accent/30 font-semibold" : ""}`}
             >
               <span translate="no" className="min-w-0 flex-1 break-words">{r.name}</span>
               <What row={r} />

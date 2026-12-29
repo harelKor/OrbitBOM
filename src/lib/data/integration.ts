@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { reviewCounts } from "@/lib/data/cadReview";
 import { builtSig, modelSources } from "@/lib/model/build";
@@ -136,12 +136,12 @@ export async function loadReleaseNumbers(systemId: string, robotId: string, whol
       ),
     wholeRobot ? loadRobotNumbers(robotId) : null,
   ]);
-  const keys = blank.flatMap((p) => (p.did && p.eid && p.pid ? [partKey(p.did, p.eid, p.pid)] : []));
-  const [typed] = keys.length ? await db.select({ n: count() }).from(partWeights).where(inArray(partWeights.key, [...new Set(keys)])) : [];
+  const keys = blank.map((p) => (p.did && p.eid && p.pid ? partKey(p.did, p.eid, p.pid) : ""));
+  const typed = keys.length ? new Set((await db.select({ key: partWeights.key }).from(partWeights).where(inArray(partWeights.key, [...new Set(keys)]))).map((w) => w.key)) : null;
   return {
     robotId,
     comments: comments.map((c) => ({ ...c, at: c.at.toISOString() })),
-    noMaterial: Math.max(0, blank.length - (typed?.n ?? 0)),
+    noMaterial: keys.filter((k) => !typed?.has(k)).length,
     robot: robot && {
       check: robot.check,
       totalKg: robot.totalKg,

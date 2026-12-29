@@ -17,7 +17,7 @@ export function ReleaseComments({ systemId, now }: { systemId: string; now: Rele
   return (
     <div className="rounded-md border border-amber-500/40 bg-amber-500/8">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="press flex min-h-9 w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm font-semibold text-amber-700 dark:text-amber-300">
-        <span className="min-w-0 flex-1 tabular-nums">
+        <span className="he-rtl min-w-0 flex-1 text-left tabular-nums">
           {left > 0 && <span>{left === 1 ? "1 open comment on this system" : `${left} open comments on this system`}</span>}
           {left > 0 && toCheck > 0 && " · "}
           {toCheck > 0 && <span className={left ? "font-normal" : ""}>{toCheck === 1 ? "1 comment to check" : `${toCheck} comments to check`}</span>}
@@ -58,7 +58,7 @@ const over = "font-semibold text-red-600 dark:text-red-400";
 // The line's own numbers, under its words. Lines the app knows nothing about have none.
 export function ReleaseFact({ line, now }: { line: string; now: ReleaseNumbers }) {
   const text = line === "weights" ? <Weights n={now.noMaterial} /> : line === "limits" ? <Limits robot={now.robot} /> : line === "integration" ? <Integration robot={now.robot} /> : null;
-  return text && <p className="-mt-1.5 mb-1 basis-full pl-7 text-xs text-subtle tabular-nums">{text}</p>;
+  return text && <p className="he-rtl -mt-0.5 mb-1 basis-full pl-7 text-left text-xs text-subtle tabular-nums">{text}</p>;
 }
 
 const Weights = ({ n }: { n: number }) => (n ? <span className={warn}>{n === 1 ? "1 part has no material" : `${n} parts have no material`}</span> : <span>Every part has a material</span>);
@@ -72,21 +72,20 @@ function Limits({ robot }: { robot: ReleaseNumbers["robot"] }) {
     <>
       {totalKg != null && (
         <span className={past.weight ? over : "text-fg-2"}>
-          <span>{totalKg.toFixed(1)}</span>
-          {limits.weightKg ? <span> / {limits.weightKg}</span> : null} <span>kg</span>
+          <bdi dir="ltr" className="whitespace-nowrap">{limits.weightKg ? `${totalKg.toFixed(1)} / ${limits.weightKg}` : totalKg.toFixed(1)}</bdi> <span>kg</span>
         </span>
       )}
       {size && (
         <>
           {" · "}
-          <span className={past.size ? over : "text-fg-2"} title="Length × width × height" translate="no">
-            {Math.round(size.lengthMm)} × {Math.round(size.widthMm)} × {Math.round(size.heightMm)} mm
+          <span className={past.size ? over : "text-fg-2"} title="Length × width × height">
+            <bdi dir="ltr" className="whitespace-nowrap">{`${Math.round(size.lengthMm)} × ${Math.round(size.widthMm)} × ${Math.round(size.heightMm)}`}</bdi> <span>mm</span>
           </span>
           {limits.perimeterMm ? (
             <>
               {" · "}
               <span className={size.perimeterMm > limits.perimeterMm ? over : "text-fg-2"}>
-                <span>Perimeter</span> {Math.round(size.perimeterMm)} / {Math.round(limits.perimeterMm)} <span>mm</span>
+                <span>Perimeter</span> <bdi dir="ltr" className="whitespace-nowrap">{`${Math.round(size.perimeterMm)} / ${Math.round(limits.perimeterMm)}`}</bdi> <span>mm</span>
               </span>
             </>
           ) : null}
@@ -107,7 +106,7 @@ function Integration({ robot }: { robot: ReleaseNumbers["robot"] }) {
   const changed = !!robot.updated && !isLate(robot.updated, robot.last);
   return (
     <>
-      <span>Last integration:</span> <span translate="no">{robot.last.name}</span> (<LocalTime at={robot.last.at} style="ago" />){changed && <span className={warn}> · <span>this system changed since</span></span>}
+      <span>Last integration:</span> <bdi dir="ltr" translate="no">{robot.last.name}</bdi> (<LocalTime at={robot.last.at} style="ago" />){changed && <span className={warn}> · <span>this system changed since</span></span>}
     </>
   );
 }

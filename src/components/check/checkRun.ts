@@ -13,7 +13,8 @@ const set = (next: Partial<Run>) => {
 };
 
 export const askCheck = () => set({ asked: true, failed: null });
-export const dropCheck = () => now.asked && set({ asked: false }); // not started yet: nobody waits for it any more
+// The board closed: one not started yet isn't waited for any more, and an old failure isn't shown again.
+export const dropCheck = () => (now.asked || now.failed) && set({ asked: false, failed: null });
 export const checkStarted = () => set({ asked: false, failed: null });
 export const checkProgress = (progress: Run["progress"]) => set({ progress });
 export const checkEnded = (failed: string | null = null) => set({ asked: false, progress: null, failed, count: now.count + (failed ? 0 : 1) });
