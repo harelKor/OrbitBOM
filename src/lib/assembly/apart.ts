@@ -118,7 +118,12 @@ export function hanging(there: ReadonlySet<string>, touching: ReadonlyMap<string
     if (seen.has(c)) continue;
     const piece = [c];
     seen.add(c);
-    for (let i = 0; i < piece.length; i++) for (const n of touching.get(piece[i]) ?? []) if (there.has(n) && !seen.has(n)) piece.push(n), seen.add(n);
+    for (let i = 0; i < piece.length; i++)
+      for (const n of touching.get(piece[i]) ?? []) {
+        if (!there.has(n) || seen.has(n)) continue;
+        seen.add(n);
+        piece.push(n);
+      }
     pieces.push(piece);
   }
   const held = base.size ? pieces.filter((p) => p.some((c) => base.has(c))) : pieces.toSorted((a, b) => b.length - a.length).slice(0, 1);
