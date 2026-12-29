@@ -15,6 +15,9 @@ import { inStateFilter, isActive, statusOf, type StateFilter } from "@/lib/revie
 import { StateFilterMenu } from "@/components/review/CommentFilters";
 import { DesignReviewButton, ReviewFilterMenu } from "@/components/review/DesignReviews";
 import type { DesignReview } from "@/lib/reviews/designReviews";
+import { MeetingCard, PresentButton, useMeeting, type MeetingStore } from "@/components/review/Meeting";
+import { enterFullScreen } from "@/components/review/bigScreen";
+import { startMeeting } from "@/lib/reviews/meeting";
 import { SnipEditor, SnipMe, SnipOverlay, type SnipDraft } from "@/components/review/Snip";
 import { ViewerToolbar } from "@/components/review/ViewerToolbar";
 import { DesignCheck, type Finding } from "@/components/check/DesignCheck";
@@ -124,8 +127,8 @@ export function ReviewScreen({
   // and the one before it, when both can be drawn.
   compareLast?: Pick<Extract<VersionTarget, { mode: "compare" }>, "a" | "b"> | null;
   // The robot's Design Reviews (Harel, 2026-11-18): newest first; `nextVersion` the number Finish's
-  // robot version would get; `systems` what Start DR offers.
-  reviews?: { list: DesignReview[]; nextVersion: number; systems: { id: string; name: string }[] };
+  // robot version would get; `systems` what Start DR offers; `meeting` and `word`: Present (Meeting.tsx).
+  reviews?: { list: DesignReview[]; nextVersion: number; systems: { id: string; name: string }[]; meeting?: MeetingStore; word?: string };
   // The 3D menu's Open in Onshape: a part at the version shown (null: the current one) (Harel, 2026-11-19).
   onshapeOf?: (key: string, systemId: string | null, view: VersionPick | null, kind: ModelKind) => string | null;
   // A comment's version tag: `link` gives what a press does (null: its version is in no tree here),
@@ -271,9 +274,16 @@ export function ReviewScreen({
   // The screen fills what's left under the top bar, which is two rows on a phone (taller than
   // --topbar-h): measured, and kept on resize. --review-top places the phone's Versions panel.
   const root = useRef<HTMLDivElement>(null);
+  // Present: the same page over the whole screen, its panels hidden (Meeting.tsx; Harel, 2026-12-29).
+  const presented = reviews?.meeting?.now?.at.reviewId;
+  const presenting = !!presented && !!reviews?.list.some((d) => d.id === presented);
   useEffect(() => {
     const el = root.current;
     if (!el) return;
+    if (presenting) {
+      el.style.height = "";
+      return el.style.setProperty("--review-top", "0px");
+    }
     const fit = () => {
       const top = Math.max(0, el.getBoundingClientRect().top + window.scrollY);
       el.style.height = `${window.innerHeight - top}px`;
@@ -282,7 +292,7 @@ export function ReviewScreen({
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, []);
+  }, [presenting]);
 
   // Phones (Harel, 2026-11-19): a window sliding up from the bottom (a comment, Add comment) covers
   // the lower part of the 3D view, so the view frames into what it leaves free and slides back
@@ -570,6 +580,7 @@ export function ReviewScreen({
   const openRows = useStickyList(newest, inFilters, `${stateFilter}|${reviewFilter ?? ""}`);
   const listed = useMemo(() => newest.filter(inFilters), [newest, inFilters]);
   const openReview = reviews?.list.find((d) => d.open) ?? null;
+  const filteredReview = reviews?.list.find((d) => d.id === reviewFilter) ?? null;
   const waitingRows = useStickyList(comments, (c) => c.state === "to_check");
   const waiting = comments.filter((c) => c.state === "to_check");
   const [windowed, setWindowed] = useState<string | null>(null);
@@ -604,6 +615,46 @@ export function ReviewScreen({
     },
     [tools, models, foldOnPhone, shiftOf],
   );
+  const meet = useMeeting({
+    robotId,
+    store: reviews?.meeting,
+    reviews: reviews?.list,
+    word: reviews?.word,
+    comments,
+    tools,
+    kind,
+    busy: adding !== false || !!snipStep || pickingPart,
+    root,
+    show: (c) => {
+      setBubble(null);
+      setReplySnip(null);
+      setReplyPart(null);
+      if (models && c.model !== models.kind) {
+        if (models.both) models.onKind(c.model);
+      } else if (c.partKey) focusComment(c);
+      else if (c.view) viewComment(c);
+      else tools?.view("fit");
+    },
+    onLeave: (from) => {
+      setBubble(null);
+      if (models && from.kind !== models.kind) {
+        if (from.view) history.replaceState(history.state, "", location.pathname + location.search + hashWithView(from.view));
+        return models.onKind(from.kind);
+      }
+      tools?.measure(null);
+      tools?.measure("any");
+      setSelected(null);
+      setFocus(from.focus);
+      if (from.view) goToView(from.view);
+    },
+  });
+  const onScreen = meet.current;
+  const present = (dr: DesignReview) => {
+    enterFullScreen();
+    setDrawer(false);
+    setBubble(null);
+    reviews?.meeting?.set({ at: startMeeting(comments, dr.id), from: { kind, view: tools ? captureView(tools) : null, focus } });
+  };
   // Comment tags in the 3D view (Harel, 2026-11-18): only while the box beside "Comments" is
   // ticked (kept in this browser), for the comments the column lists, on the model shown. A tag
   // sits on its face / edge as found on this model, else where it was written.
@@ -634,14 +685,15 @@ export function ReviewScreen({
     };
   }, [tools]);
   const tagged = useMemo(() => {
-    if (!tools || !showTags || allIn < 0) return [];
-    return listed.flatMap((c) => {
+    if (!tools || !(showTags || presenting) || allIn < 0) return [];
+    // Presenting: only the comment on screen.
+    return (presenting ? (onScreen ? [onScreen] : []) : listed).flatMap((c) => {
       if (c.model !== kind) return [];
       const anchor = moveAnchorBy(shiftOf, c.anchor, 1);
       const at = anchor ? (tools.anchorPoint(anchor) ?? anchor.at) : movePoint(shiftOf, c.pin, c.partKey, 1);
       return at ? [{ c, at }] : [];
     });
-  }, [tools, showTags, listed, kind, allIn, shiftOf]);
+  }, [tools, showTags, presenting, onScreen, listed, kind, allIn, shiftOf]);
   useEffect(() => {
     if (!tools) return;
     tools.pins(
@@ -653,10 +705,10 @@ export function ReviewScreen({
         initials: initialsOf(c.author),
         title: `${c.author ?? "Someone"}: ${c.body.slice(0, 80)}`,
       })),
-      (id) => setBubble((b) => (b === id ? null : id)),
+      (id) => !presenting && setBubble((b) => (b === id ? null : id)),
       setHoverId,
     );
-  }, [tools, tagged]);
+  }, [tools, tagged, presenting]);
   const bubbleComment = bubble ? tagged.find((t) => t.c.id === bubble)?.c : undefined;
   useEffect(() => {
     tools?.popupFor(bubbleComment ? bubbleComment.id : null);
@@ -759,7 +811,7 @@ export function ReviewScreen({
     return [
       ...(one ? [{ label: "Open part", run: () => void openPartWindow(one.id) }] : []),
       // The robot's page scoped to that system (?system=), as its Isolate does.
-      ...(system ? [{ label: "Open system", run: () => (onIsolate ? onIsolate(system) : router.push(`/robots/${robotId}/cad-review?system=${system}`)) }] : []),
+      ...(system && !presenting ? [{ label: "Open system", run: () => (onIsolate ? onIsolate(system) : router.push(`/robots/${robotId}/cad-review?system=${system}`)) }] : []),
       ...(onshapeLink ? [openInOnshape(onshapeLink)] : []),
       ...(keys.length === 1 ? [{ label: "Add comment here", run: () => addHere(picks[0], here) }] : []),
       // In the Changes tab: these parts over their copies in the version before (Harel, 2026-11-17).
@@ -818,8 +870,8 @@ export function ReviewScreen({
   return (
     <SnipMe.Provider value={me.id}>
     <VersionContext.Provider value={{ target: vt, show: showVersion, kind, robotId, canDelete: me.isAdmin, lit: versions?.lit }}>
-    <CommentContext.Provider value={{ me, canTick, canApprove, reply: replyAttach, reviews: reviews?.list, focus: focusComment, hover: { id: hoverId, set: setHoverId }, versionLink: (c) => {
-      const go = versions?.link(c);
+    <CommentContext.Provider value={{ me, canTick, canApprove, reply: replyAttach, reviews: reviews?.list, drafts: reviews?.meeting?.drafts, focus: focusComment, hover: { id: hoverId, set: setHoverId }, versionLink: (c) => {
+      const go = presenting ? null : versions?.link(c);
       return go
         ? () => {
             closeWindow();
@@ -833,10 +885,14 @@ export function ReviewScreen({
       setWindowed(c.id);
       if (c.partKey) focusComment(c);
     } }}>
-    <div ref={root} className="relative -m-4 flex h-[calc(100dvh-var(--topbar-h,2.75rem))] md:-m-6">
+    <div
+      ref={root}
+      data-no-swipe={presenting ? "" : undefined}
+      className={presenting ? "fixed inset-0 z-50 flex flex-col bg-surface sm:landscape:flex-row" : "relative -m-4 flex h-[calc(100dvh-var(--topbar-h,2.75rem))] md:-m-6"}
+    >
       {drawer && <button aria-label="Close versions" onClick={() => setDrawer(false)} className="fixed inset-0 z-30 modal-backdrop lg:hidden" />}
       <aside
-        className={`flex min-h-0 flex-col gap-4 overflow-y-auto border-line bg-surface p-4 lg:w-[var(--cad-panel-w,20rem)] lg:shrink-0 lg:border-r max-lg:fixed max-lg:top-[var(--review-top,2.75rem)] max-lg:bottom-0 max-lg:left-0 max-lg:z-40 max-lg:w-[min(22rem,88vw)] max-lg:border-r max-lg:shadow-xl max-lg:transition-[translate,visibility] max-lg:duration-200 max-lg:ease-snap max-lg:motion-reduce:transition-none ${drawer ? "" : "max-lg:invisible max-lg:-translate-x-full"}`}
+        className={`flex min-h-0 flex-col gap-4 overflow-y-auto border-line bg-surface p-4 lg:w-[var(--cad-panel-w,20rem)] lg:shrink-0 lg:border-r max-lg:fixed max-lg:top-[var(--review-top,2.75rem)] max-lg:bottom-0 max-lg:left-0 max-lg:z-40 max-lg:w-[min(22rem,88vw)] max-lg:border-r max-lg:shadow-xl max-lg:transition-[translate,visibility] max-lg:duration-200 max-lg:ease-snap max-lg:motion-reduce:transition-none ${presenting ? "hidden!" : ""} ${drawer ? "" : "max-lg:invisible max-lg:-translate-x-full"}`}
       >
         <div className="max-lg:hidden">
           {back?.href ? (
@@ -852,6 +908,12 @@ export function ReviewScreen({
             <h1 className="display min-w-0 flex-1 truncate text-3xl text-accent">{title}</h1>
             {reviews && me.isAdmin && <DesignReviewButton robotId={robotId} systems={reviews.systems} open={openReview} nextVersion={reviews.nextVersion} />}
           </div>
+          {openReview && (
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate text-sm font-semibold text-fg-2">{`${openReview.name} is open`}</span>
+              {reviews?.meeting && <PresentButton dr={openReview} onPress={() => present(openReview)} />}
+            </div>
+          )}
         </div>
         {/* Phones: Basepart | Final first (Harel, 2026-11-19); the panel's title row is hidden,
           so Start / Finish DR sits on top of it, then the Part colours. */}
@@ -860,10 +922,11 @@ export function ReviewScreen({
             <ModelToggle value={models.kind} onChange={models.onKind} />
           </div>
         )}
-        {reviews && me.isAdmin && (
-          <div className="flex items-center justify-between gap-2 lg:hidden">
-            <span className="text-sm font-semibold text-fg-2">{openReview ? `${openReview.name} is open` : "Design Review"}</span>
-            <DesignReviewButton robotId={robotId} systems={reviews.systems} open={openReview} nextVersion={reviews.nextVersion} />
+        {reviews && (me.isAdmin || openReview) && (
+          <div className="flex items-center gap-2 lg:hidden">
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-fg-2">{openReview ? `${openReview.name} is open` : "Design Review"}</span>
+            {openReview && reviews.meeting && <PresentButton dr={openReview} onPress={() => present(openReview)} />}
+            {me.isAdmin && <DesignReviewButton robotId={robotId} systems={reviews.systems} open={openReview} nextVersion={reviews.nextVersion} />}
           </div>
         )}
         <button className="btn-primary h-12 w-full justify-center text-base shadow-[0_0_18px_-4px_var(--color-accent)] active:scale-[0.98] max-lg:hidden" onClick={addToPicked}>
@@ -892,9 +955,9 @@ export function ReviewScreen({
         )}
         {panel(showPart, open)}
       </aside>
-      <PanelResizer root={root} />
+      {!presenting && <PanelResizer root={root} />}
 
-      <section ref={section} className="relative min-w-0 flex-1 overflow-hidden bg-surface">
+      <section ref={section} className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-surface">
         {/* While a Design Review is open: a soft Orbit-blue glow from the 3D view's bottom left
           corner, fading out (Harel, 2026-11-18: moved here from the left panel). Over the canvas,
           never in the way of a click. */}
@@ -906,7 +969,7 @@ export function ReviewScreen({
           />
         )}
         {snipStep === "drag" && <SnipOverlay onSnip={takeSnip} onCancel={() => setSnipStep(null)} />}
-        {models?.both && (
+        {models?.both && !presenting && (
           <div className="absolute top-3 left-1/2 z-10 -translate-x-1/2 max-lg:hidden">
             <ModelToggle value={models.kind} onChange={models.onKind} />
           </div>
@@ -1050,7 +1113,7 @@ export function ReviewScreen({
           aria-label="Versions"
           title="Versions"
           aria-expanded={drawer}
-          className="press absolute top-3 left-3 z-10 flex h-10 w-10 items-center justify-center rounded-md border border-line bg-surface/95 text-fg shadow-sm backdrop-blur active:scale-[0.98] lg:hidden"
+          className={`press absolute top-3 left-3 z-10 flex h-10 w-10 items-center justify-center rounded-md border border-line bg-surface/95 text-fg shadow-sm backdrop-blur active:scale-[0.98] lg:hidden ${presenting ? "hidden!" : ""}`}
         >
           <Icon name="history" className="h-5 w-5" />
         </button>
@@ -1064,9 +1127,9 @@ export function ReviewScreen({
         )}
 
 
-        {/* Phones: + Add comment at the bottom. */}
+        {/* Phones: + Add comment at the bottom. Presenting an open Design Review: on every screen. */}
         <button
-          className="btn-primary absolute bottom-4 left-1/2 z-10 h-12 -translate-x-1/2 px-6 text-base shadow-[0_0_18px_-4px_var(--color-accent)] active:scale-[0.98] lg:hidden"
+          className={`btn-primary absolute bottom-4 left-1/2 z-10 h-12 -translate-x-1/2 px-6 text-base shadow-[0_0_18px_-4px_var(--color-accent)] active:scale-[0.98] ${!presenting ? "lg:hidden" : !meet.dr?.open ? "hidden!" : ""}`}
           onClick={addToPicked}
         >
           + Add comment
@@ -1172,12 +1235,13 @@ export function ReviewScreen({
           <div ref={setStackHost} className="contents" />
         </div>
       </section>
+      <MeetingCard meet={meet} robotId={robotId} nextVersion={reviews?.nextVersion ?? 1} onView={viewComment} />
       {/* Open comments, and below them those waiting for approval. Wide screens: a column of
         its own right of the 3D view, so the view (its Fit, its view cube) isn't under it.
         Narrower: over the view's right side, under the view cube and its ▾ (8.25 rem, touch too).
         Phones:
         folded at first, then over the whole 3D view (Harel, 2026-11-19). */}
-      {(!side || sideChoice === null) && (
+      {(!side || sideChoice === null) && !presenting && (
         <button
           onClick={() => setSide(true)}
           title="Show comments"
@@ -1195,8 +1259,8 @@ export function ReviewScreen({
           )}
         </button>
       )}
-      {side && <PanelResizer root={root} side="right" />}
-      <div data-comments className={`absolute z-10 flex flex-col gap-2 max-lg:inset-0 max-lg:z-30 max-lg:bg-surface max-lg:p-3 lg:top-[8.25rem] lg:right-3 lg:max-h-[calc(100%-12.75rem)] lg:w-[min(20rem,calc(100%-1.5rem))] xl:static xl:max-h-none xl:w-[var(--cad-comments-w,18rem)] xl:shrink-0 xl:overflow-y-auto xl:border-l xl:border-line xl:bg-surface xl:p-3 ${sideChoice === null ? "max-lg:hidden" : side ? "" : "hidden"}`}>
+      {side && !presenting && <PanelResizer root={root} side="right" />}
+      <div data-comments className={`absolute z-10 flex flex-col gap-2 max-lg:inset-0 max-lg:z-30 max-lg:bg-surface max-lg:p-3 lg:top-[8.25rem] lg:right-3 lg:max-h-[calc(100%-12.75rem)] lg:w-[min(20rem,calc(100%-1.5rem))] xl:static xl:max-h-none xl:w-[var(--cad-comments-w,18rem)] xl:shrink-0 xl:overflow-y-auto xl:border-l xl:border-line xl:bg-surface xl:p-3 ${presenting ? "hidden!" : ""} ${sideChoice === null ? "max-lg:hidden" : side ? "" : "hidden"}`}>
 
         <Popup
           title="Comments"
@@ -1218,6 +1282,12 @@ export function ReviewScreen({
             </>
           }
         >
+          {filteredReview && reviews?.meeting && (
+            <li className="mb-2 flex items-center justify-between gap-2 px-1">
+              <span className="min-w-0 truncate text-xs font-semibold text-fg-2">{filteredReview.open ? `${filteredReview.name} is open` : `${filteredReview.name} is finished`}</span>
+              <PresentButton dr={filteredReview} onPress={() => present(filteredReview)} />
+            </li>
+          )}
           {openRows.length ? (
             onRobot ? (
               <BySystem rows={openRows} onIsolate={onIsolate}>

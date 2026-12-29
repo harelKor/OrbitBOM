@@ -3492,6 +3492,21 @@ const exact: Record<string, string> = {
   "That part was deleted.": "החלק נמחק.",
   "That part isn't on this event's robot.": "החלק לא שייך לרובוט של האירוע.",
   "This spare comes from the BOM. Set the part's spares needed to 0 to take it off.": "הספייר הזה מגיע מה-BOM. כדי להוריד אותו, קבעו 0 ספיירים נדרשים בחלק.",
+  // Present: a Design Review on the big screen.
+  "Present": "הצגה",
+  "Summary": "סיכום",
+  "Hide done": "הסתרת שהושלמו",
+  "to check": "לבדיקה",
+  "That's all of them": "אלה כולן",
+  "No comments yet. New ones show here by themselves.": "עוד אין תגובות. חדשות יופיעו כאן מעצמן.",
+  "No comments in this Design Review.": "אין תגובות בסקירת התכן הזאת.",
+  "Why isn't it done yet?": "למה זה עוד לא הושלם?",
+  "It isn't done yet": "זה עוד לא הושלם",
+  "Leave (Esc)": "יציאה (Esc)",
+  "Previous (←)": "הקודם (←)",
+  "Next (→)": "הבא (→)",
+  "Written since you started: show it": "נכתבו מאז שהתחלתם: הצגה",
+  "The 3D view as its author had it": "תצוגת התלת-ממד כמו שהייתה אצל הכותב",
 };
 
 const patterns: Record<string, string> = {
@@ -4402,6 +4417,11 @@ const patterns: Record<string, string> = {
   "{n} parts aren't here yet.": "{n} חלקים עוד לא כאן.",
   "{x} marked this step done. Its parts come out of the robot's count.": "{x} סימן/ה את השלב הזה כהושלם. החלקים שלו יוצאים מהספירה של הרובוט.",
   "Added {n}": "נוספו {n}",
+  // Present: a Design Review on the big screen.
+  "{n} new": "{n} חדשות",
+  "{x} is finished": "{x} הסתיים",
+  "Go through {x}'s comments on the big screen": "מעבר על התגובות של {x} על המסך הגדול",
+  "{n} done, {m} open, {n2} to check": "{n} הושלמו, {m} פתוחות, {n2} לבדיקה",
 };
 
 export const HEBREW: WordList = { exact, patterns };

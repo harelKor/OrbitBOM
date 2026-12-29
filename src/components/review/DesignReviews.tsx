@@ -121,7 +121,7 @@ function StartWindow({ robotId, systems, onClose }: { robotId: string; systems: 
 
 // Finish DR (Harel, 2026-11-18): optionally make a robot version for it, with its name. Cancel
 // leaves the DR open.
-function FinishWindow({ robotId, dr, nextVersion, onClose }: { robotId: string; dr: DesignReview; nextVersion: number; onClose: () => void }) {
+export function FinishWindow({ robotId, dr, nextVersion, onClose, onDone }: { robotId: string; dr: DesignReview; nextVersion: number; onClose: () => void; onDone?: () => void }) {
   const [make, setMake] = useState(false);
   const [name, setName] = useState(`R${nextVersion}`);
   const [error, setError] = useState<string | null>(null);
@@ -138,6 +138,7 @@ function FinishWindow({ robotId, dr, nextVersion, onClose }: { robotId: string; 
             if (r.error) return setError(r.error);
             toast(`${dr.name} finished`);
             onClose();
+            onDone?.();
           });
         }}
       >

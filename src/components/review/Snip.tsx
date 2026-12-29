@@ -286,7 +286,7 @@ export function SnipEditor({
 }
 
 // A comment's snip: its picture, a tap opens it to draw on (saved for everyone).
-export function CommentSnip({ c, small = false }: { c: ReviewComment; small?: boolean }) {
+export function CommentSnip({ c, small = false, big = false }: { c: ReviewComment; small?: boolean; big?: boolean }) {
   const me = useContext(SnipMe);
   const [open, setOpen] = useState(false);
   const [saving, start] = useTransition();
@@ -295,7 +295,7 @@ export function CommentSnip({ c, small = false }: { c: ReviewComment; small?: bo
   const snip = c.snip;
   return (
     <>
-      <button onClick={() => setOpen(true)} className={`press mt-1 block overflow-hidden rounded border border-line hover:border-accent/60 active:scale-[0.98] ${small ? "w-20" : "w-36"}`} title="Open the snip">
+      <button onClick={() => setOpen(true)} className={`press mt-1 block overflow-hidden rounded border border-line hover:border-accent/60 active:scale-[0.98] ${big ? "w-full max-w-md" : small ? "w-20" : "w-36"}`} title="Open the snip">
         <SnipPicture src={snip.url} w={snip.w} h={snip.h} strokes={snip.strokes} />
       </button>
       {snip.changed && snip.changed.length > 0 && <span className="block text-[0.6875rem] text-subtle">{snip.changed.map((x) => `${x.name} changed`).join(" · ")}</span>}

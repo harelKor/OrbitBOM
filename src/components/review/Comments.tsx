@@ -32,6 +32,7 @@ export type CommentCtx = {
   // null: it's in none there) (Harel, 2026-12-24).
   versionLink?: (c: ReviewComment) => (() => void) | null;
   quick?: boolean; // the On it / Done button beside the status (the Onshape panel; Harel, 2026-12-24)
+  drafts?: Map<string, string>; // replies being written, by comment: kept while Present goes through the others
   reply?: ReplyAttach; // a snip and a linked part for the comment window's Reply box
 };
 
@@ -51,7 +52,7 @@ export const CommentContext = createContext<CommentCtx | null>(null);
 
 // One action at a time, its error shown under the comment. The action's reply already carries the
 // page drawn again (it revalidates), so no second refresh here.
-function useCommentAction() {
+export function useCommentAction() {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const run = (fn: () => Promise<CommentResult>, after?: () => void) =>
@@ -282,8 +283,8 @@ function MoreMenu({ items }: { items: { label: string; danger?: boolean; run: ()
 }
 
 // A text box that saves on Ctrl+Enter (⌘+Enter) and cancels on Escape: editing and replying.
-function TextBox({ initial = "", placeholder, action, pending, onSave, onCancel, autoFocus = true }: { initial?: string; placeholder?: string; action: string; pending: boolean; onSave: (text: string) => void; onCancel?: () => void; autoFocus?: boolean }) {
-  const [text, setText] = useState(initial);
+function TextBox({ initial = "", start = initial, onText, placeholder, action, pending, onSave, onCancel, autoFocus = true }: { initial?: string; start?: string; onText?: (text: string) => void; placeholder?: string; action: string; pending: boolean; onSave: (text: string) => void; onCancel?: () => void; autoFocus?: boolean }) {
+  const [text, setText] = useState(start);
   const save = () => text.trim() && onSave(text);
   return (
     <form
@@ -298,7 +299,10 @@ function TextBox({ initial = "", placeholder, action, pending, onSave, onCancel,
         autoFocus={autoFocus}
         value={text}
         placeholder={placeholder}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          onText?.(e.target.value);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
             e.preventDefault();
@@ -460,6 +464,8 @@ function Thread({ c, full, onFocus }: { c: ReviewComment; full: boolean; onFocus
           key={box}
           placeholder="Reply…"
           action="Reply"
+          start={ctx?.drafts?.get(c.id)}
+          onText={(t) => ctx?.drafts?.set(c.id, t)}
           autoFocus={!full}
           pending={pending}
           onCancel={full ? undefined : () => setReplying(false)}
@@ -476,6 +482,7 @@ function Thread({ c, full, onFocus }: { c: ReviewComment; full: boolean; onFocus
               },
               () => {
                 attach?.reset();
+                ctx?.drafts?.delete(c.id);
                 setBox((k) => k + 1);
                 setReplying(false);
                 setOpen(true);
@@ -496,12 +503,14 @@ function Thread({ c, full, onFocus }: { c: ReviewComment; full: boolean; onFocus
 // A comment's card. In a list (`gone`: its status took it out of this list while the page stays
 // open, so it stays struck through) a tap on its text opens the comment window; `full` is that
 // window's card, with the whole thread and the Reply box open. `n`: its pin's number in the 3D
-// view. `where`: show its system (or "Robot"), on the robot's page.
+// view. `where`: show its system (or "Robot"), on the robot's page. `big`: read across a room, in
+// Present (Meeting.tsx), whose own buttons approve.
 export function CommentRow({
   c,
   n,
   gone = false,
   full = false,
+  big = false,
   onFocus,
   onView,
   where,
@@ -510,6 +519,7 @@ export function CommentRow({
   n?: number;
   gone?: boolean;
   full?: boolean;
+  big?: boolean;
   onFocus?: (key: string) => void;
   onView?: (c: ReviewComment) => void;
   where?: boolean;
@@ -533,7 +543,7 @@ export function CommentRow({
   void n;
   const lit = !!ctx?.hover && ctx.hover.id === c.id;
   const tappable = !full && !!ctx?.open;
-  const bodyClass = `mt-1.5 block w-full text-left whitespace-pre-wrap break-words ${gone ? "text-muted line-through" : "text-fg"}`;
+  const bodyClass = `${big ? "mt-3 text-lg leading-snug lg:mt-4 lg:text-2xl lg:leading-snug" : "mt-1.5"} block w-full text-left whitespace-pre-wrap break-words ${gone ? "text-muted line-through" : "text-fg"}`;
   return (
     // A light tint under the pointer (Harel, 2026-11-18).
     <li
@@ -579,7 +589,12 @@ export function CommentRow({
               </span>
             )}
             <PartChip c={c} onFocus={onFocus} />
-            <ReviewTag c={c} />
+            {!big && <ReviewTag c={c} />}
+            {big && c.view && onView && (
+              <button type="button" onClick={() => onView(c)} className="press inline-flex items-center gap-1 rounded-full bg-raised px-2 py-0.5 text-[0.6875rem] font-semibold text-fg-2 hover:text-fg pointer-coarse:min-h-9" title="The 3D view as its author had it">
+                Author&apos;s view
+              </button>
+            )}
           </div>
           {toReview && ctx?.reviews && <AddToReviewWindow c={c} list={ctx.reviews} onClose={() => setToReview(false)} />}
           {editing ? (
@@ -593,7 +608,7 @@ export function CommentRow({
               <p translate="no" dir="auto" className={bodyClass}>{c.body}</p>
             )
           )}
-          <CommentSnip c={c} />
+          <CommentSnip c={c} big={big} />
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.6875rem] text-subtle">
             {c.state === "on_it" && c.onItBy && <span className="font-semibold text-blue-600 dark:text-blue-400">{c.onItBy} is on it</span>}
             {c.state === "to_check" && c.doneAt && (
@@ -601,7 +616,7 @@ export function CommentRow({
                 To check{c.doneBy ? ` from ${c.doneBy}` : ""} · <LocalTime at={c.doneAt} style="ago" />
               </span>
             )}
-            {ctx?.canApprove && c.state === "to_check" && (
+            {ctx?.canApprove && !big && c.state === "to_check" && (
               <button
                 className="press rounded-full border border-emerald-500/50 px-2 py-0.5 font-semibold text-emerald-600 hover:bg-emerald-500/10 active:scale-[0.98] pointer-coarse:min-h-9"
                 disabled={pending}
