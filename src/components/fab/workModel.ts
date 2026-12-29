@@ -1,9 +1,9 @@
 import { areaOfMachine, MACHINES } from "@/config/machines";
 import type { Priority } from "@/config/priorities";
-import type { CardPart } from "@/components/bom/types";
+import { partTitle, type CardPart } from "@/components/bom/types";
 import { processStatusName, processStatusOf } from "@/config/statuses";
 import { heldForQa } from "@/components/bom/heldForQa";
-import { FINISHED_STATUS, batchCut, batchOrder, batchWaiting, countAt, fabCounts, fabStage, isWaiting, stockOf } from "@/lib/fab";
+import { FINISHED_STATUS, batchCut, batchOrder, batchWaiting, countAt, fabCounts, fabStage, isSentBackStatus, isWaiting, stockOf, type BatchNeed } from "@/lib/fab";
 import type { PartChanges } from "@/lib/parts/changes";
 import { computeStatus, isMidQa, stageOf, statusMachine, statusQuantity } from "@/lib/status";
 import { isPostProcessing, type Batch } from "./fabModel";
@@ -27,6 +27,7 @@ export type Work = {
   members: CardPart[]; // every part of it, the finished ones too
   state: WorkState;
   owner: string | null; // a batch's maker: who it's for before it starts, who is on it after
+  need?: BatchNeed; // a loose part's: the assembly steps that wait for it (a batch has its own)
 };
 
 // Work left on the part in the shop, and the machine it's left at. A part waiting for CAD's QA
@@ -42,7 +43,7 @@ function stateOf(machine: string, parts: CardPart[], members: CardPart[]): WorkS
   return parts.some(heldForQa) ? "made" : "post";
 }
 
-export function buildWork(batches: Batch[], parts: CardPart[], sent: Sent = new Map()): Work[] {
+export function buildWork(batches: Batch[], parts: CardPart[], sent: Sent = new Map(), needs: Readonly<Record<string, BatchNeed>> = {}): Work[] {
   const wasSent = (p: CardPart) => sent.has(p.id) && isMovedOn(p);
   const at = (p: CardPart) => (wasSent(p) ? sent.get(p.id)! : machineNow(p));
   // What is left to do on a card, or, once nothing is, the parts just sent on.
@@ -73,7 +74,7 @@ export function buildWork(batches: Batch[], parts: CardPart[], sent: Sent = new 
   }
   for (const p of parts) {
     const m = batched.has(p.id) ? null : at(p);
-    if (m) out.push({ key: `part:${p.id}`, machine: m, batch: null, from: null, members: [p], ...left(m, [p], [p]), owner: null });
+    if (m) out.push({ key: `part:${p.id}`, machine: m, batch: null, from: null, members: [p], ...left(m, [p], [p]), owner: null, ...(needs[p.id] && { need: needs[p.id] }) });
   }
   return out;
 }
@@ -83,13 +84,48 @@ const NONE: Priority = "normal";
 // parts, by the shop's own order.
 const rank = (w: Work) => (!w.owner ? 0 : w.state === "waiting" ? 1 : 2);
 const queued = (w: Work) => ({ id: w.key, priority: (w.batch ?? w.from)?.priority ?? NONE, createdAt: (w.batch ?? w.from)?.createdAt ?? "2000-01-01", need: (w.batch ?? w.from)?.need });
-const inOrder = (a: Work, b: Work) => rank(a) - rank(b) || Number(!(a.batch ?? a.from)) - Number(!(b.batch ?? b.from)) || batchOrder(queued(a), queued(b));
+// Loose parts: what QA sent back first, then what assembly waits for, then the same sheet side by side.
+const NO_NEED = { priority: NONE, createdAt: "2000-01-01", id: "" };
+const looseOrder = (a: Work, b: Work) =>
+  Number(!isSentBackStatus(a.parts[0])) - Number(!isSentBackStatus(b.parts[0])) ||
+  batchOrder({ ...NO_NEED, need: a.need }, { ...NO_NEED, need: b.need }) ||
+  (stockOf(a.parts[0]) ?? "").localeCompare(stockOf(b.parts[0]) ?? "", undefined, { numeric: true }) ||
+  partTitle(a.parts[0]).localeCompare(partTitle(b.parts[0]), undefined, { numeric: true }) ||
+  a.key.localeCompare(b.key);
+const isLoose = (w: Work) => !w.batch && !w.from;
+const inOrder = (a: Work, b: Work) => rank(a) - rank(b) || Number(isLoose(a)) - Number(isLoose(b)) || (isLoose(a) ? looseOrder(a, b) : batchOrder(queued(a), queued(b)));
 
 export type WorkPlan = {
   making: Work[]; // the member is on it
   forMe: Work[]; // given to them, not started
   sections: { machine: string; work: Work[] }[]; // the machines shown, with everyone else's work on them
 };
+
+// The parts left on these cards: a section's number, counted as its machine's box is.
+export const partsLeft = (work: Work[]) => work.reduce((n, w) => n + (w.state === "post" || w.state === "sent" ? 0 : w.parts.length), 0);
+
+// The pieces made at the machine, of all the card's parts: the ones past it are made in full.
+export function piecesMade(w: Work): { made: number; of: number } {
+  let made = 0;
+  let of = 0;
+  for (const p of w.members) {
+    const full = statusQuantity(p);
+    of += full;
+    made += w.parts.includes(p) ? Math.min(fabCounts(p).made, full) : full;
+  }
+  return { made, of };
+}
+
+const SENT_BACK_NOTE = /^(Reproduction|Secondary Production): /;
+// The part QA sent back and why, in one line, for its batch's closed card. Null when none was.
+export function sentBackLine(members: CardPart[]): string | null {
+  const back = members.filter((p) => p.qaFail || isSentBackStatus(p));
+  if (!back.length) return null;
+  const [p] = back;
+  // Sent back from the status menu, the reason is the newest such line of the note: "Reproduction: too small".
+  const why = p.qaFail?.note || p.qaFail?.failed[0]?.text || p.note?.split("\n").findLast((l) => SENT_BACK_NOTE.test(l))?.replace(SENT_BACK_NOTE, "");
+  return `${partTitle(p)}${back.length > 1 ? ` +${back.length - 1}` : ""}${why ? `: ${why.split("\n")[0]}` : ""}`;
+}
 
 // The parts to make at each machine, in the shop's order, for the boxes on top.
 export function machineCounts(work: Work[]): { machine: string; parts: number }[] {

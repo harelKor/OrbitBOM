@@ -1,6 +1,6 @@
 import { ShapeUtils, Vector2 } from "three";
 import { describe, expect, it } from "vitest";
-import { advisePlate, cornerOf, flattenMesh, footprint, layoutSig, nestParts, placementMatrix, polygonArea, sheetLoops, suggestRemoval, type FlatPart } from "./layout";
+import { advisePlate, cornerOf, flattenMesh, footprint, keptLayout, layoutClashes, layoutSig, nestParts, placementMatrix, polygonArea, sheetLoops, suggestRemoval, type FlatPart } from "./layout";
 
 type V = [number, number, number];
 // A 200 × 100 × 6 plate with a 100 × 50 pocket 3mm deep in its top face, as triangles (mm).
@@ -269,5 +269,35 @@ describe("sheetLoops", () => {
     expect(loops).toHaveLength(4);
     expect(loops[2][1][0]).toBeCloseTo(100, 6);
     expect(loops[2][1][1]).toBeCloseTo(60, 6); // (10, 0) turned 90° lands at (0, 10), then moved
+  });
+});
+
+describe("keptLayout", () => {
+  const p = (partId: string, w: number, h: number, quantity = 1) => ({ partId, w, h, quantity });
+  const parts = [p("a", 200, 100, 2)];
+  const at = (x: number, copy = 0) => ({ partId: "a", copy, x, y: 10, rotation: 0 });
+  const saved = { gap: 8, sheet: [500, 300] as [number, number], placements: [at(10), at(218, 1)] };
+
+  it("keeps a layout moved by hand while it holds the batch's copies", () => {
+    expect(keptLayout(parts, saved)).toBe(saved.placements);
+    // Saved before the sheet was kept too.
+    expect(keptLayout(parts, { gap: 8, placements: saved.placements })).toBe(saved.placements);
+    expect(keptLayout([p("a", 200, 100, 3)], saved)).toBeNull();
+    expect(keptLayout([p("b", 200, 100, 2)], saved)).toBeNull();
+    expect(keptLayout(parts, null)).toBeNull();
+  });
+
+  it("drops it once a part that grew hits another or the sheet's edge", () => {
+    expect([...layoutClashes([p("a", 250, 100, 2)], saved.placements, { gap: 8, sheet: saved.sheet })].sort()).toEqual(["a#0", "a#1"]);
+    expect(keptLayout([p("a", 250, 100, 2)], saved)).toBeNull();
+    expect(keptLayout([p("a", 200, 295, 2)], saved)).toBeNull();
+    // A sheet as long as it takes has no top.
+    expect(keptLayout([p("a", 200, 295, 2)], { ...saved, sheet: [500, 0] })).toBe(saved.placements);
+  });
+
+  it("keeps the clashes a member saw and left", () => {
+    const tight = [at(10), at(212, 1)];
+    expect(keptLayout(parts, { ...saved, placements: tight })).toBeNull();
+    expect(keptLayout(parts, { ...saved, placements: tight, clashes: ["a#0", "a#1"] })).toBe(tight);
   });
 });

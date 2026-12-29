@@ -10,9 +10,12 @@ import {
   DEFAULT_GAP,
   DEFAULT_MARGIN,
   advisePlate,
+  copyKey as keyOf,
   cornerOf,
   footprint,
+  keptLayout,
   layoutBox,
+  layoutClashes,
   layoutSig,
   nestParts,
   placePoint,
@@ -39,7 +42,6 @@ const PartFaceViewer = dynamic(() => import("./PartFaceViewer").then((m) => m.Pa
 type Sheet = { kind: "auto" } | { kind: "piece"; size: string } | { kind: "custom"; w: number };
 
 const mm = (n: number) => `${Math.round(n)}`;
-const keyOf = (p: { partId: string; copy: number }) => `${p.partId}#${p.copy}`;
 // Every part in one CAD grey (Harel, 2026-10-31); the selected copy gets a bright outline.
 const GREY = { stroke: "#94a3b8", fill: "rgba(148,163,184,0.18)", on: "#60a5fa", onFill: "rgba(96,165,250,0.22)", clash: "#F43F5E" };
 
@@ -142,10 +144,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
           if (saved?.gap != null) setGapRaw(saved.gap);
           if (saved?.margin != null) setMarginRaw(saved.margin);
           if (saved?.sheetKey) setSheetRaw(sheetFrom(saved.sheetKey));
-          // The saved positions, when they still cover exactly the batch's copies.
-          const want = new Set(loaded.parts.flatMap((p) => Array.from({ length: p.quantity }, (_, copy) => keyOf({ partId: p.partId, copy }))));
-          const list = saved?.placements ?? [];
-          if (list.length === want.size && list.every((p) => want.has(keyOf(p)))) setEdited(list);
+          setEdited(keptLayout(loaded.parts, saved));
         }
       })
       .catch(() => live && setError("The layout didn't load."));
@@ -188,6 +187,9 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
     setEdited((prev) => change(prev ?? nest?.placements ?? []));
   };
 
+  const sheetW = nested?.sheetW ?? 0;
+  const clashes = useMemo(() => layoutClashes(parts, placements, { gap, sheet: [sheetW, nested?.sheetH ?? 0] }), [parts, placements, sheetW, gap, nested?.sheetH]);
+
   // Saved a moment after the last change (and at once before Onshape Layout runs).
   const sheetKey = sheetKeyOf(sheet);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -199,7 +201,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
   const save = () => {
     if (pending.current) clearTimeout(pending.current);
     pending.current = null;
-    const state = { gap, margin, sheetKey, placements, ...(sigNow && { sig: sigNow }) };
+    const state = { gap, margin, sheetKey, placements, sheet: [sheetW, nested?.sheetH ?? 0], clashes: [...clashes], ...(sigNow && { sig: sigNow }) };
     saving.current = saving.current.then(async () => {
       if (!dirty.current || !data) return null;
       dirty.current = false;
@@ -228,6 +230,8 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
   // Closing the window saves what's waiting.
   useEffect(() => () => void saveRef.current().then((failed) => failed && toast(`The layout wasn't saved. ${failed}`, true)), []);
   const downloadLayout = async () => {
+    // What's on screen is what's cut, also when it was nested again on opening.
+    if (work && !data?.missing.length) touch();
     const failed = await save();
     if (failed) return toast(`No DXF: the layout isn't saved yet. ${failed}`, true);
     await downloadExport(`/api/groups/${groupId}/layout-dxf`);
@@ -237,32 +241,8 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
   const box = layoutBox(parts, placements);
   const boxW = box.x1 - box.x0;
   const boxH = box.y1 - box.y0;
-  const sheetW = nested?.sheetW ?? 0;
   const sheetH = nested?.sheetH || box.y1 + margin;
   const shownPiece = sheet.kind === "piece" ? pieces.find((p) => p.size === sheet.size) : sheet.kind === "auto" ? advice?.piece : null;
-
-  // Copies off the sheet or closer than the gap to another copy.
-  const clashes = useMemo(() => {
-    const rects = placements.flatMap((p) => {
-      const part = byId.get(p.partId);
-      if (!part) return [];
-      const [x, y] = cornerOf(part, p);
-      const [w, h] = footprint(part, p.rotation);
-      return [{ k: keyOf(p), x, y, w, h }];
-    });
-    const bad = new Set<string>();
-    for (const r of rects) if (r.x < -0.01 || r.y < -0.01 || r.x + r.w > sheetW + 0.01 || (nested?.sheetH && r.y + r.h > sheetH + 0.01)) bad.add(r.k);
-    for (let i = 0; i < rects.length; i++)
-      for (let j = i + 1; j < rects.length; j++) {
-        const [a, b] = [rects[i], rects[j]];
-        const g = gap - 0.01;
-        if (a.x < b.x + b.w + g && b.x < a.x + a.w + g && a.y < b.y + b.h + g && b.y < a.y + a.h + g) {
-          bad.add(a.k);
-          bad.add(b.k);
-        }
-      }
-    return bad;
-  }, [placements, byId, sheetW, sheetH, gap, nested?.sheetH]);
 
   // Turns a copy about its own centre, so it stays where it was.
   const rotate = (k: string, by = 90) =>
@@ -340,10 +320,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
     const part = byId.get(partId);
     if (!part || removing) return;
     setRemoving(true);
-    const r = await safeAction(async (): Promise<{ error?: string }> => {
-      await removeFromGroup(groupId, partId);
-      return {};
-    });
+    const r = await safeAction(() => removeFromGroup(groupId, partId));
     setRemoving(false);
     if (r.error) return toast(r.error, true);
     touch();

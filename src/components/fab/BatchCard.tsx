@@ -106,7 +106,8 @@ export function BatchCard({
   // Shop Fab's Work mode: its next step as a big button, and whose it is, in place of the maker and
   // priority boxes (the priority is only the text's colour). `corner`: a control on the picture's top left. `loose`: parts taken together that aren't a batch at this machine yet.
   // `sent`: moved to QA on this visit, struck through until the member leaves (Harel, 2026-12-26).
-  work?: { action: React.ReactNode; who: React.ReactNode; corner: React.ReactNode; loose: boolean; sent?: boolean };
+  // `pieces`: made so far, while it's being made. `sentBack`: the part QA sent back and why, in place of the parts' names.
+  work?: { action: React.ReactNode; who: React.ReactNode; corner: React.ReactNode; loose: boolean; sent?: boolean; pieces?: { made: number; of: number } | null; sentBack?: string | null };
 }) {
   // Fab batches are Build Team work: any team renames, deletes and re-statuses them.
   const edit = useCan("work");
@@ -141,12 +142,12 @@ export function BatchCard({
     });
   const statuses = [...new Set(members.map((p) => computeStatus(p)))];
   const shared = statuses.length === 1 ? statuses[0] : null;
-  const lowest = members.reduce((a, p) => (rank(p) < rank(a) ? p : a), members[0]);
+  const lowest: CardPart | undefined = members.reduce((a, p) => (rank(p) < rank(a) ? p : a), members[0]);
   const stage = batchStage(members);
   // A finished batch drops its priority colour.
   const textColor = stage === "finished" ? undefined : priorityColor(priority);
   const materials = [...new Set(members.map((p) => p.material ?? ""))];
-  const material = materials.length === 1 ? materials[0] || "No material" : "Mixed materials";
+  const material = !members.length ? "No parts left" : materials.length === 1 ? materials[0] || "No material" : "Mixed materials";
   const machineName = batch.machine ? (getMachine(batch.machine)?.name ?? batch.machine) : null;
   // A Shop Fab batch that breaks the batch rules (no material, mixed stock, a part not at its
   // machine): flagged, never changed for the team (audit 2026-11-20).
@@ -280,7 +281,7 @@ export function BatchCard({
     document.addEventListener("click", closeOnOutside);
     return () => document.removeEventListener("click", closeOnOutside);
   }, [open]);
-  const batchTint = stage === "finished" || isFabFinished(lowest) ? tint(FINISHED_COLOR) : statusTint(computeStatus(lowest));
+  const batchTint = !lowest ? undefined : stage === "finished" || isFabFinished(lowest) ? tint(FINISHED_COLOR) : statusTint(computeStatus(lowest));
   // The card's tint with its border colour given per side, so opening (which recolours some
   // sides) never mixes the shorthand with its parts.
   const { borderColor: tintBorder, ...tintFill } = batchTint ?? {};
@@ -337,7 +338,7 @@ export function BatchCard({
       DRAG_TYPE,
       JSON.stringify({ ids: (notDone.length ? notDone : members).map((p) => p.id), from: stage, batch: batch.id, whole: true } satisfies DragLoad),
     );
-  const statusMenu = cart ? cart.status : pack ? (
+  const statusMenu = cart ? cart.status : !members.length ? null : pack ? (
     <FactoryStatusButton
       status={shared}
       compact={list}
@@ -471,12 +472,19 @@ export function BatchCard({
       {cart ? "Delete cart" : pack ? "Delete pack" : "Delete fab"}
     </button>
   );
+  // In Work only on your own batch: a tap in a colleague's took their part out of what they're cutting.
+  const canTakeApart = edit && (!work || (!work.loose && mine));
+  const removePart = async (p: CardPart) => {
+    const yes = await askConfirm({ title: `Take ${partTitle(p)} out of the ${pack ? "pack" : "batch"}?`, body: "It stays on the BOM with its status.", confirm: "Take out" });
+    if (!yes) return;
+    startTransition(async () => {
+      const r = await safeAction(() => removeFromGroup(batch.id, p.id));
+      if (r.error) toast(r.error, true);
+    });
+  };
   const removeButton = (p: CardPart) =>
-    edit && !work?.loose && (
-      <button className={`press self-start ${TEXT_BTN}`} onClick={() => (cart ? cart.onRemove(p.id) : startTransition(async () => {
-                const r = await safeAction(async (): Promise<{ error?: string }> => { await removeFromGroup(batch.id, p.id); return {}; });
-                if (r.error) toast(r.error, true);
-              }))}>
+    canTakeApart && (
+      <button className={`press self-start ${TEXT_BTN}`} onClick={() => (cart ? cart.onRemove(p.id) : void removePart(p))}>
         {cart ? "Remove from cart" : pack ? "Remove from pack" : "Remove from batch"}
       </button>
     );
@@ -601,7 +609,7 @@ export function BatchCard({
                 {askButton}
               </>
             )}
-            {edit && !work?.loose && <span className="ml-auto">{deleteButton}</span>}
+            {canTakeApart && <span className="ml-auto">{deleteButton}</span>}
           </div>
           {warn}
           {onAsk && edit && batch.stock && <BatchStockLines batch={batch} info={batch.stock} onAsk={onAsk} />}
@@ -787,14 +795,25 @@ export function BatchCard({
         ) : (
         <div className={`flex min-w-0 flex-1 flex-col gap-2 p-3 ${work?.sent ? DIM_BUT_UNDO : ""}`}>
           {(!pack || title) && (
-            <div dir="auto" className={`min-w-0 truncate text-sm font-semibold ${textColor ? "" : "text-fg"}`} style={textColor ? { color: textColor } : undefined}>
-              {pack ? title : material}
-              {!pack && machineName && ` · ${machineName}`}
+            <div className="flex min-w-0 items-baseline gap-2">
+              <div dir="auto" className={`min-w-0 flex-1 truncate text-sm font-semibold ${textColor ? "" : "text-fg"}`} style={textColor ? { color: textColor } : undefined}>
+                {pack ? title : material}
+                {!pack && machineName && ` · ${machineName}`}
+              </div>
+              {work?.pieces && (
+                <span dir="ltr" className="shrink-0 font-mono text-xs font-bold text-fg tabular-nums" title="Made of the amount">
+                  {work.pieces.made}/{work.pieces.of}
+                </span>
+              )}
             </div>
           )}
           {warn}
           {/* Which parts, always in words: a pale plate's picture on the pale well can look blank. */}
-          {members.length > 0 && (
+          {work?.sentBack ? (
+            <div dir="auto" translate="no" className="-mt-1.5 min-w-0 truncate text-xs font-semibold text-red-600 dark:text-red-300" title={work.sentBack}>
+              {work.sentBack}
+            </div>
+          ) : members.length > 0 && (
             <div dir="auto" className={`-mt-1.5 min-w-0 truncate text-xs text-fg-2 ${work?.sent ? "line-through" : ""}`} title={members.map(partTitle).join(", ")}>
               {partNames(members)}
             </div>
@@ -802,7 +821,8 @@ export function BatchCard({
           {/* Only the controls keep their clicks: the rest of the card opens the batch. */}
           {!work && (
             <div className="flex flex-wrap items-center gap-2">
-              <span onClick={stop} className={pack ? "min-w-0 flex-1" : undefined}>{statusMenu}</span>
+              {/* A pack's button keeps room for its word: an open pack's priority goes to the next line. */}
+              <span onClick={stop} className={pack ? "min-w-0 grow basis-28" : undefined}>{statusMenu}</span>
               {prioritySelect}
               <span className="ml-auto flex items-center gap-1.5" onClick={stop}>
                 {downloadButtons}

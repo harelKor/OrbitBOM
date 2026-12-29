@@ -8,6 +8,8 @@ import { BomProvider, useBom } from "./BomContext";
 import type { SaveFn } from "./fields";
 import { partIds, partTitle, type CardPart } from "./types";
 import { Dialog } from "@/components/Dialog";
+import { remember } from "@/components/shell/lately";
+import { useBackCloses } from "@/components/ui/useBackCloses";
 import { warmUp } from "@/components/ui/warmUp";
 import { toast } from "@/components/ui/Toaster";
 
@@ -60,6 +62,7 @@ export function PartDetailsProvider({ children }: { children: React.ReactNode })
   const saves = useRef(new Map<string, SaveFn>());
   const open = useCallback((o: Open) => {
     saves.current.set(o.part.id, o.save);
+    remember({ kind: "part", id: o.part.id, name: partTitle(o.part) });
     setStack((s) => {
       // The same part on top: show it as given. Another part opens above what's open.
       if (s.at(-1)?.part.id === o.part.id) return [...s.slice(0, -1), o];
@@ -149,7 +152,11 @@ export function PartDetailsProvider({ children }: { children: React.ReactNode })
 function StackedWindow({ part, saves, onClose }: { part: CardPart; saves: React.RefObject<Map<string, SaveFn>>; onClose: () => void }) {
   const id = part.id;
   const save: SaveFn = (changes) => saves.current.get(id)?.(changes);
+  // Back closes the window, as it does an item's; the page stays where it was.
+  const box = useRef<HTMLDivElement>(null);
+  useBackCloses(true, onClose, () => box.current?.querySelector("dialog") ?? null);
   return (
+    <div ref={box} className="contents">
     <Suspense
       fallback={
         <Dialog open onClose={onClose} title={<span translate="no">{partTitle(part)}</span>} compact width="w-[min(74rem,calc(100vw-2rem))]">
@@ -159,6 +166,7 @@ function StackedWindow({ part, saves, onClose }: { part: CardPart; saves: React.
     >
       <PartDetails part={part} save={save} onClose={onClose} />
     </Suspense>
+    </div>
   );
 }
 

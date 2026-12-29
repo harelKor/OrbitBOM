@@ -12,6 +12,7 @@ import { matchesTopBar } from "@/components/bom/filter";
 import { PartCard } from "@/components/bom/PartCard";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { useFilters } from "@/components/shell/FilterContext";
+import { SearchStrip, useNothingText } from "@/components/shell/SearchStrip";
 import { useCan, useMode } from "@/components/shell/ModeContext";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
@@ -22,7 +23,7 @@ import { useEscape } from "@/components/ui/useEscape";
 import { useBoxSelect } from "@/components/ui/useBoxSelect";
 import { Segmented } from "@/components/ui/Segmented";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
-import { FINISHED_STATUS, batchCut, fabStage, machinesOf, sortBatches, stockOf } from "@/lib/fab";
+import { FINISHED_STATUS, batchCut, fabStage, machinesOf, sortBatches, stockOf, type BatchNeed } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { stockQuestion } from "@/lib/fab/stockPlan";
 import { computeStatus, statusMachine, statusQuantity } from "@/lib/status";
@@ -36,7 +37,7 @@ const LAYOUTS = ["cards", "list"] as const;
 const VIEWS = ["work", "plan"] as const;
 type FabMode = (typeof VIEWS)[number];
 
-import { type FabLayout, DRAG_TYPE, SECTION_STATUS, partStage, batchStage, POST_PROCESSING, isPostProcessing, fabTint, common, materialKeyOf, inheritFromBatch, fabState, batchStatus, atProcess, canBatch, countsCleared, finishedSince, weekStartDay, type Batch, type Stage, type DragLoad } from "./fabModel";
+import { type FabLayout, DRAG_TYPE, SECTION_STATUS, partStage, batchStage, POST_PROCESSING, isPostProcessing, fabTint, common, materialKeyOf, inheritFromBatch, fabState, joinStatus, atProcess, canBatch, countsCleared, finishedSince, weekStartDay, type Batch, type Stage, type DragLoad } from "./fabModel";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { MachineBox, MobileMachines, MaterialFilters } from "./MachineFilters";
 import { OpenBatchContext, BatchCard } from "./BatchCard";
@@ -66,6 +67,7 @@ import type { FabUpdateNotice } from "@/lib/versions/fabUpdates";
 export function FabView({
   parts,
   batches: sentBatches,
+  needs: sentNeeds,
   robotId,
   robotName,
   inventory: sentInventory,
@@ -79,6 +81,7 @@ export function FabView({
 }: {
   parts: CardPart[];
   batches: Batch[];
+  needs?: Record<string, BatchNeed>; // by part: the assembly steps that wait for it, for the loose parts' order
   robotId: string;
   robotName: string;
   inventory: InventoryName[];
@@ -95,6 +98,7 @@ export function FabView({
   // A refresh after a save sends everything again: what didn't change stays the same objects.
   const locked = useSame(useMemo(() => parts.map(fabState), [parts]));
   const batches = useSame(sentBatches);
+  const needs = useSame(sentNeeds);
   const inventory = useSame(sentInventory);
   const bom = useMemo(() => ({ inventory, isAdmin, robotId }), [inventory, isAdmin, robotId]);
   // A change shows at once; `to` / `from` also move the parts between batches while the save runs.
@@ -115,7 +119,7 @@ export function FabView({
   const sheets = useMemo(() => {
     const all = batches.map((b) => {
       const members = locked.filter((p) => p.groups.some((g) => g.id === b.id));
-      return { id: b.id, machine: b.machine, stock: b.stock, members, cut: batchCut(b.machine, members) };
+      return { id: b.id, machine: b.machine, stock: b.stock, members, cut: batchCut(b.machine, members, b.stock?.lines.some((l) => l.open)) };
     });
     return new Map(all.map((b) => [b.id, { ...b, question: stockQuestion(b, all) }]));
   }, [batches, locked]);
@@ -133,6 +137,8 @@ export function FabView({
     setError(null);
     const moving = optimistic.flatMap((p) => (ids.includes(p.id) ? [{ p, after: { ...p, ...planPartUpdate(p, changes, "ui").set } as CardPart }] : []));
     const toQa = moving.filter(({ p, after }) => computeStatus(p) !== FINISHED_STATUS && computeStatus(after) === FINISHED_STATUS && homeOf(after) === "qa").map((m) => m.p);
+    // Into Post Processing from its machine, not called back from QA: "In the P-P Box?", asked the same way.
+    const toBox = moving.filter(({ p, after }) => homeOf(after) === "pp" && homeOf(p) !== "pp" && computeStatus(p) !== FINISHED_STATUS && after.keptIn !== "pp").map((m) => m.p);
     // One that went to P-P and then to QA goes back to where it was before both.
     const on = moving.filter(({ p, after }) => isMovedOn(after) && computeStatus(p) !== computeStatus(after) && !(sent.has(p.id) && isMovedOn(p))).map((m) => m.p);
     const at = on.flatMap((before) => machineNow(before) ? [{ machine: machineNow(before)!, before }] : []);
@@ -143,7 +149,7 @@ export function FabView({
       const r = await savePart(ids, changes, ahead({ ids, changes }));
       if (r.error) return setError(r.error);
       if (moves) didMove(ids);
-      if (toQa.length) setAskDrawer((a) => [...new Set([...a, ...toQa.map((p) => p.id)])]);
+      if (toQa.length || toBox.length) setAskDrawer((a) => [...new Set([...a, ...toQa.map((p) => p.id), ...toBox.map((p) => p.id)])]);
     });
   };
   const undoSent = (ids: string[]) => {
@@ -219,6 +225,7 @@ export function FabView({
 
   const machine = useFabMachine();
   const { filters } = useFilters();
+  const nothing = useNothingText();
   // Parts that arrived (Released, In process, Post Processing) since this member's last visit
   // glow until the first press anywhere (Harel, 2026-11-05).
   const halo = useArrivalHalo(seenAt, me);
@@ -315,9 +322,9 @@ export function FabView({
       .map((b) => ({ ...b, members: optimistic.filter((p) => p.groups.some((g) => g.id === b.id)) }))
       .filter(
         (b) =>
-          b.members.length > 0 &&
           (machine ? (b.machine ? b.machine === machine : b.members.some(onMachine)) : true) &&
-          b.members.some((p) => matchesTopBar(p, filters) && matchesMat(p)),
+          // A batch whose parts all left it stays while its offcut waits for an answer.
+          (b.members.length ? b.members.some((p) => matchesTopBar(p, filters) && matchesMat(p)) : sheets.get(b.id)?.question === "keep"),
       );
     const batched = new Set(shownBatches.flatMap((b) => b.members.map((p) => p.id)));
     const loose = optimistic.filter((p) => !batched.has(p.id) && onMachine(p) && matchesTopBar(p, filters) && matchesMat(p));
@@ -338,14 +345,14 @@ export function FabView({
       other: machine ? loose.filter((p) => !partStage(p)) : [],
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onMachine, matchesMat and thisWeek only read `machine`, `mat` and `week`
-  }, [optimistic, batches, filters, machine, mat, week]);
+  }, [optimistic, batches, sheets, filters, machine, mat, week]);
 
   // Work mode's cards.
   const { shownJobs, finished } = useMemo(() => {
     const shown = (w: { members: CardPart[] }) => w.members.some((p) => matchesTopBar(p, filters));
-    const jobs = buildWork(batches, optimistic, new Map([...sent].map(([id, s]) => [id, s.machine])));
+    const jobs = buildWork(batches, optimistic, new Map([...sent].map(([id, s]) => [id, s.machine])), needs);
     return { shownJobs: jobs.filter(shown), finished: finishedWork(batches, optimistic, jobs, me).filter(shown) };
-  }, [batches, optimistic, filters, sent, me]);
+  }, [batches, optimistic, filters, sent, me, needs]);
   // The parts to post-process, by their batches' order; checked-off ones keep their place.
   const post = useMemo(() => {
     const order = new Map(sortBatches(batches).map((b, i) => [b.id, i]));
@@ -387,6 +394,18 @@ export function FabView({
       (targetBatch
         ? fitsBatch(p, targetBatch)
         : !!stockOf(p) && atNow(p).some((m) => (picked.length ? sharedMachines : machine ? [machine] : MACHINES.map((x) => x.id as string)).includes(m))));
+  // These join the picks, one by one, by the rules of a tap.
+  const pickToo = (ids: string[]) => {
+    const acc = [...picked];
+    for (const id of ids) {
+      const p = optimistic.find((x) => x.id === id);
+      if (!p || selected.has(id) || acc.includes(p) || batchOf(p) || !canBatch(p)) continue;
+      const machines = machine ? [machine] : acc.length ? common(acc.map(atNow)) : MACHINES.map((x) => x.id as string);
+      const fits = targetBatch ? fitsBatch(p, targetBatch) : !!stockOf(p) && atNow(p).some((m) => machines.includes(m));
+      if (fits) acc.push(p);
+    }
+    setSelected(new Set(acc.map((p) => p.id)));
+  };
   // While picking, a long press (or a mouse drag) draws a box (Harel, 2026-11-17). The cards it
   // crosses join one by one by the same rules as a tap: loose parts with a material at the machine
   // of the picks so far (or fitting the batch picked).
@@ -394,18 +413,19 @@ export function FabView({
     enabled: fab,
     selector: '[id^="part-"]',
     keyOf: (el) => el.id.slice("part-".length),
-    onBox: (ids) => {
-      const acc = [...picked];
-      for (const id of ids) {
-        const p = optimistic.find((x) => x.id === id);
-        if (!p || selected.has(id) || acc.includes(p) || batchOf(p) || !canBatch(p)) continue;
-        const machines = machine ? [machine] : acc.length ? common(acc.map(atNow)) : MACHINES.map((x) => x.id as string);
-        const fits = targetBatch ? fitsBatch(p, targetBatch) : !!stockOf(p) && atNow(p).some((m) => machines.includes(m));
-        if (fits) acc.push(p);
-      }
-      setSelected(new Set(acc.map((p) => p.id)));
-    },
+    onBox: (ids) => pickToo(ids),
   });
+  // "All" beside a section while picking: its parts that can join. Not while they're at several
+  // machines, where it would have to guess one: a machine's box or the first pick says which.
+  const pickAll = (list: CardPart[]) => {
+    const can = fab ? list.filter((p) => !selected.has(p.id) && canPick(p)) : [];
+    if (can.length < 2 || new Set(can.flatMap(atNow)).size !== 1) return null;
+    return (
+      <button type="button" className="btn min-h-9 shrink-0 px-3 text-sm font-semibold active:scale-[0.98]" onClick={() => pickToo(can.map((p) => p.id))}>
+        {`All (${can.length})`}
+      </button>
+    );
+  };
   const startFab = (on: boolean) => {
     setFab(on);
     setSelected(new Set());
@@ -422,7 +442,7 @@ export function FabView({
   const submitFab = () =>
     startTransition(async () => {
       let r: { error?: string };
-      if (targetBatch) r = await safeAction(() => moveToFabBatch(targetBatch.id, [...selected], null, batchStatus(targetBatch.members)));
+      if (targetBatch) r = await safeAction(() => moveToFabBatch(targetBatch.id, [...selected], null, joinStatus(targetBatch.members)));
       else r = await safeAction(() => createFabBatch(robotId, [...selected], fabMachine!, undefined, undefined, { madeBy: forWhom || null, priority: newPriority }));
       setError(r.error ?? null);
       if (r.error) return;
@@ -542,7 +562,7 @@ export function FabView({
     </>
   );
   const only = show === "post" ? (
-    <FabSection title="Post Processing" count={postLeft} empty={post.length ? undefined : "No parts are waiting for post-processing."}>
+    <FabSection title="Post Processing" count={postLeft} empty={post.length ? undefined : nothing("No parts are waiting for post-processing.")}>
       {post.map((p) => (
         <PartCard
           key={p.id}
@@ -573,7 +593,7 @@ export function FabView({
     });
   };
   const moveInto = async (b: Batch & { members: CardPart[] }, load: DragLoad) => {
-    const status = batchStatus(b.members);
+    const status = joinStatus(b.members);
     if (status && !(await askIfClearing(load.ids, atProcess(status)))) return;
     setError(null);
     startTransition(async () => {
@@ -619,7 +639,7 @@ export function FabView({
         setError(null);
         startTransition(async () => {
           addOptimistic({ ids: load.ids, changes: atProcess(status), from });
-          const out = await safeAction(async (): Promise<{ error?: string }> => { await removeFromGroup(from, load.ids[0]); return {}; });
+          const out = await safeAction(() => removeFromGroup(from, load.ids[0]));
           if (out.error) return setError(out.error);
           const r = load.ids.length === 1 ? await safeAction(() => updatePart(load.ids[0], atProcess(status))) : await safeAction(() => updateParts(load.ids, atProcess(status)));
           if (r.error) setError(r.error);
@@ -650,6 +670,12 @@ export function FabView({
   const toDrawer = optimistic.filter((p) => askDrawer.includes(p.id) && homeOf(p) === "qa" && p.keptIn !== "qa");
   const drawers = [...new Set(toDrawer.map((p) => p.systemName))].map((name) => ({ name, count: toDrawer.filter((p) => p.systemName === name).length }));
 
+  const toPostBox = optimistic.filter((p) => askDrawer.includes(p.id) && homeOf(p) === "pp" && p.keptIn !== "pp");
+  const askPlace = drawers.length ? ("qa" as const) : toPostBox.length ? ("pp" as const) : null;
+  // One question at a time: answering for these leaves the other's.
+  const placeAsked = askPlace === "qa" ? toDrawer : toPostBox;
+  const donePlace = () => setAskDrawer((a) => a.filter((id) => !placeAsked.some((p) => p.id === id)));
+
   return (
     <BomProvider value={bom}>
       <div className={`space-y-6 ${fab ? "hold-area" : ""}`} ref={boxRef}>
@@ -679,17 +705,18 @@ export function FabView({
             }}
           />
         )}
-        {drawers.length > 0 && !askQa && (
+        {askPlace && !askQa && (
           <QaDrawerWindow
-            systems={drawers}
-            onClose={() => setAskDrawer([])}
+            key={askPlace}
+            systems={askPlace === "qa" ? drawers : null}
+            onClose={donePlace}
             onYes={() => {
-              save(toDrawer.map((p) => p.id), { keptIn: "qa" }, false);
-              setAskDrawer([]);
+              save(placeAsked.map((p) => p.id), { keptIn: askPlace }, false);
+              donePlace();
             }}
           />
         )}
-        {stockAsk && stockBatch?.stock && !askQa && !drawers.length && (
+        {stockAsk && stockBatch?.stock && !askQa && !askPlace && (
           <BatchStockWindow
             key={`${stockAsk.id}:${stockAsk.ask}`}
             batch={stockBatch}
@@ -701,6 +728,7 @@ export function FabView({
           />
         )}
         {error && <Notice tone="error">Couldn&apos;t save: {error}</Notice>}
+        <SearchStrip />
         {!planning && (
           <WorkView
             robotId={robotId}
@@ -763,13 +791,13 @@ export function FabView({
         {only}
         {!show && <>
 
-        <Section id="fab-released" layout={layout} title="Released" count={view.ready.length} empty="No parts are waiting to be made." onDropParts={fab || !work ? undefined : drop("ready")}>
+        <Section id="fab-released" layout={layout} title="Released" count={view.ready.length} action={pickAll(view.ready)} empty={nothing("No parts are waiting to be made.")} onDropParts={fab || !work ? undefined : drop("ready")}>
           {view.ready.map((p) => card(p))}
         </Section>
         <Section layout={layout}
           title="Batched"
           count={view.batches.readyToFab.length}
-          empty="Drag a Released part here, or use ＋ Fab, to make a batch."
+          empty={nothing("Drag a Released part here, or use ＋ Fab, to make a batch.")}
           onDropParts={fab || !work ? undefined : drop("readyToFab")}
         >
           {view.batches.readyToFab.map(batchCard)}
@@ -777,7 +805,8 @@ export function FabView({
         <Section layout={layout}
           title="In process"
           count={view.batches.inProcess.length + view.inProcess.length}
-          empty="Nothing is being made right now."
+          action={pickAll(view.inProcess)}
+          empty={nothing("Nothing is being made right now.")}
           onDropParts={fab || !work ? undefined : drop("inProcess")}
         >
           {view.batches.inProcess.map(batchCard)}
@@ -786,7 +815,7 @@ export function FabView({
         <Section layout={layout}
           title="Finished"
           count={view.batches.finished.length + view.finished.length + earlierCount}
-          empty="Parts land here once all of them are made."
+          empty={nothing("Parts land here once all of them are made.")}
           onDropParts={fab || !work ? undefined : drop("finished")}
         >
           {view.batches.finished.map(batchCard)}
@@ -820,11 +849,12 @@ export function FabView({
           <div className="sticky bottom-3 z-30 rounded-xl border border-line-strong bg-surface/95 p-3 shadow-lg backdrop-blur">
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-semibold tabular-nums">{selected.size} selected</span>
-              <span className="text-subtle">
+              {/* On a phone only until something is picked: the bar covered a quarter of the parts. */}
+              <span className={`text-subtle ${picked.length ? "max-sm:hidden" : ""}`}>
                 {!picked.length ? "Tap cards to add them to the fab." : targetBatch ? "Only parts of the batch's stock at its machine can join." : "Parts with a material at the same machine can join; each stock gets its own batch."}
               </span>
               <span className="ml-auto" />
-              <select
+              {targetOptions.length > 0 && <select
                 className="input w-auto max-w-full py-1"
                 value={targetBatch?.id ?? ""}
                 onChange={(e) => setTarget(e.target.value)}
@@ -836,7 +866,7 @@ export function FabView({
                     {batchLabel(b)}
                   </option>
                 ))}
-              </select>
+              </select>}
               {targetBatch ? (
                 targetBatch.machine && <span className="rounded-full bg-raised px-2.5 py-1 text-xs font-semibold">{getMachine(targetBatch.machine)?.name}</span>
               ) : machine ? (
@@ -914,6 +944,7 @@ function Section({
   title,
   count,
   layout = "cards",
+  action,
   empty,
   onDropParts,
   small = false,
@@ -924,6 +955,7 @@ function Section({
   title: string;
   count: number;
   layout?: FabLayout;
+  action?: React.ReactNode; // at the end of the title's line
   empty?: string;
   onDropParts?: (load: DragLoad) => void;
   small?: boolean; // a quieter section at the bottom, with smaller cards
@@ -933,6 +965,7 @@ function Section({
   const [over, setOver] = useState(false);
   const [open, setOpen] = useState(defaultOpen);
   const [openBatch, setOpenBatch] = useState<string | null>(null);
+  const phone = usePhone();
   const dropProps = onDropParts && {
     onDragOver: (e: React.DragEvent) => {
       if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
@@ -953,12 +986,16 @@ function Section({
   };
   return (
     <section id={id} {...dropProps} className={`scroll-mt-28 -m-2 space-y-3 rounded-xl p-2 transition-colors ${over ? "bg-accent/5 ring-2 ring-accent/40" : ""}`}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="press flex w-full items-center gap-3 text-left">
+      <div className="flex items-center gap-3">
+      {/* `action` is a button of its own, so it stands beside the title's, not in it. */}
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="press flex min-w-0 flex-1 items-center gap-3 text-left">
         <Chevron open={open} small={small} />
         <h2 className={small ? "text-base font-semibold text-fg-2" : "display text-2xl font-bold"}>{title}</h2>
         <span className={`rounded-full bg-raised font-bold text-fg-2 tabular-nums ${small ? "px-2 py-0.5 text-xs" : "px-2.5 py-0.5 text-sm"}`}>{count}</span>
         <div className={`flex-1 ${small ? "h-px bg-line" : "h-0.5 bg-line-strong"}`} />
       </button>
+      {action}
+      </div>
       {!open ? null : count === 0 && empty ? (
         <p className={`text-sm text-subtle ${onDropParts ? "rounded-lg border border-dashed border-line py-6 text-center" : ""}`}>{empty}</p>
       ) : (
@@ -966,7 +1003,7 @@ function Section({
           {layout === "list" ? (
             <div className="list-stack fab-grid"><Gradual>{children}</Gradual></div>
           ) : (
-            <div className="card-grid fab-grid" style={{ "--card-min": small ? "150px" : "220px" } as React.CSSProperties}><Gradual>{children}</Gradual></div>
+            <div className="card-grid fab-grid" style={{ "--card-min": small ? "150px" : phone ? "180px" /* two side by side, as in Work */ : "220px" } as React.CSSProperties}><Gradual>{children}</Gradual></div>
           )}
         </OpenBatchContext.Provider>
       )}

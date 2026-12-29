@@ -46,7 +46,7 @@ export type CardPart = PartRow & {
   thumbUrl: string | null;
   modelKey: string | null; // the part's key in the robot's 3D model
   onshape?: string | null; // the part in Onshape at the BOM's version (the window's Onshape button)
-  geometry?: { onshapeMaterial?: string; sheetMetal?: { flatPartId: string }; wallMm?: number } | null;
+  geometry?: { onshapeMaterial?: string; sheetMetal?: { flatPartId: string }; wallMm?: number; cut?: { clearedCm3: number } | null } | null;
   groups: { id: string; name: string; color: string | null }[];
   memberIds?: string[]; // set on a merged row
   qaParts?: CardPart[]; // a merged row: its parts waiting for QA (CardQa)

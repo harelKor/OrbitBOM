@@ -81,14 +81,16 @@ export function FabPartListRow({
         placeholder={<span className="px-1 text-center text-[0.625rem] leading-tight text-slate-500">{part.isManual ? "Manual" : "No picture"}</span>}
         title={<span>{title}</span>}
         pills={
-          <span className="contents" {...stopAll}>
-            <span className="flex max-w-full min-w-0 [&_*]:min-w-0">{editStatus && work ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={computeStatus(part)} label={partStatusLabel(part)} />}</span>
+          <span className="contents" {...(onToggleSelect ? {} : stopAll)}>
+            {/* While picking, a tap anywhere on the row picks it, and the count isn't beside it: how many to make. */}
+            {onToggleSelect && <span className={`${pill} font-mono tabular-nums`}>×{statusQuantity(part)}</span>}
+            <span className="flex max-w-full min-w-0 [&_*]:min-w-0">{editStatus && work && !onToggleSelect ? <StatusField part={part} save={save} size="sm" /> : <StatusPill status={computeStatus(part)} label={partStatusLabel(part)} />}</span>
             <span className={pill} title="Material">{material ?? "No material"}</span>
             <InfillTag onshapeMaterial={part.geometry?.onshapeMaterial} material={material} />
             <FabProcesses part={part} current={at} />
             {gate && <QaGateChip n={gate} />}
             <FabChangedTag part={part} size="sm" />
-            {(part.hasDrawing || drawingFile) && (
+            {!onToggleSelect && (part.hasDrawing || drawingFile) && (
               <button
                 type="button"
                 onClick={() => setDrawing(true)}
@@ -100,7 +102,7 @@ export function FabPartListRow({
                 {part.drawingChanged ? <ChangedDot /> : part.drawingOutdated && <OutdatedDot />}
               </button>
             )}
-            {(format || part.files.length > 0) && <DownloadMenu part={part} format={format} triggerClassName="overlay-btn h-6 w-6 pointer-coarse:h-9 pointer-coarse:w-9" onOpenDrawing={() => setDrawing(true)} />}
+            {!onToggleSelect && (format || part.files.length > 0) && <DownloadMenu part={part} format={format} triggerClassName="overlay-btn h-6 w-6 pointer-coarse:h-9 pointer-coarse:w-9" onOpenDrawing={() => setDrawing(true)} />}
             {onToggleSelect && <OpenPart onOpen={open} />}
           </span>
         }

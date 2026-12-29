@@ -7,10 +7,11 @@ import { useById } from "@/components/ui/useById";
 import { useProgressive } from "@/components/ui/useProgressive";
 import { useSame } from "@/components/ui/useSame";
 import { READY_FOR_QA, STATUSES, statusText } from "@/config/statuses";
-import { planPartUpdate, resolveCounterAdds, type PartChanges } from "@/lib/parts/changes";
+import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus } from "@/lib/status";
 import { BulkEditBar } from "./BulkEditBar";
 import { useFilters } from "@/components/shell/FilterContext";
+import { SearchStrip } from "@/components/shell/SearchStrip";
 import { usePermissions } from "@/components/shell/ModeContext";
 import { BUILD_STATUSES } from "@/components/shell/mode";
 import { useEscape } from "@/components/ui/useEscape";
@@ -30,7 +31,7 @@ import { AssemblyBar, type AssemblyMode } from "./AssemblyBar";
 import { isDone, isInRobot, isUnreleased } from "@/lib/status";
 import { useRouter } from "next/navigation";
 import { askOpen3d } from "@/components/dashboard/open3d";
-import { MERGE_PREFIX, fanOutChanges, isMergeId, mergedRow } from "@/lib/merges/merge";
+import { MERGE_PREFIX, fanOutEdit, isMergeId, mergedRow } from "@/lib/merges/merge";
 import type { VersionTags } from "@/lib/versions/tags";
 import { BomProvider, type InventoryName, type SpareCopy } from "./BomContext";
 import { matchesPills, matchesTopBar } from "./filter";
@@ -144,9 +145,7 @@ export function BomView({
         if (!merge) perPart.set(id, changes);
         else {
           const members = merge.partIds.map((pid) => state.find((p) => p.id === pid)).filter((p) => !!p);
-          // One counted piece is one piece for the row, spread over its members (as the server does).
-          const resolved = members.length && (changes.add || changes.addAt) ? resolveCounterAdds(mergedRow(merge, members), changes) : changes;
-          for (const pm of fanOutChanges(members, resolved).perMember) perPart.set(pm.id, pm.changes);
+          for (const pm of fanOutEdit(merge, members, changes).perMember) perPart.set(pm.id, pm.changes);
         }
       }
       return state.map((p) => (perPart.has(p.id) ? { ...p, ...planPartUpdate(p, perPart.get(p.id)!, "ui").set } : p));
@@ -576,6 +575,8 @@ export function BomView({
       </div>
 
       {(groupKey || anySetUp(groups)) && <GroupCards groups={groups} picked={groupKey} onPick={setGroupKey} />}
+
+      <SearchStrip />
 
       <div className="text-xs text-subtle tabular-nums">
         {shown.length === optimistic.length ? `${optimistic.length} parts` : `${shown.length} of ${optimistic.length} parts`}

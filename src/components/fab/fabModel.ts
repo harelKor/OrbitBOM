@@ -1,7 +1,7 @@
 import type { Priority } from "@/config/priorities";
 import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, type StatusName } from "@/config/statuses";
 import { type CardPart } from "@/components/bom/types";
-import { FINISHED_STATUS, IN_PROCESS_STATUS, READY_STATUS, fabStage, isFabFinished, machinesOf, type BatchNeed } from "@/lib/fab";
+import { FINISHED_STATUS, IN_PROCESS_STATUS, JOIN_STATUSES, READY_STATUS, fabStage, isFabFinished, machinesOf, type BatchNeed } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus, isDone, processesOf } from "@/lib/status";
 import { statusTint, tint } from "@/components/ui/statusTint";
@@ -69,8 +69,11 @@ export const partStage = (p: CardPart): Stage | null => (isFabFinished(p) ? "fin
 
 // A batch sits in Batched while any part still waits to start, then in In process, and in
 // Finished once every part is done.
+// One with no parts left is only shown while its sheet is out: in In process, until that's answered.
 export const batchStage = (members: CardPart[]): Stage =>
-  members.every(isDone)
+  !members.length
+    ? "inProcess"
+    : members.every(isDone)
     ? "finished"
     : members.some((p) => fabStage(p) === "ready") || !members.some((p) => fabStage(p) === "inProcess")
       ? "readyToFab"
@@ -115,14 +118,16 @@ export function fabState(p: CardPart): CardPart {
   return { ...p, quantity: lock.quantity, thumbUrl: lock.thumbUrl ?? p.thumbUrl, fabView: { changed: lock.outdated, bomQuantity: p.quantity } };
 }
 
-// The status a part dragged onto a batch takes: the batch's least advanced unfinished status
-// (none once every part is done). A CNC batch's Released P2+ / In Process 2+ is sent as Released /
-// In Process 1 with `atProcess`, so each part takes it at its own process (audit 2026-11-25, FAB-2).
-export function batchStatus(members: CardPart[]): StatusName | null {
+// The status a part joining a batch takes: the batch's least advanced unfinished one, or null when it
+// keeps its own (JOIN_STATUSES; or every part of the batch is done). A CNC batch's Released P2+ / In
+// Process 2+ is sent as Released / In Process 1 with `atProcess`, so each part takes it at its own
+// process (audit 2026-11-25, FAB-2).
+export function joinStatus(members: CardPart[]): StatusName | null {
   const open = members.filter((p) => !isDone(p));
   if (!open.length) return null;
   const s = computeStatus(open.reduce((a, p) => (rank(p) < rank(a) ? p : a), open[0])) as StatusName;
-  return s === RELEASED_LATER ? READY_STATUS : s === IN_PROCESS_LATER ? IN_PROCESS_STATUS : s;
+  const plain = s === RELEASED_LATER ? READY_STATUS : s === IN_PROCESS_LATER ? IN_PROCESS_STATUS : s;
+  return JOIN_STATUSES.includes(plain) ? plain : null;
 }
 
 // How many of these parts a status change would take counted pieces from (a drag back to Ready to

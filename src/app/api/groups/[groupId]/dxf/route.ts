@@ -38,6 +38,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
   const amounts = await amountsToMake(rows.map((r) => r.part));
   const files: [string, string][] = [];
   const skipped: string[] = [];
+  // A flat DXF holds only what goes right through, so whoever cuts it is told what's left to make.
+  const pocketed: string[] = [];
   let unfinished = 0;
   const queue = [...rows];
   const worker = async () => {
@@ -50,6 +52,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
       try {
         // Laid on the face chosen in Auto Layout, when one was.
         files.push([plateDxfName(row.part, amounts.get(row.part.id)), await plateDxf(row, member, true, deadline, group.saved?.faces?.[row.part.id])]);
+        if (row.part.geometry?.cut?.clearedCm3) pocketed.push(label);
       } catch (err) {
         if (err instanceof NeedsOnshapeError) throw err;
         if (err instanceof PlateDxfError || err instanceof OnshapeError) skipped.push(`${label}: ${err.message}`);
@@ -74,6 +77,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
     return [n > 1 ? name.replace(/\.dxf$/, ` (${n}).dxf`) : name, text];
   });
   if (skipped.length) named.push(["skipped.txt", `Not in this zip (not flat plates):\r\n${skipped.join("\r\n")}\r\n`]);
+  if (pocketed.length) named.push(["pockets.txt", `These plates also have pockets, countersinks or holes that don't go through. A laser can't make them and the DXF leaves them out:\r\n${pocketed.join("\r\n")}\r\n`]);
   const filename = `${group.name.replace(/[^\w.\- ]+/g, "_")} DXF.zip`;
   return new NextResponse(zip(named) as BodyInit, {
     headers: { "content-type": "application/zip", "content-disposition": contentDisposition(filename) },

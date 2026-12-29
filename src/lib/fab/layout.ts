@@ -451,6 +451,46 @@ export function layoutBox(parts: FlatPart[], placements: Placement[]): { x0: num
   return x0 === Infinity ? { x0: 0, y0: 0, x1: 0, y1: 0 } : { x0, y0, x1, y1 };
 }
 
+// A copy as the layout's checks name it.
+export const copyKey = (p: { partId: string; copy: number }) => `${p.partId}#${p.copy}`;
+
+// The copies off the sheet or closer than the gap to another copy, by their bounding boxes. A sheet
+// with no height is as long as it takes.
+export function layoutClashes(parts: Omit<NestPart, "quantity">[], placements: Placement[], { gap, sheet }: { gap: number; sheet?: [number, number] }): Set<string> {
+  const byId = new Map(parts.map((p) => [p.partId, p]));
+  const [sheetW, sheetH] = [sheet?.[0] || Infinity, sheet?.[1] || Infinity];
+  const rects = placements.flatMap((p) => {
+    const part = byId.get(p.partId);
+    if (!part) return [];
+    const [x, y] = cornerOf(part, p);
+    const [w, h] = footprint(part, p.rotation);
+    return [{ k: copyKey(p), x, y, w, h }];
+  });
+  const bad = new Set<string>();
+  for (const r of rects) if (r.x < -0.01 || r.y < -0.01 || r.x + r.w > sheetW + 0.01 || r.y + r.h > sheetH + 0.01) bad.add(r.k);
+  const g = gap - 0.01;
+  for (let i = 0; i < rects.length; i++)
+    for (let j = i + 1; j < rects.length; j++) {
+      const [a, b] = [rects[i], rects[j]];
+      if (a.x < b.x + b.w + g && b.x < a.x + a.w + g && a.y < b.y + b.h + g && b.y < a.y + a.h + g) {
+        bad.add(a.k);
+        bad.add(b.k);
+      }
+    }
+  return bad;
+}
+
+// The layout saved on the batch while it still holds, else null and the parts are nested afresh: it
+// has exactly the batch's copies, and none clashes now that didn't when the member kept it (a part
+// grew since). Clashes they saw in red and left are theirs.
+export function keptLayout(parts: NestPart[], saved: { placements?: Placement[]; gap?: number; sheet?: [number, number]; clashes?: string[] } | null | undefined): Placement[] | null {
+  const list = saved?.placements ?? [];
+  const copies = new Set(parts.flatMap((p) => Array.from({ length: p.quantity }, (_, copy) => copyKey({ partId: p.partId, copy }))));
+  if (list.length !== copies.size || !list.every((p) => copies.has(copyKey(p)))) return null;
+  const seen = new Set(saved?.clashes);
+  return [...layoutClashes(parts, list, { gap: saved?.gap ?? DEFAULT_GAP, sheet: saved?.sheet })].every((k) => seen.has(k)) ? list : null;
+}
+
 // A layout in short: every copy's place, and the face and shape of its part. Two alike are the same
 // layout, so there's nothing to update in Onshape. Rounded, so 0.001 mm of arithmetic isn't a change.
 export function layoutSig(parts: { partId: string; down: readonly number[]; rev?: string | null }[], placements: Placement[]): string {

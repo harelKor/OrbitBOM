@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { controlKeys } from "@/components/viewer/camera";
 import { decodeMeshes } from "@/lib/model/mesh";
 
 type V3 = [number, number, number];
@@ -50,6 +51,7 @@ export function PartFaceViewer({ meshUrl, onshapePartId, down, onPick, busy }: {
     // As the robot viewer (ModelCanvas): left or right drag turns, middle drag moves, the wheel
     // zooms, and it stops where the drag stops (no damping glide).
     const controls = new OrbitControls(camera, renderer.domElement);
+    const letGo = controlKeys(controls, renderer.domElement); // its canvas is on the page now, not when this closes
     controls.enableDamping = false;
     controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
     // A middle click would start the browser's auto-scroll; stop it.
@@ -218,6 +220,7 @@ export function PartFaceViewer({ meshUrl, onshapePartId, down, onPick, busy }: {
       disposed = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
+      letGo();
       controls.dispose();
       renderer.domElement.removeEventListener("mousedown", noAutoScroll);
       renderer.domElement.removeEventListener("pointerdown", onDown);

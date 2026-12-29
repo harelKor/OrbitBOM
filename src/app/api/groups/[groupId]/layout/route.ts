@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
 import { batchLayout } from "@/lib/fab/batchLayout";
+import { reportError } from "@/lib/health/appErrors";
 import { isUuid } from "@/lib/uuid";
 
 export const maxDuration = 60;
@@ -23,7 +24,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ grou
     if (!layout) return NextResponse.json({ error: "Unknown batch." }, { status: 404 });
     return NextResponse.json(layout);
   } catch (err) {
-    console.error("Auto Layout failed", err);
+    await reportError("Auto Layout failed", err);
     const reason = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: `Auto Layout failed: ${reason.slice(0, 300)}` }, { status: 500 });
   }

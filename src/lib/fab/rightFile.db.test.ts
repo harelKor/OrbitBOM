@@ -6,6 +6,8 @@ import { gzipSync } from "node:zlib";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+const who = vi.hoisted(() => ({ member: null as unknown }));
+vi.mock("@/lib/auth", async (real) => ({ ...(await real<object>()), getMember: async () => who.member }));
 const url = process.env.TEST_DATABASE_URL;
 
 const DID = randomBytes(12).toString("hex");
@@ -124,6 +126,34 @@ else
       expect([parts.map((p) => Math.round(Math.max(p.w, p.h))), missing]).toEqual([[250], []]);
       expect(shapeCalls).toEqual([V2]); // read once, then kept
       expect((await listRobotGroups(robot.id))[0].gcode?.olderThan).toEqual(["Plate"]);
+    });
+
+    it("the layout's DXF leaves no part out and follows a part that grew", async () => {
+      who.member = member;
+      const { GET } = await import("@/app/api/groups/[groupId]/layout-dxf/route");
+      const file = async () => {
+        const r = await GET(new Request("http://x"), { params: Promise.resolve({ groupId: group.id }) });
+        return { status: r.status, text: await r.text() };
+      };
+      const xs = (dxf: string) => [...dxf.matchAll(/^\s*10\r?\n\s*(-?[\d.]+)/gm)].map((m) => Math.round(Number(m[1])));
+      const save = (x: number, more = {}) =>
+        db.update(schema.partGroups).set({ layoutData: { gap: 8, margin: 10, sheetKey: "auto", placements: [0, 1].map((copy) => ({ partId: part.id, copy, x: 500 + copy * x, y: 500, rotation: 0 })), ...more } as never }).where(eq(schema.partGroups.id, group.id));
+      // Placed by hand with room for it: kept as it is.
+      await save(300);
+      expect(Math.min(...xs((await file()).text).filter((x) => x > 0))).toBeGreaterThanOrEqual(499);
+      // The 250 mm part placed when it was 200 mm: its copies would be cut into each other.
+      await save(210);
+      const again = await file();
+      expect(again.status).toBe(200);
+      expect(Math.max(...xs(again.text))).toBeLessThan(499 + 210);
+      expect(xs(again.text)).not.toContain(710);
+      // A part with no shape to cut: said, and no file.
+      const [bare] = await db.insert(schema.parts).values({ systemId: system.id, onshapeName: "Bare", quantity: 1, process1: "laser", classification: "inhouse", material: "Al", designState: "Released" }).returning();
+      await db.insert(schema.groupMembers).values({ groupId: group.id, partId: bare.id, keySnapshot: {} });
+      const refused = await file();
+      expect([refused.status, refused.text]).toEqual([409, expect.stringContaining("Bare")]);
+      await db.delete(schema.parts).where(eq(schema.parts.id, bare.id));
+      await db.update(schema.partGroups).set({ layoutData: null }).where(eq(schema.partGroups.id, group.id));
     });
 
     it("an Onshape layout is out of date once its parts, sheet or batch moved", async () => {

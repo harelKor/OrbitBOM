@@ -7,7 +7,7 @@ import { batchCut } from "@/lib/fab";
 import { categoryOf, getCategory, type InvCategory } from "@/lib/inventory/categories";
 import { moveStock, type MoveCtx } from "@/lib/inventory/moves";
 import { SIZE_KEY, findPiece, isSheetGoods, pieceBase, pieceLabel, pieceRatio, pieceRows, sortedRows, type PieceBase, type PieceRow } from "@/lib/inventory/stock";
-import { statusQuantity } from "@/lib/status";
+import { amountsToMake } from "@/lib/qa/qa";
 import { batchFlatParts } from "./batchLayout";
 import { DEFAULT_GAP, DEFAULT_MARGIN, layoutBox } from "./layout";
 import { partSize } from "./rawStock";
@@ -153,10 +153,12 @@ async function cutParts(groupIds: string[], kind: StockKind) {
     .where(and(inArray(groupMembers.groupId, groupIds), isNull(parts.removedFromCadAt)));
   const flats = kind === "plate" ? (await Promise.all(groupIds.map((id) => batchFlatParts(id, null)))).flatMap((f) => f.parts) : [];
   const flatOf = new Map(flats.map((f) => [f.partId, f]));
+  // Only the pieces made now, as the layout has them: a remake takes a sheet for what failed.
+  const amounts = await amountsToMake(rows.map((r) => r.part));
   const out: CutPart[] = [];
   for (const { part } of rows) {
     const size = flatOf.get(part.id) ?? partSize(part, kind);
-    if (!("reason" in size)) out.push({ partId: part.id, w: size.w, h: size.h, quantity: Math.max(1, statusQuantity(part)) });
+    if (!("reason" in size)) out.push({ partId: part.id, w: size.w, h: size.h, quantity: Math.max(1, amounts.get(part.id)!) });
   }
   return { parts: out, flats, unmeasured: rows.length - out.length };
 }
@@ -293,12 +295,13 @@ export async function takeForBatch(groupId: string, stamp: string, pieces: Piece
     const mine = live.find((r) => isOpen(r) && r.answer === "taken");
     const itemId = mine?.itemId ?? (await itemsOfBatches(tx, [groupId], ctx.cats!)).get(groupId);
     if (!itemId) throw new Refused("These parts aren't linked to a raw stock item.");
+    // The sheet's row before the item, as undoing and keeping the offcut lock them.
+    const [root] = mine ? await tx.select().from(batchStock).where(eq(batchStock.id, mine.sharedWith ?? mine.id)).for("update") : [];
+    if (mine && (!root || !isOpen(root))) throw new Refused("Someone already answered for this batch.");
     const { base } = await lockItem(tx, itemId, ctx.cats!);
     const share = await takePieces(tx, itemId, pieces, (l) => `Someone took the last ${l}.`, "used", ctx);
     const back = base.kind === "mm" ? await keepPieces(tx, itemId, kept, share, ctx) : 0;
-    if (mine) {
-      const [root] = await tx.select().from(batchStock).where(eq(batchStock.id, mine.sharedWith ?? mine.id)).for("update");
-      if (!root || !isOpen(root)) throw new Refused("Someone already answered for this batch.");
+    if (root) {
       const taken = [...root.taken];
       for (const p of pieces) {
         const at = taken.findIndex((t) => t.size === p.size);
@@ -398,7 +401,7 @@ export async function deleteBatch(groupId: string, putBack: boolean, who: Who): 
       if (open) {
         const list = await tx.select({ part: parts }).from(groupMembers).innerJoin(parts, eq(parts.id, groupMembers.partId)).where(and(eq(groupMembers.groupId, groupId), isNull(parts.removedFromCadAt)));
         const [other] = await tx.select({ id: batchStock.id }).from(batchStock).where(and(eq(batchStock.sharedWith, open.id), isNull(batchStock.putBackAt)));
-        if (batchCut(group.machine, list.map((r) => r.part)) === "waiting" && !other) await undoRow(tx, open, ctx);
+        if (batchCut(group.machine, list.map((r) => r.part), true) === "waiting" && !other) await undoRow(tx, open, ctx);
       }
     }
     await tx.delete(partGroups).where(eq(partGroups.id, groupId));

@@ -5,10 +5,12 @@ import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 const who = vi.hoisted(() => ({ id: "", name: "Fab Tester" }));
+const gate = vi.hoisted(() => ({ denied: async (): Promise<string | null> => null }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/visits", () => ({ currentVisit: async () => null }));
-vi.mock("@/lib/mode", () => ({ requireCapability: async () => who, statusChangeDenied: async () => null }));
+vi.mock("@/lib/storage/r2", async (real) => ({ ...(await real<object>()), objectSize: async () => 10 }));
+vi.mock("@/lib/mode", () => ({ requireCapability: async () => who, statusChangeDenied: () => gate.denied() }));
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -19,7 +21,7 @@ else
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
     const { applyPartChanges } = await import("./parts/apply");
-    const { createFabBatch, moveToFabBatch, setGroupStatus, startFabBatch, takeFabParts } = await import("@/app/(app)/groups/actions");
+    const { createFabBatch, moveToFabBatch, startFabBatch, takeFabParts } = await import("@/app/(app)/groups/actions");
     const { computeStatus, partStatusLabel } = await import("./status");
 
     const tag = randomUUID().slice(0, 8);
@@ -71,13 +73,42 @@ else
       // FAB-2: the batch's own status is Released P2+; joining it used to fail with "Unknown status."
       expect(await moveToFabBatch(batch.id, [second.id], null, "Released P2+")).not.toHaveProperty("error");
       expect((await read(second.id)).doneProcess1).toBe(2);
-      expect(await setGroupStatus(batch.id, "In Process 1")).not.toHaveProperty("error");
+      await applyPartChanges([plate.id, second.id], { status: "In Process 1", atProcess: true }, { memberId: member.id, via: "ui" });
       for (const id of [plate.id, second.id]) {
         const p = await read(id);
         expect(partStatusLabel(p)).toBe("In Process 2");
         expect(p.doneProcess1).toBe(2);
         expect(p.addedProcesses[0].qaDone).toBe(true);
       }
+    });
+
+    it("a part joining a batch never takes a status past being made", async () => {
+      const [first, joins] = await db.insert(schema.parts).values([{ ...row, addedProcesses: [], onshapeName: `First ${tag}`, designState: "Released" }, { ...row, addedProcesses: [], onshapeName: `Joins ${tag}`, designState: null, doneProcess1: 1 }]).returning();
+      await createFabBatch(robot.id, [first.id], "laser");
+      const batch = (await batchOf(first.id))!;
+      const before = computeStatus(await read(joins.id));
+      for (const status of ["Post Processing", "Ready for QA", "In Stock", "Reproduction"]) {
+        expect(await moveToFabBatch(batch.id, [joins.id], null, status)).not.toHaveProperty("error");
+        expect((await batchOf(joins.id))!.id).toBe(batch.id);
+        const now = await read(joins.id);
+        expect([status, computeStatus(now), now.doneProcess1]).toEqual([status, before, 1]);
+        await db.delete(schema.groupMembers).where(eq(schema.groupMembers.partId, joins.id));
+      }
+      expect(await moveToFabBatch(batch.id, [joins.id], null, "Nonsense")).toHaveProperty("error");
+    });
+
+    it("a part finished while a batch was being made isn't sent back", async () => {
+      const [p] = await db.insert(schema.parts).values({ ...row, addedProcesses: [], onshapeName: `Race ${tag}`, designState: null, doneProcess1: 1 }).returning();
+      const { denied } = gate;
+      // Someone counts the last piece between the first look and the write.
+      gate.denied = async () => {
+        await applyPartChanges([p.id], { add: { doneProcess1: 1 } }, { memberId: member.id, via: "ui" });
+        return null;
+      };
+      const r = await createFabBatch(robot.id, [p.id], "laser", "In Process 1").finally(() => (gate.denied = denied));
+      expect(r).toHaveProperty("error");
+      expect(await batchOf(p.id)).toBeUndefined();
+      expect(await read(p.id)).toMatchObject({ doneProcess1: 2 });
     });
 
     // Harel, 2026-11-26: a status picked at CNC keeps the laser's count and the QA.
@@ -167,5 +198,23 @@ else
       const now = await read(p.id);
       expect(partStatusLabel(now)).toBe("In Process 2");
       expect(now.doneProcess1).toBe(2);
+    });
+
+    it("G-code marks the parts waiting at the batch's machine, at a later process too", async () => {
+      const { finishUpload } = await import("@/app/(app)/files-actions");
+      const at = { ...row, addedProcesses: [{ ...cnc, qa: false }] };
+      const [later, fresh, elsewhere, busy] = await db.insert(schema.parts).values([
+        { ...at, onshapeName: `Later ${tag}`, designState: null, doneProcess1: 2 },
+        { ...at, onshapeName: `Fresh ${tag}`, process1: "cnc", addedProcesses: [], designState: "Not Started" },
+        { ...at, onshapeName: `Elsewhere ${tag}`, designState: "Released" },
+        { ...at, onshapeName: `Busy ${tag}`, designState: null, doneProcess1: 2, addedProcesses: [{ ...cnc, qa: false, done: 1 }] },
+      ]).returning();
+      const [group] = await db.insert(schema.partGroups).values({ robotId: robot.id, name: `CNC ${tag}`, machine: "cnc" }).returning();
+      await db.insert(schema.groupMembers).values([later, fresh, elsewhere, busy].map((x) => ({ groupId: group.id, partId: x.id, keySnapshot: {} })));
+      expect(await finishUpload({ kind: "group", id: group.id }, "gcode", `groups/${group.id}/gcode/${randomUUID().slice(0, 8)}-a.nc`, "a.nc", "text/plain")).toEqual({});
+      const now = await Promise.all([later, fresh, elsewhere, busy].map((x) => read(x.id)));
+      expect(now.map((p) => computeStatus(p))).toEqual(["Gcoded", "Not Started", "Released", computeStatus(busy)]);
+      expect(now[0].doneProcess1).toBe(2);
+      expect(now[3].addedProcesses[0].done).toBe(1);
     });
   });

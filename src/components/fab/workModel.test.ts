@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CardPart } from "@/components/bom/types";
-import type { Batch } from "./fabModel";
+import { batchStage, joinStatus, type Batch } from "./fabModel";
 import { computeStatus } from "@/lib/status";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
-import { allMade, buildWork, cantTake, finishedWork, machineCounts, nothingMade, planWork, undoQa } from "./workModel";
+import { allMade, buildWork, cantTake, finishedWork, machineCounts, nothingMade, partsLeft, piecesMade, planWork, sentBackLine, undoQa } from "./workModel";
 
 const part = (id: string, more: Record<string, unknown> = {}, batch?: string) =>
   ({ id, classification: "inhouse", quantity: 2, designState: "Released", process1: "laser", doneProcess1: 0, addedProcesses: [], qaHeld: false, cotsQa: false, inRobot: 0, postDone: 0, material: "3mm 6061-T6", groups: batch ? [{ id: batch, name: batch, color: null }] : [], ...more }) as unknown as CardPart;
@@ -87,6 +87,9 @@ describe("Shop Fab's Work mode", () => {
       [part("half2", { doneProcess1: 1, designState: null }), { status: "Post Processing", atProcess: true }],
       [part("released"), { status: "Ready for QA" }],
       [part("second", { doneProcess1: 2, designState: null, addedProcesses: [cnc({ done: 1 })] }), { status: "Ready for QA" }],
+      // A remake with its good pieces counted, waiting or sent out.
+      [part("remake", { quantity: 4, doneProcess1: 3, designState: "Reproduction" }), { status: "Ready for QA" }],
+      [part("remake2", { quantity: 4, doneProcess1: 3, designState: "Released" }), { status: "Post Processing", atProcess: true }],
     ];
     for (const [before, change] of cases) {
       const moved = go(before, change);
@@ -94,6 +97,14 @@ describe("Shop Fab's Work mode", () => {
       const back = go(moved, undoQa(before));
       expect([before.id, computeStatus(back), back.doneProcess1, back.postDone, back.addedProcesses.map((p) => p.done)]).toEqual([before.id, computeStatus(before), before.doneProcess1, before.postDone, before.addedProcesses.map((p) => p.done)]);
     }
+  });
+
+  it("gives a part joining a batch only a status of being made", () => {
+    expect(joinStatus([part("a")])).toBe("Released");
+    expect(joinStatus([part("a", on), part("b", { designState: "In Stock" })])).toBe("In Process 1");
+    expect(joinStatus([part("a", { doneProcess1: 2, designState: null, addedProcesses: [cnc()] })])).toBe("Released");
+    for (const designState of ["Ready for QA", "Post Processing", "Gcoded", "Reproduction", "Secondary Production", "In Stock"]) expect([designState, joinStatus([part("a", { designState })])]).toEqual([designState, null]);
+    expect(batchStage([])).toBe("inProcess");
   });
 
   it("counts what is left of each part for All made", () => {
@@ -104,6 +115,31 @@ describe("Shop Fab's Work mode", () => {
     ]);
     expect(nothingMade(w)).toBe(false);
     expect(nothingMade(buildWork([batch("b")], [part("a", on, "b")])[0])).toBe(true);
+  });
+
+  it("orders loose parts by what QA sent back, what assembly waits for, then their sheet", () => {
+    const parts = [part("thick", { material: "6mm 6061-T6" }), part("thin2"), part("waited", { material: "6mm 6061-T6" }), part("again", { material: "9mm 6061-T6", designState: "Reproduction" }), part("thin1")];
+    const work = buildWork([], parts, new Map(), { waited: { steps: 1, lastFor: 1, first: 0 } });
+    expect(keys(planWork(work, { me: "Noa", shown: ["laser"] }).sections[0].work)).toEqual(["part:again", "part:waited", "part:thin1", "part:thin2", "part:thick"]);
+  });
+
+  it("counts parts in a section's number and pieces on the card being made", () => {
+    const [w] = buildWork([batch("b")], [part("a", { designState: null, doneProcess1: 1 }, "b"), part("b", on, "b"), part("gone", { designState: "Ready for QA" }, "b")]);
+    expect(partsLeft([w])).toBe(2);
+    expect(piecesMade(w)).toEqual({ made: 3, of: 6 });
+    const sent = buildWork([batch("s")], [part("q", { designState: "Ready for QA" }, "s")], new Map([["q", "laser"]]));
+    expect(partsLeft(sent)).toBe(0);
+  });
+
+  it("says which part QA sent back and why", () => {
+    const fail = { at: "", by: null, note: null, failed: [{ text: "Holes fit" }], pieces: null };
+    const named = (id: string, more = {}) => part(id, { displayName: id, onshapeName: id, ...more });
+    expect(sentBackLine([named("a")])).toBeNull();
+    expect(sentBackLine([named("a"), named("b", { designState: "Reproduction", qaFail: { ...fail, note: "Bent\nat the corner" } })])).toBe("b: Bent");
+    expect(sentBackLine([named("b", { ...on, qaFail: fail })])).toBe("b: Holes fit");
+    // From the status menu there's only the note, which may go on after it.
+    expect(sentBackLine([named("b", { designState: "Reproduction", note: "Old\n\nReproduction: too small\n\nCall Dan" }), named("c", { designState: "Secondary Production" })])).toBe("b +1: too small");
+    expect(sentBackLine([named("c", { designState: "Secondary Production", note: "Call Dan" })])).toBe("c");
   });
 
   it("asks for a material before a loose part can be taken", () => {

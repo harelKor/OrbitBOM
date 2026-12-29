@@ -10,7 +10,7 @@ import type { PRIORITIES } from "@/config/priorities";
 import { COTS_IN_ROUTE, COTS_IN_STOCK, ORDER_STATUSES } from "@/config/cots";
 import { DONE_STATUSES, processStatusOf } from "@/config/statuses";
 import { homeOf, type KeptIn } from "./keptIn";
-import { applyStatus, computeStatus, hasProgress, isCotsProcess, isDone, isMidQa, isUnreleased, orderStatus, processesOf, stageOf, statusAtProcess, statusQuantity, type AddedProcess, type StatusInput } from "@/lib/status";
+import { applyStatus, computeStatus, hasProgress, isCotsProcess, isDone, isMidQa, isRemake, isUnreleased, orderStatus, processesOf, stageOf, statusAtProcess, statusQuantity, type AddedProcess, type StatusInput } from "@/lib/status";
 
 const ORDERING: string[] = ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK);
 
@@ -149,6 +149,7 @@ export function planPartUpdate(
   delete rest.fromShelfPrompt; // a flag for applyEachPartChanges, not a part field
   delete rest.fromStock;
   delete rest.atProcess;
+  delete rest.keepLock;
   delete rest.ifUnreleased;
   const next: Partial<PartRow> = { ...rest };
   if (base !== saved) Object.assign(next, { doneProcess1: base.doneProcess1, addedProcesses: base.addedProcesses, designState: base.designState });
@@ -203,9 +204,10 @@ export function planPartUpdate(
     const procs = processesOf(now);
     const shut = (i: number, n: number) => via !== "sync" && hasProgress(base) && procs[i + 1]?.qa && !procs[i + 1].qaDone && n > now.addedProcesses[i].done;
     if (addedDone !== undefined) next.addedProcesses = now.addedProcesses.map((p, i) => (addedDone[i] === undefined || shut(i, addedDone[i]) ? p : { ...p, done: addedDone[i] }));
-    // Moving a counter clears the stored design state, as FRCBOM does.
+    // Moving a counter clears the stored design state, as FRCBOM does. Not one picked in the same
+    // change that stands beside counted pieces (isRemake): undoing a remake's move to QA.
     const counts = [next.doneProcess1 ?? now.doneProcess1, ...(next.addedProcesses ?? now.addedProcesses).map((p) => p.done)];
-    if (counts.some((n) => n > 0)) next.designState = null;
+    if (counts.some((n) => n > 0) && !(status !== undefined && isRemake(after()))) next.designState = null;
   }
   if (qaHeld !== undefined) next.qaHeld = qaHeld;
   if (qa === "approve") {
@@ -244,6 +246,9 @@ export function planPartUpdate(
     // Taken off the Assembly page: none of it is counted in the robot any more.
     if (sendToAssembly === false && done) next.inRobot = 0;
     if (!done && (now.inRobot > 0 || now.assemblySentAt)) Object.assign(next, { inRobot: 0, assemblySentAt: null });
+    // CAD asks for fewer than were in: never counted past the quantity.
+    const most = Math.max(now.quantity, 1);
+    if ((next.inRobot ?? now.inRobot) > most) next.inRobot = most;
   }
   // Back on a machine, or in the robot: where it was kept isn't where it is.
   if (part.keptIn && !homeOf(after())) next.keptIn = null;

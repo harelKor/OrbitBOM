@@ -67,7 +67,7 @@ export function SuggestBar({
           Done
         </button>
         {result && <span className="w-full text-fg-2">{result}</span>}
-        {error && <span className="w-full text-rose-700">{error}</span>}
+        {error && <span className="w-full text-rose-700 dark:text-rose-300">{error}</span>}
       </div>
     </div>
   );

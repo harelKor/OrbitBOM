@@ -7,6 +7,7 @@ import type { CardPart } from "@/components/bom/types";
 import { heldForQa } from "@/components/bom/heldForQa";
 import { wouldGoToQa } from "@/components/bom/MoveToQa";
 import { useMode } from "@/components/shell/ModeContext";
+import { useNothingText } from "@/components/shell/SearchStrip";
 import { pickableStatuses } from "@/components/shell/mode";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
@@ -22,7 +23,7 @@ import type { StockAsk } from "./BatchStockWindow";
 import { atProcess, type Batch } from "./fabModel";
 import { MachineBox } from "./MachineFilters";
 import { TO_POST, TO_QA } from "./MadeWindow";
-import { allMade, cantTake, machineCounts, nothingMade, planWork, type Work } from "./workModel";
+import { allMade, cantTake, machineCounts, nothingMade, partsLeft, piecesMade, planWork, sentBackLine, type Work } from "./workModel";
 
 type Save = (ids: string[], changes: PartChanges, moves?: boolean) => void;
 type Shared = {
@@ -58,6 +59,7 @@ export function WorkView({ jobs, machines, picked, all, robotId, me, save, onMov
 }) {
   const counts = machineCounts(jobs);
   const total = (list: { parts: number }[]) => list.reduce((n, m) => n + m.parts, 0);
+  const nothing = useNothingText();
   // One machine of their own is the My machines box itself.
   const own = !only && !picked && !all && machines.length > 0;
   const mineOnly = own || (machines.length === 1 && picked === machines[0]);
@@ -80,21 +82,21 @@ export function WorkView({ jobs, machines, picked, all, robotId, me, save, onMov
         </div>
         {only}
         {!only && <>
-        {!jobs.length && <p className="text-sm text-subtle">No parts are waiting to be made.</p>}
+        {!jobs.length && <p className="text-sm text-subtle">{nothing("No parts are waiting to be made.")}</p>}
         {plan.making.length > 0 && (
-          <FabSection title="You're making" count={plan.making.filter((w) => w.state !== "sent").length}>
+          <FabSection title="You're making" count={partsLeft(plan.making)} openAtFirst={plan.making.length === 1 && plan.making[0].state === "making" ? plan.making[0].key : undefined}>
             {grid(plan.making)}
           </FabSection>
         )}
         {plan.forMe.length > 0 && (
-          <FabSection title="For you" count={plan.forMe.length}>
+          <FabSection title="For you" count={partsLeft(plan.forMe)}>
             {grid(plan.forMe)}
           </FabSection>
         )}
         {plan.sections
           .filter((s) => s.work.length || !everything)
           .map((s) => (
-            <FabSection key={s.machine} title={machineLabel(s.machine)} count={s.work.filter((w) => w.state !== "sent").length} empty={s.work.length ? undefined : "Nothing is waiting here."}>
+            <FabSection key={s.machine} title={machineLabel(s.machine)} count={partsLeft(s.work)} empty={s.work.length ? undefined : nothing("Nothing is waiting here.")}>
               {grid(s.work)}
             </FabSection>
           ))}
@@ -109,9 +111,10 @@ export function WorkView({ jobs, machines, picked, all, robotId, me, save, onMov
   );
 }
 
-export function FabSection({ title, count, defaultOpen = true, empty, children }: { title: string; count: number; defaultOpen?: boolean; empty?: string /* shown in place of the cards */; children: React.ReactNode }) {
+// `openAtFirst`: the batch open from the start: the only one you're making, so its − and + are there at once.
+export function FabSection({ title, count, defaultOpen = true, openAtFirst, empty, children }: { title: string; count: number; defaultOpen?: boolean; openAtFirst?: string; empty?: string /* shown in place of the cards */; children: React.ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
-  const [openBatch, setOpenBatch] = useState<string | null>(null);
+  const [openBatch, setOpenBatch] = useState<string | null>(openAtFirst ?? null);
   return (
     <section className="space-y-3">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="press flex min-h-9 w-full items-center gap-3 text-left">
@@ -157,6 +160,8 @@ function WorkCard({ work: w, me, save, card, arrived, questionOf, onAskSheet }: 
         action,
         sent: w.state === "sent",
         loose: !w.batch,
+        pieces: w.state === "making" ? piecesMade(w) : null,
+        sentBack: w.state === "sent" || w.state === "done" ? null : sentBackLine(w.parts),
         corner: w.batch && w.owner === me && w.state === "making" && mode !== "none" && nothingMade(w) && <PutBack work={w} />,
         who: w.owner && w.owner !== me && (
           <>
@@ -218,8 +223,8 @@ function WorkAction({ work: w }: { work: Work }) {
         {w.state === "waiting" ? "I'm on it" : "Take over"}
       </button>
     ) : (
-      <button type="button" className={`btn-primary ${big}`} onClick={() => void take()} disabled={busy || !!blocked} title={blocked ?? undefined}>
-        {busy ? "Starting…" : "I'm on it"}
+      <button type="button" className={`btn-primary ${big}`} onClick={() => void take()} disabled={busy || !!blocked}>
+        {busy ? "Starting…" : (blocked ?? "I'm on it")}
       </button>
     )
   ) : w.state === "waiting" ? (
@@ -261,7 +266,7 @@ function PutBack({ work: w }: { work: Work }) {
     startTransition(async () => {
       const r = await safeAction(() => updateGroup(w.batch!.id, { madeBy: null }));
       if (r.error) toast(r.error, true);
-      else save(w.parts.map((p) => p.id), atProcess(READY_STATUS));
+      else save(w.parts.map((p) => p.id), { ...atProcess(READY_STATUS), keepLock: true });
     });
   return (
     <button type="button" className="overlay-btn" onClick={putBack} disabled={busy} aria-label="Put back" title="Not started after all: anyone can take it again">

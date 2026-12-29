@@ -9,6 +9,7 @@ import { partIds, partTitle, type CardPart } from "@/components/bom/types";
 import { CheckIcon } from "@/components/ui/CheckBadge";
 import { Icon } from "@/components/ui/Icon";
 import { useCan } from "@/components/shell/ModeContext";
+import { useNothingText } from "@/components/shell/SearchStrip";
 import { KEPT_IN, KEPT_IN_COLOR, homeOf, keptInLabel, organiseState, type KeptIn } from "@/lib/parts/keptIn";
 import { computeStatus } from "@/lib/status";
 import { FabSection } from "./WorkView";
@@ -17,6 +18,7 @@ import { FabSection } from "./WorkView";
 // yet, with a box saying where it is. One put in its place stays in its spot until the member leaves
 // (`placed`), so a wrong tap can be changed; the ones already put away fold below.
 export function OrganiseView({ parts, placed, saveFor }: { parts: CardPart[]; placed: ReadonlySet<string>; saveFor: (id: string) => SaveFn }) {
+  const nothing = useNothingText();
   const todo: CardPart[] = [];
   const away: CardPart[] = [];
   for (const p of parts) {
@@ -27,7 +29,7 @@ export function OrganiseView({ parts, placed, saveFor }: { parts: CardPart[]; pl
   const cards = (list: CardPart[]) => list.sort(bySystem).map((p) => <PlaceCard key={p.id} part={p} save={saveFor(p.id)} />);
   return (
     <>
-      <FabSection title="To organise" count={todo.filter((p) => organiseState(p) === "todo").length} empty={todo.length ? undefined : "Every part is in its place."}>
+      <FabSection title="To organise" count={todo.filter((p) => organiseState(p) === "todo").length} empty={todo.length ? undefined : nothing("Every part is in its place.")}>
         {cards(todo)}
       </FabSection>
       {away.length > 0 && (

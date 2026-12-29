@@ -142,7 +142,7 @@ function FileRow({
             onClick={async () => {
               if (await askConfirm({ title: `Delete ${file.filename}?`, confirm: "Delete", danger: true })) run(async () => (await deleteFile(owner.kind, file.id)).error ?? null);
             }}
-            className="text-rose-700 hover:text-rose-700"
+            className="text-rose-700 dark:text-rose-300"
             aria-label={`Delete ${type.label}`}
           >
             ✕
@@ -159,7 +159,7 @@ function FileRow({
           }}
         />
       </div>
-      {error && <div className="mt-1 text-rose-700">{error}</div>}
+      {error && <div className="mt-1 text-rose-700 dark:text-rose-300">{error}</div>}
     </li>
   );
 }

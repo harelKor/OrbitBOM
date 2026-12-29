@@ -18,6 +18,10 @@ export const SECONDARY_PRODUCTION: StatusName = "Secondary Production";
 export const READY_STATUSES: StatusName[] = [READY_STATUS, "Reproduction", SECONDARY_PRODUCTION];
 // The status a part dropped into the In process section gets.
 export const IN_PROCESS_STATUS: StatusName = "In Process 1";
+// The statuses a part takes from the batch it joins: waiting, or being made (at the factory, for a
+// pack). Any other says pieces were made, a file cut or something failed, which is the batch's own
+// parts' story: the newcomer keeps its status.
+export const JOIN_STATUSES: StatusName[] = [READY_STATUS, IN_PROCESS_STATUS, "In Factory"];
 // The status a part dropped into the Finished section gets.
 export const FINISHED_STATUS: StatusName = "Ready for QA";
 
@@ -118,7 +122,7 @@ export function fabCounts(part: StatusInput) {
   let takeBack: PartChanges;
   const left = slots.reduce((n, s) => n + done(s), 0) - 1;
   // Released keeps what's counted (applyStatus), so the last piece is taken off in the same change.
-  if (!counted || left <= 0) takeBack = finished ? { status: IN_PROCESS_STATUS } : { status: READY_STATUS, ...(progress > 0 && { doneProcess1: 0, ...(part.addedProcesses.length && { addedDone: part.addedProcesses.map(() => 0) }) }) };
+  if (!counted || left <= 0) takeBack = finished ? { status: IN_PROCESS_STATUS } : { status: READY_STATUS, keepLock: true, ...(progress > 0 && { doneProcess1: 0, ...(part.addedProcesses.length && { addedDone: part.addedProcesses.map(() => 0) }) }) };
   else if (allMade) {
     const value = (s: FabSlot | undefined) => (s === counted ? full - 1 : full);
     const first = slots.find((s) => s.n === 1);
@@ -200,6 +204,7 @@ export const sortBatches = <B extends Queued>(batches: readonly B[]): B[] => [..
 const WAITING: readonly string[] = [...READY_STATUSES, "Gcoded", RELEASED_LATER];
 export const isWaiting = (p: StatusInput) => WAITING.includes(computeStatus(p));
 const SENT_BACK: readonly string[] = ["Reproduction", SECONDARY_PRODUCTION];
+export const isSentBackStatus = (p: StatusInput) => SENT_BACK.includes(computeStatus(p));
 
 // The parts "I'm on it" starts in a batch nobody is on: the ones waiting at its machine. Empty once
 // someone is: a part is being made there, or some are already made and the rest are next on the
@@ -224,8 +229,11 @@ export function partCut(part: StatusInput, machine: string): BatchCut {
   const { at, counted } = atMachine(part, machine);
   return at === "made" ? "cut" : at === "making" || counted ? "cutting" : "waiting";
 }
-export function batchCut(machine: string | null, members: readonly StatusInput[]): BatchCut {
-  if (!machine || !members.length) return "waiting";
+// `sheetOut`: it has a sheet out. Once its last part left it (approved at QA, or taken to its next
+// machine) that sheet is cut, and what is left of it can still be kept.
+export function batchCut(machine: string | null, members: readonly StatusInput[], sheetOut = false): BatchCut {
+  if (!machine) return "waiting";
+  if (!members.length) return sheetOut ? "cut" : "waiting";
   const states = new Set(members.map((p) => partCut(p, machine)));
   return states.size === 1 ? [...states][0] : "cutting";
 }

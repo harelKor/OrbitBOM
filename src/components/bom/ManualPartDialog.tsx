@@ -87,7 +87,7 @@ export function ManualPartDialog({ systemId, open, onClose }: { systemId: string
               </div>
             </>
           )}
-          {state?.error && <p className="text-sm text-rose-700">{state.error}</p>}
+          {state?.error && <p className="text-sm text-rose-700 dark:text-rose-300">{state.error}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn" onClick={() => setOpen(false)}>
               Cancel

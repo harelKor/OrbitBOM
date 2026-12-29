@@ -508,7 +508,12 @@ export function DownloadMenu({ part, format, triggerClassName = "overlay-btn", t
               {...costHint(exportCost(f))}
             >
               <span className="font-medium text-fg">{label(f)}</span>
-              {i === 0 && <span className="text-[0.6875rem] text-subtle">for its machine</span>}
+              {/* A flat DXF holds only what goes right through: a pocket cut on a laser would be a hole. */}
+              {f === "DXF" && part.geometry?.cut?.clearedCm3 ? (
+                <span className="text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-300">pockets not in it</span>
+              ) : (
+                i === 0 && <span className="text-[0.6875rem] text-subtle">for its machine</span>
+              )}
             </a>
           ))}
           {(part.hasDrawing || canOpen) && <div className="px-2 pt-2 pb-1 text-[0.6875rem] font-semibold text-subtle">Drawing</div>}

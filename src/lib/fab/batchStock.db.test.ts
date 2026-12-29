@@ -176,6 +176,40 @@ else
       expect(await short()).toBe(0);
     });
 
+    it("keeps the offcut of a batch whose parts all left it, and never puts its cut sheet back", async () => {
+      const empty = async () => {
+        const b = await batchOf(item, "In Process 1");
+        expect(await actions.takeBatchStock(b, "", [{ size: "f12", count: 1 }])).toEqual({});
+        await db.delete(schema.groupMembers).where(eq(schema.groupMembers.groupId, b));
+        return b;
+      };
+      const a = await empty();
+      expect(await actions.keepBatchOffcut(a, await stamp(a), ["p1000x500"])).toEqual({});
+      expect(await lines(a)).toMatchObject([{ open: false, kept: ["1000×500"] }]);
+      const { inStock } = await shelf(item);
+      const b = await empty();
+      await actions.deleteGroup(b, true);
+      expect((await shelf(item)).inStock).toBeCloseTo(inStock - 1, 4);
+    });
+
+    it("shows a remake at the pieces that failed", async () => {
+      const b = await batchOf(item);
+      const [{ partId }] = await db.select().from(schema.groupMembers).where(eq(schema.groupMembers.groupId, b));
+      await db.update(schema.parts).set({ quantity: 10, doneProcess1: 9, designState: "Reproduction" }).where(eq(schema.parts.id, partId));
+      await db.insert(schema.qaChecks).values({ partId, stage: "final", outcome: "Reproduction", items: [], failedCount: 1, checkedCount: 10, memberId: member.id } as never);
+      expect((await stockWindow(b))?.parts).toMatchObject([{ quantity: 1 }]);
+    });
+
+    it("two batches on one sheet: taking another and keeping its offcut at once both answer", async () => {
+      for (let i = 0; i < 6; i++) {
+        const it2 = await itemOf([{ size: "f12", count: 4 }], 4);
+        const [a, b] = [await batchOf(it2, "In Process 1"), await batchOf(it2, "In Process 1")];
+        await actions.takeBatchStock(a, "", [{ size: "f12", count: 1 }]);
+        const settled = await Promise.allSettled([actions.takeBatchStock(a, await stamp(a), [{ size: "f12", count: 1 }]), actions.keepBatchOffcut(a, await stamp(a), ["p300x500"]), actions.takeBatchStock(b, "", [{ size: "f12", count: 1 }])]);
+        expect(settled.map((r) => r.status)).toEqual(["fulfilled", "fulfilled", "fulfilled"]);
+      }
+    });
+
     it("puts the sheet back with a deleted batch nobody started", async () => {
       const [a, b, c] = [await batchOf(item), await batchOf(item), await batchOf(item, "In Process 1")];
       await actions.takeBatchStock(a, "", [{ size: "p300x500", count: 1 }]);

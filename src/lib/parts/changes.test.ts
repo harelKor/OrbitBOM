@@ -245,6 +245,11 @@ describe("assembly and In Robot (Harel, 2026-12-13)", () => {
     const remade = planPartUpdate(inRobot, { status: "Reproduction" }, "ui").set;
     expect(remade).toMatchObject({ inRobot: 0, assemblySentAt: null });
   });
+  it("counts no more in the robot than CAD asks for now", () => {
+    const inRobot: PartRow = { ...inStock, quantity: 4, inRobot: 4, assemblySentAt: new Date() };
+    expect(planPartUpdate(inRobot, { quantity: 2 }, "sync").set).toMatchObject({ quantity: 2, inRobot: 2 });
+    expect(planPartUpdate(inRobot, { quantity: 6 }, "sync").set.inRobot).toBeUndefined();
+  });
   it("taking it off the Assembly page clears its count", () => {
     const inRobot: PartRow = { ...inStock, inRobot: 1, assemblySentAt: new Date() };
     expect(planPartUpdate(inRobot, { sendToAssembly: false }, "ui").set).toMatchObject({ inRobot: 0, assemblySentAt: null });

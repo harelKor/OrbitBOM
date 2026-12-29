@@ -55,7 +55,7 @@ export const partChangesSchema = z
     note: text,
     estMinutes: minutes,
     actualMinutes: minutes,
-    drawingUrl: z.url().nullable(),
+    drawingUrl: z.url({ protocol: /^https?$/ }).nullable(),
     inventoryItemId: z.uuid().nullable(),
     cotsLinks: z
       .array(
@@ -107,6 +107,9 @@ export const partChangesSchema = z
     // and In Process 1 become Released P{n} / In Process {n} past Process 1 (statusAtProcess).
     // Not a part field.
     atProcess: z.literal(true),
+    // Back to Released from a mis-tap in Shop Fab ("−" to 0, "Put back"): the part keeps the state it
+    // was released at (Harel, 2026-12-25: only Release and Update move it). Not a part field.
+    keepLock: z.literal(true),
     // Release's bar: only a part not released yet takes the status; the rest stay as they are
     // (audit 2026-11-25, BOM-4). Not a part field.
     ifUnreleased: z.literal(true),

@@ -8,15 +8,16 @@ import { announceRenames } from "@/components/naming/RenameWindow";
 import { COTS_PROCESS, machineName } from "@/config/machines";
 import type { PartChanges } from "@/lib/parts/changes";
 import { PART_TAG_LABELS, partTag, type PartTag } from "@/lib/partTag";
-import { IN_ROBOT, areaOf, buyingNow, computeStatus, isDone, isInRobot, isUnreleased, numberedFor, partStatusLabel, stageOf, statusMachine } from "@/lib/status";
+import { IN_ROBOT, areaOf, buyingNow, computeStatus, isDone, isInRobot, isUnreleased, numberedFor, partStatusLabel, qaNext, stageOf, statusMachine } from "@/lib/status";
 import { BrokeFromStatus } from "@/components/issues/PartIssues";
 import { useIsPlaying } from "@/components/issues/PlayingRobots";
 import { inRobotNext, inRobotOf } from "@/lib/assembly/inRobot";
-import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, getStatus, processStatusName, processStatusOf, statusLabel } from "@/config/statuses";
+import { IN_PROCESS_LATER, READY_FOR_QA, RELEASED_LATER, STATUSES, getStatus, processStatusName, processStatusOf, statusLabel } from "@/config/statuses";
 import { COTS_ORDERED } from "@/config/cots";
 import { COTS_LINK_REQUIRED, cotsLinkDenied } from "@/lib/parts/cotsLink";
 import { toast } from "@/components/ui/Toaster";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+import { createPortal } from "react-dom";
 import { Dialog } from "@/components/Dialog";
 import {
   COTS_STATUS_OPTIONS,
@@ -49,6 +50,10 @@ import { partInfill } from "@/config/printMaterials";
 import { useBom } from "./BomContext";
 import { InputEditor, OptionList, Popover } from "./Popover";
 import { partTitle, type CardPart } from "./types";
+import type { FailWay } from "@/components/qa/FailWindow";
+
+// The QA window loads when it opens: every card has a status menu.
+const QaChecklist = lazy(() => import("@/components/qa/QaChecklist").then((m) => ({ default: m.QaChecklist })));
 
 export type SaveFn = (changes: PartChanges) => void;
 type Props = { part: CardPart; save: SaveFn };
@@ -350,6 +355,8 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
   const status = computeStatus(part);
   // A part bought as its Process 1 goes through the COTS statuses until it arrives (Harel, 2026-11-20).
   const cots = part.classification === "cots" || buyingNow(part);
+  // Sent back while it waits for QA: that's failing its QA, whose window asks how many pieces failed.
+  const asksQa = !cots && !part.memberIds && status === READY_FOR_QA;
   const machine = cots ? null : statusMachine(part);
   const area = cots ? null : areaOf(part);
   const pickable = pickableStatuses(mode, area);
@@ -439,7 +446,13 @@ export function StatusField({ part, save, size = "md" }: Props & { size?: "sm" |
           }}
         />
       )}
-      {asking && (
+      {asking && asksQa && (
+        // Drawn on the page, not in the card, which zooms and clips what's inside it.
+        <span className="contents" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          <Suspense>{createPortal(<QaChecklist part={part} checkTo={qaNext(part)} failAs={asking as FailWay} onClose={() => setAsking(null)} onDone={() => setAsking(null)} />, document.body)}</Suspense>
+        </span>
+      )}
+      {asking && !asksQa && (
         <StatusNoteDialog
           part={part}
           status={asking}

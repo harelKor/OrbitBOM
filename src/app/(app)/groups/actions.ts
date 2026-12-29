@@ -5,12 +5,11 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { areaOfMachine, getMachine } from "@/config/machines";
 import { PRIORITIES, type Priority } from "@/config/priorities";
-import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, processStatusOf, type StatusName, statusText } from "@/config/statuses";
+import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, processStatusOf, type StatusName } from "@/config/statuses";
 import { db, schema } from "@/db";
 import { requireCapability, statusChangeDenied } from "@/lib/mode";
-import { IN_PROCESS_STATUS, READY_STATUS, READY_STATUSES, batchWaiting, fabBatchName, fabBatchRefusal, fabStage, isWaiting, stockOf } from "@/lib/fab";
+import { IN_PROCESS_STATUS, JOIN_STATUSES, READY_STATUS, READY_STATUSES, batchWaiting, fabBatchName, fabBatchRefusal, fabStage, isWaiting, stockOf } from "@/lib/fab";
 import { deleteBatch, keepForBatch, notOursForBatch, shareForBatch, takeForBatch, undoForBatch } from "@/lib/fab/batchStock";
-import { analyseMissing } from "@/lib/groups/missing";
 import { SIZE_KEY, type PieceRow } from "@/lib/inventory/stock";
 import { applyPartChanges } from "@/lib/parts/apply";
 import { computeStatus, isMidQa, statusMachine } from "@/lib/status";
@@ -51,44 +50,12 @@ const snapshot = (p: Awaited<ReturnType<typeof robotParts>>[number]) => ({
 
 const COLOR = /^#[0-9a-f]{6}$/i;
 
-// "Group parts" (ref §3): a new group needs two or more parts.
-export async function createGroup(robotId: string, name: string, color: string, partIds: string[]): Promise<ActionResult> {
+export async function removeFromGroup(groupId: string, partId: string): Promise<ActionResult> {
   await requireCapability("work");
-  if (!isUuid(robotId)) return { error: "Unknown robot." };
-  if (!name.trim()) return { error: "Give the group a name." };
-  const rows = await robotParts(robotId, partIds);
-  if (rows.length < 2) return { error: "A new group needs two or more parts." };
-  await db.transaction(async (tx) => {
-    const [group] = await tx
-      .insert(partGroups)
-      .values({ robotId, name: name.trim(), color: COLOR.test(color) ? color : null })
-      .returning({ id: partGroups.id });
-    await tx.insert(groupMembers).values(rows.map((p) => ({ groupId: group.id, partId: p.id, keySnapshot: snapshot(p) })));
-  });
-  refresh();
-  return { message: `Grouped ${rows.length} parts as "${name.trim()}".` };
-}
-
-export async function addToGroup(groupId: string, partIds: string[]): Promise<ActionResult> {
-  await requireCapability("work");
-  if (!isUuid(groupId)) return { error: "Unknown group." };
-  const [group] = await db.select().from(partGroups).where(eq(partGroups.id, groupId));
-  if (!group) return { error: "Unknown group." };
-  const rows = await robotParts(group.robotId, partIds);
-  if (!rows.length) return { error: "Choose parts from this robot." };
-  await db
-    .insert(groupMembers)
-    .values(rows.map((p) => ({ groupId, partId: p.id, keySnapshot: snapshot(p) })))
-    .onConflictDoNothing();
-  refresh();
-  return { message: `Added ${rows.length} parts to "${group.name}".` };
-}
-
-export async function removeFromGroup(groupId: string, partId: string) {
-  await requireCapability("work");
-  if (!isUuid(groupId) || !isUuid(partId)) return;
+  if (!isUuid(groupId) || !isUuid(partId)) return { error: "Unknown part." };
   await db.delete(groupMembers).where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.partId, partId)));
   refresh();
+  return {};
 }
 
 const groupDetails = z.object({
@@ -120,6 +87,8 @@ const layoutState = z.object({
   margin: z.number().min(0).max(200),
   sheetKey: z.string().max(40),
   sig: z.string().max(40).optional(), // layoutSig
+  sheet: z.tuple([z.number().min(0).max(100_000), z.number().min(0).max(100_000)]).optional(),
+  clashes: z.array(z.string().max(60)).max(5000).optional(),
   placements: z
     .array(z.object({ partId: z.uuid(), copy: z.number().int().min(0).max(10_000), x: z.number().finite(), y: z.number().finite(), rotation: z.number().finite() }))
     .max(5000),
@@ -239,78 +208,7 @@ function notBatchable(list: (typeof parts.$inferSelect)[], inProcessToo: boolean
   return inProcessToo ? `${name} is finished or not released yet: it can't join a batch.` : `${name} isn't waiting under Released: only Released parts start a batch.`;
 }
 
-// "Set status for all": every member still on the BOM, in one history batch.
-export async function setGroupStatus(groupId: string, status: string): Promise<ActionResult> {
-  const member = await requireCapability("work");
-  const plain = plainStatus(status);
-  if (!isUuid(groupId) || !plain) return { error: "Unknown status." };
-  const rows = await db
-    .select({ id: parts.id })
-    .from(groupMembers)
-    .innerJoin(parts, eq(parts.id, groupMembers.partId))
-    .where(and(eq(groupMembers.groupId, groupId), isNull(parts.removedFromCadAt)));
-  const denied = await statusChangeDenied(rows.map((r) => r.id), { status: plain });
-  if (denied) return { error: denied };
-  const { changed } = await applyPartChanges(
-    rows.map((r) => r.id),
-    { status: plain, atProcess: true },
-    { memberId: member.id, via: "ui" },
-  );
-  refresh();
-  return { message: `${changed} parts set to ${statusText(status)}.` };
-}
-
-// "Recover": re-link missing members to the live part with the same name in their system.
-export async function recoverMembers(groupId: string): Promise<ActionResult> {
-  await requireCapability("work");
-  if (!isUuid(groupId)) return { error: "Unknown group." };
-  const rows = await db
-    .select({ part: parts, systemName: systems.name })
-    .from(groupMembers)
-    .innerJoin(parts, eq(parts.id, groupMembers.partId))
-    .innerJoin(systems, eq(systems.id, parts.systemId))
-    .where(eq(groupMembers.groupId, groupId));
-  const systemIds = [...new Set(rows.filter((r) => r.part.removedFromCadAt).map((r) => r.part.systemId!))];
-  if (!systemIds.length) return { message: "Every member is on the BOM." };
-  const live = await db
-    .select()
-    .from(parts)
-    .where(and(inArray(parts.systemId, systemIds), isNull(parts.removedFromCadAt)));
-  const report = analyseMissing(
-    rows.map((r) => ({
-      partId: r.part.id,
-      name: r.part.onshapeName ?? r.part.displayName ?? "",
-      systemId: r.part.systemId!,
-      systemName: r.systemName,
-      removedFromCadAt: r.part.removedFromCadAt,
-    })),
-    live.map((p) => ({ id: p.id, name: p.onshapeName ?? p.displayName ?? "", systemId: p.systemId! })),
-    new Set(rows.map((r) => r.part.id)),
-  );
-  const moves = report.missing.filter((m) => m.recoverTo);
-  await db.transaction(async (tx) => {
-    for (const m of moves) {
-      const target = live.find((p) => p.id === m.recoverTo)!;
-      await tx
-        .update(groupMembers)
-        .set({
-          partId: target.id,
-          keySnapshot: {
-            did: target.sourceDid,
-            eid: target.sourceEid,
-            partId: target.onshapePartId,
-            name: target.onshapeName ?? target.displayName,
-          },
-        })
-        .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.partId, m.partId)));
-    }
-  });
-  refresh();
-  const left = report.missing.length - moves.length;
-  return {
-    message: `Re-linked ${moves.length} part${moves.length === 1 ? "" : "s"}.${left ? ` ${left} could not be matched by name.` : ""}`,
-  };
-}
+const MOVED_ON = "These parts have moved on. Refresh and look again.";
 
 // To Fab's Fab button: the selected parts become a batch on one machine, named after the machine
 // and the day ("Laser 21/10"). Every part must be at that machine now and have a material; parts of
@@ -335,28 +233,34 @@ export async function createFabBatch(
   const machine = getMachine(machineId);
   if (!machine) return { error: "Pick the machine for this fab." };
   if (!partIds.length || partIds.some((id) => !isUuid(id))) return { error: "Pick parts to batch." };
-  const rows = await db
-    .select({ part: parts })
-    .from(parts)
-    .innerJoin(systems, eq(systems.id, parts.systemId))
-    .where(and(inArray(parts.id, partIds), eq(systems.robotId, robotId)));
-  if (!rows.length) return { error: "Pick parts to batch." };
-  // Parts of several stocks make one batch per stock (Harel, 2026-11-20: a batch is one stock).
   const area = !!areaOfMachine(machine.id);
-  const byStock = new Map<string, typeof rows>();
-  for (const r of rows) {
-    const k = area ? "" : (stockOf(r.part) ?? "");
-    byStock.set(k, [...(byStock.get(k) ?? []), r]);
-  }
-  for (const list of byStock.values()) {
-    const refused = fabBatchRefusal(machine, list.map(({ part }) => part)) ?? (area ? null : notBatchable(list.map(({ part }) => part), !!status));
-    if (refused) return { error: refused };
-  }
-
-  // A Shop Fab part waiting under Released stays as it is: a part approved at QA for its next
-  // process is Released P2+ there and keeps its earlier processes (audit 2026-11-25, FAB-1).
-  const move = status ? rows : rows.filter(({ part }) => (area ? !(READY_STATUSES as string[]).includes(computeStatus(part)) : fabStage(part) !== "ready"));
-  const denied = move.length ? await statusChangeDenied(move.map(({ part }) => part.id), { status: status ?? READY_STATUS }) : null;
+  const check = (rows: (typeof parts.$inferSelect)[]) => {
+    // Parts of several stocks make one batch per stock (Harel, 2026-11-20: a batch is one stock).
+    const byStock = new Map<string, typeof rows>();
+    for (const part of rows) {
+      const k = area ? "" : (stockOf(part) ?? "");
+      byStock.set(k, [...(byStock.get(k) ?? []), part]);
+    }
+    for (const list of byStock.values()) {
+      const error = fabBatchRefusal(machine, list) ?? (area ? null : notBatchable(list, !!status));
+      if (error) return { error };
+    }
+    // A Shop Fab part waiting under Released stays as it is: a part approved at QA for its next
+    // process is Released P2+ there and keeps its earlier processes (audit 2026-11-25, FAB-1).
+    const move = status ? rows : rows.filter((part) => (area ? !(READY_STATUSES as string[]).includes(computeStatus(part)) : fabStage(part) !== "ready"));
+    return { byStock, move: move.map((p) => p.id) };
+  };
+  const rows = (
+    await db
+      .select({ part: parts })
+      .from(parts)
+      .innerJoin(systems, eq(systems.id, parts.systemId))
+      .where(and(inArray(parts.id, partIds), eq(systems.robotId, robotId)))
+  ).map((r) => r.part);
+  if (!rows.length) return { error: "Pick parts to batch." };
+  const seen = check(rows);
+  if (seen.error !== undefined) return { error: seen.error };
+  const denied = seen.move.length ? await statusChangeDenied(seen.move, { status: status ?? READY_STATUS }) : null;
   if (denied) return { error: denied };
 
   // The name typed in the Fab bar, else "<machine> D/M".
@@ -371,26 +275,24 @@ export async function createFabBatch(
       .select({ partId: groupMembers.partId, name: partGroups.name })
       .from(groupMembers)
       .innerJoin(partGroups, eq(partGroups.id, groupMembers.groupId))
-      .where(and(inArray(groupMembers.partId, rows.map(({ part }) => part.id)), isNotNull(partGroups.machine)))
+      .where(and(inArray(groupMembers.partId, rows.map((p) => p.id)), isNotNull(partGroups.machine)))
       .limit(1);
     if (taken.length) return { error: `A part you picked is already in ${taken[0].name}. Refresh and pick again.` };
+    // Checked again as they are now: someone may have finished or changed one since.
+    const now = check(await tx.select().from(parts).where(inArray(parts.id, rows.map((p) => p.id))).orderBy(asc(parts.id)).for("update"));
+    if (now.error !== undefined) return { error: now.error };
+    if (now.move.some((id) => !seen.move.includes(id))) return { error: MOVED_ON };
     const names = new Set((await tx.select({ name: partGroups.name }).from(partGroups).where(eq(partGroups.robotId, robotId))).map((g) => g.name));
     const made: string[] = [];
-    for (const list of byStock.values()) {
+    for (const list of now.byStock.values()) {
       let name = base;
       for (let n = 2; names.has(name); n++) name = `${base} (${n})`;
       names.add(name);
       made.push(name);
       const [group] = await tx.insert(partGroups).values({ robotId, name, machine: machine.id, ...given.data }).returning({ id: partGroups.id });
-      await tx.insert(groupMembers).values(list.map(({ part }) => ({ groupId: group.id, partId: part.id, keySnapshot: snapshot(part) })));
+      await tx.insert(groupMembers).values(list.map((part) => ({ groupId: group.id, partId: part.id, keySnapshot: snapshot(part) })));
     }
-    if (move.length) {
-      await applyPartChanges(
-        move.map(({ part }) => part.id),
-        { status: status ?? READY_STATUS, atProcess: true },
-        { memberId: member.id, via: "ui", tx },
-      );
-    }
+    if (now.move.length) await applyPartChanges(now.move, { status: status ?? READY_STATUS, atProcess: true }, { memberId: member.id, via: "ui", tx });
     return { made };
   });
   if ("error" in result) return result;
@@ -450,8 +352,7 @@ export async function takeFabParts(robotId: string, partIds: string[], fromGroup
     const [from] = fromGroupId ? await tx.select().from(partGroups).where(and(eq(partGroups.id, fromGroupId), eq(partGroups.robotId, robotId))).for("no key update") : [];
     const now = await tx.select().from(parts).where(and(inArray(parts.id, ids), isNull(parts.removedFromCadAt))).orderBy(asc(parts.id)).for("update");
     const machine = getMachine(now[0] ? (statusMachine(now[0]) ?? "") : "");
-    const moved = "These parts have moved on. Refresh and look again.";
-    if (now.length !== ids.length || !machine || areaOfMachine(machine.id) || now.some((p) => !fabStage(p) || isMidQa(p))) return moved;
+    if (now.length !== ids.length || !machine || areaOfMachine(machine.id) || now.some((p) => !fabStage(p) || isMidQa(p))) return MOVED_ON;
     const refused = fabBatchRefusal(machine, now);
     if (refused) return refused;
     const inBatches = await tx
@@ -462,7 +363,7 @@ export async function takeFabParts(robotId: string, partIds: string[], fromGroup
     const other = inBatches.find((b) => b.groupId !== from?.id);
     if (other) return other.madeBy && other.madeBy !== member.name ? `${other.madeBy} just took it.` : `It's already in ${other.name}. Refresh and look again.`;
     if (from) {
-      if (from.machine === machine.id) return moved;
+      if (from.machine === machine.id) return MOVED_ON;
       await tx.delete(groupMembers).where(and(eq(groupMembers.groupId, from.id), inArray(groupMembers.partId, ids)));
     }
     const names = new Set((await tx.select({ name: partGroups.name }).from(partGroups).where(eq(partGroups.robotId, robotId))).map((g) => g.name));
@@ -480,12 +381,13 @@ export async function takeFabParts(robotId: string, partIds: string[], fromGroup
 }
 
 // Dragging cards onto a fab batch on To Fab: they join it (leaving the batch they came from) and
-// take its status.
+// take its status, when it's one a newcomer takes (JOIN_STATUSES; an older page may send any).
 export async function moveToFabBatch(groupId: string, partIds: string[], fromGroupId: string | null, picked: string | null): Promise<ActionResult> {
   const member = await requireCapability("work");
   if (!isUuid(groupId) || (fromGroupId && !isUuid(fromGroupId))) return { error: "Unknown fab." };
-  const status = picked ? plainStatus(picked) : null;
-  if (picked && !status) return { error: "Unknown status." };
+  const asked = picked ? plainStatus(picked) : null;
+  if (picked && !asked) return { error: "Unknown status." };
+  const status = asked && JOIN_STATUSES.includes(asked) ? asked : null;
   const [group] = await db.select().from(partGroups).where(eq(partGroups.id, groupId));
   if (!group) return { error: "Unknown fab." };
   const machine = group.machine ? getMachine(group.machine) : null;
@@ -495,19 +397,23 @@ export async function moveToFabBatch(groupId: string, partIds: string[], fromGro
   const ids = rows.map((p) => p.id);
   // The same checks as Fab (createFabBatch): each joining part at the batch's machine now, with a
   // material, one stock with the parts already in it, and no part in two fab batches.
-  const already = await db
-    .select({ part: parts })
-    .from(groupMembers)
-    .innerJoin(parts, eq(parts.id, groupMembers.partId))
-    .where(and(eq(groupMembers.groupId, groupId), isNull(parts.removedFromCadAt)));
-  const joining = await db.select().from(parts).where(inArray(parts.id, ids));
-  const newcomers = joining.filter((p) => !already.some((r) => r.part.id === p.id));
-  const refused =
-    fabBatchRefusal(
-      machine,
-      newcomers,
-      already.map((r) => r.part).filter((p) => !ids.includes(p.id)),
-    ) ?? (areaOfMachine(machine.id) ? null : notBatchable(newcomers, true));
+  const refusal = async (exec: Pick<typeof db, "select">) => {
+    const already = await exec
+      .select({ part: parts })
+      .from(groupMembers)
+      .innerJoin(parts, eq(parts.id, groupMembers.partId))
+      .where(and(eq(groupMembers.groupId, groupId), isNull(parts.removedFromCadAt)));
+    const joining = await exec.select().from(parts).where(inArray(parts.id, ids));
+    const newcomers = joining.filter((p) => !already.some((r) => r.part.id === p.id));
+    return (
+      fabBatchRefusal(
+        machine,
+        newcomers,
+        already.map((r) => r.part).filter((p) => !ids.includes(p.id)),
+      ) ?? (areaOfMachine(machine.id) ? null : notBatchable(newcomers, true))
+    );
+  };
+  const refused = await refusal(db);
   if (refused) return { error: refused };
   const denied = status ? await statusChangeDenied(ids, { status }) : null;
   if (denied) return { error: denied };
@@ -530,6 +436,10 @@ export async function moveToFabBatch(groupId: string, partIds: string[], fromGro
       )
       .limit(1);
     if (taken.length) return { error: `A part you picked is already in ${taken[0].name}. Refresh and pick again.` };
+    // Checked again with the parts locked: someone may have finished or changed one since.
+    await tx.select({ id: parts.id }).from(parts).where(inArray(parts.id, ids)).orderBy(asc(parts.id)).for("update");
+    const now = await refusal(tx);
+    if (now) return { error: now };
     if (fromGroupId && fromGroupId !== groupId) {
       await tx.delete(groupMembers).where(and(eq(groupMembers.groupId, fromGroupId), inArray(groupMembers.partId, ids)));
     }

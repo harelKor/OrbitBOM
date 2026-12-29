@@ -60,7 +60,7 @@ export type StatusInput = {
   // The quantity it was released to fab at, in whichever shape the caller has it: the column
   // (`releasedQuantity` in lib/parts/released.ts), the part row's snapshot or a card's fab lock.
   releasedQuantity?: number | null;
-  releasedSnapshot?: { quantity: number } | null;
+  releasedSnapshot?: { quantity: number; madeBefore?: number } | null;
   fabLock?: { quantity: number } | null;
 };
 
@@ -320,7 +320,8 @@ export function applyStatus(status: string, part?: StatusInput) {
   const made = !!part && part.classification !== "cots";
   // Half made (some pieces counted at the process it is at, a remake's good ones too): they stay
   // counted while it's released and worked on (Harel, 2026-12-25). Reproduction picked by hand is
-  // every piece again, and so is a finished part released again.
+  // every piece again, and so is a finished part released again (madeBefore in versions/release.ts
+  // keeps its count when CAD wants more of it).
   const current = made ? processesOf(part).findIndex((p) => p.machine && p.done < needed) : -1;
   if (part && current >= 0 && processesOf(part)[current].done > 0 && (!later || later.n - 1 === current || isRemake(part))) {
     const group = later?.group ?? status;

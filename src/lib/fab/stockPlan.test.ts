@@ -97,6 +97,9 @@ describe("where a batch's parts are at its machine", () => {
     expect(batchCut("laser", [d, d])).toBe("cut");
     expect(batchCut(null, [d])).toBe("waiting");
     expect(batchCut("laser", [])).toBe("waiting");
+    // Its last part left while its sheet is out: that sheet is cut.
+    expect(batchCut("laser", [], true)).toBe("cut");
+    expect(batchCut("laser", [w], true)).toBe("waiting");
   });
 });
 

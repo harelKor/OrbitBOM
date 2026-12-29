@@ -13,7 +13,7 @@ import { moveStock, type MoveCtx } from "@/lib/inventory/moves";
 import { groupSameCots, orderTitle } from "@/lib/cots";
 import { guessCategory } from "@/config/inventory";
 import { isBought, isMidQa, isRemake, orderStatus, releasedAfterQa } from "@/lib/status";
-import { isReleaseMove, lockRelease } from "@/lib/versions/release";
+import { isReleaseMove, lockRelease, madeBefore, type FabUpdateVia } from "@/lib/versions/release";
 import { currentVisit } from "@/lib/visits";
 import { partEvents, type PartEvent } from "@/lib/push/partEvents";
 import { pushPartEventsLater } from "@/lib/push/events";
@@ -50,6 +50,9 @@ type Ctx = {
   // Pieces that failed QA are made again next to the good ones: To Fab keeps the state both were
   // released at, instead of locking the newest one.
   keepRelease?: boolean;
+  // "Update in Shop Fab" on a finished part whose pieces are still good (lib/versions/fabUpdate.ts),
+  // and where it was pressed: they stay counted though the shape moved.
+  stillGood?: FabUpdateVia;
   // An undo: a part going back to Released keeps the lock it has, or gets back the one it had.
   undo?: boolean;
   // A failed QA orders again: the order that arrived stays in Order History as it was.
@@ -115,6 +118,10 @@ export async function applyEachPartChanges(
       const merged = extra ? { ...extra, ...own } : own;
       let input = ctx.plan ? merged : ctx.adjust ? ctx.adjust(row, merged) : merged;
       let plan = ctx.plan ? ctx.plan(row) : planPartUpdate(row, input, ctx.via);
+      // More of a finished part: counted against the new amount from the start, which is what it's
+      // locked at below. In one change with the old amount it would be finished again at once.
+      const kept = !ctx.plan && !ctx.keepRelease && !input.keepLock && input.status === "Released" && !input.ifUnreleased && input.doneProcess1 === undefined && input.addedDone === undefined ? madeBefore(row, !!ctx.stillGood) : 0;
+      if (kept) plan = planPartUpdate({ ...row, releasedSnapshot: { ...row.releasedSnapshot!, quantity: row.quantity } }, { ...input, atProcess: undefined, doneProcess1: kept, addedDone: row.addedProcesses.map(() => kept) }, ctx.via);
       // "How many arrived?" (2026-12-24). Fewer than ordered: those go on the shelf now, the rest
       // is In Route at the amount still to come. More: all of them are what arrived.
       let some = 0;
@@ -267,9 +274,9 @@ export async function applyEachPartChanges(
       // Sent to fab: To Fab keeps this state until the part is released again (plan/fab-version-lock.md).
       // Not while pieces already made stay counted: they were made at the kept state, and the rest is
       // made to match. "Update in Shop Fab" moves it (Harel, 2026-12-25).
-      const locked = ctx.undo ? !!row.releasedSnapshot || "releasedSnapshot" in set : !!row.releasedSnapshot && isRemake(after);
+      const locked = ctx.undo ? !!row.releasedSnapshot || "releasedSnapshot" in set : !!row.releasedSnapshot && (isRemake(after) || !!input.keepLock);
       if (isReleaseMove(row, after) && !ctx.keepRelease && !locked) {
-        const lock = await lockRelease(tx, after, { memberId: ctx.memberId, batchId });
+        const lock = await lockRelease(tx, after, { memberId: ctx.memberId, batchId, via: ctx.stillGood, madeBefore: kept });
         await tx.insert(partHistory).values(LOCK_FIELDS.map((f) => ({ ...historyRows[0], field: f, oldValue: row[f as keyof typeof lock] ?? null, newValue: lock[f as keyof typeof lock] ?? null })));
       }
       if (backFromQa) {
