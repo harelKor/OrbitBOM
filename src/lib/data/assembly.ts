@@ -6,6 +6,8 @@ import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, inventory
 import type { StepGuide } from "@/lib/assembly/guide";
 import { published } from "@/lib/assembly/view";
 import { stockOf, type PartStock, type ShelfOf } from "@/lib/assembly/stock";
+import type { Worker } from "@/lib/assembly/working";
+import { whoIsOn } from "@/lib/assembly/workingSave";
 import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { withCopies } from "@/lib/assembly/copies";
 import { copyParts, sharedKeys } from "@/lib/assembly/copySizes";
@@ -46,6 +48,7 @@ export type AssemblyStep = {
   imageUrl: string | null;
   guide?: StepGuide | null; // its pictures, with their links
   tick: { by: string | null; at: string } | null;
+  working?: Worker; // who is building it now ("I'm on it"); only when asked for
   draft?: boolean; // Claude's, not approved yet: only CAD sees it
   updatedAt?: string; // so a save knows someone else saved it meanwhile
 };
@@ -195,12 +198,12 @@ async function withLinks(g: StepGuide): Promise<StepGuide> {
 }
 
 // `drafts`: Claude's steps nobody approved yet too, only for who can write steps (`instruct`). Left out
-// everywhere else, so no builder sees one and nothing counts one.
-export async function loadAssembly(robotId: string, { stock: withStock = false, drafts = false } = {}): Promise<AssemblyData> {
+// everywhere else, so no builder sees one and nothing counts one. `working`: with who is on which step.
+export async function loadAssembly(robotId: string, { stock: withStock = false, drafts = false, working = false } = {}): Promise<AssemblyData> {
   const sysRows = await db.select({ id: systems.id, name: systems.name }).from(systems).where(eq(systems.robotId, robotId)).orderBy(asc(systems.name));
   const ids = sysRows.map((s) => s.id);
   if (!ids.length) return { systems: [], parts: [], subs: [], subItems: [], steps: [] };
-  const [partRows, subRows, memberRows, stepRows, stock] = await Promise.all([
+  const [partRows, subRows, memberRows, stepRows, stock, on] = await Promise.all([
     db
       .select({
         id: parts.id,
@@ -230,6 +233,7 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
       .where(or(inArray(assemblySteps.systemId, ids), eq(assemblySteps.robotId, robotId)))
       .orderBy(asc(assemblySteps.position), asc(assemblySteps.createdAt)),
     withStock ? loadStock(ids) : null,
+    working ? whoIsOn(robotId) : null,
   ]);
   const amounts = withStock ? await amountsSince(ids, stepRows.flatMap((r) => r.tickAt ?? [])) : null;
   // A membership counts only while its sub-assembly is there.
@@ -269,6 +273,7 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
       imageUrl: s.imageKey ? await imageUrl(s.imageKey) : null,
       guide: s.guide && (await withLinks(s.guide)),
       tick: tickAt ? { by: tickBy, at: tickAt.toISOString() } : null,
+      ...(on?.has(s.id) && { working: on.get(s.id) }),
       draft: s.draft,
       updatedAt: s.updatedAt.toISOString(),
     })),

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Branches } from "@/components/assembly/Branches";
 import { LOOSE } from "@/components/assembly/colors";
 import { MoveIt } from "@/components/assembly/MoveIt";
+import type { Me } from "@/components/assembly/OnIt";
 import { LoadFailed } from "@/components/dashboard/LoadFailed";
 import { usePictures } from "@/components/assembly/ShotStage";
 import { useOthersTicks } from "@/components/assembly/useOthersTicks";
@@ -19,6 +20,7 @@ import { useStoredChoice } from "@/components/ui/useStoredChoice";
 import { itemKey, splitModel, withCopies } from "@/lib/assembly/copies";
 import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { bomKeys } from "@/lib/assembly/bomKeys";
+import type { GuideOffer } from "@/lib/assembly/copyGuideSave";
 import { makeReadiness } from "@/lib/assembly/ready";
 import { childOf, makeBook, published, subModel, type Book } from "@/lib/assembly/view";
 import type { AssemblyData } from "@/lib/data/assembly";
@@ -35,6 +37,8 @@ export function Assembly({
   builtAt,
   canEdit,
   canTick,
+  me,
+  offers,
   // spread: a Prototypes entry's standalone prototypes beside its mains (Harel, 2026-12-20).
   modelUrl = `/api/robots/${robotId}/model?model=bom&spread=1`,
 }: {
@@ -44,6 +48,8 @@ export function Assembly({
   builtAt: string | null;
   canEdit: boolean;
   canTick: boolean;
+  me?: Me; // who is looking, for "I'm on it"; none in the sandbox
+  offers?: Record<string, GuideOffer>; // the pair's other robot's guide, for the places with no steps yet
   modelUrl?: string; // the /dev/assembly sandbox's made-up robot
 }) {
   const params = useSearchParams();
@@ -181,6 +187,8 @@ export function Assembly({
           canTick={canTick}
           onOpen={go}
           jump={jump}
+          me={me}
+          offer={offers?.[at.systemId ?? "robot"]}
         />
         {side === "open" ? (
           <aside className="sticky top-[calc(var(--topbar-h)+1rem)] max-h-[calc(100vh-var(--topbar-h)-2rem)] self-start overflow-y-auto rounded-lg border border-line bg-surface p-3 max-lg:hidden">

@@ -12,10 +12,15 @@ import { askConfirm } from "@/components/ui/useConfirm";
 import { copiesIn, holds, itemKey } from "@/lib/assembly/copies";
 import { asksToTakeBack, clock, nextUp, shownDone, type OwnTick } from "@/lib/assembly/doing";
 import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
+import type { GuideOffer } from "@/lib/assembly/copyGuideSave";
 import type { Readiness } from "@/lib/assembly/ready";
 import { childOf, standsFor, stepKeys, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
+import { nextRows } from "@/lib/assembly/working";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { safeAction } from "@/lib/safeAction";
+import { CopiedToLook, CopyGuideOffer } from "./CopyGuide";
+import { FetchButton } from "./FetchWindow";
+import { OnItButton, OnItName, useWorking, type Me } from "./OnIt";
 import type { ListTarget } from "./PartsList";
 import { Progress } from "./Progress";
 import { NextSteps, ReadySummary } from "./ReadyLine";
@@ -23,6 +28,7 @@ import { usePictures } from "./ShotStage";
 import { StepCard } from "./StepCard";
 import { StepDots } from "./StepDots";
 import type { EditorTarget } from "./StepEditor";
+import { useWakeLock } from "./useWakeLock";
 
 const cardOf = (id: string) => document.getElementById(`step-${id}`);
 
@@ -48,6 +54,8 @@ export function Steps({
   canTick,
   onOpen,
   jump,
+  me,
+  offer,
 }: {
   robotId: string;
   robotName: string;
@@ -62,6 +70,8 @@ export function Steps({
   canTick: boolean;
   onOpen: (p: Place | null, stepId?: string) => void;
   jump: { key: string; n: number } | null; // a part tapped in the whole view: go to its next step
+  me?: Me;
+  offer?: GuideOffer; // the pair's other robot has steps for this place, and it has none
 }) {
   const lang = useLang();
   // A move shows at once, and only the last order of a quick row of presses is sent (AU-10).
@@ -94,6 +104,11 @@ export function Steps({
     latest.current = page;
   }, [page]);
   const isDone = (s: AssemblyStep) => (innerSteps(book, s) ? book.done(s) : shownDone(ticks[s.id], page, !!s.tick));
+  const working = useWorking({ robotId, me, book, page, isDone });
+  const others = (s: AssemblyStep) => {
+    const w = working.who(s);
+    return !!w && w.id !== me?.id;
+  };
   // When this phone ticked a step: its own mis-tap goes back without a question.
   const tickedAt = useRef(new Map<string, number>());
   // A step whose parts aren't all here, or a tick that isn't this phone's own of a moment ago, is asked
@@ -114,7 +129,7 @@ export function Steps({
     if (done) tickedAt.current.set(s.id, clock());
     else tickedAt.current.delete(s.id);
     if (next) {
-      const to = nextUp(list.filter((x) => x.id !== s.id && !x.draft && !finished.has(x.id) && !isDone(x)), ready);
+      const to = nextUp(list.filter((x) => x.id !== s.id && !x.draft && !finished.has(x.id) && !isDone(x)), ready, others);
       setOpen((o) => new Set([...o].filter((id) => id !== s.id)));
       if (to) show(to.id);
       else setTimeout(() => cardOf(s.id)?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
@@ -139,6 +154,7 @@ export function Steps({
   const [showFinished, setShowFinished] = useState(false);
   const [active, setActive] = useState<string | null>(null); // the step whose picture is live
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set()); // every step is closed at first (Harel, 2026-12-26)
+  useWakeLock(open.size > 0);
   // To a step's card. The address keeps it (#step-<id>), so a reload or a sent link opens it.
   const show = useCallback(
     (id: string) => {
@@ -183,7 +199,9 @@ export function Steps({
     };
   }, [list.length, showFinished]);
   // The step to go on with, and whether it's off screen.
-  const next = nextUp(list.filter((s) => !s.draft && !finished.has(s.id) && !isDone(s)), ready)?.id ?? null;
+  const todo = list.filter((s) => !s.draft && !finished.has(s.id) && !isDone(s));
+  const mineOn = (s: AssemblyStep) => !!me && working.on(s)?.id === me.id;
+  const next = (todo.find(mineOn) ?? nextUp(todo, ready, others))?.id ?? null;
   const [away, setAway] = useState<"up" | "down" | null>(null);
   useEffect(() => {
     if (!next) return;
@@ -304,10 +322,14 @@ export function Steps({
   const done = list.filter((s) => !s.draft && isDone(s)).length;
   const [pictures, playIn3D] = usePictures();
 
+  const now = ready.known ? ready.place(place).now : [];
+  const rows = nextRows(now, working.who, me?.id ?? null);
+
   const early = list.filter((s) => finished.has(s.id));
   const after = place.sub ? book.steps({ systemId: place.systemId, sub: null }).find((s) => s.kind === "sub" && s.subRef === place.sub) : undefined;
   const card = (s: AssemblyStep) => {
     const i = list.indexOf(s);
+    const worker = working.who(s);
     return (
       <StepCard
         key={s.id}
@@ -339,6 +361,8 @@ export function Steps({
             </button>
           ) : null
         }
+        worker={worker && !(open.has(s.id) && mineOn(s)) && <OnItName worker={worker} mine={worker.id === me?.id} />}
+        onIt={me && canTick && !s.draft && <OnItButton mine={mineOn(s)} onPress={() => working.press(s)} />}
         onTick={(d) => tick(s, d)}
         onFinish={() => tick(s, true, true)}
         onMissing={() => setListOf({ filter: "missing", step: s })}
@@ -409,13 +433,17 @@ export function Steps({
           <button className="btn h-9 px-3" disabled={approving} onClick={approveAll}>
             Approve all
           </button>
+          <CopiedToLook book={book} steps={[...list, ...(place.sub ? [] : list.flatMap((s) => (s.kind === "sub" && s.systemId && s.subRef ? book.steps({ systemId: s.systemId, sub: s.subRef }) : [])))]} onGo={goTo} />
         </div>
       )}
 
       <div ref={cards} className="space-y-4 pb-[25vh]">
         <ReadySummary book={book} place={place} ready={ready} onStep={show} onMissing={() => setListOf({ filter: "missing" })} />
-        {!list.length && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
-        <NextSteps book={book} place={place} ready={ready} onGo={goTo} />
+        {!list.length && canEdit && offer && !place.sub && <CopyGuideOffer robotId={robotId} systemId={place.systemId} offer={offer} />}
+        {!list.length && !(canEdit && offer && !place.sub) && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
+        <NextSteps book={book} place={place} rows={rows} me={me?.id} onGo={goTo}>
+          {canTick && <FetchButton book={book} data={data} ready={ready} first={rows.filter((r) => !r.worker || r.worker.id === me?.id)} all={now.filter((x) => !others(x.step))} />}
+        </NextSteps>
         <div className="relative flex flex-col gap-3">
           <StepDots dots={list.map((s, i) => ({ id: s.id, n: i + 1, name: stepTitle(book, s, lang), done: isDone(s), draft: !!s.draft }))} onGo={show} />
           {early.length > 0 && (

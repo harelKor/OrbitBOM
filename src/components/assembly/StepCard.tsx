@@ -14,6 +14,7 @@ import { say, shotsOf, type Scene } from "@/lib/assembly/guide";
 import type { Readiness } from "@/lib/assembly/ready";
 import { earlierKeys, standsFor, stepKeys, stepRefsOf, stepTitle, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
+import { CopiedNote } from "./CopyGuide";
 import { Progress } from "./Progress";
 import { ReadyLine } from "./ReadyLine";
 import { StillShot } from "./ShotStage";
@@ -43,6 +44,8 @@ type Props = {
   canWork: boolean;
   robotId: string | null; // set for who writes steps: their browser keeps the stills a step has none of yet
   approve: React.ReactNode; // on a draft
+  worker: React.ReactNode; // who is building it now
+  onIt: React.ReactNode; // "I'm on it", on the open step
   onTick: (done: boolean) => void;
   onFinish: () => void; // Done at the end of the open step: ticks it, closes it and opens the next one
   onMissing: () => void;
@@ -87,13 +90,16 @@ export function StepCard(p: Props) {
           </h2>
           {step.draft && <p className="text-xs font-bold text-amber-600">Draft · only the CAD Team sees it</p>}
           {!step.draft && <ReadyLine step={step} list={list} ready={ready} done={done} onMissing={p.onMissing} onMore={canTick ? () => p.onTick(true) : undefined} />}
+          {!done && p.worker}
           {p.tools && lostParts(data, step, p.copies) && <p className="text-xs font-semibold text-amber-600">Some of its parts aren&apos;t in CAD any more. Edit it to take them out.</p>}
         </div>
+        {open && !done && p.onIt}
         {step.draft ? p.approve : inner && !canTick ? <Progress {...book.progress(inner)} /> : <DoneButton step={step} done={done} canTick={canTick} offer={!open && canBuild} onTick={p.onTick} />}
         <button type="button" onClick={fold} aria-expanded={open} aria-label={open ? "Fold this step" : "Open this step"} className="press -mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-fg-2 hover:bg-raised">
           <Icon name="chevron" className={`h-4 w-4 transition-transform ${open ? "rotate-90" : ""}`} />
         </button>
       </header>
+      {open && <CopiedNote step={step} />}
       {open && (near ? <Near {...p} {...film} /> : <Far {...p} {...film} />)}
       {/* Where the work on it ends (Harel, 2026-12-29): the last thing read is what to check. */}
       {open && canTick && !done && (

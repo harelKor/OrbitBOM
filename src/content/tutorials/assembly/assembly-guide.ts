@@ -39,6 +39,8 @@ export default tutorial({
     "can we start wiring",
     "parts list",
     "parts check",
+    "fetch parts",
+    "which drawer",
     "what can we build now",
   ],
   open: { href: "/robots/{robot}/assembly", label: "Open Assembly" },
@@ -92,6 +94,8 @@ Steps already done are folded under **Finished**. Scrolled away? **Back to step 
 Each step says it too: **Parts ready**, or **Waiting on 3 parts: 2 at the CNC, 1 on order**. Tap that line to see them in the **Parts list**. A part waiting for QA isn't ready yet.
 
 **Parts check** on each step is a checklist: tick a part once it's in front of you. A clock marks a part that isn't here yet. Tap a part for the rest: its picture, its number, how many are here and the drawer it's in. The ticks stay on your phone only.
+
+**Fetch for the next steps**, under Next steps, is one walk to the drawers: the parts those steps take, by the place they wait in, with its picture. The map icon flies to it. Tick each part as you take it: it's the same tick as in the step's **Parts check**. **All that can be built** adds the steps after them.
 
 **Parts list** at the top shows the sub-assemblies and how many parts each still misses. Tap one to see its parts, step by step, each with where it is now. **By where it is** groups them by machine, order or QA instead. Tap a part for more about it and the steps that take it, or a step to go to it.`,
       video: "assembly-guide/5",

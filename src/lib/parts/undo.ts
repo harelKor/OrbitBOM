@@ -10,6 +10,7 @@ import { applyEachPartChanges } from "./apply";
 import { orderStatus } from "@/lib/status";
 import { COTS_IN_ROUTE, COTS_IN_STOCK } from "@/config/cots";
 import { LOCK_FIELDS, diffPlan, type Plan } from "./changes";
+import { dropQaLines } from "./qaCopy";
 
 const { parts, partHistory, partDrawings, partFiles, inventoryMoves, systemVersions } = schema;
 
@@ -19,9 +20,9 @@ type Revert = { partId: string; field: string; to: unknown; from: unknown };
 export const CREATED = "created";
 
 // The history row Copy setup from Robot B writes on each part it set up (twinSetup.ts): not a
-// column. It names the drawing and files it copied, so undoing the batch takes those away too.
+// column. It names the drawing, files and QA lines it copied, so undoing the batch takes those away too.
 export const COPIED_SETUP = "copiedSetup";
-export type CopiedSetup = { from: string; robot: string; drawingAt?: string; files?: string[] };
+export type CopiedSetup = { from: string; robot: string; drawingAt?: string; files?: string[]; qa?: string[] };
 
 // undo_batch (plan §6): put every field a batch changed back to its old value. A field that
 // was changed again after the batch is left alone and reported, so an undo never overwrites
@@ -137,6 +138,7 @@ export async function applyUndoIn(tx: Tx, reverts: Revert[], { memberId, via, ba
       const gone = await tx.delete(partFiles).where(and(eq(partFiles.partId, r.partId), inArray(partFiles.id, copied.files))).returning({ key: partFiles.r2Key });
       fileKeys.push(...gone.map((f) => f.key));
     }
+    if (copied?.qa?.length) await dropQaLines(tx, r.partId, copied.qa);
     if (copied?.drawingAt) await tx.delete(partDrawings).where(and(eq(partDrawings.partId, r.partId), eq(partDrawings.updatedAt, new Date(copied.drawingAt))));
     applied.push(r);
   }

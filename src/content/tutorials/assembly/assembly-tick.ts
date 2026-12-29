@@ -21,6 +21,8 @@ export default tutorial({
     "assembly progress",
     "untick",
     "who built",
+    "I'm on it",
+    "screen stays on",
     "built it",
     "mark a step done",
     "mark step as done",
@@ -30,7 +32,11 @@ export default tutorial({
   steps: [
     {
       title: "Open the sub-assembly you're building",
-      body: `On **Assembly**, open the sub-assembly (or the system) you're working on (in **Branches**). Its steps are listed, with a count of steps done at the top.`,
+      body: `On **Assembly**, open the sub-assembly (or the system) you're working on (in **Branches**). Its steps are listed, with a count of steps done at the top.
+
+Open the step you're going to build and press **I'm on it**: the others see your first name on it and in **Next steps**, and pick another one. It ends when you press **Done**, press it again, start another step, or after 3 hours. Someone else is on it? It asks before you take over.
+
+While a step is open the phone's screen stays on, for up to 10 minutes without a touch.`,
       video: "assembly-tick/1",
       shot: "Phone as Build. Assembly page: tap Branches, then a sub-assembly under Intake; its steps show with '0/5' at the top.",
       phone: true,

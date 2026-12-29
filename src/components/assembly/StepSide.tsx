@@ -6,13 +6,13 @@ import { useLang } from "@/components/shell/Hebrew";
 import { SHOT_BACK } from "@/components/viewer/shots";
 import { Icon } from "@/components/ui/Icon";
 import { itemKey, lostItems } from "@/lib/assembly/copies";
-import { rowsOf } from "@/lib/assembly/copySizes";
 import { isFastener } from "@/lib/assembly/fastenerSize";
 import { say } from "@/lib/assembly/guide";
-import { whereText, type Need, type Readiness } from "@/lib/assembly/ready";
+import type { Readiness } from "@/lib/assembly/ready";
+import { isIn, kitKey, kitTick, stepRows, type StepRow as Row } from "@/lib/assembly/stepRows";
 import { oneNeed } from "@/lib/assembly/partsList";
-import { standsFor, stepKeys, stepTitle, type Book } from "@/lib/assembly/view";
-import type { AssemblyData, AssemblyPart, AssemblyStep } from "@/lib/data/assembly";
+import { standsFor, stepTitle, type Book } from "@/lib/assembly/view";
+import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { PartPeek } from "./PartPeek";
 import { Thumb } from "./PartSearch";
 import type { StepView } from "./stepView";
@@ -21,22 +21,9 @@ import { useTicks } from "./useTicks";
 // What goes with a step's pictures, always in the same order (Harel, 2026-12-26): its parts and screws to
 // check off, tools, what to check, right and wrong, and the note.
 
-type Row = AssemblyPart & { waits: string | null; needs: Need[] };
-
 export function useStepParts(book: Book, data: AssemblyData, ready: Readiness, step: AssemblyStep, done: boolean) {
   return useMemo(() => {
-    if (standsFor(step)) return { screws: [] as Row[], parts: [] as Row[] };
-    // A step in the robot's own column can take one part from several systems: one line for them.
-    const needKey = (p: AssemblyPart) => (step.systemId ? p.id : `${p.key}|${p.name}`);
-    const needs = new Map<string, Need[]>();
-    if (ready.known) for (const x of ready.step(step).needs) needs.set(needKey(x.part), [...(needs.get(needKey(x.part)) ?? []), x]);
-    const rows = rowsOf(data, stepKeys(book, step), step.systemId).map(({ part: p, copies }): Row => {
-      const mine = needs.get(needKey(p)) ?? [];
-      // How many of the copies this step takes are here (the robot's column can take one part from
-      // several systems). Nothing once it's done.
-      const short = done ? undefined : mine.find((n) => n.short);
-      return { ...p, qty: copies ?? p.qty, needs: mine, waits: short ? whereText(short.where) : null };
-    });
+    const rows = standsFor(step) ? [] : stepRows(book, data, ready, step, done);
     return { screws: rows.filter((r) => isFastener(r.name)), parts: rows.filter((r) => !isFastener(r.name)) };
   }, [book, data, ready, step, done]);
 }
@@ -46,13 +33,11 @@ export function useStepParts(book: Book, data: AssemblyData, ready: Readiness, s
 // The ticks are this device's own. The rest about a part is in its small window (PartPeek); the mouse on it
 // lights it up in the 3D.
 function Checklist({ step, rows, done, canWork, onLight }: { step: AssemblyStep; canWork: boolean; rows: { parts: Row[]; screws: Row[] }; done: boolean; onLight?: (partId: string | null) => void }) {
-  const [ticks, setTicks] = useTicks(`kit:${step.id}`);
+  const [ticks, setTicks] = useTicks(kitKey(step));
   const [peek, setPeek] = useState<string | null>(null);
   const all = [...rows.parts, ...rows.screws];
   if (!all.length) return null;
-  // The count is part of the tick: when the step takes more than before, it asks again.
-  const idOf = (r: Row) => `${r.id}:${r.qty}`;
-  const isIn = (r: Row) => r.needs.length > 0 && r.needs.every((n) => n.inRobot >= n.copies);
+  const idOf = kitTick;
   const have = (r: Row) => done || isIn(r) || (!r.waits && ticks.has(idOf(r)));
   const count = all.filter(have).length;
   const here = all.filter((r) => !have(r) && !r.waits);

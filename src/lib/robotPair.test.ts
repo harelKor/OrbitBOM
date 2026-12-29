@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pairOf } from "./robotPair";
+import { pairOf, twinSystems } from "./robotPair";
 
 const url = (w: string, e = "b".repeat(24)) => `https://cad.onshape.com/documents/${"a".repeat(24)}/w/${w.repeat(24)}/e/${e}`;
 const system = (id: string, name: string, over: { assemblyUrl?: string; total?: number } = {}) => ({ id, name, assemblyUrl: null as string | null, total: 5, ...over });
@@ -28,4 +28,11 @@ describe("pairOf", () => {
     expect(pairOf([b, robot("a", "robot_a", [], { locked: true })], "b")).toBeNull();
     expect(pairOf([robot("b", "robot_b", [], { folder: "old" })], "b")).toBeNull();
   });
+});
+
+it("finds each system's twin once: by its Onshape link, then by its name", () => {
+  const b = [system("b1", "100 Drive", { assemblyUrl: url("1") }), system("b2", "200 Arm"), system("b3", "300 Intake")];
+  const a = [system("a2", " 200  arm"), system("a1", "300 Intake", { assemblyUrl: url("2") }), system("a4", "400 Climber")];
+  // The link wins over the name: Robot A's "300 Intake" is the drive's document.
+  expect([...twinSystems(b, a)]).toEqual([["b1", "a1"], ["b2", "a2"]]);
 });
