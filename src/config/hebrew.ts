@@ -3501,7 +3501,6 @@ const exact: Record<string, string> = {
   "No part can start yet.": "אף חלק עוד לא יכול להתחיל.",
   "Making…": "יוצר…",
   "Nothing ticked": "שום דבר לא מסומן",
-  "On the shelf:": "על המדף:",
   "1 full sheet": "לוח שלם אחד",
   "1 full bar": "מוט שלם אחד",
   "1 offcut": "שארית אחת",

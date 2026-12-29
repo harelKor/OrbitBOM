@@ -245,8 +245,8 @@ function Row({ row, all, byId, shelf, short, joins, joinsParts, hand, makers, me
             <span>{`${plural(taking.length, "part", "parts")}, ${plural(pieces, "piece", "pieces")}`}</span>
             {shelf && takesStock(taking) && (
               <span className="flex flex-wrap gap-x-1">
-                <span>On the shelf:</span>
                 <span>{shelfText(shelf)}</span>
+                <span>on the shelf</span>
               </span>
             )}
             {!row.itemId && takesStock(taking) && <span>Not linked to an inventory item</span>}
