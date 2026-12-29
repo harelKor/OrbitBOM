@@ -3,7 +3,7 @@ import type { CardPart } from "@/components/bom/types";
 import { batchStage, joinStatus, type Batch } from "./fabModel";
 import { computeStatus } from "@/lib/status";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
-import { allMade, buildWork, cantTake, finishedWork, machineCounts, nothingMade, partsLeft, piecesMade, planWork, sentBackLine, undoQa } from "./workModel";
+import { allMade, buildWork, cantTake, finishedWork, machineCounts, materialCounts, nothingMade, ofMaterial, partsLeft, piecesMade, planWork, sentBackLine, undoQa } from "./workModel";
 
 const part = (id: string, more: Record<string, unknown> = {}, batch?: string) =>
   ({ id, classification: "inhouse", quantity: 2, designState: "Released", process1: "laser", doneProcess1: 0, addedProcesses: [], qaHeld: false, cotsQa: false, inRobot: 0, postDone: 0, material: "3mm 6061-T6", groups: batch ? [{ id: batch, name: batch, color: null }] : [], ...more }) as unknown as CardPart;
@@ -28,6 +28,28 @@ describe("Shop Fab's Work mode", () => {
     // The boxes count everything still to make, theirs too.
     expect(machineCounts(work)).toEqual([{ machine: "laser", parts: 7 }, { machine: "lathe", parts: 1 }]);
     expect(planWork(work, { me: "Noa", shown: ["lathe"] }).sections.map((s) => keys(s.work))).toEqual([["part:other"]]);
+  });
+
+  it("counts the materials of what is shown, and shows one of them", () => {
+    const six = { material: "6mm 6061-T6" };
+    const work = buildWork(
+      [batch("mine", { madeBy: "Noa" }), batch("free")],
+      [part("a", on, "mine"), part("b", {}, "free"), part("c", {}, "free"), part("thick", six), part("none", { material: null }), part("shaft", { process1: "lathe", material: "Steel" })],
+    );
+    const plan = planWork(work, { me: "Noa", shown: ["laser"] });
+    // The lathe isn't shown, so its steel isn't offered; the member's own work counts too.
+    expect([...materialCounts(plan)].sort()).toEqual([["3mm 6061-T6", 3], ["6mm 6061-T6", 1], ["none", 1]]);
+    expect(keys(ofMaterial(work, "6mm 6061-T6"))).toEqual(["part:thick"]);
+    expect(keys(ofMaterial(work, "none"))).toEqual(["part:none"]);
+    expect(ofMaterial(work, null)).toBe(work);
+  });
+
+  it("keeps the material picked while its last cards can still be undone", () => {
+    const work = buildWork([], [part("a", { designState: "Ready for QA" })], new Map([["a", "laser"]]));
+    const plan = planWork(work, { me: "Noa", shown: ["laser"] });
+    expect(work.map((w) => w.state)).toEqual(["sent"]);
+    expect([...materialCounts(plan)]).toEqual([]);
+    expect([...materialCounts(plan, "3mm 6061-T6")]).toEqual([["3mm 6061-T6", 0]]);
   });
 
   it("puts a batch's parts at their next machine on one card there, for anyone to take", () => {

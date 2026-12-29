@@ -3,7 +3,7 @@
 import { usePhone } from "@/components/ui/usePhone";
 import { shortDay } from "@/lib/dates";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { MACHINES, getMachine } from "@/config/machines";
 import { createFabBatch, moveToFabBatch, removeFromGroup } from "@/app/(app)/groups/actions";
 import { updatePart, updateParts } from "@/app/(app)/parts-actions";
@@ -39,7 +39,7 @@ type FabMode = (typeof VIEWS)[number];
 
 import { type FabLayout, DRAG_TYPE, SECTION_STATUS, partStage, batchStage, POST_PROCESSING, isPostProcessing, fabTint, common, materialKeyOf, inheritFromBatch, fabState, joinStatus, atProcess, canBatch, countsCleared, finishedSince, weekStartDay, type Batch, type Stage, type DragLoad } from "./fabModel";
 import { askConfirm } from "@/components/ui/useConfirm";
-import { MachineBox, MobileMachines, MaterialFilters } from "./MachineFilters";
+import { MachineBox, MobileMachines, MaterialFilters, useDropMaterial } from "./MachineFilters";
 import { OpenBatchContext, BatchCard } from "./BatchCard";
 import { MadeWindow } from "./MadeWindow";
 import { FabSection, UndoQa, WorkView } from "./WorkView";
@@ -62,7 +62,7 @@ import type { FabUpdateNotice } from "@/lib/versions/fabUpdates";
 
 // Shop Fab in Work mode is WorkView. In Plan mode: machine boxes, then Released
 // (loose parts), Batched (batches not started), In process and Finished (batches first, then parts), and
-// for one machine its other parts. Material boxes (?mat=) filter all of it. The Fab button (or a
+// for one machine its other parts. Material boxes (?mat=) filter all of it. The ＋ Batch button (or a
 // long press on a Released card on a phone) picks cards of one material on one machine and turns
 // them into a batch or adds them to an existing one; dragging a Released part on or a part onto a
 // batch does it too. In both modes the Post Processing and To organise boxes (?show=) each show only their own parts.
@@ -254,7 +254,7 @@ export function FabView({
   const [pickedMachine, setPickedMachine] = useState("");
   const [forWhom, setForWhom] = useState(""); // a new batch's person ("" = whoever starts it)
   const [newPriority, setNewPriority] = useState<Priority>("normal");
-  const [target, setTarget] = useState(""); // the batch the Fab button adds to ("" = a new one)
+  const [target, setTarget] = useState(""); // the batch ＋ Batch adds to ("" = a new one)
   // Long-pressing a Released card on a phone turns on Fab with that card picked.
   const press = useRef<{ timer: number | null; fired: boolean }>({ timer: null, fired: false });
   const endPress = () => {
@@ -297,13 +297,7 @@ export function FabView({
   const rawMat = searchParams.get("mat");
   const mat = rawMat && counts.byMaterial.has(rawMat) ? rawMat : null;
   const matchesMat = (p: CardPart) => !mat || materialKeyOf(p) === mat;
-  useEffect(() => {
-    if (rawMat && !mat) {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("mat");
-      window.history.replaceState(null, "", url.pathname + url.search);
-    }
-  }, [rawMat, mat]);
+  useDropMaterial(planning && !!rawMat && !mat); // Work checks it against its own cards
   const base = `/robots/${robotId}/fab`;
   // Machine boxes keep the material picked when that machine has parts of it.
   const machineHref = (id: string | null) => {
@@ -378,7 +372,7 @@ export function FabView({
   const atNow = (p: CardPart) => (statusMachine(p) ? [statusMachine(p)!] : []);
   const sharedMachines = machine ? [machine] : common(picked.map(atNow));
   const fabMachine = machine ?? (sharedMachines.includes(pickedMachine) ? pickedMachine : sharedMachines[0]);
-  // The batches the Fab button can add to: unfinished ones on the machine (and of the material) of
+  // The batches ＋ Batch can add to: unfinished ones on the machine (and of the material) of
   // the picks.
   const openBatches = batches
     .map((b) => ({ ...b, members: optimistic.filter((p) => p.groups.some((g) => g.id === b.id)) }))
@@ -743,6 +737,7 @@ export function FabView({
             machines={myMachines}
             picked={machine}
             all={searchParams.get("show") === "all"}
+            material={rawMat}
             card={workCard}
             arrived={arrived}
             questionOf={(id) => sheets.get(id)?.question ?? null}
@@ -790,7 +785,7 @@ export function FabView({
               fab ? "border border-line-strong bg-surface text-fg" : "bg-amber-400 text-slate-950 shadow-amber-400/40 hover:bg-amber-300"
             }`}
           >
-            {fab ? "Cancel" : "＋ Fab"}
+            {fab ? "Cancel" : "＋ Batch"}
           </button>
           {!fab && loose.length > 1 && (
             <button type="button" onClick={() => setSuggesting(true)} className="btn min-h-11 px-4 font-semibold active:scale-[0.98]">
@@ -809,7 +804,7 @@ export function FabView({
         <Section layout={layout}
           title="Batched"
           count={view.batches.readyToFab.length}
-          empty={nothing("Drag a Released part here, or use ＋ Fab, to make a batch.")}
+          empty={nothing("Drag a Released part here, or use ＋ Batch, to make a batch.")}
           onDropParts={fab || !work ? undefined : drop("readyToFab")}
         >
           {view.batches.readyToFab.map(batchCard)}
@@ -863,7 +858,7 @@ export function FabView({
               <span className="font-semibold tabular-nums">{selected.size} selected</span>
               {/* On a phone only until something is picked: the bar covered a quarter of the parts. */}
               <span className={`text-subtle ${picked.length ? "max-sm:hidden" : ""}`}>
-                {!picked.length ? "Tap cards to add them to the fab." : targetBatch ? "Only parts of the batch's stock at its machine can join." : "Parts with a material at the same machine can join; each stock gets its own batch."}
+                {!picked.length ? "Tap cards to add them to the batch." : targetBatch ? "Only parts of the batch's stock at its machine can join." : "Parts with a material at the same machine can join; each stock gets its own batch."}
               </span>
               <span className="ml-auto" />
               {targetOptions.length > 0 && <select
@@ -889,7 +884,7 @@ export function FabView({
                     className="input w-auto max-w-full py-1"
                     value={fabMachine ?? ""}
                     onChange={(e) => setPickedMachine(e.target.value)}
-                    aria-label="Machine for this fab"
+                    aria-label="Machine for this batch"
                   >
                     {sharedMachines.length === 0 && <option value="">No shared machine</option>}
                     {sharedMachines.map((m) => (

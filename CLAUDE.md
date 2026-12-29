@@ -660,7 +660,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   member is making, what's for them and those machines' parts, as Plan's own cards with one big button (`action` on
   `PartCard`, `work` on `BatchCard`), priority as colour only. A member's machines: `members.machines`, set by admins on Members. I'm on it on a loose part, or on parts at
   their next machine, makes a batch of the member's own (`takeFabParts`). A new batch has no maker. The Build Team opens
-  in Work, others in Plan; the device keeps the choice. Nothing about robot assembly is written on Shop Fab.
+  in Work, others in Plan; the device keeps the choice. Both filter by material (`?mat=`): Plan counts the queue, Work only the cards it shows (`materialCounts`). Nothing about robot assembly is written on Shop Fab.
   Harel, 2026-12-26: two boxes left of the machines, in both modes (`?show=post`, `?show=organise`): **Post Processing** (glowing purple,
   only while parts wait) and **To organise** (yellow, `PlaceView.tsx`): `parts.kept_in` = P-P Box / Machining Box / system QA Drawer / system
   Drawer, and `homeOf` (`lib/parts/keptIn.ts`) = where its status says it belongs; moving a part to QA asks "In <system> QA Drawer?".

@@ -169,7 +169,7 @@ function MadePartCard({
           <CheckBadge checked={!!selected} />
         </button>
       )}
-      {/* Picking for ＋ Fab: a tap picks, so the part window has its own button (Harel, 2026-12-25). */}
+      {/* Picking for ＋ Batch: a tap picks, so the part window has its own button (Harel, 2026-12-25). */}
       {onToggleSelect && fabCounter && <OpenPart onOpen={showDetails} className="absolute top-2 left-2 z-30" />}
 
       {cloud && <MakeAgainCloud part={part} />}

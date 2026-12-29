@@ -37,7 +37,7 @@ const tintOf = (p: CardPart) => (computeStatus(p) === "Released" ? {} : statusTi
 // a printer's Reproduction ones too, each with the big status button), Packs (always open: packs
 // not yet all In Stock, then loose parts already being made) and In Stock (folded: packs and parts
 // that got there in the last month). ＋ Pack picks Released parts and makes them a pack, or adds
-// them to an open one, like Shop Fab's ＋ Fab.
+// them to an open one, like Shop Fab's ＋ Batch.
 export function FactoryView({
   area = "factory",
   factory,

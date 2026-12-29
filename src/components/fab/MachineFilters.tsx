@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { materialColor } from "@/config/materialColors";
 import { useMaterialColors, useMaterials } from "@/components/shell/MaterialColors";
 import { pushQuery } from "@/components/ui/CategoryBoxes";
@@ -75,6 +75,17 @@ export function MobileMachines({ total, machines, active, activeId, href }: {
       )}
     </>
   );
+}
+
+// Takes ?mat= out of the address when nothing shown has that material any more, so a filter never
+// comes back by itself.
+export function useDropMaterial(gone: boolean) {
+  useEffect(() => {
+    if (!gone) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("mat");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }, [gone]);
 }
 
 // The material filter, in the machine boxes' row: a Filters toggle, closed by default like the

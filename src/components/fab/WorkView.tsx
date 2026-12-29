@@ -21,9 +21,9 @@ import { safeAction } from "@/lib/safeAction";
 import { BatchCard, OpenBatchContext } from "./BatchCard";
 import type { StockAsk } from "./BatchStockWindow";
 import { atProcess, type Batch } from "./fabModel";
-import { MachineBox } from "./MachineFilters";
+import { MachineBox, MaterialFilters, useDropMaterial } from "./MachineFilters";
 import { TO_POST, TO_QA } from "./MadeWindow";
-import { allMade, cantTake, machineCounts, nothingMade, partsLeft, piecesMade, planWork, sentBackLine, type Work } from "./workModel";
+import { allMade, cantTake, machineCounts, materialCounts, nothingMade, ofMaterial, partsLeft, piecesMade, planWork, sentBackLine, type Work } from "./workModel";
 
 type Save = (ids: string[], changes: PartChanges, moves?: boolean) => void;
 type Shared = {
@@ -47,11 +47,12 @@ const machineLabel = (id: string) => getMachine(id)?.name ?? id;
 
 // Shop Fab for whoever makes the parts (Harel, 2026-12-25: "simple and quick"): machine boxes on top,
 // then what you're on, what is for you, and the machines picked. The cards are Plan's, picture first,
-// each with one big button for its next step.
-export function WorkView({ jobs, machines, picked, all, robotId, me, save, onMoved, onAskQa, onUndo, finished, boxes, only, ...cards }: Shared & Cards & {
+// each with one big button for its next step. The materials of what is shown filter it (Harel, 2026-12-29).
+export function WorkView({ jobs, machines, picked, all, robotId, me, save, onMoved, onAskQa, onUndo, finished, boxes, only, material, ...cards }: Shared & Cards & {
   jobs: Work[];
   machines: string[];
   picked?: string;
+  material: string | null; // ?mat=: the material box picked
   all: boolean;
   finished: Work[]; // the member's own batches that are made
   boxes: React.ReactNode; // Post Processing and To organise, left of the machines
@@ -64,21 +65,34 @@ export function WorkView({ jobs, machines, picked, all, robotId, me, save, onMov
   const own = !only && !picked && !all && machines.length > 0;
   const mineOnly = own || (machines.length === 1 && picked === machines[0]);
   const everything = !only && !picked && !own;
-  const plan = planWork(jobs, { me, shown: picked ? [picked] : own ? machines : counts.map((c) => c.machine) });
-  const base = `/robots/${robotId}/fab`;
+  const planOf = (work: Work[], shown: readonly string[]) => planWork(work, { me, shown });
+  const shown = picked ? [picked] : own ? machines : counts.map((c) => c.machine);
+  const materials = materialCounts(planOf(jobs, shown), material);
+  const mat = material && materials.has(material) ? material : null;
+  useDropMaterial(!only && !!material && !mat);
+  const plan = planOf(ofMaterial(jobs, mat), shown);
+  const made = ofMaterial(finished, mat);
+  // The boxes keep the material picked when there is some of it there.
+  const href = (query: string, at: readonly string[]) => `/robots/${robotId}/fab${[query, mat && materialCounts(planOf(jobs, at)).has(mat) && `mat=${encodeURIComponent(mat)}`].filter(Boolean).reduce((s, q) => `${s}${s ? "&" : "?"}${q}`, "")}`;
   const grid = (list: Work[]) => list.map((w) => <WorkCard key={w.key} work={w} me={me} save={save} {...cards} />);
   return (
     <ActionContext.Provider value={{ robotId, me, save, onMoved, onAskQa, onUndo }}>
       <div className="space-y-6">
         <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
           {boxes}
-          {machines.length > 0 && <MachineBox href={base} name="My machines" count={total(counts.filter((c) => machines.includes(c.machine)))} active={mineOnly} />}
+          {machines.length > 0 && <MachineBox href={href("", machines)} name="My machines" count={total(counts.filter((c) => machines.includes(c.machine)))} active={mineOnly} />}
           {counts
             .filter((c) => machines.length !== 1 || c.machine !== machines[0])
             .map((c) => (
-              <MachineBox key={c.machine} href={`${base}?machine=${c.machine}`} name={machineLabel(c.machine)} count={c.parts} active={picked === c.machine} />
+              <MachineBox key={c.machine} href={href(`machine=${c.machine}`, [c.machine])} name={machineLabel(c.machine)} count={c.parts} active={picked === c.machine} />
             ))}
-          <MachineBox href={`${base}?show=all`} name="All machines" count={total(counts)} active={everything} />
+          <MachineBox href={href("show=all", counts.map((c) => c.machine))} name="All machines" count={total(counts)} active={everything} />
+          {/* A row of its own on a phone. */}
+          {!only && (
+            <div className="col-span-3 flex flex-wrap items-center gap-2 empty:hidden sm:contents">
+              <MaterialFilters counts={materials} active={mat} />
+            </div>
+          )}
         </div>
         {only}
         {!only && <>
@@ -94,15 +108,15 @@ export function WorkView({ jobs, machines, picked, all, robotId, me, save, onMov
           </FabSection>
         )}
         {plan.sections
-          .filter((s) => s.work.length || !everything)
+          .filter((s) => s.work.length || !(everything || mat))
           .map((s) => (
             <FabSection key={s.machine} title={machineLabel(s.machine)} count={partsLeft(s.work)} empty={s.work.length ? undefined : nothing("Nothing is waiting here.")}>
               {grid(s.work)}
             </FabSection>
           ))}
-        {finished.length > 0 && (
-          <FabSection title="Finished" count={finished.length} defaultOpen={false}>
-            {grid(finished)}
+        {made.length > 0 && (
+          <FabSection title="Finished" count={made.length} defaultOpen={false}>
+            {grid(made)}
           </FabSection>
         )}
         </>}

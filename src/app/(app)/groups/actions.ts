@@ -210,7 +210,7 @@ function notBatchable(list: (typeof parts.$inferSelect)[], inProcessToo: boolean
 
 const MOVED_ON = "These parts have moved on. Refresh and look again.";
 
-// To Fab's Fab button: the selected parts become a batch on one machine, named after the machine
+// Shop Fab's ＋ Batch: the selected parts become a batch on one machine, named after the machine
 // and the day ("Laser 21/10"). Every part must be at that machine now and have a material; parts of
 // several stocks make one batch each.
 // The batch waits in Batched (its parts in Released, or Reproduction) unless `status` puts it
@@ -231,7 +231,7 @@ export async function createFabBatch(
   const given = groupDetails.pick({ madeBy: true, priority: true }).safeParse(hand ?? {});
   if (!given.success) return { error: given.error.issues[0].message };
   const machine = getMachine(machineId);
-  if (!machine) return { error: "Pick the machine for this fab." };
+  if (!machine) return { error: "Pick the machine for this batch." };
   if (!partIds.length || partIds.some((id) => !isUuid(id))) return { error: "Pick parts to batch." };
   const area = !!areaOfMachine(machine.id);
   const check = (rows: (typeof parts.$inferSelect)[]) => {

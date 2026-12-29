@@ -55,11 +55,11 @@ export default clips([
   {
     id: "shop-fab-batches/2",
     viewport: "pc",
-    shot: "PC. Shop Fab with Released parts: press ＋ Fab, tap three Released cards of the same material; the bottom bar counts them. Then drag a box over two more.",
+    shot: "PC. Shop Fab with Released parts: press ＋ Batch, tap three Released cards of the same material; the bottom bar counts them. Then drag a box over two more.",
     start: FAB,
     prepare: async ({ page }) => robotsPanel(page, false),
     run: async (t) => {
-      await t.click('main button:text-is("＋ Fab")', "Press ＋ Fab");
+      await t.click('main button:text-is("＋ Batch")', "Press ＋ Batch");
       await t.wait(500);
       await t.scrollTo(card("drivetrain", "1690-26-102-05"));
       await t.click(select("Battery Plate"), "Tap the parts to cut together");
@@ -83,7 +83,7 @@ export default clips([
     start: FAB,
     prepare: async ({ page }) => {
       await robotsPanel(page, false);
-      await page.locator('main button:text-is("＋ Fab")').click();
+      await page.locator('main button:text-is("＋ Batch")').click();
       for (const name of ["Battery Plate", "Electronics Plate", "Bumper Bracket", "Camera Plate", "Corner Gusset"]) await page.locator(select(name)).click();
       await scrollAt(page, card("drivetrain", "1690-26-102-05"), 380);
     },

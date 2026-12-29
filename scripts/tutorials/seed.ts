@@ -378,7 +378,7 @@ const PARTS: PartDef[] = [
   // A second one with no product link yet (restock-from-inventory/3 adds one from the stores).
   { sys: null, name: "Dyneema Rope 3mm", qty: 2, cots: true, item: "dyneema", status: "Released", expect: "Released", restock: true },
   // To Fab tutorials (record/shop-fab-batches … factory-fab): Drivetrain plates released for the
-  // laser, to pick with ＋ Fab and box select; batches to count in (Skid Plate at 3/4, a bracket batch
+  // laser, to pick with ＋ Batch and box select; batches to count in (Skid Plate at 3/4, a bracket batch
   // with a part in Post Processing, a Laser → CNC batch with one part waiting for QA before P2); a
   // lathe part to make COTS → LATHE; Bambu prints to pack; Beth El and Zivudim plates.
   { sys: "drivetrain", pn: "1690-26-102-01", name: "Battery Plate", qty: 1, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "yael" },

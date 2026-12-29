@@ -1,6 +1,6 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/components/fab/FabView.tsx (Work / Plan, sections, ＋ Fab bar, drag and drop, long
+// Sources: src/components/fab/FabView.tsx (Work / Plan, sections, ＋ Batch bar, drag and drop, long
 // press), WorkView.tsx (Work mode), BatchCard.tsx (maker, priority, one status, download menu, GcodeRow, Delete fab,
 // Remove from batch), MachineFilters.tsx (machine boxes, phone Machines, Filters / Materials),
 // fabModel.ts (sections, statuses), src/components/shell/Shortcuts.tsx (Shift F), LeftNav.tsx.
@@ -55,6 +55,7 @@ export default tutorial({
     "offcut",
     "keep the offcut",
     "same sheet",
+    "filter by material",
   ],
   open: { href: "/robots/{robot}/fab", label: "Open Shop Fab" },
   help: ["/robots/*/fab", "/robots/*/fab?machine"],
@@ -64,7 +65,7 @@ export default tutorial({
   steps: [
     {
       title: "Make your parts in Work",
-      body: `Open **Shop Fab** (or press \`Shift F\`) and pick **Work**. The boxes on top pick the machines: **My machines**, any other one, or **All machines**. Under them: what **You're making**, what's **For you**, then the parts at those machines. An admin sets your machines in **Members**.
+      body: `Open **Shop Fab** (or press \`Shift F\`) and pick **Work**. The boxes on top pick the machines: **My machines**, any other one, or **All machines**. Under them: what **You're making**, what's **For you**, then the parts at those machines. An admin sets your machines in **Members**. **Filters** (**Materials** on a phone) narrows it all to one material.
 
 1. Press **I'm on it** on a batch or a single part. It's yours and already in process.
 2. Make the parts. Count them with **−** and **+** (tap a batch to open its parts), or press **All made** when everything is done.
@@ -96,14 +97,14 @@ On a phone the machines fold behind a **Machines** button, and the materials beh
       phone: true,
     },
     {
-      title: "Press ＋ Fab and tap the parts to make",
-      body: `Press the yellow **＋ Fab** button. A bar opens at the bottom: tap the **Released** cards you're going to cut together. Cards that can't join what you picked so far turn pale.
+      title: "Press ＋ Batch and tap the parts to make",
+      body: `Press the yellow **＋ Batch** button. A bar opens at the bottom: tap the **Released** cards you're going to cut together. Cards that can't join what you picked so far turn pale.
 
-On a phone you can also hold a Released card for a moment: Fab turns on with that card already picked. With Fab on, a long press and drag (or a mouse drag) draws a box that picks every card it crosses.
+On a phone you can also hold a Released card for a moment: picking starts with that card. While picking, a long press and drag (or a mouse drag) draws a box that picks every card it crosses.
 
-> The ＋ Fab button shows for anyone on a team (Build, CAD or an admin).`,
+> The ＋ Batch button shows for anyone on a team (Build, CAD or an admin).`,
       video: "shop-fab-batches/2",
-      shot: "PC. Shop Fab with Released parts: press ＋ Fab, tap three Released cards of the same material; the bottom bar counts them. Then drag a box over two more.",
+      shot: "PC. Shop Fab with Released parts: press ＋ Batch, tap three Released cards of the same material; the bottom bar counts them. Then drag a box over two more.",
     },
     {
       title: "Create the batch, or add to one",
@@ -111,7 +112,7 @@ On a phone you can also hold a Released card for a moment: Fab turns on with tha
 
 Dragging a Released card onto a batch, or onto the Batched section, does the same on a PC.
 
-Many parts waiting? Press **Suggest batches** beside ＋ Fab. It puts them into batches by machine and material: untick what you don't want, open a row to take a part out or move it, pick who each batch is for, and press **Make**. **Can't start** below lists the parts that miss something: tap one to fix it.`,
+Many parts waiting? Press **Suggest batches** beside ＋ Batch. It puts them into batches by machine and material: untick what you don't want, open a row to take a part out or move it, pick who each batch is for, and press **Make**. **Can't start** below lists the parts that miss something: tap one to fix it.`,
       video: "shop-fab-batches/3",
       shot: "PC. With cards picked, leave New batch, press ✓ Create batch; the batch appears under Batched. Then drag one more Released card onto it.",
     },
@@ -180,7 +181,7 @@ When the cutting is done the app asks **Keep the offcut?** with the size filled 
       fix: "Pick at least one card, and make sure the parts share a machine: when no machine is picked at the top, the bar asks which one, and offers only machines every picked part is at.",
     },
     {
-      problem: "A card turns pale when I press ＋ Fab",
+      problem: "A card turns pale when I press ＋ Batch",
       fix: "Only loose **Released** parts with a material can join, at the machine of what you picked first (or of the batch picked in the bar). Parts already in a batch stay in it.",
     },
     {
@@ -192,7 +193,7 @@ When the cutting is done the app asks **Keep the offcut?** with the size filled 
       fix: "The batch breaks a rule: a part with no material, mixed stock, or a part that isn't at the batch's machine. Fix that part's material or machine, or remove it from the batch.",
     },
     {
-      problem: "I can't press ＋ Fab or change anything",
+      problem: "I can't press ＋ Batch or change anything",
       fix: "You're read-only until you're on a team. Ask an admin to put you on one in **Members**.",
     },
   ],

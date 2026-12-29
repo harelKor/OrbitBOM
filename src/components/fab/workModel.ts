@@ -6,7 +6,7 @@ import { heldForQa } from "@/components/bom/heldForQa";
 import { FINISHED_STATUS, batchCut, batchOrder, batchWaiting, countAt, fabCounts, fabStage, isSentBackStatus, isWaiting, stockOf, type BatchNeed } from "@/lib/fab";
 import type { PartChanges } from "@/lib/parts/changes";
 import { computeStatus, isMidQa, stageOf, statusMachine, statusQuantity } from "@/lib/status";
-import { isPostProcessing, type Batch } from "./fabModel";
+import { isPostProcessing, materialKeyOf, type Batch } from "./fabModel";
 
 // Shop Fab's Work mode, without React (Harel, 2026-12-25): the shop's work as cards, one per batch
 // or loose part, and which of them a member sees first.
@@ -144,6 +144,22 @@ export function planWork(work: Work[], { me, shown }: { me: string; shown: reado
     sections: shown.map((machine) => ({ machine, work: rest.filter((w) => w.machine === machine) })),
   };
 }
+
+// The materials of the cards shown, with how many parts each has left to make, for the filter boxes
+// (Harel, 2026-12-29). `active`: the one picked stays while its last cards are only waiting for an Undo.
+export function materialCounts(plan: WorkPlan, active: string | null = null): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const w of [...plan.making, ...plan.forMe, ...plan.sections.flatMap((s) => s.work)])
+    for (const p of w.parts) {
+      const key = materialKeyOf(p);
+      if (w.state !== "sent") out.set(key, (out.get(key) ?? 0) + 1);
+      else if (key === active && !out.has(key)) out.set(key, 0);
+    }
+  return out;
+}
+
+// Only the cards with a part of that material.
+export const ofMaterial = (work: Work[], material: string | null) => (material ? work.filter((w) => w.parts.some((p) => materialKeyOf(p) === material)) : work);
 
 // A member's own batches that are made: nothing of them is left at their machine. Newest first.
 export function finishedWork(batches: Batch[], parts: CardPart[], work: Work[], me: string): Work[] {
