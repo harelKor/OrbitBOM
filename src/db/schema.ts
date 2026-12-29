@@ -51,6 +51,9 @@ export const members = pgTable("members", {
   avatarUrl: text("avatar_url"),
   isAdmin: boolean("is_admin").notNull().default(false),
   onshapeConnected: boolean("onshape_connected").notNull().default(false),
+  // An admin's connected account that members without one use for files, shapes and batch layouts
+  // (lib/onshape/account.ts; Harel, 2026-12-29).
+  sharesOnshape: boolean("shares_onshape").notNull().default(false),
   // The member's team (sets their mode). Every team opens the app on the home tiles.
   team: memberTeam("team"),
   // Mentors approve or reject ticked-off CAD Review comments (set by an admin on /members).

@@ -37,7 +37,7 @@ export type MakeSummary = { made: string[]; skipped: { id: string; reason: strin
 // Studio (its exact geometry), then each part is read and saved. A part whose drawing is
 // already from its current revision (and this reader) is skipped unless `force` (Regenerate); its
 // edits are kept when it's made again. Runs until `deadline`; the browser calls again with what's left.
-export async function makeDrawings(systemId: string, partIds: string[], memberId: string, deadline: number, force = false, { background = false } = {}): Promise<MakeSummary> {
+export async function makeDrawings(systemId: string, partIds: string[], memberId: string, deadline: number, force = false, { background = false, account = memberId } = {}): Promise<MakeSummary> {
   const summary: MakeSummary = { made: [], skipped: [], left: [] };
   if (!partIds.length) return summary;
   const [system] = await db.select({ assemblyUrl: systems.assemblyUrl, robotId: systems.robotId }).from(systems).where(eq(systems.id, systemId));
@@ -80,7 +80,7 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
   if (!byStudio.size) return summary;
 
   // Automatic drawings (drawFabricatedParts) yield to members' own calls when the budget runs low.
-  const client = onshapeClient(memberId, ref!.baseUrl, { background });
+  const client = onshapeClient(account, ref!.baseUrl, { background });
   // Part Studios are read STUDIOS_AT_ONCE at a time: each is two Onshape answers that are mostly
   // waiting on Onshape, so one after another took a minute on a system of many studios.
   const queue = [...byStudio];

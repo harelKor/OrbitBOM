@@ -59,11 +59,11 @@ If it says **No single piece on the shelf fits all the parts**, it tells you how
     },
     {
       title: "Set the gap, margin and sheet",
-      body: `- **Gap**: space between parts, in mm (8 at first).
+      body: `- **Gap**: space between the parts' real edges, in mm (8 at first).
 - **Margin**: space around the sheet's edge (10 at first).
 - **Sheet**: **Best from the shelf**, one of the plate sizes in stock, or **Custom width…** to type your own.
 
-Each change nests the parts again. **Nested size** on the right shows how much of the sheet the parts take.`,
+Each change nests the parts again, by their real outline: a part can sit in another's corner. A layout saved before keeps its places until you press **Re-nest**. **Nested size** on the right shows how much of the sheet the parts take.`,
       video: "auto-layout/3",
       shot: "PC. In Auto Layout change Gap from 8 to 5, then pick Custom width… and type 600; the parts re-nest and Nested size changes.",
     },
@@ -112,7 +112,7 @@ After that, the window shows **Open Layout** (the assembly) and **Export STEP** 
     },
     {
       problem: "“Sheet metal: its flat pattern isn't saved yet”",
-      fix: "Connect Onshape on your **Profile**, then open Auto Layout again: the flat pattern is read from Onshape once and kept.",
+      fix: "Open Auto Layout again: the flat pattern is read from Onshape once and kept. If it still says so, connect Onshape on your **Profile**, or ask an admin to turn on **Let members without Onshape use mine** on theirs.",
     },
     {
       problem: "“No inventory item is linked for … so there's no stock plate to suggest”",

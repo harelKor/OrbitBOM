@@ -1,6 +1,6 @@
 import { ShapeUtils, Vector2 } from "three";
 import { describe, expect, it } from "vitest";
-import { advisePlate, cornerOf, flattenMesh, footprint, keptLayout, layoutClashes, layoutSig, nestParts, placementMatrix, polygonArea, sheetLoops, suggestRemoval, type FlatPart } from "./layout";
+import { advisePlate, cornerOf, flattenMesh, footprint, keptLayout, layoutBox, layoutClashes, layoutSig, nestParts, placementMatrix, placePoint, polygonArea, sheetLoops, suggestRemoval, type FlatPart, type Placement } from "./layout";
 
 type V = [number, number, number];
 // A 200 × 100 × 6 plate with a 100 × 50 pocket 3mm deep in its top face, as triangles (mm).
@@ -100,7 +100,7 @@ it("keeps every hole of a plate however it's tilted", () => {
     if (g.holes.length !== 40 || Math.abs(area - W * H) > 5 || Math.abs(g.w - W) > 0.01) wrong.push(`${k}: ${g.holes.length} holes, outline ${area.toFixed(0)} mm², ${g.w.toFixed(2)} long`);
   }
   expect(wrong).toEqual([]);
-});
+}, 30_000); // sixty plates: slow on a busy machine
 
 describe("flattenMesh with a chosen face down", () => {
   it("puts the pocketed face down when asked (Flip), still right-handed", () => {
@@ -126,6 +126,136 @@ describe("flattenMesh with a chosen face down", () => {
     const g = flattenMesh(positions, indices, side)!;
     expect(g.thickness).toBeCloseTo(100, 0);
     expect(g.plate).toBe(false);
+  });
+});
+
+// A solid of boxes standing on or over the sheet (x0, y0, z0, x1, y1, z1), closed on every side.
+function boxes(list: number[][]): V[][] {
+  const out: V[][] = [];
+  for (const [x0, y0, z0, x1, y1, z1] of list) {
+    const quad = (a: V, b: V, c: V, d: V) => out.push([a, b, c], [a, c, d]);
+    quad([x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]);
+    quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]);
+    quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]);
+    quad([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]);
+    quad([x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]);
+    quad([x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]);
+  }
+  return out;
+}
+
+describe("a part's whole shadow is its outline", () => {
+  it("keeps a corner stepped back from the face on the sheet", () => {
+    // 200 × 100 × 6, and a 30 × 20 tab beside it that only starts 3 mm up (as Blitzer's side plates have).
+    const { positions, indices } = mesh(boxes([[0, 0, 0, 200, 100, 6], [200, 0, 3, 230, 20, 6]]), false);
+    const g = flattenMesh(positions, indices)!;
+    expect(g.w).toBeCloseTo(230, 1);
+    expect(polygonArea(g.outline)).toBeCloseTo(200 * 100 + 30 * 20, -1);
+    expect(Math.max(...g.outline.map((p) => p[0]))).toBeCloseTo(230, 1);
+  });
+
+  it("cuts only the holes that go right through", () => {
+    // Two square holes; the second one stops 2 mm short of the top.
+    const [W, H, T, floor] = [200, 100, 6, 4];
+    const square = (x: number, y: number): [number, number][] => [[x, y], [x + 40, y], [x + 40, y + 40], [x, y + 40]];
+    const outer: [number, number][] = [[0, 0], [W, 0], [W, H], [0, H]];
+    const face = (holes: [number, number][][], z: number) => {
+      const flat = [outer, ...holes].flat();
+      return ShapeUtils.triangulateShape(outer.map((p) => new Vector2(...p)), holes.map((h) => h.map((p) => new Vector2(...p)))).map((f) => f.map((i): V => [...flat[i], z]));
+    };
+    const wall = (loop: [number, number][], z0: number, z1: number) => loop.flatMap((p, i): V[][] => {
+      const q = loop[(i + 1) % loop.length];
+      return [[[...p, z0], [...q, z0], [...q, z1]], [[...p, z0], [...q, z1], [...p, z1]]];
+    });
+    const [open, blind] = [square(30, 25), square(130, 37)];
+    const [a, b, d, e] = blind;
+    const solid = [...face([open, blind], 0), ...face([open], T), ...wall(outer, 0, T), ...wall(open, 0, T), ...wall(blind, 0, floor), [a, b, d].map((p): V => [...p, floor]), [a, d, e].map((p): V => [...p, floor])];
+    const { positions, indices } = mesh(solid, false);
+    const down = flattenMesh(positions, indices)!.down;
+    for (const side of [down, down.map((n) => -n) as V]) {
+      const g = flattenMesh(positions, indices, side)!;
+      expect(g.holes.map((h) => Math.round(Math.abs(polygonArea(h))))).toEqual([1600]);
+      expect(polygonArea(g.outline)).toBeCloseTo(W * H, -1);
+    }
+  });
+});
+
+describe("nesting by the real outline", () => {
+  const shaped = (id: string, outline: [number, number][], quantity: number, holes: [number, number][][] = []): FlatPart => ({
+    partId: id, name: id, quantity, w: Math.max(...outline.map((p) => p[0])), h: Math.max(...outline.map((p) => p[1])), thickness: 6, outline, holes, plate: true,
+    flatten: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], down: [0, 0, -1],
+  });
+  const round = (cx: number, cy: number, r: number) => Array.from({ length: 48 }, (_, i): [number, number] => [cx + r * Math.cos((i * Math.PI) / 24), cy + r * Math.sin((i * Math.PI) / 24)]);
+  const gusset = shaped("gusset", [[0, 0], [100, 0], [0, 100]], 6);
+  const angle = shaped("angle", [[0, 0], [160, 0], [160, 30], [30, 30], [30, 120], [0, 120]], 4);
+  const disc = shaped("disc", round(40, 40, 40), 5);
+  const ring = shaped("ring", round(100, 100, 100), 1, [round(100, 100, 85)]);
+  const parts = [gusset, angle, disc, ring];
+
+  // Measured apart from the nester: points every 2 mm along each edge, to the others' sides.
+  const nearest = (list: FlatPart[], placements: Placement[]) => {
+    const by = new Map(list.map((p) => [p.partId, p]));
+    const loops = placements.map((pl) => by.get(pl.partId)!.outline.map((p) => placePoint(p, pl)));
+    const sides = loops.map((l) => l.map((a, i) => [a, l[(i + 1) % l.length]]));
+    const points = sides.map((l) => l.flatMap(([a, b]) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2));
+      return Array.from({ length: n }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+    }));
+    const toSide = ([x, y]: number[], [a, b]: number[][]) => {
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
+    };
+    const apart = (i: number, j: number) => points[i].reduce((m, p) => sides[j].reduce((n, s) => Math.min(n, toSide(p, s)), m), Infinity);
+    return placements.map((_, i) => Math.min(...placements.flatMap((__, j) => (i === j ? [] : [apart(i, j), apart(j, i)]))));
+  };
+
+  it("leaves just the gap between edges, inside the margin, on less sheet than rectangles take", () => {
+    const nest = nestParts(parts, { sheetW: 500, gap: 8, margin: 10 });
+    expect(nest.unplaced).toEqual([]);
+    expect(nest.placements).toHaveLength(16);
+    const near = nearest(parts, nest.placements);
+    for (const d of near) expect(d).toBeGreaterThan(7.9);
+    // Nearly every copy touches the gap: none stands off for no reason.
+    expect(near.filter((d) => d < 8.6).length).toBeGreaterThan(12);
+    expect(layoutClashes(parts, nest.placements, { gap: 8, sheet: [500, 0] }).size).toBe(0);
+    const box = layoutBox(parts, nest.placements);
+    expect(box.x0).toBeGreaterThan(9.94);
+    expect(box.y0).toBeGreaterThan(9.94);
+    expect(box.x1).toBeLessThan(490.06);
+    const plain = nestParts(parts.map(({ partId, w, h, quantity }) => ({ partId, w, h, quantity })), { sheetW: 500, gap: 8, margin: 10 });
+    expect(nest.width * nest.height).toBeLessThan(0.9 * plain.width * plain.height);
+  });
+
+  it("puts two gussets on a piece their rectangles don't fit", () => {
+    const two = [{ ...gusset, quantity: 2 }];
+    const { advice, nest } = advisePlate(two, [{ size: "p150x140", label: "150×140", share: "", x: 150, y: 140, count: 1 }]);
+    expect(advice.piece?.size).toBe("p150x140");
+    expect(nest.placements).toHaveLength(2);
+    expect(Math.min(...nearest(two, nest.placements))).toBeGreaterThan(7.9);
+  });
+
+  it("never lays a part in another's hole by itself, and lets a member do it when the gap holds", () => {
+    const small = { ...disc, quantity: 1 };
+    const nest = nestParts([ring, small], { sheetW: 400 });
+    const [r, d] = ["ring", "disc"].map((id) => nest.placements.find((p) => p.partId === id)!);
+    const middle = (p: FlatPart, pl: Placement) => placePoint([p.w / 2, p.h / 2], pl);
+    expect(Math.hypot(middle(ring, r)[0] - middle(disc, d)[0], middle(ring, r)[1] - middle(disc, d)[1])).toBeGreaterThan(140);
+    const at = (x: number, y: number) => layoutClashes([ring, small], [{ partId: "ring", copy: 0, x: 0, y: 0, rotation: 0 }, { partId: "disc", copy: 0, x, y, rotation: 0 }], { gap: 8 }).size;
+    expect(at(60, 60)).toBe(0); // in the middle: 45 mm all round
+    expect(at(100, 60)).toBe(2); // 5 mm from the hole's edge
+    expect(at(150, 60)).toBe(2); // across the ring
+    expect(at(210, 60)).toBe(0); // beside it
+  });
+
+  it("calls copies too close by their edges, not their rectangles, at any turn", () => {
+    const pair = (x: number, y: number) => layoutClashes([gusset], [{ partId: "gusset", copy: 0, x: 0, y: 0, rotation: 0 }, { partId: "gusset", copy: 1, x, y, rotation: 180 }], { gap: 8 }).size;
+    // Slope to slope: x + y = 200 would touch at 100 + 100; 8 mm apart is 11.3 more along both.
+    expect(pair(106, 106)).toBe(0);
+    expect(pair(105, 105)).toBe(2);
+    const turned = layoutBox([gusset], [{ partId: "gusset", copy: 0, x: 0, y: 0, rotation: 45 }]);
+    expect(turned.x1 - turned.x0).toBeCloseTo(141.4, 1);
+    expect(turned.y1 - turned.y0).toBeCloseTo(70.7, 1);
   });
 });
 

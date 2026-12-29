@@ -12,7 +12,7 @@ import { getObject, imageUrl, storageConfigured } from "@/lib/storage/r2";
 import { pieceBase, pieceLabel, pieceRows, sortedRows } from "@/lib/inventory/stock";
 import { amountsToMake } from "@/lib/qa/qa";
 import { partsMovedSince } from "./staleDb";
-import { DEFAULT_GAP, DEFAULT_MARGIN, advisePlate, flattenMesh, type FlatGeom, type FlatPart, type Nest, type PlateAdvice, type StockPiece } from "./layout";
+import { DEFAULT_GAP, DEFAULT_MARGIN, advisePlate, flattenMesh, type FlatGeom, type FlatPart, type Placement, type StockPiece } from "./layout";
 
 const { parts, systems, groupMembers, partGroups, inventoryItems, inventoryGroups } = schema;
 
@@ -32,8 +32,6 @@ export type BatchLayout = {
   parts: BatchPart[];
   missing: MissingPart[];
   stock: BatchStock;
-  advice: PlateAdvice;
-  layout: Nest;
   movedSincePush: boolean; // a part changed for the shop since the layout was put in Onshape
   saved: LayoutData | null; // the window's last state and the batch's Onshape assembly
 };
@@ -220,15 +218,17 @@ export async function batchStock(groupId: string): Promise<{ material: string | 
   return { material, stock: { itemId: item.id, name: item.name, locationId, pieces } };
 }
 
-// The batch laid out on the smallest stock piece that takes it all (or a default sheet).
-export async function batchLayout(groupId: string, gap = DEFAULT_GAP, margin = DEFAULT_MARGIN, member: Member | null = null): Promise<BatchLayout | null> {
+// Auto Layout's own places for the batch: on the smallest stock piece that takes it all, or a default sheet.
+export const ownPlaces = ({ parts, stock }: Pick<BatchLayout, "parts" | "stock">, gap = DEFAULT_GAP, margin = DEFAULT_MARGIN): Placement[] => advisePlate(parts, stock?.pieces ?? [], gap, margin).nest.placements;
+
+// What the layout window needs to lay the batch out. The window nests, not this small server.
+export async function batchLayout(groupId: string, member: Member | null = null): Promise<BatchLayout | null> {
   const [group] = await db.select({ id: partGroups.id, name: partGroups.name, saved: partGroups.layoutData }).from(partGroups).where(eq(partGroups.id, groupId));
   if (!group) return null;
   const [{ parts: flat, missing }, { material, stock }] = await Promise.all([batchFlatParts(groupId, member), batchStock(groupId)]);
-  const { advice, nest } = advisePlate(flat, stock?.pieces ?? [], gap, margin);
   const pushed = group.saved?.onshape?.createdAt;
   const movedSincePush = !!pushed && (await partsMovedSince([{ groupId, since: new Date(pushed) }]))(groupId, new Date(pushed)).length > 0;
   // Each part's mesh file, signed for the 3D preview (the same file the layout was read from).
   const parts = await Promise.all(flat.map(async ({ meshFile, ...p }) => ({ ...p, meshUrl: await imageUrl(meshFile) })));
-  return { groupId, name: group.name, material, parts, missing, stock, advice, layout: nest, movedSincePush, saved: group.saved ?? null };
+  return { groupId, name: group.name, material, parts, missing, stock, movedSincePush, saved: group.saved ?? null };
 }

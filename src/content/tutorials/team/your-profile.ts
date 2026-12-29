@@ -61,7 +61,9 @@ Admins pick their own team here instead, from the **Build Team** and **CAD Team*
       title: "Connect Onshape (CAD Team)",
       body: `Under **Onshape**, press **Connect Onshape** and allow OrbitParts on Onshape's page. You come back to Profile with *Onshape is connected*.
 
-You need this to update BOMs from Onshape: syncs you start run on your own account, and their calls come out of the one allowance the team shares. **Disconnect** removes the link.`,
+You need this to update BOMs from Onshape: syncs you start run on your own account, and their calls come out of the one allowance the team shares. **Disconnect** removes the link.
+
+Build Team: no need to connect. Once an admin has pressed **Let members without Onshape use mine** on their own Profile, files, 3D shapes and batch layouts (also in Onshape) work through that account.`,
       video: "your-profile/4",
       shot: "PC. Profile: scroll to Onshape, point at the team's calls line, click Connect Onshape (cut before Onshape's page); then a second take back on Profile showing the green “Onshape is connected.” note and Disconnect.",
     },
@@ -74,7 +76,7 @@ You need this to update BOMs from Onshape: syncs you start run on your own accou
   ],
   tips: [
     "The last box, **Use OrbitParts from Claude**, is for driving the app from your own Claude: see [Use OrbitParts from your own Claude](/tutorials/team/use-from-claude).",
-    "Each member connects their own Onshape account. Don't share yours with a teammate: ask them to connect their own.",
+    "Never give your Onshape password to a teammate. Members without an account work through an admin's, which the app keeps to itself.",
   ],
   troubleshoot: [
     {

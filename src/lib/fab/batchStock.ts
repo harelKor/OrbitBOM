@@ -178,7 +178,9 @@ async function cutParts(groupIds: string[], kind: StockKind) {
   const out: CutPart[] = [];
   for (const { part } of rows) {
     const size = flatOf.get(part.id) ?? partSize(part, kind);
-    if (!("reason" in size)) out.push({ partId: part.id, w: size.w, h: size.h, quantity: Math.max(1, amounts.get(part.id)!) });
+    const quantity = Math.max(1, amounts.get(part.id)!);
+    // Its outline too, so the sheet suggested is the one Auto Layout finds.
+    if (!("reason" in size)) out.push({ partId: part.id, w: size.w, h: size.h, quantity, ...("outline" in size && { outline: size.outline }) });
   }
   return { parts: out, flats, unmeasured: rows.length - out.length };
 }

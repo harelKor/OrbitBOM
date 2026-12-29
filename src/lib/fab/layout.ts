@@ -4,12 +4,15 @@
 // flattenMesh finds a plate's flat frame: the normal N of its biggest planar faces, pointing up from
 // the flat back face (Z = 0, the spoilboard side) toward the pocketed face, and U along the longest
 // side of its minimum-area rectangle, V = N × U (right-handed, so a part is never mirrored).
-// nestParts packs every copy on a sheet (MaxRects, bottom-left, 90° turns) with a gap between parts
-// and a margin around the sheet.
+// nestParts packs every copy on a sheet (bottom-left, 90° turns) with a gap between the parts' edges
+// (shapes.ts; parts with no outline by their rectangle, MaxRects) and a margin around the sheet.
 //
 // Frames: a copy's pose on the sheet is T(x, y, 0) · Rz(rotation) · flatten, all in millimetres,
 // where (x, y) is where its flat-frame origin lands. In the flat frame the part's bounding box runs
 // from (0, 0) to (w, h).
+
+import { flattenMesh as flattenPlate, reachesPast } from "@/lib/drawing/flatten";
+import { isShaped, partArea, reachOf, shapeNest, shapesClash } from "./shapes";
 
 export type Pt = [number, number];
 export type Mat4 = number[]; // 16 numbers, row-major, translation in mm
@@ -27,13 +30,14 @@ export type FlatGeom = {
 
 // `sheetMetal`: an Onshape sheet metal part, laid out as its flat pattern.
 export type FlatPart = FlatGeom & { partId: string; name: string; quantity: number; sheetMetal?: boolean };
-// What the nester needs of a part: its flat bounding box and how many copies.
-export type NestPart = Pick<FlatPart, "partId" | "w" | "h" | "quantity">;
+// What the nester needs of a part: its flat bounding box and how many copies, and its outline when known.
+export type NestPart = Pick<FlatPart, "partId" | "w" | "h" | "quantity"> & Partial<Pick<FlatPart, "outline" | "holes">>;
 
 export type Rotation = number; // degrees about Z
 export type Placement = { partId: string; copy: number; x: number; y: number; rotation: Rotation };
 
-export type NestOptions = { sheetW: number; sheetH?: number; gap?: number; margin?: number };
+// `quick`: only whether everything fits matters, not how well.
+export type NestOptions = { sheetW: number; sheetH?: number; gap?: number; margin?: number; quick?: boolean };
 export type Nest = {
   placements: Placement[];
   width: number; // the nested parts' bounding box, mm (without the margin)
@@ -144,79 +148,26 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
   const flatten: Mat4 = [U[0], U[1], U[2], -xmin, V[0], V[1], V[2], -ymin, N[0], N[1], N[2], -lo, 0, 0, 0, 1];
   const to2 = (p: V3): Pt => [dot(p, U) - xmin, dot(p, V) - ymin];
 
-  // The back face's loops: triangle edges used once on the bottom plane.
-  const loops = boundaryLoops(
-    tris.filter((t) => onPlane(t, lo, N)).map((t) => [t.a, t.b, t.c]),
-    (i) => to2(P[i]),
-  );
-  let outline: Pt[] = [];
-  let holes: Pt[][] = [];
-  if (loops.length) {
-    const byArea = loops.map((l) => ({ l, a: Math.abs(polygonArea(l)) })).sort((x, y) => y.a - x.a);
-    outline = byArea[0].l;
-    holes = byArea.slice(1).map((x) => x.l);
-  }
-  // No clean back face (a bent or odd part): the convex silhouette.
-  if (outline.length < 3) outline = convexHull(P.map(to2));
+  // Its cut loops as the DXFs have them (drawing/flatten.ts): the whole shadow, and only the holes that
+  // go right through. Read in their own frame on the same face, brought into this one.
+  const cut = flattenPlate(positions, indices, 1000, neg(N));
+  const loops = (cut?.loops ?? []).map(({ pts, hole }) => {
+    const [c1, s1] = [dot(cut!.u, U), dot(cut!.u, V)];
+    const [ox, oy] = to2([0, 1, 2].map((k) => -cut!.u[k] * cut!.matrix[3] - cut!.v[k] * cut!.matrix[7] - cut!.n[k] * cut!.matrix[11]) as V3);
+    return { hole, pts: pts.map(([x, y]): Pt => [ox + x * c1 - y * s1, oy + x * s1 + y * c1]) };
+  });
+  const outer = loops.filter((l) => !l.hole).map((l) => l.pts).sort((x, y) => Math.abs(polygonArea(y)) - Math.abs(polygonArea(x)));
+  let outline = outer[0] ?? [];
+  let holes = loops.filter((l) => l.hole).map((l) => l.pts);
+  // No clean outline, or one that leaves some of the part out: the rubber band around it, so its
+  // neighbours always keep clear.
+  const flat = P.map(to2);
+  if (outline.length < 3 || reachesPast(flat, outline, 0.1)) [outline, holes] = [convexHull(flat), []];
   if (polygonArea(outline) < 0) outline = [...outline].reverse();
 
   const w = xmax - xmin;
   const h = ymax - ymin;
   return { w, h, thickness, outline: simplify(outline), holes: holes.map(simplify), flatten, plate: thickness <= Math.min(w, h) * 0.35, down: neg(N) };
-}
-
-function boundaryLoops(tris: number[][], at: (i: number) => Pt): Pt[][] {
-  // Vertices are shared within a face only; key them by position so faces stitch.
-  const keyOf = new Map<number, string>();
-  const ptOf = new Map<string, Pt>();
-  const k = (i: number) => {
-    let key = keyOf.get(i);
-    if (!key) {
-      const p = at(i);
-      key = `${Math.round(p[0] * 100)},${Math.round(p[1] * 100)}`;
-      keyOf.set(i, key);
-      if (!ptOf.has(key)) ptOf.set(key, p);
-    }
-    return key;
-  };
-  const count = new Map<string, number>();
-  const edges: [string, string][] = [];
-  for (const [a, b, c] of tris) {
-    for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
-      const [kp, kq] = [k(p), k(q)];
-      if (kp === kq) continue;
-      const id = kp < kq ? `${kp}|${kq}` : `${kq}|${kp}`;
-      count.set(id, (count.get(id) ?? 0) + 1);
-      edges.push([kp, kq]);
-    }
-  }
-  const next = new Map<string, string[]>();
-  for (const [p, q] of edges) {
-    const id = p < q ? `${p}|${q}` : `${q}|${p}`;
-    if (count.get(id) !== 1) continue;
-    next.set(p, [...(next.get(p) ?? []), q]);
-    next.set(q, [...(next.get(q) ?? []), p]);
-  }
-  const loops: Pt[][] = [];
-  const used = new Set<string>();
-  for (const start of next.keys()) {
-    if (used.has(start)) continue;
-    const loop: string[] = [start];
-    used.add(start);
-    let prev = "";
-    let cur = start;
-    for (let guard = 0; guard < 200_000; guard++) {
-      const options = (next.get(cur) ?? []).filter((n) => n !== prev && (!used.has(n) || (n === start && loop.length > 2)));
-      const step = options[0];
-      if (!step || step === start) break;
-      used.add(step);
-      loop.push(step);
-      prev = cur;
-      cur = step;
-    }
-    if (loop.length > 2) loops.push(loop.map((key) => ptOf.get(key)!));
-  }
-  return loops;
 }
 
 // Drops points on a straight run (tessellated arcs keep their points).
@@ -245,7 +196,7 @@ export function polygonArea(loop: Pt[]): number {
 }
 
 export function convexHull(points: Pt[]): Pt[] {
-  const pts = [...new Map(points.map((p) => [`${p[0].toFixed(3)},${p[1].toFixed(3)}`, p])).values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const pts = [...new Map(points.map((p) => [Math.round(p[0] * 1000) * 1e8 + Math.round(p[1] * 1000), p])).values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   if (pts.length < 3) return pts;
   const turn = (o: Pt, a: Pt, b: Pt) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   const lower: Pt[] = [];
@@ -402,8 +353,27 @@ const ORDERS: ((a: Item, b: Item) => number)[] = [
 ];
 
 // Every copy of every part on one sheet of `sheetW` × `sheetH` (no height: as short as it gets).
-// Tries a few orders and keeps the one that places most, then the smallest box.
+// By the parts' real outlines or by their rectangles: the one that places most, then the smallest box.
 export function nestParts(parts: NestPart[], opts: NestOptions): Nest {
+  const boxes = nestBoxes(parts, opts);
+  const live = parts.filter((p) => p.quantity > 0);
+  if (!live.some(isShaped) || (opts.quick && !boxes.unplaced.length)) return boxes;
+  const margin = opts.margin ?? DEFAULT_MARGIN;
+  const [W, H] = [opts.sheetW - 2 * margin, opts.sheetH ? opts.sheetH - 2 * margin : Infinity];
+  if (!(W > 0 && H > 0)) return boxes;
+  const { nest, at } = shapeNest(live, W, H, opts.gap ?? DEFAULT_GAP, opts.quick);
+  const better = nest.unplaced.length - boxes.unplaced.length || nest.width * nest.height - boxes.width * boxes.height;
+  return better < 0 ? { ...nest, placements: at(margin) } : boxes;
+}
+
+// Whether one sheet takes every copy.
+function fitsOn(parts: NestPart[], w: number, h: number, gap: number, margin: number): boolean {
+  if (h && parts.reduce((t, p) => t + p.quantity * partArea(p), 0) > (w - 2 * margin) * (h - 2 * margin)) return false;
+  return !nestParts(parts, { sheetW: w, sheetH: h || undefined, gap, margin, quick: true }).unplaced.length;
+}
+
+// The same by rectangles. Tries a few orders and keeps the one that places most, then the smallest box.
+function nestBoxes(parts: NestPart[], opts: NestOptions): Nest {
   const gap = opts.gap ?? DEFAULT_GAP;
   const margin = opts.margin ?? DEFAULT_MARGIN;
   const items: Item[] = parts.flatMap((p) => Array.from({ length: Math.max(0, p.quantity) }, (_, copy) => ({ partId: p.partId, copy, w: p.w + gap, h: p.h + gap })));
@@ -441,12 +411,11 @@ export function layoutBox(parts: FlatPart[], placements: Placement[]): { x0: num
   for (const pl of placements) {
     const part = byId.get(pl.partId);
     if (!part) continue;
-    const [cx, cy] = cornerOf(part, pl);
-    const [fw, fh] = footprint(part, pl.rotation);
-    x0 = Math.min(x0, cx);
-    y0 = Math.min(y0, cy);
-    x1 = Math.max(x1, cx + fw);
-    y1 = Math.max(y1, cy + fh);
+    const r = reachOf(part, pl);
+    x0 = Math.min(x0, r.x0);
+    y0 = Math.min(y0, r.y0);
+    x1 = Math.max(x1, r.x1);
+    y1 = Math.max(y1, r.y1);
   }
   return x0 === Infinity ? { x0: 0, y0: 0, x1: 0, y1: 0 } : { x0, y0, x1, y1 };
 }
@@ -454,30 +423,15 @@ export function layoutBox(parts: FlatPart[], placements: Placement[]): { x0: num
 // A copy as the layout's checks name it.
 export const copyKey = (p: { partId: string; copy: number }) => `${p.partId}#${p.copy}`;
 
-// The copies off the sheet or closer than the gap to another copy, by their bounding boxes. A sheet
-// with no height is as long as it takes.
+// The copies off the sheet or closer than the gap to another copy, edge to edge. A sheet with no height
+// is as long as it takes.
 export function layoutClashes(parts: Omit<NestPart, "quantity">[], placements: Placement[], { gap, sheet }: { gap: number; sheet?: [number, number] }): Set<string> {
   const byId = new Map(parts.map((p) => [p.partId, p]));
-  const [sheetW, sheetH] = [sheet?.[0] || Infinity, sheet?.[1] || Infinity];
-  const rects = placements.flatMap((p) => {
+  const copies = placements.flatMap((p) => {
     const part = byId.get(p.partId);
-    if (!part) return [];
-    const [x, y] = cornerOf(part, p);
-    const [w, h] = footprint(part, p.rotation);
-    return [{ k: copyKey(p), x, y, w, h }];
+    return part ? [{ k: copyKey(p), part, p }] : [];
   });
-  const bad = new Set<string>();
-  for (const r of rects) if (r.x < -0.01 || r.y < -0.01 || r.x + r.w > sheetW + 0.01 || r.y + r.h > sheetH + 0.01) bad.add(r.k);
-  const g = gap - 0.01;
-  for (let i = 0; i < rects.length; i++)
-    for (let j = i + 1; j < rects.length; j++) {
-      const [a, b] = [rects[i], rects[j]];
-      if (a.x < b.x + b.w + g && b.x < a.x + a.w + g && a.y < b.y + b.h + g && b.y < a.y + a.h + g) {
-        bad.add(a.k);
-        bad.add(b.k);
-      }
-    }
-  return bad;
+  return new Set([...shapesClash(copies, gap, [sheet?.[0] || Infinity, sheet?.[1] || Infinity])].map((i) => copies[i].k));
 }
 
 // The layout saved on the batch while it still holds, else null and the parts are nested afresh: it
@@ -526,19 +480,28 @@ export type PlateAdvice = {
 // The smallest piece in stock that fits every copy, tried both ways round.
 export function advisePlate(parts: FlatPart[], pieces: StockPiece[], gap = DEFAULT_GAP, margin = DEFAULT_MARGIN): { advice: PlateAdvice; nest: Nest } {
   const inStock = pieces.filter((p) => p.count > 0 && p.x > 0 && p.y > 0).sort((a, b) => a.x * a.y - b.x * b.y);
-  const tried = inStock.map((piece) => {
-    const options = [
-      { w: Math.max(piece.x, piece.y), h: Math.min(piece.x, piece.y) },
-      { w: Math.min(piece.x, piece.y), h: Math.max(piece.x, piece.y) },
-    ].map((s) => ({ ...s, nest: nestParts(parts, { sheetW: s.w, sheetH: s.h, gap, margin }) }));
-    const ok = options.find((o) => !o.nest.unplaced.length);
-    return { piece, fits: !!ok, ok };
-  });
-  const pick = tried.find((t) => t.fits);
-  if (pick?.ok) {
+  const tried: { piece: StockPiece; fits: boolean }[] = [];
+  let pick: { piece: StockPiece; w: number; h: number; nest: Nest } | null = null;
+  for (const piece of inStock) {
+    const [long, short] = [Math.max(piece.x, piece.y), Math.min(piece.x, piece.y)];
+    // A piece no smaller either way than one that fits, fits too.
+    if (pick && long >= Math.max(pick.w, pick.h) && short >= Math.min(pick.w, pick.h)) {
+      tried.push({ piece, fits: true });
+      continue;
+    }
+    const way = [[long, short], [short, long]].find(([w, h]) => fitsOn(parts, w, h, gap, margin));
+    tried.push({ piece, fits: !!way });
+    if (way && !pick) {
+      // The full nest may miss what the quick one found: a fit is a fit.
+      const [w, h] = way;
+      const fine = nestParts(parts, { sheetW: w, sheetH: h, gap, margin });
+      pick = { piece, w, h, nest: fine.unplaced.length ? nestParts(parts, { sheetW: w, sheetH: h, gap, margin, quick: true }) : fine };
+    }
+  }
+  if (pick) {
     return {
-      advice: { piece: pick.piece, sheetW: pick.ok.w, sheetH: pick.ok.h, pieces: tried.map((t) => ({ ...t.piece, fits: t.fits })), sheetsNeeded: 1 },
-      nest: pick.ok.nest,
+      advice: { piece: pick.piece, sheetW: pick.w, sheetH: pick.h, pieces: tried.map((t) => ({ ...t.piece, fits: t.fits })), sheetsNeeded: 1 },
+      nest: pick.nest,
     };
   }
   // Nothing on the shelf takes it all: lay it out on the biggest piece's width (or the default
@@ -561,7 +524,7 @@ export function advisePlate(parts: FlatPart[], pieces: StockPiece[], gap = DEFAU
 // whether the rest then fits. Null when everything fits already or there's nothing to choose from.
 export function suggestRemoval(parts: NestPart[], sheets: { w: number; h: number }[], gap = DEFAULT_GAP, margin = DEFAULT_MARGIN): { partId: string; fits: boolean } | null {
   const live = parts.filter((p) => p.quantity > 0);
-  const area = (list: NestPart[]) => list.reduce((t, p) => t + p.w * p.h * p.quantity, 0);
+  const area = (list: NestPart[]) => list.reduce((t, p) => t + partArea(p) * p.quantity, 0);
   const ways = sheets.flatMap((s) => (s.h && s.w !== s.h ? [s, { w: s.h, h: s.w }] : [s])).sort((a, b) => b.w * (b.h || Infinity) - a.w * (a.h || Infinity));
   if (!live.length || !ways.length) return null;
   // Copies left over on the kindest sheet; more area than the sheet has is not worth nesting for a fit.
@@ -569,7 +532,7 @@ export function suggestRemoval(parts: NestPart[], sheets: { w: number; h: number
     let best = Infinity;
     for (const s of ways) {
       if (best <= most) break;
-      best = Math.min(best, nestParts(list, { sheetW: s.w, sheetH: s.h || undefined, gap, margin }).unplaced.length);
+      best = Math.min(best, nestParts(list, { sheetW: s.w, sheetH: s.h || undefined, gap, margin, quick: true }).unplaced.length);
     }
     return best;
   };
@@ -590,7 +553,7 @@ export function suggestRemoval(parts: NestPart[], sheets: { w: number; h: number
 // sheets a set of parts takes. `tooBig`: parts no sheet can hold, left out. Used by the stock plate advisor and the robot's Raw
 // stock planner.
 export function nestOnSheets(parts: NestPart[], sheetW: number, sheetH: number, gap = DEFAULT_GAP, margin = DEFAULT_MARGIN, maxSheets = 200): { sheets: Nest[]; tooBig: string[] } {
-  const fits = (p: NestPart) => nestParts([{ ...p, quantity: 1 }], { sheetW, sheetH, gap, margin }).placements.length > 0;
+  const fits = (p: NestPart) => fitsOn([{ ...p, quantity: 1 }], sheetW, sheetH, gap, margin);
   const tooBig = parts.filter((p) => p.quantity > 0 && !fits(p)).map((p) => p.partId);
   const sheets: Nest[] = [];
   let rest = parts.filter((p) => p.quantity > 0 && !tooBig.includes(p.partId));

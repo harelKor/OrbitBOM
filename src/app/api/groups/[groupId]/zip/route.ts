@@ -9,6 +9,7 @@ import { DENIED, hasCapability } from "@/lib/mode";
 import { loadDrawing } from "@/lib/drawing/make";
 import { drawnSheet } from "@/lib/drawing/sheet";
 import { sheetPdf } from "@/lib/drawing/sheetPng";
+import { onshapeAccount } from "@/lib/onshape/account";
 import { OnshapeError } from "@/lib/onshape/client";
 import { isExportFormat, type ExportFormat } from "@/lib/onshape/export";
 import { PartFileError, partFileBytes } from "@/lib/onshape/partFile";
@@ -40,6 +41,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
 
   const [group] = await db.select({ name: schema.partGroups.name, machine: schema.partGroups.machine }).from(schema.partGroups).where(eq(schema.partGroups.id, groupId));
   if (!group) return new NextResponse("Unknown pack.", { status: 404 });
+  const account = await onshapeAccount(member);
   const rows = await db
     .select({ part: schema.parts, assemblyUrl: schema.systems.assemblyUrl, robotId: schema.systems.robotId })
     .from(schema.groupMembers)
@@ -72,7 +74,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
         continue;
       }
       try {
-        const file = await partFileBytes(row, formatOf(row), true, member, deadline);
+        const file = await partFileBytes(row, formatOf(row), true, account, deadline);
         const qty = amounts.get(row.part.id)!;
         let pdf: Uint8Array | null = null;
         if (machine?.packWithDrawings) {

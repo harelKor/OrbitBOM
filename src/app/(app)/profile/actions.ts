@@ -16,6 +16,17 @@ import { isUuid } from "@/lib/uuid";
 export async function disconnectOnshape() {
   const member = await requireMember();
   await disconnect(member.id);
+  // Connecting again later doesn't share it by itself.
+  await db.update(schema.members).set({ sharesOnshape: false }).where(eq(schema.members.id, member.id));
+  revalidatePath("/profile");
+}
+
+// An admin lets members with no Onshape account use theirs (lib/onshape/account.ts), or stops it.
+// Only ever their own account.
+export async function shareOnshape(on: boolean) {
+  const member = await requireAdmin();
+  if (on && !member.onshapeConnected) throw new RefusedError("Connect your Onshape account first (Profile → Connect Onshape).");
+  await db.update(schema.members).set({ sharesOnshape: on }).where(eq(schema.members.id, member.id));
   revalidatePath("/profile");
 }
 

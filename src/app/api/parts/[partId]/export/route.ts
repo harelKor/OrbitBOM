@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
+import { onshapeAccount } from "@/lib/onshape/account";
 import { OnshapeError } from "@/lib/onshape/client";
 import { isExportFormat } from "@/lib/onshape/export";
 import { ensurePartFile, PartFileError, partFileTarget } from "@/lib/onshape/partFile";
@@ -31,12 +32,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ part
     .innerJoin(schema.systems, eq(schema.systems.id, schema.parts.systemId))
     .where(eq(schema.parts.id, partId));
   // A plate's DXF and a sheet metal part's flat DXF are both drawn in the app (plateDxf.ts).
-  if (row && (format === "DXF" || format === "DXF_FLAT")) return flatDxf(row, member, search.get("fab") === "1", started + 50_000);
+  if (row && (format === "DXF" || format === "DXF_FLAT")) return flatDxf(row, await onshapeAccount(member), search.get("fab") === "1", started + 50_000);
   if (!row) return new NextResponse("This part isn't from Onshape.", { status: 400 });
   // ?fab=1 (To Fab): the state the part was released at, when it was locked (plan/fab-version-lock.md).
   try {
     const target = partFileTarget(row, format, search.get("fab") === "1");
-    const got = await ensurePartFile(target, member, started + 50_000);
+    const got = await ensurePartFile(target, await onshapeAccount(member), started + 50_000);
     if (!got.cached) {
       return new NextResponse(got.body, {
         headers: { "content-type": target.type, "content-disposition": contentDisposition(target.filename) },

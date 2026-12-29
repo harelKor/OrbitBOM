@@ -11,6 +11,7 @@ import { loadBody } from "@/lib/drawing/bodyStore";
 import { unpackBody } from "@/lib/drawing/bodyPack";
 import { extraViews as extraViews_, pictureKey } from "@/lib/drawing/extra";
 import { imageUrl } from "@/lib/storage/r2";
+import { onshapeAccount } from "@/lib/onshape/account";
 import { OnshapeError } from "@/lib/onshape/client";
 import { processMachines } from "@/lib/status";
 import { isUuid } from "@/lib/uuid";
@@ -156,14 +157,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ par
   const { partId } = await params;
   if (!isUuid(partId)) return NextResponse.json({ error: "Unknown part." }, { status: 404 });
   const force = z.object({ force: z.boolean().optional() }).safeParse(await request.json().catch(() => ({}))).data?.force ?? false;
-  if (!member.onshapeConnected) {
+  const account = await onshapeAccount(member);
+  if (!account.onshapeConnected) {
     return NextResponse.json({ error: "Connect your Onshape account first (Profile → Connect Onshape)." }, { status: 403 });
   }
   const [part] = await db.select({ systemId: schema.parts.systemId }).from(schema.parts).where(eq(schema.parts.id, partId));
   if (!part) return NextResponse.json({ error: "Unknown part." }, { status: 404 });
   if (!part.systemId) return NextResponse.json({ error: "Only parts in a system get drawings." }, { status: 422 });
   try {
-    const summary = await makeDrawings(part.systemId, [partId], member.id, started + 240_000, force);
+    const summary = await makeDrawings(part.systemId, [partId], member.id, started + 240_000, force, { account: account.id });
     const skipped = summary.skipped.find((s) => s.id === partId);
     if (skipped) return NextResponse.json({ error: `No drawing for this part: ${skipped.reason}.` }, { status: 422 });
     if (!summary.made.includes(partId)) return NextResponse.json({ error: "Onshape took too long. Try again." }, { status: 504 });

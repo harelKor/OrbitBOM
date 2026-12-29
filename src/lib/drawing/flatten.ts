@@ -7,6 +7,8 @@
 // face sits on z = 0, the part's lowest corner at x = y = 0. (u, v, n) is right-handed, so the
 // part is never mirrored.
 
+import { shadowLoops } from "./shadow";
+
 export type P2 = [number, number];
 export type P3 = [number, number, number];
 
@@ -59,22 +61,22 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
   if (!tris.length) return null;
 
   // The plate's normal: the direction (either sign) with the most flat area facing along it.
-  const buckets = new Map<string, number>();
+  const buckets = new Map<number, number>(); // by the direction in 1/50ths, as one number
   const canon = (n: P3): P3 => {
     const s = Math.abs(n[0]) > 1e-6 ? Math.sign(n[0]) : Math.abs(n[1]) > 1e-6 ? Math.sign(n[1]) : Math.sign(n[2]) || 1;
     return [n[0] * s, n[1] * s, n[2] * s];
   };
-  let bestKey = "";
+  let bestKey = 0;
   let bestArea = 0;
   for (const t of tris) {
     const c = canon(t.n);
-    const key = c.map((x) => Math.round(x * 50)).join(",");
+    const key = ((Math.round(c[0] * 50) + 50) * 101 + Math.round(c[1] * 50) + 50) * 101 + Math.round(c[2] * 50) + 50;
     const area = (buckets.get(key) ?? 0) + t.area;
     buckets.set(key, area);
     if (area > bestArea) [bestKey, bestArea] = [key, area];
   }
   if (!(bestArea > 0)) return null;
-  const rough = unit(bestKey.split(",").map(Number) as P3);
+  const rough = unit([Math.floor(bestKey / 10201) - 50, (Math.floor(bestKey / 101) % 101) - 50, (bestKey % 101) - 50]);
   // Refined: the area-weighted mean of every facet close to it, signs lined up.
   let acc: P3 = [0, 0, 0];
   for (const t of tris) {
@@ -126,7 +128,7 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
     const onBack = (i: number) => Math.abs(depths[i] - z) < LEVEL_TOL;
     const back = tris.filter((t) => (onBack(t.a) && onBack(t.b) && onBack(t.c)) || (flats.has(t) && Math.abs(depthOf(t) - z) < LEVEL_TOL));
     if (!back.length) return [];
-    const key = (i: number) => P[i].map((x) => Math.round(x * 1000)).join(",");
+    const key = (i: number) => `${Math.round(P[i][0] * 1000)},${Math.round(P[i][1] * 1000)},${Math.round(P[i][2] * 1000)}`;
     const keyIdx = new Map<string, number>(); // merge vertices repeated across faces
     const id = (i: number) => {
       const k = key(i);
@@ -134,17 +136,18 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
       if (v === undefined) keyIdx.set(k, (v = i));
       return v;
     };
-    const uses = new Map<string, number>();
+    const edge = (p: number, q: number) => Math.min(p, q) * nv + Math.max(p, q);
+    const uses = new Map<number, number>();
     const directed: [number, number][] = [];
     for (const t of back) {
       const [a, b, c] = [id(t.a), id(t.b), id(t.c)];
       for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
-        const k = p < q ? `${p}|${q}` : `${q}|${p}`;
+        const k = edge(p, q);
         uses.set(k, (uses.get(k) ?? 0) + 1);
         directed.push([p, q]);
       }
     }
-    const boundary = directed.filter(([p, q]) => uses.get(p < q ? `${p}|${q}` : `${q}|${p}`) === 1);
+    const boundary = directed.filter(([p, q]) => uses.get(edge(p, q)) === 1);
     const next = new Map<number, number[]>();
     for (const [p, q] of boundary) next.set(p, [...(next.get(p) ?? []), q]);
     const loops3: number[][] = [];
@@ -170,15 +173,21 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
   // The level direction: a side of the smallest rectangle around the outline.
   const e1 = unit(cross(n, Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
   const e2 = cross(n, e1);
-  const all = loops3.flat().map((i): P2 => [dot(P[i], e1), dot(P[i], e2)]);
+  const seen2 = P.map((p): P2 => [dot(p, e1), dot(p, e2)]);
+  // Part of it reaches past its back face (a corner stepped back from it, a chamfer): its whole shadow
+  // is what's cut, and what is level and measured.
+  const outer = loops3.map((l) => l.map((i) => seen2[i])).reduce((a, b) => (Math.abs(signedArea(b)) > Math.abs(signedArea(a)) ? b : a));
+  const shadow = reachesPast(seen2, outer, REACH) ? shadowOf(seen2, P, tris, n) : null;
+  const all = shadow ? shadow[0] : loops3.flat().map((i) => seen2[i]);
   const [c, s] = levelAngle(all);
   let u = unit([e1[0] * c + e2[0] * s, e1[1] * c + e2[1] * s, e1[2] * c + e2[2] * s]);
   let v = cross(n, u);
   const extent = (a: P3) => {
     let mn = Infinity;
     let mx = -Infinity;
-    for (const i of loops3.flat()) {
-      const d = dot(P[i], a);
+    const [ax, ay] = [dot(e1, a), dot(e2, a)];
+    for (const p of all) {
+      const d = p[0] * ax + p[1] * ay;
       if (d < mn) mn = d;
       if (d > mx) mx = d;
     }
@@ -189,7 +198,8 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
   const [y0, y1] = extent(v);
 
   const to2 = (i: number): P2 => [dot(P[i], u) - x0, dot(P[i], v) - y0];
-  const back2 = loops3.map((l) => l.map(to2));
+  const turned = ([x, y]: P2): P2 => [x * dot(e1, u) + y * dot(e2, u) - x0, x * dot(e1, v) + y * dot(e2, v) - y0];
+  const back2 = shadow ? shadow.map((l) => l.map(turned)) : loops3.map((l) => l.map(to2));
   // Only what goes right through is cut (a laser follows every loop): a hole on the back that is a
   // recess or a countersink there is taken where it is narrowest, and a blind one is left out.
   // "Material" is any facet over the point, walls left out.
@@ -216,7 +226,7 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
   };
   const isHole = (l: P2[], all: P2[][]) => all.filter((o) => o !== l && pointIn(l[0], o)).length % 2 === 1;
   const holes = back2.filter((l) => isHole(l, back2));
-  const blind = holes.filter((l) => !through(l));
+  const blind = shadow ? [] : holes.filter((l) => !through(l)); // a shadow's holes all go through
   const raw = back2.filter((l) => !blind.includes(l));
   if (blind.length) {
     const levels = [...new Set(flat.map((t) => Math.round(depthOf(t) * 100) / 100))].filter((z) => Math.abs(z - lo) > LEVEL_TOL);
@@ -254,6 +264,49 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
   const matrix = [u[0], u[1], u[2], -x0, v[0], v[1], v[2], -y0, n[0], n[1], n[2], -lo, 0, 0, 0, 1];
   const matrixMeters = matrix.map((x, i) => (i === 3 || i === 7 || i === 11 ? x / 1000 : x));
   return { thickness, size: [x1 - x0, y1 - y0], matrix, matrixMeters, u, v, n, flipped, loops };
+}
+
+const REACH = 0.05; // mm past the back face's outline that counts
+
+// Whether any point lies more than `by` mm outside the loop. Corners over each other are asked once.
+export function reachesPast(points: P2[], loop: P2[], by: number): boolean {
+  const asked = new Set<number>();
+  for (const p of points) {
+    const k = Math.round(p[0] * 20) * 1e6 + Math.round(p[1] * 20);
+    if (asked.has(k)) continue;
+    asked.add(k);
+    if (!pointIn(p, loop) && toLoop(p, loop) > by) return true;
+  }
+  return false;
+}
+
+function toLoop(p: P2, loop: P2[]): number {
+  let best = Infinity;
+  for (let i = 0; i < loop.length; i++) {
+    const [a, b] = [loop[i], loop[(i + 1) % loop.length]];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy));
+  }
+  return best;
+}
+
+// The mesh seen along n, its corners repeated across faces made one.
+function shadowOf(seen: P2[], P: P3[], tris: { a: number; b: number; c: number; n: P3; area: number }[], n: P3): P2[][] | null {
+  const first = new Map<string, number>();
+  const id = P.map((p, i) => {
+    const k = p.map((x) => Math.round(x * 1000)).join(",");
+    if (!first.has(k)) first.set(k, i);
+    return first.get(k)!;
+  });
+  return shadowLoops(
+    seen,
+    tris.map((t) => {
+      const [a, b, c] = [id[t.a], id[t.b], id[t.c]];
+      const d = dot(t.n, n);
+      return { v: [a, b, c] as [number, number, number], up: t.area > 0 && Math.abs(d) > 0.02 ? Math.sign(d) : 0 };
+    }).filter(({ v }) => v[0] !== v[1] && v[1] !== v[2] && v[2] !== v[0]),
+  );
 }
 
 const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];

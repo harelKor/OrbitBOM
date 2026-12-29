@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { PlateDxfError, plateDxf, plateDxfName } from "@/lib/drawing/plateDxf";
 import { NeedsOnshapeError } from "@/lib/model/part";
+import { onshapeAccount } from "@/lib/onshape/account";
 import { OnshapeError } from "@/lib/onshape/client";
 import { amountsToMake } from "@/lib/qa/qa";
 import { isUuid } from "@/lib/uuid";
@@ -36,6 +37,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
 
   // The same amounts as the pack's zip and Auto Layout.
   const amounts = await amountsToMake(rows.map((r) => r.part));
+  const account = await onshapeAccount(member);
   const files: [string, string][] = [];
   const skipped: string[] = [];
   // A flat DXF holds only what goes right through, so whoever cuts it is told what's left to make.
@@ -51,7 +53,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
       }
       try {
         // Laid on the face chosen in Auto Layout, when one was.
-        files.push([plateDxfName(row.part, amounts.get(row.part.id)), await plateDxf(row, member, true, deadline, group.saved?.faces?.[row.part.id])]);
+        files.push([plateDxfName(row.part, amounts.get(row.part.id)), await plateDxf(row, account, true, deadline, group.saved?.faces?.[row.part.id])]);
         if (row.part.geometry?.cut?.clearedCm3) pocketed.push(label);
       } catch (err) {
         if (err instanceof NeedsOnshapeError) throw err;

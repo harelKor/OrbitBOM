@@ -5,6 +5,7 @@ import { getMember } from "@/lib/auth";
 import { reportError } from "@/lib/health/appErrors";
 import { DENIED, hasCapability } from "@/lib/mode";
 import { makeDrawings } from "@/lib/drawing/make";
+import { onshapeAccount } from "@/lib/onshape/account";
 import { OnshapeError } from "@/lib/onshape/client";
 import { isUuid } from "@/lib/uuid";
 
@@ -24,11 +25,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ sys
   if (!isUuid(systemId)) return NextResponse.json({ error: "Unknown system." }, { status: 404 });
   const body = Body.safeParse(await request.json().catch(() => null));
   if (!body.success) return NextResponse.json({ error: "Pick some parts first." }, { status: 400 });
-  if (!member.onshapeConnected) {
+  const account = await onshapeAccount(member);
+  if (!account.onshapeConnected) {
     return NextResponse.json({ error: "Connect your Onshape account first (Profile → Connect Onshape)." }, { status: 403 });
   }
   try {
-    const summary = await makeDrawings(systemId, body.data.partIds, member.id, started + 240_000);
+    const summary = await makeDrawings(systemId, body.data.partIds, member.id, started + 240_000, false, { account: account.id });
     if (summary.made.length) revalidatePath("/robots", "layout");
     return NextResponse.json(summary);
   } catch (err) {

@@ -3,8 +3,9 @@ import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { writeDxf } from "@/lib/drawing/dxf";
-import { batchLayout } from "@/lib/fab/batchLayout";
-import { DEFAULT_GAP, DEFAULT_MARGIN, keptLayout, sheetLoops } from "@/lib/fab/layout";
+import { batchLayout, ownPlaces } from "@/lib/fab/batchLayout";
+import { keptLayout, sheetLoops } from "@/lib/fab/layout";
+import { onshapeAccount } from "@/lib/onshape/account";
 import { isUuid } from "@/lib/uuid";
 import { contentDisposition } from "@/lib/http/disposition";
 
@@ -22,14 +23,14 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
   const [group] = await db.select({ machine: schema.partGroups.machine, saved: schema.partGroups.layoutData }).from(schema.partGroups).where(eq(schema.partGroups.id, groupId));
   if (!group) return new NextResponse("Unknown batch.", { status: 404 });
   if (group.machine !== "laser") return new NextResponse("A layout DXF is for laser batches.", { status: 400 });
-  const layout = await batchLayout(groupId, group.saved?.gap ?? DEFAULT_GAP, group.saved?.margin ?? DEFAULT_MARGIN, member);
+  const layout = await batchLayout(groupId, await onshapeAccount(member));
   if (!layout) return new NextResponse("Unknown batch.", { status: 404 });
   if (!layout.parts.length) return new NextResponse("No part in this batch has a saved 3D shape yet. Open Auto Layout to see why.", { status: 400 });
 
   // A sheet that looks whole and isn't gets cut: a part left out is said, not skipped.
   if (layout.missing.length) return new NextResponse(`Not on the sheet: ${layout.missing.map((m) => `${m.name} (${m.reason})`).join("; ")}`, { status: 409 });
 
-  const placements = keptLayout(layout.parts, group.saved) ?? layout.layout.placements;
+  const placements = keptLayout(layout.parts, group.saved) ?? ownPlaces(layout, group.saved?.gap, group.saved?.margin);
   const left = layout.parts.reduce((n, p) => n + p.quantity, 0) - placements.length;
   if (left > 0) return new NextResponse(`${left} cop${left === 1 ? "y doesn't" : "ies don't"} fit on the sheet. Open Auto Layout and pick a bigger sheet first.`, { status: 409 });
 

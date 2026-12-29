@@ -2,10 +2,11 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db, schema } from "@/db";
-import { batchLayout } from "@/lib/fab/batchLayout";
+import { batchLayout, ownPlaces } from "@/lib/fab/batchLayout";
 import type { Placement } from "@/lib/fab/layout";
 import { pushOnshapeLayout, type LayoutPush } from "@/lib/fab/onshapeLayout";
 import { requireCapability } from "@/lib/mode";
+import { onshapeAccount } from "@/lib/onshape/account";
 import { logCalls, onshapeClient, OnshapeError } from "@/lib/onshape/client";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
 import { isUuid } from "@/lib/uuid";
@@ -36,14 +37,19 @@ const running = new Map<string, Promise<LayoutPush>>();
 export async function POST(request: Request, { params }: { params: Promise<{ groupId: string }> }) {
   const member = await requireCapability("work").catch(() => null);
   if (!member) return new NextResponse("Ask an admin to put you on a team (Build or CAD) to make changes.", { status: 403 });
-  if (!member.onshapeConnected) return new NextResponse("Connect your Onshape account first (Profile → Connect Onshape).", { status: 403 });
+  // The Build Team lays out a lot and has no accounts: it goes through the shared one (Harel, 2026-12-29).
+  const account = await onshapeAccount(member);
+  if (!account.onshapeConnected) return new NextResponse("Connect your Onshape account first (Profile → Connect Onshape).", { status: 403 });
   const { groupId } = await params;
   if (!isUuid(groupId)) return new NextResponse("Unknown batch.", { status: 400 });
   const parsed = body.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return new NextResponse("Bad layout.", { status: 400 });
 
   let placements = parsed.data.placements;
-  if (!placements) placements = (await batchLayout(groupId, undefined, undefined, member))?.layout.placements ?? [];
+  if (!placements) {
+    const layout = await batchLayout(groupId, account);
+    placements = layout ? ownPlaces(layout) : [];
+  }
   if (!placements.length) return new NextResponse("No part of this batch has a 3D model to lay out yet.", { status: 400 });
 
   // The Onshape host (cad.onshape.com or the Enterprise domain) from one of the batch's systems.
@@ -57,7 +63,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ gro
   const baseUrl = (host?.url && parseOnshapeUrl(host.url)?.baseUrl) || "https://cad.onshape.com";
   let job = running.get(groupId);
   if (!job) {
-    const client = onshapeClient(member.id, baseUrl);
+    const client = onshapeClient(account.id, baseUrl);
     job = pushOnshapeLayout(client, groupId, placements as Placement[]).finally(() => {
       running.delete(groupId);
       logCalls("layout", client);

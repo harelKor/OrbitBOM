@@ -3,6 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { FITS } from "@/config/drawings";
 import { db, schema } from "@/db";
+import { onshapeAccount } from "@/lib/onshape/account";
 import { OnshapeError } from "@/lib/onshape/client";
 import type { DrawingEdits } from "@/db/schema";
 import type { Body } from "@/lib/drawing/brep";
@@ -56,14 +57,15 @@ write(
       .select({ id: parts.id, displayName: parts.displayName, onshapeName: parts.onshapeName, partNumber: parts.partNumber })
       .from(parts)
       .where(and(eq(parts.systemId, system_id), inArray(parts.id, part_ids)));
-    if (!member.onshapeConnected) throw new ToolError("Connect Onshape on your OrbitParts profile first.");
+    const account = await onshapeAccount(member);
+    if (!account.onshapeConnected) throw new ToolError("Connect Onshape on your OrbitParts profile first.");
     return {
       count: rows.length,
       summary: `Made drawings for ${rows.length} ${rows.length === 1 ? "part" : "parts"}`,
-      preview: { parts: rows.map(nameOf), note: "Uses 2 of your Onshape API calls per Part Studio." },
+      preview: { parts: rows.map(nameOf), note: "Uses 2 of the team's Onshape API calls per Part Studio." },
       apply: async () => {
         try {
-          const s = await makeDrawings(system_id, rows.map((r) => r.id), member.id, Date.now() + 45_000);
+          const s = await makeDrawings(system_id, rows.map((r) => r.id), member.id, Date.now() + 45_000, false, { account: account.id });
           return { made: s.made.length, skipped: s.skipped, left_for_next_call: s.left };
         } catch (err) {
           if (err instanceof OnshapeError) throw new ToolError(err.message);

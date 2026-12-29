@@ -5,11 +5,12 @@ import { requireMember } from "@/lib/auth";
 import { ALLOW_MORE_CALLS, PROTECTED_CALLS, YEARLY_CALLS } from "@/config/onshapeBudget";
 import { PUSH_KINDS, PUSH_KIND_INFO, canPick, kindsOf } from "@/config/push";
 import { vapidKeys } from "@/lib/push/vapid";
+import { sharedOnshape } from "@/lib/onshape/account";
 import { teamUsage } from "@/lib/onshape/client";
 import { TEAMS } from "@/config/teams";
 import { TeamPicker } from "@/components/teams/TeamPicker";
 import { listTeamSystems } from "@/lib/teams";
-import { allowMoreOnshapeCalls, disconnectOnshape, setOwnTeam } from "./actions";
+import { allowMoreOnshapeCalls, disconnectOnshape, setOwnTeam, shareOnshape } from "./actions";
 import { McpTokens } from "./McpTokens";
 import { NameForm } from "./NameForm";
 import { Notifications } from "./Notifications";
@@ -33,7 +34,7 @@ export default async function ProfilePage({
 }) {
   const member = await requireMember();
   const { onshape } = await searchParams;
-  const [[token], mcpTokens, h, systems, team, [devices]] = await Promise.all([
+  const [[token], mcpTokens, h, systems, team, [devices], shared] = await Promise.all([
     db
       .select({ callsToday: schema.onshapeTokens.callsToday, callsDay: schema.onshapeTokens.callsDay })
       .from(schema.onshapeTokens)
@@ -53,6 +54,7 @@ export default async function ProfilePage({
     listTeamSystems(),
     teamUsage(),
     db.select({ n: count() }).from(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.memberId, member.id)),
+    member.onshapeConnected ? null : sharedOnshape(),
   ]);
   const pushOptions = PUSH_KINDS.filter((k) => canPick(k, member)).map((kind) => ({ kind, ...PUSH_KIND_INFO[kind] }));
   const today = new Date().toISOString().slice(0, 10);
@@ -112,15 +114,30 @@ export default async function ProfilePage({
             <p className="text-sm text-fg-2">
               Connected. Syncs you start run on your Onshape account: {calls} of the team&rsquo;s calls today.
             </p>
+            {/* The Build Team has no Onshape accounts (Harel, 2026-12-29). */}
+            {member.isAdmin && (
+              <form action={shareOnshape.bind(null, !member.sharesOnshape)} className="flex flex-wrap items-center gap-3">
+                <button className={member.sharesOnshape ? "btn" : "btn-primary"}>{member.sharesOnshape ? "Stop sharing my account" : "Let members without Onshape use mine"}</button>
+                <span className="text-xs text-muted">
+                  {member.sharesOnshape
+                    ? "Members without Onshape use your account for files, 3D shapes, drawings and batch layouts."
+                    : "For files, 3D shapes, drawings and batch layouts. Layouts they make in Onshape show your name."}
+                </span>
+              </form>
+            )}
             <form action={disconnectOnshape}>
               <button className="btn">Disconnect</button>
             </form>
           </>
         ) : (
           <>
+            {shared && (
+              <p className="text-sm text-fg-2">
+                Files, 3D shapes, drawings and batch layouts already work for you, through the team&rsquo;s shared account.
+              </p>
+            )}
             <p className="text-sm text-fg-2">
-              Connect your Onshape account once so you can update BOMs from Onshape. Each member uses their own
-              account; the calls come out of the one allowance the team shares.
+              Connect your own Onshape account once to update BOMs from Onshape. The calls come out of the one allowance the team shares.
             </p>
             <a href="/api/onshape/connect" className="btn-primary">
               Connect Onshape

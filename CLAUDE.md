@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0149. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0150. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -146,6 +146,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   days roll forward up to `MOST_A_DAY`; CAD week 16-23 January is about 910 a day; Profile has "Allow 300 more today"). The last 2,000 are only for `priority: true` (Update BOM / CAD), from
   1 March. A member's limit is the team's. After a 402 nothing is sent for an hour (`quotaUsedUp`).
   `checkSystem`'s `priority` = a member asked for it; `force` = read again even if nothing moved.
+  A member with no Onshape account works through an admin's who shares theirs (`members.shares_onshape`, a button on Profile; Harel,
+  2026-12-29): `onshapeAccount(member)` (`src/lib/onshape/account.ts`) at the route, for files, shapes, drawings and a batch's layout in
+  Onshape. Update BOM / CAD, renames, inserts and links take the member's own.
 - Versions: `src/lib/versions/` (check → draft → commit; `checkSystem` re-checks under a lock).
   A system with `followVersions` is read at its CAD document's newest Onshape version (no
   Manufacture document). The panel's Update system = Update BOM (commit makes Onshape's
@@ -668,6 +671,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   In Work a part moved to P-P or QA stays, dimmed and struck through with Undo and its status still changeable, until the member
   leaves (`sent` in `FabView`; Harel, 2026-12-27); Finished (closed) = their own
   batches. Work's open batch is always below its row, never beside it: a strip beside stretched every card.
+  Auto Layout packs by the parts' real outlines (`fab/shapes.ts`; Harel, 2026-12-29), the gap edge to edge, never in another part's hole by
+  itself. An outline is the part's whole shadow (`drawing/shadow.ts`) with only the holes that go through; the window nests, not the server.
   Its "Create layout in Onshape" (`fab/onshapeLayout.ts`) places another document's parts only from a version:
   Onshape answers 400 for a microversion, so `versions/versionAt.ts` finds or makes one (2026-12-24).
   A new version is slow the first time (over a minute), so a part unchanged since its release goes in from its

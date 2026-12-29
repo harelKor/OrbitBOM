@@ -1,0 +1,1 @@
+ALTER TABLE "members" ADD COLUMN "shares_onshape" boolean DEFAULT false NOT NULL;

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getMember } from "@/lib/auth";
 import { reportError } from "@/lib/health/appErrors";
 import { NeedsOnshapeError } from "@/lib/model/part";
+import { onshapeAccount } from "@/lib/onshape/account";
 import { OnshapeError } from "@/lib/onshape/client";
 import { StorageNotConfiguredError } from "@/lib/storage/r2";
 import { isUuid } from "@/lib/uuid";
@@ -27,7 +28,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ systemI
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!isUuid(systemId) || !parsed.success) return NextResponse.json({ error: "Unknown part." }, { status: 404 });
   try {
-    const model = await previewModel(systemId, member, parsed.data);
+    const model = await previewModel(systemId, await onshapeAccount(member), parsed.data);
     if (!model) return NextResponse.json({ error: "No 3D preview for this side." }, { status: 404 });
     return NextResponse.json({ model });
   } catch (err) {
