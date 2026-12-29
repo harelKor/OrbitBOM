@@ -70,8 +70,8 @@ export type AssemblySub = { systemId: string; code: string; name: string };
 export const assemblyKey = (r: { id: string; did: string | null; eid: string | null; pid: string | null }) => (r.did && r.eid && r.pid ? partKey(r.did, r.eid, r.pid) : `id:${r.id}`);
 
 // The keys of a system's parts that are in the BOM now.
-export async function systemPartKeys(systemId: string): Promise<Set<string>> {
-  const rows = await db
+export async function systemPartKeys(systemId: string, exec: Pick<typeof db, "select"> = db): Promise<Set<string>> {
+  const rows = await exec
     .select({ id: parts.id, did: parts.sourceDid, eid: parts.sourceEid, pid: parts.onshapePartId })
     .from(parts)
     .where(and(eq(parts.systemId, systemId), isNull(parts.removedFromCadAt), isNull(parts.spareOf)));

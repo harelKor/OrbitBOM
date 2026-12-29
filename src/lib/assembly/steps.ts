@@ -46,15 +46,17 @@ export type StepInput = {
   before?: string | null; // a new step goes before this one; at the end when missing
 };
 
-async function systemOf(robotId: string, systemId: string) {
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function systemOf(robotId: string, systemId: string, exec: typeof db | Tx = db) {
   if (!UUID.test(systemId)) throw new StepError("That system isn't on this robot.");
-  const [s] = await db.select({ id: systems.id }).from(systems).where(and(eq(systems.id, systemId), eq(systems.robotId, robotId)));
+  const [s] = await exec.select({ id: systems.id }).from(systems).where(and(eq(systems.id, systemId), eq(systems.robotId, robotId)));
   if (!s) throw new StepError("That system isn't on this robot.");
 }
 
-async function subOf(systemId: string, code: string) {
+async function subOf(systemId: string, code: string, exec: typeof db | Tx = db) {
   if (!SUB_CODE.test(code)) throw new StepError("Unknown sub-assembly.");
-  const [s] = await db.select({ code: assemblySubs.code }).from(assemblySubs).where(and(eq(assemblySubs.systemId, systemId), eq(assemblySubs.code, code)));
+  const [s] = await exec.select({ code: assemblySubs.code }).from(assemblySubs).where(and(eq(assemblySubs.systemId, systemId), eq(assemblySubs.code, code)));
   if (!s) throw new StepError("That sub-assembly is gone. Reload the page.");
 }
 
@@ -67,27 +69,29 @@ const sameColumn = (robotId: string, systemId: string | null, subCode: string | 
 // A step of this robot, in any column.
 const ofRobot = (robotId: string) => or(eq(assemblySteps.robotId, robotId), eq(systems.robotId, robotId));
 
-export async function saveStep(robotId: string, memberId: string, input: StepInput): Promise<{ id: string; subRef: string | null; unticked?: boolean }> {
+// `outer`: a new step written with others in one go (apartSave.ts).
+export async function saveStep(robotId: string, memberId: string, input: StepInput, outer?: Tx): Promise<{ id: string; subRef: string | null; unticked?: boolean }> {
   const systemId = input.systemId ?? null;
-  if (systemId) await systemOf(robotId, systemId);
+  const exec = outer ?? db;
+  if (systemId) await systemOf(robotId, systemId, exec);
   else if (input.subCode !== null) throw new StepError("Unknown sub-assembly.");
-  if (systemId && input.subCode !== null) await subOf(systemId, input.subCode);
+  if (systemId && input.subCode !== null) await subOf(systemId, input.subCode, exec);
   if (input.kind !== "step" && input.kind !== "sub" && input.kind !== "system") throw new StepError("Unknown step kind.");
   // A sub-assembly step makes its sub-assembly (Harel, 2026-12-20): its name and parts come with it.
   let sub: { name: string; keys: string[]; inBom: Set<string> } | null = null;
   if (input.kind === "sub") {
     if (!systemId || input.subCode !== null) throw new StepError("A sub-assembly step goes in its system's column.");
-    if (input.subRef) await subOf(systemId, input.subRef);
+    if (input.subRef) await subOf(systemId, input.subRef, exec);
     else if (input.id) throw new StepError("Unknown sub-assembly.");
     const name = String(input.sub?.name ?? "").trim().slice(0, MAX_SUB_NAME);
     if (!name) throw new StepError("Give the sub-assembly a name.");
-    const inSystem = await systemPartKeys(systemId);
+    const inSystem = await systemPartKeys(systemId, exec);
     const keys = [...new Set((Array.isArray(input.sub?.partKeys) ? input.sub.partKeys : []).filter((k): k is string => typeof k === "string" && k.length < 300 && inSystem.has(itemKey(k))))].slice(0, MAX_PARTS);
     sub = { name, keys, inBom: inSystem };
   }
   if (input.kind === "system") {
     if (systemId || !input.systemRef) throw new StepError("A system step goes in the robot's column.");
-    await systemOf(robotId, input.systemRef);
+    await systemOf(robotId, input.systemRef, exec);
   }
   const title = String(input.title ?? "").trim().slice(0, MAX_TITLE);
   const body = String(input.body ?? "").slice(0, MAX_BODY);
@@ -96,7 +100,7 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
   if (input.imageKey !== null && !STILL_PATH.test(input.imageKey)) throw new StepError("That picture didn't upload.");
   let stepRefs = [...new Set((Array.isArray(input.stepRefs) ? input.stepRefs : []).filter((id): id is string => typeof id === "string" && UUID.test(id) && id !== input.id))].slice(0, 50);
   if (stepRefs.length) {
-    const found = await db
+    const found = await exec
       .select({ id: assemblySteps.id, systemId: assemblySteps.systemId, robotId: assemblySteps.robotId, subCode: assemblySteps.subCode })
       .from(assemblySteps)
       .where(inArray(assemblySteps.id, stepRefs));
@@ -148,7 +152,7 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     return saved;
   }
 
-  return db.transaction(async (tx) => {
+  const add = async (tx: Tx) => {
     // One writer per column at a time, so two new steps don't take the same place.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`assembly:${systemId ?? `robot:${robotId}`}:${input.subCode ?? ""}`}))`);
     let position: number;
@@ -176,7 +180,8 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
       .values({ ...values, systemId, robotId: systemId ? null : robotId, subCode: input.subCode, position, draft: !!input.draft, createdBy: memberId })
       .returning({ id: assemblySteps.id, subRef: assemblySteps.subRef });
     return row;
-  });
+  };
+  return outer ? add(outer) : db.transaction(add);
 }
 
 // Drafts become steps everyone sees (CAD's Approve). A step inside a sub-assembly that is itself a

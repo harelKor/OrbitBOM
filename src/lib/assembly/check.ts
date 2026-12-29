@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { MeshBVH } from "three-mesh-bvh";
 import { accessChecks } from "@/lib/check/access";
+import { beltAndPulley } from "@/lib/check/clash";
 import { contacts, isConnector, screwOf, worldBoxes, type Inst } from "@/lib/check/connections";
 import { axisOf, cylinders, worldCyl } from "@/lib/check/features";
 import type { V3 } from "./guide";
@@ -16,6 +17,10 @@ export type BuildStep = { name: string; column: string; adds: number[]; moves: {
 export type StepIssue = { step: string | null; kind: "forgotten" | "twice" | "blocked" | "shut-in" | "no-tool" | "loose"; copies: number[]; by: number | null; text: string };
 
 const INSET = 0.3e-3; // points are taken this far inside a part: round faces are only about that exact
+// A shaft drawn a hair bigger than its bore (the corners of a hex, a press fit) still slides through: a part
+// met by this little of another is stopped only where a hair to any side meets it too.
+const SNUG = 0.8e-3;
+const SLIGHT = 0.15;
 const FRONT = 0.25; // a face met flatter than this is slid along, not run into
 const SHARE = 0.02;
 const ENOUGH = 3;
@@ -52,7 +57,7 @@ export function makeBuild(list: Inst[]) {
   const ray = new THREE.Ray();
 
   // How many of copy a's points run into copy b, a moved by `from` and then along `way` (metres).
-  const runsInto = (a: number, b: number, from: THREE.Vector3, way: THREE.Vector3) => {
+  const runsInto = (a: number, b: number, from: THREE.Vector3, way: THREE.Vector3, snug = false) => {
     const bvh = list[b].geometry.boundsTree as MeshBVH | undefined;
     if (!bvh) return { hits: 0, of: 0 };
     const far = way.length();
@@ -63,24 +68,41 @@ export function makeBuild(list: Inst[]) {
     const pts = pointsOf(list[a].geometry);
     const span = new THREE.Box3();
     const end = new THREE.Vector3();
+    // Only going in counts: a screw in its tapped hole starts inside the other part and comes out.
+    const goesIn = () => bvh.raycast(ray, THREE.DoubleSide).some((h) => h.distance <= far && h.face!.normal.dot(localDir) < -FRONT);
+    const [u, v] = [new THREE.Vector3(), new THREE.Vector3()];
+    if (snug) u.crossVectors(localDir, Math.abs(localDir.x) < 0.7 ? v.set(1, 0, 0) : v.set(0, 1, 0)).normalize();
+    v.crossVectors(localDir, u);
+    const start = new THREE.Vector3();
+    const besideToo = () => {
+      start.copy(ray.origin);
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4;
+        ray.origin.copy(start).addScaledVector(u, SNUG * Math.cos(a)).addScaledVector(v, SNUG * Math.sin(a));
+        if (!goesIn()) return false;
+      }
+      return true;
+    };
     for (const q of pts) {
       ray.origin.copy(q).applyMatrix4(list[a].matrix).add(from);
       span.makeEmpty().expandByPoint(ray.origin).expandByPoint(end.copy(ray.origin).add(way));
       if (!span.intersectsBox(reach)) continue;
       ray.origin.applyMatrix4(inverse[b]);
       ray.direction.copy(localDir);
-      // Only going in counts: a screw in its tapped hole starts inside the other part and comes out.
-      if (bvh.raycast(ray, THREE.DoubleSide).some((h) => h.distance <= far && h.face!.normal.dot(localDir) < -FRONT)) hits++;
+      if (goesIn() && (!snug || besideToo())) hits++;
     }
     return { hits, of: pts.length };
   };
 
-  // What the moving copies run into on their way out of their place along `out` (points in mm, from
-  // the place outwards), and how much of it: the worst one, or null.
-  const inTheWay = (moving: readonly number[], there: readonly number[], out: readonly V3[]): { by: number; share: number } | null => {
-    let worst: { by: number; share: number } | null = null;
+  // A belt bends: it goes over the edge of the pulley it is on, neither stops the other.
+  const bends = (a: number, b: number) => boxes[a].intersectsBox(boxes[b]) && beltAndPulley(list[a], list[b]);
+
+  // Everything the moving copies run into on their way out of their place along `out` (points in mm, from
+  // the place outwards), and how much of it, the worst first. `enough`: stop once one is worse than this.
+  const allInTheWay = (moving: readonly number[], there: readonly number[], out: readonly V3[], enough = Infinity): { by: number; share: number }[] => {
+    const found = new Map<number, number>();
     const at = new THREE.Vector3();
-    for (const p of out) {
+    search: for (const p of out) {
       const to = new THREE.Vector3(...p).divideScalar(1000);
       const way = to.clone().sub(at);
       if (way.lengthSq() < 1e-10) continue;
@@ -88,45 +110,53 @@ export function makeBuild(list: Inst[]) {
       for (const m of moving) {
         const swept = boxes[m].clone().translate(at).union(boxes[m].clone().translate(to));
         for (const b of there) {
-          if (!swept.intersectsBox(boxes[b])) continue;
+          if (!swept.intersectsBox(boxes[b]) || bends(m, b)) continue;
           // Both ways round: a pin through a big plate is found from the pin's side.
-          const one = runsInto(m, b, at, way);
-          const two = runsInto(b, m, at.clone().negate(), back);
-          for (const r of [one, two]) {
-            const share = r.of ? r.hits / r.of : 0;
-            if (r.hits >= ENOUGH && share >= SHARE && (!worst || share > worst.share)) worst = { by: b, share };
+          for (const turned of [false, true]) {
+            const run = (snug: boolean) => (turned ? runsInto(b, m, at.clone().negate(), back, snug) : runsInto(m, b, at, way, snug));
+            const met = (r: { hits: number; of: number }) => r.hits >= ENOUGH && r.hits / r.of >= SHARE;
+            const r = run(false);
+            if (!met(r) || (r.hits / r.of < SLIGHT && !met(run(true)))) continue;
+            const share = r.hits / r.of;
+            if (share > (found.get(b) ?? 0)) found.set(b, share);
+            if (share > enough) break search;
           }
         }
       }
       at.copy(to);
     }
-    return worst;
+    return [...found].map(([by, share]) => ({ by, share })).sort((x, y) => y.share - x.share);
   };
+  // The worst one, or null when the way is free.
+  const inTheWay = (moving: readonly number[], there: readonly number[], out: readonly V3[], enough?: number): { by: number; share: number } | null => allInTheWay(moving, there, out, enough)[0] ?? null;
 
   // The ways these copies can go straight out, best first: along the model's axes and their own round
-  // features' (a screw goes out head first). `mm`: how far.
-  const waysOut = (moving: readonly number[], there: readonly number[], mm = 120): { way: V3; by: number | null; share: number }[] => {
+  // features' (a screw goes out head first). `mm`: how far, for each way or for all. `prefer`: ways tried
+  // before those; `first`: stop at the first free one.
+  const waysOut = (moving: readonly number[], there: readonly number[], mm: number | ((dir: THREE.Vector3) => number) = 120, opts: { prefer?: readonly THREE.Vector3[]; first?: boolean } = {}): { way: V3; by: number | null; share: number }[] => {
     const dirs: THREE.Vector3[] = [];
-    const add = (d: THREE.Vector3) => {
-      for (const s of [1, -1]) {
-        const x = d.clone().multiplyScalar(s);
-        if (!dirs.some((y) => y.dot(x) > 0.999)) dirs.push(x);
-      }
+    const one = (x: THREE.Vector3) => {
+      if (!dirs.some((y) => y.dot(x) > 0.999)) dirs.push(x);
     };
+    const add = (d: THREE.Vector3) => {
+      for (const s of [1, -1]) one(d.clone().multiplyScalar(s));
+    };
+    for (const d of opts.prefer ?? []) one(d.clone().normalize());
     const first = list[moving[0]];
     const s = isConnector(first.name) ? screwOf(list, moving[0]) : null;
-    if (s) dirs.push(s.dir.clone().negate());
+    if (s) one(s.dir.clone().negate());
     for (const [x, y, z] of [[0, 0, 1], [1, 0, 0], [0, 1, 0]]) add(new THREE.Vector3(x, y, z));
     const round = cylinders(first.geometry).reduce<ReturnType<typeof cylinders>[number] | null>((a, b) => (!a || b.area > a.area ? b : a), null);
     if (round) add(axisOf(worldCyl(round, first.matrix)));
-    return dirs
-      .map((d, i) => {
-        const way = d.multiplyScalar(mm).toArray().map((n) => Math.round(n * 10) / 10) as V3;
-        const hit = inTheWay(moving, there, [way]);
-        return { way, by: hit?.by ?? null, share: hit?.share ?? 0, i };
-      })
-      .sort((a, b) => a.share - b.share || a.i - b.i)
-      .map(({ way, by, share }) => ({ way, by, share }));
+    const found: { way: V3; by: number | null; share: number; i: number }[] = [];
+    for (const [i, d] of dirs.entries()) {
+      const way = d.clone().multiplyScalar(typeof mm === "number" ? mm : mm(d)).toArray().map((n) => Math.round(n * 10) / 10) as V3;
+      // Looking for one way only, a worse one than the best so far needn't be measured to its end.
+      const hit = inTheWay(moving, there, [way], opts.first ? Math.min(...found.map((f) => f.share)) : undefined);
+      found.push({ way, by: hit?.by ?? null, share: hit?.share ?? 0, i });
+      if (opts.first && !hit) break;
+    }
+    return found.sort((a, b) => a.share - b.share || a.i - b.i).map(({ way, by, share }) => ({ way, by, share }));
   };
 
   // The steps, in build order, against each other. `columns`: what each place is made of.
@@ -197,7 +227,7 @@ export function makeBuild(list: Inst[]) {
     return issues;
   };
 
-  return { boxes, inTheWay, waysOut, check };
+  return { boxes, inTheWay, allInTheWay, waysOut, check };
 }
 
 const NAMES: [string, V3][] = [["above", [0, 0, 1]], ["below", [0, 0, -1]], ["left", [-1, 0, 0]], ["right", [1, 0, 0]], ["front", [0, -1, 0]], ["behind", [0, 1, 0]]];

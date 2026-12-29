@@ -13,6 +13,7 @@ import { createMotion } from "./motion";
 import { createPins } from "./pins";
 import { createQuality } from "./quality";
 import { createAnchors } from "./anchors";
+import { createApart } from "./apart";
 import { createSection } from "./section";
 import { loadSketches, sketchKeys } from "./sketches";
 import { removedBy } from "./sectionMath";
@@ -98,6 +99,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
     hovered: (key) => host.hover?.(key),
     sectionTap: (e, edge) => section.tap(e, edge),
     faint: (g) => faint.has(g),
+    through: () => apart.through(),
     kept: () => {
       const cuts = section.tools.sectionNow()?.planes;
       if (!cuts?.length) return null;
@@ -140,6 +142,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
   const red = createRedOverlap(stage); // a Design check overlap's Show
   const pins = createPins(stage, meshes, topo, () => measure?.newest() ?? null); // comment pins (S6)
   const shots = createShots(stage, meshes, visibility, section.tools, camera.tools, camera.fit, (keys) => painter.plain(keys) && visibility.repaint()); // an assembly step's picture
+  const apart = createApart(stage, meshes, visibility); // Take it apart
   let loadedAll: () => void = () => {};
   const allIn = new Promise<void>((r) => (loadedAll = r));
 
@@ -170,6 +173,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
     ...createCheckTools(meshes, visibility.place),
     ...red.tools,
     ...shots.tools,
+    ...apart.tools,
     shot: (s, opts) => {
       if (s && opts?.move !== false) touched = true; // as setPose: loading doesn't frame over it
       shots.tools.shot(s, opts);
@@ -315,6 +319,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
       pins.dispose();
       red.dispose();
       shots.dispose();
+      apart.dispose();
       quality.dispose();
       geometries.forEach((g) => g.dispose());
       marks.dispose();
