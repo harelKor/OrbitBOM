@@ -277,7 +277,7 @@ export async function listCollision(partId: string): Promise<BomPart[]> {
   return all.filter((p) => !p.isManual && p.classification !== "cots" && numberOf(p) === number);
 }
 
-// One part, for its details window opened away from its BOM page (an inventory item's Used in),
+// One part, for its details window opened away from its BOM page (an inventory item's Needed by),
 // with the robot it's on (for Locate). Null when it was deleted.
 export async function getPart(partId: string): Promise<{ part: BomPart; robotId: string | null } | null> {
   const [part] = await load(eq(parts.id, partId), { anySystem: true });

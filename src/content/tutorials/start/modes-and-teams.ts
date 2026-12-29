@@ -61,12 +61,12 @@ Check your team on **Profile** (bottom of the left panel): it shows **Build Team
       title: "Build Team: the shop side",
       body: `The Build Team makes and tracks parts. You can:
 
-- move parts through the shop: **Released**, **In Process**, **Post Processing**, **Ready QA**;
+- move parts through the shop: **Released**, **In Process**, **Post Processing**, **Ready QA**, or send one back to **Reproduction** or **Secondary Production** with a reason;
 - count parts made, set materials, machines, quantities and notes;
 - make batches on **Shop Fab**, work **3D Printing** and **Factory Fab** parts;
 - add and edit inventory items, move stock, order parts, tick assembly steps.
 
-Only the CAD Team syncs from Onshape and sends parts to Reproduction or Secondary Production.`,
+Only the CAD Team syncs from Onshape.`,
       video: "modes-and-teams/3",
       shot: "PC. As a Build Team member on Shop Fab: open a part's status menu to show the four Build statuses (Released, In Process 1, Post Processing, Ready QA), close it.",
     },

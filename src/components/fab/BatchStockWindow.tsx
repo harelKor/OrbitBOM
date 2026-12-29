@@ -30,14 +30,12 @@ export function BatchStockWindow({
   batch,
   ask,
   info,
-  only,
   machines,
   onClose,
 }: {
   batch: BatchName;
   ask: StockAsk;
   info: BatchStockInfo;
-  only?: string[]; // the parts being remade: the sheet is for them alone
   machines: BatchName[]; // the page's batches, to name the ones whose sheet can be shared
   onClose: () => void;
 }) {
@@ -110,13 +108,13 @@ export function BatchStockWindow({
           <Keep data={data} taken={open ?? null} suggest={ask === "keep"} pending={pending} onKeep={(kept) => run(() => keepBatchOffcut(batch.id, info.stamp, kept))} onLater={onClose} />
         ) : (
           <Take
-            data={only ? { ...data, parts: data.parts.filter((p) => only.includes(p.partId)), saved: null } : data}
+            data={data}
             suggest={ask === "take"}
             pending={pending}
             machines={machines}
             onTake={(take, kept) => run(() => takeBatchStock(batch.id, info.stamp, take, kept))}
             onShare={open ? undefined : (sheet) => run(() => shareBatchStock(batch.id, info.stamp, sheet))}
-            onNotOurs={ask === "take" && !only ? () => run(() => notOurBatchStock(batch.id, info.stamp)) : undefined}
+            onNotOurs={ask === "take" ? () => run(() => notOurBatchStock(batch.id, info.stamp)) : undefined}
             onLater={onClose}
           />
         )}

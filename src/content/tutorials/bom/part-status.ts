@@ -37,7 +37,7 @@ export default tutorial({
 
 You can pick a status, but most of the time it **moves by itself** as pieces are counted. Each team sees only the statuses it may set:
 
-- **Build Team**: Released, In Process 1, Released P2 / In Process 2 (and later processes), Post Processing, Ready QA.
+- **Build Team**: Released, In Process 1, Released P2 / In Process 2 (and later processes), Post Processing, Ready QA, and Reproduction and Secondary Production (with a reason).
 - **CAD Team**: Released (with the checklist), Reproduction and Secondary Production (with a reason), and the QA check.
 - **Admins** in Edit mode: any status.`,
   steps: [
@@ -94,12 +94,12 @@ Parts in **Post Processing** wait in the dashboard's **Post Process** box, where
       shot: "PC as CAD. System page with Ready QA parts first: click QA on one card, pass every line and approve it (In Stock), click Undo, then QA it once more.",
     },
     {
-      title: "Something's wrong: Reproduction or Secondary Production (CAD Team)",
-      body: `If a part came out wrong or more are needed, the CAD Team picks **Reproduction** (make it again) or **Secondary Production** (make more) from its pill. A window asks **why**; the answer is saved in the part's note, so the shop sees it. **Confirm** stays grey until you write a reason.
+      title: "Something's wrong: Reproduction or Secondary Production",
+      body: `If a part came out wrong the Build Team or the CAD Team picks **Reproduction** (make it again) or **Secondary Production** (change it, then make it) from its pill. A window asks **why**; the answer is saved in the part's note, so the shop sees it. **Confirm** stays grey until you write a reason.
 
-On a bought part, the same choice puts it back on the Order list.`,
+For the CAD Team, the same choice on a bought part puts it back on the Order list.`,
       video: "part-status/6",
-      shot: `PC as CAD. Tap an In Stock part's status pill, pick Reproduction, type "Bearing bore came out oversize", press Confirm; the pill turns red and the note shows the reason.`,
+      shot: `PC as Build. Tap an In Stock part's status pill, pick Reproduction, type "Bearing bore came out oversize", press Confirm; the pill turns red and the note shows the reason.`,
     },
   ],
   tips: [
@@ -121,8 +121,8 @@ On a bought part, the same choice puts it back on the Order list.`,
       fix: "Link the bought part to its shelf item first, in the inventory box of its part window.",
     },
     {
-      problem: "“The Build Team can set Released, In Process, Post Processing or Ready QA.”",
-      fix: "Other statuses (In Stock, Reproduction…) belong to the CAD Team's QA and to admins. Ask them.",
+      problem: "“The Build Team can set Released, In Process, Post Processing or Ready QA, or send a part to Reproduction or Secondary Production.”",
+      fix: "Other statuses (In Stock, Not Started) belong to the CAD Team's QA and to admins. Ask them.",
     },
     {
       problem: "“The CAD Team releases parts with Release, or sends them to Reproduction or Secondary Production.”",

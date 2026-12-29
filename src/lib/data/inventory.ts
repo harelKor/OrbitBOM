@@ -3,6 +3,8 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle
 import { db, schema } from "@/db";
 import { inIds } from "@/db/ids";
 import { cotsStatusOf } from "@/config/cots";
+import { releasedQuantity } from "@/lib/parts/released";
+import { isDone } from "@/lib/status";
 import { NOT_LAID_OUT } from "@/config/rawStock";
 import { categoryOf, getCategory, type InvCategory } from "@/lib/inventory/categories";
 import { cachedQuery, cachedRows, type Watched } from "./cache";
@@ -51,6 +53,13 @@ async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemId
     quantity: parts.quantity,
     classification: parts.classification,
     designState: parts.designState,
+    // The rest of what isDone needs.
+    releasedQuantity,
+    process1: parts.process1,
+    doneProcess1: parts.doneProcess1,
+    addedProcesses: parts.addedProcesses,
+    qaHeld: parts.qaHeld,
+    cotsQa: parts.cotsQa,
     robotId: robots.id,
     robotName: robots.name,
     systemId: systems.id,
@@ -115,6 +124,7 @@ async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemId
     systemName: r.systemName ?? "",
     partName: r.displayName ?? r.onshapeName ?? "Unnamed part",
     status: r.classification === "cots" ? cotsStatusOf(r.designState) : undefined,
+    inStock: isDone(r),
     orderQty: r.orderQty,
   }));
 }

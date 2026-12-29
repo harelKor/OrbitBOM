@@ -17,6 +17,7 @@ export type UsagePart = {
   systemName: string;
   partName: string;
   status?: string;
+  inStock?: boolean; // done, bought or made: it holds its share already ("Currently in")
   orderQty?: number | null; // the amount typed (or frozen at In Route) on the order pages
 };
 

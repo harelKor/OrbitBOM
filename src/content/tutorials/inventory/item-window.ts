@@ -1,9 +1,9 @@
 import { tutorial } from "@/lib/tutorials/types";
 
 // Sources: src/components/inventory/InventoryPopup.tsx (ItemBody: picture, cart, ⋮ ItemMenu, chips,
-// Stepper, SeasonBox, VariantsSection, CotsOrderBox, ItemNotesBox, specs, UsedIn, ProductSearch,
+// Stepper, SeasonBox, VariantsSection, CotsOrderBox, ItemNotesBox, specs, NeededBy, ProductSearch,
 // HistorySection, pencil → ItemForm with Delete; the title's GoToButton; ?item= in the address),
-// SeasonTag.tsx, ConditionSelect.tsx, UsedIn.tsx, ItemPage.tsx (/inventory/item/<id>).
+// SeasonTag.tsx, ConditionSelect.tsx, NeededBy.tsx, ItemPage.tsx (/inventory/item/<id>).
 export default tutorial({
   slug: "item-window",
   category: "inventory",
@@ -27,6 +27,8 @@ export default tutorial({
     "vendor",
     "price",
     "used in",
+    "needed by",
+    "currently in",
     "which parts use",
     "history",
     "edit item",
@@ -66,12 +68,12 @@ Under the picture is a row of tags:
       phone: true,
     },
     {
-      title: "Notes, specs and Used in",
+      title: "Notes, specs and Needed by",
       body: `The yellow **Notes** box is for whoever takes or orders this next (*Only 2 have the long hub*). Type and tap away to save.
 
-Under it are the item's specs (bore, teeth, size…). **Used in** lists the robot parts that draw from this item, by robot and system; tap a part to open it.`,
+Under it are the item's specs (bore, teeth, size…). **Needed by** lists the robot parts still waiting for this item, by robot and system. Once a part is In Stock it moves to **Currently in**. Tap a part to open it.`,
       video: "item-window/3",
-      shot: "Phone. Type a note in Notes, tap away. Scroll to Used in (3), open it, tap a part so its window opens; close it.",
+      shot: "Phone. Type a note in Notes, tap away. Scroll to Needed by (3), tap a part so its window opens; close it.",
       phone: true,
     },
     {

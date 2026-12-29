@@ -202,7 +202,7 @@ export function CotsCard({
           )}
         </div>
         {part.note && <NoteCloud note={part.note} raised={!order} />}
-        {!struck && !waiting && <ShelfCoversPrompt part={part} shelf={shelf} save={save} cloud={sentBack ? "top-14" : "top-7"} />}
+        {!struck && !waiting && <ShelfCoversPrompt part={part} shelf={shelf} save={save} cloud={sentBack ? "top-11" : "top-4"} />}
         {shelfOnThumb && hasShelfTag && !(wholeShelf && shelf) && (
           <div className={`absolute flex max-w-[90%] rounded-full bg-surface/90 shadow-sm backdrop-blur-md ${order ? "bottom-2 left-2" : "bottom-12 left-1/2 -translate-x-1/2"}`}>
             <ShelfPill part={part} shelf={shelf} save={save} />

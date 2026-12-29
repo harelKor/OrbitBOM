@@ -79,7 +79,7 @@ The Kanban and filters group them as **Released P2+** and **In Process 2+**. A p
 - **Secondary Production** (orange): the part needs more work or a changed version.
 - **In Robot** (purple): every copy of the part is built into the robot. It can only go back to **In Stock** (taken out) or to **Reproduction**.
 
-The CAD Team must write a note saying why when it picks Reproduction or Secondary Production, so the shop knows what to fix.`,
+Both teams must write why when they pick Reproduction or Secondary Production, so the shop knows what to fix.`,
       video: "statuses-explained/3",
       shot: "PC. As a CAD member, open a part's status menu, pick Reproduction; the window asks why; type “Hole too small”, press Confirm; the card turns red.",
     },
@@ -115,7 +115,7 @@ Parts on the team's 3D printers use **Not Started → Released → Sliced → Pr
     },
   ],
   tips: [
-    "Who may pick which status: the Build Team sets **Released**, **In Process**, **Post Processing** and **Ready QA**; the CAD Team releases parts, sends them to Reproduction or Secondary Production, and approves Ready QA to In Stock; admins in Edit set anything. See [Your team and mode](/tutorials/start/modes-and-teams).",
+    "Who may pick which status: the Build Team sets **Released**, **In Process**, **Post Processing** and **Ready QA**, and sends parts to Reproduction or Secondary Production with a reason; the CAD Team releases parts, sends them to Reproduction or Secondary Production, and approves Ready QA to In Stock; admins in Edit set anything. See [Your team and mode](/tutorials/start/modes-and-teams).",
     "Filter any part list by status from the filter boxes at the top of the page to see, for example, only what's In Process.",
   ],
   troubleshoot: [

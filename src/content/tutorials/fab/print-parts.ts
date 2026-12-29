@@ -70,7 +70,7 @@ After the check, pick **In Stock**. A pack whose parts are all In Stock moves to
     },
     {
       title: "A print failed? Send it to Reproduction",
-      body: `Open the pack, tap the failed part's status button and pick **Reproduction** (CAD Team members are asked why; the reason goes on the part's note). To print it in a new pack, press **Remove from pack** under it: it shows under **Released** again, ready for the next ＋ Pack.`,
+      body: `Open the pack, tap the failed part's status button and pick **Reproduction** (a window asks why; the reason goes on the part's note). To print it in a new pack, press **Remove from pack** under it: it shows under **Released** again, ready for the next ＋ Pack.`,
       video: "print-parts/5",
       shot: "PC. Open a pack, tap one part's status button, pick Reproduction; press Remove from pack under it; the part shows under Released.",
     },

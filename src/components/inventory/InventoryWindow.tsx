@@ -42,7 +42,7 @@ import { usePhotoPicker } from "./photo";
 import { LocationPicker } from "./LocationPicker";
 import { SeasonTag } from "./SeasonTag";
 import { TakeButton } from "./TakeWindow";
-import { UsedIn } from "./UsedIn";
+import { NeededBy } from "./NeededBy";
 import { VariantDots, VariantsSection } from "./Variants";
 import { conditionsFor } from "@/lib/inventory/variants";
 import { FindButton } from "@/components/map/FindButton";
@@ -585,7 +585,7 @@ export function ItemBody({
         <div className="flex">
           <SeasonBox item={item} onChange={onChange} onError={setMessage} />
         </div>
-        {!!usage?.parts.length && <UsedIn usage={usage} sheet={item.sheet} />}
+        {!!usage?.parts.length && <NeededBy usage={usage} sheet={item.sheet} />}
         {footer}
       </div>
     );
@@ -684,7 +684,7 @@ export function ItemBody({
         </p>
       )}
 
-      {!!usage?.parts.length && <UsedIn usage={usage} sheet={item.sheet} />}
+      {!!usage?.parts.length && <NeededBy usage={usage} sheet={item.sheet} />}
 
       {/* Raw stock is linked to a product only from the pencil's form. */}
       {work && item.cotsLinks.length === 0 && !item.sheet && cat?.group !== "consumables" && (
