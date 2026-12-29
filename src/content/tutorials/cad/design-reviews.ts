@@ -3,7 +3,7 @@ import { tutorial } from "@/lib/tutorials/types";
 // Sources: src/components/review/DesignReviews.tsx (Start / Finish windows, labels, toasts),
 // src/lib/reviews/designReviews.ts (admins only, one open per robot, scope, errors),
 // ReviewScreen.tsx (Start DR / Finish DR button, blue glow), Comments.tsx (DR chip, Add to DR…),
-// src/app/onshape/panel/comments/PanelComments.tsx (Start / Finish from the panel).
+// Meeting.tsx (Present), src/app/onshape/panel/comments/PanelComments.tsx (Start / Finish from the panel).
 export default tutorial({
   slug: "design-reviews",
   category: "cad",
@@ -23,6 +23,8 @@ export default tutorial({
     "mentor review",
     "add to dr",
     "dr filter",
+    "present",
+    "big screen",
   ],
   intro: `A **Design Review** (DR) is a review meeting kept in the app: its comments stay together, so after the meeting you can see what the mentors asked for and tick it off. Only one DR is open per robot at a time. Admins start and finish them; everyone comments.`,
   steps: [
@@ -44,6 +46,17 @@ Press **Start DR**. A blue glow in the corner of the 3D view shows a DR is open.
 A comment written before (or outside the scope) can be added from its **⋯** menu → **Add to DR…**.`,
       video: "design-reviews/2",
       shot: "PC. With the DR open, add a comment on an Intake part; point at its DR tag; open an older comment's ⋯ menu → Add to DR…, pick the DR.",
+    },
+    {
+      title: "Present it on the big screen",
+      body: `Press **Present** (under the robot's name; on a phone, in the Versions panel). The 3D view takes the whole screen with one comment beside it, and moves to what that comment is about.
+
+- **Next** and **Previous**, the **← →** keys or a presenter's remote go through the comments, system by system. **Hide done** leaves out the finished ones.
+- **On it**, **✓ Done**, **Send back** and replies work from the card, and **+ Add comment** adds one to the review.
+- Comments others write on their phones show as **2 new** within seconds; press it to see them.
+- After the last one there's a summary: how many are done, open and to check. **Esc** or **✕** goes back to the page as it was.
+
+For a finished DR, pick it in the **DR's ▾** filter: **Present** is at the top of its comments.`,
     },
     {
       title: "See a DR's comments",

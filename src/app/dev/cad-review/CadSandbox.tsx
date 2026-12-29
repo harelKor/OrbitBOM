@@ -7,6 +7,7 @@ import type { ModelKind } from "@/components/dashboard/ModelToggle";
 import type { ReviewComment } from "@/lib/data/cadReview";
 import type { Anchor } from "@/lib/reviews/anchor";
 import type { DesignReview } from "@/lib/reviews/designReviews";
+import { useMeetingStore } from "@/components/review/Meeting";
 import type { CommentStatus } from "@/lib/reviews/status";
 
 const PEOPLE = ["Noa Levi", "Itay Cohen", "Maya Ben-David"];
@@ -107,6 +108,7 @@ export function CadSandbox() {
     return { models: q?.get("models") === "1", changes: q?.get("changes") === "1", system: q?.get("system") === "1" };
   });
   const [kind, setKind] = useState<ModelKind>("final");
+  const meeting = useMeetingStore();
   const [only, setOnly] = useState<string | null | undefined>(undefined); // undefined: the first system
   const onlySystem = flags.system ? (only === undefined ? (systems[0]?.id ?? null) : only) : null;
   if (!data) return <p className="p-6 text-sm text-muted">Loading the sandbox…</p>;
@@ -129,7 +131,7 @@ export function CadSandbox() {
         models={flags.models ? { kind, both: true, onKind: setKind } : undefined}
         changes={flags.changes ? { label: "V2", list: parts.slice(0, 3).map((p, i) => ({ partId: p.id, change: i === 0 ? "added" : "changed", geometry: i === 1, name: p.name })) } : undefined}
         // ?closed=1: no DR open (Start DR).
-        reviews={{ list: closed ? REVIEWS.map((d) => ({ ...d, open: false })) : REVIEWS, nextVersion: 5, systems }}
+        reviews={{ list: closed ? REVIEWS.map((d) => ({ ...d, open: false })) : REVIEWS, nextVersion: 5, systems, meeting }}
         panel={() => <p className="text-xs text-muted">The version tree shows here on the real CAD page.</p>}
       />
     </div>

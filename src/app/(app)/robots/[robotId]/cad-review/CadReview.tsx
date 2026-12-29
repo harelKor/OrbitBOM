@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { IntegrationButtons } from "@/components/review/IntegrationBoard";
 import { ReviewScreen, type CommentDraft, type ReviewPart } from "@/components/review/ReviewScreen";
+import { useMeetingStore } from "@/components/review/Meeting";
 import { targetOf, VersionTree } from "@/components/review/VersionTree";
 import type { Entry, LitVersion, VersionPick, VersionTarget } from "@/components/review/versionView";
 import { Dialog } from "@/components/Dialog";
@@ -78,6 +79,8 @@ export function CadReview({
   // Basepart | Final (Harel, 2026-11-12): the toggle once both exist; the address keeps the choice.
   const hasFinal = !!builtAt.final || !hasBasepart;
   const [kind, setKind] = useState<ModelKind>(() => startModel(initialModel, hasFinal, hasBasepart || !!builtAt.basepart));
+  // Present: kept here, as a comment on the other model opens a screen of its own.
+  const meeting = useMeetingStore();
   // A comment being written goes along to the other model: each one is a screen of its own.
   const draftNow = useRef<CommentDraft | null>(null);
   const [draft, setDraft] = useState<CommentDraft | null>(null);
@@ -286,7 +289,7 @@ export function CadReview({
           ? (page) => <IntegrationButtons robotId={robotId} robotLabel={robotLabel} hasBase={review.robotVersions.length > 0} hasModel={!!builtAt.final} canSync={canSync} canCheck={canCheck} page={page} />
           : undefined
       }
-      reviews={{ list: review.designReviews, nextVersion: (review.robotVersions[0]?.seq ?? 0) + 1, systems }}
+      reviews={{ list: review.designReviews, nextVersion: (review.robotVersions[0]?.seq ?? 0) + 1, systems, meeting, word: review.word }}
       panel={(onFocus) => (
         <div className="space-y-2">
           {/* The whole robot's own versions (Harel, 2026-11-17), its comments under them. */}

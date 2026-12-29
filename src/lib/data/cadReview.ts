@@ -10,6 +10,7 @@ import type { Member } from "@/lib/auth";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
 import { aiAuthor } from "@/lib/reviews/claude";
 import type { CommentStatus } from "@/lib/reviews/status";
+import { commentsWord } from "@/lib/reviews/word";
 import { buildTree, type FrozenRef, type TreeNode } from "@/lib/reviews/tree";
 import { imageUrl } from "@/lib/storage/r2";
 import { bomModelRef, listCadUpdates } from "@/lib/versions/cad";
@@ -338,9 +339,12 @@ export type RobotReview = {
   robotVersions: RobotVersionRow[];
   robotTree: TreeNode[];
   designReviews: DesignReview[]; // newest first (Harel, 2026-11-18)
+  word: string; // changes when any of them does (lib/reviews/word.ts), for Present
 };
 
 export async function loadRobotReview(robotId: string, opts: { changes?: boolean } = {}): Promise<RobotReview> {
+  // Before the comments: one written while they're read then shows as a new word, not as seen.
+  const word = opts.changes === false ? "" : await commentsWord(robotId);
   const [rows, comments, [robot]] = await Promise.all([
     db.select({ id: systems.id, name: systems.name, url: systems.assemblyUrl, basepart: systems.basepartUrl }).from(systems).where(eq(systems.robotId, robotId)).orderBy(asc(systems.name)),
     listComments({ robotId }),
@@ -368,5 +372,6 @@ export async function loadRobotReview(robotId: string, opts: { changes?: boolean
     robotVersions,
     robotTree,
     designReviews,
+    word,
   };
 }

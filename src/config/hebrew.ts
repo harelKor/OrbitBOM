@@ -3555,6 +3555,21 @@ const exact: Record<string, string> = {
   "No integration saved yet": "עוד לא נשמרה אינטגרציה",
   "Last integration:": "אינטגרציה אחרונה:",
   "this system changed since": "המערכת הזאת השתנתה מאז",
+  // Present: a Design Review on the big screen.
+  "Present": "הצגה",
+  "Summary": "סיכום",
+  "Hide done": "הסתרת שהושלמו",
+  "to check": "לבדיקה",
+  "That's all of them": "אלה כולן",
+  "No comments yet. New ones show here by themselves.": "עוד אין תגובות. חדשות יופיעו כאן מעצמן.",
+  "No comments in this Design Review.": "אין תגובות בסקירת התכן הזאת.",
+  "Why isn't it done yet?": "למה זה עוד לא הושלם?",
+  "It isn't done yet": "זה עוד לא הושלם",
+  "Leave (Esc)": "יציאה (Esc)",
+  "Previous (←)": "הקודם (←)",
+  "Next (→)": "הבא (→)",
+  "Written since you started: show it": "נכתבו מאז שהתחלתם: הצגה",
+  "The 3D view as its author had it": "תצוגת התלת-ממד כמו שהייתה אצל הכותב",
 };
 
 const patterns: Record<string, string> = {
@@ -4482,6 +4497,12 @@ const patterns: Record<string, string> = {
   "{n} open comments on this system": "{n} תגובות פתוחות על המערכת הזאת",
   "{n} comments to check": "{n} תגובות לבדיקה",
   "{n} parts have no material": "ל-{n} חלקים אין חומר",
+  // Present: a Design Review on the big screen.
+  "{n} new": "{n} חדשות",
+  "{x} is finished": "{x} הסתיים",
+  "To check from {x}": "לבדיקה, מאת {x}",
+  "Go through {x}'s comments on the big screen": "מעבר על התגובות של {x} על המסך הגדול",
+  "{n} done, {m} open, {n2} to check": "{n} הושלמו, {m} פתוחות, {n2} לבדיקה",
 };
 
 export const HEBREW: WordList = { exact, patterns };
