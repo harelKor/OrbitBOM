@@ -5,8 +5,9 @@ import { saveAssemblyStep } from "@/app/(app)/robots/[robotId]/assembly/actions"
 import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
 import { toast } from "@/components/ui/Toaster";
+import { askConfirm } from "@/components/ui/useConfirm";
 import { ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
-import { byPart, copiesIn, covers, copyItem, countOf, dropAll, forCopy, itemKey, splitModel, toggleAll, toggleCopy } from "@/lib/assembly/copies";
+import { byPart, copiesIn, covers, copyItem, countOf, dropAll, forCopy, itemKey, lostItems, splitModel, toggleAll, toggleCopy } from "@/lib/assembly/copies";
 import { partFinder } from "@/lib/assembly/copySizes";
 import { LoadFailed } from "@/components/dashboard/LoadFailed";
 import { earlierKeys, earlierPieces, piecesModel, stepKeys, stepRefsOf, stepTitle, type Book } from "@/lib/assembly/view";
@@ -21,7 +22,7 @@ import { uploadStill } from "./stills";
 import { useLang } from "@/components/shell/Hebrew";
 import { Icon } from "@/components/ui/Icon";
 import { Segmented } from "@/components/ui/Segmented";
-import { LOOK, ALL_NEW, emptyGuide, flipScene, MAX_SHOTS, newShot, noWords, sceneOf, type StepGuide, type StepShot } from "@/lib/assembly/guide";
+import { LOOK, ALL_NEW, emptyGuide, flipScene, MAX_SHOTS, newShot, noWords, sceneOf, stillSig, type Scene, type StepGuide, type StepShot } from "@/lib/assembly/guide";
 import { safeAction } from "@/lib/safeAction";
 
 const COMMON_TOOLS = ["2.5 mm hex key", "3 mm hex key", "4 mm hex key", "5 mm hex key", "8 mm wrench", "10 mm wrench", "Rubber mallet", "Snap ring pliers", "Arbor press", "Cordless driver"];
@@ -103,6 +104,14 @@ export function StepEditor({
   // Earlier steps brought in whole, each drawn in one colour (Harel, 2026-11-10).
   // A ref to a step deleted since is dropped, so it can't block the save (ASM-4).
   const [refs, setRefs] = useState<string[]>(() => (step?.stepRefs ?? []).filter((id) => list.some((s) => s.id === id)));
+  // What was written, to ask before it is thrown away. Turning the 3D alone isn't.
+  const written = JSON.stringify([title, guide, body, subName, subRef, [...picked].sort(), refs]);
+  const [opened] = useState(written);
+  const leave = async () => {
+    if (busy) return;
+    if (written !== opened && !(await askConfirm({ title: "Leave without saving?", body: "What you changed in this step is lost.", confirm: "Leave", danger: true }))) return;
+    onClose();
+  };
   const earlier = list.slice(0, index).filter((s) => s.id !== step?.id);
   const refInfo = useMemo(() => stepRefsOf(book, list, { ...(step ?? list[0]), id: step?.id ?? "new", stepRefs: refs }), [book, list, step, refs]);
   const toggleRef = (id: string) => setRefs((r) => (r.includes(id) ? r.filter((x) => x !== id) : [...r, id]));
@@ -243,9 +252,14 @@ export function StepEditor({
     const mine = place.systemId ? data.parts.filter((p) => p.systemId === place.systemId) : data.parts;
     return [...new Map(mine.map((p) => [p.key, p])).values()];
   }, [data.parts, place.systemId]);
+  // Their part or copy left CAD: named nowhere above, and later steps wait for them until they are out.
+  const lost = lostItems(picked, partByKey, copies);
   const chosen = byPart(picked).flatMap(({ key, copies: n }) => (partByKey.get(key) ? [{ p: partByKey.get(key)!, n }] : []));
 
-  const save = async () => {
+  // Stills already in R2 from a save that was refused: the next try sends only what changed.
+  const uploaded = useRef(new Map<string, string>());
+  // `over`: save over what someone else saved since this window opened.
+  const save = async (over = false) => {
     if (isSub && !subRef) return toast("Pick a system.", true);
     if (asSub && !subName.trim()) return toast("Give the sub-assembly a name.", true);
     const named = { en: title.en.trim(), he: title.he.trim() };
@@ -253,15 +267,22 @@ export function StepEditor({
     setBusy(true);
     // Each picture drawn as builders see it, one after the other from the 3D already open; one that
     // can't be drawn or sent keeps the still it had. A step with no pictures keeps the view it's in.
-    const sent = async (still: string | null | undefined) => (still && (await uploadStill(still))) || null;
+    const sent = async (still: string | null | undefined) => {
+      if (!still) return null;
+      const key = uploaded.current.get(still) ?? (await uploadStill(still));
+      if (key) uploaded.current.set(still, key);
+      return key;
+    };
+    const sigOf = (s: Scene) => (shown ? stillSig(shown, s, colors) : undefined);
     const g: StepGuide = structuredClone({ ...guide, titleHe: named.he });
     let camera = tab === "step" ? (tools?.shotPose() ?? step?.camera ?? null) : (step?.camera ?? null);
     let imageKey = step?.imageKey ?? null;
     if (g.shots.length) {
-      const stills = g.shots.map((_, i) => tools?.still(sceneOf(allCopies, before, own, g.shots, i, lang)));
+      const scenes = g.shots.map((_, i) => sceneOf(allCopies, before, own, g.shots, i, lang));
+      const stills = scenes.map((s) => tools?.still(s));
       await Promise.all(g.shots.map(async (x, i) => {
         const key = await sent(stills[i]);
-        if (key) Object.assign(x, { imageKey: key, look: LOOK });
+        if (key) Object.assign(x, { imageKey: key, look: LOOK, sig: sigOf(scenes[i]) });
       }));
       camera = g.shots[0].camera ?? camera;
       imageKey = g.shots[0].imageKey;
@@ -270,7 +291,7 @@ export function StepEditor({
       const f = g.flip;
       const [ok, bad] = [false, true].map((w) => tools?.still(flipScene(allCopies, before, own, f, w), 1));
       const [okKey, badKey] = await Promise.all([sent(ok), sent(bad)]);
-      if (okKey && badKey) Object.assign(f, { okKey, badKey, look: LOOK });
+      if (okKey && badKey) Object.assign(f, { okKey, badKey, look: LOOK, sig: sigOf(flipScene(allCopies, before, own, f, false)) });
     }
     const r = await safeAction(() => saveAssemblyStep(robotId, {
       id: step?.id ?? null,
@@ -289,15 +310,22 @@ export function StepEditor({
       camera,
       imageKey,
       before: step ? null : (target.before ?? null),
+      seen: over ? null : (step?.updatedAt ?? null),
     }));
     setBusy(false);
+    if (r.changed) {
+      // Nothing written is lost: the window stays open whatever is answered.
+      if (await askConfirm({ title: "Someone else saved this step meanwhile", body: "Saving puts yours in place of theirs. Cancel keeps this window open.", confirm: "Save mine", danger: true })) await save(true);
+      return;
+    }
     if (r.error) return toast(r.error, true);
+    if (r.unticked) toast("Its parts changed, so it isn't ticked any more.");
     // The action's reply already carries the page drawn again (it revalidates).
     onClose(r.id);
   };
 
   return (
-    <Dialog open onClose={() => onClose()} title={asSub ? (step ? "Edit sub-assembly" : "New sub-assembly") : step ? "Edit step" : target.kind === "system" ? "New system step" : "New step"} width="w-[min(75rem,96vw)]">
+    <Dialog open guard onClose={() => void leave()} title={asSub ? (step ? "Edit sub-assembly" : "New sub-assembly") : step ? "Edit step" : target.kind === "system" ? "New system step" : "New step"} width="w-[min(75rem,96vw)]">
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
         {(["step", ...guide.shots.map((_, i) => i), ...(guide.flip ? (["flip"] as const) : [])] as const).map((t) => (
           <button key={t} type="button" onClick={() => openTab(t)} aria-pressed={tab === t} className="btn h-9 px-3 text-sm aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-white">
@@ -328,7 +356,8 @@ export function StepEditor({
         )}
         <Segmented label="Language of the text" value={lang} onChange={setLang} options={[{ value: "en", label: "English" }, { value: "he", label: "עברית" }]} />
       </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      {/* About as tall whatever the tab, so the buttons above don't move under the mouse. */}
+      <div className="grid gap-4 lg:min-h-[38rem] lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="max-lg:sticky max-lg:top-0 max-lg:z-20 max-lg:bg-surface lg:sticky lg:top-0 lg:self-start">
           <div ref={area} className="relative aspect-[16/10] overflow-hidden rounded-md border border-line bg-surface">
             {shown ? (
@@ -513,6 +542,14 @@ export function StepEditor({
                   ))}
                 </ul>
               )}
+              {lost.length > 0 && (
+                <p className="mt-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-amber-600">
+                  <span>{lost.length === 1 ? "1 part isn't in CAD any more" : `${lost.length} parts aren't in CAD any more`}</span>
+                  <button type="button" className="btn h-8 px-2.5 text-xs pointer-coarse:h-10" onClick={() => setPicked((p) => new Set([...p].filter((i) => !lost.includes(i))))}>
+                    Take out
+                  </button>
+                </p>
+              )}
               <p className="mt-1.5 text-xs text-subtle">Or tap parts in the 3D: a tap takes that one copy, Shift-click every copy.</p>
             </div>
           )}
@@ -543,10 +580,10 @@ export function StepEditor({
           )}
           </div>
           <div className="flex justify-end gap-2 pt-1">
-            <button className="btn h-10 px-4" onClick={() => onClose()} disabled={busy}>
+            <button className="btn h-10 px-4" onClick={() => void leave()} disabled={busy}>
               Cancel
             </button>
-            <button className="btn-primary h-10 px-5" onClick={save} disabled={busy}>
+            <button className="btn-primary h-10 px-5" onClick={() => void save()} disabled={busy}>
               {busy ? "Saving…" : "Save step"}
             </button>
           </div>

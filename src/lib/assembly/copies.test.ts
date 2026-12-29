@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byPart, copiesIn, countOf, dropAll, forCopy, holds, perCopy, splitModel, toggleAll, toggleCopy, withCopies } from "./copies";
+import { byPart, copiesIn, countOf, dropAll, forCopy, holds, lostItems, perCopy, splitModel, toggleAll, toggleCopy, withCopies } from "./copies";
 import { childOf, makeBook, piecesModel } from "./view";
 
 const model = {
@@ -85,5 +85,17 @@ describe("single copies (Harel, 2026-12-21)", () => {
     expect(childOf(book, at, "bolt#a")?.sub).toBe("n1");
     expect(childOf(book, at, "bolt#b")?.sub).toBe("n2");
     expect(book.keys({ systemId: "intake", sub: "n2" })).toEqual(["bolt#b"]);
+  });
+});
+
+describe("items that left CAD", () => {
+  const copies = copiesIn(model, "intake");
+  const inBom = new Set(["bolt", "plate", "id:manual"]);
+  it("a part that left the BOM, or a copy that left the 3D model", () => {
+    expect(lostItems(["bolt", "bolt#a", "bolt#gone", "old", "old#a", "id:manual"], inBom, copies)).toEqual(["bolt#gone", "old", "old#a"]);
+  });
+  it("says nothing about copies with no 3D model, or a part it doesn't draw", () => {
+    expect(lostItems(["bolt#gone", "old"], inBom)).toEqual(["old"]);
+    expect(lostItems(["bolt#gone"], inBom, new Map())).toEqual([]);
   });
 });

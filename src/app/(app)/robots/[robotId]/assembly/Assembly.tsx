@@ -13,6 +13,7 @@ import { Steps } from "@/components/assembly/Steps";
 import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
 import { Icon } from "@/components/ui/Icon";
+import { useSame } from "@/components/ui/useSame";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
 import { itemKey, splitModel, withCopies } from "@/lib/assembly/copies";
 import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
@@ -29,7 +30,7 @@ import type { AssemblyData } from "@/lib/data/assembly";
 export function Assembly({
   robotId,
   robotName,
-  data,
+  data: sent,
   builtAt,
   canEdit,
   canTick,
@@ -45,6 +46,8 @@ export function Assembly({
   modelUrl?: string; // the /dev/assembly sandbox's made-up robot
 }) {
   const params = useSearchParams();
+  // Every tick sends the whole page's data again: only what changed is new, so the 3D views stay (ASM-1).
+  const data = useSame(sent);
   const book = useMemo(() => makeBook(data), [data]);
   // What can be built now is about approved steps: Claude's drafts (CAD's page holds them) don't count.
   const ready = useMemo(() => {
@@ -79,7 +82,9 @@ export function Assembly({
   }, []);
 
   const [loaded, setLoaded] = useState<ViewerModel | null | undefined>(builtAt ? undefined : null);
-  const model = useMemo(() => loaded && bomKeys(loaded, data.parts), [loaded, data.parts]);
+  // Without the parts' stock, which a tick changes: a new model starts every 3D view again.
+  const rows = useSame(useMemo(() => data.parts.map(({ key, systemId, qty }) => ({ key, systemId, qty })), [data.parts]));
+  const model = useMemo(() => loaded && bomKeys(loaded, rows), [loaded, rows]);
   // The model couldn't be fetched, which isn't "not exported yet": CAD would export it again for
   // nothing (audit 2026-12-24, UI-5).
   const [failed, setFailed] = useState(false);
@@ -165,6 +170,7 @@ export function Assembly({
           robotName={robotName}
           book={book}
           data={data}
+          page={sent}
           ready={ready}
           place={at}
           model={model}
@@ -218,7 +224,7 @@ function TopView({
   const [look, setLook] = useState<"assembly" | "cad">("assembly");
   const [hover, setHover] = useState<string | null>(null); // the hovered part's key
   const [tools, setTools] = useState<SceneTools | null>(null);
-  const keys = useMemo(() => (at.systemId ? book.keys(at) : null), [at, book]);
+  const keys = useSame(useMemo(() => (at.systemId ? book.keys(at) : null), [at, book]));
   // In a system or sub-assembly each copy is drawn on its own, so a copy shows the sub-assembly it's
   // in and a tap finds its own step; the robot stays one mesh per part (thousands of copies).
   const shown = useMemo(() => (model && keys ? splitModel(subModel(model, keys, at.systemId)) : model), [model, keys, at.systemId]);

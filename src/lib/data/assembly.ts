@@ -46,6 +46,7 @@ export type AssemblyStep = {
   guide?: StepGuide | null; // its pictures, with their links
   tick: { by: string | null; at: string } | null;
   draft?: boolean; // Claude's, not approved yet: only CAD sees it
+  updatedAt?: string; // so a save knows someone else saved it meanwhile
 };
 export type AssemblyData = {
   systems: { id: string; name: string }[];
@@ -69,7 +70,7 @@ export async function systemPartKeys(systemId: string): Promise<Set<string>> {
   const rows = await db
     .select({ id: parts.id, did: parts.sourceDid, eid: parts.sourceEid, pid: parts.onshapePartId })
     .from(parts)
-    .where(and(eq(parts.systemId, systemId), isNull(parts.removedFromCadAt)));
+    .where(and(eq(parts.systemId, systemId), isNull(parts.removedFromCadAt), isNull(parts.spareOf)));
   return new Set(rows.map(assemblyKey));
 }
 
@@ -200,7 +201,10 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
         thumbnailRev: parts.thumbnailRev,
       })
       .from(parts)
-      .where(and(inArray(parts.systemId, ids), isNull(parts.removedFromCadAt))),
+      // A spare copy has its part's key: it showed as one more part of the step.
+      .where(and(inArray(parts.systemId, ids), isNull(parts.removedFromCadAt), isNull(parts.spareOf)))
+      // Always the same order: Postgres moves a row that was just written, and the 3D views started again.
+      .orderBy(asc(parts.id)),
     db.select().from(assemblySubs).where(inArray(assemblySubs.systemId, ids)).orderBy(asc(assemblySubs.position), asc(assemblySubs.code)),
     db.select().from(assemblySubParts).where(inArray(assemblySubParts.systemId, ids)),
     db
@@ -250,6 +254,7 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
       guide: s.guide && (await withLinks(s.guide)),
       tick: tickAt ? { by: tickBy, at: tickAt.toISOString() } : null,
       draft: s.draft,
+      updatedAt: s.updatedAt.toISOString(),
     })),
   );
   const copyPart = stepRows.length ? await loadCopyParts(robotId, partsOut).catch(() => null) : null;

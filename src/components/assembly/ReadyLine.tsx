@@ -42,6 +42,7 @@ function Groups({ groups }: { groups: Group[] }) {
 }
 
 export function ReadyLine({ step, list, ready, done, onMissing }: { step: AssemblyStep; list: AssemblyStep[]; ready: Readiness; done: boolean; onMissing: () => void }) {
+  const lang = useLang();
   if (!ready.known) return null;
   const r = ready.step(step);
   if (done) return r.remade ? <p className="text-xs font-semibold text-amber-600">{r.remade === 1 ? "1 part is being remade" : `${r.remade} parts are being remade`}</p> : null;
@@ -52,7 +53,8 @@ export function ReadyLine({ step, list, ready, done, onMissing }: { step: Assemb
     return <p className="text-xs font-semibold text-emerald-600">{inside || (r.needs.length ? "Parts ready" : "Ready to start")}</p>;
   // Whatever holds it opens the window: its own missing parts, then those of the steps before it.
   return (
-    <button type="button" onClick={onMissing} className={`press -mx-1 rounded px-1 text-left text-xs font-semibold hover:bg-raised pointer-coarse:min-h-9 ${r.state === "after" ? "text-muted" : "text-amber-600"}`}>
+    // Several pieces of text: in Hebrew they follow each other from the right ("auto" can't tell, as each is isolated).
+    <button type="button" dir={lang === "he" ? "rtl" : undefined} onClick={onMissing} className={`press -mx-1 rounded px-1 text-left text-xs font-semibold hover:bg-raised pointer-coarse:min-h-9 ${r.state === "after" ? "text-muted" : "text-amber-600"}`}>
       {r.state === "after" ? (
         <span>{`${r.needs.length ? "Parts ready, after step" : "After step"} ${list.indexOf(r.after!) + 1}`}</span>
       ) : (

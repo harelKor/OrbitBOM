@@ -4,6 +4,7 @@
 // to flip. Kept in assembly_steps.guide. Pure: read on the server (saving) and in the browser (the
 // page, the editor), so the stills and the live 3D agree on where a label or an arrow goes.
 import type { StepCamera } from "@/db/schema";
+import type { ViewerModel } from "@/components/viewer/types";
 import { covers } from "./copies";
 
 export type V3 = [number, number, number];
@@ -25,10 +26,11 @@ export type StepShot = {
   labels: ShotLabel[];
   imageKey: string | null; // a still, drawn when it was saved (R2), without its labels and arrows
   look?: number; // the look its still was drawn in (LOOK); an older one is drawn again
+  sig?: string; // what the still shows (stillSig); drawn again once the picture shows something else
   imageUrl?: string | null; // added when the page loads it
 };
 // The same part right and turned over, half a turn about one of its own ways through its middle.
-export type StepFlip = { item: string; axis: CutAxis; camera: StepCamera | null; cut: ShotCut | null; ok: Words; bad: Words; okKey: string | null; badKey: string | null; look?: number; okUrl?: string | null; badUrl?: string | null };
+export type StepFlip = { item: string; axis: CutAxis; camera: StepCamera | null; cut: ShotCut | null; ok: Words; bad: Words; okKey: string | null; badKey: string | null; look?: number; sig?: string; okUrl?: string | null; badUrl?: string | null };
 export type StepGuide = { titleHe: string; shots: StepShot[]; tools: string[]; check: Words; flip: StepFlip | null };
 
 export const ALL_NEW = "*"; // a move's item: every part this step adds
@@ -54,6 +56,7 @@ const vec = (v: unknown): V3 | null => (Array.isArray(v) && v.length === 3 && v.
 const items = (v: unknown, max = 500) => [...new Set(list(v, max).filter((x): x is string => typeof x === "string" && x.length > 0 && x.length < 300))];
 const unit = (v: unknown, or: number) => (num(v) ? Math.min(1, Math.max(0, v)) : or);
 const still = (v: unknown) => (typeof v === "string" && STILL.test(v) ? v : null);
+const sigOf = (v: unknown) => (typeof v === "string" && /^[0-9a-z]{1,30}$/.test(v) ? { sig: v } : {});
 const axis = (v: unknown): CutAxis | null => (v === "x" || v === "y" || v === "z" ? v : null);
 
 export function cleanCamera(c: unknown): StepCamera | null {
@@ -94,13 +97,14 @@ export function cleanGuide(v: unknown): StepGuide | null {
       }),
       imageKey: still(s.imageKey),
       ...(num(s.look) && { look: s.look }),
+      ...sigOf(s.sig),
     };
   });
   const f = obj(g.flip);
   const ax = axis(f.axis);
   const flip: StepFlip | null =
     typeof f.item === "string" && f.item && f.item.length < 300 && ax
-      ? { item: f.item, axis: ax, camera: cleanCamera(f.camera), cut: cleanCut(f.cut), ok: words(f.ok, 120), bad: words(f.bad, 120), okKey: still(f.okKey), badKey: still(f.badKey), ...(num(f.look) && { look: f.look }) }
+      ? { item: f.item, axis: ax, camera: cleanCamera(f.camera), cut: cleanCut(f.cut), ok: words(f.ok, 120), bad: words(f.bad, 120), okKey: still(f.okKey), badKey: still(f.badKey), ...(num(f.look) && { look: f.look }), ...sigOf(f.sig) }
       : null;
   const out: StepGuide = { titleHe: text(g.titleHe, 200), shots, tools: [...new Set(list(g.tools, 20).map((t) => text(t, 60)).filter(Boolean))], check: words(g.check, MAX_SENTENCE), flip };
   return out.titleHe || shots.length || out.tools.length || out.check.en || out.check.he || flip ? out : null;
@@ -133,6 +137,8 @@ export type Scene = {
 
 const anyCovers = (its: readonly string[], copy: string) => its.some((i) => covers(i, copy));
 
+const GOES_IN = 3; // mm
+
 // `copies`: every copy the 3D holds. `before` / `own`: the items of the earlier steps and of this one.
 // A part of this step that slides in in a later picture isn't there yet in the ones before it.
 export function sceneOf(copies: readonly string[], before: readonly string[], own: readonly string[], shots: readonly StepShot[], at: number, lang: "en" | "he"): Scene {
@@ -144,7 +150,8 @@ export function sceneOf(copies: readonly string[], before: readonly string[], ow
   shots.forEach((s, j) => j > at && s.moves.forEach((m) => moveKeys(m).forEach((k) => isMine.has(k) && later.add(k))));
   shots.forEach((s, j) => j <= at && s.moves.forEach((m) => moveKeys(m).forEach((k) => later.delete(k))));
   const shown = new Set(copies.filter((c) => (isMine.has(c) || anyCovers(before, c)) && !later.has(c) && !anyCovers(shot.hidden, c)));
-  const going = new Set(shot.moves.flatMap(moveKeys));
+  // A part laid on the bench is given a movement of a millimetre: it's there already, not going in.
+  const going = new Set(shot.moves.filter((m) => m.path.some((p) => Math.hypot(...p) >= GOES_IN)).flatMap(moveKeys));
   return {
     id: shot.id,
     plain: going.size ? mine.filter((c) => !going.has(c)) : [],
@@ -163,7 +170,35 @@ export function sceneOf(copies: readonly string[], before: readonly string[], ow
 
 export function flipScene(copies: readonly string[], before: readonly string[], own: readonly string[], f: StepFlip, wrong: boolean): Scene {
   const key = copies.find((c) => covers(f.item, c));
-  return { id: `flip:${wrong}`, camera: f.camera, hidden: copies.filter((c) => !anyCovers(own, c) && !anyCovers(before, c)), clear: [], cut: f.cut, moves: [], labels: [], turned: wrong && key ? { key, axis: f.axis } : null };
+  // Only the part this is about is orange, or the two pictures look the same.
+  const plain = key ? copies.filter((c) => c !== key && anyCovers(own, c)) : [];
+  return { id: `flip:${wrong}`, plain, camera: f.camera, hidden: copies.filter((c) => !anyCovers(own, c) && !anyCovers(before, c)), clear: [], cut: f.cut, moves: [], labels: [], turned: wrong && key ? { key, axis: f.axis } : null };
+}
+
+// What a still shows, as a short word: a picture draws the steps before it too, so moving a step or a
+// new BOM version changes it without anyone saving it. Only what is drawn: labels and arrows go on top
+// later, and the parts left out (which differ from view to view) don't count.
+export function stillSig(model: ViewerModel, s: Scene, colors: ReadonlyMap<string, string>): string {
+  const hidden = new Set(s.hidden);
+  const clear = new Set(s.clear);
+  const plain = new Set(s.plain);
+  const r = (n: number) => Math.round(n * 1e4) / 1e4 || 0;
+  const drawn = model.placements.flatMap((p) =>
+    hidden.has(p.k) ? [] : [[p.k, model.keys?.[p.s] ?? model.studios[p.s]?.split("?")[0] ?? "", p.m ?? "", p.t.map(r).join(), colors.get(p.k) || "", clear.has(p.k), plain.has(p.k)].join("|")],
+  );
+  const c = s.camera;
+  const rest = [c && [...c.target.map(r), ...c.dir.map(r), r(c.half), c.projection], s.cut && [s.cut.axis, r(s.cut.at), s.cut.flip], s.moves.map((m) => [[...m.keys].sort(), m.path.map((p) => p.map(r))]), s.turned && [s.turned.key, s.turned.axis]];
+  return short(`${drawn.sort().join("\n")}\n${JSON.stringify(rest)}`);
+}
+// Two 32-bit FNV-1a sums: enough to tell two pictures of one step apart.
+function short(text: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x9dc5811c;
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 0x01000193);
+    b = Math.imul(b ^ text.charCodeAt(text.length - 1 - i), 0x01000193);
+  }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
 }
 
 // ---------- The movement ----------
@@ -184,6 +219,13 @@ const landed = (m: { start: number; end: number }, t: Time) => t !== "still" && 
 
 // Several moves of one picture play one after the other, unless they were given their own times.
 export const inTurn = (moves: ShotMove[]): ShotMove[] => moves.map((m, i) => ({ ...m, start: i / moves.length, end: (i + 1) / moves.length }));
+
+// What is there while one of a picture's movements plays: all it shows but the parts moving then and the
+// ones that go in after it.
+export function thereFor(s: Scene, copies: readonly string[], move: number): string[] {
+  const off = new Set([...s.hidden, ...s.moves.flatMap((m, i) => (i === move || m.start >= s.moves[move].start ? m.keys : []))]);
+  return copies.filter((c) => !off.has(c));
+}
 
 // ---------- Labels and arrows over the picture ----------
 

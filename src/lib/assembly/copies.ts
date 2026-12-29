@@ -70,6 +70,17 @@ export const holds = (item: string, tapped: string) => (tapped.includes("#") ? c
 // Whether an item covers a copy item ("<key>#<copy>"): the same copy, or its whole part.
 export const covers = (item: string, copy: string) => item === copy || item === itemKey(copy);
 
+// The items nothing in CAD answers to any more: their part left the BOM, or that one copy left the 3D
+// model. `copies`: copiesIn's, none while there is no model. A part the model doesn't draw at all says
+// nothing about its copies (the model can be older than the BOM).
+export function lostItems(items: Iterable<string>, inBom: { has: (key: string) => boolean }, copies?: ReadonlyMap<string, readonly string[]>): string[] {
+  return [...items].filter((i) => {
+    const copy = itemCopy(i);
+    const all = copies?.get(itemKey(i));
+    return !inBom.has(itemKey(i)) || (!!copy && !!all?.length && !all.includes(copy));
+  });
+}
+
 // The items of one part, for a picker: taking one copy, or every copy ("All"). `all` is the part's
 // copies; when every one ends up picked singly they fold back into the part itself.
 export function toggleCopy(items: ReadonlySet<string>, copy: string, all: readonly string[]): Set<string> {

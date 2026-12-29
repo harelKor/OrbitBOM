@@ -1,24 +1,27 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { approveSteps, deleteStep, fillStills, reorderSteps, saveStep, StepError, tickStep, type StepInput } from "@/lib/assembly/steps";
+import { approveSteps, deleteStep, fillStills, reorderSteps, saveStep, StepChangedError, StepError, tickStep, type StepInput } from "@/lib/assembly/steps";
 import { renameSub } from "@/lib/assembly/subs";
 import { requireCapability } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 
 // The Assembly page (plan/assembly-guides.md): CAD writes steps (instruct), any member with a team
 // ticks them (work). src/lib/assembly/steps.ts checks the rest.
-export type StepResult = { error?: string; id?: string };
+// changed: someone else saved the step meanwhile, nothing was written. unticked: its parts changed, so
+// it isn't built any more.
+export type StepResult = { error?: string; id?: string; changed?: boolean; unticked?: boolean };
 // parts: how many of the step's parts were counted into the robot (or taken out); left: not in stock.
 export type TickResult = StepResult & { parts?: number; left?: number };
 
-async function run(robotId: string, fn: () => Promise<{ id?: string } | void>): Promise<StepResult> {
+async function run(robotId: string, fn: () => Promise<{ id?: string; unticked?: boolean } | void>): Promise<StepResult> {
   if (!isUuid(robotId)) return { error: "Unknown robot." };
   try {
     const r = await fn();
     revalidatePath(`/robots/${robotId}/assembly`);
-    return { id: r?.id };
+    return { id: r?.id, ...(r?.unticked && { unticked: true }) };
   } catch (err) {
+    if (err instanceof StepChangedError) return { error: err.message, changed: true };
     if (err instanceof StepError) return { error: err.message };
     if (err instanceof Error && err.message.startsWith("Only ")) return { error: err.message };
     if (err instanceof Error && err.message.startsWith("Ask an admin")) return { error: err.message };

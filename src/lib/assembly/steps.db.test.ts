@@ -21,7 +21,7 @@ else
     const { db, schema } = await import("@/db");
     const { eq, inArray, sql } = await import("drizzle-orm");
     const { restoreFromTrash, purgeTrash } = await import("@/lib/trash");
-    const { saveStep, reorderSteps, tickStep, deleteStep } = await import("./steps");
+    const { saveStep, reorderSteps, tickStep, deleteStep, fillStills } = await import("./steps");
     const { renameSub, moveSubParts, deleteSub } = await import("./subs");
     const { loadAssembly } = await import("@/lib/data/assembly");
 
@@ -89,7 +89,11 @@ else
       const inRobot = async (id: string) => (await db.select({ n: schema.parts.inRobot }).from(schema.parts).where(eq(schema.parts.id, id)))[0].n;
       try {
         const s = await saveStep(bot.id, member.id, { ...base, systemId: sys.id, title: "Mount", partKeys: ["c:e:plate", "c:e:late"] });
+        const order = async () => (await loadAssembly(bot.id, { stock: true })).parts.map((p) => p.id);
+        const was = await order();
         expect(await tickStep(bot.id, member.id, s.id, true)).toEqual({ add: [{ id: plate.id, n: 2 }], left: 1 });
+        expect(await order()).toEqual(was); // a part just written stays in its place: the 3D views stay too
+        expect(was).toEqual([plate.id, late.id].sort());
         expect([await inRobot(plate.id), await inRobot(late.id)]).toEqual([2, 0]);
         expect(await tickStep(bot.id, member.id, s.id, true)).toEqual({ add: [], left: 0 });
         await tickStep(bot.id, member.id, s.id, false);
@@ -219,6 +223,85 @@ else
       await deleteStep(robot.id, member.id, id);
       const [gone] = await db.select().from(schema.deletedRecords).where(eq(schema.deletedRecords.deletedBy, member.id)).orderBy(sql`${schema.deletedRecords.deletedAt} desc`).limit(1);
       expect([...(gone.fileKeys ?? [])].sort()).toEqual([one, three].sort());
+    });
+
+    it("asks before saving over what someone else saved meanwhile", async () => {
+      const input = { ...base, title: "Two people", partKeys: [] };
+      const { id } = await saveStep(robot.id, member.id, input);
+      const step = async () => (await loadAssembly(robot.id)).steps.find((s) => s.id === id)!;
+      const seen = (await step()).updatedAt;
+      expect(seen).toBeTruthy();
+      await new Promise((r) => setTimeout(r, 5));
+      await saveStep(robot.id, member.id, { ...input, id, title: "Theirs", seen });
+      await expect(saveStep(robot.id, member.id, { ...input, id, title: "Mine", seen })).rejects.toThrow("Someone else saved this step meanwhile.");
+      expect((await step()).title).toBe("Theirs");
+      await saveStep(robot.id, member.id, { ...input, id, title: "Mine" });
+      expect((await step()).title).toBe("Mine");
+      await deleteStep(robot.id, member.id, id);
+    });
+
+    it("lets go of a step brought in that comes later after a reorder", async () => {
+      const [one, two] = [await saveStep(robot.id, member.id, { ...base, title: "One", partKeys: [] }), await saveStep(robot.id, member.id, { ...base, title: "Two", partKeys: [] })];
+      const three = await saveStep(robot.id, member.id, { ...base, title: "Three", partKeys: [], stepRefs: [one.id, two.id] });
+      const ids = (await loadAssembly(robot.id)).steps.filter((s) => s.systemId === system.id && !s.subCode).map((s) => s.id).filter((id) => ![one.id, two.id, three.id].includes(id));
+      await reorderSteps(robot.id, system.id, null, [...ids, one.id, three.id, two.id]);
+      expect((await loadAssembly(robot.id)).steps.find((s) => s.id === three.id)!.stepRefs).toEqual([one.id]);
+      for (const s of [one, two, three]) await deleteStep(robot.id, member.id, s.id);
+    });
+
+    it("unticks a sub-assembly whose parts changed, and says so", async () => {
+      const sub = (partKeys: string[], name = "Box") => ({ ...base, kind: "sub" as const, sub: { name, partKeys }, title: "", partKeys: [] });
+      const { id, subRef } = await saveStep(robot.id, member.id, sub(["d:e:P2"]));
+      const ticked = async () => !!(await loadAssembly(robot.id)).steps.find((s) => s.id === id)!.tick;
+      await tickStep(robot.id, member.id, id, true);
+      expect((await saveStep(robot.id, member.id, { ...sub(["d:e:P2"], "Box 2"), id, subRef })).unticked).toBe(false);
+      expect(await ticked()).toBe(true);
+      expect((await saveStep(robot.id, member.id, { ...sub([]), id, subRef })).unticked).toBe(true);
+      expect(await ticked()).toBe(false);
+      expect((await saveStep(robot.id, member.id, { ...sub(["d:e:P2"]), id, subRef })).unticked).toBe(false); // it wasn't ticked
+      await deleteStep(robot.id, member.id, id);
+    });
+
+    it("doesn't show a spare copy as one more part", async () => {
+      const [plate] = await db.select().from(schema.parts).where(sql`${schema.parts.systemId} = ${system.id} and ${schema.parts.onshapePartId} = 'P1'`);
+      const [spare] = await db.insert(schema.parts).values({ systemId: system.id, sourceDid: "d", sourceEid: "e", onshapePartId: "P1", onshapeName: "Plate", isManual: true, spareOf: plate.id }).returning();
+      expect((await loadAssembly(robot.id)).parts.filter((p) => p.key === "d:e:P1").map((p) => p.id)).toEqual([plate.id]);
+      await db.delete(schema.parts).where(eq(schema.parts.id, spare.id));
+    });
+
+    it("draws a still again only when the picture shows something else, and deletes one it doesn't keep", async () => {
+      const key = () => `assembly-stills/${randomUUID()}.jpg`;
+      const [a, b, c, d] = [key(), key(), key(), key()];
+      const { id } = await saveStep(robot.id, member.id, { ...base, title: "Stills", partKeys: [], guide: { ...emptyGuide(), shots: [newShot(null)] } });
+      const shot = async () => (await loadAssembly(robot.id)).steps.find((s) => s.id === id)!.guide!.shots[0];
+      const x = (await shot()).id;
+      await fillStills(robot.id, id, { shots: { [x]: a }, sigs: { [x]: "one" } });
+      expect(await shot()).toMatchObject({ imageKey: a, sig: "one" });
+      await fillStills(robot.id, id, { shots: { [x]: b }, sigs: { [x]: "one" }, was: { [x]: a } });
+      expect((await shot()).imageKey).toBe(a);
+      await fillStills(robot.id, id, { shots: { [x]: c }, sigs: { [x]: "two" }, was: { [x]: a } });
+      expect(await shot()).toMatchObject({ imageKey: c, sig: "two" });
+      // A page still open on the first picture doesn't put its own back.
+      await fillStills(robot.id, id, { shots: { [x]: d }, sigs: { [x]: "one" }, was: { [x]: a } });
+      expect((await shot()).imageKey).toBe(c);
+      expect(deletedKeys).toEqual(expect.arrayContaining([a, b, d]));
+      expect(deletedKeys).not.toContain(c);
+      await deleteStep(robot.id, member.id, id);
+    });
+
+    it("brings a sub-assembly's step back only with its sub-assembly", async () => {
+      const box = await saveStep(robot.id, member.id, { ...base, kind: "sub", sub: { name: "Hood", partKeys: [] }, title: "", partKeys: [] });
+      const inside = await saveStep(robot.id, member.id, { ...base, subCode: box.subRef, title: "Hinge", partKeys: [] });
+      await deleteStep(robot.id, member.id, inside.id);
+      await deleteStep(robot.id, member.id, box.id);
+      const find = async (like: string) => (await db.select().from(schema.deletedRecords).where(sql`${schema.deletedRecords.deletedBy} = ${member.id} and ${schema.deletedRecords.label} like ${like}`))[0];
+      const step = await find("Hinge%");
+      await expect(restoreFromTrash(step.id)).rejects.toThrow("Restore that first");
+      await restoreFromTrash((await find("Hood%")).id);
+      await restoreFromTrash(step.id);
+      expect((await loadAssembly(robot.id)).steps.find((s) => s.id === inside.id)?.subCode).toBe(box.subRef);
+      await deleteStep(robot.id, member.id, box.id);
+      await db.delete(schema.deletedRecords).where(eq(schema.deletedRecords.deletedBy, member.id));
     });
 
     it("deletes a sub-assembly with its step, its steps and its parts list", async () => {

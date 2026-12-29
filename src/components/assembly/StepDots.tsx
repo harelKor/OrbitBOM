@@ -19,7 +19,7 @@ export function StepDots({ dots, onGo }: { dots: Dot[]; onGo: (id: string) => vo
       frame = requestAnimationFrame(() => {
         // The first card not yet gone up under the page's top bar.
         const tops = ids.split(",").map((id) => document.getElementById(`step-${id}`)?.getBoundingClientRect());
-        const at = tops.findIndex((r) => r && r.bottom > 140);
+        const at = tops.findIndex((r) => r && r.bottom > 150);
         setNow(at < 0 ? tops.length - 1 : at);
       });
     };

@@ -67,9 +67,12 @@ export function StepFilm({
   const still = stills[chapter.at];
   return (
     // A finger up or down scrolls on, sideways turns it.
-    <div ref={box} className="absolute inset-0 [&_canvas]:[touch-action:pan-y]!" style={DARK}>
-      <StepCanvas model={view.shown!} colors={view.colors} mode="build" names={view.names} selected={picked} cube={false} onPick={open} onTools={setTools} />
-      <ShotMarks marks={marks.m} w={marks.w} h={marks.h} />
+    <div className="absolute inset-0" style={DARK}>
+      {/* On a phone the player has a strip of its own: the parts waiting on the bench lay under it. */}
+      <div ref={box} className={`absolute inset-0 [&_canvas]:[touch-action:pan-y]! ${hasFilm(view.scenes) ? "max-sm:bottom-14" : ""}`}>
+        <StepCanvas model={view.shown!} colors={view.colors} mode="build" names={view.names} selected={picked} cube={false} onPick={open} onTools={setTools} />
+        <ShotMarks marks={marks.m} w={marks.w} h={marks.h} />
+      </div>
       {/* Its still stays until the parts are in, so waking up doesn't blink. */}
       {!ready && <div className="absolute inset-0" style={{ background: SHOT_BACK }}>{still && <StillShot url={still} scene={view.scenes[chapter.at]} />}</div>}
       {ready && tools && <Controls tools={tools} view={view} sentences={sentences} chapter={chapter} onChapter={onChapter} />}
@@ -174,7 +177,7 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
         </button>
       )}
       {!still && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center gap-3 bg-gradient-to-t from-black/70 to-transparent px-3 pt-10 pb-2.5">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center gap-3 bg-gradient-to-t from-black/70 to-transparent px-3 pt-10 pb-2.5 max-sm:bg-none max-sm:pb-2">
           <button type="button" className={`${ROUND} pointer-events-auto h-10 w-10`} onClick={toggle} aria-label={playing ? "Pause" : ended ? "Play again" : "Play"}>
             <Icon name={playing ? "pause" : ended ? "replay" : "resume"} className="h-5 w-5" />
           </button>

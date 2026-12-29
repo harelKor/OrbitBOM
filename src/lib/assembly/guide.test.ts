@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_NEW, cleanGuide, inTurn, marksOf, newShot, offsetAt, projector, sceneOf, shotsOf, stillKeys, type StepShot } from "./guide";
+import { ALL_NEW, cleanGuide, flipScene, inTurn, marksOf, newShot, offsetAt, projector, sceneOf, shotsOf, stillKeys, type StepShot } from "./guide";
 import { screwSize } from "./fastenerSize";
 
 const still = (n: number) => `assembly-stills/00000000-0000-4000-8000-00000000000${n}.jpg`;
@@ -44,6 +44,18 @@ describe("what a picture draws", () => {
     const s = sceneOf(copies, [], ["new"], [shot({ moves: [move([ALL_NEW])], labels: [{ item: "new", at: [0, 0, 0], d: [0, 0], text: { en: "Hole", he: "" } }] })], 0, "he");
     expect(s.moves[0].keys).toEqual(["new#1", "new#2"]);
     expect(s.labels).toMatchObject([{ key: "new#1", text: "Hole", n: 0 }]);
+  });
+  it("shows as going in only what really moves, not a part laid on the bench", () => {
+    const laid = { ...move(["new#1"]), path: [[0, 0, 1]] as [number, number, number][] };
+    const plain = (moves: StepShot["moves"]) => sceneOf(copies, ["old"], ["new"], [shot({ moves })], 0, "en").plain;
+    expect(plain([laid, move(["new#2"])])).toEqual(["new#1"]);
+    expect(plain([move([ALL_NEW])])).toEqual([]);
+    expect(plain([laid])).toEqual([]); // alone in its picture it is what the picture is about
+  });
+  it("shows only the turned part as the step's own in right and wrong", () => {
+    const flip = { item: "new#2", axis: "z" as const, camera: null, cut: null, ok: { en: "", he: "" }, bad: { en: "", he: "" }, okKey: null, badKey: null };
+    for (const wrong of [false, true]) expect(flipScene(copies, ["old"], ["new"], flip, wrong)).toMatchObject({ plain: ["new#1"], hidden: ["other#1"] });
+    expect(flipScene(copies, ["old"], ["new"], { ...flip, item: "gone" }, true).plain).toEqual([]);
   });
   it("moves parts from their start to their place, one after the other", () => {
     const [a, b] = inTurn([move(["a"]), move(["b"])]);

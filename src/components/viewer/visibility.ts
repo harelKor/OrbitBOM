@@ -58,6 +58,7 @@ export type Visibility = {
   show: (back: Gone[]) => void;
   gone: () => Gone[]; // oldest first
   byHand: () => Gone[]; // the same without the parts left out
+  skipHidden: () => void; // before each frame: what was added to a wholly hidden mesh meanwhile is skipped too
   holdGhosts: (hold: boolean) => void; // a picture being taken has none of the left-out ghosts
   hideGroups: (hidden: Set<number>) => void;
   shownBox: () => THREE.Box3; // what's drawn now, for Fit and the views
@@ -89,6 +90,23 @@ export function createVisibility(
   // Hidden instances keep their place here and are drawn at no size meanwhile.
   const kept = new Map<string, THREE.Matrix4>();
   let goneList: Gone[] = [];
+  // A mesh with every copy hidden is left out of the drawing: at no size it still cost the graphics chip
+  // all its triangles, lines and silhouette every frame, and an assembly step hides most of its system.
+  // By layers, as `visible` says whether its subsystem is shown. At once, since rays skip it as well.
+  const goneIn = new Map<number, number>(); // mesh → how many of its copies are hidden
+  const count = (m: number, by: number) => {
+    const { mesh, keys } = meshes[m];
+    const was = goneIn.get(m) ?? 0;
+    goneIn.set(m, was + by);
+    if (was + by === keys.length) mesh.traverse((o) => o.layers.disableAll());
+    else if (was === keys.length) mesh.traverse((o) => o.layers.set(0));
+  };
+  // Silhouettes, and a section's caps and outlines, are added under their mesh later.
+  const skipHidden = () =>
+    goneIn.forEach((n, m) => {
+      const { mesh, keys } = meshes[m];
+      if (n === keys.length) for (const o of mesh.children) o.layers.disableAll();
+    });
   const hideQuiet = (g: Gone) => {
     const id = `${g.m}:${g.i}`;
     if (kept.has(id)) return false;
@@ -98,6 +116,7 @@ export function createVisibility(
     kept.set(id, was);
     mesh.setMatrixAt(g.i, GONE);
     mesh.instanceMatrix.needsUpdate = true;
+    count(g.m, 1);
     goneList = [...goneList, g];
     return true;
   };
@@ -118,6 +137,7 @@ export function createVisibility(
       meshes[g.m].mesh.setMatrixAt(g.i, was);
       meshes[g.m].mesh.instanceMatrix.needsUpdate = true;
       kept.delete(id);
+      count(g.m, -1);
     }
     goneList = goneList.filter((g) => kept.has(`${g.m}:${g.i}`));
     on.hidden(goneList);
@@ -420,6 +440,7 @@ export function createVisibility(
     show,
     gone: () => goneList,
     byHand,
+    skipHidden,
     holdGhosts: (hold) => {
       held = hold;
       drawLeftGhosts();

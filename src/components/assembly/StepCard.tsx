@@ -32,6 +32,7 @@ type Props = {
   step: AssemblyStep;
   index: number;
   model: ViewerModel | null | undefined;
+  copies: ReadonlyMap<string, readonly string[]> | undefined; // every part's copies in the 3D, for the parts that left CAD
   onReload?: () => void;
   open: boolean;
   onFold: () => void; // open it (it scrolls to its title), or close it
@@ -73,7 +74,7 @@ export function StepCard(p: Props) {
     fold();
   };
   return (
-    <article ref={box} id={`step-${step.id}`} className={`scroll-mt-32 overflow-hidden rounded-xl border-2 bg-surface shadow-md lg:scroll-mt-20 ${open ? "my-4" : "hover:border-accent/60"} ${done ? "border-emerald-500/50" : "border-line-strong"}`}>
+    <article ref={box} id={`step-${step.id}`} className={`scroll-mt-[calc(var(--topbar-h)+4rem)] overflow-hidden rounded-xl border-2 bg-surface shadow-md lg:scroll-mt-20 ${open ? "my-4" : "hover:border-accent/60"} ${done ? "border-emerald-500/50" : "border-line-strong"}`}>
       {p.tools}
       <header onClick={press} className="flex cursor-pointer items-center gap-3 bg-raised/60 px-3 py-3">
         <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : "bg-accent text-white"}`}>{index + 1}</span>
@@ -84,7 +85,7 @@ export function StepCard(p: Props) {
           </h2>
           {step.draft && <p className="text-xs font-bold text-amber-600">Draft · only the CAD Team sees it</p>}
           {!step.draft && <ReadyLine step={step} list={list} ready={ready} done={done} onMissing={p.onMissing} />}
-          {p.tools && lostParts(data, step) && <p className="text-xs font-semibold text-amber-600">CAD changed: some of its parts left the BOM. Edit it to check.</p>}
+          {p.tools && lostParts(data, step, p.copies) && <p className="text-xs font-semibold text-amber-600">Some of its parts aren&apos;t in CAD any more. Edit it to take them out.</p>}
         </div>
         {step.draft ? p.approve : inner && !canTick ? <Progress {...book.progress(inner)} /> : <DoneButton step={step} done={done} canTick={canTick} onTick={p.onTick} />}
         <button type="button" onClick={fold} aria-expanded={open} aria-label={open ? "Fold this step" : "Open this step"} className="press -mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-fg-2 hover:bg-raised">
@@ -116,12 +117,12 @@ function Near(p: Props & FilmAt) {
   const [picked, setPicked] = useState<readonly string[] | null>(null);
   const flip = step.guide?.flip;
   // A still in the look before this one is drawn again; until then it's better than nothing.
-  const old = !!flip && oldFlip(flip);
+  const old = !!flip && oldFlip(flip, view.sigs[view.scenes.length], !!robotId);
   const drawn = useStills(tools, [
-    ...view.scenes.map((scene, i) => ({ scene, url: oldStill(view.shots[i]) ? null : view.shots[i].imageUrl })),
+    ...view.scenes.map((scene, i) => ({ scene, url: oldStill(view.shots[i], view.sigs[i], !!robotId) ? null : view.shots[i].imageUrl })),
     ...(view.flip ? [{ scene: view.flip.ok, url: old ? null : flip?.okUrl }, { scene: view.flip.bad, url: old ? null : flip?.badUrl }] : []),
   ]);
-  useFillStills(robotId, step, drawn);
+  useFillStills(robotId, step, drawn, view.sigs);
   const n = view.shots.length;
   const at = Math.min(chapter.at, n - 1);
   const sentences = useMemo(() => view.shots.map((x) => say(x.text, lang)), [view.shots, lang]);

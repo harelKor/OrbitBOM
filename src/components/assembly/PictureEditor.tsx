@@ -7,6 +7,7 @@ import { Icon } from "@/components/ui/Icon";
 import { Segmented } from "@/components/ui/Segmented";
 import { itemKey } from "@/lib/assembly/copies";
 import { ALL_NEW, inTurn, noWords, type CutAxis, type Scene, type ShotCut, type ShotMove, type StepFlip, type StepShot, type V3, type Words } from "@/lib/assembly/guide";
+import { useInWay } from "./inWay";
 import { Player } from "./ShotStage";
 
 export type Lang = "en" | "he";
@@ -103,6 +104,7 @@ export function PictureEditor({
   onFlip: (item: string) => void;
 }) {
   const [every, setEvery] = useState(false);
+  const inWay = useInWay(tools, scene);
   const item = tapped && (every ? itemKey(tapped) : tapped);
   const without = (list: string[], i: string) => list.filter((x) => x !== i && x !== itemKey(i));
   const toggle = (k: "clear" | "hidden", i: string) => onChange({ ...shot, [k]: shot[k].includes(i) ? without(shot[k], i) : [...without(shot[k], i), i] });
@@ -176,6 +178,7 @@ export function PictureEditor({
         <ul className="space-y-2">
           {shot.moves.map((m, i) => {
             const way = m.path[0];
+            const hit = inWay.get(m.path);
             return (
               <li key={i} className="rounded-md border border-line p-2.5">
                 <div className="flex items-center gap-2">
@@ -203,6 +206,11 @@ export function PictureEditor({
                     Find the free way
                   </button>
                 </div>
+                {hit && (
+                  <p className="mt-1.5 text-xs font-semibold text-amber-600">
+                    <span>Runs into</span> <span translate="no">{nameOf(hit)}</span>
+                  </p>
+                )}
                 <label className="mt-1.5 flex items-center gap-2 text-xs text-muted">
                   <span className="shrink-0">How far</span>
                   <input type="range" min={10} max={400} value={Math.round(long(way))} onChange={(e) => setMove(i, { ...m, path: [scaled(way, Number(e.target.value)), ...m.path.slice(1)] }, `far${i}`)} className="h-8 min-w-0 flex-1 accent-accent" />

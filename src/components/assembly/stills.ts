@@ -49,34 +49,44 @@ export function useStills(tools: SceneTools | null, wanted: Wanted[]): (string |
 // A step written without a browser (Claude's) has no stills: once this device has drawn them all, they
 // are kept for everyone. `robotId` null: a member who can't write steps. `urls`: useStills's, the
 // pictures first and then the right and wrong one.
-export const oldStill = (x: { imageKey: string | null; look?: number }) => !x.imageKey || x.look !== LOOK;
-export const oldFlip = (f: { okKey: string | null; badKey: string | null; look?: number }) => !f.okKey || !f.badKey || f.look !== LOOK;
+// `sig`: what the picture shows now (stillSig); a still of something else is as old as one in an older look.
+// One kept before `sig` was is drawn again only by who can keep the new one (`fills`), not on every phone.
+const old = (x: { look?: number; sig?: string }, sig: string | undefined, fills: boolean) => x.look !== LOOK || (!!sig && x.sig !== sig && (!!x.sig || fills));
+export const oldStill = (x: { imageKey: string | null; look?: number; sig?: string }, sig?: string, fills = true) => !x.imageKey || old(x, sig, fills);
+export const oldFlip = (f: { okKey: string | null; badKey: string | null; look?: number; sig?: string }, sig?: string, fills = true) => !f.okKey || !f.badKey || old(f, sig, fills);
 const kept = new Set<string>();
-export function useFillStills(robotId: string | null, step: AssemblyStep, urls: (string | null)[]) {
+export function useFillStills(robotId: string | null, step: AssemblyStep, urls: (string | null)[], sigs: readonly (string | undefined)[]) {
   const g = step.guide;
-  const need = !!robotId && !!g && (g.shots.some(oldStill) || (!!g.flip && oldFlip(g.flip)));
+  const n = Math.max(1, g?.shots.length ?? 0);
+  const need = !!robotId && !!g && (g.shots.some((x, i) => oldStill(x, sigs[i])) || (!!g.flip && oldFlip(g.flip, sigs[n])));
+  const id = `${step.id}:${sigs.join()}`; // once a visit for each thing it shows
   const all = need && urls.every(Boolean);
-  const list = useRef(urls);
+  const list = useRef({ urls, sigs });
   useEffect(() => {
-    list.current = urls;
+    list.current = { urls, sigs };
   });
   useEffect(() => {
-    if (!all || !robotId || !g || kept.has(step.id)) return;
-    kept.add(step.id);
+    if (!all || !robotId || !g || kept.has(id)) return;
+    kept.add(id);
     void (async () => {
-      const at = [...list.current];
-      const n = Math.max(1, g.shots.length);
+      const at = [...list.current.urls];
+      const now = [...list.current.sigs];
       const send = (old: boolean, i: number) => (old && at[i]?.startsWith("data:") ? uploadStill(at[i]) : null);
       const shots: Record<string, string> = {};
+      const sigOf: Record<string, string> = {};
+      const was: Record<string, string | null> = {};
       for (const [i, x] of g.shots.entries()) {
-        const key = await send(oldStill(x), i);
-        if (key) shots[x.id] = key;
+        const key = await send(oldStill(x, now[i]), i);
+        if (!key) continue;
+        shots[x.id] = key;
+        was[x.id] = x.imageKey;
+        if (now[i]) sigOf[x.id] = now[i];
       }
-      const ok = g.flip ? await send(oldFlip(g.flip), n) : null;
-      const bad = g.flip ? await send(oldFlip(g.flip), n + 1) : null;
-      if (Object.keys(shots).length || ok || bad) await fillAssemblyStills(robotId, step.id, { shots, ok, bad });
+      const ok = g.flip ? await send(oldFlip(g.flip, now[n]), n) : null;
+      const bad = g.flip ? await send(oldFlip(g.flip, now[n]), n + 1) : null;
+      if (Object.keys(shots).length || ok || bad) await fillAssemblyStills(robotId, step.id, { shots, ok, bad, sigs: sigOf, was, flipSig: now[n], flipWas: g.flip?.okKey ?? null });
     })().catch(() => {});
-  }, [all, robotId, g, step.id]);
+  }, [all, robotId, g, step.id, id, n]);
 }
 
 // A still, made smaller (about 960 px wide) and uploaded; null when storage isn't set up or it fails.

@@ -1,6 +1,7 @@
 "use client";
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { approveAssemblySteps, deleteAssemblyStep, renameAssemblySub, reorderAssemblySteps, tickAssemblyStep } from "@/app/(app)/robots/[robotId]/assembly/actions";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
@@ -8,7 +9,8 @@ import { useLang } from "@/components/shell/Hebrew";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
-import { holds, itemKey } from "@/lib/assembly/copies";
+import { copiesIn, holds, itemKey } from "@/lib/assembly/copies";
+import { nextUp, shownDone, type OwnTick } from "@/lib/assembly/doing";
 import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import type { Readiness } from "@/lib/assembly/ready";
 import { childOf, standsFor, stepKeys, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
@@ -37,6 +39,7 @@ export function Steps({
   robotName,
   book,
   data,
+  page,
   ready,
   place,
   model,
@@ -50,6 +53,7 @@ export function Steps({
   robotName: string;
   book: Book;
   data: AssemblyData;
+  page: unknown; // the data as the server last sent it, a new object each time the page is read
   ready: Readiness; // what can be built now, and what the rest waits for
   place: Place;
   model: ViewerModel | null | undefined;
@@ -60,7 +64,12 @@ export function Steps({
   jump: { key: string; n: number } | null; // a part tapped in the whole view: go to its next step
 }) {
   const lang = useLang();
-  const list = useMemo(() => book.steps(place), [book, place]);
+  // A move shows at once, and only the last order of a quick row of presses is sent (AU-10).
+  const [order, setOrder] = useState<string[] | null>(null);
+  const served = useMemo(() => book.steps(place), [book, place]);
+  const list = useMemo(() => inOrder(served, order), [served, order]);
+  if (order && list.every((s, i) => s === served[i])) setOrder(null); // the page has it now, or other steps
+  const copies = useMemo(() => (model && canEdit ? copiesIn(model, place.systemId) : undefined), [model, canEdit, place.systemId]);
   const sys = place.systemId ? book.systems.find((s) => s.id === place.systemId) : undefined;
   const title = sys ? (place.sub ? book.subName(sys.id, place.sub) : sys.name) : robotName;
   // What this column's steps can stand for: the robot's systems, a system's sub-assemblies.
@@ -76,19 +85,24 @@ export function Steps({
   const branchKind: EditorTarget["kind"] | null = place.sub ? null : sys ? "sub" : unplaced.length ? "system" : null;
   const branchLabel = branchKind === "sub" ? "Sub-assembly" : "System";
 
-  // Ticks shown at once, before the server answers.
   // Claude's drafts (Harel, 2026-12-25): only CAD's page holds them, and each is approved here or deleted.
   const drafts = list.filter((s) => s.draft);
-  const [ticks, setTicks] = useState<Record<string, boolean>>({});
-  const isDone = (s: AssemblyStep) => (innerSteps(book, s) ? book.done(s) : (ticks[s.id] ?? !!s.tick));
+  // Ticks shown at once, before the server answers; after that the page says (shownDone).
+  const [ticks, setTicks] = useState<Record<string, OwnTick | undefined>>({});
+  const latest = useRef(page);
+  useEffect(() => {
+    latest.current = page;
+  }, [page]);
+  const isDone = (s: AssemblyStep) => (innerSteps(book, s) ? book.done(s) : shownDone(ticks[s.id], page, !!s.tick));
   const tick = async (s: AssemblyStep, done: boolean) => {
-    setTicks((t) => ({ ...t, [s.id]: done }));
+    setTicks((t) => ({ ...t, [s.id]: { done, until: null } }));
     const r = await safeAction(() => tickAssemblyStep(robotId, s.id, done));
     if (r.error) {
-      setTicks((t) => ({ ...t, [s.id]: !done }));
+      setTicks((t) => ({ ...t, [s.id]: undefined }));
       toast(r.error, true);
       return;
     }
+    setTicks((t) => ({ ...t, [s.id]: { done, until: latest.current } }));
     // Its parts went into the robot with it, or came out (lib/assembly/stepRobot.ts).
     const n = r.parts ?? 0;
     const said = n ? (done ? `${n} part${n === 1 ? "" : "s"} now in the robot` : `${n} part${n === 1 ? "" : "s"} taken out of the robot`) : "";
@@ -144,8 +158,8 @@ export function Steps({
       grown.disconnect();
     };
   }, [list.length, showFinished]);
-  // The first step still to do, and whether it's off screen.
-  const next = list.find((s) => !s.draft && !finished.has(s.id) && !isDone(s))?.id ?? null;
+  // The step to go on with, and whether it's off screen.
+  const next = nextUp(list.filter((s) => !s.draft && !finished.has(s.id) && !isDone(s)), ready)?.id ?? null;
   const [away, setAway] = useState<"up" | "down" | null>(null);
   useEffect(() => {
     if (!next) return;
@@ -206,14 +220,33 @@ export function Steps({
 
   const [editing, setEditing] = useState(false);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
-  const move = async (i: number, by: number) => {
+  const unsent = useRef<{ ids: string[]; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const sendOrder = useCallback(async () => {
+    const wait = unsent.current;
+    if (!wait) return;
+    clearTimeout(wait.timer);
+    unsent.current = null;
+    const r = await safeAction(() => reorderAssemblySteps(robotId, place.systemId, place.sub, wait.ids));
+    // The action's reply already carries the page drawn again (it revalidates).
+    if (!r.error) return;
+    toast(r.error, true);
+    if (!unsent.current) setOrder(null);
+  }, [robotId, place]);
+  // Leaving this place right after a press still saves it.
+  useEffect(() => () => void sendOrder(), [sendOrder]);
+  const move = (i: number, by: number) => {
     const ids = list.map((s) => s.id);
     const j = i + by;
     if (j < 0 || j >= ids.length) return;
+    const top = () => cardOf(id)?.getBoundingClientRect().top ?? 0;
+    const id = ids[i];
     [ids[i], ids[j]] = [ids[j], ids[i]];
-    const r = await safeAction(() => reorderAssemblySteps(robotId, place.systemId, place.sub, ids));
-    // The action's reply already carries the page drawn again (it revalidates).
-    if (r.error) toast(r.error, true);
+    const was = top();
+    flushSync(() => setOrder(ids));
+    // The card stays under the mouse, so the next press moves the same step.
+    window.scrollBy({ top: top() - was, behavior: "instant" });
+    clearTimeout(unsent.current?.timer);
+    unsent.current = { ids, timer: setTimeout(() => void sendOrder(), 500) };
   };
   const remove = async (s: AssemblyStep) => {
     // A sub-assembly step is the sub-assembly: it goes with its steps (Harel, 2026-12-20).
@@ -262,6 +295,7 @@ export function Steps({
         step={s}
         index={i}
         model={model}
+        copies={copies}
         onReload={onReload}
         open={open.has(s.id)}
         onFold={() => (open.has(s.id) ? setOpen((o) => new Set([...o].filter((id) => id !== s.id))) : show(s.id))}
@@ -443,6 +477,14 @@ export function Steps({
       </Suspense>
     </main>
   );
+}
+
+// The steps in the order being made by hand; as they were when one was added or deleted since.
+function inOrder(steps: AssemblyStep[], order: string[] | null): AssemblyStep[] {
+  if (!order || order.length !== steps.length) return steps;
+  const at = new Map(steps.map((s) => [s.id, s]));
+  const list = order.flatMap((id) => at.get(id) ?? []);
+  return list.length === steps.length ? list : steps;
 }
 
 // How many steps the sub-assembly or system a step stands for has (0 for a plain step).

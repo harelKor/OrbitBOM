@@ -73,6 +73,33 @@ describe("visibility", () => {
     expect(v.gone()).toHaveLength(0);
   });
 
+  it("leaves a mesh with every copy hidden out of the drawing, and only that one", () => {
+    const { v, meshes, ray } = scene();
+    const [a, b] = meshes.map((p) => p.mesh);
+    const lines = new THREE.LineSegments();
+    b.add(lines);
+    const drawn = (o: THREE.Object3D) => o.layers.mask === 1;
+    v.tools.leaveOut(["b"]);
+    v.hideOne({ m: 0, i: 1, key: "a" });
+    expect([a, b, lines].map(drawn)).toEqual([true, false, false]);
+    expect(b.visible).toBe(true); // its subsystem is still shown: the box for Fit and the ghosts ask that
+    const caps = new THREE.Mesh(); // added while it is hidden, as a section's are
+    b.add(caps);
+    v.skipHidden();
+    expect([b, caps].map(drawn)).toEqual([false, false]);
+    v.hideOne({ m: 0, i: 0, key: "a" });
+    expect(drawn(a)).toBe(false);
+    expect(v.hiddenAt(ray(1))?.g).toEqual({ m: 0, i: 1, key: "a" }); // still found under the mouse
+    // Back at once, before any frame: rays test it as they did.
+    v.show([{ m: 0, i: 1, key: "a" }]);
+    expect(ray(1).intersectObject(a, false).length).toBeGreaterThan(0);
+    expect(ray(0).intersectObject(a, false)).toHaveLength(0);
+    v.tools.leaveOut([]);
+    v.skipHidden();
+    expect([a, b, lines, caps].map(drawn)).toEqual([true, true, true, true]);
+    expect(ray(2).intersectObject(b, false).length).toBeGreaterThan(0);
+  });
+
   it("finds the hidden copy under the pointer at its kept place (Shift+Y), and only there", () => {
     const { v, ray, log } = scene();
     v.hideOne({ m: 0, i: 1, key: "a" });

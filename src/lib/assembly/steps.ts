@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray, isNull, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { assemblySteps, assemblySubs, assemblyTicks, robots, systems, type StepCamera } from "@/db/schema";
+import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, robots, systems, type StepCamera } from "@/db/schema";
 import { deleteObject } from "@/lib/storage/r2";
 import { loadAssembly, systemPartKeys } from "@/lib/data/assembly";
 import { applyEachPartChanges } from "@/lib/parts/apply";
@@ -15,8 +15,11 @@ import { dropSub, MAX_SUB_NAME, setSubParts, trashedSubCodes } from "./subs";
 // Writing the Assembly page's steps (CAD, the action checks `instruct`) and ticking them (any
 // member with a team, `work`). Plan: plan/assembly-guides.md.
 export class StepError extends Error {}
+// Someone else saved the step since the editor opened it: the page asks before saving over it.
+export class StepChangedError extends StepError {}
 
 export const STILL_PATH = /^assembly-stills\/[0-9a-f-]{36}\.jpg$/;
+const SIG = /^[0-9a-z]{1,30}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_TITLE = 200;
 const MAX_BODY = 4000;
@@ -39,6 +42,7 @@ export type StepInput = {
   imageKey: string | null; // a still already uploaded (/api/assembly-stills), or the one it has
   guide?: StepGuide | null; // its pictures, tools and check (guide.ts); left out: as it was
   draft?: boolean; // a new step only CAD sees until it is approved (Claude's); a saved step stays what it was
+  seen?: string | null; // the step's updatedAt when the editor opened it; left out: saves over whatever is there
   before?: string | null; // a new step goes before this one; at the end when missing
 };
 
@@ -63,14 +67,14 @@ const sameColumn = (robotId: string, systemId: string | null, subCode: string | 
 // A step of this robot, in any column.
 const ofRobot = (robotId: string) => or(eq(assemblySteps.robotId, robotId), eq(systems.robotId, robotId));
 
-export async function saveStep(robotId: string, memberId: string, input: StepInput): Promise<{ id: string; subRef: string | null }> {
+export async function saveStep(robotId: string, memberId: string, input: StepInput): Promise<{ id: string; subRef: string | null; unticked?: boolean }> {
   const systemId = input.systemId ?? null;
   if (systemId) await systemOf(robotId, systemId);
   else if (input.subCode !== null) throw new StepError("Unknown sub-assembly.");
   if (systemId && input.subCode !== null) await subOf(systemId, input.subCode);
   if (input.kind !== "step" && input.kind !== "sub" && input.kind !== "system") throw new StepError("Unknown step kind.");
   // A sub-assembly step makes its sub-assembly (Harel, 2026-12-20): its name and parts come with it.
-  let sub: { name: string; keys: string[] } | null = null;
+  let sub: { name: string; keys: string[]; inBom: Set<string> } | null = null;
   if (input.kind === "sub") {
     if (!systemId || input.subCode !== null) throw new StepError("A sub-assembly step goes in its system's column.");
     if (input.subRef) await subOf(systemId, input.subRef);
@@ -79,7 +83,7 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     if (!name) throw new StepError("Give the sub-assembly a name.");
     const inSystem = await systemPartKeys(systemId);
     const keys = [...new Set((Array.isArray(input.sub?.partKeys) ? input.sub.partKeys : []).filter((k): k is string => typeof k === "string" && k.length < 300 && inSystem.has(itemKey(k))))].slice(0, MAX_PARTS);
-    sub = { name, keys };
+    sub = { name, keys, inBom: inSystem };
   }
   if (input.kind === "system") {
     if (systemId || !input.systemRef) throw new StepError("A system step goes in the robot's column.");
@@ -117,24 +121,31 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
   };
 
   if (input.id) {
-    return db.transaction(async (tx) => {
+    const { unused, ...saved } = await db.transaction(async (tx) => {
       const [old] = await tx.select().from(assemblySteps).where(and(eq(assemblySteps.id, input.id!), sameColumn(robotId, systemId, input.subCode))).for("update");
       if (!old) throw new StepError("That step is gone. Reload the page.");
       if (sub && (old.kind !== "sub" || old.subRef !== input.subRef)) throw new StepError("That step changed meanwhile. Reload the page.");
+      if (input.seen && old.updatedAt.toISOString() !== input.seen) throw new StepChangedError("Someone else saved this step meanwhile.");
       await tx.update(assemblySteps).set(values).where(eq(assemblySteps.id, old.id));
+      // A sub-assembly step's parts are its sub-assembly's.
+      let had: string[] | null = null;
       if (sub && old.subRef) {
         await tx.update(assemblySubs).set({ name: sub.name }).where(and(eq(assemblySubs.systemId, systemId!), eq(assemblySubs.code, old.subRef)));
+        had = (await tx.select({ key: assemblySubParts.partKey }).from(assemblySubParts).where(and(eq(assemblySubParts.systemId, systemId!), eq(assemblySubParts.code, old.subRef)))).map((r) => r.key).filter((k) => sub.inBom.has(itemKey(k)));
         await setSubParts(tx, systemId!, old.subRef, sub.keys);
       }
       // New parts make it a different step: it isn't built any more (Harel, 2026-11-10).
       const same = (a: string[], b: string[]) => [...a].sort().join("\n") === [...b].sort().join("\n");
       // A ref to a step deleted since doesn't count as a change.
       const alive = old.stepRefs.length ? new Set((await tx.select({ id: assemblySteps.id }).from(assemblySteps).where(inArray(assemblySteps.id, old.stepRefs))).map((r) => r.id)) : new Set<string>();
-      if (!same(old.partKeys, partKeys) || !same(old.stepRefs.filter((r) => alive.has(r)), stepRefs)) await tx.delete(assemblyTicks).where(eq(assemblyTicks.stepId, old.id));
+      const changed = !same(old.partKeys, partKeys) || !same(old.stepRefs.filter((r) => alive.has(r)), stepRefs) || (!!had && !same(had, sub!.keys));
+      const ticks = changed ? await tx.delete(assemblyTicks).where(eq(assemblyTicks.stepId, old.id)).returning({ id: assemblyTicks.stepId }) : [];
       const kept = stillKeys({ imageKey: values.imageKey, guide: guide === undefined ? old.guide : guide });
-      for (const key of stillKeys(old)) if (!kept.includes(key)) await deleteObject(key).catch(() => {});
-      return { id: old.id, subRef: old.subRef };
+      return { id: old.id, subRef: old.subRef, unticked: ticks.length > 0, unused: stillKeys(old).filter((k) => !kept.includes(k)) };
     });
+    // Only once the step is saved without them.
+    for (const key of unused) await deleteObject(key).catch(() => {});
+    return saved;
   }
 
   return db.transaction(async (tx) => {
@@ -189,9 +200,14 @@ export async function approveSteps(robotId: string, ids: string[]): Promise<numb
 }
 
 // The stills of a step written without a browser, drawn by the first CAD member who opens it. Only
-// where there is none yet, or one in an older look (LOOK in guide.ts).
-export async function fillStills(robotId: string, id: string, got: { shots: Record<string, string>; ok?: string | null; bad?: string | null }) {
+// where there is none yet, one in an older look (LOOK in guide.ts), or one of what the picture showed
+// before (`sigs`, stillSig). `was`: the still this browser had for each, so an old page never puts its own
+// over a newer one. A still sent and not kept goes from R2 again.
+export type FilledStills = { shots: Record<string, string>; ok?: string | null; bad?: string | null; sigs?: Record<string, string>; was?: Record<string, string | null>; flipSig?: string; flipWas?: string | null };
+export async function fillStills(robotId: string, id: string, got: FilledStills) {
   const good = (k: unknown) => (typeof k === "string" && STILL_PATH.test(k) ? k : null);
+  const sent = [...Object.values(got.shots ?? {}), got.ok, got.bad].flatMap((k) => good(k) ?? []);
+  const sigOf = (v: unknown) => (typeof v === "string" && SIG.test(v) ? v : undefined);
   const old = await db.transaction(async (tx) => {
     const [s] = await tx
       .select({ step: assemblySteps, robot: systems.robotId })
@@ -199,21 +215,29 @@ export async function fillStills(robotId: string, id: string, got: { shots: Reco
       .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
       .where(and(eq(assemblySteps.id, id), ofRobot(robotId)))
       .for("update", { of: assemblySteps });
-    if (!s?.step.guide) return [];
+    if (!s?.step.guide) return sent;
     const g = structuredClone(s.step.guide);
     for (const x of g.shots) {
       const key = good(got.shots?.[x.id]);
-      if (key && (!x.imageKey || x.look !== LOOK)) Object.assign(x, { imageKey: key, look: LOOK });
+      const sig = sigOf(got.sigs?.[x.id]);
+      if (key && (!x.imageKey || x.look !== LOOK || (sig && sig !== x.sig && got.was?.[x.id] === x.imageKey))) Object.assign(x, { imageKey: key, look: LOOK, sig });
     }
     const f = g.flip;
     const [ok, bad] = [good(got.ok), good(got.bad)];
-    if (f && ok && bad && (!f.okKey || !f.badKey || f.look !== LOOK)) Object.assign(f, { okKey: ok, badKey: bad, look: LOOK });
+    const flipSig = sigOf(got.flipSig);
+    if (f && ok && bad && (!f.okKey || !f.badKey || f.look !== LOOK || (flipSig && flipSig !== f.sig && got.flipWas === f.okKey))) Object.assign(f, { okKey: ok, badKey: bad, look: LOOK, sig: flipSig });
     const imageKey = g.shots[0]?.imageKey ?? s.step.imageKey;
     await tx.update(assemblySteps).set({ guide: g, imageKey }).where(eq(assemblySteps.id, id));
     const kept = stillKeys({ imageKey, guide: g });
-    return stillKeys(s.step).filter((k) => !kept.includes(k));
+    return [...stillKeys(s.step), ...sent].filter((k) => !kept.includes(k));
   });
-  for (const key of old) await deleteObject(key).catch(() => {});
+  for (const key of new Set(old)) if (!(await usedStill(key))) await deleteObject(key).catch(() => {});
+}
+
+// Whether any step still shows it: a key a browser sends could name another step's.
+async function usedStill(key: string): Promise<boolean> {
+  const [hit] = await db.select({ id: assemblySteps.id }).from(assemblySteps).where(or(eq(assemblySteps.imageKey, key), sql`${assemblySteps.guide}::text like ${`%${key}%`}`)).limit(1);
+  return !!hit;
 }
 
 // The column's steps in this order (every id must be one of its steps).
@@ -221,10 +245,16 @@ export async function reorderSteps(robotId: string, systemId: string | null, sub
   if (systemId) await systemOf(robotId, systemId);
   else if (subCode) throw new StepError("Unknown sub-assembly.");
   await db.transaction(async (tx) => {
-    const rows = await tx.select({ id: assemblySteps.id }).from(assemblySteps).where(sameColumn(robotId, systemId, subCode)).for("update");
+    const rows = await tx.select({ id: assemblySteps.id, stepRefs: assemblySteps.stepRefs }).from(assemblySteps).where(sameColumn(robotId, systemId, subCode)).for("update");
     const have = new Set(rows.map((r) => r.id));
     if (ids.length !== have.size || !ids.every((id) => have.has(id))) throw new StepError("The steps changed meanwhile. Reload the page.");
     for (let i = 0; i < ids.length; i++) await tx.update(assemblySteps).set({ position: i }).where(eq(assemblySteps.id, ids[i]));
+    // A step brings in earlier steps only: one that comes after it now is let go of (the editor
+    // doesn't list it, so nobody could take it out).
+    for (const r of rows) {
+      const stepRefs = r.stepRefs.filter((id) => !have.has(id) || ids.indexOf(id) < ids.indexOf(r.id));
+      if (stepRefs.length < r.stepRefs.length) await tx.update(assemblySteps).set({ stepRefs }).where(eq(assemblySteps.id, r.id));
+    }
   });
 }
 

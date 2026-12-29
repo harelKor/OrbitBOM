@@ -7,7 +7,7 @@ import { useSame } from "@/components/ui/useSame";
 import { perCopy, splitModel } from "@/lib/assembly/copies";
 import { partFinder } from "@/lib/assembly/copySizes";
 import { subColor, systemColor, type Place } from "@/lib/assembly/groups";
-import { flipScene, sceneOf, shotsOf, type Scene, type StepShot } from "@/lib/assembly/guide";
+import { flipScene, sceneOf, shotsOf, stillSig, type Scene, type StepShot } from "@/lib/assembly/guide";
 import { earlierKeys, earlierPieces, piecesModel, standsFor, stepKeys, stepPiece, stepRefsOf, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { NEW_PART } from "./colors";
@@ -19,6 +19,7 @@ export type StepView = {
   shots: StepShot[];
   scenes: Scene[];
   flip: { ok: Scene; bad: Scene } | null;
+  sigs: (string | undefined)[]; // what each picture shows now (stillSig), then the right and wrong one; none without the 3D
   refs: ReturnType<typeof stepRefsOf>;
 };
 
@@ -71,7 +72,8 @@ export function useStepView(book: Book, data: AssemblyData, place: Place, list: 
       [shots, copies, before, own, lang, step],
     ),
   );
-  return { shown, colors, names, shots, scenes: drawn.scenes, flip: drawn.flip, refs };
+  const sigs = useMemo(() => [...drawn.scenes, ...(drawn.flip ? [drawn.flip.ok] : [])].map((s) => (shown ? stillSig(shown, s, colors) : undefined)), [drawn, shown, colors]);
+  return { shown, colors, names, shots, scenes: drawn.scenes, flip: drawn.flip, sigs, refs };
 }
 
 export const partOf = (data: AssemblyData, key: string) => partFinder(data)(key);

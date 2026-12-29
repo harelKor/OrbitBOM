@@ -5,7 +5,7 @@ import { Dialog } from "@/components/Dialog";
 import { useLang } from "@/components/shell/Hebrew";
 import { SHOT_BACK } from "@/components/viewer/shots";
 import { Icon } from "@/components/ui/Icon";
-import { itemKey } from "@/lib/assembly/copies";
+import { itemKey, lostItems } from "@/lib/assembly/copies";
 import { rowsOf } from "@/lib/assembly/copySizes";
 import { isFastener } from "@/lib/assembly/fastenerSize";
 import { say } from "@/lib/assembly/guide";
@@ -246,8 +246,11 @@ export function StepSide({
   );
 }
 
-// Some of a step's parts left the BOM since it was written.
-export const lostParts = (data: AssemblyData, step: AssemblyStep) => {
-  const keys = new Set(data.parts.map((p) => p.key));
-  return step.kind === "step" && step.partKeys.some((k) => !keys.has(itemKey(k)));
+// Some of a step's parts, or the very copies it takes, left CAD since it was written.
+export const lostParts = (data: AssemblyData, step: AssemblyStep, copies?: ReadonlyMap<string, readonly string[]>) => {
+  // A sub-assembly's parts that left the BOM are let go of by themselves (makeBook); its copies aren't.
+  const inBom = new Set(data.parts.map((p) => p.key));
+  if (step.kind === "step") return lostItems(step.partKeys, inBom, copies).length > 0;
+  const held = (data.subItems ?? []).flatMap((x) => (step.kind === "sub" && x.systemId === step.systemId && x.code === step.subRef && inBom.has(itemKey(x.item)) ? [x.item] : []));
+  return lostItems(held, inBom, copies).length > 0;
 };
