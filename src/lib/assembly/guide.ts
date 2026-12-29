@@ -31,7 +31,9 @@ export type StepShot = {
 };
 // The same part right and turned over, half a turn about one of its own ways through its middle.
 export type StepFlip = { item: string; axis: CutAxis; camera: StepCamera | null; cut: ShotCut | null; ok: Words; bad: Words; okKey: string | null; badKey: string | null; look?: number; sig?: string; okUrl?: string | null; badUrl?: string | null };
-export type StepGuide = { titleHe: string; shots: StepShot[]; tools: string[]; check: Words; flip: StepFlip | null };
+// `copied`: a draft copied from the pair's other robot (copyGuide.ts), and the parts that aren't the same here.
+// Saving the step in the editor drops it (cleanGuide): somebody looked.
+export type StepGuide = { titleHe: string; shots: StepShot[]; tools: string[]; check: Words; flip: StepFlip | null; copied?: { robot: string; parts: string[] } };
 
 export const ALL_NEW = "*"; // a move's item: every part this step adds
 export const SHOT_ASPECT = 1.6; // a picture's width over its height

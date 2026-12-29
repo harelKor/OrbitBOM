@@ -12,6 +12,7 @@ import { copyObject, fileKey, storageConfigured } from "@/lib/storage/r2";
 import { applyEachPartChanges } from "./apply";
 import { planPartUpdate, type Plan } from "./changes";
 import { isOnshapeDrawingKey } from "./files";
+import { partsWithQa, readQaLines, writeQaLines } from "./qaCopy";
 import { hasSetupToCopy, isTwinLink, matchTwinParts, setupToCopy, type SetupExtra } from "./twins";
 import { COPIED_SETUP, type CopiedSetup } from "./undo";
 
@@ -74,12 +75,12 @@ const selectRows = (systemIds: string[]) => db.select(columns).from(parts).where
 type Row = Awaited<ReturnType<typeof selectRows>>[number];
 type FileRow = { id: string; partId: string; type: (typeof partFiles.$inferSelect)["type"]; r2Key: string; filename: string; contentType: string | null };
 
-type Item = { partId: string; twinId: string; drawing: boolean; files: FileRow[] };
+type Item = { partId: string; twinId: string; drawing: boolean; qa: boolean; files: FileRow[] };
 
-// Per matched part, what there is to copy: setup fields, the drawing (when the part has none) and
-// uploaded files of a type the part has none of. A drawing PDF pulled from an Onshape drawing tab
+// Per matched part, what there is to copy: setup fields, the drawing and its own QA lines (when the part
+// has none) and uploaded files of a type the part has none of. A drawing PDF pulled from an Onshape drawing tab
 // isn't copied: Robot A's own sync pulls its branch's.
-function planCopy(systemId: string, rows: Row[], drawn: Set<string>, files: FileRow[]) {
+function planCopy(systemId: string, rows: Row[], drawn: Set<string>, checked: Set<string>, files: FileRow[]) {
   const mine = rows.filter((r) => r.systemId === systemId);
   const theirs = rows.filter((r) => r.systemId !== systemId);
   const match = matchTwinParts(mine, theirs);
@@ -91,9 +92,10 @@ function planCopy(systemId: string, rows: Row[], drawn: Set<string>, files: File
       partId,
       twinId,
       drawing: drawn.has(twinId) && !drawn.has(partId),
+      qa: checked.has(twinId) && !checked.has(partId),
       files: canCopyFiles ? files.filter((f) => f.partId === twinId && !has.has(f.type) && !isOnshapeDrawingKey(f.r2Key)) : [],
     };
-    const any = hasSetupToCopy(setupToCopy(byId.get(partId)!, byId.get(twinId)!)) || item.drawing || item.files.length > 0;
+    const any = hasSetupToCopy(setupToCopy(byId.get(partId)!, byId.get(twinId)!)) || item.drawing || item.qa || item.files.length > 0;
     return any ? [item] : [];
   });
   return { match, items, mine, byId };
@@ -123,7 +125,7 @@ export async function twinOffer(systemId: string, memberId: string): Promise<Twi
   if (!twin) return null;
   const ids = [systemId, twin.systemId];
   const inIds = inArray(parts.systemId, ids);
-  const [versioned, drawn] = await Promise.all([
+  const [versioned, drawn, checked] = await Promise.all([
     cachedRows("parts", ["parts"], {
       all: db.select({ ...columns, xmin: partXmin }).from(parts).where(inIds).orderBy(parts.id),
       manifest: () => db.select({ id: parts.id, v: partXmin }).from(parts).where(inIds).orderBy(parts.id),
@@ -132,9 +134,10 @@ export async function twinOffer(systemId: string, memberId: string): Promise<Twi
       vOf: (r) => r.xmin,
     }),
     cachedQuery(db.select({ partId: partDrawings.partId }).from(partDrawings), ["part_drawings"]),
+    partsWithQa(ids), // two small tables with no counter
   ]);
   const rows: Row[] = versioned; // the extra xmin is ignored
-  const { match, items, mine, byId } = planCopy(systemId, rows, new Set(drawn.map((d) => d.partId)), []);
+  const { match, items, mine, byId } = planCopy(systemId, rows, new Set(drawn.map((d) => d.partId)), checked, []);
   const offer: TwinOffer = {
     twin: `${twin.label}'s ${twin.systemName}`,
     robot: twin.label,
@@ -184,16 +187,17 @@ export async function copyTwinSetup(systemId: string, memberId: string): Promise
   if (!twin) return { error: "This system has no twin on another branch." };
   const ids = [systemId, twin.systemId];
   const inSystems = db.select({ id: parts.id }).from(parts).where(inArray(parts.systemId, ids));
-  const [rows, drawn, files, [system]] = await Promise.all([
+  const [rows, drawn, checked, files, [system]] = await Promise.all([
     selectRows(ids),
     db.select({ partId: partDrawings.partId }).from(partDrawings).where(inArray(partDrawings.partId, inSystems)),
+    partsWithQa(ids),
     db
       .select({ id: partFiles.id, partId: partFiles.partId, type: partFiles.type, r2Key: partFiles.r2Key, filename: partFiles.filename, contentType: partFiles.contentType })
       .from(partFiles)
       .where(inArray(partFiles.partId, inSystems)),
     db.select({ robotId: systems.robotId }).from(systems).where(eq(systems.id, systemId)),
   ]);
-  const { match, items, byId } = planCopy(systemId, rows, new Set(drawn.map((d) => d.partId)), files);
+  const { match, items, byId } = planCopy(systemId, rows, new Set(drawn.map((d) => d.partId)), checked, files);
   const name = `${twin.label}'s ${twin.systemName}`;
   if (!items.length || !system) return { batchId: randomUUID(), copied: 0, changed: match.changed.length, twin: name };
 
@@ -223,6 +227,7 @@ export async function copyTwinSetup(systemId: string, memberId: string): Promise
           ),
         )
     : [];
+  const qaOf = await readQaLines(db, items.filter((i) => i.qa), memberId);
   const drawingOf = new Map(drawings.map((d) => [d.partId, d]));
   const targetOf = new Map(match.unchanged.map((p) => [p.twinId, p.partId]));
   const byPart = new Map(items.map((i) => [i.partId, i]));
@@ -251,8 +256,9 @@ export async function copyTwinSetup(systemId: string, memberId: string): Promise
           }
           const fileRows = copies.get(row.id) ?? [];
           const drawing = item.drawing && drawingOf.has(item.twinId);
-          if (!p.history.length && !drawing && !fileRows.length) return p;
-          const copied: CopiedSetup = { from: from.id, robot: twin.label, ...(drawing && { drawingAt: stamp.toISOString() }), ...(fileRows.length && { files: fileRows.map((f) => f.id) }) };
+          const lines = qaOf.get(row.id);
+          if (!p.history.length && !drawing && !lines && !fileRows.length) return p;
+          const copied: CopiedSetup = { from: from.id, robot: twin.label, ...(drawing && { drawingAt: stamp.toISOString() }), ...(lines && { qa: [...lines.items, ...lines.off].map((l) => l.id) }), ...(fileRows.length && { files: fileRows.map((f) => f.id) }) };
           p.history.push({ field: COPIED_SETUP, oldValue: null, newValue: copied });
           return p as Plan;
         },
@@ -267,6 +273,7 @@ export async function copyTwinSetup(systemId: string, memberId: string): Promise
             const made = await tx.insert(partDrawings).values({ partId: row.id, rev: d.rev, part: d.part, edits, checksLeft: d.checksLeft, updatedBy: memberId, updatedAt: stamp }).onConflictDoNothing().returning({ partId: partDrawings.partId });
             if (made.length) madeDrawings.push({ partId: row.id, twinId: item.twinId, edits });
           }
+          if (copied.qa) await writeQaLines(tx, new Map([[row.id, qaOf.get(row.id)!]]));
           const fileRows = copies.get(row.id) ?? [];
           if (fileRows.length) {
             // Locked part: an upload since the read keeps its type.

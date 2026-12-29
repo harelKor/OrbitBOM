@@ -22,18 +22,21 @@ export function rekeyItem(item: string, moved: ReadonlyMap<string, string>): str
   const copy = itemCopy(item);
   return !to ? item : copy ? copyItem(to, copy) : to;
 }
-export const rekeyItems = (items: readonly string[], moved: ReadonlyMap<string, string>) => [...new Set(items.map((i) => rekeyItem(i, moved)))];
+type Rekey = (item: string) => string;
+const all = (items: readonly string[], to: Rekey) => [...new Set(items.map(to))];
+export const rekeyItems = (items: readonly string[], moved: ReadonlyMap<string, string>) => all(items, (i) => rekeyItem(i, moved));
 
-export function rekeyGuide(g: StepGuide, moved: ReadonlyMap<string, string>): StepGuide {
+export function rekeyGuide(g: StepGuide, moved: ReadonlyMap<string, string> | Rekey): StepGuide {
+  const to: Rekey = typeof moved === "function" ? moved : (i) => rekeyItem(i, moved);
   return {
     ...g,
     shots: g.shots.map((s) => ({
       ...s,
-      clear: rekeyItems(s.clear, moved),
-      hidden: rekeyItems(s.hidden, moved),
-      moves: s.moves.map((m) => ({ ...m, items: rekeyItems(m.items, moved) })),
-      labels: s.labels.map((l) => ({ ...l, item: rekeyItem(l.item, moved) })),
+      clear: all(s.clear, to),
+      hidden: all(s.hidden, to),
+      moves: s.moves.map((m) => ({ ...m, items: all(m.items, to) })),
+      labels: s.labels.map((l) => ({ ...l, item: to(l.item) })),
     })),
-    flip: g.flip && { ...g.flip, item: rekeyItem(g.flip.item, moved) },
+    flip: g.flip && { ...g.flip, item: to(g.flip.item) },
   };
 }

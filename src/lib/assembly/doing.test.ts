@@ -26,6 +26,15 @@ it("a page asks for the steps again only when a tick or an edit is new", () => {
   expect(ticksWord([a, { ...b, updatedAt: "2027-02-05T10:00:00.000Z" }])).not.toBe(ticksWord([a, b]));
 });
 
+it("the word moves when somebody starts or leaves a step", () => {
+  const a = [{ at: null, updatedAt: "2027-02-01T10:00:00.000Z" }];
+  const [noa, ido] = [{ step: "step-one", member: "noa" }, { step: "step-two", member: "ido" }];
+  expect(ticksWord(a, [])).toBe(ticksWord(a));
+  expect(ticksWord(a, [noa])).not.toBe(ticksWord(a));
+  expect(ticksWord(a, [noa, ido])).toBe(ticksWord(a, [ido, noa]));
+  expect(ticksWord(a, [{ ...noa, member: "ido" }])).not.toBe(ticksWord(a, [noa]));
+});
+
 it("takes this phone's own tick of a moment ago back without a question", () => {
   expect(asksToTakeBack(1000, 1000 + TAKE_BACK_MS)).toBe(false);
   expect(asksToTakeBack(1000, 1001 + TAKE_BACK_MS)).toBe(true);
@@ -43,5 +52,11 @@ describe("the step to go back to", () => {
     expect(nextUp(steps, ready(true, {}))?.id).toBe("wait");
     expect(nextUp(steps, ready(false, { now: { state: "now" } }))?.id).toBe("wait");
     expect(nextUp([], ready(true, {}))).toBeNull();
+  });
+  it("is one nobody else is on, while there is one", () => {
+    const r = ready(true, { after: { state: "now" }, now: { state: "now" } });
+    expect(nextUp(steps, r, (s) => s.id === "after")?.id).toBe("now");
+    expect(nextUp(steps, r, (s) => s.id !== "wait")?.id).toBe("after");
+    expect(nextUp(steps, ready(true, {}), (s) => s.id === "wait")?.id).toBe("after");
   });
 });

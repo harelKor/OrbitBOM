@@ -4,8 +4,9 @@ import { useState } from "react";
 import { useLang } from "@/components/shell/Hebrew";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
-import { byWhere, whereText, type Group, type NowStep, type Readiness } from "@/lib/assembly/ready";
+import { byWhere, whereText, type Group, type Readiness } from "@/lib/assembly/ready";
 import { standsFor, stepTitle, type Book } from "@/lib/assembly/view";
+import type { NextRow } from "@/lib/assembly/working";
 import type { AssemblyStep } from "@/lib/data/assembly";
 
 // What's missing to start (plan/missing-to-start.md, Harel 2026-12-24): one line under a step's
@@ -99,22 +100,12 @@ const CHIP = "press inline-flex min-w-8 items-center justify-center gap-1 rounde
 const MAX_NEXT = 8;
 
 // What can be built now, one row a system or sub-assembly, as different students build them side by
-// side (Harel, 2026-12-26: "next steps so students can see what is available to build").
-export function NextSteps({ book, place, ready, onGo }: { book: Book; place: Place; ready: Readiness; onGo: (p: Place, stepId: string) => void }) {
+// side (Harel, 2026-12-26: "next steps so students can see what is available to build"). The ones somebody is
+// on come last, with their name (`rows`, lib/assembly/working.ts). `children`: Fetch, under them.
+export function NextSteps({ book, place, rows, me, onGo, children }: { book: Book; place: Place; rows: NextRow[]; me?: string; onGo: (p: Place, stepId: string) => void; children?: React.ReactNode }) {
   const lang = useLang();
   const [all, setAll] = useState(false);
-  if (!ready.known) return null;
-  // Each place's first one; the ones after it are ready too, but come after.
-  const rows = new Map<string, NowStep & { next: number }>();
-  for (const x of ready.place(place).now) {
-    // A sub-assembly built on its own bench doesn't wait for the steps round it: a row of its own.
-    // So is a finished step that only takes the copies CAD added.
-    const key = standsFor(x.step) || x.more ? x.step.id : placeKey(x.place);
-    const row = rows.get(key);
-    if (row) row.next++;
-    else rows.set(key, { ...x, next: 0 });
-  }
-  if (!rows.size) return null;
+  if (!rows.length) return null;
   const nameOf = (p: Place) => {
     if (placeKey(p) === placeKey(place) || !p.systemId) return null;
     const sub = p.sub ? book.subName(p.systemId, p.sub) : null;
@@ -126,16 +117,23 @@ export function NextSteps({ book, place, ready, onGo }: { book: Book; place: Pla
     <section className="rounded-lg border border-dashed border-line p-2.5">
       <h2 className="mb-1.5 text-xs text-subtle">Next steps</h2>
       <ul className="flex flex-wrap gap-1.5">
-        {[...rows.values()].slice(0, all ? undefined : MAX_NEXT).map((x) => {
+        {rows.slice(0, all ? undefined : MAX_NEXT).map((x) => {
           const name = nameOf(x.place);
+          const mine = !!x.worker && x.worker.id === me;
           const color = colorOf(standsFor(x.step) ?? x.place);
           return (
             <li key={x.step.id} className="max-w-full">
-              <button type="button" onClick={() => onGo(x.place, x.step.id)} className="press flex max-w-full items-center gap-2 rounded-md border border-line px-2.5 py-1.5 text-left text-sm text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-10">
+              <button type="button" onClick={() => onGo(x.place, x.step.id)} className={`press flex max-w-full items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-sm text-fg-2 hover:bg-raised hover:text-fg pointer-coarse:min-h-10 ${x.worker ? (mine ? "border-accent" : "border-line opacity-60") : "border-line"}`}>
                 <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-emerald-500" style={color ? { background: color } : undefined} />
                 {name && <span translate="no" className="shrink-0 font-semibold text-fg">{name}</span>}
                 <span className="shrink-0 tabular-nums">{x.n}.</span>
                 <span translate="no" dir="auto" className="min-w-0 truncate">{stepTitle(book, x.step, lang)}</span>
+                {x.worker && (
+                  <span className="shrink-0 font-semibold text-accent">
+                    {"· "}
+                    {mine ? <span>You</span> : <span translate="no">{x.worker.by}</span>}
+                  </span>
+                )}
                 {x.next > 0 && <span className="shrink-0 text-xs text-subtle">{`and ${x.next} more`}</span>}
                 {!!x.more && <span className="shrink-0 text-xs font-semibold text-amber-600">{`${x.more} more to put in`}</span>}
               </button>
@@ -143,11 +141,12 @@ export function NextSteps({ book, place, ready, onGo }: { book: Book; place: Pla
           );
         })}
       </ul>
-      {rows.size > MAX_NEXT && !all && (
+      {rows.length > MAX_NEXT && !all && (
         <button type="button" className="press mt-1 text-xs font-semibold text-accent pointer-coarse:min-h-9" onClick={() => setAll(true)}>
           Show all
         </button>
       )}
+      {children && <div className="mt-2.5 empty:hidden">{children}</div>}
     </section>
   );
 }

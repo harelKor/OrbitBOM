@@ -26,3 +26,19 @@ export function pairOf(robots: PairRobot[], robotId: string): RobotPair | null {
   const has = (s: PairSystem) => a?.systems.some((t) => t.total > 0 && (isTwinLink(s.assemblyUrl, t.assemblyUrl) || norm(s.name) === norm(t.name)));
   return { ids: a ? [b.id, a.id] : [b.id], standIns: b.systems.filter((s) => s.total > 0 && !has(s)).map((s) => s.id) };
 }
+
+// Each of one robot's systems with the same one on the other of its pair: linked to the same Onshape
+// document on another branch, else by name. Each is used once.
+type NamedSystem = Pick<PairSystem, "id" | "name" | "assemblyUrl">;
+export function twinSystems(mine: readonly NamedSystem[], theirs: readonly NamedSystem[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const used = new Set<string>();
+  for (const same of [(a: NamedSystem, b: NamedSystem) => isTwinLink(a.assemblyUrl, b.assemblyUrl), (a: NamedSystem, b: NamedSystem) => norm(a.name) === norm(b.name)])
+    for (const s of mine) {
+      const t = out.has(s.id) ? undefined : theirs.find((x) => !used.has(x.id) && same(s, x));
+      if (!t) continue;
+      out.set(s.id, t.id);
+      used.add(t.id);
+    }
+  return out;
+}

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray, isNull, lte, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, robots, systems, type StepCamera } from "@/db/schema";
+import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, assemblyWorking, robots, systems, type StepCamera } from "@/db/schema";
 import { deleteObject } from "@/lib/storage/r2";
 import { loadAssembly, systemPartKeys } from "@/lib/data/assembly";
 import { applyEachPartChanges } from "@/lib/parts/apply";
@@ -308,6 +308,7 @@ export async function tickStep(robotId: string, memberId: string, id: string, do
       : done
       ? await tx.insert(assemblyTicks).values({ stepId: id, memberId }).onConflictDoNothing().returning({ id: assemblyTicks.stepId })
       : await tx.delete(assemblyTicks).where(eq(assemblyTicks.stepId, id)).returning({ id: assemblyTicks.stepId });
+    if (done) await tx.delete(assemblyWorking).where(eq(assemblyWorking.stepId, id)); // built: nobody is on it any more
     if (!moved.length) return { add: [], left: 0 };
     await applyEachPartChanges(
       counts.add.map(({ id: part, n }) => ({ id: part, changes: { add: { inRobot: n } } })),

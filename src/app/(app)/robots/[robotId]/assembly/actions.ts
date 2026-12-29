@@ -1,9 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { copyGuide } from "@/lib/assembly/copyGuideSave";
 import { approveSteps, deleteStep, fillStills, reorderSteps, saveStep, StepChangedError, StepError, tickStep, type StepInput } from "@/lib/assembly/steps";
 import { renameSub } from "@/lib/assembly/subs";
+import type { Worker } from "@/lib/assembly/working";
+import { setWorking } from "@/lib/assembly/workingSave";
 import { requireCapability } from "@/lib/mode";
+import { myAccess } from "@/lib/projectAccess";
 import { isUuid } from "@/lib/uuid";
 
 // The Assembly page (plan/assembly-guides.md): CAD writes steps (instruct), any member with a team
@@ -71,6 +75,34 @@ export async function fillAssemblyStills(robotId: string, id: string, stills: Pa
   await requireCapability("instruct");
   await fillStills(robotId, id, stills);
   return {};
+}
+
+// The pair's other robot's guide, into a system here (null: the robot's own column) that has no steps yet.
+export async function copyAssemblyGuide(robotId: string, systemId: string | null): Promise<StepResult & { steps?: number; look?: number; qa?: number }> {
+  let copied = {};
+  const r = await run(robotId, async () => {
+    const member = await requireCapability("instruct");
+    if (systemId !== null && !isUuid(systemId)) throw new StepError("That system isn't on this robot.");
+    copied = await copyGuide(robotId, member.id, systemId);
+  });
+  return { ...r, ...copied };
+}
+
+// "I'm on it" on a step, or taken back. `by`: someone else is on it, and nothing was saved: the page asks
+// and sends their id as `over`.
+export async function workOnAssemblyStep(robotId: string, id: string, on: boolean, over: string | null = null): Promise<StepResult & { by?: Worker }> {
+  let by: Worker | undefined;
+  const r = await run(robotId, async () => {
+    const member = await requireCapability("work");
+    if (!isUuid(id) || (over !== null && !isUuid(over))) throw new StepError("Unknown step.");
+    const mine = await myAccess(); // null: every project is open
+    if (mine && !mine.open.has(robotId)) throw new StepError("Unknown robot.");
+    const w = await setWorking(robotId, member.id, id, !!on, over);
+    if ("gone" in w) throw new StepError("That step is gone. Reload the page.");
+    if ("done" in w) throw new StepError("That step is done already.");
+    if ("by" in w) by = w.by;
+  });
+  return { ...r, ...(by && { by }) };
 }
 
 export async function renameAssemblySub(robotId: string, systemId: string, code: string, name: string): Promise<StepResult> {

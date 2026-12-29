@@ -7,14 +7,17 @@ import type { AssemblyData } from "@/lib/data/assembly";
 
 const EVERY_MS = 30_000;
 
-// What the other phones at the bench ticked shows here too (Harel, 2026-12-29: two students built the same
-// step). Asked when the page comes back on screen and every half minute while it's seen; the page is read
-// again only when the answer isn't what it shows.
+// What the other phones at the bench ticked, and who is on which step, shows here too (Harel, 2026-12-29: two
+// students built the same step). Asked when the page comes back on screen and every half minute while
+// it's seen; the page is read again only when the answer isn't what it shows.
 export function useOthersTicks(robotId: string, data: AssemblyData) {
   const router = useRouter();
   const mine = useRef("");
   useEffect(() => {
-    mine.current = ticksWord(data.steps.filter((s) => !s.draft).map((s) => ({ at: s.tick?.at ?? null, updatedAt: s.updatedAt ?? "" })));
+    mine.current = ticksWord(
+      data.steps.filter((s) => !s.draft).map((s) => ({ at: s.tick?.at ?? null, updatedAt: s.updatedAt ?? "" })),
+      data.steps.flatMap((s) => (s.working ? [{ step: s.id, member: s.working.id }] : [])),
+    );
   }, [data]);
   useEffect(() => {
     let last: string | null = null; // read again for this one already: never twice for the same answer

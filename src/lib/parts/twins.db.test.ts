@@ -77,6 +77,13 @@ else
     await db.insert(schema.partDrawings).values({ partId: bPlate.id, rev: "g1", part: {} as never, edits: { added: [{ id: "n1", text: "fits", at: [1, 1], fitPartId: bGusset.id, fitTargetName: "Gusset" }] } });
     await db.insert(schema.partFiles).values({ partId: bPlate.id, type: "image", r2Key: `parts/${bPlate.id}/image/x-photo.jpg`, filename: "photo.jpg", contentType: "image/jpeg" });
 
+    // Its own QA lines, one written by Claude and approved, and a team line it took off.
+    await db.insert(schema.partQaItems).values([
+      { partId: bPlate.id, text: "Holes are deburred", createdAt: new Date("2027-01-01") },
+      { partId: bPlate.id, text: "Bearing slides in", aiName: "Claude", why: "fit", shapeSig: "s1", confirmedAt: new Date(), createdAt: new Date("2027-01-02") },
+    ]);
+    await db.insert(schema.partQaOff).values({ partId: bPlate.id, lineKey: "team:1", why: "no thread", aiName: "Claude", shapeSig: "s1" });
+
     const [aPlate] = await db
       .insert(schema.parts)
       .values({ ...onshape, systemId: systemA.id, onshapePartId: "JHD", onshapeName: "Side plate", shapeSig: "s1", material: "6061", process1: "laser", designerName: "Robot A's own", quantity: 3 })
@@ -141,6 +148,10 @@ else
       expect(r2.copies).toContainEqual([`parts/${bPlate.id}/image/x-photo.jpg`, files[0].r2Key]);
       expect(r2.copies).toContainEqual([`drawings/${bPlate.id}/body.json.gz`, `drawings/${aPlate.id}/body.json.gz`]);
 
+      const lines = await db.select().from(schema.partQaItems).where(eq(schema.partQaItems.partId, aPlate.id)).orderBy(schema.partQaItems.createdAt);
+      expect(lines.map((l) => [l.text, l.aiName, l.confirmedAt])).toEqual([["Holes are deburred", null, null], ["Bearing slides in", "Claude", null]]);
+      expect(await db.select().from(schema.partQaOff).where(eq(schema.partQaOff.partId, aPlate.id))).toMatchObject([{ lineKey: "team:1", confirmedAt: null }]);
+
       const history = await db.select().from(schema.partHistory).where(eq(schema.partHistory.batchId, batchId));
       expect(new Set(history.map((h) => h.partId))).toEqual(new Set([aPlate.id, aTies.id]));
       expect(history.every((h) => h.visitId === batchId && h.via === "ui" && h.memberId === member.id)).toBe(true);
@@ -152,6 +163,7 @@ else
       expect(after).toMatchObject({ copyable: 0, card: false });
       // Twice is a no-op.
       expect(await copyTwinSetup(systemA.id, member.id)).toMatchObject({ copied: 0 });
+      expect(await db.select().from(schema.partQaItems).where(eq(schema.partQaItems.partId, aPlate.id))).toHaveLength(2);
     });
 
     it("undoes the whole copy, drawing and files too", async () => {
@@ -164,6 +176,8 @@ else
       const files = await db.select().from(schema.partFiles).where(eq(schema.partFiles.partId, aPlate.id));
       expect(files).toHaveLength(0);
       expect(r2.deleted.some((k) => k.startsWith(`parts/${aPlate.id}/image/`))).toBe(true);
+      for (const t of [schema.partQaItems, schema.partQaOff]) expect(await db.select().from(t).where(eq(t.partId, aPlate.id))).toHaveLength(0);
+      expect(await db.select().from(schema.partQaItems).where(eq(schema.partQaItems.partId, bPlate.id))).toHaveLength(2);
       // The twin's own drawing and file are untouched.
       expect(await db.select().from(schema.partFiles).where(eq(schema.partFiles.partId, bPlate.id))).toHaveLength(1);
       // Copyable again, from the button (the parts were edited, so no card).
