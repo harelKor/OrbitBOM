@@ -547,6 +547,7 @@ export type ReleasedSnapshot = {
   versionName: string | null;
   status: string;
   at: string;
+  madeBefore?: number; // more of a finished part: the pieces that were made already, so files ask for the rest
 };
 
 // A part's fabrication drawing (plan/auto-drawings.md): the views and sizes read from Onshape's
@@ -848,6 +849,10 @@ export type LayoutData = {
   margin?: number;
   sheetKey?: string; // "auto", a stock piece size ("f6", "p500x450"), or "custom:<width>"
   placements?: LayoutPlacement[];
+  // The sheet it was laid out on (mm; 0 high = as long as it takes) and the copies that were off it or
+  // too close then ("<part id>#<copy>"), so a part that changed since shows (keptLayout).
+  sheet?: [number, number];
+  clashes?: string[];
   onshape?: OnshapeLayoutRef;
   // The face each part lies on, chosen in the layout window's 3D preview: part id → that face's
   // outward normal in Part Studio axes. A part not listed lies on the side with more flat area.
@@ -1093,7 +1098,9 @@ export type VersionChange = {
 // them come from, which names the version (label.ts). Versions read before these were kept lack both.
 type DocVersions = Record<string, { versionId: string; name: string; parts?: number; main?: boolean }>;
 // `vid`: the assembly's own Onshape version, for a system that follows versions.
-export type VersionRef = { mv: string | null; did: string; vid?: string; sources?: DocVersions; from?: DocVersions };
+// `model`: a later state of the assembly with the same parts, where they were only moved or mated: the
+// 3D model is read there (Rebuild 3D model, lib/versions/cad.ts). The version itself stays at `mv`.
+export type VersionRef = { mv: string | null; did: string; vid?: string; sources?: DocVersions; from?: DocVersions; model?: { wvm: "v" | "m"; wvmid: string } };
 
 export const systemVersions = pgTable(
   "system_versions",

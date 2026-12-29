@@ -18,6 +18,7 @@ import { listCategories } from "@/lib/data/categories";
 import { moveStock } from "@/lib/inventory/moves";
 import { storedVariants } from "@/lib/inventory/variants";
 import { statusChangeDeniedFor } from "@/lib/mode";
+import { webUrl } from "@/lib/webUrl";
 import { applyEachPartChanges } from "@/lib/parts/apply";
 import { uuid, read, write, afterSaved, ToolError, nameOf } from "../registry";
 import { robotNotOld } from "@/lib/robotFolders";
@@ -76,7 +77,7 @@ write(
   z.object({
     name: z.string().min(1),
     in_stock: z.number().int().min(0).default(0),
-    product_url: z.url().optional(),
+    product_url: webUrl().optional(),
   }),
   async (a, { member, aiName }) => ({
     count: 1,
@@ -216,10 +217,22 @@ read(
   },
 );
 
+// A place by the name the member's Claude gives: one that is on the shop map. A name nobody drew (a typo)
+// used to make a zone that then stood empty on the map for everyone.
+function placeFinder(places: (typeof inventoryLocations.$inferSelect)[]) {
+  const byName = new Map(places.map((l) => [l.name.trim().toLowerCase(), l]));
+  return (name: string): string => {
+    const place = byName.get(name.trim().toLowerCase());
+    if (!place) throw new ToolError(`No place "${name}" on the shop map. An admin adds one on Settings → Map. Places: ${places.filter((l) => !isDoor(l)).map((l) => l.name).sort().join(", ") || "none yet"}.`);
+    if (isDoor(place)) throw new ToolError(`${name}: ${DOOR_HOLDS_NOTHING}`);
+    return place.id;
+  };
+}
+
 const itemInfo = z.object({
   category: z.string().optional().describe("A category id from list_inventory_categories."),
   specs: z.record(z.string(), z.string()).optional().describe("The category's fields by id, e.g. { teeth: '24', bore: '1/2\" Hex' }."),
-  product_url: z.url().optional().describe("The product's page."),
+  product_url: webUrl().optional().describe("The product's page."),
   price: z.number().min(0).optional().describe("US dollars for one."),
   season_need: z.number().min(0).optional().describe("How many the team wants on the shelf for the season, whatever the robots use; 0 clears it."),
 });
@@ -251,11 +264,12 @@ function checkItemInfo(info: z.infer<typeof itemInfo>, current: { category: stri
 write(
   "add_inventory_items",
   { cap: "work", destructive: false },
-  "Add several items to the team inventory at once, e.g. from a spreadsheet, an order email or a photo of a shelf the member shares with you. New items are added at once (not to To Review) and show in AI logs, where they can be reverted. in_stock for sheet categories can have pieces (2.75 = 2 ¾ sheets). location is a shop map zone or drawer name (as items show it; Settings → Map); an unknown name creates a zone that an admin still has to draw on the map. BOM parts with the same product link or Onshape part are linked to the new items and wait in To Review.",
+  "Add several items to the team inventory at once, e.g. from a spreadsheet, an order email or a photo of a shelf the member shares with you. New items are added at once (not to To Review) and show in AI logs, where they can be reverted. in_stock for sheet categories can have pieces (2.75 = 2 ¾ sheets). location is a shop map zone or drawer name (as items show it; Settings → Map); an unknown name is refused, with the list of places. BOM parts with the same product link or Onshape part are linked to the new items and wait in To Review.",
   z.object({ items: z.array(itemInfo.extend({ name: z.string().trim().min(1).max(200), in_stock: z.number().min(0).default(0), location: z.string().trim().max(100).optional() })).min(1).max(500) }),
   async ({ items }, { member, aiName }) => {
-    const cats = await listCategories();
-    const planned = items.map((i) => ({ input: i, values: checkItemInfo(i, null, cats) }));
+    const [cats, places] = await Promise.all([listCategories(), db.select().from(inventoryLocations)]);
+    const findPlace = placeFinder(places);
+    const planned = items.map((i) => ({ input: i, locationId: i.location ? findPlace(i.location) : null, values: checkItemInfo(i, null, cats) }));
     return {
       count: planned.length,
       summary: `Added ${planned.length} inventory ${planned.length === 1 ? "item" : "items"}`,
@@ -263,22 +277,10 @@ write(
       apply: async () => {
         const batchId = randomUUID();
         const ids = await db.transaction(async (tx) => {
-          const places = await tx.select().from(inventoryLocations);
-          const locations = new Map(places.map((l) => [l.name.toLowerCase(), l.id]));
-          const doors = new Set(places.filter(isDoor).map((l) => l.id));
           const out: string[] = [];
           for (const p of planned) {
-            let locationId: string | null = null;
-            if (p.input.location) {
-              locationId = locations.get(p.input.location.toLowerCase()) ?? null;
-              if (locationId && doors.has(locationId)) throw new ToolError(`${p.input.location}: ${DOOR_HOLDS_NOTHING}`);
-              if (!locationId) {
-                [{ id: locationId }] = await tx.insert(inventoryLocations).values({ name: p.input.location }).returning({ id: inventoryLocations.id });
-                locations.set(p.input.location.toLowerCase(), locationId);
-              }
-            }
             const ctx = { memberId: member.id, via: "mcp" as const, aiName, batchId };
-            out.push(await createItem(tx, { name: p.input.name, locationId, ...p.values }, p.input.in_stock, ctx));
+            out.push(await createItem(tx, { name: p.input.name, locationId: p.locationId, ...p.values }, p.input.in_stock, ctx));
           }
           return out;
         });
@@ -355,8 +357,8 @@ write(
         itemInfo.extend({
           item_id: uuid,
           name: z.string().trim().min(1).max(200).optional().describe("A new name for the item."),
-          location: z.string().trim().min(1).max(100).optional().describe("The shop map zone or drawer it moves to, by name; a new name creates a zone still to be drawn."),
-          image_url: z.url().optional().describe("The exact picture to save as the item's thumbnail."),
+          location: z.string().trim().min(1).max(100).optional().describe("The shop map zone or drawer it moves to, by name; an unknown name is refused, with the list of places."),
+          image_url: webUrl().optional().describe("The exact picture to save as the item's thumbnail."),
           refresh_photo: z.boolean().optional().describe("true: re-read the item's product page for its picture. false: leave the picture alone. Default: re-read when product_url is given."),
           reason: z.string().max(300).optional().describe("Why, shown on To Review."),
         }),
@@ -370,9 +372,8 @@ write(
       listCategories(),
       db.select().from(inventoryLocations),
     ]);
-    const locationId = new Map(locs.map((l) => [l.name.toLowerCase(), l.id]));
+    const findPlace = placeFinder(locs);
     const locationName = new Map(locs.map((l) => [l.id, l.name]));
-    const doors = new Set(locs.filter(isDoor).map((l) => l.id));
     const planned = items.map((i) => {
       const row = rows.find((r) => r.id === i.item_id);
       if (!row) throw new ToolError(`No inventory item ${i.item_id}.`);
@@ -388,9 +389,7 @@ write(
       // Specs are merged, so filling bore and durometer keeps the color and width already there.
       if (values.specs) values.specs = { ...row.specs, ...(values.specs as Record<string, string>) };
       if (i.name && i.name !== row.name) values.name = i.name;
-      const loc = i.location ? (locationId.get(i.location.toLowerCase()) ?? null) : undefined;
-      if (loc && doors.has(loc)) throw new ToolError(`${i.location}: ${DOOR_HOLDS_NOTHING}`);
-      const newLocation = i.location && loc === null ? i.location : null;
+      const loc = i.location ? findPlace(i.location) : null;
       if (loc && loc !== row.locationId) values.locationId = loc;
       // Product link and price skip To Review; the rest waits there.
       const { cotsLinks, price, ...review } = values;
@@ -399,10 +398,10 @@ write(
       const want = [i.name ?? row.name, ...Object.values((values.specs ?? row.specs) as Record<string, string>)].join(" ");
       const photo: PhotoJob | null =
         i.refresh_photo === false ? null : i.image_url ? { id: row.id, imageUrl: i.image_url, want } : pageUrl ? { id: row.id, pageUrl, want } : null;
-      return { row, review, product, photo, newLocation, reason: i.reason ?? null };
+      return { row, review, product, photo, reason: i.reason ?? null };
     });
-    const changed = planned.filter((p) => Object.keys(p.review).length || Object.keys(p.product).length || p.photo || p.newLocation);
-    const reviewed = changed.filter((p) => Object.keys(p.review).length || p.newLocation);
+    const changed = planned.filter((p) => Object.keys(p.review).length || Object.keys(p.product).length || p.photo);
+    const reviewed = changed.filter((p) => Object.keys(p.review).length);
     const batchId = randomUUID();
     return {
       count: changed.length,
@@ -411,21 +410,10 @@ write(
         item_id: p.row.id,
         item: p.row.name,
         set: { ...p.review, ...p.product, ...("locationId" in p.review ? { locationId: undefined, location: locationName.get(p.review.locationId as string) } : {}) },
-        ...(p.newLocation ? { new_location: p.newLocation } : {}),
         ...(p.photo ? { picture: p.photo.imageUrl ?? `read from ${p.photo.pageUrl}` } : {}),
       })),
       inSteps: { batchId },
       apply: async () => {
-        // New shelves first, so the items can move onto them.
-        for (const p of changed) {
-          if (!p.newLocation) continue;
-          let id = locationId.get(p.newLocation.toLowerCase());
-          if (!id) {
-            [{ id }] = await db.insert(inventoryLocations).values({ name: p.newLocation }).returning({ id: inventoryLocations.id });
-            locationId.set(p.newLocation.toLowerCase(), id);
-          }
-          if (id !== p.row.locationId) p.review.locationId = id;
-        }
         const ctx = { memberId: member.id, aiName: aiName ?? null, batchId };
         const n = await applyItemEdits(
           changed.filter((p) => Object.keys(p.review).length).map((p) => ({ itemId: p.row.id, values: p.review, reason: p.reason })),
@@ -458,8 +446,8 @@ write(
       .array(
         z.object({
           item_id: uuid,
-          product_url: z.url().describe("The exact product (or variant) page."),
-          image_url: z.url().optional().describe("The product's picture; read from the page when left out."),
+          product_url: webUrl().describe("The exact product (or variant) page."),
+          image_url: webUrl().optional().describe("The product's picture; read from the page when left out."),
           price: z.number().min(0).optional().describe("US dollars for one; read from the page when left out."),
           site: z.string().trim().min(1).max(60).optional().describe("The store's name; worked out from the link when left out."),
           official_name: z.string().trim().min(1).max(200).optional().describe("The product's official name, to rename the item."),

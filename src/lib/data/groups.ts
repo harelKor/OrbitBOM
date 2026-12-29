@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { inIds } from "@/db/ids";
 import { partsMovedSince } from "@/lib/fab/staleDb";
 import { analyseMissing, type MissingReport } from "@/lib/groups/missing";
 import { computeStatus } from "@/lib/status";
@@ -117,7 +118,7 @@ export async function groupsOfParts(partIds: string[]) {
     .select({ partId: groupMembers.partId, id: partGroups.id, name: partGroups.name, color: partGroups.color })
     .from(groupMembers)
     .innerJoin(partGroups, eq(partGroups.id, groupMembers.groupId))
-    .where(inArray(groupMembers.partId, partIds));
+    .where(inIds(groupMembers.partId, partIds));
   const map = new Map<string, { id: string; name: string; color: string | null }[]>();
   for (const { partId, ...g } of rows) map.set(partId, [...(map.get(partId) ?? []), g]);
   return map;

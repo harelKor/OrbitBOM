@@ -5,8 +5,11 @@ import { effectiveMode, partChangesCapability } from "@/components/shell/mode";
 import { PRIORITIES } from "@/config/priorities";
 import { db, schema } from "@/db";
 import { listInventory } from "@/lib/data/inventory";
+import { listPlaces } from "@/lib/data/places";
 import { devicesOf } from "@/lib/inventory/devices";
+import { placeIndex, placeName } from "@/lib/inventory/places";
 import { searchProducts } from "@/lib/inventory/search";
+import { matchesSearch } from "@/lib/inventory/searchWords";
 import { hasNewNeed, hasSeasonNeed, missing } from "@/lib/inventory/season";
 import { formatStockExact as formatStock } from "@/lib/inventory/stock";
 import { listRobots } from "@/lib/data/robots";
@@ -20,10 +23,10 @@ import { applySuggestions } from "@/lib/review/review";
 import { cotsLinkDenied } from "@/lib/parts/cotsLink";
 import { fabSetupDenied } from "@/lib/parts/fabSetup";
 import { statusChangeDeniedFor } from "@/lib/mode";
-import { computeStatus } from "@/lib/status";
 import { statusBreakdown } from "@/lib/stats";
 import { tooManyRemoved } from "@/lib/sync/updateBom";
 import { onRobots, partRobotLabels, systemScope } from "@/lib/data/robotScope";
+import { STATUS_NAMES, statusFilter } from "../statusFilter";
 import { uuid, read, write, ToolError, nameOf, machineId, normaliseChanges, summarise, readable } from "../registry";
 
 const { parts, systems, partFiles, partGroups, groupMembers } = schema;
@@ -64,7 +67,7 @@ read(
     robot_id: uuid.optional(),
     system_id: uuid.optional(),
     text: z.string().optional().describe("Matches name, part number or description."),
-    status: z.string().optional(),
+    status: z.string().optional().describe("A name from list_statuses, a numbered one (\"Released P3\") or \"In Robot\"."),
     type: z.enum(["inhouse", "cots", "external", "undefined"]).optional(),
     machine: z.string().optional().describe("Machine name or id in any process slot."),
     material: z.string().optional().describe("Substring of the BOM material."),
@@ -75,6 +78,8 @@ read(
   }),
   async (f) => {
     const limit = f.limit ?? 200;
+    const atStatus = f.status ? statusFilter(f.status) : null;
+    if (f.status && !atStatus) throw new ToolError(`Unknown status "${f.status}". Use one of: ${STATUS_NAMES.join(", ")}.`);
     // Status and missing files are worked out here, so only without them can the database stop at the limit.
     const inSql = !f.status && !f.missing_file;
     const where = [isNull(parts.removedFromCadAt)];
@@ -101,7 +106,7 @@ read(
     const found = await (inSql ? query.limit(limit) : query);
     const total = inSql ? (found[0]?.total ?? 0) : found.length;
     let rows = found.map((r) => ({ ...r.part, systemName: r.systemName }));
-    if (f.status) rows = rows.filter((p) => computeStatus(p).toLowerCase() === f.status!.toLowerCase());
+    if (atStatus) rows = rows.filter(atStatus);
     if (f.missing_file) {
       const has = new Set(
         (
@@ -164,11 +169,12 @@ read("system_stats", "member", "A system's completion and count per status.", z.
 read(
   "search_inventory",
   "member",
-  "Inventory items with stock, category and specs (use them to match BOM parts to items when setting up parts: pass the id to set_up_parts as inventory_item_id). All active robots share one shelf: need is what every robot's linked parts need together, short what the stock doesn't cover, free what no part needs. Sheet items (plates) count sheets and pieces (2.75 = 2 ¾ sheets) and have no need. season_need is a separate shelf target for the season, season_need_new how many of it must be New (items with variants), and season_short what the shelf misses of either, whichever is more; on_order is the status of a COTS card already ordering it. The PC stations (Scouting PC, CAD PC, Build PC) count their PCs, listed under pcs with each one's name, GPU, CPU, RAM, condition (1-5) and note. An item with variants (the same item in several conditions) lists them under variants: each one's id, condition, count, note and whether it counts (Defective ones count toward nothing, so in_stock is the counting ones' sum); pass a variant to adjust_stock.",
-  z.object({ text: z.string().optional(), limit: z.number().int().min(1).max(500).optional().describe("At most this many items (default 200).") }),
+  "Inventory items with stock, category and specs (use them to match BOM parts to items when setting up parts: pass the id to set_up_parts as inventory_item_id). All active robots share one shelf: need is what every robot's linked parts need together, short what the stock doesn't cover, free what no part needs. Sheet items (plates) count sheets and pieces (2.75 = 2 ¾ sheets) and have no need. season_need is a separate shelf target for the season, season_need_new how many of it must be New (items with variants), and season_short what the shelf misses of either, whichever is more; on_order is the status of a COTS card already ordering it. The PC stations (Scouting PC, CAD PC, Build PC) count their PCs, listed under pcs with each one's name, GPU, CPU, RAM, condition (1-5) and note. An item with variants (the same item in several conditions) lists them under variants: each one's id, condition, count, note and whether it counts (Defective ones count toward nothing, so in_stock is the counting ones' sum); pass a variant to adjust_stock. where is the item's place on the shop map (zone, then drawer, shelf or bin).",
+  z.object({ text: z.string().optional().describe("Every word must be in the name, in any order, in English or Hebrew, as in the site's search."), limit: z.number().int().min(1).max(500).optional().describe("At most this many items (default 200).") }),
   async ({ text, limit = 200 }) => {
-    const { items, conditions } = await listInventory();
-    const found = items.filter((i) => !text || i.name.toLowerCase().includes(text.toLowerCase()));
+    const [{ items, conditions }, places] = await Promise.all([listInventory(), listPlaces()]);
+    const found = items.filter((i) => !text || matchesSearch(i.name, text));
+    const placeOf = placeIndex(places);
     const condition = (id: string | null) => conditions.find((c) => c.id === id);
     // The PC stations list their PCs (read only here).
     const devices = await devicesOf(found.slice(0, limit).filter((i) => i.station).map((i) => i.id));
@@ -189,6 +195,7 @@ read(
         on_order: i.openOrder?.status ?? null,
         free: i.usage?.free ?? i.inStock,
         category: i.category,
+        where: placeName(i.locationId, placeOf),
         specs: i.specs,
         product_link: i.cotsLinks[0]?.url ?? null,
         has_image: Boolean(i.imagePath),

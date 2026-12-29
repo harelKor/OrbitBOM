@@ -117,12 +117,16 @@ export async function undoLatest(memberId: string, exclude: string[]) {
 
 // Redo: undoes an undo batch, only one of this member's own (a batch id from another tab or
 // member isn't theirs to redo).
-export async function redoBatch(batchId: string, memberId: string) {
+export const redoBatch = (batchId: string, memberId: string) => ownBatch(batchId, memberId, "Redid", "Nothing to redo.");
+// A toast's Undo: that one edit, whatever the member did since.
+export const undoBatch = (batchId: string, memberId: string) => ownBatch(batchId, memberId, "Undid", "Nothing left to undo.");
+
+async function ownBatch(batchId: string, memberId: string, verb: string, none: string) {
   const [own] = await db
     .select({ batchId: partHistory.batchId })
     .from(partHistory)
     .where(and(eq(partHistory.batchId, batchId), eq(partHistory.memberId, memberId)))
     .limit(1);
-  if (!own) return { message: "Nothing to redo.", batchId: null, skipped: 0 };
-  return apply(await planUndo(batchId), memberId, "Redid");
+  if (!own) return { message: none, batchId: null, skipped: 0 };
+  return apply(await planUndo(batchId), memberId, verb);
 }

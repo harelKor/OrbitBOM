@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getMember } from "@/lib/auth";
+import { reportError } from "@/lib/health/appErrors";
 import { DENIED, hasCapability } from "@/lib/mode";
 import { OnshapeError } from "@/lib/onshape/client";
 import { refreshPartData } from "@/lib/onshape/thumbnails";
@@ -25,7 +26,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ systemId:
     return NextResponse.json(summary);
   } catch (err) {
     if (err instanceof OnshapeError) return NextResponse.json({ error: err.message }, { status: 400 });
-    console.error("Part data failed", err);
+    await reportError("Part data failed", err);
     const reason = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: `Reading the parts from Onshape failed: ${reason.slice(0, 300)}` }, { status: 500 });
   }

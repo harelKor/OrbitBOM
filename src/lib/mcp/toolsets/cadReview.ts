@@ -141,7 +141,7 @@ read(
         guessed: r.weight.parts.filter((p) => p.source === "guess").map((p) => p.name),
       },
       size: r.envelope && { perimeter_mm: r.envelope.perimeterMm, length_mm: r.envelope.lengthMm, width_mm: r.envelope.widthMm, height_mm: r.envelope.heightMm, past_frame: r.envelope.out },
-      overlaps: r.clashes.filter((c) => !fine.has(pairKey(c.a, c.b))).map((c) => ({ a: c.aName, b: c.bName, depth_mm: c.depthMm, places: c.copies, usual_kind: c.expected, side_by_side: !!c.flush, placed_twice: !!c.same, at_mm: c.at })),
+      overlaps: r.clashes.filter((c) => !fine.has(pairKey(c.a, c.b))).map((c) => ({ a: c.aName, b: c.bName, depth_mm: c.depthMm >= 0.1 ? c.depthMm : null /* not known */, places: c.copies, usual_kind: c.expected, side_by_side: !!c.flush, placed_twice: !!c.same, at_mm: c.at })),
       findings: (r.findings ?? []).filter((f) => !fine.has(f.id)).map((f) => ({ kind: f.kind, level: f.level, text: f.text, parts: f.names, places: f.copies, at_mm: f.at, likely_fix: r.ai?.fixes[f.id] ?? null })),
       ai_summary: r.ai?.summary ?? null,
     };

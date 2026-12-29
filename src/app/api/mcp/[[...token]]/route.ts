@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { reportError } from "@/lib/health/appErrors";
 import { memberForToken, underCallLimit } from "@/lib/mcp/tokens";
 import { ToolError, WithPicture, callTool, listTools } from "@/lib/mcp/tools";
 
@@ -15,7 +16,7 @@ const INSTRUCTIONS =
   "OrbitParts is FRC team 1690's BOM and inventory. whoami says who you act for and what they may change; the tool list holds only what they may use. Use list_statuses, list_machines and list_materials for exact names. " +
   "Write tools always preview first: show the member the preview and apply with the confirm_token only after they agree. " +
   "Every write tool needs ai_name: your own name (for example \"Claude Opus 5.5\"), which the team sees on To Review and AI logs. " +
-  "Every applied change returns a batch_id that undo_batch can revert. " +
+  "When an answer has a batch_id, an admin can revert that change with undo_batch or on the AI logs page. When a tool's answer has none, it can't be undone in one step: say so before you apply something like it. " +
   "To set up parts' material and processes yourself, read parts_to_set_up and apply with set_up_parts: those parts wait in To Review for their designer, as do parts changed with update_parts or set_cots_info. " +
   "Configuring a system's parts always includes linking every part to its inventory item (set_up_parts inventory_item_id): a COTS part to the item it is, an in-house part to the Raw Stock item it's made from. Match by the part's name, sizes and specs, material and picture, starting from parts_to_set_up's link_guess and the items in search_inventory; parts you leave without an item get the site's auto-link suggestion. " +
   "To fill in COTS parts' official names, product links and prices, read cots_parts_to_look_up, search FRCDesign.org and the vendors' sites, and apply with set_cots_info. " +
@@ -26,7 +27,7 @@ const INSTRUCTIONS =
   // The team's drawing rules in short, for a member's own Claude, which can't read
   // .claude/skills/setup-system/knowledge/drawings.md (Harel, 2026-12-23).
   "Drawings: create_drawings makes a first draft; you finish it with edit_drawing, looking at the picture each time. Minimum information: every bearing bore, tube hole, tap and countersink has its note naming what goes there (never guess it: ask), a plate its thickness and overall X and Y, every turned step a diameter and a length, a cut bought part only what was changed. Several holes alike share one note with an arrow to each. Bearings are light press; a tube with 0.1 mm more is a precise slip, 0.2 a slip; a recess that only gives a real part room is clearance_for it. No hole positions, no plain clearance holes, no tolerances beyond the draft's unless a member says so. " +
-  "Members can revert any of your runs from the AI logs page.";
+  "The AI logs page shows every run; an admin can revert the ones with a batch_id there.";
 
 const MAX_BATCH = 10;
 
@@ -76,7 +77,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
           return reply({ content: [{ type: "text", text: JSON.stringify(words, null, 1) }, ...(png ? [{ type: "image", data: png.toString("base64"), mimeType: "image/png" }] : [])] });
         } catch (err) {
           if (err instanceof ToolError) return reply({ content: [{ type: "text", text: err.message }], isError: true });
-          console.error(`MCP tool ${name} failed`, err);
+          await reportError(`MCP tool ${name} failed`, err);
           return reply({ content: [{ type: "text", text: "The tool failed on the server. A change may have been saved in part: check what is there before trying again, or tell an admin." }], isError: true });
         }
       }

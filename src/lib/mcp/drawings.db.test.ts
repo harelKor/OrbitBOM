@@ -60,7 +60,7 @@ else
         add: [{ holes: ["seat"], fit: { part_id: bearing.id } }],
         add_views: [{ look: "isometric" }, { look: "section", line: "horizontal", through_hole: "bearing" }],
         add_dimensions: [{ view: "front", from: { x: 20, y: 50 }, to: { x: 80, y: 50 }, direction: "horizontal", tolerance_mm: 0.1 }],
-        tick: ["tolerances", "fits"],
+        tick: ["tool", "tolerances", "fits"], // its pocket has square corners
         ai_name: "Test AI",
       };
       const preview = await call("edit_drawing", args);

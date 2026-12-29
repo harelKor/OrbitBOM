@@ -4,6 +4,7 @@ import { can, effectiveMode, type Capability } from "@/components/shell/mode";
 import { COTS_PROCESS, findMachineByName, getMachine } from "@/config/machines";
 import { schema } from "@/db";
 import type { Member } from "@/lib/auth";
+import { reportError } from "@/lib/health/appErrors";
 import { partChangesSchema, type PartChanges } from "@/lib/parts/changesSchema";
 import { logAiAction } from "@/lib/review/review";
 import { DENIED } from "@/lib/mode";
@@ -144,7 +145,7 @@ export async function afterSaved(run: () => Promise<number>): Promise<number> {
   try {
     return await run();
   } catch (err) {
-    console.error("MCP: work after a saved change failed", err);
+    await reportError("MCP: work after a saved change failed", err);
     return 0;
   }
 }

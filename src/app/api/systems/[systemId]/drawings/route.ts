@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getMember } from "@/lib/auth";
+import { reportError } from "@/lib/health/appErrors";
 import { DENIED, hasCapability } from "@/lib/mode";
 import { makeDrawings } from "@/lib/drawing/make";
 import { OnshapeError } from "@/lib/onshape/client";
@@ -32,7 +33,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sys
     return NextResponse.json(summary);
   } catch (err) {
     if (err instanceof OnshapeError) return NextResponse.json({ error: err.message }, { status: 400 });
-    console.error("Drawings failed", err);
+    await reportError("Drawings failed", err);
     const reason = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: `Drawings failed: ${reason.slice(0, 300)}` }, { status: 500 });
   }

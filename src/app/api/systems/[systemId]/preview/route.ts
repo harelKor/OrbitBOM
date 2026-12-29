@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getMember } from "@/lib/auth";
+import { reportError } from "@/lib/health/appErrors";
 import { NeedsOnshapeError } from "@/lib/model/part";
 import { OnshapeError } from "@/lib/onshape/client";
 import { StorageNotConfiguredError } from "@/lib/storage/r2";
@@ -33,7 +34,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ systemI
     if (err instanceof OnshapeError || err instanceof StorageNotConfiguredError || err instanceof NeedsOnshapeError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
-    console.error("Version preview failed", err);
+    await reportError("Version preview failed", err);
     return NextResponse.json({ error: "The 3D preview failed." }, { status: 500 });
   }
 }

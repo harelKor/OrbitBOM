@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
+import { reportError } from "@/lib/health/appErrors";
 import { DENIED, hasCapability } from "@/lib/mode";
 import { loadDrawing, makeDrawings, rereadDrawing } from "@/lib/drawing/make";
 import { drawingWriteDenied, madeOf, saveDrawingEdits } from "@/lib/drawing/lockDb";
@@ -170,7 +171,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ par
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof OnshapeError) return NextResponse.json({ error: err.message }, { status: 400 });
-    console.error("Drawing failed", err);
+    await reportError("Drawing failed", err);
     const reason = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: `Drawing failed: ${reason.slice(0, 300)}` }, { status: 500 });
   }

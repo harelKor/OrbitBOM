@@ -8,6 +8,9 @@ import { db, schema } from "@/db";
 export const UPLOAD_A_DAY = 1024 ** 3;
 export const UPLOAD_CAP_REACHED = "You've uploaded 1 GB today, the most one member can. Go on tomorrow.";
 
+// What a photo counts as: the size its page says, or half a MB from a page opened before it said one.
+export const photoBytes = (size: unknown): number => (typeof size === "number" && size > 0 ? size : 512 * 1024);
+
 // Counts an upload of `bytes`: false, and nothing counted, when it would pass the day's cap. One
 // statement, so two at once can't both take the last of it.
 export async function takeUpload(memberId: string, bytes: number): Promise<boolean> {

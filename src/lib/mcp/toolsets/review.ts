@@ -268,21 +268,25 @@ write(
 write(
   "group_parts",
   { cap: "work", destructive: false },
-  "Bundle parts of one robot into a new part group, or add them to an existing group (group_id).",
+  "Bundle parts of one robot into a new part group, or add them to an existing group (group_id). Not for Shop Fab's batches: those are filled on the site.",
   z.object({ part_ids: z.array(uuid).min(1), name: z.string().optional(), group_id: uuid.optional(), color: z.string().optional() }),
   async (a) => {
     const rows = await db
       .select({ part: parts, robotId: systems.robotId })
       .from(parts)
       .innerJoin(systems, eq(systems.id, parts.systemId))
-      .where(inArray(parts.id, a.part_ids));
+      .where(and(inArray(parts.id, a.part_ids), isNull(parts.removedFromCadAt)));
+    const gone = new Set(a.part_ids).size - rows.length;
+    if (gone) throw new ToolError(`${gone} of these parts ${gone === 1 ? "isn't" : "aren't"} on the BOM any more. Look them up again with find_parts.`);
     const robotIds = new Set(rows.map((r) => r.robotId));
     if (robotIds.size !== 1) throw new ToolError("Group parts from one robot.");
     const [robotId] = robotIds;
-    let group: { id: string; name: string } | undefined;
+    let group: typeof partGroups.$inferSelect | undefined;
     if (a.group_id) {
       [group] = await db.select().from(partGroups).where(and(eq(partGroups.id, a.group_id), eq(partGroups.robotId, robotId)));
       if (!group) throw new ToolError("No such group on this robot.");
+      // A batch takes only parts that fit its machine and material, checked where it's filled.
+      if (group.machine) throw new ToolError(`${group.name} is a Shop Fab batch. Add parts to it on Shop Fab.`);
     } else if (!a.name || rows.length < 2) {
       throw new ToolError("A new group needs a name and two or more parts.");
     }
@@ -290,27 +294,29 @@ write(
     return {
       count: rows.length,
       preview: { ...(robot ? { robot } : {}), group: group?.name ?? a.name, new_group: !group, parts: rows.map((r) => nameOf(r.part)) },
-      apply: async () => {
-        const id =
-          group?.id ??
-          (
-            await db
-              .insert(partGroups)
-              .values({ robotId, name: a.name!, color: /^#[0-9a-f]{6}$/i.test(a.color ?? "") ? a.color : null })
-              .returning({ id: partGroups.id })
-          )[0].id;
-        await db
-          .insert(groupMembers)
-          .values(
-            rows.map((r) => ({
-              groupId: id,
-              partId: r.part.id,
-              keySnapshot: { did: r.part.sourceDid, eid: r.part.sourceEid, partId: r.part.onshapePartId, name: r.part.onshapeName ?? r.part.displayName },
-            })),
-          )
-          .onConflictDoNothing();
-        return { group_id: id };
-      },
+      // Both or neither: a group whose parts couldn't be added would stay behind empty.
+      apply: async () =>
+        db.transaction(async (tx) => {
+          const id =
+            group?.id ??
+            (
+              await tx
+                .insert(partGroups)
+                .values({ robotId, name: a.name!, color: /^#[0-9a-f]{6}$/i.test(a.color ?? "") ? a.color : null })
+                .returning({ id: partGroups.id })
+            )[0].id;
+          await tx
+            .insert(groupMembers)
+            .values(
+              rows.map((r) => ({
+                groupId: id,
+                partId: r.part.id,
+                keySnapshot: { did: r.part.sourceDid, eid: r.part.sourceEid, partId: r.part.onshapePartId, name: r.part.onshapeName ?? r.part.displayName },
+              })),
+            )
+            .onConflictDoNothing();
+          return { group_id: id };
+        }),
     };
   },
 );

@@ -1,8 +1,9 @@
 import "server-only";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { computeStatus } from "@/lib/status";
 import { categoryOf } from "@/lib/inventory/categories";
+import { placeIndex, placeName } from "@/lib/inventory/places";
 import { correctQuery, searchRank } from "@/lib/inventory/searchWords";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
@@ -12,16 +13,17 @@ import { itemThumbs } from "./inventory";
 import { robotNotOld } from "@/lib/robotFolders";
 import { releasedQuantity } from "@/lib/parts/released";
 
-const { parts, systems, robots, inventoryItems } = schema;
+const { parts, systems, robots, inventoryItems, inventoryLocations } = schema;
 
 // How many results each section and the whole dropdown show.
 const PER_SECTION = 6;
 const MAX_SECTIONS = 8;
 
 export type SearchPart = { id: string; name: string; partNumber: string | null; status: string; thumbUrl: string | null };
-export type SearchItem = { id: string; name: string; inStock: number; thumbUrl: string | null };
+export type SearchItem = { id: string; name: string; inStock: number; place: string | null; thumbUrl: string | null };
 export type SearchResults = {
   meant?: string; // nothing matched what was typed: these are for this spelling instead
+  systems: { id: string; name: string; robotId: string; robotName: string }[];
   bom: { robotId: string; robotName: string; systemId: string; systemName: string; parts: SearchPart[]; more: number }[];
   inventory: { category: string; label: string; items: SearchItem[]; more: number }[];
 };
@@ -40,7 +42,7 @@ function sections<T extends { rank: number }>(hits: T[], keyOf: (h: T) => string
 export async function globalSearch(typed: string): Promise<SearchResults> {
   // Both lists come from the server's memory until a part, system, robot or item changes (one
   // search per keystroke read every part and item from Supabase before, 2026-11-14).
-  const [partRows, itemRows, categories] = await Promise.all([
+  const [partRows, itemRows, categories, systemRows, placeRows] = await Promise.all([
     cachedQuery(
       db
         .select({
@@ -74,12 +76,23 @@ export async function globalSearch(typed: string): Promise<SearchResults> {
     ),
     cachedQuery(
       db
-        .select({ id: inventoryItems.id, name: inventoryItems.name, category: inventoryItems.category, imagePath: inventoryItems.imagePath, inStock: inventoryItems.inStock, aliases: inventoryItems.aliases, specs: inventoryItems.specs })
+        .select({ id: inventoryItems.id, name: inventoryItems.name, category: inventoryItems.category, imagePath: inventoryItems.imagePath, inStock: inventoryItems.inStock, locationId: inventoryItems.locationId, aliases: inventoryItems.aliases, specs: inventoryItems.specs })
         .from(inventoryItems),
       ["inventory_items"],
     ),
     listCategories(),
+    // A project's one hidden system isn't a page of its own.
+    cachedQuery(
+      db
+        .select({ id: systems.id, name: systems.name, robotId: robots.id, robotName: robots.name })
+        .from(systems)
+        .innerJoin(robots, eq(robots.id, systems.robotId))
+        .where(and(robotNotOld, ne(robots.kind, "project"))),
+      ["systems", "robots"],
+    ),
+    cachedQuery(db.select({ id: inventoryLocations.id, name: inventoryLocations.name, parentId: inventoryLocations.parentId }).from(inventoryLocations), ["inventory_locations"]),
   ]);
+  const places = placeIndex(placeRows);
 
   const partsFor = (q: string) => partRows
     .map((r) => {
@@ -95,10 +108,15 @@ export async function globalSearch(typed: string): Promise<SearchResults> {
     })
     .filter((h) => h.rank > 0);
 
+  const systemHits = systemRows
+    .map((s) => ({ ...s, rank: searchRank(s.name, typed) }))
+    .filter((s) => s.rank > 0)
+    .sort((a, b) => b.rank - a.rank)
+    .slice(0, PER_SECTION);
   let partHits = partsFor(typed);
   let itemHits = itemsFor(typed);
   let meant: string | null = null;
-  if (!partHits.length && !itemHits.length) {
+  if (!partHits.length && !itemHits.length && !systemHits.length) {
     meant = correctQuery(typed, [...partRows.map((r) => r.part.displayName ?? r.part.onshapeName ?? ""), ...itemRows.map((i) => [i.name, ...i.aliases].join(" "))]);
     if (meant) [partHits, itemHits] = [partsFor(meant), itemsFor(meant)];
     if (!partHits.length && !itemHits.length) meant = null;
@@ -116,6 +134,7 @@ export async function globalSearch(typed: string): Promise<SearchResults> {
 
   return {
     ...(meant && { meant }),
+    systems: systemHits.map(({ id, name, robotId, robotName }) => ({ id, name, robotId, robotName })),
     bom: bomSections.map((list) => ({
       robotId: list[0].robotId,
       robotName: list[0].robotName,
@@ -127,7 +146,7 @@ export async function globalSearch(typed: string): Promise<SearchResults> {
     inventory: itemSections.map((list) => ({
       category: list[0].cat,
       label: label.get(list[0].cat) ?? "Other",
-      items: list.slice(0, PER_SECTION).map((h) => ({ id: h.id, name: h.name, inStock: h.inStock, thumbUrl: itemPics.get(h.id) ?? null })),
+      items: list.slice(0, PER_SECTION).map((h) => ({ id: h.id, name: h.name, inStock: h.inStock, place: placeName(h.locationId, places), thumbUrl: itemPics.get(h.id) ?? null })),
       more: Math.max(0, list.length - PER_SECTION),
     })),
   };

@@ -4,6 +4,7 @@ import { collidingNumbers, cotsTypeProblem, numberOf } from "@/lib/parts/dataChe
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { COTS_PROCESS } from "@/config/machines";
 import { db, schema } from "@/db";
+import { inIds } from "@/db/ids";
 import type { Shelf, ShelfSuggestion } from "@/components/bom/types";
 import { categoryImageUrl, listCategories } from "@/lib/data/categories";
 import { groupsOfParts } from "@/lib/data/groups";
@@ -136,7 +137,7 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
       ? db
           .select({ id: partFiles.id, partId: partFiles.partId, type: partFiles.type, filename: partFiles.filename, r2Key: partFiles.r2Key })
           .from(partFiles)
-          .where(inArray(partFiles.partId, fileIds))
+          .where(inIds(partFiles.partId, fileIds))
       : [],
     Promise.all(
       rows

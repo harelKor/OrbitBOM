@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
+import { reportError } from "@/lib/health/appErrors";
 import { NeedsOnshapeError, partModel } from "@/lib/model/part";
 import { OnshapeError } from "@/lib/onshape/client";
 import { StorageNotConfiguredError } from "@/lib/storage/r2";
@@ -22,7 +23,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ partId: s
     if (err instanceof OnshapeError || err instanceof StorageNotConfiguredError || err instanceof NeedsOnshapeError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
-    console.error("Part preview failed", err);
+    await reportError("Part preview failed", err);
     const reason = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: `The 3D preview failed: ${reason.slice(0, 300)}` }, { status: 500 });
   }
