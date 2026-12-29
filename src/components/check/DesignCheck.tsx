@@ -37,6 +37,7 @@ export function DesignCheck({
   robotId,
   kind,
   model,
+  noModel = false,
   tools,
   names,
   systemsOf,
@@ -54,6 +55,7 @@ export function DesignCheck({
   robotId: string;
   kind: "final" | "basepart";
   model: ViewerModel | null | undefined;
+  noModel?: boolean; // it won't come: none built, or it couldn't be fetched
   tools: SceneTools | null;
   names: Map<string, string>;
   systemsOf: Map<string, string[]>;
@@ -145,6 +147,10 @@ export function DesignCheck({
   useEffect(() => {
     if (asked && failed) checkEnded("The design check couldn't load. Reload the page.");
   }, [asked, failed]);
+  // Without its 3D model the ask would wait for good, and the board say "Checking…".
+  useEffect(() => {
+    if (asked && noModel) checkEnded("The 3D model couldn't load. Try reloading the page.");
+  }, [asked, noModel]);
 
   // A part's weight set by hand: the totals change at once, and the
   // server puts it into the newest run (reweighLatest).

@@ -539,6 +539,27 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   Many ids in one query: `inIds` (`src/db/ids.ts`). A typed link: `webUrl` (http / https only).
   Screens: `useBackCloses` makes Back close a part window or a phone's side drawer; other windows don't have it. `SearchStrip`
   says on a page that the search is narrowing it.
+- Built after the review (Harel, 2026-12-29):
+  Robot A | Robot B on the CAD page, and a robot tag on every comment, only once Robot A is uploaded (`loadCadPair` in `lib/data/cadPair.ts`: a
+  link and a built model; null when the other is Old or closed to the member). `review/RobotSwitch.tsx` goes to the other robot's page at the same
+  place, a comment being written or pressed goes along. In `ReviewScreen` `comments` are this robot's (pins, trees, Design Reviews); `everyones`
+  adds the other's (`robot.away`), for the lists only. A season's pair and twin systems: `otherOf` / `twinSystems` (`lib/robotPair.ts`).
+  Present = a Design Review on the big screen: `review/Meeting.tsx` over `ReviewScreen`, rules `lib/reviews/meeting.ts`. Only CSS hides the panels,
+  so the 3D canvas is never unmounted: keep it so. Its state lives in `CadReview` (Basepart | Final makes a new `ReviewScreen`). Others' comments:
+  `/api/robots/<id>/comments/word` every 5 s; `commentsWord` hashes ids and `xmin`, so a new table shown on the card must join it.
+  Integration (`review/IntegrationBoard.tsx`): who updated, weights, what's open; numbers from `loadRobotNumbers` (`lib/data/integration.ts`, no
+  Onshape calls), rules `lib/reviews/integration.ts`; Save = a robot version with `robot_versions.numbers`. What changed: `changesBySystem`
+  (`versionDiff.ts`), drawn by `ChangeList.tsx` in every Compare. The Release window's facts (`bom/ReleaseNumbers.tsx`) come from the same loader
+  and only tell, never block. The Design check never runs while a version or Compare is drawn; from elsewhere on the page ask with `askCheck`.
+  Suggest batches (Shop Fab's Plan, `SuggestBatches.tsx`): rules pure in `lib/fab/suggestBatches.ts`, facts `lib/data/fabSuggest.ts`, Make goes row
+  by row through Fab's own actions (`groups/suggest-actions.ts`); a part changed meanwhile is left out and named. `waitsForBatch` = Released, or
+  loose at its next machine (Released P2+), which keeps its counts when batched; `batchStage(members, machine)` needs the batch's machine for those.
+  Assembly: a system with no steps offers its pair's other robot's (`assembly/copyGuide.ts` pure, `copyGuideSave.ts`), as drafts; `guide.copied` =
+  parts not the same, dropped on an edit. A part's own QA lines go along (`parts/qaCopy.ts`), only onto a part with none, unconfirmed. Fetch for the
+  next steps: `assembly/fetch.ts`, its ticks are the Parts check's. "I'm on it": `assembly_working`, rules `assembly/working.ts` (one a step, one
+  step a member, 3 hours), part of `ticksWord`. An open step keeps a touch screen on (`useWakeLock.ts`).
+  The film on Tutorials: `PROMO` (`lib/tutorials`), files `scripts/tutorials/out/promo/` → R2 `tutorials/promo/`; a new cut = a new number.
+  Hebrew made of pieces: `he-rtl` on its block, `<bdi dir="ltr">` around number pairs.
 - Decided after the review (Harel, 2026-12-29):
   Stock: `parts.taken_qty` = units a Take took for a bought line that still waits ("4/8 taken", `TakenTag`); the last ones turn it In
   Stock and clear it (`planPartUpdate`). What systems hold is `heldBy` / `heldOf`; a typed count is the drawer's, so `countShelf` adds

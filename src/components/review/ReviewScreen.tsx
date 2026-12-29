@@ -1024,6 +1024,7 @@ export function ReviewScreen({
             robotId={robotId}
             kind={kind}
             model={model}
+            noModel={fetchFailed || model === null}
             // Not while a version or a compare is drawn: it would weigh those parts and save them as now's.
             tools={vt ? null : tools}
             names={checkNames}
