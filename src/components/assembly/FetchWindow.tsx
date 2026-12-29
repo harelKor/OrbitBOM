@@ -129,11 +129,13 @@ function Picture({ place, zone, url }: { place: ShopPlace; zone: ShopPlace; url:
   const spot = place.id !== zone.id;
   const c = cropRound(spot ? place : { ...place, spotX: 0.5, spotY: 0.5, spotW: 1 }, zone, BOX);
   const pc = (n: number) => `${n * 100}%`;
+  const [gone, setGone] = useState(false);
+  if (gone) return null; // no connection to the pictures: the map still flies there
   return (
     <div className="relative w-full overflow-hidden bg-ink" style={{ aspectRatio: BOX }}>
       <div className="absolute" style={{ width: pc(1 / c.w), height: pc(1 / c.h), left: pc(-c.x / c.w), top: pc(-c.y / c.h) }}>
         {/* eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links */}
-        <img src={url} alt="" className="h-full w-full" />
+        <img src={url} alt="" className="h-full w-full" onError={() => setGone(true)} />
         {spot && (
           <span
             className="absolute rounded-md border-[3px] border-accent shadow-[0_0_0_2px_#fff,0_0_0_200rem_rgb(0_0_0/0.35)]"

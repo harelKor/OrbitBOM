@@ -111,6 +111,21 @@ else
         expect(await on()).toEqual({});
       });
 
+      it("taking over inside a sub-assembly lets the other one go of theirs, not of a step elsewhere", async () => {
+        const all = await steps(bArm.id);
+        const [whole, inside, hook] = [all.find((s) => s.kind === "sub")!, all.find((s) => s.title === "Tube")!, all.find((s) => s.title === "Hook")!];
+        await setWorking(b.id, noa.id, whole.id, true);
+        await setWorking(b.id, ido.id, inside.id, true, noa.id);
+        expect(await on()).toEqual({ [inside.id]: "Ido" });
+        await setWorking(b.id, noa.id, whole.id, true, ido.id);
+        expect(await on()).toEqual({ [whole.id]: "Noa" });
+        await setWorking(b.id, noa.id, hook.id, true); // moved on before Ido's answer to the question
+        await setWorking(b.id, ido.id, inside.id, true, noa.id);
+        expect(await on()).toEqual({ [hook.id]: "Noa", [inside.id]: "Ido" });
+        await setWorking(b.id, noa.id, hook.id, false);
+        await setWorking(b.id, ido.id, inside.id, false);
+      });
+
       it("ends with Done and by itself, and only on steps of the robot that are left to build", async () => {
         const hook = (await steps(bArm.id)).find((s) => s.title === "Hook")!;
         await setWorking(b.id, noa.id, hook.id, true);

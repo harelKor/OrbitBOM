@@ -199,7 +199,9 @@ export function Steps({
     };
   }, [list.length, showFinished]);
   // The step to go on with, and whether it's off screen.
-  const next = nextUp(list.filter((s) => !s.draft && !finished.has(s.id) && !isDone(s)), ready, others)?.id ?? null;
+  const todo = list.filter((s) => !s.draft && !finished.has(s.id) && !isDone(s));
+  const mineOn = (s: AssemblyStep) => !!me && working.on(s)?.id === me.id;
+  const next = (todo.find(mineOn) ?? nextUp(todo, ready, others))?.id ?? null;
   const [away, setAway] = useState<"up" | "down" | null>(null);
   useEffect(() => {
     if (!next) return;
@@ -359,8 +361,8 @@ export function Steps({
             </button>
           ) : null
         }
-        worker={worker && <OnItName worker={worker} mine={worker.id === me?.id} />}
-        onIt={me && canTick && !s.draft && <OnItButton mine={working.on(s)?.id === me.id} onPress={() => working.press(s)} />}
+        worker={worker && !(open.has(s.id) && mineOn(s)) && <OnItName worker={worker} mine={worker.id === me?.id} />}
+        onIt={me && canTick && !s.draft && <OnItButton mine={mineOn(s)} onPress={() => working.press(s)} />}
         onTick={(d) => tick(s, d)}
         onFinish={() => tick(s, true, true)}
         onMissing={() => setListOf({ filter: "missing", step: s })}

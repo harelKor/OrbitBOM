@@ -29,6 +29,9 @@ describe("what to fetch", () => {
   it("is one line for one shop item under two parts", () => {
     const l = lines([part("x", 2, stock({ item: "i", place: "d1" })), part("y", 3, stock({ item: "i", place: "d1" }))], [step("1", ["x"]), step("2", ["y"])]);
     expect(l.map((x) => x.copies)).toEqual([5]);
+    const wheels = ["w1", "w2"].map((k) => part(k, 1, stock(), { cots: true, name: "Wheel 2in" }));
+    const [w, ...more] = lines([...wheels, part("w3", 1, stock(), { name: "Wheel 2in" })], [step("1", ["w1", "w2", "w3"])]);
+    expect([w.copies, w.ticks.map((t) => t.id), more.length]).toEqual([2, ["id-w1:1", "id-w2:1"], 1]); // a made part's name says nothing
   });
 
   it("leaves out what's in the robot already and what isn't here", () => {

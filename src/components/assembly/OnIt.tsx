@@ -18,6 +18,7 @@ export type Me = { id: string; name: string };
 export function useWorking({ robotId, me, book, page, isDone }: { robotId: string; me: Me | undefined; book: Book; page: unknown; isDone: (s: AssemblyStep) => boolean }) {
   const [own, setOwn] = useState<OwnWork | null>(null);
   const latest = useRef(page);
+  const turn = useRef(0); // an answer to a press before the last one changes nothing
   useEffect(() => {
     latest.current = page;
   }, [page]);
@@ -28,13 +29,17 @@ export function useWorking({ robotId, me, book, page, isDone }: { robotId: strin
     const start = on(s)?.id !== me.id;
     let there = start ? who(s) : null;
     if (there?.id === me.id) there = null; // on the sub-assembly it is in
+    const mine = ++turn.current;
+    const say = (next: (o: OwnWork | null) => OwnWork | null) => {
+      if (turn.current === mine) setOwn(next);
+    };
     for (;;) {
-      if (there && !(await askConfirm({ title: `Take over from ${there.by}?`, body: "It becomes yours.", confirm: "I'm on it" }))) return setOwn(null);
-      setOwn({ on: start ? s.id : null, me: { id: me.id, by: firstName(me.name), since: "" }, until: null });
+      if (there && !(await askConfirm({ title: `Take over from ${there.by}?`, body: "It becomes yours.", confirm: "I'm on it" }))) return say(() => null);
+      say(() => ({ on: start ? s.id : null, me: { id: me.id, by: firstName(me.name), since: "" }, until: null }));
       const over: string | null = there?.id ?? null;
       const r = await safeAction(() => workOnAssemblyStep(robotId, s.id, start, over));
       if (r.error) {
-        setOwn(null);
+        say(() => null);
         return toast(r.error, true);
       }
       // Somebody pressed it since this page was read.
@@ -42,7 +47,7 @@ export function useWorking({ robotId, me, book, page, isDone }: { robotId: strin
         there = r.by;
         continue;
       }
-      return setOwn((o) => o && { ...o, until: latest.current });
+      return say((o) => o && { ...o, until: latest.current });
     }
   };
   return { on, who, press };
@@ -56,7 +61,7 @@ export function OnItButton({ mine, onPress }: { mine: boolean; onPress: () => vo
       onClick={onPress}
       className={`press inline-flex h-10 shrink-0 items-center gap-1.5 rounded-md border px-3 font-semibold active:scale-[0.98] ${mine ? "border-accent bg-accent text-white" : "border-accent/60 text-accent hover:bg-accent/10"}`}
     >
-      {mine && <Icon name="check" className="h-4 w-4" />}
+      <Icon name={mine ? "check" : "wrench"} className="h-4 w-4" />
       <span>I&apos;m on it</span>
     </button>
   );

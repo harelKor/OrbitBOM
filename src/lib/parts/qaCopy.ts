@@ -24,10 +24,8 @@ export async function readQaLines(exec: Tx | typeof db, pairs: readonly { partId
   const made = new Map<string, QaCopy>();
   if (!pairs.length) return made;
   const twins = pairs.map((p) => p.twinId);
-  const [items, off] = await Promise.all([
-    exec.select().from(partQaItems).where(inArray(partQaItems.partId, twins)).orderBy(asc(partQaItems.createdAt)),
-    exec.select().from(partQaOff).where(inArray(partQaOff.partId, twins)),
-  ]);
+  const items = await exec.select().from(partQaItems).where(inArray(partQaItems.partId, twins)).orderBy(asc(partQaItems.createdAt));
+  const off = await exec.select().from(partQaOff).where(inArray(partQaOff.partId, twins)); // one by one: `exec` may be a transaction
   for (const { partId, twinId } of pairs) {
     // The time stays: it is the lines' order.
     const over = <T extends { partId: string }>(rows: T[]) => rows.filter((r) => r.partId === twinId).map((r) => ({ ...r, id: randomUUID(), partId, confirmedAt: null, createdBy: memberId }));

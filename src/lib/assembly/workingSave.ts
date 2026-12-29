@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, gt, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { assemblySteps, assemblyTicks, assemblyWorking, members, systems } from "@/db/schema";
 import { firstName, workingSince, type Worker } from "./working";
@@ -28,7 +28,7 @@ export async function setWorking(robotId: string, memberId: string, stepId: stri
     // One press at a time on a robot: two members swapping steps would wait for each other.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`assembly-working:${robotId}`}))`);
     const [step] = await tx
-      .select({ draft: assemblySteps.draft, ticked: assemblyTicks.stepId })
+      .select({ draft: assemblySteps.draft, ticked: assemblyTicks.stepId, systemId: assemblySteps.systemId, subCode: assemblySteps.subCode, subRef: assemblySteps.subRef, kind: assemblySteps.kind })
       .from(assemblySteps)
       .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
       .leftJoin(assemblyTicks, eq(assemblyTicks.stepId, assemblySteps.id))
@@ -42,6 +42,13 @@ export async function setWorking(robotId: string, memberId: string, stepId: stri
     const there = (await whoIsOn(robotId, tx)).get(stepId);
     if (there && there.id !== memberId && there.id !== over) return { by: there };
     await tx.delete(assemblyWorking).where(or(eq(assemblyWorking.memberId, memberId), eq(assemblyWorking.stepId, stepId)));
+    // Taken over from who has the whole sub-assembly this step is in, or from who is on a step inside this one:
+    // they let go of theirs too. Wherever else they went by now stays theirs.
+    const near = !step.systemId ? null : step.subCode ? and(eq(assemblySteps.kind, "sub"), eq(assemblySteps.subRef, step.subCode)) : step.kind === "sub" && step.subRef ? eq(assemblySteps.subCode, step.subRef) : null;
+    if (over && near) {
+      const theirs = tx.select({ id: assemblySteps.id }).from(assemblySteps).where(and(eq(assemblySteps.systemId, step.systemId!), near));
+      await tx.delete(assemblyWorking).where(and(eq(assemblyWorking.memberId, over), inArray(assemblyWorking.stepId, theirs)));
+    }
     await tx.insert(assemblyWorking).values({ stepId, memberId });
     return { ok: true };
   });

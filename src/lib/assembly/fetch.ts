@@ -26,8 +26,9 @@ export function fetchLines(book: Book, data: AssemblyData, ready: Readiness, ste
       const copies = r.needs.reduce((n, x) => n + (more ? x.more : x.copies - x.inRobot), 0);
       if (copies <= 0) continue;
       const { stock } = need.part;
-      // One bought item is one line, whichever system's part it is: it waits in one drawer.
-      const id = `${stock.item ?? r.id}|${stock.sent}`;
+      // One bought item is one line, whichever system's part it is: it waits in one drawer. One that isn't
+      // linked to an item goes by its name.
+      const id = [stock.item ?? (r.cots ? r.name.trim().toLowerCase() : r.id), stock.place, stock.sent].join("|");
       const line = out.get(id) ?? { id, part: r, copies: 0, place: stock.place, sent: stock.sent, ticks: [] };
       line.copies += copies;
       line.ticks.push({ key: kitKey(step), id: more ? `${r.id}:+${copies}` : kitTick(r) });

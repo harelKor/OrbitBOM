@@ -90,7 +90,6 @@ export function StepCard(p: Props) {
           </h2>
           {step.draft && <p className="text-xs font-bold text-amber-600">Draft · only the CAD Team sees it</p>}
           {!step.draft && <ReadyLine step={step} list={list} ready={ready} done={done} onMissing={p.onMissing} onMore={canTick ? () => p.onTick(true) : undefined} />}
-          {step.draft && <CopiedNote step={step} />}
           {!done && p.worker}
           {p.tools && lostParts(data, step, p.copies) && <p className="text-xs font-semibold text-amber-600">Some of its parts aren&apos;t in CAD any more. Edit it to take them out.</p>}
         </div>
@@ -100,6 +99,7 @@ export function StepCard(p: Props) {
           <Icon name="chevron" className={`h-4 w-4 transition-transform ${open ? "rotate-90" : ""}`} />
         </button>
       </header>
+      {open && <CopiedNote step={step} />}
       {open && (near ? <Near {...p} {...film} /> : <Far {...p} {...film} />)}
       {/* Where the work on it ends (Harel, 2026-12-29): the last thing read is what to check. */}
       {open && canTick && !done && (

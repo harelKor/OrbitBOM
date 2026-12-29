@@ -66,15 +66,14 @@ export function CopiedToLook({ book, steps, onGo }: { book: Book; steps: Assembl
   );
 }
 
-// On such a draft's title: which parts.
+// Over such a draft's pictures: which parts.
 export function CopiedNote({ step }: { step: AssemblyStep }) {
   const c = step.draft ? step.guide?.copied : undefined;
   if (!c) return null;
   return (
-    <p className="text-xs font-semibold text-amber-600">
+    <p className="flex flex-wrap gap-x-2 border-t border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-semibold text-amber-600">
       <span>{`Not the same as on ${c.robot}`}</span>
-      {": "}
-      <span translate="no">{c.parts.join(", ")}</span>
+      <span translate="no" className="text-fg">{c.parts.join(", ")}</span>
     </p>
   );
 }
