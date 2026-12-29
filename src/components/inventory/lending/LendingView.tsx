@@ -378,9 +378,10 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
           </span>
           <span className="text-xs text-muted">
             {isOut ? (
-              <>
-                <span className="font-mono tabular-nums">{outRows.length}</span> item{outRows.length === 1 ? "" : "s"} · <span className="font-mono tabular-nums">{formatStock(parts, false)}</span> part{parts === 1 ? "" : "s"} {inward ? "here" : "out"}
-              </>
+              // One text each, so Hebrew mode finds them.
+              <span className="tabular-nums">
+                <span>{outRows.length === 1 ? "1 item" : `${outRows.length} items`}</span> · <span>{`${formatStock(parts, false)} part${parts === 1 ? "" : "s"} ${inward ? "here" : "out"}`}</span>
+              </span>
             ) : inward ? (
               "All given back"
             ) : (

@@ -16,7 +16,7 @@ else
     const { applyPartChanges } = await import("@/lib/parts/apply");
     const { restoreFromTrash } = await import("@/lib/trash");
     const issues = await import("./issues");
-    const { brokenParts } = await import("./broken");
+    const { brokenParts, noSpareLeft } = await import("./broken");
     const { seasonIssues, openIssueCounts } = await import("@/lib/data/issues");
     const { robots, systems, parts, members, robotIssues, inventoryItems, inventoryCategories, reviewComments, deletedRecords } = schema;
 
@@ -122,19 +122,24 @@ else
 
     it("a bought part comes off the shelf, and goes back when the issue is deleted; restoring takes nothing", async () => {
       const bought = { ...base, partId: bearing.id };
-      expect(await issues.inPlaceOf(await partRow(bearing.id), "build")).toMatchObject({ bought: true, shelf: 3 });
-      const { id } = await issues.createIssue(me, "build", { ...bought, quantity: 2, fix: "shelf" });
-      expect(await stock()).toBe(1);
+      // 2 of the 3 counted are in the robot.
+      expect(await issues.inPlaceOf(await partRow(bearing.id), "build")).toMatchObject({ bought: true, shelf: 1 });
       await refused(issues.createIssue(me, "build", { ...bought, quantity: 2, fix: "shelf" }), /shelf/);
-      expect(await stock()).toBe(1);
+      await db.update(inventoryItems).set({ inStock: 4 }).where(eq(inventoryItems.id, item.id));
+      const { id } = await issues.createIssue(me, "build", { ...bought, quantity: 2, fix: "shelf" });
+      expect(await issueRow(id)).toMatchObject({ partName: `Bearing ${tag}` });
+      expect(await stock()).toBe(2);
+      expect(await issues.inPlaceOf(await partRow(bearing.id), "build")).toMatchObject({ shelf: 0 });
+      await refused(issues.createIssue(me, "build", { ...bought, quantity: 1, fix: "shelf" }), /shelf/);
+      expect(await stock()).toBe(2);
       await refused(issues.deleteIssue({ ...me, id: randomUUID() }, "build", id), /admin/);
       await issues.deleteIssue(me, "build", id);
-      expect(await stock()).toBe(3);
+      expect(await stock()).toBe(4);
       expect(await issueRow(id)).toBeUndefined();
       const [record] = await db.select().from(deletedRecords).where(eq(deletedRecords.kind, "issue"));
       await restoreFromTrash(record.id);
       expect(await issueRow(id)).toMatchObject({ what: "Bent", fix: null, taken: [] });
-      expect(await stock()).toBe(3);
+      expect(await stock()).toBe(4);
     });
 
     it("goes to its owner, Fixed, then Closed by CAD with the cause; Make it stronger writes one comment", async () => {
@@ -180,6 +185,9 @@ else
       const [worst] = await brokenParts(year);
       expect(worst).toMatchObject({ partName: "Plate", times: broke.length, robotIds: [a.id] });
       expect(worst.partIds).toEqual([plate.id]);
+      const none = (await noSpareLeft(year)).map((p) => p.partName);
+      expect(none.includes("Plate")).toBe(worst.sparesLeft === 0);
+      expect(none).toContain(`Bearing ${tag}`);
     });
 
     it("an issue on a system needs that robot's system", async () => {

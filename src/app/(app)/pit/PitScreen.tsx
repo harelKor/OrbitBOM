@@ -4,6 +4,7 @@ import { PitView } from "@/components/pit/PitView";
 import { ROBOT_COOKIE } from "@/components/shell/mode";
 import { requireMember } from "@/lib/auth";
 import { listPitEvents, listPitLines, spareNeeds } from "@/lib/data/pit";
+import { noSpareLeft } from "@/lib/issues/broken";
 import { robotFor } from "@/lib/pit/view";
 import { listMyRobots, requireProjectMember } from "@/lib/projectAccess";
 
@@ -17,8 +18,14 @@ export async function PitScreen({ eventId }: { eventId?: string }) {
   const event = eventId ? all.find((e) => e.id === eventId) : (events[0] ?? null);
   if (event === undefined) notFound();
   if (event?.robotId) await requireProjectMember(event.robotId);
-  const lines = event ? await listPitLines(event) : [];
+  // Of the season of the event's robot, on robots this member may open.
+  const year = event && !event.closed ? robots.find((r) => r.id === event.robotId)?.year : null;
+  const [lines, broke] = await Promise.all([event ? listPitLines(event) : [], year ? noSpareLeft(year) : []]);
+  const noSpare = broke.flatMap((p) => {
+    const robotId = p.robotIds.find((id) => !closed.has(id));
+    return robotId ? [{ name: p.partName ?? "Part", times: p.times, robotId }] : [];
+  });
   const choices = robots.filter((r) => !r.locked && r.folder !== "old").map((r) => ({ id: r.id, name: r.name, spares: r.kind === "robot_a", needs: needs.get(r.id) ?? 0 }));
   // Another event is another page: its filters and open windows don't carry over.
-  return <PitView key={event?.id ?? "none"} events={events} event={event} lines={lines} robots={choices} suggested={robotFor(choices, jar.get(ROBOT_COOKIE)?.value ?? null)} me={member.name} />;
+  return <PitView key={event?.id ?? "none"} events={events} event={event} lines={lines} robots={choices} noSpare={noSpare} suggested={robotFor(choices, jar.get(ROBOT_COOKIE)?.value ?? null)} me={member.name} />;
 }

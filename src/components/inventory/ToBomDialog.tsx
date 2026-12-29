@@ -83,7 +83,7 @@ export function ToBomDialog({ item, targets, onClose }: { item: Item | null; tar
               </div>
             </>
           )}
-          {result?.error && <p className="text-sm text-rose-700">{result.error}</p>}
+          {result?.error && <p className="text-sm text-rose-700 dark:text-rose-300">{result.error}</p>}
           {result?.message && <p className="text-sm text-emerald-700">{result.message}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn" onClick={onClose}>

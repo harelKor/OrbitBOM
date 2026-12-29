@@ -26,11 +26,11 @@ export default async function LendPickPage({ searchParams }: { searchParams: Pro
     <div className="space-y-4">
       <div>
         <nav aria-label="Route" className="flex flex-wrap items-center gap-1 text-xs font-semibold tracking-wide text-subtle uppercase">
-          <Link href="/inventory" className="press rounded px-1 hover:text-accent active:scale-[0.98] pointer-coarse:min-h-9">
+          <Link href="/inventory" className="press inline-flex items-center rounded px-1 hover:text-accent active:scale-[0.98] pointer-coarse:min-h-9">
             Inventory
           </Link>
           <span>/</span>
-          <Link href="/inventory/lending" className="press rounded px-1 hover:text-accent active:scale-[0.98] pointer-coarse:min-h-9">
+          <Link href="/inventory/lending" className="press inline-flex items-center rounded px-1 hover:text-accent active:scale-[0.98] pointer-coarse:min-h-9">
             Lent items
           </Link>
           <span>/</span>

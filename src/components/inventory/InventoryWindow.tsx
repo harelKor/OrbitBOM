@@ -141,7 +141,8 @@ function SeasonBox({ item, onChange, onError }: { item: Item; onChange: ChangeIt
   const work = useCan("work");
   const withNew = !item.sheet && (item.variants?.length ?? 0) > 0;
   return (
-    <div className="flex min-w-40 flex-1 items-center justify-between gap-2 rounded-xl border border-line bg-raised px-3 py-1.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]">
+    // With New it holds two numbers: too narrow, they ran off a phone's edge instead of going under the count.
+    <div className={`flex ${withNew ? "min-w-64" : "min-w-40"} flex-1 items-center justify-between gap-2 rounded-xl border border-line bg-raised px-3 py-1.5 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]`}>
       <span className="text-xs leading-tight font-semibold tracking-wide text-subtle uppercase">
         Season needs
         {/* The need is for the whole season: what batches cut already counts (lib/inventory/season.ts). */}
@@ -620,7 +621,10 @@ export function ItemBody({
             {chips}
             {(item.sheet || usage?.need || gap > 0) && (
               <div className="text-xs text-muted">
-                {[item.sheet ? (isSheetGoods(cat?.label ?? item.name) ? "sheets on the shelf" : "on the shelf") : null, usage?.need ? `Robots need ${usage.need}` : null].filter(Boolean).join(" · ")}
+                {/* Each its own text, or Hebrew mode can't find them. */}
+                {item.sheet && <span>{isSheetGoods(cat?.label ?? item.name) ? "sheets on the shelf" : "on the shelf"}</span>}
+                {item.sheet && usage?.need ? " · " : ""}
+                {usage?.need ? <span>{`Robots need ${usage.need}`}</span> : null}
                 {gap > 0 && <span className="font-mono font-semibold text-rose-500 tabular-nums">{item.sheet || usage?.need ? " · " : ""}{gap} short</span>}
               </div>
             )}
@@ -638,7 +642,7 @@ export function ItemBody({
                   Spread <Chevron open={spreadOpen} small />
                 </button>
               )}
-              <TakeButton item={item} className="btn-primary ml-1 min-h-11 px-5 active:scale-[0.98]" onTaken={onSaved} />
+              <TakeButton item={item} className="btn-primary ml-1 min-h-11 px-5 active:scale-[0.98]" onTaken={onSaved} onUndone={onSaved} />
             </Stepper>
             <SeasonBox item={item} onChange={onChange} onError={setMessage} />
           </div>

@@ -12,7 +12,10 @@ else
     process.env.DATABASE_URL = url;
     const { db, schema } = await import("@/db");
     const { and, eq, inArray } = await import("drizzle-orm");
-    const { takeItem, TakeError } = await import("./take");
+    const { TakeAsk, takeItem, TakeError } = await import("./take");
+    const { undoTaken } = await import("./lends");
+    const { undoBatch } = await import("@/lib/actions/revert");
+    const { usageOf } = await import("@/lib/data/inventory");
     const { placeSticker, scanSticker } = await import("@/lib/stickers/stickers");
 
     const tag = randomUUID().slice(0, 8);
@@ -20,7 +23,7 @@ else
     const category = `test-take-${tag}`;
     const [member] = await db.insert(schema.members).values({ userId, email: `${userId}@t.org`, name: "Taker" }).returning();
     await db.insert(schema.inventoryCategories).values({ id: category, label: `Motors ${tag}`, group: "cots" });
-    const [item] = await db.insert(schema.inventoryItems).values({ name: `Take motor ${tag}`, category, inStock: 10 }).returning();
+    const [item] = await db.insert(schema.inventoryItems).values({ name: `Take motor ${tag}`, category, inStock: 20 }).returning();
     const [robot, protos] = await db.insert(schema.robots).values([{ name: `Take bot ${tag}`, year: 2027 }, { name: `Protos ${tag}`, year: 2027, kind: "prototypes" as const }]).returning();
     const [system] = await db.insert(schema.systems).values({ robotId: robot.id, name: "Intake" }).returning();
     const ctx = { memberId: member.id, via: "ui" as const, day: "2026-12-27" };
@@ -40,7 +43,7 @@ else
       expect(await takeItem(item.id, 2, { kind: "system", id: system.id }, ctx)).toMatchObject({ place: "Intake", counted: 0 });
       await takeItem(item.id, 1, { kind: "system", id: system.id }, ctx);
       expect(await lines(system.id)).toMatchObject([{ quantity: 3, designState: "In Stock", isManual: true, classification: "cots" }]);
-      expect(await stock()).toBe(10); // held by the system, still counted
+      expect(await stock()).toBe(20); // held by the system, still counted
     });
 
     it("fills the BOM's own line instead of adding another", async () => {
@@ -65,15 +68,66 @@ else
       await takeItem(item.id, 2, { kind: "team", name: team }, ctx);
       await takeItem(item.id, 1, { kind: "team", name: team.toUpperCase() }, ctx);
       await takeItem(item.id, 1, { kind: "use", name: `Open day ${tag}` }, ctx);
-      expect(await stock()).toBe(6);
+      expect(await stock()).toBe(16);
       const lends = await db.select().from(schema.lends).where(inArray(schema.lends.team, [team, `Open day ${tag}`]));
       expect(lends.map((l) => l.kind).sort()).toEqual(["team", "use"]);
       await takeItem(item.id, 1, { kind: "lend", id: lends[0].id }, ctx);
-      expect(await stock()).toBe(5);
+      expect(await stock()).toBe(15);
     });
 
-    it("refuses more than the count", async () => {
-      await expect(takeItem(item.id, 50, { kind: "system", id: system.id }, ctx)).rejects.toThrow(/only 5/);
+    it("refuses more than the count, and what systems hold", async () => {
+      await expect(takeItem(item.id, 50, { kind: "system", id: system.id }, ctx)).rejects.toThrow(/only 15/);
+      // 3 with Intake, 2 with Shooter, 2 with Roller: 8 of the 15 are on the shelf.
+      await expect(takeItem(item.id, 9, { kind: "system", id: system.id }, ctx)).rejects.toThrow(/Only 8/);
+      await expect(takeItem(item.id, 9, { kind: "team", name: team }, ctx)).rejects.toThrow(/Only 8/);
+      expect(await stock()).toBe(15);
+    });
+
+    it("asks when the units may be the ones that arrived for the system", async () => {
+      const [s] = await db.insert(schema.systems).values({ robotId: robot.id, name: "Climber" }).returning();
+      const cad = { systemId: s.id, displayName: "Motor", classification: "cots" as const, inventoryItemId: item.id, quantity: 4, designState: "In Stock" };
+      await db.insert(schema.parts).values(cad);
+      const need = async () => (await usageOf([item.id])).usage.get(item.id)?.need;
+      const before = await need();
+      const to = { kind: "system" as const, id: s.id };
+      const ask = await takeItem(item.id, 4, to, ctx).catch((e) => e);
+      expect(ask).toBeInstanceOf(TakeAsk);
+      expect(ask.ask).toEqual({ place: "Climber", already: 4, more: true });
+      expect(await takeItem(item.id, 4, to, ctx, "same")).toMatchObject({ already: 4, undo: null });
+      expect(await lines(s.id)).toHaveLength(1);
+      expect(await need()).toBe(before);
+      // 4 left on the shelf: 2 more on top fit, then Undo takes just those back.
+      const { undo } = await takeItem(item.id, 2, to, ctx, "extra");
+      expect(await lines(s.id)).toHaveLength(2);
+      expect((await undoBatch(undo!.batchId, member.id)).batchId).toBeTruthy();
+      expect(await lines(s.id)).toHaveLength(1);
+      expect(await need()).toBe(before);
+      await db.delete(schema.systems).where(eq(schema.systems.id, s.id));
+    });
+
+    it("lets only one of two phones take the last ones", async () => {
+      const both = await Promise.allSettled([takeItem(item.id, 6, { kind: "team", name: team }, ctx), takeItem(item.id, 6, { kind: "system", id: system.id }, ctx)]);
+      expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+      const won = both.find((r) => r.status === "fulfilled")!.value.undo!;
+      if (won.lendId) expect(await undoTaken(won.lendId, won.batchId, ctx)).toBe(true);
+      else await undoBatch(won.batchId, member.id);
+      expect(await stock()).toBe(15);
+      expect(await lines(system.id)).toMatchObject([{ quantity: 3 }]);
+    });
+
+    it("undoes one Take on a lend that had more, once, and not after it came back", async () => {
+      const row = async () => (await db.select().from(schema.lendItems).innerJoin(schema.lends, eq(schema.lends.id, schema.lendItems.lendId)).where(eq(schema.lends.team, team)))[0].lend_items;
+      const had = (await row()).count;
+      const { undo } = await takeItem(item.id, 2, { kind: "team", name: team }, ctx);
+      expect((await row()).count).toBe(had + 2);
+      expect(await undoTaken(undo!.lendId!, undo!.batchId, ctx)).toBe(true);
+      expect((await row()).count).toBe(had);
+      expect(await stock()).toBe(15);
+      const alone = await takeItem(item.id, 1, { kind: "project", name: `Cart ${tag}` }, ctx);
+      expect(await undoTaken(alone.undo!.lendId!, alone.undo!.batchId, ctx)).toBe(true);
+      expect(await undoTaken(alone.undo!.lendId!, alone.undo!.batchId, ctx)).toBe(false);
+      expect(await db.select().from(schema.lends).where(eq(schema.lends.team, `Cart ${tag}`))).toEqual([]);
+      expect(await stock()).toBe(15);
     });
 
     it("gives a drawer one code for good, which says when the drawer is gone", async () => {

@@ -61,13 +61,13 @@ describe("matchByName with colours", () => {
   });
   const part = (id: string, name: string, color: Rgb | null) => ({ id, displayName: name, onshapeName: null, cotsLinks: [], unitPrice: null, color });
 
-  it("keeps a match whose colour fits", () => {
-    const m = matchByName([part("a", "Kraken X60", BLACK)], [item("k", "Kraken X60", [BLACK])]);
+  it("keeps a match whose colour fits", async () => {
+    const m = await matchByName([part("a", "Kraken X60", BLACK)], [item("k", "Kraken X60", [BLACK])]);
     expect(m.get("a")?.item.id).toBe("k");
     expect(m.get("a")?.clash).toBeUndefined();
   });
-  it("marks a match whose colour doesn't fit, so Suggest makes it in-house", () => {
-    const m = matchByName([part("a", "Kraken X60", TEAL)], [item("k", "Kraken X60", [BLACK])]);
+  it("marks a match whose colour doesn't fit, so Suggest makes it in-house", async () => {
+    const m = await matchByName([part("a", "Kraken X60", TEAL)], [item("k", "Kraken X60", [BLACK])]);
     expect(m.get("a")?.clash).toMatch(/green/);
   });
 });

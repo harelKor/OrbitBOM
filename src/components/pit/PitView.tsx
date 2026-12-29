@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { addPitTeamTools, closePitEvent, deletePitEvent, editPitEvent, tickPitLine } from "@/app/(app)/pit/actions";
@@ -35,7 +36,7 @@ type Window = { kind: "line"; key: string } | { kind: "add" } | { kind: "paste" 
 // The Pit page: an event's spares and tools, each line ticked packed, checked by a second person and
 // back home. The lines are in sections; on a phone one is open at a time, and once it's all ticked the
 // next one with something left opens (Harel, 2026-12-25). On a computer they start open and each folds (Harel, 2026-12-26). Any team member ticks and edits lines; admins start and close events.
-export function PitView({ events, event, lines: saved, robots, suggested, me }: { events: PitEvent[]; event: PitEvent | null; lines: PitLine[]; robots: PitRobot[]; suggested: string | null; me: string | null }) {
+export function PitView({ events, event, lines: saved, robots, noSpare = [], suggested, me }: { events: PitEvent[]; event: PitEvent | null; lines: PitLine[]; robots: PitRobot[]; noSpare?: { name: string; times: number; robotId: string }[]; suggested: string | null; me: string | null }) {
   const router = useRouter();
   const wide = useSyncExternalStore(onWide, isWide, () => false);
   const { canWork, canManage } = usePermissions();
@@ -332,6 +333,19 @@ export function PitView({ events, event, lines: saved, robots, suggested, me }: 
         </div>
         ))}
       </div>
+      {/* What broke this season says what to bring one more of. */}
+      {list === "spares" && !event.closed && noSpare.length > 0 && (
+        <section className="panel space-y-1 p-4">
+          <h2 className="text-sm font-semibold text-fg">Broke this season, no spare left</h2>
+          {noSpare.map((p) => (
+            <Link key={`${p.robotId}:${p.name}`} href={`/robots/${p.robotId}/issues`} className="press flex min-h-9 items-center justify-between gap-3 text-sm hover:text-accent active:scale-[0.98]">
+              <span dir="auto" translate="no" className="min-w-0 truncate font-semibold">{p.name}</span>
+              <span className="shrink-0 text-muted tabular-nums">{p.times === 1 ? "Broke once" : `Broke ${p.times} times`}</span>
+            </Link>
+          ))}
+        </section>
+      )}
+
       {menu && (
         <PopupMenu
           {...menu}

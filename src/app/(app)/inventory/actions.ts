@@ -31,6 +31,8 @@ import { applyEachPartChanges } from "@/lib/parts/apply";
 import { countedIn } from "@/lib/parts/orderAmount";
 import { lockBatches } from "@/lib/fab/batchTimes";
 import { PHOTO_MAX_BYTES, StorageNotConfiguredError, checkUpload, deleteObject, presignUpload } from "@/lib/storage/r2";
+import { photoBytes, takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
+import { webUrl } from "@/lib/webUrl";
 import { deleteToTrash } from "@/lib/trash";
 import { createItem } from "@/lib/inventory/create";
 import { DOOR_HOLDS_NOTHING, isDoor } from "@/lib/inventory/places";
@@ -68,7 +70,7 @@ function finishLater(itemId: string, memberId: string, imageUrl?: string | null)
 // Photos members take or upload go straight from the browser to R2 under this prefix.
 const PHOTO_KEY = /^inventory\/photos\/[0-9a-f-]{36}\.jpg$/;
 
-const linkSchema = z.object({ url: z.url("A product link must be a web link."), site: z.string().trim().max(80).optional() });
+const linkSchema = z.object({ url: webUrl("A product link must be a web link."), site: z.string().trim().max(80).optional() });
 const itemInput = z.object({
   name: z.string().trim().min(1, "Part name is required.").max(200),
   category: z.string().nullable(),
@@ -160,8 +162,9 @@ export async function findBomParts(itemId: string): Promise<ActionResult> {
 }
 
 // Step 1 of a photo: a presigned PUT for the browser's shrunk JPEG.
-export async function startPhotoUpload(): Promise<{ url: string; key: string } | { error: string }> {
-  await requireCapability("work");
+export async function startPhotoUpload(size?: number): Promise<{ url: string; key: string } | { error: string }> {
+  const member = await requireCapability("work");
+  if (!(await takeUpload(member.id, photoBytes(size)))) return { error: UPLOAD_CAP_REACHED };
   try {
     const key = `inventory/photos/${randomUUID()}.jpg`;
     return { url: await presignUpload(key), key };
@@ -376,7 +379,7 @@ async function saveFields(
 // The item window's product search: the product becomes the item's first link, its price the
 // item's, its picture the item's photo (after the reply); linked COTS cards show the same product.
 const productSchema = z.object({
-  url: z.url("A product link must be a web link."),
+  url: webUrl("A product link must be a web link."),
   site: z.string().trim().max(80).optional(),
   price: z.number().min(0).nullable().optional(),
   imageUrl: z.string().nullable().optional(),

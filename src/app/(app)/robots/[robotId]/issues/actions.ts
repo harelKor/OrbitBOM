@@ -7,13 +7,14 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import { hasIssues } from "@/lib/issues/rules";
 import { ABOUTS, brokeBefore, CAUSES, CHANGES, DURING, FIXES, ISSUE_PHOTO, KINDS, MAX_PHOTOS, MAX_TEXT, type InPlace, type IssueState } from "@/lib/issues/rules";
-import { closeIssue, createIssue, deleteIssue, fixOnOther, identOf, inPlaceOf, IssueError, issuePart, makeStronger, markIssueFixed, otherRobotOf, reopenIssue, setIssueFix, setIssueOwner } from "@/lib/issues/issues";
+import { closeIssue, createIssue, deleteIssue, fixOnOther, identOf, inPlaceOf, IssueError, issuePart, issuePartName, makeStronger, markIssueFixed, otherRobotOf, reopenIssue, setIssueFix, setIssueOwner } from "@/lib/issues/issues";
 import { requireMember, type Member } from "@/lib/auth";
 import { allIssues, robotLabel } from "@/lib/data/issues";
 import { checkCapability, getMode } from "@/lib/mode";
 import type { Mode } from "@/components/shell/mode";
 import { CommentError } from "@/lib/reviews/comments";
 import { checkUpload, PHOTO_MAX_BYTES, presignUpload, StorageNotConfiguredError } from "@/lib/storage/r2";
+import { photoBytes, takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
 import { isUuid } from "@/lib/uuid";
 
 export type IssueResult = { error?: string; id?: string; robotId?: string };
@@ -53,9 +54,10 @@ async function run(member: Member, work: (member: Member, mode: Mode) => Promise
 const GONE = { error: "That issue is gone." };
 
 // Step 1 of a photo: a presigned PUT for the browser's shrunk JPEG.
-export async function startIssuePhoto(): Promise<{ url: string; key: string } | { error: string }> {
-  const { error } = await checkCapability("work");
+export async function startIssuePhoto(size?: number): Promise<{ url: string; key: string } | { error: string }> {
+  const { member, error } = await checkCapability("work");
   if (error !== undefined) return { error };
+  if (!(await takeUpload(member.id, photoBytes(size)))) return { error: UPLOAD_CAP_REACHED };
   try {
     const key = `issues/photos/${randomUUID()}.jpg`;
     return { url: await presignUpload(key), key };
@@ -147,8 +149,8 @@ export async function partIssues(partId: string): Promise<{ partId: string; name
   const [robot] = await db.select({ kind: schema.robots.kind, phase: schema.robots.phase }).from(schema.robots).where(eq(schema.robots.id, found.robotId));
   if (!robot || !hasIssues(robot)) return null;
   const { part, robotId } = found;
-  const [inPlace, before] = await Promise.all([inPlaceOf(part, await getMode()), earlier(identOf(part))]);
-  return { partId: part.id, name: part.displayName ?? part.onshapeName ?? "Part", quantity: Math.max(part.quantity, 1), robotId, inPlace, before };
+  const [inPlace, before, name] = await Promise.all([inPlaceOf(part, await getMode()), earlier(identOf(part)), issuePartName(part)]);
+  return { partId: part.id, name, quantity: Math.max(part.quantity, 1), robotId, inPlace, before };
 }
 
 // An open issue's window: the same for its part, and the other robot it can be fixed on too.

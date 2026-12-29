@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { listCategories } from "@/lib/data/categories";
-import { NothingToLend, addToLend, borrowLeftovers, createLend, settleLeftover, deleteLend, lendAgain, removeLent, returnLent, setLentPhoto, unlendable, updateLend, type LendFields, type LendPick } from "@/lib/inventory/lends";
+import { NotEnough, NothingToLend, addToLend, borrowLeftovers, createLend, settleLeftover, deleteLend, lendAgain, removeLent, returnLent, setLentPhoto, unlendable, updateLend, type LendFields, type LendPick } from "@/lib/inventory/lends";
 import { requireCapability } from "@/lib/mode";
 import { PHOTO_MAX_BYTES, checkUpload, deleteObject } from "@/lib/storage/r2";
 import { isUuid } from "@/lib/uuid";
@@ -79,11 +79,11 @@ export async function lendToTeam(fieldsIn: unknown, picksIn: unknown, toProject 
   if (typeof picks === "string") return { error: picks };
   const cats = await listCategories(); // cached, read before the transaction
   try {
-    const { id } = await createLend(fields, picks, { memberId: member.id, via: "ui", cats }, "out", toProject === true ? "project" : "team");
+    const { id } = await createLend(fields, picks, { memberId: member.id, via: "ui", cats }, "out", toProject === true ? "project" : "team", { exact: true });
     refresh();
     return { id };
   } catch (e) {
-    if (e instanceof NothingToLend) return { error: e.message };
+    if (e instanceof NothingToLend || e instanceof NotEnough) return { error: e.message };
     throw e;
   }
 }
@@ -109,7 +109,13 @@ export async function addToLendAction(lendId: string, picksIn: unknown): Promise
   const picks = await parsePicks(picksIn);
   if (typeof picks === "string") return { error: picks };
   const cats = await listCategories();
-  const taken = await addToLend(lendId, picks, { memberId: member.id, via: "ui", cats });
+  let taken: number | null;
+  try {
+    taken = await addToLend(lendId, picks, { memberId: member.id, via: "ui", cats }, { exact: true });
+  } catch (e) {
+    if (e instanceof NotEnough) return { error: e.message };
+    throw e;
+  }
   if (taken === null) return { error: "That lend was deleted." };
   if (!taken) return { error: "None of those items has anything on the shelf to lend." };
   refresh();

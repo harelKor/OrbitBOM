@@ -9,10 +9,12 @@ import { isPrototypes, isProject } from "@/config/robotKinds";
 import { requireMember } from "@/lib/auth";
 import { listCategories } from "@/lib/data/categories";
 import { lendOpen, listLends } from "@/lib/data/lends";
-import { NothingToLend } from "@/lib/inventory/lends";
-import { TakeError, takeItem, type TakeTo } from "@/lib/inventory/take";
+import { undoBatch } from "@/lib/actions/revert";
+import { NotEnough, NothingToLend, undoTaken } from "@/lib/inventory/lends";
+import { TakeAsk, TakeError, takeItem, type TakeTo, type TakeUndo } from "@/lib/inventory/take";
 import { checkCapability } from "@/lib/mode";
 import { listMyRobots, systemClosed } from "@/lib/projectAccess";
+import { isUuid } from "@/lib/uuid";
 
 // Take (Harel, 2026-12-27; src/lib/inventory/take.ts).
 
@@ -50,21 +52,25 @@ const input = z.object({
     z.object({ kind: z.literal("lend"), id: z.uuid() }),
     z.object({ kind: z.literal("team"), name: named("Write the team's number or name.") }),
     z.object({ kind: z.literal("use"), name: named("Write what it's for.") }),
+    z.object({ kind: z.literal("project"), name: named("Name the project.") }),
   ]),
+  // The answer to `ask`: those are the units its BOM has already, or more on top.
+  own: z.enum(["same", "extra"]).optional(),
 });
 
-export async function takeFromShelf(raw: { itemId: string; count: number; day: string; to: TakeTo }): Promise<{ error?: string; message?: string }> {
+export type TakeAnswer = { error?: string; message?: string; undo?: TakeUndo; ask?: TakeAsk["ask"] };
+export async function takeFromShelf(raw: { itemId: string; count: number; day: string; to: TakeTo; own?: "same" | "extra" }): Promise<TakeAnswer> {
   const { member, error } = await checkCapability("work");
   if (error !== undefined) return { error };
   const parsed = input.safeParse(raw);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Unknown item." };
-  const { itemId, count, day, to } = parsed.data;
+  const { itemId, count, day, to, own } = parsed.data;
   // A Build Team member takes for the projects open to them (lib/projectAccess.ts).
   const closed = to.kind === "system" ? await systemClosed(to.id) : to.kind === "prototype" && (await listMyRobots()).some((r) => r.id === to.robotId && r.locked);
   if (closed) return { error: "That project isn't open to you yet." };
   const cats = await listCategories();
   try {
-    const { name, place, counted } = await takeItem(itemId, count, to, { memberId: member.id, via: "ui", cats, day });
+    const { name, place, counted, already, undo } = await takeItem(itemId, count, to, { memberId: member.id, via: "ui", cats, day }, own);
     if (to.kind === "prototype") revalidatePath("/", "layout");
     else {
       revalidatePath("/inventory", "layout");
@@ -73,10 +79,35 @@ export async function takeFromShelf(raw: { itemId: string; count: number; day: s
         revalidatePath("/cots", "layout");
       }
     }
-    return { message: counted ? `${place}'s BOM needs more of ${name}: it turns In Stock once all of them are taken.` : `Took ${count} × ${name} for ${place}.` };
+    const took = `Took ${count} × ${name} for ${place}.`;
+    return {
+      // Part of what a line needs isn't written down anywhere: the line is the member's to mark.
+      message: counted ? `${place} needs more of ${name}: mark the line In Stock when all of them are there.` : already && !undo ? `${place}'s BOM had them already. Nothing to change.` : took,
+      ...(undo && { undo }),
+    };
   } catch (e) {
-    if (e instanceof TakeError) return { error: e.message };
+    if (e instanceof TakeAsk) return { ask: e.ask };
+    if (e instanceof TakeError || e instanceof NotEnough) return { error: e.message };
     if (e instanceof NothingToLend) return { error: "The count says none are left. Fix the count first." };
     throw e;
   }
+}
+
+// The toast's Undo: this Take only, whatever was done since. `undone` and `batchId` are for the top bar's
+// Undo, which must not undo the undoing.
+export async function undoTake(raw: TakeUndo): Promise<{ error?: string; message?: string; undone?: string; batchId?: string }> {
+  const { member, error } = await checkCapability("work");
+  if (error !== undefined) return { error };
+  if (!isUuid(raw?.batchId) || (raw.lendId !== undefined && !isUuid(raw.lendId))) return { error: "Nothing left to undo." };
+  if (raw.lendId) {
+    const cats = await listCategories();
+    if (!(await undoTaken(raw.lendId, raw.batchId, { memberId: member.id, via: "ui", cats }))) return { error: "Some of it came back or was removed since. Change it in Lent items." };
+    revalidatePath("/inventory", "layout");
+    return { message: "Back on the shelf." };
+  }
+  const r = await undoBatch(raw.batchId, member.id);
+  revalidatePath("/inventory", "layout");
+  revalidatePath("/robots", "layout");
+  revalidatePath("/cots", "layout");
+  return r.batchId ? { message: r.message, undone: raw.batchId, batchId: r.batchId } : { error: r.message };
 }

@@ -7,7 +7,8 @@ import type { Condition } from "./types";
 // 2026-11-02): a plain <select> is as wide as its longest option, so "New" took the room of
 // "No condition". An invisible copy of the shown label sets the width and the select is laid
 // over it (out of flow, so its own width can't stretch the pill). `className` carries the pill's
-// padding, text and border, so give it the room the caret needs on the right.
+// padding, text and border, so give it the room the caret needs on the right. On touch screens every
+// select is 16px (globals.css, so iPhones don't zoom in), and the copy with it, or "New" was cut to "Nev".
 export function ConditionSelect({
   conditions,
   value,
@@ -28,7 +29,7 @@ export function ConditionSelect({
   const current = conditions.find((c) => c.id === value);
   return (
     <span className="relative inline-flex min-w-0 max-w-full shrink-0">
-      <span aria-hidden className={`${className} invisible max-w-full overflow-hidden whitespace-nowrap`}>
+      <span aria-hidden className={`${className} invisible max-w-full pointer-coarse:text-base pointer-coarse:leading-6 overflow-hidden whitespace-nowrap`}>
         {current?.label ?? emptyLabel}
       </span>
       <select

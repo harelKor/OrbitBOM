@@ -205,7 +205,7 @@ export async function partsToSetUp(robotId: string, systemId?: string, opts: { u
     );
   const measured = await measureParts(robotId, rows.map((r) => ({ ...r.part, systemName: r.systemName })));
   const [stock, byName] = await Promise.all([listRawStock(), nameMatcher()]);
-  const named = byName(measured.filter((p) => !p.inventoryItemId));
+  const named = await byName(measured.filter((p) => !p.inventoryItemId));
   return measured.map((p) => ({ part: p, guess: guessSetup(p, stock, named) }));
 }
 
@@ -245,7 +245,7 @@ async function nameMatcher() {
     };
   });
   const no = new Set(rejected.map((r) => `${r.partId}:${r.itemId}`));
-  return (ps: (NameMatchPart & { geometry?: Part["geometry"] })[]) =>
+  return async (ps: (NameMatchPart & { geometry?: Part["geometry"] })[]) =>
     ps.length && list.length
       ? matchByName(
           ps.map((p) => ({ ...p, color: p.geometry?.color ?? null })),
@@ -261,7 +261,7 @@ async function nameMatcher() {
 function guessSetup(
   p: Part,
   stock: Awaited<ReturnType<typeof listRawStock>>,
-  named: ReturnType<Awaited<ReturnType<typeof nameMatcher>>>,
+  named: Map<string, NameMatch>,
 ): { changes: PartChanges; reason: string } | null {
   const hit = named.get(p.id);
   // Worked out as a made part: the rules leave most COTS parts alone.
@@ -324,7 +324,7 @@ export async function suggestOnePart(partId: string, memberId: string) {
   if (!row) return null;
   const [measured] = row.part.isManual ? [row.part] : await measureParts(row.robotId, [{ ...row.part, systemName: row.systemName }]);
   const [stock, byName] = await Promise.all([listRawStock(), nameMatcher()]);
-  const edit = row.part.classification === "external" ? null : freshEdit(measured, stock, byName([measured]), new Set(stock.map((i) => i.name)));
+  const edit = row.part.classification === "external" ? null : freshEdit(measured, stock, await byName([measured]), new Set(stock.map((i) => i.name)));
   let setUp = 0;
   if (edit) {
     const { changed, batchId } = await applySuggestions([edit], { memberId, source: "rule", via: "ui" });
@@ -353,7 +353,7 @@ export async function suggestPickedParts(partIds: string[], memberId: string) {
     measured.push(...list.filter((p) => p.isManual), ...(await measureParts(robotId, list.filter((p) => !p.isManual))));
   }
   const [stock, byName] = await Promise.all([listRawStock(), nameMatcher()]);
-  const named = byName(measured);
+  const named = await byName(measured);
   const stockNames = new Set(stock.map((i) => i.name));
   const edits = measured.flatMap((p) => {
     const edit = freshEdit(p, stock, named, stockNames);
@@ -385,7 +385,7 @@ export async function suggestSystemParts(systemId: string, memberId: string) {
 function freshEdit(
   p: Part,
   stock: Awaited<ReturnType<typeof listRawStock>>,
-  named: ReturnType<Awaited<ReturnType<typeof nameMatcher>>>,
+  named: Map<string, NameMatch>,
   stockNames: Set<string>,
 ): { id: string; changes: PartChanges; reason: string } | null {
   // A shaft is made from hex stock whatever its name says or what it was linked to.

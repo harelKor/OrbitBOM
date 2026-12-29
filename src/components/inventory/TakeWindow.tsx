@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useId, useState, useTransition } from "react";
-import { takeFromShelf, type TakeOptions } from "@/app/(app)/inventory/take-actions";
+import { takeFromShelf, undoTake, type TakeAnswer, type TakeOptions } from "@/app/(app)/inventory/take-actions";
 import { Dialog } from "@/components/Dialog";
 import { useCan } from "@/components/shell/ModeContext";
+import { announceUndone } from "@/components/shell/UndoRedo";
 import { StepButton } from "@/components/ui/Stepper";
 import { toast } from "@/components/ui/Toaster";
-import type { TakeTo } from "@/lib/inventory/take";
+import { COTS_IN_STOCK } from "@/config/cots";
+import type { TakeTo, TakeUndo } from "@/lib/inventory/take";
 import { leftOnShelf } from "@/lib/inventory/takePlan";
 import { read } from "@/lib/reads";
 import { safeAction } from "@/lib/safeAction";
@@ -28,14 +30,16 @@ const lastPlace = () => {
     return "";
   }
 };
-const NEW = { prototype: "new:prototype", team: "new:team", use: "new:use" } as const;
+const NEW = { prototype: "new:prototype", team: "new:team", use: "new:use", project: "new:project" } as const;
 const ASK: Record<string, { label: string; placeholder: string }> = {
   [NEW.prototype]: { label: "Prototype's name", placeholder: "e.g. Roller intake" },
   [NEW.team]: { label: "Team number or name", placeholder: "e.g. 5654 or Almost Famous" },
   [NEW.use]: { label: "What is it for?", placeholder: "e.g. School open day" },
+  [NEW.project]: { label: "Project's name", placeholder: "e.g. Pit cart" },
 };
+const PICKS = [2, 4, 6, 8]; // amounts one tap away
 
-export function TakeButton({ item, className = "btn-primary min-h-11 active:scale-[0.98]", onTaken }: { item: Takeable; className?: string; onTaken?: (count: number) => void }) {
+export function TakeButton({ item, className = "btn-primary min-h-11 active:scale-[0.98]", onTaken, onUndone }: { item: Takeable; className?: string; onTaken?: (count: number) => void; onUndone?: () => void }) {
   const work = useCan("work");
   const [open, setOpen] = useState(false);
   if (!work || !canTake(item)) return null;
@@ -53,18 +57,29 @@ export function TakeButton({ item, className = "btn-primary min-h-11 active:scal
       >
         Take
       </button>
-      {open && <TakeWindow item={item} onClose={() => setOpen(false)} onTaken={onTaken} />}
+      {open && <TakeWindow item={item} onClose={() => setOpen(false)} onTaken={onTaken} onUndone={onUndone} />}
     </>
   );
 }
 
-function TakeWindow({ item, onClose, onTaken }: { item: Takeable; onClose: () => void; onTaken?: (count: number) => void }) {
+// Outlives the window: the toast's Undo is pressed after it closed.
+async function undo(what: TakeUndo, onUndone?: () => void) {
+  const r = await safeAction(() => undoTake(what));
+  if (r.error) return toast(r.error, true);
+  if ("undone" in r && r.undone && r.batchId) announceUndone(r.undone, r.batchId);
+  toast(("message" in r && r.message) || "Undone.");
+  onUndone?.();
+}
+
+function TakeWindow({ item, onClose, onTaken, onUndone }: { item: Takeable; onClose: () => void; onTaken?: (count: number) => void; onUndone?: () => void }) {
   const ids = useId();
   const [options, setOptions] = useState<TakeOptions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [count, setCount] = useState("1");
   const [picked, setPicked] = useState<string | null>(null);
   const [name, setName] = useState("");
+  // The picked system's BOM may have these very units already: the server asks before it adds any.
+  const [asking, setAsking] = useState<NonNullable<TakeAnswer["ask"]> | null>(null);
   const [busy, start] = useTransition();
   useEffect(() => {
     let live = true;
@@ -86,29 +101,41 @@ function TakeWindow({ item, onClose, onTaken }: { item: Takeable; onClose: () =>
   const place = picked ?? (known.has(last) ? last : "");
   const ask = ASK[place];
 
-  const max = Math.floor(item.inStock);
+  // What can go there: what no system holds, and for a system maybe its own that arrived and nobody took
+  // yet (the server knows which of its lines are those).
+  const total = Math.floor(item.inStock);
+  const theirs = place.startsWith("system:") ? (item.usage?.parts ?? []).filter((p) => p.systemId === place.slice(7)) : [];
+  const units = (of: typeof theirs) => of.reduce((sum, p) => sum + p.quantity, 0);
   const left = leftOnShelf(item);
+  const max = place ? Math.min(total, left + units(theirs.filter((p) => p.status === COTS_IN_STOCK))) : total;
+  const needs = units(theirs.filter((p) => p.status !== COTS_IN_STOCK));
   const n = /^\d+$/.test(count.trim()) ? Number(count) : 0;
-  const step = (d: number) => setCount(String(Math.max(1, Math.min(max, n + d))));
+  const step = (d: number) => change(String(Math.max(1, Math.min(max, n + d))));
   const ready = !!options && n >= 1 && n <= max && !!place && (!ask || !!name.trim());
 
-  const take = () => {
+  const change = (to: string) => {
+    setAsking(null);
+    setCount(to);
+  };
+  const take = (own?: "same" | "extra") => {
     if (!ready || busy) return;
     const [kind, id] = place.split(":");
     const to: TakeTo =
       place === NEW.prototype
         ? { kind: "prototype", robotId: robot!.id, name: name.trim() }
-        : place === NEW.team || place === NEW.use
-          ? { kind: id as "team" | "use", name: name.trim() }
+        : place === NEW.team || place === NEW.use || place === NEW.project
+          ? { kind: id as "team" | "use" | "project", name: name.trim() }
           : { kind: kind as "system" | "lend", id };
     start(async () => {
       setError(null);
-      const r = await safeAction(() => takeFromShelf({ itemId: item.id, count: n, day: localDay(), to }));
+      const r = await safeAction(() => takeFromShelf({ itemId: item.id, count: n, day: localDay(), to, own }));
       if (r.error) return setError(r.error);
+      if ("ask" in r && r.ask) return setAsking(r.ask);
       try {
         localStorage.setItem(LAST, place);
       } catch {}
-      if ("message" in r && r.message) toast(r.message);
+      const back = "undo" in r ? r.undo : undefined;
+      if ("message" in r && r.message) toast(r.message, false, back && { label: "Undo", run: () => void undo(back, onUndone) });
       onTaken?.(n);
       onClose();
     });
@@ -133,24 +160,31 @@ function TakeWindow({ item, onClose, onTaken }: { item: Takeable; onClose: () =>
               <input
                 id={`${ids}n`}
                 value={count}
-                onChange={(e) => setCount(e.target.value)}
+                onChange={(e) => change(e.target.value)}
                 onFocus={(e) => e.currentTarget.select()}
                 inputMode="numeric"
                 autoComplete="off"
                 className="input h-12 w-24 text-center font-mono text-2xl font-semibold tabular-nums"
               />
               <StepButton step={1} size="xl" onClick={() => step(1)} disabled={n >= max} />
-              <span className="text-sm text-muted tabular-nums">{`of ${max} in stock`}</span>
+              <span className="text-sm text-muted tabular-nums">{`of ${left} on the shelf`}</span>
             </div>
-            {n > max ? (
-              <p className="mt-1.5 text-sm text-rose-600 dark:text-rose-400">{`The count says only ${max} are left.`}</p>
-            ) : (
-              left < max && <p className={`mt-1.5 text-sm tabular-nums ${n > left ? "text-amber-700 dark:text-amber-300" : "text-muted"}`}>{`${max - left} of them already went to systems`}</p>
-            )}
+            <div className="mt-2 flex flex-wrap gap-2">
+              {PICKS.filter((c) => c <= max && c !== needs).map((c) => (
+                <button key={c} type="button" className="btn min-h-9 min-w-11 justify-center font-mono tabular-nums active:scale-[0.98]" aria-pressed={n === c} onClick={() => change(String(c))}>{c}</button>
+              ))}
+              {needs > 0 && needs <= max && (
+                <button type="button" className="btn min-h-9 tabular-nums active:scale-[0.98]" aria-pressed={n === needs} onClick={() => change(String(needs))}>{`All it needs: ${needs}`}</button>
+              )}
+            </div>
+            {(n > max || total > left) && <p className={`mt-1.5 text-sm tabular-nums ${n > max ? "text-rose-600 dark:text-rose-400" : "text-muted"}`}>{total > left ? `${total - left} more are with systems` : `The count says only ${max} are left.`}</p>}
           </div>
           <div>
             <label className="label" htmlFor={`${ids}to`}>What for</label>
-            <select id={`${ids}to`} className="input min-h-12" value={place} disabled={!options} onChange={(e) => setPicked(e.target.value)}>
+            <select id={`${ids}to`} className="input min-h-12" value={place} disabled={!options} onChange={(e) => {
+              setAsking(null);
+              setPicked(e.target.value);
+            }}>
               <option value="" disabled>{options ? "Choose" : "Loading…"}</option>
               {robot && (systems.length > 0 || robot.prototypes) && (
                 <optgroup label={robot.name} translate="no">
@@ -164,6 +198,7 @@ function TakeWindow({ item, onClose, onTaken }: { item: Takeable; onClose: () =>
               </optgroup>
               <optgroup label="Something else">
                 {uses.map((o) => <option key={o.value} value={o.value} translate="no">{o.label}</option>)}
+                <option value={NEW.project}>+ New project</option>
                 <option value={NEW.use}>+ Else</option>
               </optgroup>
             </select>
@@ -175,9 +210,17 @@ function TakeWindow({ item, onClose, onTaken }: { item: Takeable; onClose: () =>
             </div>
           )}
           {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-          <button type="submit" className="btn-primary min-h-12 w-full justify-center text-base active:scale-[0.98]" disabled={!ready || busy}>
-            {busy ? "Taking…" : n > 0 ? `Take ${n}` : "Take"}
-          </button>
+          {asking ? (
+            <div role="alert" className="space-y-2 rounded-xl border border-amber-500/50 bg-amber-500/10 p-3">
+              <p className="font-semibold text-fg tabular-nums">{asking.already === 1 ? `${asking.place} has 1 of these on its BOM already.` : `${asking.place} has ${asking.already} of these on its BOM already.`}</p>
+              <button type="button" className="btn-primary min-h-12 w-full justify-center text-base active:scale-[0.98]" disabled={busy} onClick={() => take("same")}>{busy ? "Taking…" : "I took those"}</button>
+              {asking.more && <button type="button" className="btn min-h-12 w-full justify-center text-base active:scale-[0.98]" disabled={busy} onClick={() => take("extra")}>{`${n} more on top`}</button>}
+            </div>
+          ) : (
+            <button type="submit" className="btn-primary min-h-12 w-full justify-center text-base active:scale-[0.98]" disabled={!ready || busy}>
+              {busy ? "Taking…" : n > 0 ? `Take ${n}` : "Take"}
+            </button>
+          )}
         </form>
       </Dialog>
     </div>

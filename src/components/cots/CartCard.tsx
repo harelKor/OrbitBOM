@@ -135,6 +135,7 @@ export function CartButton({ cart, members, lineOf }: { cart: CotsCart; members:
       </button>
     );
   }
+  const why = `${cart.vendor}'s site has no link that fills a cart: open each part's own link`;
   const fillable = members.some((p) => cartKind(p.cotsLinks?.[0]?.url));
   return fillable ? (
     <a
@@ -150,13 +151,20 @@ export function CartButton({ cart, members, lineOf }: { cart: CotsCart; members:
       Cart
     </a>
   ) : (
-    <span
-      title={`${cart.vendor}'s site has no link that fills a cart: open each part's own link`}
+    // A phone has no hover: a tap says why.
+    <button
+      type="button"
+      aria-disabled
+      onClick={(e) => {
+        e.stopPropagation();
+        toast(why);
+      }}
+      title={why}
       className="flex h-9 shrink-0 cursor-not-allowed items-center gap-1.5 rounded-lg border border-line-strong px-3 text-sm font-bold text-subtle"
     >
       <Icon name="cart" className="h-4.5 w-4.5" />
       Cart
-    </span>
+    </button>
   );
 }
 

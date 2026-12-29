@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { inIds } from "@/db/ids";
 import { cotsStatusOf } from "@/config/cots";
 import { NOT_LAID_OUT } from "@/config/rawStock";
 import { categoryOf, getCategory, type InvCategory } from "@/lib/inventory/categories";
@@ -440,10 +441,10 @@ export async function shelfOfParts(rows: ShelfPart[]) {
       ? db
           .select({ partId: partReviews.partId, itemId: sql<string>`${partReviews.pending}->>'inventoryItemId'` })
           .from(partReviews)
-          .where(and(inArray(partReviews.partId, open.map((p) => p.id)), sql`${partReviews.pending} ? 'inventoryItemId'`))
+          .where(and(inIds(partReviews.partId, open.map((p) => p.id)), sql`${partReviews.pending} ? 'inventoryItemId'`))
       : [],
     unlinked.length
-      ? db.select({ partId: inventoryLinkRejections.partId, itemId: inventoryLinkRejections.itemId }).from(inventoryLinkRejections).where(inArray(inventoryLinkRejections.partId, unlinked.map((p) => p.id)))
+      ? db.select({ partId: inventoryLinkRejections.partId, itemId: inventoryLinkRejections.itemId }).from(inventoryLinkRejections).where(inIds(inventoryLinkRejections.partId, unlinked.map((p) => p.id)))
       : [],
   ]);
   // A waiting link's item, when the parts had no COTS part to load every item for.

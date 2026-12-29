@@ -28,7 +28,7 @@ import { useMaterials } from "@/components/shell/MaterialColors";
 import { toast } from "@/components/ui/Toaster";
 import { formatStock } from "@/lib/inventory/stock";
 import { spreadArrived } from "@/lib/cotsArrival";
-import { ArrivedWindow } from "./ArrivedWindow";
+import { ArrivedLinesWindow, ArrivedWindow } from "./ArrivedWindow";
 import type { GroupItem } from "@/lib/parts/bomGroups";
 import { OrderAmount, type AmountProps } from "./OrderAmount";
 import { StockKinds, kindsOf } from "./StockKinds";
@@ -217,6 +217,16 @@ export function CotsView({
       if (total > 1) return setArriving({ row, changes, total });
     }
     save(row.members.length === 1 ? [{ id: row.members[0].id, changes }] : spreadCotsChanges(row.members, changes));
+  };
+  // A whole cart, or the picked cards, set In Stock asks too: a vendor's order often comes in two boxes.
+  const [arrivingLines, setArrivingLines] = useState<{ title: string | null; rows: Row[]; ids: string[] } | null>(null);
+  const saveMany = (ids: string[], changes: PartChanges, title: string | null = null) => {
+    if (changes.status === COTS_IN_STOCK && !changes.fromStock && !changes.fromShelfPrompt && changes.arrivedQty === undefined) {
+      const picked = new Set(ids);
+      const rows = rowsOf(optimistic.filter((p) => picked.has(p.id) && ORDERING.includes(orderStatus(p)))).filter((r) => amountOf(r) > 0);
+      if (rows.length > 1 || (rows[0] && amountOf(rows[0]) > 1)) return setArrivingLines({ title, rows, ids });
+    }
+    save(ids.map((id) => ({ id, changes })));
   };
   // A card linked to an inventory item opens the item's window with its order (Need to Order and
   // the order status); a card with no item still opens the part's window.
@@ -553,6 +563,7 @@ export function CotsView({
   // Parts with no product link make a cart of their own too, under a name (Harel, 2026-11-24).
   const pickable = (row: Row) =>
     selecting === "status" || (selecting !== "cart" && listKeys.has(row.key)) || (selecting === "cart" && listKeys.has(row.key) && !row.members.some((m) => cartOf.has(m.id)) && (!cartVendor || vendorOf(row.part) === cartVendor));
+  const vendorRows = cartVendor ? allRows.filter(pickable) : [];
   const pick = (row: Row) => (ordering && pickable(row) ? () => setSelected((s) => toggle(s, row.key)) : undefined);
   const dim = (row: Row) => (ordering && !pickable(row) ? "opacity-40" : "");
   // While picking, a long press (or a mouse drag) draws a box; the cards it crosses join by the
@@ -582,7 +593,7 @@ export function CotsView({
   };
   const setStatusOfSelected = (status: string) => {
     const ids = picked.flatMap((r) => r.members.map((m) => m.id));
-    save(ids.map((id) => ({ id, changes: status === COTS_ORDERED ? { status, cotsSentBack: null } : { status } })));
+    saveMany(ids, status === COTS_ORDERED ? { status, cotsSentBack: null } : { status });
     setSelecting(null);
     setSelected(new Set());
   };
@@ -848,7 +859,7 @@ export function CotsView({
                   foldable: true,
                   right: (
                     <>
-                      <CartStatus cart={cart} members={members} save={(ids, changes) => save(ids.map((id) => ({ id, changes })))} compact />
+                      <CartStatus cart={cart} members={members} save={(ids, changes) => saveMany(ids, changes, cartTitle(cart))} compact />
                       <CartButton cart={cart} members={members} lineOf={cartLine} />
                     </>
                   ),
@@ -871,7 +882,7 @@ export function CotsView({
                       cart={cart}
                       members={members}
                       layout={cartLayout}
-                      save={(ids, changes) => save(ids.map((id) => ({ id, changes })))}
+                      save={(ids, changes) => saveMany(ids, changes, cartTitle(cart))}
                       card={cartMember}
                       onRemove={removeFromCart(cart.id)}
                       lineOf={cartLine}
@@ -962,6 +973,16 @@ export function CotsView({
         <ArrivedWindow title={lineOf(arriving.row).title} total={arriving.total} onSave={(came) => arrive(arriving.row, came, arriving.changes)} onClose={() => setArriving(null)} />
       )}
 
+      {arrivingLines && (
+        <ArrivedLinesWindow
+          title={arrivingLines.title}
+          lines={arrivingLines.rows.map((r) => ({ key: r.key, title: lineOf(r).title, total: amountOf(r) }))}
+          onAll={() => save(arrivingLines.ids.map((id) => ({ id, changes: { status: COTS_IN_STOCK } })))}
+          onSave={(came) => save(arrivingLines.rows.flatMap((r) => spreadArrived(r.members.map((m) => ({ id: m.id, amount: orderAmount(m) })), came.get(r.key) ?? 0)))}
+          onClose={() => setArrivingLines(null)}
+        />
+      )}
+
       {selecting === "status" && (
         <div className="sticky bottom-3 z-30 rounded-xl border border-line-strong bg-surface/95 p-3 shadow-lg backdrop-blur">
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -1025,6 +1046,11 @@ export function CotsView({
                 maxLength={120}
                 className="input w-full min-w-0 py-1 sm:w-72"
               />
+            )}
+            {cartVendor && vendorRows.some((r) => !selected.has(r.key)) && (
+              <button type="button" className="btn active:scale-[0.98]" onClick={() => setSelected(new Set(vendorRows.map((r) => r.key)))}>
+                {noLink ? "All without a link" : `All of ${cartVendor}`}
+              </button>
             )}
             <button className="btn-primary active:scale-[0.98]" disabled={pending || picked.length === 0 || (noLink && !targetCart && !cartName.trim())} onClick={submitCart}>
               {targetCart ? "✓ Add to cart" : "✓ Create cart"}

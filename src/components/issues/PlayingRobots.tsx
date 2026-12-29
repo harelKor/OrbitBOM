@@ -13,6 +13,8 @@ export function PlayingRobots({ robots, children }: { robots: ShellRobot[]; chil
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
+export const usePlayingRobots = () => useContext(Ctx);
+
 export const useIsPlaying = (robotId: string | null | undefined) => {
   const playing = useContext(Ctx);
   return !!robotId && playing.has(robotId);

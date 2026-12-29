@@ -8,7 +8,9 @@ import { db, schema } from "@/db";
 import { inRobotOf } from "@/lib/assembly/inRobot";
 import { lockBatches } from "@/lib/fab/batchTimes";
 import type { Member } from "@/lib/auth";
+import { usageOf } from "@/lib/data/inventory";
 import { moveStock, undoMoves } from "@/lib/inventory/moves";
+import { leftOnShelf } from "@/lib/inventory/takePlan";
 import { partKey } from "@/lib/model/assembly";
 import { baseCode } from "@/lib/naming/code";
 import { applyEachPartChanges, applyPartChanges } from "@/lib/parts/apply";
@@ -52,6 +54,12 @@ export type NewIssue = {
 const whoOf = (member: Member, mode: Mode): IssueWho => ({ mode, memberId: member.id, isMentor: member.isMentor });
 const NO_TEAM = "Ask an admin to put you on a team (Build or CAD) to make changes.";
 const nameOf = (p: Pick<Part, "displayName" | "onshapeName">) => p.displayName ?? p.onshapeName ?? "Part";
+// A bought part goes by its inventory item's name, as on its card (partTitle; Harel, 2026-12-27).
+export async function issuePartName(p: Part, exec: Exec = db) {
+  if (p.classification !== "cots" || !p.inventoryItemId) return nameOf(p);
+  const [item] = await exec.select({ name: inventoryItems.name }).from(inventoryItems).where(eq(inventoryItems.id, p.inventoryItemId));
+  return item?.name ?? nameOf(p);
+}
 const must = (ok: boolean, why: string) => {
   if (!ok) throw new IssueError(why);
 };
@@ -118,15 +126,22 @@ function makeDenied(part: Part, mode: Mode): string | null {
   );
 }
 
+// How many of an item are really on the shelf: the count keeps the ones robots hold (2 of its 4 may be
+// in the robot this broke in). Null for a PC station or a deleted item.
+async function onShelf(exec: Exec, itemId: string) {
+  const { items, usage } = await usageOf([itemId], exec);
+  return items[0] && !items[0].station ? leftOnShelf({ inStock: items[0].inStock, usage: usage.get(itemId) }) : null;
+}
+
 // What there is to put in the part's place now.
 export async function inPlaceOf(part: Part, mode: Mode, exec: Exec = db): Promise<InPlace> {
   const bought = part.classification === "cots";
-  const [spares, item] = await Promise.all([
+  const [spares, shelf] = await Promise.all([
     readySpares(exec, part.id),
     // A made part's inventory item is its material: only a bought part comes off the shelf whole.
-    bought && part.inventoryItemId ? exec.select({ inStock: inventoryItems.inStock, station: inventoryItems.station }).from(inventoryItems).where(eq(inventoryItems.id, part.inventoryItemId)) : [],
+    bought && part.inventoryItemId ? onShelf(exec, part.inventoryItemId) : null,
   ]);
-  return { bought, spares: spares.reduce((n, s) => n + s.left, 0), shelf: item[0] && !item[0].station ? Math.floor(item[0].inStock) : null, makeDenied: makeDenied(part, mode) };
+  return { bought, spares: spares.reduce((n, s) => n + s.left, 0), shelf, makeDenied: makeDenied(part, mode) };
 }
 
 // The batches of every part a fix can touch (the part, its copies, what the issue took), locked
@@ -164,6 +179,7 @@ async function takeFix(tx: Tx, part: Part, n: number, fix: FixKind | null, membe
   }
   if (fix === "shelf") {
     must(locked.classification === "cots" && !!locked.inventoryItemId, "This part isn't on the shelf.");
+    must(((await onShelf(tx, locked.inventoryItemId!)) ?? 0) >= n, "There aren't enough on the shelf any more.");
     const batchId = randomUUID();
     const moved = await moveStock(tx, { itemId: locked.inventoryItemId!, delta: -n, reason: "broke", partId: part.id }, { ...ctx, batchId });
     must(!!moved && moved.from - moved.to >= n, "There aren't enough on the shelf any more.");
@@ -221,7 +237,7 @@ export async function createIssue(member: Member, mode: Mode, input: NewIssue): 
         about: input.about,
         kind: input.kind,
         systemId,
-        ...(part && { ...identOf(part), partName: nameOf(part) }),
+        ...(part && { ...identOf(part), partName: await issuePartName(part, tx) }),
         what,
         photos: input.photos,
         quantity,

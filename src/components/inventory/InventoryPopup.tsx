@@ -6,7 +6,9 @@ import { adjustStock, countStock, itemPopup, type materialPopup } from "@/app/(a
 import { read } from "@/lib/reads";
 import { safeAction } from "@/lib/safeAction";
 import { Dialog } from "@/components/Dialog";
+import { remember } from "@/components/shell/lately";
 import { GoToButton } from "@/components/ui/GoToButton";
+import { Notice } from "@/components/ui/Notice";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { orderHref } from "@/lib/inventory/season";
 import type { PartChanges } from "@/lib/parts/changes";
@@ -85,6 +87,7 @@ export function InventoryPopupProvider({ children }: { children: React.ReactNode
       }
       const late: ((i: Item) => Partial<Item>)[] = sinceLoad.current?.id === id ? sinceLoad.current.changes : [];
       sinceLoad.current = null;
+      if (data) remember({ kind: "item", id, name: data.item.name });
       setState((s) => {
         if (s?.kind !== "item" || s.id !== id) return s;
         // A deleted item (or a wrong ?item= link) says so instead of loading forever.
@@ -120,6 +123,11 @@ export function InventoryPopupProvider({ children }: { children: React.ReactNode
     if (urlItem()) setUrlItem(null, false);
   };
 
+  const shown = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    shown.current = state?.kind === "item" ? state.id : null;
+  });
+
   // One object for good, whose functions run the newest ones: every item card reads it, and a new one
   // at each change in the window redrew them all.
   const latest = useRef({ openItem, openMaterial });
@@ -135,6 +143,8 @@ export function InventoryPopupProvider({ children }: { children: React.ReactNode
   useEffect(() => {
     const sync = () => {
       const id = urlItem();
+      // Back from a part's window opened over the item: it's on screen already.
+      if (id && shown.current === id) return;
       if (id) showItem(id, null);
       else setState((s) => (s?.kind === "item" ? null : s));
     };
@@ -204,7 +214,7 @@ export function InventoryPopupProvider({ children }: { children: React.ReactNode
           ) : undefined
         }
       >
-        {error && <p className="mb-3 rounded-md bg-rose-50 p-2 text-sm text-rose-700">Couldn&apos;t save: {error}</p>}
+        {error && <Notice tone="error" className="mb-3">Couldn&apos;t save: {error}</Notice>}
         {state?.kind === "item" && state.missing && (
           <div className="py-6 text-center">
             <p className="text-sm text-muted">This item isn&apos;t in the inventory anymore. It was deleted, or the link is wrong.</p>

@@ -21,16 +21,33 @@ export function tokens(text: string): string[] {
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// Worked out once per text, for the options and name patterns set in Settings (a few hundred):
+// auto-link reads every unlinked part's name against all of them.
+function once<T>(work: (text: string) => T) {
+  const kept = new Map<string, T>();
+  return (text: string): T => {
+    if (!kept.has(text)) kept.set(text, work(text));
+    return kept.get(text)!;
+  };
+}
+const optionWords = once(tokens);
+// How a number field's name pattern ("{}T") reads its number out of a name; null when it has no words.
+const numberIn = once((pattern) => {
+  const [before, after] = pattern.split("{}").map((s) => tokens(s).map(escape).join("\\s*"));
+  if (!before && !after) return null;
+  return new RegExp(`\\s${before ? `${before}\\s*` : ""}(\\d+(?:\\.\\d+)?)${after ? `\\s*${after}` : ""}\\s`);
+});
+
 function pickOption(choices: string[], words: string[]): { value: string; used: string[] } | null {
   let best: { value: string; used: string[]; score: number } | null = null;
   for (const choice of choices) {
-    const want = tokens(choice);
+    const want = optionWords(choice);
     if (!want.length) continue;
     const used = want.filter((t) => words.includes(t));
     const score = used.length / want.length;
     // A part match needs a real word (htd, hex, 6061), not just a size that many options share.
     if (score < 1 && (score < 0.5 || !used.some((t) => (/[a-z]/.test(t) && !UNIT.test(t)) || /^\d{4}$/.test(t)))) continue;
-    if (!best || score > best.score || (score === best.score && want.length > tokens(best.value).length)) best = { value: choice, used, score };
+    if (!best || score > best.score || (score === best.score && want.length > optionWords(best.value).length)) best = { value: choice, used, score };
   }
   return best && { value: best.value, used: best.used };
 }
@@ -267,9 +284,8 @@ function readSpecs(text: string, cat: InvCategory, found: Record<string, string>
     // A length kept out of the name (Raw Stock) is still read as "1000mm".
     const pattern = f.name || (f.id === "length" ? "{}mm" : "");
     if (specs[f.id] || f.kind !== "number" || !pattern.includes("{}") || !active(f)) continue;
-    const [before, after] = pattern.split("{}").map((s) => tokens(s).map(escape).join("\\s*"));
-    const m = new RegExp(`\\s${before ? `${before}\\s*` : ""}(\\d+(?:\\.\\d+)?)${after ? `\\s*${after}` : ""}\\s`).exec(rest);
-    if (!m || (!before && !after)) continue;
+    const m = numberIn(pattern)?.exec(rest);
+    if (!m) continue;
     specs[f.id] = m[1];
     rest = rest.replace(m[0], " ");
   }

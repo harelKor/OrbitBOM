@@ -9,7 +9,7 @@ import { logAiAction, type ReviewSource } from "@/lib/review/review";
 import { colorClash, type Rgb } from "@/lib/review/color";
 import { getObject, storageConfigured } from "@/lib/storage/r2";
 import { categoryOf, getCategory } from "./categories";
-import { bestLinks, type LinkItem, type LinkPart } from "./linkScore";
+import { bestOf, linkCandidates, type LinkItem, type LinkPart } from "./linkScore";
 import { fastenerMatch, itemFastener, partFastener } from "./fastener";
 import { onshapeKeyOf } from "./match";
 import { robotNotOld } from "@/lib/robotFolders";
@@ -36,7 +36,7 @@ export async function autoLink(scope: { partIds?: string[]; itemIds?: string[] }
 
 // Auto-link's guesses, without writing them (inventory_to_link shows them to a member's Claude).
 export async function findLinks(scope: { partIds?: string[]; itemIds?: string[] }) {
-  const none = { found: [] as ReturnType<typeof bestLinks>, names: new Map<string, string>() };
+  const none = { found: [] as ReturnType<typeof bestOf>, names: new Map<string, string>() };
   if ((scope.partIds && !scope.partIds.length) || (scope.itemIds && !scope.itemIds.length)) return none;
   const [candidates, items, linked, waiting, rejected, cats] = await Promise.all([
     db
@@ -124,19 +124,19 @@ export async function findLinks(scope: { partIds?: string[]; itemIds?: string[] 
     const seen = (byItem.get(itemId) ?? []).flatMap((l) => (l.id !== partId && Array.isArray(l.color) ? [l.color] : []));
     return !!colorClash(colorOf.get(partId), [item.name, ...item.aliases], seen);
   };
-  const found = bestLinks(linkParts, linkItems, (p, i) => no.has(`${p}:${i}`) || clashes(p, i)).filter((l) => inScope.has(l.itemId));
+  const scored = await linkCandidates(linkParts, linkItems, scope.itemIds && inScope);
+  const found = bestOf(scored, (p, i) => no.has(`${p}:${i}`) || clashes(p, i)).filter((l) => inScope.has(l.itemId));
   // Fallback (Harel, 2026-10-25): an item the run was for that got no new match may get back a
   // link someone rejected before, if it still clears the bar. Only for runs on given items (an
   // item added or edited, Find BOM parts), so an Onshape sync doesn't bring rejects back.
   if (scope.itemIds) {
     const matched = new Set(found.map((l) => l.itemId));
     const taken = new Set(found.map((l) => l.partId));
-    const lacking = linkItems.filter((i) => inScope.has(i.id) && !matched.has(i.id));
-    const again = bestLinks(
-      linkParts.filter((p) => !taken.has(p.id)),
-      linkItems,
-      (p, i) => (!no.has(`${p}:${i}`) && !lacking.some((x) => x.id === i)) || clashes(p, i),
-    ).filter((l) => lacking.some((x) => x.id === l.itemId));
+    const lacking = new Set([...inScope].filter((id) => !matched.has(id)));
+    const again = bestOf(
+      scored.filter((c) => !taken.has(c.partId)),
+      (p, i) => (!no.has(`${p}:${i}`) && !lacking.has(i)) || clashes(p, i),
+    ).filter((l) => lacking.has(l.itemId));
     found.push(...again.map((l) => ({ ...l, why: [...l.why, "rejected before"] })));
   }
   return { found, names };

@@ -13,6 +13,9 @@ const { parts, robots } = schema;
 // their way, not used yet.
 export type BrokenPart = { partKey: string | null; partCode: string | null; partName: string | null; partIds: string[]; systemId: string | null; robotIds: string[]; times: number; lastAt: string; sparesLeft: number };
 
+// Those with no spare left, for the Pit page: what to make or buy before the next event.
+export const noSpareLeft = async (year: number) => (await brokenParts(year)).filter((p) => p.sparesLeft === 0);
+
 export async function brokenParts(year: number): Promise<BrokenPart[]> {
   const [rows, season] = await Promise.all([allIssues(), cachedQuery(db.select({ id: robots.id, year: robots.year }).from(robots), ["robots"])]);
   const robotIds = new Set(season.filter((r) => r.year === year).map((r) => r.id));

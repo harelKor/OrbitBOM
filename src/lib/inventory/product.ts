@@ -137,8 +137,9 @@ async function readShopify(url: URL, ms: number | undefined, want: string | null
   };
 }
 
-// The variant an Order List cart buys for a Shopify link with no ?variant=: the one the part's
-// name points to, else the product's first (the buyer can change it in the store's cart).
+// The variant an Order List cart buys for a Shopify link with no ?variant=: its only one, or the one
+// the part's name points to. Null when neither says: the first one was bought instead, and a hex bore
+// came round (2026-12-28). The cart button lists those parts to pick by hand.
 export async function shopifyVariantId(raw: string, want: string | null, ms = 6000): Promise<string | null> {
   const url = publicUrl(raw);
   const handle = url && /\/products\/([^/?#.]+)\/?$/.exec(url.pathname)?.[1];
@@ -146,7 +147,8 @@ export async function shopifyVariantId(raw: string, want: string | null, ms = 60
   const res = await get(new URL(`/products/${handle}.json`, url), "application/json", 3_000_000, ms);
   const p = (JSON.parse(new TextDecoder().decode(res.bytes)) as { product?: ShopifyProduct }).product;
   if (!p?.variants?.length) return null;
-  return String((pickVariant(p, { want }) ?? p.variants[0]).id);
+  const v = p.variants.length === 1 ? p.variants[0] : pickVariant(p, { want });
+  return v ? String(v.id) : null;
 }
 
 // Prices are kept in dollars, like COTS parts.

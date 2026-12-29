@@ -1,7 +1,7 @@
 "use client";
 
 import { CALL_COSTS, costHint } from "@/config/callCosts";
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { readProductLink, saveItem, type ItemInput } from "@/app/(app)/inventory/actions";
 import { useRouter } from "next/navigation";
@@ -17,7 +17,9 @@ import { showProblem } from "@/components/ui/useConfirm";
 import type { Offer, ProductGroup } from "@/lib/inventory/productGroups";
 import { parseQuick } from "@/lib/inventory/quick";
 import { matchesSearch } from "@/lib/inventory/searchWords";
-import { formatStock, parseStock } from "@/lib/inventory/stock";
+import { placeIndex, placeName } from "@/lib/inventory/places";
+import { formatStock, isSheetGoods, parseStock } from "@/lib/inventory/stock";
+import { FindButton } from "@/components/map/FindButton";
 import { useInventoryPopup } from "./InventoryPopup";
 import { ItemForm, categoryLocation, emptyDraft, type Draft } from "./ItemForm";
 import type { Condition, InvCategory, Item, Location } from "./types";
@@ -111,6 +113,7 @@ export function AddBox({
 
   const query = q.trim();
   const link = isLink(query);
+  const placesById = useMemo(() => placeIndex(locations), [locations]);
   const quick = !link && query ? parseQuick(query, categories) : null;
   const quickCat = getCategory(categories, quick?.categoryId);
   const quickName = quickCat && quick && Object.keys(quick.specs).length ? buildName(quickCat, quick.specs) : "";
@@ -319,7 +322,11 @@ export function AddBox({
         <Section title={onPick ? `On the shelf · ${pickHint}` : "Already on the shelf"} bodyClassName="h-52 overflow-y-auto overscroll-contain rounded-xl border border-line">
           {onShelf.length ? (
             onShelf.map((i) => (
-              <Row key={i.id} onClick={() => (onPick ? onPick(i.id) : openItem(i.id, i))} img={i.thumbUrl} icon="box" title={i.name} team detail={`${formatStock(i.inStock, i.sheet)} ${i.sheet ? "sheets" : "in stock"}`} />
+              // Where it is too: "where is the 10-32 tap?" is asked here.
+              <div key={i.id} className="flex items-center gap-1">
+                <Row onClick={() => (onPick ? onPick(i.id) : openItem(i.id, i))} img={i.thumbUrl} icon="box" title={i.name} team detail={[`${formatStock(i.inStock, i.sheet)} ${i.sheet && isSheetGoods(getCategory(categories, i.category)?.label ?? i.name) ? "sheets" : "in stock"}`, placeName(i.locationId, placesById)].filter(Boolean).join(" · ")} />
+                {!onPick && <FindButton places={locations} placeId={i.locationId} />}
+              </div>
             ))
           ) : (
             <p className="px-2 py-3 text-xs text-muted">{loading ? "Loading…" : "Nothing on the shelf matches."}</p>
@@ -531,7 +538,7 @@ export function AddBox({
             setFocus(false);
             box.current?.blur();
           }}
-          placeholder={onPick ? placeholder : edit ? "Add an item: type a name or paste a link" : placeholder}
+          placeholder={onPick ? placeholder : edit ? "Find or add: type a name or paste a link" : placeholder}
           className="input min-h-12 py-3 pr-10 pl-11 text-base"
           aria-label={edit ? "Add or find an item" : "Search the inventory"}
         />
@@ -626,7 +633,7 @@ function Section({ title, children, bodyClassName = "" }: { title: string; child
 // `team`: the title is a shelf item's name, left as typed in Hebrew mode.
 function Row({ onClick, icon, img, title, detail, team }: { onClick: () => void; icon: "box" | "download" | "spark"; img?: string | null; title: string; detail: string; team?: boolean }) {
   return (
-    <button type="button" onClick={onClick} {...peekProps(title, img, detail)} className="press flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left hover:bg-raised">
+    <button type="button" onClick={onClick} {...peekProps(title, img, detail)} className="press flex min-h-12 w-full min-w-0 items-center gap-3 rounded-xl px-2 py-1.5 text-left hover:bg-raised">
       <span className="thumb-well flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
         {img ? (
           // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links, not optimisable

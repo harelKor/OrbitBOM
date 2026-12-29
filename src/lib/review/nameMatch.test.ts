@@ -29,16 +29,16 @@ describe("isDescriptiveName", () => {
 describe("matchByName", () => {
   const items = [item("k", "Kraken X60", "electrical", { price: 199, cotsLinks: [{ url: "https://wcproducts.com/kraken" }] }), item("p", "Aluminum 6061 plate", "consumables")];
 
-  it("matches descriptive names only, and suggests COTS with the item's links and price", () => {
-    const m = matchByName([part("a", "Kraken X60 <1>"), part("b", "1690-26-411")], items);
+  it("matches descriptive names only, and suggests COTS with the item's links and price", async () => {
+    const m = await matchByName([part("a", "Kraken X60 <1>"), part("b", "1690-26-411")], items);
     expect([...m.keys()]).toEqual(["a"]);
     const s = nameMatchSetup({ ...part("a", "Kraken X60 <1>"), classification: "inhouse", material: "PLA", process1: "3d-bambu", addedProcesses: [] }, m.get("a")!);
     expect(s?.changes).toEqual({ inventoryItemId: "k", classification: "cots", cotsCategory: "motors", cotsLinks: [{ url: "https://wcproducts.com/kraken" }], unitPrice: 199, material: null, process1: null });
   });
 
-  it("skips rejected pairs and leaves Raw Stock to the rules", () => {
-    expect(matchByName([part("a", "Kraken X60")], items, (p, i) => p === "a" && i === "k").size).toBe(0);
-    const m = matchByName([part("c", "Aluminum 6061 plate")], items);
+  it("skips rejected pairs and leaves Raw Stock to the rules", async () => {
+    expect((await matchByName([part("a", "Kraken X60")], items, (p, i) => p === "a" && i === "k")).size).toBe(0);
+    const m = await matchByName([part("c", "Aluminum 6061 plate")], items);
     expect(nameMatchSetup({ ...part("c", "Aluminum 6061 plate"), classification: "undefined", material: null, process1: null, addedProcesses: [] }, m.get("c")!)).toBeNull();
   });
 });

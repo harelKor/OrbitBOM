@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CATEGORIES } from "@/config/inventory";
 import type { InvCategory } from "./categories";
-import { LINK_THRESHOLD, bestLinks, scoreLink, type LinkItem, type LinkPart } from "./linkScore";
+import kept from "./fixtures/link-scores.json";
+import { LINK_THRESHOLD, bestLinks, bestOf, linkCandidates, scoreLink, type LinkItem, type LinkPart } from "./linkScore";
 
 const cats: InvCategory[] = DEFAULT_CATEGORIES.map((c) => ({ id: c.id, label: c.label, noun: c.noun, group: c.group, sheet: !!c.sheet, image: null, defaultLocationId: null, fields: c.fields }));
 const cat = (id: string) => cats.find((c) => c.id === id);
@@ -140,5 +141,35 @@ describe("configurable library parts", () => {
   it("doesn't read a thread or a length as teeth", () => {
     const p = part({ names: ["M5x16 SHCS"], onshapeKey: key });
     expect(scoreLink(p, item({ name: "M5x16 SHCS", onshapeKey: key })).score).toBeGreaterThanOrEqual(100);
+  });
+});
+
+// Every part against every item, as scored before names were read once per run (2026-12-28), when
+// each pair read them again. A rule changed on purpose changes these lines too.
+describe("kept scores", () => {
+  const items = kept.items.map(({ cat: id, ...i }) => item({ ...(i as unknown as LinkItem), category: kept.categories.find((c) => c.id === id) as unknown as InvCategory | undefined }));
+  const parts: LinkPart[] = kept.parts;
+  const line = (l: { partId: string; itemId: string; score: number; why: string[] }) => `${l.partId} ${l.itemId} ${l.score} ${l.why.join(" | ")}`;
+  const taken = new Set(kept.links.map((l) => l.split(" ").slice(0, 2).join(":")));
+  const skip = (p: string, i: string) => taken.has(`${p}:${i}`);
+
+  it("scores every pair the same", () => {
+    const scores = parts.flatMap((p) => items.map((i) => ({ partId: p.id, itemId: i.id, ...scoreLink(p, i) })));
+    expect(scores.filter((s) => s.score || s.why.length).map(line)).toEqual(kept.scores);
+  });
+  it("picks the same links, and the same ones after those", async () => {
+    expect(bestLinks(parts, items).map(line)).toEqual(kept.links);
+    expect(bestLinks(parts, items, skip).map(line)).toEqual(kept.withoutThose);
+    const scored = await linkCandidates(parts, items);
+    expect(bestOf(scored).map(line)).toEqual(kept.links);
+    expect(bestOf(scored, skip).map(line)).toEqual(kept.withoutThose);
+  });
+  it("finds the same links for one item as a run over all of them", async () => {
+    const of = (lines: string[], id: string) => lines.filter((l) => l.split(" ")[1] === id);
+    for (const { id } of items) {
+      const scored = await linkCandidates(parts, items, new Set([id]));
+      expect(of(bestOf(scored).map(line), id)).toEqual(of(kept.links, id));
+      expect(of(bestOf(scored, skip).map(line), id)).toEqual(of(kept.withoutThose, id));
+    }
   });
 });

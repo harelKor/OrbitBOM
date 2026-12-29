@@ -25,13 +25,13 @@ async function shrink(file: File): Promise<Blob> {
 
 // Where a photo goes: a server action that hands out its key and upload address (inventory photos
 // unless the caller names another).
-export type StartUpload = () => Promise<{ url: string; key: string } | { error: string }>;
+export type StartUpload = (size: number) => Promise<{ url: string; key: string } | { error: string }>;
 
 // Shrinks and uploads straight to file storage; the item saves the returned key.
 export async function uploadPhoto(file: File, startUpload: StartUpload = startPhotoUpload): Promise<{ key: string; preview: string } | { error: string }> {
   try {
     const blob = await shrink(file);
-    const start = await startUpload();
+    const start = await startUpload(blob.size);
     if ("error" in start) return start;
     const res = await fetch(start.url, { method: "PUT", body: blob }).catch(() => null);
     if (!res?.ok) return { error: "The upload failed. Check your connection and try again." };
@@ -93,7 +93,7 @@ export function PhotoButtons({ onPhoto, compact = false, startUpload }: { onPhot
       <button type="button" className={btn} disabled={busy} onClick={upload}>
         <Icon name="download" className="h-4 w-4 rotate-180" /> Upload
       </button>
-      {error && <span className="text-xs text-rose-700">{error}</span>}
+      {error && <span className="text-xs text-rose-700 dark:text-rose-300">{error}</span>}
     </div>
   );
 }

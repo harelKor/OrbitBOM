@@ -5,7 +5,7 @@
 // matches is suggested as its link. An item outside Raw Stock also makes the part COTS, with the
 // item's category, product links and price. Everything waits in To Review.
 
-import { bestLinks, type LinkItem, type LinkPart } from "@/lib/inventory/linkScore";
+import { bestOf, linkCandidates, type LinkItem, type LinkPart } from "@/lib/inventory/linkScore";
 import type { CotsLink } from "@/db/schema";
 import type { PartChanges } from "@/lib/parts/changes";
 import { colorClash, type Rgb } from "./color";
@@ -85,7 +85,7 @@ export function itemColorClash(part: Pick<NameMatchPart, "id" | "color">, item: 
 // Each descriptively named part's clearly best item, matched on its name with the part number
 // left out. `skip` leaves out pairs someone rejected before. An item whose colour doesn't fit the
 // part gives way to the next one that clears the bar; with none, the match comes back as a clash.
-export function matchByName(parts: NameMatchPart[], items: NameMatchItem[], skip: (partId: string, itemId: string) => boolean = () => false) {
+export async function matchByName(parts: NameMatchPart[], items: NameMatchItem[], skip: (partId: string, itemId: string) => boolean = () => false) {
   const byId = new Map(items.map((i) => [i.id, i]));
   const partById = new Map(parts.map((p) => [p.id, p]));
   const linkParts: LinkPart[] = parts.flatMap((p) => {
@@ -96,7 +96,8 @@ export function matchByName(parts: NameMatchPart[], items: NameMatchItem[], skip
   });
   const out = new Map<string, NameMatch>();
   const clashing = new Set<string>();
-  for (const l of bestLinks(linkParts, items, skip)) {
+  const scored = await linkCandidates(linkParts, items);
+  for (const l of bestOf(scored, skip)) {
     const item = byId.get(l.itemId)!;
     const clash = itemColorClash(partById.get(l.partId)!, item);
     out.set(l.partId, { item, why: l.why, ...(clash ? { clash } : {}) });
@@ -104,9 +105,8 @@ export function matchByName(parts: NameMatchPart[], items: NameMatchItem[], skip
   }
   if (clashing.size) {
     const fits = (partId: string, itemId: string) => !itemColorClash(partById.get(partId)!, byId.get(itemId)!);
-    for (const l of bestLinks(
-      linkParts.filter((p) => clashing.has(p.id)),
-      items,
+    for (const l of bestOf(
+      scored.filter((c) => clashing.has(c.partId)),
       (p, i) => skip(p, i) || !fits(p, i),
     ))
       out.set(l.partId, { item: byId.get(l.itemId)!, why: l.why });

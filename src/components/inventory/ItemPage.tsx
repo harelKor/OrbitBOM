@@ -175,7 +175,7 @@ export function ItemPage({
                 To BOM
               </button>
               <button
-                className="btn ml-auto text-rose-700"
+                className="btn ml-auto text-rose-700 dark:text-rose-300"
                 onClick={async () => {
                   const warn = usage?.parts.length ? `${usage.parts.length} BOM parts will no longer draw from it. ` : "";
                   if (!(await askConfirm({ title: `Delete "${item.name}" from the inventory?`, body: `${warn}It stays in Settings → Recently deleted for 30 days.`, confirm: "Delete", danger: true }))) return;
@@ -190,7 +190,7 @@ export function ItemPage({
               </button>
             </div>
           </EditOnly>
-          {result?.error && <p className="text-sm text-rose-700">{result.error}</p>}
+          {result?.error && <p className="text-sm text-rose-700 dark:text-rose-300">{result.error}</p>}
           {result?.message && <p className="text-sm text-emerald-700">{result.message}</p>}
         </div>
       </section>

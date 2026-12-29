@@ -44,6 +44,7 @@ import {
   type NeedView,
 } from "@/lib/inventory/season";
 import { matchesSearch } from "@/lib/inventory/searchWords";
+import { leftOnShelf } from "@/lib/inventory/takePlan";
 import { keepPicks, matchesPicks, specGroups, togglePickIn, type SpecGroup, type SpecPicks } from "@/lib/inventory/specFilters";
 import { countItem, stepItem } from "@/lib/inventory/variantStock";
 import { inCondition, variantConds } from "@/lib/inventory/variants";
@@ -207,7 +208,7 @@ export function InventoryView({
   const pickedCount = lendPicks.size + customs.length;
   const pickedParts = [...lendPicks.values()].reduce((a, b) => a + b, 0) + customs.reduce((a, c) => a + c.count, 0);
   const BORROW_MAX = 100000;
-  const lendMax = (i: Item) => (i.sheet || i.station ? 0 : borrow ? BORROW_MAX : Math.floor(i.inStock));
+  const lendMax = (i: Item) => (i.sheet || i.station ? 0 : borrow ? BORROW_MAX : leftOnShelf(i)); // what systems hold isn't here to lend
   const setLendCount = (id: string, n: number) =>
     setLendPicks((m) => {
       const next = new Map(m);

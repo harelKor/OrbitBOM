@@ -325,7 +325,7 @@ export function CategorySettings({
                 </button>
                 <button
                   type="button"
-                  className="btn ml-auto min-h-10 text-rose-700"
+                  className="btn ml-auto min-h-10 text-rose-700 dark:text-rose-300"
                   onClick={async () => {
                     if (!(await askConfirm({ title: `Delete the category "${cat.label}"?`, confirm: "Delete", danger: true }))) return;
                     run(() => deleteCategory(cat.id), () => setSelected(categories.find((c) => c.id !== cat.id)?.id ?? null));

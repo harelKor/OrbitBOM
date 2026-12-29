@@ -66,6 +66,14 @@ export function zoneOf<T extends Place>(id: string | null | undefined, byId: Map
   return p.parentId ? (byId.get(p.parentId) ?? p) : p;
 }
 
+// A place in words, for the lists Claude reads: "Zone, Drawer 3", or the zone alone.
+export function placeName(id: string | null | undefined, byId: Map<string, Place>): string | null {
+  const p = id ? byId.get(id) : undefined;
+  if (!p) return null;
+  const zone = zoneOf(p.id, byId);
+  return zone && zone !== p ? `${zone.name}, ${p.name}` : p.name;
+}
+
 // Filtering by a zone keeps its drawers' items too; by a drawer, only that drawer's.
 export function inPlace(itemPlace: string | null | undefined, filter: string, byId: Map<string, Place>) {
   if (!itemPlace) return false;

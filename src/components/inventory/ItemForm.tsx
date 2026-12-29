@@ -325,11 +325,11 @@ export function ItemForm({
         </div>
       </div>
 
-      {error && <p className="text-sm text-rose-700">{error}</p>}
+      {error && <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
       {/* On phones the buttons stay at the bottom of the sheet, Add full width. */}
       <div className="flex items-center justify-end gap-2 max-sm:sticky max-sm:bottom-0 max-sm:z-[1] max-sm:-mx-4 max-sm:border-t max-sm:border-line max-sm:bg-surface max-sm:px-4 max-sm:py-3">
         {itemId && onDelete && discard && (
-          <button type="button" className="btn mr-auto min-h-11 text-rose-700 active:scale-[0.98]" disabled={deleting} onClick={async () => (await askConfirm(onDelete.confirm)) && startDelete(async () => void (await onDelete.run()))}>
+          <button type="button" className="btn mr-auto min-h-11 text-rose-700 dark:text-rose-300 active:scale-[0.98]" disabled={deleting} onClick={async () => (await askConfirm(onDelete.confirm)) && startDelete(async () => void (await onDelete.run()))}>
             {deleting ? "Deleting…" : "Delete"}
           </button>
         )}

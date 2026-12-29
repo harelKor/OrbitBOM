@@ -32,8 +32,9 @@ export function ShelfPill({ part, shelf, save }: { part: CardPart; shelf: Shelf 
         trigger={
           <span className={`${pill} ${tone}`} title={shelf.itemName}>
             <Icon name="box" className="h-3 w-3 shrink-0" />
-            <span className="font-mono tabular-nums">{formatStock(shelf.inStock, shelf.sheet)}</span>
-            <span className="truncate">{shelf.sheet ? "sheets" : "on shelf"}</span>
+            {/* Short: only what's free for this part, or "38 on shelf · order 44" reads as a mistake. */}
+            <span className="font-mono tabular-nums">{!shelf.sheet && missing ? shelf.covered : formatStock(shelf.inStock, shelf.sheet)}</span>
+            <span className="truncate">{shelf.sheet ? "sheets" : missing ? "free on the shelf" : "on shelf"}</span>
             {!shelf.sheet && (missing ? <span className="font-mono tabular-nums">· order {missing}</span> : <span>· covered</span>)}
           </span>
         }
