@@ -160,7 +160,8 @@ export function titleOf(copies: readonly string[], nameOf: (copy: string) => str
   const all = [...kinds];
   const small = all.filter(([, k]) => k.small);
   const parts = all.filter(([, k]) => !k.small);
-  const and = lang === "he" ? " ו-" : " and ";
+  // A Hebrew letter stuck to a part's code turns the line round.
+  const and = lang === "he" ? " + " : " and ";
   if (all.length <= 3) {
     const list = [...small, ...parts].map(say);
     return list.length > 1 ? `${list.slice(0, -1).join(", ")}${and}${list.at(-1)}` : (list[0] ?? "");

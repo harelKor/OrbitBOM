@@ -91,7 +91,7 @@ describe("names and tools", () => {
     expect(titleOf(["s#1", "s#2", "s#3", "s#4", "p#1"], name)).toBe("4 × M5x16 and Bearing Plate");
     expect(titleOf(["p#1"], name)).toBe("Bearing Plate");
     expect(titleOf(["w#1", "p#1", "g#1", "h#1", "s#1"], name)).toBe("Wheel, Bearing Plate and 3 more");
-    expect(titleOf(["s#1", "p#1"], name, "he")).toBe("M5x16 ו-Bearing Plate");
+    expect(titleOf(["s#1", "p#1"], name, "he")).toBe("M5x16 + Bearing Plate");
   });
   it("knows the key from the screw's size and head", () => {
     expect(toolFor("Hex socket head cap screw M5x0.80 x 12")).toBe("4 mm hex key");

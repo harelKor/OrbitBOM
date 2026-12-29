@@ -25,7 +25,7 @@ export function ApartList({ apart, nameOf, before, tools, saving, canSave, onSav
   // Later: the step built after it goes before it.
   const groups = own.groups;
   return (
-    <aside className="flex max-h-[38%] min-h-0 w-full shrink-0 flex-col border-t border-line md:max-h-none md:w-80 md:border-t-0 md:border-l">
+    <aside className="flex h-[36%] min-h-0 w-full shrink-0 flex-col border-t border-line lg:h-auto lg:w-80 lg:border-t-0 lg:border-l">
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
         {sub ? (
           <button className="btn h-9 min-w-0 px-3 text-sm" onClick={() => enter(null)}>
