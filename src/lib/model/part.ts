@@ -96,7 +96,7 @@ export async function flatMesh(
   if (!ref) return null;
   if (!member?.onshapeConnected) throw new NeedsOnshapeError("Connect your Onshape account first (Profile → Connect Onshape).");
   const client = onshapeClient(member.id, ref.baseUrl);
-  const meshes = (await studioMeshes(client, src.studio, `&partId=${encodeURIComponent(src.flatPartId)}`).finally(() => logCalls("flat-pattern", client))).filter(
+  const meshes = (await studioMeshes(client, src.studio, `&partId=${encodeURIComponent(src.flatPartId)}`, null, true).finally(() => logCalls("flat-pattern", client))).filter(
     (m) => m.partId === src.flatPartId,
   );
   if (!meshes.length) throw new OnshapeError("Onshape sent no flat pattern for this part.");

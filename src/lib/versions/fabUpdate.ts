@@ -4,9 +4,9 @@ import { db, schema } from "@/db";
 import { lockBatches } from "@/lib/fab/batchTimes";
 import { applyEachPartChanges } from "@/lib/parts/apply";
 import { planQaFail } from "@/lib/qa/fail";
-import { areaOf, statusQuantity } from "@/lib/status";
+import { areaOf, hasProgress, statusQuantity } from "@/lib/status";
 import { piecesMade } from "./oldPieces";
-import { lockRelease, type FabUpdateVia } from "./release";
+import { lockRelease, madeBefore, type FabUpdateVia } from "./release";
 import { shapeChanged } from "./shapeChanged";
 
 const { parts, partGroups, groupMembers } = schema;
@@ -39,7 +39,14 @@ export async function updateFab(partId: string, memberId: string, { via = "bom",
       await lockRelease(tx, again, { memberId, status: again.designState ?? "Released", via });
       return {};
     }
-    await lockRelease(tx, part, { memberId, status: part.designState ?? "Released", via });
+    // Finished, and CAD wants more: back to Released with the pieces made still counted. The amount
+    // alone would leave it In Stock with the rest never made. (Counts still there do it by themselves.)
+    const before = madeBefore(part, true);
+    if (before && !hasProgress(part)) {
+      await applyEachPartChanges([{ id: partId, changes: { status: "Released" } }], { memberId, via: "ui", tx, stillGood: via });
+      return {};
+    }
+    await lockRelease(tx, part, { memberId, status: part.designState ?? "Released", via, madeBefore: before });
     return {};
   });
 }

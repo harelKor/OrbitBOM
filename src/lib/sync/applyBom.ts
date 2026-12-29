@@ -1,7 +1,10 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { importSetup } from "@/config/autoSetup";
 import { db, schema } from "@/db";
+import { movedKeys } from "@/lib/assembly/rekey";
+import { rekeySteps } from "@/lib/assembly/rekeySteps";
+import { partKey as modelKey } from "@/lib/model/assembly";
 import { partKey, type BomRow } from "@/lib/onshape/bom";
 import { planPartUpdate } from "@/lib/parts/changes";
 import { moreToMake, planMerge } from "./merge";
@@ -52,7 +55,8 @@ export async function applyBomRows(
     skip?: Set<string>;
   },
 ): Promise<BomApplied> {
-  const rowsNow = await tx.select().from(parts).where(eq(parts.systemId, systemId)).for("update");
+  // Locked in the order every other save locks parts (parts/apply.ts), so the two can't wait on each other.
+  const rowsNow = await tx.select().from(parts).where(eq(parts.systemId, systemId)).orderBy(asc(parts.id)).for("update");
   const existing = rowsNow.map((p) => ({ ...p, shapeSig: p.shapeSig ?? partSigs[p.id] ?? null }));
   const plan = planMerge(existing, rows, (r) => sigs[sigKey(r)]);
   const byId = new Map(existing.map((p) => [p.id, p]));
@@ -157,13 +161,21 @@ export async function applyBomRows(
         ...u.identity,
         geometry,
         removedFromCadAt: part.dismissedAt ? part.removedFromCadAt : null,
-        ...(reopen ? { fabFinishedAt: null } : {}),
+        ...(reopen && part.classification === "inhouse" ? { fabFinishedAt: null } : {}),
         ...(sig ? { shapeSig: sig } : {}),
         ...(changed.length ? { lastModifiedAt: now, lastModifiedBy: memberId } : {}),
       })
       .where(eq(parts.id, u.id));
     history.push(...changed.map((h) => ({ partId: u.id, ...h, memberId, via: "sync" as const, batchId })));
   }
+  // A part Onshape gave another id is still the same part: its assembly steps follow it. The parts
+  // looked at are those in the BOM after this, spare copies aside (they keep their part's old key).
+  const nowOf = new Map(plan.update.map((u) => [u.id, u.identity]));
+  const leaving = new Set(plan.remove);
+  const keyOf = (p: { sourceDid: string | null; sourceEid: string | null; onshapePartId: string | null }) =>
+    p.sourceDid && p.sourceEid && p.onshapePartId ? modelKey(p.sourceDid, p.sourceEid, p.onshapePartId) : null;
+  const staying = existing.filter((p) => !p.isManual && (nowOf.has(p.id) || (!p.removedFromCadAt && !leaving.has(p.id))));
+  await rekeySteps(tx, systemId, movedKeys(staying.map((p) => ({ was: keyOf(p), now: keyOf(nowOf.get(p.id) ?? p) }))));
   // The whole sync's history in a few inserts, not one per part.
   for (let i = 0; i < history.length; i += 500) await tx.insert(partHistory).values(history.slice(i, i + 500));
 

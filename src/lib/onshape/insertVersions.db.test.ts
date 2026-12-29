@@ -25,8 +25,8 @@ else
       await db.update(schema.systems).set({ currentVersionId: v.id }).where(eq(schema.systems.id, s.id));
       return { id: s.id, did };
     };
-    const cad = (s: { id: string; did: string }, vid: string | null, label: string) =>
-      db.insert(schema.cadUpdates).values({ systemId: s.id, robotId: robot.id, did: s.did, microversion: hex(), onshapeVersionId: vid, label, model: "final" });
+    const cad = (s: { id: string; did: string }, vid: string | null, label: string, at: { createdAt?: Date; microversion?: string } = {}) =>
+      db.insert(schema.cadUpdates).values({ systemId: s.id, robotId: robot.id, did: s.did, microversion: hex(), onshapeVersionId: vid, label, model: "final", createdAt: new Date("2026-12-21T10:00:00Z"), ...at });
     afterAll(() => db.delete(schema.robots).where(eq(schema.robots.id, robot.id)));
 
     it("uses the BOM version only when there is no CAD update", async () => {
@@ -45,5 +45,20 @@ else
       expect(got.has(unversioned.id)).toBe(false);
       expect((await newestCadVersionsOf({ systemIds: [bomOnly.id] }, "final")).get(bomOnly.id)?.versionId).toBe(bomVid);
       expect((await newestCadVersionsOf({ robotId: robot.id }, "basepart")).size).toBe(0);
+    });
+
+    it("uses the BOM version when the BOM was updated after the CAD, unless it's the same state", async () => {
+      const before = new Date("2026-12-19T10:00:00Z");
+      const [later, same, sub] = [hex(), hex(), hex()];
+      const mv = hex();
+      const a = await system("BOM later", { vid: later });
+      await cad(a, hex(), "V9", { createdAt: before });
+      const b = await system("Same state", { vid: hex(), mv });
+      await cad(b, same, "V9", { createdAt: before, microversion: mv });
+      const c = await system("BOM after a sub-version", { vid: sub });
+      await cad(c, null, "V9 v1", { createdAt: before });
+      const got = await newestCadVersionsOf({ systemIds: [a.id, b.id, c.id] }, "final");
+      expect([a, b, c].map((s) => got.get(s.id)?.versionId)).toEqual([later, same, sub]);
+      expect(got.get(b.id)).toMatchObject({ label: "V9", bom: false });
     });
   });

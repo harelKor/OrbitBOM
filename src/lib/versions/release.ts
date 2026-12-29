@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import type { ReleasedSnapshot } from "@/db/schema";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { deleteObject } from "@/lib/storage/r2";
+import { isCotsProcess, isDone, processesOf, statusQuantity } from "@/lib/status";
 import { versionLabel } from "./label";
 import { shapeChanged } from "./shapeChanged";
 import { frozenStudio } from "./studio";
@@ -24,7 +25,7 @@ export const isReleaseMove = (before: Part, after: Part) =>
 // Locks the part's current state (`after`, already saved) as the one To Fab shows, and records
 // the release on its version history. Returns what it set: with a `batchId` the caller keeps it in
 // part_history, so undoing the release brings the lock before it back.
-export async function lockRelease(tx: Tx, after: Part, ctx: { memberId: string | null; batchId?: string; status?: string; via?: FabUpdateVia }) {
+export async function lockRelease(tx: Tx, after: Part, ctx: { memberId: string | null; batchId?: string; status?: string; via?: FabUpdateVia; madeBefore?: number }) {
   const status = ctx.status ?? after.designState ?? "Released";
   const [row] = after.versionRowId
     ? await tx
@@ -47,6 +48,7 @@ export async function lockRelease(tx: Tx, after: Part, ctx: { memberId: string |
     versionName: row?.name ?? null,
     status,
     at: new Date().toISOString(),
+    ...(ctx.madeBefore && { madeBefore: ctx.madeBefore }),
   };
   const lock = { releasedVersionId: row?.versionId ?? null, releasedRowId: after.versionRowId, releasedSnapshot: snapshot };
   await tx.update(parts).set(lock).where(eq(parts.id, after.id));
@@ -66,6 +68,18 @@ export async function lockRelease(tx: Tx, after: Part, ctx: { memberId: string |
   await resetDrawingLock(tx, after.id);
   await tx.insert(partReleases).values({ partId: after.id, versionId: row?.versionId ?? null, rowId: after.versionRowId, status, memberId: ctx.memberId, batchId: ctx.batchId, via: ctx.via ?? null });
   return lock;
+}
+
+// A finished part CAD wants more of, released again: how many pieces are made and stay counted, so
+// only the rest is made (4 of 6, still Released). 0: it starts over. `good`: a member said the pieces
+// of the old shape are still good; otherwise a new shape starts over.
+export function madeBefore(part: Part, good = false): number {
+  if (part.classification === "cots" || part.classification === "external" || !part.releasedSnapshot || !isDone(part)) return 0;
+  // A bought Process 1 has its order to go through first; a process with no machine counts nothing.
+  if (isCotsProcess(part) || processesOf(part).some((p) => !p.machine)) return 0;
+  if (!good && shapeChanged(part.releasedSnapshot.shapeSig, part.shapeSig)) return 0;
+  const made = statusQuantity(part);
+  return part.quantity > made ? made : 0;
 }
 
 // Where an "Update fab version" was pressed: on Shop Fab itself, or anywhere else (a BOM card or

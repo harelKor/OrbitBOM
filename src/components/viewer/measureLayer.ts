@@ -123,7 +123,7 @@ export function createMeasureLayer(
   // all) (Harel, 2026-11-09). Not while typing or with a window open.
   const onSpace = (e: KeyboardEvent) => {
     if (e.code !== "Space" || !filter || !(chosen.length || boxed.length) || e.ctrlKey || e.metaKey || e.altKey) return;
-    if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, button, [contenteditable=true]") || document.querySelector("dialog[open]")) return;
+    if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, button, [contenteditable=true]") || document.querySelector("dialog[open]:not([data-floating])")) return;
     e.preventDefault();
     if (chosen.length) chosen = chosen.slice(0, -1);
     else boxed = boxed.slice(0, -1);

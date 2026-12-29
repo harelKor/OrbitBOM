@@ -1,20 +1,21 @@
 import "server-only";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { can, type Mode } from "@/components/shell/mode";
 import { db, schema } from "@/db";
 import { pushCommentsLater } from "@/lib/push/events";
 import type { ModelKind } from "@/db/schema";
 import type { Member } from "@/lib/auth";
 import { cleanView, type ViewState } from "@/components/viewer/viewState";
+import { plainKey } from "@/lib/versions/versionDiff";
 import { deleteObject } from "@/lib/storage/r2";
 import { cleanAnchor } from "./anchor";
 import { reviewForNewComment } from "./designReviews";
+import { maySnip } from "./snipPath";
 import { cleanStrokes, mergeStrokes } from "./snipStrokes";
 import { allowedStatuses, COMMENT_STATUSES, needsNote, type CommentStatus } from "./status";
 
 // A snip as the browser sends it: its picture already uploaded (/api/review-snips), its lines.
 export type SnipInput = { path: string; w: number; h: number; strokes: unknown };
-const SNIP_PATH = /^review-snips\/[0-9a-f-]{36}\.(jpg|png)$/;
 
 const { reviewComments, reviewCommentReplies, systems } = schema;
 
@@ -54,7 +55,8 @@ export async function addComment(
     const [robot] = robotId ? await db.select({ id: schema.robots.id }).from(schema.robots).where(eq(schema.robots.id, robotId)) : [];
     if (!robot) throw new CommentError("That robot is gone.");
   }
-  const snip = cleanSnip(member, input.snip);
+  const snip = await cleanSnip(member, input.snip);
+  const partKey = plainPart(input.partKey);
   // Written while a Design Review is open on the robot, and in its scope: it's that DR's.
   const designReviewId = await reviewForNewComment(robotId!, input.systemId);
   const [row] = await db
@@ -64,15 +66,15 @@ export async function addComment(
       systemId: input.systemId,
       authorId: member.id,
       body,
-      partKey: input.partKey?.slice(0, 300) || null,
-      partName: input.partKey ? input.partName?.slice(0, 200) || null : null,
+      partKey,
+      partName: partKey ? input.partName?.slice(0, 200) || null : null,
       onshapeVersionId: input.onshapeVersion?.id ?? null,
       onshapeVersionName: input.onshapeVersion ? input.onshapeVersion.name.slice(0, 200) : null,
       snip,
       view: input.view ? cleanView(input.view) : null,
       pin: cleanPin(input.pin),
       // The face / edge / corner picked, when it's on the comment's part (Harel, 2026-11-18).
-      anchor: anchorOf(input.anchor, input.partKey),
+      anchor: anchorOf(input.anchor, partKey),
       // Several picks, on any parts: kept when there's more than one (Harel, 2026-11-18).
       anchors: anchorsOf(input.anchors),
       model: input.model === "basepart" ? "basepart" : "final",
@@ -82,24 +84,39 @@ export async function addComment(
   return row;
 }
 
-// A snip as sent (its picture already uploaded), checked, with its lines marked as the sender's.
-function cleanSnip(member: Member, input: SnipInput | null | undefined) {
+// A snip as sent (its picture already uploaded), checked, with its lines marked as the sender's. One
+// picture is one comment's or reply's: it's deleted with it.
+async function cleanSnip(member: Member, input: SnipInput | null | undefined) {
   if (!input) return null;
   const { path, strokes } = input;
   const w = Math.round(Number(input.w));
   const h = Math.round(Number(input.h));
-  if (typeof path !== "string" || !SNIP_PATH.test(path) || !(w > 0 && w <= 8000 && h > 0 && h <= 8000)) throw new CommentError("That snip didn't upload. Take it again.");
+  const bad = () => new CommentError("That snip didn't upload. Take it again.");
+  if (!maySnip(path, member.id) || !(w > 0 && w <= 8000 && h > 0 && h <= 8000)) throw bad();
+  const [onComment, onReply] = await Promise.all([
+    db.select({ id: reviewComments.id }).from(reviewComments).where(eq(sql`${reviewComments.snip}->>'path'`, path)).limit(1),
+    db.select({ id: reviewCommentReplies.id }).from(reviewCommentReplies).where(eq(sql`${reviewCommentReplies.snip}->>'path'`, path)).limit(1),
+  ]);
+  if (onComment.length || onReply.length) throw bad();
   return { path, w, h, strokes: cleanStrokes(strokes, w, h).map((s) => ({ ...s, by: member.id })), changed: [] };
 }
 
+// While two versions are compared, the older one's parts go by "~" + their key in the browser: saved, a
+// part has its own key, so the comment finds it on any version.
+const plainPart = (key: string | null | undefined) => (key ? plainKey(key).slice(0, 300) || null : null);
+const plainAnchor = (x: unknown) => {
+  const a = cleanAnchor(x);
+  return a && { ...a, key: plainKey(a.key) };
+};
+
 function anchorsOf(x: unknown) {
   if (!Array.isArray(x)) return null;
-  const list = x.slice(0, 30).flatMap((a) => cleanAnchor(a) ?? []);
+  const list = x.slice(0, 30).flatMap((a) => plainAnchor(a) ?? []);
   return list.length > 1 ? list : null;
 }
 
 function anchorOf(x: unknown, partKey: string | null | undefined) {
-  const a = cleanAnchor(x);
+  const a = plainAnchor(x);
   return a && partKey && a.key === partKey ? a : null;
 }
 
@@ -200,8 +217,8 @@ export async function editComment(member: Member, id: string, text: string) {
 export async function addReply(member: Member, commentId: string, text: string, extra: { snip?: SnipInput | null; partKey?: string | null; partName?: string | null } = {}) {
   const body = cleanBody(text, "reply");
   await commentOf(commentId);
-  const snip = cleanSnip(member, extra.snip);
-  const partKey = extra.partKey?.slice(0, 300) || null;
+  const snip = await cleanSnip(member, extra.snip);
+  const partKey = plainPart(extra.partKey);
   const [row] = await db
     .insert(reviewCommentReplies)
     .values({ commentId, authorId: member.id, body, snip, partKey, partName: partKey ? extra.partName?.slice(0, 200) || null : null })

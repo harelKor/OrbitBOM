@@ -6,6 +6,7 @@ import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { topology, type Topology, type V3 } from "@/lib/model/topology";
+import { TOUCH_SLOP } from "./camera";
 import type { MeasureLayer } from "./measureLayer";
 import { HOVER, LINKED, type Looks } from "./paint";
 import { nearestCorner, nearestOnLine, seen, seenTolerance, type ScreenPoint } from "./pickSeen";
@@ -267,7 +268,7 @@ export type Picking = {
 
 const LONG_PRESS_MS = 500;
 const LABEL_MS = 400;
-const CLICK_PX = 4; // a press that moved less than this is a click, not a drag
+const CLICK_PX = 4; // a press that moved less than this is a click, not a drag (a finger: TOUCH_SLOP)
 
 // The part under the mouse, washed over its own surfaces; clicks, double-clicks, right-click and
 // long-press menus, box select and Y on the canvas. With a mouse, Y hides the part under it,
@@ -293,6 +294,7 @@ export function createPicking(
     // While a section is on: whether a hit point (world space) is on what the cut keeps. Hits on
     // the cut-away side are skipped, so hover, picks and measuring reach the surface that shows.
     kept?: () => ((p: THREE.Vector3) => boolean) | null;
+    faint?: (g: number) => boolean; // a group faded out of sight (Compare's slider): the pointer goes through it
   },
 ): Picking {
   const { el, renderer, root, render } = stage;
@@ -438,6 +440,7 @@ export function createPicking(
     });
     return found.sort((a, b) => a.d - b.d).map(({ m, i, tri, point }) => ({ m, i, tri, point }));
   };
+  const drawn = (m: PartMesh) => m.mesh.visible && !on.faint?.(m.g);
   // `all`: every part along the ray (Select other); else the BVH stops at each mesh's nearest hit.
   const hitsAt = (e: { clientX: number; clientY: number }, all = false): Hit[] => {
     aim(e.clientX, e.clientY);
@@ -447,7 +450,7 @@ export function createPicking(
     ray.firstHitOnly = !all && !kept;
     const out: Hit[] = [];
     for (const hit of ray.intersectObjects(
-      meshes.filter((m) => m.mesh.visible).map((m) => m.mesh),
+      meshes.filter(drawn).map((m) => m.mesh),
       false,
     )) {
       const m = meshes.findIndex((x) => x.mesh === hit.object);
@@ -666,7 +669,7 @@ export function createPicking(
     if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]")) return;
     // Y with parts picked hides them (a picked group too), like Onshape, wherever the mouse is
     // (Harel, 2026-11-18); the picks go with them.
-    const picked = e.shiftKey || document.querySelector("dialog[open]") ? [] : measure().copies();
+    const picked = e.shiftKey || document.querySelector("dialog[open]:not([data-floating])") ? [] : measure().copies();
     if (picked.length) {
       hideLabel();
       stage.batch(() => picked.forEach(({ m, i }) => on.hide({ m, i, key: meshes[m].keys[i] })));
@@ -749,7 +752,7 @@ export function createPicking(
     const d = down;
     down = null;
     if (!d || d.button !== e.button) return;
-    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK_PX) return;
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > (e.pointerType === "touch" ? TOUCH_SLOP : CLICK_PX)) return;
     if (e.button === 2 && e.pointerType === "mouse") return menuAt(e.clientX, e.clientY, false);
     if (e.button !== 0) return;
     if (pressed) {
@@ -838,8 +841,9 @@ export function createPicking(
     const found: { m: number; i: number }[] = [];
     const at = new THREE.Matrix4();
     const q = new THREE.Vector3();
-    meshes.forEach(({ mesh, sketch }, m) => {
-      if (!mesh.visible || sketch) return;
+    meshes.forEach((pm, m) => {
+      const { mesh, sketch } = pm;
+      if (!drawn(pm) || sketch) return;
       const g = mesh.geometry;
       if (!g.boundingBox) g.computeBoundingBox();
       const { min, max } = g.boundingBox!;

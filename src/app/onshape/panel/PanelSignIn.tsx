@@ -66,7 +66,7 @@ export function PanelSignIn() {
           <button className="btn-primary min-h-11 w-full active:scale-[0.98]" onClick={signIn}>
             Sign in
           </button>
-          {state === "expired" && <p className="text-rose-700">{refused ?? "The code ran out. Press Sign in for a new one."}</p>}
+          {state === "expired" && <p className="text-rose-700 dark:text-rose-300">{refused ?? "The code ran out. Press Sign in for a new one."}</p>}
         </>
       )}
     </div>

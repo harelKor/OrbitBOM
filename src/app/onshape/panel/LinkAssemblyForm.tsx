@@ -59,7 +59,7 @@ export function LinkAssemblyForm({
               </option>
             ))}
           </select>
-          {mainState?.error && <p className="text-rose-700">{mainState.error}</p>}
+          {mainState?.error && <p className="text-rose-700 dark:text-rose-300">{mainState.error}</p>}
           <button className="btn w-full active:scale-[0.98]" disabled={mainPending}>
             {mainPending ? "Linking…" : "Sync as robot Final"}
           </button>
@@ -70,7 +70,7 @@ export function LinkAssemblyForm({
         <p className="text-muted">The system&apos;s BOM is read from its Final assembly.</p>
         <SystemChoice robots={robots} systems={systems} idPrefix="final" robotId={otherBranch?.robotId ?? undefined} name={otherBranch?.name ?? undefined} />
         {!onshapeConnected && <p className="text-amber-700">Connect Onshape on your OrbitParts profile page to pull the parts.</p>}
-        {state?.error && <p className="text-rose-700">{state.error}</p>}
+        {state?.error && <p className="text-rose-700 dark:text-rose-300">{state.error}</p>}
         <button className="btn-primary w-full active:scale-[0.98]" disabled={pending} {...costHint(CALL_COSTS.linkAssembly)}>
           {pending ? "Linking and syncing…" : "Sync as system Final"}
         </button>
@@ -88,7 +88,7 @@ export function LinkAssemblyForm({
           </select>
         )}
         {robots.length === 1 && <input type="hidden" name="robotId" value={robots[0].id} />}
-        {layoutsState?.error && <p className="text-rose-700">{layoutsState.error}</p>}
+        {layoutsState?.error && <p className="text-rose-700 dark:text-rose-300">{layoutsState.error}</p>}
         {layoutsState?.saved && !layoutsPending && <p className="text-emerald-700 dark:text-emerald-300">Saved.</p>}
         <button className="btn w-full active:scale-[0.98]" disabled={layoutsPending}>
           {layoutsPending ? "Saving…" : robots.length === 1 ? `Use this document for ${robots[0].name}'s Batch Layouts` : "Use this document for the robot's Batch Layouts"}

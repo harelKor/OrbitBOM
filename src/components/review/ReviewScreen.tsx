@@ -29,8 +29,9 @@ import { toast } from "@/components/ui/Toaster";
 import { Icon } from "@/components/ui/Icon";
 import { CadCommitWindow } from "@/components/versions/CadCommitWindow";
 import { diffVersions, isOld, OLD, plainKey, type VersionChange } from "@/lib/versions/versionDiff";
-import { buildVersion, useVersionModel, VersionContext, type LitVersion, type VersionPick, type VersionTarget } from "./versionView";
+import { buildVersion, useVersionModel, VersionContext, type Entry, type LitVersion, type VersionPick, type VersionTarget } from "./versionView";
 import { openInOnshape } from "@/lib/onshape/partLink";
+import { hashWithLink, linkFromHash, linkText, type VersionLink } from "@/lib/reviews/versionLink";
 
 // Text while the 3D code downloads (seconds on the shop's 4G), not an empty view.
 const ModelCanvas = dynamic(() => import("@/components/dashboard/ModelCanvas").then((m) => m.ModelCanvas), {
@@ -40,6 +41,7 @@ const ModelCanvas = dynamic(() => import("@/components/dashboard/ModelCanvas").t
 
 export type ReviewPart = { id: string; key: string; name: string; systemId: string | null; onshape?: string };
 type Colors = "cad" | "compare";
+export type CommentDraft = { body: string; snip: SnipDraft | null };
 
 // Compare: what the BOM's current version changed (free: the version's own change list).
 const COMPARE = { shape: "#f59e0b", props: "#38bdf8", added: "#22c55e", same: "#d5d9e1" };
@@ -91,6 +93,9 @@ export function ReviewScreen({
   reviews,
   onshapeOf,
   versions,
+  openVersion,
+  draft = null,
+  onDraft,
 }: {
   robotId: string;
   title: string;
@@ -126,6 +131,11 @@ export function ReviewScreen({
   // A comment's version tag: `link` gives what a press does (null: its version is in no tree here),
   // `lit` the version highlighted in the panel (Harel, 2026-12-24).
   versions?: { lit: LitVersion | null; link: (c: ReviewComment) => (() => void) | null; clear: () => void };
+  openVersion?: (link: VersionLink) => VersionTarget | null; // the version a link names, when it's still here
+  // The comment being written when the model was switched (Basepart | Final is a screen each), and
+  // telling the page about it as it changes.
+  draft?: CommentDraft | null;
+  onDraft?: (d: CommentDraft | null) => void;
 }) {
   const kind: ModelKind = models?.kind ?? "final";
   const [model, setModel] = useState<ViewerModel | null | undefined>(builtAt ? undefined : null);
@@ -139,21 +149,31 @@ export function ReviewScreen({
   const [vAttempt, setVAttempt] = useState(0);
   const vload = useVersionModel(robotId, kind, vt, vAttempt);
   const vReady = vload?.state === "ready" ? vload : null;
+  // Visited, but the version before it isn't kept: drawn in its CAD colours, its changes not known.
+  const noOlder = vReady?.noOlder ?? null;
   const [vdiff, setVdiff] = useState<{ of: unknown; list: VersionChange[] } | null>(null);
   const [fade, setFade] = useState(0.5);
   const [building, setBuilding] = useState<string | null>(null);
+  const buildNow = async (entry: Entry) => {
+    setBuilding("Reading Onshape…");
+    const r = await buildVersion(robotId, kind, entry, setBuilding);
+    setBuilding(null);
+    if (!r.ok) return toast(r.error, true);
+    toast(`Built (${r.calls} Onshape calls)`);
+    setVAttempt((n) => n + 1);
+  };
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [tools, setTools] = useState<SceneTools | null>(null);
   const [measured, setMeasured] = useState<MeasureInfo>({ picks: [], rows: [], parts: [] });
   const [isolated, setIsolated] = useState<string[] | null>(null);
-  const [adding, setAdding] = useState<{ key: string; name: string | null; systemId: string | null } | null | false>(false);
+  const [adding, setAdding] = useState<{ key: string; name: string | null; systemId: string | null } | null | false>(draft?.body.trim() || draft?.snip ? null : false);
   const [drawer, setDrawer] = useState(() => !!versions?.lit && isPhone()); // open already when a version tag switched the model
   // Snip (Harel, 2026-11-10): the comment window steps aside while a rectangle is dragged over the
   // view, then the drawing window (no flash, Harel 2026-11-10); Confirm brings the comment window
   // back with it.
   const [snipStep, setSnipStep] = useState<"drag" | "draw" | null>(null);
-  const [snipDraft, setSnipDraft] = useState<SnipDraft | null>(null);
+  const [snipDraft, setSnipDraft] = useState<SnipDraft | null>(draft?.snip ?? null);
   // A reply's snip and linked part (Harel, 2026-11-17): the comment window steps aside the same
   // way while the snip is taken or the part is picked in 3D.
   const [snipFor, setSnipFor] = useState<"comment" | "reply">("comment");
@@ -170,6 +190,9 @@ export function ReviewScreen({
     setDraftNow({ dataUrl: shot.dataUrl, w: shot.w, h: shot.h, strokes: [] });
     setSnipStep("draw");
   };
+  const words = useRef(draft?.body ?? ""); // what's written in the comment window so far
+  const keepDraft = () => onDraft?.(adding === false ? null : { body: words.current, snip: snipDraft });
+  useEffect(keepDraft);
   const closeAdding = () => {
     setAdding(false);
     setSnipDraft(null);
@@ -192,12 +215,17 @@ export function ReviewScreen({
   // Every face / edge / corner picked, of any parts, while the window is open (Harel, 2026-11-18): the
   // comment is about all of them, and linked to the first one on its part.
   const [addingAnchors, setAddingAnchors] = useState<Anchor[]>([]);
-  const [addingBody, setAddingBody] = useState("");
+  const [addingBody, setAddingBody] = useState(draft?.body ?? "");
+  const [ownWords, setOwnWords] = useState(!!draft); // `addingBody` is the writer's, not a Design check's
   const startAdding = (part: { key: string; name: string | null; systemId: string | null } | null, from?: { body: string; pin: [number, number, number] | null }) => {
     setBubble(null);
     setAddingPin(from ? from.pin : (tools?.pickPoint() ?? null));
     setAddingAnchors(from ? [] : (tools?.pickAnchors() ?? []));
-    setAddingBody(from?.body ?? "");
+    if (adding === false) {
+      setAddingBody(from?.body ?? "");
+      setOwnWords(false);
+      words.current = from?.body ?? "";
+    }
     setAdding(part);
   };
   // Saved in Onshape's own frame: on a Prototypes entry's spread view a standalone prototype is drawn
@@ -383,7 +411,7 @@ export function ReviewScreen({
     return m;
   }, [parts, changes]);
   const removed = changes?.list.filter((c) => c.change === "removed") ?? [];
-  const mode: ViewerMode = vt ? "status" : changes && colors === "compare" ? "status" : "cad";
+  const mode: ViewerMode = vt ? (noOlder ? "cad" : "status") : changes && colors === "compare" ? "status" : "cad";
   const showVersion = (t: VersionTarget | null) => {
     versions?.clear();
     setVt(t);
@@ -394,7 +422,7 @@ export function ReviewScreen({
     setIsolated(null);
     setBuilding(null);
   };
-  const diffNow = vdiff && vdiff.of === vReady ? vdiff.list : null;
+  const diffNow = !noOlder && vdiff && vdiff.of === vReady ? vdiff.list : null;
   // What changed between the two versions, once every file is in (the shapes are compared).
   useEffect(() => {
     if (!tools || !vReady) return;
@@ -453,6 +481,28 @@ export function ReviewScreen({
   // else that of the newest pick of this part.
   const systemOf = (key: string, g = tools?.pickedGroups().findLast((p) => p.key === key)?.g) => systemOfPart(shownModel, key, g, systemsOf.get(plainKey(key)) ?? []);
 
+  // The version shown, in the address beside the view (`#ver=`), so a link opens it too. A link to a
+  // version is followed once, on load; one that isn't here any more leaves the address.
+  const verText = vt ? linkText(kind, vt) : null;
+  const verNow = useRef<string | null>(null);
+  const putVersion = (text: string | null) => history.replaceState(history.state, "", location.pathname + location.search + hashWithLink(text, location.hash));
+  useEffect(() => {
+    if (verNow.current === verText) return;
+    verNow.current = verText;
+    putVersion(verText);
+  }, [verText]);
+  useEffect(() => {
+    const link = linkFromHash(location.hash);
+    if (!link) return;
+    const to = link.model === kind ? (openVersion?.(link) ?? null) : null;
+    void Promise.resolve().then(() => {
+      if (to) return setVt(to);
+      putVersion(null);
+      if (link.model === kind) toast("The version in this link is gone.", true);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on load
+  }, []);
+
   // The view in the URL hash (S6): put back on load (after the Fit above), then kept up to date,
   // so a reload keeps it and the link shares it. Written only once every part is in, so a view
   // still being put back isn't overwritten half done.
@@ -474,7 +524,7 @@ export function ReviewScreen({
     let timer = 0;
     const write = () => {
       clearTimeout(timer);
-      timer = window.setTimeout(() => live && history.replaceState(history.state, "", location.pathname + location.search + hashWithView(captureView(tools, colorsRef.current))), 400);
+      timer = window.setTimeout(() => live && history.replaceState(history.state, "", location.pathname + location.search + hashWithLink(verNow.current, hashWithView(captureView(tools, colorsRef.current)))), 400);
     };
     void tools.whenLoaded().then(() => {
       if (!live) return;
@@ -618,6 +668,9 @@ export function ReviewScreen({
     const hc = hoverId ? comments.find((c) => c.id === hoverId) : undefined;
     tools.hoverAnchor(hc?.anchor && hc.model === kind ? moveAnchorBy(shiftOf, hc.anchor, 1) : null);
   }, [tools, hoverId, bubble, comments, kind, shiftOf]);
+  // A picked part's name: comparing, the older version's parts are "~" + their key, and one no longer on
+  // the BOM still has its name in the versions drawn.
+  const nameOf = (key: string) => partByKey.get(plainKey(key))?.name ?? vReady?.names[plainKey(key)] ?? null;
   const onLocated = useCallback(() => {}, []);
   const showPart = useCallback(
     (key: string) => {
@@ -638,8 +691,7 @@ export function ReviewScreen({
     if (key && adding !== false && !snipStep) {
       // The first pick's part stays the comment's part; later picks join it (Harel, 2026-11-18).
       const first = tools?.pickAnchors()[0]?.key ?? key;
-      const p = partByKey.get(first);
-      setAdding({ key: first, name: p?.name ?? null, systemId: systemOf(first, tools?.pickedGroups().find((x) => x.key === first)?.g) });
+      setAdding({ key: first, name: nameOf(first), systemId: systemOf(first, tools?.pickedGroups().find((x) => x.key === first)?.g) });
       // The measure layer takes the pick in the same click: its point is ready on the next frame.
       requestAnimationFrame(() => {
         setAddingPin(tools?.pickPoint() ?? null);
@@ -657,20 +709,19 @@ export function ReviewScreen({
     setAddingPin(left.at(-1)!.at);
     if (left.some((a) => a.key === adding.key)) return;
     const { key } = left[0];
-    setAdding({ key, name: partByKey.get(key)?.name ?? null, systemId: systemOf(key, tools?.pickedGroups().find((x) => x.key === key)?.g) });
+    setAdding({ key, name: nameOf(key), systemId: systemOf(key, tools?.pickedGroups().find((x) => x.key === key)?.g) });
   };
-  const pickedPart = selected ? partByKey.get(selected) : undefined;
-  const picked = selected ? { key: selected, name: pickedPart?.name ?? null } : null;
+  const picked = selected ? { key: selected, name: nameOf(selected) } : null;
   // With several picks, the first one's part, as when they're picked with the window open.
   const addToPicked = () => {
     const key = tools?.pickAnchors()[0]?.key ?? selected;
-    startAdding(key ? { key, name: partByKey.get(key)?.name ?? null, systemId: systemOf(key, tools?.pickedGroups().find((p) => p.key === key)?.g) } : null);
+    startAdding(key ? { key, name: nameOf(key), systemId: systemOf(key, tools?.pickedGroups().find((p) => p.key === key)?.g) } : null);
   };
   // Add comment here: about what's picked on that part, else the very edge, corner or face pressed
   // (Harel, 2026-12-24).
   const addHere = (key: string, here: Parameters<PageMenu>[1]) => {
     if (!tools?.pickAnchors().some((a) => a.key === key)) here?.pick();
-    startAdding({ key, name: partByKey.get(key)?.name ?? null, systemId: systemOf(key, here?.g) });
+    startAdding({ key, name: nameOf(key), systemId: systemOf(key, here?.g) });
   };
   const replyAttach: ReplyAttach = {
     part: replyPart,
@@ -749,7 +800,7 @@ export function ReviewScreen({
     // Esc: closes the phone's panel; else drops the picks and ends Isolate (shows all) (Harel,
     // 2026-11-09). It no longer folds the comments column: only its › does (Harel, 2026-11-18).
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]:not([data-floating])")) return;
       if (drawer) return setDrawer(false);
       setSelected(null);
       setFocus(null);
@@ -900,14 +951,7 @@ export function ReviewScreen({
                     className="btn-primary min-h-9 active:scale-[0.98]"
                     disabled={!!building}
                     {...costHint(CALL_COSTS.buildVersion)}
-                    onClick={async () => {
-                      setBuilding("Reading Onshape…");
-                      const r = await buildVersion(robotId, kind, vload.entry, setBuilding);
-                      setBuilding(null);
-                      if (!r.ok) return toast(r.error, true);
-                      toast(`Built (${r.calls} Onshape calls)`);
-                      setVAttempt((n) => n + 1);
-                    }}
+                    onClick={() => void buildNow(vload.entry)}
                   >
                     {building ?? "Build this version"}
                   </button>
@@ -956,7 +1000,22 @@ export function ReviewScreen({
             {vt.mode === "visit" ? (
               <>
                 <span className="font-semibold text-fg">Viewing {vt.a.label}</span>
-                {vt.b ? (
+                {noOlder ? (
+                  <span className="flex flex-wrap items-center justify-center gap-x-2 text-subtle">
+                    <span>{noOlder.entry ? `Changes not shown: ${noOlder.pick.label}'s 3D wasn't kept` : `Changes not shown: ${noOlder.pick.label}'s 3D couldn't load`}</span>
+                    {noOlder.entry ? (
+                      canBuild && (
+                        <button className="press font-semibold text-accent-hover hover:underline disabled:opacity-60 pointer-coarse:min-h-9" disabled={!!building} {...costHint(CALL_COSTS.buildVersion)} onClick={() => void buildNow(noOlder.entry!)}>
+                          {building ?? "Build"}
+                        </button>
+                      )
+                    ) : (
+                      <button className="press font-semibold text-accent-hover hover:underline pointer-coarse:min-h-9" onClick={() => setVAttempt((n) => n + 1)}>
+                        Retry
+                      </button>
+                    )}
+                  </span>
+                ) : vt.b ? (
                   <span className="flex flex-wrap gap-x-2 text-fg-2">
                     <Dot c={COMPARE.shape}>Shape</Dot>
                     <Dot c={COMPARE.props}>Moved</Dot>
@@ -1036,7 +1095,7 @@ export function ReviewScreen({
             robotId={robotId}
             target={target}
             part={adding}
-            links={adding ? addingAnchors.map((a) => ({ what: anchorKindName(a), part: a.key === adding.key ? null : (nameByKey.get(a.key) ?? "Another part") })) : []}
+            links={adding ? addingAnchors.map((a) => ({ what: anchorKindName(a), part: a.key === adding.key ? null : (nameOf(a.key) ?? "Another part") })) : []}
             onDropLink={dropLink}
             onClearPart={() => {
               setAdding(null);
@@ -1056,6 +1115,11 @@ export function ReviewScreen({
             at={addingAt}
             model={kind}
             initialBody={addingBody}
+            ownWords={ownWords}
+            onBody={(t) => {
+              words.current = t;
+              keepDraft();
+            }}
           />
         )}
         {tools && bubbleComment && createPortal(<CommentBubble c={bubbleComment} onClose={() => setBubble(null)} onOpen={() => setWindowed(bubbleComment.id)} />, tools.popupHost())}
@@ -1068,7 +1132,7 @@ export function ReviewScreen({
           <MeasureBox
             measured={measured}
             // Phones: the comment sheet is over it, and would leave half of it showing when small.
-            className={`max-lg:static max-lg:self-end lg:bottom-3 ${adding !== false ? "max-sm:hidden" : ""}`}
+            className={`max-lg:static max-lg:self-end ${vt?.mode === "compare" ? "lg:bottom-16" : "lg:bottom-3"} ${adding !== false ? "max-sm:hidden" : ""}`}
             onClear={() => {
               setSelected(null);
               tools?.measure(null);
@@ -1141,6 +1205,7 @@ export function ReviewScreen({
           tone="amber"
           className={`max-lg:flex-1 ${canApprove ? "xl:[flex:var(--cad-split-a)]" : ""}`}
           big
+          twoRows={!!reviews?.list.length}
           lead={
             <label className="-ml-1 flex h-9 w-8 shrink-0 cursor-pointer items-center justify-center" title="Show the comments as tags in the 3D view">
               <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={showTags} onChange={(e) => setShowTags(e.target.checked)} aria-label="Show comment tags in 3D" />
@@ -1303,7 +1368,9 @@ function SystemSection({ name, team, count, onIsolate, children }: { name: strin
   );
 }
 
-function Popup({ title, count, onHide, tone, big = false, tools, lead, className = "", children }: { title: string; count: number; onHide?: () => void; tone: "amber" | "violet"; big?: boolean; tools?: React.ReactNode; lead?: React.ReactNode; className?: string; children: React.ReactNode }) {
+// `twoRows`: the tools go under the title on wide screens. With Design Reviews there are two filters, and
+// beside the title they pushed Hide comments out of the column.
+function Popup({ title, count, onHide, tone, big = false, twoRows = false, tools, lead, className = "", children }: { title: string; count: number; onHide?: () => void; tone: "amber" | "violet"; big?: boolean; twoRows?: boolean; tools?: React.ReactNode; lead?: React.ReactNode; className?: string; children: React.ReactNode }) {
   const badge = tone === "amber" ? "bg-amber-500/15 text-amber-600" : "bg-violet-500/15 text-violet-600 dark:text-violet-300";
   return (
     <div className={`flex min-h-0 flex-col overflow-hidden rounded-lg border border-line bg-surface/95 shadow-md backdrop-blur ${className}`}>
@@ -1314,7 +1381,7 @@ function Popup({ title, count, onHide, tone, big = false, tools, lead, className
         from them too: React bubbles through portals). */}
       <div
         onClick={onHide ? () => isPhone() && onHide() : undefined}
-        className={`flex items-center px-3 font-semibold text-fg ${onHide ? "max-lg:cursor-pointer" : ""} ${big ? "min-h-12 gap-1.5 py-2 text-base" : "gap-2 py-2 text-sm pointer-coarse:min-h-11"}`}
+        className={`flex items-center px-3 font-semibold text-fg ${onHide ? "max-lg:cursor-pointer" : ""} ${big ? "min-h-12 gap-1.5 py-2 text-base" : "gap-2 py-2 text-sm pointer-coarse:min-h-11"} ${twoRows ? "lg:flex-wrap" : ""}`}
       >
         {lead && (
           <span className="contents" onClick={(e) => e.stopPropagation()}>
@@ -1325,7 +1392,7 @@ function Popup({ title, count, onHide, tone, big = false, tools, lead, className
         <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${badge}`}>{count}</span>
         <span className="flex-1" />
         {tools && (
-          <span className="contents" onClick={(e) => e.stopPropagation()}>
+          <span className={twoRows ? "contents lg:order-last lg:flex lg:basis-full lg:items-center lg:justify-end lg:gap-1.5" : "contents"} onClick={(e) => e.stopPropagation()}>
             {tools}
           </span>
         )}

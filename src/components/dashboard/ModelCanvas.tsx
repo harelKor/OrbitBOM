@@ -196,6 +196,10 @@ export function ModelCanvas({
       setSection(null);
       setMotion(null);
       setLost(false);
+      // Else what went wrong with the last model stays over the new one.
+      setError(null);
+      setPartial(null);
+      setProgress(null);
     };
   }, [model, fresh]);
 

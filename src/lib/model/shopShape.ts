@@ -89,7 +89,7 @@ async function fetchShape(row: Row, member: Member | null, fab: boolean): Promis
   if (!from || !ref) return null;
   if (!member?.onshapeConnected) throw new NeedsOnshapeError("This part's exact shape has to be read from Onshape once. Connect your Onshape account first (Profile → Connect Onshape).");
   const client = onshapeClient(member.id, ref.baseUrl);
-  const meshes = (await studioMeshes(client, from.studio, `&partId=${encodeURIComponent(from.onshapePartId)}`).finally(() => logCalls("exact-shape", client))).filter((m) => m.partId === from.onshapePartId);
+  const meshes = (await studioMeshes(client, from.studio, `&partId=${encodeURIComponent(from.onshapePartId)}`, null, true).finally(() => logCalls("exact-shape", client))).filter((m) => m.partId === from.onshapePartId);
   if (!meshes.length) throw new OnshapeError("Onshape sent no shape for this part.");
   const own = ownFile(row.part, from);
   if (own) await putObject(own, gzipSync(encodeMeshes(meshes)), "application/gzip");

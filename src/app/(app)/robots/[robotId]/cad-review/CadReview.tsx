@@ -2,14 +2,15 @@
 
 import { isActive } from "@/lib/reviews/status";
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
-import { ReviewScreen, type ReviewPart } from "@/components/review/ReviewScreen";
-import { VersionTree } from "@/components/review/VersionTree";
-import type { Entry, LitVersion, VersionPick } from "@/components/review/versionView";
+import { Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { ReviewScreen, type CommentDraft, type ReviewPart } from "@/components/review/ReviewScreen";
+import { targetOf, VersionTree } from "@/components/review/VersionTree";
+import type { Entry, LitVersion, VersionPick, VersionTarget } from "@/components/review/versionView";
 import { Dialog } from "@/components/Dialog";
 import { toast } from "@/components/ui/Toaster";
 import type { FrozenRef } from "@/lib/reviews/tree";
 import { flatVersions, previousOf, sameRef } from "@/lib/reviews/versionList";
+import type { VersionLink } from "@/lib/reviews/versionLink";
 import { partOnshapeUrl, sourceOfKey } from "@/lib/onshape/partLink";
 import { makeRobotVersion } from "./versionActions";
 import { UpdateSystem } from "@/components/versions/UpdateSystem";
@@ -76,11 +77,18 @@ export function CadReview({
   // Basepart | Final (Harel, 2026-11-12): the toggle once both exist; the address keeps the choice.
   const hasFinal = !!builtAt.final || !hasBasepart;
   const [kind, setKind] = useState<ModelKind>(() => startModel(initialModel, hasFinal, hasBasepart || !!builtAt.basepart));
+  // A comment being written goes along to the other model: each one is a screen of its own.
+  const draftNow = useRef<CommentDraft | null>(null);
+  const [draft, setDraft] = useState<CommentDraft | null>(null);
+  const keepDraft = useCallback((d: CommentDraft | null) => {
+    draftNow.current = d;
+  }, []);
   const models = {
     kind,
     both: hasFinal && (hasBasepart || !!builtAt.basepart),
     onKind: (k: ModelKind) => {
       setLit(null);
+      setDraft(draftNow.current);
       setKind(k);
       rememberModel(k);
     },
@@ -155,6 +163,15 @@ export function CadReview({
     return partOnshapeUrl(sourceOfKey(key), { asm: own.onshape, at });
   };
 
+  // A link to a version (#ver=): it again, from the tree it's in.
+  const openVersion = (link: VersionLink): VersionTarget | null => {
+    const base = link.model === "basepart";
+    const s = review.systems.find((x) => x.id === link.owner);
+    if (s) return base ? targetOf(link, s.basepart?.tree ?? [], { systemId: s.id }, now(s.id, s.basepart?.modelRef)) : targetOf(link, s.tree, { systemId: s.id }, now(s.id, s.modelRef));
+    if (link.owner !== "robot") return null;
+    return base ? targetOf(link, review.robotBasepart?.tree ?? [], { robotBasepart: true }, now("robot", review.robotBasepart?.modelRef)) : targetOf(link, review.robotTree, { robot: robotEntries }, robotNow);
+  };
+
   if (sys) {
     const comments = review.comments.filter((c) => c.systemId === sys.id);
     // Compare to last version (the Changes tab): the version the Final is on now and the one before.
@@ -187,6 +204,9 @@ export function CadReview({
         canBuild={canBuild}
         compareLast={compareLast}
         onshapeOf={onshapeOf}
+        openVersion={openVersion}
+        draft={draft}
+        onDraft={keepDraft}
         panel={(onFocus, open) => (
           <>
             {extra?.assemblyUrl && (canSync || extra.draft) && (
@@ -251,6 +271,9 @@ export function CadReview({
       onlySystem={null}
       onIsolate={isolate}
       onshapeOf={onshapeOf}
+      openVersion={openVersion}
+      draft={draft}
+      onDraft={keepDraft}
       check={check}
       me={me}
       canTick={canTick}

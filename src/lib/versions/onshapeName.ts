@@ -1,5 +1,5 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { VersionRef } from "@/db/schema";
 import { logCalls, onshapeClient, OnshapeError, type OnshapeClient } from "@/lib/onshape/client";
@@ -8,7 +8,7 @@ import { addKeptVersion, nextVersionName, readBranchVersions } from "./docVersio
 import { branchOf, type Branch } from "./branches";
 import { primaryVersion, versionLabel } from "./label";
 
-const { onshapeCache, robots, systems, systemVersions } = schema;
+const { onshapeCache, parts, robots, systems, systemVersions } = schema;
 
 export const BOM_RELEASE = "BOM release";
 
@@ -71,7 +71,14 @@ export async function releaseBomVersion(
     }
     const onshapeRef: VersionRef = { ...ref, sources, vid };
     await db.update(systemVersions).set({ onshapeRef }).where(eq(systemVersions.id, versionId));
-    return { label: versionLabel({ seq: row.v.seq, onshapeRef }), note: cadNote };
+    const label = versionLabel({ seq: row.v.seq, onshapeRef });
+    // Parts locked for the shop at this version before Onshape's was made: the name on their stickers
+    // and drawings is the one it has now.
+    await db
+      .update(parts)
+      .set({ releasedSnapshot: sql`jsonb_set(${parts.releasedSnapshot}, '{versionLabel}', to_jsonb(${label}::text))` })
+      .where(and(eq(parts.releasedVersionId, versionId), isNotNull(parts.releasedSnapshot)));
+    return { label, note: cadNote };
   } catch (err) {
     if (!(err instanceof OnshapeError)) throw err;
     return { note: `Committed here; Onshape got no BOM release version: ${err.message}` };

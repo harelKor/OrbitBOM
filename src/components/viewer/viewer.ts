@@ -75,6 +75,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
       camera.tools.keepView();
     },
   });
+  stage.beforeRender.push(visibility.skipHidden);
   const camera = createCamera(stage, visibility.shownBox, meshes);
   // Repainting a batch that arrived late doesn't frame the located part again (quietFit).
   let quietFit = false;
@@ -83,6 +84,8 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
   const quality = createQuality(stage.renderer, camera.controls, painter, stage.render);
   const selection = createSelection(stage, meshes, looks);
   const topo = createTopo(meshes);
+  // Compare's slider at one end: the version faded out can't be seen, so it isn't picked either.
+  let faint = new Set<number>();
   picking = createPicking(stage, meshes, topo, () => measure!, {
     pick: (key) => host.pick(key),
     open: host.open,
@@ -94,6 +97,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
     names: host.names,
     hovered: (key) => host.hover?.(key),
     sectionTap: (e, edge) => section.tap(e, edge),
+    faint: (g) => faint.has(g),
     kept: () => {
       const cuts = section.tools.sectionNow()?.planes;
       if (!cuts?.length) return null;
@@ -162,7 +166,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
     pickOnly: (pk) => measure?.only(pk), // this edge / face / corner (or part copy) picked, nothing else
     partAt: (x, y) => picking?.partAt(x, y) ?? null,
     ...pins.tools,
-    ...createAnchors(stage, meshes, topo, () => measure, camera.tools.frameBox, camera.tools.frameClose),
+    ...createAnchors(stage, meshes, topo, () => measure, camera.tools.frameBox),
     ...createCheckTools(meshes, visibility.place),
     ...red.tools,
     ...shots.tools,
@@ -184,6 +188,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
       stage.render();
     },
     fadeGroups: (m) => {
+      faint = new Set([...(m ?? [])].flatMap(([g, o]) => (o < 0.05 ? [g] : [])));
       painter.fade(m);
       stage.render();
     },

@@ -24,6 +24,7 @@ export const OAUTH_BASE = "https://oauth.onshape.com";
 export const STATE_COOKIE = "onshape_oauth_state";
 
 export class OnshapeError extends Error {
+  readonly expected = true; // an answer for the member, not a fault of ours (health/appErrors.ts)
   constructor(
     message: string,
     readonly status?: number,
@@ -397,6 +398,11 @@ export function logCalls(flow: string, ...clients: (OnshapeClient | null | undef
   const list = Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k}=${n}${waited[k] >= 1 ? `(${waited[k].toFixed(1)}s)` : ""}`).join(" ");
   console.info(`onshape calls flow=${flow} total=${total} ${list}`);
 }
+
+// Onshape gave no answer (a limit of its own or ours, the sign-in, an outage): that says nothing about
+// what was asked for, so it's never read as "nothing changed" or "has no colours".
+export const isNoAnswer = (err: unknown) =>
+  err instanceof BudgetError || err instanceof QuotaError || err instanceof RateLimitError || err instanceof NotConnectedError || err instanceof UnreachableError || err instanceof TokenError || (err instanceof OnshapeError && err.status === 401);
 
 // A client bound to one member and one Onshape host (cad.onshape.com or the Enterprise domain).
 // `background`: work nobody is waiting on (thumbnails after a sync, previews re-made when opened),

@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import type { StepCamera } from "@/db/schema";
 import { cover, marksOf, offsetAt, SHOT_ASPECT, type CutAxis, type Marks, type Scene, type Time, type V3 } from "@/lib/assembly/guide";
+import type { Inst } from "@/lib/check/connections";
 import { filmOf, HOP, layOut, span, tracksOf, type Kind, type Take } from "@/lib/assembly/film";
 import { createBench } from "./bench";
 import { closePose, lookFrom, type CameraTools } from "./camera";
@@ -28,6 +29,7 @@ export type ShotTools = {
   shotPoint: (clientX: number, clientY: number) => { key: string; at: V3 } | null; // the point seen there, at the part's place in the CAD
   shotCentres: (keys: readonly string[]) => V3[]; // the middles of up to three of these, for the arrows
   wayOut: (keys: readonly string[]) => V3 | null; // the way with the least in the way, mm
+  shotCopies: () => Inst[]; // every copy at its place in the CAD, for lib/assembly/check.ts
   shotRange: (axis: CutAxis) => [number, number]; // where the shown parts are along an axis, mm
   still: (s: Scene, t?: Time) => string | null; // the picture as a JPEG data link; the view is as it was after
 };
@@ -647,6 +649,7 @@ export function createShots(
       shotPoint,
       shotCentres: centres,
       wayOut,
+      shotCopies: () => meshes.flatMap(({ mesh, keys, sketch }, m) => (sketch ? [] : keys.map((key, i) => ({ key, name: "", geometry: mesh.geometry, matrix: homeOf(m, i).clone() })))),
       shotRange: (axis) => {
         const k = { x: 0, y: 1, z: 2 }[axis];
         const hidden = new Set(now?.hidden ?? []);

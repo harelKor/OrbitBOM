@@ -22,6 +22,7 @@ import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
 import { matchesTopBar } from "@/components/bom/filter";
 import { partTitle, type CardPart } from "@/components/bom/types";
 import { useFilters } from "@/components/shell/FilterContext";
+import { SearchStrip } from "@/components/shell/SearchStrip";
 import { useCan } from "@/components/shell/ModeContext";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
@@ -250,6 +251,8 @@ export function ReviewView({
       )}
 
       {inventoryLeft.length > 0 && <InventorySection reviews={inventoryLeft} onDecide={inv.decide} />}
+
+      <SearchStrip />
 
       {systems.length ? (
         <div className="space-y-5">

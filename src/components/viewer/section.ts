@@ -446,7 +446,7 @@ export function createSection(stage: Stage, meshes: PartMesh[], topo: Topo, look
   const onKey = (e: KeyboardEvent) => {
     if ((!over && !focused) || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]")) return;
-    if ([...document.querySelectorAll("dialog[open]")].some((d) => !d.contains(el))) return;
+    if ([...document.querySelectorAll("dialog[open]:not([data-floating])")].some((d) => !d.contains(el))) return;
     if (e.code === "KeyX" && e.shiftKey && listeners.size) sectionShow(!state);
     else if (e.code === "KeyN" && !e.shiftKey) viewNormal();
     else return;

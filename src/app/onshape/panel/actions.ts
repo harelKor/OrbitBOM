@@ -8,6 +8,7 @@ import { z } from "zod";
 import { db, schema } from "@/db";
 import type { GeometrySketch } from "@/db/schema";
 import { syncSystem } from "@/app/(app)/parts-actions";
+import { reportError } from "@/lib/health/appErrors";
 import { requireCapability } from "@/lib/mode";
 import type { Member } from "@/lib/auth";
 import { saveLayoutsDocument } from "@/lib/fab/layoutsDocument";
@@ -106,13 +107,13 @@ async function linkFinal(member: Member, url: string, query: string, formData: F
         if (s?.v) await pinModelToVersion(systemId, s.v);
         await buildRobotModelFully(parsed.robotId, member.id);
       } catch (err) {
-        console.error("First sync's 3D failed", err);
+        await reportError("First sync's 3D failed", err);
       }
       try {
         const r = await suggestSystemParts(systemId, member.id);
         console.log(`first sync suggest system=${systemId} checked=${r.checked} suggested=${r.suggested} linked=${r.linked}`);
       } catch (err) {
-        console.error("First sync's Suggest failed", err);
+        await reportError("First sync's Suggest failed", err);
       }
       revalidatePath("/robots", "layout");
       // Then a drawing for every part Suggest made a machined one (Harel, 2026-12-21).
@@ -121,7 +122,7 @@ async function linkFinal(member: Member, url: string, query: string, formData: F
         console.log(`first sync drawings system=${systemId} made=${d.made.length} skipped=${d.skipped.length} left=${d.left.length}`);
         if (d.made.length) revalidatePath("/robots", "layout");
       } catch (err) {
-        console.error("First sync's drawings failed", err);
+        await reportError("First sync's drawings failed", err);
       }
     });
   }

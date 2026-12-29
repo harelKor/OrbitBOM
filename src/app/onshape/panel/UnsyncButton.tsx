@@ -25,7 +25,7 @@ export function UnsyncButton({ target, model, query, what, owner }: { target: { 
       <p>
         This Onshape tab stops being <strong>{owner}</strong>&apos;s {what}. {model === "final" ? "The BOM's parts, their history and versions stay in OrbitParts, and its 3D view is built again without it." : "Its 3D view is built again without it; its Geometry sketches are forgotten."} You can sync it again from this panel.
       </p>
-      {error && <p className="text-rose-700">{error}</p>}
+      {error && <p className="text-rose-700 dark:text-rose-300">{error}</p>}
       <div className="flex gap-2">
         <button type="button" className="btn flex-1 active:scale-[0.98]" disabled={pending} onClick={() => setAsking(false)}>
           Cancel

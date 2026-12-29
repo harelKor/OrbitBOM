@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
 import type { ModelKind } from "@/db/schema";
 import { getMember } from "@/lib/auth";
+import { reportError } from "@/lib/health/appErrors";
 import { DENIED, hasCapability } from "@/lib/mode";
 import type { ModelOwner } from "@/lib/model/build";
 import { buildSnapshot, versionModel, type VersionEntry } from "@/lib/model/snapshots";
@@ -68,7 +69,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ rob
     return NextResponse.json(await buildSnapshot(robotId, kindOf(url), owner, ref, member.id, started + 150_000));
   } catch (err) {
     if (err instanceof OnshapeError || err instanceof StorageNotConfiguredError) return NextResponse.json({ error: err.message }, { status: 400 });
-    console.error("Version model build failed", err);
+    await reportError("Version model build failed", err);
     const reason = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: `The export failed: ${reason.slice(0, 300)}` }, { status: 500 });
   }

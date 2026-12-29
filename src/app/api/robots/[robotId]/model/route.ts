@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
 import { modelPartsOfRobot } from "@/lib/data/parts";
+import { reportError } from "@/lib/health/appErrors";
 import { DENIED, hasCapability } from "@/lib/mode";
 import { buildRobotModel, robotModel } from "@/lib/model/build";
 import { OnshapeError } from "@/lib/onshape/client";
@@ -59,7 +60,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ rob
     }
     // Anything else (storage, database, an unexpected Onshape answer): show the reason so it
     // can be fixed, and keep the details in the function log.
-    console.error("3D model build failed", err);
+    await reportError("3D model build failed", err);
     const reason = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: `The 3D export failed: ${reason.slice(0, 300)}` }, { status: 500 });
   }

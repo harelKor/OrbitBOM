@@ -180,7 +180,7 @@ export function Avatar({ name, src, id, small = false }: { name: string | null; 
 
 function When({ at, edited }: { at: string; edited?: string | null }) {
   return (
-    <span className="text-[0.6875rem] text-subtle tabular-nums">
+    <span className="shrink-0 text-[0.6875rem] whitespace-nowrap text-subtle tabular-nums">
       <LocalTime at={at} style="ago" />
       {edited && <span title="Changed after it was posted"> · edited</span>}
     </span>
@@ -551,7 +551,7 @@ export function CommentRow({
           {/* With the button too, a narrow panel gives the name and the status a line each. */}
           <div className={`flex items-center gap-x-1.5 gap-y-1 ${next ? "flex-wrap" : ""}`}>
             <span dir="auto" className="min-w-0 truncate font-semibold text-fg">{c.author ?? "Someone"}</span>
-            <When at={c.createdAt} edited={c.editedAt} />
+            {full && <When at={c.createdAt} edited={c.editedAt} />}
             <span className="ml-auto flex shrink-0 items-center gap-1">
               {next && (
                 <button
@@ -569,6 +569,8 @@ export function CommentRow({
             </span>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-1">
+            {/* The column is narrow: beside the name it left the name a few letters. */}
+            {!full && <When at={c.createdAt} edited={c.editedAt} />}
             {where && <span className="rounded-full bg-raised px-2 py-0.5 text-[0.6875rem] font-semibold text-fg-2">{c.systemName ?? "Robot"}</span>}
             <VersionChip c={c} />
             {c.model === "basepart" && (
@@ -789,6 +791,8 @@ export function AddCommentDialog({
   at,
   model = "final",
   initialBody = "",
+  ownWords = false,
+  onBody,
 }: {
   open: boolean;
   onClose: () => void;
@@ -804,12 +808,28 @@ export function AddCommentDialog({
   onRemoveSnip: () => void;
   at?: () => { view: unknown; pin: [number, number, number] | null } | null; // the 3D view as it is when saved, and the newest pick's point (S6)
   model?: "basepart" | "final"; // the 3D model it's written on (Harel, 2026-11-12)
-  initialBody?: string; // a Design check finding's words, to edit before saving
+  initialBody?: string; // a Design check finding's words, to edit before saving; or what was written before the model was switched
+  ownWords?: boolean; // `initialBody` was written by the member: ✕ asks about it too
+  onBody?: (text: string) => void; // each change of the text
 }) {
   // Not while it steps aside for a snip.
   useHelpTopic("comment", open);
   const [body, setBody] = useState(initialBody);
   const [small, setSmall] = useState(false);
+  // The browser gives the focus to the window's first button, the title that folds it, where the first
+  // space or Enter typed folds the window: the text box takes it. Not on touch: the keyboard would
+  // cover the 3D view.
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (open && !window.matchMedia("(pointer: coarse)").matches) box.current?.focus();
+  }, [open]);
+  // ✕ asks before it drops what was written or drawn. (Stepping aside for a snip closes it too: `open`.)
+  const leave = async () => {
+    if (!open) return;
+    const written = !!body.trim() && (ownWords || body !== initialBody);
+    if ((written || snip) && !(await askConfirm({ title: "Drop this comment?", body: "What you wrote here isn't saved.", confirm: "Drop it", danger: true }))) return;
+    onClose();
+  };
   // Phones: the on-screen keyboard covers the bottom of the page without making it shorter (iOS,
   // Chrome on Android), so the sheet would sit under it with the text box and Add comment hidden.
   // It rides on top of the keyboard instead (--kb, phone audit G3, Harel 2026-11-19).
@@ -847,7 +867,7 @@ export function AddCommentDialog({
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={() => void leave()}
       title={
         <SizeTitle small={small} onSmall={setSmall}>
           Add a comment
@@ -984,11 +1004,14 @@ export function AddCommentDialog({
           </div>
         )}
         <textarea
+          ref={box}
           dir="auto"
-          autoFocus
           required
           value={body}
-          onChange={(e) => setBody(e.target.value)}
+          onChange={(e) => {
+            setBody(e.target.value);
+            onBody?.(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();

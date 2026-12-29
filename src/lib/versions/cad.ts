@@ -1,16 +1,17 @@
 import "server-only";
 import { bomModelRef } from "@/lib/model/build";
 import { randomUUID } from "node:crypto";
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { ModelKind } from "@/db/schema";
-import { adoptGroupPlan, planGroupNow, runJobs, type GroupPlan, type ModelOwner } from "@/lib/model/build";
+import { adoptGroupPlan, forgetSystemPlan, planGroupNow, runJobs, type GroupPlan, type ModelOwner } from "@/lib/model/build";
 import { logCalls, onshapeClient, OnshapeError } from "@/lib/onshape/client";
 import { cachedPayloads, keepPayload } from "@/lib/onshape/studioRevs";
 import { parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url";
 import { comparePlans, settleCandidates, sortChanges, type CadChange } from "./cadDiff";
 import { addKeptVersion, keptDocVersions, nextVersionName, readBranchVersions } from "./docVersions";
 import { branchOf, newestOf } from "./branches";
+import { heldParts } from "./history";
 import { shapeFingerprints, shapeKey, sigsKey } from "./shape";
 import { saveSnapshot } from "@/lib/model/snapshotStore";
 
@@ -220,6 +221,37 @@ export async function pinModelToVersion(systemId: string, versionId: string): Pr
   const modelRef = bomModelRef(row.ref, asm.did);
   if (modelRef) await pinModel("final", { systemId }, modelRef);
   return row.robotId;
+}
+
+// Rebuild 3D model, after Update system found the BOM up to date (Harel, 2026-11-18): parts that were
+// only moved, or new mates, change no part, so there is no new version, and the model went on being
+// read where the version was. It's read at the state that check read instead (`VersionRef.model`). Not
+// while an update waits for its Commit, on an older version, or with parts held back by a Revert: the
+// parts there aren't these. Returns the robot to rebuild.
+export async function rebuildAtLastCheck(systemId: string): Promise<string | null> {
+  await db.transaction(async (tx) => {
+    const [sys] = await tx.select().from(systems).where(eq(systems.id, systemId)).for("update");
+    const asm = sys?.assemblyUrl ? parseOnshapeUrl(sys.assemblyUrl) : null;
+    if (!sys?.currentVersionId || !asm) return;
+    const versions = await tx
+      .select({ id: systemVersions.id, state: systemVersions.state, ref: systemVersions.onshapeRef })
+      .from(systemVersions)
+      .where(eq(systemVersions.systemId, systemId))
+      .orderBy(desc(systemVersions.seq));
+    const latest = versions.find((v) => v.state === "committed");
+    if (versions.some((v) => v.state === "draft") || latest?.id !== sys.currentVersionId || (await heldParts(tx, systemId)).size) return;
+    const ref = latest.ref;
+    if (!ref || ref.did !== asm.did || !bomModelRef(ref, asm.did)) return;
+    const vid = sys.followVersions ? sys.followedVersionId : null;
+    const mv = sys.followVersions || asm.wvm !== "w" ? null : (sys.docMicroversions[asm.did] ?? null);
+    if (!vid && !mv) return;
+    const { model: before, ...own } = ref;
+    const here = vid ? vid === ref.vid : mv === ref.mv;
+    const model = here ? undefined : vid ? { wvm: "v" as const, wvmid: vid } : { wvm: "m" as const, wvmid: mv! };
+    if (model?.wvmid === before?.wvmid) return;
+    await tx.update(systemVersions).set({ onshapeRef: model ? { ...own, model } : own }).where(eq(systemVersions.id, latest.id));
+  });
+  return forgetSystemPlan(systemId);
 }
 
 // Where a BOM version's 3D model is read (build.ts).

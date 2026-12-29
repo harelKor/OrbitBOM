@@ -81,21 +81,25 @@ export function sigDistance(a: AnchorSig, b: AnchorSig) {
 
 // Farther than this (see sigDistance) and it isn't the same face / edge any more.
 export const MATCH_MM = 30;
+const TIE_MM = 0.5; // closer than this to each other: the same
 
 // The face / edge / corner of this mesh that is the anchor's: its own number when it still looks
-// the same, else the closest look-alike, else -1.
+// the same, else the closest look-alike, else -1. Two look-alikes as close as each other (a hole deleted
+// between its neighbours) are nobody's: -1, rather than one of them by chance.
 export function findAnchor(t: Topology, pos: ArrayLike<number>, idx: ArrayLike<number>, a: Pick<Anchor, "kind" | "n" | "sig">): number {
   const count = a.kind === "point" ? t.corners.length : a.kind === "edge" ? t.edges.length : t.faces.length;
   const same = a.n < count ? sigOf(t, pos, idx, a.kind, a.n) : null;
   if (same && sigDistance(same, a.sig) < 0.5) return a.n;
-  let best = -1;
-  let bestD = MATCH_MM;
+  const near: { n: number; d: number; s: AnchorSig }[] = [];
   for (let n = 0; n < count; n++) {
     const s = sigOf(t, pos, idx, a.kind, n);
     const d = s ? sigDistance(s, a.sig) : Infinity;
-    if (d < bestD) [best, bestD] = [n, d];
+    if (s && d < MATCH_MM) near.push({ n, d, s });
   }
-  return best;
+  if (!near.length) return -1;
+  const best = near.reduce((b, c) => (c.d < b.d ? c : b));
+  const tie = near.some((c) => c.n !== best.n && c.d - best.d < TIE_MM && sigDistance(c.s, best.s) >= TIE_MM);
+  return tie ? -1 : best.n;
 }
 
 // An anchor as sent by a browser: kept only when every field is sound; numbers rounded.

@@ -145,7 +145,8 @@ export async function updateDerived(client: OnshapeClient, target: { did: string
 export type NewestVersion = { versionId: string; label: string; at: Date; bom: boolean };
 
 // The systems' newest CAD-updated Onshape version each (only CAD updates that made a version). A
-// system whose BOM was updated and its CAD never was: its current BOM version (Harel, 2026-12-24).
+// system whose BOM was updated and its CAD never was: its current BOM version (Harel, 2026-12-24), and
+// so is one whose BOM was updated after its CAD, at a newer state.
 export async function newestCadVersionsOf(where: { robotId: string } | { systemIds: string[] }, model: ModelKind) {
   const { cadUpdates, systems, systemVersions } = schema;
   const out = new Map<string, NewestVersion>();
@@ -163,7 +164,7 @@ export async function newestCadVersionsOf(where: { robotId: string } | { systemI
     .select({ id: systems.id, url: systems.assemblyUrl, seq: systemVersions.seq, ref: systemVersions.onshapeRef, at: systemVersions.committedAt })
     .from(systems)
     .innerJoin(systemVersions, eq(systemVersions.id, systems.currentVersionId))
-    .where(and(scope, sql`not exists (select 1 from ${cadUpdates} where ${cadUpdates.systemId} = ${systems.id} and ${cadUpdates.model} = 'final')`));
+    .where(and(scope, sql`not exists (select 1 from ${cadUpdates} where ${cadUpdates.systemId} = ${systems.id} and ${cadUpdates.model} = 'final' and (${cadUpdates.createdAt} >= ${systemVersions.committedAt} or ${cadUpdates.microversion} = ${systemVersions.onshapeRef}->>'mv'))`));
   for (const s of bom) {
     const asm = s.url ? parseOnshapeUrl(s.url) : null;
     const ref = asm ? bomModelRef(s.ref, asm.did) : null;

@@ -36,7 +36,6 @@ export type CameraTools = {
   keepView: () => void;
   orbit: (right: number, up: number) => void; // turn the view about its centre, in degrees (camera moves right / up)
   frameBox: (box: THREE.Box3) => void; // frame a box (world space) from the current direction, animated
-  frameClose: (points: THREE.Vector3[]) => void; // close up on these (world space), filling the view, same direction
   projection: () => Projection;
   setProjection: (p: Projection) => void;
   pose: () => ViewPose;
@@ -166,6 +165,21 @@ export function outOfView(camera: THREE.Camera, box: THREE.Box3): boolean {
   return sides.some((p) => p.distanceToPoint(far.set(p.normal.x > 0 ? box.max.x : box.min.x, p.normal.y > 0 ? box.max.y : box.min.y, p.normal.z > 0 ? box.max.z : box.min.z)) < 0);
 }
 
+// How far a finger may move (px) and still be a tap: it rolls as it presses, more than a mouse shakes.
+export const TOUCH_SLOP = 10;
+
+// OrbitControls listens for Ctrl on the page, which it looks up from the canvas: once React has taken
+// the canvas off the page, its own dispose() misses it, and that kept every closed 3D view in memory.
+// Call while the canvas is on the page; the answer takes the listeners off.
+export function controlKeys(controls: OrbitControls, canvas: Pick<HTMLCanvasElement, "getRootNode">): () => void {
+  const page = canvas.getRootNode();
+  const c = controls as unknown as { _interceptControlDown: EventListener; _interceptControlUp: EventListener };
+  return () => {
+    page.removeEventListener("keydown", c._interceptControlDown, { capture: true });
+    page.removeEventListener("keyup", c._interceptControlUp, { capture: true });
+  };
+}
+
 type Pose = { target: THREE.Vector3; quat: THREE.Quaternion; half: number };
 
 // Onshape's default mouse: right drag rotates, about the point under the pointer when the drag
@@ -178,6 +192,7 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
   const { camera, renderer, render, el } = stage;
   const canvas = renderer.domElement;
   const controls = new OrbitControls(camera, canvas);
+  const letGo = controlKeys(controls, canvas);
   controls.enableDamping = false;
   controls.zoomToCursor = true;
   // Rotating is done here (below), about the point under the pointer; OrbitControls pans and zooms.
@@ -287,8 +302,8 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
   const freeShift = (i: Inset | null) => (i ? { x: (i.left - i.right) / 2, y: (i.top - i.bottom) / 2 } : { x: 0, y: 0 });
   // The newest framing, done again when a sheet opens right after it (a comment opened: its part
   // is framed, then its window slides up over the view).
-  let lastFrame: { b: THREE.Box3; dir: THREE.Vector3; minRadius: number; close?: THREE.Vector3[]; t: number } | null = null;
-  const framing = (b: THREE.Box3, dir: THREE.Vector3, minRadius: number, close?: THREE.Vector3[]): Pose | null => {
+  let lastFrame: { b: THREE.Box3; dir: THREE.Vector3; minRadius: number; t: number } | null = null;
+  const framing = (b: THREE.Box3, dir: THREE.Vector3, minRadius: number): Pose | null => {
     // The view's own size, not camera.aspect: the resize that sets that may not have run yet.
     const W = el.clientWidth;
     const H = el.clientHeight;
@@ -299,9 +314,8 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     const pose = fitPose(b, dir, camera.fov, minRadius, aspect);
     if (!pose) return null;
     const quat = lookFrom(dir);
-    const near = close && closePose(close, quat, aspect, 0.012, camera.ortho ? 0 : tanV());
-    let half = near ? near.half : camera.ortho ? pose.radius / Math.min(1, aspect) : pose.position.distanceTo(pose.target) * tanV();
-    const target = (near ?? pose).target.clone();
+    let half = camera.ortho ? pose.radius / Math.min(1, aspect) : pose.position.distanceTo(pose.target) * tanV();
+    const target = pose.target.clone();
     if (inset && H) {
       half *= H / fh;
       const perPx = (2 * half) / H; // world units per CSS px at the target's depth
@@ -317,7 +331,7 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     if (same(was, next)) return;
     inset = next;
     if (lastFrame && performance.now() - lastFrame.t < 1200) {
-      const pose = framing(lastFrame.b, lastFrame.dir, lastFrame.minRadius, lastFrame.close);
+      const pose = framing(lastFrame.b, lastFrame.dir, lastFrame.minRadius);
       if (pose) animateTo(pose);
       return;
     }
@@ -343,9 +357,9 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     controls.update();
     moved();
   };
-  const frameTo = (b: THREE.Box3, dir: THREE.Vector3, close?: THREE.Vector3[]) => {
-    lastFrame = { b: b.clone(), dir: dir.clone(), minRadius: 0.02, close, t: performance.now() };
-    const pose = framing(b, dir, 0.02, close);
+  const frameTo = (b: THREE.Box3, dir: THREE.Vector3) => {
+    lastFrame = { b: b.clone(), dir: dir.clone(), minRadius: 0.02, t: performance.now() };
+    const pose = framing(b, dir, 0.02);
     if (pose) animateTo(pose);
   };
   const view = (name: ViewName | "fit") => frameTo(shown(), name === "fit" ? direction() : new THREE.Vector3(...VIEWS[name]));
@@ -359,7 +373,6 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     animateTo({ ...from, quat: lookFrom(orbitDir(BACK.clone().applyQuaternion(from.quat), right, up)) });
   };
   const frameBox = (b: THREE.Box3) => frameTo(b, direction());
-  const frameClose = (points: THREE.Vector3[]) => frameTo(new THREE.Box3().setFromPoints(points), direction(), points);
   // Keys: move the view a tenth of its height; zoom about the centre.
   const panBy = (right: number, up: number) => {
     const from = goal ?? current();
@@ -463,7 +476,7 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     if (!drag || e.pointerId !== drag.id) return;
     if (!drag.pivot) {
       // Started rotating: find the point under where the drag began (once; a tap costs nothing).
-      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 3) return;
+      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < (e.pointerType === "touch" ? TOUCH_SLOP : 3)) return;
       const hit = hitAt(drag.x0, drag.y0);
       if (hit) centreAtDepthOf(hit);
       drag.pivot = hit ?? controls.target.clone();
@@ -507,7 +520,7 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
   const onKey = (e: KeyboardEvent) => {
     if ((!over && !focused) || e.defaultPrevented) return;
     if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]")) return;
-    if ([...document.querySelectorAll("dialog[open]")].some((d) => !d.contains(el))) return;
+    if ([...document.querySelectorAll("dialog[open]:not([data-floating])")].some((d) => !d.contains(el))) return;
     const cmd = keyCommand(e);
     if (!cmd) return;
     if (cmd.kind === "help") {
@@ -534,7 +547,6 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
       orbit,
       keepView,
       frameBox,
-      frameClose,
       projection: () => (camera.ortho ? "ortho" : "perspective"),
       setProjection: (p) => setProjection(p),
       pose,
@@ -556,6 +568,7 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
       stop();
       watchers.clear();
       controls.dispose();
+      letGo();
       canvas.removeEventListener("mousedown", noAutoScroll);
       canvas.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);

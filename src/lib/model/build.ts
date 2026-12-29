@@ -1,10 +1,11 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gzip as gzipCb } from "node:zlib";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { GeometrySketch, ModelKind, VersionRef } from "@/db/schema";
-import { logCalls, onshapeClient, OnshapeError, type OnshapeClient } from "@/lib/onshape/client";
+import { isNoAnswer, logCalls, onshapeClient, OnshapeError, type OnshapeClient } from "@/lib/onshape/client";
 import { partsList } from "@/lib/onshape/partsList";
 import { keepPeek, takePeek } from "@/lib/onshape/peek";
 import { fetchSketches } from "@/lib/onshape/sketches";
@@ -18,6 +19,9 @@ import { applyShifts, prototypeShifts } from "./spread";
 import { encodeMeshes, lookOf, meshesFromTessellation, type Appearance, type Mesh, type Tessellation } from "./mesh";
 
 const { robots, systems, systemVersions, onshapeCache } = schema;
+
+// Off the main thread: a big Part Studio's file takes long enough to hold up everyone's requests.
+const gzip = promisify(gzipCb);
 
 // The robot's 3D model, built from its systems' assemblies in Onshape. One build step runs
 // per request until `deadline` and the browser calls again until it's done:
@@ -77,6 +81,23 @@ export async function loadState(robotId: string, kind: BuildKind = "final"): Pro
   const [row] = await db.select({ payload: onshapeCache.payload }).from(onshapeCache).where(eq(onshapeCache.key, cacheKey(robotId, kind)));
   return (row?.payload as State) ?? {};
 }
+
+// A robot's model state is loaded whole and saved whole, so whatever changes it takes its turn: a slow
+// build used to put back the other systems as they were when it began. (One server process, so a queue
+// in memory is enough.) Nothing run in a turn may ask for another turn of the same robot: it would
+// wait for itself. `busy` counts those running and waiting.
+const turns = new Map<string, { last: Promise<unknown>; busy: number }>();
+function inTurn<T>(robotId: string, run: () => Promise<T>): Promise<T> {
+  const turn = turns.get(robotId) ?? { last: Promise.resolve(), busy: 0 };
+  turns.set(robotId, turn);
+  turn.busy++;
+  const mine = turn.last.then(run).finally(() => {
+    if (!--turn.busy) turns.delete(robotId);
+  });
+  turn.last = mine.catch(() => {});
+  return mine;
+}
+const othersWait = (robotId: string) => (turns.get(robotId)?.busy ?? 0) > 1;
 
 // Only the built model, for the viewer and the part windows: the draft and the group plans can
 // be far bigger and only the build steps need them (every 3D view sent the whole payload before,
@@ -157,16 +178,18 @@ async function saveState(robotId: string, state: State, kind: BuildKind = "final
 }
 
 export async function deleteRobotModel(robotId: string) {
-  await db.delete(onshapeCache).where(inArray(onshapeCache.key, [cacheKey(robotId, "final"), cacheKey(robotId, "basepart"), cacheKey(robotId, "bom")]));
+  await inTurn(robotId, () => db.delete(onshapeCache).where(inArray(onshapeCache.key, [cacheKey(robotId, "final"), cacheKey(robotId, "basepart"), cacheKey(robotId, "bom")])));
 }
 
 // After an unsync (Onshape panel): a model with nothing left to draw is dropped, so the unsynced
 // parts don't stay on screen (a build with no sources can't run). True when something is left.
-export async function dropModelIfEmpty(robotId: string, kind: ModelKind): Promise<boolean> {
-  if ((await modelSources(robotId, kind)).length) return true;
-  const keys = kind === "basepart" ? [cacheKey(robotId, "basepart")] : [cacheKey(robotId, "final"), cacheKey(robotId, "bom")];
-  await db.delete(onshapeCache).where(inArray(onshapeCache.key, keys));
-  return false;
+export function dropModelIfEmpty(robotId: string, kind: ModelKind): Promise<boolean> {
+  return inTurn(robotId, async () => {
+    if ((await modelSources(robotId, kind)).length) return true;
+    const keys = kind === "basepart" ? [cacheKey(robotId, "basepart")] : [cacheKey(robotId, "final"), cacheKey(robotId, "bom")];
+    await db.delete(onshapeCache).where(inArray(onshapeCache.key, keys));
+    return false;
+  });
 }
 
 // When the robot's model was last built, for the dashboard. A database read only.
@@ -303,13 +326,14 @@ export async function builtStudioFor(robotId: string, key: string): Promise<stri
 // A Part Studio's meshes (1 call). Bodies the tessellation sent without a colour take the part's
 // appearance from the Part Studio's parts list, which the BOM's part data reads too and keeps
 // under the Part Studio's revision (partsList.ts): usually no call at all. That read is best
-// effort: if it fails (Onshape's 402 included), those parts are drawn plain.
+// effort: without them those parts are drawn plain, but when Onshape gave no answer (a limit, an outage)
+// it throws, as the file is kept for good. `shapeOnly`: for a cut file, which needs no colours.
 // `extra` is the query's tail: "&configuration=...", "&partId=...". `state`: the Part Studio's
 // revision name (studioRevs.ts), when known.
-export async function studioMeshes(client: OnshapeClient, path: string, extra = "", state: string | null = null): Promise<Mesh[]> {
+export async function studioMeshes(client: OnshapeClient, path: string, extra = "", state: string | null = null, shapeOnly = false): Promise<Mesh[]> {
   const tess = await client.json<Tessellation>(`partstudios/${path}/tessellatedfaces?${TESS_QUERY}${extra}`);
   let meshes = meshesFromTessellation(tess);
-  if (meshes.some((m) => !m.appearance)) {
+  if (!shapeOnly && meshes.some((m) => !m.appearance)) {
     const looks = await partAppearances(client, path, extra.replace(/&partId=[^&]*/g, ""), state);
     if (looks.size) meshes = meshesFromTessellation(tess, looks);
   }
@@ -325,7 +349,9 @@ async function partAppearances(client: OnshapeClient, path: string, extra: strin
         return look ? [[p.partId, look] as const] : [];
       }),
     );
-  } catch {
+  } catch (err) {
+    // No answer now isn't "no colours": the file is kept for good, and its parts stayed grey.
+    if (isNoAnswer(err)) throw err;
     return new Map();
   }
 }
@@ -374,8 +400,12 @@ export async function modelSources(robotId: string, kind: BuildKind = "final"): 
     // it's on, not the students' workspace; before its first commit, at the newest version seen.
     const vid = r.follow ? (r.ref?.vid ?? r.seen) : null;
     // The BOM model: where the current BOM version was read, when that's the assembly's document.
-    const bom = kind === "bom" ? bomModelRef(r.ref, linked.did) : null;
-    const ref = bom ? { ...linked, ...bom } : r.pinned ? { ...linked, wvm: r.pinned.wvm, wvmid: r.pinned.wvmid } : vid ? { ...linked, wvm: "v" as const, wvmid: vid } : linked;
+    // The Final too while it's on that version; Update CAD's own state is only moved by Update CAD.
+    const own = bomModelRef(r.ref, linked.did);
+    const at = kind === "bom" && own ? own : (r.pinned ?? (vid ? { wvm: "v" as const, wvmid: vid } : null));
+    // Rebuild 3D model: the same parts, read where they were moved to since.
+    const later = own && r.ref?.did === linked.did && at?.wvm === own.wvm && at.wvmid === own.wvmid ? r.ref.model : undefined;
+    const ref = at ? { ...linked, wvm: (later ?? at).wvm, wvmid: (later ?? at).wvmid } : linked;
     const same = sources.find((o) => onshapeUrl(o) === onshapeUrl(ref));
     if (same) {
       same.group.systemIds.push(r.id);
@@ -425,7 +455,13 @@ export const groupRev = (ref: ModelSource, mv: string | undefined) =>
   `${PLAN_VERSION}|${TESS_VERSION}|${ref.kind}|${ref.wvm}:${ref.wvmid}:${ref.eid}:${mv ?? ""}${ref.sketch ? `|${SKETCH_VERSION}:${ref.sketch.studio.eid}:${ref.sketch.chosen.map((s) => s.id).join(",")}` : ""}`;
 export const groupKey = (ref: { did: string; eid?: string; kind?: ModelSource["kind"] }) => `${ref.kind === "sketches" ? "sketches:" : ""}${ref.did}:${ref.eid}`;
 
-export async function buildRobotModel(robotId: string, memberId: string, deadline: number, kind: BuildKind = "final"): Promise<BuildStep> {
+export function buildRobotModel(robotId: string, memberId: string, deadline: number, kind: BuildKind = "final"): Promise<BuildStep> {
+  const asked = Date.now();
+  // The time spent waiting for its turn isn't taken from the step's.
+  return inTurn(robotId, () => buildInTurn(robotId, memberId, deadline + (Date.now() - asked), kind));
+}
+
+async function buildInTurn(robotId: string, memberId: string, deadline: number, kind: BuildKind): Promise<BuildStep> {
   if (!storageConfigured()) throw new StorageNotConfiguredError();
   const sources = await modelSources(robotId, kind);
   if (!sources.length) throw new OnshapeError(kind === "basepart" ? "Sync a Basepart Part Studio or assembly from the Onshape panel first." : "Link this robot's systems to their Onshape assemblies first.");
@@ -474,18 +510,28 @@ async function buildStep(robotId: string, client: OnshapeClient, sources: ModelS
       for (const g of stale) if (other[groupKey(sources[g])]?.rev === revs[g]) plans[groupKey(sources[g])] = other[groupKey(sources[g])];
       stale = stale.filter((g) => !plans[groupKey(sources[g])]);
     }
-    const fresh = await Promise.all(stale.map((g) => planGroup(client, sources[g], revs[g])));
-    stale.forEach((g, i) => (plans[groupKey(sources[g])] = fresh[i]));
-    // A group read at a fixed version or microversion is that version's model: kept for the
-    // version tree (snapshotStore.ts).
-    for (const [i, g] of stale.entries()) await saveSnapshot(robotId, kind === "bom" ? "final" : kind, sources[g], fresh[i]);
+    const read = await Promise.allSettled(stale.map((g) => planGroup(client, sources[g], revs[g])));
+    for (const [i, g] of stale.entries()) {
+      const r = read[i];
+      if (r.status === "rejected") continue;
+      plans[groupKey(sources[g])] = r.value;
+      // A group read at a fixed version or microversion is that version's model: kept for the
+      // version tree (snapshotStore.ts).
+      await saveSnapshot(robotId, kind === "bom" ? "final" : kind, sources[g], r.value);
+    }
+    const failed = read.find((r) => r.status === "rejected");
+    if (failed) {
+      // The systems that were read are kept, so the next try pays only for the others.
+      await save({ ...state, plans: { ...kept, ...plans } });
+      throw failed.reason;
+    }
     draft = mergePlans(sources, plans, rev);
     await save({ ...state, draft, plans });
   }
 
   // 3. Part Studio meshes and sketch files, eight at a time.
   try {
-    await runJobs(client, draft, deadline);
+    await runJobs(client, draft, deadline, () => othersWait(robotId));
   } finally {
     await save({ ...state, draft, plans });
   }
@@ -523,20 +569,22 @@ export async function buildRobotModelFully(robotId: string, memberId: string, ms
 // Exports the Part Studio files a plan still needs, eight at a time. A job only starts while
 // there is time left to finish it inside the request; the rest waits for the browser's next call.
 // A file already in R2 (the same Part Studio revision, shown by another model) costs nothing.
-export async function runJobs(client: OnshapeClient, draft: { jobs: Job[] }, deadline: number) {
+// `yields`: someone waits for this robot's model, so stop early too (after one file each, or two
+// builds giving way to each other would never end).
+export async function runJobs(client: OnshapeClient, draft: { jobs: Job[] }, deadline: number, yields?: () => boolean) {
   const queue = draft.jobs.filter((j) => !j.done);
   const worker = async () => {
-    for (let job = queue.shift(); job; job = queue.shift()) {
-      if (Date.now() > deadline) return;
+    for (let job = queue.shift(), first = true; job; job = queue.shift(), first = false) {
+      if (Date.now() > deadline || (!first && yields?.())) return;
       if (!(await objectExists(job.key))) {
         if (job.sketches) {
           const file = await fetchSketches(client, job.path, job.sketches);
-          await putObject(job.key, gzipSync(Buffer.from(JSON.stringify(file))), "application/gzip");
+          await putObject(job.key, await gzip(Buffer.from(JSON.stringify(file))), "application/gzip");
         } else {
           const config = job.configuration ? `&configuration=${encodeURIComponent(job.configuration)}` : "";
           const link = job.linkDid ? `&linkDocumentId=${job.linkDid}` : "";
           const meshes = await studioMeshes(client, job.path, `${config}${link}`, job.state ?? null);
-          await putObject(job.key, gzipSync(encodeMeshes(meshes)), "application/gzip");
+          await putObject(job.key, await gzip(encodeMeshes(meshes)), "application/gzip");
         }
       }
       job.done = true;
@@ -754,15 +802,17 @@ export function mergePlans(sources: { did: string; eid?: string; kind?: ModelSou
 export async function forgetSystemPlan(systemId: string): Promise<string | null> {
   const [sys] = await db.select({ robotId: systems.robotId }).from(systems).where(eq(systems.id, systemId));
   if (!sys) return null;
-  // Both the Final and the BOM model read it again.
-  for (const kind of ["final", "bom"] as const) {
-    const source = (await modelSources(sys.robotId, kind)).find(ownsSource({ systemId }));
-    const state = await loadState(sys.robotId, kind);
-    const plans = { ...state.plans };
-    if (source) delete plans[groupKey(source)];
-    await saveState(sys.robotId, { ...(state.built ? { built: { ...state.built, rev: "" } } : {}), plans }, kind);
-  }
-  return sys.robotId;
+  return inTurn(sys.robotId, async () => {
+    // Both the Final and the BOM model read it again.
+    for (const kind of ["final", "bom"] as const) {
+      const source = (await modelSources(sys.robotId, kind)).find(ownsSource({ systemId }));
+      const state = await loadState(sys.robotId, kind);
+      const plans = { ...state.plans };
+      if (source) delete plans[groupKey(source)];
+      await saveState(sys.robotId, { ...(state.built ? { built: { ...state.built, rev: "" } } : {}), plans }, kind);
+    }
+    return sys.robotId;
+  });
 }
 
 // ---------- Update CAD / Update Basepart (Harel, 2026-11-13) ----------
@@ -818,12 +868,14 @@ export async function keptGroupPlan(robotId: string, kind: ModelKind, owner: Mod
 
 // After the commit: the group's plan read for the Commit window becomes the model's plan at the
 // state it was pinned to (the same parts and files), so the rebuild reads nothing again for it.
-export async function adoptGroupPlan(robotId: string, kind: ModelKind, owner: ModelOwner, plan: GroupPlan) {
-  const sources = await modelSources(robotId, kind);
-  const source = sources.find(ownsSource(owner));
-  if (!source) return;
-  const state = await loadState(robotId, kind);
-  await saveState(robotId, { ...state, plans: { ...state.plans, [groupKey(source)]: { ...plan, rev: groupRev(source, undefined) } } }, kind);
+export function adoptGroupPlan(robotId: string, kind: ModelKind, owner: ModelOwner, plan: GroupPlan): Promise<void> {
+  return inTurn(robotId, async () => {
+    const sources = await modelSources(robotId, kind);
+    const source = sources.find(ownsSource(owner));
+    if (!source) return;
+    const state = await loadState(robotId, kind);
+    await saveState(robotId, { ...state, plans: { ...state.plans, [groupKey(source)]: { ...plan, rev: groupRev(source, undefined) } } }, kind);
+  });
 }
 
 

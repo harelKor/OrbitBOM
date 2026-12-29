@@ -1,9 +1,26 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { clipPlanes, closePose, cubeMatrix, fitPose, keyCommand, lookFrom, orbitDir, outOfView } from "./camera";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { clipPlanes, closePose, controlKeys, cubeMatrix, fitPose, keyCommand, lookFrom, orbitDir, outOfView } from "./camera";
 
 const key = (code: string, mods: Partial<{ shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean; key: string }> = {}) =>
   keyCommand({ code, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...mods });
+
+describe("controlKeys", () => {
+  // A closed 3D view stayed in memory: the page kept its Ctrl listener (2026-12-28).
+  it("leaves nothing on the page when the canvas is taken off it before the view is closed", () => {
+    const on = new Set<unknown>();
+    const page = { addEventListener: (_: string, f: unknown) => on.add(f), removeEventListener: (_: string, f: unknown) => on.delete(f) };
+    const canvas = Object.assign(new EventTarget(), { style: {}, ownerDocument: new EventTarget(), getRootNode: () => page as unknown, releasePointerCapture: () => {} });
+    const controls = new OrbitControls(new THREE.PerspectiveCamera(), canvas as unknown as HTMLCanvasElement);
+    const letGo = controlKeys(controls, canvas as unknown as HTMLCanvasElement);
+    expect(on.size).toBe(1);
+    canvas.getRootNode = () => canvas; // off the page
+    controls.dispose();
+    letGo();
+    expect(on.size).toBe(0);
+  });
+});
 
 describe("keyCommand", () => {
   it("maps Onshape's view keys by key position", () => {

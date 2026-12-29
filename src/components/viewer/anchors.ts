@@ -22,10 +22,11 @@ export type AnchorTools = {
   hoverAnchor: (a: Anchor | null) => void; // drawn in hover blue (a comment under the pointer)
 };
 
-// An older comment's whole part is never framed closer than this across (m).
+// A comment's face, edge or corner (or an older one's whole part) is never framed closer than this
+// across (m): a 5 mm hole filling the screen doesn't say where on the robot it is.
 const MIN_SPAN = 0.12;
 
-export function createAnchors(stage: Stage, meshes: PartMesh[], topo: Topo, measure: () => MeasureLayer | null, frameBox: (box: THREE.Box3) => void, frameClose: (points: THREE.Vector3[]) => void): AnchorTools {
+export function createAnchors(stage: Stage, meshes: PartMesh[], topo: Topo, measure: () => MeasureLayer | null, frameBox: (box: THREE.Box3) => void): AnchorTools {
   const arrays = (m: number) => {
     const g = meshes[m].mesh.geometry;
     return { pos: g.getAttribute("position").array, idx: g.index!.array };
@@ -115,7 +116,7 @@ export function createAnchors(stage: Stage, meshes: PartMesh[], topo: Topo, meas
       const hits = list.flatMap((a) => locate(a) ?? []).filter((h, k, all) => all.findIndex((o) => o.pk.m === h.pk.m && o.pk.i === h.pk.i && o.pk.kind === h.pk.kind && o.pk.n === h.pk.n) === k);
       if (!hits.length) return false;
       measure()?.link(hits.map((h) => h.pk));
-      frameClose(hits.flatMap((h) => pointsOf(h.pk)));
+      frame(new THREE.Box3().setFromPoints(hits.flatMap((h) => pointsOf(h.pk))));
       return true;
     },
     pickAnchor: () => {
@@ -132,7 +133,7 @@ export function createAnchors(stage: Stage, meshes: PartMesh[], topo: Topo, meas
       const hit = locate(a);
       if (!hit) return false;
       measure()?.link([hit.pk]);
-      frameClose(pointsOf(hit.pk));
+      frame(new THREE.Box3().setFromPoints(pointsOf(hit.pk)));
       return true;
     },
     showPartAt: (key, at) => {

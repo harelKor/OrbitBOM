@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BomRow } from "@/lib/onshape/bom";
-import { moreToMake, planMerge, type ExistingPart } from "./merge";
+import { moreToMake, otherItem, planMerge, type ExistingPart } from "./merge";
 
 const row = (partId: string, name: string, extra: Partial<BomRow> = {}): BomRow => ({
   sourceDid: "d",
@@ -99,6 +99,36 @@ describe("planMerge", () => {
   });
 });
 
+describe("planMerge: bought parts, and rows sharing a key", () => {
+  const cots = (name: string, extra: Partial<ExistingPart> = {}) => part("p1", "JHD", name, { classification: "cots", shapeSig: "s", ...extra });
+  it("takes another length of a screw as another part, though its place and shape read the same", () => {
+    const plan = planMerge([cots("SHCS M5 x 12")], [row("JHD", "SHCS M5 x 45")], () => "s");
+    expect(plan.insert.map((r) => r.onshapeName)).toEqual(["SHCS M5 x 45"]);
+    expect(plan.remove).toEqual(["p1"]);
+  });
+  it("keeps a bought part renamed in words, and a made part whose code changed", () => {
+    expect(planMerge([cots("Bearing R8")], [row("JHD", "R8 flanged bearing")], () => "s").update[0]).toMatchObject({ id: "p1", renamed: "hand" });
+    const made = part("p1", "JHD", "1690-26-411-01A", { classification: "inhouse", shapeSig: "s" });
+    expect(planMerge([made], [row("JHD", "1690-26-411-07A")], () => "s").update[0]).toMatchObject({ id: "p1", renamed: "hand" });
+    expect(planMerge([cots("SHCS M5 x 12", { pushedName: "SHCS M5 x 45" })], [row("JHD", "SHCS M5 x 45")], () => "s").update[0]).toMatchObject({ id: "p1", renamed: "pushed" });
+  });
+  it("tells another size or part number from a name only written differently", () => {
+    const others = [["SHCS M5 x 12", "SHCS M5 x 45"], ['1/4-20 x 1"', '1/4-20 x 1.5"'], ["REV-21-1651", "REV-21-1652"], ["91251A542", "91251A545"], ["GT2 belt 60T", "GT2 belt 72T"], ["R8", "R10"]];
+    const same = [["Kraken X60 rev 1", "Kraken X60 rev 2"], ["Kraken X60 v1", "Kraken X60 v1.1"], ["Bearing R8", "Bearing R8 (2)"], ["Bearing R8", "Bearing R8 WCP-0783"], ["Shaft .5 in", "Shaft 0.50 in"], ['1/2" hex', '0.5" hex'], ["Motor", "Falcon"], ["12 x M5", "M5 x 12"]];
+    expect(others.filter(([a, b]) => !otherItem(a, b))).toEqual([]);
+    expect(same.filter(([a, b]) => otherItem(a, b))).toEqual([]);
+  });
+  it("gives a key to the part still on the board, not to one that left CAD", () => {
+    const live = part("live", "JX", "Plate", { shapeSig: "s1" });
+    const gone = part("gone", "JX", "Plate", { shapeSig: "s0", removedFromCadAt: new Date() });
+    for (const list of [[live, gone], [gone, live]]) {
+      const plan = planMerge(list, [row("JX", "Plate")], () => "s2");
+      expect(plan.update.map((u) => u.id)).toEqual(["live"]);
+      expect(plan.remove).toEqual([]);
+    }
+  });
+});
+
 describe("moreToMake", () => {
   const made = {
     classification: "inhouse" as const,
@@ -135,9 +165,16 @@ describe("moreToMake", () => {
     expect(moreToMake({ ...released, quantity: 1 }, { quantity: 2 })).toBeNull();
   });
 
-  it("leaves unfinished parts, COTS and lower quantities alone", () => {
+  it("notes on a bought part in stock how many more are needed, and leaves its status", () => {
+    const bought = { ...made, classification: "cots" as const, process1: null, addedProcesses: [], quantity: 4 };
+    expect(moreToMake(bought, { quantity: 10 })).toEqual({ note: "CAD quantity 4 → 10: 6 more needed." });
+    expect(moreToMake({ ...bought, note: "Blue ones" }, { quantity: 10 })?.note).toBe("Blue ones\nCAD quantity 4 → 10: 6 more needed.");
+    expect(moreToMake(bought, { quantity: 3 })).toBeNull();
+    expect(moreToMake({ ...bought, designState: "In Route" }, { quantity: 10 })).toBeNull();
+  });
+
+  it("leaves unfinished parts and lower quantities alone", () => {
     expect(moreToMake({ ...made, designState: "Released" }, { quantity: 4 })).toBeNull();
-    expect(moreToMake({ ...made, classification: "cots" }, { quantity: 4 })).toBeNull();
     expect(moreToMake(made, { quantity: 1 })).toBeNull();
     expect(moreToMake(made, { material: "x" })).toBeNull();
   });

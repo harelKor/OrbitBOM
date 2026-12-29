@@ -31,11 +31,13 @@ export type VersionCtl = {
 export type LitVersion = { owner: string; key: string; n: number };
 export const VersionContext = createContext<VersionCtl | null>(null);
 
-type Answer = { state: "ready"; model: ViewerModel & { names: Record<string, string>; groups: { systemIds: string[]; name: string }[] } } | { state: "missing"; why: "plan" | "files"; entry: number } | { state: "error"; error: string };
+export type Answer = { state: "ready"; model: ViewerModel & { names: Record<string, string>; groups: { systemIds: string[]; name: string }[] } } | { state: "missing"; why: "plan" | "files"; entry: number } | { state: "error"; error: string };
 
 export type VersionLoad =
   | { state: "loading" }
-  | { state: "ready"; model: ViewerModel & { keys: string[] }; names: Record<string, string>; newer: number[]; older: number[] }
+  // `noOlder`: a version visited whose version before couldn't be had, so its changes aren't known
+  // (`entry`: what to build for them; null: it only failed to load).
+  | { state: "ready"; model: ViewerModel & { keys: string[] }; names: Record<string, string>; newer: number[]; older: number[]; noOlder: { pick: VersionPick; entry: Entry | null } | null }
   | { state: "missing"; pick: VersionPick; entry: Entry }
   | { state: "error"; error: string };
 
@@ -78,30 +80,33 @@ function merge(a: Extract<Answer, { state: "ready" }>["model"], b: Extract<Answe
   return { model: { studios, keys, placements, groups, sketches: a.sketches, sketchesHidden: true }, names, newer, older };
 }
 
+// What the two answers come to. Compare needs both; a version visited is drawn without the one before
+// it, which only colours its changes.
+export function versionLoad(mode: VersionTarget["mode"], a: { pick: VersionPick; answer: Answer }, b: { pick: VersionPick; answer: Answer } | null): Exclude<VersionLoad, { state: "loading" }> {
+  for (const x of [a, ...(mode === "compare" && b ? [b] : [])]) {
+    if (x.answer.state === "error") return { state: "error", error: x.answer.error };
+    if (x.answer.state === "missing") return { state: "missing", pick: x.pick, entry: x.pick.entries[x.answer.entry] };
+  }
+  const newer = a.answer as Extract<Answer, { state: "ready" }>;
+  const older = b?.answer.state === "ready" ? b.answer.model : null;
+  const noOlder = b && !older ? { pick: b.pick, entry: b.answer.state === "missing" ? (b.pick.entries[b.answer.entry] ?? null) : null } : null;
+  return { state: "ready", ...merge(newer.model, older), noOlder };
+}
+
 export function useVersionModel(robotId: string, kind: ModelKind, target: VersionTarget | null, attempt: number): VersionLoad | null {
   const [load, setLoad] = useState<VersionLoad | null>(null);
   const a = target?.a;
   const b = target?.b ?? null;
-  const sig = target ? `${kind}|${a!.key}|${b?.key ?? ""}|${attempt}` : "";
+  const mode = target?.mode ?? "visit";
+  const sig = target ? `${kind}|${mode}|${a!.key}|${b?.key ?? ""}|${attempt}` : "";
   useEffect(() => {
     if (!a) return;
     let live = true;
     void Promise.resolve().then(() => live && setLoad({ state: "loading" }));
-    Promise.all([fetchPick(robotId, kind, a), b ? fetchPick(robotId, kind, b) : Promise.resolve(null)])
-      .then(([ra, rb]) => {
-        if (!live) return;
-        for (const [r, pick] of [
-          [ra, a],
-          [rb, b],
-        ] as const) {
-          if (!r || !pick) continue;
-          if (r.state === "error") return setLoad({ state: "error", error: r.error });
-          if (r.state === "missing") return setLoad({ state: "missing", pick, entry: pick.entries[r.entry] });
-        }
-        if (ra.state !== "ready") return;
-        setLoad({ state: "ready", ...merge(ra.model, rb?.state === "ready" ? rb.model : null) });
-      })
-      .catch(() => live && setLoad({ state: "error", error: "The version couldn't load." }));
+    const failed = (): Answer => ({ state: "error", error: "The version couldn't load." });
+    void Promise.all([fetchPick(robotId, kind, a).catch(failed), b ? fetchPick(robotId, kind, b).catch(failed) : null]).then(
+      ([ra, rb]) => live && setLoad(versionLoad(mode, { pick: a, answer: ra }, b && rb && { pick: b, answer: rb })),
+    );
     return () => {
       live = false;
     };

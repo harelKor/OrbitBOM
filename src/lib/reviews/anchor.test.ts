@@ -69,6 +69,15 @@ describe("comment anchors", () => {
     expect(sigOf(b.t, b.pos, b.idx, "edge", n)!.c).toEqual(sig.c);
   });
 
+  // A hole deleted between two neighbours: neither is it (2026-12-28).
+  it("takes neither of two look-alikes as close as each other", () => {
+    const b = part(faces(0.04, 0.05, 0.01)); // corners at x 0 and 40
+    const at = (x: number) => findAnchor(b.t, b.pos, b.idx, { kind: "point", n: 99, sig: { k: "point", c: [x, 0, 0] } });
+    expect(at(20)).toBe(-1);
+    expect(b.t.corners[at(15)][0]).toBeCloseTo(0);
+    expect(b.t.corners[at(25)][0]).toBeCloseTo(0.04);
+  });
+
   it("checks what a browser sends", () => {
     const good = { key: "d:e:p", kind: "edge", n: 3, sig: { k: "line", c: [1, 2, 3.333], d: [1, 0, 0], s: 100 }, at: [10, 20, 30.456] };
     expect(cleanAnchor(good)).toEqual({ ...good, sig: { ...good.sig, c: [1, 2, 3.33] }, at: [10, 20, 30.46] });

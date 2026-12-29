@@ -136,8 +136,9 @@ export function sketchKeys(el: HTMLElement, toggle: () => boolean): () => void {
   const onKey = (e: KeyboardEvent) => {
     if (e.code !== "KeyH" || !e.shiftKey || (!over && !focused) || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true]")) return;
-    if ([...document.querySelectorAll("dialog[open]")].some((d) => !d.contains(el))) return;
-    if (toggle()) e.preventDefault();
+    if ([...document.querySelectorAll("dialog[open]:not([data-floating])")].some((d) => !d.contains(el))) return;
+    toggle();
+    e.preventDefault(); // with no sketches too: Shift+H elsewhere goes Home
   };
   el.addEventListener("pointerenter", onEnter);
   el.addEventListener("pointerleave", onLeave);

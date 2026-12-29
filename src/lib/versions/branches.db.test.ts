@@ -110,9 +110,15 @@ else
       // A Robot B system linked to its workspace (not following versions) makes a version on commit.
       const [sys] = await db.insert(schema.systems).values({ robotId: robotB.id, name: "Shooter", assemblyUrl: link(WB) }).returning();
       const [v] = await db.insert(schema.systemVersions).values({ systemId: sys.id, state: "committed", seq: 1, onshapeRef: { mv: "mv1", did: DID } }).returning();
+      // A part the shop has at this version since before Onshape's own was made.
+      const lock = { name: "Plate", quantity: 1, material: null, thumbnailRev: null, shapeSig: null, studio: null, onshapePartId: null, flatPartId: null, versionLabel: "#1", versionName: null, status: "Released", at: "2027-01-04T09:00:00Z" };
+      const [part] = await db.insert(schema.parts).values({ systemId: sys.id, onshapeName: "Plate", releasedVersionId: v.id, releasedSnapshot: lock }).returning();
       onshape.length = 0;
       const r = await releaseBomVersion(sys.id, v.id, "", { id: member.id, onshapeConnected: true });
       expect(r.note).toBeUndefined();
+      const [named] = await db.select().from(schema.parts).where(eq(schema.parts.id, part.id));
+      expect(named.releasedSnapshot).toEqual({ ...lock, versionLabel: r.label });
+      expect(r.label).toBe("ROBOT B - V2");
       expect(versions.at(-1)).toMatchObject({ id: "b2", name: "ROBOT B - V2 BOM release", parent: "b1" });
       // The made version is Robot B's newest now, without reading the workspaces again.
       const kept = await keptDocVersions(DID, { wid: WB, prefix: "ROBOT B - " });

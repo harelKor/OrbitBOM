@@ -9,7 +9,8 @@
 //   the same shape first, so regenerated partIds and same-named mirror parts pair up correctly;
 // - a part renamed in Onshape (same Part Studio and partId, a new name) stays the same part when
 //   the new name is the one OrbitParts wrote there (`pushedName`, plan/part-naming.md) or its
-//   shape is the same (or unknown): a rename done by hand in Onshape.
+//   shape is the same (or unknown): a rename done by hand in Onshape. A bought part whose size or
+//   part number changed is another part.
 
 import { partKey, type BomRow } from "@/lib/onshape/bom";
 import { ONSHAPE_FIELDS, type PartChanges } from "@/lib/parts/changes";
@@ -32,6 +33,7 @@ export type ExistingPart = {
   addedProcesses: AddedProcess[];
   shapeSig?: string | null;
   pushedName?: string | null;
+  classification?: string | null;
 };
 
 export type IdentityUpdate = {
@@ -69,9 +71,38 @@ function identity(row: BomRow): IdentityUpdate {
   };
 }
 
+// The numbers in a bought part's name, without what isn't a size or a part number: a revision
+// ("rev 2", "v3") and a copy's "(2)".
+function numbersIn(name: string | null): string[] {
+  const text = (name ?? "").replace(/\b(?:rev(?:ision)?|ver(?:sion)?)[\s.:_-]*\d+(?:\.\d+)*\b|\bv\d+(?:\.\d+)*\b|\(\d+\)|<\d+>/gi, " ");
+  return (text.match(/\d+\/\d+|\d*\.\d+|\d+/g) ?? []).map((n) => {
+    const [a, b] = n.split("/").map(Number);
+    return String(b ? a / b : a);
+  });
+}
+
+// Whether a bought part's new name is another thing to buy. Every length of an Onshape standard screw is
+// one part of one Part Studio, with one partId, and its shape is asked without its length: only the
+// name says it changed. So it's another part once one number took another's place ("M5 x 12" → "M5 x 45").
+// A number only added or left out, or other words, is a rename.
+export function otherItem(before: string | null, after: string | null): boolean {
+  const [a, b] = [numbersIn(before), numbersIn(after)];
+  const within = (x: string[], y: string[]) => {
+    const left = [...y];
+    return x.every((n) => {
+      const i = left.indexOf(n);
+      if (i >= 0) left.splice(i, 1);
+      return i >= 0;
+    });
+  };
+  return !within(a, b) && !within(b, a);
+}
+
 export function planMerge(existing: ExistingPart[], bom: BomRow[], sigOf: (row: BomRow) => string | undefined = () => undefined): MergePlan {
   const synced = existing.filter((p) => !p.isManual);
-  const byKey = new Map(synced.map((p) => [partKey(p), p]));
+  // A part that left CAD keeps its key, so two rows can share one: the one still on the board has it.
+  const standing = (p: ExistingPart) => (p.removedFromCadAt === null ? 2 : p.dismissedAt ? 1 : 0);
+  const byKey = new Map([...synced].sort((a, b) => standing(a) - standing(b)).map((p) => [partKey(p), p]));
   const matched = new Set<string>();
   const plan: MergePlan = { insert: [], update: [], remove: [] };
 
@@ -132,7 +163,10 @@ export function planMerge(existing: ExistingPart[], bom: BomRow[], sigOf: (row: 
   left = next;
   next = [];
   for (const row of left) {
-    const part = synced.find((p) => !matched.has(p.id) && placeOf(p) === placeOf(row) && p.onshapeName !== row.onshapeName);
+    const part = synced
+      .filter((p) => !matched.has(p.id) && placeOf(p) === placeOf(row) && p.onshapeName !== row.onshapeName)
+      .filter((p) => p.pushedName === row.onshapeName || p.classification !== "cots" || !otherItem(p.onshapeName, row.onshapeName))
+      .sort((a, b) => standing(b) - standing(a))[0];
     const pushed = !!part?.pushedName && part.pushedName === row.onshapeName;
     if (part && (pushed || sameShape(part, row) || shapeUnknown(part, row))) queueUpdate(part, row, false, pushed ? "pushed" : "hand");
     else next.push(row);
@@ -159,12 +193,18 @@ export function planMerge(existing: ExistingPart[], bom: BomRow[], sigOf: (row: 
 // how many more to make. A part finished through its counters needs no counter change: with the
 // new quantity they already read as unfinished. A part released to fab is counted against the
 // quantity it was released at until it is released again, so it stays finished and only gets the
-// note (Harel, 2026-12-16). Null when nothing needs protecting.
+// note (Harel, 2026-12-16). A bought part that is In Stock keeps its status and gets the note.
+// Null when nothing needs protecting.
 export function moreToMake(
   part: StatusInput & { note: string | null },
   changes: PartChanges,
 ): PartChanges | null {
   const newQty = changes.quantity;
+  if (part.classification === "cots") {
+    if (newQty === undefined || newQty <= part.quantity || !isDone(part)) return null;
+    const more = `CAD quantity ${part.quantity} → ${newQty}: ${newQty - part.quantity} more needed.`;
+    return { note: part.note ? `${part.note}\n${more}` : more };
+  }
   const lock = releasedQuantityOf(part);
   const made = lock ?? part.quantity;
   if (part.classification !== "inhouse" || newQty === undefined || newQty <= part.quantity || newQty <= made || !isDone(part)) return null;

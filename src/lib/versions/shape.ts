@@ -1,5 +1,5 @@
 import "server-only";
-import { OnshapeError, type OnshapeClient } from "@/lib/onshape/client";
+import { isNoAnswer, OnshapeError, UnreachableError, type OnshapeClient } from "@/lib/onshape/client";
 import { cachedPayloads, keepPayload, studioStates } from "@/lib/onshape/studioRevs";
 
 // A part's shape fingerprint: its volume, surface area and principal moments of inertia, from
@@ -25,7 +25,8 @@ export const shapeKey = (did: string, eid: string, partId: string) => `${did}|${
 
 // Fingerprints of the given parts, one mass-properties call per Part Studio, a few at a time.
 // `studios` maps a studio path (d/<did>/<wvm>/<id>/e/<eid>) to its part ids. A Part Studio that
-// fails is left out: its parts count as unchanged in shape.
+// fails is left out: its parts count as unchanged in shape. When Onshape gives no answer (isNoAnswer)
+// the check stops and says why: "Up to date" would be a guess. What was read is kept for the next try.
 // Each Part Studio's answer is kept under its revision (studioRevs.ts): a Part Studio nobody
 // edited since the last check costs no call, so a workspace system's check pays 1 elements call
 // per document plus the Part Studios that really changed.
@@ -47,7 +48,13 @@ export async function shapeFingerprints(client: OnshapeClient, studios: Map<stri
         const state = states.get(path);
         if (state) await keepPayload(sigsKey(state), { ...kept.get(sigsKey(state)), ...sigs });
       } catch (err) {
-        if (!(err instanceof OnshapeError)) throw err;
+        // One heavy Part Studio that times out, read at a version: its parts are listed as not compared
+        // (checkSystem), so it doesn't hold up the whole system. In a workspace nothing would say so.
+        if (err instanceof UnreachableError && path.split("/")[2] !== "w") continue;
+        if (!(err instanceof OnshapeError) || isNoAnswer(err)) {
+          queue.length = 0; // the rest would fail the same way
+          throw err;
+        }
       }
     }
   };

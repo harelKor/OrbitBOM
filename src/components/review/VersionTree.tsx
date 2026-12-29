@@ -14,7 +14,8 @@ import type { ReviewComment } from "@/lib/data/cadReview";
 import type { TreeNode } from "@/lib/reviews/tree";
 import { flatVersions, onshapeUrlOf, previousOf, type OnshapeLink, type VersionItem } from "@/lib/reviews/versionList";
 import type { Draft } from "@/lib/versions/detect";
-import { VersionContext, type Entry, type VersionPick } from "./versionView";
+import type { VersionLink } from "@/lib/reviews/versionLink";
+import { VersionContext, type Entry, type VersionPick, type VersionTarget } from "./versionView";
 import { safeAction } from "@/lib/safeAction";
 
 // Whose tree it is: a system's (its Final or Basepart), the robot's own Basepart, or the whole
@@ -136,6 +137,20 @@ function prevPick(list: VersionItem[], key: string, owner: TreeOwner | undefined
   }
   const prev = previousOf(list, key);
   return prev ? pickOf(prev, owner) : null;
+}
+
+// A link's version (lib/reviews/versionLink.ts) in this tree, or null when it isn't there any more.
+export function targetOf(link: VersionLink, tree: TreeNode[], owner: TreeOwner, current: VersionPick | null): VersionTarget | null {
+  const list = flatVersions(tree);
+  const pick = (key: string) => {
+    const item = list.find((x) => x.key === key);
+    return key === "current" ? current : item ? pickOf(item, owner) : null;
+  };
+  const a = pick(link.a);
+  if (!a) return null;
+  if (link.mode === "visit") return { mode: "visit", a, b: prevPick(list, link.a, owner) };
+  const b = link.b ? pick(link.b) : null;
+  return b && { mode: "compare", a, b };
 }
 
 type RowProps = { list: VersionItem[]; owner?: TreeOwner; did: string | null; onshape?: OnshapeLink | null; current: VersionPick | null };
