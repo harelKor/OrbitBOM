@@ -274,6 +274,31 @@ export function roundAbout(it: Inst, s: Screw): boolean {
   return most < least * 1.05 || (most < least * 1.17 && hi - lo > least * 2);
 }
 
+// The holes on a screw's axis, in the parts round it: where along the screw (from under the head).
+export type OnScrew = { j: number; lo: number; hi: number; r: number; nut: boolean; washer: boolean };
+export function holesOn(list: Inst[], boxes: THREE.Box3[], s: Screw): OnScrew[] {
+  const tip = s.from.clone().addScaledVector(s.dir, s.len);
+  const segBox = new THREE.Box3().expandByPoint(s.from).expandByPoint(tip).expandByScalar(s.d / 2 + GAP);
+  const on: OnScrew[] = [];
+  for (let j = 0; j < list.length; j++) {
+    if (j === s.i || !boxes[j].intersectsBox(segBox) || isConnector(list[j].name)) continue;
+    for (const c of cylinders(list[j].geometry)) {
+      if (!c.hole) continue;
+      const h = worldCyl(c, list[j].matrix);
+      if (axisOffset(s.shaft, h) > Math.max(3e-4, s.d * 0.06)) continue;
+      const u = h.a.clone().sub(s.from).dot(s.dir);
+      const w = h.b.clone().sub(s.from).dot(s.dir);
+      const lo = Math.min(u, w);
+      const hi = Math.max(u, w);
+      if (hi < -GAP || lo > s.len + GAP) continue;
+      on.push({ j, lo, hi, r: h.r, nut: NUT.test(list[j].name), washer: WASHER.test(list[j].name) });
+    }
+  }
+  return on;
+}
+// Whether the screw goes through this hole as a screw does, and not down a bore far wider than it.
+export const goesThrough = (h: OnScrew, s: Screw) => h.lo < s.len && h.hi > 0 && h.r * 2 < s.d * 1.6;
+
 // Every screw against the holes it goes through, and which parts each screw holds together.
 // `held`: each pair of parts (list indexes) screws or rivets hold together, and how many (Suggest in
 // the Naming panel reads it, plan/part-naming.md).
@@ -281,32 +306,13 @@ export function screwChecks(list: Inst[], boxes: THREE.Box3[]): { findings: Desi
   const out: DesignFinding[] = [];
   const screws: Screw[] = [];
   const joints = new Map<string, { a: number; b: number; screws: number; at: THREE.Vector3; by: Screw }>();
-  const segBox = new THREE.Box3();
   for (let i = 0; i < list.length; i++) {
     if (!isConnector(list[i].name)) continue;
     const s = screwOf(list, i);
     if (!s) continue;
     const rivet = RIVET.test(list[i].name);
     if (!rivet) screws.push(s);
-    const tip = s.from.clone().addScaledVector(s.dir, s.len);
-    segBox.makeEmpty().expandByPoint(s.from).expandByPoint(tip).expandByScalar(s.d / 2 + GAP);
-    // The holes on its axis, in the parts round it: where along the screw (from under the head).
-    const on: { j: number; lo: number; hi: number; r: number; nut: boolean }[] = [];
-    for (let j = 0; j < list.length; j++) {
-      if (j === i || !boxes[j].intersectsBox(segBox)) continue;
-      if (isConnector(list[j].name) || WASHER.test(list[j].name)) continue;
-      for (const c of cylinders(list[j].geometry)) {
-        if (!c.hole) continue;
-        const h = worldCyl(c, list[j].matrix);
-        if (axisOffset(s.shaft, h) > Math.max(3e-4, s.d * 0.06)) continue;
-        const u = h.a.clone().sub(s.from).dot(s.dir);
-        const w = h.b.clone().sub(s.from).dot(s.dir);
-        const lo = Math.min(u, w);
-        const hi = Math.max(u, w);
-        if (hi < -GAP || lo > s.len + GAP) continue;
-        on.push({ j, lo, hi, r: h.r, nut: NUT.test(list[j].name) });
-      }
-    }
+    const on = holesOn(list, boxes, s).filter((h) => !h.washer);
     if (!on.length) continue;
     const name = list[i].name;
     const at = (x: number) => pt(s.from.clone().addScaledVector(s.dir, x));
@@ -348,7 +354,7 @@ export function screwChecks(list: Inst[], boxes: THREE.Box3[]): { findings: Desi
       }
     }
     // The parts it holds together (not round ones that sit on a screw by design).
-    const held = [...new Set(on.filter((h) => !h.nut && h.lo < s.len && h.hi > 0 && h.r * 2 < s.d * 1.6 && !ROUND.test(list[h.j].name)).map((h) => h.j))];
+    const held = [...new Set(on.filter((h) => !h.nut && goesThrough(h, s) && !ROUND.test(list[h.j].name)).map((h) => h.j))];
     for (let x = 0; x < held.length; x++) {
       for (let y = x + 1; y < held.length; y++) {
         const [a, b] = held[x] < held[y] ? [held[x], held[y]] : [held[y], held[x]];

@@ -15,6 +15,8 @@ export type Cyl = {
 };
 
 const cache = new WeakMap<THREE.BufferGeometry, Cyl[]>();
+// Round features read elsewhere (a worker is sent them instead of the whole topology).
+export const giveCylinders = (geometry: THREE.BufferGeometry, list: Cyl[]) => void cache.set(geometry, list);
 
 export function cylinders(geometry: THREE.BufferGeometry): Cyl[] {
   const kept = cache.get(geometry);

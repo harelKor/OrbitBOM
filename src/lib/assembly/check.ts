@@ -75,12 +75,12 @@ export function makeBuild(list: Inst[]) {
     return { hits, of: pts.length };
   };
 
-  // What the moving copies run into on their way out of their place along `out` (points in mm, from
-  // the place outwards), and how much of it: the worst one, or null.
-  const inTheWay = (moving: readonly number[], there: readonly number[], out: readonly V3[]): { by: number; share: number } | null => {
-    let worst: { by: number; share: number } | null = null;
+  // Everything the moving copies run into on their way out of their place along `out` (points in mm, from
+  // the place outwards), and how much of it, the worst first. `enough`: stop once one is worse than this.
+  const allInTheWay = (moving: readonly number[], there: readonly number[], out: readonly V3[], enough = Infinity): { by: number; share: number }[] => {
+    const found = new Map<number, number>();
     const at = new THREE.Vector3();
-    for (const p of out) {
+    search: for (const p of out) {
       const to = new THREE.Vector3(...p).divideScalar(1000);
       const way = to.clone().sub(at);
       if (way.lengthSq() < 1e-10) continue;
@@ -94,39 +94,46 @@ export function makeBuild(list: Inst[]) {
           const two = runsInto(b, m, at.clone().negate(), back);
           for (const r of [one, two]) {
             const share = r.of ? r.hits / r.of : 0;
-            if (r.hits >= ENOUGH && share >= SHARE && (!worst || share > worst.share)) worst = { by: b, share };
+            if (r.hits < ENOUGH || share < SHARE) continue;
+            if (share > (found.get(b) ?? 0)) found.set(b, share);
+            if (share > enough) break search;
           }
         }
       }
       at.copy(to);
     }
-    return worst;
+    return [...found].map(([by, share]) => ({ by, share })).sort((x, y) => y.share - x.share);
   };
+  // The worst one, or null when the way is free.
+  const inTheWay = (moving: readonly number[], there: readonly number[], out: readonly V3[], enough?: number): { by: number; share: number } | null => allInTheWay(moving, there, out, enough)[0] ?? null;
 
   // The ways these copies can go straight out, best first: along the model's axes and their own round
-  // features' (a screw goes out head first). `mm`: how far.
-  const waysOut = (moving: readonly number[], there: readonly number[], mm = 120): { way: V3; by: number | null; share: number }[] => {
+  // features' (a screw goes out head first). `mm`: how far, for each way or for all. `prefer`: ways tried
+  // before those; `first`: stop at the first free one.
+  const waysOut = (moving: readonly number[], there: readonly number[], mm: number | ((dir: THREE.Vector3) => number) = 120, opts: { prefer?: readonly THREE.Vector3[]; first?: boolean } = {}): { way: V3; by: number | null; share: number }[] => {
     const dirs: THREE.Vector3[] = [];
-    const add = (d: THREE.Vector3) => {
-      for (const s of [1, -1]) {
-        const x = d.clone().multiplyScalar(s);
-        if (!dirs.some((y) => y.dot(x) > 0.999)) dirs.push(x);
-      }
+    const one = (x: THREE.Vector3) => {
+      if (!dirs.some((y) => y.dot(x) > 0.999)) dirs.push(x);
     };
+    const add = (d: THREE.Vector3) => {
+      for (const s of [1, -1]) one(d.clone().multiplyScalar(s));
+    };
+    for (const d of opts.prefer ?? []) one(d.clone().normalize());
     const first = list[moving[0]];
     const s = isConnector(first.name) ? screwOf(list, moving[0]) : null;
-    if (s) dirs.push(s.dir.clone().negate());
+    if (s) one(s.dir.clone().negate());
     for (const [x, y, z] of [[0, 0, 1], [1, 0, 0], [0, 1, 0]]) add(new THREE.Vector3(x, y, z));
     const round = cylinders(first.geometry).reduce<ReturnType<typeof cylinders>[number] | null>((a, b) => (!a || b.area > a.area ? b : a), null);
     if (round) add(axisOf(worldCyl(round, first.matrix)));
-    return dirs
-      .map((d, i) => {
-        const way = d.multiplyScalar(mm).toArray().map((n) => Math.round(n * 10) / 10) as V3;
-        const hit = inTheWay(moving, there, [way]);
-        return { way, by: hit?.by ?? null, share: hit?.share ?? 0, i };
-      })
-      .sort((a, b) => a.share - b.share || a.i - b.i)
-      .map(({ way, by, share }) => ({ way, by, share }));
+    const found: { way: V3; by: number | null; share: number; i: number }[] = [];
+    for (const [i, d] of dirs.entries()) {
+      const way = d.clone().multiplyScalar(typeof mm === "number" ? mm : mm(d)).toArray().map((n) => Math.round(n * 10) / 10) as V3;
+      // Looking for one way only, a worse one than the best so far needn't be measured to its end.
+      const hit = inTheWay(moving, there, [way], opts.first ? Math.min(...found.map((f) => f.share)) : undefined);
+      found.push({ way, by: hit?.by ?? null, share: hit?.share ?? 0, i });
+      if (opts.first && !hit) break;
+    }
+    return found.sort((a, b) => a.share - b.share || a.i - b.i).map(({ way, by, share }) => ({ way, by, share }));
   };
 
   // The steps, in build order, against each other. `columns`: what each place is made of.
@@ -197,7 +204,7 @@ export function makeBuild(list: Inst[]) {
     return issues;
   };
 
-  return { boxes, inTheWay, waysOut, check };
+  return { boxes, inTheWay, allInTheWay, waysOut, check };
 }
 
 const NAMES: [string, V3][] = [["above", [0, 0, 1]], ["below", [0, 0, -1]], ["left", [-1, 0, 0]], ["right", [1, 0, 0]], ["front", [0, -1, 0]], ["behind", [0, 1, 0]]];
