@@ -47,7 +47,7 @@ export function goTo(at: MeetingAt, list: readonly { id: string }[], place: numb
   return { ...at, id, n, known: id && !at.known.includes(id) ? [...at.known, id] : at.known };
 }
 
-export const newIn = (list: readonly { id: string }[], known: readonly string[]) => list.filter((c) => !known.includes(c.id));
+export const newIn = <T extends { id: string }>(list: readonly T[], known: readonly string[]) => list.filter((c) => !known.includes(c.id));
 
 // Hide done on or off. From a Done comment that goes away, on to the next one left.
 export function toggleDone(at: MeetingAt, comments: readonly Listed[]): MeetingAt {

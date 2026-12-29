@@ -4420,6 +4420,7 @@ const patterns: Record<string, string> = {
   // Present: a Design Review on the big screen.
   "{n} new": "{n} חדשות",
   "{x} is finished": "{x} הסתיים",
+  "To check from {x}": "לבדיקה, מאת {x}",
   "Go through {x}'s comments on the big screen": "מעבר על התגובות של {x} על המסך הגדול",
   "{n} done, {m} open, {n2} to check": "{n} הושלמו, {m} פתוחות, {n2} לבדיקה",
 };

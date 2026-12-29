@@ -629,7 +629,8 @@ export function ReviewScreen({
       setBubble(null);
       setReplySnip(null);
       setReplyPart(null);
-      if (models && c.model !== models.kind) {
+      if (!c) tools?.view("fit");
+      else if (models && c.model !== models.kind) {
         if (models.both) models.onKind(c.model);
       } else if (c.partKey) focusComment(c);
       else if (c.view) viewComment(c);
@@ -637,6 +638,7 @@ export function ReviewScreen({
     },
     onLeave: (from) => {
       setBubble(null);
+      setSide(from.side);
       if (models && from.kind !== models.kind) {
         if (from.view) history.replaceState(history.state, "", location.pathname + location.search + hashWithView(from.view));
         return models.onKind(from.kind);
@@ -653,7 +655,7 @@ export function ReviewScreen({
     enterFullScreen();
     setDrawer(false);
     setBubble(null);
-    reviews?.meeting?.set({ at: startMeeting(comments, dr.id), from: { kind, view: tools ? captureView(tools) : null, focus } });
+    reviews?.meeting?.set({ at: startMeeting(comments, dr.id), from: { kind, view: tools ? captureView(tools) : null, focus, side: sideChoice } });
   };
   // Comment tags in the 3D view (Harel, 2026-11-18): only while the box beside "Comments" is
   // ticked (kept in this browser), for the comments the column lists, on the model shown. A tag
@@ -766,6 +768,12 @@ export function ReviewScreen({
   const picked = selected ? { key: selected, name: nameOf(selected) } : null;
   // With several picks, the first one's part, as when they're picked with the window open.
   const addToPicked = () => {
+    // Presenting, the comment on screen picked its own place: a new one isn't about that.
+    if (presenting && measured.linked?.length === measured.picks.length) {
+      tools?.measure(null);
+      tools?.measure("any");
+      return startAdding(null);
+    }
     const key = tools?.pickAnchors()[0]?.key ?? selected;
     startAdding(key ? { key, name: nameOf(key), systemId: systemOf(key, tools?.pickedGroups().find((p) => p.key === key)?.g) } : null);
   };
@@ -1195,7 +1203,8 @@ export function ReviewScreen({
           <MeasureBox
             measured={measured}
             // Phones: the comment sheet is over it, and would leave half of it showing when small.
-            className={`max-lg:static max-lg:self-end ${vt?.mode === "compare" ? "lg:bottom-16" : "lg:bottom-3"} ${adding !== false ? "max-sm:hidden" : ""}`}
+            // Presenting: only for what's picked by hand, not on every comment's own place.
+            className={`max-lg:static max-lg:self-end ${vt?.mode === "compare" ? "lg:bottom-16" : "lg:bottom-3"} ${adding !== false ? "max-sm:hidden" : ""} ${presenting && measured.linked?.length === measured.picks.length ? "hidden!" : ""}`}
             onClear={() => {
               setSelected(null);
               tools?.measure(null);

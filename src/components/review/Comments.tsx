@@ -332,7 +332,7 @@ function TextBox({ initial = "", start = initial, onText, placeholder, action, p
   );
 }
 
-function ReplyItem({ c, r, onFocus }: { c: ReviewComment; r: CommentReply; onFocus?: (key: string) => void }) {
+function ReplyItem({ c, r, big, onFocus }: { c: ReviewComment; r: CommentReply; big?: boolean; onFocus?: (key: string) => void }) {
   const ctx = useContext(CommentContext);
   const { pending, error, run } = useCommentAction();
   const [editing, setEditing] = useState(false);
@@ -346,7 +346,7 @@ function ReplyItem({ c, r, onFocus }: { c: ReviewComment; r: CommentReply; onFoc
       <Avatar name={r.author} src={r.authorAvatar} id={r.authorId} small />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span dir="auto" className="truncate text-xs font-semibold text-fg">{r.author ?? "Someone"}</span>
+          <span dir="auto" className={`truncate text-xs font-semibold text-fg ${big ? "lg:text-sm" : ""}`}>{r.author ?? "Someone"}</span>
           <When at={r.createdAt} edited={r.editedAt} />
           <span className="ml-auto">
             <MoreMenu items={items} />
@@ -355,7 +355,7 @@ function ReplyItem({ c, r, onFocus }: { c: ReviewComment; r: CommentReply; onFoc
         {editing ? (
           <TextBox initial={r.body} action="Save" pending={pending} onCancel={() => setEditing(false)} onSave={(t) => run(() => editReviewReply(r.id, t), () => setEditing(false))} />
         ) : (
-          <p translate="no" dir="auto" className="text-sm whitespace-pre-wrap break-words text-fg-2">{r.body}</p>
+          <p translate="no" dir="auto" className={`whitespace-pre-wrap break-words text-fg-2 ${big ? "text-base leading-snug lg:text-lg lg:leading-snug" : "text-sm"}`}>{r.body}</p>
         )}
         {r.partKey && (
           <button
@@ -435,7 +435,7 @@ function ReplyExtras({ a }: { a: ReplyAttach }) {
 
 // The thread: folds away behind its "▸ 3 replies" line (Harel, 2026-11-17), folded in lists and
 // open in the comment window; the Reply box (open in the comment window, a "Reply" link in lists).
-function Thread({ c, full, onFocus }: { c: ReviewComment; full: boolean; onFocus?: (key: string) => void }) {
+function Thread({ c, full, big, onFocus }: { c: ReviewComment; full: boolean; big?: boolean; onFocus?: (key: string) => void }) {
   const ctx = useContext(CommentContext);
   const attach = full ? ctx?.reply : undefined;
   const { pending, error, run } = useCommentAction();
@@ -454,7 +454,7 @@ function Thread({ c, full, onFocus }: { c: ReviewComment; full: boolean; onFocus
       {n > 0 && open && (
         <ul className="mt-1.5 space-y-2 border-l-2 border-line pl-2.5">
           {c.replies.map((r) => (
-            <ReplyItem key={r.id} c={c} r={r} onFocus={onFocus} />
+            <ReplyItem key={r.id} c={c} r={r} big={big} onFocus={onFocus} />
           ))}
         </ul>
       )}
@@ -468,7 +468,14 @@ function Thread({ c, full, onFocus }: { c: ReviewComment; full: boolean; onFocus
           onText={(t) => ctx?.drafts?.set(c.id, t)}
           autoFocus={!full}
           pending={pending}
-          onCancel={full ? undefined : () => setReplying(false)}
+          onCancel={
+            full
+              ? undefined
+              : () => {
+                  ctx?.drafts?.delete(c.id);
+                  setReplying(false);
+                }
+          }
           onSave={(t) =>
             run(
               async () => {
@@ -543,7 +550,7 @@ export function CommentRow({
   void n;
   const lit = !!ctx?.hover && ctx.hover.id === c.id;
   const tappable = !full && !!ctx?.open;
-  const bodyClass = `${big ? "mt-3 text-lg leading-snug lg:mt-4 lg:text-2xl lg:leading-snug" : "mt-1.5"} block w-full text-left whitespace-pre-wrap break-words ${gone ? "text-muted line-through" : "text-fg"}`;
+  const bodyClass = `${big ? "-order-1 mt-3 text-lg leading-snug lg:mt-4 lg:text-2xl lg:leading-snug 2xl:text-3xl 2xl:leading-snug" : "mt-1.5"} block w-full text-left whitespace-pre-wrap break-words ${gone ? "text-muted line-through" : "text-fg"}`;
   return (
     // A light tint under the pointer (Harel, 2026-11-18).
     <li
@@ -557,10 +564,11 @@ export function CommentRow({
         <div className="relative h-8 shrink-0">
           <Avatar name={c.author} src={c.authorAvatar} id={c.authorId} />
         </div>
-        <div className="min-w-0 flex-1 text-sm">
+        {/* `big`: the text comes first, its tags under it. */}
+        <div className={`min-w-0 flex-1 text-sm ${big ? "flex flex-col" : ""}`}>
           {/* With the button too, a narrow panel gives the name and the status a line each. */}
-          <div className={`flex items-center gap-x-1.5 gap-y-1 ${next ? "flex-wrap" : ""}`}>
-            <span dir="auto" className="min-w-0 truncate font-semibold text-fg">{c.author ?? "Someone"}</span>
+          <div className={`flex items-center gap-x-1.5 gap-y-1 ${next ? "flex-wrap" : ""} ${big ? "-order-2" : ""}`}>
+            <span dir="auto" className={`min-w-0 truncate font-semibold text-fg ${big ? "lg:text-base" : ""}`}>{c.author ?? "Someone"}</span>
             {full && <When at={c.createdAt} edited={c.editedAt} />}
             <span className="ml-auto flex shrink-0 items-center gap-1">
               {next && (
@@ -578,7 +586,7 @@ export function CommentRow({
               <MoreMenu items={items} />
             </span>
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-1">
+          <div className={`flex flex-wrap items-center gap-1 ${big ? "mt-2.5" : "mt-1"}`}>
             {/* The column is narrow: beside the name it left the name a few letters. */}
             {!full && <When at={c.createdAt} edited={c.editedAt} />}
             {where && <span className="rounded-full bg-raised px-2 py-0.5 text-[0.6875rem] font-semibold text-fg-2">{c.systemName ?? "Robot"}</span>}
@@ -613,7 +621,7 @@ export function CommentRow({
             {c.state === "on_it" && c.onItBy && <span className="font-semibold text-blue-600 dark:text-blue-400">{c.onItBy} is on it</span>}
             {c.state === "to_check" && c.doneAt && (
               <span>
-                To check{c.doneBy ? ` from ${c.doneBy}` : ""} · <LocalTime at={c.doneAt} style="ago" />
+                {c.doneBy ? `To check from ${c.doneBy}` : "To check"} · <LocalTime at={c.doneAt} style="ago" />
               </span>
             )}
             {ctx?.canApprove && !big && c.state === "to_check" && (
@@ -628,7 +636,7 @@ export function CommentRow({
             )}
           </div>
           {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
-          <Thread c={c} full={full} onFocus={onFocus} />
+          <Thread c={c} full={full} big={big} onFocus={onFocus} />
         </div>
       </div>
     </li>

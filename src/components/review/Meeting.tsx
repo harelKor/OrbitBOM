@@ -23,7 +23,7 @@ import { useOthersComments } from "./useOthersComments";
 
 // The page before it, to go back to. Kept by the page (CadReview), as a comment on the other model
 // (Basepart | Final) opens a screen of its own.
-export type Meeting = { at: MeetingAt; from: { kind: ModelKind; view: ViewState | null; focus: string | null } };
+export type Meeting = { at: MeetingAt; from: { kind: ModelKind; view: ViewState | null; focus: string | null; side: boolean | null } };
 // `drafts`: replies being written, by comment.
 export type MeetingStore = { now: Meeting | null; set: React.Dispatch<React.SetStateAction<Meeting | null>>; drafts: Map<string, string> };
 export function useMeetingStore(): MeetingStore {
@@ -56,7 +56,7 @@ export function useMeeting({
   kind: ModelKind;
   busy: boolean; // a comment or a snip is being made: the comment on screen stays
   root: React.RefObject<HTMLElement | null>;
-  show: (c: ReviewComment) => void; // the 3D view goes to it
+  show: (c: ReviewComment | null) => void; // the 3D view goes to it; null (past the last one): all of it
   onLeave: (from: Meeting["from"]) => void; // the page as it was
 }) {
   const now = store?.now ?? null;
@@ -80,7 +80,7 @@ export function useMeeting({
   // An author's view hides and cuts as they had it: the next comment is shown in the page's own again.
   const authors = useRef(false);
   const base = now?.from.kind === kind ? now.from.view : null;
-  const showNow = async (c: ReviewComment) => {
+  const showNow = async (c: ReviewComment | null, still: () => boolean) => {
     if (!tools) return;
     tools.measure(null);
     tools.measure("any");
@@ -88,8 +88,9 @@ export function useMeeting({
       const { vis, section, mates, edges } = base ?? {};
       applyView(tools, { vis, section, mates, edges, pose: tools.pose() }, false);
       await tools.whenLoaded();
+      if (!still()) return; // already on the next one
     }
-    authors.current = !c.partKey;
+    authors.current = !!c && !c.partKey;
     show(c);
   };
   const latest = useRef({ showNow, go, leave, busy });
@@ -109,13 +110,17 @@ export function useMeeting({
 
   // The 3D view goes to a comment once, when it comes on screen: a refresh with others' comments, or its
   // new status, doesn't take back where the presenter turned it since.
-  const shown = useRef<{ id: string; tools: SceneTools } | null>(null);
+  const shown = useRef<{ id: string | null; tools: SceneTools } | null>(null);
   useEffect(() => {
     if (!on) shown.current = null;
-    if (!tools || !current || (shown.current?.id === current.id && shown.current.tools === tools)) return;
-    const mine = (shown.current = { id: current.id, tools });
+    // Nothing to move from yet: a review with no comments leaves the view as it is.
+    if (!on || !tools || (!current && !shown.current)) return;
+    const id = current?.id ?? null;
+    if (shown.current?.id === id && shown.current.tools === tools) return;
+    const mine = (shown.current = { id, tools });
     void tools.whenLoaded().then(() => {
-      if (shown.current === mine) void latest.current.showNow(current);
+      const still = () => shown.current === mine;
+      if (still()) void latest.current.showNow(current, still);
     });
   }, [on, tools, current]);
 
@@ -182,7 +187,8 @@ export function PresentButton({ dr, onPress }: { dr: DesignReview; onPress: () =
 export function MeetingCard({ meet, robotId, nextVersion, onView }: { meet: ReturnType<typeof useMeeting>; robotId: string; nextVersion: number; onView: (c: ReviewComment) => void }) {
   const ctx = useContext(CommentContext);
   const [finishing, setFinishing] = useState(false);
-  const { dr, list, place, current: c, fresh } = meet;
+  const { dr, list, place, current: c } = meet;
+  const fresh = meet.fresh.filter((x) => x.authorId !== ctx?.me.id); // they know their own
   if (!dr) return null;
   const canFinish = dr.open && !!ctx?.me.isAdmin;
   const anyDone = meet.hidingDone || list.some((x) => x.state === "done");
