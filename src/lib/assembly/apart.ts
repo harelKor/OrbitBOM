@@ -130,6 +130,7 @@ export function hanging(there: ReadonlySet<string>, touching: ReadonlyMap<string
 
 export type Lang = "en" | "he";
 const MOST_WORDS = 40;
+const MOST_KINDS = 12;
 // A part as a step's title calls it: a screw by its size, a made part by its words (or the end of its
 // code), a bought one without what follows its name in the shop.
 export function shortName(name: string, lang: Lang = "en"): string {
@@ -164,6 +165,8 @@ export function titleOf(copies: readonly string[], nameOf: (copy: string) => str
     const list = [...small, ...parts].map(say);
     return list.length > 1 ? `${list.slice(0, -1).join(", ")}${and}${list.at(-1)}` : (list[0] ?? "");
   }
+  // Most of a system at once: no two parts say what it is.
+  if (all.length > MOST_KINDS) return lang === "he" ? `${copies.length} חלקים יחד` : `${copies.length} parts together`;
   const first = [...parts, ...small].slice(0, 2);
   const more = all.length - first.length;
   return `${first.map(say).join(", ")}${lang === "he" ? ` ועוד ${more}` : ` and ${more} more`}`;

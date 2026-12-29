@@ -86,6 +86,15 @@ export function useApart({ robotId, place, tools, offered, fixed, nameOf, alone,
     moving.current = {};
   }, [tools, gone]);
 
+  // A sub-assembly opened to be taken apart fills the view, and the whole system does again after it.
+  const seen = useRef(subKeys);
+  useEffect(() => {
+    if (seen.current === subKeys) return;
+    seen.current = subKeys;
+    if (subKeys) tools?.zoomTo(subKeys.split("|"));
+    else tools?.view("fit");
+  }, [tools, subKeys]);
+
   const drop = useCallback(() => {
     turn.current++;
     setAsk(null);
@@ -180,7 +189,7 @@ export function useApart({ robotId, place, tools, offered, fixed, nameOf, alone,
         return toast("Couldn't work out its way out. Try again.", true);
       }
       const go = now.current.ask?.go;
-      if (!asSub && !plan.by.length && (!plan.screws || go)) return take(whole, plan);
+      if (!asSub && !plan.by.length && !plan.with.length && (!plan.screws || go)) return take(whole, plan);
       setAsk((a) => a && { ...a, plan, go: false });
     },
     [drop, take],
@@ -272,7 +281,11 @@ export function useApart({ robotId, place, tools, offered, fixed, nameOf, alone,
     canUndo: work.past.length > 0 || column.groups.length > 0,
     ahead: useCallback((part: string) => now.current.left.has(part) && now.current.client?.ahead(part, now.current.there), []),
     begin, yes, drop, toggle, takeOffer, undo, reorder, startOver, enter, change, setAlone,
-    close: useCallback(() => change(newStep), [change]),
+    // Not a thing to undo: Undo always puts parts back (or takes back a change in the list).
+    close: useCallback(() => {
+      const { sub: s } = now.current;
+      setWork((w) => ({ ...w, column: s ? changeSub(w.column, s.id, newStep) : newStep(w.column) }));
+    }, []),
   };
 }
 export type Apart = ReturnType<typeof useApart>;

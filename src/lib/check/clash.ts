@@ -38,7 +38,7 @@ export function expectedPair(a: ClashInstance, b: ClashInstance): string | null 
   const [x, y] = [expectedOverlap(a.name), expectedOverlap(b.name)];
   if (inItsHole(a, b, x) || inItsHole(b, a, y)) return "screw or insert";
   if (GEARS.test(a.name) && GEARS.test(b.name)) return "gear, belt or chain";
-  return (BELT.test(a.name) && onBelt(a, b)) || (BELT.test(b.name) && onBelt(b, a)) ? "gear, belt or chain" : null;
+  return beltAndPulley(a, b) ? "gear, belt or chain" : null;
 }
 
 // The team's own pulleys are named by a part code, so no word says it: a belt ("36T 5mm belt") on a round
@@ -50,6 +50,8 @@ const round = (it: ClashInstance): THREE.Vector3 | null => {
   for (let i = 0; i < 3; i++) if (Math.abs(z[(i + 1) % 3] - z[(i + 2) % 3]) < 0.03 * z[(i + 1) % 3]) return new THREE.Vector3().setComponent(i, 1).transformDirection(it.matrix);
   return null;
 };
+// Either way round.
+export const beltAndPulley = (a: ClashInstance, b: ClashInstance) => (BELT.test(a.name) && onBelt(a, b)) || (BELT.test(b.name) && onBelt(b, a));
 function onBelt(belt: ClashInstance, other: ClashInstance): boolean {
   const axis = round(other);
   if (!axis) return false;

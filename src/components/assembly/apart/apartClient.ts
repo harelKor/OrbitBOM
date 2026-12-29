@@ -7,7 +7,7 @@ import type { Inst } from "@/lib/check/connections";
 import { cylinders } from "@/lib/check/features";
 import type { ApartAnswers, ApartAsk, ApartReply, ApartShape } from "./apartWorker";
 
-export type KeyPlan = { screws: number; moves: TakeMove[]; by: string[] };
+export type KeyPlan = { screws: number; moves: TakeMove[]; with: string[]; by: string[] }; // with: what comes off on the part
 export type ApartClient = {
   // `held`: the screws that hold it, at once, before the way out is known. The same question again (a part
   // tapped after the mouse rested on it) has the same answer waiting. Null when it couldn't be worked out.
@@ -122,7 +122,7 @@ export async function openApart(tools: SceneTools, nameOf: (copy: string) => str
         mine.held = s.map(key);
         mine.tell.forEach((f) => f(mine.held!));
       })
-      .then((r) => r && { screws: r.answer.screws, moves: moves(r.answer.moves), by: r.answer.by.map(key) });
+      .then((r) => r && { screws: r.answer.screws, moves: moves(r.answer.moves), with: r.answer.with.map(key), by: r.answer.by.map(key) });
     kept.plans.set(id, mine);
     return mine;
   };
@@ -140,7 +140,7 @@ export async function openApart(tools: SceneTools, nameOf: (copy: string) => str
     },
     others: async (cs, there) => {
       const r = await later.ask<"others">({ kind: "others", copies: nums(cs), there: nums(there) });
-      return r && { screws: r.answer.screws, moves: moves(r.answer.moves), by: [] };
+      return r && { screws: r.answer.screws, moves: moves(r.answer.moves), with: [], by: [] };
     },
     bunch: async (parts, there) => (await now.ask<"bunch">({ kind: "bunch", parts: nums(parts), there: nums(there) }))?.answer.map(key) ?? null,
     swap: async (first, then, after) => {

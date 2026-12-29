@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { MeshBVH } from "three-mesh-bvh";
 import { accessChecks } from "@/lib/check/access";
+import { beltAndPulley } from "@/lib/check/clash";
 import { contacts, isConnector, screwOf, worldBoxes, type Inst } from "@/lib/check/connections";
 import { axisOf, cylinders, worldCyl } from "@/lib/check/features";
 import type { V3 } from "./guide";
@@ -75,6 +76,9 @@ export function makeBuild(list: Inst[]) {
     return { hits, of: pts.length };
   };
 
+  // A belt bends: it goes over the edge of the pulley it is on, neither stops the other.
+  const bends = (a: number, b: number) => boxes[a].intersectsBox(boxes[b]) && beltAndPulley(list[a], list[b]);
+
   // Everything the moving copies run into on their way out of their place along `out` (points in mm, from
   // the place outwards), and how much of it, the worst first. `enough`: stop once one is worse than this.
   const allInTheWay = (moving: readonly number[], there: readonly number[], out: readonly V3[], enough = Infinity): { by: number; share: number }[] => {
@@ -88,7 +92,7 @@ export function makeBuild(list: Inst[]) {
       for (const m of moving) {
         const swept = boxes[m].clone().translate(at).union(boxes[m].clone().translate(to));
         for (const b of there) {
-          if (!swept.intersectsBox(boxes[b])) continue;
+          if (!swept.intersectsBox(boxes[b]) || bends(m, b)) continue;
           // Both ways round: a pin through a big plate is found from the pin's side.
           const one = runsInto(m, b, at, way);
           const two = runsInto(b, m, at.clone().negate(), back);

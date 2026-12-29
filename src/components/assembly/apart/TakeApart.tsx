@@ -159,7 +159,7 @@ export function TakeApart({ robotId, title, book, data, place, list, model, onRe
   };
 
   // What is asked about is green; what holds it, or is in its way, orange and seen through the rest.
-  const lit = useMemo(() => (ask ? (ask.plan ? [...ask.plan.moves.slice(0, -1).flatMap((m) => m.copies), ...ask.plan.by] : ask.held) : nothing), [ask]);
+  const lit = useMemo(() => (ask ? (ask.plan ? [...ask.plan.moves.slice(0, -1).flatMap((m) => m.copies), ...ask.plan.with, ...ask.plan.by] : ask.held) : nothing), [ask]);
   const picked = ask ? ask.parts : pick;
 
   return (

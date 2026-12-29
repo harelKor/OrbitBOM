@@ -28,10 +28,13 @@ export function holdsOf(list: Inst[], boxes: THREE.Box3[]): Hold[] {
 export type Plan = {
   screws: number; // how many screws and rivets go first
   moves: TakeMove<number>[]; // what goes out, in turn: nuts, screws, washers, then the part
+  with: number[]; // what sits on the part and comes off with it (its bearings, the wheels on a shaft)
   by: number[]; // what is in the way, the worst first
 };
 
 const MOST_IN_WAY = 4;
+const MOST_WITH = 40;
+const WITH_MS = 500; // how long to look for a way with what sits on it
 const BEND_MS = 200; // how long to look for a way with a corner before it is called shut in
 const unit = (v: V3) => new THREE.Vector3(...v).normalize();
 const round = (v: THREE.Vector3): V3 => v.toArray().map((n) => Math.round(n * 10) / 10 || 0) as V3;
@@ -82,6 +85,38 @@ export function makePlanner(list: Inst[], build: Build, holds: readonly Hold[]) 
     return corner ? { out: corner, by: [] } : { out: [ways[0].way], by: allInTheWay(parts, there, [ways[0].way]).map((h) => h.by) };
   };
 
+  // Shut in only by what sits on it: the bearings pressed in a plate, the wheels between a shaft's ends.
+  // They come off with it, along the way that takes the fewest. Smaller things only: a shaft doesn't take
+  // the plate it stands in along.
+  const sizes = new Map<number, { long: number; vol: number }>();
+  const sizeOf = (i: number) => {
+    const g = list[i].geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const s = g.boundingBox!.getSize(new THREE.Vector3());
+    return sizes.get(i) ?? sizes.set(i, { long: Math.max(s.x, s.y, s.z), vol: s.x * s.y * s.z }).get(i)!;
+  };
+  const together = (parts: readonly number[], there: readonly number[], prefer: readonly THREE.Vector3[]): { copies: number[]; out: V3[] } | null => {
+    const until = performance.now() + WITH_MS;
+    const long = Math.max(...parts.map((i) => sizeOf(i).long));
+    const vol = Math.max(...parts.map((i) => sizeOf(i).vol));
+    const isThere = new Set(there);
+    // A screw from it to something that stays keeps it where it is.
+    const mayCome = (i: number) => sizeOf(i).long <= long && sizeOf(i).vol <= 2 * vol && !holds.some((h) => (h.screw === i || h.parts.includes(i)) && isThere.has(h.screw));
+    let best: { copies: number[]; out: V3[] } | null = null;
+    ways: for (const { way } of waysOut(parts, [], far(parts), { prefer })) {
+      const all = [...parts];
+      for (let next: readonly number[] = parts; next.length; ) {
+        if (performance.now() > until) return best;
+        const more = [...new Set(next.flatMap((c) => allInTheWay([c], there.filter((x) => !all.includes(x)), [way]).map((h) => h.by)))];
+        if (all.length + more.length > (best?.copies.length ?? parts.length + MOST_WITH) || !more.every(mayCome)) continue ways;
+        all.push(...more);
+        next = more;
+      }
+      if (!best || all.length < best.copies.length) best = { copies: all, out: [way] };
+    }
+    return best;
+  };
+
   // Screws go out head first, the ones with one way together.
   const screwsOut = (screws: readonly Hold[], there: readonly number[]): { moves: TakeMove<number>[]; by: number[] } => {
     const groups = new Map<string, { copies: number[]; out: V3[] }>();
@@ -120,6 +155,7 @@ export function makePlanner(list: Inst[], build: Build, holds: readonly Hold[]) 
     const gone = new Set<number>();
     const moves: TakeMove<number>[] = [];
     const by: number[] = [];
+    let along: number[] = [];
     // Screws picked by themselves: their own way, with the nuts and washers on them.
     const onlySmall = parts.every((c) => small.has(c));
     const going = onlySmall ? own : first;
@@ -156,16 +192,18 @@ export function makePlanner(list: Inst[], build: Build, holds: readonly Hold[]) 
       const thin = sides.indexOf(Math.min(...sides));
       if (sides[thin] * 4 < [...sides].sort((a, b) => a - b)[1]) prefer.push(...[1, -1].map((s) => new THREE.Vector3().setComponent(thin, s)));
       const way = partOut(rest, besides(rest), prefer, straight);
-      moves.push({ copies: rest, out: way.out });
-      by.push(...way.by);
+      const group = way.by.length && !straight ? together(rest, besides(rest), prefer) : null;
+      if (group) along = group.copies.slice(rest.length);
+      moves.push(group ?? { copies: rest, out: way.out });
+      if (!group) by.push(...way.by);
     }
-    return { screws: onlySmall ? 0 : going.length, moves, by: [...new Set(by)].filter((c) => !parts.includes(c)).slice(0, MOST_IN_WAY) };
+    return { screws: onlySmall ? 0 : going.length, moves, with: along, by: [...new Set(by)].filter((c) => !parts.includes(c)).slice(0, MOST_IN_WAY) };
   };
 
   // The other copies of a part that can come off now, one after the other, as one take.
   const others = (copies: readonly number[], there: ReadonlySet<number>): Plan => {
     const left = new Set(there);
-    const all: Plan = { screws: 0, moves: [], by: [] };
+    const all: Plan = { screws: 0, moves: [], with: [], by: [] };
     for (const c of copies) {
       if (!left.has(c)) continue;
       const p = plan([c], left, true, true);

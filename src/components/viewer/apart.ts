@@ -59,7 +59,10 @@ export function createApart(stage: Stage, meshes: PartMesh[], vis: Visibility): 
   };
   const make = (key: string, at: { m: number; at: THREE.Matrix4 }, out: readonly V3[], t: number): Actor => {
     const { mesh, look } = meshes[at.m];
-    const skin = new THREE.MeshStandardMaterial({ color: look ? srgb(look.color) : new THREE.Color(PLAIN), roughness: 0.5, metalness: 0.2, transparent: true });
+    // As the part itself is drawn, so nothing changes the moment it starts to move.
+    const skin = (mesh.material as THREE.MeshStandardMaterial).clone();
+    skin.color.copy(look ? srgb(look.color) : new THREE.Color(PLAIN));
+    skin.transparent = true;
     const line = new THREE.LineBasicMaterial({ color: EDGE, transparent: true, opacity: 0.85 });
     const node = new THREE.Group();
     node.matrixAutoUpdate = false;

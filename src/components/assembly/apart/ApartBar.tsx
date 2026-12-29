@@ -13,6 +13,10 @@ export function ApartBar({ apart, nameOf, ready, several, onSeveral, canGroup }:
   const say = (copies: readonly string[]) => titleOf(copies, nameOf, lang);
   const screws = ask?.plan ? ask.plan.screws : (ask?.held.length ?? 0);
   const by = ask?.plan?.by ?? [];
+  const along = ask?.plan?.with ?? [];
+  // The sub-assembly that just came off, to be taken apart next (or later, from the list).
+  const last = own.groups.at(-1);
+  const whole = last?.sub && !last.sub.column.groups.length && last.takes[0].moves[0].copies.length > 1 ? last : null;
   // Asked before its way out is known: the screws at least are.
   const waiting = !!ask && !ask.plan;
   return (
@@ -26,6 +30,11 @@ export function ApartBar({ apart, nameOf, ready, several, onSeveral, canGroup }:
               <div className="min-w-0">
                 <p translate="no" className="max-w-[26rem] truncate font-semibold">{say(ask.parts)}</p>
                 {screws > 0 && <p className="text-fg-2">{screws === 1 ? "1 screw holds it" : `${screws} screws hold it`}</p>}
+                {along.length > 0 && (
+                  <p className="max-w-[26rem] text-fg-2">
+                    <span translate="no">{say(along)}</span> <span>{along.length === 1 ? "comes off with it" : "come off with it"}</span>
+                  </p>
+                )}
                 {by.length > 0 && (
                   <p className="text-amber-600">
                     <span translate="no">{say(by)}</span> <span>{by.length === 1 ? "is in the way" : "are in the way"}</span>
@@ -35,7 +44,7 @@ export function ApartBar({ apart, nameOf, ready, several, onSeveral, canGroup }:
               </div>
               {(ask.plan || screws > 0) && (
                 <button className="btn-primary h-10 px-4" disabled={ask.go} onClick={() => apart.yes()}>
-                  {ask.go ? "Finding the way out…" : by.length ? "Take it anyway" : "Take them too"}
+                  {ask.go ? "Finding the way out…" : by.length ? "Take it anyway" : screws + along.length === 1 ? "Take it too" : "Take them too"}
                 </button>
               )}
               <button className="btn h-10 px-3" onClick={apart.drop}>
@@ -45,11 +54,11 @@ export function ApartBar({ apart, nameOf, ready, several, onSeveral, canGroup }:
           ) : pick.length ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold tabular-nums">{pick.length === 1 ? "1 part picked" : `${pick.length} parts picked`}</span>
-              <button className="btn-primary h-10 px-4" onClick={() => void apart.begin(pick)}>
+              <button className="btn-primary h-10 px-4" onClick={() => (onSeveral(false), void apart.begin(pick))}>
                 {pick.length === 1 ? "Take it off" : "Take them off"}
               </button>
               {canGroup && pick.length > 1 && (
-                <button className="btn h-10 px-3" onClick={() => void apart.begin(pick, true)}>
+                <button className="btn h-10 px-3" onClick={() => (onSeveral(false), void apart.begin(pick, true))}>
                   Make a sub-assembly
                 </button>
               )}
@@ -64,8 +73,17 @@ export function ApartBar({ apart, nameOf, ready, several, onSeveral, canGroup }:
                 {offer.n === 1 ? "Take it too" : "Take them too"}
               </button>
             </div>
+          ) : whole ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <span>
+                <span translate="no" className="font-semibold">{whole.sub!.name}</span> <span>came off whole</span>
+              </span>
+              <button className="btn-primary h-10 px-4" onClick={() => apart.enter(whole.id)}>
+                Take it apart now
+              </button>
+            </div>
           ) : (
-            <span className="text-muted">{!left.size ? "Everything is off. Save the steps." : several ? "Tap the parts that go together" : own.groups.length ? "Tap the next part to take off" : "Tap a part to take it off"}</span>
+            <span className="text-muted">{!left.size ? (apart.sub ? "Everything is off. Go back to the whole system." : "Everything is off. Save the steps.") : several ? "Tap the parts that go together" : own.groups.length ? "Tap the next part to take off" : "Tap a part to take it off"}</span>
           )}
         </div>
         <div className="pointer-events-auto flex gap-2">
