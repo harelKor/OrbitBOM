@@ -4,7 +4,7 @@ import { mergeGeometries, mergeVertices, toCreasedNormals } from "three/examples
 import { describe, expect, it } from "vitest";
 import type { Inst } from "@/lib/check/connections";
 import { topology } from "@/lib/model/topology";
-import { cameraFor, canJoin, changeSub, copiesOfGroup, emptyColumn, fold, hanging, inOrder, join, newStep, putBack, readKept, rename, shortName, split, stillThere, swap, takeOff, takeSub, takenOf, titleOf, toolFor, turnRound, withRest, type ApartStep, type Box, type Column, type Take, type Turning } from "./apart";
+import { cameBack, cameraFor, canJoin, changeSub, copiesOfGroup, emptyColumn, fold, hanging, inOrder, join, newStep, putBack, readKept, rename, setDir, shortName, split, stillThere, swap, takeOff, takeSub, takenOf, titleOf, toolFor, turnRound, withRest, type ApartStep, type Box, type Column, type Take, type Turning } from "./apart";
 import { holdsOf, makePlanner } from "./apartPlan";
 import { makeBuild, type BuildStep } from "./check";
 import { copyItem, covers, itemKey } from "./copies";
@@ -60,6 +60,15 @@ describe("the list of what came off", () => {
     expect(kept && ids(stillThere(kept.column, new Set(["b#1", "c#1"])))).toEqual(["A:b#1", "C:c#1"]);
     expect(kept && ids(stillThere(kept.column, new Set(["a#1"])))).toEqual(["A:a#1"]);
     for (const bad of [null, "", "{", "{}", '{"v":1,"column":{"groups":[{}]}}', '{"v":2}']) expect(readKept(bad)).toBeNull();
+  });
+  it("knows what Undo brings back, and where a picture is taken from once that is known", () => {
+    const c = takeSub(three(), take("4", "d#1", "e#1"), "S", "Gearbox");
+    expect(cameBack(c, three()).flatMap((m) => m.copies)).toEqual(["d#1", "e#1"]);
+    expect(cameBack(c, c)).toEqual([]);
+    const inner = changeSub(c, "S", (own) => takeOff(own, take("6", "e#1"), "E"));
+    const dirs = setDir(setDir(inner, "6", [1, 0, 0]), "2", [0, 1, 0]);
+    expect(dirs.groups[2].sub!.column.groups[0].takes[0].dir).toEqual([1, 0, 0]);
+    expect(dirs.groups[0].takes.map((t) => t.dir)).toEqual([null, [0, 1, 0]]);
   });
   it("finds what nothing holds any more", () => {
     const touching = new Map([["frame", ["plate"]], ["plate", ["frame", "wheel"]], ["wheel", ["plate", "hub"]], ["hub", ["wheel"]], ["lost", []]]);
@@ -187,6 +196,17 @@ describe("a box with real screws", () => {
   it("takes a screw or a loose part straight out", () => {
     expect(plan(everything, "m5#1")).toMatchObject({ screws: 0, by: [] });
     expect(plan(everything, "puck#1")).toMatchObject({ screws: 0, by: [] });
+  });
+  it("takes the other copies one after the other, each out of the way of the next", () => {
+    const p = planner.others([...everything].filter((c) => list[c].name === M5), everything);
+    expect(p.moves.flatMap((m) => m.copies)).toHaveLength(4);
+    expect(p.by).toEqual([]);
+  });
+  it("adds the screws that hold only a bunch's own parts", () => {
+    const both = [at.get("block#1")!, at.get("plate#1")!];
+    expect(planner.bunch(both, everything).map((c) => list[c].name).sort()).toEqual(["1690-26-411-05A Bearing Plate", "Block", M5, M5, M5, M5]);
+    expect(planner.bunch([both[1]], everything)).toEqual([both[1]]); // they hold the block too
+    expect(planner.plan(planner.bunch(both, everything), everything)).toMatchObject({ screws: 0 });
   });
   it("leaves the screws in when told to, and says they are in the way", () => {
     const p = planner.plan([at.get("block#1")!], new Set([0, 1, 2, 3, 4, 5]), false);
