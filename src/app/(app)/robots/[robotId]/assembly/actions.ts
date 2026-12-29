@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { saveApart } from "@/lib/assembly/apartSave";
 import { approveSteps, deleteStep, fillStills, reorderSteps, saveStep, StepChangedError, StepError, tickStep, type StepInput } from "@/lib/assembly/steps";
 import { renameSub } from "@/lib/assembly/subs";
 import { requireCapability } from "@/lib/mode";
@@ -34,6 +35,15 @@ export async function saveAssemblyStep(robotId: string, input: StepInput): Promi
     const member = await requireCapability("instruct");
     if ((input?.systemId !== null && !isUuid(input?.systemId)) || (input.id && !isUuid(input.id)) || (input.before && !isUuid(input.before))) throw new StepError("Unknown step.");
     return saveStep(robotId, member.id, input);
+  });
+}
+
+// The steps "Take it apart" made, as drafts at the end of a system's (or sub-assembly's) column.
+export async function saveApartSteps(robotId: string, input: Parameters<typeof saveApart>[2]): Promise<StepResult> {
+  return run(robotId, async () => {
+    const member = await requireCapability("instruct");
+    if (!isUuid(input?.systemId) || (input.subCode !== null && typeof input.subCode !== "string")) throw new StepError("Unknown step.");
+    return saveApart(robotId, member.id, input);
   });
 }
 

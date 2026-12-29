@@ -294,6 +294,7 @@ export function createPicking(
     // While a section is on: whether a hit point (world space) is on what the cut keeps. Hits on
     // the cut-away side are skipped, so hover, picks and measuring reach the surface that shows.
     kept?: () => ((p: THREE.Vector3) => boolean) | null;
+    through?: () => ReadonlySet<string>; // parts seen through: what is behind them is under the pointer first (Take it apart)
     faint?: (g: number) => boolean; // a group faded out of sight (Compare's slider): the pointer goes through it
   },
 ): Picking {
@@ -458,6 +459,8 @@ export function createPicking(
       if (kept && !kept(hit.point)) continue;
       out.push({ m, i: hit.instanceId, tri: hit.faceIndex ?? 0, point: hit.point });
     }
+    const clear = on.through?.();
+    if (clear?.size) out.sort((a, b) => Number(clear.has(keyOf(a) ?? "")) - Number(clear.has(keyOf(b) ?? "")));
     return [...sketches, ...out];
   };
   const hitAt = (e: { clientX: number; clientY: number }) => hitsAt(e)[0] ?? null;

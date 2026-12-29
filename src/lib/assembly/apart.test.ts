@@ -164,7 +164,25 @@ describe("a box with real screws", () => {
     expect(p.screws).toBe(4);
     expect(p.moves[0].copies.map((c) => list[c].name)).toEqual([M5, M5, M5, M5]);
     expect(p.moves[0].out[0][2]).toBeGreaterThan(20);
-    expect(p.by.map((c) => list[c].name)).toEqual(["Puck"]);
+    expect(p.by).toEqual([]); // under the puck there is still the way to the side
+  });
+  it("says what is in the way when nothing lets a part out", () => {
+    // A puck shut in by six walls.
+    const wall = ready(weld(new THREE.BoxGeometry(0.06, 0.06, 0.004)));
+    const turned = (x: number, y: number, z: number, m: THREE.Matrix4): THREE.Matrix4 => m.setPosition(x, y, z);
+    const flat = () => new THREE.Matrix4();
+    const shut: Inst[] = [
+      put("puck#1", "Puck", list[6].geometry, 0, 0, 0),
+      ...[0.02, -0.02].flatMap((d, i) => [
+        { key: `z${i}#1`, name: `Lid ${i}`, geometry: wall, matrix: turned(0, 0, d, flat()) },
+        { key: `x${i}#1`, name: `Side ${i}`, geometry: wall, matrix: turned(d, 0, 0, flat().makeRotationY(Math.PI / 2)) },
+        { key: `y${i}#1`, name: `End ${i}`, geometry: wall, matrix: turned(0, d, 0, flat().makeRotationX(Math.PI / 2)) },
+      ]),
+    ];
+    const b = makeBuild(shut);
+    const p = makePlanner(shut, b, holdsOf(shut, b.boxes)).plan([0], new Set(shut.keys()));
+    expect(p.by).toHaveLength(1);
+    expect(p.moves).toHaveLength(1); // it can be taken all the same
   });
   it("takes a screw or a loose part straight out", () => {
     expect(plan(everything, "m5#1")).toMatchObject({ screws: 0, by: [] });

@@ -74,11 +74,11 @@ export function makePlanner(list: Inst[], build: Build, holds: readonly Hold[]) 
     return null;
   };
 
-  const partOut = (parts: readonly number[], there: readonly number[], prefer: readonly THREE.Vector3[]): { out: V3[]; by: number[] } => {
+  const partOut = (parts: readonly number[], there: readonly number[], prefer: readonly THREE.Vector3[], straight: boolean): { out: V3[]; by: number[] } => {
     if (!there.length) return { out: [round(new THREE.Vector3(0, 0, 1).multiplyScalar(far(parts)(new THREE.Vector3(0, 0, 1))))], by: [] };
     const ways = waysOut(parts, there, far(parts), { prefer, first: true });
     if (ways[0].by === null) return { out: [ways[0].way], by: [] };
-    const corner = bent(parts, there);
+    const corner = straight ? null : bent(parts, there);
     return corner ? { out: corner, by: [] } : { out: [ways[0].way], by: allInTheWay(parts, there, [ways[0].way]).map((h) => h.by) };
   };
 
@@ -102,17 +102,18 @@ export function makePlanner(list: Inst[], build: Build, holds: readonly Hold[]) 
   };
 
   // What to do to take `parts` off what is `there` (themselves in it). `screws` false: leave its screws in.
-  const plan = (parts: readonly number[], there: ReadonlySet<number>, screws = true): Plan => {
+  // `straight`: no looking for a way with a corner.
+  const plan = (parts: readonly number[], there: ReadonlySet<number>, screws = true, straight = false): Plan => {
     const holdsIt = screws ? holding(parts, there) : [];
     for (let round = 0; ; round++) {
-      const p = planWith(parts, there, holdsIt);
+      const p = planWith(parts, there, holdsIt, straight);
       // A screw through a slot, or a washer over its edge, holds it too: found by running into it.
       const more = round < 3 && screws ? holds.filter((h) => there.has(h.screw) && !parts.includes(h.screw) && !holdsIt.includes(h) && [h.screw, ...h.on].some((c) => p.by.includes(c) && parts.some((q) => close(c, q)))) : [];
       if (!more.length) return p;
       holdsIt.push(...more);
     }
   };
-  const planWith = (parts: readonly number[], there: ReadonlySet<number>, first: readonly Hold[]): Plan => {
+  const planWith = (parts: readonly number[], there: ReadonlySet<number>, first: readonly Hold[], straight: boolean): Plan => {
     const own = holds.filter((h) => parts.includes(h.screw));
     // The nuts and washers on a screw go with it.
     const extra = (hs: readonly Hold[]) => [...new Set(hs.flatMap((h) => h.on))].filter((c) => there.has(c) && !parts.includes(c));
@@ -124,12 +125,12 @@ export function makePlanner(list: Inst[], build: Build, holds: readonly Hold[]) 
     const going = onlySmall ? own : first;
     const bits = extra(going);
     const nuts = bits.filter((c) => !/washer/i.test(list[c].name));
-    const others = (mine: readonly number[]) => [...there].filter((c) => !gone.has(c) && !mine.includes(c));
-    const ofScrews = screwsOut(going, others([...going.map((h) => h.screw), ...bits]));
+    const besides = (mine: readonly number[]) => [...there].filter((c) => !gone.has(c) && !mine.includes(c));
+    const ofScrews = screwsOut(going, besides([...going.map((h) => h.screw), ...bits]));
     for (const n of nuts) {
       // Off the end of its screw, or out of its pocket; never said to be in the way by itself.
       const h = going.find((x) => x.on.includes(n))!;
-      moves.push({ copies: [n], out: [waysOut([n], others([n, h.screw]), 30, { prefer: [unit(h.out).negate()], first: true })[0].way] });
+      moves.push({ copies: [n], out: [waysOut([n], besides([n, h.screw]), 30, { prefer: [unit(h.out).negate()], first: true })[0].way] });
       gone.add(n);
     }
     moves.push(...ofScrews.moves);
@@ -154,11 +155,35 @@ export function makePlanner(list: Inst[], build: Build, holds: readonly Hold[]) 
       const sides = [size.x, size.y, size.z];
       const thin = sides.indexOf(Math.min(...sides));
       if (sides[thin] * 4 < [...sides].sort((a, b) => a - b)[1]) prefer.push(...[1, -1].map((s) => new THREE.Vector3().setComponent(thin, s)));
-      const way = partOut(rest, others(rest), prefer);
+      const way = partOut(rest, besides(rest), prefer, straight);
       moves.push({ copies: rest, out: way.out });
       by.push(...way.by);
     }
     return { screws: onlySmall ? 0 : going.length, moves, by: [...new Set(by)].filter((c) => !parts.includes(c)).slice(0, MOST_IN_WAY) };
+  };
+
+  // The other copies of a part that can come off now, one after the other, as one take.
+  const others = (copies: readonly number[], there: ReadonlySet<number>): Plan => {
+    const left = new Set(there);
+    const all: Plan = { screws: 0, moves: [], by: [] };
+    for (const c of copies) {
+      if (!left.has(c)) continue;
+      const p = plan([c], left, true, true);
+      if (p.by.length) continue;
+      all.screws += p.screws;
+      for (const m of p.moves) {
+        all.moves.push(m);
+        m.copies.forEach((x) => left.delete(x));
+      }
+    }
+    return all;
+  };
+
+  // A bunch that is to come off whole, with the screws that hold only its own parts together.
+  const bunch = (parts: readonly number[], there: ReadonlySet<number>): number[] => {
+    const own = new Set(parts);
+    const inner = holds.filter((h) => there.has(h.screw) && h.parts.some((p) => own.has(p)) && h.parts.every((p) => own.has(p) || !there.has(p)));
+    return [...new Set([...parts, ...[...inner, ...holds.filter((h) => own.has(h.screw))].flatMap((h) => [h.screw, ...h.on])])].filter((c) => there.has(c));
   };
 
   // Whether a step's parts can come off before the ones taken just before them (the two change places):
@@ -227,6 +252,6 @@ export function makePlanner(list: Inst[], build: Build, holds: readonly Hold[]) 
     }
     return round100(best.d);
   };
-  return { holding, plan, swap, look, small };
+  return { holding, plan, others, bunch, swap, look, small };
 }
 const round100 = (v: THREE.Vector3): V3 => v.toArray().map((n) => Math.round(n * 1000) / 1000) as V3;

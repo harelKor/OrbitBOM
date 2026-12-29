@@ -83,6 +83,18 @@ export function swap(c: Column, id: string): Column {
 // One sub-assembly's own list, changed inside its system's.
 export const changeSub = (c: Column, id: string, change: (own: Column) => Column): Column => ({ ...c, groups: c.groups.map((g) => (g.id === id && g.sub ? { ...g, sub: { ...g.sub, column: change(g.sub.column) } } : g)) });
 
+// Where a take's picture is best taken from, known a moment after it.
+export const setDir = (c: Column, take: string, dir: V3): Column => ({
+  ...c,
+  groups: c.groups.map((g) => ({ ...g, takes: g.takes.map((t) => (t.id === take ? { ...t, dir } : t)), sub: g.sub && { ...g.sub, column: setDir(g.sub.column, take, dir) } })),
+});
+
+// The ways of what is gone in one list and there in the other, in the order it left: what Undo brings back.
+export function cameBack(was: Column, now: Column): TakeMove[] {
+  const off = takenOf(now);
+  return was.groups.flatMap((g) => g.takes.flatMap((t) => t.moves.map((m) => ({ ...m, copies: m.copies.filter((c) => !off.has(c)) })))).filter((m) => m.copies.length);
+}
+
 // Kept on the device for a while: what left CAD meanwhile, or is in a step now, is dropped.
 export function stillThere(c: Column, offered: ReadonlySet<string>): Column {
   const groups = c.groups.flatMap((g): Group[] => {
