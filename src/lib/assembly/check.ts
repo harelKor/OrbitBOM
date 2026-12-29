@@ -104,8 +104,9 @@ export function makeBuild(list: Inst[]) {
   };
 
   // The ways these copies can go straight out, best first: along the model's axes and their own round
-  // features' (a screw goes out head first). `mm`: how far.
-  const waysOut = (moving: readonly number[], there: readonly number[], mm = 120): { way: V3; by: number | null; share: number }[] => {
+  // features' (a screw goes out head first). `mm`: how far. `onlyFirst`: just the first free way, when there
+  // is one (finding the order asks this of every part, again and again).
+  const waysOut = (moving: readonly number[], there: readonly number[], mm = 120, onlyFirst = false): { way: V3; by: number | null; share: number }[] => {
     const dirs: THREE.Vector3[] = [];
     const add = (d: THREE.Vector3) => {
       for (const s of [1, -1]) {
@@ -119,12 +120,14 @@ export function makeBuild(list: Inst[]) {
     for (const [x, y, z] of [[0, 0, 1], [1, 0, 0], [0, 1, 0]]) add(new THREE.Vector3(x, y, z));
     const round = cylinders(first.geometry).reduce<ReturnType<typeof cylinders>[number] | null>((a, b) => (!a || b.area > a.area ? b : a), null);
     if (round) add(axisOf(worldCyl(round, first.matrix)));
-    return dirs
-      .map((d, i) => {
-        const way = d.multiplyScalar(mm).toArray().map((n) => Math.round(n * 10) / 10) as V3;
-        const hit = inTheWay(moving, there, [way]);
-        return { way, by: hit?.by ?? null, share: hit?.share ?? 0, i };
-      })
+    const tried: { way: V3; by: number | null; share: number; i: number }[] = [];
+    for (const [i, d] of dirs.entries()) {
+      const way = d.multiplyScalar(mm).toArray().map((n) => Math.round(n * 10) / 10) as V3;
+      const hit = inTheWay(moving, there, [way]);
+      tried.push({ way, by: hit?.by ?? null, share: hit?.share ?? 0, i });
+      if (onlyFirst && !hit) return [tried.at(-1)!];
+    }
+    return tried
       .sort((a, b) => a.share - b.share || a.i - b.i)
       .map(({ way, by, share }) => ({ way, by, share }));
   };

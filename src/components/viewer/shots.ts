@@ -41,6 +41,7 @@ export type ShotTools = {
 export type FilmFrame = {
   waiting: string[];
   going: { keys: string[]; fly: number; from: [number, number] | null; r: number; at: [number, number] | null }[];
+  turn: number | null; // 0..1 while the build is being turned over (StepShot.turn), else null
 };
 
 const V = (p: readonly number[]) => new THREE.Vector3(p[0], p[1], p[2]);
@@ -285,7 +286,7 @@ export function createShots(
       return c ? Math.round(boxOf(c.m, c.i).getCenter(new THREE.Vector3()).dot(V(p.at(-1)!).normalize()) * 200) : 0;
     };
     const sorted = scene.moves.map((m) => ({ ...m, keys: [...m.keys].sort((a, b) => deep(a, m.path) - deep(b, m.path)) }));
-    const plan = filmOf(tracksOf(sorted, kindOf));
+    const plan = filmOf(tracksOf(sorted, kindOf), !!scene.turn);
     // Not in a hex key's way: what goes in with it, and later parts shown solid (Ghosts).
     const moving = new Set([...scene.hidden, ...scene.moves.flatMap((m) => m.keys)]);
     const takes = plan.takes.flatMap((t): Shot1[] => {
@@ -384,7 +385,8 @@ export function createShots(
       v.copy(p).applyMatrix4(stage.root.matrixWorld).project(stage.camera);
       return v.z > 1 || v.z < -1 ? null : [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h];
     };
-    const frame: FilmFrame = { waiting: [...r.later], going: [] };
+    const turning = r.scene.turn ? sec / (r.aim[0] + 0.4) : 1;
+    const frame: FilmFrame = { waiting: [...r.later], going: [], turn: turning < 1 ? turning : null };
     for (const t of r.takes) {
       if (sec >= t.go[1]) continue;
       if (t.from === "tray" && sec < t.fly[0]) {

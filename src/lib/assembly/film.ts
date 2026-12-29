@@ -39,9 +39,12 @@ export const HOP = 0.16; // the hex key on its way to the next screw
 const MOST_MOVE = 4; // seconds one move's copies take together
 const BETWEEN = 0.25; // after one move's parts are in, before the next one's
 
-export function filmOf(tracks: readonly Track[]): Film {
+// `turn`: the build is turned over first; the camera takes TURN to swing round before anything moves.
+export const TURN = 1.4;
+export function filmOf(tracks: readonly Track[], turn = false): Film {
   const takes: Take[] = [];
-  let t = OPEN + FLY;
+  const first = turn ? TURN : 0;
+  let t = first + OPEN + FLY;
   // Moves with the same start play side by side, the others one after the other.
   const starts = [...new Set(tracks.map((x) => x.start))].sort((a, b) => a - b);
   for (const s of starts) {
@@ -54,13 +57,13 @@ export function filmOf(tracks: readonly Track[]): Film {
       const gap = list[0].kind === "other" ? each * 0.55 : each + HOP;
       list.forEach((x, i) => {
         const at = t + i * gap;
-        takes.push({ ...x, fly: [Math.max(OPEN * 0.6, at - FLY), at], go: [at, at + each] });
+        takes.push({ ...x, fly: [Math.max(first + OPEN * 0.6, at - FLY), at], go: [at, at + each] });
         end = Math.max(end, at + each);
       });
     }
     t = end + BETWEEN;
   }
-  return { takes, aim: takes.length ? [OPEN * 0.75, OPEN + FLY] : [0, 0.7], long: takes.length ? t + 0.2 : 0.8 };
+  return { takes, aim: takes.length ? [first + OPEN * 0.75, first + OPEN + FLY] : [first, first + 0.7], long: takes.length ? t + 0.2 : first + 0.8 };
 }
 
 export const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));

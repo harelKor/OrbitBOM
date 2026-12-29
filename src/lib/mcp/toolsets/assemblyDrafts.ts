@@ -22,6 +22,7 @@ const shot = z.object({
   camera: camera.nullable().default(null),
   moves: z.array(z.object({ items: z.array(item).min(1).max(500), path: z.array(vec).min(1).max(8), start: z.number().min(0).max(1), end: z.number().min(0).max(1), at: z.array(vec).max(3).default([]) })).max(30).default([]),
   cut: cut.nullable().default(null),
+  turn: z.boolean().optional().describe("The build is turned over before this picture: the film swings round to it slowly and says \"Turn it over\". Its camera looks from the other side."),
   clear: z.array(item).max(500).default([]),
   hidden: z.array(item).max(500).default([]),
   labels: z.array(z.object({ item, at: vec, d: z.tuple([z.number(), z.number()]), text: words })).max(20).default([]),
@@ -35,6 +36,8 @@ const content = {
   shots: z.array(shot).max(MAX_SHOTS).optional(),
   tools: z.array(z.string().max(60)).max(20).optional(),
   check: words.optional(),
+  warn: words.optional().describe("Watch out (red): the one mistake that is easy to make here and costly, said plainly. Only when there is one."),
+  why: words.optional().describe("Why now: one short line on why this step comes at this point (\"before the side plate closes the way in\"). Only when it isn't plain."),
   flip: z.object({ item, axis: z.enum(["x", "y", "z"]), camera: camera.nullable(), cut: cut.nullable().default(null), ok: words, bad: words }).nullable().optional(),
 };
 const column = z.string().nullable().optional().describe("The sub-assembly whose column it is in: its code or name (one made earlier in this call too). Left out: the system's own column.");
@@ -107,6 +110,8 @@ write(
       if (c.shots) g.shots = c.shots.map((s) => ({ ...s, id: crypto.randomUUID(), moves: s.moves.map((m) => ({ ...m, items: items(m.items) })), clear: items(s.clear), hidden: items(s.hidden), labels: s.labels.map((l) => ({ ...l, item: resolve(l.item) })), imageKey: null }));
       if (c.tools) g.tools = c.tools;
       if (c.check) g.check = c.check;
+      if (c.warn) g.warn = c.warn;
+      if (c.why) g.why = c.why;
       if (c.flip !== undefined) g.flip = c.flip && { ...c.flip, item: resolve(c.flip.item), okKey: null, badKey: null };
       return g;
     };

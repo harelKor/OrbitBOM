@@ -91,10 +91,12 @@ function pictures(rail: string, side: string): StepGuide {
     titleHe: "שאר הקורות",
     tools: ["4 mm hex key", "Rubber mallet"],
     check: { en: "Both diagonals are the same, within 1 mm.", he: "שני האלכסונים שווים, עד 1 מ״מ הבדל." },
+    warn: { en: "Holes up: turned the other way, the gussets can't be screwed on.", he: "החורים למעלה: הפוך, אי אפשר להבריג את הגוסטים." },
+    why: { en: "Before the gussets: they close the frame and the tubes can't get in after.", he: "לפני הגוסטים: הם סוגרים את המסגרת ואז הקורות לא נכנסות." },
     shots: [
       { ...newShot(camera([1, 0.9, 1], 0.42)), text: { en: "Lower the two side tubes onto the rails.", he: "הורידו את שתי קורות הצד על המסילות." }, moves: [{ items: [ALL_NEW], path: [[0, 0, 160]], start: 0, end: 1, at: [[50, 350, 75], [650, 350, 75]] }] },
       { ...newShot(camera([0.4, 0.7, 1], 0.3)), text: { en: "Line up the ends with the rail's edge.", he: "ישרו את הקצוות עם שפת המסילה." }, clear: [rail], labels: [{ item: side, at: [62, 25, 50], d: [70, -50], text: { en: "Flush here", he: "ישר כאן" } }] },
-      { ...newShot(camera([0.2, 0.25, 1], 0.2)), text: { en: "The tube sits flat on the rail, no gap.", he: "הקורה יושבת ישר על המסילה, בלי רווח." }, cut: { axis: "y", at: 350, flip: true } },
+      { ...newShot(camera([0.3, 0.5, -1], 0.25)), turn: true, text: { en: "The tube sits flat on the rail, no gap.", he: "הקורה יושבת ישר על המסילה, בלי רווח." }, cut: { axis: "y", at: 350, flip: true } },
     ],
     flip: { item: side, axis: "x", camera: camera([1, 0.9, 1], 0.42), cut: null, ok: { en: "Holes facing up", he: "חורים כלפי מעלה" }, bad: { en: "Holes facing down", he: "חורים כלפי מטה" }, okKey: null, badKey: null },
   };

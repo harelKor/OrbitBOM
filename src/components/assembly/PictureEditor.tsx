@@ -130,6 +130,11 @@ export function PictureEditor({
       <div>
         <p className="label">What to do in this picture</p>
         <WordsInput value={shot.text} lang={lang} onChange={(text) => onChange({ ...shot, text }, "text")} max={300} label="What to do in this picture" placeholder="Slide the bearing in until it sits flush" rows={2} />
+        {/* The film swings round slowly, with "Turn it over" on it: take this view from the other side. */}
+        <label className="mt-1.5 flex items-center gap-2 text-sm pointer-coarse:min-h-9">
+          <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={!!shot.turn} onChange={(e) => onChange({ ...shot, turn: e.target.checked || undefined })} />
+          <span>Turn it over first</span>
+        </label>
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <button type="button" className="btn-primary h-9 px-3 text-sm" disabled={!tools} onClick={() => tools && onChange({ ...shot, camera: tools.shotPose() })}>

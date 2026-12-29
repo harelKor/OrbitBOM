@@ -56,11 +56,11 @@ Tap the parts this step adds: they turn orange. A tap takes just that copy (one 
     },
     {
       title: "Title, tools, and the pictures",
-      body: `On **Step**: a short **Title** like *Press bearings into the side plates*, the **Tools**, and **Check before you continue**: one thing the builder can check by hand or eye. **Note** is only for what the pictures don't say. **Bring in earlier steps** draws a finished earlier step in one colour.
+      body: `On **Step**: a short **Title** like *Press bearings into the side plates*, the **Tools**, and **Check before you continue**: one thing the builder can check by hand or eye. **Watch out** is for the one costly mistake that is easy to make in this step, and **Why now** for why it comes at this point, when a builder would wonder; leave both empty otherwise. **Note** is only for what the pictures don't say. **Bring in earlier steps** draws a finished earlier step in one colour.
 
 **+ Picture** adds a picture, one action in each:
 
-- Turn the 3D the way a builder should look, then **Use this view**. Write **What to do in this picture** in one line.
+- Turn the 3D the way a builder should look, then **Use this view**. Write **What to do in this picture** in one line. Tick **Turn it over first** when the build is turned over for this picture: the film swings round slowly and says so.
 - **What slides in**: **+ All of this step's parts**, or tap a part and **Slides in**. **Find the free way** works out the direction it can really go in; set **How far** and check with **Replay**.
 - **Add a label**, then tap the hole or face it points at. Drag the label where it reads best.
 - **Cut it open** shows what's inside; tap a part for **See-through** or **Hide**.

@@ -62,7 +62,7 @@ It's a tree: the **robot** has its own steps, some of which stand for a whole **
 
 **Next steps**, above the cards, lists what can be built right now, one for each system or sub-assembly whose parts are here. Tap one to go straight to that step.
 
-A step with the layers icon is a whole sub-assembly, one with the cube icon a whole system: **Open** goes into its own steps.`,
+A step with the layers icon is a whole sub-assembly, one with the cube icon a whole system. Opened, it lists its own steps with a tick on each one done and how far it has got, and **Open** goes into them: build it first, then it goes in here whole.`,
       video: "assembly-guide/2",
       shot: "PC. Assembly page: in Branches click Intake; point at Next steps, then click one so the page goes to that step.",
     },
@@ -72,7 +72,10 @@ A step with the layers icon is a whole sub-assembly, one with the cube icon a wh
 
 - The film of the card in the middle of the screen plays by itself: each part flies out of its tile in the **Parts** tray under the film, its name beside it, and goes in the way it really does; a hex key turns the screws. A tile lights orange while its part goes in, and greys once all its copies are in.
 - Point at a tile to light its part in the 3D, or at a part in the 3D to light its tile.
-- A step can have several parts, numbered under the film. It goes through them by itself; tap one to see it again.
+- A closed card says under its title what it takes: how many parts and screws, and the tools.
+- **What to do**, beside the film (under it on a phone), is the step's lines in order. It goes through them by itself, the one playing now in orange; tap one to see it again.
+- **Turn it over** on a line: turn the build over first. The film swings round slowly to show it from the other side.
+- **Watch out**, in red, is the one mistake that is easy to make in that step. **Why now** says why the step comes at this point.
 - The parts going in now are orange, the others have their own colours.
 - Pause it with the round button, or drag the bar to move the parts slowly yourself.
 - Turn the 3D with a finger (**Back to the view** puts it back), or tap a part to open its part window.

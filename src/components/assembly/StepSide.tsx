@@ -55,6 +55,32 @@ export function Tools({ tools }: { tools: string[] }) {
   );
 }
 
+// The one costly mistake that is easy to make here, in red above everything else of the step.
+export function WatchOut({ step }: { step: AssemblyStep }) {
+  const text = say(step.guide?.warn, useLang());
+  if (!text) return null;
+  return (
+    <section className="flex gap-2 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2">
+      <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+      <div>
+        <h3 className="text-xs font-semibold text-rose-600">Watch out</h3>
+        <p translate="no" dir="auto" className="mt-0.5 text-[0.9375rem] font-medium">{text}</p>
+      </div>
+    </section>
+  );
+}
+
+// Why this step comes now, when the order isn't plain: one line.
+export function WhyNow({ step }: { step: AssemblyStep }) {
+  const text = say(step.guide?.why, useLang());
+  if (!text) return null;
+  return (
+    <p className="px-1 text-sm leading-snug text-fg-2">
+      <span className="font-semibold text-fg">Why now:</span> <span translate="no" dir="auto">{text}</span>
+    </p>
+  );
+}
+
 export function CheckLine({ step }: { step: AssemblyStep }) {
   const text = say(step.guide?.check, useLang());
   if (!text) return null;
@@ -120,6 +146,7 @@ export function StepSide({
   const lang = useLang();
   return (
     <div className="space-y-4">
+      <WatchOut step={step} />
       <Tools tools={step.guide?.tools ?? []} />
       <CheckLine step={step} />
       <RightWrong step={step} urls={flipUrls} />

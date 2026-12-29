@@ -272,12 +272,16 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   print page or full-screen building mode (Harel). The steps are cards read by
   scrolling, like LEGO instructions, never one at a time behind buttons (`StepCard.tsx`: the picture nearest the middle is
   live 3D, the rest stills). It plays the step as one film through its pictures (`StepFilm.tsx`, timing `lib/assembly/film.ts`,
-  drawn by `film` / `filmTime` in `shots.ts`): parts wait on a dark bench (`viewer/bench.ts`), go in one by one, a hex key turns the
+  drawn by `film` / `filmTime` in `shots.ts`): parts wait in the step's parts tray and fly in one by one (the dark floor and hex key are `viewer/bench.ts`), a hex key turns the
   screws; orange = going in now, the rest in CAD colours (mode "build"). A new look for the stills = bump `LOOK` in `guide.ts`. Parts not there yet are `leaveOut` (`visibility.ts`), never outlined under the mouse; right-click → Ghosts shows them (`GhostsPopup`). `Branches.tsx` holds only systems and sub-assemblies, never steps; `NextSteps` above the
   cards = what can be built now (Harel, 2026-12-26). A new write of `guide` goes through `cleanGuide`.
   Claude writes the first draft with `/assembly-steps` (`npm run cad -- steps`, MCP `draft_assembly_steps`):
   `assembly_steps.draft`, seen only with `loadAssembly(id, { drafts: true })` (`instruct`), approved on the page;
-  `lib/assembly/check.ts` checks the order can be built.
+  `lib/assembly/check.ts` checks the order can be built. The order itself starts from `npm run cad -- order` (`lib/assembly/order.ts`,
+  Harel 2026-12-29): the 3D taken apart outside first and read backwards, with sub-assemblies, screws and belts riding with their
+  parts, and a why per step; `steps --check` adds ORDER advice against it. A step's `guide.warn` (Watch out) and `guide.why` (Why now),
+  and a picture's `turn` (the film swings round with "Turn it over"). Each step's parts tray under its film (`Tray.tsx`): parts fly
+  out of their tiles into place, fed by `watchFilm` in `shots.ts`.
   What's missing to start (plan/missing-to-start.md, 2026-12-24): each part's copies here and where the rest
   are (`lib/assembly/stock.ts`, loaded with `loadAssembly(id, { stock: true })`; Ready for QA isn't here yet),
   handed to the steps in build order (`ready.ts`: `makeReadiness`; `blockingParts` = the parts that

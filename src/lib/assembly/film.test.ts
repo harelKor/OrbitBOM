@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filmOf, tracksOf, type Kind } from "./film";
+import { filmOf, tracksOf, TURN, type Kind } from "./film";
 import type { V3 } from "./guide";
 
 const up: V3[] = [[0, 0, 50]];
@@ -30,5 +30,13 @@ describe("filmOf", () => {
   });
   it("a picture with nothing moving is only the camera's way there", () => {
     expect(filmOf([])).toMatchObject({ takes: [] });
+  });
+  it("turned over first, the camera swings round before anything moves", () => {
+    const tracks = tracksOf([move(["plate#1"])], kindOf);
+    const plain = filmOf(tracks);
+    const turned = filmOf(tracks, true);
+    expect(turned.aim[0]).toBeCloseTo(plain.aim[0] + TURN);
+    expect(turned.takes[0].fly[0]).toBeGreaterThanOrEqual(TURN);
+    expect(turned.long).toBeCloseTo(plain.long + TURN);
   });
 });

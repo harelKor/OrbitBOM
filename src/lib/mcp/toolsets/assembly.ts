@@ -49,9 +49,11 @@ read(
           items: s.kind === "step" ? s.partKeys : undefined,
           title_he: s.guide?.titleHe || undefined,
           changed_at: changed.get(s.id),
-          shots: shotsOf(s).map((x) => ({ text: x.text, camera: x.camera, moves: x.moves, cut: x.cut, clear: x.clear, hidden: x.hidden, labels: x.labels })),
+          shots: shotsOf(s).map((x) => ({ text: x.text, camera: x.camera, moves: x.moves, cut: x.cut, clear: x.clear, hidden: x.hidden, labels: x.labels, ...(x.turn && { turn: true }) })),
           tools: s.guide?.tools,
           check: s.guide?.check,
+          warn: s.guide?.warn,
+          why: s.guide?.why,
           flip: s.guide?.flip ? { item: s.guide.flip.item, axis: s.guide.flip.axis, camera: s.guide.flip.camera, cut: s.guide.flip.cut, ok: s.guide.flip.ok, bad: s.guide.flip.bad } : undefined,
         }),
       }));

@@ -20,8 +20,8 @@ import { Progress } from "./Progress";
 import { ReadyLine } from "./ReadyLine";
 import { StillShot } from "./ShotStage";
 import { hasFilm, StepFilm, type Chapter } from "./StepFilm";
-import { lostParts, StepSide, useStepParts } from "./StepSide";
-import { Flyers, makeFeed, Tray, type FilmFeed } from "./Tray";
+import { lostParts, StepSide, useStepParts, WhyNow } from "./StepSide";
+import { Flyers, makeFeed, Tray, TurnSign, type FilmFeed } from "./Tray";
 import { NEW_PART } from "./colors";
 import { oldFlip, oldStill, useFillStills, useStills } from "./stills";
 import { partOf, useStepView } from "./stepView";
@@ -245,11 +245,13 @@ function Body({
   const g = step.guide;
   // What goes in the column beside the picture: what to do, then tools, what to check, right and wrong, the
   // note. Only one sentence and nothing else: it goes under a picture the whole width (Harel, 2026-12-26).
-  const side = (g?.tools.length ? 1 : 0) + (say(g?.check, lang) ? 1 : 0) + (g?.flip ? 1 : 0) + refs.length + (step.body ? 1 : 0);
+  const side = (g?.tools.length ? 1 : 0) + (say(g?.check, lang) ? 1 : 0) + (say(g?.warn, lang) ? 1 : 0) + (g?.flip ? 1 : 0) + refs.length + (step.body ? 1 : 0);
+  const why = !!say(g?.why, lang);
   const column = many || side > 0 || !!inner?.systemId || blank;
-  const wide = !blank && !column;
+  const wide = !blank && !column && !why;
   const said = (
     <>
+      {why && <WhyNow step={step} />}
       {only && <p translate="no" dir="auto" className={`text-lg leading-snug font-medium ${wide ? "p-4" : "px-1"}`}>{only}</p>}
       {many && (
         <section>
@@ -270,7 +272,14 @@ function Body({
                     className={`press flex min-h-12 w-full items-start gap-3 border-l-4 px-3 py-2.5 text-left transition-colors ${on ? "bg-orange-500/8" : "border-transparent hover:bg-raised"}`}
                   >
                     <span style={on ? { background: NEW_PART } : undefined} className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${on ? "text-white" : "bg-raised text-fg-2"}`}>{i + 1}</span>
-                    <span translate="no" dir="auto" className={`min-w-0 flex-1 leading-snug ${on ? "text-lg font-semibold" : "text-base text-fg-2"}`}>{say(s.text, lang)}</span>
+                    <span className="min-w-0 flex-1">
+                      {s.turn && (
+                        <span className="mr-1.5 inline-flex items-center gap-1 rounded-full bg-orange-500/15 px-1.5 py-px align-[1px] text-xs font-bold text-orange-600">
+                          <Icon name="turn" className="h-3 w-3" /> <span>Turn it over</span>
+                        </span>
+                      )}
+                      <span translate="no" dir="auto" className={`leading-snug ${on ? "text-lg font-semibold" : "text-base text-fg-2"}`}>{say(s.text, lang)}</span>
+                    </span>
                   </button>
                 </li>
               );
@@ -289,6 +298,7 @@ function Body({
             {!blank && (
               <div ref={stage} data-shot={step.id} className={`relative aspect-[4/3] w-full overflow-hidden sm:aspect-[16/10] [&_canvas]:bg-transparent! ${wide ? "sm:max-h-[60vh]" : ""}`}>
                 {picture}
+                {feed && <TurnSign feed={feed} />}
               </div>
             )}
             {tray && <Tray data={data} step={step} rows={rows} done={done} canWork={canWork} feed={feed} drawn={inModel} onLight={onLight} />}

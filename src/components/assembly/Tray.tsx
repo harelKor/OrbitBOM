@@ -302,3 +302,26 @@ export function Flyers({ data, feed, frameRef, stageRef, rows }: { data: Assembl
     </div>
   );
 }
+
+// While the film swings round a build that is turned over (StepShot.turn): a sign in the middle, so the
+// swing reads as "turn it over", not as the camera wandering off.
+export function TurnSign({ feed }: { feed: FilmFeed }) {
+  const [k, setK] = useState<number | null>(null);
+  useEffect(() => {
+    const read = () => setK(feed.frame()?.turn ?? null);
+    read();
+    return feed.watch(read);
+  }, [feed]);
+  if (k === null) return null;
+  const show = Math.min(1, k * 6, (1 - k) * 5);
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center" aria-hidden>
+      <span className="flex items-center gap-2 rounded-full px-4 py-2 text-lg font-bold text-white shadow-xl" style={{ background: NEW_PART, opacity: show, transform: `scale(${0.9 + show * 0.1})` }}>
+        <span className="flex" style={{ transform: `rotate(${k * 360}deg)` }}>
+          <Icon name="turn" className="h-5 w-5" />
+        </span>
+        <span>Turn it over</span>
+      </span>
+    </div>
+  );
+}
