@@ -18,6 +18,7 @@ import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { notSavedMessage, safeAction } from "@/lib/safeAction";
+import { CutName, NAME_BOX } from "@/components/ui/CutName";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { askConfirm } from "@/components/ui/useConfirm";
@@ -289,7 +290,11 @@ export function BatchCard({
     ? { ...tintFill, borderTopColor: tintBorder, borderRightColor: tintBorder, borderBottomColor: tintBorder, borderLeftColor: tintBorder }
     : tintFill;
   const userBox = work ? (
-    work.corner || work.who && <span className="block max-w-full truncate rounded-full border border-line-strong bg-surface/90 px-2 py-0.5 text-[0.6875rem] font-bold text-fg shadow-sm backdrop-blur-md">{work.who}</span>
+    work.corner || work.who && (
+      <CutName className="border border-line-strong px-2 py-0.5 text-[0.6875rem] font-bold text-fg shadow-sm" lineClass="rounded-full bg-surface/90 backdrop-blur-md" box="top-0 left-0 max-w-full rounded-xl bg-surface">
+        {work.who}
+      </CutName>
+    )
   ) : (
     <select
       value={madeBy}
@@ -666,11 +671,11 @@ export function BatchCard({
             ))}
           </span>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex min-w-0 items-baseline gap-2">
-              <span dir="auto" className={`min-w-0 flex-1 truncate text-sm font-semibold ${textColor ? "" : "text-fg"}`} style={textColor ? { color: textColor } : undefined}>
+            <span className="relative flex min-w-0 items-baseline gap-2">
+              <CutName outer="flex-1" className={`text-sm font-semibold ${textColor ? "" : "text-fg"}`} box={NAME_BOX} style={textColor ? { color: textColor } : undefined}>
                 {pack ? (title ?? `${members.length} part${members.length === 1 ? "" : "s"}`) : material}
                 {!pack && machineName && ` · ${machineName}`}
-              </span>
+              </CutName>
               <BatchDate at={batch.createdAt} />
             </span>
             {warn}
@@ -795,11 +800,11 @@ export function BatchCard({
         ) : (
         <div className={`flex min-w-0 flex-1 flex-col gap-2 p-3 ${work?.sent ? DIM_BUT_UNDO : ""}`}>
           {(!pack || title) && (
-            <div className="flex min-w-0 items-baseline gap-2">
-              <div dir="auto" className={`min-w-0 flex-1 truncate text-sm font-semibold ${textColor ? "" : "text-fg"}`} style={textColor ? { color: textColor } : undefined}>
+            <div className="relative flex min-w-0 items-baseline gap-2">
+              <CutName outer="flex-1" className={`text-sm font-semibold ${textColor ? "" : "text-fg"}`} box={NAME_BOX} style={textColor ? { color: textColor } : undefined}>
                 {pack ? title : material}
                 {!pack && machineName && ` · ${machineName}`}
-              </div>
+              </CutName>
               {work?.pieces && (
                 <span dir="ltr" className="shrink-0 font-mono text-xs font-bold text-fg tabular-nums" title="Made of the amount">
                   {work.pieces.made}/{work.pieces.of}
@@ -812,6 +817,13 @@ export function BatchCard({
           {work?.sentBack ? (
             <div dir="auto" translate="no" className="-mt-1.5 min-w-0 truncate text-xs font-semibold text-red-600 dark:text-red-300" title={work.sentBack}>
               {work.sentBack}
+            </div>
+          ) : members.length === 1 ? (
+            // One part: its name opens in full too. Of several, a press opens the batch, which lists them.
+            <div className="relative -mt-1.5 min-w-0">
+              <CutName className={`text-xs text-fg-2 ${work?.sent ? "line-through" : ""}`} box={NAME_BOX} title={partTitle(members[0])}>
+                <bdi translate="no">{partTitle(members[0])}</bdi>
+              </CutName>
             </div>
           ) : members.length > 0 && (
             <div dir="auto" className={`-mt-1.5 min-w-0 truncate text-xs text-fg-2 ${work?.sent ? "line-through" : ""}`} title={members.map(partTitle).join(", ")}>

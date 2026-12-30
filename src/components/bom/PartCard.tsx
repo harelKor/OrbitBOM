@@ -29,6 +29,7 @@ import { MachineField, MaterialField, NameField, QuantityField, StatusField, Typ
 import { QaGateChip, useMoveToQa } from "./MoveToQa";
 import { Popover } from "./Popover";
 import { ItemName } from "./ItemName";
+import { CutName, NAME_BOX } from "@/components/ui/CutName";
 import { itemOfPart, ownerPartId, partIds, partPicture, partTitle, type CardPart } from "./types";
 import { downloadDrawing } from "@/lib/drawing/download";
 import { ChangedDot, DrawingPreview, drawingButtonLabel, OutdatedDot } from "@/components/drawing/DrawingPreview";
@@ -411,11 +412,11 @@ function FabFooter({ part, current, gate, made, onType, oneLine = false }: { par
   return (
     <div className="flex min-w-0 flex-col gap-1.5 px-2.5 py-2">
       {/* The part's name always shows: a pale plate on the pale well can look like an empty card. */}
-      <div className="flex min-w-0 items-center gap-1">
+      <div className="relative flex min-w-0 items-center gap-1">
         {part.spareOf && <SparePill />}
-        <div dir="auto" className="min-w-0 truncate text-[0.8125rem] font-semibold text-fg" title={partTitle(part)}>
+        <CutName className="text-[0.8125rem] font-semibold text-fg" box={NAME_BOX} title={partTitle(part)}>
           <BumpedName name={partTitle(part)} to={part.pendingName} />
-        </div>
+        </CutName>
         {onType ? (
           // Tap to type how many are made (audit 2026-12-20 §2.8).
           <button
