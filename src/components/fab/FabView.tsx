@@ -342,10 +342,10 @@ export function FabView({
   }, [optimistic, batches, sheets, filters, machine, mat, week]);
 
   // Work mode's cards.
-  const { shownJobs, finished } = useMemo(() => {
+  const { jobs, shownJobs, finished } = useMemo(() => {
     const shown = (w: { members: CardPart[] }) => w.members.some((p) => matchesTopBar(p, filters));
     const jobs = buildWork(batches, optimistic, new Map([...sent].map(([id, s]) => [id, s.machine])), needs);
-    return { shownJobs: jobs.filter(shown), finished: finishedWork(batches, optimistic, jobs, me).filter(shown) };
+    return { jobs, shownJobs: jobs.filter(shown), finished: finishedWork(batches, optimistic, jobs, me).filter(shown) };
   }, [batches, optimistic, filters, sent, me, needs]);
   // The parts to post-process, by their batches' order; checked-off ones keep their place.
   const post = useMemo(() => {
@@ -733,6 +733,7 @@ export function FabView({
           <WorkView
             robotId={robotId}
             jobs={shownJobs}
+            everyJob={jobs}
             me={me}
             machines={myMachines}
             picked={machine}

@@ -4,6 +4,7 @@ import { partTitle, type CardPart } from "@/components/bom/types";
 import { processStatusName, processStatusOf } from "@/config/statuses";
 import { heldForQa } from "@/components/bom/heldForQa";
 import { FINISHED_STATUS, batchCut, batchOrder, batchWaiting, countAt, fabCounts, fabStage, isSentBackStatus, isWaiting, stockOf, type BatchNeed } from "@/lib/fab";
+import { makingStock } from "@/lib/fab/gather";
 import type { PartChanges } from "@/lib/parts/changes";
 import { computeStatus, isMidQa, stageOf, statusMachine, statusQuantity } from "@/lib/status";
 import { isPostProcessing, materialKeyOf, type Batch } from "./fabModel";
@@ -214,6 +215,31 @@ export function sameChanges(list: { id: string; changes: PartChanges }[]): { ids
 
 // Why a member can't take it, or null.
 export const cantTake = (w: Work): string | null => (w.batch || w.parts.every(stockOf) ? null : "No material yet");
+
+// The other parts "I'm on it" can take along (Harel, 2026-12-30): waiting at the same machine, of the same
+// material, with nobody on them and in no batch of that machine. `from`: the batch of the machine
+// before that one is still in.
+export type AlsoHere = { part: CardPart; from: string | null };
+export function alsoHere(w: Work, all: readonly Work[]): AlsoHere[] {
+  const stock = w.batch ? null : stockOf(w.parts[0]);
+  if (!stock) return [];
+  return all
+    .filter((o) => o.key !== w.key && !o.batch && !o.owner && o.machine === w.machine && o.state === "waiting" && stockOf(o.parts[0]) === stock)
+    .flatMap((o) => o.parts.map((part) => ({ part, from: o.from?.id ?? null })))
+    .sort((a, b) => partTitle(a.part).localeCompare(partTitle(b.part), undefined, { numeric: true }));
+}
+
+// The member's batches the server puts together (lib/fab/gather.ts), as far as the page can tell, by
+// machine and material.
+export function mineByStock(work: readonly Work[], me: string): Map<string, Work[]> {
+  const out = new Map<string, Work[]>();
+  for (const w of work) {
+    if (!w.batch || w.owner !== me || w.batch.gcode || w.batch.onshapeLayoutUrl) continue;
+    const stock = makingStock(w.machine, w.members);
+    if (stock) out.set(`${w.machine}\n${stock}`, [...(out.get(`${w.machine}\n${stock}`) ?? []), w]);
+  }
+  return out;
+}
 
 // Whether anything was counted: until then a mis-tap on "I'm on it" can be put back.
 export const nothingMade = (w: Work) => w.members.every((p) => fabCounts(p).made === 0 && !isPostProcessing(p)) && w.parts.length === w.members.length && !w.parts.some(isWaiting);

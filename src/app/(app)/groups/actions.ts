@@ -10,6 +10,8 @@ import { db, schema } from "@/db";
 import { requireCapability, statusChangeDenied } from "@/lib/mode";
 import { IN_PROCESS_STATUS, JOIN_STATUSES, READY_STATUS, READY_STATUSES, batchWaiting, fabBatchName, fabBatchRefusal, fabStage, isWaiting, stockOf } from "@/lib/fab";
 import { deleteBatch, keepForBatch, notOursForBatch, shareForBatch, takeForBatch, undoForBatch } from "@/lib/fab/batchStock";
+import { gatherMine } from "@/lib/fab/gatherMine";
+import { reportError } from "@/lib/health/appErrors";
 import { SIZE_KEY, type PieceRow } from "@/lib/inventory/stock";
 import { applyPartChanges } from "@/lib/parts/apply";
 import { computeStatus, isMidQa, statusMachine } from "@/lib/status";
@@ -332,16 +334,32 @@ export async function startFabBatch(groupId: string, seen: string | null): Promi
     if (ids.length) await applyPartChanges(ids, { status: IN_PROCESS_STATUS, atProcess: true }, { memberId: member.id, via: "ui", tx });
     return null;
   });
+  if (!error) await gatherAfter(batch.robotId, member.name);
   refresh();
   return error ? { error } : {};
 }
 
-// "I'm on it" on parts nobody batched for the machine they are at: a loose part, or a batch's parts
-// that moved on to their next machine (`fromGroupId`, whose priority they keep). They become a batch
-// of the member's own, so its time, its sheet and who is on it are kept like any other's.
-export async function takeFabParts(robotId: string, partIds: string[], fromGroupId: string | null): Promise<ActionResult> {
+// What the member is making of one material becomes one batch (Harel, 2026-12-30). The parts are
+// already theirs, so a failure here is only reported: the next "I'm on it" or visit does it.
+const gatherAfter = (robotId: string, maker: string) => gatherMine(robotId, maker).catch((e) => (reportError("gather batches", e), false));
+
+// Work mode asks this when "You're making" still shows several batches of one material: parts taken
+// before they were put together, or handed over in Plan.
+export async function gatherMyBatches(robotId: string): Promise<ActionResult> {
   const member = await requireCapability("work");
-  if (!isUuid(robotId) || (fromGroupId && !isUuid(fromGroupId))) return { error: "Unknown batch." };
+  if (!isUuid(robotId)) return { error: "Unknown robot." };
+  if (await gatherAfter(robotId, member.name)) refresh();
+  return {};
+}
+
+// "I'm on it" on parts nobody batched for the machine they are at: a loose part, or a batch's parts
+// that moved on to their next machine (`fromGroups`, whose most urgent priority they keep), or several of
+// both, picked together in "Add to new batch?" (Harel, 2026-12-30). They become a batch of the
+// member's own, so its time, its sheet and who is on it are kept like any other's.
+export async function takeFabParts(robotId: string, partIds: string[], fromGroups: string | string[] | null): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  const fromIds = [...new Set(Array.isArray(fromGroups) ? fromGroups : fromGroups ? [fromGroups] : [])];
+  if (!isUuid(robotId) || fromIds.some((id) => !isUuid(id))) return { error: "Unknown batch." };
   const ids = [...new Set(partIds)];
   if (!ids.length || (await robotParts(robotId, ids)).length !== ids.length) return { error: "Choose parts from this robot." };
   const denied = await statusChangeDenied(ids, { status: IN_PROCESS_STATUS });
@@ -349,7 +367,7 @@ export async function takeFabParts(robotId: string, partIds: string[], fromGroup
   const error = await db.transaction(async (tx) => {
     // The robot, then the batch, then the parts, as every fab move locks them.
     await tx.select({ id: robots.id }).from(robots).where(eq(robots.id, robotId)).for("update");
-    const [from] = fromGroupId ? await tx.select().from(partGroups).where(and(eq(partGroups.id, fromGroupId), eq(partGroups.robotId, robotId))).for("no key update") : [];
+    const from = fromIds.length ? await tx.select().from(partGroups).where(and(inArray(partGroups.id, fromIds), eq(partGroups.robotId, robotId))).orderBy(asc(partGroups.id)).for("no key update") : [];
     const now = await tx.select().from(parts).where(and(inArray(parts.id, ids), isNull(parts.removedFromCadAt))).orderBy(asc(parts.id)).for("update");
     const machine = getMachine(now[0] ? (statusMachine(now[0]) ?? "") : "");
     if (now.length !== ids.length || !machine || areaOfMachine(machine.id) || now.some((p) => !fabStage(p) || isMidQa(p))) return MOVED_ON;
@@ -360,22 +378,24 @@ export async function takeFabParts(robotId: string, partIds: string[], fromGroup
       .from(groupMembers)
       .innerJoin(partGroups, eq(partGroups.id, groupMembers.groupId))
       .where(and(inArray(groupMembers.partId, ids), isNotNull(partGroups.machine)));
-    const other = inBatches.find((b) => b.groupId !== from?.id);
+    const other = inBatches.find((b) => !from.some((f) => f.id === b.groupId));
     if (other) return other.madeBy && other.madeBy !== member.name ? `${other.madeBy} just took it.` : `It's already in ${other.name}. Refresh and look again.`;
-    if (from) {
-      if (from.machine === machine.id) return MOVED_ON;
-      await tx.delete(groupMembers).where(and(eq(groupMembers.groupId, from.id), inArray(groupMembers.partId, ids)));
+    if (from.length) {
+      if (from.some((f) => f.machine === machine.id)) return MOVED_ON;
+      await tx.delete(groupMembers).where(and(inArray(groupMembers.groupId, from.map((f) => f.id)), inArray(groupMembers.partId, ids)));
     }
+    const priority = PRIORITIES.find((p) => from.some((f) => f.priority === p));
     const names = new Set((await tx.select({ name: partGroups.name }).from(partGroups).where(eq(partGroups.robotId, robotId))).map((g) => g.name));
     const base = fabBatchName(machine.name);
     let name = base;
     for (let n = 2; names.has(name); n++) name = `${base} (${n})`;
-    const [group] = await tx.insert(partGroups).values({ robotId, name, machine: machine.id, madeBy: member.name, ...(from && { priority: from.priority }) }).returning({ id: partGroups.id });
+    const [group] = await tx.insert(partGroups).values({ robotId, name, machine: machine.id, madeBy: member.name, ...(priority && { priority }) }).returning({ id: partGroups.id });
     await tx.insert(groupMembers).values(now.map((p) => ({ groupId: group.id, partId: p.id, keySnapshot: snapshot(p) })));
     const waiting = now.filter(isWaiting).map((p) => p.id);
     if (waiting.length) await applyPartChanges(waiting, { status: IN_PROCESS_STATUS, atProcess: true }, { memberId: member.id, via: "ui", tx });
     return null;
   });
+  if (!error) await gatherAfter(robotId, member.name);
   refresh();
   return error ? { error } : {};
 }

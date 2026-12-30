@@ -3,7 +3,7 @@ import type { CardPart } from "@/components/bom/types";
 import { batchStage, joinStatus, type Batch } from "./fabModel";
 import { computeStatus } from "@/lib/status";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
-import { allMade, buildWork, cantTake, finishedWork, machineCounts, materialCounts, nothingMade, ofMaterial, partsLeft, piecesMade, planWork, sentBackLine, undoQa } from "./workModel";
+import { allMade, alsoHere, buildWork, cantTake, finishedWork, machineCounts, materialCounts, mineByStock, nothingMade, ofMaterial, partsLeft, piecesMade, planWork, sentBackLine, undoQa } from "./workModel";
 
 const part = (id: string, more: Record<string, unknown> = {}, batch?: string) =>
   ({ id, classification: "inhouse", quantity: 2, designState: "Released", process1: "laser", doneProcess1: 0, addedProcesses: [], qaHeld: false, cotsQa: false, inRobot: 0, postDone: 0, material: "3mm 6061-T6", groups: batch ? [{ id: batch, name: batch, color: null }] : [], ...more }) as unknown as CardPart;
@@ -28,6 +28,30 @@ describe("Shop Fab's Work mode", () => {
     // The boxes count everything still to make, theirs too.
     expect(machineCounts(work)).toEqual([{ machine: "laser", parts: 7 }, { machine: "lathe", parts: 1 }]);
     expect(planWork(work, { me: "Noa", shown: ["lathe"] }).sections.map((s) => keys(s.work))).toEqual([["part:other"]]);
+  });
+
+  // "Add to new batch?" (Harel, 2026-12-30).
+  it("offers the free waiting parts of the same material at that machine", () => {
+    const next = { doneProcess1: 2, designState: null, addedProcesses: [cnc()] };
+    const work = buildWork(
+      [batch("cut", { madeBy: "Noa" }), batch("free"), batch("mine", { madeBy: "Noa" })],
+      [part("a"), part("b"), part("thick", { material: "6mm 6061-T6" }), part("lathe", { process1: "lathe" }), part("started", on), part("c", {}, "free"), part("m", on, "mine"), part("x", { process1: "cnc" }), part("y", next, "cut"), part("bare", { material: null })],
+    );
+    const of = (key: string) => alsoHere(work.find((w) => w.key === key)!, work).map((o) => [o.part.id, o.from]);
+    expect(of("part:a")).toEqual([["b", null]]);
+    // At their next machine, they come out of the batch they are still in.
+    expect(of("part:x")).toEqual([["y", "cut"]]);
+    // A batch is taken as it is; nothing goes with a part that has no material.
+    expect(of("free")).toEqual([]);
+    expect(of("part:bare")).toEqual([]);
+  });
+
+  it("finds a member's own batches of one material that are being made", () => {
+    const work = buildWork(
+      [batch("a", { madeBy: "Noa" }), batch("b", { madeBy: "Noa" }), batch("gcoded", { madeBy: "Noa", gcode: { id: "g", filename: "g.nc" } }), batch("given", { madeBy: "Noa" }), batch("dans", { madeBy: "Dan" })],
+      [part("1", on, "a"), part("2", on, "b"), part("3", on, "gcoded"), part("4", {}, "given"), part("5", on, "dans")],
+    );
+    expect([...mineByStock(work, "Noa")].map(([k, l]) => [k, keys(l)])).toEqual([["laser\n3mm 6061-T6", ["a", "b"]]]);
   });
 
   it("counts the materials of what is shown, and shows one of them", () => {
