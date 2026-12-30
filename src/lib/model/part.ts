@@ -67,29 +67,38 @@ export function flatSource(part: typeof schema.parts.$inferSelect, fab: boolean)
   return { studio, flatPartId, rev: lock ? lock.thumbnailRev : part.thumbnailRev };
 }
 
-// Its mesh file in R2, one per revision and flat body.
-export const flatModelFile = (part: { id: string }, src: NonNullable<ReturnType<typeof flatSource>>) =>
-  `models/parts/${part.id}/${createHash("sha1").update(`${TESS_VERSION}|flat|${src.rev ?? "none"}|${src.studio}|${src.flatPartId}`).digest("hex").slice(0, 20)}.flat.bin.gz`;
+// Its mesh file in R2, one per revision and flat body. "flat" ones were read before 2026-12-30, at the
+// 3D model's quality; new ones at a cut file's (`shapeOnly` in build.ts).
+const flatModelFile = (part: { id: string }, src: NonNullable<ReturnType<typeof flatSource>>, kind: "flat" | "flatfine") =>
+  `models/parts/${part.id}/${createHash("sha1").update(`${TESS_VERSION}|${kind}|${src.rev ?? "none"}|${src.studio}|${src.flatPartId}`).digest("hex").slice(0, 20)}.${kind}.bin.gz`;
+// The one kept, the finer first.
+async function keptFlat(part: { id: string }, src: NonNullable<ReturnType<typeof flatSource>>): Promise<{ file: string; fine: boolean } | null> {
+  for (const kind of ["flatfine", "flat"] as const) {
+    const file = flatModelFile(part, src, kind);
+    if (await objectExists(file)) return { file, fine: kind === "flatfine" };
+  }
+  return null;
+}
 
 // The flat pattern's mesh (Part Studio coordinates, metres; it lies on z = 0 at the sheet's
 // thickness). Auto Layout nests it and the part's flat DXF is drawn from it, because Onshape won't
 // translate a flat body to DXF or put one in an assembly (plan/sheet-metal-flatten.md, spike
 // 2026-11-04). One Onshape call per revision, then kept in R2. `cachedOnly`: never call Onshape
-// (null when it isn't stored yet).
+// (null when it isn't stored yet). `finer`: a kept one of the 3D model's quality won't do.
 export async function flatMesh(
   row: { part: typeof schema.parts.$inferSelect; assemblyUrl: string | null },
   member: { id: string; onshapeConnected: boolean } | null,
-  { fab, cachedOnly = false }: { fab: boolean; cachedOnly?: boolean },
-): Promise<{ mesh: Mesh; file: string; flatPartId: string } | null> {
+  { fab, cachedOnly = false, finer = false }: { fab: boolean; cachedOnly?: boolean; finer?: boolean },
+): Promise<{ mesh: Mesh; file: string; flatPartId: string; fine: boolean } | null> {
   const src = flatSource(row.part, fab);
   if (!src) return null;
   if (!storageConfigured()) throw new StorageNotConfiguredError();
-  const file = flatModelFile(row.part, src);
-  const res = (await objectExists(file)) ? await getObject(file) : null;
+  const kept = await keptFlat(row.part, src);
+  const res = kept && (kept.fine || !finer) ? await getObject(kept.file) : null;
   if (res) {
     const raw = gunzipSync(new Uint8Array(await res.arrayBuffer()));
     const mesh = decodeMeshes(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer).find((m) => m.partId === src.flatPartId);
-    if (mesh) return { mesh, file, flatPartId: src.flatPartId };
+    if (mesh) return { mesh, file: kept!.file, flatPartId: src.flatPartId, fine: kept!.fine };
   }
   if (cachedOnly) return null;
   const ref = row.assemblyUrl ? parseOnshapeUrl(row.assemblyUrl) : null;
@@ -100,8 +109,9 @@ export async function flatMesh(
     (m) => m.partId === src.flatPartId,
   );
   if (!meshes.length) throw new OnshapeError("Onshape sent no flat pattern for this part.");
+  const file = flatModelFile(row.part, src, "flatfine");
   await putObject(file, gzipSync(encodeMeshes(meshes)), "application/gzip");
-  return { mesh: meshes[0], file, flatPartId: src.flatPartId };
+  return { mesh: meshes[0], file, flatPartId: src.flatPartId, fine: true };
 }
 
 const partRow = async (partId: string) => {
@@ -119,7 +129,7 @@ export async function flatCached(partId: string): Promise<boolean> {
   if (!storageConfigured()) return false;
   const row = await partRow(partId);
   const src = row && flatSource(row.part, false);
-  return !!src && (await objectExists(flatModelFile(row.part, src)));
+  return !!src && !!(await keptFlat(row.part, src));
 }
 
 // A sheet metal part's flat pattern as a one-placement viewer model, for the part window's Open
@@ -130,8 +140,8 @@ export async function flatModel(partId: string, member: { id: string; onshapeCon
   const row = await partRow(partId);
   const src = row && flatSource(row.part, false);
   if (!row || !src) return null;
-  const file = flatModelFile(row.part, src);
-  if (!(await objectExists(file)) && !(await flatMesh(row, member, { fab: false }))) return null;
+  const file = (await keptFlat(row.part, src))?.file ?? (await flatMesh(row, member, { fab: false }))?.file;
+  if (!file) return null;
   // The viewer finds the mesh by the key's last part (the flat body's id).
   const key = partKey(row.part.sourceDid!, row.part.sourceEid!, src.flatPartId);
   // Kept by the browser only when the file names one revision (src.rev); "none" files can change.

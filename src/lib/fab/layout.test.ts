@@ -1,5 +1,7 @@
 import { ShapeUtils, Vector2 } from "three";
 import { describe, expect, it } from "vitest";
+import { loopEntities } from "@/lib/drawing/dxf";
+import { pocketPlate } from "@/lib/drawing/fixtures/pocketPlate";
 import { advisePlate, cornerOf, flattenMesh, footprint, keptLayout, layoutBox, layoutClashes, layoutSig, nestParts, placementMatrix, placePoint, polygonArea, sheetLoops, suggestRemoval, type FlatPart, type Placement } from "./layout";
 
 type V = [number, number, number];
@@ -430,4 +432,14 @@ describe("keptLayout", () => {
     expect(keptLayout(parts, { ...saved, placements: tight })).toBeNull();
     expect(keptLayout(parts, { ...saved, placements: tight, clashes: ["a#0", "a#1"] })).toBe(tight);
   });
+});
+
+it("keeps a round hole round in the Layout DXF, wherever the part is on the robot", () => {
+  const { mesh } = pocketPlate();
+  // Turned a bit about Z, so no corner lands on a round number.
+  const [c, s] = [Math.cos(0.4), Math.sin(0.4)];
+  const positions = mesh.positions.map((_, i, a) => (i % 3 === 0 ? a[i] * c - a[i + 1] * s + 0.31 : i % 3 === 1 ? a[i - 1] * s + a[i] * c - 0.17 : a[i]));
+  const g = flattenMesh(positions, mesh.indices)!;
+  expect(g.holes.length).toBeGreaterThan(2);
+  for (const h of g.holes) expect(loopEntities(h).map((e) => e.type)).toEqual(["circle"]);
 });

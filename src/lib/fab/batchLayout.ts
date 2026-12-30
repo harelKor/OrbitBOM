@@ -5,7 +5,8 @@ import { db, schema } from "@/db";
 import type { LayoutData } from "@/db/schema";
 import { decodeMeshes, type Mesh } from "@/lib/model/mesh";
 import { flatMesh, flatSource, NeedsOnshapeError } from "@/lib/model/part";
-import { ensureShapeFile, shapeFiles } from "@/lib/model/shopShape";
+import { isRough } from "@/lib/drawing/dxf";
+import { ensureShapeFile, fineShape, notNow, shapeFiles } from "@/lib/model/shopShape";
 import { lockMoved, madeFrom } from "@/lib/versions/madeFrom";
 import { OnshapeError } from "@/lib/onshape/client";
 import { getObject, imageUrl, storageConfigured } from "@/lib/storage/r2";
@@ -55,6 +56,10 @@ function flatSet(key: string, geom: FlatGeom | null) {
   return geom;
 }
 
+// Curves the 3D model only comes near (drawing/dxf.ts): cut and placed from a finer reading.
+const curved = (g: FlatGeom | null | undefined): g is FlatGeom => !!g?.plate && isRough([g.outline, ...g.holes]);
+const faceKey = (face: readonly number[] | null) => face?.map((n) => n.toFixed(4)).join(",") ?? "auto";
+
 const nameOf = (p: { displayName: string | null; onshapeName: string | null }) => p.displayName ?? p.onshapeName ?? "Unnamed part";
 type Part = typeof parts.$inferSelect;
 export const CHANGED_REASON = "Changed after release. Press Update in Shop Fab on the part, then open Auto Layout again.";
@@ -94,15 +99,21 @@ export async function batchFlatParts(
     for (let row = flatQueue.shift(); row; row = flatQueue.shift()) {
       const { part } = row;
       try {
-        const got = await flatMesh(row, member, { fab: true, cachedOnly: !member?.onshapeConnected });
+        let got = await flatMesh(row, member, { fab: true, cachedOnly: !member?.onshapeConnected });
         if (!got) {
           missing.push({ partId: part.id, name: nameOf(part), reason: "Sheet metal: its flat pattern isn't saved yet. Connect Onshape on your profile and open Auto Layout again." });
           continue;
         }
         const face = faces[part.id] ?? null;
-        const cacheKey = `${got.file}|${got.flatPartId}|${face?.map((n) => n.toFixed(4)).join(",") ?? "auto"}`;
-        let geom = flatGet(cacheKey);
-        if (geom === undefined) geom = flatSet(cacheKey, flattenMesh(got.mesh.positions, got.mesh.indices, face));
+        const geomOf = (at: NonNullable<typeof got>) => {
+          const cacheKey = `${at.file}|${at.flatPartId}|${faceKey(face)}`;
+          const geom = flatGet(cacheKey);
+          return geom === undefined ? flatSet(cacheKey, flattenMesh(at.mesh.positions, at.mesh.indices, face)) : geom;
+        };
+        let geom = geomOf(got);
+        const finer = !got.fine && curved(geom) && member?.onshapeConnected ? await flatMesh(row, member, { fab: true, finer: true }).catch(notNow) : null;
+        const better = finer && geomOf(finer);
+        if (better) [got, geom] = [finer, better];
         if (!geom) missing.push({ partId: part.id, name: nameOf(part), reason: "Its flat pattern couldn't be read." });
         else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: amounts.get(part.id)!, meshFile: got.file, onshapePartId: got.flatPartId, chosen: !!face, rev: revOf(part), sheetMetal: true });
       } catch (err) {
@@ -157,7 +168,7 @@ export async function batchFlatParts(
       let meshes: Map<string, Mesh> | null = null;
       for (const { part, meshId } of waiting) {
         const face = faces[part.id] ?? null;
-        const cacheKey = `${file}|${meshId}|${face?.map((n) => n.toFixed(4)).join(",") ?? "auto"}`;
+        const cacheKey = `${file}|${meshId}|${faceKey(face)}`;
         let geom = flatGet(cacheKey);
         if (geom === undefined) {
           if (!meshes) {
@@ -169,8 +180,13 @@ export async function batchFlatParts(
           const mesh = meshes.get(meshId);
           geom = flatSet(cacheKey, mesh ? flattenMesh(mesh.positions, mesh.indices, face) : null);
         }
+        let at = { file, meshId };
+        const row = curved(geom) && !files.get(part.id)?.fine ? wanted.find((r) => r.part.id === part.id) : undefined;
+        const finer = row && (await fineShape(row, member, true));
+        const better = finer?.at && flattenMesh(finer.mesh.positions, finer.mesh.indices, face);
+        if (better) [geom, at] = [flatSet(`${finer.at!.file}|${finer.at!.meshId}|${faceKey(face)}`, better), finer.at!];
         if (!geom) missing.push({ partId: part.id, name: nameOf(part), reason: "Its saved 3D shape couldn't be read." });
-        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: amounts.get(part.id)!, meshFile: file, onshapePartId: meshId, chosen: !!face, rev: revOf(part) });
+        else out.push({ ...geom, partId: part.id, name: nameOf(part), quantity: amounts.get(part.id)!, meshFile: at.file, onshapePartId: at.meshId, chosen: !!face, rev: revOf(part) });
       }
       for (const { part: p } of waiting) {
         if (!out.some((o) => o.partId === p.id) && !missing.some((m) => m.partId === p.id)) missing.push({ partId: p.id, name: nameOf(p), reason: "Its saved 3D shape is gone." });

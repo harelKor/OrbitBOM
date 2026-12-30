@@ -16,15 +16,20 @@ import { NeedsOnshapeError } from "./part";
 // only when it surely shows the shape asked for: it is rebuilt after a BOM update, later or not at
 // all, and until then it holds the old shape (2026-12-25). Else that very state is read from
 // Onshape once (1 call) and kept.
+//
+// The model is drawn to 0.5 mm. That's enough for lines, circles and arcs, which the cut files fit back
+// exactly from their corners (drawing/dxf.ts); an outline with any other curve (`isRough` there) is read
+// once at 0.01 mm: `fineShape` (Harel, 2026-12-30).
 
 const { partVersions, systemVersions, systems } = schema;
 type Part = typeof schema.parts.$inferSelect;
 type Row = { part: Part; robotId: string | null; assemblyUrl: string | null };
 type Member = { id: string; onshapeConnected: boolean };
-export type ShapeFile = { file: string; meshId: string };
+export type ShapeFile = { file: string; meshId: string; fine?: boolean };
 
-const ownFile = (part: Part, from: NonNullable<ReturnType<typeof madeFrom>>) =>
-  from.rev ? `models/parts/${part.id}/${createHash("sha1").update(`${TESS_VERSION}|exact|${from.rev}`).digest("hex").slice(0, 20)}.exact.bin.gz` : null;
+// "exact" files were read before 2026-12-30, at the model's quality.
+const ownFile = (part: Part, from: NonNullable<ReturnType<typeof madeFrom>>, kind: "fine" | "exact") =>
+  from.rev ? `models/parts/${part.id}/${createHash("sha1").update(`${TESS_VERSION}|${kind}|${from.rev}`).digest("hex").slice(0, 20)}.${kind}.bin.gz` : null;
 
 // The parts that are not in the state their system's current BOM version gives them: held back by a
 // Revert, moved on alone after one, or waiting in a half-committed update.
@@ -75,8 +80,10 @@ export async function shapeFiles(rows: Row[], fab: boolean): Promise<Map<string,
         out.set(part.id, { file: inModel, meshId: part.onshapePartId });
         return;
       }
-      const own = ownFile(part, from);
-      if (own && (await objectExists(own))) out.set(part.id, { file: own, meshId: from.onshapePartId });
+      for (const kind of ["fine", "exact"] as const) {
+        const own = ownFile(part, from, kind);
+        if (own && (await objectExists(own))) return void out.set(part.id, { file: own, meshId: from.onshapePartId, fine: kind === "fine" });
+      }
     }),
   );
   return out;
@@ -91,9 +98,9 @@ async function fetchShape(row: Row, member: Member | null, fab: boolean): Promis
   const client = onshapeClient(member.id, ref.baseUrl);
   const meshes = (await studioMeshes(client, from.studio, `&partId=${encodeURIComponent(from.onshapePartId)}`, null, true).finally(() => logCalls("exact-shape", client))).filter((m) => m.partId === from.onshapePartId);
   if (!meshes.length) throw new OnshapeError("Onshape sent no shape for this part.");
-  const own = ownFile(row.part, from);
+  const own = ownFile(row.part, from, "fine");
   if (own) await putObject(own, gzipSync(encodeMeshes(meshes)), "application/gzip");
-  return { mesh: meshes[0], at: own ? { file: own, meshId: from.onshapePartId } : null };
+  return { mesh: meshes[0], at: own ? { file: own, meshId: from.onshapePartId, fine: true } : null };
 }
 
 export async function readMesh({ file, meshId }: ShapeFile): Promise<Mesh | null> {
@@ -103,10 +110,32 @@ export async function readMesh({ file, meshId }: ShapeFile): Promise<Mesh | null
   return decodeMeshes(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer).find((m) => m.partId === meshId) ?? null;
 }
 
-export async function shapeMesh(row: Row, member: Member | null, fab: boolean): Promise<Mesh | null> {
+export async function shapeMesh(row: Row, member: Member | null, fab: boolean): Promise<{ mesh: Mesh; fine: boolean } | null> {
   if (!storageConfigured()) throw new StorageNotConfiguredError();
   const at = (await shapeFiles([row], fab)).get(row.part.id);
-  return (at && (await readMesh(at))) ?? (await fetchShape(row, member, fab))?.mesh ?? null;
+  const kept = at && (await readMesh(at));
+  if (kept) return { mesh: kept, fine: !!at.fine };
+  const got = await fetchShape(row, member, fab);
+  return got && { mesh: got.mesh, fine: true };
+}
+
+// The same shape at a cut file's quality: the kept one, else read from Onshape once (1 call). Null when
+// it can't be read now (no account, no calls left, no answer): what there is still gets cut from.
+export async function fineShape(row: Row, member: Member | null, fab: boolean): Promise<{ mesh: Mesh; at: ShapeFile | null } | null> {
+  const from = madeFrom(row.part, fab);
+  const own = from && ownFile(row.part, from, "fine");
+  if (!own) return null; // nowhere to keep it, so it would be a call every time
+  if (await objectExists(own)) {
+    const at = { file: own, meshId: from.onshapePartId, fine: true };
+    const mesh = await readMesh(at);
+    if (mesh) return { mesh, at };
+  }
+  return fetchShape(row, member, fab).catch(notNow);
+}
+
+export function notNow(err: unknown): null {
+  if (err instanceof OnshapeError || err instanceof NeedsOnshapeError) return null;
+  throw err;
 }
 
 // Its stored file, read from Onshape first when it isn't kept yet.

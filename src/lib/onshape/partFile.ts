@@ -1,7 +1,7 @@
 import "server-only";
 import { schema } from "@/db";
 import { onshapeClient } from "@/lib/onshape/client";
-import { EXPORT_FORMATS, exportPart, type ExportFormat } from "@/lib/onshape/export";
+import { EXPORT_FORMATS, exportPart, STL_NAME, type ExportFormat } from "@/lib/onshape/export";
 import { madeFrom } from "@/lib/versions/madeFrom";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
 import { getObject, objectExists, putObject, storageConfigured } from "@/lib/storage/r2";
@@ -35,7 +35,7 @@ export function partFileTarget(row: PartRow, format: ExportFormat, fab: boolean)
   const suffix = flat ? ` (flat${wall ? ` ${wall}mm` : ""})` : "";
   const number = row.part.partNumber?.replace(/[^\w.\- ]+/g, "_");
   const filename = `${number ? `${number} ` : ""}${name}${suffix}.${ext}`;
-  const key = rev ? `exports/${row.part.id}/${rev}${flat ? ".flat" : ""}.${ext}` : null;
+  const key = rev ? `exports/${row.part.id}/${rev}${flat ? ".flat" : ""}${format === "STL" ? STL_NAME : ""}.${ext}` : null;
   return { studio, ref, partId: flat ? flatPartId! : onshapePartId, format, type, ext, filename, key };
 }
 

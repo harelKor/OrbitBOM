@@ -650,6 +650,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   which trusts the robot's 3D model only when it is surely that shape. Whether a batch's G-code or Onshape layout is older than its
   parts: `fab/stale.ts`. A lock moves only through `updateFab` (`versions/fabUpdate.ts`): with pieces made at the old shape
   it asks "still good" or "make again" (`oldPieces.ts`; also in the Commit window; no answer = red Changed tag).
+  Export quality (Harel, 2026-12-30: "make sure it's high / fine"): STEP and Parasolid are exact; an STL is Onshape's Fine (`STL_FINE` in
+  `onshape/export.ts`, `STL_NAME` in the stored name). DXFs come from the 3D model's 0.5 mm mesh, whose lines, circles and arcs are fitted
+  back exactly (`drawing/dxf.ts`); an outline with any other curve (`isRough`) is read once at 0.01 mm (`fineShape`, `flatMesh`'s `finer`;
+  1 call per part and version). Never round an outline coarser than 0.0001 mm: circles stop being found.
   A Beth El pack has a folder per part with its drawing PDF (`packWithDrawings`, `drawing/sheet.ts`, `sheetPdf`).
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).

@@ -1,18 +1,18 @@
 import "server-only";
 import { type schema } from "@/db";
 import { flatMesh } from "@/lib/model/part";
-import { shapeMesh } from "@/lib/model/shopShape";
+import { fineShape, notNow, shapeMesh } from "@/lib/model/shopShape";
 import { madeFrom } from "@/lib/versions/madeFrom";
 import { getObject, objectExists, putObject, storageConfigured } from "@/lib/storage/r2";
-import { writeDxf } from "./dxf";
-import { flattenMesh } from "./flatten";
+import { isRough, writeDxf } from "./dxf";
+import { flattenMesh, type FlatPlate } from "./flatten";
 
 // A plate's flat 1:1 DXF (the part laid on its back face, pockets up, long side level). Made from
 // the part's cached 3D mesh, so usually no Onshape calls; an Onshape sheet metal part is drawn from
 // its flat pattern's mesh instead (Onshape won't translate a flat body to DXF, spike 2026-11-04).
 // Kept in R2 per part revision: downloading it again, or in a batch zip, reads the stored file.
 
-export const PLATE_DXF_VERSION = 3; // bump when the DXF output changes, so every file is made again. 3: only what goes right through is cut
+export const PLATE_DXF_VERSION = 4; // bump when the DXF output changes, so every file is made again. 4: free curves and shallow arcs from a finer mesh
 
 type Row = { part: typeof schema.parts.$inferSelect; robotId: string; assemblyUrl: string | null };
 type Member = { id: string; onshapeConnected: boolean };
@@ -53,27 +53,36 @@ export async function plateDxf(row: Row, member: Member, fab: boolean, _deadline
     const res = await getObject(key);
     if (res) return res.text();
   }
-  const text = await makeDxf(row, member, fab, down);
-  if (key) await putObject(key, new TextEncoder().encode(text), "image/vnd.dxf");
+  const { text, rough } = await makeDxf(row, member, fab, down);
+  // Not kept while its curves are the 3D model's: the next download tries for the finer shape again.
+  if (key && !rough) await putObject(key, new TextEncoder().encode(text), "image/vnd.dxf");
   return text;
 }
 
-async function makeDxf(row: Row, member: Member, fab: boolean, down: Down): Promise<string> {
+async function makeDxf(row: Row, member: Member, fab: boolean, down: Down): Promise<{ text: string; rough: boolean }> {
+  const drawn = (flat: FlatPlate, rough = false) => ({ text: writeDxf(flat.loops.map((l) => l.pts)), rough });
+  const curved = (flat: FlatPlate) => isRough(flat.loops.map((l) => l.pts));
   if (madeFrom(row.part, fab)?.flatPartId) {
     // Onshape sheet metal: its flat pattern (bends unfolded, Onshape's own bend allowance).
     const got = await flatMesh(row, member, { fab });
     if (!got) throw new PlateDxfError("This part's flat pattern isn't available.");
     const flat = flattenMesh(got.mesh.positions, got.mesh.indices, 1000, down);
     if (!flat) throw new PlateDxfError("This part's flat pattern couldn't be read.");
-    return writeDxf(flat.loops.map((l) => l.pts));
+    if (got.fine || !curved(flat)) return drawn(flat);
+    const finer = await flatMesh(row, member, { fab, finer: true }).catch(notNow);
+    const better = finer && flattenMesh(finer.mesh.positions, finer.mesh.indices, 1000, down);
+    return better ? drawn(better) : drawn(flat, true);
   }
   // The 3D model's mesh when it is of that very state, else read from Onshape once (shopShape.ts).
-  const mesh = await shapeMesh(row, member, fab);
-  if (!mesh) throw new PlateDxfError("This part's 3D shape isn't available.");
-  const flat = flattenMesh(mesh.positions, mesh.indices, 1000, down);
+  const shape = await shapeMesh(row, member, fab);
+  if (!shape) throw new PlateDxfError("This part's 3D shape isn't available.");
+  const flat = flattenMesh(shape.mesh.positions, shape.mesh.indices, 1000, down);
   // A plate is thin next to its outline (as the drawings' reader decides).
   if (!flat || flat.thickness > 0.25 * Math.min(flat.size[0], flat.size[1])) {
     throw new PlateDxfError("This part isn't a flat plate, so it has no flat DXF. Download its STEP instead.");
   }
-  return writeDxf(flat.loops.map((l) => l.pts));
+  if (shape.fine || !curved(flat)) return drawn(flat);
+  const finer = await fineShape(row, member, fab);
+  const better = finer && flattenMesh(finer.mesh.positions, finer.mesh.indices, 1000, down);
+  return better ? drawn(better) : drawn(flat, true);
 }

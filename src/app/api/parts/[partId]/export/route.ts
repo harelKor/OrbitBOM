@@ -6,9 +6,9 @@ import { onshapeAccount } from "@/lib/onshape/account";
 import { OnshapeError } from "@/lib/onshape/client";
 import { isExportFormat } from "@/lib/onshape/export";
 import { ensurePartFile, PartFileError, partFileTarget } from "@/lib/onshape/partFile";
-import { presignDownload, storageConfigured } from "@/lib/storage/r2";
+import { presignDownload } from "@/lib/storage/r2";
 import { isUuid } from "@/lib/uuid";
-import { PlateDxfError, plateDxf, plateDxfKey, plateDxfName } from "@/lib/drawing/plateDxf";
+import { PlateDxfError, plateDxf, plateDxfName } from "@/lib/drawing/plateDxf";
 import { NeedsOnshapeError } from "@/lib/model/part";
 import { contentDisposition } from "@/lib/http/disposition";
 
@@ -60,8 +60,6 @@ async function flatDxf(
   const filename = plateDxfName(row.part);
   try {
     const text = await plateDxf(row, member, fab, deadline);
-    const key = storageConfigured() ? plateDxfKey(row, fab) : null;
-    if (key) return NextResponse.redirect(await presignDownload(key, filename, false));
     return new NextResponse(text, { headers: { "content-type": "image/vnd.dxf", "content-disposition": contentDisposition(filename) } });
   } catch (err) {
     if (err instanceof PlateDxfError) return new NextResponse(err.message, { status: err.status });

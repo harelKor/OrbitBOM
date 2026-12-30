@@ -1,6 +1,6 @@
 import { ShapeUtils, Vector2 } from "three";
 import { expect, it } from "vitest";
-import { loopEntities, writeDxf } from "./dxf";
+import { isRough, loopEntities, writeDxf } from "./dxf";
 import { pocketPlate } from "./fixtures/pocketPlate";
 import { flattenMesh, mul4, rotateZ4, signedArea, translate4, type P2, type P3 } from "./flatten";
 
@@ -197,4 +197,48 @@ it("keeps every hole of a plate however it's tilted", () => {
     if (n !== 40 || out!.loops.length !== 41 || Math.abs(out!.size[0] - W) > 0.01) wrong.push(`${k}: ${n} holes of ${out?.loops.length}`);
   }
   expect(wrong).toEqual([]);
+});
+
+// The 3D model's mesh is up to 0.5 mm off a curve (Harel, 2026-12-30: "make sure it's high / fine").
+it("knows an outline the model's mesh only comes near", () => {
+  const arc = (cx: number, cy: number, r: number, from: number, to: number, n: number): P2[] =>
+    Array.from({ length: n + 1 }, (_, k) => ((a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)])(((from + ((to - from) * k) / n) * Math.PI) / 180));
+  const box: P2[] = [[0, 0], [100, 0], [100, 60], [0, 60]];
+  const round = [...arc(94, 6, 6, -90, 0, 5), ...arc(94, 54, 6, 0, 90, 5), ...arc(6, 54, 6, 90, 180, 5), ...arc(6, 6, 6, 180, 270, 5)];
+  const hole = arc(50, 30, 4, 360, 0, 18).slice(1);
+  // Lines, circles and fillets come back exact, and so does a chamfered corner.
+  expect(isRough([box, hole])).toBe(false);
+  expect(isRough([round, hole])).toBe(false);
+  expect(isRough([[[0, 0], [90, 0], [100, 10], [100, 60], [0, 60]]])).toBe(false);
+  // A shallow arc in two sides, and an ellipse.
+  const shallow: P2[] = [[0, 0], [100, 0], ...arc(50, 60 - 200, Math.hypot(50, 200), 76, 104, 2).filter((p) => p[1] > 1)];
+  expect(isRough([shallow])).toBe(true);
+  const ellipse = (n: number) => Array.from({ length: n }, (_, k): P2 => [40 * Math.cos((2 * Math.PI * k) / n), 22 * Math.sin((2 * Math.PI * k) / n)]);
+  expect(isRough([box, ellipse(20).reverse()])).toBe(true);
+  // From a mesh within 0.01 mm, what is written stays within 0.03 mm of the ellipse.
+  const at = loopEntities(ellipse(280)).flatMap((e): P2[] => {
+    if (e.type === "circle") return [];
+    if (e.type === "line") return [e.a, [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2]];
+    const sweep = (((e.end - e.start) % 360) + 360) % 360;
+    return arc(e.c[0], e.c[1], e.r, e.start, e.start + sweep, 20);
+  });
+  expect(at.length).toBeGreaterThan(20);
+  // Off the ellipse along its slope: |f| / |grad f|.
+  const off = at.map(([x, y]) => Math.abs((x / 40) ** 2 + (y / 22) ** 2 - 1) / Math.hypot((2 * x) / 1600, (2 * y) / 484));
+  expect(Math.max(...off)).toBeLessThan(0.03);
+});
+
+it("needs no finer mesh for a real plate of the team's", () => {
+  const flat = ((m) => flattenMesh(m.positions, m.indices)!)(pocketPlate().mesh);
+  expect(isRough(flat.loops.map((l) => l.pts))).toBe(false);
+});
+
+it("finds a shallow arc wherever its loop begins", () => {
+  // Two lines' worth of slot with a big arc of three sides, longer than any other side.
+  const on = (cx: number, cy: number, r: number, deg: number): P2 => [cx + r * Math.cos((deg * Math.PI) / 180), cy + r * Math.sin((deg * Math.PI) / 180)];
+  const loop: P2[] = [on(0, 0, 70, 82), on(0, 0, 70, 87), on(0, 0, 70, 92), on(0, 0, 70, 97), [-9, 65], [-4, 62], [3, 61], [8, 64]];
+  for (let k = 0; k < loop.length; k++) {
+    const arcs = loopEntities([...loop.slice(k), ...loop.slice(0, k)]).filter((e) => e.type === "arc");
+    expect(arcs.some((a) => a.type === "arc" && Math.abs(a.r - 70) < 0.01)).toBe(true);
+  }
 });

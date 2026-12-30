@@ -41,6 +41,8 @@ const gzip = promisify(gzipCb);
 
 export const TESS_VERSION = "3"; // bump to re-export every mesh after changing the parameters below or the file format
 export const TESS_QUERY = "angleTolerance=0.35&chordTolerance=0.0005&outputFacetNormals=false&outputVertexNormals=false&outputFaceAppearances=true";
+// One part read by itself for a cut file: 0.01 mm. The model's 0.5 mm is for looking at.
+const CUT_QUERY = "angleTolerance=0.1&chordTolerance=0.00001&outputFacetNormals=false&outputVertexNormals=false";
 
 // One copy of a part in its assembly: a short hash of its Onshape occurrence path (the instance
 // ids down the tree), which stays the same from version to version. The Assembly page keeps single
@@ -353,11 +355,11 @@ export async function builtStudioFor(robotId: string, key: string): Promise<stri
 // appearance from the Part Studio's parts list, which the BOM's part data reads too and keeps
 // under the Part Studio's revision (partsList.ts): usually no call at all. That read is best
 // effort: without them those parts are drawn plain, but when Onshape gave no answer (a limit, an outage)
-// it throws, as the file is kept for good. `shapeOnly`: for a cut file, which needs no colours.
+// it throws, as the file is kept for good. `shapeOnly`: one part for a cut file, finer and with no colours.
 // `extra` is the query's tail: "&configuration=...", "&partId=...". `state`: the Part Studio's
 // revision name (studioRevs.ts), when known.
 export async function studioMeshes(client: OnshapeClient, path: string, extra = "", state: string | null = null, shapeOnly = false): Promise<Mesh[]> {
-  const tess = await client.json<Tessellation>(`partstudios/${path}/tessellatedfaces?${TESS_QUERY}${extra}`);
+  const tess = await client.json<Tessellation>(`partstudios/${path}/tessellatedfaces?${shapeOnly ? CUT_QUERY : TESS_QUERY}${extra}`);
   let meshes = meshesFromTessellation(tess);
   if (!shapeOnly && meshes.some((m) => !m.appearance)) {
     const looks = await partAppearances(client, path, extra.replace(/&partId=[^&]*/g, ""), state);

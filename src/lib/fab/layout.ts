@@ -179,11 +179,13 @@ function simplify(loop: Pt[]): Pt[] {
     const b = loop[i];
     const c = loop[(i + 1) % loop.length];
     const crossZ = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
-    if (Math.abs(crossZ) > 1e-4 * Math.max(1, Math.hypot(c[0] - a[0], c[1] - a[1]))) out.push([round2(b[0]), round2(b[1])]);
+    if (Math.abs(crossZ) > 1e-4 * Math.max(1, Math.hypot(c[0] - a[0], c[1] - a[1]))) out.push([tidy(b[0]), tidy(b[1])]);
   }
   return out.length >= 3 ? out : loop;
 }
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// Short to send, and far under what the DXF needs to find a circle again (0.01 mm): rounded to 0.01 it
+// wrote round holes in the Layout DXF as pieces of arcs (2026-12-30).
+const tidy = (n: number) => Math.round(n * 1e4) / 1e4;
 
 export function polygonArea(loop: Pt[]): number {
   let a = 0;

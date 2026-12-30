@@ -8,6 +8,3 @@ export const PART_FILE_TYPES = [
 ] as const;
 
 export type PartFileType = (typeof PART_FILE_TYPES)[number]["id"];
-
-export const STL_QUALITIES = ["Draft", "Standard", "Fine", "Ultra"] as const;
-export const DEFAULT_STL_QUALITY = "Standard";

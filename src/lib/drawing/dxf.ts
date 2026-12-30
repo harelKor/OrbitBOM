@@ -49,7 +49,32 @@ function arcFit(pts: P2[], i: number, j: number) {
 }
 
 // One closed loop as entities: a circle, or lines and arcs.
-export function loopEntities(input: P2[]): DxfEntity[] {
+export const loopEntities = (input: P2[]): DxfEntity[] => trace(input).map((s) => s.entity);
+
+// Whether an outline has a curve the 3D model's mesh only comes near: a free curve, or an arc too short
+// or shallow to be found again. Drawn from such a mesh it is straight sides up to 0.5 mm off, so it
+// needs a finer one. A real curve shows as neighbours that meet at a slight angle: an arc runs smoothly
+// into its lines, and a real corner is sharper (one that isn't only costs a reading).
+const SMOOTH = (1 * Math.PI) / 180;
+const SLIGHT = (25 * Math.PI) / 180; // the model's mesh turns at most 0.35 rad (20°) a side
+export function isRough(loops: P2[][]): boolean {
+  return loops.some((l) => {
+    const run = trace(l);
+    return run.length > 1 && run.some((s, i) => {
+      const next = run[(i + 1) % run.length];
+      const off = Math.abs(Math.atan2(Math.sin(next.from - s.to), Math.cos(next.from - s.to)));
+      return off > SMOOTH && off < SLIGHT;
+    });
+  });
+}
+
+// The entities in the loop's own order, with the direction (radians) each starts and ends in.
+type Step = { entity: DxfEntity; from: number; to: number };
+const line = (a: P2, b: P2): Step => {
+  const d = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  return { entity: { type: "line", a, b }, from: d, to: d };
+};
+function trace(input: P2[]): Step[] {
   const pts: P2[] = [];
   for (const p of input) {
     const last = pts[pts.length - 1];
@@ -58,7 +83,7 @@ export function loopEntities(input: P2[]): DxfEntity[] {
   while (pts.length > 1 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) <= 1e-4) pts.pop();
   const n = pts.length;
   if (n < 2) return [];
-  if (n === 2) return [{ type: "line", a: pts[0], b: pts[1] }];
+  if (n === 2) return [line(pts[0], pts[1])];
 
   // A whole circle (a round hole or a disc).
   if (n >= 6) {
@@ -66,7 +91,7 @@ export function loopEntities(input: P2[]): DxfEntity[] {
     const onIt = (p: P2) => !!fit && Math.abs(Math.hypot(p[0] - fit.c[0], p[1] - fit.c[1]) - fit.r) <= TOL;
     const short = (p: P2, k: number) => !!fit && Math.hypot(pts[(k + 1) % n][0] - p[0], pts[(k + 1) % n][1] - p[1]) <= 2 * fit.r * Math.sin(MAX_STEP / 2) + 1e-6;
     if (fit && fit.r < MAX_R && pts.every((p, k) => onIt(p) && short(p, k))) {
-      return [{ type: "circle", c: fit.c, r: fit.r }];
+      return [{ entity: { type: "circle", c: fit.c, r: fit.r }, from: 0, to: 0 }];
     }
   }
 
@@ -83,9 +108,12 @@ export function loopEntities(input: P2[]): DxfEntity[] {
     if (Math.abs(turn(a, b, c)) / (Math.hypot(c[0] - a[0], c[1] - a[1]) || 1) > 1e-3) break;
     start = (start - 1 + n) % n;
   }
+  // Or, when that side is one of an arc's (no straight side is longer), where the arc begins: started in
+  // its middle, a shallow arc of three sides was never found.
+  for (let k = 0; n > 4 && k < n && (arcFit(pts, start - 1 + n, start + 2 + n) || arcFit(pts, start - 2 + n, start + 1 + n)); k++) start = (start - 1 + n) % n;
   const ring = [...pts.slice(start), ...pts.slice(0, start)];
   const at = (k: number) => ring[k % n];
-  const out: DxfEntity[] = [];
+  const out: Step[] = [];
   let i = 0;
   while (i < n) {
     // The longest run of 3+ sides on one circle from corner i.
@@ -97,7 +125,8 @@ export function loopEntities(input: P2[]): DxfEntity[] {
     }
     if (best) {
       const [a, b] = [angleOf(best.c, at(i)), angleOf(best.c, at(best.j))];
-      out.push({ type: "arc", c: best.c, r: best.r, ...(best.ccw ? { start: norm360(a), end: norm360(b) } : { start: norm360(b), end: norm360(a) }) });
+      const along = (deg: number) => (deg * Math.PI) / 180 + (best.ccw ? Math.PI / 2 : -Math.PI / 2);
+      out.push({ entity: { type: "arc", c: best.c, r: best.r, ...(best.ccw ? { start: norm360(a), end: norm360(b) } : { start: norm360(b), end: norm360(a) }) }, from: along(a), to: along(b) });
       i = best.j;
       continue;
     }
@@ -109,7 +138,7 @@ export function loopEntities(input: P2[]): DxfEntity[] {
       if (Math.abs(turn(a, b, c)) / len > 1e-3 || arcStartsAt(ring, j)) break;
       j++;
     }
-    out.push({ type: "line", a: at(i), b: at(j) });
+    out.push(line(at(i), at(j)));
     i = j;
   }
   return out;

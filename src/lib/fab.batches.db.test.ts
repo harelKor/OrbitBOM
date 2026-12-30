@@ -205,7 +205,7 @@ else
       expect((await read(a.id)).doneProcess1).toBe(1);
       // One clock, from the first of them.
       expect((await run(first.id)).map((r) => r.startedAt?.toISOString())).toEqual(["2026-12-01T08:00:00.000Z"]);
-      expect(await db.select().from(schema.fabTimes).where(eq(schema.fabTimes.name, (await group(thick.id)).name))).toHaveLength(1);
+      expect(await run((await batchOf(thick.id))!.id)).toHaveLength(1);
       // A batch with its own G-code stays apart; one handed over in Plan joins at the next look.
       const [g, h] = await db.insert(schema.partGroups).values([{ robotId: robot.id, name: `Coded ${tag}`, machine: "laser", madeBy: who.name }, { robotId: robot.id, name: `Handed ${tag}`, machine: "laser", madeBy: who.name, priority: "critical" as const }]).returning();
       await db.insert(schema.groupFiles).values({ groupId: g.id, r2Key: `t/${tag}`, filename: "a.nc", type: "gcode" });

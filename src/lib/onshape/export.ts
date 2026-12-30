@@ -15,6 +15,12 @@ export const EXPORT_FORMATS = {
   STEP_FLAT: { ext: "step", type: "model/step" },
 } as const;
 export type ExportFormat = keyof typeof EXPORT_FORMATS;
+// An STL is triangles, so it has a quality: Onshape's own "Fine" (Harel, 2026-12-30), 2.5° between two of
+// them and at most 0.06 mm off the true face. Radians and metres. Left out, Onshape picks by the part's
+// size, and big round parts came out in flats. The other formats are the exact shape.
+// `STL_NAME` is part of the stored file's name: change it with the quality.
+const STL_FINE = "angleTolerance=0.0436&chordTolerance=0.00006&minFacetWidth=0.000025";
+export const STL_NAME = ".fine";
 export const isExportFormat = (f: string): f is ExportFormat => f in EXPORT_FORMATS;
 
 type Translation = {
@@ -35,7 +41,7 @@ export async function exportPart(
 ): Promise<ArrayBuffer> {
   if (format === "DXF") throw new OnshapeError("A plate's DXF is made from its mesh, not exported.");
   if (format === "STL") {
-    const res = await client.raw(`parts/${studio}/partid/${encodeURIComponent(partId)}/stl?mode=binary&units=millimeter`);
+    const res = await client.raw(`parts/${studio}/partid/${encodeURIComponent(partId)}/stl?mode=binary&units=millimeter&${STL_FINE}`);
     return res.arrayBuffer();
   }
   // A flat export translates the part's flat pattern body (`partId` is that body's id).
