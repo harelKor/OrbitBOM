@@ -23,6 +23,8 @@ import { MergeBar, type MergeInfo } from "./MergeBar";
 import { missingFabSetup } from "@/lib/parts/fabSetup";
 import { RELEASED_STATUS, ReleaseBar } from "./ReleaseBar";
 import { unlinkedCots } from "./ReleaseChecklist";
+import { ReleaseLine } from "./ReleaseLine";
+import { releaseBlockers, type ReleaseReason } from "./releaseReasons";
 import { SuggestBar } from "./SuggestBar";
 import { ApproveButton } from "./ApproveButton";
 import { useBomMenu, type BomMenuItem } from "./BomMenu";
@@ -239,15 +241,23 @@ export function BomView({
   // (Harel, 2026-12-19). Parts waiting for QA come before those, with their QA button (Harel,
   // 2026-12-27: instead of a Ready QA section above the list).
   const [first] = useState(() => new Map(optimistic.map((p) => [p.id, p.qaParts?.length || computeStatus(p) === READY_FOR_QA ? 0 : p.review ? 1 : 2] as const).filter(([, place]) => place < 2)));
+  // The Release line's pick (a system page, members who release): only the parts that were under
+  // that count when it was pressed, so a part fixed meanwhile stays on screen.
+  const showRelease = allowRelease && canWork;
+  const blockers = useMemo(() => (showRelease ? releaseBlockers(optimistic) : null), [showRelease, optimistic]);
+  const [releasePick, setReleasePick] = useState<{ reason: ReleaseReason; ids: Set<string> } | null>(null);
+  const pickRelease = (reason: ReleaseReason | null) => setReleasePick(reason && blockers ? { reason, ids: new Set(blockers[reason].map((p) => p.id)) } : null);
+  const only = showRelease ? releasePick?.ids : undefined;
   const filtered = useMemo(() => {
     const list = optimistic.filter((p) => {
+      if (only && !only.has(p.id)) return false;
       if (!matchesType(p, type)) return false;
       if (status && computeStatus(p) !== status) return false;
       return matchesTopBar(p, filters) && matchesPills(p, filters);
     });
     const place = (p: CardPart): number => first.get(p.id) ?? 2;
     return mergeSystemId && first.size ? list.sort((a, b) => place(a) - place(b)) : list;
-  }, [optimistic, filters, type, status, mergeSystemId, first]);
+  }, [optimistic, filters, type, status, mergeSystemId, first, only]);
   // The group cards are a system page's (mergeSystemId), grouped by the parts' inventory items.
   const materials = useMaterials();
   const groups = useMemo(() => {
@@ -573,6 +583,8 @@ export function BomView({
             />
         </div>
       </div>
+
+      {blockers && <ReleaseLine blockers={blockers} picked={releasePick?.reason ?? null} onPick={pickRelease} />}
 
       {(groupKey || anySetUp(groups)) && <GroupCards groups={groups} picked={groupKey} onPick={setGroupKey} />}
 

@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useOptimistic, useState, useTransition } from "react";
 import { openPartWindow } from "@/components/bom/PartDetailsHost";
 import type { CardPart } from "@/components/bom/types";
+import { usePartSave } from "@/components/bom/usePartSave";
+import { useSavedAhead } from "@/components/bom/useSavedAhead";
 import { DrawingPreview } from "@/components/drawing/DrawingPreview";
 import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
 import { SystemDrawerButton } from "@/components/map/SystemDrawerButton";
@@ -13,9 +15,11 @@ import { StatusPill } from "@/components/ui/StatusPill";
 import { toast } from "@/components/ui/Toaster";
 import { getMachine } from "@/config/machines";
 import { fabCounts } from "@/lib/fab";
+import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus, displayStatus, partStatusLabel } from "@/lib/status";
 import type { Change, Verdict } from "@/lib/stickers/state";
 import type { Scanned } from "@/lib/stickers/stickers";
+import { NextSteps } from "./NextSteps";
 
 // A part's sticker, scanned (plan/part-stickers.md §1): first and full width whether to use the part,
 // then what a member holding it asks next. Read on a phone at arm's length.
@@ -29,8 +33,21 @@ const BANDS: Record<Verdict["tone"], { title: string; className: string; icon: R
 };
 const CHANGED: Record<Change["label"], string> = { Shape: "Its shape changed", Amount: "Amount", Name: "Name", Material: "Material", Drawing: "The drawing changed after release" };
 
-export function ScannedPart({ scanned, part, robotId }: { scanned: Extract<Scanned, { kind: "part" }>; part: CardPart | null; robotId: string | null }) {
+// The part as the next step's save leaves it, shown before the page comes back (as Shop Fab's cards do).
+const show = (p: CardPart | null, changes: PartChanges): CardPart | null => p && ({ ...p, ...planPartUpdate(p, changes, "ui").set } as CardPart);
+
+export function ScannedPart({ scanned, part: sent, robotId }: { scanned: Extract<Scanned, { kind: "part" }>; part: CardPart | null; robotId: string | null }) {
   const { made, verdict, bom } = scanned;
+  const [saved, ahead] = useSavedAhead(sent, sent, show);
+  const [part, addOptimistic] = useOptimistic(saved, show);
+  const [, startTransition] = useTransition();
+  const savePart = usePartSave();
+  const save = (changes: PartChanges) =>
+    startTransition(async () => {
+      addOptimistic(changes);
+      const r = await savePart([scanned.partId], changes, ahead(changes));
+      if (r.error) toast(r.error, true);
+    });
   const [drawing, setDrawing] = useState(false);
   const band = BANDS[verdict.tone];
   const name = made.name ?? scanned.name;
@@ -96,9 +113,10 @@ export function ScannedPart({ scanned, part, robotId }: { scanned: Extract<Scann
         )}
       </section>
 
+      {part && <NextSteps part={part} robotId={robotId} tone={verdict.tone} save={save} />}
       {part && (
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="btn-primary min-h-12 justify-center active:scale-[0.98]" onClick={async () => !(await openPartWindow(scanned.partId)) && toast("Couldn't open the part.", true)}>Open part</button>
+          <button type="button" className="btn min-h-12 justify-center active:scale-[0.98]" onClick={async () => !(await openPartWindow(scanned.partId)) && toast("Couldn't open the part.", true)}>Open part</button>
           {part.hasDrawing || file ? (
             <button type="button" className="btn min-h-12 justify-center active:scale-[0.98]" onClick={() => setDrawing(true)}>
               <Icon name="drawing" className="h-4 w-4" />

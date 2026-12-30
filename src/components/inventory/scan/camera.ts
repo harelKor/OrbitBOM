@@ -23,6 +23,15 @@ export function focusOn(stream: MediaStream | null, at: { x: number; y: number }
   if (mode !== "continuous" && can.focusMode.includes("continuous")) following = window.setTimeout(() => track.readyState === "live" && void ask({ focusMode: "continuous" }), FOCUS_MS);
 }
 
+// The phone's torch, where the page may switch it (Chrome on most Androids; never an iPhone): the camera's track
+// says so in its capabilities. Off again before the camera closes, or some phones leave it lit a moment.
+export const torchOf = (stream: MediaStream | null) => {
+  const track = stream?.getVideoTracks()[0];
+  return track && (track.getCapabilities?.() as { torch?: boolean } | undefined)?.torch ? track : null;
+};
+export const setTorch = (track: MediaStreamTrack, on: boolean) =>
+  track.readyState === "live" ? track.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] }).then(() => true, () => false) : Promise.resolve(false);
+
 export const openCamera = (): Promise<MediaStream> =>
   process.env.NODE_ENV !== "production" && window.scanCamera
     ? window.scanCamera()

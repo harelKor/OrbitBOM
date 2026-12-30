@@ -5,9 +5,10 @@ import { processStatusName, processStatusOf } from "@/config/statuses";
 import { heldForQa } from "@/components/bom/heldForQa";
 import { FINISHED_STATUS, batchCut, batchOrder, batchWaiting, countAt, fabCounts, fabStage, isSentBackStatus, isWaiting, stockOf, type BatchNeed } from "@/lib/fab";
 import { makingStock } from "@/lib/fab/gather";
+import { stockQuestion, type BatchStockInfo } from "@/lib/fab/stockPlan";
 import type { PartChanges } from "@/lib/parts/changes";
 import { computeStatus, isMidQa, stageOf, statusMachine, statusQuantity } from "@/lib/status";
-import { isPostProcessing, materialKeyOf, type Batch } from "./fabModel";
+import { POST_PROCESSING, atProcess, isPostProcessing, materialKeyOf, type Batch } from "./fabModel";
 
 // Shop Fab's Work mode, without React (Harel, 2026-12-25): the shop's work as cards, one per batch
 // or loose part, and which of them a member sees first.
@@ -199,6 +200,43 @@ export function allMade(w: Work): { ids: string[]; changes: PartChanges }[] {
       return isPostProcessing(p) || heldForQa(p) || !current ? [] : [{ id: p.id, changes: countAt(current.n, statusQuantity(p) - made) }];
     }),
   );
+}
+
+// "+1 made", the big button of a card being made: the card's own "+" (fabCounts' addOne) on the one part
+// still counted at its machine. Null when several are: each part's own "+" is in the open batch.
+export function oneMore(w: Work): { part: CardPart; changes: PartChanges } | null {
+  const counting = w.parts.flatMap((p) => {
+    const { addOne } = fabCounts(p);
+    return isPostProcessing(p) || heldForQa(p) || !addOne ? [] : [{ part: p, changes: addOne }];
+  });
+  return counting.length === 1 ? counting[0] : null;
+}
+
+export const TO_QA: PartChanges = { qaHeld: false };
+export const TO_POST: PartChanges = atProcess(POST_PROCESSING);
+
+// The Done window (after "All made" or the last "+1 made"): where each made part goes, and whether it is
+// put in its place there (its system's QA Drawer, the P-P Box) in the same save. "skip": not yet, it stays
+// held at its machine and the card offers it again.
+export type DoneWhere = "qa" | "pp" | "skip";
+export function doneSaves(parts: readonly CardPart[], whereOf: (p: CardPart) => DoneWhere, put: { qa: boolean; pp: boolean }): { ids: string[]; changes: PartChanges }[] {
+  return sameChanges(
+    parts.flatMap((p) => {
+      const where = whereOf(p);
+      if (where === "skip") return [];
+      const changes = where === "qa" ? { ...TO_QA, ...(put.qa && { keptIn: "qa" as const }) } : { ...TO_POST, ...(put.pp && { keptIn: "pp" as const }) };
+      return [{ id: p.id, changes }];
+    }),
+  );
+}
+
+// Whether counting these members raises the batch's "Keep the offcut?": every batch on its sheet is then
+// cut. `sheets`: the page's batches as saved, this one among them.
+type Sheet = { id: string; machine: string | null; stock?: BatchStockInfo | null; cut: "waiting" | "cutting" | "cut" };
+export function offcutAfter(id: string, sheets: readonly Sheet[], members: readonly CardPart[]): boolean {
+  const all = sheets.map((b) => (b.id === id ? { ...b, cut: batchCut(b.machine, members, b.stock?.lines.some((l) => l.open)) } : b));
+  const b = all.find((x) => x.id === id);
+  return !!b && stockQuestion(b, all) === "keep";
 }
 
 // Several parts' changes, saved together where they're the same.

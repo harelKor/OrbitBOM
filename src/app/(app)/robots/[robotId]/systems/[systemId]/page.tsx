@@ -8,6 +8,7 @@ import { RecentActions } from "@/components/actions/RecentActions";
 import { AutoRefresh } from "@/components/bom/AutoRefresh";
 import { REFRESH } from "@/config/refresh";
 import { BomView } from "@/components/bom/BomView";
+import { PhoneModelFold } from "@/components/bom/PhoneModelFold";
 import { TwinSetup } from "@/components/bom/TwinSetup";
 import { partTitle } from "@/components/bom/types";
 import { RobotViewer } from "@/components/dashboard/RobotViewer";
@@ -136,8 +137,9 @@ export default async function SystemPage({
             <RecentActions actions={fabActions} systemActions={systemActions} max={30} variant="list" side={has3d} />
           </div>
         )}
+        {/* A phone starts with the parts: a slim Show 3D strip there, the view only once pressed (Harel, 2026-12-30). */}
         {has3d && (
-          <div className="flex h-[26rem] min-w-0 flex-col">
+          <PhoneModelFold>
             <RobotViewer
               robotId={robot.id}
               systemId={system.id}
@@ -147,7 +149,7 @@ export default async function SystemPage({
               hasAssembly={!!system.assemblyUrl}
               edit={edit}
             />
-          </div>
+          </PhoneModelFold>
         )}
       </div>
 

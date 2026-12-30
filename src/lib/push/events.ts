@@ -1,11 +1,16 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { BEFORE_IN_ROUTE, COTS_IN_ROUTE } from "@/config/cots";
+import { areaOfMachine, COTS_PROCESS } from "@/config/machines";
 import { allowanceYearStart, YEARLY_CALLS } from "@/config/onshapeBudget";
 import { ONSHAPE_WARN_AT, SENT_KEEP_DAYS, SENT_WINDOW_MS, type PushKind } from "@/config/push";
+import { fabStage } from "@/lib/fab";
 import { reportError } from "@/lib/health/appErrors";
 import { afterResponse } from "@/lib/later";
-import { arrivedMessage, commentsMessage, failedMessage, issueMessage, joinMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
+import { fabChanged } from "@/lib/versions/release";
+import { orderStatus } from "@/lib/status";
+import { arrivedMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
 import type { PartEvent } from "./partEvents";
 import { sendPush, type PushMessage, type PushTarget } from "./send";
 import { vapidKeys } from "./vapid";
@@ -13,7 +18,7 @@ import { vapidKeys } from "./vapid";
 // The events that send notifications (plan/web-push.md). Each event has a key; a key is claimed
 // before anything is sent, so the same thing never goes out twice (two paths, an undo / redo).
 
-const { pushSent, parts, systems, robots, members, reviewComments, lends, lendItems, joinRequests, robotIssues } = schema;
+const { pushSent, parts, systems, robots, members, reviewComments, lends, lendItems, joinRequests, robotIssues, partGroups, groupMembers } = schema;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The keys not sent yet (or last sent longer ago than `windowMs`), marked sent now in one atomic
@@ -72,6 +77,12 @@ export async function notifyPartEvents(events: PartEvent[], by: string | null) {
   }
   for (const [robot, names] of forAll) await send({ kind: "qa", except: by }, qaMessage(robot, names));
 
+  // Bought parts released to order: whoever orders, in one notification for the whole save.
+  const order = events.filter((e) => e.kind === "order");
+  const orderClaimed = await claim("order", order.map((e) => `order:${e.partId}`));
+  const toOrder = order.filter((e) => orderClaimed.has(`order:${e.partId}`)).map((e) => e.name);
+  if (toOrder.length) await send({ kind: "order", except: by }, orderMessage(toOrder));
+
   // Arrivals go to the members of the part's system (members.systemId); a card with no system
   // (a shelf restock) tells nobody.
   const arrived = events.filter((e) => e.kind === "arrived" && e.systemId && systemOf.has(e.systemId));
@@ -104,6 +115,43 @@ export async function notifyQaFailed(fail: QaFail, by: string | null) {
     .where(eq(parts.id, fail.partId));
   if (!part?.robotId || !(await claim("failed", [`failed:${fail.id}`])).size) return;
   await send({ kind: "failed", to, except: by }, failedMessage({ ...part, robotId: part.robotId, name: part.display ?? part.onshape ?? "A part" }, fail.failed, fail.of, fail.why));
+}
+
+// ---------- A part being made changed in CAD (commitDraft) ----------
+
+// Parts a BOM commit changed: those now showing the red Changed tag (fabChanged: shape or amount
+// differs from what was released) while still on Shop Fab, in a batch someone is making, are told
+// to that batch's maker. Each new shape and amount once (the key holds them).
+export async function notifyFabChanged(partIds: string[], by: string | null) {
+  if (!partIds.length || !vapidKeys()) return;
+  const rows = await db
+    .select({ part: parts, robotId: systems.robotId, machine: partGroups.machine, madeBy: partGroups.madeBy })
+    .from(parts)
+    .innerJoin(systems, eq(systems.id, parts.systemId))
+    .innerJoin(groupMembers, eq(groupMembers.partId, parts.id))
+    .innerJoin(partGroups, eq(partGroups.id, groupMembers.groupId))
+    .where(and(inArray(parts.id, [...new Set(partIds)]), isNull(parts.removedFromCadAt), isNotNull(partGroups.madeBy)));
+  // Shop Fab batches only (a factory's or printer's pack has its own page), parts not made yet.
+  const hit = rows.filter((r) => !areaOfMachine(r.machine) && fabChanged(r.part) && fabStage(r.part) !== null);
+  if (!hit.length) return;
+  const key = (r: (typeof hit)[number]) => `changed:${r.part.id}:${r.part.shapeSig ?? "-"}:${r.part.quantity}:${r.madeBy}`;
+  const claimed = await claim("changed", hit.map(key));
+  // By maker and robot: one notification each, naming the parts.
+  const byMaker = new Map<string, { maker: string; robotId: string; names: Set<string> }>();
+  for (const r of hit) {
+    if (!claimed.has(key(r))) continue;
+    const k = `${r.madeBy}|${r.robotId}`;
+    const entry = byMaker.get(k) ?? { maker: r.madeBy!, robotId: r.robotId, names: new Set<string>() };
+    entry.names.add(r.part.displayName ?? r.part.onshapeName ?? "A part");
+    byMaker.set(k, entry);
+  }
+  if (!byMaker.size) return;
+  // Batches keep their maker by name.
+  const people = await db.select({ id: members.id, name: members.name }).from(members).where(inArray(members.name, [...new Set([...byMaker.values()].map((e) => e.maker))]));
+  for (const { maker, robotId, names } of byMaker.values()) {
+    const to = people.filter((m) => m.name === maker).map((m) => m.id);
+    if (to.length) await send({ kind: "changed", to, except: by }, fabChangedMessage(robotId, [...names]));
+  }
 }
 
 // ---------- CAD comments (tickComments, setCommentStatus) ----------
@@ -170,6 +218,9 @@ export function pushPartEventsLater(events: PartEvent[], by: string | null) {
 export function pushQaFailedLater(fail: QaFail, by: string | null) {
   if (fail.makers.length && vapidKeys()) void afterResponse(() => notifyQaFailed(fail, by));
 }
+export function pushFabChangedLater(partIds: string[], by: string | null) {
+  if (partIds.length && vapidKeys()) void afterResponse(() => notifyFabChanged(partIds, by));
+}
 export function pushCommentsLater(ids: string[], by: string | null) {
   if (ids.length && vapidKeys()) void afterResponse(() => notifyCommentsToCheck(ids, by));
 }
@@ -223,13 +274,32 @@ async function onshapeLow(today: string) {
   return 1;
 }
 
-// From the daily keep-alive: overdue lends, the Onshape year, and forgetting old sent keys.
+// Orders past their delivery date and still not here (to order or In Route, as the Order List's red
+// date says: components/cots/overdue.ts), in one notification a day. The timer runs at 06:00 UTC,
+// the same day in Israel.
+async function lateOrders(today: string) {
+  const bought = or(eq(parts.classification, "cots"), and(eq(parts.process1, COTS_PROCESS), ne(parts.classification, "external")));
+  const rows = await db
+    .select({ part: parts })
+    .from(parts)
+    .leftJoin(systems, eq(systems.id, parts.systemId))
+    .leftJoin(robots, eq(robots.id, sql`coalesce(${systems.robotId}, ${parts.robotId})`))
+    .where(and(isNull(parts.removedFromCadAt), isNotNull(parts.cotsDeliveryDate), lt(parts.cotsDeliveryDate, today), bought, or(isNull(robots.id), sql`${robots.folder} is distinct from 'old'`)));
+  // (Not the Old folder, as robotNotOld says; written here so importing this file never touches the schema.)
+  const waiting: string[] = [...BEFORE_IN_ROUTE, COTS_IN_ROUTE];
+  const late = rows.filter((r) => waiting.includes(orderStatus(r.part)));
+  if (!late.length || !(await claim("late", [`late:${today}`])).size) return 0;
+  await send({ kind: "late" }, lateMessage(late.map((r) => r.part.displayName ?? r.part.onshapeName ?? "A part")));
+  return 1;
+}
+
+// From the daily keep-alive: overdue lends, late orders, the Onshape year, and forgetting old sent keys.
 export async function pushDaily(now = new Date()) {
   const pruned = await db
     .delete(pushSent)
     .where(lt(pushSent.sentAt, new Date(now.getTime() - SENT_KEEP_DAYS * DAY_MS)))
     .then((r) => r.rowCount ?? 0);
-  if (!vapidKeys()) return { pruned, lends: 0, onshape: 0 };
+  if (!vapidKeys()) return { pruned, lends: 0, late: 0, onshape: 0 };
   const today = now.toISOString().slice(0, 10);
-  return { pruned, lends: await overdueLends(today), onshape: await onshapeLow(today) };
+  return { pruned, lends: await overdueLends(today), late: await lateOrders(today), onshape: await onshapeLow(today) };
 }

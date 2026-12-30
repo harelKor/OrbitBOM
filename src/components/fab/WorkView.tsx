@@ -23,8 +23,8 @@ import { BatchCard, OpenBatchContext } from "./BatchCard";
 import type { StockAsk } from "./BatchStockWindow";
 import { atProcess, type Batch } from "./fabModel";
 import { MachineBox, MaterialFilters, useDropMaterial } from "./MachineFilters";
-import { TO_POST, TO_QA } from "./MadeWindow";
-import { allMade, alsoHere, cantTake, machineCounts, materialCounts, mineByStock, nothingMade, ofMaterial, partsLeft, piecesMade, planWork, sentBackLine, type Work } from "./workModel";
+import { useWakeLock } from "@/components/assembly/useWakeLock";
+import { allMade, alsoHere, cantTake, machineCounts, materialCounts, mineByStock, nothingMade, ofMaterial, oneMore, partsLeft, piecesMade, planWork, sentBackLine, type Work } from "./workModel";
 
 type Save = (ids: string[], changes: PartChanges, moves?: boolean) => void;
 type Shared = {
@@ -32,7 +32,9 @@ type Shared = {
   me: string;
   save: Save;
   onMoved: (ids: string[]) => void; // after "I'm on it": the sheet's question follows
-  onAskQa: (ids: string[]) => void;
+  // Parts held at their machine, made: the Done window asks where they go. `batch`: the card's, for its
+  // offcut; `pick`: where they go unless changed there.
+  onAskQa: (ids: string[], batch: string | null, pick?: "qa" | "pp") => void;
   onUndo: (ids: string[]) => void; // back out of Ready for QA
 };
 type Cards = {
@@ -79,6 +81,9 @@ export function WorkView({ jobs, everyJob, machines, picked, all, robotId, me, s
   const mat = material && materials.has(material) ? material : null;
   useDropMaterial(!only && !!material && !mat);
   const plan = planOf(ofMaterial(jobs, mat), shown);
+  // The phone stays awake while the member is making something (Harel, 2026-12-30: gloves on at the
+  // machine); the hook lets go after ten minutes with no touch.
+  useWakeLock(!only && plan.making.some((w) => w.state === "making"));
   const made = ofMaterial(finished, mat);
   // The boxes keep the material picked when there is some of it there.
   const href = (query: string, at: readonly string[]) => `/robots/${robotId}/fab${[query, mat && materialCounts(planOf(jobs, at)).has(mat) && `mat=${encodeURIComponent(mat)}`].filter(Boolean).reduce((s, q) => `${s}${s ? "&" : "?"}${q}`, "")}`;
@@ -267,6 +272,15 @@ function WorkAction({ work: w }: { work: Work }) {
       else onMoved(ids);
     });
   };
+  const one = w.state === "making" ? oneMore(w) : null;
+  // "+1 made": the card's own "+" (Harel, 2026-12-30: the big button is the one pressed most). The last
+  // piece before QA is held at the machine and the Done window asks where it goes, as after "All made".
+  const plusOne = () => {
+    if (!one) return;
+    if (!wouldGoToQa(one.part, one.changes)) return save([one.part.id], one.changes);
+    save([one.part.id], { ...one.changes, qaHeld: true });
+    onAskQa([one.part.id], w.batch?.id ?? null);
+  };
   const made = () => {
     const toQa: string[] = [];
     for (const { ids, changes } of allMade(w)) {
@@ -276,7 +290,7 @@ function WorkAction({ work: w }: { work: Work }) {
       if (on.length) save(on, changes);
       toQa.push(...qa);
     }
-    if (toQa.length) onAskQa(toQa);
+    if (toQa.length) onAskQa(toQa, w.batch?.id ?? null);
   };
   const big = "min-h-11 w-full justify-center px-2 text-base font-bold active:scale-[0.98]";
   // Made, with nobody on it: anyone can send it on.
@@ -298,17 +312,27 @@ function WorkAction({ work: w }: { work: Work }) {
       {busy ? "Starting…" : "I'm on it"}
     </button>
   ) : w.state === "making" ? (
-    <>
+    one ? (
+      <>
+        <button type="button" className={`btn-primary ${big}`} onClick={plusOne} disabled={busy}>
+          +1 made
+        </button>
+        <button type="button" className={`btn ${big}`} onClick={made} disabled={busy}>
+          All made
+        </button>
+      </>
+    ) : (
+      // Several parts still counted: each one's own "+" is in the open batch.
       <button type="button" className={`btn-primary ${big}`} onClick={made} disabled={busy}>
         All made
       </button>
-    </>
+    )
   ) : (
     <>
-      <button type="button" className={`btn-primary ${big}`} onClick={() => save(held, TO_QA, false)}>
+      <button type="button" className={`btn-primary ${big}`} onClick={() => onAskQa(held, w.batch?.id ?? null, "qa")}>
         Move to QA
       </button>
-      <button type="button" className={`btn ${big}`} onClick={() => save(held, TO_POST, false)}>
+      <button type="button" className={`btn ${big}`} onClick={() => onAskQa(held, w.batch?.id ?? null, "pp")}>
         P-P first
       </button>
     </>

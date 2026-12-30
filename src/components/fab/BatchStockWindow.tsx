@@ -278,6 +278,86 @@ function Keep({ data, taken, suggest, pending, onKeep, onLater }: { data: StockW
   );
 }
 
+// ---------- the offcut inside the Done window ----------
+
+// After "All made" the offcut is answered in the same window as where the parts go (Harel, 2026-12-30:
+// one window, not three in a row). The answer is sent with the window's Confirm: `keep` (empty =
+// nothing left), or `later`, when the card's own button still asks. `asked` false: it never showed
+// (still loading, or the shelf didn't load), so the page's own question may still come. Null while a
+// size is half typed.
+export type OffcutAnswer = { keep: string[] } | { later: true; asked: boolean } | null;
+type OffcutPick = "keep" | "nothing" | "later";
+
+export function OffcutChoice({ batchId, info, onAnswer }: { batchId: string; info: BatchStockInfo; onAnswer: (answer: OffcutAnswer) => void }) {
+  const [data, setData] = useState<StockWindowData | null>(null);
+  const [problem, setProblem] = useState(false);
+  const [pick, setPick] = useState<OffcutPick>("later");
+  const [list, setList] = useState<Draft[]>([["", ""]]);
+  const taken = info.lines.find((l) => l.open && l.answer === "taken") ?? null;
+  const loaded = useEffectEvent((d: StockWindowData) => {
+    const found = !d.unmeasured ? offcutsOf(d, d.taken).map(draftOf) : [];
+    if (found.length) setList(found);
+    // As "Keep the offcut?" suggests it: what's found is kept, nothing found on measured parts is nothing left.
+    setPick(found.length ? "keep" : d.sized && !d.unmeasured && d.parts.length ? "nothing" : "later");
+    setData(d);
+  });
+  useEffect(() => {
+    let live = true;
+    fetch(`/api/groups/${batchId}/stock`)
+      .then(async (res) => {
+        const body = await res.json();
+        if (!live) return;
+        if (res.ok) loaded(body as StockWindowData);
+        else setProblem(true);
+      })
+      .catch(() => live && setProblem(true));
+    return () => {
+      live = false;
+    };
+  }, [batchId]);
+  const sizes = data ? sizesOf(list, data.kind) : null;
+  const answer: OffcutAnswer = !data ? { later: true, asked: false } : !data.sized || pick === "later" ? { later: true, asked: true } : pick === "nothing" ? { keep: [] } : sizes?.length ? { keep: sizes } : null;
+  const said = JSON.stringify(answer);
+  const tell = useEffectEvent(() => onAnswer(answer));
+  useEffect(() => {
+    tell();
+  }, [said]);
+  if (problem) return null;
+  const choice = (value: OffcutPick, label: string) => (
+    <button type="button" aria-pressed={pick === value} onClick={() => setPick(value)} className={`${pick === value ? "btn-primary" : "btn"} min-h-11 flex-1 justify-center px-2 text-sm font-bold active:scale-[0.98]`}>
+      {label}
+    </button>
+  );
+  return (
+    <section className="space-y-3 rounded-xl border border-line p-3">
+      <div className="flex items-center gap-2">
+        <h3 className="min-w-0 flex-1 font-semibold">Keep the offcut?</h3>
+        {data && <FindButton placeId={data.locationId} title="Where the stock is" />}
+      </div>
+      {taken && (
+        <p className="text-sm text-muted">
+          <span className="font-mono font-semibold text-fg tabular-nums">{pieces(taken.taken)}</span> taken
+          {data?.material && <> · <span translate="no">{data.material}</span></>}
+        </p>
+      )}
+      {!data ? (
+        <div className="skeleton h-11 rounded-xl" />
+      ) : !data.sized ? (
+        <Warn>Give the item its size in Inventory first, so an offcut can be counted.</Warn>
+      ) : (
+        <>
+          <div className="flex gap-1.5">
+            {choice("keep", "Keep it")}
+            {choice("nothing", "Nothing left")}
+            {choice("later", "Later")}
+          </div>
+          {pick === "keep" && <Drafts kind={data.kind} list={list} onChange={setList} />}
+        </>
+      )}
+    </section>
+  );
+}
+
 // ---------- typed sizes ----------
 
 type Draft = [string, string]; // a plate's two sides, or a bar's length and ""

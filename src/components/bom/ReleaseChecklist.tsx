@@ -13,36 +13,17 @@ import { LocalTime } from "@/components/ui/LocalTime";
 import { Notice } from "@/components/ui/Notice";
 import { costHint, makeDrawingsCost } from "@/config/callCosts";
 import { missingFabSetup } from "@/lib/parts/fabSetup";
-import { getsDrawing, mustHaveDrawing } from "@/lib/parts/kind";
+import { getsDrawing } from "@/lib/parts/kind";
 import type { ReleaseTick, SystemRelease } from "@/lib/releaseChecks";
 import { safeAction } from "@/lib/safeAction";
-import { isUnreleased } from "@/lib/status";
 import { openPartWindow } from "./PartDetailsHost";
 import { ReleaseComments, ReleaseFact } from "./ReleaseNumbers";
+import { ALREADY, heldBack, latheWithoutDrawing, missingDrawing, staleDrawing, uncheckedDrawing, unlinkedCots } from "./releaseReasons";
 import { Thumb } from "./Thumb";
 import { partTitle, type CardPart } from "./types";
 
-// A COTS part Release can't send to the COTS page: it has no inventory item yet.
-export const unlinkedCots = (p: CardPart) => p.classification === "cots" && !p.inventoryItemId;
-
-// A machined part with no fabrication drawing yet (made on the system page's Drawings, or
-// uploaded). Prints and bought parts don't get one (Harel, 2026-12-21).
-const noDrawing = (p: CardPart) => !p.hasDrawing && !p.files.some((f) => f.type === "drawing");
-export const missingDrawing = (p: CardPart) => getsDrawing(p) && noDrawing(p);
-export const latheWithoutDrawing = (p: CardPart) => mustHaveDrawing(p) && noDrawing(p);
-// The app's drawing with its checklist (lib/drawing/checks.ts) open or never looked at. A drawing
-// file has none: the shop gets that one.
-const uncheckedDrawing = (p: CardPart) => getsDrawing(p) && !!p.hasDrawing && p.drawingChecksLeft !== 0 && !p.files.some((f) => f.type === "drawing");
-// Its drawing was made before the part changed: the shop would print old sizes (Harel, 2026-12-24).
-const staleDrawing = (p: CardPart) => getsDrawing(p) && !!p.drawingOutdated && !p.files.some((f) => f.type === "drawing");
-
-// Why a selected part is left out of the release, or null. A part released already (in process,
-// finished, ordered) keeps its status and counts: Select all → Release used to send it back to
-// Released (audit 2026-11-25, BOM-4). A status menu's own Released (one part, picked on purpose:
-// `bar` false) isn't held back as already released.
-const ALREADY = "Already released";
-export const heldBack = (p: CardPart, bar = true) =>
-  bar && !isUnreleased(p) ? ALREADY : unlinkedCots(p) ? "Not linked" : missingFabSetup(p) ? "No machine or material" : isUnreleased(p) && latheWithoutDrawing(p) ? "Lathe: needs a drawing" : null;
+// Why a part can't go, or what to look at (pure, shared with the system page's Release line).
+export { heldBack, latheWithoutDrawing, missingDrawing, unlinkedCots } from "./releaseReasons";
 
 // The Release window (Harel, 2026-10-30; by part and system, 2026-12-22). Top: the parts, each a
 // thumbnail and name that opens its window, with an X that takes it out of the release (only with

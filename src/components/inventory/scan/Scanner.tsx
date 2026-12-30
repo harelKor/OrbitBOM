@@ -4,6 +4,7 @@ import { CALL_COSTS, costHint } from "@/config/callCosts";
 import { useEffect, useRef, useState } from "react";
 import { useCan } from "@/components/shell/ModeContext";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
+import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { getCategory } from "@/lib/inventory/categories";
 import { spotsOf } from "@/lib/inventory/places";
@@ -26,7 +27,7 @@ import { useInventoryPopup } from "../InventoryPopup";
 import type { Draft } from "../ItemForm";
 import { uploadPhoto } from "../photo";
 import type { InvCategory, Item, Location } from "../types";
-import { focusOn, openCamera } from "./camera";
+import { focusOn, openCamera, setTorch, torchOf } from "./camera";
 import { readCodes } from "./codes";
 import { startCounter, type Count, type Counter } from "./counter";
 import { holdEye } from "@/components/scan/busy";
@@ -135,6 +136,9 @@ export function Scanner({
   // picture on screen: what is read and photographed stays as it is.
   const [mirror, setMirror] = useState(false);
   const mirrored = useRef(false);
+  // The torch: its track when the phone lets the page switch it (null: no button), and whether it's lit.
+  const [torch, setTorchTrack] = useState<MediaStreamTrack | null>(null);
+  const [lit, setLit] = useState(false);
   const canLook = useCan("work"); // the AI's free answers are for the teams (the route checks too)
 
   // What it knows so far, and for how long it has.
@@ -220,6 +224,7 @@ export function Scanner({
         mirrored.current = matchMedia("(pointer: fine)").matches && stream.getVideoTracks()[0]?.getSettings().facingMode !== "environment";
         setMirror(mirrored.current);
         await v.play();
+        if (!cancelled) setTorchTrack(torchOf(stream));
       } catch {
         setCamError("Couldn't open the camera. Allow camera access for this site, or type the name.");
         return;
@@ -247,7 +252,10 @@ export function Scanner({
       letGo();
       cancelAnimationFrame(frame);
       clearInterval(stillTimer);
-      stream?.getTracks().forEach((t) => t.stop());
+      const light = torchOf(stream);
+      const off = light ? setTorch(light, false) : Promise.resolve(false);
+      const tracks = stream?.getTracks() ?? [];
+      void off.finally(() => tracks.forEach((t) => t.stop()));
       counter.current?.stop();
       sight.current?.stop();
       offEye();
@@ -680,6 +688,22 @@ export function Scanner({
         <div ref={chip} className="pointer-events-none absolute top-0 left-0 opacity-0 transition-opacity duration-150" style={{ willChange: "transform" }}>
           {says && <span translate="no" className="block rounded-full border border-[#1e40ff] bg-black/75 px-3 py-1 text-sm font-semibold whitespace-nowrap text-white tabular-nums shadow-lg backdrop-blur">{says}</span>}
         </div>
+        {torch && (
+          <button
+            type="button"
+            aria-pressed={lit}
+            aria-label={lit ? "Turn the light off" : "Turn the light on"}
+            title={lit ? "Turn the light off" : "Turn the light on"}
+            onClick={() => {
+              const on = !lit;
+              setLit(on);
+              void setTorch(torch, on).then((ok) => !ok && setLit(!on));
+            }}
+            className={`press absolute top-2 right-2 flex h-11 w-11 items-center justify-center rounded-full border backdrop-blur active:scale-[0.97] ${lit ? "border-amber-200 bg-amber-300 text-amber-950" : "border-white/30 bg-black/60 text-white"}`}
+          >
+            <Icon name="bolt" className="h-5 w-5" />
+          </button>
+        )}
         {/* What it's leaning to: a tap says it's that one. */}
         {guesses.length > 0 && !flat && (
           <div className="absolute inset-x-2 bottom-2 flex justify-center gap-1.5">

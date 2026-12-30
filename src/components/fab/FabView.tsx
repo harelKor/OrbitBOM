@@ -5,7 +5,7 @@ import { shortDay } from "@/lib/dates";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { MACHINES, getMachine } from "@/config/machines";
-import { createFabBatch, moveToFabBatch, removeFromGroup } from "@/app/(app)/groups/actions";
+import { createFabBatch, keepBatchOffcut, moveToFabBatch, removeFromGroup } from "@/app/(app)/groups/actions";
 import { updatePart, updateParts } from "@/app/(app)/parts-actions";
 import { BomProvider, type InventoryName } from "@/components/bom/BomContext";
 import { matchesTopBar } from "@/components/bom/filter";
@@ -25,7 +25,7 @@ import { Segmented } from "@/components/ui/Segmented";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
 import { FINISHED_STATUS, batchCut, fabStage, machinesOf, sortBatches, stockOf, type BatchNeed } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
-import { stockQuestion } from "@/lib/fab/stockPlan";
+import { stockQuestion, type StockQuestion } from "@/lib/fab/stockPlan";
 import { computeStatus, statusMachine, statusQuantity } from "@/lib/status";
 import { FabPartListRow } from "./FabListRow";
 import { useArrivalHalo } from "@/components/shell/Arrivals";
@@ -41,16 +41,16 @@ import { type FabLayout, DRAG_TYPE, SECTION_STATUS, partStage, batchStage, POST_
 import { askConfirm } from "@/components/ui/useConfirm";
 import { MachineBox, MobileMachines, MaterialFilters, useDropMaterial } from "./MachineFilters";
 import { OpenBatchContext, BatchCard } from "./BatchCard";
-import { MadeWindow } from "./MadeWindow";
+import { DoneWindow } from "./DoneWindow";
 import { FabSection, UndoQa, WorkView } from "./WorkView";
 import { QaDrawerWindow } from "./QaDrawerWindow";
 import { OrganiseView } from "./PlaceView";
-import { buildWork, finishedWork, isMovedOn, machineNow, sameChanges, undoQa } from "./workModel";
+import { buildWork, finishedWork, isMovedOn, machineNow, offcutAfter, sameChanges, undoQa } from "./workModel";
 import { homeOf, organiseState } from "@/lib/parts/keptIn";
 import { BATCH_PRIORITIES } from "./fabModel";
 import { MakerOptions } from "./MakerOptions";
 import type { Priority } from "@/config/priorities";
-import { BatchStockWindow, type StockAsk } from "./BatchStockWindow";
+import { BatchStockWindow, type OffcutAnswer, type StockAsk } from "./BatchStockWindow";
 import { SuggestBatches } from "./SuggestBatches";
 import { waitsForBatch } from "@/lib/fab/suggestBatches";
 import { Notice } from "@/components/ui/Notice";
@@ -134,7 +134,8 @@ export function FabView({
   const [sent, setSent] = useState<ReadonlyMap<string, { machine: string; before: CardPart }>>(() => new Map());
   const [askDrawer, setAskDrawer] = useState<string[]>([]);
   const [placed, setPlaced] = useState<ReadonlySet<string>>(() => new Set());
-  const save = (ids: string[], changes: PartChanges, moves = true) => {
+  // `asks` false: the Done window already said where the parts are kept.
+  const save = (ids: string[], changes: PartChanges, moves = true, asks = true) => {
     setError(null);
     const moving = optimistic.flatMap((p) => (ids.includes(p.id) ? [{ p, after: { ...p, ...planPartUpdate(p, changes, "ui").set } as CardPart }] : []));
     const toQa = moving.filter(({ p, after }) => computeStatus(p) !== FINISHED_STATUS && computeStatus(after) === FINISHED_STATUS && homeOf(after) === "qa").map((m) => m.p);
@@ -150,7 +151,7 @@ export function FabView({
       const r = await savePart(ids, changes, ahead({ ids, changes }));
       if (r.error) return setError(r.error);
       if (moves) didMove(ids);
-      if (toQa.length || toBox.length) setAskDrawer((a) => [...new Set([...a, ...toQa.map((p) => p.id), ...toBox.map((p) => p.id)])]);
+      if (asks && (toQa.length || toBox.length)) setAskDrawer((a) => [...new Set([...a, ...toQa.map((p) => p.id), ...toBox.map((p) => p.id)])]);
     });
   };
   const undoSent = (ids: string[]) => {
@@ -159,10 +160,12 @@ export function FabView({
   };
 
   const [asked, setAsked] = useState<{ id: string; ask: StockAsk } | null>(null);
+  // Sheet questions the Done window answered, or was told Later about: not asked again by themselves.
+  const [answered, setAnswered] = useState<ReadonlyMap<string, StockQuestion>>(() => new Map());
   const autoAsk = (() => {
     if (!moved || moved.seen === locked || !work) return null;
     for (const b of sheets.values()) {
-      if (!b.members.some((p) => moved.ids.includes(p.id))) continue;
+      if (!b.members.some((p) => moved.ids.includes(p.id)) || answered.get(b.id) === b.question) continue;
       // Only a question this change raised: one answered "Later" stays on the card's button. Which sheet to
       // take is never asked by itself, only from that button (Harel, 2026-12-28).
       if (b.question && b.question !== "take" && b.question !== moved.before.get(b.id)?.question) return { id: b.id, ask: b.question as StockAsk };
@@ -357,8 +360,32 @@ export function FabView({
   }, [optimistic, batches, filters, postChecked]);
   const postLeft = post.filter((p) => !postChecked.has(p.id)).length;
   const organise = useMemo(() => optimistic.filter((p) => organiseState(p) && matchesTopBar(p, filters)), [optimistic, filters]);
-  // Parts whose last piece "All made" just counted: Move to QA, or Post Processing first.
-  const [askQa, setAskQa] = useState<string[] | null>(null);
+  // Parts whose last piece "All made" or "+1 made" just counted: the Done window asks where they go
+  // (Move to QA, or Post Processing first), whether they're put in their place, and the offcut when this
+  // count finished the batch's sheet. `before`: the sheet's question before the count, so the offcut is
+  // only asked when this member's count raised it.
+  const [done, setDone] = useState<{ ids: string[]; batch: string | null; before: StockQuestion; pick: "qa" | "pp" } | null>(null);
+  const askDone = (ids: string[], batch: string | null, pick: "qa" | "pp" = "qa") => setDone({ ids, batch, before: batch ? (sheets.get(batch)?.question ?? null) : null, pick });
+  // The ones not moved on meanwhile (on another phone).
+  const doneParts = done ? optimistic.filter((p) => done.ids.includes(p.id) && !isMovedOn(p)) : [];
+  const doneSheet = (() => {
+    const b = done?.batch ? sheets.get(done.batch) : undefined;
+    if (!b?.stock || !work || done!.before === "keep") return null;
+    const members = optimistic.filter((p) => p.groups.some((g) => g.id === b.id));
+    return offcutAfter(b.id, [...sheets.values()], members) ? { batchId: b.id, info: b.stock } : null;
+  })();
+  const confirmDone = (saves: { ids: string[]; changes: PartChanges }[], offcut: OffcutAnswer) => {
+    // Not a move at the machine: the count was. Where they're kept is answered here, not asked again.
+    for (const s of saves) save(s.ids, s.changes, false, false);
+    if (doneSheet && offcut) {
+      if ("keep" in offcut) {
+        const { batchId, info } = doneSheet;
+        run(() => keepBatchOffcut(batchId, info.stamp, offcut.keep));
+      }
+      if ("keep" in offcut || offcut.asked) setAnswered((a) => new Map([...a, [doneSheet.batchId, "keep"]]));
+    }
+    setDone(null);
+  };
 
   // Suggest batches: the loose parts on screen that nothing has started on.
   const [suggesting, setSuggesting] = useState(false);
@@ -692,18 +719,10 @@ export function FabView({
           </div>
         </div>
         {planning && <FabUpdates parts={optimistic} notices={updates} />}
-        {askQa && (
-          <MadeWindow
-            count={askQa.length}
-            onClose={() => setAskQa(null)}
-            onPick={(changes) => {
-              // Not a move at the machine: the sheet's own question, raised by the count, still comes.
-              save(askQa, changes, false);
-              setAskQa(null);
-            }}
-          />
+        {doneParts.length > 0 && (
+          <DoneWindow key={`${done!.ids.join()}:${done!.pick}`} parts={doneParts} pick={done!.pick} offcut={doneSheet} onConfirm={confirmDone} onClose={() => setDone(null)} />
         )}
-        {askPlace && !askQa && (
+        {askPlace && !doneParts.length && (
           <QaDrawerWindow
             key={askPlace}
             systems={askPlace === "qa" ? drawers : null}
@@ -714,7 +733,7 @@ export function FabView({
             }}
           />
         )}
-        {stockAsk && stockBatch?.stock && !askQa && !askPlace && (
+        {stockAsk && stockBatch?.stock && !doneParts.length && !askPlace && (
           <BatchStockWindow
             key={`${stockAsk.id}:${stockAsk.ask}`}
             batch={stockBatch}
@@ -745,7 +764,7 @@ export function FabView({
             onAskSheet={(id, ask) => setAsked({ id, ask })}
             save={save}
             onMoved={didMove}
-            onAskQa={setAskQa}
+            onAskQa={askDone}
             onUndo={undoSent}
             finished={finished}
             boxes={boxes}

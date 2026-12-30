@@ -5,6 +5,8 @@ import { pickRobot } from "@/components/shell/pickRobot";
 import { FastLink } from "@/components/ui/FastLink";
 import { requireMember } from "@/lib/auth";
 import { waitingOnYou } from "@/lib/data/cadReview";
+import { homeFab, homeToOrder } from "@/lib/data/home";
+import { countShortForRobots } from "@/lib/data/inventory";
 import { getMode } from "@/lib/mode";
 import { listMyRobots } from "@/lib/projectAccess";
 
@@ -21,19 +23,28 @@ export default async function HomePage() {
   // this render, from the server's memory), not a read of their own.
   const [robots, jar, mode] = await Promise.all([listMyRobots(), cookies(), getMode()]);
   const robot = pickRobot(robots, jar.get(ROBOT_COOKIE)?.value);
-  const waiting = await waitingOnYou(member, robot?.id ?? null);
+  // A live line on each card (Harel, 2026-12-30), read only for the cards this member sees; all of
+  // them come from what the server keeps in memory (lib/data/home.ts).
+  const [waiting, fab, short, toOrder] = await Promise.all([
+    waitingOnYou(member, robot?.id ?? null),
+    mode === "build" && robot ? homeFab(robot, member.name) : null,
+    countShortForRobots(),
+    mode !== "build" && mode !== "cad" ? homeToOrder() : null,
+  ]);
 
   const page = (path: string) => (robot ? `/robots/${robot.id}${path}` : "/robots/new");
+  // Shop Fab: the member's own batches first, as on the robot dashboard; else what waits to be made.
+  const fabText = !fab ? null : fab.mine ? `You have ${fab.mine} ${fab.mine === 1 ? "batch" : "batches"}` : fab.released ? `${fab.released} released` : null;
   const all: Record<"fab" | "bom" | "inventory" | "orders" | "cad", Tile> = {
-    fab: { href: page("/fab"), title: "Shop Fab", text: null, image: "/apps/fab.webp" },
+    fab: { href: page(fab?.mine ? "/fab?mine=1" : "/fab"), title: "Shop Fab", text: fabText, image: "/apps/fab.webp" },
     bom: {
       href: page(""),
       title: "BOM",
       text: robot ? `${robot.name} · ${robot.percent}% complete` : "Create the first robot",
       image: "/apps/bom.webp",
     },
-    inventory: { href: "/inventory", title: "Inventory", text: null, image: "/apps/inventory.webp" },
-    orders: { href: "/cots", title: "Orders", text: null, image: "/apps/cots.webp" },
+    inventory: { href: "/inventory", title: "Inventory", text: short ? `${short} short for robots` : null, image: "/apps/inventory.webp" },
+    orders: { href: "/cots", title: "Orders", text: toOrder ? `${toOrder} to order` : null, image: "/apps/cots.webp" },
     // Harel's picture (2026-11-09): portrait, so the crop aims at the model on the screen.
     // The badge: comments waiting on you (a mentor: to approve; the CAD Team: open on your system).
     cad: { href: page("/cad-review"), title: "CAD", text: waiting ? (member.isMentor ? `${waiting} to approve` : `${waiting} open on your system`) : null, image: "/apps/cad.webp", focus: "object-[center_30%]", badge: waiting },

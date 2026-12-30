@@ -7,7 +7,7 @@ import { releasedQuantity } from "@/lib/parts/released";
 import { isDone } from "@/lib/status";
 import { NOT_LAID_OUT } from "@/config/rawStock";
 import { categoryOf, getCategory, type InvCategory } from "@/lib/inventory/categories";
-import { cachedQuery, cachedRows, type Watched } from "./cache";
+import { cached, cachedQuery, cachedRows, type Watched } from "./cache";
 import { categoryImageUrl, listCategories } from "./categories";
 import { listPlaces } from "./places";
 import { lentByItem, type ItemLent } from "./lends";
@@ -575,3 +575,14 @@ export async function countOrderHistory() {
 
 // An item's Past orders, newest first.
 export const itemOrderHistory = (itemId: string) => orderHistoryRows(itemId);
+
+// How many items Inventory's Short for Robots shows (the active robots' parts need more than the
+// shelf has), for Home's Inventory card. Kept as one number until the shelf or a part changes; the
+// lists under it are the kept shelf and parts, so working it out again reads only what changed.
+export function countShortForRobots(): Promise<number> {
+  return cached("inventory:short-for-robots", ["inventory_items", "inventory_categories", "parts", "systems", "robots"], async () => {
+    const [items, used, cats] = await Promise.all([shelfRows(), usageParts(db), listCategories()]);
+    const usage = computeUsage(new Map(items.map((i) => [i.id, i.inStock])), used, sheetSet(items, cats));
+    return items.filter((i) => (usage.get(i.id)?.short ?? 0) > 0).length;
+  });
+}

@@ -43,6 +43,10 @@ export function standingTint(item: Item, view: NeedView) {
 
 export const conditionColor = (color: string) => NAMED[color] ?? color;
 
+// Undoes `.card-overlay`'s zoom (globals.css: it shrinks what floats over a card with the card size slider),
+// so the count reads the same on small cards. Keep the two formulas the same.
+const FULL_SIZE: React.CSSProperties = { zoom: "calc(1 / clamp(0.55, calc(0.3 + var(--card-scale, 1) * 0.7), 1))" };
+
 // An item's name: like a COTS part, it opens the product's page when the item has a link
 // (light blue, a ▾ to pick when there are several); otherwise it opens the item's window.
 export function ProductName({ item, className = "", wrap = false }: { item: Pick<Item, "id" | "name" | "cotsLinks">; className?: string; wrap?: boolean }) {
@@ -284,8 +288,11 @@ export const ItemCard = memo(function ItemCard({
           className="z-10"
           label={item.sheet && isSheetGoods(category?.label ?? item.name) ? "One sheet less" : "One less"}
         />)}
-        <span className="z-10 flex items-center gap-1 rounded-full bg-[#111318]/80 px-2.5 py-1 font-mono text-xs font-semibold whitespace-nowrap text-white tabular-nums">
-          <span className={gap > 0 ? "text-rose-300" : undefined}>
+        {/* The count is the biggest thing on the card (2026-12-30): its number keeps its size whatever the card
+            size slider does to the rest of the row (FULL_SIZE), short ones wear a rose ring. It stays short enough
+            for the row's smallest height, so the card is as tall as before. */}
+        <span className={`z-10 flex items-center gap-1 rounded-full bg-[#111318]/80 px-2.5 py-1 font-mono text-xs font-semibold whitespace-nowrap text-white tabular-nums ${gap > 0 ? "ring-2 ring-rose-400" : ""}`}>
+          <span className={`font-sans text-lg leading-none font-bold ${gap > 0 ? "text-rose-300" : ""}`} style={FULL_SIZE}>
             <CountBox item={item} onCount={onCount} />
           </span>
           {needed != null && <span className="text-white/70">/ {formatStock(needed, item.sheet)}</span>}
@@ -513,7 +520,7 @@ export function CountBox({ item, onCount, big = false }: { item: Pick<Item, "inS
         if (e.key === "Escape") setText(null);
       }}
       aria-label="Real count"
-      className={`rounded bg-white px-1 text-center text-fg outline-none ${big ? "w-28 text-3xl sm:text-4xl" : held ? "w-10" : "w-14"}`}
+      className={`rounded bg-surface px-1 text-center text-fg ring-1 ring-sky-400/60 outline-none ${big ? "w-28 text-3xl sm:text-4xl" : held ? "w-10" : "w-14"}`}
     />
   );
   if (!held) return box;

@@ -38,6 +38,16 @@ describe("part events for Web Push", () => {
     expect(partEvents(cots("Released"), cots("In Stock"))).toEqual([]);
   });
 
+  it("sees a bought part released to order, once", () => {
+    expect(partEvents(cots("Not Started"), cots("Released")).map((e) => e.kind)).toEqual(["order"]);
+    // Bought as its Process 1: released means to order too.
+    const buyFirst = (designState: string) => made({ process1: "cots", designState });
+    expect(partEvents(buyFirst("Not Started"), buyFirst("Released")).map((e) => e.kind)).toEqual(["order"]);
+    // Already released, or a made part released to the shop: nothing to order.
+    expect(partEvents(cots("Released"), cots("Released"))).toEqual([]);
+    expect(partEvents(made({ designState: "Not Started" }), made())).toEqual([]);
+  });
+
   it("names a part with no name", () => {
     expect(partEvents(cots("In Route", { displayName: null }), cots("Arrived", { displayName: null }))[0].name).toBe("Unnamed part");
   });

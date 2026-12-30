@@ -584,6 +584,15 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   just those. Done is at the end of the open step (`onFinish`); other phones ask `/api/robots/<id>/assembly/ticks` every 30 s.
   Commit windows warn of one name at two sizes (`sharedNames`), never block. Push: Ready QA goes to the system's own CAD members first,
   a failed QA to the maker. The font is Jost, Rubik only for Hebrew. The top search clears on another page.
+- Shop quick wins (Harel, 2026-12-30, from `plan/ideas-2026-12-30.md`'s first 12): Shop Fab Work keeps the screen on while the member makes
+  something; "+1 made" is its big button (`oneMore` in `fab/workModel.ts`, one part only); after All made / the last +1, `fab/DoneWindow.tsx`
+  asks where the parts go, their drawer and the offcut in one window (`doneSaves`, `offcutAfter`; Plan and the status menu keep the old
+  windows). A sticker's page offers the next step (`lib/stickers/nextStep.ts`, at most 2, only while the shape is still right;
+  `stickers/NextSteps.tsx`). Where an item is shows as its drawer's cropped photo (`map/PlacePicture.tsx`, `FindButton`'s `picture`). Scan
+  has a torch where the camera has one (`torchOf` in `scan/camera.ts`). Home's cards have live lines (`lib/data/home.ts`,
+  `countShortForRobots`). A system page on a phone folds its 3D (`bom/PhoneModelFold.tsx`, never mounted until opened); its release
+  line (`bom/ReleaseLine.tsx`) groups unreleased parts by `releaseReason` (`bom/releaseReasons.ts`, shared with `ReleaseChecklist`).
+  Push kinds `changed` (from `commitDraft`, to the batch's maker), `order` (bought parts Released), `late` (daily, past delivery date).
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
   Browser uploads: `startSize` (`storage/uploads.ts`) and `presignUpload(key, bytes)`, which signs the exact length so
   R2 stores only what `takeUpload` counted; finish with `checkUpload`. Keep-alive's `sweepStrayUploads` (`storage/sweep.ts`)

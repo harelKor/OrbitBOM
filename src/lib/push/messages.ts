@@ -25,6 +25,38 @@ export function failedMessage(part: { id: string; name: string; robotId: string;
   };
 }
 
+// Parts in a batch the member is making changed in CAD after they were released (the red Changed
+// tag): their own work on Shop Fab, where Update in Shop Fab is.
+export function fabChangedMessage(robotId: string, names: string[]): PushMessage {
+  return {
+    title: "A part you're making changed",
+    body: names.length === 1 ? `${names[0]} changed in CAD. Check it before you go on` : `${names.length} parts you're making changed in CAD`,
+    url: `/robots/${robotId}/fab?mine=1`,
+    tag: `changed:${robotId}`,
+  };
+}
+
+// Bought parts just released: the Orders page's Released list. One tag, so a day of releases is
+// one notification on the device, the newest.
+export function orderMessage(names: string[]): PushMessage {
+  return {
+    title: "Parts to order",
+    body: names.length === 1 ? `${names[0]} was released to order` : `${names.length} parts were released to order`,
+    url: "/cots/released",
+    tag: "order",
+  };
+}
+
+// Orders still not here after their delivery date, once a day: the Order List.
+export function lateMessage(names: string[]): PushMessage {
+  return {
+    title: "Orders late",
+    body: names.length === 1 ? `${names[0]} is past its delivery date` : `${names.length} parts are past their delivery date`,
+    url: "/cots/order-list",
+    tag: "late",
+  };
+}
+
 // A system's ordered parts arrived: the system's page.
 export function arrivedMessage(robotId: string, systemId: string, systemName: string, names: string[]): PushMessage {
   return {

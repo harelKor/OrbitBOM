@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { HEBREW } from "@/config/hebrew";
 import { PUSH_KIND_INFO } from "@/config/push";
 import { createTranslator, stripIsolates } from "@/lib/hebrew/translate";
-import { arrivedMessage, commentsMessage, failedMessage, issueMessage, joinMessage, lendMessage, onshapeMessage, qaMessage } from "./messages";
+import { arrivedMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
 
 const t = createTranslator(HEBREW);
 const he = (s: string) => {
@@ -26,6 +26,12 @@ describe("Web Push messages", () => {
     expect(joinMessage("Noa Levi", 1)).toEqual({ title: "Join requests", body: "Noa Levi asked to join", url: "/members", tag: "join" });
     expect(joinMessage("Noa Levi", 3).body).toBe("3 people are waiting to join. Newest: Noa Levi");
     expect(joinMessage(null, 1).body).toBe("Someone asked to join");
+    expect(fabChangedMessage("r1", ["Side plate"])).toEqual({ title: "A part you're making changed", body: "Side plate changed in CAD. Check it before you go on", url: "/robots/r1/fab?mine=1", tag: "changed:r1" });
+    expect(fabChangedMessage("r1", ["a", "b"]).body).toBe("2 parts you're making changed in CAD");
+    expect(orderMessage(["Bearing"])).toEqual({ title: "Parts to order", body: "Bearing was released to order", url: "/cots/released", tag: "order" });
+    expect(orderMessage(["a", "b", "c"]).body).toBe("3 parts were released to order");
+    expect(lateMessage(["Bearing"])).toEqual({ title: "Orders late", body: "Bearing is past its delivery date", url: "/cots/order-list", tag: "late" });
+    expect(lateMessage(["a", "b"]).body).toBe("2 parts are past their delivery date");
   });
 
   it("has every sentence in Hebrew, names kept", () => {
@@ -50,6 +56,12 @@ describe("Web Push messages", () => {
       issueMessage({ id: "i", robotId: "r", kind: "broke" }, "new", "Side plate"),
       issueMessage({ id: "i", robotId: "r", kind: "change" }, "new", "Side plate"),
       issueMessage({ id: "i", robotId: "r", kind: "broke" }, "given", "Side plate"),
+      fabChangedMessage("r", ["Side plate"]),
+      fabChangedMessage("r", ["a", "b"]),
+      orderMessage(["Bearing"]),
+      orderMessage(["a", "b"]),
+      lateMessage(["Bearing"]),
+      lateMessage(["a", "b"]),
     ];
     for (const m of all) {
       expect(he(m.title), m.title).not.toBeNull();

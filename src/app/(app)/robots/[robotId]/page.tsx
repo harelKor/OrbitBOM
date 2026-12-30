@@ -296,7 +296,7 @@ function LaunchCard({ href, icon, title, count, detail, tag, glow, dim }: { href
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span className="text-lg font-medium text-muted">{title}</span>
-          {tag && <span className="rounded-full border border-amber-400/60 bg-amber-400/15 px-2.5 py-0.5 text-xs font-semibold text-amber-500 tabular-nums @min-[34rem]:hidden">{tag}</span>}
+          {tag && <span className="rounded-full border border-amber-400/60 bg-amber-400/15 px-2.5 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-300 @min-[34rem]:hidden">{tag}</span>}
         </div>
         <div className="display text-6xl text-accent tabular-nums">
           {count} <span className="text-2xl font-medium text-muted">{count === 1 ? "part" : "parts"}</span>
@@ -305,7 +305,7 @@ function LaunchCard({ href, icon, title, count, detail, tag, glow, dim }: { href
       </div>
       {/* A wide card's tag fills its empty right side, bigger the more room there is (Harel, 2026-11-07). */}
       {tag && (
-        <span className="hidden shrink-0 rounded-2xl border-2 border-amber-400/70 bg-amber-400/15 px-4 py-2 text-xl font-bold whitespace-nowrap text-amber-500 tabular-nums @min-[34rem]:block @min-[44rem]:px-6 @min-[44rem]:py-3 @min-[44rem]:text-2xl">
+        <span className="hidden shrink-0 rounded-2xl border-2 border-amber-400/70 bg-amber-400/15 px-4 py-2 text-xl font-bold whitespace-nowrap text-amber-700 tabular-nums dark:text-amber-300 @min-[34rem]:block @min-[44rem]:px-6 @min-[44rem]:py-3 @min-[44rem]:text-2xl">
           {tag}
         </span>
       )}

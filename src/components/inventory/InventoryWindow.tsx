@@ -47,6 +47,7 @@ import { NeededBy } from "./NeededBy";
 import { VariantDots, VariantsSection } from "./Variants";
 import { conditionsFor } from "@/lib/inventory/variants";
 import { FindButton } from "@/components/map/FindButton";
+import { placeShot } from "@/components/map/PlacePicture";
 import type { Condition, InvCategory, Item, Location } from "./types";
 import type { CotsOrderContext } from "./InventoryPopup";
 
@@ -466,9 +467,12 @@ export function ItemBody({
     />
   );
   // The place is only the map icon (Harel, 2026-11-24: no "Zone" tag beside it); the map it opens
-  // moves the item, like a card's. Without a place, the pencil's form sets one.
-  const place = (
+  // moves the item, like a card's. Without a place, the pencil's form sets one. When its zone has a
+  // photo the icon becomes that photo round the drawer, under the tags (2026-12-30): a picture, no name.
+  const pictured = !!placeShot(locations, location?.id);
+  const findPlace = (
     <FindButton
+      picture={pictured}
       places={locations}
       placeId={location?.id}
       onFilter={(id) => {
@@ -493,6 +497,7 @@ export function ItemBody({
       }
     />
   );
+  const place = pictured ? null : findPlace;
   // The category, season tag, condition and place pills.
   const chips = (
     <div className="flex items-center gap-1.5 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none] sm:flex-wrap sm:gap-1">
@@ -622,6 +627,7 @@ export function ItemBody({
         <div className="max-sm:contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-col sm:gap-2.5">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-none">
             {chips}
+            {pictured && <div className="flex">{findPlace}</div>}
             {/* What the drawer holds, and what systems took of the count (Harel, 2026-12-29). */}
             {held > 0 && (
               <div className="text-sm font-semibold text-fg-2 tabular-nums">

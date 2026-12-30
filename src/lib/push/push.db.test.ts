@@ -24,7 +24,7 @@ else
     process.env.PUSH_VAPID_SECRET = "test secret";
     const { db, schema } = await import("@/db");
     const { eq, inArray, like } = await import("drizzle-orm");
-    const { claimKeys, notifyCommentsToCheck, notifyJoinRequest, notifyPartEvents, pushDaily } = await import("./events");
+    const { claimKeys, notifyCommentsToCheck, notifyFabChanged, notifyJoinRequest, notifyPartEvents, pushDaily } = await import("./events");
     const { sendPush } = await import("./send");
     const { MAX_DEVICES, isPushService, parseSubscription, removeSubscription, saveSubscription } = await import("./subscriptions");
     const { applyPartChanges } = await import("@/lib/parts/apply");
@@ -59,6 +59,7 @@ else
       await db.delete(schema.robots).where(eq(schema.robots.id, robot.id));
       await db.delete(schema.members).where(inArray(schema.members.id, people.map((m) => m.id)));
       await db.delete(schema.pushSent).where(like(schema.pushSent.key, "onshape:%"));
+      await db.delete(schema.pushSent).where(eq(schema.pushSent.key, "late:2026-12-13"));
     });
 
     it("checks a browser's subscription before keeping it", () => {
@@ -181,6 +182,34 @@ else
       expect(sent[0].payload).toMatchObject({ body: "Push plate: 2 of 8 failed: hole too small", url: `/robots/${robot.id}/systems/${system.id}#part-${part.id}` });
     });
 
+    it("tells the maker when a part in their batch changed in CAD, once per shape", async () => {
+      const maker = await person(`Cutter ${tag}`, { team: "build" });
+      people.push(maker);
+      await device(maker);
+      const snap = { name: "Push gusset", quantity: 2, material: null, thumbnailRev: null, shapeSig: "old", studio: null, onshapePartId: null, flatPartId: null, versionLabel: "V1", versionName: null, status: "Released", at: new Date().toISOString() };
+      const [part] = await db.insert(schema.parts).values({ systemId: system.id, classification: "inhouse", displayName: "Push gusset", quantity: 2, process1: "cnc", designState: "Released", releasedSnapshot: snap, shapeSig: "new" }).returning();
+      const [same] = await db.insert(schema.parts).values({ systemId: system.id, classification: "inhouse", displayName: "Push spacer", quantity: 2, process1: "cnc", designState: "Released", releasedSnapshot: { ...snap, shapeSig: "s" }, shapeSig: "s" }).returning();
+      const [batch] = await db.insert(schema.partGroups).values({ robotId: robot.id, name: `Gussets ${tag}`, machine: "cnc", madeBy: maker.name }).returning();
+      await db.insert(schema.groupMembers).values([{ groupId: batch.id, partId: part.id, keySnapshot: {} }, { groupId: batch.id, partId: same.id, keySnapshot: {} }]);
+      await notifyFabChanged([part.id, same.id], cad.id);
+      expect(to()).toEqual([maker.id]);
+      expect(sent[0].payload).toMatchObject({ body: "Push gusset changed in CAD. Check it before you go on", url: `/robots/${robot.id}/fab?mine=1` });
+      sent.length = 0;
+      await notifyFabChanged([part.id], cad.id);
+      expect(sent).toEqual([]);
+    });
+
+    it("tells whoever orders that bought parts were released, in one notification", async () => {
+      const e = (name: string) => ({ kind: "order" as const, partId: randomUUID(), systemId: system.id, robotId: null, name });
+      const parts = [e("Push bearing A"), e("Push bearing B")];
+      await notifyPartEvents(parts, cad.id);
+      expect(to()).toEqual([admin.id]);
+      expect(sent[0].payload).toMatchObject({ body: "2 parts were released to order", url: "/cots/released", tag: "order" });
+      sent.length = 0;
+      await notifyPartEvents(parts, cad.id);
+      expect(sent).toEqual([]);
+    });
+
     it("asks mentors to approve comments set To check", async () => {
       const [c] = await db.insert(schema.reviewComments).values({ robotId: robot.id, systemId: system.id, authorId: cad.id, body: "Fix the hole", state: "to_check", doneAt: new Date(), doneBy: cad.id }).returning();
       await notifyCommentsToCheck([c.id], cad.id);
@@ -222,6 +251,8 @@ else
       const [back] = await db.insert(schema.lends).values({ team: `B${tag}`, lentOn: "2026-12-01", returnBy: "2026-12-10" }).returning();
       lendIds.push(back.id);
       await db.insert(schema.lendItems).values({ lendId: back.id, name: "Returned gear", count: 1, returnedAt: new Date() });
+      await db.insert(schema.parts).values({ systemId: system.id, classification: "cots", designState: "In Route", displayName: "Late bearing", quantity: 1, cotsDeliveryDate: "2026-12-10" });
+      await db.delete(schema.pushSent).where(eq(schema.pushSent.key, "late:2026-12-13"));
 
       const now = new Date("2026-12-13T06:00:00Z");
       await pushDaily(now);
@@ -232,8 +263,11 @@ else
       // 92 % used: past both lines, one notification at 90 %.
       expect(sent.filter((s) => s.payload.tag === "onshape").map((s) => s.payload.body)).toEqual([`The team has used 90% of the year's Onshape calls (${YEARLY_CALLS - YEARLY_CALLS * 0.92} left)`]);
 
+      // An order In Route past its delivery date: one summary for the day.
+      expect(sent.filter((s) => s.payload.tag === "late").map((s) => s.endpoint.split("/").pop())).toEqual([admin.id]);
+
       sent.length = 0;
       await pushDaily(now);
-      expect(sent.filter((s) => s.payload.tag === `lend:${lend.id}` || s.payload.tag === "onshape")).toEqual([]);
+      expect(sent.filter((s) => s.payload.tag === `lend:${lend.id}` || s.payload.tag === "onshape" || s.payload.tag === "late")).toEqual([]);
     });
   });

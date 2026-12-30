@@ -17,12 +17,16 @@ describe("Web Push choices", () => {
     expect(canPick("onshape", who({ isAdmin: true }))).toBe(true);
     expect(canPick("join", who({ isAdmin: true }))).toBe(true);
     expect(canPick("join", who({ team: "cad", isMentor: true }))).toBe(false);
+    expect(canPick("changed", who({ team: "build" }))).toBe(true);
+    expect(canPick("order", who({ team: "cad" }))).toBe(true);
+    expect(canPick("order", who({ team: "build" }))).toBe(false);
+    expect(canPick("late", who({ isAdmin: true }))).toBe(true);
   });
 
   it("turns on what a member can pick, overdue lends only for admins, issues for everyone", () => {
-    expect(defaultKinds(who({ team: "cad", systemId: "s1" }))).toEqual(["qa", "failed", "arrived", "issues"]);
-    expect(defaultKinds(who({ isAdmin: true, isMentor: true }))).toEqual(["qa", "failed", "comments", "lends", "issues", "onshape", "join"]);
-    expect(defaultKinds(who({ team: "build" }))).toEqual(["failed", "issues"]);
+    expect(defaultKinds(who({ team: "cad", systemId: "s1" }))).toEqual(["qa", "failed", "changed", "arrived", "issues"]);
+    expect(defaultKinds(who({ isAdmin: true, isMentor: true }))).toEqual(["qa", "failed", "changed", "comments", "order", "late", "lends", "issues", "onshape", "join"]);
+    expect(defaultKinds(who({ team: "build" }))).toEqual(["failed", "changed", "issues"]);
   });
 
   it("keeps a member's own choice, limited to what they can still pick", () => {

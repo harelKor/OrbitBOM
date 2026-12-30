@@ -1,6 +1,6 @@
 // Which notifications a part edit causes (plan/web-push.md): pure, so applyEachPartChanges can
 // collect them inside its transaction and the tests can check them without a database.
-import { COTS_ARRIVED, COTS_IN_STOCK, type CotsStatusName } from "@/config/cots";
+import { COTS_ARRIVED, COTS_IN_STOCK, COTS_RELEASED, type CotsStatusName } from "@/config/cots";
 import { READY_FOR_QA } from "@/config/statuses";
 import { computeStatus, isBought, orderStatus, type StatusInput } from "@/lib/status";
 
@@ -12,7 +12,7 @@ export type PartEventRow = StatusInput & {
   onshapeName: string | null;
 };
 
-export type PartEvent = { kind: "qa" | "arrived"; partId: string; systemId: string | null; robotId: string | null; name: string };
+export type PartEvent = { kind: "qa" | "arrived" | "order"; partId: string; systemId: string | null; robotId: string | null; name: string };
 
 // Still on its way: an order that reaches Arrived or In Stock from one of these has arrived.
 const ON_ORDER: CotsStatusName[] = ["In Order List", "Seen", "In Route"];
@@ -24,6 +24,8 @@ export function partEvents(before: PartEventRow, after: PartEventRow, { counted 
   const base = { partId: after.id, systemId: after.systemId, robotId: after.robotId, name };
   const out: PartEvent[] = [];
   if (computeStatus(after) === READY_FOR_QA && computeStatus(before) !== READY_FOR_QA) out.push({ kind: "qa", ...base });
+  // A bought part just released: it waits on the Orders page to be ordered.
+  if (isBought(after) && isBought(before) && orderStatus(after) === COTS_RELEASED && orderStatus(before) !== COTS_RELEASED) out.push({ kind: "order", ...base });
   if (!counted && isBought(after) && isBought(before) && HERE.includes(orderStatus(after)) && ON_ORDER.includes(orderStatus(before))) out.push({ kind: "arrived", ...base });
   return out;
 }

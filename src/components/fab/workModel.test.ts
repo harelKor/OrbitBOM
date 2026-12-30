@@ -3,7 +3,8 @@ import type { CardPart } from "@/components/bom/types";
 import { batchStage, joinStatus, type Batch } from "./fabModel";
 import { computeStatus } from "@/lib/status";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
-import { allMade, alsoHere, buildWork, cantTake, finishedWork, machineCounts, materialCounts, mineByStock, nothingMade, ofMaterial, partsLeft, piecesMade, planWork, sentBackLine, undoQa } from "./workModel";
+import type { BatchStockInfo } from "@/lib/fab/stockPlan";
+import { TO_POST, TO_QA, allMade, alsoHere, buildWork, cantTake, doneSaves, finishedWork, machineCounts, materialCounts, mineByStock, nothingMade, ofMaterial, offcutAfter, oneMore, partsLeft, piecesMade, planWork, sentBackLine, undoQa } from "./workModel";
 
 const part = (id: string, more: Record<string, unknown> = {}, batch?: string) =>
   ({ id, classification: "inhouse", quantity: 2, designState: "Released", process1: "laser", doneProcess1: 0, addedProcesses: [], qaHeld: false, cotsQa: false, inRobot: 0, postDone: 0, material: "3mm 6061-T6", groups: batch ? [{ id: batch, name: batch, color: null }] : [], ...more }) as unknown as CardPart;
@@ -191,5 +192,43 @@ describe("Shop Fab's Work mode", () => {
   it("asks for a material before a loose part can be taken", () => {
     expect(cantTake(buildWork([], [part("a", { material: null })])[0])).toBeTruthy();
     expect(cantTake(buildWork([], [part("a")])[0])).toBeNull();
+  });
+
+  // "+1 made" (Harel, 2026-12-30): the card's own "+", only while one part is still counted.
+  it("counts one more of the one part still being made", () => {
+    const [loose] = buildWork([], [part("a", on)]);
+    expect(oneMore(loose)).toEqual({ part: loose.parts[0], changes: { add: { doneProcess1: 1 } } });
+    const [two] = buildWork([batch("b")], [part("a", on, "b"), part("c", on, "b")]);
+    expect(oneMore(two)).toBeNull();
+    // The other part is made and held for QA: only one is left to count.
+    const [last] = buildWork([batch("b")], [part("a", { doneProcess1: 1, designState: null }, "b"), part("held", { doneProcess1: 2, designState: null, qaHeld: true }, "b")]);
+    expect(oneMore(last)?.part.id).toBe("a");
+  });
+
+  // The Done window (Harel, 2026-12-30): one window in place of Move to QA?, the QA drawer and the offcut.
+  it("saves where each made part goes, put in its place there with the same save", () => {
+    const parts = [part("a"), part("b"), part("c"), part("d")];
+    const where = { a: "qa", b: "qa", c: "pp", d: "skip" } as const;
+    expect(doneSaves(parts, (p) => where[p.id as keyof typeof where], { qa: true, pp: true })).toEqual([
+      { ids: ["a", "b"], changes: { ...TO_QA, keptIn: "qa" } },
+      { ids: ["c"], changes: { ...TO_POST, keptIn: "pp" } },
+    ]);
+    // "Not in the drawer yet": the parts move, To organise still lists them.
+    expect(doneSaves(parts, () => "qa", { qa: false, pp: true })).toEqual([{ ids: ["a", "b", "c", "d"], changes: TO_QA }]);
+  });
+
+  it("knows when a count finishes the batch's sheet, shared sheets too", () => {
+    const line = (sheet: string, shared = false) => ({ id: `l-${sheet}`, sheet, answer: "taken" as const, open: true, shared, plate: true, taken: [], kept: [], by: null });
+    const stock = (sheet: string, shared = false): BatchStockInfo => ({ itemId: "i", lines: [line(sheet, shared)], undone: false, stamp: "s" });
+    const made = [part("a", { doneProcess1: 2, designState: null, qaHeld: true }, "b")];
+    const cutting = [part("a", { doneProcess1: 1, designState: null }, "b")];
+    const alone = [{ id: "b", machine: "laser", stock: stock("s1"), cut: "cutting" as const }];
+    expect(offcutAfter("b", alone, made)).toBe(true);
+    expect(offcutAfter("b", alone, cutting)).toBe(false);
+    // Another batch on the same sheet is still being cut: its last count asks.
+    const shared = [...alone, { id: "o", machine: "laser", stock: stock("s1", true), cut: "cutting" as const }];
+    expect(offcutAfter("b", shared, made)).toBe(false);
+    // No sheet taken (a print pack, a factory pack): nothing to ask.
+    expect(offcutAfter("b", [{ id: "b", machine: "laser", stock: null, cut: "cutting" }], made)).toBe(false);
   });
 });

@@ -4,6 +4,7 @@
 // the drawer whose code was read, each with one button: Take, or Add while picking for a lend.
 
 import { FindButton } from "@/components/map/FindButton";
+import { placeShot } from "@/components/map/PlacePicture";
 import { Icon } from "@/components/ui/Icon";
 import { StepButton } from "@/components/ui/Stepper";
 import { getCategory } from "@/lib/inventory/categories";
@@ -92,35 +93,45 @@ export function FoundItem({ item, categories, locations, pick, onOpenItem, onTak
   const picture = item.thumbUrl ?? cat?.imageUrl ?? null;
   const count = pick?.countOf(item.id) ?? 0;
   const max = pick?.maxOf(item) ?? 0;
+  // Where it is, as the zone's photo round its drawer (2026-12-30), on a line of its own under the name, as a
+  // phone's row has no room for it beside Take. No photo: the map icon in the row, as before.
+  const pictured = !pick && !!placeShot(locations, item.locationId);
   return (
-    <li className={`flex items-center gap-3 rounded-xl border bg-raised/60 p-2 ${count ? "border-accent" : "border-line"}`}>
-      <button type="button" className="press flex min-w-0 flex-1 items-center gap-3 text-left active:scale-[0.98]" onClick={() => onOpenItem(item)}>
-        <span className="thumb-well flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg">
-          {picture ? (
-            // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links
-            <img src={picture} alt="" className={`h-full w-full object-contain p-1 ${item.thumbUrl ? "" : "opacity-60"}`} />
-          ) : (
-            <Icon name="box" className="h-6 w-6 text-subtle" />
-          )}
-        </span>
-        <span className="min-w-0">
-          <span dir="auto" translate="no" className="line-clamp-3 leading-snug font-semibold break-words text-fg">{item.name}</span>
-          <span className={`block text-sm tabular-nums ${item.inStock > 0 ? "text-muted" : "text-rose-600 dark:text-rose-400"}`}>{`${formatStock(item.inStock, item.sheet)} ${item.sheet ? "sheets" : "in stock"}`}</span>
-        </span>
-      </button>
-      {!pick && <FindButton places={locations} placeId={item.locationId} />}
-      {!pick ? (
-        canTake(item) && <TakeButton item={item} className="btn-primary min-h-12 shrink-0 px-5 active:scale-[0.98]" onTaken={() => onTaken?.(item)} />
-      ) : count > 0 ? (
-        <span className="flex shrink-0 items-center gap-1.5">
-          <StepButton step={-1} size="lg" onClick={() => pick.onStep(item.id, -1)} />
-          <span className="min-w-7 text-center font-mono text-lg font-semibold tabular-nums">{count}</span>
-          <StepButton step={1} size="lg" onClick={() => pick.onStep(item.id, 1)} disabled={count >= max} />
-        </span>
-      ) : (
-        <button type="button" className="btn-primary min-h-12 shrink-0 px-5 active:scale-[0.98]" disabled={max < 1} title={max < 1 ? "Can't be lent" : undefined} onClick={() => (pick.onStep(item.id, 1), onTaken?.(item))}>
-          Add
+    <li className={`rounded-xl border bg-raised/60 p-2 ${count ? "border-accent" : "border-line"}`}>
+      <div className="flex items-center gap-3">
+        <button type="button" className="press flex min-w-0 flex-1 items-center gap-3 text-left active:scale-[0.98]" onClick={() => onOpenItem(item)}>
+          <span className="thumb-well flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg">
+            {picture ? (
+              // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links
+              <img src={picture} alt="" className={`h-full w-full object-contain p-1 ${item.thumbUrl ? "" : "opacity-60"}`} />
+            ) : (
+              <Icon name="box" className="h-6 w-6 text-subtle" />
+            )}
+          </span>
+          <span className="min-w-0">
+            <span dir="auto" translate="no" className="line-clamp-3 leading-snug font-semibold break-words text-fg">{item.name}</span>
+            <span className={`block text-sm tabular-nums ${item.inStock > 0 ? "text-muted" : "text-rose-600 dark:text-rose-400"}`}>{`${formatStock(item.inStock, item.sheet)} ${item.sheet ? "sheets" : "in stock"}`}</span>
+          </span>
         </button>
+        {!pick && !pictured && <FindButton places={locations} placeId={item.locationId} />}
+        {!pick ? (
+          canTake(item) && <TakeButton item={item} className="btn-primary min-h-12 shrink-0 px-5 active:scale-[0.98]" onTaken={() => onTaken?.(item)} />
+        ) : count > 0 ? (
+          <span className="flex shrink-0 items-center gap-1.5">
+            <StepButton step={-1} size="lg" onClick={() => pick.onStep(item.id, -1)} />
+            <span className="min-w-7 text-center font-mono text-lg font-semibold tabular-nums">{count}</span>
+            <StepButton step={1} size="lg" onClick={() => pick.onStep(item.id, 1)} disabled={count >= max} />
+          </span>
+        ) : (
+          <button type="button" className="btn-primary min-h-12 shrink-0 px-5 active:scale-[0.98]" disabled={max < 1} title={max < 1 ? "Can't be lent" : undefined} onClick={() => (pick.onStep(item.id, 1), onTaken?.(item))}>
+            Add
+          </button>
+        )}
+      </div>
+      {pictured && (
+        <div className="mt-2 flex pl-19">
+          <FindButton picture places={locations} placeId={item.locationId} />
+        </div>
       )}
     </li>
   );

@@ -6,6 +6,7 @@ import type { VersionChange } from "@/db/schema";
 import { autoLink } from "@/lib/inventory/autolink";
 import { afterResponse } from "@/lib/later";
 import { partKey } from "@/lib/onshape/bom";
+import { pushFabChangedLater } from "@/lib/push/events";
 import { applyBomRows, sigKey } from "@/lib/sync/applyBom";
 import type { DraftRows } from "./detect";
 import { versionLabel } from "./label";
@@ -157,6 +158,7 @@ export async function commitDraft(
   if (newIds.length) await afterResponse(() => autoLink({ partIds: newIds }, { memberId, via: "sync" }));
   // Robot A parts changed since Robot B made them: the next letter, suggested (plan/part-naming.md).
   await afterResponse(() => suggestLetterBumps({ systemId }));
+  pushFabChangedLater(out.changed, memberId); // a part being made changed: its maker hears (lib/push)
   return out;
 }
 
