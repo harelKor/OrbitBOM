@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CATEGORIES } from "@/config/inventory";
-import { copyListText, cotsCategoryOf, groupSameCots, orderAmount, orderTitle, sameItemForMerge, spreadCotsChanges, stockSize, withStockSize } from "./cots";
+import { copyListText, cotsCategoryOf, groupSameCots, onOrderElsewhere, orderAmount, orderTitle, sameItemForMerge, spreadCotsChanges, stockSize, withStockSize } from "./cots";
 import { computeStatus } from "./status";
 
 const IDS = DEFAULT_CATEGORIES.map((c) => c.id);
@@ -84,6 +84,16 @@ describe("the amount to order", () => {
     expect(orderAmount({ ...card, stockCount: 1 })).toBe(4);
     expect(orderAmount({ ...card, shelf, orderQty: 9 })).toBe(9);
     expect(orderAmount({ ...card, restock: true, shelf, orderQty: 0 })).toBe(0);
+  });
+  it("leaves out what a refill order on its way brings for the part", () => {
+    expect(orderAmount({ ...card, shelf: { ...shelf, coming: 2 } })).toBe(1);
+    expect(orderAmount({ ...card, shelf: { ...shelf, coming: 9 } })).toBe(0);
+    expect(orderAmount({ ...card, shelf: { ...shelf, coming: 2 }, orderQty: 4 })).toBe(4);
+  });
+  it("says how many of the item the other cards already order", () => {
+    expect(onOrderElsewhere({ onOrderAll: 24, ownOrder: 4 })).toBe(20);
+    expect(onOrderElsewhere({ onOrderAll: 4, ownOrder: 4 })).toBe(0);
+    expect(onOrderElsewhere(null)).toBe(0);
   });
 });
 

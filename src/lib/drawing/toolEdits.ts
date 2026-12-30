@@ -259,7 +259,7 @@ export function toolEdits(input: Input, ops: Ops): { edits: DrawingEdits; extras
   }
 
   // The checklist's hand-ticked lines and what QA checks.
-  const lines = drawingChecks(part, edits, input.machines);
+  const lines = drawingChecks(part, edits, input.machines, extras);
   const ticks = new Set(edits.checks ?? []);
   let looked = false; // every size and note the new shape put in doubt, confirmed
   for (const id of ops.tick ?? []) {

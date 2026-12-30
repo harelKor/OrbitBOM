@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
+import { getMode } from "@/lib/mode";
 import { onshapeAccount } from "@/lib/onshape/account";
 import { OnshapeError } from "@/lib/onshape/client";
 import { isExportFormat } from "@/lib/onshape/export";
@@ -25,6 +26,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ part
   const search = new URL(request.url).searchParams;
   const format = search.get("format") ?? "";
   if (!isUuid(partId) || !isExportFormat(format)) return new NextResponse("Unknown part or format.", { status: 400 });
+  // A GET: a member who can't work gets only what's already kept (accountRule.ts).
+  const account = await onshapeAccount(member, await getMode(), { get: true });
 
   const [row] = await db
     .select({ part: schema.parts, assemblyUrl: schema.systems.assemblyUrl, robotId: schema.systems.robotId })
@@ -32,12 +35,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ part
     .innerJoin(schema.systems, eq(schema.systems.id, schema.parts.systemId))
     .where(eq(schema.parts.id, partId));
   // A plate's DXF and a sheet metal part's flat DXF are both drawn in the app (plateDxf.ts).
-  if (row && (format === "DXF" || format === "DXF_FLAT")) return flatDxf(row, await onshapeAccount(member), search.get("fab") === "1", started + 50_000);
+  if (row && (format === "DXF" || format === "DXF_FLAT")) return flatDxf(row, account, search.get("fab") === "1", started + 50_000);
   if (!row) return new NextResponse("This part isn't from Onshape.", { status: 400 });
   // ?fab=1 (To Fab): the state the part was released at, when it was locked (plan/fab-version-lock.md).
   try {
     const target = partFileTarget(row, format, search.get("fab") === "1");
-    const got = await ensurePartFile(target, await onshapeAccount(member), started + 50_000);
+    const got = await ensurePartFile(target, account, started + 50_000);
     if (!got.cached) {
       return new NextResponse(got.body, {
         headers: { "content-type": target.type, "content-disposition": contentDisposition(target.filename) },

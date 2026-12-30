@@ -1,11 +1,11 @@
 import "server-only";
 import { existsSync } from "node:fs";
-import { statfs } from "node:fs/promises";
+import { lstat, readFile, statfs } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { databaseLimit, ownDatabase } from "@/db/home";
 import journal from "../../../drizzle/meta/_journal.json";
-import { listObjects, storageConfigured } from "@/lib/storage/r2";
+import { listObjects, storageConfigured, type ListedObject } from "@/lib/storage/r2";
 import { ERROR_ALERT_COUNT, errorsLastHour } from "./appErrors";
 
 // The few checks an uptime monitor and the deploy look at (safety net, 2026-11-14). Each is one
@@ -56,19 +56,53 @@ export const HOURLY_BACKUP_PREFIX = "backups/sql/hourly/";
 // they are watched exactly as long as they're meant to run, with no second switch to forget.
 const HOURLY_TIMER = "/etc/systemd/system/timers.target.wants/orbitparts-backup-hourly.timer";
 const JSON_BACKUP_PREFIX = "backups/orbitparts-";
+// A database dump less than this share of the one before it is no backup, though pg_dump closed it
+// properly: an emptied or half-lost database dumps cleanly too. The data only grows, apart from
+// clean-ups of a few MB, so half is far from a normal night (2026-12-30).
+export const BACKUP_SHRINK_SHARE = 0.5;
+// The weekly restore drill (deploy/move-db.sh drill, orbitparts-drill.timer): watched while its timer
+// is on, like the hourly backups. It writes how the newest nightly backup loaded into a scratch database.
+const DRILL_TIMER = "/etc/systemd/system/timers.target.wants/orbitparts-drill.timer";
+const DRILL_RESULT = "/opt/orbitparts/shared/drill.json";
+export const DRILL_MAX_AGE_HOURS = 8 * 24 + 12;
 
-async function newestAgeHours(prefix: string) {
-  const list = await listObjects(prefix);
+const hoursSince = (at: number) => Math.round(((Date.now() - at) / 3_600_000) * 10) / 10;
+
+function newestAgeHours(list: ListedObject[]) {
   if (!list.length) return null;
-  const newest = Math.max(...list.map((o) => o.modified.getTime()));
-  return Math.round(((Date.now() - newest) / 3_600_000) * 10) / 10;
+  return hoursSince(Math.max(...list.map((o) => o.modified.getTime())));
+}
+
+// The newest database dump against the one saved before it (the auth rows beside a nightly dump are
+// files of their own and left out). Null when it's fine or there is nothing to compare yet.
+export function shrunkBackup(list: ListedObject[], share = BACKUP_SHRINK_SHARE) {
+  const dumps = list.filter((o) => o.key.endsWith(".sql.gz") && !o.key.endsWith("-auth.sql.gz")).sort((a, b) => b.modified.getTime() - a.modified.getTime());
+  const [newest, before] = dumps;
+  if (!newest || !before || !before.bytes) return null;
+  return newest.bytes < before.bytes * share ? { newest, before } : null;
+}
+
+const mb = (bytes: number) => `${Math.round((bytes / 2 ** 20) * 10) / 10} MB`;
+
+// What the last restore drill wrote: { at, ok, detail }. Before its first Sunday (the timer turned on
+// less than a drill's age ago) a missing file is fine.
+async function drillCheck(): Promise<Check> {
+  const text = await readFile(DRILL_RESULT, "utf8").catch(() => null);
+  if (text === null) {
+    const since = hoursSince((await lstat(DRILL_TIMER)).mtime.getTime());
+    return { ok: since <= DRILL_MAX_AGE_HOURS, detail: since <= DRILL_MAX_AGE_HOURS ? "not run yet (weekly, Sunday 02:30 UTC)" : "no result: journalctl -u orbitparts-drill" };
+  }
+  const r = JSON.parse(text) as { at?: string; ok?: boolean; detail?: string };
+  const age = r.at ? hoursSince(Date.parse(r.at)) : Infinity;
+  return { ok: r.ok === true && age <= DRILL_MAX_AGE_HOURS, detail: `${r.ok ? "restored" : "FAILED"} ${age} h ago: ${r.detail ?? ""}` };
 }
 
 type Check = { ok: boolean; detail: string };
 
 // Everything an alert should fire on: database down or nearly full (on our own server also its disk
 // and Supabase's sign-in), migrations out of step with
-// the live code, a nightly backup missing, or server errors in the last hour.
+// the live code, a nightly backup missing or far smaller than the night before, the weekly restore
+// drill failing (while its timer is on), or server errors in the last hour.
 export async function statusChecks(): Promise<{ ok: boolean; checks: Record<string, Check> }> {
   const checks: Record<string, Check> = {};
   const run = async (name: string, fn: () => Promise<Check>) => {
@@ -100,15 +134,19 @@ export async function statusChecks(): Promise<{ ok: boolean; checks: Record<stri
     const m = await migrationState();
     return { ok: m.inSync, detail: m.inSync ? `${m.applied} applied` : `missing ${m.missing.join(", ") || "none"}, ${m.ahead} newer than this code` };
   });
-  const backup = (prefix: string, maxAge = BACKUP_MAX_AGE_HOURS) => async (): Promise<Check> => {
+  const backup = (prefix: string, maxAge = BACKUP_MAX_AGE_HOURS, sizes = false) => async (): Promise<Check> => {
     if (!storageConfigured()) return { ok: false, detail: "R2 isn't configured" };
-    const age = await newestAgeHours(prefix);
+    const list = await listObjects(prefix);
+    const age = newestAgeHours(list);
     if (age === null) return { ok: false, detail: "none yet" };
+    const shrunk = sizes ? shrunkBackup(list) : null;
+    if (shrunk) return { ok: false, detail: `newest ${age} h old, but ${mb(shrunk.newest.bytes)} against ${mb(shrunk.before.bytes)} the time before` };
     return { ok: age <= maxAge, detail: `newest ${age} h old` };
   };
-  await run("sqlBackup", backup(SQL_BACKUP_PREFIX));
-  if (existsSync(HOURLY_TIMER)) await run("hourlyBackup", backup(HOURLY_BACKUP_PREFIX, HOURLY_BACKUP_MAX_AGE_HOURS));
+  await run("sqlBackup", backup(SQL_BACKUP_PREFIX, BACKUP_MAX_AGE_HOURS, true));
+  if (existsSync(HOURLY_TIMER)) await run("hourlyBackup", backup(HOURLY_BACKUP_PREFIX, HOURLY_BACKUP_MAX_AGE_HOURS, true));
   await run("jsonBackup", backup(JSON_BACKUP_PREFIX));
+  if (existsSync(DRILL_TIMER)) await run("restoreDrill", drillCheck);
   // Server errors (src/instrumentation.ts → app_errors): a few in the last hour is a problem.
   await run("errors", async () => {
     const n = await errorsLastHour();

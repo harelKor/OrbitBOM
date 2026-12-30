@@ -52,7 +52,9 @@ export async function updatePart(partId: string, changes: unknown, opts?: { quie
   const { member, error } = await checkCapability(partChangesCapability(parsed.data));
   if (error !== undefined) return { error };
   const ids = isMergeId(partId) ? await expandMerges([partId]) : [partId];
-  const denied = (await statusChangeDenied(ids, parsed.data)) ?? (await spareDenied(ids, parsed.data));
+  // The Release bar with one part (it alone sends ifUnreleased), else a part's own status menu,
+  // where the CAD Team's Released goes through the release checklist.
+  const denied = (await statusChangeDenied(ids, parsed.data, { release: parsed.data.ifUnreleased ? "bar" : "menu" })) ?? (await spareDenied(ids, parsed.data));
   if (denied) return { error: denied };
   if (isMergeId(partId)) return updateMergedRow(partId.slice(MERGE_PREFIX.length), parsed.data, member.id);
   if (!isUuid(partId)) return { error: "Unknown part." };
@@ -244,7 +246,8 @@ export async function updateParts(ids: string[], changes: unknown): Promise<Acti
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { member, error } = await checkCapability(partChangesCapability(parsed.data));
   if (error !== undefined) return { error };
-  const denied = (await statusChangeDenied(partIds, parsed.data)) ?? (await spareDenied(partIds, parsed.data));
+  // The Release bar (it alone sends ifUnreleased) asks for the release checklist in every mode.
+  const denied = (await statusChangeDenied(partIds, parsed.data, parsed.data.ifUnreleased ? { release: "bar" } : {})) ?? (await spareDenied(partIds, parsed.data));
   if (denied) return { error: denied };
   const { message } = await applyMemberChanges(partIds.map((id) => ({ id, changes: parsed.data })), member.id);
   revalidatePath("/robots", "layout");

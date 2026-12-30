@@ -88,6 +88,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `orbitparts-backup.timer` (01:30 UTC) runs `deploy/backup.sh`: `pg_dump` 17 of the whole
   database → R2 `backups/sql/` (14 daily + 8 weekly; also `before/` and `hourly/`). A new cron = a new timer in
   `deploy/setup.sh` (and on the VM); its route checks `cronAllowed(request)` (`src/lib/cron.ts`).
+  The bundle carries `deploy/backup.sh`, and `/opt/orbitparts/bin/backup` runs the live release's copy; units,
+  `bin/move-db` and `bin/set-env` change only with `setup.sh` (bump `SETUP_VERSION`: Deploy warns while the server is
+  behind). Weekly `orbitparts-drill.timer` (`move-db.sh drill`) → `shared/drill.json` → health `restoreDrill`.
 - Alerts: `/api/cron/health` answers 503 (database down or > 80%, migrations out of step, a
   backup > 26 h old) for an UptimeRobot monitor; `docs/runbook.md` → "Alerts", restore drill in
   "Restore the database".
@@ -582,6 +585,31 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   Commit windows warn of one name at two sizes (`sharedNames`), never block. Push: Ready QA goes to the system's own CAD members first,
   a failed QA to the maker. The font is Jost, Rubik only for Hebrew. The top search clears on another page.
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
+  Browser uploads: `startSize` (`storage/uploads.ts`) and `presignUpload(key, bytes)`, which signs the exact length so
+  R2 stores only what `takeUpload` counted; finish with `checkUpload`. Keep-alive's `sweepStrayUploads` (`storage/sweep.ts`)
+  deletes upload-shaped keys a day old that no row holds, only once `.env` has `SWEEP_UPLOADS=delete` (until then it
+  logs them). A new column holding an upload key joins `heldKeys` there.
+- Group A fixes (2026-12-30), where the rules now live:
+  Status: `statusChangeDenied(ids, changes, { via, release })`: through MCP a part not released yet can't be Released
+  (`RELEASE_IN_WINDOW`); the Release bar, and the CAD Team's own status menu, need the system's release lines ticked.
+  `skipsQa` (`status.ts`): a change that passes a QA not approved yet, refused outside Edit. CAD's In Stock on a made part
+  comes from its QA. QA Undo takes back the approval's own batch (`undoQaApproval`). AI logs' Revert takes only a logged
+  run, with the member's status rules; removed items go to Recently deleted.
+  QA: an answer is `{ pass, seen }` (`lineSeen`): a Pass holds only for the words and size it was given for (`holds`,
+  `freshAnswers`); QA lines and the drawing checklist include the added views (`drawing/addedViews.ts`).
+  Batches: what a batch still has to make is `batchPieces` (`fab/toMake.ts`, through `amountsToMake(machine, parts)`):
+  once QA sends a member back, parts already made at its machine drop out of layouts, DXFs, the zip and Which sheet?.
+  A batch's G-code keeps its parts (`layout_data.gcode`, `keepGcodeParts`); `batchChangedSince` says it's older.
+  Orders: an item's whole open order is `usage.onOrder`; a refill card at a set amount is added by `withRefills`
+  (`inventory/usage.ts`) and its spare units count for robot lines still to buy (`coming`); order pages show
+  "N already on order" (`onOrderElsewhere`). The shelf goes In Stock → set amounts → Order List → the rest (`rank`).
+  Onshape: `onshapeAccount(member, mode, { get })`: the shared admin account only for a mode with `work`
+  (`accountRule.ts`); a GET gives a member without `work` only stored files.
+  Versions: Delete version on the BOM's version asks `previewDelete` first, reverts in its own transaction only to
+  the version the confirm named, and is refused when that would take away or recount a released part
+  (`versions/revertGuard.ts`) or, on Robot A / B, for a version from before the split (`sharedVersion`).
+  Design check: badge rules `lib/check/badge.ts` (over budget = issue, "Out of date" when the model changed); parts
+  with no topology in time get an `unread` finding. 3D downloads go through `watchedFetch` (20 s with no bytes = failed).
 - Weak Wi-Fi (2026-12-25): a part save goes through `usePartSave`, which refreshes the page only once the server answers
   (`src/lib/pageRefresh.ts`; a refresh that fails makes Next load the page again, from the service worker's old copy) and
   keeps the count on screen meanwhile (`useSavedAhead`). `src/lib/connection.ts` feeds the bar in `OfflineSupport.tsx`
@@ -705,6 +733,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 
 - Browsers run server actions one at a time: slow reads (search, popups) go in GET route handlers.
 - A Drizzle query runs again each time it's awaited: wrap it in `Promise.resolve()` to share it.
+- State that must be one per server process (a queue, lock, pause, or something a route keeps for an action) goes
+  through `processState(key, init)` (`src/lib/processState.ts`): the build loads a server file once per bundle (pages and
+  actions, API routes, instrumentation), so a module-level `Map` is two.
 - Supabase egress (5 GB/month free) ran out re-reading small tables on every render (2026-11-11), so
   reads are cached. The database is on our own server since 2026-12-24; the caches still spare its one CPU.
   Whole-table / per-page reads go through `cached` / `cachedQuery` (`src/lib/data/cache.ts`): kept

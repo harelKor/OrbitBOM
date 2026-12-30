@@ -26,6 +26,8 @@ export type CotsOrderInfo = {
   grouped?: boolean;
   // The COTS page that shows the card, when the window was opened from somewhere else.
   href?: string;
+  // Units of the item its other cards already order (onOrderElsewhere in lib/cots.ts).
+  elsewhere?: number;
 };
 
 const STATUSES = [COTS_RELEASED, ...ORDER_STATUSES];
@@ -141,6 +143,11 @@ export function CotsOrderBox({ info, title, onSave, editable, onLeave }: { info:
           </span>
         )}
       </label>
+      {!!info.elsewhere && info.elsewhere > 0 && (
+        <p className="col-span-2 text-xs font-semibold text-violet-700 tabular-nums dark:text-violet-300" title="Other order lines for this item are already ordering these: look before ordering more">
+          {`${info.elsewhere} already on order`}
+        </p>
+      )}
       {/* The delivery date, once the part is on the Order List. */}
       {(ORDER_STATUSES as readonly string[]).includes(status) && (canStatus || delivery) && (
         <label className={`${HALO} col-span-2 flex min-h-9 min-w-0 items-center justify-between gap-2 px-3 py-1`}>

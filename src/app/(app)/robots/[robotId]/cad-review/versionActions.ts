@@ -10,7 +10,7 @@ import { hasCapability } from "@/lib/mode";
 import { robotClosed } from "@/lib/projectAccess";
 import { numbersOf } from "@/lib/reviews/integration";
 import { VersionError } from "@/lib/versions/commit";
-import { deleteVersion } from "@/lib/versions/deleteVersion";
+import { deleteVersion, previewDelete } from "@/lib/versions/deleteVersion";
 import { draftOf, type Draft } from "@/lib/versions/detect";
 import { createRobotVersion, deleteRobotVersion } from "@/lib/versions/robotVersions";
 import { isUuid } from "@/lib/uuid";
@@ -37,17 +37,27 @@ export async function versionDraft(systemId: string, versionId: string): Promise
   return row ? { draft: draftOf(row) } : { error: "That version is gone." };
 }
 
-// Delete version: admins only (it takes part history with it).
+// Delete version: admins only (it takes part history with it). `preview`: nothing is deleted, the
+// answer says where the BOM goes back to, for the confirm; the delete then names that version.
 export async function deleteTreeVersion(
   robotId: string,
-  node: { owner: Owner; kind: ModelKind; did: string | null; vid: string | null; bomIds: string[]; subIds: string[]; ref: { wvm: "v" | "m"; wvmid: string } | null },
-): Promise<{ error?: string }> {
+  node: { owner: Owner; kind: ModelKind; did: string | null; vid: string | null; bomIds: string[]; subIds: string[]; ref: { wvm: "v" | "m"; wvmid: string } | null; revertTo?: string | null },
+  preview = false,
+): Promise<{ error?: string; revertsTo?: { id: string; label: string } | null }> {
   const member = await requireMember();
   if (!member.isAdmin) return { error: "Only an admin deletes versions." };
-  const ids = [...node.bomIds, ...node.subIds, robotId, "systemId" in node.owner ? node.owner.systemId : node.owner.robotId];
+  const ids = [...node.bomIds, ...node.subIds, robotId, "systemId" in node.owner ? node.owner.systemId : node.owner.robotId, ...(node.revertTo ? [node.revertTo] : [])];
   if (!ids.every(isUuid) || (node.kind !== "final" && node.kind !== "basepart")) return { error: "Unknown version." };
   if ((node.vid && !VID.test(node.vid)) || (node.did && !VID.test(node.did)) || (node.ref && ((node.ref.wvm !== "v" && node.ref.wvm !== "m") || !VID.test(node.ref.wvmid)))) return { error: "Unknown version." };
   if (!(await ownerOk(robotId, node.owner))) return { error: "Unknown system." };
+  if (preview === true) {
+    try {
+      return await previewDelete(node, member.id);
+    } catch (err) {
+      if (err instanceof VersionError) return { error: err.message };
+      throw err;
+    }
+  }
   try {
     await deleteVersion(node, member.id);
   } catch (err) {

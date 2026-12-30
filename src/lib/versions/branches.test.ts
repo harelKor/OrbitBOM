@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchOf, branchVersions, idOf, newestOf, nextVersionName } from "./branches";
+import { branchOf, branchVersions, idOf, newestOf, nextVersionName, sharedVersion } from "./branches";
 
 // Main: V1 → V2; Robot B branched at V2: B1 → B2; Robot A went on: A3.
 const v = (id: string, name: string, at: string, parent: string | null) => ({ id, name, createdAt: `2027-01-0${at}`, parent });
@@ -53,6 +53,29 @@ describe("branchVersions", () => {
 
   it("leaves the list alone for robots that aren't branched", () => {
     expect(branchVersions(versions, workspaces, null)).toEqual({ versions, mode: "all" });
+  });
+});
+
+describe("sharedVersion", () => {
+  it("knows the versions from before the split are both robots'", () => {
+    expect(sharedVersion(versions, workspaces, robotB, "v2")).toBe(true);
+    expect(sharedVersion(versions, workspaces, robotB, "v1")).toBe(true);
+    expect(sharedVersion(versions, workspaces, robotB, "b1")).toBe(false);
+    expect(sharedVersion(versions, workspaces, robotA, "a3")).toBe(false);
+    expect(sharedVersion(versions, workspaces, robotA, "v2")).toBe(true);
+  });
+
+  it("goes by name without the lineage", () => {
+    const flat = versions.map((x) => ({ ...x, parent: null }));
+    expect(sharedVersion(flat, workspaces, robotB, "v2")).toBe(true);
+    expect(sharedVersion(flat, workspaces, robotB, "b2")).toBe(false);
+    expect(sharedVersion(versions, null, robotB, "v1")).toBe(true);
+  });
+
+  it("shares nothing while unsplit, off a branch, or for a version in no list", () => {
+    expect(sharedVersion(versions, [{ id: "wB", name: "Main", parent: "b2" }], robotB, "v2")).toBe(false);
+    expect(sharedVersion(versions, workspaces, null, "v2")).toBe(false);
+    expect(sharedVersion(versions, workspaces, robotB, "gone")).toBe(false);
   });
 });
 

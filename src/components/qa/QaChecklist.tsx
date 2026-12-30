@@ -8,7 +8,7 @@ import { ownerPartId, partPicture, partTitle, type CardPart } from "@/components
 import { DrawingPreview } from "@/components/drawing/DrawingPreview";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { Notice } from "@/components/ui/Notice";
-import { approveBlocker, sizeOf, type QaAnswer, type QaFailOutcome, type QaLine, type QaOutcome } from "@/lib/qa/checklist";
+import { answerFor, approveBlocker, holds, sizeOf, type QaAnswer, type QaFailOutcome, type QaLine, type QaOutcome } from "@/lib/qa/checklist";
 import { forgetAnswers, keepAnswers, keptAnswers } from "@/lib/qa/keptAnswers";
 import type { PartQa } from "@/lib/qa/qa";
 import { safeAction } from "@/lib/safeAction";
@@ -30,7 +30,7 @@ export async function fetchPartQa(partId: string): Promise<PartQa> {
   return body;
 }
 
-export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: { part: CardPart; checkTo: string; failAs?: FailWay | null /* opens on sending it back this way */; onClose: () => void; onDone: (outcome: QaOutcome) => void }) {
+export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: { part: CardPart; checkTo: string; failAs?: FailWay | null /* opens on sending it back this way */; onClose: () => void; onDone: (outcome: QaOutcome, batchId?: string) => void /* an approval's history batch, for its Undo */ }) {
   const [qa, setQa] = useState<PartQa | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, QaAnswer>>({});
@@ -58,7 +58,7 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
     fetchPartQa(part.id)
       .then((q) => {
         if (!live) return;
-        const kept = q.waiting ? keptAnswers(part.id, q.round, q.lines.map((l) => l.key)) : null;
+        const kept = q.waiting ? keptAnswers(part.id, q.round, q.lines) : null;
         if (kept) {
           setAnswers(kept.answers);
           setGoneOn(kept.at);
@@ -79,10 +79,11 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
     setAnswers(next);
     if (qa) keepAnswers(part.id, qa.round, next);
   };
-  // Pressed again, an answer is taken back.
-  const answer = (key: string, pass: boolean) => put(answers[key]?.pass === pass ? Object.fromEntries(Object.entries(answers).filter(([k]) => k !== key)) : { ...answers, [key]: { pass } });
+  // Pressed again, an answer is taken back. Each is kept with the line as it reads (`seen`), so a line
+  // whose size or tolerance changed since is open again.
+  const answer = (l: QaLine, pass: boolean) => put(holds(l, answers[l.key])?.pass === pass ? Object.fromEntries(Object.entries(answers).filter(([k]) => k !== l.key)) : { ...answers, [l.key]: answerFor(l, pass) });
   const lines = useMemo(() => qa?.lines ?? [], [qa]);
-  const states = Object.fromEntries(lines.map((l) => [l.key, answers[l.key]?.pass]));
+  const states = Object.fromEntries(lines.map((l) => [l.key, holds(l, answers[l.key])?.pass]));
   // Doing the QA is CAD's (review) while the part waits for it; otherwise the window shows the
   // list it will be checked against and its earlier QAs (the part window's QA row).
   const { canReview } = usePermissions();
@@ -96,7 +97,7 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
       const r = await safeAction(() => submitPartQa(part.id, answers, outcome, note, bad));
       if (!r.error) {
         forgetAnswers(part.id);
-        return onDone(outcome);
+        return onDone(outcome, r.batchId);
       }
       setError(r.error);
       reload(); // its lines may have changed while the window was open
@@ -162,7 +163,7 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
                 ) : (
                   <ol className="border-t border-line">
                     {lines.map((l) => (
-                      <LineRow key={l.key} line={l} state={states[l.key]} doing={doing} on={picked === l.key} onPick={() => setPicked(picked === l.key ? null : l.key)} onAnswer={(pass) => answer(l.key, pass)} />
+                      <LineRow key={l.key} line={l} state={states[l.key]} doing={doing} on={picked === l.key} onPick={() => setPicked(picked === l.key ? null : l.key)} onAnswer={(pass) => answer(l, pass)} />
                     ))}
                   </ol>
                 )}

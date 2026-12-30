@@ -189,6 +189,25 @@ describe("added processes (Harel, 2026-11-20)", () => {
     expect(second.set.addedProcesses).toEqual([{ ...cnc, done: 0, qaDone: false }]);
     expect(partChangesSchema.parse({ addedProcesses: [{ machine: "cnc", qa: false, from: 1 }] })).toEqual({ addedProcesses: [{ machine: "cnc", qa: false, from: 1 }] });
   });
+  it("reopening a final QA lands on the final Ready for QA, every process still made", () => {
+    const laserCnc = (qa: boolean): PartRow => ({ ...part, process1: "laser", quantity: 10, designState: null, doneProcess1: 10, addedProcesses: [{ machine: "cnc", done: 10, qa, qaDone: qa }] });
+    for (const qa of [false, true]) {
+      const before = laserCnc(qa);
+      expect(computeStatus(before)).toBe("Ready for QA");
+      const approved = { ...before, ...planPartUpdate(before, { qa: "approve" }, "ui").set } as PartRow;
+      expect(computeStatus(approved)).toBe("In Stock");
+      const back = { ...approved, ...planPartUpdate(approved, { qa: "reopen" }, "ui").set } as PartRow;
+      expect(computeStatus(back)).toBe("Ready for QA");
+      expect(partStatusLabel(back)).toBe("Ready QA");
+      expect(back.doneProcess1).toBe(10);
+      expect(back.addedProcesses[0]).toMatchObject({ machine: "cnc", done: 10 });
+      // The final QA, not the one before the CNC: approving again puts it In Stock.
+      expect(planPartUpdate(back, { qa: "approve" }, "ui").set.designState).toBe("In Stock");
+    }
+    // A part with Process 1 only comes back as before.
+    const single = { ...part, designState: "In Stock" } as PartRow;
+    expect(computeStatus({ ...single, ...planPartUpdate(single, { qa: "reopen" }, "ui").set } as PartRow)).toBe("Ready for QA");
+  });
   it("approves the final QA into In Stock", () => {
     expect(planPartUpdate({ ...part, designState: null, doneProcess1: 2 }, { qa: "approve" }, "ui").set.designState).toBe("In Stock");
   });

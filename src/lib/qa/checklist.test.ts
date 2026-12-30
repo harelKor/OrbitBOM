@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StatusInput } from "@/lib/status";
-import { approveBlocker, checkedItems, checkedMachines, checklist, qaStage, ruleMatches, type QaContext, type TemplateLine } from "./checklist";
+import { answerFor, approveBlocker, checkedItems, checkedMachines, checklist, freshAnswers, holds, lineSeen, qaStage, ruleMatches, type QaContext, type TemplateLine } from "./checklist";
 
 const made = (over: Partial<StatusInput> = {}): StatusInput => ({
   classification: "inhouse",
@@ -56,16 +56,32 @@ describe("a part's checklist", () => {
 
   it("approves only when every line passed, with nothing typed (Harel, 2026-12-27)", () => {
     const lines = checklist({ ctx: ctx(), stage: "final", team, own: [], drawing: [{ id: "d1", text: "120" }] }).lines;
+    const [a, d] = lines;
     expect(approveBlocker(lines, {})).toBe('"Deburred" isn\'t ticked as passed.');
-    expect(approveBlocker(lines, { "t:a": { pass: true }, "d:d1": { pass: false } })).toBe('"120" isn\'t ticked as passed.');
-    expect(approveBlocker(lines, { "t:a": { pass: true }, "d:d1": { pass: true } })).toBeNull();
+    expect(approveBlocker(lines, { "t:a": answerFor(a, true), "d:d1": answerFor(d, false) })).toBe('"120" isn\'t ticked as passed.');
+    expect(approveBlocker(lines, { "t:a": answerFor(a, true), "d:d1": answerFor(d, true) })).toBeNull();
     expect(approveBlocker([], {})).toBeNull();
-    expect(checkedItems(lines, { "t:a": { pass: true }, "d:d1": { pass: false } })).toEqual([
+    expect(checkedItems(lines, { "t:a": answerFor(a, true), "d:d1": answerFor(d, false) })).toEqual([
       { key: "t:a", text: "Deburred", pass: true },
       { key: "d:d1", text: "120", nominal: "120", pass: false },
     ]);
     // A line nobody answered didn't fail: the shop is told only what did.
-    expect(checkedItems(lines, { "d:d1": { pass: false } }).map((i) => i.key)).toEqual(["d:d1"]);
+    expect(checkedItems(lines, { "d:d1": answerFor(d, false) }).map((i) => i.key)).toEqual(["d:d1"]);
+  });
+
+  it("holds a Pass to the size and tolerance it was given for", () => {
+    const at = (text: string) => checklist({ ctx: ctx(), stage: "final", team, own: [], drawing: [{ id: "d1", text, name: "Depth" }] }).lines;
+    const before = at("5 ±0.05");
+    const passed = { "t:a": answerFor(before[0], true), "d:d1": answerFor(before[1], true) };
+    expect(approveBlocker(before, passed)).toBeNull();
+    // CAD changed the tolerance since: the line is open again, and says why.
+    const now = at("5 ±0.02");
+    expect(approveBlocker(now, passed)).toBe('"Depth" changed since you checked it. Check it again.');
+    expect(freshAnswers(now, passed)).toEqual({ "t:a": passed["t:a"] });
+    expect(checkedItems(now, passed).map((i) => i.key)).toEqual(["t:a"]);
+    // An answer with nothing said about what it was for holds for nothing.
+    expect(holds(now[0], { pass: true })).toBeUndefined();
+    expect(lineSeen(now[1])).toBe("Depth\n5 ±0.02");
   });
 });
 

@@ -3685,6 +3685,16 @@ const exact: Record<string, string> = {
   "Comment · Robot A": "תגובה · רובוט A",
   "Comment · Robot B": "תגובה · רובוט B",
   "Written on the other robot. Tap the comment to see it there": "נכתב על הרובוט השני. הקישו על התגובה כדי לראות אותה שם",
+  // Group A fixes (2026-12-30): orders, uploads, release, QA, batches, Design check.
+  "Other order lines for this item are already ordering these: look before ordering more": "שורות הזמנה אחרות של הפריט הזה כבר מזמינות את אלה: בדקו לפני שמזמינים עוד",
+  "The upload isn't the size it started at. Try again.": "ההעלאה לא בגודל שבו התחילה. נסו שוב.",
+  "Release parts in the app's Release window: a person ticks the system's release checklist first.": "שחררו חלקים בחלון השחרור של האפליקציה: אדם מסמן קודם את רשימת הבדיקה לשחרור של המערכת.",
+  "That change isn't on the AI logs.": "השינוי הזה לא מופיע ביומני ה-AI.",
+  "Nothing to undo: the part changed again since.": "אין מה לבטל: החלק השתנה שוב מאז.",
+  "Every part of this batch is made.": "כל החלקים באצווה הזו כבר יוצרו.",
+  "Every part of this pack is made.": "כל החלקים בחבילה הזו כבר יוצרו.",
+  "Couldn't check": "לא נבדק",
+  "1 part's holes couldn't be read in time: screws, holes, plates and printed parts weren't checked on it. Run the check again once the 3D model has finished loading.": "החורים של חלק אחד לא נקראו בזמן: ברגים, חורים, פלטות והדפסות לא נבדקו בו. הריצו את הבדיקה שוב כשמודל התלת-ממד יסיים להיטען.",
 };
 
 const patterns: Record<string, string> = {
@@ -4646,6 +4656,17 @@ const patterns: Record<string, string> = {
   "To check from {x}": "לבדיקה, מאת {x}",
   "Go through {x}'s comments on the big screen": "מעבר על התגובות של {x} על המסך הגדול",
   "{n} done, {m} open, {n2} to check": "{n} הושלמו, {m} פתוחות, {n2} לבדיקה",
+  // Group A fixes (2026-12-30)
+  "{n} already on order": "{n} כבר בהזמנה",
+  "That photo is too big (at most {n} MB).": "התמונה גדולה מדי (לכל היותר {n} MB).",
+  "That picture is too big (at most {n} MB).": "התמונה גדולה מדי (לכל היותר {n} MB).",
+  "Tick {x}'s release checklist in the Release window first.": "סמנו קודם את רשימת הבדיקה לשחרור של {x} בחלון השחרור.",
+  "\"{t}\" changed since you checked it. Check it again.": "\"{t}\" השתנה מאז שבדקת אותו. צריך לבדוק שוב.",
+  "{n} parts' holes couldn't be read in time: screws, holes, plates and printed parts weren't checked on them. Run the check again once the 3D model has finished loading.": "החורים של {n} חלקים לא נקראו בזמן: ברגים, חורים, פלטות והדפסות לא נבדקו בהם. הריצו את הבדיקה שוב כשמודל התלת-ממד יסיים להיטען.",
+  "The BOM is on {x}. Going back to {y} would remove or change the quantity of a released part: {z}.": "ה-BOM על {x}. חזרה ל-{y} תסיר חלק ששוחרר או תשנה את הכמות שלו: {z}.",
+  "The BOM is on {x}. Going back to {y} would remove or change the quantity of {n} released parts: {z}.": "ה-BOM על {x}. חזרה ל-{y} תסיר {n} חלקים ששוחררו או תשנה את הכמות שלהם: {z}.",
+  "The BOM is on {x}: deleting it puts the BOM back to {y}. Open Delete version again to confirm that.": "ה-BOM על {x}: מחיקתה תחזיר את ה-BOM ל-{y}. פתחו שוב את מחיקת הגרסה כדי לאשר.",
+  "{x} has this version too: it's from before the two robots split, so it can't be deleted here.": "גם ל{x} יש את הגרסה הזו: היא מלפני פיצול שני הרובוטים, ולכן אי אפשר למחוק אותה כאן.",
 };
 
 export const HEBREW: WordList = { exact, patterns };

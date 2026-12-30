@@ -2,6 +2,7 @@ import "server-only";
 import { AwsClient } from "aws4fetch";
 import { contentDisposition } from "@/lib/http/disposition";
 import { recordDeleted, recordStored } from "./ledger";
+import { tooBig, uploadSizeProblem } from "./uploads";
 
 // Cloudflare R2 through its S3 API (plan §1). The browser uploads and downloads with short-lived
 // presigned URLs, so files never pass through our small app server (on Vercel there was also a
@@ -63,7 +64,40 @@ async function presign(method: "GET" | "PUT", key: string, expiresSeconds: numbe
   return signed.url;
 }
 
-export const presignUpload = (key: string) => presign("PUT", key, 600);
+// A browser upload's PUT, signed with the file's exact length: R2 takes only a body of that size,
+// so what is stored is what the daily cap counted (uploadCap.ts). aws4fetch leaves content-length
+// out of the signature unless every header is signed; the browser sets it itself from the Blob.
+export async function presignUpload(key: string, bytes: number) {
+  if (!Number.isSafeInteger(bytes) || bytes < 0) throw new Error("Bad upload size.");
+  const { client, base } = mustConfig();
+  const url = objectUrl(base, key);
+  url.searchParams.set("X-Amz-Expires", "600");
+  const signed = await client.sign(url.toString(), { method: "PUT", headers: { "content-length": String(bytes) }, aws: { signQuery: true, allHeaders: true } });
+  noteStarted(key, bytes);
+  return signed.url;
+}
+
+// The size each upload was signed for, by key, so its finish can check what arrived against it. In
+// memory (on globalThis, one map however many copies of this module the build makes): after a
+// restart a finish falls back to the size limit of its kind, and the length in the signature
+// still holds.
+type Started = Map<string, { bytes: number; at: number }>;
+const holder = globalThis as unknown as { orbitUploads?: Started };
+const started: Started = (holder.orbitUploads ??= new Map());
+const KEEP_STARTED_MS = 6 * 3600 * 1000;
+function noteStarted(key: string, bytes: number) {
+  const now = Date.now();
+  if (started.size > 2000) for (const [k, v] of started) if (now - v.at > KEEP_STARTED_MS) started.delete(k);
+  started.delete(key);
+  started.set(key, { bytes, at: now });
+  if (started.size > 5000) started.delete(started.keys().next().value!);
+}
+// What the upload under `key` was started at, or null when this server didn't start it.
+export function startedBytes(key: string): number | null {
+  const hit = started.get(key);
+  return hit && Date.now() - hit.at <= KEEP_STARTED_MS ? hit.bytes : null;
+}
+export const UPLOAD_SIZE_CHANGED = "The upload isn't the size it started at. Try again.";
 
 // Image links that stay the same for six hours, so the browser can cache thumbnails between
 // page loads. Signing is local (no network), so a page of 200 cards costs nothing.
@@ -109,8 +143,8 @@ export async function objectExists(key: string) {
   return res.ok;
 }
 
-// The stored object's size in bytes, or null when there is none. A presigned PUT can't limit
-// what the browser sends, so an upload's real size is checked here after it arrives.
+// The stored object's size in bytes, or null when there is none. A finished upload is read here, so
+// what it's kept and counted as is what arrived.
 export async function objectSize(key: string): Promise<number | null> {
   const { client, base } = mustConfig();
   const res = await client.fetch(objectUrl(base, key), { method: "HEAD" });
@@ -119,19 +153,21 @@ export async function objectSize(key: string): Promise<number | null> {
   return Number.isFinite(n) ? n : null;
 }
 
-// A browser upload checked once it arrived (audit 2026-11-25, SEC-4): a presigned PUT takes up to
-// 5 GB, and past R2's free 10 GB the card on file pays. Too big: the object is deleted. Returns
-// the reason to show, or null when it's fine. `what`: "photo", "picture".
+// A browser upload checked once it arrived (audit 2026-11-25, SEC-4): past R2's free 10 GB the card
+// on file pays. Bigger than its kind allows, or than the size its upload was started at: the
+// object is deleted. Returns the reason to show, or null when it's fine. `what`: "photo", "picture".
 export const PHOTO_MAX_BYTES = 3 * 2 ** 20; // a 1200 px JPEG shrunk in the browser is well under 1 MB
 export async function checkUpload(key: string, maxBytes: number, what = "photo"): Promise<string | null> {
   const size = await objectSize(key);
   if (size === null) return `The ${what} didn't reach file storage. Try again.`;
-  if (size > maxBytes) {
+  const bad = uploadSizeProblem(size, maxBytes, startedBytes(key));
+  if (bad) {
     await deleteObject(key).catch(() => {});
-    return `That ${what} is too big (at most ${Math.round(maxBytes / 2 ** 20)} MB).`;
+    return bad === "kind" ? tooBig(what, maxBytes) : UPLOAD_SIZE_CHANGED;
   }
   return null;
 }
+
 
 // R2 needs a Content-Length on uploads. A signed Request carries its body as a stream, which
 // can go out chunked (no length) through the server's fetch, so the bytes are sent directly

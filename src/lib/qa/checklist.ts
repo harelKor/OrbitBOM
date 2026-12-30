@@ -31,7 +31,17 @@ export type DrawingLine = { id: string; text: string; name?: string };
 export type QaLine = { key: string; text: string; nominal?: string; from: "list" | "part" | "drawing"; place?: string[]; ai?: LineAi };
 // Its size as shown beside it: "6.7 mm". Undefined when its words already say it.
 export const sizeOf = (l: Pick<QaLine, "text" | "nominal">) => (!l.nominal || l.nominal === l.text ? undefined : /^[\d.]+$/.test(l.nominal) ? `${l.nominal} mm` : l.nominal);
-export type QaAnswer = { pass: boolean };
+// `seen`: the line as it was when answered (lineSeen). A Pass is for that size and tolerance: once the
+// drawing says another, the line is open again.
+export type QaAnswer = { pass: boolean; seen?: string };
+export const lineSeen = (l: Pick<QaLine, "text" | "nominal">) => (l.nominal ? `${l.text}\n${l.nominal}` : l.text);
+export const answerFor = (l: Pick<QaLine, "text" | "nominal">, pass: boolean): QaAnswer => ({ pass, seen: lineSeen(l) });
+// The answer to this line as it reads now, or undefined when there's none or it was for other words or another size.
+export const holds = (l: Pick<QaLine, "text" | "nominal">, a: QaAnswer | undefined): QaAnswer | undefined => (a && a.seen === lineSeen(l) ? a : undefined);
+// Only the answers that still hold, by line key.
+export function freshAnswers(lines: QaLine[], answers: Record<string, QaAnswer | undefined>): Record<string, QaAnswer> {
+  return Object.fromEntries(lines.flatMap((l) => (holds(l, answers[l.key]) ? [[l.key, answers[l.key]!]] : [])));
+}
 export type OffLine = { key: string; why: string; name: string };
 
 // What the rules look at: the part's type, the machines whose work this QA checks, and its
@@ -122,14 +132,18 @@ export function checklist({
 
 // Strict (Harel, 2026-12-17): approved only when every line passed. Returns the first line that stops it, or null.
 export function approveBlocker(lines: QaLine[], answers: Record<string, QaAnswer | undefined>): string | null {
-  const open = lines.find((l) => !answers[l.key]?.pass);
-  return open ? `"${open.text}" isn't ticked as passed.` : null;
+  const open = lines.find((l) => !holds(l, answers[l.key])?.pass);
+  if (!open) return null;
+  return answers[open.key] && !holds(open, answers[open.key]) ? `"${open.text}" changed since you checked it. Check it again.` : `"${open.text}" isn't ticked as passed.`;
 }
 
 // The lines as they were checked, kept with the QA so a later edit of the list doesn't change it.
 // Only the answered ones: a line nobody looked at didn't fail, and the shop read it as if it had.
 export function checkedItems(lines: QaLine[], answers: Record<string, QaAnswer | undefined>): QaCheckedItem[] {
-  return lines.flatMap((l) => (answers[l.key] ? [{ key: l.key, text: l.text, ...(l.nominal ? { nominal: l.nominal } : {}), pass: answers[l.key]!.pass }] : []));
+  return lines.flatMap((l) => {
+    const a = holds(l, answers[l.key]);
+    return a ? [{ key: l.key, text: l.text, ...(l.nominal ? { nominal: l.nominal } : {}), pass: a.pass }] : [];
+  });
 }
 
 // How a rule reads on Settings, beyond the part type its section already names: "Laser, CNC · Belts".

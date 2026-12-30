@@ -17,6 +17,7 @@ import type { CheckData } from "@/lib/check/store";
 import { pairKey, type CheckLimits, type CheckResults, type Clash, type DesignFinding, type FindingKind, type WeightPart } from "@/lib/check/types";
 import { reweigh } from "@/lib/check/weight";
 import { modelSig } from "@/lib/check/sig";
+import { checkBadge, hasLimits, overBudget } from "@/lib/check/badge";
 import { checkEnded, checkProgress, checkStarted, useCheckRun } from "./checkRun";
 import { runCheck } from "./runCheck";
 import { safeAction } from "@/lib/safeAction";
@@ -190,9 +191,15 @@ export function DesignCheck({
   const totalG = onlySystem ? (results?.weight.bySystem.find((s) => s.systemId === onlySystem)?.g ?? 0) : (results?.weight.totalG ?? 0);
   const limitKg = onlySystem ? (limits.budgets?.[onlySystem] ?? null) : (limits.weightKg ?? null);
   const env = results?.envelope;
-  const issues = real.length + findings.filter((f) => f.level === "warn").length + (limitKg && totalG / 1000 > limitKg ? 1 : 0) + (!onlySystem && env && limits.perimeterMm && env.perimeterMm > limits.perimeterMm ? 1 : 0) + (!onlySystem && env && limits.heightMm && env.heightMm > limits.heightMm ? 1 : 0);
-  // Nothing to compare with isn't "OK".
-  const hasLimits = onlySystem ? !!limitKg : !!(limits.weightKg || limits.perimeterMm || limits.heightMm);
+  const issues =
+    real.length +
+    findings.filter((f) => f.level === "warn").length +
+    (limitKg && totalG / 1000 > limitKg ? 1 : 0) +
+    (!onlySystem && results ? overBudget(results.weight.bySystem, limits.budgets) : 0) +
+    (!onlySystem && env && limits.perimeterMm && env.perimeterMm > limits.perimeterMm ? 1 : 0) +
+    (!onlySystem && env && limits.heightMm && env.heightMm > limits.heightMm ? 1 : 0);
+  // Nothing to compare with isn't "OK", nor is a run of an older model.
+  const badge = results ? checkBadge(issues, hasLimits(limits, onlySystem), data?.latest && !sig ? null : stale) : null;
 
   const ai = results?.ai;
   const withFix = (text: string, id: string) => (ai?.fixes[id] ? `${text}
@@ -224,7 +231,7 @@ Likely fix: ${ai.fixes[id]}` : text);
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="press flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm font-semibold text-fg hover:bg-raised active:scale-[0.98] pointer-coarse:min-h-11">
         <span className={`text-subtle transition-transform ${open ? "" : "-rotate-90"}`}>▾</span>
         <span className="flex-1">Design check</span>
-        {results && <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${issues ? "bg-red-500/15 text-red-600 dark:text-red-400" : hasLimits ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/15 text-amber-600 dark:text-amber-400"}`}>{issues ? `${issues} to look at` : hasLimits ? "OK" : "No limits set"}</span>}
+        {badge && <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${badge.tone === "red" ? "bg-red-500/15 text-red-600 dark:text-red-400" : badge.tone === "green" ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/15 text-amber-600 dark:text-amber-400"}`}>{badge.text}</span>}
       </button>
       {open && (
         <div className="space-y-3 border-t border-line p-3 text-sm">
@@ -353,7 +360,7 @@ Likely fix: ${ai.fixes[id]}` : text);
                               <FindingRow
                                 key={f.id}
                                 f={f}
-                                canCheck={canCheck}
+                                canCheck={canCheck && f.kind !== "unread"}
                                 onShow={() => onMark(f)}
                                 fix={ai?.fixes[f.id]}
                                 onComment={() => onComment({ keys: f.keys, body: withFix(f.text, f.id), key: f.keys[0] ?? null, name: f.names[0] ?? null, systemId: f.keys[0] ? pickSystem(systemsOf, f.keys[0], onlySystem) : null, pin: f.at })}
@@ -451,6 +458,7 @@ function clashText(c: Clash) {
 
 // The sections the other findings are listed in, in this order.
 const KINDS: { kind: FindingKind; title: string }[] = [
+  { kind: "unread", title: "Couldn't check" },
   { kind: "floating", title: "Not attached" },
   { kind: "hole-offset", title: "Holes that don't line up" },
   { kind: "hole-size", title: "Holes for screws" },

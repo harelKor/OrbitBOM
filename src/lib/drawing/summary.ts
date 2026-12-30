@@ -96,7 +96,7 @@ export function drawingSummary(part: Part, edits: DrawingEdits, title: TitleBloc
     ...(edits.look?.length ? { needs_a_look: edits.look } : {}),
     shown_notes: shown.notes.length,
     overlaps: clashes(turnViews(shown)),
-    ...(more.machines ? { checklist: drawingChecks(part, edits, more.machines).map((c) => ({ id: c.id, line: c.text, done: c.done, ...(c.seen ? { by_the_app: true } : {}) })) } : {}),
+    ...(more.machines ? { checklist: drawingChecks(part, edits, more.machines, more.extras).map((c) => ({ id: c.id, line: c.text, done: c.done, ...(c.seen ? { by_the_app: true } : {}) })) } : {}),
     ...(more.points
       ? {
           corners: Object.fromEntries(

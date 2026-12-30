@@ -13,8 +13,11 @@ describe("status rules by team", () => {
     expect(statusDenied("cad", "Reproduction", { cots: false, note: "  " })).not.toBeNull();
     expect(statusDenied("cad", "Secondary Production", { cots: false, note: "bore oversize" })).toBeNull();
     expect(statusDenied("cad", "In Process 1", { cots: false, note: "x" })).not.toBeNull();
-    // The Ready for QA check-off.
-    expect(statusDenied("cad", "In Stock", { cots: false })).toBeNull();
+    // In Stock on a shop-made part comes from its QA checklist, as on factory and printed parts (Harel, 2026-12-29).
+    expect(statusDenied("cad", "In Stock", { cots: false })).not.toBeNull();
+    expect(statusDenied("edit", "In Stock", { cots: false })).toBeNull();
+    // Taken back out of the robot, it passed its QA already.
+    expect(statusDenied("cad", "In Stock", { cots: false, passed: true })).toBeNull();
   });
 
   it("lets CAD run the orders on bought parts, and nothing more (Harel, 2026-12-29)", () => {

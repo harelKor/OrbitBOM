@@ -11,7 +11,8 @@ import { requireCapability } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 import { MIN_SPOT, ZONE_COLORS, circleOf, isPanorama, isPanoramaPicture, nextSpotName, nextZoneName, placeInUseMessage, type MapPoint, type SpotKind } from "@/lib/inventory/places";
 import { StorageNotConfiguredError, checkUpload, deleteObject, presignUpload } from "@/lib/storage/r2";
-import { photoBytes, takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
+import { takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
+import { startSize } from "@/lib/storage/uploads";
 
 const { inventoryLocations, inventoryItems, inventoryGroups, inventoryCategories, systems } = schema;
 
@@ -29,6 +30,8 @@ const kindSchema = z.enum(["drawer", "shelf", "bin", "zone"]);
 const unit = z.number().min(0).max(1);
 const size = z.number().min(MIN_SPOT).max(1);
 const IMAGE_KEY = /^map\/zones\/[0-9a-f-]{36}\.(webp|jpg)$/;
+// A 4096 px 360° WebP is a few MB at most (SEC-4).
+const ZONE_PICTURE_MAX = 12 * 2 ** 20;
 
 const round = (pts: MapPoint[]) => pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as MapPoint);
 
@@ -84,13 +87,15 @@ export async function updateZone(id: string, patch: z.infer<typeof zonePatch>): 
 }
 
 // Step 1 of a zone picture: a presigned PUT for the browser's shrunk WebP (JPEG where the
-// browser can't write WebP).
+// browser can't write WebP), signed for its exact size.
 export async function startZoneImageUpload(ext: "webp" | "jpg" = "webp", bytes?: number): Promise<{ url: string; key: string } | { error: string }> {
   const member = await requireCapability("manage");
-  if (!(await takeUpload(member.id, photoBytes(bytes)))) return { error: UPLOAD_CAP_REACHED };
+  const sized = startSize(bytes, ZONE_PICTURE_MAX, "picture");
+  if ("error" in sized) return sized;
+  if (!(await takeUpload(member.id, sized.bytes))) return { error: UPLOAD_CAP_REACHED };
   try {
     const key = `map/zones/${randomUUID()}.${ext === "jpg" ? "jpg" : "webp"}`;
-    return { url: await presignUpload(key), key };
+    return { url: await presignUpload(key, sized.bytes), key };
   } catch (err) {
     if (err instanceof StorageNotConfiguredError) return { error: err.message };
     throw err;
@@ -105,8 +110,7 @@ export async function setZoneImage(id: string, key: string | null, size?: { w: n
   if (!z0) return { error: "That zone was deleted." };
   if (key !== null) {
     if (!IMAGE_KEY.test(key) || !size || !(size.w > 0 && size.h > 0)) return { error: "Unknown picture." };
-    // A 4096 px 360° WebP is a few MB at most (SEC-4).
-    const bad = await checkUpload(key, 12 * 2 ** 20, "picture");
+    const bad = await checkUpload(key, ZONE_PICTURE_MAX, "picture");
     if (bad) return { error: bad };
   }
   await db

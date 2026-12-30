@@ -149,7 +149,7 @@ else
     it("makes only the rest of a part on the shelf that CAD wants more of", async () => {
       const { amountsToMake } = await import("@/lib/qa/qa");
       const { updateFab } = await import("@/lib/versions/fabUpdate");
-      const toMake = async (id: string) => (await amountsToMake([await read(id)])).get(id);
+      const toMake = async (id: string) => (await amountsToMake(null, [await read(id)])).get(id);
       const onShelf = async (name: string, quantity: number, sig?: string) => {
         const id = await releasedPart(name);
         if (sig) await db.update(schema.parts).set({ shapeSig: "old", releasedSnapshot: { ...(await read(id)).releasedSnapshot!, shapeSig: "old" } }).where(eq(schema.parts.id, id));

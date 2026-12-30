@@ -14,7 +14,8 @@ import { checkCapability, getMode } from "@/lib/mode";
 import type { Mode } from "@/components/shell/mode";
 import { CommentError } from "@/lib/reviews/comments";
 import { checkUpload, PHOTO_MAX_BYTES, presignUpload, StorageNotConfiguredError } from "@/lib/storage/r2";
-import { photoBytes, takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
+import { takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
+import { startSize } from "@/lib/storage/uploads";
 import { isUuid } from "@/lib/uuid";
 
 export type IssueResult = { error?: string; id?: string; robotId?: string };
@@ -53,14 +54,16 @@ async function run(member: Member, work: (member: Member, mode: Mode) => Promise
 }
 const GONE = { error: "That issue is gone." };
 
-// Step 1 of a photo: a presigned PUT for the browser's shrunk JPEG.
+// Step 1 of a photo: a presigned PUT for the browser's shrunk JPEG, signed for its exact size.
 export async function startIssuePhoto(size?: number): Promise<{ url: string; key: string } | { error: string }> {
   const { member, error } = await checkCapability("work");
   if (error !== undefined) return { error };
-  if (!(await takeUpload(member.id, photoBytes(size)))) return { error: UPLOAD_CAP_REACHED };
+  const sized = startSize(size, PHOTO_MAX_BYTES);
+  if ("error" in sized) return sized;
+  if (!(await takeUpload(member.id, sized.bytes))) return { error: UPLOAD_CAP_REACHED };
   try {
     const key = `issues/photos/${randomUUID()}.jpg`;
-    return { url: await presignUpload(key), key };
+    return { url: await presignUpload(key, sized.bytes), key };
   } catch (err) {
     if (err instanceof StorageNotConfiguredError) return { error: err.message };
     throw err;

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { reportError } from "@/lib/health/appErrors";
-import { DENIED, hasCapability } from "@/lib/mode";
+import { DENIED, getMode, hasCapability } from "@/lib/mode";
 import { loadDrawing, makeDrawings, rereadDrawing } from "@/lib/drawing/make";
 import { drawingWriteDenied, madeOf, saveDrawingEdits } from "@/lib/drawing/lockDb";
 import { loadBody } from "@/lib/drawing/bodyStore";
@@ -157,7 +157,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ par
   const { partId } = await params;
   if (!isUuid(partId)) return NextResponse.json({ error: "Unknown part." }, { status: 404 });
   const force = z.object({ force: z.boolean().optional() }).safeParse(await request.json().catch(() => ({}))).data?.force ?? false;
-  const account = await onshapeAccount(member);
+  const account = await onshapeAccount(member, await getMode());
   if (!account.onshapeConnected) {
     return NextResponse.json({ error: "Connect your Onshape account first (Profile → Connect Onshape)." }, { status: 403 });
   }

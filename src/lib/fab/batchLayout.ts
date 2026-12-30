@@ -76,16 +76,18 @@ export async function batchFlatParts(
   member: Member | null = null,
 ): Promise<{ parts: FlatRow[]; missing: MissingPart[] }> {
   // The faces members chose in the layout window (the batch's saved layout).
-  const [group] = await db.select({ saved: partGroups.layoutData }).from(partGroups).where(eq(partGroups.id, groupId));
+  const [group] = await db.select({ saved: partGroups.layoutData, machine: partGroups.machine }).from(partGroups).where(eq(partGroups.id, groupId));
   const faces = group?.saved?.faces ?? {};
-  const rows = await db
+  const all = await db
     .select({ part: parts, robotId: systems.robotId, assemblyUrl: systems.assemblyUrl })
     .from(groupMembers)
     .innerJoin(parts, eq(parts.id, groupMembers.partId))
     .leftJoin(systems, eq(systems.id, parts.systemId))
     // A part removed from CAD stays in its batch but isn't cut (Auto Layout, Layout DXF, Onshape Layout).
     .where(and(eq(groupMembers.groupId, groupId), isNull(parts.removedFromCadAt)));
-  const amounts = await amountsToMake(rows.map((r) => r.part));
+  // What the batch still has to make (fab/toMake.ts): a part with nothing left in it isn't laid out.
+  const amounts = await amountsToMake(group?.machine ?? null, all.map((r) => r.part));
+  const rows = all.filter((r) => amounts.get(r.part.id)! > 0);
   const missing: MissingPart[] = [];
   const out: FlatRow[] = [];
   if (!storageConfigured()) {

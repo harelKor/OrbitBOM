@@ -166,19 +166,26 @@ export function shelfFact(item: Parameters<typeof shelfPieces>[0], cats: InvCate
 // The parts' sizes from what is saved already: flat outlines from the 3D meshes, else the size
 // measured for the BOM. Never calls Onshape.
 async function cutParts(groupIds: string[], kind: StockKind) {
-  const rows = await db
-    .select({ groupId: groupMembers.groupId, part: parts })
+  const all = await db
+    .select({ groupId: groupMembers.groupId, machine: partGroups.machine, part: parts })
     .from(groupMembers)
     .innerJoin(parts, eq(parts.id, groupMembers.partId))
+    .innerJoin(partGroups, eq(partGroups.id, groupMembers.groupId))
     .where(and(inArray(groupMembers.groupId, groupIds), isNull(parts.removedFromCadAt)));
   const flats = kind === "plate" ? (await Promise.all(groupIds.map((id) => batchFlatParts(id, null)))).flatMap((f) => f.parts) : [];
   const flatOf = new Map(flats.map((f) => [f.partId, f]));
-  // Only the pieces made now, as the layout has them: a remake takes a sheet for what failed.
-  const amounts = await amountsToMake(rows.map((r) => r.part));
+  // Only the pieces each batch still has to make, as the layout has them (fab/toMake.ts): a remake
+  // takes a sheet for what failed, and the parts already made aren't cut again.
+  const amounts = new Map<string, number>();
+  for (const id of groupIds) {
+    const mine = all.filter((r) => r.groupId === id);
+    if (mine.length) for (const [partId, n] of await amountsToMake(mine[0].machine, mine.map((r) => r.part))) amounts.set(`${id}|${partId}`, n);
+  }
+  const rows = all.filter((r) => amounts.get(`${r.groupId}|${r.part.id}`)! > 0);
   const out: CutPart[] = [];
-  for (const { part } of rows) {
+  for (const { groupId, part } of rows) {
     const size = flatOf.get(part.id) ?? partSize(part, kind);
-    const quantity = Math.max(1, amounts.get(part.id)!);
+    const quantity = Math.max(1, amounts.get(`${groupId}|${part.id}`)!);
     // Its outline too, so the sheet suggested is the one Auto Layout finds.
     if (!("reason" in size)) out.push({ partId: part.id, w: size.w, h: size.h, quantity, ...("outline" in size && { outline: size.outline }) });
   }

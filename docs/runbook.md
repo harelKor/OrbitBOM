@@ -15,7 +15,11 @@ Action (`.github/workflows/deploy.yml`) is one ordered pipeline:
    refused: load a backup first ("A new server");
 3. switch the server over (`deploy/release.sh`): a new folder per release, then wait for
    `/api/ready` (database answers, every migration the code needs applied). If it doesn't come up
-   in 90 s, the release that was live comes back and the run fails.
+   in 90 s, the release that was live comes back and the run fails. The bundle carries
+   `deploy/backup.sh`, which the backup timers run from the live release ("The server");
+4. "Server setup up to date?": a warning (never a failure) when what only `deploy/setup.sh` installs
+   is behind the repo: its `SETUP_VERSION`, or the server's copies of `set-env.sh` / `move-db.sh`.
+   Then run setup again ("The server").
 
 A red check stops everything: nothing is migrated or deployed. A newer push cancels an older run's
 checks, never a switch in progress. Pushes that only touch `plan/`, `docs/` or `*.md` don't run it.
@@ -53,8 +57,9 @@ public now, where they're free), deploy main from Harel's Windows PC. It worked 
    `docker run --rm -v <dir>:/work node:22 bash /work/build.sh`. The script extracts the source,
    sources `build.env`, sets a dummy `DATABASE_URL=postgres://user:pass@localhost:5432/db` and
    `GITHUB_SHA=<full sha>` (it names the build: without it, pages left open stop working), runs
-   `npm ci` and `npm run build`, and tars `.next/standalone` + `.next/static` + `public` into a
-   `.tar.gz`. Don't build on Windows.
+   `npm ci` and `npm run build`, and tars `.next/standalone` + `.next/static` + `public`, plus
+   `deploy/backup.sh` as `deploy/backup.sh` (the backup timers run that copy), into a `.tar.gz`.
+   Don't build on Windows.
 4. `scp` the bundle to `ubuntu@80.225.254.7:/tmp`, then
    `sudo install -o orbit -g orbit` it as `/opt/orbitparts/incoming/<full sha>.tar.gz`, then
    `ssh … "sudo -u orbit -H bash -s <sha>" < deploy/release.sh`. It rolls back by itself if
@@ -101,7 +106,8 @@ down about 10 s). The steps, for another move; from Git Bash, repo root, with
 1. Once per server: `$S "sudo bash -s" < deploy/database.sh`.
 2. Deploy a release that has `src/db/home.ts`. `switch` refuses without it: an older Deploy workflow
    would migrate Supabase instead of the live database.
-3. `$S "sudo install -m 755 /dev/stdin /opt/orbitparts/bin/backup" < deploy/backup.sh`
+3. The setup of "The server" again, so the backup timers run the live release's `deploy/backup.sh`
+   (before 2026-12-30 this step installed the script by hand).
 4. Optional: `$S "sudo bash -s rehearse" < deploy/move-db.sh` copies, compares and starts the live
    release on the copy, without touching the site (28 MB of Supabase traffic).
 5. At a quiet moment: `$S "sudo bash -s switch" < deploy/move-db.sh`. The site stops while it copies
@@ -120,7 +126,10 @@ check also watches the server's disk and Supabase's sign-in. A psql: `sudo -u po
 ### Hourly backups
 
 Nightly is enough until the season starts (Harel, 2026-12-23). Then turn on the hourly timer, which
-`deploy/setup.sh` installs but leaves off. Each copy is its own file,
+`deploy/setup.sh` installs but leaves off. First check the last Deploy run's "Server setup up to
+date?" step has no warning (else run setup again): the hourly kind needs the backup launcher
+(setup version 2), which runs the live release's `deploy/backup.sh`; a script installed by hand
+before that may not know the hourly kind's own file names. Each copy is its own file,
 `backups/sql/hourly/YYYY-MM-DDTHHMM.sql.gz` (UTC), and the 48 newest are kept, so an hour before a
 mistake is still there; the nightly and weekly ones go on as before.
 
@@ -134,7 +143,19 @@ again after the season: `$S "sudo systemctl disable --now orbitparts-backup-hour
 
 ## Restore the database
 
-**Drill (once a term, 10 minutes, on any PC with Docker):** proves the newest dump really restores.
+**Weekly drill, on the server (2026-12-30):** `orbitparts-drill.timer`, Sunday 02:30 UTC, an hour after
+the nightly backup, runs `/opt/orbitparts/bin/move-db drill` (root's copy of `deploy/move-db.sh`,
+installed by setup). It downloads the newest `daily/` dump, loads it in one transaction into a scratch
+database `orbitparts_drill` beside the live one, checks it holds members and at least 90% of the live
+database's rows (exact counts, table by table), then drops the scratch copy. It never touches the live
+database or the site. The verdict goes to `/opt/orbitparts/shared/drill.json`, which
+`/api/cron/health` reads as `restoreDrill` (red when it failed or is over 8.5 days old). Run it now:
+`$S "sudo systemctl start orbitparts-drill"`; what it did: `$S "journalctl -u orbitparts-drill -n 20 --no-pager"`.
+Another backup: `$S "sudo /opt/orbitparts/bin/move-db drill daily/2027-01-09.sql.gz"` (names from `list`).
+The deeper `rehearse <file>` (below, "Move the database") also starts the live release on the copy.
+
+**By hand (once a term, 10 minutes, on any PC with Docker):** proves the newest dump really restores
+away from the server too.
 Last done 2026-12-16 on Harel's PC: 1.9 MB dump, the restore itself 2 s, about 15 s with the
 download and the container's start; every count matched the live database.
 
@@ -188,7 +209,7 @@ deploy keys (`~/.ssh/orbitparts_admin`, `~/.ssh/orbitparts_deploy`). About an ho
    ```
    IP=<the new server's IP>
    S="ssh -i $HOME/.ssh/orbitparts_admin ubuntu@$IP"
-   $S "sudo SET_ENV_SCRIPT=$(base64 -w0 deploy/set-env.sh) BACKUP_SCRIPT=$(base64 -w0 deploy/backup.sh) bash -s orbitparts.duckdns.org '$(cat ~/.ssh/orbitparts_deploy.pub)'" < deploy/setup.sh
+   $S "sudo SET_ENV_SCRIPT=$(base64 -w0 deploy/set-env.sh) BACKUP_SCRIPT=$(base64 -w0 deploy/backup.sh) MOVE_DB_SCRIPT=$(base64 -w0 deploy/move-db.sh) bash -s orbitparts.duckdns.org '$(cat ~/.ssh/orbitparts_deploy.pub)'" < deploy/setup.sh
    ```
 
 2. The settings and secrets, from the copy kept off the server ("The server", `.env`), then Postgres:
@@ -227,7 +248,7 @@ deploy keys (`~/.ssh/orbitparts_admin`, `~/.ssh/orbitparts_deploy`). About an ho
    itself within a few minutes (`$S "sudo systemctl restart caddy"` if it doesn't). Open the site and
    `/api/cron/health`.
 9. If the old server still runs, stop its site, so its timers don't write backups of old data over the
-   new ones: `sudo systemctl disable --now orbitparts orbitparts-backup.timer orbitparts-backup-hourly.timer orbitparts-keep-alive.timer`.
+   new ones: `sudo systemctl disable --now orbitparts orbitparts-backup.timer orbitparts-backup-hourly.timer orbitparts-keep-alive.timer orbitparts-drill.timer`.
    Put the new IP in this file and `CLAUDE.md`.
 
 **Practise it** once before the season on the spare VM (below): with its timers off (they'd save its
@@ -267,7 +288,10 @@ free plan, nothing installed):
 - `https://orbitparts.duckdns.org/login`: the site is up.
 - `https://orbitparts.duckdns.org/api/cron/health`: answers 503 when the database is down or above
   80% of its 500 MB (5 GB on our own server, which also adds `disk` and `signIn`), migrations don't match the live code, or the newest SQL or JSON backup is
-  older than 26 h (3 h for the hourly ones while they're on). The answer names the failing checks (`{"ok":false,"failing":["sqlBackup"]}`)
+  older than 26 h (3 h for the hourly ones while they're on). Also when the newest nightly (or hourly)
+  dump is under half the size of the one before it (`sqlBackup` says both sizes: an emptied or cut
+  database still dumps "complete"; after a big clean-up it clears itself the next night), and when
+  the weekly restore drill failed or hasn't run for 8.5 days (`restoreDrill`, while its timer is on). The answer names the failing checks (`{"ok":false,"failing":["sqlBackup"]}`)
   and nothing else. Details, on the server:
   `curl -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/health`
   (the old audit key now goes in an `X-Health-Key` header, not `?key=`).
@@ -302,8 +326,10 @@ day (a backup older than 26 h).
 ## The server
 
 - Set up once with `deploy/setup.sh` (Node, Caddy for HTTPS, the `orbitparts` service, the daily
-  keep-alive and nightly backup timers, pg_dump 17 and rclone, user `orbit` that GitHub deploys
-  as); running it again adds what's new and keeps the rest. Secrets: `/opt/orbitparts/shared/.env`
+  keep-alive and nightly backup timers, the weekly restore drill, pg_dump 17 and rclone, user `orbit`
+  that GitHub deploys as); running it again adds what's new and keeps the rest. Run it again (the
+  command in "A new server", step 1, with the live IP: it keeps the settings and doesn't restart the
+  site) when a Deploy run warns "the server's setup is behind the repo". Secrets: `/opt/orbitparts/shared/.env`
   (set one with `printf '%s' "$VALUE" | sudo -u orbit /opt/orbitparts/bin/set-env KEY`, then
   `sudo systemctl restart orbitparts`). Setting up another one: "A new server" above. `CRON_SECRET`, `MCP_SECRET` and `ONSHAPE_TOKEN_KEY` are just random
   (`set-env KEY --generate`); a new `ONSHAPE_TOKEN_KEY` makes everyone connect Onshape again.
@@ -340,8 +366,12 @@ day (a backup older than 26 h).
 - Logs: `journalctl -u orbitparts -f`. Status: `systemctl status orbitparts caddy`.
 - Roll back by hand: `ls -t /opt/orbitparts/releases` (three newest kept, named `<sha>.<time>`),
   `ln -sfn /opt/orbitparts/releases/<folder> /opt/orbitparts/current && sudo systemctl restart orbitparts`.
-- `deploy/setup.sh` and `deploy/backup.sh` changed in git reach the server only when setup is run again
-  (step 1 of "A new server" with the live IP; it keeps the settings and doesn't restart the site).
+- `deploy/backup.sh` goes out with every deploy: the timers run `/opt/orbitparts/bin/backup`, which
+  runs the live release's `deploy/backup.sh` as `orbit` (falling back on `bin/backup-setup`, the copy
+  setup installed, for a release from before 2026-12-30), so a rollback takes the script back too.
+  Everything else setup installs (units, timers, sudoers, `bin/set-env`, `bin/move-db`) changes only
+  when setup runs again; Deploy's "Server setup up to date?" step warns while it's behind, and the
+  full `/api/cron/health` report's `server` says which release and backup script run and the setup version.
 - Timers: `systemctl list-timers 'orbitparts-*'`. A run missed while the server was off starts at boot,
   and a failed one is tried again (backup: 5 times, a minute apart; keep-alive: 3 times, 10 minutes). There is no Vercel any more (`vercel.json` is
   gone); the old Vercel project must stay disconnected, since it held production secrets and would

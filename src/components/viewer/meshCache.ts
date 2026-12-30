@@ -7,6 +7,8 @@
 // Every cache call can fail (private windows, storage turned off, quota): then the file is simply
 // downloaded as before.
 
+import { watchedFetch } from "./watchedFetch";
+
 export const MESH_CACHE = "orbit-meshes-v1";
 const USED = "x-orbit-used"; // the day (days since 1970) the file was last drawn
 const DAY = 86_400_000;
@@ -48,7 +50,8 @@ export async function meshFile(url: string, key: string | null): Promise<ArrayBu
       // Fall through to the download.
     }
   }
-  const res = await fetch(url);
+  // Given up when no bytes come for a while, so a stalled file fails and can be retried.
+  const res = await watchedFetch(url);
   if (!res.ok) throw new Error(`model file ${res.status}`);
   const buf = await res.arrayBuffer();
   if (cache && key) void put(cache, key, buf);

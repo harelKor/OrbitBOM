@@ -5,6 +5,7 @@ import { wakeSupabase } from "@/db/home";
 import { cronAllowed } from "@/lib/cron";
 import { saveNightlyBackup } from "@/lib/storage/backup";
 import { cleanUpStorage, recountStorage } from "@/lib/storage/usage";
+import { sweepStrayUploads } from "@/lib/storage/sweep";
 import { purgeTrash } from "@/lib/trash";
 import { suggestLetterBumps } from "@/lib/naming/bump";
 import { pruneOnshapeCache } from "@/lib/onshape/cachePrune";
@@ -19,7 +20,8 @@ export const maxDuration = 300;
 // two weeks ago (the list only shows the last 7 days), sync log rows older than two weeks,
 // Recently deleted entries older than 30 days (with their files) and Onshape answers about old
 // Part Studio revisions (90 days, lib/onshape/cachePrune.ts), suggests Robot A's letter bumps and
-// sends the day's notifications (overdue lends, Onshape year). First it saves the nightly backup of the
+// sends the day's notifications (overdue lends, Onshape year), and deletes browser uploads a day old that
+// nothing points at (lib/storage/sweep.ts). First it saves the nightly backup of the
 // BOM and inventory to R2 (src/lib/storage/backup.ts). Any step that fails makes the answer a
 // 500, so the timer's curl -f fails and `systemctl --failed` shows it; the others still run.
 const failed = (err: unknown) => ({ error: err instanceof Error ? err.message : String(err) });
@@ -30,6 +32,8 @@ export async function GET(request: NextRequest) {
     rows: [row],
   } = await db.execute<{ members: number }>(sql`select count(*)::int as members from members`);
   const backup = await saveNightlyBackup().catch(failed);
+  // Before the recount, so what it frees isn't counted.
+  const uploadsSwept = await sweepStrayUploads().catch(failed);
   const storage = await recountStorage()
     .then(async (count) => ({ ...count, cleanUp: await cleanUpStorage() }))
     .catch(failed);
@@ -53,7 +57,7 @@ export async function GET(request: NextRequest) {
   // forgetting sent keys older than 60 days.
   const push = await pushDaily().catch(failed);
   const supabase = await wakeSupabase().catch(failed);
-  const steps = { supabase, backup, storage, dismissedPruned: dismissed, syncJobsPruned: syncJobs, trashPurged, onshapeCachePruned, letterBumps, push };
+  const steps = { supabase, backup, uploadsSwept, storage, dismissedPruned: dismissed, syncJobsPruned: syncJobs, trashPurged, onshapeCachePruned, letterBumps, push };
   const errors = Object.entries(steps).filter(([, v]) => !!v && typeof v === "object" && "error" in v).map(([k]) => k);
   if (errors.length) console.error("keep-alive: failed steps", errors.join(", "), JSON.stringify(steps));
   return NextResponse.json(

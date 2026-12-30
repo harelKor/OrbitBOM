@@ -8,6 +8,7 @@ import { categoryOf, getCategory, specLine, type InvCategory } from "@/lib/inven
 import { pushItemToCards } from "@/lib/inventory/cotsSync";
 import { ITEM_FIELDS, recordItemChanges } from "@/lib/inventory/history";
 import { refitPieces, type MoveCtx } from "@/lib/inventory/moves";
+import { deleteToTrash } from "@/lib/trash";
 
 const { inventoryItems, inventoryReviews, inventoryCategories, inventoryLocations, members } = schema;
 
@@ -282,7 +283,9 @@ export async function revertInventoryBatch(tx: Tx, batchId: string, ctx: MoveCtx
   // history and order history cascade). Those items stay and are reported as kept.
   const used = added.length ? await usedSince(tx, added, batchId) : new Set<string>();
   const created = added.filter((id) => !used.has(id));
-  if (created.length) await tx.delete(inventoryItems).where(inArray(inventoryItems.id, created));
+  // Each to Recently deleted, as any deleted item goes, so a revert can itself be taken back for 30 days.
+  const gone = created.length ? await tx.select({ id: inventoryItems.id, name: inventoryItems.name }).from(inventoryItems).where(inArray(inventoryItems.id, created)) : [];
+  for (const item of gone) await deleteToTrash(tx, { kind: "item", label: item.name, root: inventoryItems, where: eq(inventoryItems.id, item.id), memberId: ctx.memberId });
 
   // A field edited several times in the batch goes back to its value before the first edit.
   const span = new Map<string, { itemId: string; field: string; from: unknown; to: unknown }>();

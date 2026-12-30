@@ -56,6 +56,34 @@ export function branchVersions<T extends { id: string; name: string; parent?: st
   return { versions: versions.filter((v) => !others.some((p) => v.name.toUpperCase().startsWith(p))), mode: "names" };
 }
 
+// Whether a version of this branch is in another branch's history too: one made before the
+// branches split. A version deleted from OrbitParts is hidden by document, so deleting it from one
+// robot's tree would take it from the other's as well. Without the lineage, a version with neither
+// robot's prefix counts as shared. A version not in the list is in no tree.
+export function sharedVersion<T extends { id: string; name: string; parent?: string | null }>(
+  versions: T[],
+  workspaces: DocWorkspace[] | null | undefined,
+  branch: Branch | null,
+  vid: string,
+): boolean {
+  if (!branch || !isBranched(workspaces)) return false;
+  const byId = new Map(versions.map((v) => [v.id, v]));
+  const own = byId.get(vid);
+  if (!own) return false;
+  const others = (workspaces ?? []).filter((w) => w.id !== branch.wid);
+  if (workspaces && others.length && others.every((w) => w.parent && byId.has(w.parent)) && versions.some((v) => v.parent)) {
+    return others.some((w) => {
+      const seen = new Set<string>();
+      for (let v = byId.get(w.parent!); v && !seen.has(v.id); v = v.parent ? byId.get(v.parent) : undefined) {
+        if (v.id === vid) return true;
+        seen.add(v.id);
+      }
+      return false;
+    });
+  }
+  return !PREFIXES.some((p) => own.name.toUpperCase().startsWith(p));
+}
+
 // The newest of a list (by Onshape's createdAt).
 export function newestOf<T extends { createdAt?: string | null }>(versions: T[]): T | null {
   return versions.reduce<T | null>((a, v) => (!a || (v.createdAt ?? "") > (a.createdAt ?? "") ? v : a), null);

@@ -31,7 +31,8 @@ import { applyEachPartChanges } from "@/lib/parts/apply";
 import { countedIn } from "@/lib/parts/orderAmount";
 import { lockBatches } from "@/lib/fab/batchTimes";
 import { PHOTO_MAX_BYTES, StorageNotConfiguredError, checkUpload, deleteObject, presignUpload } from "@/lib/storage/r2";
-import { photoBytes, takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
+import { takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
+import { startSize } from "@/lib/storage/uploads";
 import { webUrl } from "@/lib/webUrl";
 import { deleteToTrash } from "@/lib/trash";
 import { createItem } from "@/lib/inventory/create";
@@ -162,13 +163,15 @@ export async function findBomParts(itemId: string): Promise<ActionResult> {
   return { message: n ? linkMessage(n) : "No new BOM part looks like this item. Parts already waiting in To Review, and links someone rejected, aren't suggested again." };
 }
 
-// Step 1 of a photo: a presigned PUT for the browser's shrunk JPEG.
+// Step 1 of a photo: a presigned PUT for the browser's shrunk JPEG, signed for its exact size.
 export async function startPhotoUpload(size?: number): Promise<{ url: string; key: string } | { error: string }> {
   const member = await requireCapability("work");
-  if (!(await takeUpload(member.id, photoBytes(size)))) return { error: UPLOAD_CAP_REACHED };
+  const sized = startSize(size, PHOTO_MAX_BYTES);
+  if ("error" in sized) return sized;
+  if (!(await takeUpload(member.id, sized.bytes))) return { error: UPLOAD_CAP_REACHED };
   try {
     const key = `inventory/photos/${randomUUID()}.jpg`;
-    return { url: await presignUpload(key), key };
+    return { url: await presignUpload(key, sized.bytes), key };
   } catch (err) {
     if (err instanceof StorageNotConfiguredError) return { error: err.message };
     throw err;

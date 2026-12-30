@@ -89,7 +89,9 @@ const COARSER = 1.5; // the second grid's squares against the first's
 const AGREE = 0.2; // how far apart the two grids' highest stresses may be
 
 // The plate's width at places round its border: from each side straight in to the border opposite.
-export function widths(outer: [number, number][], inner: [number, number][][], step: number): { w: number; at: [number, number] }[] {
+// `at` is the width line's middle, `from` where it starts on the border, `dir` the way it goes in.
+export type Width = { w: number; at: [number, number]; from: [number, number]; dir: [number, number] };
+export function widths(outer: [number, number][], inner: [number, number][][], step: number): Width[] {
   const sides: { a: [number, number]; b: [number, number]; n: [number, number]; len: number }[] = [];
   for (const [k, pts] of [outer, ...inner].entries()) {
     let area = 0;
@@ -104,7 +106,7 @@ export function widths(outer: [number, number][], inner: [number, number][][], s
       if (len > 1e-9) sides.push({ a, b, n: [(-s * (b[1] - a[1])) / len, (s * (b[0] - a[0])) / len], len });
     });
   }
-  const out: { w: number; at: [number, number] }[] = [];
+  const out: Width[] = [];
   for (const s of sides) {
     const spots = Math.max(1, Math.min(40, Math.ceil(s.len / step)));
     for (let k = 0; k < spots; k++) {
@@ -124,7 +126,7 @@ export function widths(outer: [number, number][], inner: [number, number][][], s
         if (d > 1e-6 && d < w && g >= 0 && g <= 1) [w, facing] = [d, s.n[0] * o.n[0] + s.n[1] * o.n[1]];
       }
       // Only between sides that face each other: a sharp corner isn't an arm.
-      if (Number.isFinite(w) && facing < -0.7) out.push({ w, at: [x + (s.n[0] * w) / 2, y + (s.n[1] * w) / 2] });
+      if (Number.isFinite(w) && facing < -0.7) out.push({ w, at: [x + (s.n[0] * w) / 2, y + (s.n[1] * w) / 2], from: [x, y], dir: s.n });
     }
   }
   return out;
@@ -144,11 +146,8 @@ export async function solveStress(input: StressInput, pause?: () => Promise<void
   // The stress is read in the squares' middles, short of the edge where bending is highest: the
   // two grids together say where it's heading as the squares shrink.
   const max = Math.max(fine.max, fine.max + (fine.max - rough.max) / (COARSER - 1));
-  const thin = arms.some((a) => {
-    if (a.w >= (ACROSS - 0.5) * h) return false;
-    const v = fine.vm[Math.floor((a.at[1] - fine.y0) / h) * fine.nx + Math.floor((a.at[0] - fine.x0) / h)];
-    return !(v < fine.max * 0.1); // carrying next to nothing: it doesn't matter
-  });
+  // An arm narrower than the grid can show is a doubt, unless it carries next to nothing.
+  const thin = arms.some((a) => a.w < (ACROSS - 0.5) * h && !(acrossArm(fine, a) < fine.max * 0.1));
   let doubt: Doubt | null = null;
   if (new Set(input.held).size < 2) doubt = "one-bolt";
   else if (plate.filled !== undefined && Math.abs(plate.filled - 1) > 0.05) doubt = "pocketed";
@@ -158,6 +157,24 @@ export async function solveStress(input: StressInput, pause?: () => Promise<void
   // pin on a plate that's 50 times strong enough never settles, and never needs to.
   else if (Math.abs(fine.max - rough.max) > AGREE * fine.max && verdict(material.yield / (max * 1.5)) !== verdict(material.yield / Math.min(fine.max, rough.max))) doubt = "unsettled";
   return { ...fine, max, safety: max ? material.yield / max : Infinity, doubt };
+}
+
+// The highest stress along an arm's width line, from one border to the other. Never its middle
+// alone: an arm that bends carries its stress at its edges and next to none in its middle, so the
+// middle would call a thin, loaded arm unloaded. NaN when no square on the line is in the material.
+export function acrossArm(g: Pick<Grid, "vm" | "x0" | "y0" | "nx" | "ny" | "h">, a: Pick<Width, "w" | "from" | "dir">): number {
+  const steps = Math.max(5, Math.ceil((2 * a.w) / g.h) + 1);
+  let most = NaN;
+  for (let k = 0; k < steps; k++) {
+    const d = (a.w * (k + 0.5)) / steps;
+    const i = Math.floor((a.from[0] + a.dir[0] * d - g.x0) / g.h);
+    const j = Math.floor((a.from[1] + a.dir[1] * d - g.y0) / g.h);
+    if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) continue;
+    const v = g.vm[j * g.nx + i];
+    if (Number.isNaN(v)) continue;
+    if (!(v <= most)) most = v;
+  }
+  return most;
 }
 
 function inside(pts: [number, number][], x: number, y: number) {

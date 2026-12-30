@@ -13,18 +13,18 @@ type Part = typeof schema.parts.$inferSelect;
 const { partHistory, inventoryMoves } = schema;
 
 // How many a part orders right now with no typed amount: for a card Inventory sent to refill the
-// shelf, what the item still misses of its whole need less what the robots' own cards already
-// order; else the part's quantity less what the shelf covers (its own count with no item, or a sheet
-// item: a part's share of a sheet isn't known).
+// shelf, what the item still misses of its whole need less what its other cards already order;
+// else the part's quantity less what the shelf covers (its own count with no item, or a sheet
+// item: a part's share of a sheet isn't known) and what a refill order on its way brings for it.
 export async function amountToOrder(tx: Tx, part: Part): Promise<number> {
   const itemId = part.inventoryItemId;
   if (!itemId) return Math.max(0, part.quantity - part.stockCount);
   const { usage, items, cats } = await usageOf([itemId], tx);
   const [item] = items;
   const u = usage.get(itemId);
-  if (part.restock) return item ? restockShort(item, u?.need ?? 0, u?.onOrder ?? 0) : 0;
+  if (part.restock) return item ? restockShort(item, u?.need ?? 0, (u?.onOrder ?? 0) - (u?.orderOf.get(part.id) ?? 0)) : 0;
   const sheet = !!item && !!getCategory(cats, categoryOf(item, cats))?.sheet;
-  return Math.max(0, part.quantity - (sheet ? part.stockCount : (u?.coveredOf.get(part.id) ?? 0)));
+  return Math.max(0, part.quantity - (sheet ? part.stockCount : (u?.coveredOf.get(part.id) ?? 0) + (u?.coming.get(part.id) ?? 0)));
 }
 
 export const orderAmountNow = async (tx: Tx, part: Part) => part.orderQty ?? (await amountToOrder(tx, part));

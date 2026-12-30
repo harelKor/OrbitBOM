@@ -6,12 +6,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // notifications go (OPS2-6, and the shared shop phones).
 type Answer = { status: number; type?: string; body?: string } | null;
 const source = readFileSync("public/sw.js", "utf8");
+const VERSION = /const VERSION = "([^"]+)"/.exec(source)![1];
 const ORIGIN = "https://orbit.test";
 
 let cached: Map<string, Map<string, Response>>;
 let unsubscribe: ReturnType<typeof vi.fn>;
 let answer: Answer;
 let go: (path: string, method?: string) => Promise<Response | undefined>;
+let getFile: (path: string) => Promise<Response | undefined>;
+let fetched: string[];
 
 const urlOf = (r: unknown) => (typeof r === "string" ? r : (r as { url: string }).url);
 
@@ -19,6 +22,7 @@ beforeEach(() => {
   cached = new Map();
   unsubscribe = vi.fn(async () => true);
   answer = { status: 200 };
+  fetched = [];
   const open = async (name: string) => {
     if (!cached.has(name)) cached.set(name, new Map());
     const c = cached.get(name)!;
@@ -35,7 +39,8 @@ beforeEach(() => {
     addEventListener: (type: string, fn: (e: unknown) => void) => (handlers[type] = fn),
     registration: { pushManager: { getSubscription: async () => ({ unsubscribe }) } },
   };
-  const fetchPage = async () => {
+  const fetchPage = async (request: unknown) => {
+    fetched.push(urlOf(request));
     if (!answer) throw new TypeError("offline");
     const res = answer.type === "opaqueredirect" ? new Response(null) : new Response(answer.body ?? "<html></html>", { status: answer.status, headers: { "content-type": "text/html" } });
     Object.defineProperty(res, "type", { value: answer.type ?? "basic" });
@@ -55,9 +60,17 @@ beforeEach(() => {
     await Promise.all(waits);
     return out;
   };
+  // A script or stylesheet the page loads (not a navigation).
+  getFile = async (path) => {
+    let response: Promise<Response> | undefined;
+    handlers.fetch({ request: { method: "GET", mode: "no-cors", url: ORIGIN + path }, waitUntil: () => {}, respondWith: (p: Promise<Response>) => (response = p) });
+    const out = await response;
+    await new Promise((r) => setTimeout(r, 0)); // the copy is put in the cache after the answer
+    return out;
+  };
 });
 
-const pages = () => cached.get("orbit-pages-v4")?.size ?? 0;
+const pages = () => cached.get(`orbit-pages-${VERSION}`)?.size ?? 0;
 async function openedPage() {
   answer = { status: 200, body: "<html>robot</html>" };
   await go("/robots/r1");
@@ -101,5 +114,18 @@ describe("service worker: whose device is it", () => {
     expect([home!.status, home!.headers.get("location")]).toEqual([302, `${ORIGIN}/robots/r1`]);
     // Never opened here: the server's own page says what's wrong.
     expect(await (await go("/inventory"))!.text()).toContain("Sign-in is down");
+  });
+});
+
+describe("service worker: the app's code", () => {
+  it("keeps a file by its path, so a deploy's new ?dpl= doesn't download it again", async () => {
+    answer = { status: 200, body: "code" };
+    expect(await (await getFile("/_next/static/chunks/abc123.js?dpl=one"))!.text()).toBe("code");
+    expect(await (await getFile("/_next/static/chunks/abc123.js?dpl=two"))!.text()).toBe("code");
+    expect(fetched).toEqual([`${ORIGIN}/_next/static/chunks/abc123.js?dpl=one`]);
+    expect([...cached.get(`orbit-static-${VERSION}`)!.keys()]).toEqual([`${ORIGIN}/_next/static/chunks/abc123.js`]);
+    // Offline, the kept copy still answers.
+    answer = null;
+    expect(await (await getFile("/_next/static/chunks/abc123.js?dpl=three"))!.text()).toBe("code");
   });
 });

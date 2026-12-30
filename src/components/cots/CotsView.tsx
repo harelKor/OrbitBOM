@@ -3,7 +3,7 @@
 import { shortDay } from "@/lib/dates";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useOptimistic, useState, useTransition } from "react";
-import { COTS_ARRIVED, COTS_IN_STOCK, COTS_ORDERED, COTS_RELEASED, IN_STOCK_SHOWN_DAYS, ORDER_STATUSES, getCotsStatus } from "@/config/cots";
+import { BEFORE_IN_ROUTE, COTS_ARRIVED, COTS_IN_STOCK, COTS_ORDERED, COTS_RELEASED, IN_STOCK_SHOWN_DAYS, ORDER_STATUSES, getCotsStatus } from "@/config/cots";
 import { CATEGORY_GROUPS, groupOf, isCategoryGroup, type CategoryGroupId } from "@/config/inventory";
 import { addCotsFromItem, clearInStock, mergeOrderRows, removeFromCotsCart, removeFromOrders, saveCotsCart, unmergeOrderRows, updateCotsParts } from "@/app/(app)/cots/actions";
 import { BomProvider, useBom } from "@/components/bom/BomContext";
@@ -23,7 +23,7 @@ import { CategoryBoxes, pushQuery } from "@/components/ui/CategoryBoxes";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
 import { ViewPicker } from "@/components/ui/ViewPicker";
-import { MERGE_ITEMS_DIFFER, bomTitle, groupSameCots, orderAmount, orderTitle, orderTotal, sameItemForMerge, siteOf, spreadCotsChanges, stockSize, withStockSize } from "@/lib/cots";
+import { MERGE_ITEMS_DIFFER, bomTitle, groupSameCots, onOrderElsewhere, orderAmount, orderTitle, orderTotal, sameItemForMerge, siteOf, spreadCotsChanges, stockSize, withStockSize } from "@/lib/cots";
 import { useMaterials } from "@/components/shell/MaterialColors";
 import { toast } from "@/components/ui/Toaster";
 import { formatStock } from "@/lib/inventory/stock";
@@ -79,8 +79,15 @@ function shelfOf(members: CardPart[]) {
   const first = members.find((m) => m.shelf)?.shelf;
   if (!first) return null;
   const same = members.filter((m) => m.shelf?.itemId === first.itemId);
-  return { ...first, covered: same.reduce((n, m) => n + (m.shelf?.covered ?? 0), 0) };
+  const sum = (k: "covered" | "coming" | "ownOrder") => same.reduce((n, m) => n + (m.shelf?.[k] ?? 0), 0);
+  return { ...first, covered: sum("covered"), coming: sum("coming"), ownOrder: sum("ownOrder") };
 }
+
+// Not bought yet: Released, or on the Order List before In Route.
+const NOT_BOUGHT: string[] = [COTS_RELEASED, ...BEFORE_IN_ROUTE];
+// Units of the line's item that its other cards already order, shown beside its amount while it
+// isn't bought yet, so the same units aren't bought twice (2026-12-30).
+const elsewhereOf = (members: CardPart[]) => (members.every((m) => NOT_BOUGHT.includes(orderStatus(m))) ? onOrderElsewhere(shelfOf(members)) : 0);
 
 // The COTS page's Released and Order List: compact filter boxes on top (the inventory's groups,
 // then a group's categories, kept in ?group=&cat=), then a General section
@@ -238,7 +245,7 @@ export function CotsView({
     return () =>
       openItem(itemId, undefined, {
         cotsOrder: {
-          info: { quantity: amountOf(row), status: orderStatus(p), links: p.cotsLinks ?? [], unitPrice: p.unitPrice, sentBack: p.cotsSentBack ?? null, deliveryDate: p.cotsDeliveryDate ?? null, grouped: row.members.length > 1 },
+          info: { quantity: amountOf(row), status: orderStatus(p), links: p.cotsLinks ?? [], unitPrice: p.unitPrice, sentBack: p.cotsSentBack ?? null, deliveryDate: p.cotsDeliveryDate ?? null, grouped: row.members.length > 1, elsewhere: elsewhereOf(row.members) },
           save: saveRow(row),
         },
       });
@@ -362,6 +369,7 @@ export function CotsView({
   const amountProps = (row: Row): AmountProps => ({
     value: amountOf(row),
     typed: row.members.some((m) => m.orderQty != null),
+    elsewhere: elsewhereOf(row.members),
     onChange: work ? (n) => save(row.members.map((m, i) => ({ id: m.id, changes: { orderQty: n === null ? null : i === 0 ? n : 0 } }))) : undefined,
   });
   const single = (p: CardPart): Row => ({ key: p.id, part: p, members: [p] });

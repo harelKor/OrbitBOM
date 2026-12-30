@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { DrawingEdits } from "@/db/schema";
 import { processMachines } from "@/lib/status";
+import { addedViews } from "./addedViews";
 import { checksLeft } from "./checks";
 import { keepNewer, revWithViews } from "./remake";
 import { canEditDrawing, drawingState, isReleased, relocked, savedWhileOpen, seen, unlocked } from "./lock";
@@ -46,7 +47,7 @@ export async function saveDrawingEdits(partId: string, sent: DrawingEdits, membe
     if (made && made !== madeOf(r.drawing.part)) return { error: MADE_AGAIN, status: 409 };
     const edits = keepNewer(r.drawing.rev, r.drawing.edits.extra, sent);
     const lock = r.state === "open" ? savedWhileOpen(r.drawing.lock, !!r.drawing.released, new Date().toISOString()) : r.drawing.lock;
-    await tx.update(partDrawings).set({ edits, rev: revWithViews(r.drawing.rev, edits.extra), lock, checksLeft: checksLeft(r.drawing.part, edits, processMachines(r.part)), updatedBy: memberId, updatedAt: new Date() }).where(eq(partDrawings.partId, partId));
+    await tx.update(partDrawings).set({ edits, rev: revWithViews(r.drawing.rev, edits.extra), lock, checksLeft: checksLeft(r.drawing.part, edits, processMachines(r.part), await addedViews(partId, edits)), updatedBy: memberId, updatedAt: new Date() }).where(eq(partDrawings.partId, partId));
     return {};
   });
 }

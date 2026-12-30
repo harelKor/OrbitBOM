@@ -48,7 +48,8 @@ export type Clash = { a: string; b: string; aName: string; bName: string; depthM
 // Everything else the check finds (phases 2-6, Harel 2026-11-13), one shape for all: the parts
 // it's about, what's wrong in plain words, a point to show (model mm) and how many places.
 // `id` stays the same from run to run, so "It's fine" can be saved for it.
-export type FindingKind = "floating" | "hole-offset" | "hole-size" | "screw-length" | "one-screw" | "access" | "plate" | "printed";
+// "unread": parts whose holes and faces weren't read in time, so the checks above couldn't look at them.
+export type FindingKind = "floating" | "hole-offset" | "hole-size" | "screw-length" | "one-screw" | "access" | "plate" | "printed" | "unread";
 export type DesignFinding = {
   id: string;
   kind: FindingKind;

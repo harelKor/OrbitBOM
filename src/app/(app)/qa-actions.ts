@@ -16,10 +16,12 @@ type Result = { error?: string };
 const { qaChecklistItems, partQaItems, partQaOff, parts } = schema;
 const LINE_MAX = 200;
 
-const Answers = z.record(z.string().max(120), z.object({ pass: z.boolean() }));
+// `seen`: the line's words and size when it was answered (lib/qa/checklist.ts lineSeen).
+const Answers = z.record(z.string().max(120), z.object({ pass: z.boolean(), seen: z.string().max(2000).optional() }));
 const Outcome = z.enum(["approved", ...FAIL_OUTCOMES]);
 
-export async function submitPartQa(partId: string, answers: unknown, outcome: unknown, note: string | null, failed?: number): Promise<Result> {
+// An approval answers with its history batch: the card's Undo takes back exactly that (undoQaApproval).
+export async function submitPartQa(partId: string, answers: unknown, outcome: unknown, note: string | null, failed?: number): Promise<Result & { batchId?: string }> {
   const member = await requireCapability("review");
   const a = Answers.safeParse(answers);
   const o = Outcome.safeParse(outcome);
@@ -29,7 +31,7 @@ export async function submitPartQa(partId: string, answers: unknown, outcome: un
   revalidatePath("/robots", "layout");
   revalidatePath("/cots", "layout");
   if (o.data === "In Order List") revalidatePath("/inventory");
-  return {};
+  return o.data === "approved" ? { batchId: r.batchId } : {};
 }
 
 const cleanLine = (text: string) => text.trim().replace(/\s+/g, " ").slice(0, LINE_MAX);

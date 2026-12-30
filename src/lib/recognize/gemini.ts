@@ -1,5 +1,6 @@
 import "server-only";
 import { takeApiCall } from "@/lib/apiUsage";
+import { processState } from "@/lib/processState";
 import type { InvCategory } from "@/lib/inventory/categories";
 import { prompt, type ModelAnswer } from "./answer";
 import { cleanQuick, QUICK_SCHEMA, quickPrompt, type QuickAnswer, type QuickItem, type QuickLook } from "./quick";
@@ -44,8 +45,10 @@ const MODELS = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-fl
 const TRY_MS = 15_000;
 const DEADLINE_MS = 45_000;
 const SIT_OUT_MS = 5 * 60_000;
-let lastGood: string | null = null;
-const failedAt = new Map<string, number>();
+// One for the process (processState): Scan's API route and the Design check's server action run
+// different copies of this file, and a model resting in one should rest in both.
+const rest = processState("gemini:models", () => ({ lastGood: null as string | null, failedAt: new Map<string, number>() }));
+const { failedAt } = rest;
 
 export async function askGemini(jpegBase64: string, cats: InvCategory[]): Promise<{ answer: ModelAnswer; model: string }> {
   const { value, model } = await askPhoto<ModelAnswer>(jpegBase64, prompt(cats), SCHEMA);
@@ -92,6 +95,7 @@ export async function geminiJson<T>(parts: unknown[], schema: object, thinking: 
   const list = process.env.GEMINI_MODEL ? process.env.GEMINI_MODEL.split(",").map((m) => m.trim()).filter(Boolean) : MODELS;
   const now = Date.now();
   const resting = (m: string) => now - (failedAt.get(m) ?? 0) < SIT_OUT_MS;
+  const lastGood = rest.lastGood;
   const ordered = lastGood && list.includes(lastGood) ? [lastGood, ...list.filter((m) => m !== lastGood)] : list;
   const models = [...ordered.filter((m) => !resting(m)), ...ordered.filter(resting)];
   const body = JSON.stringify({
@@ -116,7 +120,7 @@ export async function geminiJson<T>(parts: unknown[], schema: object, thinking: 
       const text = out.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
       try {
         const value = JSON.parse(text) as T;
-        lastGood = model;
+        rest.lastGood = model;
         failedAt.delete(model);
         return { value, model: out.modelVersion ?? model };
       } catch {

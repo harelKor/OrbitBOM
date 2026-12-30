@@ -132,8 +132,9 @@ export const asksWhy = (mode: Mode, status: string) => (mode === "cad" || mode =
 // CAD leads run the orders, so the CAD Team sets a bought part's order statuses like the Build Team (Harel, 2026-12-29).
 export const BUILD_STATUSES: readonly string[] = ["Released", "In Process 1", "Released P2+", "In Process 2+", "Post Processing", "Ready for QA"];
 
-// The Ready for QA check-off (CardQa and QaBox, review capability) moves parts to In Stock and back.
-const QA_STATUSES: readonly string[] = ["Ready for QA", "In Stock"];
+// Ready for QA, picked by the CAD Team on a made part. In Stock comes from the part's QA checklist
+// (qa "approve", lib/qa/), never from a status pick: admins excepted (Harel, 2026-12-29).
+const QA_STATUSES: readonly string[] = ["Ready for QA"];
 
 // A Factory Fab factory's parts: the Build Team works them through the factory like the Order
 // List, from Released to Ready QA; the CAD Team only releases them (Harel, 2026-11-04). What comes back
@@ -180,6 +181,8 @@ export function statusDenied(mode: Mode, picked: string | undefined, opts: { cot
   if (mode === "cad" && opts.reset && status === RESET_SPECS.status) return null;
   const noted = !!opts.note?.trim();
   if (mode === "cad") {
+    // A shop-made part, like a factory's or a printer's: In Stock only from its QA, or taken back out of the robot.
+    if (!opts.cots && status === "In Stock") return opts.passed ? null : QA_FIRST;
     if (status === RELEASE_STATUS || (opts.cots ? ORDER_STATUSES.includes(status as CotsStatusName) : QA_STATUSES.includes(status))) return null;
     if (!opts.cots && NOTE_STATUSES.includes(status)) return noted ? null : "Write why the part needs Reproduction or Secondary Production.";
     if (opts.cots) return "The CAD Team can set Released and the Order List's statuses on bought parts.";

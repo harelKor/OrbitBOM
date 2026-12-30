@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { sketchKey, sketchTopology, type Sketch, type SketchFile } from "@/lib/model/sketch";
 import type { Stage } from "./stage";
+import { watchedFetch } from "./watchedFetch";
 import type { PartMesh, ViewerModel } from "./types";
 
 const LINE = 0x3d7bff; // a sketch's lines: a sketch blue that reads on the light and dark backgrounds
@@ -42,8 +43,10 @@ function segments(s: Sketch, construction: boolean): number[] {
   return out;
 }
 
+// A file that stalls is given up (watchedFetch) and left out like one that failed, so the model
+// still finishes loading.
 async function readFile(url: string): Promise<SketchFile | null> {
-  const res = await fetch(new URL(url, location.href).href);
+  const res = await watchedFetch(new URL(url, location.href).href);
   if (!res.ok) return null;
   const text = await new Response(res.body!.pipeThrough(new DecompressionStream("gzip"))).text();
   const file = JSON.parse(text) as SketchFile;

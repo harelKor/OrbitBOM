@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Loop } from "./plates";
-import { MATERIAL_LIST, materialOf, solveStress, widths } from "./stress";
+import { acrossArm, MATERIAL_LIST, materialOf, solveStress, verdict, widths } from "./stress";
 
 const DEFAULT_MATERIAL = materialOf("6061")!;
 const ring = (cx: number, cy: number, r: number): Loop => ({
@@ -50,6 +50,27 @@ describe("plate stress", () => {
     expect((await push(arm(3), [0, 1, 2, 3], 30)).doubt).toBe("too-thin");
     expect((await push({ ...arm(30), filled: 0.6 }, [0, 1, 2, 3], 30, 4000)).doubt).toBe("pocketed");
     expect((await push(arm(30), [0], 30, 4000)).doubt).toBe("one-bolt");
+  });
+
+  // A 4 mm arm reaching 120 mm with 30 N at its tip is 1.13 by hand: too thin for the grid to say,
+  // and it bends, so its middle carries next to nothing while its edges carry the most.
+  it("won't give a thin arm in bending a safety factor", { timeout: 60000 }, async () => {
+    const r = await push(arm(4, 120), [0, 1, 2, 3], 30);
+    expect(r.doubt).toBe("too-thin");
+    // 4.5 mm is 1.43 by hand: no verdict, or not a green one.
+    const wider = await push(arm(4.5, 120), [0, 1, 2, 3], 30);
+    expect(wider.doubt !== null || verdict(wider.safety) !== "ok").toBe(true);
+  });
+
+  it("reads an arm's highest stress across its width, not its middle", () => {
+    // 1 mm squares, 10 wide: a bending profile, high at both edges and zero in the middle.
+    const nx = 10, ny = 1;
+    const vm = new Float32Array(nx * ny);
+    for (let i = 0; i < nx; i++) vm[i] = Math.abs(i + 0.5 - 5) * 20;
+    const g = { vm, x0: 0, y0: 0, nx, ny, h: 1 };
+    expect(acrossArm(g, { w: 10, from: [0, 0.5], dir: [1, 0] })).toBeCloseTo(90);
+    expect(acrossArm(g, { w: 10, from: [10, 0.5], dir: [-1, 0] })).toBeCloseTo(90);
+    expect(acrossArm({ ...g, vm: new Float32Array(nx).fill(NaN) }, { w: 10, from: [0, 0.5], dir: [1, 0] })).toBeNaN();
   });
 
   it("answers for an ordinary side plate, far from its limit", { timeout: 60000 }, async () => {

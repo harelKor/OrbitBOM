@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
+import { getMode } from "@/lib/mode";
 import { reportError } from "@/lib/health/appErrors";
 import { NeedsOnshapeError, partModel } from "@/lib/model/part";
 import { onshapeAccount } from "@/lib/onshape/account";
@@ -17,7 +18,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ partId: s
   const { partId } = await params;
   if (!isUuid(partId)) return NextResponse.json({ error: "Unknown part." }, { status: 404 });
   try {
-    const model = await partModel(partId, await onshapeAccount(member));
+    const model = await partModel(partId, await onshapeAccount(member, await getMode()));
     if (!model) return NextResponse.json({ error: "This part isn't from Onshape." }, { status: 400 });
     return NextResponse.json({ model });
   } catch (err) {

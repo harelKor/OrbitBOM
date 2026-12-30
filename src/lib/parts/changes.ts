@@ -229,7 +229,14 @@ export function planPartUpdate(
     } else if (stage.status === "Released P2+" && hasProgress(now) && released?.qaDone && (released.qa || (stage.index === 1 && isCotsProcess(now)))) {
       next.addedProcesses = now.addedProcesses.map((p, j) => (j === stage.index - 1 ? { ...p, qaDone: false } : p));
       next.designState = null;
-    } else if (computeStatus(now) === COTS_IN_STOCK) Object.assign(next, applyStatus("Ready for QA", now));
+    } else if (computeStatus(now) === COTS_IN_STOCK) {
+      // Back to the final Ready for QA, every process made and its QAs passed, as the approval found it.
+      // applyStatus("Ready for QA") reads an In Stock part as being at Process 1, so a part with added
+      // processes would go back to its second machine.
+      const all = statusQuantity(now);
+      if (now.addedProcesses.length) Object.assign(next, { designState: null, doneProcess1: all, addedProcesses: now.addedProcesses.map((p) => ({ ...p, done: all, qaDone: true })), qaHeld: false });
+      else Object.assign(next, applyStatus("Ready for QA", now));
+    }
   }
   if (fabricators) next.fabricators = { ...part.fabricators, ...fabricators };
   // Units taken so far count toward the item the card had, and only until all of them are there.

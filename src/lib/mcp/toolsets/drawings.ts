@@ -1,6 +1,7 @@
 import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { effectiveMode } from "@/components/shell/mode";
 import { FITS } from "@/config/drawings";
 import { db, schema } from "@/db";
 import { onshapeAccount } from "@/lib/onshape/account";
@@ -57,7 +58,7 @@ write(
       .select({ id: parts.id, displayName: parts.displayName, onshapeName: parts.onshapeName, partNumber: parts.partNumber })
       .from(parts)
       .where(and(eq(parts.systemId, system_id), inArray(parts.id, part_ids)));
-    const account = await onshapeAccount(member);
+    const account = await onshapeAccount(member, effectiveMode(member));
     if (!account.onshapeConnected) throw new ToolError("Connect Onshape on your OrbitParts profile first.");
     return {
       count: rows.length,

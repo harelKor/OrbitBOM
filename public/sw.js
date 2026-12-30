@@ -2,7 +2,9 @@
 //
 // - The app's code (/_next/static: scripts, styles, fonts) comes from the device: each file's name
 //   changes with its contents, so a saved copy never goes stale and the app opens without
-//   downloading its code again.
+//   downloading its code again. Next adds ?dpl=<commit> to these URLs (next.config.ts
+//   deploymentId, which makes an old page reload after a deploy), so they are kept by path alone:
+//   a file a deploy didn't change is still the device's copy after it (2026-12-30).
 // - Pages always come from the server first, so nobody works from old data while online. A copy of
 //   each page you open is kept; offline (or when the server takes too long) that copy is shown,
 //   and the page's offline bar says from when (OfflineSupport.tsx asks here).
@@ -23,7 +25,7 @@
 // Plain JS on purpose: served as-is from /public, no build step. Bump VERSION to drop every cache
 // this file made.
 
-const VERSION = "v4";
+const VERSION = "v5"; // v5: /_next/static kept by path, without ?dpl=
 const STATIC = `orbit-static-${VERSION}`;
 const PAGES = `orbit-pages-${VERSION}`;
 const OURS = [STATIC, PAGES];
@@ -258,13 +260,18 @@ async function save(cache, key, response) {
   }
 }
 
+// The key a /_next/static file is kept under: its path only. The name is a hash of its contents,
+// and the query is only the deploy's ?dpl=<commit>, which changes on every deploy.
+const staticKey = (url) => url.origin + url.pathname;
+
 async function cacheFirst(request) {
   const cache = await caches.open(STATIC);
-  const hit = await cache.match(request);
+  const key = staticKey(new URL(request.url));
+  const hit = await cache.match(key);
   if (hit) return hit;
   const response = await fetch(request);
   if (response.ok) {
-    cache.put(request, response.clone()).then(() => trim(cache, MAX_STATIC)).catch(() => {});
+    cache.put(key, response.clone()).then(() => trim(cache, MAX_STATIC)).catch(() => {});
   }
   return response;
 }

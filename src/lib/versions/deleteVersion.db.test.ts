@@ -79,4 +79,52 @@ else
       await deleteVersion(node([v1.id]), member.id); // v1's A state was replaced by none: moves to v3
       await expect(deleteVersion(node([v3.id]), member.id)).rejects.toThrow(/only BOM version/);
     });
+
+    // The BOM on the version being deleted: it goes back to the one before, in the same transaction,
+    // only where the member was told, and never over a part already released.
+    it("puts the BOM back a version only as agreed, and never takes a released part away", async () => {
+      const { previewDelete } = await import("./deleteVersion");
+      const [sys] = await db.insert(schema.systems).values({ robotId: robot.id, name: "Wrist" }).returning();
+      const [p, q] = await db
+        .insert(schema.parts)
+        .values([
+          { systemId: sys.id, sourceDid: "d", sourceEid: "e", onshapePartId: "P", onshapeName: "Plate P", quantity: 1 },
+          { systemId: sys.id, sourceDid: "d", sourceEid: "e", onshapePartId: "Q", onshapeName: "Plate Q", quantity: 1 },
+        ])
+        .returning();
+      const snap = (x: typeof p) => ({ sourceDid: "d", sourceWid: null, sourceWvm: null, sourceEid: "e", onshapePartId: x.onshapePartId, onshapeName: x.onshapeName, partNumber: null, description: x.description, material: x.material, onshapeMaterial: null, quantity: x.quantity, process1: x.process1, process2: null, sig: null });
+      const [w1, w2] = await db
+        .insert(schema.systemVersions)
+        .values([1, 2].map((seq) => ({ systemId: sys.id, state: "committed" as const, seq, committedAt: new Date(Date.UTC(2026, 11, seq)) })))
+        .returning();
+      await db.insert(schema.partVersions).values({ versionId: w1.id, partId: p.id, change: "baseline", snapshot: snap(p) });
+      const [p2, q2] = await db
+        .insert(schema.partVersions)
+        .values([
+          { versionId: w2.id, partId: p.id, change: "modified", snapshot: snap(p) },
+          { versionId: w2.id, partId: q.id, change: "added", snapshot: snap(q) },
+        ])
+        .returning();
+      await db.update(schema.parts).set({ versionRowId: p2.id }).where(eq(schema.parts.id, p.id));
+      await db.update(schema.parts).set({ versionRowId: q2.id, designState: "Released" }).where(eq(schema.parts.id, q.id));
+      await db.update(schema.systems).set({ currentVersionId: w2.id }).where(eq(schema.systems.id, sys.id));
+      const on = (bomIds: string[], revertTo?: string) => ({ owner: { systemId: sys.id }, kind: "final" as const, did: null, vid: null, bomIds, subIds: [], ref: null, revertTo });
+
+      // Q was added in w2 and is released: going back to w1 would take it away.
+      await expect(previewDelete(on([w2.id]), member.id)).rejects.toThrow(/released part: Plate Q/);
+      await expect(deleteVersion(on([w2.id], w1.id), member.id)).rejects.toThrow(/released part/);
+      const [still] = await db.select().from(schema.parts).where(eq(schema.parts.id, q.id));
+      expect(still.removedFromCadAt).toBeNull();
+
+      // Not started: the preview says where the BOM goes, and the delete needs that answer.
+      await db.update(schema.parts).set({ designState: "Not Started" }).where(eq(schema.parts.id, q.id));
+      expect(await previewDelete(on([w2.id]), member.id)).toEqual({ revertsTo: { id: w1.id, label: "#1" } });
+      await expect(deleteVersion(on([w2.id]), member.id)).rejects.toThrow(/goes back|back to/);
+      await deleteVersion(on([w2.id], w1.id), member.id);
+      const [after] = await db.select().from(schema.parts).where(eq(schema.parts.id, q.id));
+      expect(after.removedFromCadAt).not.toBeNull();
+      const [s] = await db.select().from(schema.systems).where(eq(schema.systems.id, sys.id));
+      expect(s.currentVersionId).toBe(w1.id);
+      expect((await db.select().from(schema.systemVersions).where(eq(schema.systemVersions.systemId, sys.id))).map((v) => v.seq)).toEqual([1]);
+    });
   });

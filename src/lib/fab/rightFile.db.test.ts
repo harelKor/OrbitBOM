@@ -8,6 +8,8 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const who = vi.hoisted(() => ({ member: null as unknown }));
 vi.mock("@/lib/auth", async (real) => ({ ...(await real<object>()), getMember: async () => who.member }));
+// The routes read the member's mode from the request's cookies; here a Build member with `work`.
+vi.mock("@/lib/mode", async (real) => ({ ...(await real<object>()), getMode: async () => "build" }));
 const url = process.env.TEST_DATABASE_URL;
 
 const DID = randomBytes(12).toString("hex");

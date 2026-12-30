@@ -242,7 +242,7 @@ const changesInput = z
     status: z
       .string()
       .optional()
-      .describe("A name from list_statuses; Released P2+ / In Process 2+ are given with the process number (\"Released P3\", \"In Process 3\"). Resets the done counters."),
+      .describe("A name from list_statuses; Released P2+ / In Process 2+ are given with the process number (\"Released P3\", \"In Process 3\"). Resets the done counters. Released on a part not released yet is refused: a person releases parts in the app's Release window, after the release checklist."),
     qa: z.enum(["approve", "reopen"]).optional().describe("reopen takes a QA approval back (CAD). approve is refused: QA is approved in the app's QA checklist, every line checked by a person."),
     priority: z.enum(PRIORITIES).optional(),
     deadline: z.string().nullable().optional().describe("YYYY-MM-DD"),
@@ -271,7 +271,7 @@ write(
       if (denied) throw new ToolError(`${nameOf(p)}: ${denied}`);
     }
     // The team's status rules, as the BOM's editors apply them.
-    const denied = await statusChangeDeniedFor(effectiveMode(member), part_ids, normal);
+    const denied = await statusChangeDeniedFor(effectiveMode(member), part_ids, normal, { via: "mcp" });
     if (denied) throw new ToolError(denied);
     const diffs = rows
       .map((p) => ({ part: nameOf(p), id: p.id, changes: planPartUpdate(p, normal, "mcp").history }))

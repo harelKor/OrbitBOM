@@ -149,8 +149,11 @@ async function pointPart(tx: Tx, part: typeof parts.$inferSelect, row: Row | nul
 // added since are hidden and parts removed since come back. No new version is made: the newer
 // ones stay, and the parts that differ from them are Outdated. Onshape isn't touched. A waiting
 // draft is dropped; the next check lists only what is new in Onshape.
-export async function revertSystem(systemId: string, versionId: string, memberId: string) {
-  return db.transaction(async (tx) => {
+// `tx` joins a caller's transaction (Delete version); `check` sees every part that would move, and
+// the state it would take, before anything is written, and may refuse by throwing.
+export type RevertMove = { part: typeof parts.$inferSelect; row: Row | null };
+export async function revertSystem(systemId: string, versionId: string, memberId: string, opts: { tx?: Tx; check?: (moves: RevertMove[]) => void } = {}) {
+  const run = async (tx: Tx) => {
     const [system] = await tx.select().from(systems).where(eq(systems.id, systemId)).for("update");
     const [version] = await tx
       .select()
@@ -163,18 +166,19 @@ export async function revertSystem(systemId: string, versionId: string, memberId
     for (const r of rows) if (r.seq <= seq) target.set(r.partId, r);
     const touched = [...new Set(rows.map((r) => r.partId))];
     const list = touched.length ? await tx.select().from(parts).where(inArray(parts.id, touched)) : [];
+    const moves = list.map((part) => ({ part, row: target.get(part.id) ?? null })).filter(({ part, row }) => (row?.id ?? null) !== part.versionRowId);
+    opts.check?.(moves);
     const batchId = randomUUID();
     let moved = 0;
-    for (const part of list) {
-      const row = target.get(part.id) ?? null;
-      if ((row?.id ?? null) === part.versionRowId) continue;
+    for (const { part, row } of moves) {
       await pointPart(tx, part, row, memberId, batchId);
       moved++;
     }
     await tx.delete(systemVersions).where(and(eq(systemVersions.systemId, systemId), eq(systemVersions.state, "draft")));
     await tx.update(systems).set({ currentVersionId: version.id }).where(eq(systems.id, systemId));
     return { label: versionLabel(version), moved };
-  });
+  };
+  return opts.tx ? run(opts.tx) : db.transaction(run);
 }
 
 // An Outdated part's Update after a Revert: the part takes its newest committed state. When no

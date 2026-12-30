@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Full database backups (safety net, 2026-11-14): the app's own JSON backup holds only the BOM and
-# inventory. Installed by deploy/setup.sh as /opt/orbitparts/bin/backup and run by its timers as
-# user orbit with /opt/orbitparts/shared/.env (DIRECT_URL = the live database, R2_* = the bucket;
-# SUPABASE_DIRECT_URL = Supabase, once deploy/move-db.sh has moved the data to our own server).
+# inventory. Shipped in every release (the Deploy workflow puts it in the bundle as deploy/backup.sh)
+# and run from there by deploy/setup.sh's timers through /opt/orbitparts/bin/backup, as user orbit
+# with /opt/orbitparts/shared/.env (DIRECT_URL = the live database, R2_* = the bucket;
+# SUPABASE_DIRECT_URL = Supabase, once deploy/move-db.sh has moved the data to our own server). So
+# the copy that runs is always the live release's: a change here is live with the next deploy.
 # Run by hand: sudo systemctl start orbitparts-backup; see what it did: journalctl -u orbitparts-backup
 #
 #   backup                  nightly, orbitparts-backup.timer. Run again, the day's file is replaced.

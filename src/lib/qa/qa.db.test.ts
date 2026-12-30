@@ -41,7 +41,8 @@ else
 
     const status = async (id: string) => computeStatus((await db.select().from(schema.parts).where(eq(schema.parts.id, id)))[0]);
     // Other tests' team lines may be in the list too: answer every line the part has.
-    const allPass = async (id: string) => Object.fromEntries((await loadPartQa(id))!.lines.map((l) => [l.key, { pass: true }]));
+    const { answerFor } = await import("./checklist");
+    const allPass = async (id: string) => Object.fromEntries((await loadPartQa(id))!.lines.map((l) => [l.key, answerFor(l, true)]));
 
     it("lists the team's lines its rules pick and the part's own", async () => {
       const qa = await loadPartQa(plate.id);
@@ -63,6 +64,16 @@ else
       expect(check).toMatchObject({ outcome: "approved", stage: "final", memberId: member.id });
       expect(check.items.find((i) => i.key === `p:${own.id}`)).toMatchObject({ pass: true });
       expect(await submitQa(plate.id, answers, "approved", null, member.id)).toEqual({ error: "This part isn't waiting for QA any more." });
+    });
+
+    it("a Pass is for the line as it read: one changed since is checked again", async () => {
+      const [p] = await db.insert(schema.parts).values({ ...ready, onshapeName: "Changing" }).returning();
+      const [mine] = await db.insert(schema.partQaItems).values({ partId: p.id, text: "Slot 8 wide" }).returning();
+      const answers = await allPass(p.id);
+      await db.update(schema.partQaItems).set({ text: "Slot 10 wide" }).where(eq(schema.partQaItems.id, mine.id));
+      expect(await submitQa(p.id, answers, "approved", null, member.id)).toEqual({ error: '"Slot 10 wide" changed since you checked it. Check it again.' });
+      expect(await status(p.id)).toBe("Ready for QA");
+      expect(await submitQa(p.id, await allPass(p.id), "approved", null, member.id)).toHaveProperty("batchId");
     });
 
     it("Claude's lines count at once, and approving the part confirms them (Harel, 2026-12-27)", async () => {
@@ -95,7 +106,7 @@ else
       // Its line has to pass like any other.
       const claude = `p:${(await mine()).own[1].id}`;
       const answers = await allPass(p.id);
-      expect(await submitQa(p.id, { ...answers, [claude]: { pass: false } }, "approved", null, member.id)).toHaveProperty("error");
+      expect(await submitQa(p.id, { ...answers, [claude]: { ...answers[claude], pass: false } }, "approved", null, member.id)).toHaveProperty("error");
       expect(await submitQa(p.id, answers, "approved", null, member.id)).toHaveProperty("batchId");
       // Confirmed: writing again keeps it, and doesn't add it twice.
       await write([{ text: "screw goes in", why }, { text: "Another", why }]);
@@ -120,7 +131,7 @@ else
 
     it("a failed QA needs a reason and sends the part where the checker says", async () => {
       expect(await submitQa(other.id, {}, "Secondary Production", " ", member.id)).toMatchObject({ error: expect.any(String) });
-      expect(await submitQa(other.id, { [`t:${lines[0].id}`]: { pass: false } }, "Secondary Production", "Burrs on the edge", member.id)).toHaveProperty("batchId");
+      expect(await submitQa(other.id, { [`t:${lines[0].id}`]: { pass: false, seen: `Deburred ${tag}` } }, "Secondary Production", "Burrs on the edge", member.id)).toHaveProperty("batchId");
       expect(await status(other.id)).toBe("Secondary Production");
       const qa = await loadPartQa(other.id);
       expect(qa?.waiting).toBe(false);
@@ -169,7 +180,7 @@ else
       await db.update(schema.parts).set({ shapeSig: "NEW", quantity: 12 }).where(eq(schema.parts.id, p.id)); // CAD moved on
       await set(p.id, { status: "Released", atProcess: true });
       expect(await now(p.id)).toMatchObject({ doneProcess1: 7, releasedSnapshot: { shapeSig: "OLD", quantity: 10 } });
-      expect((await amountsToMake([await now(p.id)])).get(p.id)).toBe(3);
+      expect((await amountsToMake("laser", [await now(p.id)])).get(p.id)).toBe(3);
       // Every piece again: the newest one.
       await set(p.id, { status: "Reproduction" });
       expect(await now(p.id)).toMatchObject({ doneProcess1: 0, releasedSnapshot: { shapeSig: "NEW", quantity: 12 } });

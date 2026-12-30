@@ -127,6 +127,10 @@ jobs:
           cp -a .next/standalone/. bundle/
           cp -a .next/static bundle/.next/static
           cp -a public bundle/public
+          # The server's backup timers run the live release's copy of this (/opt/orbitparts/bin/backup,
+          # deploy/setup.sh), so a change to it goes live with the release, and a rollback takes it back.
+          mkdir -p bundle/deploy
+          cp deploy/backup.sh bundle/deploy/backup.sh
           tar -czf bundle.tar.gz -C bundle .
           ssh -i ~/.ssh/deploy "orbit@$HOST" < bundle.tar.gz \
             "mkdir -p /opt/orbitparts/incoming && cat > /opt/orbitparts/incoming/$GITHUB_SHA.tar.gz.part && mv /opt/orbitparts/incoming/$GITHUB_SHA.tar.gz.part /opt/orbitparts/incoming/$GITHUB_SHA.tar.gz"
@@ -214,3 +218,25 @@ jobs:
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
         run: ssh -i ~/.ssh/deploy "orbit@$HOST" "bash -s $GITHUB_SHA" < deploy/release.sh
+
+      # What only deploy/setup.sh installs (timers, the drill's copy of move-db.sh, set-env) changes on
+      # the server only when it runs again, and this user can't install it. So this says when the
+      # server is behind the repo; it never stops a deploy.
+      - name: Server setup up to date?
+        continue-on-error: true
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          WANT="$(sed -n 's/^SETUP_VERSION=//p' deploy/setup.sh)"
+          THEIRS="$(ssh -i ~/.ssh/deploy "orbit@$HOST" 'cd /opt/orbitparts/bin && echo "version $(cat setup-version 2>/dev/null || echo 1)" && for f in set-env move-db; do echo "$f $(sha256sum "$f" 2>/dev/null | cut -c1-64)"; done')"
+          HAVE="$(printf '%s\n' "$THEIRS" | sed -n 's/^version //p')"
+          BEHIND=""
+          [ "$HAVE" -ge "$WANT" ] 2>/dev/null || BEHIND="setup version $HAVE, repo $WANT"
+          for f in set-env move-db; do
+            [ "$(printf '%s\n' "$THEIRS" | sed -n "s/^$f //p")" = "$(sha256sum "deploy/$f.sh" | cut -c1-64)" ] || BEHIND="$BEHIND${BEHIND:+; }bin/$f differs from deploy/$f.sh"
+          done
+          if [ -n "$BEHIND" ]; then
+            echo "::warning::The server's setup is behind the repo ($BEHIND). Run deploy/setup.sh again: docs/runbook.md, The server."
+          else
+            echo "The server's setup matches the repo."
+          fi

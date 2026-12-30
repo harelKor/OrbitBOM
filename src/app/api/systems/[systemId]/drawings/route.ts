@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getMember } from "@/lib/auth";
 import { reportError } from "@/lib/health/appErrors";
-import { DENIED, hasCapability } from "@/lib/mode";
+import { DENIED, getMode, hasCapability } from "@/lib/mode";
 import { makeDrawings } from "@/lib/drawing/make";
 import { onshapeAccount } from "@/lib/onshape/account";
 import { OnshapeError } from "@/lib/onshape/client";
@@ -25,7 +25,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sys
   if (!isUuid(systemId)) return NextResponse.json({ error: "Unknown system." }, { status: 404 });
   const body = Body.safeParse(await request.json().catch(() => null));
   if (!body.success) return NextResponse.json({ error: "Pick some parts first." }, { status: 400 });
-  const account = await onshapeAccount(member);
+  const account = await onshapeAccount(member, await getMode());
   if (!account.onshapeConnected) {
     return NextResponse.json({ error: "Connect your Onshape account first (Profile → Connect Onshape)." }, { status: 403 });
   }

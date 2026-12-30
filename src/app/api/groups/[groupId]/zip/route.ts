@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { getMachine } from "@/config/machines";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
-import { DENIED, hasCapability } from "@/lib/mode";
+import { DENIED, getMode, hasCapability } from "@/lib/mode";
 import { loadDrawing } from "@/lib/drawing/make";
 import { drawnSheet } from "@/lib/drawing/sheet";
 import { sheetPdf } from "@/lib/drawing/sheetPng";
@@ -41,14 +41,20 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
 
   const [group] = await db.select({ name: schema.partGroups.name, machine: schema.partGroups.machine }).from(schema.partGroups).where(eq(schema.partGroups.id, groupId));
   if (!group) return new NextResponse("Unknown pack.", { status: 404 });
-  const account = await onshapeAccount(member);
-  const rows = await db
+  const account = await onshapeAccount(member, await getMode());
+  const all = await db
     .select({ part: schema.parts, assemblyUrl: schema.systems.assemblyUrl, robotId: schema.systems.robotId })
     .from(schema.groupMembers)
     .innerJoin(schema.parts, eq(schema.parts.id, schema.groupMembers.partId))
     .innerJoin(schema.systems, eq(schema.systems.id, schema.parts.systemId))
     .where(and(eq(schema.groupMembers.groupId, groupId), isNull(schema.parts.removedFromCadAt)));
-  if (!rows.length) return new NextResponse("This pack has no parts.", { status: 400 });
+  if (!all.length) return new NextResponse("This pack has no parts.", { status: 400 });
+  // The amount it was released at, like its file and its To Fab card (Harel, 2026-12-16), or only
+  // the pieces that failed QA while those are made again; a part the batch has nothing left to make
+  // of isn't in it (fab/toMake.ts).
+  const amounts = await amountsToMake(group.machine, all.map((r) => r.part));
+  const rows = all.filter((r) => amounts.get(r.part.id)! > 0);
+  if (!rows.length) return new NextResponse("Every part of this pack is made.", { status: 400 });
 
   // The factory's format; a sheet metal part goes as its flat pattern where the factory takes one.
   const machine = group.machine ? getMachine(group.machine) : undefined;
@@ -58,9 +64,6 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
     return f && f !== "DXF" && isExportFormat(f) ? f : "STEP";
   };
 
-  // The amount it was released at, like its file and its To Fab card (Harel, 2026-12-16), or only
-  // the pieces that failed QA while those are made again.
-  const amounts = await amountsToMake(rows.map((r) => r.part));
   const files: PackPart[] = [];
   const undrawn: string[] = [];
   const skipped: string[] = [];

@@ -221,22 +221,26 @@ function VersionMenu({ item, pick, list, owner, did, onshape, current, bomVersio
         : null;
   const remove = ctx.canDelete
     ? async () => {
-        const what = item.bomIds.length ? " Its BOM version goes too: part states only it had move to the next version." : "";
-        if (!(await askConfirm({ title: `Delete ${item.label}?`, body: `It goes from OrbitParts only (Onshape keeps its own versions).${what} This can't be undone.`, confirm: "Delete", danger: true }))) return;
-        const r =
+        const node =
           "robot" in owner
-            ? await safeAction(() => removeRobotVersion(robotId, item.key.replace(/^rv:/, "")))
-            : await safeAction(() =>
-                deleteTreeVersion(robotId, {
-                  owner: systemId ? { systemId } : { robotId },
-                  kind: ctx.kind,
-                  did: item.vid ? did : null,
-                  vid: item.vid,
-                  bomIds: item.bomIds,
-                  subIds: item.subId ? [item.subId] : subIds,
-                  ref: item.ref,
-                }),
-              );
+            ? null
+            : {
+                owner: systemId ? { systemId } : { robotId },
+                kind: ctx.kind,
+                did: item.vid ? did : null,
+                vid: item.vid,
+                bomIds: item.bomIds,
+                subIds: item.subId ? [item.subId] : subIds,
+                ref: item.ref,
+              };
+        // Asked first: whether it can go, and where the BOM goes back to when it's on this version.
+        const seen = node ? await safeAction(() => deleteTreeVersion(robotId, node, true)) : null;
+        if (seen?.error) return toast(seen.error, true);
+        const back = seen?.revertsTo ?? null;
+        const what = item.bomIds.length ? " Its BOM version goes too: part states only it had move to the next version." : "";
+        const revert = back ? ` The BOM goes back to ${back.label}.` : "";
+        if (!(await askConfirm({ title: `Delete ${item.label}?`, body: `It goes from OrbitParts only (Onshape keeps its own versions).${what}${revert} This can't be undone.`, confirm: "Delete", danger: true }))) return;
+        const r = node ? await safeAction(() => deleteTreeVersion(robotId, { ...node, revertTo: back?.id ?? null })) : await safeAction(() => removeRobotVersion(robotId, item.key.replace(/^rv:/, "")));
         if (r.error) return toast(r.error, true);
         if (ctx.target && (ctx.target.a.key === item.key || ctx.target.b?.key === item.key)) ctx.show(null);
         toast(`${item.label} deleted`);

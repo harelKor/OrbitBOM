@@ -896,7 +896,7 @@ export function DrawingEditor({
   const toggleQa = (id: string) => drawing && change(toggleQaMark(drawing, edits, id));
   // The drawing checklist (lib/drawing/checks.ts): ticked by the app as the sheet changes, or by hand.
   const machines = data?.machines ?? [];
-  const checks = data ? drawingChecks(data.part, edits, machines) : [];
+  const checks = data ? drawingChecks(data.part, edits, machines, shownExtras) : [];
   const tickCheck = (id: string, on: boolean) => change(id === LOOK ? confirmLook(edits) : { ...edits, checks: [...(edits.checks ?? []).filter((x) => x !== id), ...(on ? [id] : [])] });
   const retype = (it: Item, t: string) => {
     if (it.type === "note" && isAddedNote(it.id)) change({ ...edits, added: added.map((x) => (x.id === it.id ? { ...x, text: t } : x)) });

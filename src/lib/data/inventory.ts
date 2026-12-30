@@ -13,7 +13,7 @@ import { listPlaces } from "./places";
 import { lentByItem, type ItemLent } from "./lends";
 import type { Shelf, ShelfSuggestion } from "@/components/bom/types";
 import { itemMatcher, suggestItem } from "@/lib/inventory/match";
-import { computeUsage, type ItemUsage, type UsagePart } from "@/lib/inventory/usage";
+import { computeUsage, isOrderingCard, withRefills, type ItemUsage, type Refill, type UsagePart } from "@/lib/inventory/usage";
 import { hasNewNeed, newMissing, newestOpenOrders, seasonLeft, type OpenOrder } from "@/lib/inventory/season";
 import { newIdOf, newStockOf } from "@/lib/inventory/variants";
 import { shortOf } from "@/lib/cots";
@@ -131,6 +131,34 @@ async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemId
   }));
 }
 
+// Refill cards (sent by Inventory, no robot) ordered at a set amount and not arrived, by item. Few
+// rows: everyone shares one copy, a transaction reads its own.
+async function refillOrders(exec: Exec = db): Promise<Map<string, Refill[]>> {
+  const read = exec
+    .select({ partId: parts.id, itemId: parts.inventoryItemId, designState: parts.designState, units: parts.orderQty })
+    .from(parts)
+    .where(and(eq(parts.restock, true), eq(parts.classification, "cots"), isNotNull(parts.orderQty), isNotNull(parts.inventoryItemId), isNull(parts.removedFromCadAt)));
+  const rows = exec === db ? await cachedQuery(read, ["parts"]) : await read;
+  const out = new Map<string, Refill[]>();
+  for (const r of rows) {
+    if (!isOrderingCard(cotsStatusOf(r.designState)) || r.units == null) continue;
+    const list = out.get(r.itemId!) ?? [];
+    list.push({ partId: r.partId, units: r.units });
+    out.set(r.itemId!, list);
+  }
+  return out;
+}
+
+// The items' usage with their refill orders on the way counted in (withRefills).
+function addRefills(usage: Map<string, ItemUsage>, items: (Parameters<typeof restockShort>[0] & { id: string })[], refills: Map<string, Refill[]>) {
+  for (const item of items) {
+    const u = usage.get(item.id);
+    const r = refills.get(item.id);
+    if (u && r) usage.set(item.id, withRefills(u, r, restockShort(item, u.need, 0)));
+  }
+  return usage;
+}
+
 type Named = { id: string; category: string | null; name: string };
 const isSheet = (i: Omit<Named, "id">, cats: InvCategory[]) => !!getCategory(cats, categoryOf(i, cats))?.sheet;
 const sheetSet = (items: Named[], cats: InvCategory[]) => new Set(items.filter((i) => isSheet(i, cats)).map((i) => i.id));
@@ -140,7 +168,7 @@ const sheetSet = (items: Named[], cats: InvCategory[]) => new Set(items.filter((
 export async function usageOf(itemIds: string[], exec: Exec = db) {
   if (!itemIds.length) return { items: [], cats: await listCategories(), usage: new Map<string, ItemUsage>() };
   const conds = db.select({ id: inventoryConditions.id, label: inventoryConditions.label, isNew: inventoryConditions.isNew }).from(inventoryConditions);
-  const [rows, used, cats, conditions, taken] = await Promise.all([
+  const [rows, used, cats, conditions, taken, refills] = await Promise.all([
     // From the kept shelf (cachedRows) outside a transaction: every robot dashboard and system page
     // read these items' every column from Supabase (audit 2026-11-25 PERF-6).
     exec === db ? shelfRows().then((all) => { const want = new Set(itemIds); return all.filter((i) => want.has(i.id)); }) : exec.select().from(inventoryItems).where(inArray(inventoryItems.id, itemIds)),
@@ -148,10 +176,11 @@ export async function usageOf(itemIds: string[], exec: Exec = db) {
     listCategories(),
     exec === db ? cachedQuery(conds, ["inventory_conditions"]) : conds,
     takenForBatches(exec),
+    refillOrders(exec),
   ]);
   const newId = newIdOf(conditions);
   const items = rows.map((i) => ({ ...i, newStock: newStockOf(i.variants, newId), seasonTaken: taken.get(i.id) ?? 0 }));
-  return { items, cats, usage: computeUsage(new Map(items.map((i) => [i.id, i.inStock])), used, sheetSet(items, cats)) };
+  return { items, cats, usage: addRefills(computeUsage(new Map(items.map((i) => [i.id, i.inStock])), used, sheetSet(items, cats)), items, refills) };
 }
 
 // What a card Inventory sent to refill the shelf orders: what the item misses of its whole need
@@ -189,7 +218,7 @@ async function shelfRows(): Promise<(typeof inventoryItems.$inferSelect)[]> {
 // The shelf, or with `itemIds` only those items (an item's page or window reads just its own
 // usage, order and picture, not the whole shop's).
 export async function listInventory({ itemIds }: { itemIds?: string[] } = {}) {
-  const [items, groups, conditions, locations, used, categories, orders, lent, taken] = await Promise.all([
+  const [items, groups, conditions, locations, used, categories, orders, lent, taken, refills] = await Promise.all([
     // The whole shelf, every column; one stock tap re-reads only the items it changed (cachedRows).
     itemIds
       ? cachedQuery(db.select().from(inventoryItems).where(inArray(inventoryItems.id, itemIds)).orderBy(asc(inventoryItems.name)), ["inventory_items"])
@@ -202,10 +231,12 @@ export async function listInventory({ itemIds }: { itemIds?: string[] } = {}) {
     openOrders(itemIds),
     lentByItem(),
     takenForBatches(),
+    refillOrders(),
   ]);
   const sheets = sheetSet(items, categories);
   const newId = newIdOf(conditions);
-  const usage = computeUsage(new Map(items.map((i) => [i.id, i.inStock])), used, sheets);
+  const needs = items.map((i) => ({ ...i, newStock: newStockOf(i.variants, newId), seasonTaken: taken.get(i.id) ?? 0 }));
+  const usage = addRefills(computeUsage(new Map(items.map((i) => [i.id, i.inStock])), used, sheets), needs, refills);
   const [thumbs, catUrls] = await Promise.all([itemThumbs(items, categories), Promise.all(categories.map((c) => categoryImageUrl(c.image)))]);
   categories.forEach((c, i) => (c.imageUrl = catUrls[i]));
   return {
@@ -482,7 +513,11 @@ export async function shelfOfParts(rows: ShelfPart[]) {
       free: u ? u.free : item.inStock,
       total,
       restock: p.restock,
-      onOrder: p.restock ? (u?.onOrder ?? 0) : 0,
+      // The rest of the item's orders: a refill card orders only what they don't bring (ORD-2).
+      onOrder: p.restock ? (u?.onOrder ?? 0) - (u?.orderOf.get(p.id) ?? 0) : 0,
+      coming: u?.coming.get(p.id) ?? 0,
+      onOrderAll: u?.onOrder ?? 0,
+      ownOrder: u?.orderOf.get(p.id) ?? 0,
       newShort,
       met: (total > 0 || hasNewNeed(item)) && item.inStock + 1e-9 >= total && !newShort,
       thumbUrl: thumbs.get(item.id) ?? null,

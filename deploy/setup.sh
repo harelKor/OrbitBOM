@@ -5,8 +5,10 @@
 # the Ampere A1 one: GitHub Actions builds, the server only runs the standalone bundle.
 #
 # Run from a PC that can SSH in as the image's default user (ubuntu), from the repo root:
-#   ssh ubuntu@<ip> "sudo SET_ENV_SCRIPT=$(base64 -w0 deploy/set-env.sh) BACKUP_SCRIPT=$(base64 -w0 deploy/backup.sh) bash -s <site-host> '<deploy public key>'" < deploy/setup.sh
+#   ssh ubuntu@<ip> "sudo SET_ENV_SCRIPT=$(base64 -w0 deploy/set-env.sh) BACKUP_SCRIPT=$(base64 -w0 deploy/backup.sh) MOVE_DB_SCRIPT=$(base64 -w0 deploy/move-db.sh) bash -s <site-host> '<deploy public key>'" < deploy/setup.sh
 # It is safe to run again (to change the host name or the deploy key, or to add what's new here).
+# The Deploy workflow warns when the server's setup is older than this file's SETUP_VERSION or its
+# copies of set-env.sh / move-db.sh differ from the repo's: then run it again.
 #
 # What it sets up:
 #   - Node 22 and Caddy (HTTPS from Let's Encrypt, reverse proxy to Next on 127.0.0.1:3000)
@@ -17,11 +19,17 @@
 #   - orbitparts-keep-alive.timer: the daily /api/cron/keep-alive Vercel Cron used to call
 #   - orbitparts-backup-hourly.timer: installed but left off (docs/runbook.md, "Hourly backups")
 #   - orbitparts-backup.timer: the nightly pg_dump of the database to R2 (deploy/backup.sh), with
-#     pg_dump 17 from apt.postgresql.org (Ubuntu 24.04 has 16, which can't dump Postgres 17) and rclone
+#     pg_dump 17 from apt.postgresql.org (Ubuntu 24.04 has 16, which can't dump Postgres 17) and rclone.
+#     The timers run the live release's own deploy/backup.sh (Deploy ships it in every bundle), so a
+#     change to it is live with the next deploy; /opt/orbitparts/bin/backup only picks that copy.
+#   - orbitparts-drill.timer: weekly restore drill (deploy/move-db.sh drill, Sunday 02:30 UTC)
 #   - ports 80 and 443 open in the VM's own firewall (Oracle's Ubuntu image rejects them)
 set -euo pipefail
 # In braces: bash reads all of it from stdin before a command in it (apt) can.
 {
+# Bump when what only this script can install changes (units, timers, sudoers, the backup launcher):
+# Deploy compares it with /opt/orbitparts/bin/setup-version and warns while the server is older.
+SETUP_VERSION=2
 SITE_HOST="${1:?usage: setup.sh <site-host> '<deploy public key>'}"
 DEPLOY_KEY="${2:?usage: setup.sh <site-host> '<deploy public key>'}"
 ROOT=/opt/orbitparts
@@ -79,8 +87,27 @@ install -d -o orbit -g orbit "$ROOT" "$ROOT/releases" "$ROOT/incoming"
 install -d -o root -g root "$ROOT/bin"
 # deploy/set-env.sh, sent along by whoever runs this setup (see the usage line at the top).
 if [ -n "${SET_ENV_SCRIPT:-}" ]; then printf '%s' "$SET_ENV_SCRIPT" | base64 -d > "$ROOT/bin/set-env"; chmod 755 "$ROOT/bin/set-env"; fi
-# deploy/backup.sh, the same way.
-if [ -n "${BACKUP_SCRIPT:-}" ]; then printf '%s' "$BACKUP_SCRIPT" | base64 -d > "$ROOT/bin/backup"; chmod 755 "$ROOT/bin/backup"; fi
+# deploy/backup.sh, the same way: the copy the backup timers fall back on while the live release is
+# older than the bundles that carry their own (2026-12-30). A server set up before that keeps its
+# installed script as this copy.
+if [ ! -f "$ROOT/bin/backup-setup" ] && [ -f "$ROOT/bin/backup" ] && ! grep -q 'LIVE=/opt/orbitparts/current/deploy/backup.sh' "$ROOT/bin/backup"; then mv "$ROOT/bin/backup" "$ROOT/bin/backup-setup"; fi
+if [ -n "${BACKUP_SCRIPT:-}" ]; then printf '%s' "$BACKUP_SCRIPT" | base64 -d > "$ROOT/bin/backup-setup"; chmod 755 "$ROOT/bin/backup-setup"; fi
+# deploy/move-db.sh, for the weekly restore drill. It runs as root, so it is root's copy here, never
+# the release's (that folder is orbit's).
+if [ -n "${MOVE_DB_SCRIPT:-}" ]; then printf '%s' "$MOVE_DB_SCRIPT" | base64 -d > "$ROOT/bin/move-db"; chmod 755 "$ROOT/bin/move-db"; fi
+# What the backup timers run: the live release's deploy/backup.sh, so the script is never older than
+# the code (it used to change only when this setup ran again). As orbit only: the release folder is
+# orbit's, so root never runs a file from it.
+cat > "$ROOT/bin/backup" <<'LAUNCHER'
+#!/usr/bin/env bash
+# Runs the live release's deploy/backup.sh (written by deploy/setup.sh; see the comment there).
+set -euo pipefail
+[ "$(id -u)" != 0 ] || { echo "run it as orbit: sudo systemctl start orbitparts-backup" >&2; exit 1; }
+LIVE=/opt/orbitparts/current/deploy/backup.sh
+if [ -f "$LIVE" ]; then exec /bin/bash "$LIVE" "$@"; fi
+exec /bin/bash /opt/orbitparts/bin/backup-setup "$@"
+LAUNCHER
+chmod 755 "$ROOT/bin/backup"
 install -d -m 700 -o orbit -g orbit "$ROOT/shared"
 if [ ! -f "$ROOT/shared/.env" ]; then
   install -m 600 -o orbit -g orbit /dev/null "$ROOT/shared/.env"
@@ -192,10 +219,42 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
+# The weekly restore drill: the newest nightly backup loaded into a scratch database, counted against
+# the live one and dropped (deploy/move-db.sh drill). Root, as it makes and drops databases; Sunday
+# night, an hour after the nightly backup. /api/cron/health watches its result while the timer is on.
+cat > /etc/systemd/system/orbitparts-drill.service <<EOF
+[Unit]
+Description=OrbitParts weekly restore drill (newest backup into a scratch database)
+After=network-online.target postgresql@17-main.service
+Wants=network-online.target
+ConditionPathExists=$ROOT/bin/move-db
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $ROOT/bin/move-db drill
+PrivateTmp=yes
+Nice=10
+TimeoutStartSec=30min
+EOF
+cat > /etc/systemd/system/orbitparts-drill.timer <<'EOF'
+[Unit]
+Description=Run the OrbitParts restore drill weekly
+
+[Timer]
+OnCalendar=Sun *-*-* 02:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
 systemctl daemon-reload
 # Not the hourly backup: it is turned on for the season (docs/runbook.md, "Hourly backups").
 systemctl enable orbitparts.service orbitparts-keep-alive.timer orbitparts-backup.timer
 systemctl start orbitparts-keep-alive.timer orbitparts-backup.timer
+# The drill once its script was sent along. It only reads R2 and makes a scratch database; until
+# deploy/database.sh has run it stops at once, and the health check says it has no result.
+if [ -f "$ROOT/bin/move-db" ]; then systemctl enable --now orbitparts-drill.timer; fi
 
 # HTTPS in front of Next. Caddy passes X-Forwarded-Proto/Host on, so Next sees the https origin.
 # lb_try_*: while Node restarts (each deploy: about 2 s, up to 20 more for a slow request) Caddy holds a request and retries it
@@ -223,6 +282,8 @@ for port in 80 443; do
   fi
 done
 netfilter-persistent save
+
+echo "$SETUP_VERSION" > "$ROOT/bin/setup-version"
 
 echo
 echo "Server ready for $SITE_HOST."

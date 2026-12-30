@@ -2,8 +2,10 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { addedViews } from "@/lib/drawing/addedViews";
 import { DIM_LABELS, qaMarks } from "@/lib/drawing/checks";
 import { lockBatches } from "@/lib/fab/batchTimes";
+import { batchPieces } from "@/lib/fab/toMake";
 import { applyEdits, dimLabel, layoutFor, noteLabel } from "@/lib/drawing/layout";
 import { partKind } from "@/lib/parts/kind";
 import { applyEachPartChanges, applyPartChanges } from "@/lib/parts/apply";
@@ -12,8 +14,8 @@ import { moveStock } from "@/lib/inventory/moves";
 import { listCategories } from "@/lib/data/categories";
 import { areaOf, computeStatus, isDone, processMachines, type StatusInput } from "@/lib/status";
 import { pushQaFailedLater, type QaFail } from "@/lib/push/events";
-import { approveBlocker, checkedItems, checkedMachines, checklist, qaStage, type DrawingLine, type OffLine, type PartLine, type QaAnswer, type QaLine, type QaOutcome } from "./checklist";
-import { piecesToMake, planQaFail, qaFailDenied, qaFailReason, qaPieces, type QaPieces } from "./fail";
+import { approveBlocker, checkedItems, checkedMachines, checklist, freshAnswers, qaStage, type DrawingLine, type OffLine, type PartLine, type QaAnswer, type QaLine, type QaOutcome } from "./checklist";
+import { planQaFail, qaFailDenied, qaFailReason, qaPieces, type QaPieces } from "./fail";
 
 // Reading a part's QA checklist and saving a QA (src/lib/qa/checklist.ts has the rules).
 
@@ -57,7 +59,8 @@ async function drawingLines(exec: Exec, partId: string) {
   if (!row) return { app: false, shown: null, lines: [] as DrawingLine[] };
   let shown: ReturnType<typeof applyEdits> | null = null;
   try {
-    shown = applyEdits(layoutFor(row.part, { name: "" }, row.edits), row.edits);
+    // With its added views (section, back, side): a size or fit marked on one is checked like the main views'.
+    shown = applyEdits(layoutFor(row.part, { name: "" }, row.edits, await addedViews(partId, row.edits)), row.edits);
   } catch (err) {
     console.error("qa: drawing layout failed", partId, err);
   }
@@ -148,11 +151,11 @@ export async function lastQaFails(partIds: string[]): Promise<Map<string, QaFail
   return out;
 }
 
-// How many of each part to make now, for a batch's files and layouts: only the pieces that failed
-// while some are made again (piecesToMake).
-export async function amountsToMake(list: (StatusInput & { id: string })[]): Promise<Map<string, number>> {
+// How many of each part a batch at `machine` still has to make, for its files, layouts and sheet
+// (fab/toMake.ts): 0 for a part with nothing left to make in it, only the failed pieces of one QA sent back.
+export async function amountsToMake(machine: string | null, list: (StatusInput & { id: string })[]): Promise<Map<string, number>> {
   const fails = await lastQaFails(list.map((p) => p.id));
-  return new Map(list.map((p) => [p.id, piecesToMake(p, fails.get(p.id)?.pieces)]));
+  return batchPieces(machine, list, fails);
 }
 
 // The made parts being made again after a failed QA carry it (`qaFail`): released or in work, not
@@ -196,19 +199,22 @@ export async function submitQa(
     if (!part) return { error: "Unknown part." };
     if (computeStatus(part) !== "Ready for QA") return { error: "This part isn't waiting for QA any more." };
     const { stage, lines } = await linesFor(tx, part);
+    // An answer counts for the line as it was answered: one whose size or tolerance changed since is open again.
+    const fresh = freshAnswers(lines, answers);
     const pieces = qaPieces(part);
     const failed = failedCount ?? pieces.failed;
     if (outcome === "approved") {
       const blocker = approveBlocker(lines, answers);
       if (blocker) return { error: blocker };
-    } else if (!note?.trim() && !lines.some((l) => answers[l.key] && !answers[l.key]!.pass)) {
-      return { error: "Say what's wrong: mark the line that failed or write a note." };
+    } else if (!note?.trim() && !lines.some((l) => fresh[l.key] && !fresh[l.key].pass)) {
+      const changed = lines.find((l) => answers[l.key] && !answers[l.key]!.pass && !fresh[l.key]);
+      return { error: changed ? `"${changed.text}" changed since you checked it. Check it again.` : "Say what's wrong: mark the line that failed or write a note." };
     } else {
       const denied = qaFailDenied(part, outcome, failed);
       if (denied) return { error: denied };
     }
     const batchId = randomUUID();
-    const items = checkedItems(lines, answers);
+    const items = checkedItems(lines, fresh);
     const text = note?.trim().slice(0, 1500) || null;
     await tx.insert(qaChecks).values({ partId, stage, items, outcome, note: text, memberId, ...(outcome !== "approved" && { failedCount: failed, checkedCount: pieces.count }) });
     if (outcome === "approved") {
@@ -223,7 +229,7 @@ export async function submitQa(
       return { batchId };
     }
     // The lines the checker failed, not the ones left unanswered.
-    const wrong = lines.filter((l) => answers[l.key] && !answers[l.key]!.pass).map((l) => l.text);
+    const wrong = lines.filter((l) => fresh[l.key] && !fresh[l.key].pass).map((l) => l.text);
     const reason = qaFailReason(failed, pieces.count, wrong, text);
     fail = { id: batchId, partId, makers: await makersOf(tx, part), failed, of: pieces.count, why: [wrong.join(", "), text].filter(Boolean).join(". ") };
     // `receive: false`: what arrived stays on the shelf, only the failed pieces come off it below.

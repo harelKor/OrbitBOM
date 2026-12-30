@@ -27,18 +27,22 @@ else
     });
     const set = (id: string, v: Partial<typeof members.$inferInsert>) => db.update(members).set(v).where(eq(members.id, id));
 
-    it("lends an admin's account only when they said so, to members with none", async () => {
-      expect(await onshapeAccount(build)).toMatchObject({ id: build.id, onshapeConnected: false });
+    it("lends an admin's account only when they said so, to members with none who can work", async () => {
+      expect(await onshapeAccount(build, "build")).toMatchObject({ id: build.id, onshapeConnected: false });
       await set(lead.id, { sharesOnshape: true });
-      expect(await onshapeAccount(build)).toEqual({ id: lead.id, onshapeConnected: true });
-      expect(await onshapeAccount(cad)).toMatchObject({ id: cad.id });
-      expect(await onshapeAccount(lead)).toMatchObject({ id: lead.id });
+      expect(await onshapeAccount(build, "build")).toEqual({ id: lead.id, onshapeConnected: true });
+      expect(await onshapeAccount(build, "build", { get: true })).toEqual({ id: lead.id, onshapeConnected: true });
+      expect(await onshapeAccount(cad, "cad")).toMatchObject({ id: cad.id, onshapeConnected: true });
+      expect(await onshapeAccount(lead, "edit")).toMatchObject({ id: lead.id, onshapeConnected: true });
+      // Read only: what's stored, never the shared account.
+      expect(await onshapeAccount(build, "none")).toEqual({ id: build.id, onshapeConnected: false });
+      expect(await onshapeAccount(cad, "none", { get: true })).toEqual({ id: cad.id, onshapeConnected: false });
     });
 
     it("stops when they disconnect, aren't an admin any more, or stop sharing", async () => {
       for (const [off, on] of [[{ onshapeConnected: false }, { onshapeConnected: true }], [{ isAdmin: false }, { isAdmin: true }], [{ sharesOnshape: false }, {}]] as const) {
         await set(lead.id, off);
-        expect(await onshapeAccount(build)).toMatchObject({ id: build.id, onshapeConnected: false });
+        expect(await onshapeAccount(build, "build")).toMatchObject({ id: build.id, onshapeConnected: false });
         if (Object.keys(on).length) await set(lead.id, on);
       }
     });

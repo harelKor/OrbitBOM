@@ -9,6 +9,7 @@ import { modelSig } from "@/lib/check/sig";
 import { isNoAnswer, logCalls, onshapeClient, OnshapeError, type OnshapeClient } from "@/lib/onshape/client";
 import { partsList } from "@/lib/onshape/partsList";
 import { keepPeek, takePeek } from "@/lib/onshape/peek";
+import { processState } from "@/lib/processState";
 import { fetchSketches } from "@/lib/onshape/sketches";
 import { contextKey, studioRevisions, studioState, type StudioContext } from "@/lib/onshape/studioRevs";
 import { apiPath, onshapeUrl, parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url";
@@ -88,9 +89,11 @@ export async function loadState(robotId: string, kind: BuildKind = "final"): Pro
 
 // A robot's model state is loaded whole and saved whole, so whatever changes it takes its turn: a slow
 // build used to put back the other systems as they were when it began. (One server process, so a queue
-// in memory is enough.) Nothing run in a turn may ask for another turn of the same robot: it would
-// wait for itself. `busy` counts those running and waiting.
-const turns = new Map<string, { last: Promise<unknown>; busy: number }>();
+// in memory is enough, as long as it is the process's one: the viewer's API route and Update CAD's
+// server action run different copies of this file, so the queue lives in processState.) Nothing run in
+// a turn may ask for another turn of the same robot: it would wait for itself. `busy` counts those
+// running and waiting.
+const turns = processState("model:turns", () => new Map<string, { last: Promise<unknown>; busy: number }>());
 function inTurn<T>(robotId: string, run: () => Promise<T>): Promise<T> {
   const turn = turns.get(robotId) ?? { last: Promise.resolve(), busy: 0 };
   turns.set(robotId, turn);
@@ -109,9 +112,10 @@ const othersWait = (robotId: string) => (turns.get(robotId)?.busy ?? 0) > 1;
 // Kept in the server's memory until its row is saved again (audit 2026-11-25 PERF-1/2: every
 // viewer mount, part window and pictures request read the whole placement list from Supabase).
 // Each use reads only the row's save time; every write goes through saveState, which sets it.
-// Callers must not change what they get: it's the kept copy.
+// Callers must not change what they get: it's the kept copy. One for the process (processState), so a
+// model isn't held twice by the pages' and the API routes' copies of this file.
 type BuiltPart = "all" | "sketches";
-const builtMemo = new Map<string, { stamp: string; built: Built }>();
+const builtMemo = processState("model:built", () => new Map<string, { stamp: string; built: Built }>());
 const BUILT_MEMO_MAX = 12;
 
 async function builtStamps(keys: string[]): Promise<Map<string, string>> {

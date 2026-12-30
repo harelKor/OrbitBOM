@@ -1,4 +1,6 @@
 import "server-only";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename } from "node:path";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { databaseLimit } from "@/db/home";
@@ -32,6 +34,26 @@ const WANTED_INDEXES: [string, string[]][] = [
   ["part_releases", ["version_id"]],
   ["cad_updates", ["robot_id"]],
 ];
+
+// What runs on the server besides the app (deploy/setup.sh): the live release, whether the backup
+// timers run that release's own deploy/backup.sh (bundles carry it since 2026-12-30), and the setup
+// version, which the Deploy workflow compares with the repo's. Null off the server.
+const SERVER = "/opt/orbitparts";
+function serverSetup() {
+  if (!existsSync(`${SERVER}/current`)) return null;
+  const read = (path: string) => {
+    try {
+      return readFileSync(path, "utf8").trim();
+    } catch {
+      return null;
+    }
+  };
+  return {
+    release: basename(realpathSync(`${SERVER}/current`)),
+    backupScript: existsSync(`${SERVER}/current/deploy/backup.sh`) ? "this release's deploy/backup.sh" : "the copy deploy/setup.sh installed",
+    setupVersion: read(`${SERVER}/bin/setup-version`),
+  };
+}
 
 export async function healthCheck() {
   const groups = CATEGORY_GROUPS.map((g) => g.id);
@@ -127,6 +149,7 @@ export async function healthCheck() {
 
   return {
     at: new Date().toISOString(),
+    server: serverSetup(),
     integrity,
     indexes,
     migrations,

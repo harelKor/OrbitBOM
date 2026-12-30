@@ -11,6 +11,8 @@ import { printedChecks } from "@/lib/check/printed";
 import { contacts, floating, holeOffsets, merge, screwChecks, worldBoxes } from "@/lib/check/connections";
 import { buildEnvelope, crossingsAt, hull, type PlanPart } from "@/lib/check/envelope";
 import type { CheckLimits, CheckResults } from "@/lib/check/types";
+import { unreadFinding } from "@/lib/check/unread";
+import type { Topology } from "@/lib/model/topology";
 import { meshVolume, weigh, type PartFacts, type WeighInput } from "@/lib/check/weight";
 
 export type RunContext = {
@@ -123,6 +125,13 @@ export async function runCheck(parts: CheckPart[], ctx: RunContext, progress: Pr
   // meshes arrive: the overlaps (a screw in its hole) and the connections read them.
   progress("Reading holes and screws", 0, 1);
   for (let t = 0; t < 150 && placed.some((p) => !p.geometry.userData.topology); t++) await new Promise((r) => setTimeout(r, 200));
+  // A copy taken before its topology arrived has no `flat` yet: give it one now.
+  for (const p of placed) {
+    const topo = p.geometry.userData.topology as Topology | undefined;
+    if (!p.flat && topo) p.flat = (tri: number) => topo.faces[topo.triFace[tri]]?.kind === "plane";
+  }
+  // Parts still without it can't be checked for holes, screws or plates: the run says so.
+  const unread = unreadFinding(placed.map((p) => ({ key: p.key, name: ctx.names.get(p.key) ?? "Unnamed part", read: !!p.geometry.userData.topology })));
 
   // Interference, on every part (the bumpers too).
   const clashes = await findClashes(
@@ -143,7 +152,7 @@ export async function runCheck(parts: CheckPart[], ctx: RunContext, progress: Pr
   const plates = plateChecks(list, ctx.facts);
   await pause();
   const printed = printedChecks(list, ctx.facts);
-  const findings = merge([...floating(list, boxes, touching), ...holeOffsets(list, touching), ...screws.findings, ...access, ...plates, ...printed]);
+  const findings = merge([...(unread ? [unread] : []), ...floating(list, boxes, touching), ...holeOffsets(list, touching), ...screws.findings, ...access, ...plates, ...printed]);
 
   return { v: 1, weight, envelope, clashes, findings, ms: Math.round(performance.now() - started) };
 }

@@ -8,11 +8,13 @@ import { requireAdmin } from "@/lib/auth";
 import { RELEASED_LATER } from "@/config/statuses";
 import { requireCapability } from "@/lib/mode";
 import { READY_STATUSES } from "@/lib/fab";
+import { forgetGcodeParts, keepGcodeParts } from "@/lib/fab/staleDb";
 import { applyPartChanges } from "@/lib/parts/apply";
 import { replacePartFile } from "@/lib/parts/files";
 import { computeStatus, statusMachine } from "@/lib/status";
-import { StorageNotConfiguredError, deleteObject, fileKey, isFileKey, objectSize, presignUpload } from "@/lib/storage/r2";
+import { StorageNotConfiguredError, deleteObject, fileKey, isFileKey, objectSize, presignUpload, startedBytes, UPLOAD_SIZE_CHANGED } from "@/lib/storage/r2";
 import { takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
+import { RELOAD_TO_UPLOAD, uploadSizeProblem } from "@/lib/storage/uploads";
 import { isUuid } from "@/lib/uuid";
 
 const { partFiles, groupFiles, groupMembers, parts, partGroups } = schema;
@@ -31,12 +33,13 @@ function refresh() {
 
 export type UploadStart = { error: string } | { url: string; key: string };
 
-// Step 1 of an upload: a presigned PUT the browser sends the file to.
+// Step 1 of an upload: a presigned PUT the browser sends the file to, signed for its exact size.
 export async function startUpload(owner: FileOwner, type: string, filename: string, size: number): Promise<UploadStart> {
   if (!validOwner(owner) || !isType(type)) return { error: "Unknown file type." };
   // A part's files (its drawing) are the CAD Team's; a fab batch's G-code is any team's.
   const member = await requireCapability(owner.kind === "part" ? "draw" : "work");
-  if (!filename.trim()) return { error: "The file has no name." };
+  if (typeof filename !== "string" || !filename.trim()) return { error: "The file has no name." };
+  if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0) return { error: RELOAD_TO_UPLOAD };
   if (size > MAX_BYTES) return { error: "Files can be at most 200 MB." };
   const table = owner.kind === "part" ? parts : partGroups;
   const [row] = await db.select({ id: table.id }).from(table).where(eq(table.id, owner.id));
@@ -44,7 +47,7 @@ export async function startUpload(owner: FileOwner, type: string, filename: stri
   if (!(await takeUpload(member.id, size))) return { error: UPLOAD_CAP_REACHED };
   try {
     const key = fileKey(prefix(owner, type), filename);
-    return { url: await presignUpload(key), key };
+    return { url: await presignUpload(key, size), key };
   } catch (err) {
     if (err instanceof StorageNotConfiguredError) return { error: err.message };
     throw err;
@@ -66,9 +69,11 @@ export async function finishUpload(
   }
   const size = await objectSize(key);
   if (size === null) return { error: "The upload didn't reach file storage. Try again." };
-  if (size > MAX_BYTES) {
+  // Kept only at most the size it was started (and counted) at.
+  const bad = uploadSizeProblem(size, MAX_BYTES, startedBytes(key));
+  if (bad) {
     await deleteObject(key).catch(() => {});
-    return { error: "Files can be at most 200 MB." };
+    return { error: bad === "kind" ? "Files can be at most 200 MB." : UPLOAD_SIZE_CHANGED };
   }
   const name = filename.slice(0, 255);
   if (owner.kind === "part") {
@@ -82,6 +87,8 @@ export async function finishUpload(
         .where(and(eq(groupFiles.groupId, owner.id), eq(groupFiles.type, type)))
         .returning({ r2Key: groupFiles.r2Key });
       await tx.insert(groupFiles).values({ groupId: owner.id, type, r2Key: key, filename: name });
+      // The parts the G-code was made for: one that joins or leaves later makes it out of date.
+      if (type === "gcode") await keepGcodeParts(tx, owner.id, key);
       return previous;
     });
     // The same finish sent twice must not delete the file it just saved.
@@ -120,6 +127,7 @@ export async function removeBatchGcode(groupId: string): Promise<{ error?: strin
     .where(and(eq(groupFiles.groupId, groupId), eq(groupFiles.type, "gcode")))
     .returning({ r2Key: groupFiles.r2Key });
   await Promise.all(removed.map((f) => deleteObject(f.r2Key)));
+  await forgetGcodeParts(groupId);
   refresh();
   return {};
 }

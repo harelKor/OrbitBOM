@@ -5,7 +5,7 @@ import { db, schema } from "@/db";
 import { batchLayout, ownPlaces } from "@/lib/fab/batchLayout";
 import type { Placement } from "@/lib/fab/layout";
 import { pushOnshapeLayout, type LayoutPush } from "@/lib/fab/onshapeLayout";
-import { requireCapability } from "@/lib/mode";
+import { getMode, requireCapability } from "@/lib/mode";
 import { onshapeAccount } from "@/lib/onshape/account";
 import { logCalls, onshapeClient, OnshapeError } from "@/lib/onshape/client";
 import { parseOnshapeUrl } from "@/lib/onshape/url";
@@ -38,7 +38,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ gro
   const member = await requireCapability("work").catch(() => null);
   if (!member) return new NextResponse("Ask an admin to put you on a team (Build or CAD) to make changes.", { status: 403 });
   // The Build Team lays out a lot and has no accounts: it goes through the shared one (Harel, 2026-12-29).
-  const account = await onshapeAccount(member);
+  const account = await onshapeAccount(member, await getMode());
   if (!account.onshapeConnected) return new NextResponse("Connect your Onshape account first (Profile → Connect Onshape).", { status: 403 });
   const { groupId } = await params;
   if (!isUuid(groupId)) return new NextResponse("Unknown batch.", { status: 400 });

@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { inIds } from "@/db/ids";
-import { partsMovedSince } from "@/lib/fab/staleDb";
+import { gcodePartsOf, partsMovedSince } from "@/lib/fab/staleDb";
 import { analyseMissing, type MissingReport } from "@/lib/groups/missing";
 import { computeStatus } from "@/lib/status";
 import { statusBreakdown, type Breakdown } from "@/lib/stats";
@@ -97,14 +97,16 @@ export async function listRobotGroups(robotId: string) {
       .orderBy(asc(partGroups.name)),
     // A fab batch's G-code file, if it has one.
     db
-      .select({ groupId: groupFiles.groupId, id: groupFiles.id, filename: groupFiles.filename, at: groupFiles.uploadedAt })
+      .select({ groupId: groupFiles.groupId, id: groupFiles.id, filename: groupFiles.filename, at: groupFiles.uploadedAt, key: groupFiles.r2Key, made: gcodePartsOf })
       .from(groupFiles)
       .innerJoin(partGroups, eq(partGroups.id, groupFiles.groupId))
       .where(and(eq(partGroups.robotId, robotId), eq(groupFiles.type, "gcode"))),
   ]);
-  // The parts each file is older than (fab/stale.ts).
-  const moved = await partsMovedSince([...gcodes.map((g) => ({ groupId: g.groupId, since: g.at })), ...rows.flatMap((g) => (g.onshapeLayoutAt ? [{ groupId: g.id, since: new Date(g.onshapeLayoutAt) }] : []))]);
-  const gcodeOf = new Map(gcodes.map(({ groupId, at, ...f }) => [groupId, { ...f, olderThan: moved(groupId, at) }]));
+  // The parts each file is older than (fab/stale.ts): changed for the shop, sent back by QA, and for
+  // G-code the parts that joined or left the batch since (kept with the upload, for that file only).
+  const keptFor = (g: (typeof gcodes)[number]) => (g.made?.key === g.key && Array.isArray(g.made.parts) ? g.made.parts : null);
+  const moved = await partsMovedSince([...gcodes.map((g) => ({ groupId: g.groupId, since: g.at, kept: keptFor(g) })), ...rows.flatMap((g) => (g.onshapeLayoutAt ? [{ groupId: g.id, since: new Date(g.onshapeLayoutAt) }] : []))]);
+  const gcodeOf = new Map(gcodes.map((g) => [g.groupId, { id: g.id, filename: g.filename, olderThan: moved(g.groupId, g.at, keptFor(g)) }]));
   // `onshapeLayoutUrl`: a batch's Onshape layout assembly (src/lib/fab/onshapeLayout.ts), as a
   // link to open it. Only that string is read: `layout_data` can hold thousands of placements.
   // `onshapeLayoutOld`: a part changed for the shop, or the layout or the batch's parts did, since.

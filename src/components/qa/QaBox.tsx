@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { updatePart } from "@/app/(app)/parts-actions";
+import { undoQaApproval } from "@/app/(app)/qa-undo-actions";
 import { Dialog } from "@/components/Dialog";
 import { BomProvider, type InventoryName } from "@/components/bom/BomContext";
 import { PartCard } from "@/components/bom/PartCard";
@@ -41,18 +42,19 @@ export function QaBox({
   // The system picked, kept as it was so its window stays open once all its parts are checked off.
   const [system, setSystem] = useState<QaSystem | null>(null);
   const systemId = system?.id ?? null;
-  // Parts checked off while the window is open, as they were when checked: they stay, struck
-  // through, after the page's data drops them, so a second click can undo.
-  const [checked, setChecked] = useState<Map<string, CardPart>>(() => new Map());
+  // Parts checked off while the window is open, as they were when checked, with the approval's
+  // history batch: they stay, struck through, after the page's data drops them, so a second click
+  // can undo exactly that approval.
+  const [checked, setChecked] = useState<Map<string, { part: CardPart; batchId: string }>>(() => new Map());
   // The part whose QA checklist is open (Harel, 2026-12-17): the big check opens it; a second tap
   // on a part approved this visit still undoes the approval.
   const [checking, setChecking] = useState<CardPart | null>(null);
-  const approved = (part: CardPart) => setChecked((c) => new Map(c).set(part.id, part));
+  const approved = (part: CardPart, batchId: string) => setChecked((c) => new Map(c).set(part.id, { part, batchId }));
   const [, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const total = systems.reduce((n, s) => n + s.count, 0);
   const own = parts.filter((p) => p.systemId === systemId && !checked.has(p.id));
-  const shown = [...own, ...[...checked.values()].filter((p) => p.systemId === systemId)];
+  const shown = [...own, ...[...checked.values()].map((c) => c.part).filter((p) => p.systemId === systemId)];
 
   const save = (id: string, changes: PartChanges, onFail?: () => void) => {
     setError(null);
@@ -64,24 +66,24 @@ export function QaBox({
       }
     });
   };
-  const toggle = (part: CardPart) => {
-    const undo = checked.has(part.id);
+  // A second tap on a part approved here: its approval's own batch goes back (the part is as the QA
+  // found it). A failed undo (or an offline tap) ticks it again, so the tick never lies.
+  const undo = (part: CardPart) => {
+    const was = checked.get(part.id);
+    if (!was) return;
     setChecked((c) => {
       const next = new Map(c);
-      if (undo) next.delete(part.id);
-      else next.set(part.id, part);
+      next.delete(part.id);
       return next;
     });
-    // A failed save (or an offline tap) unticks the part again, so the tick never lies.
-    const back = () =>
-      setChecked((c) => {
-        const next = new Map(c);
-        if (undo) next.set(part.id, part);
-        else next.delete(part.id);
-        return next;
-      });
-    // Approval moves it on: In Stock, or to its next process when QA came before one (Harel, 2026-11-20).
-    save(part.id, { qa: undo ? "reopen" : "approve" }, back);
+    setError(null);
+    startTransition(async () => {
+      const r = await safeAction(() => undoQaApproval(was.batchId));
+      if (r.error) {
+        setError(r.error);
+        setChecked((c) => new Map(c).set(part.id, was));
+      }
+    });
   };
   const closeSystem = () => {
     setSystem(null);
@@ -152,7 +154,7 @@ export function QaBox({
           <>
             <p className="mb-3 text-sm text-subtle">Tap a part&apos;s check to open its QA checklist: every line passed approves it (In Stock, or on to its next process).</p>
             <BomProvider value={{ inventory, isAdmin, robotId }}>
-              <QaGrid parts={shown} card={(p) => <PartCard key={p.id} part={p} save={(changes) => save(p.id, changes)} checked={checked.has(p.id)} onCheck={() => (checked.has(p.id) ? toggle(p) : setChecking(p))} checkTo={qaNext(p)} />} />
+              <QaGrid parts={shown} card={(p) => <PartCard key={p.id} part={p} save={(changes) => save(p.id, changes)} checked={checked.has(p.id)} onCheck={() => (checked.has(p.id) ? undo(p) : setChecking(p))} checkTo={qaNext(p)} />} />
             </BomProvider>
           </>
         )}
@@ -163,9 +165,9 @@ export function QaBox({
           part={checking}
           checkTo={qaNext(checking)}
           onClose={() => setChecking(null)}
-          onDone={(outcome) => {
+          onDone={(outcome, batchId) => {
             // Approved: the next part of this system waiting for QA opens (Harel, 2026-12-27).
-            if (outcome === "approved") approved(checking);
+            if (outcome === "approved" && batchId) approved(checking, batchId);
             setChecking(outcome === "approved" ? nextToCheck(own, checking.id) : null);
           }}
         />

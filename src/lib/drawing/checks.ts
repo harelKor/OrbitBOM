@@ -5,6 +5,7 @@
 
 import { COTS_PROCESS } from "@/config/machines";
 import type { DrawingEdits } from "@/db/schema";
+import type { ExtraView } from "./extra";
 import type { PartKind } from "@/lib/parts/kind";
 import { applyEdits, fmt, layoutFor, overallDrawn } from "./layout";
 import type { Part } from "./read";
@@ -40,8 +41,10 @@ export const LOOK = "look";
 
 const COUNTERSINK = /c.?sink|countersunk|countersink|csk|שיקוע/i;
 
-export function drawingChecks(part: Part, edits: DrawingEdits, machines: string[]): DrawingCheck[] {
-  const base = layoutFor(part, { name: "" }, edits);
+// `extras`: the drawing's added views (section, back, side), whose dimensions and notes count as the
+// main views' do. Without them those are left out, as they can't be placed.
+export function drawingChecks(part: Part, edits: DrawingEdits, machines: string[], extras?: ExtraView[]): DrawingCheck[] {
+  const base = layoutFor(part, { name: "" }, edits, extras);
   const shown = applyEdits(base, edits);
   const dim = (...ids: string[]) => ids.every((id) => shown.dims.some((d) => d.id === id && d.text.trim()));
   const note = (id: string) => shown.notes.some((n) => n.id === id && n.text.trim());
@@ -126,7 +129,7 @@ function tubeSize(part: Part, shown: Drawing, dim: (...ids: string[]) => boolean
   return false;
 }
 
-export const checksLeft = (part: Part, edits: DrawingEdits, machines: string[]) => drawingChecks(part, edits, machines).filter((c) => !c.done).length;
+export const checksLeft = (part: Part, edits: DrawingEdits, machines: string[], extras?: ExtraView[]) => drawingChecks(part, edits, machines, extras).filter((c) => !c.done).length;
 
 // What goes to the part's QA without anyone marking it: the thickness, a length or diameter cut by
 // hand, any size with a tolerance and every fit. Not the overall X and Y: "we dont check stuff that

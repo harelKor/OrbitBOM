@@ -2,6 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
+import { getMode } from "@/lib/mode";
 import { PlateDxfError, plateDxf, plateDxfName } from "@/lib/drawing/plateDxf";
 import { NeedsOnshapeError } from "@/lib/model/part";
 import { onshapeAccount } from "@/lib/onshape/account";
@@ -24,20 +25,23 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
   const { groupId } = await params;
   if (!isUuid(groupId)) return new NextResponse("Unknown batch.", { status: 400 });
 
-  const [group] = await db.select({ name: schema.partGroups.name, saved: schema.partGroups.layoutData }).from(schema.partGroups).where(eq(schema.partGroups.id, groupId));
+  const [group] = await db.select({ name: schema.partGroups.name, machine: schema.partGroups.machine, saved: schema.partGroups.layoutData }).from(schema.partGroups).where(eq(schema.partGroups.id, groupId));
   if (!group) return new NextResponse("Unknown batch.", { status: 404 });
-  const rows = await db
+  const all = await db
     .select({ part: schema.parts, assemblyUrl: schema.systems.assemblyUrl, robotId: schema.systems.robotId })
     .from(schema.groupMembers)
     .innerJoin(schema.parts, eq(schema.parts.id, schema.groupMembers.partId))
     .innerJoin(schema.systems, eq(schema.systems.id, schema.parts.systemId))
     // Like the zip: a part removed from CAD isn't cut.
     .where(and(eq(schema.groupMembers.groupId, groupId), isNull(schema.parts.removedFromCadAt)));
-  if (!rows.length) return new NextResponse("This batch has no parts.", { status: 400 });
+  if (!all.length) return new NextResponse("This batch has no parts.", { status: 400 });
 
-  // The same amounts as the pack's zip and Auto Layout.
-  const amounts = await amountsToMake(rows.map((r) => r.part));
-  const account = await onshapeAccount(member);
+  // The same amounts as the pack's zip and Auto Layout: what the batch still has to make (fab/toMake.ts).
+  const amounts = await amountsToMake(group.machine, all.map((r) => r.part));
+  const rows = all.filter((r) => amounts.get(r.part.id)! > 0);
+  if (!rows.length) return new NextResponse("Every part of this batch is made.", { status: 400 });
+  // A GET: a member who can't work gets only the DXFs already kept (accountRule.ts).
+  const account = await onshapeAccount(member, await getMode(), { get: true });
   const files: [string, string][] = [];
   const skipped: string[] = [];
   // A flat DXF holds only what goes right through, so whoever cuts it is told what's left to make.

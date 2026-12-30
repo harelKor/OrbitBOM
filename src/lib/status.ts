@@ -184,6 +184,28 @@ export function qaGate(part: StatusInput): number | null {
   return p.qa && !p.qaDone && p.done === 0 ? c + 1 : null;
 }
 
+// Whether a change would pass a QA that only the part's QA checklist approves (Harel, 2026-12-17):
+// a numbered status (Released P3, In Process 2) picked past a process whose QA isn't approved yet,
+// which applyStatus would count as done, or the "QA after" tick taken off the process the part is
+// waiting at. Ticking a later process's QA on or off is still anyone's planning.
+export function skipsQa(part: StatusInput, change: { status?: string; atProcess?: boolean; addedProcesses?: { machine: string; qa?: boolean; from?: number }[] }): boolean {
+  if (part.classification === "cots") return false;
+  const added = part.addedProcesses ?? [];
+  if (change.status) {
+    const numbered = processStatusOf(change.atProcess ? statusAtProcess(part, change.status) : change.status);
+    if (numbered && numbered.n - 1 <= added.length && processesOf(part).slice(1, numbered.n).some((p) => p.qa && !p.qaDone)) return true;
+  }
+  const gate = qaGate(part);
+  if (change.addedProcesses && gate) {
+    const at = gate - 2; // its place among the added processes
+    const was = added[at];
+    const now = change.addedProcesses.find((p, i) => (p.from ?? i) === at);
+    // A bought Process 1 is always checked before the next one, tick or not (processesOf).
+    if (was && now && now.machine === was.machine && !now.qa && !(at === 0 && isCotsProcess(part))) return true;
+  }
+  return false;
+}
+
 // Not released yet: Release (and its Select all) leaves every other part as it is (audit
 // 2026-11-25, BOM-4).
 export const UNRELEASED: string[] = ["Not Started", "Secondary Production"];

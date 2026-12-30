@@ -3,6 +3,7 @@ import { and, eq, gte, lt, sql, sum } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { afterResponse } from "@/lib/later";
+import { processState } from "@/lib/processState";
 import {
   ALLOW_MORE_CALLS,
   CALLS_BEFORE_COUNTING,
@@ -88,12 +89,13 @@ export class QuotaError extends OnshapeError {
 // After a 402 nothing is sent (or counted) for QUOTA_RETRY_MS: every call would only be refused
 // again (audit ONS2-2). Then one goes through to see whether the allowance was raised or renewed.
 // In memory: after a restart the first call finds out again, and Onshape doesn't count refused ones.
+// One for the process (processState): the pages' and the API routes' copies of this file both stop.
 const QUOTA_RETRY_MS = 60 * 60 * 1000;
-let refusedAt: number | null = null;
-export const quotaUsedUp = () => refusedAt != null && Date.now() - refusedAt < QUOTA_RETRY_MS;
+const quota = processState("onshape:quota", () => ({ refusedAt: null as number | null }));
+export const quotaUsedUp = () => quota.refusedAt != null && Date.now() - quota.refusedAt < QUOTA_RETRY_MS;
 
 function rememberQuota() {
-  refusedAt = Date.now();
+  quota.refusedAt = Date.now();
   console.error("onshape answered 402: the yearly API allowance is used up; no calls for an hour");
   afterResponse(tellAdmins).catch((err) => console.error("Onshape 402 notification failed", err));
 }
@@ -191,8 +193,9 @@ const live = (row: { expiresAt: Date }) => row.expiresAt.getTime() - Date.now() 
 // Refreshes running now, one per member: eight thumbnail workers reaching an expired token at
 // once refresh it once and share the new one (a second refresh with the used refresh token was
 // refused, which disconnected the member mid-sync). The site is one server process, so this is
-// enough, and no row lock or pool connection is held while Onshape answers.
-const refreshing = new Map<string, Promise<string>>();
+// enough, and no row lock or pool connection is held while Onshape answers. Shared by every copy of
+// this file in the process (processState), or a page and an API route could each refresh at once.
+const refreshing = processState("onshape:refreshing", () => new Map<string, Promise<string>>());
 
 // `rejected`: the access token Onshape just refused (a 401 before its expiry: a new sign-in, a
 // revoked grant), so a new one is fetched unless someone already replaced it.
@@ -240,31 +243,31 @@ async function refreshToken(memberId: string, row: typeof schema.onshapeTokens.$
 }
 
 // This allowance year's calls (config/onshapeBudget.ts: from the last renewal day), read at
-// most once a minute per server.
-let yearCache: { at: number; start: string; calls: number } | null = null;
+// most once a minute per server. `counts` holds it and today's cap below, one for the process.
+const counts = processState("onshape:counts", () => ({ year: null as { at: number; start: string; calls: number } | null, cap: null as { day: string; cap: number } | null }));
 export async function yearCalls(): Promise<number> {
   const start = allowanceYearStart(new Date().toISOString().slice(0, 10));
+  const yearCache = counts.year;
   if (yearCache && yearCache.start === start && Date.now() - yearCache.at < 60_000) return yearCache.calls;
   const [row] = await db.select({ n: sum(schema.onshapeUsage.calls) }).from(schema.onshapeUsage).where(gte(schema.onshapeUsage.day, start));
   const before = start <= COUNTING_STARTED ? CALLS_BEFORE_COUNTING : 0;
-  yearCache = { at: Date.now(), start, calls: before + Number(row?.n ?? 0) };
-  return yearCache.calls;
+  counts.year = { at: Date.now(), start, calls: before + Number(row?.n ?? 0) };
+  return counts.year.calls;
 }
 
 // Today's team cap, paced over what's left of the year (config/onshapeBudget.ts pacedDailyCap):
 // worked out once a day per server from the calls before today.
-let capCache: { day: string; cap: number } | null = null;
 export async function todayCap(): Promise<number> {
   const today = new Date().toISOString().slice(0, 10);
-  if (capCache?.day === today) return capCache.cap;
+  if (counts.cap?.day === today) return counts.cap.cap;
   const start = allowanceYearStart(today);
   const [row] = await db
     .select({ n: sum(schema.onshapeUsage.calls) })
     .from(schema.onshapeUsage)
     .where(and(gte(schema.onshapeUsage.day, start), lt(schema.onshapeUsage.day, today)));
   const before = start <= COUNTING_STARTED ? CALLS_BEFORE_COUNTING : 0;
-  capCache = { day: today, cap: pacedDailyCap(before + Number(row?.n ?? 0), today) };
-  return capCache.cap;
+  counts.cap = { day: today, cap: pacedDailyCap(before + Number(row?.n ?? 0), today) };
+  return counts.cap.cap;
 }
 
 // What admins added to today's cap (Profile → Allow more today). Kept beside the other outside APIs'
@@ -323,7 +326,7 @@ async function takeTeamCall(today: string, limit: number, background: boolean): 
     })
     .returning({ calls: onshapeUsage.calls });
   if (!row) return false;
-  if (yearCache) yearCache.calls++;
+  if (counts.year) counts.year.calls++;
   return true;
 }
 

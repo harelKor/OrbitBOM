@@ -96,22 +96,26 @@ type Amountable = {
   restock?: boolean;
   quantity: number;
   stockCount: number;
-  shelf?: { sheet: boolean; covered: number; inStock: number; total: number; newShort?: number; onOrder?: number } | null;
+  shelf?: { sheet: boolean; covered: number; inStock: number; total: number; newShort?: number; onOrder?: number; coming?: number } | null;
 };
 
 // How many to order for one card: the amount a member typed on the order pages, else for a card
 // Inventory sent (restock), what its item still misses of its whole need right now (the bigger of
 // Needed for Season and the robots', or what it misses of its New season need when that's more),
-// so changing the season need changes it, less what the robots' own cards already order (ORD-2);
-// else the part's
-// quantity less what the shelf (or its own count) covers. The vendor cart, Copy list, the item
-// window's Ordering and receiving into stock all read this.
+// so changing the season need changes it, less what the item's other cards already order (ORD-2);
+// else the part's quantity less what the shelf (or its own count) covers and what a refill order on
+// its way brings for it (`coming`, DATA-9). The vendor cart, Copy list, the item window's Ordering
+// and receiving into stock all read this.
 export function orderAmount(p: Amountable): number {
   if (p.orderQty != null) return p.orderQty;
   const s = p.shelf;
   if (p.restock && s) return Math.max(0, Math.max(shortOf(s.total, s.inStock), s.newShort ?? 0) - (s.onOrder ?? 0));
-  return Math.max(0, p.quantity - (s && !s.sheet ? s.covered : p.stockCount));
+  return Math.max(0, p.quantity - (s && !s.sheet ? s.covered + (s.coming ?? 0) : p.stockCount));
 }
+
+// "N already on order" beside a line's amount: the units of its item that the item's other cards
+// order (a refill from Inventory, other systems' lines), so nobody buys them a second time.
+export const onOrderElsewhere = (shelf: { onOrderAll?: number; ownOrder?: number } | null | undefined) => Math.max(0, (shelf?.onOrderAll ?? 0) - (shelf?.ownOrder ?? 0));
 
 // A price for the amount being ordered (one's price while nothing is left to order).
 export const orderTotal = (p: { unitPrice: number | null }, amount: number) => (p.unitPrice == null ? null : p.unitPrice * Math.max(amount, 1));

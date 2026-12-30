@@ -87,3 +87,20 @@ it("sends overall sizes, tolerances and fits to QA, and lets a member take one o
   expect(marks({ qa: [tap] })).toContain(tap);
   expect(marks({ tol: { [tap]: [0.1, -0.1] } })).toContain(tap);
 });
+
+it("checks a toleranced size on an added section view at QA, once the view is laid out with the sheet", async () => {
+  const { pocketPlate } = await import("./fixtures/pocketPlate");
+  const { sectionView } = await import("./section");
+  const { extraViews } = await import("./extra");
+  const { layoutFor } = await import("./layout");
+  const { body, mesh } = pocketPlate();
+  const p = readPart(body)!;
+  const s = sectionView(mesh, body, [0, -1, 0], [1, 0, 0], -30);
+  const extra: DrawingEdits["extra"] = [{ key: "addx", dir: [0, -1, 0], right: [1, 0, 0], sec: { ...s, name: "A", rev: "r" } }];
+  const edits: DrawingEdits = { extra, views: { addx: { cx: 150, cy: 120, s: 1 } }, dims: [{ id: "dim:add:1", a: { v: "addx", p: [0, 0] }, b: { v: "addx", p: [0, 5] }, dir: "v", off: -8 }], tol: { "dim:add:1": [-0.02, 0.02] } };
+  const marks = (extras?: ReturnType<typeof extraViews>) => qaMarks(applyEdits(layoutFor(p, { name: "" }, edits, extras), edits), edits);
+  expect(marks(extraViews(null, extra))).toContain("dim:add:1");
+  // Without its view the size can't be placed.
+  expect(marks()).not.toContain("dim:add:1");
+  expect(() => drawingChecks(p, edits, ["cnc"], extraViews(null, extra))).not.toThrow();
+});

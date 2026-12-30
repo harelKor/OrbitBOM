@@ -15,8 +15,8 @@ const open = async () => {
   return import("./keptAnswers");
 };
 const HOUR = 3600_000;
-const answers = { "t:1": { pass: true }, "d:thickness": { pass: false } };
-const lines = ["t:1", "d:thickness", "p:2"];
+const lines = [{ key: "t:1", text: "Flat" }, { key: "d:thickness", text: "Thickness", nominal: "3 ±0.1" }, { key: "p:2", text: "Clean" }];
+const answers = { "t:1": { pass: true, seen: "Flat" }, "d:thickness": { pass: false, seen: "Thickness\n3 ±0.1" } };
 
 beforeEach(() => vi.stubGlobal("localStorage", store()));
 afterEach(() => vi.unstubAllGlobals());
@@ -39,8 +39,8 @@ it("never answers another QA of the part", async () => {
 it("forgets a line that's gone, an answer taken back, and everything after a day", async () => {
   const { keptAnswers, keepAnswers } = await open();
   keepAnswers("a", "r1", answers, 0);
-  expect(keptAnswers("a", "r1", ["t:1"], HOUR)?.answers).toEqual({ "t:1": { pass: true } });
-  expect(keptAnswers("a", "r1", ["p:2"], HOUR)).toBeNull();
+  expect(keptAnswers("a", "r1", [lines[0]], HOUR)?.answers).toEqual({ "t:1": { pass: true, seen: "Flat" } });
+  expect(keptAnswers("a", "r1", [lines[2]], HOUR)).toBeNull();
   expect(keptAnswers("a", "r1", lines, 25 * HOUR)).toBeNull();
   keepAnswers("a", "r1", answers, 0);
   keepAnswers("a", "r1", {}, 1);
@@ -69,4 +69,14 @@ it("works with no storage, for the visit", async () => {
 it("ignores what isn't answers", async () => {
   localStorage.setItem("orbit:qa:a", "{broken");
   expect((await open()).keptAnswers("a", "r1", lines)).toBeNull();
+});
+
+it("asks again a line whose size or tolerance changed since it was answered", async () => {
+  const { keptAnswers, keepAnswers } = await open();
+  keepAnswers("a", "r1", answers, 0);
+  const now = [lines[0], { ...lines[1], nominal: "3 ±0.05" }, lines[2]];
+  expect(keptAnswers("a", "r1", now, HOUR)?.answers).toEqual({ "t:1": answers["t:1"] });
+  // An answer kept without what it was given for holds for nothing.
+  localStorage.setItem("orbit:qa:b", JSON.stringify({ round: "r1", at: 0, answers: { "t:1": { pass: true } } }));
+  expect((await open()).keptAnswers("b", "r1", lines, HOUR)).toBeNull();
 });

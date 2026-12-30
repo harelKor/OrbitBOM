@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyStatus, computeStatus, isDone, isMidQa, isRemake, orderStatus, partStatusLabel, qaNext, statusMachine, type AddedProcess, type StatusInput } from "./status";
+import { applyStatus, computeStatus, isDone, isMidQa, isRemake, orderStatus, partStatusLabel, qaNext, skipsQa, statusMachine, type AddedProcess, type StatusInput } from "./status";
 import { partTag } from "./partTag";
 import { areaQueue, fabStage, factoryQueue, isAreaInStock, isFabFinished } from "./fab";
 
@@ -92,6 +92,33 @@ describe("QA before a process (Harel, 2026-11-20)", () => {
   it("keeps a part held at its process after Move to QA? No", () => {
     expect(computeStatus({ ...one, doneProcess1: 2, qaHeld: true })).toBe("In Process 1");
     expect(partStatusLabel({ ...qaFirst, qaHeld: true })).toBe("Machining");
+  });
+});
+
+describe("skipsQa: a QA is approved only in its checklist", () => {
+  const atQa = { ...base, doneProcess1: 2, addedProcesses: [proc("bending", { qa: true })] };
+  it("a numbered status past a QA not approved yet", () => {
+    expect(skipsQa(atQa, { status: "Released P2" })).toBe(true);
+    expect(skipsQa(atQa, { status: "In Process 2" })).toBe(true);
+    // Before the laser is even done, too.
+    expect(skipsQa({ ...atQa, doneProcess1: 0, designState: "Released" }, { status: "Released P2" })).toBe(true);
+    // Shop Fab's own moves stay at the process the part is at.
+    expect(skipsQa(atQa, { status: "Released", atProcess: true })).toBe(false);
+    expect(skipsQa(atQa, { status: "In Process 1", atProcess: true })).toBe(false);
+    // Approved: on to the next process as before.
+    expect(skipsQa({ ...atQa, addedProcesses: [proc("bending", { qa: true, qaDone: true })] }, { status: "Released P2" })).toBe(false);
+    // No QA on the way.
+    expect(skipsQa({ ...base, doneProcess1: 2 }, { status: "Released P2" })).toBe(false);
+    expect(skipsQa(atQa, { status: "Reproduction" })).toBe(false);
+  });
+  it("the QA tick taken off the process the part waits at", () => {
+    expect(skipsQa(atQa, { addedProcesses: [{ machine: "bending", qa: false }] })).toBe(true);
+    expect(skipsQa(atQa, { addedProcesses: [{ machine: "bending", qa: true }] })).toBe(false);
+    // Planning ahead stays anyone's: the part hasn't reached that QA.
+    const early = { ...atQa, doneProcess1: 0, designState: "Released" };
+    expect(skipsQa(early, { addedProcesses: [{ machine: "bending", qa: false }] })).toBe(false);
+    // A bought Process 1 is checked before the next one whatever the tick says.
+    expect(skipsQa({ ...atQa, process1: "cots" }, { addedProcesses: [{ machine: "bending", qa: false }] })).toBe(false);
   });
 });
 

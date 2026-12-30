@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
+import { getMode } from "@/lib/mode";
 import { writeDxf } from "@/lib/drawing/dxf";
 import { batchLayout, ownPlaces } from "@/lib/fab/batchLayout";
 import { keptLayout, sheetLoops } from "@/lib/fab/layout";
@@ -23,7 +24,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
   const [group] = await db.select({ machine: schema.partGroups.machine, saved: schema.partGroups.layoutData }).from(schema.partGroups).where(eq(schema.partGroups.id, groupId));
   if (!group) return new NextResponse("Unknown batch.", { status: 404 });
   if (group.machine !== "laser") return new NextResponse("A layout DXF is for laser batches.", { status: 400 });
-  const layout = await batchLayout(groupId, await onshapeAccount(member));
+  const layout = await batchLayout(groupId, await onshapeAccount(member, await getMode(), { get: true }));
   if (!layout) return new NextResponse("Unknown batch.", { status: 404 });
   if (!layout.parts.length) return new NextResponse("No part in this batch has a saved 3D shape yet. Open Auto Layout to see why.", { status: 400 });
 

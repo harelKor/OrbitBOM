@@ -5,10 +5,24 @@ import { useState } from "react";
 // The amount to order on an order page's card, row and table cell (Harel, 2026-11-24): bright, so
 // it is the first thing read, and a tap types a new one, apart from the part's quantity and the
 // item's season need. Emptying it (or ↺) goes back to the worked-out amount (orderAmount in
-// lib/cots.ts). `typed`: a member typed this one.
-export type AmountProps = { value: number; typed: boolean; onChange?: (n: number | null) => void };
+// lib/cots.ts). `typed`: a member typed this one. `elsewhere`: units of the item its other cards
+// already order (onOrderElsewhere), shown beside it so they aren't bought twice.
+export type AmountProps = { value: number; typed: boolean; elsewhere?: number; onChange?: (n: number | null) => void };
 
-export function OrderAmount({ value, typed, onChange, size = "md" }: AmountProps & { size?: "sm" | "md" }) {
+// "20 already on order": the item's other open orders (a refill from Inventory, other systems' lines).
+export function OnOrderTag({ n, sm }: { n: number; sm?: boolean }) {
+  if (!(n > 0)) return null;
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full bg-violet-600 font-semibold whitespace-nowrap text-white tabular-nums shadow-sm ${sm ? "px-1.5 py-0.5 text-[0.625rem]" : "px-2 py-0.5 text-[0.6875rem]"}`}
+      title="Other order lines for this item are already ordering these: look before ordering more"
+    >
+      {`${n} already on order`}
+    </span>
+  );
+}
+
+export function OrderAmount({ value, typed, elsewhere = 0, onChange, size = "md" }: AmountProps & { size?: "sm" | "md" }) {
   const [text, setText] = useState<string | null>(null);
   const done = () => {
     if (text === null) return;
@@ -25,12 +39,16 @@ export function OrderAmount({ value, typed, onChange, size = "md" }: AmountProps
   const label = <span className={`leading-none tracking-wide uppercase ${sm ? "text-[0.5625rem]" : "text-[0.625rem]"}`}>To order</span>;
   const number = `font-mono leading-none tabular-nums ${sm ? "text-sm" : "text-lg"}`;
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  const more = <OnOrderTag n={elsewhere} sm={sm} />;
   if (!onChange)
     return (
-      <span className={box}>
-        {label}
-        <span className={number}>{value}</span>
-      </span>
+      <>
+        <span className={box}>
+          {label}
+          <span className={number}>{value}</span>
+        </span>
+        {more}
+      </>
     );
   return (
     <span className="inline-flex shrink-0 items-center gap-1" onClick={stop} onPointerDown={stop}>
@@ -70,6 +88,7 @@ export function OrderAmount({ value, typed, onChange, size = "md" }: AmountProps
           ↺
         </button>
       )}
+      {more}
     </span>
   );
 }

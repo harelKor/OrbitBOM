@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
+import { getMode } from "@/lib/mode";
 import { batchLayout } from "@/lib/fab/batchLayout";
 import { reportError } from "@/lib/health/appErrors";
 import { onshapeAccount } from "@/lib/onshape/account";
@@ -16,7 +17,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ gro
   const { groupId } = await params;
   if (!isUuid(groupId)) return NextResponse.json({ error: "Unknown batch." }, { status: 404 });
   try {
-    const layout = await batchLayout(groupId, await onshapeAccount(member));
+    const layout = await batchLayout(groupId, await onshapeAccount(member, await getMode(), { get: true }));
     if (!layout) return NextResponse.json({ error: "Unknown batch." }, { status: 404 });
     return NextResponse.json(layout);
   } catch (err) {

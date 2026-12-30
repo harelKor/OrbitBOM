@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { contentDisposition } from "@/lib/http/disposition";
-import { DENIED, hasCapability } from "@/lib/mode";
+import { DENIED, getMode, hasCapability } from "@/lib/mode";
 import { onshapeClient, OnshapeError } from "@/lib/onshape/client";
 import { exportAssemblyStep } from "@/lib/onshape/export";
 import { objectExists, presignDownload, putObject, storageConfigured } from "@/lib/storage/r2";
@@ -40,7 +40,7 @@ async function answer(params: Promise<{ groupId: string }>, make: boolean) {
   if (!cached) {
     if (!make) return new NextResponse("The STEP file isn't made yet. Use Download Batch .STEP.", { status: 409 });
     if (!(await hasCapability("work"))) return new NextResponse(DENIED.work, { status: 403 });
-    const account = await onshapeAccount(member);
+    const account = await onshapeAccount(member, await getMode());
     if (!account.onshapeConnected) return new NextResponse("Connect your Onshape account first (Profile → Connect Onshape).", { status: 403 });
     try {
       const body = await exportAssemblyStep(onshapeClient(account.id, ref.baseUrl), `d/${ref.did}/w/${ref.wid}/e/${ref.eid}`, started + 50_000);

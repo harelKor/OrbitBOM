@@ -11,6 +11,11 @@
 #                   that goes wrong puts it back on Supabase, which is only read.
 #   back            the other way, with everything changed since: replaces Supabase's copy.
 #   list            the backups in R2, newest last
+#   drill [name]    the weekly restore drill (orbitparts-drill.timer, run from the copy deploy/setup.sh
+#                   installs as /opt/orbitparts/bin/move-db): the newest nightly backup, or <name> from
+#                   list, loaded into a scratch database beside the live one, counted against it and
+#                   removed. Never touches the live database or the site. The verdict goes to
+#                   /opt/orbitparts/shared/drill.json, which /api/cron/health reads (restoreDrill).
 #   restore <which> [--replace]
 #                   make a backup the live database: after losing the server, or to go back to it.
 #                   <which> is latest, a name from list (hourly/2027-01-09T1500.sql.gz) or a file on
@@ -21,7 +26,7 @@
 set -euo pipefail
 # In braces: bash reads all of it from stdin before a command in it can.
 {
-USAGE="usage: move-db.sh rehearse [file] | switch | back | list | restore <latest|name|file> [--replace]"
+USAGE="usage: move-db.sh rehearse [file] | switch | back | list | drill [name] | restore <latest|name|file> [--replace]"
 CMD="${1:?$USAGE}"
 ROOT=/opt/orbitparts
 ENVFILE="$ROOT/shared/.env"
@@ -52,7 +57,7 @@ seconds() { echo "$1: $(($(date +%s) - T0)) s"; T0="$(date +%s)"; }
 MOVED="$(env_of SUPABASE_DIRECT_URL)"
 SUPABASE="${MOVED:-$(env_of DIRECT_URL)}"
 case "$CMD:$SUPABASE" in
-  *supabase.com:5432/*|list:*) ;;
+  *supabase.com:5432/*|list:*|drill:*) ;;
   *) echo "no Supabase session pooler address in .env (sign-in needs it). On a new server run Actions → Server env first." >&2; exit 1 ;;
 esac
 
@@ -250,6 +255,62 @@ restore)
   fi
   if [ -n "$OLD" ]; then echo "The database it replaced is kept as $OLD. Once it's no longer needed: sudo -u postgres dropdb $OLD"; fi
   seconds "switched"
+  ;;
+
+drill)
+  # A scratch database of its own, so a drill never meets a rehearsal. Every table's rows are counted
+  # exactly, in both databases (no hashing: cheap on the small VM, which also serves the site); the
+  # copy must hold members and at least 90% of the live rows (the backup is a few hours old, and the
+  # day's clean-ups run later). Load and counts at low priority, at night (the timer: Sunday 02:30 UTC).
+  DB=orbitparts_drill
+  RESULT="$ROOT/shared/drill.json"
+  WHICH="${2:-}"
+  VERDICT=""
+  verdict() {
+    local ok="$1" detail
+    detail="$(printf '%s' "$2" | tr -d '"\\' | tr '\n' ' ' | cut -c1-300)"
+    printf '{"at":"%s","ok":%s,"backup":"%s","detail":"%s"}\n' "$(date -u +%FT%TZ)" "$ok" "$(printf '%s' "$WHICH" | tr -d '"\\')" "$detail" > "$RESULT.new"
+    chown orbit:orbit "$RESULT.new"; chmod 600 "$RESULT.new"; mv -f "$RESULT.new" "$RESULT"
+    VERDICT=1
+  }
+  drill_end() {
+    local code=$?
+    set +e
+    [ -n "$VERDICT" ] || verdict false "${FAILED:-stopped (exit $code)}: journalctl -u orbitparts-drill"
+    as_pg -c "drop database if exists $DB with (force)" > /dev/null 2>&1
+    cleanup
+  }
+  trap drill_end EXIT
+  fail() { FAILED="$1"; echo "$1" >&2; exit 1; }
+  counts() {
+    as_pg -At -d "$1" <<'SQL'
+select format('select %L, count(*) from %I.%I;', n.nspname || '.' || c.relname, n.nspname, c.relname)
+from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'r' and n.nspname in ('public', 'drizzle')
+\gexec
+SQL
+  }
+  renice -n 10 $$ > /dev/null || true
+  if [ -z "$WHICH" ]; then WHICH="$(backups | { grep ';daily/' || true; } | tail -n 1 | cut -d';' -f2)"; fi
+  [ -n "$WHICH" ] || fail "no nightly backup in R2"
+  r2 copyto "$(backups_dir)/$WHICH" "$TMP/from.sql.gz" && [ -s "$TMP/from.sql.gz" ] || fail "could not fetch $WHICH"
+  gzip -dc "$TMP/from.sql.gz" > "$TMP/from.sql" || fail "$WHICH is not a gzip file"
+  tail -n 5 "$TMP/from.sql" | grep -q "PostgreSQL database dump complete" || fail "$WHICH is not a complete dump"
+  as_pg -c "drop database if exists $DB with (force)"
+  new_db "$DB"
+  load "$(local_url "$DB")" "$TMP/from.sql" || fail "$WHICH did not load"
+  MEMBERS="$(as_pg -d "$DB" -Atc "select count(*) from public.members")"
+  [ "$MEMBERS" != 0 ] || fail "$WHICH loaded but holds no members"
+  counts "$DB" > "$TMP/drill.counts" || fail "could not count the copy"
+  counts orbitparts > "$TMP/live.counts" || fail "could not count the live database"
+  TABLES="$(wc -l < "$TMP/drill.counts")"
+  ROWS="$(awk -F'|' '{n += $2} END {print n + 0}' "$TMP/drill.counts")"
+  LIVE="$(awk -F'|' '{n += $2} END {print n + 0}' "$TMP/live.counts")"
+  SIZE="$(du -h "$TMP/from.sql.gz" | cut -f1)"
+  as_pg -c "drop database $DB with (force)"
+  seconds "drill: $WHICH ($SIZE) loaded, $TABLES tables, $ROWS rows (live $LIVE), $MEMBERS members"
+  [ "$((ROWS * 10))" -ge "$((LIVE * 9))" ] || fail "$WHICH ($SIZE) holds $ROWS rows, the live database $LIVE"
+  verdict true "$WHICH ($SIZE): $TABLES tables, $ROWS rows (live $LIVE), $MEMBERS members"
+  echo "drill passed; scratch copy removed, the site was not touched"
   ;;
 
 rehearse)
