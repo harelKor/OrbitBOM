@@ -28,6 +28,7 @@ import { LinkTag, ShelfCoversPrompt, ShelfPill } from "./ShelfPill";
 import { OrderCollage, OrderMergedTag, OrderNameEdit, type OrderLine } from "./OrderName";
 import { formatPrice, setCurrency, useCurrency } from "./currency";
 import { OrderAmount, type AmountProps } from "./OrderAmount";
+import { RemovedButtons, RemovedTag, type RemovedProps } from "./RemovedLine";
 import { safeAction } from "@/lib/safeAction";
 
 // A COTS part's card, on every page, washed in its status colour: the light-blue name opens its
@@ -60,6 +61,7 @@ export function CotsCard({
   line,
   amount,
   menu,
+  removed,
 }: {
   part: CardPart;
   save: SaveFn;
@@ -83,6 +85,7 @@ export function CotsCard({
   line?: OrderLine;
   amount?: AmountProps;
   menu?: React.ReactNode; // an inventory item's ⋮ (ItemOrderMenu), top right of the picture
+  removed?: RemovedProps; // CAD removed the part while it was on order
 }) {
   const edit = useManage();
   const work = useCan("work");
@@ -291,6 +294,13 @@ export function CotsCard({
             <div className="-mt-1.5 truncate text-xs text-subtle">{part.systemName}</div>
           ))}
 
+        {removed && (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <RemovedTag />
+            <RemovedButtons removed={removed} />
+          </div>
+        )}
+
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 empty:hidden">
           {order && <div className="flex min-w-0 max-w-full grow"><OrderStatusButton part={part} save={save} /></div>}
           {!order && itemStock && <span className="font-mono text-xs font-semibold text-fg tabular-nums" title="On the shelf / needed">{itemStock}</span>}
@@ -414,7 +424,8 @@ export function OrderStatusButton({ part, save, compact = false }: { part: CardP
                 </button>
               );
             })}
-            <button
+            {/* One CAD removed has no Released to go back to: it's cancelled (RemovedLine). */}
+            {!part.removedFromCadAt && <button
               type="button"
               onClick={() => {
                 close();
@@ -425,7 +436,7 @@ export function OrderStatusButton({ part, save, compact = false }: { part: CardP
               style={{ background: SEND_BACK_COLOR, color: textOn(SEND_BACK_COLOR) }}
             >
               ↩ Send back
-            </button>
+            </button>}
           </div>
         )}
       </Popover>

@@ -65,7 +65,7 @@ const LOCK_ON_MS = 200; // the lock closing on the part, before the window
 const PARTS_WAIT_MS = 2500; // for the robots' shapes to arrive; the window then fills in when they do
 const EYE_WAIT_MS = 1200; // a count that fits both gears and sprockets waits this long for the eye to say which
 const MOVED = 0.12; // of its own size: further than a hand shakes
-const SAME_CODE_MS = 3000; // after Scan again, the code still in view waits this long
+const SAME_CODE_MS = 3000; // after Scan again, the code still in view waits this long; a barcode has to be out of view for it
 
 // The BOM's parts, looked for beside the items (components/scan/useRobotParts.tsx).
 export type BomFinder = AlsoLook & {
@@ -96,6 +96,7 @@ export function Scanner({
   pick,
   bom,
   waiting = false,
+  hold = false,
   onCode,
   onPart,
   onNew,
@@ -109,6 +110,7 @@ export function Scanner({
   pick?: ScanPick;
   bom?: BomFinder;
   waiting?: boolean; // the items are still on their way: the camera runs, nothing opens yet
+  hold?: boolean; // a question or a save about the last one is open: nothing in view counts
   onCode: (code: string) => void;
   onPart: (code: string) => void;
   onNew: (over: Partial<Draft>) => void;
@@ -164,6 +166,7 @@ export function Scanner({
   const [watch] = useState(steadyWatch);
   const asks = useRef({ busy: false, n: 0, at: 0 });
   const lastCode = useRef({ code: "", at: 0, busy: false });
+  const seenCodes = useRef(new Map<string, number>()); // each code → when it was last in view
   const latest = useRef<{ code: (code: string) => void; still: (now: number) => void; looked: (frames: Float32Array[]) => void; other: (gone: boolean) => void; counted: () => void }>({ code() {}, still() {}, looked() {}, other() {}, counted() {} });
   const finder = useRef(bom);
   const closed = useRef(false);
@@ -276,8 +279,16 @@ export function Scanner({
   // search box, as before.
   const readCode = async (code: string) => {
     const seen = lastCode.current;
-    if (seen.busy || (seen.code === code && ms() - seen.at < SAME_CODE_MS)) return;
     const sticker = codeIn(code);
+    // One left in view is read several times a second. A barcode, and any code while things are ticked
+    // one after another, counts again only after it was out of view for a while: two boxes in view, or a
+    // slow save, never count one twice (2026-12-31).
+    if (!sticker || pick?.one) {
+      const before = seenCodes.current.get(code) ?? -Infinity;
+      seenCodes.current.set(code, ms());
+      if (hold || ms() - before < SAME_CODE_MS) return;
+    }
+    if (seen.busy || hold || (seen.code === code && ms() - seen.at < SAME_CODE_MS)) return;
     if (!sticker) return onCode(code);
     if (waiting) return;
     lastCode.current = { code, at: ms(), busy: true };
@@ -327,7 +338,7 @@ export function Scanner({
 
   // ---- working it out ----
 
-  const idle = () => !!video.current && !video.current.paused && !results && !found && !coded && !locking.current && !lastCode.current.busy;
+  const idle = () => !hold && !!video.current && !video.current.paused && !results && !found && !coded && !locking.current && !lastCode.current.busy;
 
   // After each look of the eye: what kind it is, and which pictures it's like.
   // The BOM's parts it's like. The bought ones are items of ours: those go into the one list, held to what was read

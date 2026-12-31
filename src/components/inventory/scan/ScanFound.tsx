@@ -18,7 +18,15 @@ import type { InvCategory, Item, Location } from "../types";
 // `one`: a single button per item in place of + / − (Unpack's Arrived, the Pit's Packed; Harel, 2026-12-31):
 // `of` says what it reads (null: none for this item), `run` does it, and Scan goes on to the next one.
 // `part`: a made part's sticker was read (its id, and the part a spare copy is of).
-export type ScanOne = { of: (item: Item) => { label: string; done?: boolean; disabled?: boolean } | null; run: (item: Item) => void; part?: (partIds: string[]) => void };
+// `first`: the items it is most likely about (what's on order); the rest come after them, under `rest`.
+// `place`: show the drawer's picture too, as what's found has to be put there.
+export type ScanOne = {
+  of: (item: Item) => { label: string; done?: boolean; disabled?: boolean } | null;
+  run: (item: Item) => void;
+  part?: (partIds: string[]) => void;
+  first?: { has: (item: Item) => boolean; rest: string };
+  place?: boolean;
+};
 export type ScanPick = { countOf: (id: string) => number; maxOf: (item: Item) => number; onStep: (id: string, d: -1 | 1) => void; one?: ScanOne };
 
 // The one button of `pick.one`.
@@ -65,13 +73,15 @@ export function ScanFound({
   onDone: () => void;
 }) {
   const picked = pick ? items.reduce((n, i) => n + pick.countOf(i.id), 0) : 0;
+  const first = pick?.one?.first;
+  const sorted = first ? [...items.filter(first.has), ...items.filter((i) => !first.has(i))] : items;
   return (
     <div className="space-y-3">
       <ScanHead title={title} note={note} photo={photo} looking={looking} onAgain={onAgain} />
 
       {items.length === 0 && <p className="panel p-4 text-sm text-muted">No items are kept here.</p>}
       <ul className="space-y-2">
-        {items.map((item) => (
+        {sorted.map((item) => (
           <FoundItem key={item.id} item={item} categories={categories} locations={locations} pick={pick} shelf={shelf} onOpenItem={onOpenItem} onTaken={onTaken} />
         ))}
       </ul>
@@ -116,7 +126,7 @@ export function FoundItem({ item, categories, locations, pick, shelf, onOpenItem
   const max = pick?.maxOf(item) ?? 0;
   // Where it is, as the zone's photo round its drawer (2026-12-30), on a line of its own under the name, as a
   // phone's row has no room for it beside Take. No photo: the map icon in the row, as before.
-  const pictured = !pick && !!placeShot(locations, item.locationId);
+  const pictured = (!pick || !!pick.one?.place) && !!placeShot(locations, item.locationId);
   return (
     <li className={`rounded-xl border bg-raised/60 p-2 ${count ? "border-accent" : "border-line"}`}>
       <div className="flex items-center gap-3">
