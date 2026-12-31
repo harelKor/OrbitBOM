@@ -31,15 +31,18 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const FILE_TYPES = PART_FILE_TYPES.map((t) => t.id).join("|");
 // A QA fail's photo (qa_checks.photo_key).
 export const QA_PHOTO = new RegExp(`^qa/photos/${UUID}\\.jpg$`);
+// A prototype test's photo (prototype_tests.photo_key).
+export const TEST_PHOTO = new RegExp(`^prototypes/photos/${UUID}\\.jpg$`);
 const UPLOAD_SHAPES = [
   new RegExp(`^(parts|groups)/${UUID}/(${FILE_TYPES})/[0-9a-f]{8}-[\\w.\\-]{1,120}$`),
   new RegExp(`^inventory/photos/${UUID}\\.jpg$`),
   new RegExp(`^issues/photos/${UUID}\\.jpg$`),
   QA_PHOTO,
+  TEST_PHOTO,
   new RegExp(`^map/zones/${UUID}\\.(webp|jpg)$`),
 ];
 // The folders to list for them.
-export const UPLOAD_PREFIXES = ["parts/", "groups/", "inventory/photos/", "issues/photos/", "qa/photos/", "map/zones/"];
+export const UPLOAD_PREFIXES = ["parts/", "groups/", "inventory/photos/", "issues/photos/", "qa/photos/", "prototypes/photos/", "map/zones/"];
 export const isUploadKey = (key: string) => UPLOAD_SHAPES.some((re) => re.test(key));
 
 // An upload nothing took within a day: started, maybe sent, never finished (or its row is gone

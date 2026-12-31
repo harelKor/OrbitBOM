@@ -44,6 +44,7 @@ export async function heldKeys(keys: string[]): Promise<string[]> {
        or exists (select 1 from inventory_locations where image_key = k)
        or exists (select 1 from robot_issues where k = any(photos))
        or exists (select 1 from qa_checks where photo_key = k)
+       or exists (select 1 from prototype_tests where photo_key = k)
        or exists (select 1 from trash where k = any(file_keys) or strpos(t, k) > 0)`);
   return rows.map((r) => r.k);
 }

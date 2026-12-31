@@ -13,6 +13,7 @@ import type { StepGuide } from "../lib/assembly/guide";
 import type { AddedProcess } from "../lib/status";
 import type { PartKind } from "../lib/parts/kind";
 import type { KeptIn } from "../lib/parts/keptIn";
+import type { TestVerdict } from "../lib/prototypes/tests";
 import type { CauseKind, ChangeKind, During, FixKind, IssueAbout, IssueKind, IssueState, Taken } from "../lib/issues/rules";
 import {
   bigint,
@@ -236,6 +237,26 @@ export const systems = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("systems_robot_idx").on(t.robotId)],
+);
+
+// What a prototype taught (Harel, 2026-12-31): one row per test, filled in on a phone beside it. The
+// question and what changed are written before it, the result after; `verdict` null: not known yet.
+export const prototypeTests = pgTable(
+  "prototype_tests",
+  {
+    id: id(),
+    systemId: uuid("system_id")
+      .notNull()
+      .references(() => systems.id, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    changed: text("changed"),
+    result: text("result"),
+    verdict: text("verdict").$type<TestVerdict>(),
+    photoKey: text("photo_key"), // R2 key prototypes/photos/<uuid>.jpg
+    memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("prototype_tests_system_idx").on(t.systemId, t.createdAt)],
 );
 
 // Update CAD in the Onshape panel (Harel, 2026-11-11): each one is a node of the CAD version

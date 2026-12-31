@@ -13,6 +13,7 @@ import { PhoneModelFold } from "@/components/bom/PhoneModelFold";
 import { TwinSetup } from "@/components/bom/TwinSetup";
 import { partTitle } from "@/components/bom/types";
 import { RobotViewer } from "@/components/dashboard/RobotViewer";
+import { TestCards } from "@/components/prototypes/TestCards";
 import { StatusBar } from "@/components/StatusBar";
 import { UpdateSystem } from "@/components/versions/UpdateSystem";
 import { VersionsWindow } from "@/components/versions/VersionsWindow";
@@ -20,6 +21,7 @@ import { STATUSES } from "@/config/statuses";
 import { requireProjectMember } from "@/lib/projectAccess";
 import { listRecentActions } from "@/lib/data/actions";
 import { listComments } from "@/lib/data/cadReview";
+import { listPrototypeTests } from "@/lib/data/prototypeTests";
 import { listInventoryNames } from "@/lib/data/inventory";
 import { listDismissedParts, listSystemMerges, listSystemParts } from "@/lib/data/parts";
 import { DismissedParts } from "@/components/bom/Collision";
@@ -70,6 +72,8 @@ export default async function SystemPage({
   const { system, robot, breakdown } = data;
   // A Project has no systems: its parts and their tools are on its dashboard (Harel, 2026-12-13).
   if (isProject(robot.kind)) redirect(`/robots/${robot.id}`);
+  const prototype = isPrototypes(robot.kind);
+  const tests = prototype ? await listPrototypeTests(system.id) : [];
   // A 3D view for a system with its Final; the Basepart is on the CAD page only (Harel, 2026-11-13).
   const has3d = !!system.assemblyUrl;
   // Open CAD Review comments: ticked off in the Commit window, counted on the chip.
@@ -131,6 +135,8 @@ export default async function SystemPage({
 
       {system.assemblyUrl && REFRESH.openPages && <AutoRefresh systemId={system.id} />}
 
+      {prototype && <TestCards systemId={system.id} tests={tests} />}
+
       {/* With a 3D view: on a big screen Recent actions is a column on its right that folds sideways,
           and the 3D view takes the rest (Harel, 2026-11-08). */}
       <div className={`grid gap-3 ${has3d ? "lg:h-[26rem] lg:grid-cols-[minmax(0,1fr)_auto]" : ""}`}>
@@ -155,7 +161,7 @@ export default async function SystemPage({
         )}
       </div>
 
-      <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease versions={versions} stickyToolbar spares={hasSpares(robot.kind)} naming={{ systemId: system.id, year: robot.year, systemName: system.name, prototype: isPrototypes(robot.kind) }} />
+      <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease versions={versions} stickyToolbar spares={hasSpares(robot.kind)} naming={{ systemId: system.id, year: robot.year, systemName: system.name, prototype }} />
       <DismissedParts parts={dismissed} />
       {parts.length === 0 && (
         <p className="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-muted">
@@ -163,7 +169,7 @@ export default async function SystemPage({
             ? edit
               ? "No parts yet. Click Update System to pull this system\u2019s parts from Onshape."
               : "No parts yet. The CAD Team clicks Update System to pull this system\u2019s parts from Onshape."
-            : isPrototypes(robot.kind)
+            : prototype
               ? "No parts yet. That\u2019s fine for a prototype: sync it from Onshape once there is CAD."
               : "No parts yet. An admin adds manual parts in Edit mode, or gives this system an Onshape assembly."}
         </p>
