@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { getMachine } from "@/config/machines";
 import { gatherMyBatches, startFabBatch, takeFabParts, updateGroup } from "@/app/(app)/groups/actions";
 import type { CardPart } from "@/components/bom/types";
@@ -100,7 +100,9 @@ export function WorkView({ jobs, everyJob, machines, picked, all, robotId, me, s
   }, [apart, canWork, robotId]);
   // Read when "I'm on it" is pressed, from the page as it is then (a ref: the cards' context stays the same).
   const every = useRef(everyJob);
-  every.current = everyJob;
+  useLayoutEffect(() => {
+    every.current = everyJob;
+  });
   const alsoOf = useCallback((w: Work) => (w.state === "waiting" ? alsoHere(w, every.current) : []), []);
   const shared = useMemo(() => ({ robotId, me, save, onMoved, onAskQa, onUndo, alsoOf }), [robotId, me, save, onMoved, onAskQa, onUndo, alsoOf]);
   const grid = (list: Work[]) => list.map((w) => <WorkCard key={w.key} work={w} me={me} save={save} {...cards} />);

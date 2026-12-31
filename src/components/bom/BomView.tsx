@@ -482,7 +482,7 @@ export function BomView({
     ...(!boxes && type !== "all" ? [{ key: "type", label: `Type: ${TYPE_LABELS[type]}`, clear: () => setType("all") }] : []),
     ...(!boxes && filters.material ? [{ key: "material", label: filters.material, team: true, clear: () => setFilters({ material: "" }) }] : []),
     ...(filters.process ? [{ key: "process", label: getMachine(filters.process)?.name ?? "COTS", clear: () => setFilters({ process: "" }) }] : []),
-    ...statuses.map((s) => ({ key: `status:${s}`, label: statusText(s), team: true, clear: () => setStatuses((l) => l.filter((x) => x !== s)) })),
+    ...statuses.map((s) => ({ key: `status:${s}`, label: statusText(s), clear: () => setStatuses((l) => l.filter((x) => x !== s)) })),
   ];
   const filterOn = { type: !boxes && type !== "all", pills: !!(filters.process || (!boxes && filters.material)), status: statuses.length > 0 };
   const clearFilters = () => {
