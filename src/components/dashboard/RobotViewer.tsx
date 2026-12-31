@@ -424,7 +424,7 @@ export function RobotViewer({
                   value={dockView}
                   onChange={setDockView}
                   options={[
-                    { value: "sections", label: "Sections" },
+                    { value: "sections", label: dock?.plain ? "Parts" : "Sections" },
                     { value: "cad", label: "CAD" },
                   ]}
                 />

@@ -2,7 +2,7 @@
 
 import { useFitRow } from "@/components/ui/useFitRow";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Fragment, Suspense, lazy, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { Fragment, Suspense, lazy, useEffect, useEffectEvent, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { useById } from "@/components/ui/useById";
 import { useProgressive } from "@/components/ui/useProgressive";
 import { useSame } from "@/components/ui/useSame";
@@ -24,7 +24,9 @@ import { missingFabSetup } from "@/lib/parts/fabSetup";
 import { RELEASED_STATUS, ReleaseBar } from "./ReleaseBar";
 import { unlinkedCots } from "./ReleaseChecklist";
 import { ReleaseLine } from "./ReleaseLine";
-import { missingDrawing, releaseBlockers, staleDrawing, type ReleaseReason } from "./releaseReasons";
+import { releaseBlockers, type ReleaseReason } from "./releaseReasons";
+import { isShow, managing, STEPS, toMakeDrawing, whatsLeft, type Manage, type Step } from "./whatsLeft";
+import { UpdateLeft, WhatsLeftLine } from "./WhatsLeftLine";
 import { SuggestBar } from "./SuggestBar";
 import { ApproveButton } from "./ApproveButton";
 import { useBomMenu, type BomMenuItem } from "./BomMenu";
@@ -38,7 +40,6 @@ import type { VersionTags } from "@/lib/versions/tags";
 import { BomProvider, type InventoryName, type SpareCopy } from "./BomContext";
 import { matchesPills, matchesTopBar } from "./filter";
 import { FilterPills } from "./FilterPills";
-import { namingWork } from "@/lib/naming/work";
 import { FilterChips, NoMatch, StatusFilter, type FilterChip } from "./ActiveFilters";
 import { getMachine } from "@/config/machines";
 import { GroupCards } from "./GroupCards";
@@ -55,7 +56,6 @@ import { TableView } from "./TableView";
 import { partTitle, type CardPart } from "./types";
 import { toast } from "@/components/ui/Toaster";
 import { Icon } from "@/components/ui/Icon";
-import { SuggestIcon } from "@/components/ui/SuggestIcon";
 import { useNamingDraft, type NamingSetup } from "@/components/naming/useNamingDraft";
 import { usePartSave } from "@/components/bom/usePartSave";
 import { useSavedAhead } from "@/components/bom/useSavedAhead";
@@ -76,10 +76,13 @@ const TYPE_LABELS: Record<PartType, string> = { all: "All", cots: "COTS", inhous
 
 // Big, and opened now and then: they load when picked, not with every robot and system page.
 const KanbanView = lazy(() => import("./KanbanView").then((m) => ({ default: m.KanbanView })));
+const SetUpWindow = lazy(() => import("./SetUpWindow").then((m) => ({ default: m.SetUpWindow })));
 const NamingPanel = lazy(() => import("@/components/naming/NamingPanel").then((m) => ({ default: m.NamingPanel })));
 
 const NO_INVENTORY: InventoryName[] = [];
 const NO_MERGES: MergeInfo[] = [];
+const SHOWN_LABEL: Record<Manage, string> = { shop: "In the shop", qa: "Waiting for QA", late: "Late orders" };
+const NO_NAMES: Step[] = ["setup", "draw", "release"]; // a Project: its parts have no codes
 const LOADING = <p className="py-8 text-center text-sm text-muted">Loading…</p>;
 
 // The BOM page body (ref §3): the top bar's search, Material and Process pills, the Type dropdown, a Status select,
@@ -205,12 +208,12 @@ export function BomView({
   const [type, setType] = useState<PartType>("all");
   const [groupKey, setGroupKey] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<string[]>([]); // any of them (Harel, 2026-12-31)
-  const [chosenMode, setMode] = useState<"bulk" | "merge" | "drawings" | "release" | "suggest" | "naming" | AssemblyMode | null>(null);
+  const [chosenMode, setMode] = useState<"bulk" | "merge" | "drawings" | "release" | "suggest" | "naming" | "setup" | AssemblyMode | null>(null);
   // Leaving Edit mode ends Bulk edit and Merge; Release works in both modes. Send to assembly and In
   // Robot are any team member's; Need spare an admin's (Harel, 2026-12-13).
   const assemblyMode = chosenMode === "assembly" || chosenMode === "inrobot";
   const mode =
-    (chosenMode === "spare" ? canManage && spares : edit) || (chosenMode === "release" && canWork) || (assemblyMode && canWork) || (chosenMode === "drawings" && canDraw) || (chosenMode === "suggest" && canReview) || (chosenMode === "naming" && canDraw && !!naming)
+    (chosenMode === "spare" ? canManage && spares : edit) || (chosenMode === "release" && canWork) || (assemblyMode && canWork) || (chosenMode === "drawings" && canDraw) || ((chosenMode === "suggest" || chosenMode === "setup") && canReview) || (chosenMode === "naming" && canDraw && !!naming)
       ? chosenMode
       : null;
   // Spare copies sit with their parts on the same pages: a part offers only the spares it lacks.
@@ -246,11 +249,20 @@ export function BomView({
   const [first] = useState(() => new Map(optimistic.map((p) => [p.id, p.qaParts?.length || computeStatus(p) === READY_FOR_QA ? 0 : p.review ? 1 : 2] as const).filter(([, place]) => place < 2)));
   // The Release line's pick (a system page, members who release): only the parts that were under
   // that count when it was pressed, so a part fixed meanwhile stays on screen.
-  const showRelease = allowRelease && canWork;
+  // Whoever sets the BOM up (CAD and admins) has "What's left" in its place (Harel, 2026-12-31).
+  const guided = allowRelease && canWork && canDraw && canReview;
+  const showRelease = allowRelease && canWork && !guided;
   const blockers = useMemo(() => (showRelease ? releaseBlockers(optimistic) : null), [showRelease, optimistic]);
   const [releasePick, setReleasePick] = useState<{ reason: ReleaseReason; ids: Set<string> } | null>(null);
   const pickRelease = (reason: ReleaseReason | null) => setReleasePick(reason && blockers ? { reason, ids: new Set(blockers[reason].map((p) => p.id)) } : null);
-  const only = showRelease ? releasePick?.ids : undefined;
+  const left = useMemo(() => (guided ? whatsLeft(optimisticParts, naming ?? null) : null), [guided, optimisticParts, naming]);
+  // A step of it opened its tool with these rows: the page shows only them while that tool is on, so a
+  // part fixed meanwhile stays on screen.
+  const [stepPick, setStepPick] = useState<{ step: Step; ids: Set<string> } | null>(null);
+  const stepOn: Step | null = mode === "release" ? "release" : mode === "drawings" ? "draw" : mode === "naming" ? "name" : mode === "setup" ? "setup" : null;
+  // A number pressed on the robot dashboard's row: only those parts, until its chip is closed.
+  const [sentTo, setSentTo] = useState<{ what: Manage; ids: Set<string> } | null>(null);
+  const only = sentTo ? sentTo.ids : showRelease ? releasePick?.ids : stepPick && stepPick.step === stepOn && (stepOn === "draw" || stepOn === "release") ? stepPick.ids : undefined;
   const filtered = useMemo(() => {
     const list = optimistic.filter((p) => {
       if (only && !only.has(p.id)) return false;
@@ -319,13 +331,16 @@ export function BomView({
     for (const merge of merges) for (const id of merge.partIds) m.set(id, `${MERGE_PREFIX}${merge.id}`);
     return m;
   }, [optimistic, merges]);
+  // The Set up window's pressed row, lit in the 3D view.
+  const [setupLit, setSetupLit] = useState<string[]>([]);
   const bulkIds = useMemo(() => {
     if (mode === "naming") return namingState.ids;
+    if (mode === "setup") return setupLit;
     if (mode !== "bulk") return null;
     return [...selected].flatMap((id) => (isMergeId(id) ? (merges.find((m) => `${MERGE_PREFIX}${m.id}` === id)?.partIds ?? []) : [id]));
-  }, [mode, selected, merges, namingState.ids]);
+  }, [mode, selected, merges, namingState.ids, setupLit]);
   // The Naming panel's pressed part or section, lit orange in the 3D view (Harel, 2026-12-20).
-  const focusIds = mode === "naming" ? namingState.focusIds : null;
+  const focusIds = mode === "naming" ? namingState.focusIds : mode === "setup" ? setupLit : null;
   const bulkRef = useRef<BulkSelectionDetail>({ ids: bulkIds, focus: focusIds });
   useEffect(() => {
     bulkRef.current = { ids: bulkIds, focus: focusIds };
@@ -402,31 +417,73 @@ export function BomView({
   const [manualOpen, setManualOpen] = useState(false);
   const startMode = (m: "bulk" | "merge" | "drawings" | "release" | "suggest" | AssemblyMode, partId: string | null) => {
     setMode(m);
+    setStepPick(null);
     setSelected(new Set(partId && shownIds.has(partId) ? [partId] : []));
   };
   // Which tools have something to do now. The toolbar shows only those (and the one that's on),
   // the right-click menu has them all (Harel, 2026-12-21: "it should be the useful features bar").
   const live = optimistic.filter((p) => !p.spareOf);
-  const releaseUseful = live.some((p) => isUnreleased(p) && !missingFabSetup(p) && !unlinkedCots(p));
-  const suggestUseful = live.some((p) => p.classification === "undefined" || missingFabSetup(p) || unlinkedCots(p));
+  const releaseUseful = !guided && live.some((p) => isUnreleased(p) && !missingFabSetup(p) && !unlinkedCots(p));
   const assemblyUseful = live.some((p) => isDone(p) && !p.assemblySentAt);
   const inRobotUseful = live.some((p) => isDone(p) && !isInRobot(p));
-  // Drawings and Naming stand out on the toolbar only with work to do (Harel, 2026-12-31): machined parts
-  // with no drawing or an old one, and made parts with no code or one out of order. The menu always has them.
   const canDrawings = canDraw && !!mergeSystemId && view !== "kanban";
   const canNaming = !!naming && canDraw && view !== "kanban";
-  const drawingsTodo = useMemo(() => (canDrawings ? optimisticParts.filter((p) => !p.spareOf && !p.removedFromCadAt && (missingDrawing(p) || staleDrawing(p))).length : 0), [canDrawings, optimisticParts]);
-  const namingTodo = useMemo(() => {
-    if (!canNaming || !naming) return 0;
-    const made = optimisticParts.filter((p) => !p.isManual && !p.spareOf && p.classification !== "cots" && !p.removedFromCadAt);
-    const w = namingWork(made.map((p) => ({ id: p.id, name: partTitle(p) })), naming.systemName, !!naming.prototype);
-    return w.unnamed + w.outOfOrder;
-  }, [canNaming, naming, optimisticParts]);
-  const toggleMode = (m: NonNullable<typeof chosenMode>) => setMode((cur) => (cur === m ? null : m));
+  const toggleMode = (m: NonNullable<typeof chosenMode>) => {
+    setStepPick(null);
+    setMode((cur) => (cur === m ? null : m));
+  };
   const canRelease = allowRelease && canWork && view !== "kanban";
   const canSuggest = canReview && !!mergeSystemId && view !== "kanban";
   const canAssembly = canWork && anyDone && view !== "kanban";
   const canSpare = spares && canManage && view !== "kanban";
+  // A press on a step: its tool, with exactly the parts it counts (`among`: only these of them, the ones
+  // the last update touched). The filters go, or they would hide some of the picked parts.
+  const openStep = (step: Step, among?: ReadonlySet<string>) => {
+    if (!left) return;
+    if (stepOn === step && !among) {
+      setMode(null);
+      setSelected(new Set());
+      return;
+    }
+    const list = among ? left[step].filter((p) => among.has(p.id)) : left[step];
+    const rows = (of: CardPart[]) => new Set(of.map((p) => rowOf.get(p.id) ?? p.id));
+    if (view === "kanban") setView("card");
+    if (step === "setup") {
+      setSelected(new Set());
+      setStepPick({ step, ids: new Set(list.map((p) => p.id)) });
+      return setMode("setup");
+    }
+    if (step === "name") {
+      namingState.opensWith(list.map((p) => p.id));
+      return setMode("naming");
+    }
+    clearFilters();
+    setStepPick({ step, ids: rows(list) });
+    // Drawings only waiting to be looked through are shown, not picked: there's nothing to make.
+    setSelected(rows(step === "draw" ? list.filter(toMakeDrawing) : list));
+    setMode(step === "draw" ? "drawings" : "release");
+  };
+  // "?show=draw" (the dashboard's rows): done once, then gone from the address, so Back or a reload
+  // doesn't open it again.
+  const asksFor = searchParams.get("show");
+  const openAsked = useEffectEvent((what: string | null) => {
+    const params = new URLSearchParams(searchParams);
+    params.delete("show");
+    window.history.replaceState(null, "", `${pathname}${params.size ? `?${params}` : ""}`);
+    if (!isShow(what)) return;
+    if ((STEPS as readonly string[]).includes(what)) {
+      if (left?.[what as Step].length) openStep(what as Step);
+      return;
+    }
+    clearFilters();
+    const list = managing(optimisticParts, new Date().toISOString().slice(0, 10))[what as Manage];
+    if (list.length) setSentTo({ what: what as Manage, ids: new Set(list.map((p) => rowOf.get(p.id) ?? p.id)) });
+  });
+  useEffect(() => {
+    if (asksFor && mergeSystemId) openAsked(asksFor);
+  }, [asksFor, mergeSystemId]);
+  const updated = versions?.update;
+  const touched = useMemo(() => new Set(updated?.partIds ?? []), [updated]);
   const router = useRouter();
   const openSystem3d = () => {
     if (askOpen3d("system") || askOpen3d("robot")) return;
@@ -443,8 +500,8 @@ export function BomView({
     ...(canSpare ? [{ key: "spare", label: "Spare", icon: "gears" as const, onPick: (id: string | null) => startMode("spare", id) }] : []),
     ...(edit && allowBulkEdit && view !== "kanban" ? [{ key: "bulk", label: "Bulk edit", icon: "pencil" as const, section: true, onPick: (id: string | null) => startMode("bulk", id) }] : []),
     ...(edit && mergeSystemId && view !== "kanban" ? [{ key: "merge", label: "Merge parts", icon: "layers" as const, onPick: (id: string | null) => startMode("merge", id) }] : []),
-    ...(canDrawings ? [{ key: "drawings", label: "Drawings", icon: "drawing" as const, ...(drawingsTodo && { hint: `${drawingsTodo} to draw` }), onPick: (id: string | null) => startMode("drawings", id) }] : []),
-    ...(canNaming ? [{ key: "naming", label: "Naming", icon: "list" as const, hint: namingTodo ? `${namingTodo} to name` : "1690-yy-…", onPick: () => setMode("naming") }] : []),
+    ...(canDrawings ? [{ key: "drawings", label: "Drawings", icon: "drawing" as const, ...(!!left?.draw.length && { hint: `${left.draw.length} to draw` }), onPick: (id: string | null) => startMode("drawings", id) }] : []),
+    ...(canNaming ? [{ key: "naming", label: "Naming", icon: "list" as const, hint: left?.name.length ? `${left.name.length} to name` : "1690-yy-…", onPick: () => setMode("naming") }] : []),
     ...(edit && mergeSystemId ? [{ key: "manual", label: "Manual part", icon: "wrench" as const, onPick: () => setManualOpen(true) }] : []),
     ...(robotId && mergeSystemId && naming ? [{ key: "system3d", label: "Open system 3D", icon: "cube" as const, section: true, onPick: openSystem3d }] : []),
     ...(robotId ? [{ key: "robot3d", label: "Open robot 3D", icon: "cube" as const, section: !(mergeSystemId && naming), onPick: openRobot3d }] : []),
@@ -456,12 +513,9 @@ export function BomView({
     { key: "approve", prio: 1 },
     ...(boxes ? [] : [{ key: "type", prio: 2 }]),
     { key: "release", prio: mode === "release" ? 0 : 3 },
-    { key: "suggest", prio: mode === "suggest" ? 0 : 4 },
     { key: "assembly", prio: mode === "assembly" ? 0 : 5 },
     { key: "inrobot", prio: mode === "inrobot" ? 0 : 6 },
     { key: "spare", prio: 0 },
-    { key: "drawings", prio: mode === "drawings" ? 0 : 7 },
-    { key: "naming", prio: mode === "naming" ? 0 : 8 },
     { key: "status", prio: 9 },
     { key: "pills", prio: 10 },
   ];
@@ -482,6 +536,7 @@ export function BomView({
     ...(!boxes && type !== "all" ? [{ key: "type", label: `Type: ${TYPE_LABELS[type]}`, clear: () => setType("all") }] : []),
     ...(!boxes && filters.material ? [{ key: "material", label: filters.material, team: true, clear: () => setFilters({ material: "" }) }] : []),
     ...(filters.process ? [{ key: "process", label: getMachine(filters.process)?.name ?? "COTS", clear: () => setFilters({ process: "" }) }] : []),
+    ...(sentTo ? [{ key: "sent", label: SHOWN_LABEL[sentTo.what], clear: () => setSentTo(null) }] : []),
     ...statuses.map((s) => ({ key: `status:${s}`, label: statusText(s), clear: () => setStatuses((l) => l.filter((x) => x !== s)) })),
   ];
   const filterOn = { type: !boxes && type !== "all", pills: !!(filters.process || (!boxes && filters.material)), status: statuses.length > 0 };
@@ -490,6 +545,7 @@ export function BomView({
     setStatuses([]);
     setGroupKey(null);
     setReleasePick(null);
+    setSentTo(null);
     setFilters(boxes ? { process: "", q: "" } : { material: "", process: "", q: "" });
   };
   // The toolbar's filters, as nodes: in the line while they fit, else at the top of the ⋯ menu.
@@ -558,21 +614,9 @@ export function BomView({
         {toolbarFilters.pills}
         {toolbarFilters.status}
         <div data-fit="release" className={fitClass("release")}>
-          {canRelease && (releaseUseful || mode === "release") && (
+          {canRelease && !guided && (releaseUseful || mode === "release") && (
             <button className={mode === "release" ? "btn-primary" : "btn"} onClick={() => toggleMode("release")}>
               Release
-            </button>
-          )}
-        </div>
-        <div data-fit="suggest" className={fitClass("suggest")}>
-          {canSuggest && (suggestUseful || mode === "suggest") && (
-            <button
-              className={`${mode === "suggest" ? "btn-primary" : "btn"} inline-flex items-center gap-1.5`}
-              onClick={() => toggleMode("suggest")}
-              title="Pick parts, set up or not, and get fresh setup and inventory suggestions for AI review"
-            >
-              <SuggestIcon className="h-4 w-4 text-warn" />
-              Suggest
             </button>
           )}
         </div>
@@ -587,22 +631,6 @@ export function BomView({
           {canAssembly && (inRobotUseful || mode === "inrobot") && (
             <button className={mode === "inrobot" ? "btn-primary" : "btn"} onClick={() => toggleMode("inrobot")} title="Pick parts that are built into the robot">
               In Robot
-            </button>
-          )}
-        </div>
-        <div data-fit="drawings" className={fitClass("drawings")}>
-          {canDrawings && (drawingsTodo > 0 || mode === "drawings") && (
-            <button className={`${mode === "drawings" ? "btn-primary" : "btn"} gap-1.5`} onClick={() => (mode === "drawings" ? setMode(null) : startMode("drawings", null))} title="Parts that need a drawing, or whose drawing is older than the part">
-              Drawings
-              {mode !== "drawings" && <span className="rounded-full bg-raised px-1.5 text-xs font-bold tabular-nums">{drawingsTodo}</span>}
-            </button>
-          )}
-        </div>
-        <div data-fit="naming" className={fitClass("naming")}>
-          {canNaming && (namingTodo > 0 || mode === "naming") && (
-            <button className={`${mode === "naming" ? "btn-primary" : "btn"} gap-1.5`} onClick={() => toggleMode("naming")} title="Made parts with no code yet, or numbered out of order">
-              Naming
-              {mode !== "naming" && <span className="rounded-full bg-raised px-1.5 text-xs font-bold tabular-nums">{namingTodo}</span>}
             </button>
           )}
         </div>
@@ -633,6 +661,15 @@ export function BomView({
 
       <FilterChips chips={chips} onClearAll={clearFilters} />
 
+      {left && (
+        <WhatsLeftLine
+          left={left}
+          steps={naming ? undefined : NO_NAMES}
+          on={stepOn}
+          onStep={(s) => openStep(s)}
+          update={updated && <UpdateLeft label={updated.label} setup={left.setup.filter((p) => touched.has(p.id)).length} draw={left.draw.filter((p) => touched.has(p.id)).length} onStep={(s) => openStep(s, touched)} />}
+        />
+      )}
       {blockers && <ReleaseLine blockers={blockers} picked={releasePick?.reason ?? null} onPick={pickRelease} />}
 
       {(groupKey || anySetUp(groups)) && <GroupCards groups={groups} picked={groupKey} onPick={setGroupKey} />}
@@ -675,6 +712,11 @@ export function BomView({
       {mode === "naming" && naming && (
         <Suspense fallback={null}>
           <NamingPanel parts={optimisticParts} setup={naming} state={namingState} onClose={() => setMode(null)} />
+        </Suspense>
+      )}
+      {mode === "setup" && left && (
+        <Suspense fallback={null}>
+          <SetUpWindow parts={stepPick?.step === "setup" ? left.setup.filter((p) => stepPick.ids.has(p.id)) : left.setup} onLight={setSetupLit} onClose={() => setMode(null)} />
         </Suspense>
       )}
       {mode === "bulk" && (

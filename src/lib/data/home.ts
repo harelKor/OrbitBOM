@@ -5,10 +5,11 @@ import { COTS_RELEASED } from "@/config/cots";
 import { areaOfMachine } from "@/config/machines";
 import { DONE_STATUSES } from "@/config/statuses";
 import { fabStage } from "@/lib/fab";
+import { leftCounts, nextStep, whatsLeft, type Step } from "@/components/bom/whatsLeft";
 import { computeStatus } from "@/lib/status";
 import { cached } from "./cache";
 import { liveStatusRows } from "./liveStatus";
-import { countCotsStatuses } from "./parts";
+import { countCotsStatuses, listSystemParts } from "./parts";
 
 const { partGroups, groupMembers } = schema;
 
@@ -44,4 +45,13 @@ export async function homeFab(robot: { id: string; systems: { id: string }[] }, 
 // Counted again only when a part, system or robot changed.
 export function homeToOrder(): Promise<number> {
   return cached("home:to-order", ["parts", "systems", "robots"], async () => (await countCotsStatuses()).get(COTS_RELEASED) ?? 0);
+}
+
+// BOM, for a member with a system of their own: the next job there, in a few words ("4 to set up"), as
+// its page's What's left counts it (Harel, 2026-12-31). Null: nothing left.
+const NEXT: Record<Step, string> = { setup: "to set up", name: "to name", draw: "to draw", release: "to release" };
+export async function homeOwnSystem(system: { id: string; name: string }, prototype: boolean): Promise<string | null> {
+  const counts = leftCounts(whatsLeft(await listSystemParts(system.id), { systemName: system.name, prototype }));
+  const next = nextStep(counts);
+  return next && `${counts[next]} ${NEXT[next]}`;
 }

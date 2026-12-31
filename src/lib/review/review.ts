@@ -11,7 +11,10 @@ import { builtStudios } from "@/lib/model/build";
 import { decodeMeshes } from "@/lib/model/mesh";
 import { undoMoves } from "@/lib/inventory/moves";
 import { applyEachPartChanges } from "@/lib/parts/apply";
-import { UNSHOWN_FIELDS, type PartChanges } from "@/lib/parts/changes";
+import { planPartUpdate, UNSHOWN_FIELDS, type PartChanges } from "@/lib/parts/changes";
+import type { SetupFact } from "@/lib/parts/alike";
+import { missingFabSetup } from "@/lib/parts/fabSetup";
+import { isUnreleased } from "@/lib/status";
 import { applyUndoIn, planUndo, restorable as restoreValue } from "@/lib/parts/undo";
 import { getObject, storageConfigured } from "@/lib/storage/r2";
 import { currentVisit } from "@/lib/visits";
@@ -378,6 +381,33 @@ export async function suggestSystemParts(systemId: string, memberId: string) {
   return suggestPickedParts(rows.map((r) => r.id), memberId);
 }
 
+// Parts an Update BOM added get their suggestion by themselves too (Harel, 2026-12-31): from names and
+// materials at the commit (versions/commit.ts), and here once the 3D with their shape is built. Each part
+// once: measuring keeps the file its size came from, so a suggestion a member turned down isn't made
+// again by the next build. Parts a member set up meanwhile are left alone.
+const NEW_FOR_DAYS = 14;
+export async function suggestNewParts(robotId: string, memberId: string) {
+  const rows = await db
+    .select({ part: parts, source: partReviews.source })
+    .from(parts)
+    .innerJoin(systems, eq(systems.id, parts.systemId))
+    .leftJoin(partReviews, eq(partReviews.partId, parts.id))
+    .where(
+      and(
+        eq(systems.robotId, robotId),
+        isNull(parts.removedFromCadAt),
+        eq(parts.isManual, false),
+        sql`${parts.classification} <> 'external'`,
+        sql`${parts.createdAt} > now() - make_interval(days => ${NEW_FOR_DAYS})`,
+        sql`${parts.geometry}->>'sizedFrom' is null`,
+      ),
+    );
+  const open = rows.filter(({ part: p, source }) => isUnreleased(p) && (source === "rule" || (!source && (p.classification === "undefined" || missingFabSetup(p))))).map((r) => r.part);
+  if (!open.length) return null;
+  const seen = (await measureParts(robotId, open)).filter((p) => p.geometry?.sizedFrom);
+  return suggestPickedParts(seen.map((p) => p.id), memberId);
+}
+
 // A fresh setup for one part, set up or not, with only the fields that change. Its material and
 // item are worked out as if it had none (classification stays, so a COTS part only turns in-house
 // for plates and prints; a part named like a product stays COTS); when the rules find no Raw Stock
@@ -688,20 +718,83 @@ export async function dismissReviews(partIds: string[]) {
 export async function approveReviews(partIds: string[], memberId: string | null = null) {
   if (!partIds.length) return 0;
   const raw = new Set((await listRawStock()).map((i) => i.id));
+  return db.transaction((tx) => approveIn(tx, partIds, memberId, raw));
+}
+
+async function approveIn(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], partIds: string[], memberId: string | null, raw: Set<string>) {
+  const rows = await tx.delete(partReviews).where(inArray(partReviews.partId, partIds)).returning({ id: partReviews.partId, pending: partReviews.pending });
+  // An in-house part's item is the stock it's made from: a waiting link to a bought item isn't made.
+  const linking = rows.filter((r) => r.pending.inventoryItemId).map((r) => r.id);
+  const inhouse = new Set(linking.length ? (await tx.select({ id: parts.id }).from(parts).where(and(inArray(parts.id, linking), eq(parts.classification, "inhouse")))).map((p) => p.id) : []);
+  // A suggested link to an item deleted since can't be made; the rest of the review still is.
+  const live = await liveItems(rows.flatMap((r) => [r.pending.inventoryItemId]), tx);
+  const waiting = rows.flatMap((r) => {
+    const changes = { ...r.pending } as PartChanges;
+    if (typeof changes.inventoryItemId === "string" && (!live.has(changes.inventoryItemId) || (inhouse.has(r.id) && !raw.has(changes.inventoryItemId)))) delete changes.inventoryItemId;
+    return Object.keys(changes).length ? [{ id: r.id, changes }] : [];
+  });
+  if (waiting.length) await applyEachPartChanges(waiting, { memberId, via: "ui", tx });
+  return rows.length;
+}
+
+// ---------- Set up: alike parts together (Harel, 2026-12-31) ----------
+
+// What the Set up window needs to know about each part beyond its card: the stock it looks like, and the
+// setup Suggest would give it. A dry run: nothing is set until the member's OK. A part whose suggestion
+// already waits has it on its card; only the link that is made on Approve comes from here.
+export async function setupFacts(partIds: string[]): Promise<Record<string, SetupFact>> {
+  if (!partIds.length) return {};
+  const rows = await db
+    .select({ part: parts, robotId: systems.robotId, systemName: systems.name, review: partReviews })
+    .from(parts)
+    .innerJoin(systems, eq(systems.id, parts.systemId))
+    .leftJoin(partReviews, eq(partReviews.partId, parts.id))
+    .where(and(inArray(parts.id, partIds), isNull(parts.removedFromCadAt)));
+  const byRobot = new Map<string, (Part & { systemName: string })[]>();
+  for (const r of rows) byRobot.set(r.robotId, [...(byRobot.get(r.robotId) ?? []), { ...r.part, systemName: r.systemName }]);
+  const measured: (Part & { systemName: string })[] = [];
+  for (const [robotId, list] of byRobot) measured.push(...list.filter((p) => p.isManual), ...(await measureParts(robotId, list.filter((p) => !p.isManual))));
+  const [stock, byName] = await Promise.all([listRawStock(), nameMatcher()]);
+  const named = await byName(measured);
+  const stockNames = new Set(stock.map((i) => i.name));
+  const reviewOf = new Map(rows.flatMap((r) => (r.review ? [[r.part.id, r.review] as const] : [])));
+  return Object.fromEntries(
+    measured.map((p) => {
+      const review = reviewOf.get(p.id);
+      const edit = review || p.classification === "external" ? null : freshEdit(p, stock, named, stockNames);
+      const set = edit ? planPartUpdate(p, keepFilled(p, edit.changes), "ui").set : {};
+      const change = Object.fromEntries(SETUP_VALUES.filter((f) => f in set).map((f) => [f, set[f]])) as SetupFact["change"];
+      if (typeof review?.pending.inventoryItemId === "string") change.inventoryItemId = review.pending.inventoryItemId;
+      return [p.id, { look: p.geometry?.shape ?? null, onshapeMaterial: p.geometry?.onshapeMaterial ?? null, change, reason: review?.reason ?? edit?.reason ?? null }];
+    }),
+  );
+}
+const SETUP_VALUES = ["classification", "material", "inventoryItemId", "process1", "addedProcesses"] as const;
+
+// The window's OK: these parts take the shown setup and leave To Review. Only parts still waiting to be
+// set up: one a colleague finished or released since the window opened stays as they left it.
+export async function okSetups(edits: { id: string; changes: PartChanges }[], memberId: string): Promise<{ done: string[]; left: number }> {
+  if (!edits.length) return { done: [], left: 0 };
+  const raw = new Set((await listRawStock()).map((i) => i.id));
   return db.transaction(async (tx) => {
-    const rows = await tx.delete(partReviews).where(inArray(partReviews.partId, partIds)).returning({ id: partReviews.partId, pending: partReviews.pending });
-    // An in-house part's item is the stock it's made from: a waiting link to a bought item isn't made.
-    const linking = rows.filter((r) => r.pending.inventoryItemId).map((r) => r.id);
-    const inhouse = new Set(linking.length ? (await tx.select({ id: parts.id }).from(parts).where(and(inArray(parts.id, linking), eq(parts.classification, "inhouse")))).map((p) => p.id) : []);
-    // A suggested link to an item deleted since can't be made; the rest of the review still is.
-    const live = await liveItems(rows.flatMap((r) => [r.pending.inventoryItemId]), tx);
-    const waiting = rows.flatMap((r) => {
-      const changes = { ...r.pending } as PartChanges;
-      if (typeof changes.inventoryItemId === "string" && (!live.has(changes.inventoryItemId) || (inhouse.has(r.id) && !raw.has(changes.inventoryItemId)))) delete changes.inventoryItemId;
-      return Object.keys(changes).length ? [{ id: r.id, changes }] : [];
-    });
-    if (waiting.length) await applyEachPartChanges(waiting, { memberId, via: "ui", tx });
-    return rows.length;
+    const ids = edits.map((e) => e.id);
+    // Reviews first, then parts: the order Approve locks them in.
+    const waiting = new Set((await tx.select({ id: partReviews.partId }).from(partReviews).where(inArray(partReviews.partId, ids)).orderBy(asc(partReviews.partId)).for("update")).map((r) => r.id));
+    const rows = await tx.select().from(parts).where(inArray(parts.id, ids)).orderBy(asc(parts.id)).for("update");
+    const open = new Set(
+      rows
+        .filter((p) => !p.removedFromCadAt && isUnreleased(p) && (waiting.has(p.id) || p.classification === "undefined" || missingFabSetup(p) || (p.classification === "cots" && !p.inventoryItemId)))
+        .map((p) => p.id),
+    );
+    const todo = edits.filter((e) => open.has(e.id));
+    const done = todo.map((e) => e.id);
+    if (done.length) {
+      // The window shows the waiting link as the item, and the member may have picked another.
+      await tx.update(partReviews).set({ pending: sql`${partReviews.pending} - 'inventoryItemId'` }).where(inArray(partReviews.partId, done));
+      await approveIn(tx, done, memberId, raw);
+      await applyEachPartChanges(todo, { memberId, via: "ui", tx });
+    }
+    return { done, left: edits.length - done.length };
   });
 }
 

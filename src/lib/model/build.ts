@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { gzip as gzipCb } from "node:zlib";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { afterResponse } from "@/lib/later";
 import type { GeometrySketch, ModelKind, VersionRef } from "@/db/schema";
 import { modelSig } from "@/lib/check/sig";
 import { isNoAnswer, logCalls, onshapeClient, OnshapeError, type OnshapeClient } from "@/lib/onshape/client";
@@ -501,7 +502,10 @@ async function buildInTurn(robotId: string, memberId: string, deadline: number, 
   // an update late in the day would land without it. Nothing builds a model in the background.
   const client = onshapeClient(memberId, sources[0].baseUrl, { priority: true, flow: "3d-model" });
   try {
-    return await buildStep(robotId, client, sources, deadline, kind);
+    const step = await buildStep(robotId, client, sources, deadline, kind);
+    // New parts' shapes are here now: their setup is suggested from them (Harel, 2026-12-31). No Onshape calls.
+    if (kind !== "basepart" && step.state === "done" && !step.unchanged) await afterResponse(async () => (await import("@/lib/review/review")).suggestNewParts(robotId, memberId));
+    return step;
   } finally {
     logCalls(kind === "basepart" ? "3d-model-basepart" : kind === "bom" ? "3d-model-bom" : "3d-model", client);
   }

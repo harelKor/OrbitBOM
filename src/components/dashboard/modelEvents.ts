@@ -49,7 +49,8 @@ export type IsolatePartsDetail = { partIds: string[]; taken: boolean };
 // (`colors`, part id → colour; parts not in the panel fade); picked cards come as the bulk focus,
 // lit orange. null: back in the page. The latest one is kept for a viewer that mounts later.
 export const NAMING_DOCK_EVENT = "orbit:naming-dock";
-export type NamingDockDetail = { rect: { left: number; top: number; width: number; height: number }; colors: Record<string, string> } | null;
+// `plain`: the Set up window's (Harel, 2026-12-31): every part grey, only the pressed row's lit.
+export type NamingDockDetail = { rect: { left: number; top: number; width: number; height: number }; colors: Record<string, string>; plain?: boolean } | null;
 let dock: NamingDockDetail = null;
 export function setNamingDock(next: NamingDockDetail) {
   dock = next;

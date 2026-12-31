@@ -155,7 +155,13 @@ export async function commitDraft(
   // its item, and waits in To Review. After the answer: it reads every item and part, and can
   // fingerprint up to 120 thumbnails, which the member's Commit shouldn't wait for.
   const { newIds, ...out } = result;
-  if (newIds.length) await afterResponse(() => autoLink({ partIds: newIds }, { memberId, via: "sync" }));
+  // A system's first sync suggests on all its parts itself (panel/actions.ts); later ones get their
+  // new parts' setup here, by name and material (Harel, 2026-12-31).
+  if (newIds.length)
+    await afterResponse(async () => {
+      await autoLink({ partIds: newIds }, { memberId, via: "sync" });
+      if (out.seq > 1) await (await import("@/lib/review/review")).suggestPickedParts(newIds, memberId);
+    });
   // Robot A parts changed since Robot B made them: the next letter, suggested (plan/part-naming.md).
   await afterResponse(() => suggestLetterBumps({ systemId }));
   pushFabChangedLater(out.changed, memberId); // a part being made changed: its maker hears (lib/push)

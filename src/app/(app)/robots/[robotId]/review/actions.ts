@@ -5,7 +5,8 @@ import { checkCapability, requireCapability, statusChangeDenied } from "@/lib/mo
 import { partChangesCapability } from "@/components/shell/mode";
 import { partChangesSchema } from "@/lib/parts/changesSchema";
 import { approveInventoryReviews, dismissInventoryReviews, rejectInventoryReviews } from "@/lib/review/inventory";
-import { approveReviews, dismissReviews, editSuggestedPart, partReview, partReviewsFor, rejectReviewFields, rejectReviews, suggestOnePart, suggestRobotSetups } from "@/lib/review/review";
+import { approveReviews, dismissReviews, editSuggestedPart, okSetups, partReview, partReviewsFor, rejectReviewFields, rejectReviews, setupFacts, suggestOnePart, suggestRobotSetups } from "@/lib/review/review";
+import type { SetupFact } from "@/lib/parts/alike";
 import { isUuid } from "@/lib/uuid";
 
 export type ActionResult = { error?: string; message?: string };
@@ -139,4 +140,27 @@ export async function rejectSuggestionFields(partId: string, fields: string[]): 
   await rejectReviewFields(partId, fields, member.id);
   refresh();
   return {};
+}
+
+// ---------- Set up: alike parts together (Harel, 2026-12-31) ----------
+
+// GET read: ids comma-separated, as partReviewStates.
+export async function setupFactsOf(ids: string): Promise<Record<string, SetupFact>> {
+  await requireCapability("review");
+  const partIds = String(ids ?? "").split(",").filter(Boolean);
+  if (partIds.length > 2000 || partIds.some((id) => !isUuid(id))) return {};
+  return setupFacts(partIds);
+}
+
+// One row's OK: the same setup on every part of the row.
+export async function okSetup(partIds: string[], changes: unknown): Promise<ActionResult & { done?: string[] }> {
+  const member = await requireCapability("review");
+  if (!Array.isArray(partIds) || !partIds.length || partIds.length > 2000 || partIds.some((id) => !isUuid(id))) return { error: "Unknown part." };
+  const parsed = partChangesSchema.safeParse(changes);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { classification, material, inventoryItemId, process1, addedProcesses } = parsed.data;
+  const set = Object.fromEntries(Object.entries({ classification, material, inventoryItemId, process1, addedProcesses }).filter(([, v]) => v !== undefined)) as typeof parsed.data;
+  const { done, left } = await okSetups(partIds.map((id) => ({ id, changes: set })), member.id);
+  refresh();
+  return { done, ...(left && { message: `${left} ${left === 1 ? "part was" : "parts were"} set up or released by someone else meanwhile, and stayed as they are.` }) };
 }

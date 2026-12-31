@@ -68,6 +68,8 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [focus, setFocus] = useState<Focus>(null);
   const loaded = useRef(false);
+  // "What's left" → Name (Harel, 2026-12-31): the parts to name, in the window and picked when it opens.
+  const opensWith = useRef<string[]>([]);
   // What the window opened from (`start`, with the parts' names then), and a kept draft set aside
   // because they were renamed since.
   const [base, setBase] = useState<{ systemId: string; start: Naming; from: Record<string, string> } | null>(null);
@@ -85,8 +87,17 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
       kept = JSON.parse(localStorage.getItem(storeKey(setup.systemId)) ?? "null");
     } catch {}
     const names = namesOf(parts);
-    const start = fromCodes(parts, setup, number);
-    const { open: now, aside: older } = openNaming(kept, start, names);
+    const wanted = opensWith.current.filter((id) => id in names);
+    opensWith.current = [];
+    // Joined to what it opens from, so opening it alone leaves no draft to keep.
+    const withWanted = (n: Naming): Naming => {
+      const has = new Set(allIds(n.draft));
+      const extra = wanted.filter((id) => !has.has(id));
+      return extra.length ? { ...n, draft: insertParts(n.draft, LOOSE, extra) } : n;
+    };
+    const start = withWanted(fromCodes(parts, setup, number));
+    const { open: opened, aside: older } = openNaming(kept, start, names);
+    const now = withWanted(opened);
     setDraft(now.draft);
     setLetters(now.letters);
     setNums(now.nums);
@@ -94,7 +105,7 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
     setBase({ systemId: setup.systemId, start, from: names });
     setAside(older);
     setActive(LOOSE);
-    setFocus(null);
+    setFocus(wanted.length ? { parts: wanted } : null);
   }, [open, setup, parts, number]);
   useEffect(() => {
     if (!open || !setup || base?.systemId !== setup.systemId) return;
@@ -200,6 +211,7 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
     return list.length ? list : null;
   }, [focus, draft, ids]);
   return {
+    opensWith: (list: string[]) => void (opensWith.current = list),
     draft,
     setDraft,
     active,

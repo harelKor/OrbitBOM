@@ -9,6 +9,7 @@ import { partTitle } from "@/components/bom/types";
 import { AllParts } from "@/components/dashboard/AllParts";
 import { CompletionRing } from "@/components/dashboard/CompletionRing";
 import { RobotViewer } from "@/components/dashboard/RobotViewer";
+import { SystemsLeft } from "@/components/dashboard/SystemsLeft";
 import { QaBox } from "@/components/qa/QaBox";
 import { PostProcessBox } from "@/components/fab/PostProcessBox";
 import { StorageBox } from "@/components/storage/StorageBox";
@@ -29,7 +30,7 @@ import { getMode } from "@/lib/mode";
 import { isUuid } from "@/lib/uuid";
 import { processBreakdown } from "@/lib/stats";
 import { storageTotal } from "@/lib/storage/usage";
-import { assemblyPhase, hasSpares, isProject, shownPhase } from "@/config/robotKinds";
+import { assemblyPhase, hasSpares, isProject, isPrototypes, shownPhase } from "@/config/robotKinds";
 import { inRobotOf, isInRobot } from "@/lib/assembly/inRobot";
 import { ProjectBom } from "./ProjectBom";
 
@@ -163,10 +164,17 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
 
   // Sized by the room the page has (container queries on this div), not the screen: the side
   // panels open or closed change it a lot on the same PC (Harel, 2026-11-07).
+  // The CAD Team's rows, one per system: on top while the robot is designed, else under the 3D view
+  // (Harel, 2026-12-31). A Project has no systems; prototypes have no phases and are always being designed.
+  const setsUp = dim || isPrototypes(robot.kind);
+  const systemRows = can(mode, "draw") && !projectSystem && (
+    <SystemsLeft robotId={robot.id} systems={data.systems} parts={parts} cad={setsUp} prototype={isPrototypes(robot.kind)} own={member.systemId} today={new Date().toISOString().slice(0, 10)} />
+  );
   return (
     <div className="@container/dash space-y-5">
       {/* No name and year on top: the robot is picked in the side panel (Harel, 2026-11-07). */}
       <h1 translate="no" className="sr-only">{robot.name}</h1>
+      {setsUp && systemRows}
 
       {/* With room for it, the launch boxes and the row below fill the screen so the Inventory box's
           bottom sits a little above the screen's bottom, whatever the screen's height (8rem: main's
@@ -241,6 +249,8 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
         </div>
       </div>
       </div>
+
+      {!setsUp && systemRows}
 
       <Suspense>
         <StorageBox total={stored} />

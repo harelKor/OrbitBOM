@@ -1,11 +1,12 @@
 import { cookies } from "next/headers";
 import Image from "next/image";
-import { ROBOT_COOKIE } from "@/components/shell/mode";
+import { can, ROBOT_COOKIE } from "@/components/shell/mode";
 import { pickRobot } from "@/components/shell/pickRobot";
 import { FastLink } from "@/components/ui/FastLink";
+import { isPrototypes } from "@/config/robotKinds";
 import { requireMember } from "@/lib/auth";
 import { waitingOnYou } from "@/lib/data/cadReview";
-import { homeFab, homeToOrder } from "@/lib/data/home";
+import { homeFab, homeOwnSystem, homeToOrder } from "@/lib/data/home";
 import { countShortForRobots } from "@/lib/data/inventory";
 import { getMode } from "@/lib/mode";
 import { listMyRobots } from "@/lib/projectAccess";
@@ -25,11 +26,14 @@ export default async function HomePage() {
   const robot = pickRobot(robots, jar.get(ROBOT_COOKIE)?.value);
   // A live line on each card (Harel, 2026-12-30), read only for the cards this member sees; all of
   // them come from what the server keeps in memory (lib/data/home.ts).
-  const [waiting, fab, short, toOrder] = await Promise.all([
+  // Their own system on the picked robot: what its BOM still waits for (Harel, 2026-12-31).
+  const own = robot?.systems.find((s) => s.id === member.systemId);
+  const [waiting, fab, short, toOrder, ownLeft] = await Promise.all([
     waitingOnYou(member, robot?.id ?? null),
     mode === "build" && robot ? homeFab(robot, member.name) : null,
     countShortForRobots(),
     mode !== "build" && mode !== "cad" ? homeToOrder() : null,
+    own && can(mode, "draw") ? homeOwnSystem(own, isPrototypes(robot!.kind)) : null,
   ]);
 
   const page = (path: string) => (robot ? `/robots/${robot.id}${path}` : "/robots/new");
@@ -40,7 +44,7 @@ export default async function HomePage() {
     bom: {
       href: page(""),
       title: "BOM",
-      text: robot ? `${robot.name} · ${robot.percent}% complete` : "Create the first robot",
+      text: ownLeft && own ? `${own.name} · ${ownLeft}` : robot ? `${robot.name} · ${robot.percent}% complete` : "Create the first robot",
       image: "/apps/bom.webp",
     },
     inventory: { href: "/inventory", title: "Inventory", text: short ? `${short} short for robots` : null, image: "/apps/inventory.webp" },
