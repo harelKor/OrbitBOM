@@ -23,7 +23,7 @@ else
     const [part, bare] = await db
       .insert(schema.parts)
       .values([
-        { systemId: system.id, onshapeName: `Plate ${tag}`, fabricators: { process1: noa, process2: dan } },
+        { systemId: system.id, onshapeName: `Plate ${tag}`, designerName: noa, fabricators: { process1: noa, process2: dan } },
         { systemId: system.id, onshapeName: `Bare ${tag}` },
       ])
       .returning();
@@ -41,6 +41,7 @@ else
       expect(await makerOf(his.id)).toBe(dan);
       expect(await fabricators(part.id)).toEqual({ process1: noaHe, process2: dan });
       expect(await fabricators(bare.id)).toEqual({});
+      expect((await db.select().from(schema.parts).where(eq(schema.parts.id, part.id)))[0].designerName).toBe(noaHe);
     });
 
     it("leaves them when another member has the old name", async () => {
