@@ -239,10 +239,12 @@ export function planPartUpdate(
     }
   }
   if (fabricators) next.fabricators = { ...part.fabricators, ...fabricators };
-  // Units taken so far count toward the item the card had, and only until all of them are there.
+  // Units taken so far count toward the item the card had. In Stock keeps them: a count of the drawer then
+  // knows which of its units left it (Harel, 2026-12-31). Going back to be bought again starts over.
   if ((after().takenQty ?? 0) > 0) {
     const now = after();
-    const over = now.classification !== "cots" || now.inventoryItemId !== saved.inventoryItemId || cotsStatusOf(now.designState) === COTS_IN_STOCK;
+    const again = cotsStatusOf(saved.designState) === COTS_IN_STOCK && cotsStatusOf(now.designState) !== COTS_IN_STOCK && rest.takenQty === undefined;
+    const over = now.classification !== "cots" || now.inventoryItemId !== saved.inventoryItemId || again;
     if (over) next.takenQty = 0;
     else if (now.takenQty! > now.quantity) next.takenQty = now.quantity;
   }

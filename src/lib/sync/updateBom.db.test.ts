@@ -145,7 +145,7 @@ else
       // It arrives: the 5 go on the shelf's count, and all 10 are its.
       await applyPartChanges([p.id], { status: "In Route" }, { memberId: member.id, via: "ui" });
       await applyPartChanges([p.id], { status: "In Stock" }, { memberId: member.id, via: "ui" });
-      expect(await bearing()).toMatchObject({ designState: "In Stock", takenQty: 0 });
+      expect(await bearing()).toMatchObject({ designState: "In Stock", takenQty: 5 });
       expect((await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, item.id)))[0].inStock).toBe(10);
       await db.delete(schema.parts).where(eq(schema.parts.id, p.id));
       await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, item.id));

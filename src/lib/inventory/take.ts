@@ -11,8 +11,9 @@ import { CREATED } from "@/lib/parts/undo";
 import { currentVisit } from "@/lib/visits";
 import { addToLend, createLend, lockShelf, unlendable } from "./lends";
 import { categoryOf, getCategory } from "./categories";
-import { setStock, type MoveCtx } from "./moves";
-import { heldOf, leftOnShelf, planTake } from "./takePlan";
+import { elsewhere, heldUnits, type DrawerAnswer } from "./counting";
+import { countVariant, setStock, type MoveCtx } from "./moves";
+import { leftOnShelf, planTake, takenOfTheirs } from "./takePlan";
 
 // Take (Harel, 2026-12-27): parts leave the shelf in a few taps, and say where they went.
 // For a system: they're on its BOM as In Stock. The item's count keeps them, held by that system,
@@ -29,14 +30,21 @@ export type TakeTo =
   | { kind: LendKind; name: string }; // makes it, or joins the open one with that name
 // What the toast's Undo takes back: the BOM edit, or what went on a lend.
 export type TakeUndo = { batchId: string; lendId?: string };
-// What a member counted in the drawer. The item's count also holds what systems took, so that is added
-// here, read after any Take before it (Harel, 2026-12-29). Without it a stocktake read as a shortage,
-// and was ordered.
-export async function countShelf(tx: Tx, itemId: string, inDrawer: number, ctx: MoveCtx) {
+// What a member counted in the drawer, the one way a typed count is saved. The item's count also holds
+// what systems have, so the units of theirs that aren't in the drawer are added here, read after any Take
+// before it (Harel, 2026-12-29). Without it a stocktake read as a shortage, and was ordered. Units that
+// still lie in the drawer were counted already: `answer` is what the member said of each system's
+// (counting.ts), anything it doesn't name as the app knows it (Harel, 2026-12-31).
+// `variantId`: an item with variants is counted one condition at a time; `heldIn` is the condition the
+// systems' units are of.
+export async function countShelf(tx: Tx, itemId: string, inDrawer: number, ctx: MoveCtx, told: { answer?: DrawerAnswer; variantId?: string; heldIn?: string } = {}) {
   await lockShelf(tx, [itemId]);
   const { items, usage, cats } = await usageOf([itemId], tx);
   const sheet = !!items[0] && !!getCategory(cats, categoryOf(items[0], cats))?.sheet;
-  await setStock(tx, itemId, inDrawer + heldOf({ sheet, usage: usage.get(itemId) }), ctx);
+  const units = heldUnits({ sheet, usage: usage.get(itemId) });
+  const away = elsewhere(units, told.answer);
+  if (told.variantId) return countVariant(tx, itemId, told.variantId, inDrawer, { any: units.length > 0, away, heldIn: told.heldIn }, ctx);
+  return setStock(tx, itemId, inDrawer + away, ctx);
 }
 
 // `already`: units the system's BOM had already, so nothing was added for them. `waits`: the line that
@@ -119,8 +127,15 @@ async function takeToSystem(tx: Tx, item: typeof inventoryItems.$inferSelect, co
   const batchId = randomUUID();
   const grown = lines.find((l) => l.id === plan.grow);
   const part = lines.find((l) => l.id === plan.part);
+  // Every line remembers what left the drawer for it, In Stock ones too.
+  const theirs = own === "same" ? takenOfTheirs(lines, plan.shelved) : [];
   await applyEachPartChanges(
-    [...plan.fill.map((id) => ({ id, changes: { status: COTS_IN_STOCK, fromShelfPrompt: true as const } })), ...(grown ? [{ id: grown.id, changes: { quantity: grown.quantity + plan.rest } }] : []), ...(part ? [{ id: part.id, changes: { add: { takenQty: plan.counted } } }] : [])],
+    [
+      ...plan.fill.map((id) => ({ id, changes: { status: COTS_IN_STOCK, fromShelfPrompt: true as const, takenQty: lines.find((l) => l.id === id)!.quantity } })),
+      ...(grown ? [{ id: grown.id, changes: { quantity: grown.quantity + plan.rest, takenQty: grown.quantity + plan.rest } }] : []),
+      ...(part ? [{ id: part.id, changes: { add: { takenQty: plan.counted } } }] : []),
+      ...theirs.map((l) => ({ id: l.id, changes: { add: { takenQty: l.n } } })),
+    ],
     { memberId: ctx.memberId, via: ctx.via, batchId, tx },
   );
   if (plan.rest && !grown) {
@@ -138,6 +153,7 @@ async function takeToSystem(tx: Tx, item: typeof inventoryItems.$inferSelect, co
         cotsLinks: item.cotsLinks,
         unitPrice: item.price,
         quantity: plan.rest,
+        takenQty: plan.rest,
         designState: COTS_IN_STOCK,
         // Nothing arrived: it isn't among the orders that just came.
         cotsInStockAt: now,
@@ -153,6 +169,6 @@ async function takeToSystem(tx: Tx, item: typeof inventoryItems.$inferSelect, co
     counted: plan.counted,
     already: own === "same" ? plan.already : 0,
     ...(part && { waits: { taken: part.taken + plan.counted, of: part.quantity } }),
-    undo: plan.fill.length || plan.rest || part ? { batchId } : null,
+    undo: plan.fill.length || plan.rest || part || theirs.length ? { batchId } : null,
   };
 }

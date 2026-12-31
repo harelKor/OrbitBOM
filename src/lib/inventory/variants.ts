@@ -7,7 +7,8 @@
 // already cover cut-offs and sizes.
 // Plain maths, shared by the server (lib/inventory/moves.ts) and the item window.
 
-export type ItemVariant = { id: string; conditionId: string | null; count: number; note: string | null };
+// `held`: the units systems have are counted in this one (countInDrawer below).
+export type ItemVariant = { id: string; conditionId: string | null; count: number; note: string | null; held?: true };
 
 // A condition's "Only for" (Settings → Conditions): category groups and / or categories. Null or
 // empty = everywhere.
@@ -83,6 +84,42 @@ export function countVariants(variants: ItemVariant[], amount: number, uncounted
   const to = Math.max(0, amount);
   if (variants.some((v) => v.id === variantId)) return variants.map((v) => (v.id === variantId ? { ...v, count: to } : v));
   return stepVariants(variants, to - countingSum(variants, uncounted), uncounted, null, newId);
+}
+
+// Which variant the `away` units (with systems, not in the drawer) are counted in. A system's part doesn't
+// say its condition, so all of them are in one: the one the last count said, else New, else the first
+// that is big enough to have them.
+export function heldVariant(variants: ItemVariant[], away: number, uncounted: Set<string>, newId: string | null): ItemVariant | undefined {
+  const counting = countingVariants(variants, uncounted);
+  const said = counting.find((v) => v.held);
+  if (said) return said;
+  const fresh = newId ? counting.find((v) => v.conditionId === newId) : undefined;
+  if (fresh && fresh.count >= away) return fresh;
+  return counting.find((v) => v.count >= away) ?? fresh ?? counting[0];
+}
+
+// What systems have of an item being counted: `any` at all, how many of them aren't in the drawer, and the
+// variant the member said those are of (left out: heldVariant).
+export type HeldCount = { any: boolean; away: number; heldIn?: string | null };
+
+// One variant's count typed from the drawer (Harel, 2026-12-31): the units that aren't in it are added to
+// the variant they're of. That variant is remembered, so counting New and then Used adds them once, in
+// either order. Another answer than last time moves them.
+// A Defective one is just set: systems' units are never of it.
+export function countInDrawer(variants: ItemVariant[], variantId: string, inDrawer: number, { any, away, heldIn }: HeldCount, uncounted: Set<string>, newId: string | null): ItemVariant[] {
+  const v = variants.find((x) => x.id === variantId);
+  if (!v) return variants;
+  const amount = Math.max(0, inDrawer);
+  if (!counts(v, uncounted)) return variants.map((x) => (x === v ? { ...x, count: amount } : x));
+  const counting = countingVariants(variants, uncounted);
+  const was = counting.find((x) => x.held);
+  const of = counting.find((x) => x.id === heldIn) ?? heldVariant(variants, away, uncounted, newId)!;
+  return variants.map(({ held, ...x }) => {
+    let count = x.count;
+    if (x.id === variantId) count = amount + (x.id === of.id ? away : 0);
+    else if (was && was.id !== of.id) count = x.id === was.id ? Math.max(0, count - away) : x.id === of.id ? count + away : count;
+    return { ...x, count, ...((any ? x.id === of.id : held) && { held: true as const }) };
+  });
 }
 
 // The item window's edits to its variants.

@@ -7,7 +7,7 @@ import { listCategories } from "@/lib/data/categories";
 import { currentVisit } from "@/lib/visits";
 import { stationRoom } from "@/config/stations";
 import { type PieceOp, type PieceRow, type StoredPieces, applyPieceOp, countPieces, rebasePieces, snapStock, stepStock } from "./stock";
-import { type ItemVariant, type VariantOp, applyVariantOp, countVariants, countingSum, newIdOf, stepVariants, storedVariants, variantMoves, variantsAllowed } from "./variants";
+import { type HeldCount, type ItemVariant, type VariantOp, applyVariantOp, countInDrawer, countVariants, countingSum, newIdOf, stepVariants, storedVariants, variantMoves, variantsAllowed } from "./variants";
 
 const { inventoryConditions, inventoryDevices, inventoryItems, inventoryMoves } = schema;
 
@@ -156,6 +156,11 @@ export async function fitDevices(tx: Tx, itemId: string, count: number, remove?:
 // lands on its first counting variant.
 export async function setStock(tx: Tx, itemId: string, amount: number, ctx: MoveCtx, variantId?: string | null) {
   return changeStock(tx, itemId, (item) => countPieces(item, amount), "counted", null, ctx, undefined, (v, unc) => countVariants(v, snapStock(amount, false), unc, variantId, randomUUID));
+}
+
+// One variant's count typed from the drawer (countShelf in take.ts, which works out `held`).
+export async function countVariant(tx: Tx, itemId: string, variantId: string, inDrawer: number, held: HeldCount, ctx: MoveCtx) {
+  return changeStock(tx, itemId, (item) => ({ inStock: item.inStock }), "counted", null, ctx, undefined, (v, unc, _item, newId) => countInDrawer(v, variantId, snapStock(inDrawer, false), held, unc, newId));
 }
 
 // Reverse a batch's stock changes (undo_batch, Undo, Revert), as new moves in a new batch.
