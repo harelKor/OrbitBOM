@@ -248,7 +248,7 @@ deploy keys (`~/.ssh/orbitparts_admin`, `~/.ssh/orbitparts_deploy`). About an ho
    itself within a few minutes (`$S "sudo systemctl restart caddy"` if it doesn't). Open the site and
    `/api/cron/health`.
 9. If the old server still runs, stop its site, so its timers don't write backups of old data over the
-   new ones: `sudo systemctl disable --now orbitparts orbitparts-backup.timer orbitparts-backup-hourly.timer orbitparts-keep-alive.timer orbitparts-drill.timer`.
+   new ones: `sudo systemctl disable --now orbitparts orbitparts-backup.timer orbitparts-backup-hourly.timer orbitparts-keep-alive.timer orbitparts-evening.timer orbitparts-drill.timer`.
    Put the new IP in this file and `CLAUDE.md`.
 
 **Practise it** once before the season on the spare VM (below): with its timers off (they'd save its
@@ -261,7 +261,7 @@ site changes.
 show the copy left there on 2026-12-24 and take people's work into it, so **never just point DuckDNS
 at it**, and its timers stay off until it's the live one. To use it, treat it as a new server from
 step 2's `database.sh` on (it has settings of its own; `database.sh` sizes Postgres for its 1 GB): `database.sh`, step 3, step 5, steps 6 to 9, and turn its
-timers on (`sudo systemctl enable --now orbitparts orbitparts-backup.timer orbitparts-keep-alive.timer`).
+timers on (`sudo systemctl enable --now orbitparts orbitparts-backup.timer orbitparts-keep-alive.timer orbitparts-evening.timer`).
 Step 4 comes after step 5 there. If a secret changed since November, enter it again
 (`bash deploy/enter-secrets.sh <ip> KEY…`).
 
@@ -326,7 +326,7 @@ day (a backup older than 26 h).
 ## The server
 
 - Set up once with `deploy/setup.sh` (Node, Caddy for HTTPS, the `orbitparts` service, the daily
-  keep-alive and nightly backup timers, the weekly restore drill, pg_dump 17 and rclone, user `orbit`
+  keep-alive and nightly backup timers, the evening notifications (19:00 in Israel), the weekly restore drill, pg_dump 17 and rclone, user `orbit`
   that GitHub deploys as); running it again adds what's new and keeps the rest. Run it again (the
   command in "A new server", step 1, with the live IP: it keeps the settings and doesn't restart the
   site) when a Deploy run warns "the server's setup is behind the repo". Secrets: `/opt/orbitparts/shared/.env`
