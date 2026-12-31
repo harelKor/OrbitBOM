@@ -2,10 +2,10 @@
 
 import { shortDay } from "@/lib/dates";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useOptimistic, useState, useTransition } from "react";
+import { lazy, Suspense, useEffect, useMemo, useOptimistic, useState, useTransition } from "react";
 import { BEFORE_IN_ROUTE, COTS_ARRIVED, COTS_IN_STOCK, COTS_ORDERED, COTS_RELEASED, IN_STOCK_SHOWN_DAYS, ORDER_STATUSES, getCotsStatus } from "@/config/cots";
 import { CATEGORY_GROUPS, groupOf, isCategoryGroup, type CategoryGroupId } from "@/config/inventory";
-import { addCotsFromItem, clearInStock, mergeOrderRows, removeFromCotsCart, removeFromOrders, saveCotsCart, unmergeOrderRows, updateCotsParts } from "@/app/(app)/cots/actions";
+import { addCotsFromItem, cancelRemovedOrder, clearInStock, mergeOrderRows, removeFromCotsCart, removeFromOrders, saveCotsCart, unmergeOrderRows, updateCotsParts } from "@/app/(app)/cots/actions";
 import { BomProvider, useBom } from "@/components/bom/BomContext";
 import { PartStage, type StageView } from "@/components/dashboard/PartStage";
 import { AddBox } from "@/components/inventory/AddBox";
@@ -23,14 +23,16 @@ import { CategoryBoxes, pushQuery } from "@/components/ui/CategoryBoxes";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
 import { ViewPicker } from "@/components/ui/ViewPicker";
-import { MERGE_ITEMS_DIFFER, bomTitle, groupSameCots, onOrderElsewhere, orderAmount, orderTitle, orderTotal, sameItemForMerge, siteOf, spreadCotsChanges, stockSize, withStockSize } from "@/lib/cots";
+import { MERGE_ITEMS_DIFFER, bomTitle, groupSameCots, moreNeeded, onOrderElsewhere, orderAmount, orderTitle, orderTotal, sameItemForMerge, siteOf, spreadCotsChanges, stockSize, withStockSize } from "@/lib/cots";
 import { useMaterials } from "@/components/shell/MaterialColors";
 import { toast } from "@/components/ui/Toaster";
+import { askConfirm } from "@/components/ui/useConfirm";
 import { formatStock } from "@/lib/inventory/stock";
 import { spreadArrived } from "@/lib/cotsArrival";
 import { ArrivedLinesWindow, ArrivedWindow } from "./ArrivedWindow";
 import type { GroupItem } from "@/lib/parts/bomGroups";
 import { OrderAmount, type AmountProps } from "./OrderAmount";
+import { RemovedButtons, RemovedTag, type RemovedProps } from "./RemovedLine";
 import { StockKinds, kindsOf } from "./StockKinds";
 import type { OrderLine } from "./OrderName";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
@@ -51,8 +53,11 @@ import { Notice } from "@/components/ui/Notice";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { safeAction } from "@/lib/safeAction";
 
+// The camera and its readers load when it's opened.
+const UnpackWindow = lazy(() => import("@/components/inventory/UnpackWindow").then((m) => ({ default: m.UnpackWindow })));
+
 // robotId null: the General section (a card added on the COTS page for no robot).
-export type CotsViewPart = CardPart & { robotId: string | null; robotName: string | null; cotsInStockAt: Date | null; cotsClearedAt: Date | null; category: string };
+export type CotsViewPart = CardPart & { robotId: string | null; robotName: string | null; cotsInStockAt: Date | null; cotsClearedAt: Date | null; category: string; raised?: number };
 // The shelf, for Released's search box.
 export type CotsShelf = { items: Item[]; categories: InvCategory[]; locations: Location[]; conditions: Condition[] };
 type Edit = { id: string; changes: PartChanges };
@@ -133,11 +138,14 @@ export function CotsView({
       return e ? { ...p, ...planPartUpdate(p, e.changes, "ui").set } : p;
     }),
   );
+  const [unpacking, setUnpacking] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // Parts set In Stock on this visit stay in place, crossed out.
-  const [struck, setStruck] = useState<Set<string>>(new Set());
+  const [marked, setStruck] = useState<Set<string>>(new Set());
+  // One that came with more still needed goes back to the Order List: no longer crossed out.
+  const struck = useMemo(() => new Set(optimistic.filter((p) => marked.has(p.id) && orderStatus(p) === COTS_IN_STOCK).map((p) => p.id)), [marked, optimistic]);
   const [arrivedStruck, setArrivedStruck] = useState<Set<string>>(new Set());
   // Parts whose X was pressed on this visit, gone before the server answers.
   const [cleared, setCleared] = useState<Set<string>>(new Set());
@@ -180,7 +188,10 @@ export function CotsView({
 
   const places: Place[] = [{ robotId: null, name: "General" }, ...robots.map((r) => ({ robotId: r.id, name: r.name }))];
 
-  function save(edits: Edit[]) {
+  function save(all: Edit[]) {
+    // A part CAD removed only moves on to the shelf, or is cancelled.
+    const edits = all.filter((e) => !e.changes.status || (ORDER_STATUSES as string[]).includes(e.changes.status) || !optimistic.find((p) => p.id === e.id)?.removedFromCadAt);
+    if (edits.length < all.length) toast("A part removed from CAD can only be received or cancelled.", true);
     if (!edits.length) return;
     setError(null);
     if (list === "order") {
@@ -208,7 +219,7 @@ export function CotsView({
         const ids = new Set(edits.map((e) => e.id));
         setStruck((s) => new Set([...s].filter((id) => !ids.has(id))));
         setArrivedStruck((s) => new Set([...s].filter((id) => !ids.has(id))));
-      }
+      } else if (r.message) toast(r.message);
     });
   }
   // An order set In Stock asks how many came (2026-12-24); "In Stock?" and the card's own count
@@ -271,6 +282,26 @@ export function CotsView({
       } else if (r.message) toast(r.message);
     });
   };
+  // A part CAD removed while it was on order (Harel, 2026-12-31): received like any order, or cancelled.
+  const removedOf = (row: Row): RemovedProps | undefined => {
+    const p = row.part;
+    if (!p.removedFromCadAt) return undefined;
+    const waits = work && ORDERING.includes(orderStatus(p));
+    return { shelf: p.classification === "cots", onReceive: waits ? () => saveRow(row)({ status: COTS_IN_STOCK }) : undefined, onCancel: waits ? () => void cancelOrder(row) : undefined };
+  };
+  const cancelOrder = async (row: Row) => {
+    const ok = await askConfirm({ title: `Cancel the order of ${lineOf(row).title}?`, body: "It leaves the Order List and its units stop counting as on order. The vendor isn't told.", confirm: "Cancel the order", cancel: "Keep it" });
+    if (!ok) return;
+    const { id } = row.part;
+    setRemoved((s) => new Set(s).add(id));
+    startTransition(async () => {
+      const r = await safeAction(() => cancelRemovedOrder(id));
+      if (r.error) {
+        setError(r.error);
+        setRemoved((s) => new Set([...s].filter((x) => x !== id)));
+      }
+    });
+  };
   const addItem = (itemId: string) => {
     setError(null);
     setNotice(null);
@@ -331,10 +362,12 @@ export function CotsView({
   const statusCounts = new Map<string, number>();
   for (const p of listed) if (ofCategory(p)) statusCounts.set(orderStatus(p), (statusCounts.get(orderStatus(p)) ?? 0) + 1);
 
-  // An inventory item sent to orders is its own line: it never joins a BOM part of the same name.
+  // An inventory item sent to orders is its own line: it never joins a BOM part of the same name. Nor
+  // does a part CAD removed: only its line is received to the shelf or cancelled.
   const linesOf = (ps: CotsViewPart[]) => {
     const at = new Map(ps.map((p, i) => [p.id, i]));
-    return [...groupSameCots(ps.filter((p) => !p.restock)), ...ps.filter((p) => p.restock).map((p) => [p])].sort((a, b) => at.get(a[0].id)! - at.get(b[0].id)!);
+    const alone = (p: CotsViewPart) => !!p.restock || !!p.removedFromCadAt;
+    return [...groupSameCots(ps.filter((p) => !alone(p))), ...ps.filter(alone).map((p) => [p])].sort((a, b) => at.get(a[0].id)! - at.get(b[0].id)!);
   };
   const rowsOf = (ps: CotsViewPart[]): Row[] =>
     linesOf(ps).map((members) => {
@@ -368,9 +401,11 @@ export function CotsView({
   const amountOf = (row: Row) => row.members.reduce((n, m) => n + orderAmount(m), 0);
   const amountProps = (row: Row): AmountProps => ({
     value: amountOf(row),
-    typed: row.members.some((m) => m.orderQty != null),
+    // A removed part's amount is always set: there is no need of the robot's to go back to.
+    typed: !row.part.removedFromCadAt && row.members.some((m) => m.orderQty != null),
     elsewhere: elsewhereOf(row.members),
-    onChange: work ? (n) => save(row.members.map((m, i) => ({ id: m.id, changes: { orderQty: n === null ? null : i === 0 ? n : 0 } }))) : undefined,
+    needs: list === "order" ? moreNeeded((row.members as CotsViewPart[]).filter((m) => ORDERING.includes(orderStatus(m)))) : 0,
+    onChange: row.part.removedFromCadAt ? undefined : work ? (n) => save(row.members.map((m, i) => ({ id: m.id, changes: { orderQty: n === null ? null : i === 0 ? n : 0 } }))) : undefined,
   });
   const single = (p: CardPart): Row => ({ key: p.id, part: p, members: [p] });
   // An inventory item's ⋮: Change name, Add / Change link, Remove from orders (Harel, 2026-11-24).
@@ -392,6 +427,8 @@ export function CotsView({
         <>
           <OrderAmount {...amountProps(row)} size="sm" />
           {itemMenu(row)}
+          {row.part.removedFromCadAt && <RemovedTag />}
+          {removedOf(row) && <RemovedButtons removed={removedOf(row)!} compact />}
         </>
       ),
     };
@@ -469,7 +506,7 @@ export function CotsView({
     const clearable = canClear && work;
     return (
     view === "table" ? (
-      <CotsTable groups={tableGroups(rows)} titleOf={(row) => lineOf(row).title} amountOf={amountProps} menuOf={itemMenu} saveRow={saveRow} struck={struck} orderList={list === "order" && !small} onClear={clearable ? clear : undefined} picking={ordering ? { selected, pick, dim } : undefined} />
+      <CotsTable groups={tableGroups(rows)} titleOf={(row) => lineOf(row).title} amountOf={amountProps} menuOf={itemMenu} removedOf={removedOf} saveRow={saveRow} struck={struck} orderList={list === "order" && !small} onClear={clearable ? clear : undefined} picking={ordering ? { selected, pick, dim } : undefined} />
     ) : view === "list" ? (
       <PartList>
         <Gradual>
@@ -525,6 +562,7 @@ export function CotsView({
                 onToggleSelect={pick(row)}
                 amount={amountProps(row)}
                 menu={itemMenu(row, true)}
+                removed={removedOf(row)}
               />
               {clearable && <ClearButton name={partTitle(row.part)} onClick={() => clear(ids)} />}
             </div>
@@ -646,7 +684,7 @@ export function CotsView({
     return cartLayout === "list" ? (
       <PartListRow part={p} save={saveRow(row)} onOpen={openRow(row)} title={nameOf(p)} order={listOrder(row)} />
     ) : (
-      <CotsCard part={p} save={saveRow(row)} onOpen={openRow(row)} variant="order" shelfOnThumb struck={struck.has(p.id)} line={{ title: nameOf(p), bomName: bomTitle(p), renamed: !!p.orderName }} amount={amountProps(row)} menu={itemMenu(row, true)} />
+      <CotsCard part={p} save={saveRow(row)} onOpen={openRow(row)} variant="order" shelfOnThumb struck={struck.has(p.id)} line={{ title: nameOf(p), bomName: bomTitle(p), renamed: !!p.orderName }} amount={amountProps(row)} menu={itemMenu(row, true)} removed={removedOf(row)} />
     );
   };
   const removeFromCart = (cartId: string) => (ids: string[]) =>
@@ -752,13 +790,25 @@ export function CotsView({
             {categories.find((c) => c.id === category)?.label ?? groupLabel(group)} ✕
           </button>
         )}
+        {/* Whoever has the boxes is usually here (Harel, 2026-12-31): the same window as Inventory's Scan. */}
+        {list === "order" && work && !ordering && (
+          <button
+            type="button"
+            onClick={() => setUnpacking(true)}
+            title="Scan what came, one item after another: each goes from In Route onto the shelf"
+            className="press ml-auto flex min-h-10 items-center gap-1.5 rounded-xl border border-accent/60 bg-raised px-4 py-2 text-base font-bold text-accent transition-colors hover:bg-accent/10 active:scale-[0.98]"
+          >
+            <Icon name="box" className="h-5 w-5" />
+            Unpack
+          </button>
+        )}
         {list === "order" && work && (
           <button
             type="button"
             onClick={() => toggleSelecting("cart")}
             aria-pressed={selecting === "cart"}
             title="Pick parts from one vendor to buy together"
-            className={`press ml-auto flex min-h-10 items-center gap-1.5 rounded-xl px-5 py-2 text-base font-bold shadow-lg transition-colors active:scale-[0.98] ${
+            className={`press ${ordering ? "ml-auto" : ""} flex min-h-10 items-center gap-1.5 rounded-xl px-5 py-2 text-base font-bold shadow-lg transition-colors active:scale-[0.98] ${
               selecting === "cart" ? "border border-line-strong bg-surface text-fg" : "bg-amber-400 text-slate-950 shadow-amber-400/40 hover:bg-amber-300"
             }`}
           >
@@ -887,6 +937,7 @@ export function CotsView({
                 titleOf={(row) => nameOf(row.part)}
                 amountOf={amountProps}
                 menuOf={itemMenu}
+                removedOf={removedOf}
                 saveRow={saveRow}
                 struck={struck}
                 orderList
@@ -930,6 +981,7 @@ export function CotsView({
                     titleOf={(row) => lineOf(row).title}
                     amountOf={amountProps}
                     menuOf={itemMenu}
+                    removedOf={removedOf}
                     saveRow={saveRow}
                     struck={struck}
                     orderList={list === "order"}
@@ -986,6 +1038,12 @@ export function CotsView({
         <Section title="In stock" count={inStock.length} small defaultOpen={false}>
           {byPlace(inStock, { small: true, clearable: true })}
         </Section>
+      )}
+
+      {unpacking && (
+        <Suspense fallback={null}>
+          <UnpackWindow onClose={() => setUnpacking(false)} />
+        </Suspense>
       )}
 
       {arriving && (
@@ -1255,6 +1313,7 @@ function CotsTable({
   titleOf,
   amountOf,
   menuOf,
+  removedOf,
   saveRow,
   struck,
   orderList,
@@ -1263,6 +1322,7 @@ function CotsTable({
 }: {
   groups: TableGroup[];
   menuOf?: (row: Row) => React.ReactNode; // an inventory item's ⋮
+  removedOf?: (row: Row) => RemovedProps | undefined; // a part CAD removed while it was on order
   titleOf: (row: Row) => string; // the order line's name, with its stock size
   amountOf: (row: Row) => AmountProps;
   saveRow: (row: Row) => (changes: PartChanges) => void;
@@ -1287,6 +1347,7 @@ function CotsTable({
     const item = p.restock;
     const toggle = picking?.pick(row);
     const picked = !!picking?.selected.has(row.key);
+    const removed = removedOf?.(row);
     return (
       <tr key={row.key} data-box-key={picking ? row.key : undefined} data-selected={picked || undefined} className={`${crossed ? "opacity-60" : ""} ${picking?.dim(row) ?? ""} ${picked ? "outline-2 -outline-offset-2 outline-accent" : ""}`} style={statusTint(orderStatus(p))}>
         {picking && (
@@ -1306,6 +1367,7 @@ function CotsTable({
             ) : (
               <span className="min-w-0 truncate">{titleOf(row)}</span>
             )}
+            {removed && <RemovedTag />}
             {menuOf?.(row)}
           </span>
         </td>
@@ -1329,7 +1391,10 @@ function CotsTable({
             </a>
           ))}
         </td>
-        <td>{orderList ? <OrderStatusButton part={p} save={saveRow(row)} compact /> : <StatusField part={p} save={saveRow(row)} />}</td>
+        <td>
+          {orderList ? <OrderStatusButton part={p} save={saveRow(row)} compact /> : <StatusField part={p} save={saveRow(row)} />}
+          {removed && <RemovedButtons removed={removed} compact />}
+        </td>
         {onClear && (
           <td>
             <button type="button" onClick={() => onClear(row.members.map((m) => m.id))} className="press rounded p-1 text-subtle hover:text-fg" aria-label={`Clear ${partTitle(p)} from In stock`}>

@@ -5,7 +5,7 @@
 // tells the rest apart, answered by a tap; the items that fit, with or without a picture. When none of ours
 // fits it says so, with Add, and never offers the nearest picture instead.
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { getCategory } from "@/lib/inventory/categories";
 import { factsOf, fitItems, type Reading } from "@/lib/recognize/match";
 import type { Draft } from "../ItemForm";
@@ -54,10 +54,15 @@ export function ScanAnswer({
   onDone: () => void;
 }) {
   const [all, setAll] = useState(false);
-  const fit = fitItems(reading, items, categories);
+  const whole = fitItems(reading, items, categories);
+  // What's on order fits first, so it's asked about only as far as those go (Harel, 2026-12-31).
+  const first = pick?.one?.first;
+  const near = first ? fitItems(reading, items.filter(first.has), categories) : null;
+  const fit = near && near.items.length + near.partly.length > 0 ? near : whole;
   const one = sure ? items.find((i) => i.id === sure) : null;
-  const rest = [...fit.items, ...fit.partly].filter((i) => i !== one);
-  const list = one ? [one, ...rest] : rest;
+  const every = [...new Set([...(one ? [one] : []), ...fit.items, ...fit.partly, ...whole.items, ...whole.partly])];
+  const list = first ? [...every.filter(first.has), ...every.filter((i) => !first.has(i))] : every;
+  const others = first ? list.findIndex((i) => !first.has(i)) : -1; // where the rest start
   const shown = all ? list : list.slice(0, FIRST);
   const cat = reading.categories.length === 1 ? getCategory(categories, reading.categories[0]) : undefined;
   const known = Object.entries(reading.must).filter(([, v]) => v.length === 1);
@@ -96,8 +101,11 @@ export function ScanAnswer({
 
       {list.length > 0 ? (
         <ul className="space-y-2">
-          {shown.map((item) => (
-            <FoundItem key={item.id} item={item} categories={categories} locations={locations} pick={pick} shelf={items} onOpenItem={onOpenItem} onTaken={onTaken} />
+          {shown.map((item, n) => (
+            <Fragment key={item.id}>
+              {n === others && n > 0 && <li className="pt-1 text-sm font-semibold text-muted">{first!.rest}</li>}
+              <FoundItem item={item} categories={categories} locations={locations} pick={pick} shelf={items} onOpenItem={onOpenItem} onTaken={onTaken} />
+            </Fragment>
           ))}
         </ul>
       ) : (

@@ -5,7 +5,7 @@
 // Sheet items (plates) list the parts that use them, but a part's share of a sheet isn't known, so
 // they have no need and nothing is ever short.
 
-import { COTS_IN_STOCK, COTS_RELEASED, ORDER_STATUSES } from "@/config/cots";
+import { COTS_IN_STOCK, COTS_ORDERED, COTS_RELEASED, ORDER_STATUSES } from "@/config/cots";
 
 export type UsagePart = {
   partId: string;
@@ -117,8 +117,19 @@ export function computeUsage(stock: Map<string, number>, parts: UsagePart[], she
   return result;
 }
 
-// A card Inventory sent to refill the shelf, ordered at a set amount (typed, or kept at In Route) and
-// not arrived: `units` come whatever the robots' own cards do.
+// What the shelf covers of an item's parts if some In Stock ones only had `had` units of their own and
+// waited for the rest. In Stock parts hold their whole amount, so without this one that CAD wants more
+// of took its extra units from another part that has them (2026-12-31).
+export function coveredWhileWaiting(parts: UsagePart[], inStock: number, had: Map<string, number>): Map<string, number> {
+  const [itemId] = parts.map((p) => p.inventoryItemId);
+  if (!itemId) return new Map();
+  const waiting = parts.map((p) => (had.has(p.partId) ? { ...p, status: COTS_ORDERED, orderQty: null, taken: had.get(p.partId)! } : p));
+  return computeUsage(new Map([[itemId, inStock]]), waiting).get(itemId)!.coveredOf;
+}
+
+// Units ordered at a set amount (typed, or kept at In Route) that no part in the BOM's need holds, and
+// not arrived: a card Inventory sent to refill the shelf, or a part CAD removed while its order was on
+// its way (lib/parts/onOrder.ts). `units` come whatever the robots' own cards do.
 export type Refill = { partId: string; units: number };
 
 // Adds an item's refill orders to its usage (audit DATA-9 / DATA-15). `short`: what the item misses
@@ -146,6 +157,9 @@ export function withRefills(u: ItemUsage, refills: Refill[], short: number): Ite
   const given = [...coming.values()].reduce((n, c) => n + c, 0);
   return { ...u, onOrder: u.onOrder - given + units, orderOf, coming };
 }
+
+// The usage of an item no robot part uses, for the orders that are still coming for it.
+export const emptyUsage = (inStock: number): ItemUsage => ({ parts: [], robots: [], need: 0, covered: 0, short: 0, free: Math.max(0, inStock), coveredOf: new Map(), onOrder: 0, orderOf: new Map(), coming: new Map() });
 
 // How many of a part's units the stock covers, filling the parts in order.
 export function allocateToParts(inStock: number, parts: { partId: string; quantity: number }[]) {

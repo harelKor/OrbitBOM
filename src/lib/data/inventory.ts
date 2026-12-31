@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { inIds } from "@/db/ids";
 import { cotsStatusOf } from "@/config/cots";
 import { releasedQuantity } from "@/lib/parts/released";
+import { inOrders, leftOnOrder } from "@/lib/parts/onOrder";
 import { isDone } from "@/lib/status";
 import { NOT_LAID_OUT } from "@/config/rawStock";
 import { categoryOf, getCategory, type InvCategory } from "@/lib/inventory/categories";
@@ -14,7 +15,7 @@ import { listPlaces } from "./places";
 import { lentByItem, type ItemLent } from "./lends";
 import type { Shelf, ShelfSuggestion } from "@/components/bom/types";
 import { itemMatcher, suggestItem } from "@/lib/inventory/match";
-import { awayOf, computeUsage, isOrderingCard, withRefills, type ItemUsage, type Refill, type UsagePart } from "@/lib/inventory/usage";
+import { awayOf, computeUsage, emptyUsage, isOrderingCard, withRefills, type ItemUsage, type Refill, type UsagePart } from "@/lib/inventory/usage";
 import { hasNewNeed, newMissing, newestOpenOrders, seasonLeft, type OpenOrder } from "@/lib/inventory/season";
 import { newIdOf, newStockOf } from "@/lib/inventory/variants";
 import { shortOf } from "@/lib/cots";
@@ -141,14 +142,24 @@ async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemId
   }));
 }
 
-// Refill cards (sent by Inventory, no robot) ordered at a set amount and not arrived, by item. Few
+// Orders whose units go to the shelf, at a set amount and not arrived, by item: refill cards (sent by
+// Inventory, no robot) and parts CAD removed while their order was on its way (Harel, 2026-12-31). Few
 // rows: everyone shares one copy, a transaction reads its own.
 async function refillOrders(exec: Exec = db): Promise<Map<string, Refill[]>> {
   const read = exec
     .select({ partId: parts.id, itemId: parts.inventoryItemId, designState: parts.designState, units: parts.orderQty })
     .from(parts)
-    .where(and(eq(parts.restock, true), eq(parts.classification, "cots"), isNotNull(parts.orderQty), isNotNull(parts.inventoryItemId), isNull(parts.removedFromCadAt)));
-  const rows = exec === db ? await cachedQuery(read, ["parts"]) : await read;
+    .leftJoin(systems, eq(systems.id, parts.systemId))
+    .leftJoin(robots, eq(robots.id, sql`coalesce(${systems.robotId}, ${parts.robotId})`))
+    .where(
+      and(
+        eq(parts.classification, "cots"),
+        isNotNull(parts.orderQty),
+        isNotNull(parts.inventoryItemId),
+        or(and(eq(parts.restock, true), isNull(parts.removedFromCadAt)), and(leftOnOrder(), or(isNull(robots.id), robotNotOld))),
+      ),
+    );
+  const rows = exec === db ? await cachedQuery(read, ["parts", "systems", "robots"]) : await read;
   const out = new Map<string, Refill[]>();
   for (const r of rows) {
     if (!isOrderingCard(cotsStatusOf(r.designState)) || r.units == null) continue;
@@ -159,12 +170,14 @@ async function refillOrders(exec: Exec = db): Promise<Map<string, Refill[]>> {
   return out;
 }
 
-// The items' usage with their refill orders on the way counted in (withRefills).
+// The items' usage with their refill orders on the way counted in (withRefills). An item no robot
+// uses any more still has the orders of the parts CAD removed.
 function addRefills(usage: Map<string, ItemUsage>, items: (Parameters<typeof restockShort>[0] & { id: string })[], refills: Map<string, Refill[]>) {
   for (const item of items) {
-    const u = usage.get(item.id);
     const r = refills.get(item.id);
-    if (u && r) usage.set(item.id, withRefills(u, r, restockShort(item, u.need, 0)));
+    if (!r) continue;
+    const u = usage.get(item.id) ?? emptyUsage(item.inStock);
+    usage.set(item.id, withRefills(u, r, restockShort(item, u.need, 0)));
   }
   return usage;
 }
@@ -302,7 +315,7 @@ async function openOrders(itemIds?: string[]) {
       .where(
         and(
           isNotNull(parts.inventoryItemId),
-          isNull(parts.removedFromCadAt),
+          inOrders(),
           eq(parts.classification, "cots"),
           itemIds ? inArray(parts.inventoryItemId, itemIds) : undefined,
         ),

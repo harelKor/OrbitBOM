@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { CheckIcon } from "@/components/ui/CheckBadge";
 import { leftCounts, nextStep, STEPS, type Step, type WhatsLeft } from "./whatsLeft";
 import type { CardPart } from "./types";
@@ -31,9 +32,10 @@ export function WhatsLeftLine({
 }) {
   const counts = leftCounts(left);
   const next = nextStep(counts);
-  if (!next && !on) return null;
+  if (!next && !on && !update) return null;
   return (
     <section aria-label="What's left" className="space-y-1.5">
+      {(next || on) && (
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-1 text-sm font-semibold text-muted max-sm:w-full">What&apos;s left</span>
         {steps.map((s) => {
@@ -54,6 +56,7 @@ export function WhatsLeftLine({
           );
         })}
       </div>
+      )}
       {update}
     </section>
   );
@@ -61,8 +64,8 @@ export function WhatsLeftLine({
 
 // "This update left: 4 to set up · 2 drawings to update": of the parts the newest BOM version added or
 // changed, what still waits. A press opens the job with only those. Gone once they're done.
-export function UpdateLeft({ label, setup, draw, onStep }: { label: string; setup: number; draw: number; onStep: (step: Step) => void }) {
-  if (!setup && !draw) return null;
+// `onOrder`: bought parts it took out of CAD whose order still comes, to receive or cancel in Orders.
+export function UpdateLeft({ label, setup, draw, onOrder, onStep }: { label: string; setup: number; draw: number; onOrder: number; onStep: (step: Step) => void }) {
   const link = "press rounded font-medium text-fg-2 underline decoration-line-strong underline-offset-2 hover:text-accent active:scale-[0.98] pointer-coarse:min-h-9";
   return (
     <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted">
@@ -78,6 +81,14 @@ export function UpdateLeft({ label, setup, draw, onStep }: { label: string; setu
         <button type="button" className={link} onClick={() => onStep("draw")}>
           {`${draw} to draw`}
         </button>
+      )}
+      {onOrder > 0 && (
+        <>
+          {(setup > 0 || draw > 0) && <span aria-hidden className="text-subtle">·</span>}
+          <Link href="/cots/order-list" className={`${link} pointer-coarse:inline-flex pointer-coarse:items-center`} title="Removed from CAD but still on order: receive them to the shelf or cancel the order">
+            {onOrder === 1 ? "1 removed part still on order" : `${onOrder} removed parts still on order`}
+          </Link>
+        </>
       )}
     </p>
   );

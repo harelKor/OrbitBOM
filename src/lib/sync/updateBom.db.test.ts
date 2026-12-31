@@ -229,4 +229,35 @@ else
       expect((await sync([...stay, ...many.slice(2)])).skipped).toBeUndefined(); // a couple are taken
       expect(await here()).toBe(8);
     });
+
+    it("a bought part that leaves CAD on order keeps its order, and follows its need again when it's back", async () => {
+      const [item] = await db.insert(schema.inventoryItems).values({ name: `Hub ${randomUUID()}`, inStock: 0 }).returning();
+      const stay = bomRows;
+      const sync = (rows: unknown[]) => {
+        microversion += "+";
+        bomRows = rows;
+        return updateBomFromOnshape(system.id, member.id);
+      };
+      const hub = async () => (await live()).find((p) => p.onshapeName === "Hub")!;
+      await sync([...stay, row("H", "Hub", 4, null)]);
+      const { id } = await hub();
+      await applyPartChanges([id], { classification: "cots", inventoryItemId: item.id, status: "In Order List" }, { memberId: member.id, via: "ui" });
+
+      await sync(stay);
+      expect(await hub()).toMatchObject({ designState: "In Order List", orderQty: 4 });
+      expect((await hub()).removedFromCadAt).not.toBeNull();
+      // Undoing the sync doesn't bring the part back, so its order stays too.
+      const [kept] = (await db.select().from(schema.partHistory).where(and(eq(schema.partHistory.partId, id), eq(schema.partHistory.field, "orderQty")))).slice(-1);
+      expect((await planUndo(kept.batchId))?.reverts.some((r) => r.partId === id && r.field === "orderQty")).not.toBe(true);
+
+      await sync([...stay, row("H", "Hub", 6, null)]);
+      expect(await hub()).toMatchObject({ id, quantity: 6, orderQty: null, removedFromCadAt: null });
+      // Bought by now: what was bought stays.
+      await applyPartChanges([id], { status: "In Route" }, { memberId: member.id, via: "ui" });
+      await sync(stay);
+      await sync([...stay, row("H", "Hub", 9, null)]);
+      expect(await hub()).toMatchObject({ designState: "In Route", quantity: 9, orderQty: 6 });
+      await db.delete(schema.parts).where(eq(schema.parts.id, id));
+      await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, item.id));
+    });
   });

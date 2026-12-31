@@ -3,13 +3,14 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { COTS_RELEASED } from "@/config/cots";
+import { COTS_DEFAULT_STATUS, COTS_ORDERED, COTS_RELEASED, ORDER_STATUSES } from "@/config/cots";
 import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
-import { partChangesCapability } from "@/components/shell/mode";
-import { checkCapability, requireCapability, statusChangeDenied } from "@/lib/mode";
-import { boughtParts } from "@/lib/data/parts";
-import { applyEachPartChanges } from "@/lib/parts/apply";
+import { partChangesCapability, statusDenied } from "@/components/shell/mode";
+import { checkCapability, getMode, requireCapability, statusChangeDenied } from "@/lib/mode";
+import { boughtParts, isLeftOnOrder, leftOnOrder } from "@/lib/parts/onOrder";
+import { applyEachPartChanges, applyPartChanges } from "@/lib/parts/apply";
+import { dismissOpenOrder } from "@/lib/parts/orderHistory";
 import { OrderChangedError } from "@/lib/parts/orderAmount";
 import { partChangesSchema, type PartChanges } from "@/lib/parts/changesSchema";
 import { MERGE_ITEMS_DIFFER, sameItemForMerge, siteOf } from "@/lib/cots";
@@ -34,8 +35,16 @@ export async function updateCotsParts(edits: { id: string; changes: unknown }[])
     const denied = await statusChangeDenied([e.id], e.changes);
     if (denied) return { error: denied };
   }
+  // One CAD removed while it was on order is received or cancelled: anything else would drop its order
+  // without a word.
+  const dropped = parsed.filter((e) => (e.changes.status && !(ORDER_STATUSES as string[]).includes(e.changes.status)) || e.changes.orderQty === null || e.changes.orderQty === 0).map((e) => e.id);
+  if (dropped.length) {
+    const [left] = await db.select({ id: schema.parts.id }).from(schema.parts).where(and(inArray(schema.parts.id, dropped), leftOnOrder())).limit(1);
+    if (left) return { error: "A part removed from CAD can only be received or cancelled." };
+  }
+  let rest: { more: number }[] | undefined;
   try {
-    await applyEachPartChanges(parsed, { memberId: member.id, via: "ui" });
+    ({ rest } = await applyEachPartChanges(parsed, { memberId: member.id, via: "ui" }));
   } catch (err) {
     if (!(err instanceof OrderChangedError)) throw err;
     revalidatePath("/cots", "layout");
@@ -43,6 +52,25 @@ export async function updateCotsParts(edits: { id: string; changes: unknown }[])
   }
   revalidatePath("/cots", "layout");
   revalidatePath("/robots", "layout");
+  return rest?.length ? { message: `Arrived. ${rest.reduce((n, r) => n + r.more, 0)} more are needed: back on the Order List.` } : {};
+}
+
+// "Cancel" on an order of a part CAD removed (Harel, 2026-12-31): its units stop counting as on order
+// and it leaves the order pages; its card leaves Order History if it's still on its way. Whoever may
+// move orders may cancel one, and Undo brings it back.
+export async function cancelRemovedOrder(partId: string): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(partId)) return { error: "Unknown part." };
+  const denied = statusDenied(await getMode(), COTS_ORDERED, { cots: true });
+  if (denied) return { error: denied };
+  const changed = await db.transaction(async (tx) => {
+    const r = await applyPartChanges([partId], { status: COTS_DEFAULT_STATUS, orderQty: null, cotsDeliveryDate: null }, { memberId: member.id, via: "ui", tx, onlyIf: isLeftOnOrder });
+    if (r.changed) await dismissOpenOrder(tx, partId);
+    return r.changed;
+  });
+  revalidatePath("/cots", "layout");
+  revalidatePath("/inventory");
+  if (!changed) return { error: "This order already arrived, was cancelled, or its part is back in CAD." };
   return {};
 }
 
@@ -122,7 +150,7 @@ export async function saveCotsCart(cartId: string | null, partIds: string[], nam
   const rows = await db
     .select({ id: schema.parts.id, links: schema.parts.cotsLinks })
     .from(schema.parts)
-    .where(and(inArray(schema.parts.id, partIds), boughtParts));
+    .where(and(inArray(schema.parts.id, partIds), boughtParts()));
   if (rows.length !== new Set(partIds).size) return { error: "Unknown part." };
   // "" stands for no product link.
   const vendors = new Set(rows.map((p) => (p.links[0] ? siteOf(p.links[0]) : "")));

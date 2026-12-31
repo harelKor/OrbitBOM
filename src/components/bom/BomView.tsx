@@ -438,6 +438,8 @@ export function BomView({
   const canSpare = spares && canManage && view !== "kanban";
   const updated = versions?.update;
   const touched = useMemo(() => new Set(updated?.partIds ?? []), [updated]);
+  const updateSetup = left?.setup.filter((p) => touched.has(p.id)).length ?? 0;
+  const updateDraw = left?.draw.filter((p) => touched.has(p.id)).length ?? 0;
   const router = useRouter();
   const openSystem3d = () => {
     if (askOpen3d("system") || askOpen3d("robot")) return;
@@ -668,7 +670,7 @@ export function BomView({
           steps={naming ? undefined : NO_NAMES}
           on={stepOn}
           onStep={(s) => openStep(s)}
-          update={updated && <UpdateLeft label={updated.label} setup={left.setup.filter((p) => touched.has(p.id)).length} draw={left.draw.filter((p) => touched.has(p.id)).length} onStep={(s) => openStep(s, touched)} />}
+          update={updated && (updateSetup || updateDraw || updated.onOrder) ? <UpdateLeft label={updated.label} setup={updateSetup} draw={updateDraw} onOrder={updated.onOrder} onStep={(s) => openStep(s, touched)} /> : undefined}
         />
       )}
       {blockers && <ReleaseLine blockers={blockers} picked={releasePick?.reason ?? null} onPick={pickRelease} />}

@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { Badge } from "@/components/ui/Badge";
 
 // The amount to order on an order page's card, row and table cell (Harel, 2026-11-24): bright, so
 // it is the first thing read, and a tap types a new one, apart from the part's quantity and the
 // item's season need. Emptying it (or ↺) goes back to the worked-out amount (orderAmount in
 // lib/cots.ts). `typed`: a member typed this one. `elsewhere`: units of the item its other cards
 // already order (onOrderElsewhere), shown beside it so they aren't bought twice.
-export type AmountProps = { value: number; typed: boolean; elsewhere?: number; onChange?: (n: number | null) => void };
+// `needs`: CAD wants more than this order brings (moreNeeded).
+export type AmountProps = { value: number; typed: boolean; elsewhere?: number; needs?: number; onChange?: (n: number | null) => void };
 
 // "20 already on order": the item's other open orders (a refill from Inventory, other systems' lines).
 export function OnOrderTag({ n, sm }: { n: number; sm?: boolean }) {
@@ -22,7 +24,17 @@ export function OnOrderTag({ n, sm }: { n: number; sm?: boolean }) {
   );
 }
 
-export function OrderAmount({ value, typed, elsewhere = 0, onChange, size = "md" }: AmountProps & { size?: "sm" | "md" }) {
+// "6 more needed": CAD raised the part after this amount was set; the rest is ordered when it arrives.
+function NeedsTag({ n, sm }: { n: number; sm?: boolean }) {
+  if (!(n > 0)) return null;
+  return (
+    <Badge tone="warn" solid size={sm ? "xs" : "sm"} className="shrink-0 tabular-nums" title="CAD raised the amount since this was ordered. The rest goes back to the Order List when this order arrives">
+      {`${n} more needed`}
+    </Badge>
+  );
+}
+
+export function OrderAmount({ value, typed, elsewhere = 0, needs = 0, onChange, size = "md" }: AmountProps & { size?: "sm" | "md" }) {
   const [text, setText] = useState<string | null>(null);
   const done = () => {
     if (text === null) return;
@@ -39,7 +51,12 @@ export function OrderAmount({ value, typed, elsewhere = 0, onChange, size = "md"
   const label = <span className={`leading-none tracking-wide uppercase ${sm ? "text-[0.5625rem]" : "text-[0.625rem]"}`}>To order</span>;
   const number = `font-mono leading-none tabular-nums ${sm ? "text-sm" : "text-lg"}`;
   const stop = (e: React.SyntheticEvent) => e.stopPropagation();
-  const more = <OnOrderTag n={elsewhere} sm={sm} />;
+  const more = (
+    <>
+      <NeedsTag n={needs} sm={sm} />
+      <OnOrderTag n={elsewhere} sm={sm} />
+    </>
+  );
   if (!onChange)
     return (
       <>
@@ -51,7 +68,7 @@ export function OrderAmount({ value, typed, elsewhere = 0, onChange, size = "md"
       </>
     );
   return (
-    <span className="inline-flex shrink-0 items-center gap-1" onClick={stop} onPointerDown={stop}>
+    <span className={`inline-flex items-center gap-1 ${needs > 0 ? "flex-wrap" : "shrink-0"}`} onClick={stop} onPointerDown={stop}>
       {text === null ? (
         <button type="button" onClick={() => setText(String(value))} className={`press ${box} hover:bg-amber-200 active:scale-[0.98]`} title={typed ? "Typed on the order pages: tap to change it" : "Tap to type how many to order"} aria-label={`To order: ${value}. Change it`}>
           {label}

@@ -87,7 +87,7 @@ export function ScanButton({
           />
         )}
       </Dialog>
-      {unpacking && <UnpackWindow items={items} categories={categories} locations={locations} onClose={() => setUnpacking(false)} />}
+      {unpacking && <UnpackWindow shelf={{ items, categories, locations }} onClose={() => setUnpacking(false)} />}
     </>
   );
 }

@@ -1,8 +1,9 @@
 import "server-only";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { VersionRef } from "@/db/schema";
 import { cached, cachedQuery } from "@/lib/data/cache";
+import { leftOnOrder } from "@/lib/parts/onOrder";
 import { SAME_SHAPE } from "./detect";
 import { heldParts } from "./history";
 import { versionLabel } from "./label";
@@ -29,7 +30,8 @@ export type VersionTags = {
   latest: (PartVersionTag & { id: string }) | null;
   // What the newest update added or changed, for "This update left…" (Harel, 2026-12-31). Null on a
   // system's first version, where that is every part.
-  update: { label: string; partIds: string[] } | null;
+  // `onOrder`: bought parts it removed that are still on their way, to receive or cancel in Orders.
+  update: { label: string; partIds: string[]; onOrder: number } | null;
 };
 
 type VersionRow = { seq: number | null; onshapeRef: VersionRef | null; name: string | null; at: Date | null; by: string | null };
@@ -85,6 +87,8 @@ export async function loadVersionTags(systemId: string): Promise<VersionTags> {
   const first = versions.findLast((v) => v.seq !== 0);
   const [touched] = last && last !== first && last.seq !== 0 ? await cachedQuery(db.select({ changes: systemVersions.changes }).from(systemVersions).where(eq(systemVersions.id, last.id)), ["system_versions"]) : [];
   const updated = (touched?.changes ?? []).flatMap((c) => (c.partId && c.change !== "removed" ? [c.partId] : []));
+  const removed = (touched?.changes ?? []).flatMap((c) => (c.partId && c.change === "removed" ? [c.partId] : []));
+  const onOrder = removed.length ? (await cachedQuery(db.select({ id: parts.id }).from(parts).where(and(inArray(parts.id, removed), leftOnOrder())), ["parts"])).length : 0;
   const currentId = system?.currentVersionId ?? latest?.id ?? null;
   const byId = new Map(versions.map((v) => [v.id, tag(v)]));
 
@@ -105,6 +109,6 @@ export async function loadVersionTags(systemId: string): Promise<VersionTags> {
     draft: draft ? { id: draft.id, detectedAt: draft.detectedAt.toISOString() } : null,
     current: currentId ? (byId.get(currentId) ?? null) : null,
     latest: latest && latest.id !== currentId ? { ...tag(latest), id: latest.id } : null,
-    update: last && updated.length ? { label: versionLabel(last), partIds: updated } : null,
+    update: last && (updated.length || onOrder) ? { label: versionLabel(last), partIds: updated, onOrder } : null,
   };
 }

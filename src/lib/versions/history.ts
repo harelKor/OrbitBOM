@@ -5,6 +5,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { db, schema } from "@/db";
 import type { PartSnapshot, VersionChange } from "@/db/schema";
 import { planPartUpdate, ONSHAPE_FIELDS, type PartChanges } from "@/lib/parts/changes";
+import { keptAmounts } from "@/lib/parts/keptAmounts";
 import { VersionError } from "./commit";
 import { versionLabel } from "./label";
 import { sameState } from "./snapshot";
@@ -109,18 +110,22 @@ export async function listVersions(systemId: string): Promise<VersionList> {
 
 // Puts a part on a committed state: its Onshape fields (those the team didn't override),
 // reference and shape, or hides it for a state where it isn't in the assembly. App data
-// (status, notes, counters…) is never touched. History rows go into `batchId`.
-async function pointPart(tx: Tx, part: typeof parts.$inferSelect, row: Row | null, memberId: string, batchId: string) {
+// (status, notes, counters…) is never touched, but an order on its way keeps its amount (`amounts`,
+// from orderAmounts). History rows go into `batchId`.
+async function pointPart(tx: Tx, part: typeof parts.$inferSelect, row: Row | null, memberId: string, batchId: string, amounts: Map<string, number | null>) {
   const now = new Date();
+  const kept: PartChanges = amounts.has(part.id) ? { orderQty: amounts.get(part.id) } : {};
   if (!row || row.change === "removed") {
+    const { set, history } = planPartUpdate(part, kept, "sync");
     await tx
       .update(parts)
-      .set({ removedFromCadAt: part.removedFromCadAt ?? now, dismissedAt: null, versionRowId: row?.id ?? null })
+      .set({ ...set, removedFromCadAt: part.removedFromCadAt ?? now, dismissedAt: null, versionRowId: row?.id ?? null })
       .where(eq(parts.id, part.id));
+    if (history.length) await tx.insert(partHistory).values(history.map((h) => ({ partId: part.id, ...h, memberId, via: "sync" as const, batchId })));
     return;
   }
   const s = row.snapshot;
-  const changes: PartChanges = {};
+  const changes: PartChanges = { ...kept };
   for (const field of ONSHAPE_FIELDS) {
     if (!part.overriddenFields.includes(field) && part[field] !== s[field]) Object.assign(changes, { [field]: s[field] });
   }
@@ -144,6 +149,16 @@ async function pointPart(tx: Tx, part: typeof parts.$inferSelect, row: Row | nul
     .where(eq(parts.id, part.id));
   if (history.length) await tx.insert(partHistory).values(history.map((h) => ({ partId: part.id, ...h, memberId, via: "sync" as const, batchId })));
 }
+
+// What each part's order keeps through those moves (lib/parts/keptAmounts.ts), before any is made.
+const orderAmounts = (tx: Tx, moves: RevertMove[]) =>
+  keptAmounts(
+    tx,
+    moves.map(({ part, row }) => {
+      const s = row && row.change !== "removed" ? row.snapshot : null;
+      return { part, leaves: !s, returns: !!s && !!part.removedFromCadAt && !part.dismissedAt, quantity: s && !part.overriddenFields.includes("quantity") ? s.quantity : undefined };
+    }),
+  );
 
 // Revert (plan/system-versioning.md §6): every part goes back to its state in the version, parts
 // added since are hidden and parts removed since come back. No new version is made: the newer
@@ -169,9 +184,10 @@ export async function revertSystem(systemId: string, versionId: string, memberId
     const moves = list.map((part) => ({ part, row: target.get(part.id) ?? null })).filter(({ part, row }) => (row?.id ?? null) !== part.versionRowId);
     opts.check?.(moves);
     const batchId = randomUUID();
+    const amounts = await orderAmounts(tx, moves);
     let moved = 0;
     for (const { part, row } of moves) {
-      await pointPart(tx, part, row, memberId, batchId);
+      await pointPart(tx, part, row, memberId, batchId, amounts);
       moved++;
     }
     await tx.delete(systemVersions).where(and(eq(systemVersions.systemId, systemId), eq(systemVersions.state, "draft")));
@@ -190,7 +206,7 @@ export async function updatePartToLatest(systemId: string, partId: string, membe
     const row = held.get(partId);
     if (!row) throw new VersionError("This part is already up to date.");
     const [part] = await tx.select().from(parts).where(eq(parts.id, partId));
-    await pointPart(tx, part, row, memberId, randomUUID());
+    await pointPart(tx, part, row, memberId, randomUUID(), await orderAmounts(tx, [{ part, row }]));
     if (held.size === 1) {
       const [latest] = await tx
         .select({ id: systemVersions.id })

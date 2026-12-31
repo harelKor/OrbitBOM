@@ -35,8 +35,12 @@ const within = (at: Date | null, now: Date) => !!at && now.getTime() - at.getTim
 // it. `undo`: a change taken back.
 export async function recordOrderHistory(tx: Tx, before: Part, after: Part, { amount: known, extra = 0, undo = false }: { amount?: number; extra?: number; undo?: boolean } = {}) {
   if (!isBought(after)) return;
-  const from = isBought(before) ? stageOf(before) : "lower";
-  const to = stageOf(after);
+  let from = isBought(before) ? stageOf(before) : "lower";
+  let to = stageOf(after);
+  // An order that arrived with CAD wanting more ends In Order List for the rest (orderRest.ts). Undoing
+  // that takes back an arrival, not a new order; undoing the undo is that arrival again.
+  if (undo && from === "lower" && restCameBack(before, after)) from = "arrived";
+  else if (undo && to === "lower" && restCameBack(after, before)) to = "arrived";
   if (from === to) return;
   const now = new Date();
   const mine = eq(cotsOrderHistory.partId, after.id);
@@ -56,7 +60,7 @@ export async function recordOrderHistory(tx: Tx, before: Part, after: Part, { am
   const itemId = after.classification === "cots" ? after.inventoryItemId : null;
   const itemName = !after.orderName && itemId ? (await tx.select({ name: schema.inventoryItems.name }).from(schema.inventoryItems).where(eq(schema.inventoryItems.id, itemId)))[0]?.name : undefined;
   // What was ordered, the same amount the order pages show (orderAmount in lib/cots.ts).
-  const amount = known ?? (from === "lower" ? await orderAmountNow(tx, after) : (after.orderQty ?? after.quantity));
+  const amount = known ?? (from === "lower" && to === "arrived" && restCameBack(after, before) ? before.orderQty! : from === "lower" ? await orderAmountNow(tx, after) : (after.orderQty ?? after.quantity));
   const card = (inRouteAt: Date | null, arrivedAt: Date | null) => {
     const link = after.cotsLinks[0];
     return {
@@ -84,13 +88,23 @@ export async function recordOrderHistory(tx: Tx, before: Part, after: Part, { am
     const last = (undo && to === "route" && after.orderQty !== before.orderQty && cards.find((c) => c.quantity === after.orderQty)) || cards[0];
     if (!last || !within(last.arrivedAt, now)) return;
     // Undo of an arrival of more than was ordered: the card says what was ordered again.
-    const more = undo && before.orderQty != null && after.orderQty != null ? Math.max(0, before.orderQty - after.orderQty) : 0;
+    const came = before.orderQty ?? (restCameBack(before, after) ? last.quantity : null);
+    const more = undo && came != null && after.orderQty != null ? Math.max(0, came - after.orderQty) : 0;
     if (!last.inRouteAt || (to === "lower" && within(last.inRouteAt, now))) {
       await tx.delete(cotsOrderHistory).where(eq(cotsOrderHistory.id, last.id));
     } else {
       await tx.update(cotsOrderHistory).set({ arrivedAt: null, quantity: last.quantity - more }).where(eq(cotsOrderHistory.id, last.id));
     }
     return;
+  }
+
+  // A cancelled order of a part CAD removed (cancelRemovedOrder), brought back: its own card is back.
+  if (undo && from === "lower" && after.removedFromCadAt) {
+    const [hidden] = await tx.select().from(cotsOrderHistory).where(and(mine, isNotNull(cotsOrderHistory.dismissedAt), isNull(cotsOrderHistory.arrivedAt))).orderBy(desc(cotsOrderHistory.dismissedAt)).limit(1);
+    if (hidden && within(hidden.dismissedAt, now)) {
+      await tx.update(cotsOrderHistory).set({ dismissedAt: null, ...(to === "arrived" && { arrivedAt: now }) }).where(eq(cotsOrderHistory.id, hidden.id));
+      return;
+    }
   }
 
   if (to === "route") {
@@ -111,6 +125,15 @@ export async function recordOrderHistory(tx: Tx, before: Part, after: Part, { am
   // from === "route", to === "lower": an order sent by mistake goes away within a day.
   const open = await openCard();
   if (open && within(open.inRouteAt, now)) await tx.delete(cotsOrderHistory).where(eq(cotsOrderHistory.id, open.id));
+}
+
+// Whether going from `b` to `a` takes back an arrival whose rest went back to the Order List: what the
+// part held of it falls, and the order has its amount again.
+export const restCameBack = (b: Part, a: Part) => (b.takenQty > a.takenQty || b.stockCount > a.stockCount) && (stageOf(a) !== "lower" || (b.orderQty == null && a.orderQty != null));
+
+// A removed part's order was cancelled: its card, if it's still on its way, leaves Order History.
+export async function dismissOpenOrder(tx: Tx, partId: string) {
+  await tx.update(cotsOrderHistory).set({ dismissedAt: new Date() }).where(and(eq(cotsOrderHistory.partId, partId), isNull(cotsOrderHistory.dismissedAt), isNotNull(cotsOrderHistory.inRouteAt), isNull(cotsOrderHistory.arrivedAt)));
 }
 
 // Some of an order came: its card splits into what arrived now and what is still on its way.

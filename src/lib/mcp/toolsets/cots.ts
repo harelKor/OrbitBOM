@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { partChangesCapability } from "@/components/shell/mode";
 import { db, schema } from "@/db";
@@ -8,6 +8,7 @@ import { listCategories } from "@/lib/data/categories";
 import { cotsCategories } from "@/lib/data/parts";
 import { groupSameCots } from "@/lib/cots";
 import { planPartUpdate } from "@/lib/parts/changes";
+import { inOrders } from "@/lib/parts/onOrder";
 import { applySuggestions } from "@/lib/review/review";
 import { orderStatus } from "@/lib/status";
 import { onRobots, partRobotLabels } from "@/lib/data/robotScope";
@@ -34,7 +35,7 @@ read(
     limit: z.number().int().min(1).max(500).optional(),
   }),
   async ({ robot_id, include_done, limit = 100 }) => {
-    const where = [isNull(parts.removedFromCadAt), eq(parts.classification, "cots"), robotNotOld];
+    const where = [inOrders(), eq(parts.classification, "cots"), robotNotOld];
     if (robot_id) where.push(eq(systems.robotId, robot_id));
     const rows = (
       await db
@@ -60,6 +61,7 @@ read(
         systems: [...new Set(g.map((p) => p.systemName))],
         quantity: g.reduce((n, p) => n + p.quantity, 0),
         status: orderStatus(g[0]),
+        ...(g.every((p) => p.removedFromCadAt) && { removed_from_cad: true }),
         category: of.get(g[0].id),
         links: g[0].cotsLinks,
         unit_price_usd: g[0].unitPrice,

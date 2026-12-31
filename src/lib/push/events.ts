@@ -1,14 +1,15 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { BEFORE_IN_ROUTE, COTS_IN_ROUTE } from "@/config/cots";
-import { areaOfMachine, COTS_PROCESS } from "@/config/machines";
+import { areaOfMachine } from "@/config/machines";
 import { allowanceYearStart, YEARLY_CALLS } from "@/config/onshapeBudget";
 import { ONSHAPE_WARN_AT, SENT_KEEP_DAYS, SENT_WINDOW_MS, type PushKind } from "@/config/push";
 import { fabStage } from "@/lib/fab";
 import { reportError } from "@/lib/health/appErrors";
 import { afterResponse } from "@/lib/later";
 import { fabChanged } from "@/lib/versions/release";
+import { boughtParts, inOrders } from "@/lib/parts/onOrder";
 import { orderStatus } from "@/lib/status";
 import { arrivedMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
 import type { PartEvent } from "./partEvents";
@@ -281,13 +282,12 @@ async function onshapeLow(today: string) {
 // date says: components/cots/overdue.ts), in one notification a day. The timer runs at 06:00 UTC,
 // the same day in Israel.
 async function lateOrders(today: string) {
-  const bought = or(eq(parts.classification, "cots"), and(eq(parts.process1, COTS_PROCESS), ne(parts.classification, "external")));
   const rows = await db
     .select({ part: parts })
     .from(parts)
     .leftJoin(systems, eq(systems.id, parts.systemId))
     .leftJoin(robots, eq(robots.id, sql`coalesce(${systems.robotId}, ${parts.robotId})`))
-    .where(and(isNull(parts.removedFromCadAt), isNotNull(parts.cotsDeliveryDate), lt(parts.cotsDeliveryDate, today), bought, or(isNull(robots.id), sql`${robots.folder} is distinct from 'old'`)));
+    .where(and(inOrders(), isNotNull(parts.cotsDeliveryDate), lt(parts.cotsDeliveryDate, today), boughtParts(), or(isNull(robots.id), sql`${robots.folder} is distinct from 'old'`)));
   // (Not the Old folder, as robotNotOld says; written here so importing this file never touches the schema.)
   const waiting: string[] = [...BEFORE_IN_ROUTE, COTS_IN_ROUTE];
   const late = rows.filter((r) => waiting.includes(orderStatus(r.part)));

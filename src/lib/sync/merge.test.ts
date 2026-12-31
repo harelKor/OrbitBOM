@@ -170,6 +170,10 @@ describe("moreToMake", () => {
     expect(moreToMake(bought, { quantity: 10 })).toEqual({ note: "CAD quantity 4 → 10: 6 more needed." });
     expect(moreToMake({ ...bought, note: "Blue ones" }, { quantity: 10 })?.note).toBe("Blue ones\nCAD quantity 4 → 10: 6 more needed.");
     expect(moreToMake(bought, { quantity: 3 })).toBeNull();
+    // Arrived and waiting for its QA: it's here all the same.
+    expect(moreToMake({ ...bought, cotsQa: true }, { quantity: 10 })).toEqual({ note: "CAD quantity 4 → 10: 6 more needed." });
+    // Still on its way, the sync leaves the order alone: the rest goes back to the Order List when it
+    // arrives (parts/apply.ts, Harel 2026-12-31).
     expect(moreToMake({ ...bought, designState: "In Route" }, { quantity: 10 })).toBeNull();
   });
 

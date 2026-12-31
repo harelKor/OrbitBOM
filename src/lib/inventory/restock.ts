@@ -6,6 +6,7 @@ import { restockShort, usageOf } from "@/lib/data/inventory";
 import { categoryOf } from "@/lib/inventory/categories";
 import { isOpenOrder, newestOpenOrders, type OpenOrder } from "@/lib/inventory/season";
 import { applyPartChanges } from "@/lib/parts/apply";
+import { inOrders } from "@/lib/parts/onOrder";
 
 const { parts, inventoryItems } = schema;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -56,24 +57,25 @@ async function newOrder(tx: Tx, item: OrderItem, quantity: number, memberId: str
 }
 
 // The orders that refill a Raw Stock item's shelf and haven't arrived, and how many pieces they
-// bring. A robot's own card for the item isn't one: what it buys is its part's.
+// bring. A robot's own card for the item isn't one: what it buys is its part's, unless CAD removed the
+// part since: then it's the shelf's (its pieces count, but it isn't a card to order more on).
 type StockItem = Parameters<typeof restockShort>[0] & { id: string };
 export async function stockOnOrder(items: StockItem[], exec: Pick<typeof db, "select"> = db): Promise<Map<string, { pieces: number; cards: { partId: string; status: string; pieces: number }[] }>> {
   const out = new Map<string, { pieces: number; cards: { partId: string; status: string; pieces: number }[] }>();
   if (!items.length) return out;
   const cards = await exec
-    .select({ partId: parts.id, itemId: parts.inventoryItemId, designState: parts.designState, systemId: parts.systemId, restock: parts.restock, quantity: parts.quantity, orderQty: parts.orderQty })
+    .select({ partId: parts.id, itemId: parts.inventoryItemId, designState: parts.designState, systemId: parts.systemId, restock: parts.restock, quantity: parts.quantity, orderQty: parts.orderQty, removed: parts.removedFromCadAt })
     .from(parts)
-    .where(and(inArray(parts.inventoryItemId, items.map((i) => i.id)), isNull(parts.removedFromCadAt), eq(parts.classification, "cots")));
+    .where(and(inArray(parts.inventoryItemId, items.map((i) => i.id)), inOrders(), eq(parts.classification, "cots")));
   const byId = new Map(items.map((i) => [i.id, i]));
   for (const c of cards) {
     const status = cotsStatusOf(c.designState);
-    if (!isOpenOrder({ status, systemId: c.systemId, restock: c.restock }) || (c.systemId && !c.restock)) continue;
+    if (!isOpenOrder({ status, systemId: c.systemId, restock: c.restock }) || (c.systemId && !c.restock && !c.removed)) continue;
     // As the order pages count it (orderAmount in lib/cots.ts).
     const pieces = c.orderQty ?? (c.restock ? restockShort(byId.get(c.itemId!)!, 0) : c.quantity);
     const has = out.get(c.itemId!) ?? { pieces: 0, cards: [] };
     has.pieces += pieces;
-    has.cards.push({ partId: c.partId, status, pieces });
+    if (!c.removed) has.cards.push({ partId: c.partId, status, pieces });
     out.set(c.itemId!, has);
   }
   return out;

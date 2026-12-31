@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CATEGORIES } from "@/config/inventory";
-import { copyListText, cotsCategoryOf, groupSameCots, onOrderElsewhere, orderAmount, orderTitle, pricesBy, sameItemForMerge, spreadCotsChanges, stockSize, sumPrices, withStockSize } from "./cots";
+import { copyListText, cotsCategoryOf, groupSameCots, moreNeeded, onOrderElsewhere, orderAmount, orderTitle, pricesBy, sameItemForMerge, spreadCotsChanges, stockSize, sumPrices, withStockSize } from "./cots";
 import { computeStatus } from "./status";
 
 const IDS = DEFAULT_CATEGORIES.map((c) => c.id);
@@ -15,6 +15,27 @@ const part = (id: string, name: string, extra: Record<string, unknown> = {}) => 
   sourceEid: null,
   onshapePartId: null,
   ...extra,
+});
+
+describe("moreNeeded", () => {
+  const line = (over: object) => ({ quantity: 10, stockCount: 0, orderQty: 4, raised: 6, ...over });
+  const shelf = (covered: number, sheet = false) => ({ sheet, covered, inStock: covered, total: 10 });
+  it("is what CAD added that neither the order nor the shelf brings", () => {
+    expect(moreNeeded([line({})])).toBe(6);
+    expect(moreNeeded([line({ shelf: shelf(5) })])).toBe(1);
+    expect(moreNeeded([line({ shelf: shelf(6) })])).toBe(0);
+    expect(moreNeeded([line({ shelf: shelf(0, true) })])).toBe(0);
+  });
+  it("leaves out what was ordered lower on purpose, and lines that order what's missing anyway", () => {
+    expect(moreNeeded([line({ orderQty: 1, raised: 2 })])).toBe(2);
+    expect(moreNeeded([line({ raised: undefined })])).toBe(0);
+    expect(moreNeeded([line({ orderQty: null })])).toBe(0);
+  });
+  it("counts a grouped line's order for all its parts", () => {
+    // Typed on the line: the first part takes it all.
+    expect(moreNeeded([line({ orderQty: 14, raised: undefined }), line({ orderQty: 0 })])).toBe(6);
+    expect(moreNeeded([line({ orderQty: 20, raised: undefined }), line({ orderQty: 0 })])).toBe(0);
+  });
 });
 
 describe("COTS", () => {

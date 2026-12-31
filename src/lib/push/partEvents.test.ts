@@ -48,6 +48,10 @@ describe("part events for Web Push", () => {
     expect(partEvents(made({ designState: "Not Started" }), made())).toEqual([]);
   });
 
+  it("says nothing of an order whose part CAD removed", () => {
+    expect(partEvents(cots("In Route", { removedFromCadAt: new Date() }), cots("In Stock", { cotsQa: true, removedFromCadAt: new Date() }))).toEqual([]);
+  });
+
   it("names a part with no name", () => {
     expect(partEvents(cots("In Route", { displayName: null }), cots("Arrived", { displayName: null }))[0].name).toBe("Unnamed part");
   });

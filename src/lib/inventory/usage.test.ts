@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allocateToParts, computeUsage, withRefills, type UsagePart } from "./usage";
+import { allocateToParts, computeUsage, coveredWhileWaiting, emptyUsage, withRefills, type UsagePart } from "./usage";
 
 const part = (partId: string, robotId: string, quantity: number, status?: string): UsagePart => ({
   partId,
@@ -142,4 +142,23 @@ describe("refill orders on their way", () => {
     const after = withRefills(usage(0, [part("a", "r1", 4, "Released")]), [{ partId: "refill", units: 4 }], 4);
     expect(after.coming.get("a")).toBe(4);
   });
+});
+
+it("an In Stock part CAD wants more of takes only what others leave", () => {
+  // 10 on the shelf: a had 4 and wants 10 now, b holds its 4.
+  const parts = [part("a", "r1", 10, "In Stock"), part("b", "r1", 4, "In Stock")];
+  expect(coveredWhileWaiting(parts, 10, new Map([["a", 4]])).get("a")).toBe(6);
+  expect(coveredWhileWaiting(parts, 14, new Map([["a", 4]])).get("a")).toBe(10);
+  expect(coveredWhileWaiting([], 5, new Map()).size).toBe(0);
+});
+
+it("the order of a part CAD removed counts for an item nothing else uses", () => {
+  const u = withRefills(emptyUsage(2), [{ partId: "gone", units: 4 }], 0);
+  expect(u).toMatchObject({ need: 0, free: 2, onOrder: 4 });
+});
+
+it("a swapped part of the same item doesn't order the units that are already coming", () => {
+  const u = withRefills(computeUsage(new Map([["bearing", 0]]), [part("new", "r1", 6, "In Order List")]).get("bearing")!, [{ partId: "gone", units: 4 }], 6);
+  expect(u.coming.get("new")).toBe(4);
+  expect(u.orderOf.get("new")).toBe(2);
 });

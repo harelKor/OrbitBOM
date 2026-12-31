@@ -8,10 +8,10 @@ import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { machineName } from "@/config/machines";
 import type { VersionChange } from "@/db/schema";
-import type { FabNow } from "@/app/api/fab-now/route";
+import type { FabNow, OrderNow } from "@/app/api/fab-now/route";
 import type { Draft } from "@/lib/versions/detect";
 import { ChangePreviews } from "./ChangePreviews";
-import { InFabCount, InFabWarning, useFabNow } from "./InFabWarning";
+import { InFabCount, InFabWarning, OnOrderNote, useFabNow } from "./InFabWarning";
 import { OldPiecesQuestion } from "./OldPieces";
 import { OneName } from "./OneName";
 import type { PiecesAnswer } from "@/lib/versions/fabUpdate";
@@ -102,11 +102,12 @@ export function CommitWindow({
   // calls when the Build team only needs the right files (Harel, 2026-11-11).
   const [update3d, setUpdate3d] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const { fab: inFab, made } = useFabNow({ system: systemId }, open && !past);
+  const { fab: inFab, made, orders } = useFabNow({ system: systemId }, open && !past);
   // A finished part whose shape changes: its pieces are asked about; no answer leaves the red tag.
   const [pieces, setPieces] = useState<Record<string, PiecesAnswer>>({});
   const madeOf = (c: VersionChange) => (c.partId && c.geometry && c.change === "modified" && canCommit && !past ? (made.get(c.partId) ?? 0) : 0);
   const fabOf = (c: VersionChange) => (c.partId && !past ? inFab.get(c.partId) : undefined);
+  const orderOf = (c: VersionChange) => (c.partId && !past && (c.change === "removed" || c.fields.quantity) ? orders.get(c.partId) : undefined);
   const counts = (["modified", "props", "added", "removed"] as const)
     .map((k) => ({ k, n: draft.changes.filter((c) => kindOf(c) === k).length }))
     .filter((c) => c.n > 0);
@@ -188,6 +189,7 @@ export function CommitWindow({
               onCommit={canCommit ? () => onCommit(name, c.key, ticked, update3d, pieces) : undefined}
               committing={committing}
               fab={fabOf(c)}
+              order={orderOf(c)}
               made={madeOf(c)}
               answer={c.partId ? pieces[c.partId] : undefined}
               onAnswer={(a) =>
@@ -255,6 +257,7 @@ export function ChangeBox({
   onCommit,
   committing,
   fab,
+  order,
   made = 0,
   answer,
   onAnswer,
@@ -269,6 +272,7 @@ export function ChangeBox({
   onCommit?: () => void;
   committing: boolean;
   fab?: FabNow; // it is being made right now: the red band
+  order?: OrderNow; // removed, or its amount changed, while it's on order
   made?: number; // nobody is making it any more, and this many were
   answer?: PiecesAnswer;
   onAnswer?: (answer: PiecesAnswer | undefined) => void;
@@ -283,6 +287,7 @@ export function ChangeBox({
           next={c.change === "removed" ? "This change takes it off the BOM: tell the shop to stop making it." : "After the commit, fab still makes the released version until it is updated there."}
         />
       )}
+      {order && <OnOrderNote order={order} removed={c.change === "removed"} />}
       {made > 0 && onAnswer && (
         <div className="border-b border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-900 dark:text-red-100">
           <OldPiecesQuestion made={made} value={answer} disabled={committing} onPick={onAnswer} />

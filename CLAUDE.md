@@ -580,7 +580,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   Stock (`planPartUpdate`); it stays then (how many left the drawer) and is cleared when the part goes back to be bought. What systems hold
   is `heldBy` / `heldOf`. A typed count is the drawer's: every one goes through `countShelf`, which adds only the systems' units not in the
   drawer (`lib/inventory/counting.ts`: taken, sent to assembly, in the robot; arrived ones nobody took still lie in it). The page asks once
-  (`inventory/CountQuestion.tsx`), MCP `adjust_stock` `counted` says what it assumed. With variants the systems' units are counted in one (`held`). A linked In Stock line CAD asks more of goes back to the Order List for the rest (`orderTheRest` in `sync/applyBom.ts`).
+  (`inventory/CountQuestion.tsx`), MCP `adjust_stock` `counted` says what it assumed. With variants the systems' units are counted in one (`held`). A linked In Stock line CAD asks more of goes back to the Order List for the rest (`orderTheRest`).
   Statuses: In Stock on a made, factory or printed part comes only from its QA (admins excepted); the CAD Team moves orders too.
   Assembly: a ticked step CAD grew keeps its tick and says "N more since it was built" (`more` in `assembly/ready.ts`); ticking again counts
   just those. Done is at the end of the open step (`onFinish`); other phones ask `/api/robots/<id>/assembly/ticks` every 30 s.
@@ -649,6 +649,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   late orders) and Home. `?show=<step>` on a system page opens it once. Set up (`bom/SetUpWindow.tsx`) puts alike parts in one row
   (`lib/parts/alike.ts`): facts `setupFacts` (a dry run of Suggest), OK `okSetups`, which leaves parts set up or released meanwhile alone.
   New parts of an update get suggestions by themselves: at the commit (`versions/commit.ts`) and once their 3D is built (`suggestNewParts`).
+- Orders and CAD (Harel, 2026-12-31): a bought part CAD removes while it's on order stays in Orders (`leftOnOrder` / `inOrders` in
+  `lib/parts/onOrder.ts`; use these, not `removedFromCadAt is null`, wherever orders are listed), only to be received or cancelled
+  (`cancelRemovedOrder`); its units count as on order. An order on its way keeps its amount; what CAD raised since (`lib/parts/raised.ts`) shows as
+  "N more needed" and goes back to the Order List on arrival (`orderTheRest`, `lib/parts/orderRest.ts`). Unpack: one job per item
+  (`lib/inventory/unpack.ts`), from Scan and the Order List; `Scanner`'s `hold` stops reading while a question is open.
 - Update CAD's moves (2026-12-31): `versions/moves.ts` (pure: 0.01 mm slack, `movedParts`, `together` = the whole system by one motion). A part that
   only moved is a `CadChange` with `moved` (`onlyMoved`), folded in the Commit window; it enables Commit and the interference check, and its file is
   never exported for it. Moves inside a Part Studio come from the centre of mass kept beside the shape fingerprints (`@<partId>`).
