@@ -34,6 +34,13 @@ export function encodeView(v: ViewState): string {
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+// The same for a follower (Present): one that would be too long to read back goes without what's
+// hidden, so the camera is still followed.
+export function encodeToFollow(v: ViewState): string {
+  const all = encodeView(v);
+  return all.length <= MAX_VIEW_TEXT ? all : encodeView({ ...v, vis: undefined });
+}
+
 export function decodeView(text: string): ViewState | null {
   try {
     const s = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
@@ -49,6 +56,7 @@ export function decodeView(text: string): ViewState | null {
 // their own).
 const OLD_DISPLAYS: Record<string, boolean> = { shadedEdges: true, shaded: false, shadedHidden: true, hiddenRemoved: true, hiddenVisible: true, translucent: false };
 const MAX_JSON = 40_000; // a few hundred hidden parts; a view is normally well under 1 kB
+export const MAX_VIEW_TEXT = Math.ceil((MAX_JSON * 4) / 3); // the same, as encodeView writes it
 const num = (x: unknown) => typeof x === "number" && Number.isFinite(x);
 const v3 = (x: unknown): x is [number, number, number] => Array.isArray(x) && x.length === 3 && x.every(num);
 const keys = (x: unknown, max = 2000) => Array.isArray(x) && x.length <= max && x.every((k) => typeof k === "string" && k.length <= 300);
