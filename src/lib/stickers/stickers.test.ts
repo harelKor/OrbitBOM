@@ -9,7 +9,7 @@ import { bitmapOf, dot, emptyBitmap, setDot, turned, type Bitmap } from "./bitma
 import { codeIn, isStickerCode, newCode, stickerUrl } from "./code";
 import { layoutSticker, splitName, type Measure, type StickerContent } from "./layout";
 import { qrOf } from "./qr";
-import { verdict, type PartNow } from "./state";
+import { failedQa, verdict, type PartNow } from "./state";
 
 const measure: Measure = (text, size, bold) => text.length * size * (bold ? 0.6 : 0.52); // about Arial's
 const PART: StickerContent = { kind: "part", code: "K7M2QX9D", name: "1690-27-311-01A Left plate", version: "V70", quantity: 4, place: "300 Intake, Robot A" };
@@ -210,4 +210,15 @@ it("a PDF of several pages points at each of its objects", async () => {
   const offsets = [...text.slice(at).matchAll(/^(\d{10}) 00000 n/gm)].map((m) => Number(m[1]));
   expect(offsets).toHaveLength(8);
   offsets.forEach((o, i) => expect(text.slice(o).startsWith(`${i + 1} 0 obj`)).toBe(true));
+});
+
+describe("a scanned part that failed QA", () => {
+  const made = { at: "2026-12-10T08:00:00.000Z" };
+  const after = "2026-12-11T08:00:00.000Z";
+  it("says so on the pieces that were checked, not on the ones made again", () => {
+    expect(failedQa(made, null)).toBeNull();
+    expect(failedQa(made, { at: after, pieces: null })).toBe("all");
+    expect(failedQa(made, { at: after, pieces: { failed: 3, of: 10 } })).toBe("some");
+    expect(failedQa({ at: "2026-12-12T08:00:00.000Z" }, { at: after, pieces: null })).toBeNull();
+  });
 });

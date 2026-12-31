@@ -114,8 +114,8 @@ function FailedLines({ part, mark = "text-bad" }: { part: CardPart; mark?: strin
   ));
 }
 
-export function SecondaryNotes({ part, withNote = false, className = "" }: { part: CardPart; withNote?: boolean; className?: string }) {
-  const [open, setOpen] = useState(false);
+export function SecondaryNotes({ part, withNote = false, startOpen = false, className = "" }: { part: CardPart; withNote?: boolean; startOpen?: boolean; className?: string }) {
+  const [open, setOpen] = useState(startOpen);
   if (!isSentBack(part)) return null;
   const qa = part.qaFail;
   const note = withNote ? part.note?.trim() : null;

@@ -42,9 +42,10 @@ Turn the printer on and press **Connect and print**. The browser lists the print
 - **Yellow, Right shape, but check**: the shape is the same, but something else changed. The lines under it say what.
 - **Red, Old version: don't use**: the CAD changed its shape after this one was made.
 - **Red, Not used any more**: the part was taken out of the robot.
+- **Red, Failed QA: don't use**, or **Yellow, Some failed QA**: under it are how many failed, why, and the checker's photo.
 - **Grey, Can't tell**: ask the CAD Team.
 
-Below it are the part's status, how many were made, its drawing and **Open part**. An item's sticker opens the item, and a drawer's shows everything kept in it.`,
+Below it are the part's status, how many were made, its drawing and **Open part**, with the next step as a big button: **I'm on it** on a part nobody has yet, also one QA sent back, then **+1 made**. An item's sticker opens the item, and a drawer's shows everything kept in it.`,
     },
   ],
   tips: [
