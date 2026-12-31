@@ -6,7 +6,7 @@ import { toast } from "@/components/ui/Toaster";
 import { currentLang } from "@/components/shell/Hebrew";
 import { safeAction } from "@/lib/safeAction";
 import type { PushKind } from "@/config/push";
-import { sendTestPush, setPushKinds } from "./actions";
+import { sendTestPush, setPushKind } from "./actions";
 
 type Option = { kind: PushKind; label: string; detail: string };
 // What this device can do: the browser has no Web Push, an iPhone outside the installed app, the
@@ -51,13 +51,13 @@ export function Notifications({ options, chosen, ready, devices }: { options: Op
       setState("off");
     });
   const toggle = (kind: PushKind, on: boolean) => {
-    const next = on ? [...kinds, kind] : kinds.filter((k) => k !== kind);
-    setKinds(next);
+    const show = (ticked: boolean) => setKinds((now) => (ticked ? [...now, kind] : now.filter((k) => k !== kind)));
+    show(on);
     startTransition(async () => {
-      const r = await safeAction(() => setPushKinds(next));
+      const r = await safeAction(() => setPushKind(kind, on));
       if (r.error) {
         toast(r.error, true);
-        setKinds(kinds);
+        show(!on);
       }
     });
   };

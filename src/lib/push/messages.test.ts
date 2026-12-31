@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { HEBREW } from "@/config/hebrew";
+import { SHOP_MACHINES } from "@/config/machines";
 import { PUSH_KIND_INFO } from "@/config/push";
 import { createTranslator, stripIsolates } from "@/lib/hebrew/translate";
-import { arrivedMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
+import { arrivedMessage, batchMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, machinesMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
 
 const t = createTranslator(HEBREW);
 const he = (s: string) => {
@@ -34,6 +35,29 @@ describe("Web Push messages", () => {
     expect(lateMessage(["a", "b"]).body).toBe("2 parts are past their delivery date");
   });
 
+  it("tells a member of the batches they got", () => {
+    expect(batchMessage("r1", [{ id: "g1", machine: "laser", parts: 4 }])).toEqual({ title: "You got a batch", body: "4 parts for the laser", url: "/robots/r1/fab?batch=g1", tag: "batch:g1" });
+    expect(batchMessage("r1", [{ id: "g2", machine: "laser", parts: 1 }, { id: "g1", machine: "cnc", parts: 2 }])).toEqual({ title: "You got 2 batches", body: "1 part for the laser\n2 parts for the CNC", url: "/robots/r1/fab?mine=1", tag: "batch:g1" });
+  });
+
+  it("counts the evening's parts by machine, naming the robots only when there are several", () => {
+    const at = (robotId: string, machine: string, parts: number) => ({ robotId, robot: `Robot ${robotId}`, machine, parts });
+    expect(machinesMessage([at("A", "cnc", 2), at("A", "laser", 6)])).toEqual({ title: "Parts for your machines", body: "6 parts for the laser\n2 parts for the CNC", url: "/robots/A/fab?mine=1", tag: "machines" });
+    expect(machinesMessage([at("A", "laser", 1), at("B", "laser", 6)])).toMatchObject({ body: "Robot B: 6 parts for the laser\nRobot A: 1 part for the laser", url: "/robots/B/fab?mine=1" });
+  });
+
+  it("says every machine's line in Hebrew", () => {
+    for (const { id: machine } of SHOP_MACHINES)
+      for (const parts of [1, 6])
+        for (const robots of [["Robot A"], ["Robot A", "Robot B"]]) {
+          const { body } = machinesMessage(robots.map((robot) => ({ robotId: robot, robot, machine, parts })));
+          for (const line of body.split("\n")) expect(he(line), line).toMatch(/[\u0590-\u05ff]/);
+        }
+    expect(he("You got 2 batches")).toBe("קיבלת 2 קבוצות");
+    expect(he("6 parts for the laser")).toBe("6 חלקים בשביל הלייזר");
+    expect(he("Robot A: 1 part for Hadasa")).toBe("Robot A: חלק אחד בשביל Hadasa");
+  });
+
   it("has every sentence in Hebrew, names kept", () => {
     const all = [
       qaMessage("r", ["Side plate"]),
@@ -56,6 +80,8 @@ describe("Web Push messages", () => {
       issueMessage({ id: "i", robotId: "r", kind: "broke" }, "new", "Side plate"),
       issueMessage({ id: "i", robotId: "r", kind: "change" }, "new", "Side plate"),
       issueMessage({ id: "i", robotId: "r", kind: "broke" }, "given", "Side plate"),
+      batchMessage("r", [{ id: "g", machine: "laser", parts: 4 }]),
+      machinesMessage([{ robotId: "r", robot: "Robot A", machine: "laser", parts: 6 }]),
       fabChangedMessage("r", ["Side plate"]),
       fabChangedMessage("r", ["a", "b"]),
       orderMessage(["Bearing"]),

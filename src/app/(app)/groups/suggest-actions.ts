@@ -7,6 +7,7 @@ import { db, schema } from "@/db";
 import { batchCut, stockOf } from "@/lib/fab";
 import { waitsForBatch } from "@/lib/fab/suggestBatches";
 import { requireCapability } from "@/lib/mode";
+import { pushBatchesGivenLater } from "@/lib/push/events";
 import { myAccess } from "@/lib/projectAccess";
 import { statusMachine } from "@/lib/status";
 import { createFabBatch, moveToFabBatch } from "./actions";
@@ -63,7 +64,7 @@ async function unstarted(robotId: string, groupId: string): Promise<boolean> {
 // actions, which check, lock and save it by itself. A part someone changed since the window showed it
 // is left out and named, and the rest of its row is still made.
 export async function makeSuggestedBatches(robotId: string, rows: SuggestedRow[]): Promise<SuggestedResult> {
-  await requireCapability("work");
+  const member = await requireCapability("work");
   const list = z.array(rowShape).min(1).max(60).safeParse(rows);
   if (!z.uuid().safeParse(robotId).success || !list.success) return { error: "Pick parts to batch." };
   const mine = await myAccess();
@@ -71,6 +72,7 @@ export async function makeSuggestedBatches(robotId: string, rows: SuggestedRow[]
   let made = 0;
   let added = 0;
   const left: { id: string; why: string }[] = [];
+  const given: string[] = [];
   for (const row of list.data) {
     const open = !row.into || (await unstarted(robotId, row.into));
     if (!open) {
@@ -82,15 +84,18 @@ export async function makeSuggestedBatches(robotId: string, rows: SuggestedRow[]
     for (let i = 0; ; i++) {
       const state = await look(robotId, row);
       const good = row.ids.filter((id) => state.get(id) === null);
-      const r = !good.length ? null : row.into ? await moveToFabBatch(row.into, good, null, null) : await createFabBatch(robotId, good, row.machine, undefined, undefined, { madeBy: row.madeBy, priority: row.priority });
+      const r: { error?: string; batches?: string[] } | null = !good.length ? null : row.into ? await moveToFabBatch(row.into, good, null, null) : await createFabBatch(robotId, good, row.machine, undefined, undefined, { madeBy: row.madeBy, priority: row.priority, tell: false });
       if (r?.error && i < 2) continue;
       if (r && !r.error) {
         if (row.into) added++;
         else made++;
+        if (row.madeBy) given.push(...(r.batches ?? []));
       }
       left.push(...row.ids.flatMap((id) => (state.get(id) ? [{ id, why: state.get(id)! }] : r?.error ? [{ id, why: r.error }] : [])));
       break;
     }
   }
+  // Whoever got batches hears of all of them at once.
+  pushBatchesGivenLater(given, member.id);
   return { made, added, left };
 }

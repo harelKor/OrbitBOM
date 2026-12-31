@@ -24,7 +24,7 @@ else
     process.env.PUSH_VAPID_SECRET = "test secret";
     const { db, schema } = await import("@/db");
     const { eq, inArray, like } = await import("drizzle-orm");
-    const { claimKeys, notifyCommentsToCheck, notifyFabChanged, notifyJoinRequest, notifyPartEvents, pushDaily } = await import("./events");
+    const { claimKeys, notifyBatchesGiven, notifyCommentsToCheck, notifyFabChanged, notifyJoinRequest, notifyPartEvents, pushDaily, pushEvening } = await import("./events");
     const { sendPush } = await import("./send");
     const { MAX_DEVICES, isPushService, parseSubscription, removeSubscription, saveSubscription } = await import("./subscriptions");
     const { applyPartChanges } = await import("@/lib/parts/apply");
@@ -106,16 +106,16 @@ else
       expect(to()).toEqual([admin.id]);
       sent.length = 0;
       // Turned off in Profile.
-      await db.update(schema.members).set({ pushKinds: [] }).where(eq(schema.members.id, admin.id));
+      await db.update(schema.members).set({ pushChoices: { qa: false } }).where(eq(schema.members.id, admin.id));
       await sendPush({ kind: "qa" }, { title: "QA waiting", body: "x", url: "/", tag: "t" });
       expect(to()).toEqual([cad.id]);
-      await db.update(schema.members).set({ pushKinds: null }).where(eq(schema.members.id, admin.id));
+      await db.update(schema.members).set({ pushChoices: null }).where(eq(schema.members.id, admin.id));
     });
 
     it("writes to a Hebrew device in Hebrew and drops a gone device", async () => {
       await device(build, "-he", "he");
       await device(build, "-gone");
-      await db.update(schema.members).set({ pushKinds: ["lends"] }).where(eq(schema.members.id, build.id));
+      await db.update(schema.members).set({ pushChoices: { lends: true } }).where(eq(schema.members.id, build.id));
       const r = await sendPush({ kind: "lends", to: [build.id] }, { title: "Lend overdue", body: "5654 was due to return our parts yesterday", url: "/inventory/lending", tag: "lend:x" });
       expect(r).toEqual({ sent: 2, gone: 1, failed: 0 });
       const he = sent.find((s) => s.endpoint.endsWith("-he"))!.payload;
@@ -126,7 +126,7 @@ else
       await removeSubscription(build.id, endpoint(cad));
       expect((await subsOf(build)).length).toBe(1);
       expect((await subsOf(cad)).length).toBe(1);
-      await db.update(schema.members).set({ pushKinds: null }).where(eq(schema.members.id, build.id));
+      await db.update(schema.members).set({ pushChoices: null }).where(eq(schema.members.id, build.id));
     });
 
     it("tells QA once per part and the system's members when its order arrives", async () => {
@@ -163,7 +163,7 @@ else
       expect(to().sort()).toEqual([admin.id, cad.id].sort());
       sent.length = 0;
       // Turned off in Profile, or no phone: it still has to be checked.
-      await db.update(schema.members).set({ pushKinds: [] }).where(eq(schema.members.id, cad2.id));
+      await db.update(schema.members).set({ pushChoices: { qa: false } }).where(eq(schema.members.id, cad2.id));
       await notifyPartEvents([e(shooter.id, "Belt guard")], build.id);
       expect(to().sort()).toEqual([admin.id, cad.id].sort());
       await db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.memberId, cad2.id));
@@ -197,6 +197,57 @@ else
       sent.length = 0;
       await notifyFabChanged([part.id], cad.id);
       expect(sent).toEqual([]);
+    });
+
+    it("tells a member once of a batch someone else gave them (Harel, 2026-12-31)", async () => {
+      const lead = await person(`Lead ${tag}`, { team: "build" });
+      const given = await person(`Given ${tag}`, { team: "build" });
+      people.push(lead, given);
+      await device(lead);
+      await device(given);
+      const row = { systemId: system.id, classification: "inhouse" as const, quantity: 2, process1: "laser", material: "3mm 6061-T6" };
+      const [a, b, made] = await db.insert(schema.parts).values([{ ...row, displayName: "Given A", designState: "Released" }, { ...row, displayName: "Given B", designState: "Released" }, { ...row, displayName: "Given made", designState: "In Stock" }]).returning();
+      const groups = await db.insert(schema.partGroups).values(["one", "two", "finished"].map((n) => ({ robotId: robot.id, name: `Given ${n} ${tag}`, machine: "laser", madeBy: given.name }))).returning();
+      await db.insert(schema.groupMembers).values([a, b, made].map((p, i) => ({ groupId: groups[i].id, partId: p.id, keySnapshot: {} })));
+      // Their own pick, and a batch that is made already, tell nobody.
+      await notifyBatchesGiven([groups[0].id], given.id);
+      await notifyBatchesGiven([groups[2].id], lead.id);
+      expect(sent).toEqual([]);
+      await notifyBatchesGiven([groups[0].id], lead.id);
+      expect(to()).toEqual([given.id]);
+      expect(sent[0].payload).toMatchObject({ title: "You got a batch", body: "1 part for the laser", url: `/robots/${robot.id}/fab?batch=${groups[0].id}` });
+      sent.length = 0;
+      // The first one again, with a new one: only the new one.
+      await notifyBatchesGiven([groups[0].id, groups[1].id], lead.id);
+      expect(sent.map((s) => s.payload.url)).toEqual([`/robots/${robot.id}/fab?batch=${groups[1].id}`]);
+    });
+
+    it("tells each member in the evening what waits for their machines, once (Harel, 2026-12-31)", async () => {
+      const lathe = await person(`Lathe ${tag}`, { team: "build", machines: ["lathe"] });
+      const idle = await person(`Mill ${tag}`, { team: "build", machines: ["manual-mill"] });
+      people.push(lathe, idle);
+      await device(lathe);
+      await device(idle);
+      // Its own project: with one marked for the Build Team, only that one is open to them.
+      const [bot] = await db.insert(schema.robots).values({ name: `Evening bot ${tag}`, year: 2027, buildTeam: true }).returning();
+      const [sys] = await db.insert(schema.systems).values({ robotId: bot.id, name: "Arm" }).returning();
+      try {
+        const row = { systemId: sys.id, classification: "inhouse" as const, quantity: 1, process1: "lathe", material: "Hex", designState: "Released" };
+        const [, , taken] = await db.insert(schema.parts).values(["Shaft A", "Shaft B", "Shaft taken"].map((displayName) => ({ ...row, displayName }))).returning();
+        const [batch] = await db.insert(schema.partGroups).values({ robotId: bot.id, name: `Lathe ${tag}`, machine: "lathe", madeBy: "Someone" }).returning();
+        await db.insert(schema.groupMembers).values({ groupId: batch.id, partId: taken.id, keySnapshot: {} });
+        const now = new Date("2027-01-12T17:00:00Z");
+        await pushEvening(now);
+        const mine = () => sent.filter((s) => [lathe.id, idle.id].includes(s.endpoint.split("/").pop()!));
+        expect(mine().map((s) => [s.endpoint.split("/").pop(), s.payload.body, s.payload.url])).toEqual([[lathe.id, "2 parts for the lathe", `/robots/${bot.id}/fab?mine=1`]]);
+        sent.length = 0;
+        await pushEvening(now);
+        expect(mine()).toEqual([]);
+        await pushEvening(new Date("2027-01-13T17:00:00Z"));
+        expect(mine()).toHaveLength(1);
+      } finally {
+        await db.delete(schema.robots).where(eq(schema.robots.id, bot.id));
+      }
     });
 
     it("tells whoever orders that bought parts were released, in one notification", async () => {

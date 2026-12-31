@@ -15,6 +15,7 @@ import { gatherMine } from "@/lib/fab/gatherMine";
 import { reportError } from "@/lib/health/appErrors";
 import { SIZE_KEY, type PieceRow } from "@/lib/inventory/stock";
 import { applyPartChanges } from "@/lib/parts/apply";
+import { pushBatchesGivenLater } from "@/lib/push/events";
 import { computeStatus, isMidQa, statusMachine } from "@/lib/status";
 import { deleteObjects, fileKeysForGroup } from "@/lib/storage/cleanup";
 import { isUuid } from "@/lib/uuid";
@@ -102,11 +103,14 @@ const groupDetails = z.object({
 });
 
 export async function updateGroup(groupId: string, details: unknown): Promise<ActionResult> {
-  await requireCapability("work");
+  const member = await requireCapability("work");
   if (!isUuid(groupId)) return { error: "Unknown group." };
   const parsed = groupDetails.safeParse(details);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const to = parsed.data.madeBy;
+  const [before] = to ? await db.select({ madeBy: partGroups.madeBy }).from(partGroups).where(eq(partGroups.id, groupId)) : [];
   await db.update(partGroups).set(parsed.data).where(eq(partGroups.id, groupId));
+  if (before && before.madeBy !== to) pushBatchesGivenLater([groupId], member.id);
   refresh();
   return {};
 }
@@ -250,15 +254,15 @@ const MOVED_ON = "These parts have moved on. Refresh and look again.";
 // several stocks make one batch each.
 // The batch waits in Batched (its parts in Released, or Reproduction) unless `status` puts it
 // elsewhere. It has no maker unless `hand` says who it's for: whoever starts it takes it (Harel,
-// 2026-12-25).
+// 2026-12-25), and is told (`tell` false: the caller tells them of several rows at once).
 export async function createFabBatch(
   robotId: string,
   partIds: string[],
   machineId: string,
   picked?: string,
   customName?: string,
-  hand?: { madeBy?: string | null; priority?: Priority },
-): Promise<ActionResult> {
+  hand?: { madeBy?: string | null; priority?: Priority; tell?: boolean },
+): Promise<ActionResult & { batches?: string[] }> {
   const status = picked ? plainStatus(picked) : undefined;
   if (status === null) return { error: "Unknown status." };
   const member = await requireCapability("work");
@@ -319,21 +323,24 @@ export async function createFabBatch(
     if (now.move.some((id) => !seen.move.includes(id))) return { error: MOVED_ON };
     const names = new Set((await tx.select({ name: partGroups.name }).from(partGroups).where(eq(partGroups.robotId, robotId))).map((g) => g.name));
     const made: string[] = [];
+    const batches: string[] = [];
     for (const list of now.byStock.values()) {
       let name = base;
       for (let n = 2; names.has(name); n++) name = `${base} (${n})`;
       names.add(name);
       made.push(name);
       const [group] = await tx.insert(partGroups).values({ robotId, name, machine: machine.id, ...given.data }).returning({ id: partGroups.id });
+      batches.push(group.id);
       await tx.insert(groupMembers).values(list.map((part) => ({ groupId: group.id, partId: part.id, keySnapshot: snapshot(part) })));
     }
     if (now.move.length) await applyPartChanges(now.move, { status: status ?? READY_STATUS, atProcess: true }, { memberId: member.id, via: "ui", tx });
-    return { made };
+    return { made, batches };
   });
   if ("error" in result) return result;
+  if (given.data.madeBy && hand?.tell !== false) pushBatchesGivenLater(result.batches, member.id);
   refresh();
   const count = `${rows.length} part${rows.length === 1 ? "" : "s"}`;
-  return { message: result.made.length === 1 ? `Created ${result.made[0]} with ${count}.` : `Created ${result.made.length} batches, one per stock, with ${count}.` };
+  return { batches: result.batches, message: result.made.length === 1 ? `Created ${result.made[0]} with ${count}.` : `Created ${result.made.length} batches, one per stock, with ${count}.` };
 }
 
 const takenBy = (name: string) => `${name} just took this batch.`;

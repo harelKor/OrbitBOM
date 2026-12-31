@@ -1,5 +1,7 @@
 // What each notification says and where a tap goes (plan/web-push.md). Pure; every sentence is in
 // config/hebrew.ts too, so a device in Hebrew mode gets it in Hebrew (lib/push/send.ts).
+import { MACHINES, machineName } from "@/config/machines";
+import type { MachineWork } from "@/lib/fab/machineWork";
 import type { PushMessage } from "./send";
 
 const several = (n: number, one: string, many: string) => (n === 1 ? one : many.replace("{n}", String(n)));
@@ -33,6 +35,37 @@ export function fabChangedMessage(robotId: string, names: string[]): PushMessage
     body: names.length === 1 ? `${names[0]} changed in CAD. Check it before you go on` : `${names.length} parts you're making changed in CAD`,
     url: `/robots/${robotId}/fab?mine=1`,
     tag: `changed:${robotId}`,
+  };
+}
+
+// A Shop Fab machine inside a sentence: "6 parts for the laser".
+const FOR_MACHINE: Record<string, string> = { laser: "the laser", "manual-mill": "the manual mill", bending: "bending", countersunk: "countersinking", lathe: "the lathe", cnc: "the CNC" };
+const partsFor = (n: number, machine: string) => `${several(n, "1 part", "{n} parts")} for ${FOR_MACHINE[machine] ?? machineName(machine)}`;
+
+// Batches someone else gave a member, on one robot (Harel, 2026-12-31): Shop Fab's Work, the batch open
+// when it is one. `parts`: still to make there.
+export function batchMessage(robotId: string, batches: { id: string; machine: string; parts: number }[]): PushMessage {
+  const one = batches.length === 1 ? batches[0] : null;
+  return {
+    title: one ? "You got a batch" : `You got ${batches.length} batches`,
+    body: batches.map((b) => partsFor(b.parts, b.machine)).join("\n"),
+    url: `/robots/${robotId}/fab?${one ? `batch=${one.id}` : "mine=1"}`,
+    tag: `batch:${batches.map((b) => b.id).sort()[0]}`,
+  };
+}
+
+// The evening's parts waiting at a member's machines (Harel, 2026-12-31), a line per machine: Shop Fab's
+// Work on the robot with the most. The robots are named only when there are several.
+export function machinesMessage(work: (MachineWork & { robot: string })[]): PushMessage {
+  const total = new Map<string, number>();
+  for (const w of work) total.set(w.robotId, (total.get(w.robotId) ?? 0) + w.parts);
+  const place = (w: MachineWork) => MACHINES.findIndex((m) => m.id === w.machine);
+  const lines = [...work].sort((a, b) => total.get(b.robotId)! - total.get(a.robotId)! || a.robotId.localeCompare(b.robotId) || place(a) - place(b));
+  return {
+    title: "Parts for your machines",
+    body: lines.map((w) => `${total.size > 1 ? `${w.robot}: ` : ""}${partsFor(w.parts, w.machine)}`).join("\n"),
+    url: `/robots/${lines[0].robotId}/fab?mine=1`,
+    tag: "machines",
   };
 }
 

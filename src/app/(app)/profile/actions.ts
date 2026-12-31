@@ -3,7 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
-import { PUSH_KINDS, canPick } from "@/config/push";
+import { canPick, choicesOf, isPushKind, kindsOf } from "@/config/push";
 import type { Team } from "@/config/teams";
 import { requireAdmin, requireMember } from "@/lib/auth";
 import { createMcpToken } from "@/lib/mcp/tokens";
@@ -75,12 +75,15 @@ export async function setOwnTeam(team: Team | null, systemId: string | null) {
   revalidatePath("/", "layout");
 }
 
-// The notifications the member gets (Profile → Notifications, plan/web-push.md). Kinds they can't
-// pick are dropped, so a stale page can't turn on another role's.
-export async function setPushKinds(kinds: string[]): Promise<{ error?: string }> {
+// One notification switched on or off (Profile → Notifications, plan/web-push.md). Only that kind is
+// saved as the member's own choice; the rest follow the defaults (choicesOf). One they can't pick is
+// left alone, so a stale page can't turn on another role's.
+export async function setPushKind(kind: string, on: boolean): Promise<{ error?: string }> {
   const member = await requireMember();
-  const chosen = PUSH_KINDS.filter((k) => kinds.includes(k) && canPick(k, member));
-  await db.update(schema.members).set({ pushKinds: chosen }).where(eq(schema.members.id, member.id));
+  if (isPushKind(kind) && canPick(kind, member)) {
+    const pushChoices = { ...choicesOf(member), [kind]: !!on };
+    await db.update(schema.members).set({ pushChoices, pushKinds: kindsOf({ ...member, pushChoices }) }).where(eq(schema.members.id, member.id));
+  }
   revalidatePath("/profile");
   return {};
 }

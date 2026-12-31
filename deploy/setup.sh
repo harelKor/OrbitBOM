@@ -17,6 +17,7 @@
 #   - 2 GB swap (the micro VM has 1 GB of memory)
 #   - orbitparts.service (Next's standalone server.js) reading secrets from /opt/orbitparts/shared/.env
 #   - orbitparts-keep-alive.timer: the daily /api/cron/keep-alive Vercel Cron used to call
+#   - orbitparts-evening.timer: /api/cron/evening at 19:00 in Israel (the parts waiting for each member's machines)
 #   - orbitparts-backup-hourly.timer: installed but left off (docs/runbook.md, "Hourly backups")
 #   - orbitparts-backup.timer: the nightly pg_dump of the database to R2 (deploy/backup.sh), with
 #     pg_dump 17 from apt.postgresql.org (Ubuntu 24.04 has 16, which can't dump Postgres 17) and rclone.
@@ -29,7 +30,7 @@ set -euo pipefail
 {
 # Bump when what only this script can install changes (units, timers, sudoers, the backup launcher):
 # Deploy compares it with /opt/orbitparts/bin/setup-version and warns while the server is older.
-SETUP_VERSION=2
+SETUP_VERSION=3
 SITE_HOST="${1:?usage: setup.sh <site-host> '<deploy public key>'}"
 DEPLOY_KEY="${2:?usage: setup.sh <site-host> '<deploy public key>'}"
 ROOT=/opt/orbitparts
@@ -169,6 +170,34 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
+# The evening's notifications (Harel, 2026-12-31), at 19:00 in Israel summer and winter. Not Persistent:
+# one missed while the server was off is not news the next morning.
+cat > /etc/systemd/system/orbitparts-evening.service <<EOF
+[Unit]
+Description=OrbitParts evening notifications
+After=orbitparts.service
+StartLimitIntervalSec=1h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=orbit
+EnvironmentFile=$ROOT/shared/.env
+Restart=on-failure
+RestartSec=5min
+ExecStart=/usr/bin/curl -fsS -m 120 -H "Authorization: Bearer \${CRON_SECRET}" http://127.0.0.1:3000/api/cron/evening
+EOF
+cat > /etc/systemd/system/orbitparts-evening.timer <<'EOF'
+[Unit]
+Description=Run the OrbitParts evening notifications
+
+[Timer]
+OnCalendar=*-*-* 19:00:00 Asia/Jerusalem
+
+[Install]
+WantedBy=timers.target
+EOF
+
 # Database backups to R2 (deploy/backup.sh): nightly, well before the shop's day in Israel, and
 # hourly for the season. A failed one is tried again: at boot Postgres or the network may not be
 # there yet, and R2 has bad minutes.
@@ -250,8 +279,8 @@ EOF
 
 systemctl daemon-reload
 # Not the hourly backup: it is turned on for the season (docs/runbook.md, "Hourly backups").
-systemctl enable orbitparts.service orbitparts-keep-alive.timer orbitparts-backup.timer
-systemctl start orbitparts-keep-alive.timer orbitparts-backup.timer
+systemctl enable orbitparts.service orbitparts-keep-alive.timer orbitparts-evening.timer orbitparts-backup.timer
+systemctl start orbitparts-keep-alive.timer orbitparts-evening.timer orbitparts-backup.timer
 # The drill once its script was sent along. It only reads R2 and makes a scratch database; until
 # deploy/database.sh has run it stops at once, and the health check says it has no result.
 if [ -f "$ROOT/bin/move-db" ]; then systemctl enable --now orbitparts-drill.timer; fi

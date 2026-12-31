@@ -36,7 +36,10 @@ async function inLang(msg: PushMessage, lang: string) {
   if (lang !== "he") return { ...msg, dir: "ltr" as const };
   const t = await hebrewTranslator();
   const say = (s: string) => stripIsolates(t(s) ?? s);
-  return { ...msg, title: say(msg.title), body: say(msg.body), dir: "auto" as const };
+  // A body whose every line is a sentence of its own (a line per machine); anything else is one text.
+  const lines = msg.body.split("\n");
+  const body = lines.every((l) => t(l)) ? lines.map(say).join("\n") : say(msg.body);
+  return { ...msg, title: say(msg.title), body, dir: "auto" as const };
 }
 
 export async function sendPush(target: PushTarget, msg: PushMessage): Promise<PushResult> {
@@ -55,6 +58,8 @@ export async function sendPush(target: PushTarget, msg: PushMessage): Promise<Pu
       team: members.team,
       isMentor: members.isMentor,
       systemId: members.systemId,
+      machines: members.machines,
+      pushChoices: members.pushChoices,
       pushKinds: members.pushKinds,
     })
     .from(pushSubscriptions)

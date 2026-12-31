@@ -648,7 +648,7 @@ export function BatchCard({
     const small = members.slice(0, 4);
     return (
       <>
-      <div ref={ref} data-batch-card="" {...dropProps} draggable={draggable} onDragStart={dragStart} className="min-w-0" style={open ? { marginBottom: 0 } : undefined}>
+      <div ref={ref} data-batch-card={batch.id} {...dropProps} draggable={draggable} onDragStart={dragStart} className="min-w-0" style={open ? { marginBottom: 0 } : undefined}>
         <div
           role="button"
           tabIndex={0}
@@ -715,7 +715,7 @@ export function BatchCard({
     <>
     <div
       ref={ref}
-      data-batch-card=""
+      data-batch-card={batch.id}
       data-arrival={arrival ? "" : undefined}
       {...dropProps}
       draggable={draggable}
