@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ReleasedSnapshot } from "@/db/schema";
 import { MAX_PASTE, parsePaste } from "./paste";
 import { matchOf, spareState, type SparePart } from "./spares";
-import { bySection, ticked, typed, robotFor, finds, nextLeft } from "./view";
+import { bySection, ticked, typed, robotFor, finds, nextLeft, linesOfItem } from "./view";
 
 const snap = (shapeSig: string | null, versionLabel = "V14", material: string | null = "Aluminum 4mm") => ({ name: "Plate", quantity: 1, material, shapeSig, versionLabel, status: "Released", at: "2027-01-01T00:00:00Z" }) as unknown as ReleasedSnapshot;
 const part = (over: Partial<SparePart> = {}): SparePart => ({
@@ -130,5 +130,13 @@ describe("the sectioned tool list", () => {
     expect(TEAM_TOOLS).toHaveLength(100);
     expect(new Set(TEAM_TOOLS.map((t) => t.name)).size).toBe(100);
     expect(TEAM_TOOLS.every((t) => t.name && t.amount)).toBe(true);
+  });
+});
+
+describe("linesOfItem", () => {
+  const line = (name: string, itemId: string | null = null, partId: string | null = null) => ({ name, itemId, partId });
+  it("takes the lines linked to the item, and hand-typed ones of its name", () => {
+    const lines = [line("Drill", "i1"), line(" drill "), line("Drill", "i2"), line("Drill", null, "p1"), line("Saw")];
+    expect(linesOfItem(lines, { id: "i1", name: "Drill" })).toEqual([lines[0], lines[1]]);
   });
 });

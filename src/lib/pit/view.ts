@@ -47,3 +47,9 @@ export function robotFor(robots: readonly PitRobot[], current: string | null): s
 
 // The values already typed in a field, for its suggestions.
 export const typed = (values: readonly (string | null)[]) => [...new Set(values.filter((v): v is string => !!v))];
+
+// The lines a scanned item stands for (the Pit's Scan, Harel 2026-12-31): linked to it, else typed by
+// hand with its name.
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+export const linesOfItem = <T extends { itemId: string | null; partId: string | null; name: string }>(lines: readonly T[], item: { id: string; name: string }) =>
+  lines.filter((l) => l.itemId === item.id || (!l.itemId && !l.partId && same(l.name, item.name)));

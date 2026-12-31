@@ -17,7 +17,8 @@ import type { InvCategory, Item, Location } from "../types";
 // Lending's picking: how many of an item are picked, its limit, and its + / −.
 // `one`: a single button per item in place of + / − (Unpack's Arrived, the Pit's Packed; Harel, 2026-12-31):
 // `of` says what it reads (null: none for this item), `run` does it, and Scan goes on to the next one.
-export type ScanOne = { of: (item: Item) => { label: string; done?: boolean; disabled?: boolean } | null; run: (item: Item) => void };
+// `part`: a made part's sticker was read (its id, and the part a spare copy is of).
+export type ScanOne = { of: (item: Item) => { label: string; done?: boolean; disabled?: boolean } | null; run: (item: Item) => void; part?: (partIds: string[]) => void };
 export type ScanPick = { countOf: (id: string) => number; maxOf: (item: Item) => number; onStep: (id: string, d: -1 | 1) => void; one?: ScanOne };
 
 // The one button of `pick.one`.
