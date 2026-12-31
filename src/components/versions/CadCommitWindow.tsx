@@ -5,8 +5,10 @@ import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
+import type { ModelKind } from "@/db/schema";
 import type { CadChange } from "@/lib/versions/cadDiff";
 import { ChangePreviews } from "./ChangePreviews";
+import { CommitWarnings, useCommitChecks } from "./CommitWarnings";
 import { OneName } from "./OneName";
 import { InFabCount, InFabWarning, useFabNow } from "./InFabWarning";
 
@@ -33,6 +35,7 @@ export function CadCommitWindow({
   error = null,
   onCommit,
   title,
+  check,
 }: {
   open: boolean;
   onClose: () => void;
@@ -45,6 +48,9 @@ export function CadCommitWindow({
   // Absent: a version's Commit window shown again from the version tree (read-only, Harel 2026-11-17).
   onCommit?: (makeVersion: boolean, name: string) => void;
   title?: string;
+  // The check being committed (owner: a system's id, or "robot"): new interferences and the weight
+  // change are worked out from it in the browser and shown as warnings (Harel, 2026-12-31).
+  check?: { kind: ModelKind; owner: string; draftId: string };
 }) {
   useHelpTopic("cad-commit", open);
   const [makeVersion, setMakeVersion] = useState(false);
@@ -52,6 +58,7 @@ export function CadCommitWindow({
   const [expanded, setExpanded] = useState<string | null>(null);
   // Not on a version's window shown again: what's in fab now has nothing to do with it.
   const { fab: inFab } = useFabNow({ robot: robotId }, open && !!onCommit && changes.length > 0);
+  const checks = useCommitChecks(robotId, onCommit ? check : undefined, changes, open);
   const source = (at: CadChange["before"]) => (at ? { url: `/api/robots/${robotId}/cad-preview?${new URLSearchParams({ file: at.file, k: at.k })}` } : null);
   const counts = (["modified", "count", "added", "removed"] as const)
     .map((k) => ({ k, n: changes.filter((c) => chipOf(c) === CHIP[k]).length }))
@@ -73,6 +80,9 @@ export function CadCommitWindow({
         </div>
 
         <OneName names={oneName} />
+
+        {/* Warnings only: Commit never waits for them. */}
+        <CommitWarnings run={checks} />
 
         {onCommit && (
         <form

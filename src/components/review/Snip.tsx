@@ -7,6 +7,8 @@ import type { SnipStroke } from "@/db/schema";
 import type { ReviewComment } from "@/lib/data/cadReview";
 import { SNIP_COLORS } from "@/lib/reviews/snipStrokes";
 import { safeAction } from "@/lib/safeAction";
+import { useRouter } from "next/navigation";
+import { commentsChanged } from "./liveComments";
 
 // Snip (Harel, 2026-11-10): a rectangle cut from the 3D view, drawn on with a pen of any size and
 // colour, an eraser and undo. Anyone draws on a comment's snip; its author erases any line, the
@@ -288,6 +290,7 @@ export function SnipEditor({
 // A comment's snip: its picture, a tap opens it to draw on (saved for everyone).
 export function CommentSnip({ c, small = false, big = false }: { c: ReviewComment; small?: boolean; big?: boolean }) {
   const me = useContext(SnipMe);
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [saving, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -319,6 +322,7 @@ export function CommentSnip({ c, small = false, big = false }: { c: ReviewCommen
               const keep = lines.filter((l) => l.by !== me && l.from !== undefined).map((l) => l.from!);
               const r = await safeAction(() => saveReviewSnip(c.id, own, keep));
               if (r.error) return setError(r.error);
+              if (!commentsChanged()) router.refresh();
               setOpen(false);
             })
           }

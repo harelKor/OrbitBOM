@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   if (!member.onshapeConnected) return NextResponse.json({ error: "Connect Onshape on your OrbitParts profile page to list the sketches." }, { status: 403 });
   const ref = parseOnshapeUrl(new URL(request.url).searchParams.get("url") ?? "");
   if (!ref?.eid) return NextResponse.json({ error: "Open this from a Part Studio." }, { status: 400 });
-  const client = onshapeClient(member.id, ref.baseUrl);
+  const client = onshapeClient(member.id, ref.baseUrl, { flow: "geometry-sketches" });
   try {
     return NextResponse.json({ sketches: await listSketches(client, apiPath(ref)) });
   } catch (err) {

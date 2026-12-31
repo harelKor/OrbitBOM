@@ -37,20 +37,31 @@ export function madeOf(part: typeof partDrawings.$inferSelect.part): string {
   return createHash("sha256").update(said).digest("hex").slice(0, 16);
 }
 
+// Two people with one drawing open: the second Save would wipe the first one's edits (Harel, 2026-12-31).
+export const CHANGED_MEANWHILE = "This drawing changed meanwhile. Reload to see it.";
+
 // The editor's Save and MCP edit_drawing. Refused while locked; after an unlock, flags the change.
-// `made`: the drawing the edits were made on (`madeOf`).
-export async function saveDrawingEdits(partId: string, sent: DrawingEdits, memberId: string | null, made?: string | null): Promise<{ error?: string; status?: number }> {
+// `made`: the drawing the edits were made on (`madeOf`). `at`: when the row was saved as the editor
+// loaded it (`savedAt`), checked under the row's lock; MCP sends none, as it reads the drawing first.
+// `savedAt` back: what the editor sends with its next save.
+export async function saveDrawingEdits(partId: string, sent: DrawingEdits, memberId: string | null, made?: string | null, at?: string | null): Promise<{ error?: string; status?: number; savedAt?: string }> {
   return db.transaction(async (tx) => {
     const r = await rowsFor(tx, partId);
     if (!r?.drawing) return { error: "This part has no drawing yet.", status: 404 };
     if (!canEditDrawing(r.state)) return { error: LOCKED_MESSAGE, status: 409 };
     if (made && made !== madeOf(r.drawing.part)) return { error: MADE_AGAIN, status: 409 };
+    if (at && savedSince(r.drawing.updatedAt, at)) return { error: CHANGED_MEANWHILE, status: 409 };
     const edits = keepNewer(r.drawing.rev, r.drawing.edits.extra, sent);
-    const lock = r.state === "open" ? savedWhileOpen(r.drawing.lock, !!r.drawing.released, new Date().toISOString()) : r.drawing.lock;
-    await tx.update(partDrawings).set({ edits, rev: revWithViews(r.drawing.rev, edits.extra), lock, checksLeft: checksLeft(r.drawing.part, edits, processMachines(r.part), await addedViews(partId, edits)), updatedBy: memberId, updatedAt: new Date() }).where(eq(partDrawings.partId, partId));
-    return {};
+    // Always later than the save it follows, or one in the same millisecond would pass for it.
+    const now = new Date(Math.max(Date.now(), r.drawing.updatedAt.getTime() + 1));
+    const lock = r.state === "open" ? savedWhileOpen(r.drawing.lock, !!r.drawing.released, now.toISOString()) : r.drawing.lock;
+    await tx.update(partDrawings).set({ edits, rev: revWithViews(r.drawing.rev, edits.extra), lock, checksLeft: checksLeft(r.drawing.part, edits, processMachines(r.part), await addedViews(partId, edits)), updatedBy: memberId, updatedAt: now }).where(eq(partDrawings.partId, partId));
+    return { savedAt: now.toISOString() };
   });
 }
+
+// Saved after `at` (an ISO time): to the millisecond, as JavaScript reads the row both times.
+export const savedSince = (updatedAt: Date, at: string) => updatedAt.getTime() !== Date.parse(at);
 
 // Regenerate, Delete, an added view's picture: refused while the drawing is locked.
 export async function drawingWriteDenied(partId: string, exec: Exec = db): Promise<string | null> {

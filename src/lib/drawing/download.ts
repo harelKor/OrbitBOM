@@ -7,6 +7,7 @@ import type { DrawingEdits } from "@/db/schema";
 import type { ExtraView } from "./extra";
 import { applyEdits, layoutFor, turnViews } from "./layout";
 import { lookWarning } from "./look";
+import { sheetWarning } from "./printed";
 import type { Part } from "./read";
 import { drawingSvg } from "./svg";
 import type { TitleBlock } from "./types";
@@ -31,6 +32,7 @@ export type DrawingResponse = {
   extraViews?: ExtraView[];
   rev?: string | null;
   made?: string; // which drawing this is, sent back with a save (lockDb.ts madeOf)
+  savedAt?: string; // when the row was last saved, sent back with a save: another save meanwhile refuses it
   lock?: LockInfo;
   kept?: boolean;
   machines?: string[]; // the part's processes in order, for the drawing checklist (checks.ts)
@@ -76,7 +78,8 @@ async function dataUrl(href: string): Promise<string> {
 
 export async function downloadDrawing(partId: string, format: "png" | "pdf") {
   const r = await fetchDrawing(partId);
-  const drawn = drawingFromResponse(r);
+  // The file is what gets printed: it says when it's out of date (printed.ts).
+  const drawn = ((d) => ({ ...d, warning: sheetWarning(d.warning, r) }))(drawingFromResponse(r));
   // An SVG painted as an image loads nothing from outside: added views' pictures go in as data.
   const d = { ...drawn, views: await Promise.all(drawn.views.map(async (v) => (v.href ? { ...v, href: await dataUrl(v.href) } : v))) };
   const canvas = await canvasOf(drawingSvg(d), d.sheet.w, d.sheet.h);

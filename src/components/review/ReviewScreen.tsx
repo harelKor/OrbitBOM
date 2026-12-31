@@ -21,6 +21,7 @@ import { startMeeting } from "@/lib/reviews/meeting";
 import { SnipEditor, SnipMe, SnipOverlay, type SnipDraft } from "@/components/review/Snip";
 import { ViewerToolbar } from "@/components/review/ViewerToolbar";
 import { DesignCheck, type Finding } from "@/components/check/DesignCheck";
+import { useCheckRun } from "@/components/check/checkRun";
 import { hideOverlap, markFinding, showOverlap } from "@/components/check/showOverlap";
 import type { Clash, DesignFinding } from "@/lib/check/types";
 import { MeasureBox } from "@/components/viewer/MeasureBox";
@@ -35,6 +36,7 @@ import { Icon } from "@/components/ui/Icon";
 import { CadCommitWindow } from "@/components/versions/CadCommitWindow";
 import { changesBySystem, diffVersions, isOld, OLD, plainKey, type SystemChanges, type VersionChange } from "@/lib/versions/versionDiff";
 import { ChangeList, type ShownChange } from "./ChangeList";
+import { Presence } from "./Presence";
 import type { PageTools } from "./IntegrationBoard";
 import { buildVersion, useVersionModel, VersionContext, type Entry, type LitVersion, type VersionPick, type VersionTarget } from "./versionView";
 import { openInOnshape } from "@/lib/onshape/partLink";
@@ -691,10 +693,8 @@ export function ReviewScreen({
   );
   useArrival(robots, tools, kind, focusComment);
   const meet = useMeeting({
-    robotId,
     store: reviews?.meeting,
     reviews: reviews?.list,
-    word: reviews?.word,
     comments,
     tools,
     kind,
@@ -901,6 +901,36 @@ export function ReviewScreen({
       ...(!vt && compareLast && changes && colors === "compare" ? [{ label: "Compare to last version", run: () => showVersion({ mode: "compare", ...compareLast, only: keys }) }] : []),
     ];
   };
+  // Share view (Wave 4, Harel 2026-12-31): this page's address with the view as it is now, and a PNG of
+  // what the 3D view shows.
+  const shareLink = () => {
+    if (!tools) return location.href;
+    const hash = hashWithLink(verNow.current, hashWithView(captureView(tools, colorsRef.current)));
+    return location.origin + location.pathname + location.search + hash;
+  };
+  const sharePng = () => {
+    const r = section.current?.getBoundingClientRect();
+    if (!tools || !r) return null;
+    const bg = getComputedStyle(section.current!).backgroundColor;
+    return tools.snapshot({ x: 0, y: 0, w: r.width, h: r.height }, bg, "image/png")?.dataUrl ?? null;
+  };
+  // The panel's tabs: only those this page has.
+  const panelTabs = useMemo(
+    () => [{ value: "tree" as const, label: "Tree" }, ...(check ? [{ value: "check" as const, label: "Check" }] : []), ...(top ? [{ value: "integration" as const, label: "Integration" }] : [])],
+    [check, top],
+  );
+  const [tab, setTab] = useState<PanelTab>("tree");
+  // A comment's version tag lights its version in the tree, and a Design check asked for from the
+  // board is run (and followed) on the Check tab.
+  const run = useCheckRun();
+  const lit = versions?.lit ?? null;
+  const [seen, setSeen] = useState({ lit, asked: run.asked });
+  if (seen.lit !== lit || seen.asked !== run.asked) {
+    setSeen({ lit, asked: run.asked });
+    if (lit && lit !== seen.lit) setTab("tree");
+    else if (run.asked && !seen.asked && check) setTab("check");
+  }
+  const tabShown: PanelTab = panelTabs.some((t) => t.value === tab) ? tab : "tree";
   const focusName = focus ? (nameByKey.get(focus) ?? comments.find((c) => c.partKey === focus)?.partName ?? "The part") : null;
   // The Part colours toggle and its legend: over the 3D view on wide screens, in the Versions panel
   // on phones (Harel, 2026-11-19).
@@ -1016,9 +1046,14 @@ export function ReviewScreen({
         <button className="btn-primary h-12 w-full justify-center text-base shadow-[0_0_18px_-4px_var(--color-accent)] active:scale-[0.98] max-lg:hidden" onClick={addToPicked}>
           + Add comment
         </button>
+        {tools && <ShareView link={shareLink} png={sharePng} />}
         {colourToggle && <div className="flex flex-col items-start gap-2 lg:hidden">{colourToggle}</div>}
-        {top?.(pageTools)}
+        {/* Tree | Check | Integration as tabs, not one long column (Wave 4, Harel 2026-12-31). Every tab
+          stays mounted, hidden by CSS, so a running Design check or an open board keeps going. */}
+        {panelTabs.length > 1 && <Segmented label="Panel" value={tabShown} onChange={setTab} options={panelTabs} />}
+        {top && <div className={tabShown === "integration" ? "contents" : "hidden"}>{top(pageTools)}</div>}
         {check && (
+          <div className={tabShown === "check" ? "contents" : "hidden"}>
           <DesignCheck
             key={kind}
             robotId={robotId}
@@ -1039,8 +1074,9 @@ export function ReviewScreen({
             picked={selected}
             onComment={commentFinding}
           />
+          </div>
         )}
-        {panel(showPart, open.filter((c) => !c.robot?.away))}
+        <div className={tabShown === "tree" ? "contents" : "hidden"}>{panel(showPart, open.filter((c) => !c.robot?.away))}</div>
       </aside>
       {!presenting && <PanelResizer root={root} />}
 
@@ -1056,6 +1092,7 @@ export function ReviewScreen({
           />
         )}
         {snipStep === "drag" && <SnipOverlay onSnip={takeSnip} onCancel={() => setSnipStep(null)} />}
+        <Presence robotId={robotId} tools={vt ? null : tools} kind={kind} presenting={presenting} />
         {(models?.both || robots) && !presenting && (
           <div className="absolute top-3 left-1/2 z-10 w-max max-w-[calc(100%-12.5rem)] -translate-x-1/2 max-lg:hidden">
             <ViewSwitches models={models} robots={robots} onRobot={() => toRobot()} />
@@ -1465,6 +1502,38 @@ export function ReviewScreen({
   );
 }
 
+// Copy link copies the view's address; PNG saves the 3D view as a picture.
+function ShareView({ link, png }: { link: () => string; png: () => string | null }) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(link());
+      toast("Link to this view copied");
+    } catch {
+      toast("Couldn't copy the link: copy it from the address bar.", true);
+    }
+  };
+  const save = () => {
+    const url = png();
+    if (!url) return toast("Couldn't take a picture of the 3D view.", true);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `OrbitParts view ${new Date().toISOString().slice(0, 10)}.png`;
+    a.click();
+  };
+  return (
+    <div className="flex gap-2">
+      <button type="button" className="btn h-10 flex-1 justify-center whitespace-nowrap active:scale-[0.98]" onClick={() => void copy()} title="Copy a link that opens this page at this view">
+        <Icon name="link" />
+        <span>Share view</span>
+      </button>
+      <button type="button" className="btn h-10 justify-center whitespace-nowrap active:scale-[0.98]" onClick={save} title="Download the 3D view as a picture">
+        <Icon name="download" />
+        <span>PNG</span>
+      </button>
+    </div>
+  );
+}
+
 function Dot({ c, children }: { c: string; children: React.ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -1475,6 +1544,7 @@ function Dot({ c, children }: { c: string; children: React.ReactNode }) {
 }
 
 const NO_GROUPS = new Set<number>();
+type PanelTab = "tree" | "check" | "integration";
 // Below Tailwind's lg (64rem): the phone layout.
 const isPhone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 63.98rem)").matches;
 const TAGS_KEY = "orbit-cad-comment-tags";

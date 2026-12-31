@@ -22,7 +22,7 @@ export const inPanelScope = (path: string) => PANEL_COOKIE_PATHS.some((p) => und
 // (version, snips, Onshape versions), Insert's 3D view and the Basepart's Geometry. A new fetch from
 // a panel page to another route answers 404 until it's added here. client-error: a page of it crashed.
 const PANEL_API: RegExp[] = [
-  /^robots\/[\w-]+\/(model|model\/version|cad-preview|pictures)$/,
+  /^robots\/[\w-]+\/(model|model\/version|cad-preview|cad-preview\/whole|pictures)$/,
   /^systems\/[\w-]+\/(part-data|preview|onshape-versions)$/,
   /^onshape\/(update-cost|sketches)$/,
   /^review-snips$/,

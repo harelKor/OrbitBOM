@@ -499,7 +499,7 @@ async function buildInTurn(robotId: string, memberId: string, deadline: number, 
   if (!sources.length) throw new OnshapeError(kind === "basepart" ? "Sync a Basepart Part Studio or assembly from the Onshape panel first." : "Link this robot's systems to their Onshape assemblies first.");
   // A member pressed Update (or synced a system): the 3D follows on the same calls, or
   // an update late in the day would land without it. Nothing builds a model in the background.
-  const client = onshapeClient(memberId, sources[0].baseUrl, { priority: true });
+  const client = onshapeClient(memberId, sources[0].baseUrl, { priority: true, flow: "3d-model" });
   try {
     return await buildStep(robotId, client, sources, deadline, kind);
   } finally {

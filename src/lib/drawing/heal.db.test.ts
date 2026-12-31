@@ -14,6 +14,10 @@ vi.mock("./bodyStore", async () => {
   const { packBody } = await import("./bodyPack");
   return { loadBody: async (id: string) => (bodies.has(id) ? packBody(bodies.get(id) as Body) : null), saveBody: async (id: string, b: Body) => void bodies.set(id, b) };
 });
+// redrawAtLock reads R2 and the kept 3D model: here, what a test puts in `meshes`.
+const meshes = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("./partMesh", async (orig) => ({ ...(await orig<object>()), keptMeshes: async (_: string, rows: { id: string }[]) => new Map(rows.flatMap((r) => (meshes.has(r.id) ? [[r.id, meshes.get(r.id)]] : []))) }));
+vi.mock("@/lib/storage/r2", async (orig) => ({ ...(await orig<object>()), storageConfigured: () => true }));
 const url = process.env.TEST_DATABASE_URL;
 
 if (!url) describe.skip("drawings put right (database): set TEST_DATABASE_URL", () => {});
@@ -63,6 +67,19 @@ else
       // From its own geometry it is read again.
       const again = await healed(body, { rev: own, reader: 1, mesh: false });
       expect([again.result, again.now.part.reader]).toEqual(["current", READER]);
+    });
+    it("draws a drawing again at its part's new fab lock from the geometry kept, when that is the new shape", async () => {
+      const { redrawAtLock } = await import("./heal");
+      const here = { ...mesh, partId: "p" };
+      const [part] = await db.insert(schema.parts).values({ systemId: system.id, onshapeName: "plate", classification: "inhouse", quantity: 1, thumbnailRev: await meshRev([here]) }).returning();
+      await db.insert(schema.partDrawings).values({ partId: part.id, rev: "g0", part: { ...readPart(long)!, reader: READER }, edits: { checks: ["tolerances"] } });
+      // Nothing kept of the new shape: left as it is.
+      expect(await redrawAtLock(part.id, null)).toBe("unsure");
+      bodies.set(part.id, body);
+      meshes.set(part.id, here);
+      expect(await redrawAtLock(part.id, null)).toBe("current");
+      const [now] = await db.select().from(schema.partDrawings).where(eq(schema.partDrawings.partId, part.id));
+      expect([now.rev, now.part.kind === "plate" && now.part.front.w, now.edits.checks]).toEqual([part.thumbnailRev, 100, undefined]);
     });
     it("says when only an added picture is left to draw again", async () => {
       const extra = [{ key: "addp", dir: [1, 1, 1] as V3, right: [1, -1, 0] as V3, pic: { w: 1, h: 1, rev: "g-1" } }];

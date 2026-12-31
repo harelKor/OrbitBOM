@@ -26,7 +26,16 @@ export const VIEWS: Record<ViewName, [number, number, number]> = {
 export type Projection = "ortho" | "perspective";
 // The camera as plain numbers (scene frame), for saved views: where it looks, the direction from
 // there to the camera, and half the view's height at that point in metres.
-export type ViewPose = { target: [number, number, number]; dir: [number, number, number]; half: number; projection: Projection };
+// `aspect`: the view's width / height when the pose was taken (left out by older views). A view taken on a
+// wide screen and put back on a phone keeps its width in sight (Wave 4, Harel 2026-12-31).
+export type ViewPose = { target: [number, number, number]; dir: [number, number, number]; half: number; projection: Projection; aspect?: number };
+
+// The half height to show a pose taken at `from` (width / height) on a view of `to`: never narrower than
+// what the author saw, so a laptop's view opened on a phone isn't far too close.
+export function halfFor(half: number, from: number | undefined, to: number): number {
+  if (!from || !(from > 0) || !(to > 0) || from <= to) return half;
+  return half * (from / to);
+}
 
 export type CameraTools = {
   view: (name: ViewName | "fit") => void; // animated, framed on what's shown
@@ -348,7 +357,20 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
       .addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(from.quat), (b.y - a.y) * perPx);
     animateTo({ ...from, target });
   };
+  // A Fit asked for before the view had a size (the CAD page's phone layout sizes it after the first
+  // frame): done again once it has one, unless someone moved the camera meanwhile. Without it the
+  // model was framed for a square and opened far too close on a tall phone screen.
+  let sizeless: { b: THREE.Box3; minRadius: number } | null = null;
+  const sizes = new ResizeObserver(() => {
+    if (!sizeless || !el.clientWidth || !el.clientHeight) return;
+    const { b, minRadius } = sizeless;
+    sizeless = null;
+    fit(b, minRadius);
+  });
+  sizes.observe(el);
+  controls.addEventListener("start", () => (sizeless = null));
   const fit = (b: THREE.Box3, minRadius = 0.02) => {
+    sizeless = el.clientWidth && el.clientHeight ? null : { b: b.clone(), minRadius };
     lastFrame = { b: b.clone(), dir: direction(), minRadius, t: performance.now() };
     const pose = framing(b, direction(), minRadius);
     if (!pose) return;
@@ -406,11 +428,13 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
 
   const pose = (): ViewPose => {
     const p = goal ?? current();
-    return { target: p.target.toArray(), dir: BACK.clone().applyQuaternion(p.quat).toArray(), half: p.half, projection: camera.ortho ? "ortho" : "perspective" };
+    const aspect = el.clientWidth && el.clientHeight ? Math.round((el.clientWidth / el.clientHeight) * 1000) / 1000 : undefined;
+    return { target: p.target.toArray(), dir: BACK.clone().applyQuaternion(p.quat).toArray(), half: p.half, projection: camera.ortho ? "ortho" : "perspective", ...(aspect ? { aspect } : {}) };
   };
   const setPose = (vp: ViewPose, animate = true) => {
     if ((vp.projection === "ortho") !== camera.ortho) setProjection(vp.projection, false);
-    const to = { target: new THREE.Vector3(...vp.target), quat: lookFrom(new THREE.Vector3(...vp.dir)), half: vp.half };
+    const now = el.clientWidth && el.clientHeight ? el.clientWidth / el.clientHeight : camera.aspect;
+    const to = { target: new THREE.Vector3(...vp.target), quat: lookFrom(new THREE.Vector3(...vp.dir)), half: halfFor(vp.half, vp.aspect, now) };
     if (animate) animateTo(to);
     else {
       stop();
@@ -566,6 +590,7 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     },
     dispose: () => {
       stop();
+      sizes.disconnect();
       watchers.clear();
       controls.dispose();
       letGo();

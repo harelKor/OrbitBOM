@@ -1,30 +1,27 @@
-import { and, eq, or } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { db, schema } from "@/db";
 import { getMember } from "@/lib/auth";
 import { ticksWord } from "@/lib/assembly/doing";
+import { liveAll, stepTicks } from "@/lib/assembly/liveRead";
 import { whoIsOn } from "@/lib/assembly/workingSave";
 import { myAccess } from "@/lib/projectAccess";
 import { isUuid } from "@/lib/uuid";
 
-const { assemblySteps, assemblyTicks, systems } = schema;
-
 // One short word that changes when a step was ticked, taken back or edited, or someone started
-// or stopped building one: an open Assembly page asks for it (components/assembly/useOthersTicks.ts) and
-// reads the page again only when it moved.
-export async function GET(_request: Request, { params }: { params: Promise<{ robotId: string }> }) {
+// or stopped building one: an open Assembly page asks for it (components/assembly/useOthersTicks.ts).
+// `?have=<its own word>`: when the word moved, the answer also holds the steps and the rows that move with a
+// tick (lib/assembly/live.ts), so the page puts them in itself; it reads the page again only when a step
+// itself changed.
+export async function GET(request: Request, { params }: { params: Promise<{ robotId: string }> }) {
   if (!(await getMember())) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const { robotId } = await params;
   const mine = await myAccess(); // null: every project is open
   if (!isUuid(robotId) || (mine && !mine.open.has(robotId))) return NextResponse.json({ error: "Unknown robot." }, { status: 404 });
-  const [on, rows] = await Promise.all([
-    whoIsOn(robotId),
-    db
-      .select({ at: assemblyTicks.doneAt, updatedAt: assemblySteps.updatedAt })
-      .from(assemblySteps)
-      .leftJoin(systems, eq(systems.id, assemblySteps.systemId))
-      .leftJoin(assemblyTicks, eq(assemblyTicks.stepId, assemblySteps.id))
-      .where(and(or(eq(systems.robotId, robotId), eq(assemblySteps.robotId, robotId)), eq(assemblySteps.draft, false))),
-  ]);
-  return NextResponse.json({ word: ticksWord(rows.map((r) => ({ at: r.at?.toISOString() ?? null, updatedAt: r.updatedAt.toISOString() })), [...on].map(([step, w]) => ({ step, member: w.id }))) });
+  const have = new URL(request.url).searchParams.get("have");
+  const [on, rows] = await Promise.all([whoIsOn(robotId), stepTicks(robotId)]);
+  const word = ticksWord(
+    rows.map((r) => ({ at: r.tick?.at ?? null, updatedAt: r.updatedAt })),
+    [...on].map(([step, w]) => ({ step, member: w.id })),
+  );
+  if (have === null || have === word) return NextResponse.json({ word });
+  return NextResponse.json({ word, steps: rows.map((r) => ({ id: r.id, updatedAt: r.updatedAt })), live: await liveAll(robotId, rows, Object.fromEntries(on)) });
 }

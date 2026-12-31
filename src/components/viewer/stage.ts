@@ -54,7 +54,7 @@ export class ViewCamera extends THREE.PerspectiveCamera {
 export type Snip = { dataUrl: string; w: number; h: number };
 export type StageTools = {
   // A rectangle of the view (CSS px from its top left) as a JPEG on `background`; null if empty.
-  snapshot: (rect: { x: number; y: number; w: number; h: number }, background: string) => Snip | null;
+  snapshot: (rect: { x: number; y: number; w: number; h: number }, background: string, type?: "image/jpeg" | "image/png") => Snip | null;
 };
 
 // `lost`: the browser took the WebGL context back (too many open, the GPU reset, a phone short of
@@ -160,7 +160,7 @@ export function createStage(el: HTMLElement, { lost }: { lost?: () => void } = {
 // Snip (Harel, 2026-11-10): drawn again and copied out at once, while the frame is still in the
 // canvas (no preserveDrawingBuffer, which would slow every frame), at the screen's own pixels.
 export function stageTools(stage: Stage): StageTools {
-  const snapshot = (rect: { x: number; y: number; w: number; h: number }, background: string) => {
+  const snapshot = (rect: { x: number; y: number; w: number; h: number }, background: string, type: "image/jpeg" | "image/png" = "image/jpeg") => {
     const src = stage.renderer.domElement;
     const scale = src.width / Math.max(1, src.clientWidth);
     const sx = Math.max(0, rect.x * scale), sy = Math.max(0, rect.y * scale);
@@ -175,7 +175,7 @@ export function stageTools(stage: Stage): StageTools {
     ctx.fillRect(0, 0, out.width, out.height);
     stage.render();
     ctx.drawImage(src, sx, sy, sw, sh, 0, 0, out.width, out.height);
-    return { dataUrl: out.toDataURL("image/jpeg", 0.9), w: out.width, h: out.height };
+    return { dataUrl: out.toDataURL(type, 0.9), w: out.width, h: out.height };
   };
   return { snapshot };
 }

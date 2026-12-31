@@ -16,6 +16,7 @@ import { MeasureBox } from "@/components/viewer/MeasureBox";
 import { openInOnshape } from "@/lib/onshape/partLink";
 import type { PageMenu, ViewerMode, ViewerModel } from "./ModelCanvas";
 import { useMeasurePicks } from "./useMeasurePicks";
+import { SinceLegend, SincePicker, useSince, type BomVersionPick } from "./SinceVersion";
 import {
   BULK_ASK_EVENT,
   BULK_SELECTION_EVENT,
@@ -146,6 +147,11 @@ export function RobotViewer({
   const [dockView, setDockView] = useState<"sections" | "cad">("sections");
   const sectionColors = useMemo(() => (dock ? new Map(parts.map((p) => [p.key, dock.colors[p.id] ?? UNNAMED])) : null), [dock, parts]);
   const bySection = docked && dockView === "sections";
+  // A system page's "Since BOM V…" (Harel, 2026-12-31): off by default; its colours over the view's own
+  // while on, and turning it off brings them back.
+  const [sincePick, setSincePick] = useState<BomVersionPick | null>(null);
+  const since = useSince(robotId, systemId, model, nameByKey, docked ? null : sincePick);
+  const sinceColors = since?.state === "ready" ? since.colors : null;
   // The Naming panel's Suggest asks how the parts sit together (plan/part-naming.md): read here,
   // where the meshes are, in the browser.
   const pickTools = picks.tools;
@@ -431,6 +437,7 @@ export function RobotViewer({
                 {building ?? "Update 3D model"}
               </button>
             )}
+            {model && systemId && <SincePicker systemId={systemId} pick={sincePick} onPick={setSincePick} />}
             {model && (
               <Segmented
                 label="Part colours"
@@ -442,7 +449,7 @@ export function RobotViewer({
                 ]}
               />
             )}
-            {model && view === "status" && (
+            {model && view === "status" && !sinceColors && (
               <label className="flex items-center gap-2 text-xs font-semibold text-muted pointer-coarse:min-h-9" title="How see-through the parts are">
                 Opacity
                 <input
@@ -474,8 +481,8 @@ export function RobotViewer({
           {model ? (
             <ModelCanvas
               model={model}
-              colors={bySection ? sectionColors! : colorMap}
-              mode={bySection ? "status" : docked ? "cad" : colors}
+              colors={bySection ? sectionColors! : (sinceColors ?? colorMap)}
+              mode={bySection || sinceColors ? "status" : docked ? "cad" : colors}
               locateKey={null}
               onLocated={onLocated}
               hidden={hidden}
@@ -490,7 +497,7 @@ export function RobotViewer({
               menu={pageMenu}
               names={nameByKey}
               cube // the view cube and its menu, as on CAD's pages (Harel, 2026-11-11)
-              statusOpacity={bySection ? 0.85 : !docked && view === "status" ? opacity : null}
+              statusOpacity={bySection || sinceColors ? 0.85 : !docked && view === "status" ? opacity : null}
             />
           ) : (
             <>
@@ -593,7 +600,11 @@ export function RobotViewer({
             </div>
           )}
           {/* Docked in the Naming panel, the section heads' dots are the legend. */}
-          {legend.length > 0 && !docked && (
+          {since && !docked ? (
+            <div className="pointer-events-none absolute right-3 bottom-3 left-3 flex flex-wrap gap-x-3 gap-y-1 text-[0.6875rem] text-fg-2">
+              <SinceLegend since={since} />
+            </div>
+          ) : legend.length > 0 && !docked && (
             <div
               className={`pointer-events-none absolute right-3 bottom-3 left-3 flex flex-wrap gap-x-3 gap-y-1 text-[0.6875rem] text-fg-2`}
             >

@@ -21,6 +21,11 @@ describe("viewState", () => {
     expect(encodeView(view)).toMatch(/^[A-Za-z0-9_-]+$/);
   });
 
+  it("keeps the screen shape a view was taken on, within reason", () => {
+    expect(cleanView({ pose: { ...view.pose, aspect: 1.8 } })?.pose.aspect).toBe(1.8);
+    expect(cleanView({ pose: { ...view.pose, aspect: 400 } })?.pose.aspect).toBeUndefined();
+  });
+
   it("keeps the hash's other parts", () => {
     const h = hashWithView(view, "#tab=2&v=old");
     expect(h.startsWith("#tab=2&v=")).toBe(true);

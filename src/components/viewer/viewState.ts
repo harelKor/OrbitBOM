@@ -60,7 +60,8 @@ export function cleanView(x: unknown): ViewState | null {
   const o = x as Record<string, unknown>;
   const p = o.pose as Record<string, unknown> | undefined;
   if (!p || !v3(p.target) || !v3(p.dir) || !num(p.half) || !((p.half as number) > 0)) return null;
-  const view: ViewState = { pose: { target: p.target, dir: p.dir, half: p.half as number, projection: p.projection === "perspective" ? "perspective" : "ortho" } };
+  const aspect = num(p.aspect) && (p.aspect as number) > 0.05 && (p.aspect as number) < 20 ? (p.aspect as number) : undefined;
+  const view: ViewState = { pose: { target: p.target, dir: p.dir, half: p.half as number, projection: p.projection === "perspective" ? "perspective" : "ortho", ...(aspect ? { aspect } : {}) } };
   const vis = o.vis as Record<string, unknown> | undefined;
   if (vis && typeof vis === "object") {
     const hidden = Array.isArray(vis.hidden) ? vis.hidden.filter((h): h is { key: string; at: [number, number, number] } => !!h && typeof h.key === "string" && h.key.length <= 300 && v3(h.at)).slice(0, 2000) : [];

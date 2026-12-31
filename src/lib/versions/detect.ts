@@ -98,7 +98,7 @@ export async function checkSystem(systemId: string, memberId: string, { force = 
   if (!system) throw new OnshapeError("System not found.");
   const linked = system.assemblyUrl ? parseOnshapeUrl(system.assemblyUrl) : null;
   if (!linked?.eid) throw new OnshapeError("This system has no Onshape assembly URL.");
-  const client = onshapeClient(memberId, linked.baseUrl, { priority });
+  const client = onshapeClient(memberId, linked.baseUrl, { priority, flow: priority ? "check-bom" : "refresh-bom" });
   const current = await loadDraftRow(systemId);
 
   // 1. Did anything move? A system that follows versions reads its document's newest Onshape

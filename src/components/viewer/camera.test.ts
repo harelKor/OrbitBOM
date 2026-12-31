@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { clipPlanes, closePose, controlKeys, cubeMatrix, fitPose, keyCommand, lookFrom, orbitDir, outOfView } from "./camera";
+import { clipPlanes, closePose, controlKeys, cubeMatrix, fitPose, halfFor, keyCommand, lookFrom, orbitDir, outOfView } from "./camera";
 
 const key = (code: string, mods: Partial<{ shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean; key: string }> = {}) =>
   keyCommand({ code, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...mods });
@@ -146,5 +146,13 @@ describe("closePose", () => {
   it("keeps some of the part around a tiny edge, and has nothing to frame without points", () => {
     expect(closePose([v(0, 0, 0), v(0.002, 0, 0)], front, 2)!.half).toBeCloseTo(0.02);
     expect(closePose([], front, 1)).toBeNull();
+  });
+});
+
+describe("halfFor", () => {
+  it("widens a view taken on a wider screen so its width stays in sight", () => {
+    expect(halfFor(1, 2, 0.5)).toBe(4);
+    expect(halfFor(1, 0.5, 2)).toBe(1); // a phone's view on a laptop: as it was
+    expect(halfFor(1, undefined, 0.5)).toBe(1); // older views carry no aspect
   });
 });

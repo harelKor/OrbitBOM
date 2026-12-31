@@ -140,7 +140,7 @@ export function createViewer(el: HTMLElement, model: ViewerModel, host: ViewerHo
     fingerDrags: camera.tools.rotationLocked,
   });
   const red = createRedOverlap(stage); // a Design check overlap's Show
-  const pins = createPins(stage, meshes, topo, () => measure?.newest() ?? null); // comment pins (S6)
+  const pins = createPins(stage, meshes, topo, () => measure?.newest() ?? null, (box) => camera.tools.frameBox(box)); // comment pins (S6)
   const shots = createShots(stage, meshes, visibility, section.tools, camera.tools, camera.fit, (keys) => painter.plain(keys) && visibility.repaint()); // an assembly step's picture
   const apart = createApart(stage, meshes, visibility); // Take it apart
   let loadedAll: () => void = () => {};

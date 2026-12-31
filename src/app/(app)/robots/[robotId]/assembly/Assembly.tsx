@@ -8,7 +8,7 @@ import { MoveIt } from "@/components/assembly/MoveIt";
 import type { Me } from "@/components/assembly/OnIt";
 import { LoadFailed } from "@/components/dashboard/LoadFailed";
 import { usePictures } from "@/components/assembly/ShotStage";
-import { useOthersTicks } from "@/components/assembly/useOthersTicks";
+import { useLiveTicks } from "@/components/assembly/useOthersTicks";
 import { usePageScroll } from "@/components/assembly/usePageScroll";
 import { StepCanvas } from "@/components/assembly/StepCanvas";
 import { Steps } from "@/components/assembly/Steps";
@@ -53,9 +53,9 @@ export function Assembly({
   modelUrl?: string; // the /dev/assembly sandbox's made-up robot
 }) {
   const params = useSearchParams();
-  // Every tick sends the whole page's data again: only what changed is new, so the 3D views stay (ASM-1).
-  const data = useSame(sent);
-  useOthersTicks(robotId, data);
+  // A page read again sends all its data: only what changed is new, so the 3D views stay (ASM-1). Ticks and
+  // "I'm on it" come as their own rows, from the press's answer and from the other phones' (useLiveTicks).
+  const { data, apply, recheck } = useLiveTicks(robotId, useSame(sent));
   const book = useMemo(() => makeBook(data), [data]);
   // What can be built now is about approved steps: Claude's drafts (CAD's page holds them) don't count.
   const ready = useMemo(() => {
@@ -178,7 +178,9 @@ export function Assembly({
           robotName={robotName}
           book={book}
           data={data}
-          page={sent}
+          page={data}
+          onLive={apply}
+          recheck={recheck}
           ready={ready}
           place={at}
           model={model}

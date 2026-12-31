@@ -4,7 +4,11 @@
 // each frame. A tap hands its id to the page, which opens the comment as a popup: `popupHost` is a
 // box the page draws into, kept next to the tag with its tail on the point. The view never moves.
 // Points are in assembly mm (Onshape's model frame), so they don't depend on how the scene is set up.
+// Wave 4 (Harel, 2026-12-31): a tag whose point is behind the model is drawn faint (one ray per tag, once
+// the view has stopped moving), and tags that would sit on each other become one bubble with "+N": a tap
+// on it frames their points, or lists them when they're all at one spot.
 import * as THREE from "three";
+import { clusterPins } from "./pinClusters";
 import type { Pick } from "./picking";
 import type { Topo } from "./picking";
 import type { Stage } from "./stage";
@@ -28,7 +32,10 @@ const W = coarse ? 38 : 30;
 const H = coarse ? 36 : 28;
 const TAIL = 8; // its tail, below its left side; the tip is the point
 
-export function createPins(stage: Stage, meshes: PartMesh[], topo: Topo, newest: () => Pick | null): { tools: PinTools; dispose: () => void } {
+// Ghosted or "Make transparent" parts don't hide a tag behind them.
+const isSeeThrough = (m: THREE.Material | THREE.Material[]) => (Array.isArray(m) ? m.every(isSeeThrough) : m.transparent && m.opacity < 0.9);
+
+export function createPins(stage: Stage, meshes: PartMesh[], topo: Topo, newest: () => Pick | null, frame: (box: THREE.Box3) => void): { tools: PinTools; dispose: () => void } {
   const layer = document.createElement("div");
   layer.style.cssText = "position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:5";
   stage.el.appendChild(layer);
@@ -43,6 +50,57 @@ export function createPins(stage: Stage, meshes: PartMesh[], topo: Topo, newest:
   let open: string | null = null;
   const tags = new Map<string, HTMLButtonElement>();
   const p = new THREE.Vector3();
+  // Behind the model: by pin id, worked out once the camera has been still a moment.
+  const behind = new Set<string>();
+  let lastLook = "";
+  let lookTimer = 0;
+  // The bubbles drawn: each lead's pins (itself first), from the last frame.
+  let groups = new Map<string, string[]>();
+  // The list a "+N" bubble opens when its comments are all at one spot.
+  const menu = document.createElement("div");
+  menu.style.cssText = "position:absolute;left:0;top:0;pointer-events:auto;display:none;z-index:3;max-width:16rem;max-height:14rem;overflow-y:auto;border-radius:8px;padding:4px;background:var(--color-surface,#1e2433);border:1px solid var(--color-line,#39414f);box-shadow:0 4px 14px rgb(0 0 0/.35)";
+  menu.setAttribute("translate", "no");
+  for (const ev of ["pointerdown", "mousedown", "touchstart", "contextmenu", "wheel"]) menu.addEventListener(ev, (e) => e.stopPropagation());
+  layer.appendChild(menu);
+  const closeMenu = () => {
+    menu.style.display = "none";
+    menu.textContent = "";
+  };
+  const outside = (e: PointerEvent) => menu.style.display !== "none" && !menu.contains(e.target as Node) && closeMenu();
+  window.addEventListener("pointerdown", outside, true);
+
+  const world = (at: [number, number, number]) => new THREE.Vector3(at[0] / 1000, at[1] / 1000, at[2] / 1000).applyMatrix4(stage.root.matrixWorld);
+  // One ray from the camera to each tag's point: something drawn and not cut away nearer than it hides it.
+  // A point sits on its part's surface, so a few mm (and a hair of the distance) are allowed.
+  const ray = new THREE.Raycaster();
+  ray.firstHitOnly = true;
+  const look = () => {
+    const w = stage.renderer.domElement.clientWidth;
+    const h = stage.renderer.domElement.clientHeight;
+    if (!w || !h) return;
+    const shown = meshes.filter((m) => m.mesh.visible && !isSeeThrough(m.mesh.material)).map((m) => m.mesh);
+    const planes = stage.renderer.clippingPlanes;
+    ray.firstHitOnly = !planes.length; // a cut: the nearest hit may be cut away, so every hit is needed
+    let changed = false;
+    for (const pin of list) {
+      const q = world(pin.at);
+      const ndc = q.clone().project(stage.camera);
+      let hid = false;
+      if (Math.abs(ndc.x) <= 1.2 && Math.abs(ndc.y) <= 1.2 && ndc.z >= -1 && ndc.z <= 1) {
+        ray.setFromCamera(new THREE.Vector2(ndc.x, ndc.y), stage.camera);
+        const far = ray.ray.origin.distanceTo(q);
+        ray.far = far;
+        const hit = ray.intersectObjects(shown, false).find((x) => planes.every((pl) => pl.distanceToPoint(x.point) >= 0));
+        hid = !!hit && hit.distance < far - Math.max(0.003, far * 0.004);
+      }
+      if (hid !== behind.has(pin.id)) {
+        changed = true;
+        if (hid) behind.add(pin.id);
+        else behind.delete(pin.id);
+      }
+    }
+    if (changed) stage.render();
+  };
 
   const screenOf = (at: [number, number, number], w: number, h: number) => {
     p.set(at[0] / 1000, at[1] / 1000, at[2] / 1000).applyMatrix4(stage.root.matrixWorld).project(stage.camera);
@@ -56,20 +114,35 @@ export function createPins(stage: Stage, meshes: PartMesh[], topo: Topo, newest:
     const h = stage.renderer.domElement.clientHeight;
     stage.root.updateMatrixWorld();
     stage.camera.updateMatrixWorld();
-    // Tags whose bubbles would sit on top of each other are nudged up, their tails still on their points.
-    const taken: { x: number; y: number }[] = [];
-    for (const pin of list) {
-      const el = tags.get(pin.id)!;
-      const s = screenOf(pin.at, w, h);
-      el.style.display = s.off ? "none" : "";
-      if (s.off) continue;
-      let lift = 0;
-      while (lift < 4 * H && taken.some((q) => Math.abs(q.x - s.x) < W - 4 && Math.abs(q.y - (s.y - lift)) < H - 4)) lift += H - 6;
-      taken.push({ x: s.x, y: s.y - lift });
-      el.style.transform = `translate(${s.x - 2}px, ${s.y - H - TAIL - lift}px)${pin.id === hot || pin.id === open ? " scale(1.18)" : ""}`;
-      el.style.zIndex = pin.id === hot || pin.id === open ? "1" : "";
+    // The camera moved: the faint ones are worked out again once it stops (a ray per tag, not per frame),
+    // and an open "+N" list closes.
+    const lookNow = stage.camera.matrixWorld.elements.map((v) => v.toFixed(5)).join() + stage.camera.projectionMatrix.elements[0].toFixed(5) + list.length + stage.renderer.clippingPlanes.length;
+    if (lookNow !== lastLook) {
+      if (lastLook) closeMenu();
+      lastLook = lookNow;
+      clearTimeout(lookTimer);
+      lookTimer = window.setTimeout(look, 160);
+    }
+    const spots = list.map((pin) => ({ id: pin.id, ...screenOf(pin.at, w, h) }));
+    // Bubbles that would sit on each other are one, with "+N"; the hot or open one always leads its own.
+    groups = clusterPins(spots, { w: W - 4, h: H - 4 }, [open, hot]);
+    const lead = new Map<string, number>();
+    for (const [id, members] of groups) lead.set(id, members.length - 1);
+    for (const s of spots) {
+      const el = tags.get(s.id)!;
+      const extra = lead.get(s.id);
+      el.style.display = s.off || extra === undefined ? "none" : "";
+      if (s.off || extra === undefined) continue;
+      const big = s.id === hot || s.id === open;
+      el.style.transform = `translate(${s.x - 2}px, ${s.y - H - TAIL}px)${big ? " scale(1.18)" : ""}`;
+      el.style.zIndex = big ? "1" : "";
+      // Faint while its point is behind the model, unless it's the one being looked at.
+      el.style.opacity = !big && behind.has(s.id) && !(groups.get(s.id) ?? []).some((m) => !behind.has(m)) ? "0.35" : "";
+      const badge = el.querySelector<HTMLElement>("[data-n]")!;
+      badge.style.display = extra ? "" : "none";
+      badge.textContent = `+${extra}`;
       const stem = el.lastElementChild as HTMLElement;
-      stem.style.height = `${TAIL + lift}px`;
+      stem.style.height = `${TAIL}px`;
     }
     const at = open && list.find((x) => x.id === open);
     if (!at) {
@@ -99,7 +172,10 @@ export function createPins(stage: Stage, meshes: PartMesh[], topo: Topo, newest:
       if (!next.some((x) => x.id === id)) {
         el.remove();
         tags.delete(id);
+        behind.delete(id);
       }
+    closeMenu();
+    lastLook = ""; // look again: the points may have moved
     for (const pin of next) {
       let el = tags.get(pin.id);
       if (!el) {
@@ -107,11 +183,13 @@ export function createPins(stage: Stage, meshes: PartMesh[], topo: Topo, newest:
         el.type = "button";
         el.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;padding:0;border:none;background:none;pointer-events:auto;cursor:pointer;transform-origin:2px ${H + TAIL}px;transition:transform 80ms`;
         // The bubble (its picture inside) and its tail, a thin stem down to the point.
-        el.innerHTML = `<span data-b style="position:absolute;inset:0;border-radius:10px 10px 10px 3px;border:2px solid;overflow:hidden;display:flex;align-items:center;justify-content:center;font:700 10px/1 system-ui,sans-serif;color:white;box-shadow:0 1px 4px rgb(0 0 0/.4)"></span><span style="position:absolute;left:0;top:${H - 2}px;width:2px;border-radius:1px"></span>`;
+        el.innerHTML = `<span data-b style="position:absolute;inset:0;border-radius:10px 10px 10px 3px;border:2px solid;overflow:hidden;display:flex;align-items:center;justify-content:center;font:700 10px/1 system-ui,sans-serif;color:white;box-shadow:0 1px 4px rgb(0 0 0/.4)"></span><span data-n style="display:none;position:absolute;right:-9px;top:-7px;min-width:18px;height:16px;padding:0 4px;border-radius:8px;background:#111827;color:white;font:700 10px/16px system-ui,sans-serif;text-align:center;box-shadow:0 1px 3px rgb(0 0 0/.4)"></span><span style="position:absolute;left:0;top:${H - 2}px;width:2px;border-radius:1px"></span>`;
         // Not a click on the model: no pick, no rotate.
         for (const ev of ["pointerdown", "mousedown", "touchstart", "contextmenu"]) el.addEventListener(ev, (e) => e.stopPropagation());
         el.addEventListener("click", (e) => {
           e.stopPropagation();
+          const members = groups.get(pin.id) ?? [pin.id];
+          if (members.length > 1) return openGroup(members, e.currentTarget as HTMLElement);
           tap?.(pin.id);
         });
         el.addEventListener("mouseenter", () => hoverCb?.(pin.id));
@@ -140,6 +218,44 @@ export function createPins(stage: Stage, meshes: PartMesh[], topo: Topo, newest:
       el.setAttribute("aria-label", pin.title);
     }
     stage.render();
+  };
+
+  // A "+N" bubble: its points framed, so the tags come apart; when they're all at one spot (a few mm)
+  // that can't help, so they're listed beside it instead, a tap opening one.
+  const openGroup = (ids: string[], el: HTMLElement) => {
+    const pts = ids.flatMap((id) => {
+      const pin = list.find((x) => x.id === id);
+      return pin ? [world(pin.at)] : [];
+    });
+    const box = new THREE.Box3().setFromPoints(pts);
+    if (box.getSize(new THREE.Vector3()).length() > 0.004) {
+      const pad = Math.max(0.01, box.getSize(new THREE.Vector3()).length() * 0.4);
+      return frame(box.expandByScalar(pad));
+    }
+    menu.textContent = "";
+    for (const id of ids) {
+      const pin = list.find((x) => x.id === id);
+      if (!pin) continue;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = pin.title;
+      b.style.cssText = `display:block;width:100%;text-align:left;padding:6px 8px;min-height:${coarse ? 40 : 30}px;border:none;border-left:3px solid ${pin.color};margin:2px 0;border-radius:4px;background:none;color:inherit;font:500 12px/1.3 system-ui,sans-serif;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap`;
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeMenu();
+        tap?.(id);
+      });
+      b.addEventListener("mouseenter", () => hoverCb?.(id));
+      b.addEventListener("mouseleave", () => hoverCb?.(null));
+      menu.appendChild(b);
+    }
+    menu.style.display = "";
+    menu.style.color = getComputedStyle(layer).color;
+    const r = el.getBoundingClientRect();
+    const host = layer.getBoundingClientRect();
+    const x = Math.min(Math.max(4, r.right - host.left + 6), Math.max(4, host.width - menu.offsetWidth - 4));
+    const y = Math.min(Math.max(4, r.top - host.top), Math.max(4, host.height - menu.offsetHeight - 4));
+    menu.style.transform = `translate(${x}px, ${y}px)`;
   };
 
   // A face: the middle of its triangles; an edge: its middle point; a corner: itself.
@@ -183,6 +299,8 @@ export function createPins(stage: Stage, meshes: PartMesh[], topo: Topo, newest:
     dispose: () => {
       const i = stage.beforeRender.indexOf(place);
       if (i >= 0) stage.beforeRender.splice(i, 1);
+      clearTimeout(lookTimer);
+      window.removeEventListener("pointerdown", outside, true);
       layer.remove();
     },
   };

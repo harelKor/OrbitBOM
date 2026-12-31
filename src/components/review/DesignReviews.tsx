@@ -9,6 +9,8 @@ import { toast } from "@/components/ui/Toaster";
 import type { ReviewComment } from "@/lib/data/cadReview";
 import type { DesignReview } from "@/lib/reviews/designReviews";
 import { safeAction } from "@/lib/safeAction";
+import { useRouter } from "next/navigation";
+import { commentsChanged } from "./liveComments";
 
 // Design Reviews on the CAD page (plan/cad-design-review.md, Harel 2026-11-18): Start DR / Finish DR
 // beside the robot's name (admins), the DR tag on a comment, the DR's filter on the comments
@@ -285,6 +287,7 @@ export function ReviewFilterMenu({ list, value, onChange }: { list: DesignReview
 
 // ⋮ Add to DR…: the robot's DRs, open first; the comment's own is ticked.
 export function AddToReviewWindow({ c, list, onClose }: { c: ReviewComment; list: DesignReview[]; onClose: () => void }) {
+  const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const sorted = [...list].sort((a, b) => Number(b.open) - Number(a.open) || b.seq - a.seq);
@@ -301,6 +304,7 @@ export function AddToReviewWindow({ c, list, onClose }: { c: ReviewComment; list
                   start(async () => {
                     const r = await safeAction(() => setCommentReviewAction(c.id, d.id));
                     if (r.error) return setError(r.error);
+                    if (!commentsChanged()) router.refresh();
                     toast(`Added to ${d.name}`);
                     onClose();
                   })
@@ -325,6 +329,7 @@ export function AddToReviewWindow({ c, list, onClose }: { c: ReviewComment; list
 
 export async function removeFromReview(c: ReviewComment) {
   const r = await safeAction(() => setCommentReviewAction(c.id, null));
-  if (r.error) toast(r.error, true);
-  else toast(`Taken out of ${c.designReview?.name ?? "the Design Review"}`);
+  if (r.error) return toast(r.error, true);
+  commentsChanged();
+  toast(`Taken out of ${c.designReview?.name ?? "the Design Review"}`);
 }

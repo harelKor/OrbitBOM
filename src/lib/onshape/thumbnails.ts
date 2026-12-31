@@ -26,7 +26,7 @@ export async function refreshPartData(systemId: string, memberId: string, { only
   const [system] = await db.select().from(systems).where(eq(systems.id, systemId));
   const ref = system?.assemblyUrl ? parseOnshapeUrl(system.assemblyUrl) : null;
   if (!ref) return summary;
-  const client = onshapeClient(memberId, ref.baseUrl, { priority });
+  const client = onshapeClient(memberId, ref.baseUrl, { priority, flow: "part-data" });
 
   const rows = await db
     .select()

@@ -8,6 +8,7 @@ import { getMember } from "@/lib/auth";
 import { TwinSetup } from "@/components/bom/TwinSetup";
 import { BasepartTile } from "./BasepartTile";
 import { FirstPictures } from "./FirstPictures";
+import { MadeHere } from "./MadeHere";
 import { Tile } from "./tiles";
 import { UnsyncButton } from "./UnsyncButton";
 import { UpdateTile } from "./UpdateTile";
@@ -20,7 +21,8 @@ const { reviewComments, robots, systems } = schema;
 // has no Update system. On a Basepart (Harel, 2026-11-12) there's no BOM to update: Update 3D view
 // rebuilds the Basepart model, Geometry chooses its sketches, and comments and View CAD go on the
 // Basepart model. Unsync at the bottom takes the link away.
-export async function PanelHome({ robotId, systemId, query, model }: { robotId: string; systemId: string | null; query: string; model: ModelKind }) {
+// `did`: the open Onshape document, for the note on its parts being made (MadeHere).
+export async function PanelHome({ robotId, systemId, query, model, did }: { robotId: string; systemId: string | null; query: string; model: ModelKind; did: string }) {
   const [[robot], [system], [open], member] = await Promise.all([
     db.select({ name: robots.name, kind: robots.kind }).from(robots).where(eq(robots.id, robotId)),
     systemId ? db.select({ name: systems.name, finalKind: systems.finalKind }).from(systems).where(eq(systems.id, systemId)) : Promise.resolve([]),
@@ -67,6 +69,7 @@ export async function PanelHome({ robotId, systemId, query, model }: { robotId: 
           )}
         </div>
       </div>
+      <MadeHere robotId={robotId} systemId={systemId} did={did} />
       {!basepart && systemId && <FirstPictures robotId={robotId} systemId={systemId} />}
       {!basepart && systemId && <TwinSetup systemId={systemId} />}
       <div className="grid flex-1 auto-rows-fr grid-cols-1 gap-3 min-[520px]:grid-cols-2">

@@ -6,6 +6,7 @@ import { Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { IntegrationButtons } from "@/components/review/IntegrationBoard";
 import { ReviewScreen, type CommentDraft, type ReviewPart } from "@/components/review/ReviewScreen";
 import { useMeetingStore } from "@/components/review/Meeting";
+import { useLiveComments } from "@/components/review/liveComments";
 import { useRobotSwitch, type RobotPair } from "@/components/review/RobotSwitch";
 import { targetOf, VersionTree } from "@/components/review/VersionTree";
 import type { Entry, LitVersion, VersionPick, VersionTarget } from "@/components/review/versionView";
@@ -84,6 +85,9 @@ export function CadReview({
   const [kind, setKind] = useState<ModelKind>(() => startModel(initialModel, hasFinal, hasBasepart || !!builtAt.basepart));
   // Present: kept here, as a comment on the other model opens a screen of its own.
   const meeting = useMeetingStore();
+  // Comments and Design Reviews kept live by their own small route, not by drawing the page again
+  // (Wave 4, Harel 2026-12-31); faster while presenting.
+  const live = useLiveComments(robotId, review, !!meeting.now);
   // A comment being written goes along to the other model: each one is a screen of its own.
   const draftNow = useRef<CommentDraft | null>(null);
   const keepDraft = useCallback((d: CommentDraft | null) => {
@@ -137,7 +141,7 @@ export function CadReview({
     router.push(q ? `${pathname}?${q}` : pathname, { scroll: false });
   };
 
-  const byId = useMemo(() => new Map(review.comments.map((c) => [c.id, c])), [review.comments]);
+  const byId = useMemo(() => new Map(live.comments.map((c) => [c.id, c])), [live.comments]);
   const systems = useMemo(() => review.systems.map((s) => ({ id: s.id, name: s.name })), [review.systems]);
   const sys = iso ? review.systems.find((s) => s.id === iso) : undefined;
   const sysParts = useMemo(() => (sys ? parts.filter((p) => p.systemId === sys.id) : parts), [parts, sys]);
@@ -182,7 +186,7 @@ export function CadReview({
   };
 
   if (sys) {
-    const comments = review.comments.filter((c) => c.systemId === sys.id);
+    const comments = live.comments.filter((c) => c.systemId === sys.id);
     // Compare to last version (the Changes tab): the version the Final is on now and the one before.
     const list = flatVersions(sys.tree);
     const at = list.find((x) => sameRef(x.ref, sys.modelRef));
@@ -276,7 +280,7 @@ export function CadReview({
       modelUrl={modelUrl(true)}
       builtAt={builtAt[kind]}
       parts={parts}
-      comments={review.comments}
+      comments={live.comments}
       target={{ systems }}
       onlySystem={null}
       onIsolate={isolate}
@@ -296,12 +300,12 @@ export function CadReview({
           ? (page) => <IntegrationButtons robotId={robotId} robotLabel={robotLabel} hasBase={review.robotVersions.length > 0} hasModel={!!builtAt.final} canSync={canSync} canCheck={canCheck} page={page} />
           : undefined
       }
-      reviews={{ list: review.designReviews, nextVersion: (review.robotVersions[0]?.seq ?? 0) + 1, systems, meeting, word: review.word }}
+      reviews={{ list: live.designReviews, nextVersion: (review.robotVersions[0]?.seq ?? 0) + 1, systems, meeting, word: live.word }}
       panel={(onFocus) => (
         <div className="space-y-2">
           {/* The whole robot's own versions (Harel, 2026-11-17), its comments under them. */}
           {kind === "final" && (
-            <Fold title="Whole robot" count={review.comments.filter((c) => !c.systemId && isActive(c.state)).length} initial reveal={reveal("robot")}>
+            <Fold title="Whole robot" count={live.comments.filter((c) => !c.systemId && isActive(c.state)).length} initial reveal={reveal("robot")}>
               {canSync && <CreateRobotVersion robotId={robotId} next={(review.robotVersions[0]?.seq ?? 0) + 1} robotLabel={robotLabel} />}
               <VersionTree
                 heading={versionsHeading}
@@ -332,7 +336,7 @@ export function CadReview({
           {review.systems
             .filter((s) => (kind === "basepart" ? !!s.basepart : s.final))
             .map((s) => {
-              const open = review.comments.filter((c) => c.systemId === s.id && isActive(c.state)).length;
+              const open = live.comments.filter((c) => c.systemId === s.id && isActive(c.state)).length;
               return (
                 <Fold key={s.id} title={s.name} count={open} thumb={thumbs[s.id] ?? null} onIsolate={() => isolate(s.id)} reveal={reveal(s.id)}>
                   {kind === "basepart" ? (

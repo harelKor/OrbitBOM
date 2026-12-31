@@ -60,7 +60,7 @@ export async function syncOnshapeDrawings(
   // team keeps the drawings, not in the documents the parts were first made in. When the system is
   // connected at a version and a part's drawing isn't there, the document's main workspace is
   // looked at too (drawings added after that version).
-  const client = onshapeClient(memberId, ref.baseUrl);
+  const client = onshapeClient(memberId, ref.baseUrl, { flow: "drawing" });
   const doc = `d/${ref.did}/${ref.wvm}/${ref.wvmid}`;
   const tabs = await drawingTabs(client, doc, cached);
   const names = (r: (typeof rows)[number]) => [r.displayName, r.onshapeName, r.partNumber];

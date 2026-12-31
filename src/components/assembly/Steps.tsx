@@ -16,6 +16,7 @@ import type { GuideOffer } from "@/lib/assembly/copyGuideSave";
 import type { Readiness } from "@/lib/assembly/ready";
 import { childOf, standsFor, stepKeys, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
 import { nextRows } from "@/lib/assembly/working";
+import type { Live } from "@/lib/assembly/live";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { safeAction } from "@/lib/safeAction";
 import { CopiedToLook, CopyGuideOffer } from "./CopyGuide";
@@ -48,6 +49,8 @@ export function Steps({
   book,
   data,
   page,
+  onLive,
+  recheck,
   ready,
   place,
   model,
@@ -63,7 +66,9 @@ export function Steps({
   robotName: string;
   book: Book;
   data: AssemblyData;
-  page: unknown; // the data as the server last sent it, a new object each time the page is read
+  page: unknown; // the data as shown, a new object each time it changes (read again, or a tick put in)
+  onLive: (l: Live) => void; // a press's answer: the rows it moved, into the page's data (lib/assembly/live.ts)
+  recheck: () => void; // ask the server for the ticks now
   ready: Readiness; // what can be built now, and what the rest waits for
   place: Place;
   model: ViewerModel | null | undefined;
@@ -99,14 +104,10 @@ export function Steps({
 
   // Claude's drafts (Harel, 2026-12-25): only CAD's page holds them, and each is approved here or deleted.
   const drafts = list.filter((s) => s.draft);
-  // Ticks shown at once, before the server answers; after that the page says (shownDone).
+  // Ticks shown at once, before the server answers; after that the page's data has the answer (shownDone).
   const [ticks, setTicks] = useState<Record<string, OwnTick | undefined>>({});
-  const latest = useRef(page);
-  useEffect(() => {
-    latest.current = page;
-  }, [page]);
   const isDone = (s: AssemblyStep) => (innerSteps(book, s) ? book.done(s) : shownDone(ticks[s.id], page, !!s.tick));
-  const working = useWorking({ robotId, me, book, page, isDone });
+  const working = useWorking({ robotId, me, book, page, isDone, onLive, recheck });
   const others = (s: AssemblyStep) => {
     const w = working.who(s);
     return !!w && w.id !== me?.id;
@@ -139,11 +140,16 @@ export function Steps({
     setTicks((t) => ({ ...t, [s.id]: { done, until: null } }));
     const r = await safeAction(() => tickAssemblyStep(robotId, s.id, done));
     if (r.error) {
+      // Put back as it was. An answer that never came may have been saved: the server says.
       setTicks((t) => ({ ...t, [s.id]: undefined }));
       toast(r.error, true);
+      if (r.dropped) recheck();
       return;
     }
-    setTicks((t) => ({ ...t, [s.id]: { done, until: latest.current } }));
+    // The page's data takes the step's tick and its parts' counts in the same render as this one goes.
+    if (r.live) onLive(r.live);
+    else recheck();
+    setTicks((t) => ({ ...t, [s.id]: undefined }));
     // Its parts went into the robot with it, or came out (lib/assembly/stepRobot.ts).
     const n = r.parts ?? 0;
     const said = n ? (done ? `${n} part${n === 1 ? "" : "s"} now in the robot` : `${n} part${n === 1 ? "" : "s"} taken out of the robot`) : "";

@@ -46,7 +46,7 @@ export async function insertFromRobot(query: string, model: ModelKind, picks: Ro
   if (!picks.length || picks.some((p) => !isUuid(p.systemId) || !/^[0-9a-f]{24}$/.test(p.versionId) || !p.keys.length)) return { error: "Choose parts to insert." };
   const count = picks.reduce((n, p) => n + new Set(p.keys).size, 0);
   if (target.kind === "assembly" && count > MAX_INSERT_PARTS) return { error: `Insert at most ${MAX_INSERT_PARTS} parts into an assembly at a time (each is an Onshape call); ${count} are picked.` };
-  const client = onshapeClient(who.member.id, target.baseUrl);
+  const client = onshapeClient(who.member.id, target.baseUrl, { flow: "insert" });
   const done: string[] = [];
   const skipped: string[] = [];
   let total = 0;
@@ -120,7 +120,7 @@ export async function insertFromShelf(query: string, itemIds: string[]): Promise
   // Each item is its own insert (about 3 calls into an assembly): the same cap (ONS-1).
   if (ids.length > MAX_INSERT_PARTS) return { error: `Insert at most ${MAX_INSERT_PARTS} items at a time; ${ids.length} are picked.` };
   const items = await db.select({ id: schema.inventoryItems.id, name: schema.inventoryItems.name, key: schema.inventoryItems.onshapeKey }).from(schema.inventoryItems).where(inArray(schema.inventoryItems.id, ids));
-  const client = onshapeClient(who.member.id, target.baseUrl);
+  const client = onshapeClient(who.member.id, target.baseUrl, { flow: "insert-shelf" });
   const skipped: string[] = [];
   const done: string[] = [];
   let total = 0;
@@ -186,7 +186,7 @@ export async function updateInsert(query: string, insertId: string): Promise<Ins
   const [sys] = await db.select({ name: systems.name, assemblyUrl: systems.assemblyUrl, basepartUrl: systems.basepartUrl, basepartKind: systems.basepartKind, finalKind: systems.finalKind }).from(systems).where(eq(systems.id, row.systemId));
   const ref = parseOnshapeUrl((model === "basepart" ? sys?.basepartUrl : sys?.assemblyUrl) ?? "");
   if (!sys || !ref?.eid || !row.createdIds[0]) return { error: "That system isn't linked any more." };
-  const client = onshapeClient(who.member.id, target.baseUrl);
+  const client = onshapeClient(who.member.id, target.baseUrl, { flow: "insert-update" });
   try {
     const kind = (model === "basepart" ? sys.basepartKind : sys.finalKind) === "partstudio" ? "partstudio" : "assembly";
     const { parts } = await resolveSystemParts(client, { did: ref.did, eid: ref.eid, kind }, newest.versionId, row.partIds.map((p) => `${row.sourceDid}:${row.sourceEid}:${p}`));

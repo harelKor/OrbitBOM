@@ -48,7 +48,7 @@ export async function ensurePartFile(
 ): Promise<{ cached: true } | { cached: false; body: ArrayBuffer }> {
   if (storageConfigured() && target.key && (await objectExists(target.key))) return { cached: true };
   if (!member.onshapeConnected) throw new PartFileError("Connect your Onshape account first (Profile → Connect Onshape).", 403);
-  const client = onshapeClient(member.id, target.ref.baseUrl);
+  const client = onshapeClient(member.id, target.ref.baseUrl, { flow: "files" });
   const body = await exportPart(client, target.studio, target.partId, target.format, deadline);
   if (!storageConfigured() || !target.key) return { cached: false, body };
   await putObject(target.key, body, target.type);

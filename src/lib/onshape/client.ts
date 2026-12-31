@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { afterResponse } from "@/lib/later";
 import { processState } from "@/lib/processState";
+import { countFlow } from "./usageBy";
 import {
   ALLOW_MORE_CALLS,
   CALLS_BEFORE_COUNTING,
@@ -410,9 +411,12 @@ export const isNoAnswer = (err: unknown) =>
 // A client bound to one member and one Onshape host (cad.onshape.com or the Enterprise domain).
 // `background`: work nobody is waiting on (thumbnails after a sync, previews re-made when opened),
 // which stops first when the team's calls run low. `priority`: a member's Update BOM or Update
-// CAD and its commit, which may use the day's reserve (config/onshapeBudget.ts).
-export function onshapeClient(memberId: string, baseUrl: string, { background = false, priority = false }: { background?: boolean; priority?: boolean } = {}): OnshapeClient {
+// CAD and its commit, which may use the day's reserve (config/onshapeBudget.ts). `flow`: what the
+// calls are for ("check-bom", "files"…, the words of its logCalls line), kept per member and day for
+// Profile's month (usageBy.ts, Harel 2026-12-31); unnamed ones count as "background" or "other".
+export function onshapeClient(memberId: string, baseUrl: string, { background = false, priority = false, flow }: { background?: boolean; priority?: boolean; flow?: string } = {}): OnshapeClient {
   const level: CallPriority = background ? "background" : priority ? "priority" : "normal";
+  const flowName = flow ?? (background ? "background" : "other");
   async function call(pathOrUrl: string, init: RequestInit, accept: string) {
     const url = /^https:\/\//.test(pathOrUrl) ? pathOrUrl : `${baseUrl}/api/v10/${pathOrUrl}`;
     // Never send the member's token anywhere but their Onshape host.
@@ -424,6 +428,8 @@ export function onshapeClient(memberId: string, baseUrl: string, { background = 
       if (quotaUsedUp()) throw new QuotaError();
       const token = await accessToken(memberId, rejected);
       await countCall(memberId, level);
+      // Saved beside the request, not before it; a failed save only loses the split, never the call.
+      const split = countFlow(new Date().toISOString().slice(0, 10), memberId, flowName, background).catch((err) => console.warn("onshape usage split not saved", err));
       client.calls++;
       client.kinds[kind] = (client.kinds[kind] ?? 0) + 1;
       const headers = {
@@ -438,6 +444,7 @@ export function onshapeClient(memberId: string, baseUrl: string, { background = 
       const at = performance.now();
       const took = () => (client.waited[kind] = (client.waited[kind] ?? 0) + (performance.now() - at) / 1000);
       let res = await reach(url, { ...init, headers, redirect: "manual" }, API_MS).finally(took);
+      await split;
       for (let hops = 0; hops < 3 && res.status >= 300 && res.status < 400; hops++) {
         const next = new URL(res.headers.get("location") ?? "", url);
         if (next.protocol !== "https:" || !/(^|\.)onshape\.com$/i.test(next.hostname)) {

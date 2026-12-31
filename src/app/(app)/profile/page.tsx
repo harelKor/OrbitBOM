@@ -13,6 +13,7 @@ import { listTeamSystems } from "@/lib/teams";
 import { allowMoreOnshapeCalls, disconnectOnshape, setOwnTeam, shareOnshape } from "./actions";
 import { McpTokens } from "./McpTokens";
 import { NameForm } from "./NameForm";
+import { OnshapeCalls } from "./OnshapeCalls";
 import { Notifications } from "./Notifications";
 import { SignOutButton } from "@/components/SignOutButton";
 import { Notice } from "@/components/ui/Notice";
@@ -103,6 +104,7 @@ export default async function ProfilePage({
           {Math.min(PROTECTED_CALLS, Math.max(0, YEARLY_CALLS - team.year)).toLocaleString("en-US")} of them kept for Update BOM and Update CAD from 1 March on. Each day&rsquo;s share follows the season,
           most of it in CAD week; quiet days raise later days&rsquo; caps. Update BOM and Update CAD may go past the day&rsquo;s share.
         </p>
+        <OnshapeCalls everyone={member.isAdmin} />
         {member.isAdmin && !team.usedUp && (
           <form action={allowMoreOnshapeCalls} className="flex flex-wrap items-center gap-3">
             <button className="btn">Allow {ALLOW_MORE_CALLS} more today</button>

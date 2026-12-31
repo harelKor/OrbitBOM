@@ -39,7 +39,7 @@ export type CadDraft = {
   at: string;
 };
 
-const draftKey = (kind: ModelKind, owner: ModelOwner) => `cad-draft:${kind}:${"systemId" in owner ? owner.systemId : `robot:${owner.robotId}`}`;
+export const draftKey = (kind: ModelKind, owner: ModelOwner) => `cad-draft:${kind}:${"systemId" in owner ? owner.systemId : `robot:${owner.robotId}`}`;
 const FRESH_MS = 2 * 60_000;
 
 // The owner's robot and the workspace link of its model.
@@ -61,7 +61,7 @@ export async function checkModelUpdate(kind: ModelKind, owner: ModelOwner, membe
   const { robotId, link } = await ownerLink(kind, owner);
   if (!link?.eid) throw new OnshapeError(kind === "final" ? "This system has no Onshape assembly URL." : "No Basepart is linked here.");
   // Update CAD is a member's own: it may use the day's reserve (config/onshapeBudget.ts).
-  const client = onshapeClient(memberId, link.baseUrl, { priority: true });
+  const client = onshapeClient(memberId, link.baseUrl, { priority: true, flow: kind === "final" ? "check-cad" : "check-basepart" });
   try {
     const { plan, old, microversion } = await planGroupNow(client, robotId, kind, owner, link);
     const { changes, candidates } = comparePlans(old, plan);
@@ -141,7 +141,7 @@ export async function commitModelUpdate(kind: ModelKind, owner: ModelOwner, draf
 
 async function commitDraft(draft: CadDraft, kind: ModelKind, owner: ModelOwner, memberId: string, { makeVersion, name }: { makeVersion: boolean; name?: string }, onMade: () => void): Promise<CadCommitResult> {
   const { did, wvmid, baseUrl } = draft.workspace;
-  const client = onshapeClient(memberId, baseUrl, { priority: true });
+  const client = onshapeClient(memberId, baseUrl, { priority: true, flow: kind === "final" ? "commit-cad" : "commit-basepart" });
   const ownerCols = "systemId" in owner ? { systemId: owner.systemId } : { robotId: owner.robotId };
   // Robot A / Robot B: the Final's versions are named and counted on the robot's own branch
   // (plan/onshape-branches.md). The Basepart isn't branched.

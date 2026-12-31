@@ -17,6 +17,8 @@ import { READER, readBlock, readPart } from "./read";
 import { plainRev, remake, revWithViews } from "./remake";
 import { outlineView } from "./section";
 import { sizesOff } from "./sizes";
+import { shopPicture } from "./outdated";
+import { processState } from "@/lib/processState";
 
 // Drawings put right from what OrbitParts keeps of them, with no Onshape call (Harel, 2026-12-24): one
 // whose part only moved in its Part Studio takes the part's new picture name instead of reading "out
@@ -91,6 +93,47 @@ export async function healDrawing(row: Row, kept3d: Mesh | null): Promise<Healed
     }
   }
   return "current";
+}
+
+// "Update in Shop Fab" moved the part's fab lock to a new shape (updateFab, Harel 2026-12-31): its drawing
+// is drawn again right there from what's kept, with no Onshape call. That update is a release, which
+// makes the drawing as it stands the one the shop prints (resetDrawingLock), so here the drawing follows
+// the lock although it's locked. A part that only moved goes as healDrawing does; a new shape only when
+// the geometry kept beside the drawing is that shape (the 3D model's mesh of the new picture agrees with
+// it), drawn with the edits carried over and the doubtful ones in edits.look (remake). Anything else is
+// left as it is and reads out of date (outdated.ts). One part at a time on the one small server.
+export function redrawAtLock(partId: string, memberId: string | null): Promise<Healed | null> {
+  const queue = processState("drawing-redraw-at-lock", () => ({ last: Promise.resolve() as Promise<unknown> }));
+  const run = queue.last.then(() => redraw(partId, memberId));
+  queue.last = run.catch(() => {});
+  return run;
+}
+
+async function redraw(partId: string, memberId: string | null): Promise<Healed | null> {
+  if (!storageConfigured()) return null;
+  const [found] = await db.select({ part: parts, drawing: partDrawings, robotId: systems.robotId }).from(partDrawings).innerJoin(parts, eq(parts.id, partDrawings.partId)).innerJoin(systems, eq(systems.id, parts.systemId)).where(eq(partDrawings.partId, partId));
+  const target = found && shopPicture(found.part);
+  if (!found || !target) return null;
+  if (plainRev(found.drawing.rev) === target) return "current";
+  // The shape the shop makes now is the drawing's to show.
+  const row: Row = { part: { ...found.part, thumbnailRev: target }, drawing: found.drawing };
+  const mesh = (await keptMeshes(found.robotId, [row.part]).catch(() => new Map<string, Mesh>())).get(partId) ?? null;
+  const healed = await healDrawing(row, mesh);
+  if (healed !== "changed" || !mesh) return healed;
+  const packed = await loadBody(partId).catch(() => null);
+  const body = packed && unpackBody(packed);
+  if (!body || (await meshRev([mesh])).slice(1) !== target.slice(1) || !agrees(body, mesh)) return healed;
+  const part = readPart(body) ?? blockOf(body, mesh);
+  if (!part) return healed;
+  // (The geometry the drawing was made from is gone: its edits are carried by their places alone.)
+  const made = remake({ part: row.drawing.part, body: null, rev: null }, { part, body, rev: target, mesh }, row.drawing.edits);
+  const [saved] = await db
+    .update(partDrawings)
+    .set({ ...made, checksLeft: checksLeft(made.part, made.edits, processMachines(row.part)), updatedBy: memberId, updatedAt: new Date() })
+    .where(same(row))
+    .returning({ rev: partDrawings.rev });
+  if (!saved) return "unsure"; // a member saved it meanwhile
+  return made.rev === plainRev(made.rev) ? "current" : "views";
 }
 
 // Read again with no mesh (the editor opening one): what the mesh would say comes with the next look.

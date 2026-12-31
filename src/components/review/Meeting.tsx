@@ -15,7 +15,6 @@ import { statusOf } from "@/lib/reviews/status";
 import { leaveFullScreen, useBigScreen } from "./bigScreen";
 import { CommentContext, CommentRow, useCommentAction } from "./Comments";
 import { FinishWindow } from "./DesignReviews";
-import { useOthersComments } from "./useOthersComments";
 
 // Present (Harel, 2026-12-29): a Design Review on the big screen. The CAD page's 3D view takes the screen,
 // with one comment beside it at a time; ← → go through them. It's the same page with the rest left out,
@@ -35,10 +34,8 @@ export function useMeetingStore(): MeetingStore {
 }
 
 export function useMeeting({
-  robotId,
   store,
   reviews,
-  word,
   comments,
   tools,
   kind,
@@ -47,10 +44,8 @@ export function useMeeting({
   show,
   onLeave,
 }: {
-  robotId: string;
   store: MeetingStore | undefined;
   reviews: DesignReview[] | undefined;
-  word?: string;
   comments: ReviewComment[];
   tools: SceneTools | null;
   kind: ModelKind;
@@ -98,7 +93,7 @@ export function useMeeting({
     latest.current = { showNow, go, leave, busy };
   });
 
-  useOthersComments(robotId, on, word);
+  // Others' comments come in on their own (liveComments.ts, every 5 s while presenting).
   // Out of full screen by the browser's own Esc: out of Present too, unless something is being written.
   const exited = useCallback(() => {
     const writing = [...document.querySelectorAll<HTMLTextAreaElement>("[data-meeting] textarea")].some((t) => t.value.trim());
