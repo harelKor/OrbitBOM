@@ -1,8 +1,8 @@
 import "server-only";
 import { listRawStock } from "@/lib/data/materials";
 import { collidingNumbers, cotsTypeProblem, numberOf } from "@/lib/parts/dataChecks";
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
-import { COTS_PROCESS } from "@/config/machines";
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { COTS_IN_STOCK, ORDER_STATUSES } from "@/config/cots";
 import { db, schema } from "@/db";
 import { inIds } from "@/db/ids";
 import type { Shelf, ShelfSuggestion } from "@/components/bom/types";
@@ -25,6 +25,8 @@ import { imageUrl } from "@/lib/storage/r2";
 import { cachedQuery, cachedRows, type Watched } from "./cache";
 import { mergesOfParts } from "@/lib/merges/of";
 import { robotNotOld } from "@/lib/robotFolders";
+import { boughtParts, inOrders } from "@/lib/parts/onOrder";
+import { raisedOf } from "@/lib/parts/orderRest";
 import { releasedQuantity } from "@/lib/parts/released";
 import { changeFlag, isReleased } from "@/lib/drawing/lock";
 import { outdatedDrawing } from "@/lib/drawing/outdated";
@@ -345,7 +347,9 @@ export async function listSystemMerges(systemId: string) {
   return [...out.values()];
 }
 
-export type CotsPart = BomPart & { robotId: string | null; robotName: string | null; category: string };
+// `raised`: how much CAD raised its quantity since its order's amount was set (lib/parts/raised.ts).
+export type CotsPart = BomPart & { robotId: string | null; robotName: string | null; category: string; raised?: number };
+const ON_ORDER = ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK) as string[];
 
 type CotsNamed = { id: string; displayName: string | null; onshapeName: string | null; material: string | null; cotsCategory: string | null; inventoryItemId: string | null };
 
@@ -363,10 +367,7 @@ export async function cotsCategories(list: CotsNamed[]): Promise<{ categories: I
   return { categories, of: new Map(list.map((p) => [p.id, cotsCategoryOf(p, ids, p.inventoryItemId ? itemCat.get(p.inventoryItemId) : null)])) };
 }
 
-// COTS parts and parts bought as their Process 1 (Harel, 2026-11-20).
-export const boughtParts = or(eq(parts.classification, "cots"), and(eq(parts.process1, COTS_PROCESS), ne(parts.classification, "external")))!;
-
-// The COTS page: live COTS parts on active robots, each with its robot (null for a card in the
+// The COTS page: COTS parts on active robots, in CAD or still on order (lib/parts/onOrder.ts), each with its robot (null for a card in the
 // General section, added on the COTS page for no robot); robots newest first.
 export async function listCotsParts(): Promise<{ robots: { id: string; name: string }[]; parts: CotsPart[]; categories: InvCategory[] }> {
   const [robotRows, systemRows] = await Promise.all([
@@ -379,7 +380,8 @@ export async function listCotsParts(): Promise<{ robots: { id: string; name: str
     isNull(parts.systemId),
     ...(systemRows.length ? [inArray(parts.systemId, systemRows.map((s) => s.id))] : []),
   ];
-  const rows = await load(and(or(...own), isNull(parts.removedFromCadAt), boughtParts), { anySystem: true });
+  const rows = await load(and(or(...own), inOrders(), boughtParts()), { anySystem: true });
+  const raised = await raisedOf(db, rows.filter((p) => !p.removedFromCadAt && !p.restock && p.classification === "cots" && ON_ORDER.includes(orderStatus(p))));
   const { categories, of } = await cotsCategories(rows);
   // An item with no picture of its own shows its category's, as on Inventory (Harel, 2026-11-24).
   const catImage = new Map(categories.map((c) => [c.id, c.imageUrl ?? null]));
@@ -395,7 +397,7 @@ export async function listCotsParts(): Promise<{ robots: { id: string; name: str
       // A system-less card of an Old-folder robot stays with that robot.
       if (robotId && !nameOf.has(robotId)) return [];
       const category = of.get(p.id)!;
-      return [{ ...p, ...withCategoryPicture(p, category), robotId, robotName: robotId ? nameOf.get(robotId)! : null, category }];
+      return [{ ...p, ...(raised.has(p.id) && { raised: raised.get(p.id) }), ...withCategoryPicture(p, category), robotId, robotName: robotId ? nameOf.get(robotId)! : null, category }];
     }),
   };
 }
@@ -408,7 +410,7 @@ export async function countCotsStatuses(): Promise<Map<string, number>> {
     .leftJoin(systems, eq(systems.id, parts.systemId))
     .leftJoin(robots, eq(robots.id, sql`coalesce(${systems.robotId}, ${parts.robotId})`))
     // General cards (no system, no robot) count too.
-    .where(and(or(isNull(robots.id), robotNotOld), isNull(parts.removedFromCadAt), boughtParts));
+    .where(and(or(isNull(robots.id), robotNotOld), inOrders(), boughtParts()));
   const counts = new Map<string, number>();
   for (const r of rows) counts.set(orderStatus(r), (counts.get(orderStatus(r)) ?? 0) + 1);
   return counts;

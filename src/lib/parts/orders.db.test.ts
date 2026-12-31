@@ -250,4 +250,86 @@ else
       items.push(after.inventoryItemId!);
       expect((await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, after.inventoryItemId!)))[0].inStock).toBe(10);
     });
+
+    // CAD's new amount, as the sync saves it: the order on its way keeps what was bought.
+    const raise = async (o: Awaited<ReturnType<typeof order>>, quantity: number) => {
+      const { keptAmounts } = await import("./keptAmounts");
+      const kept = await db.transaction(async (tx) => keptAmounts(tx, [{ part: await o.now(), quantity }]));
+      await applyPartChanges([o.id], { quantity, ...(kept.has(o.id) && { orderQty: kept.get(o.id) }) }, { memberId: member.id, via: "sync" });
+    };
+    const undoOf = async (batchId: string) => {
+      const undo = (await planUndo(batchId))!;
+      await applyUndo(undo.reverts, member.id, "ui", undo.batches);
+      return undo;
+    };
+
+    it("CAD raised it on its way: what still misses goes back to the Order List when it arrives", async () => {
+      const o = await order(0, { quantity: 4 });
+      await o.set({ status: "In Route" });
+      await raise(o, 10);
+      expect(await o.now()).toMatchObject({ designState: "In Route", orderQty: 4, quantity: 10 });
+      const { batchId, rest } = await o.set({ status: "In Stock" });
+      expect(rest).toEqual([{ partId: o.id, more: 6 }]);
+      expect(await o.stock()).toBe(4);
+      expect(await o.now()).toMatchObject({ designState: "In Order List", orderQty: null, takenQty: 4 });
+      expect(await o.history()).toEqual([[4, true]]);
+      // Undo: the box is on its way again.
+      await undoOf(batchId);
+      expect(await o.stock()).toBe(0);
+      expect(await o.now()).toMatchObject({ designState: "In Route", orderQty: 4, takenQty: 0 });
+      expect(await o.history()).toEqual([[4, false]]);
+      // Again, then the rest is bought and arrives: a card of its own, and nothing counted twice.
+      await o.set({ status: "In Stock" });
+      await o.set({ status: "In Route" });
+      expect(await o.now()).toMatchObject({ orderQty: 6 });
+      await o.set({ status: "In Stock" });
+      expect(await o.stock()).toBe(10);
+      expect((await o.now()).designState).toBe("In Stock");
+      expect((await o.history()).sort()).toEqual([[4, true], [6, true]]);
+    });
+
+    it("raised on its way, but the shelf has the rest, or fewer were ordered on purpose: it's in stock", async () => {
+      const o = await order(6, { quantity: 6 });
+      await o.set({ status: "In Order List", orderQty: 4 });
+      await o.set({ status: "In Route" });
+      await raise(o, 10);
+      await o.set({ status: "In Stock" });
+      expect((await o.now()).designState).toBe("In Stock");
+      const p = await order(0);
+      await p.set({ orderQty: 4 });
+      await p.set({ status: "In Route" });
+      await p.set({ status: "In Stock" });
+      expect((await p.now()).designState).toBe("In Stock");
+      expect(await p.stock()).toBe(4);
+    });
+
+    it("a part CAD removed on its way: received to the shelf, or cancelled and undone", async () => {
+      const { cancelRemovedOrder, updateCotsParts } = await import("@/app/(app)/cots/actions");
+      const { listCotsParts } = await import("@/lib/data/parts");
+      const { usageOf } = await import("@/lib/data/inventory");
+      const shown = async (id: string) => (await listCotsParts()).parts.some((p) => p.id === id);
+      const gone = async () => {
+        const o = await order(0, { quantity: 4 });
+        await o.set({ status: "In Route" });
+        await db.update(schema.parts).set({ removedFromCadAt: new Date() }).where(eq(schema.parts.id, o.id));
+        return o;
+      };
+      const o = await gone();
+      expect(await shown(o.id)).toBe(true);
+      expect((await usageOf([o.itemId])).usage.get(o.itemId)).toMatchObject({ need: 0, onOrder: 4 });
+      expect((await updateCotsParts([{ id: o.id, changes: { status: "Released" } }])).error).toBeTruthy();
+      await o.set({ status: "In Stock" });
+      expect(await o.stock()).toBe(4);
+      expect(await shown(o.id)).toBe(false);
+      expect((await usageOf([o.itemId])).usage.get(o.itemId)?.onOrder ?? 0).toBe(0);
+
+      const c = await gone();
+      expect(await cancelRemovedOrder(c.id)).toEqual({});
+      expect(await shown(c.id)).toBe(false);
+      expect((await cancelRemovedOrder(c.id)).error).toBeTruthy();
+      const [last] = (await db.select().from(schema.partHistory).where(eq(schema.partHistory.partId, c.id))).filter((h) => h.newValue === "Not Started");
+      await undoOf(last.batchId);
+      expect(await c.now()).toMatchObject({ designState: "In Route", orderQty: 4 });
+      expect(await shown(c.id)).toBe(true);
+    });
   });

@@ -19,7 +19,8 @@ import { partEvents, type PartEvent } from "@/lib/push/partEvents";
 import { pushPartEventsLater } from "@/lib/push/events";
 import { LOCK_FIELDS, planPartUpdate, type PartChanges, type Plan } from "./changes";
 import { OrderChangedError, amountToOrder, countedIn, orderAmountNow } from "./orderAmount";
-import { joinOrder, recordOrderHistory, splitOrder } from "./orderHistory";
+import { joinOrder, recordOrderHistory, restCameBack, splitOrder } from "./orderHistory";
+import { orderTheRest, raisedOf } from "./orderRest";
 
 const { parts, partHistory, inventoryItems, inventoryCategories, inventoryMoves, groupMembers, partGroups } = schema;
 const ORDERING = ORDER_STATUSES.filter((s) => s !== COTS_IN_STOCK) as string[];
@@ -75,11 +76,14 @@ export function applyPartChanges(
   );
 }
 
+// `rest`: parts whose order arrived and that went back to the Order List for what CAD added since.
+export type Applied = { batchId: string; changed: number; rest?: { partId: string; more: number }[] };
+
 // The same, with different changes per part (a merged row's edit fanned out to its members).
 export async function applyEachPartChanges(
   edits: { id: string; changes: PartChanges }[],
   ctx: Ctx,
-): Promise<{ batchId: string; changed: number }> {
+): Promise<Applied> {
   const batchId = ctx.batchId ?? randomUUID();
   if (!edits.length) return { batchId, changed: 0 };
   const byId = new Map(edits.map((e) => [e.id, e.changes]));
@@ -89,7 +93,7 @@ export async function applyEachPartChanges(
   // Parts that reached Ready for QA or whose order arrived: notifications once it's saved.
   const events: PartEvent[] = [];
 
-  const run = async (tx: Tx) => {
+  const run = async (tx: Tx): Promise<Applied> => {
     // The batches these parts are in, for their start and finish times (fab/batchTimes.ts).
     const batches = ctx.via !== "sync" && (ctx.plan || edits.some((e) => movesParts(e.changes))) ? await lockBatches(tx, [...byId.keys()]) : [];
     const before = new Map<string, typeof parts.$inferSelect>();
@@ -102,6 +106,8 @@ export async function applyEachPartChanges(
     const now = new Date();
     const waiting = new Map<string, { values: Partial<typeof parts.$inferInsert>; ids: string[] }>();
     const waitingHistory: (typeof partHistory.$inferInsert)[] = [];
+    // Arrived orders of parts CAD wants more of than when they were ordered → the units that were theirs.
+    const short = new Map<string, number>();
     // Items made for arrivals in this run, so one card's parts (spread over systems) share one.
     const madeHere: Made[] = [];
     const flush = async () => {
@@ -183,6 +189,10 @@ export async function applyEachPartChanges(
       }
       const { set, history } = plan;
       if (!history.length) continue;
+      if (!ctx.plan && ctx.via !== "sync" && !own.fromStock && !own.fromShelfPrompt && set.designState === COTS_IN_STOCK && row.classification === "cots" && row.systemId && ORDERING.includes(cotsStatusOf(row.designState))) {
+        const raised = (await raisedOf(tx, [row])).get(row.id);
+        if (raised) short.set(row.id, row.quantity - raised);
+      }
       changed++;
       before.set(row.id, row);
       // An order arrived: a linked COTS part going from the Order List to In Stock adds what the
@@ -271,6 +281,8 @@ export async function applyEachPartChanges(
         if (BEFORE_ORDER.has(orderStatus(row))) await recordOrderHistory(tx, row, after, { amount });
         await splitOrder(tx, after, some);
       } else if (set.designState !== undefined && !own.fromShelfPrompt && !ctx.keepOrder) await recordOrderHistory(tx, row, after, { amount, extra: onTop, undo: !!ctx.plan });
+      // Its status is where it was, but it arrived in between (the rest went back to the Order List).
+      else if (ctx.plan && (restCameBack(row, after) || restCameBack(after, row))) await recordOrderHistory(tx, row, after, { undo: true });
       // Sent to fab: To Fab keeps this state until the part is released again (plan/fab-version-lock.md).
       // Not while pieces already made stay counted: they were made at the kept state, and the rest is
       // made to match. "Update in Shop Fab" moves it (Harel, 2026-12-25).
@@ -299,8 +311,19 @@ export async function applyEachPartChanges(
       await ctx.afterEach?.(tx, row, plan);
     }
     await flush();
+    // CAD raised it while its order was on its way: what still misses goes back to the Order List
+    // (Harel, 2026-12-31).
+    const rest = await orderTheRest(tx, short, now);
+    if (rest.history.length) {
+      // A moment later than the arrival: Undo and the counts read which came last.
+      const at = sql`now() + interval '1 millisecond'`;
+      await tx.insert(partHistory).values(rest.history.map((h) => ({ ...h, memberId: ctx.memberId, via: ctx.via, batchId, visitId: visit?.id, page: visit?.page, at })));
+      // It isn't at QA: that is when all of it is here.
+      const back = new Set(rest.sent.map((r) => r.partId));
+      events.splice(0, events.length, ...events.filter((e) => !(e.kind === "qa" && back.has(e.partId))));
+    }
     await clockBatches(tx, batches, before, now);
-    return { batchId, changed };
+    return { batchId, changed, ...(rest.sent.length && { rest: rest.sent }) };
   };
   const result = await (ctx.tx ? run(ctx.tx) : db.transaction(run));
   pushPartEventsLater(events, ctx.memberId);

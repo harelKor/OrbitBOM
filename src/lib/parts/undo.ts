@@ -64,6 +64,8 @@ async function planUndoRows(rows: (typeof partHistory.$inferSelect)[]) {
       continue;
     }
     if (!part || !(first.field in part)) continue;
+    // What a part CAD removed still has on order (keptAmounts.ts) stays: undoing doesn't bring the part back.
+    if (first.via === "sync" && first.field === "orderQty" && first.oldValue == null && part.removedFromCadAt) continue;
     if (same(first.oldValue, last.newValue)) continue;
     const entry = { partId: first.partId, field: first.field, to: first.oldValue, from: part[first.field] };
     (sameValue(first.field, part[first.field], last.newValue) ? reverts : skipped).push(entry);
@@ -101,7 +103,9 @@ export async function applyUndo(reverts: Revert[], memberId: string, via: "ui" |
     // Part of a delivery (its amount changed, its status never moved): what came goes back too.
     const boxes = new Set(reverts.filter((r) => r.field === "orderQty").map((r) => r.partId));
     if (boxes.size && batches.length) {
-      const moved = await tx.select({ partId: partHistory.partId }).from(partHistory).where(and(inArray(partHistory.batchId, batches), inArray(partHistory.partId, [...boxes]), eq(partHistory.field, "designState")));
+      const steps = await tx.select({ partId: partHistory.partId, was: partHistory.oldValue, now: partHistory.newValue }).from(partHistory).where(and(inArray(partHistory.batchId, batches), inArray(partHistory.partId, [...boxes]), eq(partHistory.field, "designState")));
+      // One that arrived and went back to the Order List for the rest in the same change never moved either.
+      const moved = steps.filter((s) => !steps.some((o) => o.partId === s.partId && o !== s && same(o.now, s.was) && same(o.was, s.now)));
       const came = await tx.select({ partId: inventoryMoves.partId }).from(inventoryMoves).where(and(inArray(inventoryMoves.batchId, batches), inArray(inventoryMoves.partId, [...boxes])));
       for (const id of [...boxes]) if (moved.some((m) => m.partId === id) || !came.some((m) => m.partId === id)) boxes.delete(id);
     } else boxes.clear();

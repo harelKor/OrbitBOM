@@ -10,6 +10,7 @@ export type PartEventRow = StatusInput & {
   robotId: string | null;
   displayName: string | null;
   onshapeName: string | null;
+  removedFromCadAt?: Date | null;
 };
 
 export type PartEvent = { kind: "qa" | "arrived" | "order"; partId: string; systemId: string | null; robotId: string | null; name: string };
@@ -20,6 +21,8 @@ const HERE: CotsStatusName[] = [COTS_ARRIVED, COTS_IN_STOCK];
 
 // `counted`: the shelf already covered it (In Stock from the shelf's count), so nothing arrived.
 export function partEvents(before: PartEventRow, after: PartEventRow, { counted = false }: { counted?: boolean } = {}): PartEvent[] {
+  // CAD removed it while it was on its way: it goes to the shelf, and nobody waits for it.
+  if (after.removedFromCadAt) return [];
   const name = after.displayName ?? after.onshapeName ?? "Unnamed part";
   const base = { partId: after.id, systemId: after.systemId, robotId: after.robotId, name };
   const out: PartEvent[] = [];

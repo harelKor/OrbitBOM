@@ -12,9 +12,10 @@
 //   shape is the same (or unknown): a rename done by hand in Onshape. A bought part whose size or
 //   part number changed is another part.
 
+import { COTS_IN_STOCK } from "@/config/cots";
 import { partKey, type BomRow } from "@/lib/onshape/bom";
 import { ONSHAPE_FIELDS, type PartChanges } from "@/lib/parts/changes";
-import { hasProgress, isDone, releasedQuantityOf, type AddedProcess, type StatusInput } from "@/lib/status";
+import { hasProgress, isDone, orderStatus, releasedQuantityOf, type AddedProcess, type StatusInput } from "@/lib/status";
 
 export type ExistingPart = {
   id: string;
@@ -194,7 +195,8 @@ export function planMerge(existing: ExistingPart[], bom: BomRow[], sigOf: (row: 
 // new quantity they already read as unfinished. A part released to fab is counted against the
 // quantity it was released at until it is released again, so it stays finished and only gets the
 // note (Harel, 2026-12-16). A bought part that is In Stock gets the note; one whose item can't cover the
-// rest goes back to the Order List for it (applyBom.ts orderTheRest, Harel 2026-12-29).
+// rest goes back to the Order List for it (parts/orderRest.ts, Harel 2026-12-29). One still on its way
+// gets nothing here: its rest is ordered when it arrives (parts/apply.ts, Harel 2026-12-31).
 // Null when nothing needs protecting.
 export function moreToMake(
   part: StatusInput & { note: string | null },
@@ -202,7 +204,8 @@ export function moreToMake(
 ): PartChanges | null {
   const newQty = changes.quantity;
   if (part.classification === "cots") {
-    if (newQty === undefined || newQty <= part.quantity || !isDone(part)) return null;
+    // Still waiting for its QA it has arrived all the same.
+    if (newQty === undefined || newQty <= part.quantity || orderStatus(part) !== COTS_IN_STOCK) return null;
     const more = `CAD quantity ${part.quantity} → ${newQty}: ${newQty - part.quantity} more needed.`;
     return { note: part.note ? `${part.note}\n${more}` : more };
   }

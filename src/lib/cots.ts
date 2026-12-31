@@ -117,6 +117,15 @@ export function orderAmount(p: Amountable): number {
 // order (a refill from Inventory, other systems' lines), so nobody buys them a second time.
 export const onOrderElsewhere = (shelf: { onOrderAll?: number; ownOrder?: number } | null | undefined) => Math.max(0, (shelf?.onOrderAll ?? 0) - (shelf?.ownOrder ?? 0));
 
+// "6 more needed" on a line whose amount was set before CAD raised the part (`raised`, lib/parts/raised.ts):
+// what neither the order nor the shelf brings. It's ordered by itself once this order arrives (Harel, 2026-12-31).
+export function moreNeeded(members: (Amountable & { raised?: number })[]): number {
+  const set = members.filter((m) => m.orderQty != null && !m.restock && !m.shelf?.sheet);
+  const raised = set.reduce((n, m) => n + (m.raised ?? 0), 0);
+  const missing = set.reduce((n, m) => n + m.quantity - m.orderQty! - (m.shelf ? m.shelf.covered : m.stockCount), 0);
+  return Math.max(0, Math.min(raised, missing));
+}
+
 // A price for the amount being ordered (one's price while nothing is left to order).
 export const orderTotal = (p: { unitPrice: number | null }, amount: number) => (p.unitPrice == null ? null : p.unitPrice * Math.max(amount, 1));
 
