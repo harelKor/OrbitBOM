@@ -162,5 +162,5 @@ export async function okSetup(partIds: string[], changes: unknown): Promise<Acti
   const set = Object.fromEntries(Object.entries({ classification, material, inventoryItemId, process1, addedProcesses }).filter(([, v]) => v !== undefined)) as typeof parsed.data;
   const { done, left } = await okSetups(partIds.map((id) => ({ id, changes: set })), member.id);
   refresh();
-  return { done, ...(left && { message: `${left} ${left === 1 ? "part was" : "parts were"} set up or released by someone else meanwhile, and stayed as they are.` }) };
+  return { done, ...(left && { message: left === 1 ? "1 part was set up or released by someone else meanwhile, and stayed as it is." : `${left} parts were set up or released by someone else meanwhile, and stayed as they are.` }) };
 }

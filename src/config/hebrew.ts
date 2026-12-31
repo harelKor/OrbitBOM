@@ -4082,7 +4082,7 @@ const exact: Record<string, string> = {
   "Waiting for QA": "מחכים ל-QA",
   "Late orders": "הזמנות באיחור",
   "1 system has nothing left": "במערכת אחת לא נשאר כלום",
-  "1 part was set up or released by someone else meanwhile, and stayed as they are.": "חלק אחד הוגדר או שוחרר בינתיים על ידי מישהו אחר, ונשאר כמו שהוא.",
+  "1 part was set up or released by someone else meanwhile, and stayed as it is.": "חלק אחד הוגדר או שוחרר בינתיים על ידי מישהו אחר, ונשאר כמו שהוא.",
 };
 
 const patterns: Record<string, string> = {
