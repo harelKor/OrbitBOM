@@ -9,7 +9,9 @@ import type { FabLayout } from "@/components/fab/fabModel";
 import { useCan, useMode } from "@/components/shell/ModeContext";
 import { statusDenied } from "@/components/shell/mode";
 import { Icon } from "@/components/ui/Icon";
-import { copyListText } from "@/lib/cots";
+import { copyListText, orderAmount, sumPrices } from "@/lib/cots";
+import { useShowPrices } from "@/components/ui/useShowPrices";
+import { formatPrice } from "./currency";
 import { cartKind } from "@/lib/cotsCart";
 import { toast } from "@/components/ui/Toaster";
 import { safeAction } from "@/lib/safeAction";
@@ -77,6 +79,7 @@ export function CartCard({
     />
   );
   const button = <CartButton cart={cart} members={members} lineOf={lineOf} />;
+  const subtotal = <PriceTotal lines={members.map((p) => ({ unitPrice: p.unitPrice, amount: orderAmount(p) }))} />;
   // The collage shows the parts' own pictures, or their shelf item's.
   const pictured = members.map((p) => ({ ...p, thumbUrl: (!p.isManual && p.thumbUrl) || p.shelf?.thumbUrl || null }));
   return (
@@ -91,8 +94,23 @@ export function CartCard({
       draggable={false}
       memberNames={[]}
       me=""
-      cart={{ button, status, delivery, onDelete: () => startTransition(async () => { const r = await safeAction(() => deleteCotsCart(cart.id)); if (r.error) toast(r.error, true); }), onRemove: (id) => onRemove([id]) }}
+      cart={{ button, status, delivery, subtotal, onDelete: () => startTransition(async () => { const r = await safeAction(() => deleteCotsCart(cart.id)); if (r.error) toast(r.error, true); }), onRemove: (id) => onRemove([id]) }}
     />
+  );
+}
+
+// What some order lines cost together, in ₪ (Harel, 2026-12-31: the order pages only, never the BOM);
+// nothing while Inventory's Show prices is off, or when none has a price.
+export function PriceTotal({ lines, label, className = "text-sm" }: { lines: { unitPrice: number | null; amount: number }[]; label?: string; className?: string }) {
+  const [prices] = useShowPrices();
+  const { total, unpriced } = sumPrices(lines);
+  if (prices === "off" || total <= 0) return null;
+  return (
+    <span className={`shrink-0 font-mono font-bold whitespace-nowrap text-ok tabular-nums ${className}`} title={unpriced ? `${unpriced} without a price, not counted` : undefined}>
+      {label && <span className="mr-1.5 font-sans text-xs font-semibold tracking-wide text-subtle uppercase">{label}</span>}
+      {formatPrice(total, "ils")}
+      {unpriced > 0 && <span className="ml-0.5 text-subtle">+</span>}
+    </span>
   );
 }
 

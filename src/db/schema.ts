@@ -756,6 +756,8 @@ export const qaChecks = pgTable(
     failedCount: integer("failed_count"),
     checkedCount: integer("checked_count"),
     note: text("note"),
+    // A photo of what failed, taken by the checker (Harel, 2026-12-31): R2 key qa/photos/<uuid>.jpg.
+    photoKey: text("photo_key"),
     memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },

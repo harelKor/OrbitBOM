@@ -19,6 +19,8 @@ import { usePhotoPicker } from "../photo";
 import { dayLabel, useToday } from "./dates";
 import { afterGiveBack } from "./giveBack";
 import { LendWindow } from "./LendWindow";
+import { lendMessage } from "./share";
+import { he } from "@/components/shell/Hebrew";
 
 // One item on a lend as the page shows it.
 export type LendRow = { id: string; itemId: string | null; name: string; thumbUrl: string | null; count: number; sheet: boolean; returnedAt: string | null };
@@ -287,7 +289,12 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
           // Sideways it's at least the card's height, so the outline never stops short of it.
           className={`space-y-3 border-2 border-accent/60 bg-surface p-3 ${side ? "h-full" : ""}`}
         >
-          <LendDetails lend={lend} />
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <LendDetails lend={lend} />
+            </div>
+            <ShareLend lend={lend} />
+          </div>
           <div className="card-grid" style={{ "--card-min": "150px" } as React.CSSProperties}>
             {lend.rows.map((r) => (
               <LentTile key={r.id} lendId={lend.id} row={r} inward={inward} />
@@ -392,6 +399,29 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
       </div>
       {panel}
     </>
+  );
+}
+
+// Share: the lend as a short message (lendMessage), through the phone's share sheet so it goes
+// straight to WhatsApp, else copied (Harel, 2026-12-31).
+function ShareLend({ lend }: { lend: LendView }) {
+  const share = async () => {
+    const text = lendMessage(lend, dayLabel, he);
+    try {
+      if (navigator.share) await navigator.share({ text });
+      else {
+        await navigator.clipboard.writeText(text);
+        toast("Copied. Paste it in WhatsApp.");
+      }
+    } catch {
+      // Closed without sending.
+    }
+  };
+  return (
+    <button type="button" className="btn min-h-9 shrink-0 gap-1.5 px-3 active:scale-[0.98] pointer-coarse:min-h-11" onClick={() => void share()} title="Send a summary of this lend">
+      <Icon name="share" className="h-4 w-4" />
+      Share
+    </button>
   );
 }
 

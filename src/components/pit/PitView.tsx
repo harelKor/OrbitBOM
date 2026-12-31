@@ -20,6 +20,7 @@ import { EventWindow } from "./EventWindow";
 import { LineWindow, refOf } from "./LineWindow";
 import { PasteWindow } from "./PasteWindow";
 import { PitRow } from "./PitRow";
+import { PitScan } from "./PitScan";
 import { PrintSheet } from "./PrintSheet";
 
 // Tailwind's xl, where the sections stand in two columns.
@@ -31,7 +32,7 @@ const onWide = (changed: () => void) => {
   return () => m.removeEventListener("change", changed);
 };
 
-type Window = { kind: "line"; key: string } | { kind: "add" } | { kind: "paste" } | { kind: "event"; edit: boolean } | { kind: "print" } | null;
+type Window = { kind: "line"; key: string } | { kind: "add" } | { kind: "paste" } | { kind: "event"; edit: boolean } | { kind: "print" } | { kind: "scan" } | null;
 
 // The Pit page: an event's spares and tools, each line ticked packed, checked by a second person and
 // back home. The lines are in sections; on a phone one is open at a time, and once it's all ticked the
@@ -184,6 +185,7 @@ export function PitView({ events, event, lines: saved, robots, noSpare = [], sug
         />
       )}
       {event && open?.kind === "print" && <PrintSheet event={event} lines={lines} onDone={close} />}
+      {event && canEdit && open?.kind === "scan" && <PitScan lines={lines} stage={stage} onTick={(l, what) => void tick(l, what)} onClose={close} />}
     </>
   );
 
@@ -234,6 +236,11 @@ export function PitView({ events, event, lines: saved, robots, noSpare = [], sug
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canEdit && (
+            <button type="button" className="btn" onClick={() => setOpen({ kind: "scan" })} title="Scan things one after another to tick them">
+              <Icon name="scan" className="h-4 w-4" /> Scan
+            </button>
+          )}
           <button type="button" className="btn" onClick={() => setOpen({ kind: "print" })}>
             <Icon name="printer" className="h-4 w-4" /> Print
           </button>

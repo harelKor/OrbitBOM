@@ -15,7 +15,8 @@ import { requireCapability } from "@/lib/mode";
 import { listBomTargets } from "@/lib/data/robots";
 import { listBores } from "@/lib/data/bores";
 import { listCategories } from "@/lib/data/categories";
-import { inventoryItemWithLists, itemHistory, itemOrderHistory, listFitTargets, listInventory, robotInventory, usageOf } from "@/lib/data/inventory";
+import { inventoryItemWithLists, itemHistory, itemOrderHistory, listFitTargets, listInventory, nearestOnShelf, robotInventory, usageOf } from "@/lib/data/inventory";
+import { onShelf, whereUnits } from "@/lib/inventory/whereUnits";
 import { autoLink } from "@/lib/inventory/autolink";
 import { categoryOf, getCategory, rawSizeProblem, slugify, storedBoreField, type InvCategory } from "@/lib/inventory/categories";
 import { pushItemToCards } from "@/lib/inventory/cotsSync";
@@ -878,9 +879,11 @@ export async function itemPopup(itemId: string) {
   if (!detail) return null;
   const [devices, panorama] = detail.item.station ? await Promise.all([itemDevices(itemId), stationPanorama(detail.item.station)]) : [null, null];
   const order = detail.item.openOrder ? await openOrderPart(detail.item.openOrder.partId) : null;
+  // Nowhere at all: the nearest sizes on the shelf, for the window's "where they are" (Harel, 2026-12-31).
+  const nearest = onShelf(detail.item) <= 0 && !whereUnits(detail.item).length ? await nearestOnShelf(detail.item) : [];
   // Ordering shows the amount to order (orderAmount in lib/cots.ts): typed on the order pages, else
   // for a card Inventory sent what the item misses now, so it follows Needed for season.
-  return { ...detail, targets, devices, panorama, order: order && { ...order, quantity: order.orderQty ?? (order.restock ? missing(detail.item, "any") : order.quantity) } };
+  return { ...detail, targets, devices, panorama, nearest, order: order && { ...order, quantity: order.orderQty ?? (order.restock ? missing(detail.item, "any") : order.quantity) } };
 }
 
 // The COTS card on its way for an item, for the window's Need to Order box and order status.

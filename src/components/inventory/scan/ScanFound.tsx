@@ -9,11 +9,29 @@ import { Icon } from "@/components/ui/Icon";
 import { StepButton } from "@/components/ui/Stepper";
 import { getCategory } from "@/lib/inventory/categories";
 import { formatStock } from "@/lib/inventory/stock";
+import { nearestSizes, onShelf } from "@/lib/inventory/whereUnits";
 import { canTake, TakeButton } from "../TakeWindow";
+import { WhereUnits } from "../WhereUnits";
 import type { InvCategory, Item, Location } from "../types";
 
 // Lending's picking: how many of an item are picked, its limit, and its + / −.
-export type ScanPick = { countOf: (id: string) => number; maxOf: (item: Item) => number; onStep: (id: string, d: -1 | 1) => void };
+// `one`: a single button per item in place of + / − (Unpack's Arrived, the Pit's Packed; Harel, 2026-12-31):
+// `of` says what it reads (null: none for this item), `run` does it, and Scan goes on to the next one.
+// `part`: a made part's sticker was read (its id, and the part a spare copy is of).
+export type ScanOne = { of: (item: Item) => { label: string; done?: boolean; disabled?: boolean } | null; run: (item: Item) => void; part?: (partIds: string[]) => void };
+export type ScanPick = { countOf: (id: string) => number; maxOf: (item: Item) => number; onStep: (id: string, d: -1 | 1) => void; one?: ScanOne };
+
+// The one button of `pick.one`.
+export function OneButton({ one, item, onRan, className = "btn-primary min-h-12 shrink-0 px-5 active:scale-[0.98]" }: { one: ScanOne; item: Item; onRan?: (item: Item) => void; className?: string }) {
+  const act = one.of(item);
+  if (!act) return null;
+  if (act.done) return <span className="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-ok">✓ {act.label}</span>;
+  return (
+    <button type="button" className={className} disabled={act.disabled} onClick={() => (one.run(item), onRan?.(item))}>
+      {act.label}
+    </button>
+  );
+}
 
 export function ScanFound({
   title,
@@ -23,6 +41,7 @@ export function ScanFound({
   categories,
   locations,
   pick,
+  shelf,
   looking = false,
   onOpenItem,
   onAgain,
@@ -37,6 +56,7 @@ export function ScanFound({
   categories: InvCategory[];
   locations: Location[];
   pick?: ScanPick;
+  shelf?: Item[]; // every item, for the nearest sizes of one that's nowhere
   looking?: boolean; // the AI hasn't answered yet: the list may still change
   onOpenItem: (item: Item) => void;
   onAgain: () => void;
@@ -52,7 +72,7 @@ export function ScanFound({
       {items.length === 0 && <p className="panel p-4 text-sm text-muted">No items are kept here.</p>}
       <ul className="space-y-2">
         {items.map((item) => (
-          <FoundItem key={item.id} item={item} categories={categories} locations={locations} pick={pick} onOpenItem={onOpenItem} onTaken={onTaken} />
+          <FoundItem key={item.id} item={item} categories={categories} locations={locations} pick={pick} shelf={shelf} onOpenItem={onOpenItem} onTaken={onTaken} />
         ))}
       </ul>
 
@@ -88,7 +108,8 @@ export function ScanHead({ title, note, photo, looking = false, ours = false, on
 }
 
 // One of our items it could be: what it is, how many there are and where, and its one button.
-export function FoundItem({ item, categories, locations, pick, onOpenItem, onTaken }: { item: Item; categories: InvCategory[]; locations: Location[]; pick?: ScanPick; onOpenItem: (item: Item) => void; onTaken?: (item: Item) => void }) {
+// `shelf`: every item, for the nearest sizes when this one is nowhere.
+export function FoundItem({ item, categories, locations, pick, shelf, onOpenItem, onTaken }: { item: Item; categories: InvCategory[]; locations: Location[]; pick?: ScanPick; shelf?: Item[]; onOpenItem: (item: Item) => void; onTaken?: (item: Item) => void }) {
   const cat = getCategory(categories, item.category);
   const picture = item.thumbUrl ?? cat?.imageUrl ?? null;
   const count = pick?.countOf(item.id) ?? 0;
@@ -116,6 +137,8 @@ export function FoundItem({ item, categories, locations, pick, onOpenItem, onTak
         {!pick && !pictured && <FindButton places={locations} placeId={item.locationId} />}
         {!pick ? (
           canTake(item) && <TakeButton item={item} className="btn-primary min-h-12 shrink-0 px-5 active:scale-[0.98]" onTaken={() => onTaken?.(item)} />
+        ) : pick.one ? (
+          <OneButton one={pick.one} item={item} onRan={onTaken} />
         ) : count > 0 ? (
           <span className="flex shrink-0 items-center gap-1.5">
             <StepButton step={-1} size="lg" onClick={() => pick.onStep(item.id, -1)} />
@@ -132,6 +155,18 @@ export function FoundItem({ item, categories, locations, pick, onOpenItem, onTak
         <div className="mt-2 flex pl-19">
           <FindButton picture places={locations} placeId={item.locationId} />
         </div>
+      )}
+      {/* Where the units are when the shelf has none, so nobody searches the drawer (Harel, 2026-12-31). */}
+      {!pick && onShelf(item) <= 0 && (
+        <WhereUnits
+          item={item}
+          nearest={shelf && nearestSizes(item, shelf)}
+          onOpen={(id) => {
+            const other = shelf?.find((i) => i.id === id);
+            if (other) onOpenItem(other);
+          }}
+          className="mt-2 border-t border-line pt-2"
+        />
       )}
     </li>
   );

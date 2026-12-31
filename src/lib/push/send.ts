@@ -13,7 +13,8 @@ import { vapidKeys, vapidSubject } from "./vapid";
 
 // What a notification says. `url`: the page a tap opens (our own path). `tag`: a newer
 // notification with the same tag replaces the older one on the device instead of piling up.
-export type PushMessage = { title: string; body: string; url: string; tag: string };
+// `image`: a picture the notification shows (a QA fail's photo), a signed link good for at least six hours.
+export type PushMessage = { title: string; body: string; url: string; tag: string; image?: string };
 
 // Who gets it: every member whose choices include `kind` (optionally only those in `to`), except
 // the member who caused it; or one member's devices whatever their choices (Profile's test).

@@ -67,7 +67,7 @@ export default tutorial({
       title: "Make your parts in Work",
       body: `Open **Shop Fab** (or press \`Shift F\`) and pick **Work**. The boxes on top pick the machines: **My machines**, any other one, or **All machines**. Under them: what **You're making**, what's **For you**, then the parts at those machines. An admin sets your machines in **Members**. **Filters** (**Materials** on a phone) narrows it all to one material.
 
-1. Press **I'm on it** on a batch or a single part. It's yours and already in process. When more parts of the same material are waiting, **Add to new batch?** shows them, all picked: press the ones you don't want and they dim. Parts of one material that you're making on one machine become one batch by themselves.
+1. Press **I'm on it** on a batch or a single part. It's yours and already in process. When more parts of the same material are waiting, a message at the bottom offers them: press **Add the others** and they join your batch. Parts of one material that you're making on one machine become one batch by themselves.
 2. Make the parts. Count them with **−** and **+** (tap a batch to open its parts), or press **All made** when everything is done.
 3. Answer **Move to QA?**: **Move to QA**, or **P-P first** if it still needs post processing. Parts in post processing are under the glowing purple **Post Processing** box. What you moved to QA or P-P stays in its place, dimmed and crossed out, until you leave the page: press **Undo**, or pick another status on it.
 

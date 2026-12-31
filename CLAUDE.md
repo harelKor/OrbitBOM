@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0150. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0151. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -600,6 +600,14 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `<Avatar name src?>` (`ui/Avatar.tsx`, by name from `/api/members/pictures` when the page has no `src`). Loading placeholders
   are shaped by the coming path (`shapeOf` in `ui/PageSkeleton.tsx`). `celebrate()` (`ui/celebrate.ts`) for a finished batch;
   `CelebrateAt100` for a system reaching 100%. The other team's menu group starts folded (`OTHER_TEAMS` in `LeftNav.tsx`).
+- Wave 3, shop and stock (Harel, 2026-12-31): a QA fail may carry a photo (`qa_checks.photo_key`, `startQaPhoto` in `qa-actions.ts`,
+  `qa/photos/` in `storage/uploads.ts`), shown to the maker in `SecondaryNotes` / `MakeAgainCloud` and the push. BOM filters show as chips
+  with Clear filters, Status picks several (`bom/ActiveFilters.tsx`); Drawings and Naming count their work (`lib/naming/work.ts`). A part's
+  Life story in its window: `lib/parts/story.ts`, read by `GET /api/parts/<id>/story`. Order totals in ₪ only on order pages, hidden with
+  Show prices off: `sumPrices` / `pricesBy` (`lib/cots.ts`), `PriceTotal` (`cots/CartCard.tsx`), `useShowPrices`. Scan one after another
+  (`ScanPick.one`; `part` for a made part's sticker): Unpack (`inventory/UnpackWindow.tsx`, `GET /api/inventory/arrivals`) and the Pit's Scan
+  (`pit/PitScan.tsx`, `linesOfItem` in `lib/pit/view.ts`). Where an item's units are when the shelf has none, and the nearest sizes:
+  `lib/inventory/whereUnits.ts`, `inventory/WhereUnits.tsx`. A lend's Share message: `lending/share.ts`.
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
   Browser uploads: `startSize` (`storage/uploads.ts`) and `presignUpload(key, bytes)`, which signs the exact length so
   R2 stores only what `takeUpload` counted; finish with `checkUpload`. Keep-alive's `sweepStrayUploads` (`storage/sweep.ts`)
@@ -711,7 +719,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   member is making, what's for them and those machines' parts, as Plan's own cards with one big button (`action` on
   `PartCard`, `work` on `BatchCard`), priority as colour only. A member's machines: `members.machines`, set by admins on Members. I'm on it on a loose part, or on parts at
   their next machine, makes a batch of the member's own (`takeFabParts`).
-  Harel, 2026-12-30: more waiting parts of its material open "Add to new batch?" (`AddToBatch.tsx`, `alsoHere`), and what a member is
+  Harel, 2026-12-30: more waiting parts of its material are offered after "I'm on it", in a toast ("Add the N others", `alsoHere`; Harel 2026-12-31: it starts at once), and what a member is
   making of one material on one machine becomes one batch by itself (`fab/gather.ts` rules, `gatherMine.ts`; never one with G-code or a layout).
   A cut-off name on a card opens in full over it (`ui/CutName.tsx`). A new batch has no maker. The Build Team opens
   in Work, others in Plan; the device keeps the choice. Both filter by material (`?mat=`): Plan counts the queue, Work only the cards it shows (`materialCounts`). Nothing about robot assembly is written on Shop Fab.

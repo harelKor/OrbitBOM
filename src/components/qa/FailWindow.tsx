@@ -2,7 +2,9 @@
 import { midStatus } from "@/config/statuses";
 
 import { useState } from "react";
+import { startQaPhoto } from "@/app/(app)/qa-actions";
 import { Dialog } from "@/components/Dialog";
+import { PhotoButtons } from "@/components/inventory/photo";
 import { he } from "@/components/shell/Hebrew";
 import { Notice } from "@/components/ui/Notice";
 import { StepButton } from "@/components/ui/Stepper";
@@ -16,8 +18,9 @@ const failedNote = (l: QaLine) => `${he("Failed")}: ${l.text}${sizeOf(l) ? ` (${
 
 // Sending a part back from its QA (Harel, 2026-12-27): the note with the failed lines already in it,
 // how many pieces, and Confirm. From the Fail button ("ask") it isn't said yet how, so the two
-// ways stand in Confirm's place.
-export function FailWindow({ way, failed, pieces, pending, error, onClose, onSend }: { way: FailWay; failed: QaLine[]; pieces: PartQa["pieces"]; pending: boolean; error: string | null; onClose: () => void; onSend: (outcome: QaFailOutcome, note: string | null, bad: number) => void }) {
+// ways stand in Confirm's place. A photo of what's wrong goes to the maker with it (Harel, 2026-12-31).
+export function FailWindow({ way, failed, pieces, pending, error, onClose, onSend }: { way: FailWay; failed: QaLine[]; pieces: PartQa["pieces"]; pending: boolean; error: string | null; onClose: () => void; onSend: (outcome: QaFailOutcome, note: string | null, bad: number, photo: string | null) => void }) {
+  const [photo, setPhoto] = useState<{ key: string; preview: string } | null>(null);
   const [auto] = useState(() => failed.map(failedNote));
   const [note, setNote] = useState(() => (auto.length ? `${auto.join("\n")}\n` : ""));
   const [typed, setTyped] = useState(String(pieces.failed));
@@ -36,6 +39,7 @@ export function FailWindow({ way, failed, pieces, pending, error, onClose, onSen
         .join("\n")
         .trim() || null,
       bad,
+      photo?.key ?? null,
     );
   const confirm = "btn min-h-12 justify-center border-rose-600 bg-rose-600 text-base font-semibold text-white hover:bg-rose-700 active:scale-[0.98] disabled:opacity-40";
   const title = way === "ask" ? "Fail" : way === "In Order List" ? "Order again" : midStatus(secondary ? "Secondary Production" : "Reproduction");
@@ -46,6 +50,22 @@ export function FailWindow({ way, failed, pieces, pending, error, onClose, onSen
           What&apos;s wrong
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} maxLength={1500} dir="auto" placeholder="What's wrong, what to change" className="input mt-1 w-full resize-none text-base text-fg" />
         </label>
+        {photo ? (
+          <div className="relative w-fit">
+            {/* eslint-disable-next-line @next/next/no-img-element -- the phone's own picture */}
+            <img src={photo.preview} alt="" className="h-24 w-24 rounded-lg object-cover" />
+            <button
+              type="button"
+              aria-label="Remove photo"
+              onClick={() => setPhoto(null)}
+              className="press absolute -top-2 -right-2 flex h-9 w-9 items-center justify-center rounded-full bg-surface text-fg shadow-md active:scale-[0.98]"
+            >
+              ✕
+            </button>
+          </div>
+        ) : (
+          <PhotoButtons startUpload={startQaPhoto} onPhoto={setPhoto} />
+        )}
         {secondary && <p className="text-sm text-muted">{pieces.count > 1 ? `All ${pieces.count} pieces. CAD changes the part, then releases it again.` : "CAD changes the part, then releases it again."}</p>}
         {!secondary && pieces.count > 1 && (
           <div className="flex items-center gap-2">

@@ -70,7 +70,7 @@ self.addEventListener("message", (event) => {
 
 // ---------- Web Push ----------
 
-// { title, body, url, tag, dir } from lib/push/send.ts.
+// { title, body, url, tag, dir, image } from lib/push/send.ts.
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -83,6 +83,7 @@ self.addEventListener("push", (event) => {
       body: data.body || "",
       tag: data.tag || undefined,
       dir: data.dir || "auto",
+      image: typeof data.image === "string" && data.image.startsWith("https://") ? data.image : undefined,
       icon: "/icon-192.png",
       badge: "/icon-192.png",
       data: { url: ourPath(data.url) },

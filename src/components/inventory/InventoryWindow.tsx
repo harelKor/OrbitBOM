@@ -49,7 +49,8 @@ import { conditionsFor } from "@/lib/inventory/variants";
 import { FindButton } from "@/components/map/FindButton";
 import { placeShot } from "@/components/map/PlacePicture";
 import type { Condition, InvCategory, Item, Location } from "./types";
-import type { CotsOrderContext } from "./InventoryPopup";
+import { useInventoryPopup, type CotsOrderContext } from "./InventoryPopup";
+import { WhereUnits } from "./WhereUnits";
 
 // The item and material windows' contents, loaded the first time one opens (audit 2026-11-25 X-5):
 // with the editor, the devices panel, the location picker and the shop map they are too big to
@@ -346,6 +347,7 @@ export function ItemBody({
 }) {
   const work = useCan("work");
   const router = useRouter();
+  const { openItem } = useInventoryPopup();
   const [mode, setMode] = useState<"view" | "edit">(startEdit && work ? "edit" : "view");
   const [spreadOpen, setSpreadOpen] = useState(false);
   const [draft, setDraft] = useState(() => draftOf(item));
@@ -629,13 +631,15 @@ export function ItemBody({
             {chips}
             {pictured && <div className="flex">{findPlace}</div>}
             {/* What the drawer holds, and what systems took of the count (Harel, 2026-12-29). */}
-            {held > 0 && (
+            {held > 0 && item.inStock - held > 0 && (
               <div className="text-sm font-semibold text-fg-2 tabular-nums">
                 <span>{`${Math.max(item.inStock - held, 0)} on the shelf`}</span>
                 <span className="text-muted">{" · "}</span>
                 <span className="text-muted">{`${held} with systems`}</span>
               </div>
             )}
+            {/* The shelf has none: where the units are, or the nearest sizes (Harel, 2026-12-31). */}
+            {!item.variants?.length && <WhereUnits item={item} nearest={data?.nearest} onOpen={(id) => openItem(id)} />}
             {(item.sheet || usage?.need || gap > 0) && (
               <div className="text-xs text-muted">
                 {/* Each its own text, or Hebrew mode can't find them. */}

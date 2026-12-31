@@ -24,7 +24,7 @@ import { missingFabSetup } from "@/lib/parts/fabSetup";
 import { RELEASED_STATUS, ReleaseBar } from "./ReleaseBar";
 import { unlinkedCots } from "./ReleaseChecklist";
 import { ReleaseLine } from "./ReleaseLine";
-import { releaseBlockers, type ReleaseReason } from "./releaseReasons";
+import { missingDrawing, releaseBlockers, staleDrawing, type ReleaseReason } from "./releaseReasons";
 import { SuggestBar } from "./SuggestBar";
 import { ApproveButton } from "./ApproveButton";
 import { useBomMenu, type BomMenuItem } from "./BomMenu";
@@ -38,6 +38,9 @@ import type { VersionTags } from "@/lib/versions/tags";
 import { BomProvider, type InventoryName, type SpareCopy } from "./BomContext";
 import { matchesPills, matchesTopBar } from "./filter";
 import { FilterPills } from "./FilterPills";
+import { namingWork } from "@/lib/naming/work";
+import { FilterChips, NoMatch, StatusFilter, type FilterChip } from "./ActiveFilters";
+import { getMachine } from "@/config/machines";
 import { GroupCards } from "./GroupCards";
 import { OptionList, Popover } from "./Popover";
 import { useMaterials } from "@/components/shell/MaterialColors";
@@ -193,7 +196,7 @@ export function BomView({
   }
   const saveFor = useById((id, changes: PartChanges) => save([id], changes));
 
-  const { filters: kept } = useFilters();
+  const { filters: kept, setFilters } = useFilters();
   // The boxes (GroupCards) already pick a type or a material, so a page with them has neither filter
   // (Harel, 2026-12-28). A material picked on the robot's All parts doesn't filter there either:
   // nothing on the page would say so.
@@ -201,7 +204,7 @@ export function BomView({
   const filters = useMemo(() => (boxes && kept.material ? { ...kept, material: "" } : kept), [boxes, kept]);
   const [type, setType] = useState<PartType>("all");
   const [groupKey, setGroupKey] = useState<string | null>(null);
-  const [status, setStatus] = useState("");
+  const [statuses, setStatuses] = useState<string[]>([]); // any of them (Harel, 2026-12-31)
   const [chosenMode, setMode] = useState<"bulk" | "merge" | "drawings" | "release" | "suggest" | "naming" | AssemblyMode | null>(null);
   // Leaving Edit mode ends Bulk edit and Merge; Release works in both modes. Send to assembly and In
   // Robot are any team member's; Need spare an admin's (Harel, 2026-12-13).
@@ -252,12 +255,12 @@ export function BomView({
     const list = optimistic.filter((p) => {
       if (only && !only.has(p.id)) return false;
       if (!matchesType(p, type)) return false;
-      if (status && computeStatus(p) !== status) return false;
+      if (statuses.length && !statuses.includes(computeStatus(p))) return false;
       return matchesTopBar(p, filters) && matchesPills(p, filters);
     });
     const place = (p: CardPart): number => first.get(p.id) ?? 2;
     return mergeSystemId && first.size ? list.sort((a, b) => place(a) - place(b)) : list;
-  }, [optimistic, filters, type, status, mergeSystemId, first, only]);
+  }, [optimistic, filters, type, statuses, mergeSystemId, first, only]);
   // The group cards are a system page's (mergeSystemId), grouped by the parts' inventory items.
   const materials = useMaterials();
   const groups = useMemo(() => {
@@ -408,6 +411,17 @@ export function BomView({
   const suggestUseful = live.some((p) => p.classification === "undefined" || missingFabSetup(p) || unlinkedCots(p));
   const assemblyUseful = live.some((p) => isDone(p) && !p.assemblySentAt);
   const inRobotUseful = live.some((p) => isDone(p) && !isInRobot(p));
+  // Drawings and Naming stand out on the toolbar only with work to do (Harel, 2026-12-31): machined parts
+  // with no drawing or an old one, and made parts with no code or one out of order. The menu always has them.
+  const canDrawings = canDraw && !!mergeSystemId && view !== "kanban";
+  const canNaming = !!naming && canDraw && view !== "kanban";
+  const drawingsTodo = useMemo(() => (canDrawings ? optimisticParts.filter((p) => !p.spareOf && !p.removedFromCadAt && (missingDrawing(p) || staleDrawing(p))).length : 0), [canDrawings, optimisticParts]);
+  const namingTodo = useMemo(() => {
+    if (!canNaming || !naming) return 0;
+    const made = optimisticParts.filter((p) => !p.isManual && !p.spareOf && p.classification !== "cots" && !p.removedFromCadAt);
+    const w = namingWork(made.map((p) => ({ id: p.id, name: partTitle(p) })), naming.systemName, !!naming.prototype);
+    return w.unnamed + w.outOfOrder;
+  }, [canNaming, naming, optimisticParts]);
   const toggleMode = (m: NonNullable<typeof chosenMode>) => setMode((cur) => (cur === m ? null : m));
   const canRelease = allowRelease && canWork && view !== "kanban";
   const canSuggest = canReview && !!mergeSystemId && view !== "kanban";
@@ -429,8 +443,8 @@ export function BomView({
     ...(canSpare ? [{ key: "spare", label: "Spare", icon: "gears" as const, onPick: (id: string | null) => startMode("spare", id) }] : []),
     ...(edit && allowBulkEdit && view !== "kanban" ? [{ key: "bulk", label: "Bulk edit", icon: "pencil" as const, section: true, onPick: (id: string | null) => startMode("bulk", id) }] : []),
     ...(edit && mergeSystemId && view !== "kanban" ? [{ key: "merge", label: "Merge parts", icon: "layers" as const, onPick: (id: string | null) => startMode("merge", id) }] : []),
-    ...(canDraw && mergeSystemId && view !== "kanban" ? [{ key: "drawings", label: "Drawings", icon: "drawing" as const, onPick: (id: string | null) => startMode("drawings", id) }] : []),
-    ...(naming && canDraw && view !== "kanban" ? [{ key: "naming", label: "Naming", icon: "list" as const, hint: "1690-yy-…", onPick: () => setMode("naming") }] : []),
+    ...(canDrawings ? [{ key: "drawings", label: "Drawings", icon: "drawing" as const, ...(drawingsTodo && { hint: `${drawingsTodo} to draw` }), onPick: (id: string | null) => startMode("drawings", id) }] : []),
+    ...(canNaming ? [{ key: "naming", label: "Naming", icon: "list" as const, hint: namingTodo ? `${namingTodo} to name` : "1690-yy-…", onPick: () => setMode("naming") }] : []),
     ...(edit && mergeSystemId ? [{ key: "manual", label: "Manual part", icon: "wrench" as const, onPick: () => setManualOpen(true) }] : []),
     ...(robotId && mergeSystemId && naming ? [{ key: "system3d", label: "Open system 3D", icon: "cube" as const, section: true, onPick: openSystem3d }] : []),
     ...(robotId ? [{ key: "robot3d", label: "Open robot 3D", icon: "cube" as const, section: !(mergeSystemId && naming), onPick: openRobot3d }] : []),
@@ -446,8 +460,10 @@ export function BomView({
     { key: "assembly", prio: mode === "assembly" ? 0 : 5 },
     { key: "inrobot", prio: mode === "inrobot" ? 0 : 6 },
     { key: "spare", prio: 0 },
-    { key: "status", prio: 7 },
-    { key: "pills", prio: 8 },
+    { key: "drawings", prio: mode === "drawings" ? 0 : 7 },
+    { key: "naming", prio: mode === "naming" ? 0 : 8 },
+    { key: "status", prio: 9 },
+    { key: "pills", prio: 10 },
   ];
   const { attach: fitRow, hidden: fitHidden } = useFitRow(fitItems);
 
@@ -457,6 +473,25 @@ export function BomView({
   const chipClass = (on: boolean) =>
     `press rounded-full border px-3 py-1 text-xs font-medium ${on ? "border-accent bg-accent text-white hover:text-white" : "border-line-strong text-fg-2 hover:border-accent/50 hover:bg-raised hover:text-fg"}`;
 
+  const statusOptions = useMemo(
+    () => STATUSES.filter((s) => role !== "build" || BUILD_STATUSES.includes(s.name) || NOTE_STATUSES.includes(s.name)).map((s) => ({ value: s.name, label: statusText(s.name) })),
+    [role],
+  );
+  // What is on, as chips under the toolbar (ActiveFilters.tsx): the filters may be under ⋯.
+  const chips: FilterChip[] = [
+    ...(!boxes && type !== "all" ? [{ key: "type", label: `Type: ${TYPE_LABELS[type]}`, clear: () => setType("all") }] : []),
+    ...(!boxes && filters.material ? [{ key: "material", label: filters.material, team: true, clear: () => setFilters({ material: "" }) }] : []),
+    ...(filters.process ? [{ key: "process", label: getMachine(filters.process)?.name ?? "COTS", clear: () => setFilters({ process: "" }) }] : []),
+    ...statuses.map((s) => ({ key: `status:${s}`, label: statusText(s), clear: () => setStatuses((l) => l.filter((x) => x !== s)) })),
+  ];
+  const filterOn = { type: !boxes && type !== "all", pills: !!(filters.process || (!boxes && filters.material)), status: statuses.length > 0 };
+  const clearFilters = () => {
+    setType("all");
+    setStatuses([]);
+    setGroupKey(null);
+    setReleasePick(null);
+    setFilters(boxes ? { process: "", q: "" } : { material: "", process: "", q: "" });
+  };
   // The toolbar's filters, as nodes: in the line while they fit, else at the top of the ⋯ menu.
   const filterNodes = {
     type: (
@@ -484,14 +519,7 @@ export function BomView({
         </div>
     ),
     pills: <FilterPills parts={optimisticParts} material={!boxes} />,
-    status: (
-          <select value={status} onChange={(e) => setStatus(e.target.value)} className="input w-auto rounded-full py-1 text-xs" aria-label="Status">
-            <option value="">All statuses</option>
-            {STATUSES.filter((s) => role !== "build" || BUILD_STATUSES.includes(s.name) || NOTE_STATUSES.includes(s.name)).map((s) => (
-              <option translate="no" key={s.name} value={s.name}>{statusText(s.name)}</option>
-            ))}
-          </select>
-    ),
+    status: <StatusFilter options={statusOptions} value={statuses} onChange={setStatuses} className={chipClass(statuses.length > 0)} />,
   };
   const fitClass = (k: string) => (fitHidden.has(k) ? "hidden" : "shrink-0 empty:hidden");
   const toolbarFilters = {
@@ -501,6 +529,7 @@ export function BomView({
   };
   // The filters that didn't fit, at the top of the ⋯ menu (the hidden tools are in it already).
   const hiddenFilters = (["type", "pills", "status"] as const).filter((k) => fitHidden.has(k) && !(boxes && k === "type"));
+  const filterUnder = hiddenFilters.some((k) => filterOn[k]);
   const overflow = hiddenFilters.length ? <div className="flex flex-wrap items-center gap-2 p-1.5">{hiddenFilters.map((k) => <Fragment key={k}>{filterNodes[k]}</Fragment>)}</div> : null;
 
   return (
@@ -561,6 +590,22 @@ export function BomView({
             </button>
           )}
         </div>
+        <div data-fit="drawings" className={fitClass("drawings")}>
+          {canDrawings && (drawingsTodo > 0 || mode === "drawings") && (
+            <button className={`${mode === "drawings" ? "btn-primary" : "btn"} gap-1.5`} onClick={() => (mode === "drawings" ? setMode(null) : startMode("drawings", null))} title="Parts that need a drawing, or whose drawing is older than the part">
+              Drawings
+              {mode !== "drawings" && <span className="rounded-full bg-raised px-1.5 text-xs font-bold tabular-nums">{drawingsTodo}</span>}
+            </button>
+          )}
+        </div>
+        <div data-fit="naming" className={fitClass("naming")}>
+          {canNaming && (namingTodo > 0 || mode === "naming") && (
+            <button className={`${mode === "naming" ? "btn-primary" : "btn"} gap-1.5`} onClick={() => toggleMode("naming")} title="Made parts with no code yet, or numbered out of order">
+              Naming
+              {mode !== "naming" && <span className="rounded-full bg-raised px-1.5 text-xs font-bold tabular-nums">{namingTodo}</span>}
+            </button>
+          )}
+        </div>
         <div data-fit="spare" className={fitClass("spare")}>
           {canSpare && mode === "spare" && (
             <button className="btn-primary" onClick={() => toggleMode("spare")} title="Pick parts that need spares, and how many">
@@ -572,8 +617,10 @@ export function BomView({
             show, at the line's right end (Harel, 2026-11-13). */}
         <div data-fit-end className="ml-auto flex shrink-0 items-center gap-2">
           {(menuItems.length > 0 || fitHidden.size > 0) && (
-            <button type="button" className="btn px-2.5" aria-label="More tools" title="More tools (or right-click the parts)" onClick={(e) => bomMenu.openFrom(e.currentTarget, overflow)}>
+            <button type="button" className="btn relative px-2.5" aria-label={filterUnder ? "More tools, a filter is on" : "More tools"} title="More tools (or right-click the parts)" onClick={(e) => bomMenu.openFrom(e.currentTarget, overflow)}>
               <Icon name="more" className="h-4 w-4" />
+              {/* A filter under ⋯ is on (Harel, 2026-12-31). */}
+              {filterUnder && <span aria-hidden className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface bg-accent" />}
             </button>
           )}
             <ViewPicker
@@ -583,6 +630,8 @@ export function BomView({
             />
         </div>
       </div>
+
+      <FilterChips chips={chips} onClearAll={clearFilters} />
 
       {blockers && <ReleaseLine blockers={blockers} picked={releasePick?.reason ?? null} onPick={pickRelease} />}
 
@@ -594,7 +643,9 @@ export function BomView({
         {shown.length === optimistic.length ? `${optimistic.length} parts` : `${shown.length} of ${optimistic.length} parts`}
       </div>
 
-      {view === "table" ? (
+      {!shown.length && optimistic.length > 0 && (chips.length > 0 || !!groupKey || !!releasePick || !!filters.q.trim()) ? (
+        <NoMatch onClear={clearFilters} />
+      ) : view === "table" ? (
         <TableView parts={shown} saveFor={saveFor} showSystem={showSystem} selection={selecting ? { ids: selected, toggle } : undefined} />
       ) : view === "kanban" ? (
         <Suspense fallback={LOADING}>

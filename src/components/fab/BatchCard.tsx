@@ -66,7 +66,8 @@ const PANEL_MS = 220;
 // `cart`: an Order List cart (with `pack`): its vendor as the title, its order status, its cart
 // button in place of the downloads, its delivery date where a batch shows who makes it, and no
 // priority, all opening the same way (Harel, 2026-11-05).
-export type CartActions = { button: React.ReactNode; status: React.ReactNode; delivery: React.ReactNode; onDelete: () => void; onRemove: (partId: string) => void };
+// `subtotal`: what the cart costs, in ₪ (Harel, 2026-12-31), or nothing when prices are hidden.
+export type CartActions = { button: React.ReactNode; status: React.ReactNode; delivery: React.ReactNode; subtotal?: React.ReactNode; onDelete: () => void; onRemove: (partId: string) => void };
 export function BatchCard({
   batch,
   members,
@@ -684,6 +685,7 @@ export function BatchCard({
             <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
               {!pack && <span className="min-w-0 max-w-40">{userBox}</span>}
               {cart && <span onClick={stop}>{cart.delivery}</span>}
+              {cart?.subtotal}
               <span onClick={stop}>{statusMenu}</span>
               {prioritySelect && <span onClick={stop}>{prioritySelect}</span>}
               <span className="ml-auto flex shrink-0 items-center gap-1" onClick={stop}>
@@ -797,7 +799,10 @@ export function BatchCard({
         {cart ? (
           // A cart: its vendor a little bigger, then its order status and the cart button on one row.
           <div className="flex min-w-0 flex-col gap-2 p-3">
-            <span className="min-w-0 truncate text-base font-bold text-fg">{title}</span>
+            <span className="flex min-w-0 items-baseline gap-2">
+              <span className="min-w-0 flex-1 truncate text-base font-bold text-fg">{title}</span>
+              {cart.subtotal}
+            </span>
             <div className="flex min-w-0 items-center gap-2" onClick={stop}>
               <span className="min-w-0 flex-1">{cart.status}</span>
               <span className="shrink-0">{cart.button}</span>

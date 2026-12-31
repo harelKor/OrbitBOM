@@ -18,7 +18,7 @@ import {
 } from "@/app/(app)/inventory/actions";
 import { Dialog } from "@/components/Dialog";
 import { useCan, useManage } from "@/components/shell/ModeContext";
-import { useStoredChoice } from "@/components/ui/useStoredChoice";
+import { useShowPrices } from "@/components/ui/useShowPrices";
 import { useEscape } from "@/components/ui/useEscape";
 import { holdTarget, useLongPress } from "@/components/ui/longPress";
 import { useBoxSelect } from "@/components/ui/useBoxSelect";
@@ -62,6 +62,7 @@ import { useSame } from "@/components/ui/useSame";
 import { ItemTable } from "./ItemTable";
 import { useDesktop, usePhone } from "@/components/ui/usePhone";
 import { ScanButton } from "./ScanButton";
+
 import { takeOver } from "./scan/handOver";
 import { LocationPicker } from "./LocationPicker";
 import { ShopMap } from "@/components/map/ShopMap";
@@ -183,7 +184,7 @@ export function InventoryView({
   // on an item selects it and opens the same bar with Edit, Move and Delete (Harel, 2026-11-12).
   const edit = useManage();
   // Prices on the cards and in the table, remembered on this device (Harel, 2026-12-27).
-  const [prices, setPrices] = useStoredChoice("orbit-inventory-prices", ["on", "off"], "on");
+  const [prices, setPrices] = useShowPrices();
   // Every team member gets the long-press bar: Edit and Move are work, Delete is discard; the
   // Move button by the heading stays admin-only (Harel, 2026-11-19), and has no Delete beside it (2026-12-28).
   const tidy = useCan("work");

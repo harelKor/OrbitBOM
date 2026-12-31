@@ -31,7 +31,7 @@ describe("Shop Fab's Work mode", () => {
     expect(planWork(work, { me: "Noa", shown: ["lathe"] }).sections.map((s) => keys(s.work))).toEqual([["part:other"]]);
   });
 
-  // "Add to new batch?" (Harel, 2026-12-30).
+  // the toast after "I'm on it" (Harel, 2026-12-30).
   it("offers the free waiting parts of the same material at that machine", () => {
     const next = { doneProcess1: 2, designState: null, addedProcesses: [cnc()] };
     const work = buildWork(

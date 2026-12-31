@@ -7,6 +7,7 @@ import { releasedQuantity } from "@/lib/parts/released";
 import { isDone } from "@/lib/status";
 import { NOT_LAID_OUT } from "@/config/rawStock";
 import { categoryOf, getCategory, type InvCategory } from "@/lib/inventory/categories";
+import { nearestSizes } from "@/lib/inventory/whereUnits";
 import { cached, cachedQuery, cachedRows, type Watched } from "./cache";
 import { categoryImageUrl, listCategories } from "./categories";
 import { listPlaces } from "./places";
@@ -375,6 +376,14 @@ export async function inventoryItemWithLists(itemId: string) {
   return item ? { item, conditions, locations, groups, categories } : null;
 }
 
+// The items of the same category on the shelf nearest in size to one that's nowhere (Harel,
+// 2026-12-31; lib/inventory/whereUnits.ts). The whole shelf is cached, so this costs no query.
+export async function nearestOnShelf(item: { id: string; name: string; category: string; specs: Record<string, string> }) {
+  const [rows, cats] = await Promise.all([shelfRows(), listCategories()]);
+  const shelf = rows.map((r) => ({ id: r.id, name: r.name, category: categoryOf(r, cats), specs: (r.specs ?? {}) as Record<string, string>, inStock: r.inStock }));
+  return nearestSizes(item, shelf).map(({ id, name, inStock }) => ({ id, name, inStock }));
+}
+
 // An item's last 30 stock moves and 30 edits, newest first. `inStock` is today's count (read
 // here when left out), from which each move's count after it is worked out.
 export async function itemHistory(itemId: string, inStock?: number) {
@@ -541,7 +550,8 @@ export async function shelfOfParts(rows: ShelfPart[]) {
 
 // ---------- COTS Order History (Harel, 2026-11-02; rows from lib/parts/orderHistory.ts) ----------
 
-export type OrderHistoryCard = Omit<typeof schema.cotsOrderHistory.$inferSelect, "dismissedAt"> & { thumbUrl: string | null };
+// `system`: the robot's system the order was for ("Robot A · 300"), null for an order made from Inventory.
+export type OrderHistoryCard = Omit<typeof schema.cotsOrderHistory.$inferSelect, "dismissedAt"> & { thumbUrl: string | null; system: string | null };
 
 // The order's date for sorting: when it went In Route, else when it arrived, else when it was recorded.
 const orderDate = (r: { inRouteAt: Date | null; arrivedAt: Date | null; createdAt: Date }) => (r.inRouteAt ?? r.arrivedAt ?? r.createdAt).getTime();
@@ -549,17 +559,20 @@ const orderDate = (r: { inRouteAt: Date | null; arrivedAt: Date | null; createdA
 async function orderHistoryRows(itemId?: string): Promise<OrderHistoryCard[]> {
   const h = schema.cotsOrderHistory;
   const rows = await db
-    .select({ card: h, item: { id: inventoryItems.id, name: inventoryItems.name, category: inventoryItems.category, imagePath: inventoryItems.imagePath } })
+    .select({ card: h, item: { id: inventoryItems.id, name: inventoryItems.name, category: inventoryItems.category, imagePath: inventoryItems.imagePath }, system: systems.name, robot: robots.name, restock: parts.restock })
     .from(h)
     .leftJoin(inventoryItems, eq(inventoryItems.id, h.inventoryItemId))
+    .leftJoin(parts, eq(parts.id, h.partId))
+    .leftJoin(systems, eq(systems.id, parts.systemId))
+    .leftJoin(robots, eq(robots.id, systems.robotId))
     .where(and(isNull(h.dismissedAt), itemId ? eq(h.inventoryItemId, itemId) : undefined));
   const items = [...new Map(rows.filter((r) => r.item).map((r) => [r.item!.id, r.item!])).values()];
   const thumbs = items.length ? await itemThumbs(items, await listCategories()) : new Map<string, string>();
   return rows
-    .map(({ card }) => {
+    .map(({ card, system, robot, restock }) => {
       const { dismissedAt, ...rest } = card;
       void dismissedAt;
-      return { ...rest, thumbUrl: (card.inventoryItemId && thumbs.get(card.inventoryItemId)) || null };
+      return { ...rest, thumbUrl: (card.inventoryItemId && thumbs.get(card.inventoryItemId)) || null, system: system && !restock ? [robot, system].filter(Boolean).join(" · ") : null };
     })
     .sort((a, b) => orderDate(b) - orderDate(a));
 }

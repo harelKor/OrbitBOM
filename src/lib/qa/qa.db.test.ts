@@ -131,8 +131,11 @@ else
 
     it("a failed QA needs a reason and sends the part where the checker says", async () => {
       expect(await submitQa(other.id, {}, "Secondary Production", " ", member.id)).toMatchObject({ error: expect.any(String) });
-      expect(await submitQa(other.id, { [`t:${lines[0].id}`]: { pass: false, seen: `Deburred ${tag}` } }, "Secondary Production", "Burrs on the edge", member.id)).toHaveProperty("batchId");
+      expect(await submitQa(other.id, { [`t:${lines[0].id}`]: { pass: false, seen: `Deburred ${tag}` } }, "Secondary Production", "Burrs on the edge", member.id, undefined, "qa/photos/00000000-0000-4000-8000-000000000000.jpg")).toHaveProperty("batchId");
       expect(await status(other.id)).toBe("Secondary Production");
+      const { desc } = await import("drizzle-orm");
+      const [row] = await db.select({ photo: schema.qaChecks.photoKey }).from(schema.qaChecks).where(eq(schema.qaChecks.partId, other.id)).orderBy(desc(schema.qaChecks.createdAt)).limit(1);
+      expect(row.photo).toBe("qa/photos/00000000-0000-4000-8000-000000000000.jpg");
       const qa = await loadPartQa(other.id);
       expect(qa?.waiting).toBe(false);
       expect(qa?.last[0]).toMatchObject({ outcome: "Secondary Production", by: "Checker", note: "Burrs on the edge" });

@@ -37,7 +37,12 @@ export function MakeAgainCloud({ part }: { part: CardPart }) {
       className={`card-overlay absolute -top-2 -left-2 z-30 cursor-pointer text-[#111318] ${open ? "max-w-[96%]" : "max-w-[80%]"}`}
     >
       <div className={`relative rounded-[1.2rem] border-[3px] px-3 py-1.5 text-xs leading-snug font-bold shadow-[3px_4px_0_0_rgba(17,19,24,0.9)] ${ink}`}>
-        {again && <p className={`text-[0.6875rem] leading-tight font-extrabold uppercase ${open ? "" : "truncate"}`}>{isSecondary(part) ? "Secondary production" : "Reproduction"}</p>}
+        {again && (
+          <p className={`text-[0.6875rem] leading-tight font-extrabold uppercase ${open ? "" : "truncate"}`}>
+            {isSecondary(part) ? "Secondary production" : "Reproduction"}
+            {qa?.photo && !open && <PhotoMark />}
+          </p>
+        )}
         {(open || !again) && <div>
           {qa?.note && (
             <p dir="auto" translate="no" className="break-words whitespace-pre-line">
@@ -50,8 +55,9 @@ export function MakeAgainCloud({ part }: { part: CardPart }) {
               {own}
             </p>
           )}
-          {again && !own && !qa?.note && !qa?.failed.length && <p>No notes were written.</p>}
+          {again && !own && !qa?.note && !qa?.failed.length && !qa?.photo && <p>No notes were written.</p>}
         </div>}
+        {open && qa?.photo && <FailPhoto url={qa.photo} />}
         {open && qa && (
           <p className="mt-0.5 font-normal">
             <QaBy qa={qa} />
@@ -62,6 +68,22 @@ export function MakeAgainCloud({ part }: { part: CardPart }) {
       <span className={`absolute right-5 -bottom-2.5 h-3 w-3 rounded-full border-[3px] ${ink}`} />
       <span className={`absolute right-3 -bottom-4 h-2 w-2 rounded-full border-2 ${ink}`} />
     </div>
+  );
+}
+
+// The checker's photo of what failed (Harel, 2026-12-31): shown once the note is opened (it never
+// changes a card's height), a tap opens it full size.
+const PhotoMark = () => (
+  <span aria-label="Photo" title="Photo" className="ml-1 normal-case">
+    📷
+  </span>
+);
+function FailPhoto({ url }: { url: string }) {
+  return (
+    <a href={url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="mt-1 block w-fit" aria-label="Open the photo">
+      {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived R2 link */}
+      <img src={url} alt="" loading="lazy" className="h-28 max-w-full rounded-md border border-[#111318]/40 object-cover" />
+    </a>
   );
 }
 
@@ -108,7 +130,10 @@ export function SecondaryNotes({ part, withNote = false, className = "" }: { par
       className={`cursor-pointer rounded-lg border border-red-500/60 bg-red-500/10 px-2 py-1.5 text-[0.75rem] leading-snug text-fg ${className}`}
     >
       <p className="flex flex-wrap items-center gap-x-1.5 font-bold text-bad uppercase">
-        <span>{headline(part)}</span>
+        <span>
+          {headline(part)}
+          {qa?.photo && !open && <PhotoMark />}
+        </span>
         {qa && (
           <span className="font-normal normal-case text-subtle">
             <QaBy qa={qa} />
@@ -127,8 +152,9 @@ export function SecondaryNotes({ part, withNote = false, className = "" }: { par
             {note}
           </p>
         )}
-        {empty && <p className="text-muted">No notes were written.</p>}
+        {empty && !qa?.photo && <p className="text-muted">No notes were written.</p>}
       </div>
+      {open && qa?.photo && <FailPhoto url={qa.photo} />}
     </div>
   );
 }

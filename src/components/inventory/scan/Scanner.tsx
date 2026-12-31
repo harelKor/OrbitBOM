@@ -286,13 +286,17 @@ export function Scanner({
     try {
       const s = await read("readSticker", sticker);
       if (run.current !== id) return;
-      if (s?.kind === "part" && !pick) return onPart(sticker);
-      if (s?.kind === "item" && items.some((i) => i.id === s.id)) return setCoded({ title: s.name, ids: [s.id] });
-      if (s?.kind === "place") {
-        const here = new Set([s.id, ...spotsOf(s.id, locations).map((p) => p.id)]);
-        return setCoded({ title: s.name, note: "Everything kept here", ids: items.filter((i) => i.locationId && here.has(i.locationId)).map((i) => i.id) });
+      // A made part's sticker while ticking (the Pit): it's ticked, and the camera goes on.
+      if (s?.kind === "part" && pick?.one?.part) pick.one.part(s.partIds);
+      else {
+        if (s?.kind === "part" && !pick) return onPart(sticker);
+        if (s?.kind === "item" && items.some((i) => i.id === s.id)) return setCoded({ title: s.name, ids: [s.id] });
+        if (s?.kind === "place") {
+          const here = new Set([s.id, ...spotsOf(s.id, locations).map((p) => p.id)]);
+          return setCoded({ title: s.name, note: "Everything kept here", ids: items.filter((i) => i.locationId && here.has(i.locationId)).map((i) => i.id) });
+        }
+        toast(s?.kind === "part" ? "That's a made part, not an item of the inventory." : s ? "That was deleted from the inventory." : "No sticker has this code.", true);
       }
-      toast(s?.kind === "part" ? "That's a made part, not an item of the inventory." : s ? "That was deleted from the inventory." : "No sticker has this code.", true);
     } catch {
       if (run.current !== id) return;
       toast("Couldn't reach the server.", true);
@@ -750,7 +754,11 @@ export function Scanner({
           onUnknown={(field) => say(field, null)}
           onAdd={canAdd ? (d) => void addNew(d) : undefined}
           onNone={canAdd ? () => none(reading) : undefined}
-          onTaken={teach}
+          onTaken={(item) => {
+            teach(item);
+            // One after another (Unpack, the Pit): the camera looks for the next one.
+            if (pick?.one) again();
+          }}
           onOpenItem={open}
           onAgain={again}
           onDone={onClose}
@@ -764,6 +772,8 @@ export function Scanner({
           categories={categories}
           locations={locations}
           pick={pick}
+          shelf={items}
+          onTaken={pick?.one ? () => again() : undefined}
           onOpenItem={open}
           onAgain={again}
           onDone={onClose}

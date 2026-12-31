@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -8,6 +9,9 @@ import { requireCapability } from "@/lib/mode";
 import { PART_KINDS } from "@/lib/parts/kind";
 import { FAIL_OUTCOMES } from "@/lib/qa/checklist";
 import { submitQa } from "@/lib/qa/qa";
+import { checkUpload, PHOTO_MAX_BYTES, presignUpload, StorageNotConfiguredError } from "@/lib/storage/r2";
+import { takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
+import { QA_PHOTO, startSize } from "@/lib/storage/uploads";
 import { isUuid } from "@/lib/uuid";
 
 // QA checklists (Harel, 2026-12-17, lib/qa/). Doing a QA and a part's own lines are CAD's review;
@@ -20,13 +24,34 @@ const LINE_MAX = 200;
 const Answers = z.record(z.string().max(120), z.object({ pass: z.boolean(), seen: z.string().max(2000).optional() }));
 const Outcome = z.enum(["approved", ...FAIL_OUTCOMES]);
 
+// A photo of what failed (Harel, 2026-12-31): a presigned PUT for the browser's shrunk JPEG, signed for its exact size.
+export async function startQaPhoto(size?: number): Promise<{ url: string; key: string } | { error: string }> {
+  const member = await requireCapability("review");
+  const sized = startSize(size, PHOTO_MAX_BYTES);
+  if ("error" in sized) return sized;
+  if (!(await takeUpload(member.id, sized.bytes))) return { error: UPLOAD_CAP_REACHED };
+  try {
+    const key = `qa/photos/${randomUUID()}.jpg`;
+    return { url: await presignUpload(key, sized.bytes), key };
+  } catch (err) {
+    if (err instanceof StorageNotConfiguredError) return { error: err.message };
+    throw err;
+  }
+}
+
 // An approval answers with its history batch: the card's Undo takes back exactly that (undoQaApproval).
-export async function submitPartQa(partId: string, answers: unknown, outcome: unknown, note: string | null, failed?: number): Promise<Result & { batchId?: string }> {
+// `photo`: a fail's photo, uploaded with startQaPhoto.
+export async function submitPartQa(partId: string, answers: unknown, outcome: unknown, note: string | null, failed?: number, photo?: string | null): Promise<Result & { batchId?: string }> {
   const member = await requireCapability("review");
   const a = Answers.safeParse(answers);
   const o = Outcome.safeParse(outcome);
   if (!isUuid(partId) || !a.success || !o.success) return { error: "That QA doesn't look right." };
-  const r = await submitQa(partId, a.data, o.data, typeof note === "string" ? note : null, member.id, failed);
+  if (photo != null && (typeof photo !== "string" || !QA_PHOTO.test(photo))) return { error: "That photo doesn't look right." };
+  if (photo && o.data !== "approved") {
+    const bad = await checkUpload(photo, PHOTO_MAX_BYTES);
+    if (bad) return { error: bad };
+  }
+  const r = await submitQa(partId, a.data, o.data, typeof note === "string" ? note : null, member.id, failed, o.data === "approved" ? null : (photo ?? null));
   if ("error" in r) return r;
   revalidatePath("/robots", "layout");
   revalidatePath("/cots", "layout");

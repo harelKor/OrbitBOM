@@ -14,6 +14,8 @@ import { useStoredChoice } from "@/components/ui/useStoredChoice";
 import { toast } from "@/components/ui/Toaster";
 import type { OrderHistoryCard } from "@/lib/data/inventory";
 import { formatPrice, setCurrency, useCurrency } from "./currency";
+import { useShowPrices } from "@/components/ui/useShowPrices";
+import { pricesBy } from "@/lib/cots";
 import { safeAction } from "@/lib/safeAction";
 
 type Side = "inRoute" | "arrived";
@@ -25,6 +27,7 @@ const orderDate = (c: OrderHistoryCard) => new Date(c.inRouteAt ?? c.arrivedAt ?
 // cards in a collapsible section per vendor, newest order first.
 export function OrderHistoryView({ cards: initial }: { cards: OrderHistoryCard[] }) {
   const currency = useCurrency();
+  const [prices] = useShowPrices();
   const [view, setView] = useStoredChoice("orbit-cots-history-view", ["cards", "list"] as const, "cards");
   const [, start] = useTransition();
   const [cards, apply] = useOptimistic(initial, (list, c: Change) =>
@@ -70,6 +73,7 @@ export function OrderHistoryView({ cards: initial }: { cards: OrderHistoryCard[]
               { value: "list", label: "List" },
             ]}
           />
+          {prices === "on" && <>
           <span className="ml-2 text-xs font-semibold tracking-wide text-subtle uppercase">Total</span>
           <span className="font-mono text-2xl font-bold text-ok tabular-nums sm:text-3xl">{formatPrice(total, currency)}</span>
           <button
@@ -81,8 +85,10 @@ export function OrderHistoryView({ cards: initial }: { cards: OrderHistoryCard[]
           >
             {currency === "usd" ? "₪" : "$"}
           </button>
+          </>}
         </div>
       </div>
+      {prices === "on" && cards.length > 0 && <HistoryTotals cards={cards} />}
       {sections.length === 0 ? (
         <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-muted">
           No orders yet. A COTS part moved to In Route or Arrived shows here.
@@ -107,6 +113,49 @@ export function OrderHistoryView({ cards: initial }: { cards: OrderHistoryCard[]
         ))
       )}
     </div>
+  );
+}
+
+// What was spent, by system and by vendor, in ₪ (Harel, 2026-12-31). Folded at first; Inventory's
+// Show prices off hides it.
+function HistoryTotals({ cards }: { cards: OrderHistoryCard[] }) {
+  const [open, setOpen] = useState(false);
+  const line = (c: OrderHistoryCard) => ({ unitPrice: c.unitPrice, amount: c.quantity });
+  const split = [
+    { title: "By system", rows: pricesBy(cards, (c) => c.system ?? "", line) },
+    { title: "By vendor", rows: pricesBy(cards, (c) => c.vendor?.trim() ?? "", line) },
+  ];
+  return (
+    <section className="rounded-xl border border-line">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="press flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-semibold">
+        <Chevron open={open} />
+        Spent, by system and by vendor
+      </button>
+      {open && (
+        <div className="grid gap-4 border-t border-line p-3 sm:grid-cols-2">
+          {split.map((s) => (
+            <div key={s.title} className="min-w-0">
+              <h3 className="mb-1 text-xs font-semibold tracking-wide text-subtle uppercase">{s.title}</h3>
+              <ul className="divide-y divide-line">
+                {s.rows.map((r) => (
+                  <li key={r.key || "-"} className="flex min-h-9 items-center gap-2 py-1 text-sm">
+                    {r.key ? (
+                      <span dir="auto" translate="no" className="min-w-0 flex-1 truncate">
+                        {r.key}
+                      </span>
+                    ) : (
+                      <span className="min-w-0 flex-1 truncate text-muted">{s.title === "By system" ? "From Inventory" : "No vendor"}</span>
+                    )}
+                    {r.unpriced > 0 && <span className="shrink-0 text-xs text-subtle">{`${r.unpriced} without a price`}</span>}
+                    <span className="shrink-0 font-mono font-bold text-ok tabular-nums">{formatPrice(r.total, "ils")}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

@@ -14,6 +14,7 @@ import { arrivedMessage, commentsMessage, fabChangedMessage, failedMessage, issu
 import type { PartEvent } from "./partEvents";
 import { sendPush, type PushMessage, type PushTarget } from "./send";
 import { vapidKeys } from "./vapid";
+import { imageUrl } from "@/lib/storage/r2";
 
 // The events that send notifications (plan/web-push.md). Each event has a key; a key is claimed
 // before anything is sent, so the same thing never goes out twice (two paths, an undo / redo).
@@ -101,7 +102,7 @@ export async function notifyPartEvents(events: PartEvent[], by: string | null) {
 // ---------- A failed QA (submitQa) ----------
 
 // `makers`: member names, as batches keep them. `id`: the QA's own, so a failure is told once.
-export type QaFail = { id: string; partId: string; makers: string[]; failed: number; of: number; why: string };
+export type QaFail = { id: string; partId: string; makers: string[]; failed: number; of: number; why: string; photo?: string | null };
 
 // Whoever made the part hears that it didn't pass, and why (Harel, 2026-12-29).
 export async function notifyQaFailed(fail: QaFail, by: string | null) {
@@ -114,7 +115,9 @@ export async function notifyQaFailed(fail: QaFail, by: string | null) {
     .leftJoin(systems, eq(systems.id, parts.systemId))
     .where(eq(parts.id, fail.partId));
   if (!part?.robotId || !(await claim("failed", [`failed:${fail.id}`])).size) return;
-  await send({ kind: "failed", to, except: by }, failedMessage({ ...part, robotId: part.robotId, name: part.display ?? part.onshape ?? "A part" }, fail.failed, fail.of, fail.why));
+  // The checker's photo shows in the notification where the phone shows pictures (Android).
+  const image = fail.photo ? await imageUrl(fail.photo) : null;
+  await send({ kind: "failed", to, except: by }, { ...failedMessage({ ...part, robotId: part.robotId, name: part.display ?? part.onshape ?? "A part" }, fail.failed, fail.of, fail.why), ...(image && { image }) });
 }
 
 // ---------- A part being made changed in CAD (commitDraft) ----------

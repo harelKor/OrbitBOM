@@ -1,6 +1,8 @@
 "use server";
 
+import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
 import { checkCapability } from "@/lib/mode";
 import { isStickerCode } from "@/lib/stickers/code";
@@ -26,11 +28,15 @@ export async function stickerDrafts(kind: string, ids: string): Promise<StickerD
 
 // What a code of ours is on, for Scan, which shows it without leaving the page (a GET read). Null: no
 // such sticker; "gone": deleted since.
-export async function readSticker(code: string): Promise<{ kind: "part" | "gone" } | { kind: "item" | "place"; id: string; name: string } | null> {
+// A part's: its id and, for a spare copy, the part it's a spare of (the Pit's Scan ticks either).
+export async function readSticker(code: string): Promise<{ kind: "part"; partIds: string[] } | { kind: "gone" } | { kind: "item" | "place"; id: string; name: string } | null> {
   await requireMember();
   const s = isStickerCode(code) ? await scanSticker(code) : null;
   if (!s) return null;
-  if (s.kind === "part") return { kind: "part" };
+  if (s.kind === "part") {
+    const [row] = await db.select({ spareOf: schema.parts.spareOf }).from(schema.parts).where(eq(schema.parts.id, s.partId));
+    return { kind: "part", partIds: row?.spareOf ? [s.partId, row.spareOf] : [s.partId] };
+  }
   if (s.gone) return { kind: "gone" };
   return s.kind === "item" ? { kind: "item", id: s.itemId, name: s.name } : { kind: "place", id: s.placeId, name: s.name };
 }

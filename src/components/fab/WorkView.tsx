@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Avatar } from "@/components/ui/Avatar";
 import { getMachine } from "@/config/machines";
 import { gatherMyBatches, startFabBatch, takeFabParts, updateGroup } from "@/app/(app)/groups/actions";
@@ -15,17 +15,16 @@ import { Icon } from "@/components/ui/Icon";
 import { Gradual } from "@/components/ui/Gradual";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
-import { IN_PROCESS_STATUS, READY_STATUS, stockOf } from "@/lib/fab";
+import { IN_PROCESS_STATUS, READY_STATUS } from "@/lib/fab";
 import type { StockQuestion } from "@/lib/fab/stockPlan";
 import type { PartChanges } from "@/lib/parts/changes";
 import { safeAction } from "@/lib/safeAction";
-import { AddToBatch } from "./AddToBatch";
 import { BatchCard, OpenBatchContext } from "./BatchCard";
 import type { StockAsk } from "./BatchStockWindow";
 import { atProcess, type Batch } from "./fabModel";
 import { MachineBox, MaterialFilters, useDropMaterial } from "./MachineFilters";
 import { useWakeLock } from "@/components/assembly/useWakeLock";
-import { allMade, alsoHere, cantTake, machineCounts, materialCounts, mineByStock, nothingMade, ofMaterial, oneMore, partsLeft, piecesMade, planWork, sentBackLine, type Work } from "./workModel";
+import { allMade, alsoHere, cantTake, type AlsoHere, machineCounts, materialCounts, mineByStock, nothingMade, ofMaterial, oneMore, partsLeft, piecesMade, planWork, sentBackLine, type Work } from "./workModel";
 
 type Save = (ids: string[], changes: PartChanges, moves?: boolean) => void;
 type Shared = {
@@ -45,8 +44,8 @@ type Cards = {
   onAskSheet: (batchId: string, ask: StockAsk) => void;
 };
 // What the big buttons need, handed past the cards: a card (memo) is only drawn again when its own part changes.
-// `onAlso`: "I'm on it" on a part; true when there are more of its material and a window asks about them.
-const ActionContext = createContext<(Shared & { onAlso: (w: Work) => boolean }) | null>(null);
+// `alsoOf`: the other parts of a card's material waiting at its machine, offered after "I'm on it" (alsoHere).
+const ActionContext = createContext<(Shared & { alsoOf: (w: Work) => AlsoHere[] }) | null>(null);
 
 const canStart = (mode: Parameters<typeof pickableStatuses>[0]) => {
   const statuses = pickableStatuses(mode);
@@ -100,20 +99,16 @@ export function WorkView({ jobs, everyJob, machines, picked, all, robotId, me, s
     gathered.current.add(apart);
     void safeAction(() => gatherMyBatches(robotId));
   }, [apart, canWork, robotId]);
-  // The part "I'm on it" was pressed on, while the window asks about the others. Read from the page as it
-  // is now: one taken meanwhile leaves the window.
-  const [asking, setAsking] = useState<string | null>(null);
-  const [taking, startTaking] = useTransition();
-  const pressed = asking ? everyJob.find((w) => w.key === asking && !w.owner && w.state === "waiting") : undefined;
-  const others = pressed ? alsoHere(pressed, everyJob) : [];
-  const onAlso = (w: Work) => {
-    if (w.state !== "waiting" || !alsoHere(w, everyJob).length) return false;
-    setAsking(w.key);
-    return true;
-  };
+  // Read when "I'm on it" is pressed, from the page as it is then (a ref: the cards' context stays the same).
+  const every = useRef(everyJob);
+  useLayoutEffect(() => {
+    every.current = everyJob;
+  });
+  const alsoOf = useCallback((w: Work) => (w.state === "waiting" ? alsoHere(w, every.current) : []), []);
+  const shared = useMemo(() => ({ robotId, me, save, onMoved, onAskQa, onUndo, alsoOf }), [robotId, me, save, onMoved, onAskQa, onUndo, alsoOf]);
   const grid = (list: Work[]) => list.map((w) => <WorkCard key={w.key} work={w} me={me} save={save} {...cards} />);
   return (
-    <ActionContext.Provider value={{ robotId, me, save, onMoved, onAskQa, onUndo, onAlso }}>
+    <ActionContext.Provider value={shared}>
       <div className="space-y-6">
         <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
           {boxes}
@@ -158,27 +153,6 @@ export function WorkView({ jobs, everyJob, machines, picked, all, robotId, me, s
         )}
         </>}
       </div>
-      {pressed && (
-        <AddToBatch
-          key={pressed.key}
-          others={others}
-          taking={pressed.parts.length}
-          joins={mineSame.has(`${pressed.machine}\n${stockOf(pressed.parts[0])}`)}
-          material={[stockOf(pressed.parts[0]), machineLabel(pressed.machine)].join(" · ")}
-          busy={taking}
-          onClose={() => setAsking(null)}
-          onTake={(also) =>
-            startTaking(async () => {
-              const ids = [...pressed.parts, ...also.map((o) => o.part)].map((p) => p.id);
-              const from = [pressed.from?.id, ...also.map((o) => o.from)].filter((id) => !!id) as string[];
-              const r = await safeAction(() => takeFabParts(robotId, ids, from));
-              if (r.error) return toast(r.error, true);
-              setAsking(null);
-              onMoved(ids);
-            })
-          }
-        />
-      )}
     </ActionContext.Provider>
   );
 }
@@ -248,7 +222,7 @@ function WorkCard({ work: w, me, save, card, arrived, questionOf, onAskSheet }: 
 
 // The card's next step.
 function WorkAction({ work: w }: { work: Work }) {
-  const { robotId, me, save, onMoved, onAskQa, onUndo, onAlso } = useContext(ActionContext)!;
+  const { robotId, me, save, onMoved, onAskQa, onUndo, alsoOf } = useContext(ActionContext)!;
   const { mode } = useMode();
   const canWork = canStart(mode);
   const [busy, startTransition] = useTransition();
@@ -265,13 +239,16 @@ function WorkAction({ work: w }: { work: Work }) {
       });
       if (!yes) return;
     }
-    if (onAlso(w)) return;
+    // It starts at once (Harel, 2026-12-31): the other parts of its material waiting here are offered
+    // afterwards, in a toast, and join the member's batch of that material (lib/fab/gather.ts).
+    const also = alsoOf(w);
     // Not drawn ahead of the save: the card moves up to You're making once it's really theirs.
     startTransition(async () => {
       const ids = w.parts.map((p) => p.id);
       const r = await safeAction(() => (w.batch ? startFabBatch(w.batch.id, w.owner) : takeFabParts(robotId, ids, w.from?.id ?? null)));
-      if (r.error) toast(r.error, true);
-      else onMoved(ids);
+      if (r.error) return toast(r.error, true);
+      onMoved(ids);
+      if (also.length) offerOthers(robotId, also, onMoved);
     });
   };
   const one = w.state === "making" ? oneMore(w) : null;
@@ -341,6 +318,19 @@ function WorkAction({ work: w }: { work: Work }) {
   );
 
   return buttons && <div className="space-y-1.5">{buttons}</div>;
+}
+
+// "I'm on it" took one card; the other waiting parts of its material come along with one press.
+function offerOthers(robotId: string, also: AlsoHere[], onMoved: (ids: string[]) => void) {
+  const n = also.length;
+  const takeThem = async () => {
+    const ids = also.map((o) => o.part.id);
+    const from = [...new Set(also.map((o) => o.from).filter((id): id is string => !!id))];
+    const r = await safeAction(() => takeFabParts(robotId, ids, from));
+    if (r.error) return toast(r.error, true);
+    onMoved(ids);
+  };
+  toast(n === 1 ? "1 more part of this material waits here" : `${n} more parts of this material wait here`, false, { label: n === 1 ? "Add the other one" : `Add the ${n} others`, run: () => void takeThem() });
 }
 
 // On a card just moved to Post Processing or QA (Harel, 2026-12-26).

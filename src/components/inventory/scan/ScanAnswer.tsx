@@ -97,7 +97,7 @@ export function ScanAnswer({
       {list.length > 0 ? (
         <ul className="space-y-2">
           {shown.map((item) => (
-            <FoundItem key={item.id} item={item} categories={categories} locations={locations} pick={pick} onOpenItem={onOpenItem} onTaken={onTaken} />
+            <FoundItem key={item.id} item={item} categories={categories} locations={locations} pick={pick} shelf={items} onOpenItem={onOpenItem} onTaken={onTaken} />
           ))}
         </ul>
       ) : (

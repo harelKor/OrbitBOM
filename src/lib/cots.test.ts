@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CATEGORIES } from "@/config/inventory";
-import { copyListText, cotsCategoryOf, groupSameCots, onOrderElsewhere, orderAmount, orderTitle, sameItemForMerge, spreadCotsChanges, stockSize, withStockSize } from "./cots";
+import { copyListText, cotsCategoryOf, groupSameCots, onOrderElsewhere, orderAmount, orderTitle, pricesBy, sameItemForMerge, spreadCotsChanges, stockSize, sumPrices, withStockSize } from "./cots";
 import { computeStatus } from "./status";
 
 const IDS = DEFAULT_CATEGORIES.map((c) => c.id);
@@ -108,5 +108,22 @@ describe("stock sizes in order names", () => {
   });
   it("copies a cart as a plain list", () => {
     expect(copyListText("Plates", [{ name: "10 mm Aluminum plate · 500×900", amount: 2 }])).toBe("Plates\n2 × 10 mm Aluminum plate · 500×900");
+  });
+});
+
+describe("totals on the order pages", () => {
+  it("adds what is priced and counts what isn't", () => {
+    expect(sumPrices([{ unitPrice: 2, amount: 3 }, { unitPrice: null, amount: 1 }, { unitPrice: 5, amount: 0 }])).toEqual({ total: 6, unpriced: 1 });
+  });
+  it("splits by a key, the dearest first", () => {
+    const lines = [
+      { v: "REV", unitPrice: 10, amount: 1 },
+      { v: "WCP", unitPrice: 4, amount: 5 },
+      { v: "REV", unitPrice: null, amount: 2 },
+    ];
+    expect(pricesBy(lines, (l) => l.v, (l) => l)).toEqual([
+      { key: "WCP", total: 20, unpriced: 0 },
+      { key: "REV", total: 10, unpriced: 1 },
+    ]);
   });
 });
