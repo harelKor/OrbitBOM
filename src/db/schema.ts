@@ -1867,6 +1867,22 @@ export const onshapeUsage = pgTable("onshape_usage", {
   background: integer("background").notNull().default(0), // of them, automatic (thumbnails, previews)
 });
 
+// The same calls split by flow (check-bom, files, insert…: onshapeClient's `flow`) and by the member
+// whose Onshape account sent them, per day, for Profile's month (src/lib/onshape/usageBy.ts). Counting
+// stays on onshape_usage; this only says where the calls went. No foreign key: a member's counts outlive
+// them (Profile says "Former member").
+export const onshapeUsageBy = pgTable(
+  "onshape_usage_by",
+  {
+    day: date("day").notNull(),
+    memberId: uuid("member_id").notNull(),
+    flow: text("flow").notNull(),
+    calls: integer("calls").notNull().default(0),
+    background: integer("background").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.memberId, t.flow] })],
+);
+
 // Paid or capped outside APIs counted per day (Serper web search and Lens, Gemini), so a daily
 // cap survives restarts and deploys (src/lib/apiUsage.ts, limits in src/config/apiLimits.ts).
 export const apiUsage = pgTable(

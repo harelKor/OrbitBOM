@@ -43,7 +43,7 @@ export async function renameInOnshape(memberId: string, partIds: string[]): Prom
   const clients = new Map<string, OnshapeClient>();
   const clientFor = (baseUrl: string) => {
     let c = clients.get(baseUrl);
-    if (!c) clients.set(baseUrl, (c = onshapeClient(memberId, baseUrl)));
+    if (!c) clients.set(baseUrl, (c = onshapeClient(memberId, baseUrl, { flow: "rename" })));
     return c;
   };
 

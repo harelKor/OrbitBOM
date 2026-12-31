@@ -1002,9 +1002,16 @@ export function DrawingEditor({
         await store(edits);
         return h.setDirty(false);
       }
-      const res = await fetch(`/api/parts/${partId}/drawing${data?.made ? `?made=${data.made}` : ""}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(edits) });
-      if (!res.ok) setError((await res.json().catch(() => ({}))).error ?? "Couldn't save.");
-      else h.setDirty(false);
+      // `at`: the drawing as loaded, so a save someone else made since is refused, not overwritten.
+      const q = new URLSearchParams({ ...(data?.made ? { made: data.made } : {}), ...(data?.savedAt ? { at: data.savedAt } : {}) }).toString();
+      const res = await fetch(`/api/parts/${partId}/drawing${q ? `?${q}` : ""}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(edits) });
+      const answer = await res.json().catch(() => ({}));
+      if (!res.ok) setError(answer.error ?? "Couldn't save.");
+      else {
+        // Its own next save goes from this one.
+        if (answer.savedAt) setData((d) => (d ? { ...d, savedAt: answer.savedAt } : d));
+        h.setDirty(false);
+      }
     } catch (e) {
       setError(notSavedMessage(e));
     } finally {

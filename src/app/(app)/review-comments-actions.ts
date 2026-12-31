@@ -13,10 +13,14 @@ import type { ModelKind } from "@/db/schema";
 // CAD Review comments (src/lib/reviews/comments.ts checks who may do what).
 export type CommentResult = { error?: string; id?: string };
 
-async function run(fn: () => Promise<{ id?: string } | unknown>): Promise<CommentResult> {
+// No revalidate for a comment's own changes (Wave 4, Harel 2026-12-31): in Next 16 any revalidatePath
+// draws the calling page again, and on the CAD page that was every system's tree for each status tap.
+// The page fetches its comments instead (components/review/liveComments.ts); the Onshape panel refreshes
+// itself. Starting or finishing a Design Review still draws the page again (`redraw`).
+async function run(fn: () => Promise<{ id?: string } | unknown>, redraw = false): Promise<CommentResult> {
   try {
     const r = await fn();
-    revalidatePath("/robots", "layout");
+    if (redraw) revalidatePath("/robots", "layout");
     return { id: (r as { id?: string } | null)?.id };
   } catch (err) {
     if (err instanceof CommentError) return { error: err.message };
@@ -120,14 +124,14 @@ export async function deleteReviewView(id: string): Promise<CommentResult> {
 export async function startReviewAction(robotId: string, input: { wholeRobot: boolean; systemIds: string[]; state: string }): Promise<CommentResult> {
   const member = await requireMember();
   if (!isUuid(robotId) || !Array.isArray(input.systemIds) || !input.systemIds.every(isUuid) || typeof input.state !== "string") return { error: "Unknown robot." };
-  return run(() => startDesignReview(member, robotId, { wholeRobot: !!input.wholeRobot, systemIds: input.systemIds, state: input.state }));
+  return run(() => startDesignReview(member, robotId, { wholeRobot: !!input.wholeRobot, systemIds: input.systemIds, state: input.state }), true);
 }
 
 // `version`: the name of a robot version to make for it, or null for none.
 export async function finishReviewAction(robotId: string, version: string | null): Promise<CommentResult> {
   const member = await requireMember();
   if (!isUuid(robotId) || (version !== null && typeof version !== "string")) return { error: "Unknown robot." };
-  return run(() => finishDesignReview(member, robotId, { version: version === null ? null : version.slice(0, 120) }));
+  return run(() => finishDesignReview(member, robotId, { version: version === null ? null : version.slice(0, 120) }), true);
 }
 
 // ⋮ Add to DR… (a DR's id) or Remove from DR (null).

@@ -81,7 +81,7 @@ export async function bomUpdateCost(systemId: string, memberId: string, exact: b
   if (!exact) return { ...free, exact: false, left };
 
   // Exact: the check's first steps, kept for it.
-  const client = onshapeClient(memberId, linked.baseUrl, { priority: true });
+  const client = onshapeClient(memberId, linked.baseUrl, { priority: true, flow: "update-cost-bom" });
   try {
     const followed = system.follows ? await newestVersion(client, linked.did, branch) : null;
     if (system.follows && !followed) throw new OnshapeError("Make a version of the assembly's document in Onshape first: this system follows its versions.");
@@ -147,7 +147,7 @@ export async function modelUpdateCost(kind: ModelKind, owner: ModelOwner, member
   const free = modelCheckCost({ assembly: source.kind === "assembly", studios: plan ? studios.size : null, joints: plan?.mates?.joints.length ?? 0, linkedDocs: linkedDocs.size, what });
   if (!exact) return { ...free, exact: false, left };
 
-  const client = onshapeClient(memberId, link.baseUrl, { priority: true });
+  const client = onshapeClient(memberId, link.baseUrl, { priority: true, flow: "update-cost-cad" });
   try {
     const now = await peekGroupNow(client, robotId, kind, owner, link);
     const { changes, candidates } = comparePlans(now.old, now.plan);

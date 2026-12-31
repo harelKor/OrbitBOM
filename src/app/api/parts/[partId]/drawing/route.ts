@@ -33,7 +33,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ part
   if (live && (await hasCapability("draw"))) await rereadDrawing(partId).catch((err) => console.error("Drawing not read again", partId, err));
   const loaded = await loadDrawing(partId, { live });
   if (!loaded) return NextResponse.json({ error: "This part has no drawing yet." }, { status: 404 });
-  const { drawing, title, others, outdated, oldViews, lock, kept } = loaded;
+  const { drawing, title, others, outdated, oldViews, lock, kept, savedAt } = loaded;
   // Added views: straight ones made from the kept geometry (one R2 read, only when there are
   // any), angled ones as their pictures' signed links. No Onshape calls.
   const extra = drawing.edits.extra ?? [];
@@ -42,7 +42,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ part
     Promise.all(extra.filter((x) => x.pic).map(async (x) => [x.key, await imageUrl(pictureKey(partId, x.key)).catch(() => null)] as const)),
   ]);
   const extraViews = extraViews_(body ? unpackBody(body) : null, extra, Object.fromEntries(hrefs));
-  return NextResponse.json({ part: drawing.part, edits: drawing.edits, title, others, fitParts: await loaded.fitParts(), outdated, oldViews, extraViews, rev: drawing.rev, made: madeOf(drawing.part), lock, kept, machines: processMachines(loaded.part) });
+  return NextResponse.json({ part: drawing.part, edits: drawing.edits, title, others, fitParts: await loaded.fitParts(), outdated, oldViews, extraViews, rev: drawing.rev, made: madeOf(drawing.part), savedAt, lock, kept, machines: processMachines(loaded.part) });
 }
 
 const Pt = z.tuple([z.number(), z.number()]);
@@ -130,7 +130,8 @@ const Edits = z.object({
   look: z.array(z.object({ id: z.string().max(120), was: z.string().max(500) })).max(400).optional(),
 });
 
-// Save the member's edits to the drawing's notes (the drawing editor). `?made=` is the drawing they were made on.
+// Save the member's edits to the drawing's notes (the drawing editor). `?made=` is the drawing they were made on,
+// `?at=` when it was saved as they loaded it: a save by someone else since is refused, and the answer's `savedAt` is the next `at`.
 export async function PUT(request: Request, { params }: { params: Promise<{ partId: string }> }) {
   const member = await getMember();
   if (!member) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
@@ -140,10 +141,11 @@ export async function PUT(request: Request, { params }: { params: Promise<{ part
   const edits = Edits.safeParse(await request.json().catch(() => null));
   if (!edits.success) return NextResponse.json({ error: "Those edits don't look right." }, { status: 400 });
   // Refused while the part is released and its drawing locked (lib/drawing/lockDb.ts).
-  const saved = await saveDrawingEdits(partId, edits.data, member.id, new URL(request.url).searchParams.get("made"));
+  const q = new URL(request.url).searchParams;
+  const saved = await saveDrawingEdits(partId, edits.data, member.id, q.get("made"), q.get("at"));
   if (saved.error) return NextResponse.json({ error: saved.error }, { status: saved.status ?? 400 });
   revalidatePath("/robots", "layout");
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, savedAt: saved.savedAt });
 }
 
 // Make this one part's drawing from Onshape: the part card's Drawing button when it has none yet,

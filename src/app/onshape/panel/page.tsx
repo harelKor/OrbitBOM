@@ -121,18 +121,18 @@ async function panelBody(ref: ReturnType<typeof parseOnshapeUrl>, query: string,
   const kept = ref.wvm === "v" ? await keptDocVersions(ref.did) : null;
   const finals = linkedAt(systemRows, (s) => [s.assemblyUrl], (s) => s.kind, ref, kept);
   const final = finals.hit;
-  if (final) return <PanelHome robotId={final.robotId} systemId={final.id} query={query} model="final" />;
+  if (final) return <PanelHome robotId={final.robotId} systemId={final.id} query={query} did={ref.did} model="final" />;
   // A Basepart on both robots' branches is this branch's robot's, so its comments go on the right one
   // (Harel, 2026-12-29); linked on one of them only, it's that one's, as before.
   const bases = linkedAt(systemRows, (s) => [s.basepartUrl, s.basepartStudioUrl], (s) => s.kind, ref, kept);
   const base = bases.hit ?? bases.other;
-  if (base) return <PanelHome robotId={base.robotId} systemId={base.id} query={query} model="basepart" />;
+  if (base) return <PanelHome robotId={base.robotId} systemId={base.id} query={query} did={ref.did} model="basepart" />;
   const mains = linkedAt(robotRows, (r) => [r.mainAssemblyUrl], (r) => r.kind, ref, kept);
   const main = mains.hit;
-  if (main) return <PanelHome robotId={main.id} systemId={null} query={query} model="final" />;
+  if (main) return <PanelHome robotId={main.id} systemId={null} query={query} did={ref.did} model="final" />;
   const robotBases = linkedAt(robotRows, (r) => [r.basepartUrl, r.basepartStudioUrl], (r) => r.kind, ref, kept);
   const robotBase = robotBases.hit ?? robotBases.other;
-  if (robotBase) return <PanelHome robotId={robotBase.id} systemId={null} query={query} model="basepart" />;
+  if (robotBase) return <PanelHome robotId={robotBase.id} systemId={null} query={query} did={ref.did} model="basepart" />;
 
   const what = kind === "partstudio" ? "Part Studio" : "assembly";
   // Linking keeps the element's workspace, which a version view doesn't give.

@@ -63,7 +63,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ gro
   const baseUrl = (host?.url && parseOnshapeUrl(host.url)?.baseUrl) || "https://cad.onshape.com";
   let job = running.get(groupId);
   if (!job) {
-    const client = onshapeClient(account.id, baseUrl);
+    const client = onshapeClient(account.id, baseUrl, { flow: "layout" });
     job = pushOnshapeLayout(client, groupId, placements as Placement[]).finally(() => {
       running.delete(groupId);
       logCalls("layout", client);

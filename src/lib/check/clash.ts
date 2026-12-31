@@ -247,7 +247,8 @@ const sameMatrix = (a: THREE.Matrix4, b: THREE.Matrix4) => a.elements.every((x, 
 // work runs on the page's thread, where the meshes are); `progress` reports pairs done.
 export async function findClashes(
   list: ClashInstance[],
-  opts: { ignored?: Set<string>; pause?: () => Promise<void>; progress?: (done: number, total: number) => void } = {},
+  // `only`: just the pairs it allows (the Commit window looks only at pairs with a changed part).
+  opts: { ignored?: Set<string>; only?: (a: ClashInstance, b: ClashInstance) => boolean; pause?: () => Promise<void>; progress?: (done: number, total: number) => void } = {},
 ): Promise<Clash[]> {
   const boxes: Box[] = list.map((it, i) => {
     if (!it.geometry.boundingBox) it.geometry.computeBoundingBox();
@@ -263,6 +264,7 @@ export async function findClashes(
       const B = boxes[t];
       if (!A.box.intersectsBox(B.box)) continue;
       if (opts.ignored?.has(pairKey(list[A.i].key, list[B.i].key))) continue;
+      if (opts.only && !opts.only(list[A.i], list[B.i])) continue;
       pairs.push([A.i, B.i]);
     }
   }

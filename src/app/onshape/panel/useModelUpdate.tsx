@@ -76,6 +76,7 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
       committing={committing}
       error={error}
       onCommit={commit}
+      check={found ? { kind, owner: "systemId" in owner ? owner.systemId : "robot", draftId: found.draftId } : undefined}
     />
     </>
   );

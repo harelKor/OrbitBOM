@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { workOnAssemblyStep } from "@/app/(app)/robots/[robotId]/assembly/actions";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
+import type { Live } from "@/lib/assembly/live";
 import type { Book } from "@/lib/assembly/view";
 import { firstName, shownWorker, workerOf, type OwnWork, type Worker } from "@/lib/assembly/working";
 import type { AssemblyStep } from "@/lib/data/assembly";
@@ -15,13 +16,10 @@ import { safeAction } from "@/lib/safeAction";
 
 export type Me = { id: string; name: string };
 
-export function useWorking({ robotId, me, book, page, isDone }: { robotId: string; me: Me | undefined; book: Book; page: unknown; isDone: (s: AssemblyStep) => boolean }) {
+// onLive: an answer's rows (who is on what), into the page's data; recheck: ask the server now.
+export function useWorking({ robotId, me, book, page, isDone, onLive, recheck }: { robotId: string; me: Me | undefined; book: Book; page: unknown; isDone: (s: AssemblyStep) => boolean; onLive: (l: Live) => void; recheck: () => void }) {
   const [own, setOwn] = useState<OwnWork | null>(null);
-  const latest = useRef(page);
   const turn = useRef(0); // an answer to a press before the last one changes nothing
-  useEffect(() => {
-    latest.current = page;
-  }, [page]);
   const on = (s: AssemblyStep) => (isDone(s) ? null : shownWorker(own, page, s));
   const who = (s: AssemblyStep) => (isDone(s) ? null : workerOf(book, s, on));
   const press = async (s: AssemblyStep) => {
@@ -40,14 +38,18 @@ export function useWorking({ robotId, me, book, page, isDone }: { robotId: strin
       const r = await safeAction(() => workOnAssemblyStep(robotId, s.id, start, over));
       if (r.error) {
         say(() => null);
+        if (r.dropped) recheck(); // it may have been saved
         return toast(r.error, true);
       }
+      // Answers come in the order of the presses, each with all of who is on what.
+      if (r.live) onLive(r.live);
       // Somebody pressed it since this page was read.
       if (r.by) {
         there = r.by;
         continue;
       }
-      return say((o) => o && { ...o, until: latest.current });
+      // The page's data has it now.
+      return say(() => null);
     }
   };
   return { on, who, press };

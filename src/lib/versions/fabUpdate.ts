@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { lockBatches } from "@/lib/fab/batchTimes";
+import { afterResponse } from "@/lib/later";
 import { applyEachPartChanges } from "@/lib/parts/apply";
 import { planQaFail } from "@/lib/qa/fail";
 import { areaOf, hasProgress, statusQuantity } from "@/lib/status";
@@ -18,7 +19,20 @@ export const isPiecesAnswer = (x: unknown): x is PiecesAnswer => x === "good" ||
 // changed and pieces are cut already, only with an answer about them (Harel, 2026-12-25): "good"
 // keeps the count, "again" makes every piece again from the first process. Without one, `ask` says
 // how many there are and nothing changes. Null: the part is gone.
-export async function updateFab(partId: string, memberId: string, { via = "bom", pieces }: { via?: FabUpdateVia; pieces?: PiecesAnswer } = {}): Promise<{ ask?: number } | null> {
+export async function updateFab(partId: string, memberId: string, opts: { via?: FabUpdateVia; pieces?: PiecesAnswer } = {}): Promise<{ ask?: number } | null> {
+  const done = await moveLock(partId, memberId, opts);
+  // Its drawing follows the new lock from what's kept, with no Onshape call (Harel, 2026-12-31): once
+  // the answer has gone out, and never holding up or failing the update (drawing/heal.ts redrawAtLock).
+  if (done && done.ask === undefined)
+    await afterResponse(() =>
+      import("@/lib/drawing/heal")
+        .then(({ redrawAtLock }) => redrawAtLock(partId, memberId))
+        .catch((err) => console.error("Drawing not redrawn at its new lock", partId, err)),
+    );
+  return done;
+}
+
+function moveLock(partId: string, memberId: string, { via = "bom", pieces }: { via?: FabUpdateVia; pieces?: PiecesAnswer }): Promise<{ ask?: number } | null> {
   return db.transaction(async (tx) => {
     await lockBatches(tx, [partId]); // before the part, as every part edit does
     const read = async () => (await tx.select().from(parts).where(eq(parts.id, partId)).for("update"))[0];

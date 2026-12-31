@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0150. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0152 (0150 is Wave 3's, 0151 Wave 4's). Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -598,6 +598,27 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   R2 stores only what `takeUpload` counted; finish with `checkUpload`. Keep-alive's `sweepStrayUploads` (`storage/sweep.ts`)
   deletes upload-shaped keys a day old that no row holds, only once `.env` has `SWEEP_UPLOADS=delete` (until then it
   logs them). A new column holding an upload key joins `heldKeys` there.
+- Wave 4, CAD week (Harel, 2026-12-31), where the rules live:
+  CAD page: a view keeps the screen shape it was taken on (`ViewPose.aspect`, `halfFor` in `viewer/camera.ts`), so a laptop's view
+  isn't too close on a phone; a Fit before the view has a size is done again. The panel is Tree | Check | Integration tabs, all
+  mounted (CSS hides). Share view copies the `#v=` link and saves a PNG (`snapshot(…, "image/png")`). Pins behind the model are faint
+  (one ray per pin once the camera is still) and overlapping ones are one "+N" bubble (`viewer/pinClusters.ts`): a tap frames them,
+  or lists them when they're at one spot. Presence and Follow: `lib/reviews/presence.ts` in server memory (`processState`), route
+  `/api/robots/<id>/presence` (GET every 5 s, 1.5 s following; the presenter POSTs its view), UI `review/Presence.tsx`.
+  Comment saves never revalidate (only Start / Finish DR): in Next 16 any `revalidatePath` in an action draws the calling page again.
+  The CAD page keeps its comments live through `/api/robots/<id>/comments?have=<word>` (`review/liveComments.ts`; a save calls
+  `commentsChanged()`, which refreshes the page itself where no list listens, as in the Onshape panel). Assembly ticks, untick, Done
+  and "I'm on it" the same way: their answers carry the rows they moved (`lib/assembly/live.ts`, `liveRead.ts`), other phones get
+  them from the ticks route's `?have=` answer (`useLiveTicks`).
+  Commit window (Onshape panel's Update CAD / Basepart): new interferences between touched parts and the weight change, warnings only
+  (`lib/check/commit.ts`, `versions/commitChecks.ts`, `CommitWarnings.tsx`, files from `/api/robots/<id>/cad-preview/whole`).
+  A system page's 3D: "Since BOM…" colours what changed since a BOM version from the kept snapshots (`dashboard/SinceVersion.tsx`,
+  `/api/systems/<id>/bom-versions`). The Onshape panel home lists the open document's parts being made (`panel/madeParts.ts`, `MadeHere.tsx`).
+  Drawings: out of date = against the shape the shop makes (`drawing/outdated.ts`: `shopPicture`, `outdatedDrawing`); the printed
+  sheet says so and takes the pack's quantity (`drawing/printed.ts`, `drawnSheet(…, { quantity })`); a Save from an older load is
+  refused (`CHANGED_MEANWHILE`, `?at=` = the `savedAt` it loaded). `updateFab` redraws the drawing at the new lock after the response,
+  from kept geometry only (`redrawAtLock` in `drawing/heal.ts`). Onshape calls per day, member and flow: `onshape_usage_by`
+  (`onshape/usageBy.ts`; `onshapeClient`'s `flow`), this month's split on Profile (`/api/onshape/usage`, `profile/OnshapeCalls.tsx`).
 - Group A fixes (2026-12-30), where the rules now live:
   Status: `statusChangeDenied(ids, changes, { via, release })`: through MCP a part not released yet can't be Released
   (`RELEASE_IN_WINDOW`); the Release bar, and the CAD Team's own status menu, need the system's release lines ticked.

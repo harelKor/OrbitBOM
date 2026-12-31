@@ -35,6 +35,7 @@ else
     });
 
     const ctx = { memberId: member.id, via: "ui" as const };
+    const SAVED = { savedAt: expect.any(String) };
     // Harel's test plate: Save lays the drawing out to count its checklist's open lines.
     const fixture = (kind: string) => JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/plate.${kind}.json.gz`, import.meta.url))).toString());
     const geometry = readPart(readBodies(fixture("bodydetails"), fixture("tessellatededges"))[0])!;
@@ -52,7 +53,7 @@ else
 
     it("edits freely before release, refuses once released", async () => {
       const id = await partWithDrawing("plate-a");
-      expect(await saveDrawingEdits(id, { text: { n1: "draft" } }, member.id)).toEqual({});
+      expect(await saveDrawingEdits(id, { text: { n1: "draft" } }, member.id)).toEqual(SAVED);
       await applyEachPartChanges([{ id, changes: { status: "Released" } }], ctx);
       expect(await saveDrawingEdits(id, { text: { n1: "late" } }, member.id)).toMatchObject({ status: 409 });
       expect(await drawingWriteDenied(id)).toMatch(/locked/);
@@ -64,15 +65,26 @@ else
     it("refuses a save made on the drawing as it was before it was made again", async () => {
       const id = await partWithDrawing("plate-f");
       const opened = madeOf((await drawingOf(id)).part);
-      expect(await saveDrawingEdits(id, { text: { n1: "one" } }, member.id, opened)).toEqual({});
+      expect(await saveDrawingEdits(id, { text: { n1: "one" } }, member.id, opened)).toEqual(SAVED);
       // Read again as it is: the same drawing.
       await db.update(schema.partDrawings).set({ part: { ...geometry, reader: 99 } }).where(eq(schema.partDrawings.partId, id));
-      expect(await saveDrawingEdits(id, { text: { n1: "two" } }, member.id, opened)).toEqual({});
+      expect(await saveDrawingEdits(id, { text: { n1: "two" } }, member.id, opened)).toEqual(SAVED);
       if (geometry.kind !== "plate") throw new Error(geometry.kind);
       await db.update(schema.partDrawings).set({ part: { ...geometry, thickness: 3 } }).where(eq(schema.partDrawings.partId, id));
       expect(await saveDrawingEdits(id, { text: { n1: "late" } }, member.id, opened)).toMatchObject({ status: 409, error: expect.stringMatching(/made again/) });
       expect((await drawingOf(id)).edits).toEqual({ text: { n1: "two" } });
-      expect(await saveDrawingEdits(id, { text: { n1: "ai" } }, member.id)).toEqual({}); // an MCP edit reads it first
+      expect(await saveDrawingEdits(id, { text: { n1: "ai" } }, member.id)).toEqual(SAVED); // an MCP edit reads it first
+    });
+
+    it("refuses the second of two saves made on the drawing as loaded, and takes the next one from the first's answer", async () => {
+      const id = await partWithDrawing("plate-g");
+      const loaded = (await loadDrawing(id, { live: true }))!.savedAt;
+      const first = await saveDrawingEdits(id, { text: { n1: "mine" } }, member.id, null, loaded);
+      expect(first).toEqual(SAVED);
+      expect(await saveDrawingEdits(id, { text: { n1: "theirs" } }, member.id, null, loaded)).toEqual({ error: "This drawing changed meanwhile. Reload to see it.", status: 409 });
+      expect((await drawingOf(id)).edits).toEqual({ text: { n1: "mine" } });
+      expect(await saveDrawingEdits(id, { text: { n1: "mine again" } }, member.id, null, first.savedAt)).toEqual(SAVED);
+      expect((await loadDrawing(id, { live: true }))!.savedAt).toBe((await drawingOf(id)).updatedAt.toISOString());
     });
 
     it("unlocked: the shop keeps the released drawing and sees the change until Got it", async () => {
@@ -80,7 +92,7 @@ else
       await applyEachPartChanges([{ id, changes: { status: "Released" } }], ctx);
       expect(await unlockDrawing(id, who, "  ")).toMatchObject({ error: expect.any(String) });
       expect(await unlockDrawing(id, who, "hole moved")).toEqual({});
-      expect(await saveDrawingEdits(id, { text: { n1: "fixed" } }, member.id)).toEqual({});
+      expect(await saveDrawingEdits(id, { text: { n1: "fixed" } }, member.id)).toEqual(SAVED);
 
       const shop = await loadDrawing(id);
       expect(shop?.drawing.edits).toEqual({ text: { n1: "as released" } });
@@ -120,6 +132,6 @@ else
       const id = await partWithDrawing("plate-e");
       await applyEachPartChanges([{ id, changes: { status: "Released" } }], ctx);
       await applyEachPartChanges([{ id, changes: { status: "Not Started" } }], ctx);
-      expect(await saveDrawingEdits(id, { text: { n1: "redo" } }, member.id)).toEqual({});
+      expect(await saveDrawingEdits(id, { text: { n1: "redo" } }, member.id)).toEqual(SAVED);
     });
   });

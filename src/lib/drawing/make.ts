@@ -24,6 +24,7 @@ import { keptMeshes, sameShape } from "./partMesh";
 import type { TitleBlock } from "./types";
 import { isReleased, lockInfo, MADE_AFTER_RELEASE, shopCopy } from "./lock";
 import { lockedDrawings } from "./lockDb";
+import { outdatedDrawing, shopPicture } from "./outdated";
 
 const { parts, systems, partDrawings } = schema;
 
@@ -80,7 +81,7 @@ export async function makeDrawings(systemId: string, partIds: string[], memberId
   if (!byStudio.size) return summary;
 
   // Automatic drawings (drawFabricatedParts) yield to members' own calls when the budget runs low.
-  const client = onshapeClient(account, ref!.baseUrl, { background });
+  const client = onshapeClient(account, ref!.baseUrl, { background, flow: "drawing" });
   // Part Studios are read STUDIOS_AT_ONCE at a time: each is two Onshape answers that are mostly
   // waiting on Onshape, so one after another took a minute on a system of many studios.
   const queue = [...byStudio];
@@ -284,10 +285,13 @@ export async function loadDrawing(partId: string, { live = false }: { live?: boo
     drawing,
     part,
     title,
-    // The kept copy is of the released shape: "out of date" is about the working copy only.
-    outdated: !copy.kept && !!part.thumbnailRev && copy.rev !== part.thumbnailRev,
+    // The kept copy is of the released shape: "out of date" is about the working copy only, judged
+    // against the shape the shop makes (outdated.ts).
+    outdated: !copy.kept && outdatedDrawing(copy.rev, part),
     // Its own views are the part's, only one added to it isn't.
-    oldViews: !copy.kept && !!part.thumbnailRev && copy.rev !== part.thumbnailRev && drawing.rev === part.thumbnailRev,
+    oldViews: !copy.kept && outdatedDrawing(copy.rev, part) && drawing.rev === shopPicture(part),
+    // When the row was last saved, sent back with a save: one made meanwhile by someone else refuses it (lockDb.ts).
+    savedAt: row.drawing.updatedAt.toISOString(),
     lock: lockInfo(released, row.drawing.lock),
     // Unlocked and a released copy kept: the shop sees the copy, `live` the working one.
     kept: copy.kept || (live && released && !!row.drawing.released),

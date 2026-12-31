@@ -5,6 +5,8 @@ import { saveApart } from "@/lib/assembly/apartSave";
 import { copyGuide } from "@/lib/assembly/copyGuideSave";
 import { approveSteps, deleteStep, fillStills, reorderSteps, saveStep, StepChangedError, StepError, tickStep, type StepInput } from "@/lib/assembly/steps";
 import { renameSub } from "@/lib/assembly/subs";
+import type { Live } from "@/lib/assembly/live";
+import { liveAfterTick, liveWorking } from "@/lib/assembly/liveRead";
 import type { Worker } from "@/lib/assembly/working";
 import { setWorking } from "@/lib/assembly/workingSave";
 import { requireCapability } from "@/lib/mode";
@@ -17,13 +19,18 @@ import { isUuid } from "@/lib/uuid";
 // it isn't built any more.
 export type StepResult = { error?: string; id?: string; changed?: boolean; unticked?: boolean };
 // parts: how many of the step's parts were counted into the robot (or taken out); left: not in stock.
-export type TickResult = StepResult & { parts?: number; left?: number };
+// live: the rows the tick moved, which the page puts in its own data (lib/assembly/live.ts).
+export type TickResult = StepResult & { parts?: number; left?: number; live?: Live };
 
-async function run(robotId: string, fn: () => Promise<{ id?: string; unticked?: boolean } | void>): Promise<StepResult> {
+// `redraw: false`: a tick or "I'm on it" answers with the rows it moved instead, and the other phones get them
+// from the ticks route: drawing the page again for each press cost every phone at the bench a render (Harel,
+// 2026-12-31). No revalidatePath at all there, not even another page's: Next draws the page the press came
+// from again for any of them.
+async function run(robotId: string, fn: () => Promise<{ id?: string; unticked?: boolean } | void>, redraw = true): Promise<StepResult> {
   if (!isUuid(robotId)) return { error: "Unknown robot." };
   try {
     const r = await fn();
-    revalidatePath(`/robots/${robotId}/assembly`);
+    if (redraw) revalidatePath(`/robots/${robotId}/assembly`);
     return { id: r?.id, ...(r?.unticked && { unticked: true }) };
   } catch (err) {
     if (err instanceof StepChangedError) return { error: err.message, changed: true };
@@ -100,19 +107,25 @@ export async function copyAssemblyGuide(robotId: string, systemId: string | null
 
 // "I'm on it" on a step, or taken back. `by`: someone else is on it, and nothing was saved: the page asks
 // and sends their id as `over`.
-export async function workOnAssemblyStep(robotId: string, id: string, on: boolean, over: string | null = null): Promise<StepResult & { by?: Worker }> {
+export async function workOnAssemblyStep(robotId: string, id: string, on: boolean, over: string | null = null): Promise<StepResult & { by?: Worker; live?: Live }> {
   let by: Worker | undefined;
-  const r = await run(robotId, async () => {
-    const member = await requireCapability("work");
-    if (!isUuid(id) || (over !== null && !isUuid(over))) throw new StepError("Unknown step.");
-    const mine = await myAccess(); // null: every project is open
-    if (mine && !mine.open.has(robotId)) throw new StepError("Unknown robot.");
-    const w = await setWorking(robotId, member.id, id, !!on, over);
-    if ("gone" in w) throw new StepError("That step is gone. Reload the page.");
-    if ("done" in w) throw new StepError("That step is done already.");
-    if ("by" in w) by = w.by;
-  });
-  return { ...r, ...(by && { by }) };
+  let live: Live | undefined;
+  const r = await run(
+    robotId,
+    async () => {
+      const member = await requireCapability("work");
+      if (!isUuid(id) || (over !== null && !isUuid(over))) throw new StepError("Unknown step.");
+      const mine = await myAccess(); // null: every project is open
+      if (mine && !mine.open.has(robotId)) throw new StepError("Unknown robot.");
+      const w = await setWorking(robotId, member.id, id, !!on, over);
+      if ("gone" in w) throw new StepError("That step is gone. Reload the page.");
+      if ("done" in w) throw new StepError("That step is done already.");
+      if ("by" in w) by = w.by;
+      live = await liveWorking(robotId);
+    },
+    false,
+  );
+  return { ...r, ...(by && { by }), ...(live && { live }) };
 }
 
 export async function renameAssemblySub(robotId: string, systemId: string, code: string, name: string): Promise<StepResult> {
@@ -123,15 +136,21 @@ export async function renameAssemblySub(robotId: string, systemId: string, code:
   });
 }
 
+// The dashboard's Assembly box counts the parts too: it's drawn anew when opened, and the browser keeps one it
+// showed for at most 30 s (staleTimes in next.config.ts), as it does for another phone's tick.
 export async function tickAssemblyStep(robotId: string, id: string, done: boolean): Promise<TickResult> {
   let counted: TickResult = {};
-  const r = await run(robotId, async () => {
-    const member = await requireCapability("work");
-    if (!isUuid(id)) throw new StepError("Unknown step.");
-    const c = await tickStep(robotId, member.id, id, !!done);
-    counted = { parts: c.add.length, left: c.left };
-    // The dashboard's Assembly box counts them too.
-    if (c.add.length) revalidatePath(`/robots/${robotId}`);
-  });
+  const r = await run(
+    robotId,
+    async () => {
+      const member = await requireCapability("work");
+      if (!isUuid(id)) throw new StepError("Unknown step.");
+      const mine = await myAccess(); // null: every project is open
+      if (mine && !mine.open.has(robotId)) throw new StepError("Unknown robot.");
+      const c = await tickStep(robotId, member.id, id, !!done);
+      counted = { parts: c.add.length, left: c.left, live: await liveAfterTick(robotId, id, c.add.map((x) => x.id)) };
+    },
+    false,
+  );
   return { ...r, ...counted };
 }

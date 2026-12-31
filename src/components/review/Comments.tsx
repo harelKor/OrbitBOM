@@ -16,6 +16,8 @@ import { RobotTag } from "./RobotTag";
 import { CommentSnip, SnipPicture, uploadSnip, type SnipDraft } from "./Snip";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { safeAction } from "@/lib/safeAction";
+import { useRouter } from "next/navigation";
+import { commentsChanged } from "./liveComments";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
 
 // Who is looking, for the status pills, and the comment window the version tree opens (Harel,
@@ -52,9 +54,11 @@ export type ReplyAttach = {
 };
 export const CommentContext = createContext<CommentCtx | null>(null);
 
-// One action at a time, its error shown under the comment. The action's reply already carries the
-// page drawn again (it revalidates), so no second refresh here.
+// One action at a time, its error shown under the comment. The action no longer draws the page again
+// (Wave 4, Harel 2026-12-31): the CAD page fetches its comments (liveComments.ts); a page without that
+// list (the Onshape panel) is refreshed.
 export function useCommentAction() {
+  const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const run = (fn: () => Promise<CommentResult>, after?: () => void) =>
@@ -62,6 +66,7 @@ export function useCommentAction() {
       setError(null);
       const r = await safeAction(() => fn());
       if (r.error) return setError(r.error);
+      if (!commentsChanged()) router.refresh();
       after?.();
     });
   return { pending, error, run };

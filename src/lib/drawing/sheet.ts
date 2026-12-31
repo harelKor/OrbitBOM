@@ -8,6 +8,7 @@ import { type ExtraView, extraViews, pictureKey } from "./extra";
 import { applyEdits, layoutFor, turnViews } from "./layout";
 import { lookWarning } from "./look";
 import type { loadDrawing } from "./make";
+import { packTitle, sheetWarning } from "./printed";
 
 // A saved drawing laid out on the server, where nothing is fetched by the picture itself: for the MCP
 // tools' picture of it and a factory pack's PDF.
@@ -33,7 +34,10 @@ export const bodyOf = async (partId: string) => {
 };
 export const sheetOf = (d: Loaded, edits: DrawingEdits, extras: ExtraView[]) => ({ ...turnViews(applyEdits(layoutFor(d.drawing.part, d.title, edits, extras), edits)), warning: lookWarning(edits) });
 
-export async function drawnSheet(partId: string, d: Loaded) {
+// The sheet as printed (a factory pack's PDF): it says when it's out of date, and with `quantity` the
+// amount the pack ships of the part (printed.ts).
+export async function drawnSheet(partId: string, d: Loaded, { quantity }: { quantity?: number } = {}) {
   const { edits } = d.drawing;
-  return sheetOf(d, edits, await viewsOf(partId, edits, await bodyOf(partId)));
+  const sheet = sheetOf(quantity === undefined ? d : { ...d, title: packTitle(d.title, quantity) }, edits, await viewsOf(partId, edits, await bodyOf(partId)));
+  return { ...sheet, warning: sheetWarning(sheet.warning, d) };
 }

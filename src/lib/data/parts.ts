@@ -27,6 +27,7 @@ import { mergesOfParts } from "@/lib/merges/of";
 import { robotNotOld } from "@/lib/robotFolders";
 import { releasedQuantity } from "@/lib/parts/released";
 import { changeFlag, isReleased } from "@/lib/drawing/lock";
+import { outdatedDrawing } from "@/lib/drawing/outdated";
 
 const { parts, partVersions, systems, systemVersions, robots, members, partFiles, merges, mergeMembers, partDrawings, inventoryItems, partReviews } = schema;
 
@@ -187,7 +188,7 @@ async function load(where: ReturnType<typeof and>, { anySystem = false } = {}): 
     lastModifiedByName: r.lastModifiedByName,
     hasDrawing: r.drawingOf !== null,
     drawingChecksLeft: r.drawingChecks,
-    drawingOutdated: r.drawingOf !== null && !!r.part.thumbnailRev && r.drawingRev !== r.part.thumbnailRev,
+    drawingOutdated: r.drawingOf !== null && outdatedDrawing(r.drawingRev, r.part), // against the shape the shop makes
     drawingChanged: r.drawingOf !== null && changeFlag(isReleased(r.part), r.drawingLock),
     review: r.reviewOf !== null,
     rounded: r.reviewOf !== null && !!r.reviewRounded,

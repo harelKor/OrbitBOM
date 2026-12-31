@@ -43,7 +43,7 @@ async function answer(params: Promise<{ groupId: string }>, make: boolean) {
     const account = await onshapeAccount(member, await getMode());
     if (!account.onshapeConnected) return new NextResponse("Connect your Onshape account first (Profile → Connect Onshape).", { status: 403 });
     try {
-      const body = await exportAssemblyStep(onshapeClient(account.id, ref.baseUrl), `d/${ref.did}/w/${ref.wid}/e/${ref.eid}`, started + 50_000);
+      const body = await exportAssemblyStep(onshapeClient(account.id, ref.baseUrl, { flow: "layout" }), `d/${ref.did}/w/${ref.wid}/e/${ref.eid}`, started + 50_000);
       if (!storageConfigured()) {
         return new NextResponse(body, { headers: { "content-type": "model/step", "content-disposition": contentDisposition(filename) } });
       }

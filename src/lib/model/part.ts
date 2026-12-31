@@ -42,7 +42,7 @@ export async function partModel(partId: string, member: { id: string; onshapeCon
   const ref = row.assemblyUrl ? parseOnshapeUrl(row.assemblyUrl) : null;
   if (!ref) return null;
   if (!member.onshapeConnected) throw new NeedsOnshapeError("Connect your Onshape account first (Profile → Connect Onshape).");
-  const client = onshapeClient(member.id, ref.baseUrl);
+  const client = onshapeClient(member.id, ref.baseUrl, { flow: "part-model" });
   const meshes = (await studioMeshes(client, path, `&partId=${encodeURIComponent(part.onshapePartId!)}`)).filter(
     (m) => m.partId === part.onshapePartId,
   );
@@ -104,7 +104,7 @@ export async function flatMesh(
   const ref = row.assemblyUrl ? parseOnshapeUrl(row.assemblyUrl) : null;
   if (!ref) return null;
   if (!member?.onshapeConnected) throw new NeedsOnshapeError("Connect your Onshape account first (Profile → Connect Onshape).");
-  const client = onshapeClient(member.id, ref.baseUrl);
+  const client = onshapeClient(member.id, ref.baseUrl, { flow: "flat-pattern" });
   const meshes = (await studioMeshes(client, src.studio, `&partId=${encodeURIComponent(src.flatPartId)}`, null, true).finally(() => logCalls("flat-pattern", client))).filter(
     (m) => m.partId === src.flatPartId,
   );

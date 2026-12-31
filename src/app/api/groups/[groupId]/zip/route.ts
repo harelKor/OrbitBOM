@@ -85,7 +85,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
           const drawingOf = row.part.spareOf ?? row.part.id;
           const drawing = await loadDrawing(drawingOf);
           // One that can't be drawn doesn't hold back the pack: the note says it's missing.
-          if (drawing) pdf = await drawnSheet(drawingOf, drawing).then(sheetPdf).catch((err) => (console.error("pack: no drawing PDF", drawingOf, err), null));
+          // Its sheet says the amount this pack ships, the same `qty` as the file's name.
+          if (drawing) pdf = await drawnSheet(drawingOf, drawing, { quantity: qty }).then(sheetPdf).catch((err) => (console.error("pack: no drawing PDF", drawingOf, err), null));
           if (!pdf || drawing?.outdated) undrawn.push(`${label}: ${!drawing ? "no drawing yet" : pdf ? "its drawing is older than the part, check it before sending" : "its drawing couldn't be made into a PDF, download it from the part"}`);
         }
         files.push({ name: qty > 1 ? file.filename.replace(new RegExp(`\\.${file.ext}$`), `_qty${qty}.${file.ext}`) : file.filename, bytes: file.bytes, pdf });

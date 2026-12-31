@@ -103,7 +103,7 @@ export async function buildSnapshot(robotId: string, kind: ModelKind, owner: Mod
   const src = await sourceAt(robotId, kind, owner, ref);
   if (!src?.eid) throw new OnshapeError("This version's model isn't linked any more.");
   const key = snapKey(kind, src, ref);
-  const client = onshapeClient(memberId, src.baseUrl);
+  const client = onshapeClient(memberId, src.baseUrl, { flow: "version-model" });
   try {
     let row = await loadSnapshot(key);
     if (!row) {
