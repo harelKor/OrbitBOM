@@ -2097,6 +2097,41 @@ export const pageSeen = pgTable(
   (t) => [primaryKey({ columns: [t.memberId, t.page] })],
 );
 
+// The owner's Activity page (Harel, 2026-12-31): each page a member opened, one row per visit (not
+// per heartbeat), written by /api/presence; `opened` marks the first page of a tab, so opening the
+// app shows. Kept 30 days (keep-alive prunes). Read only by the owner (src/lib/owner.ts).
+export const memberVisits = pgTable(
+  "member_visits",
+  {
+    id: id(),
+    memberId: uuid("member_id")
+      .notNull()
+      .references(() => members.id, { onDelete: "cascade" }),
+    tab: text("tab").notNull(),
+    path: text("path").notNull(),
+    device: text("device").notNull(), // "phone" | "pc"
+    opened: boolean("opened").notNull().default(false),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("member_visits_member_started_idx").on(t.memberId, t.startedAt), index("member_visits_started_idx").on(t.startedAt)],
+);
+
+// Admins' changes to the team and its settings (roles, machines, project access, settings lists),
+// which no other table records, for the owner's Activity page (Harel, 2026-12-31).
+export const adminLog = pgTable(
+  "admin_log",
+  {
+    id: id(),
+    memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
+    action: text("action").notNull(), // what was done, in words: "Made admin", "Set machines"
+    target: text("target"), // whom or what: a member's name, a category's label
+    detail: text("detail"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("admin_log_at_idx").on(t.at)],
+);
+
 // ---------- Assembly page (plan/assembly-guides.md, Harel 2026-11-10) ----------
 // A system's sub-assemblies, made by the team on the Assembly page (Harel, 2026-12-20: not from
 // part numbers any more). `code` is what steps point at (assembly_steps.sub_code / sub_ref): "42"

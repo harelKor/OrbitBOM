@@ -1,6 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { AppPresence } from "./AppPresence";
+import { FollowBar } from "./FollowBar";
 import { Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ShellCategory, ShellRobot } from "@/lib/data/shell";
 import { PlayingRobots } from "@/components/issues/PlayingRobots";
@@ -85,7 +87,7 @@ export function Shell({
   mode: Mode;
   materialColors: Record<string, string>;
   materialsStamp: number;
-  member: { isAdmin: boolean };
+  member: { isAdmin: boolean; owner?: boolean };
   arrivals: { newest: Record<string, string>; seen: Record<string, string> };
   children: React.ReactNode;
 }) {
@@ -287,6 +289,7 @@ export function Shell({
           <InventoryPopupProvider>
             <PlayingRobots robots={robots}>
             <PartDetailsProvider>
+              {member.owner ? <FollowBar /> : <AppPresence />}
               <div
                 ref={root}
                 style={{ "--nav-w": colWidth(nav.w), "--nav-zoom": nav.z, "--robots-w": colWidth(robotsCol.w), "--robots-zoom": robotsCol.z } as React.CSSProperties}

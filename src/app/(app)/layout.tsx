@@ -6,6 +6,7 @@ import { listCategories } from "@/lib/data/categories";
 import { listMaterialColors } from "@/lib/data/materialColors";
 import { listNewest, listSeen } from "@/lib/data/seen";
 import { getMode } from "@/lib/mode";
+import { isOwner } from "@/lib/owner";
 import { listMyRobots } from "@/lib/projectAccess";
 
 // When this render happened: a new value on every server render of the layout.
@@ -42,7 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       materialColors={materialColors}
       // A new render (a save, a refresh) has the material pickers fetch their list again.
       materialsStamp={renderStamp()}
-      member={{ isAdmin: member.isAdmin }}
+      member={{ isAdmin: member.isAdmin, owner: isOwner(member) }}
       arrivals={{ newest, seen }}
     >
       {children}

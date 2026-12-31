@@ -43,6 +43,11 @@ export function openPartWindow(partId: string): Promise<boolean> {
 // The parts whose windows are open now, kept outside React so a card asks only about its own part:
 // as a context value, opening or closing one window redrew every card on the page.
 let openIds: ReadonlySet<string> = new Set();
+// The part window on top, for Follow (Harel, 2026-12-31).
+let topId: string | null = null;
+export const topPartWindow = () => topId;
+// Closes every part window (a followed member closed theirs).
+export const CLOSE_PART_WINDOWS_EVENT = "orbit:close-part-windows";
 const openListeners = new Set<() => void>();
 const subscribeOpen = (l: () => void) => {
   openListeners.add(l);
@@ -132,8 +137,14 @@ export function PartDetailsProvider({ children }: { children: React.ReactNode })
   const key = stack.map((o) => o.part.id).join(" ");
   useLayoutEffect(() => {
     openIds = new Set(key ? key.split(" ") : []);
+    topId = key ? key.slice(key.lastIndexOf(" ") + 1) : null;
     openListeners.forEach((l) => l());
   }, [key]);
+  useEffect(() => {
+    const closeAll = () => setStack([]);
+    window.addEventListener(CLOSE_PART_WINDOWS_EVENT, closeAll);
+    return () => window.removeEventListener(CLOSE_PART_WINDOWS_EVENT, closeAll);
+  }, []);
   const value = useMemo(() => ({ open, sync }), [open, sync]);
   return (
     <Ctx.Provider value={value}>

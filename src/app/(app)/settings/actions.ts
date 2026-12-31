@@ -1,6 +1,7 @@
 "use server";
 
 import { and, eq, max, sql } from "drizzle-orm";
+import { logAdmin } from "@/lib/adminLog";
 import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
 import { requireCapability } from "@/lib/mode";
@@ -19,7 +20,8 @@ const cleanName = (s: string) => s.trim().replace(/\s+/g, " ");
 // ---------- Inventory locations and conditions ----------
 
 export async function renameLocation(id: string, name: string): Promise<ActionResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Renamed place", name);
   name = cleanName(name);
   if (!isUuid(id)) return { error: "Unknown location." };
   if (!name) return { error: "Location name is required." };
@@ -33,7 +35,8 @@ export async function renameLocation(id: string, name: string): Promise<ActionRe
 // `onlyFor`: the category groups and categories the condition is offered on (null = everywhere).
 // Items that already carry it elsewhere keep it.
 export async function updateCondition(id: string, values: { label?: string; color?: string; onlyFor?: ConditionScope }): Promise<ActionResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Edited condition", values.label ?? null);
   if (!isUuid(id)) return { error: "Unknown condition." };
   const set: { label?: string; color?: string; onlyFor?: ConditionScope } = {};
   if (values.onlyFor !== undefined) {
@@ -69,7 +72,8 @@ const nameTaken = async (name: string, id?: string) => {
 };
 
 export async function addBaseMaterial(name: string): Promise<ActionResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Added base material", name);
   name = cleanName(name).slice(0, 60);
   if (!name) return { error: "A material needs a name." };
   if (await nameTaken(name)) return { error: `"${name}" is already on the list.` };
@@ -81,7 +85,8 @@ export async function addBaseMaterial(name: string): Promise<ActionResult> {
 
 // A rename reaches the categories' material fields that list it and the items holding it.
 export async function renameBaseMaterial(id: string, name: string): Promise<ActionResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Renamed base material", name);
   name = cleanName(name).slice(0, 60);
   if (!isUuid(id)) return { error: "Unknown material." };
   if (!name) return { error: "A material needs a name." };
@@ -116,7 +121,8 @@ export async function renameBaseMaterial(id: string, name: string): Promise<Acti
 
 // Items that hold a removed material keep it as their value; fields that listed it drop it.
 export async function deleteBaseMaterial(id: string): Promise<ActionResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Deleted base material", null);
   if (!isUuid(id)) return { error: "Unknown material." };
   const [row] = await db.select().from(baseMaterials).where(eq(baseMaterials.id, id));
   if (!row) return {};
@@ -146,7 +152,8 @@ const boreTaken = async (name: string, id?: string) => {
 };
 
 export async function addBore(name: string): Promise<ActionResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Added bore", name);
   name = cleanName(name).slice(0, 60);
   if (!name) return { error: "A bore needs a name." };
   if (await boreTaken(name)) return { error: `"${name}" is already on the list.` };
@@ -158,7 +165,8 @@ export async function addBore(name: string): Promise<ActionResult> {
 
 // A rename reaches the items holding it in every field on the list.
 export async function renameBore(id: string, name: string): Promise<ActionResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Renamed bore", name);
   name = cleanName(name).slice(0, 60);
   if (!isUuid(id)) return { error: "Unknown bore." };
   if (!name) return { error: "A bore needs a name." };
@@ -186,7 +194,8 @@ export async function renameBore(id: string, name: string): Promise<ActionResult
 
 // Items that hold a removed bore keep it as their value; the fields stop offering it.
 export async function deleteBore(id: string): Promise<ActionResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Deleted bore", null);
   if (!isUuid(id)) return { error: "Unknown bore." };
   await db.delete(bores).where(eq(bores.id, id));
   refresh();

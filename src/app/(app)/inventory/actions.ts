@@ -1,6 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
+import { logAdmin } from "@/lib/adminLog";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -741,7 +742,8 @@ export async function addItemToBom(itemId: string, systemId: string, quantity: n
 // ---------- Conditions (editable from the toolbar, like FRCBOM); places are edited in Settings → Map ----------
 
 export async function addCondition(label: string, color: string): Promise<ActionResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Added condition", label);
   label = label.trim();
   if (!label) return { error: "Condition name is required." };
   if (!/^#[0-9a-f]{6}$/i.test(color)) return { error: "Pick a color." };
@@ -754,7 +756,8 @@ export async function addCondition(label: string, color: string): Promise<Action
 // and New (where arrivals land, flagged is_new). Deleting either, or one an item's variants are
 // in, would leave the counts wrong without a word, so those are refused. Renaming is fine.
 export async function deleteCondition(id: string): Promise<ActionResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Deleted condition", null);
   if (!isUuid(id)) return { error: "Unknown condition." };
   const [c] = await db.select().from(inventoryConditions).where(eq(inventoryConditions.id, id));
   if (!c) return {};
@@ -805,7 +808,8 @@ const categorySchema = z.object({
 
 // Saves a category as edited in place. Field ids are kept, so values already on items stay theirs.
 export async function saveCategory(cat: InvCategory): Promise<ActionResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Edited category", cat.label);
   const parsed = categorySchema.safeParse(cat);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const { id, ...values } = parsed.data;
@@ -820,7 +824,8 @@ export async function saveCategory(cat: InvCategory): Promise<ActionResult> {
 }
 
 export async function addCategory(label: string): Promise<ActionResult & { id?: string }> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Added category", label);
   label = label.trim();
   if (!label) return { error: "A category needs a name." };
   const cats = await listCategories();
@@ -833,7 +838,8 @@ export async function addCategory(label: string): Promise<ActionResult & { id?: 
 
 // A category with items can't go; its items would lose their fields.
 export async function deleteCategory(id: string): Promise<ActionResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Deleted category", null);
   const { items } = await listInventory();
   const n = items.filter((i) => i.category === id).length;
   if (n) return { error: `${n} item${n === 1 ? " is" : "s are"} in this category. Move ${n === 1 ? "it" : "them"} first.` };

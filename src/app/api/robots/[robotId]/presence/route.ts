@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
+import { isOwner } from "@/lib/owner";
 import { myAccess } from "@/lib/projectAccess";
 import { beHere, presenceBoard, seen } from "@/lib/reviews/presence";
 import { isUuid } from "@/lib/uuid";
@@ -19,10 +20,12 @@ async function who(params: Promise<{ robotId: string }>) {
 export async function GET(request: Request, { params }: { params: Promise<{ robotId: string }> }) {
   const w = await who(params);
   if ("error" in w) return w.error;
-  const presenting = new URL(request.url).searchParams.get("p") === "1";
+  const query = new URL(request.url).searchParams;
+  const presenting = query.get("p") === "1";
   const board = presenceBoard();
   const now = Date.now();
-  beHere(board, w.robotId, { id: w.member.id, name: w.member.name, avatar: w.member.avatarUrl, presenting }, now);
+  // The owner following a member looks without being listed (Harel, 2026-12-31).
+  if (!(query.get("quiet") === "1" && isOwner(w.member))) beHere(board, w.robotId, { id: w.member.id, name: w.member.name, avatar: w.member.avatarUrl, presenting }, now);
   return NextResponse.json(seen(board, w.robotId, w.member.id, now), { headers: { "Cache-Control": "no-store" } });
 }
 

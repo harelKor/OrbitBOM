@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import type { SceneTools } from "@/components/dashboard/ModelCanvas";
 import type { ModelKind } from "@/components/dashboard/ModelToggle";
 import { applyView, captureView, decodeView, encodeView } from "@/components/viewer/viewState";
+import { following as ownerFollowing } from "@/components/shell/follow";
+import { Avatar } from "@/components/ui/Avatar";
 
 // Who else is on this CAD page, and Follow (Wave 4, Harel 2026-12-31): their pictures in the 3D view's
 // corner; while someone presents a Design Review the others can follow their camera. The page asks a
@@ -28,7 +30,9 @@ export function Presence({ robotId, tools, kind, presenting }: { robotId: string
     const ask = async () => {
       if (asking || document.visibilityState !== "visible") return;
       asking = true;
-      const r = await fetch(`/api/robots/${robotId}/presence${presenting ? "?p=1" : ""}`, { cache: "no-store" }).catch(() => null);
+      // The owner following someone here isn't shown among those on the page (Harel, 2026-12-31).
+      const quiet = !presenting && !!ownerFollowing();
+      const r = await fetch(`/api/robots/${robotId}/presence${presenting ? "?p=1" : quiet ? "?quiet=1" : ""}`, { cache: "no-store" }).catch(() => null);
       const d = r?.ok ? ((await r.json().catch(() => null)) as { others: Other[]; lead: Lead | null } | null) : null;
       asking = false;
       if (gone || !d) return;
@@ -107,24 +111,12 @@ export function Presence({ robotId, tools, kind, presenting }: { robotId: string
 }
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join("") || "?";
 
-// A small local face until the shared Avatar (Wave 1) replaces it.
+// The member's face, ringed while they present.
 function Face({ o }: { o: Other }) {
   return (
-    <span className={`flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border-2 bg-accent text-[0.6875rem] font-bold text-white shadow-sm ${o.presenting ? "border-accent ring-2 ring-accent/50" : "border-surface"}`}>
-      {o.avatar ? (
-        // eslint-disable-next-line @next/next/no-img-element -- the member's Google picture
-        <img src={o.avatar} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-      ) : (
-        initials(o.name)
-      )}
+    <span className={`flex rounded-full border-2 shadow-sm ${o.presenting ? "border-accent ring-2 ring-accent/50" : "border-surface"}`}>
+      <Avatar name={o.name} src={o.avatar} size={28} />
     </span>
   );
 }

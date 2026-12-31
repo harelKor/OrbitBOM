@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0152. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0153. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -608,6 +608,13 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   (`ScanPick.one`; `part` for a made part's sticker): Unpack (`inventory/UnpackWindow.tsx`, `GET /api/inventory/arrivals`) and the Pit's Scan
   (`pit/PitScan.tsx`, `linesOfItem` in `lib/pit/view.ts`). Where an item's units are when the shelf has none, and the nearest sizes:
   `lib/inventory/whereUnits.ts`, `inventory/WhereUnits.tsx`. A lend's Share message: `lending/share.ts`.
+- Activity (Harel, 2026-12-31): `/activity` is the owner's alone, the member whose email is `OWNER_EMAIL` in the server's `.env`
+  (never written in the repo; unset = nobody); everyone else gets a 404 and sees no link (`src/lib/owner.ts`). Nothing tells the team.
+  Every member's tab beats to `/api/presence` (`shell/AppPresence.tsx`, rules `lib/presence/app.ts` in `processState`); a new page
+  is a `member_visits` row (kept 30 days, keep-alive prunes). Follow (`shell/FollowBar.tsx`, `/api/activity/follow`) takes the
+  followed tab's page, top part window (`topPartWindow`) and 3D view (`followBus.ts`, registered by `ModelCanvas`). The feed is one
+  query over the tables that already record work (`lib/data/activity.ts`); admins' changes nothing else records go through
+  `logAdmin` (`src/lib/adminLog.ts`, `admin_log`): a new admin or settings action calls it.
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
   Browser uploads: `startSize` (`storage/uploads.ts`) and `presignUpload(key, bytes)`, which signs the exact length so
   R2 stores only what `takeUpload` counted; finish with `checkUpload`. Keep-alive's `sweepStrayUploads` (`storage/sweep.ts`)

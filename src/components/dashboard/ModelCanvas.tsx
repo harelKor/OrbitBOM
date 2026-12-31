@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { sceneReady } from "@/components/shell/followBus";
 import { createPortal } from "react-dom";
 import { ContextMenu, type PageMenu } from "@/components/viewer/ContextMenu";
 import type { MeasureInfo } from "@/components/viewer/measureLayer";
@@ -158,6 +159,7 @@ export function ModelCanvas({
 
   // Scene, camera, controls, and the model's geometry.
   useEffect(() => {
+    let unScene: (() => void) | undefined;
     const viewer = createViewer(host.current!, model, {
       hiddenAtLoad: () => hiddenAtLoad.current,
       names: () => namesRef.current,
@@ -171,6 +173,8 @@ export function ModelCanvas({
         setLoaded(true);
         setCube(tools);
         toolsRef.current?.(tools);
+        unScene?.();
+        unScene = sceneReady(tools);
       },
       located: (found) => locatedRef.current(found),
       failed: () => setError("The 3D model couldn't load. Try reloading the page."),
@@ -185,6 +189,7 @@ export function ModelCanvas({
     });
     scene.current = viewer;
     return () => {
+      unScene?.();
       viewer.dispose();
       scene.current = null;
       toolsRef.current?.(null);

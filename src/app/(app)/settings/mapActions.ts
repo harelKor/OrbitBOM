@@ -1,6 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
+import { logAdmin } from "@/lib/adminLog";
 import { eq, inArray, max, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -42,7 +43,8 @@ async function zone(id: string) {
 }
 
 export async function createZone(outline: MapPoint[]): Promise<MapResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Added map zone", null);
   const parsed = outlineSchema.safeParse(outline);
   if (!parsed.success) return { error: "Draw at least three corners on the map." };
   const all = await db.select({ name: inventoryLocations.name, parentId: inventoryLocations.parentId }).from(inventoryLocations);
@@ -105,7 +107,8 @@ export async function startZoneImageUpload(ext: "webp" | "jpg" = "webp", bytes?:
 // Step 2: the picture becomes the zone's; the old one is removed from storage. Its drawers keep
 // their spots (fractions of the picture), so a retaken picture from the same place lines up.
 export async function setZoneImage(id: string, key: string | null, size?: { w: number; h: number }): Promise<MapResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Set the picture of a zone", null);
   const z0 = await zone(id);
   if (!z0) return { error: "That zone was deleted." };
   if (key !== null) {
@@ -163,7 +166,8 @@ async function stillHolds(ids: string[], what: string): Promise<string | null> {
 }
 
 export async function deleteZone(id: string): Promise<MapResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Deleted map zone", null);
   const z0 = await zone(id);
   if (!z0) return {};
   const spots = await db.select({ id: inventoryLocations.id }).from(inventoryLocations).where(eq(inventoryLocations.parentId, id));
@@ -176,7 +180,8 @@ export async function deleteZone(id: string): Promise<MapResult> {
 }
 
 export async function addSpot(zoneId: string, at: { x: number; y: number }, kind: SpotKind): Promise<MapResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Added map spot", kind);
   const z0 = await zone(zoneId);
   if (!z0) return { error: "That zone was deleted." };
   if (!unit.safeParse(at.x).success || !unit.safeParse(at.y).success || !kindSchema.safeParse(kind).success) return { error: "That spot is off the picture." };
@@ -237,7 +242,8 @@ export async function updateSpot(id: string, patch: { x?: number; y?: number; w?
 // Only an empty drawer is deleted; what else points at it (category defaults, system drawers)
 // moves up to its zone.
 export async function deleteSpot(id: string): Promise<MapResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Deleted map spot", null);
   if (!isUuid(id)) return {};
   const [row] = await db.select().from(inventoryLocations).where(eq(inventoryLocations.id, id));
   if (!row?.parentId) return {};
@@ -250,7 +256,8 @@ export async function deleteSpot(id: string): Promise<MapResult> {
 
 // A system's drawer for its parts in one status (Harel, 2026-11-14); null clears it.
 export async function setSystemDrawer(systemId: string, status: string, placeId: string | null): Promise<MapResult> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Set the drawer of a system", status);
   if (!isUuid(systemId) || !STATUSES.some((s) => s.name === status)) return { error: "Unknown system or status." };
   if (placeId !== null) {
     if (!isUuid(placeId)) return { error: "Unknown place." };

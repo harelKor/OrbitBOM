@@ -25,7 +25,7 @@ export function LeftNav({
   robots: ShellRobot[];
   lastRobotId: string | null;
   categories: ShellCategory[];
-  member: { isAdmin: boolean };
+  member: { isAdmin: boolean; owner?: boolean };
   onClose?: () => void; // hides the column, from the column itself (Harel, 2026-12-20)
 }) {
   const canManage = useManage();
@@ -303,6 +303,12 @@ export function LeftNav({
           <Item href="/profile" icon="user" active={pathname.startsWith("/profile")}>
             Profile
           </Item>
+          {/* Only the owner's (Harel, 2026-12-31). */}
+          {member.owner && (
+            <Item href="/activity" icon="clock" active={pathname.startsWith("/activity")}>
+              Activity
+            </Item>
+          )}
           {canManage && (
             <Item href="/settings" icon="gear" active={pathname.startsWith("/settings")}>
               Settings

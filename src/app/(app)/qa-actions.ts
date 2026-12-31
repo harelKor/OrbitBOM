@@ -1,6 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
+import { logAdmin } from "@/lib/adminLog";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -102,7 +103,8 @@ const Rule = z.object({
 const Line = z.object({ text: z.string(), rule: Rule });
 
 export async function addQaLine(input: unknown): Promise<Result> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Added QA checklist line", null);
   const p = Line.safeParse(input);
   const text = p.success ? cleanLine(p.data.text) : "";
   if (!p.success || !text) return { error: "Write the line to check." };
@@ -116,7 +118,8 @@ export async function addQaLine(input: unknown): Promise<Result> {
 }
 
 export async function updateQaLine(id: string, input: unknown): Promise<Result> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Edited QA checklist line", null);
   const p = Line.partial().safeParse(input);
   if (!isUuid(id) || !p.success) return { error: "That change doesn't look right." };
   const set: Partial<typeof qaChecklistItems.$inferInsert> = {};
@@ -132,7 +135,8 @@ export async function updateQaLine(id: string, input: unknown): Promise<Result> 
 }
 
 export async function deleteQaLine(id: string): Promise<Result> {
-  await requireCapability("manage");
+  const admin = await requireCapability("manage");
+  await logAdmin(admin.id, "Deleted QA checklist line", null);
   if (!isUuid(id)) return { error: "Unknown line." };
   // QAs already done keep the line as it was checked (qa_checks.items).
   await db.delete(qaChecklistItems).where(eq(qaChecklistItems.id, id));
