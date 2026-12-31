@@ -9,7 +9,7 @@ import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, processStatusOf, type Statu
 import { db, schema } from "@/db";
 import { requireCapability, statusChangeDenied } from "@/lib/mode";
 import { IN_PROCESS_STATUS, JOIN_STATUSES, READY_STATUS, READY_STATUSES, batchWaiting, fabBatchName, fabBatchRefusal, fabStage, isWaiting, stockOf } from "@/lib/fab";
-import { deleteBatch, keepForBatch, notOursForBatch, shareForBatch, takeForBatch, undoForBatch } from "@/lib/fab/batchStock";
+import { deleteBatch, keepForBatch, notOursForBatch, sameForBatch, shareForBatch, takeForBatch, undoForBatch } from "@/lib/fab/batchStock";
 import { gatherMine } from "@/lib/fab/gatherMine";
 import { reportError } from "@/lib/health/appErrors";
 import { SIZE_KEY, type PieceRow } from "@/lib/inventory/stock";
@@ -169,6 +169,12 @@ export async function shareBatchStock(groupId: string, stamp: string, sheet: str
   const member = await requireCapability("work");
   if (!isUuid(groupId) || !isUuid(sheet)) return { error: "Unknown batch." };
   return stockDone(await shareForBatch(groupId, String(stamp), sheet, member));
+}
+
+export async function sameBatchStock(groupId: string, stamp: string): Promise<ActionResult> {
+  await requireCapability("work");
+  if (!isUuid(groupId)) return { error: "Unknown batch." };
+  return stockDone(await sameForBatch(groupId, String(stamp)));
 }
 
 export async function notOurBatchStock(groupId: string, stamp: string): Promise<ActionResult> {

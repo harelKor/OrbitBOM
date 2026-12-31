@@ -4,6 +4,10 @@
 
 import { MIN_BAR_OFFCUT, MIN_OFFCUT, PLATE_GAP, PLATE_MARGIN, SAW_KERF } from "@/config/rawStock";
 import type { PieceRow } from "@/lib/inventory/stock";
+import type { CutFor } from "@/db/schema";
+import { batchCut, type BatchCut } from "@/lib/fab";
+import type { StatusInput } from "@/lib/status";
+import { atMachine } from "./batchRun";
 import { cutLengths, nestParts, type NestPart } from "./layout";
 
 export type StockKind = "plate" | "length";
@@ -135,6 +139,8 @@ export type StockLine = {
   taken: { label: string; count: number }[];
   kept: string[];
   by: string | null;
+  at: string; // when it was answered
+  cutFor: CutFor | null; // the parts said to be cut from it (db/schema.ts)
 };
 export type BatchStockInfo = {
   itemId: string; // the Raw Stock item most of its parts are cut from
@@ -143,8 +149,31 @@ export type BatchStockInfo = {
   stamp: string; // what the member saw, checked under the lock so two phones take one sheet
 };
 
-export type StockQuestion = "take" | "keep" | "putBack" | null;
-type Asked = { id: string; cut: "waiting" | "cutting" | "cut"; stock?: BatchStockInfo | null };
+// "same": it has a sheet, and parts joined it or are cut again after QA ("Same sheet, or another one?").
+export type StockQuestion = "take" | "keep" | "putBack" | "same" | null;
+// `making`: its parts being made at its machine now. `failedAt`: when a part's last QA failed, while it's
+// being made again.
+export type SheetPart = { id: string; making: boolean; failedAt: string | null };
+export type Asked = { id: string; cut: BatchCut; stock?: BatchStockInfo | null; parts: SheetPart[] };
+
+// A batch as its sheet's questions need it, from its parts as saved.
+export function askedOf(batch: { id: string; machine: string | null; stock?: BatchStockInfo | null }, members: readonly (StatusInput & { id: string; qaFail?: { at: string } | null })[]): Asked {
+  const { id, machine, stock } = batch;
+  return {
+    id,
+    stock,
+    cut: batchCut(machine, members, stock?.lines.some((l) => l.open)),
+    parts: members.map((p) => ({ id: p.id, making: !!machine && atMachine(p, machine).at === "making", failedAt: p.qaFail?.at ?? null })),
+  };
+}
+
+// Its parts the answer doesn't speak for: joined since, or sent back by QA since. A part QA failed counts
+// once somebody makes it again; until then nobody needs a sheet.
+export function notCutFrom<P extends Pick<SheetPart, "id"> & Partial<SheetPart>>(line: Pick<StockLine, "at" | "cutFor">, parts: readonly P[]): { joined: P[]; again: P[] } {
+  const since = Date.parse(line.cutFor?.at ?? line.at);
+  const again = parts.filter((p) => !!p.failedAt && Date.parse(p.failedAt) > since);
+  return { again, joined: line.cutFor ? parts.filter((p) => !line.cutFor!.parts.includes(p.id) && !again.includes(p)) : [] };
+}
 
 // The batches with this open sheet out, the one that took it and those sharing it.
 export const onSheet = <B extends Asked>(sheet: string, all: readonly B[]) => all.filter((b) => b.stock?.lines.some((l) => l.open && l.sheet === sheet));
@@ -155,8 +184,18 @@ export function stockQuestion(batch: Asked, all: readonly Asked[]): StockQuestio
   // A batch finished before this existed is never asked about; one whose sheet was put back is.
   if (!stock.lines.length) return cut === "cutting" || (cut === "cut" && stock.undone) ? "take" : null;
   const open = stock.lines.find((l) => l.open && l.answer === "taken");
-  if (!open) return null;
+  const { joined, again } = notCutFrom(open ?? stock.lines.at(-1)!, batch.parts);
+  const recut = again.some((p) => p.making);
+  if (!open) {
+    const last = stock.lines.at(-1)!;
+    // Its sheet is gone (the offcut is answered, a bar's rest went straight back): cut again, it takes one.
+    if (recut) return "take";
+    // Parts that joined after: a plate is gone, a bar may still hold them. "Not from our shelf" holds for them too.
+    if (last.answer === "not_ours" || !joined.some((p) => p.making)) return null;
+    return last.plate ? "take" : "same";
+  }
   const on = onSheet(open.sheet, all);
   if (on.every((b) => b.cut === "cut")) return "keep";
+  if (cut !== "waiting" && (recut || joined.length)) return "same";
   return !open.shared && on.every((b) => b.cut === "waiting") ? "putBack" : null;
 }

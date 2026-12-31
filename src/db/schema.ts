@@ -1623,6 +1623,7 @@ export const inventoryMoves = pgTable(
 // What a Shop Fab batch took off the shelf and what came back (src/lib/fab/batchStock.ts, Harel
 // 2026-12-24). A row stays when its batch is deleted: the material is still used, and the season's
 // need counts it. The pieces are kept by size, since a move holds only a share of a sheet.
+export type CutFor = { parts: string[]; at: string };
 export const batchStock = pgTable(
   "batch_stock",
   {
@@ -1644,6 +1645,10 @@ export const batchStock = pgTable(
     createdAt: createdAt(),
     closedAt: timestamp("closed_at", { withTimezone: true }), // the offcut is answered (a bar's at once)
     putBackAt: timestamp("put_back_at", { withTimezone: true }), // undone: everything is back on the shelf
+    // The batch's parts when a member last said they're cut from it (taken, shared, "Same sheet"), so the
+    // ones that join later, or fail QA after, are asked about (Harel, 2026-12-31). Null: an older answer,
+    // where only a failed QA asks again.
+    cutFor: jsonb("cut_for").$type<CutFor>(),
   },
   (t) => [
     index("batch_stock_item_idx").on(t.itemId),

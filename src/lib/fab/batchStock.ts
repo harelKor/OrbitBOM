@@ -1,18 +1,19 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { NOT_LAID_OUT } from "@/config/rawStock";
 import { db, schema } from "@/db";
+import type { CutFor } from "@/db/schema";
 import { listCategories } from "@/lib/data/categories";
 import { batchCut } from "@/lib/fab";
 import { categoryOf, getCategory, type InvCategory } from "@/lib/inventory/categories";
 import { moveStock, type MoveCtx } from "@/lib/inventory/moves";
 import { SIZE_KEY, findPiece, isSheetGoods, pieceBase, pieceLabel, pieceRatio, pieceRows, sortedRows, type PieceBase, type PieceRow } from "@/lib/inventory/stock";
-import { amountsToMake } from "@/lib/qa/qa";
+import { amountsToMake, lastQaFails } from "@/lib/qa/qa";
 import { batchFlatParts } from "./batchLayout";
 import { DEFAULT_GAP, DEFAULT_MARGIN, layoutBox } from "./layout";
 import { partSize } from "./rawStock";
 import type { ShelfFact } from "./suggestBatches";
-import type { BatchStockInfo, CutPart, SavedNest, ShelfPiece, StockKind, StockLine } from "./stockPlan";
+import { notCutFrom, type BatchStockInfo, type CutPart, type SavedNest, type ShelfPiece, type StockKind, type StockLine } from "./stockPlan";
 
 // The sheet a Shop Fab batch takes off the shelf and the offcut that comes back
 // (plan/batch-stock-moves.md, Harel 2026-12-24). Every change runs in one transaction: the batch is
@@ -112,6 +113,8 @@ export async function batchStockInfos(groupIds: string[]): Promise<Map<string, B
           taken: root.taken.map((t) => ({ label: label(t.size, base), count: t.count })),
           kept: root.kept.map((s) => label(s, base)),
           by,
+          at: row.createdAt.toISOString(),
+          cutFor: row.cutFor,
         };
       }),
     });
@@ -192,6 +195,17 @@ async function cutParts(groupIds: string[], kind: StockKind) {
   return { parts: out, flats, unmeasured: rows.length - out.length };
 }
 
+// A batch whose last sheet is gone takes the next one only for the parts that sheet wasn't for: joined
+// since, or failed QA since. Null: it had none yet.
+async function notCutYet(groupId: string): Promise<Set<string> | null> {
+  const [last] = await db.select().from(batchStock).where(and(eq(batchStock.groupId, groupId), isNull(batchStock.putBackAt))).orderBy(desc(batchStock.createdAt), desc(batchStock.id)).limit(1);
+  if (!last) return null;
+  const ids = await partsIn(db, groupId);
+  const fails = await lastQaFails(ids);
+  const { joined, again } = notCutFrom({ at: last.createdAt.toISOString(), cutFor: last.cutFor }, ids.map((id) => ({ id, failedAt: fails.get(id)?.at ?? null })));
+  return new Set([...joined, ...again].map((p) => p.id));
+}
+
 export async function stockWindow(groupId: string): Promise<StockWindowData | null> {
   const [group] = await db.select().from(partGroups).where(eq(partGroups.id, groupId));
   if (!group) return null;
@@ -213,7 +227,11 @@ export async function stockWindow(groupId: string): Promise<StockWindowData | nu
   const base = baseOf(item, cats);
   const { kind, shelf } = shelfPieces(item, cats);
   const on = sheet ? openRows.filter(({ row }) => row.id === sheet || row.sharedWith === sheet).map(({ row }) => row.groupId).filter((id): id is string => !!id) : [];
-  const { parts: cut, flats, unmeasured } = await cutParts([...new Set([groupId, ...on])], kind);
+  const all = await cutParts([...new Set([groupId, ...on])], kind);
+  const only = mine ? null : await notCutYet(groupId);
+  const left = only ? all.parts.filter((p) => only.has(p.partId)) : [];
+  const { flats, unmeasured } = all;
+  const cut = left.length ? left : all.parts;
 
   // The layout saved in Auto Layout counts while it holds every copy of the batch, no more and no fewer.
   const layout = group.layoutData;
@@ -241,6 +259,11 @@ export async function stockWindow(groupId: string): Promise<StockWindowData | nu
 }
 
 // ---------- the changes ----------
+
+const partsIn = async (exec: Exec, groupId: string) =>
+  (await exec.select({ id: parts.id }).from(groupMembers).innerJoin(parts, eq(parts.id, groupMembers.partId)).where(and(eq(groupMembers.groupId, groupId), isNull(parts.removedFromCadAt)))).map((p) => p.id);
+// Every part in the batch now is cut from the sheet being answered for.
+const cutForAll = async (tx: Tx, groupId: string): Promise<CutFor> => ({ parts: await partsIn(tx, groupId), at: new Date().toISOString() });
 
 // The batch, locked, with its live rows; refused when they aren't what the member saw.
 async function lockBatch(tx: Tx, groupId: string, stamp: string | null) {
@@ -327,6 +350,7 @@ export async function takeForBatch(groupId: string, stamp: string, pieces: Piece
     const { base } = await lockItem(tx, itemId, ctx.cats!);
     const share = await takePieces(tx, itemId, pieces, (l) => `Someone took the last ${l}.`, "used", ctx);
     const back = base.kind === "mm" ? await keepPieces(tx, itemId, kept, share, ctx) : 0;
+    const cutFor = await cutForAll(tx, groupId);
     if (root) {
       const taken = [...root.taken];
       for (const p of pieces) {
@@ -335,6 +359,7 @@ export async function takeForBatch(groupId: string, stamp: string, pieces: Piece
         else taken[at] = { size: p.size, count: taken[at].count + p.count };
       }
       await tx.update(batchStock).set({ taken, takenShare: root.takenShare + share }).where(eq(batchStock.id, root.id));
+      await tx.update(batchStock).set({ cutFor }).where(eq(batchStock.id, mine!.id));
       return;
     }
     await tx.insert(batchStock).values({
@@ -348,6 +373,7 @@ export async function takeForBatch(groupId: string, stamp: string, pieces: Piece
       keptShare: back,
       memberId: who.id,
       closedAt: base.kind === "mm" ? new Date() : null,
+      cutFor,
     });
   });
 }
@@ -359,7 +385,19 @@ export async function shareForBatch(groupId: string, stamp: string, sheet: strin
     if (live.some(isOpen)) throw new Refused("Someone already answered for this batch.");
     const [root] = await tx.select().from(batchStock).where(eq(batchStock.id, sheet)).for("update");
     if (!root || !isOpen(root) || root.sharedWith || root.answer !== "taken" || root.groupId === groupId || root.robotId !== group.robotId) throw new Refused("That sheet isn't out any more.");
-    await tx.insert(batchStock).values({ groupId, robotId: group.robotId, itemId: root.itemId, answer: "taken", sharedWith: root.id, memberId: who.id });
+    await tx.insert(batchStock).values({ groupId, robotId: group.robotId, itemId: root.itemId, answer: "taken", sharedWith: root.id, memberId: who.id, cutFor: await cutForAll(tx, groupId) });
+  });
+}
+
+// "Same sheet": what joined, or is cut again after QA, comes from the sheet it already has (Harel,
+// 2026-12-31). Nothing moves on the shelf. Of a bar too, whose answer is closed as it's taken.
+export async function sameForBatch(groupId: string, stamp: string): Promise<Result> {
+  return attempt(async (tx) => {
+    const { live } = await lockBatch(tx, groupId, stamp);
+    const taken = live.filter((r) => r.answer === "taken");
+    const mine = taken.find(isOpen) ?? taken.at(-1);
+    if (!mine) throw new Refused("This batch has no sheet out.");
+    await tx.update(batchStock).set({ cutFor: await cutForAll(tx, groupId) }).where(eq(batchStock.id, mine.id));
   });
 }
 
@@ -371,7 +409,7 @@ export async function notOursForBatch(groupId: string, stamp: string, who: Who):
     if (live.some(isOpen)) throw new Refused("Someone already answered for this batch.");
     const itemId = (await itemsOfBatches(tx, [groupId], cats)).get(groupId);
     if (!itemId) throw new Refused("These parts aren't linked to a raw stock item.");
-    await tx.insert(batchStock).values({ groupId, robotId: group.robotId, itemId, answer: "not_ours", memberId: who.id, closedAt: new Date() });
+    await tx.insert(batchStock).values({ groupId, robotId: group.robotId, itemId, answer: "not_ours", memberId: who.id, closedAt: new Date(), cutFor: await cutForAll(tx, groupId) });
   });
 }
 
