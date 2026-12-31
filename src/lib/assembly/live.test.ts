@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AssemblyData, AssemblyPart, AssemblyStep } from "@/lib/data/assembly";
-import { mergeLive, sameSteps, withInRobot, withLive } from "./live";
+import { behind, layoutWord, mergeLive, sameSteps, STOCK_EVERY_MS, withInRobot, withLive } from "./live";
+import { published } from "./view";
 import type { PartStock } from "./stock";
 
 const stock = (o: Partial<PartStock> = {}): PartStock => ({ have: 4, inRobot: 0, inStock: true, made: 0, status: "In Stock", where: { kind: "shelf" }, due: null, item: null, place: null, sent: false, ...o });
@@ -84,4 +85,51 @@ it("the server's ticks go in only while its steps are the page's", () => {
   expect(sameSteps(data, [...rows, { id: "c", updatedAt: "2027-01-12T10:00:00.000Z" }])).toBe(false); // a step added
   expect(sameSteps(data, rows.slice(1))).toBe(false); // one deleted
   expect(sameSteps(data, [{ ...rows[0], updatedAt: "2027-01-12T11:00:00.000Z" }, rows[1]])).toBe(false); // one edited
+});
+
+describe("the steps' order and the sub-assemblies in a word", () => {
+  const base: AssemblyData = {
+    ...page(),
+    subs: [{ systemId: "s1", code: "n1", name: "Gearbox" }],
+    subItems: [{ systemId: "s1", item: "p1", code: "n1" }, { systemId: "s1", item: "p2", code: "n1" }],
+    steps: [step("a"), step("sub", { kind: "sub", subRef: "n1" }), step("in", { subCode: "n1" })],
+  };
+  const word = layoutWord(base);
+  it("moves with a new order, a name or a part moved, and not with a tick or an edit", () => {
+    expect(layoutWord({ ...base, steps: [base.steps[1], base.steps[0], base.steps[2]] })).not.toBe(word);
+    expect(layoutWord({ ...base, subs: [{ ...base.subs[0], name: "Gear box" }] })).not.toBe(word);
+    expect(layoutWord({ ...base, subItems: base.subItems!.slice(1) })).not.toBe(word);
+    expect(layoutWord({ ...base, steps: base.steps.map((s) => ({ ...s, tick: { by: "Dana", at: "x" }, title: "new" })) })).toBe(word);
+  });
+  it("is about each column alone, and the rows' own order says nothing", () => {
+    expect(layoutWord({ ...base, steps: [base.steps[2], base.steps[0], base.steps[1]] })).toBe(word);
+    expect(layoutWord({ ...base, subItems: [...base.subItems!].reverse() })).toBe(word);
+  });
+  it("leaves drafts out: CAD's page and a builder's say the same", () => {
+    const cad: AssemblyData = {
+      ...base,
+      subs: [...base.subs, { systemId: "s1", code: "n2", name: "Hood" }],
+      subItems: [...base.subItems!, { systemId: "s1", item: "p3", code: "n2" }],
+      steps: [step("d", { draft: true }), ...base.steps, step("sub2", { kind: "sub", subRef: "n2", draft: true }), step("in2", { subCode: "n2" })],
+    };
+    expect(layoutWord(cad)).toBe(word);
+    expect(layoutWord(published(cad))).toBe(word);
+  });
+});
+
+describe("when the page is read again", () => {
+  const mine = { layout: "l1", stock: "s1" };
+  const later = { woke: false, sinceStock: STOCK_EVERY_MS };
+  it("is at once for a new order of the steps, every two minutes at most for the parts", () => {
+    expect(behind(mine, mine, {}, later)).toBe(false);
+    expect(behind(mine, { ...mine, layout: "l2" }, {}, { woke: false, sinceStock: 0 })).toBe(true);
+    expect(behind(mine, { ...mine, stock: "s2" }, {}, { woke: false, sinceStock: STOCK_EVERY_MS - 1 })).toBe(false);
+    expect(behind(mine, { ...mine, stock: "s2" }, {}, later)).toBe(true);
+    expect(behind(mine, { ...mine, stock: "s2" }, {}, { woke: true, sinceStock: 0 })).toBe(true); // the tablet wakes
+  });
+  it("is never twice for one answer, nor for one that doesn't say", () => {
+    expect(behind(mine, { ...mine, stock: "s2" }, { stock: "s2" }, later)).toBe(false);
+    expect(behind(mine, {}, {}, later)).toBe(false);
+    expect(behind({ layout: "l1" }, mine, {}, later)).toBe(false);
+  });
 });

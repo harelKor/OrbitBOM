@@ -164,7 +164,7 @@ export function TakeApart({ robotId, title, book, data, place, list, model, onRe
 
   return (
     <Dialog open guard fill onClose={() => !saving && onClose()} title={<><span>Take it apart</span> <span translate="no" className="font-normal text-muted">· {title}</span></>} width="w-[calc(100vw-1.5rem)] max-w-none">
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <div data-keeps-page="" className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="relative min-h-0 min-w-0 flex-1 bg-raised/40">
           {!shown ? (
             onReload ? <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted"><LoadFailed onRetry={onReload} /></div> : <p className="grid h-full place-items-center text-sm text-muted">Loading the 3D model…</p>

@@ -12,11 +12,13 @@ else
     process.env.DATABASE_URL = url;
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
-    const { liveAfterTick, liveAll, liveWorking, stepTicks } = await import("./liveRead");
-    const { withLive } = await import("./live");
+    const { liveAfterTick, liveAll, liveWorking, robotLayout, stepTicks } = await import("./liveRead");
+    const { layoutWord, withLive } = await import("./live");
     const { ticksWord } = await import("./doing");
     const { setWorking, whoIsOn } = await import("./workingSave");
-    const { loadAssembly } = await import("@/lib/data/assembly");
+    const { loadAssembly, stockWord } = await import("@/lib/data/assembly");
+    const { reorderSteps, saveStep, tickStep } = await import("./steps");
+    const { moveSubParts, renameSub } = await import("./subs");
 
     const userId = randomUUID();
     const [member] = await db.insert(schema.members).values({ userId, email: `${userId}@t.org`, name: "Noa Cohen", team: "build" }).returning();
@@ -70,5 +72,42 @@ else
       expect(live).toMatchObject({ allParts: true, inRobot: { [plate.id]: 2 }, working: { [b.id]: { id: member.id, by: "Noa" } } });
       expect(pageWord(withLive(before, live))).toBe(await word());
       expect(pageWord(await loadAssembly(robot.id, { working: true }))).toBe(await word());
+    });
+
+    it("a new order, a renamed sub-assembly and a moved part move the layout's word, drafts don't", async () => {
+      const { id, subRef } = await saveStep(robot.id, member.id, { systemId: system.id, subCode: null, kind: "sub", subRef: null, sub: { name: "Gearbox", partKeys: ["d:e:P1"] }, title: "", body: "", critical: false, partKeys: [], camera: null, imageKey: null });
+      const said = async () => {
+        const [server, cad, builder] = await Promise.all([robotLayout(robot.id), loadAssembly(robot.id, { drafts: true }), loadAssembly(robot.id)]);
+        expect([layoutWord(cad), layoutWord(builder)]).toEqual([server, server]);
+        return server;
+      };
+      const seen = [await said()];
+      await reorderSteps(robot.id, system.id, null, [b.id, draft.id, a.id, id]);
+      seen.push(await said());
+      await renameSub(robot.id, system.id, subRef!, "Gear box");
+      seen.push(await said());
+      await moveSubParts(robot.id, system.id, ["d:e:P2"], subRef);
+      seen.push(await said());
+      expect(new Set(seen).size).toBe(4);
+      await reorderSteps(robot.id, system.id, null, [draft.id, b.id, a.id, id]); // only the draft moved
+      expect(await said()).toBe(seen[3]);
+    });
+
+    it("the stock's word moves when a part passes QA or its amount changes, never with a tick", async () => {
+      const said = async () => {
+        const [server, page] = await Promise.all([stockWord(robot.id), loadAssembly(robot.id, { stock: true })]);
+        expect(page.stockWord).toBe(server);
+        return server;
+      };
+      await db.delete(schema.assemblyTicks).where(eq(schema.assemblyTicks.stepId, a.id));
+      await db.update(schema.parts).set({ process1: "cnc", designState: "Ready for QA", inRobot: 0 }).where(eq(schema.parts.id, plate.id));
+      const waiting = await said();
+      await db.update(schema.parts).set({ designState: "In Stock" }).where(eq(schema.parts.id, plate.id));
+      const stocked = await said();
+      expect(stocked).not.toBe(waiting);
+      expect((await tickStep(robot.id, member.id, a.id, true)).add).toHaveLength(1);
+      expect(await said()).toBe(stocked); // counted into the robot: a row, not a page
+      await db.update(schema.parts).set({ quantity: 5 }).where(eq(schema.parts.id, tube.id));
+      expect(await said()).not.toBe(stocked);
     });
   });

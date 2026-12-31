@@ -69,3 +69,34 @@ describe("a bought part", () => {
     expect(stockOf(cots({ cotsQa: true }), shelf(4), null)).toMatchObject({ have: 0, where: { kind: "qa" } });
   });
 });
+
+describe("what brings the rest", () => {
+  const made = (over: Partial<StockRow>) => stockOf(row(over), null, null).coming;
+  it("is the last QA, or the shop finishing it, at the amount it was released", () => {
+    expect(made({ designState: "Ready for QA" })).toEqual({ copies: 4, how: "qa" });
+    expect(made({ designState: "Ready for QA", quantity: 6, releasedQuantity: 4 })).toEqual({ copies: 4, how: "qa" });
+    expect(made({ designState: "Released" })).toEqual({ copies: 4, how: "made" });
+    expect(made({ designState: "Post Processing" })).toEqual({ copies: 4, how: "made" });
+    // A QA before its next process isn't the last.
+    expect(made({ designState: null, doneProcess1: 4, addedProcesses: [{ machine: "lathe", done: 0, qa: true }] })).toEqual({ copies: 4, how: "made" });
+  });
+  it("is nothing while it isn't released, its material isn't here, or it is here", () => {
+    expect(made({ designState: "Not Started" })).toBeUndefined();
+    expect(made({ designState: "Secondary Production" })).toBeUndefined();
+    expect(made({ designState: "In Route", process1: "cots" })).toBeUndefined();
+    expect(made({})).toBeUndefined();
+  });
+  it("is a bought part's order, by its vendor and date", () => {
+    const due = "2027-02-12";
+    expect(stockOf(cots({ designState: "In Route", cotsDeliveryDate: due, vendor: "WCP" }), null, null).coming).toEqual({ copies: 4, how: "order", vendor: "WCP", order: `WCP|${due}` });
+    expect(stockOf(cots({ designState: "In Route" }), null, null).coming).toEqual({ copies: 4, how: "order", vendor: null, order: null });
+    expect(stockOf(cots({ designState: "Arrived" }), null, null).coming).toEqual({ copies: 4, how: "arrived" });
+    expect(stockOf(cots({ designState: "In Order List" }), null, null).coming).toBeUndefined();
+  });
+  it("counts what an order brings on top of the shelf, another card's only what is spare", () => {
+    const shelf = { itemId: "i1", covered: 1, order: { status: "In Route", due: null, vendor: "WCP" } };
+    expect(stockOf(cots({ designState: "In Route" }), { ...shelf, ordered: 2 }, null).coming).toMatchObject({ copies: 3 });
+    expect(stockOf(cots({ designState: "Released" }), shelf, null).coming).toBeUndefined();
+    expect(stockOf(cots({ designState: "Released" }), { ...shelf, refill: 3 }, null).coming).toMatchObject({ copies: 4, how: "order", vendor: "WCP" });
+  });
+});

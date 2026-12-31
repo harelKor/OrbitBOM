@@ -187,7 +187,7 @@ function Controls({ tools, view, sentences, chapter, onChapter }: { tools: Scene
         </button>
       )}
       {!still && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center gap-3 bg-gradient-to-t from-black/70 to-transparent px-3 pt-10 pb-2.5 max-sm:pb-2">
+        <div data-keeps-page={playing ? "" : undefined} className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center gap-3 bg-gradient-to-t from-black/70 to-transparent px-3 pt-10 pb-2.5 max-sm:pb-2">
           <button type="button" className={`${ROUND} pointer-events-auto h-10 w-10`} onClick={toggle} aria-label={playing ? "Pause" : ended ? "Play again" : "Play"}>
             <Icon name={playing ? "pause" : ended ? "replay" : "resume"} className="h-5 w-5" />
           </button>

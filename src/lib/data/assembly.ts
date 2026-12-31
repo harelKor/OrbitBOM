@@ -1,9 +1,9 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { COTS_IN_STOCK, COTS_RELEASED, ORDER_STATUSES, cotsStatusOf } from "@/config/cots";
 import { db } from "@/db";
-import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, inventoryGroups, members, partHistory, parts, systems, type StepCamera } from "@/db/schema";
-import type { StepGuide } from "@/lib/assembly/guide";
+import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, inventoryGroups, members, partHistory, parts, systems, type CotsLink, type StepCamera } from "@/db/schema";
+import { short, type StepGuide } from "@/lib/assembly/guide";
 import { published } from "@/lib/assembly/view";
 import { stockOf, type PartStock, type ShelfOf } from "@/lib/assembly/stock";
 import type { Worker } from "@/lib/assembly/working";
@@ -12,13 +12,14 @@ import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { withCopies } from "@/lib/assembly/copies";
 import { copyParts, sharedKeys } from "@/lib/assembly/copySizes";
 import { screwSize } from "@/lib/assembly/fastenerSize";
+import { siteOf } from "@/lib/cots";
 import { partKey } from "@/lib/model/assembly";
 import { robotModel } from "@/lib/model/build";
 import { fileBoxes } from "@/lib/model/spread";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { releasedQuantity } from "@/lib/parts/released";
 import { imageUrl } from "@/lib/storage/r2";
-import { cachedQuery } from "./cache";
+import { cached, cachedQuery } from "./cache";
 import { usageOf } from "./inventory";
 
 // Everything the Assembly page shows (plan/assembly-guides.md): the robot's systems, its parts with
@@ -63,6 +64,9 @@ export type AssemblyData = {
   // Whose copy each single copy is, for parts that share one 3D key (every length of a standard screw):
   // "<key>#<copy>" → part id (src/lib/assembly/copySizes.ts).
   copyPart?: Record<string, string>;
+  // What the parts' stock and amounts are now, in a word (with `stock` only): an open page compares it with
+  // the server's (stockWord, components/assembly/useOthersTicks.ts).
+  stockWord?: string;
 };
 export type AssemblySub = { systemId: string; code: string; name: string };
 
@@ -79,8 +83,11 @@ export async function systemPartKeys(systemId: string, exec: Pick<typeof db, "se
 }
 
 // What decides how many copies of each part are here (lib/assembly/stock.ts): the shelf as every page
-// splits it between the robots, the item's order on its way, and the drawer. By part id.
-async function loadStock(systemIds: string[]): Promise<Map<string, PartStock>> {
+// splits it between the robots, the item's order on its way, and the drawer. By part id. `word` changes when
+// what can be built may have: a part arrived, passed its QA, moved on or changed its amount. Not with a tick,
+// which only counts copies into the robot and sends its parts to assembly: the open pages get those as rows
+// (lib/assembly/live.ts), and reading the page for each was dropped on purpose (Harel, 2026-12-31).
+async function loadStock(systemIds: string[]): Promise<{ of: Map<string, PartStock>; word: string }> {
   const rows = await cachedQuery(
     db
       .select({
@@ -99,11 +106,13 @@ async function loadStock(systemIds: string[]): Promise<Map<string, PartStock>> {
         cotsDeliveryDate: parts.cotsDeliveryDate,
         assemblySentAt: parts.assemblySentAt,
         itemId: parts.inventoryItemId,
+        link: firstLink,
         drawers: systems.drawers,
       })
       .from(parts)
       .innerJoin(systems, eq(systems.id, parts.systemId))
-      .where(and(inArray(parts.systemId, [...systemIds].sort()), isNull(parts.removedFromCadAt), isNull(parts.spareOf))),
+      .where(and(inArray(parts.systemId, [...systemIds].sort()), isNull(parts.removedFromCadAt), isNull(parts.spareOf)))
+      .orderBy(asc(parts.id)),
     ["parts", "systems"],
   );
   // A made part's item is its material: only a bought part's is the part itself.
@@ -115,7 +124,7 @@ async function loadStock(systemIds: string[]): Promise<Map<string, PartStock>> {
     itemIds.length
       ? cachedQuery(
           db
-            .select({ itemId: parts.inventoryItemId, designState: parts.designState, due: parts.cotsDeliveryDate })
+            .select({ itemId: parts.inventoryItemId, designState: parts.designState, due: parts.cotsDeliveryDate, link: firstLink })
             .from(parts)
             .where(and(inArray(parts.inventoryItemId, itemIds), eq(parts.classification, "cots"), isNull(parts.removedFromCadAt)))
             .orderBy(desc(parts.createdAt)),
@@ -126,21 +135,40 @@ async function loadStock(systemIds: string[]): Promise<Map<string, PartStock>> {
   const orderOf = new Map<string, ShelfOf["order"]>();
   for (const o of orders) {
     const status = cotsStatusOf(o.designState);
-    if (o.itemId && !orderOf.has(o.itemId) && status !== COTS_IN_STOCK && status !== COTS_RELEASED && ORDER_STATUSES.includes(status)) orderOf.set(o.itemId, { status, due: o.due });
+    if (o.itemId && !orderOf.has(o.itemId) && status !== COTS_IN_STOCK && status !== COTS_RELEASED && ORDER_STATUSES.includes(status)) orderOf.set(o.itemId, { status, due: o.due, vendor: vendorOf(o.link) });
   }
   const itemById = new Map(items.map((i) => [i.id, i]));
   const groupPlace = new Map(groups.map((g) => [g.id, g.locationId]));
-  return new Map(
-    rows.map((r) => {
-      const item = r.classification === "cots" && r.itemId ? itemById.get(r.itemId) : undefined;
-      if (!item) return [r.id, stockOf(r, null, r.classification === "cots" ? null : (r.drawers["In Stock"] ?? null))] as const;
-      const cat = getCategory(cats, categoryOf(item, cats));
-      // A sheet item's share isn't known, and an Old-folder robot has none: the card's own status counts.
-      const covered = cat?.sheet ? undefined : usage.get(item.id)?.coveredOf.get(r.id);
-      const place = item.locationId ?? (item.groupId ? groupPlace.get(item.groupId) : null) ?? null;
-      return [r.id, stockOf(r, covered === undefined ? null : { itemId: item.id, covered, order: orderOf.get(item.id) ?? null }, place)] as const;
-    }),
-  );
+  const shelfOf = (r: (typeof rows)[number]): [ShelfOf | null, string | null] => {
+    const item = r.classification === "cots" && r.itemId ? itemById.get(r.itemId) : undefined;
+    if (!item) return [null, r.classification === "cots" ? null : (r.drawers["In Stock"] ?? null)];
+    const cat = getCategory(cats, categoryOf(item, cats));
+    // A sheet item's share isn't known, and an Old-folder robot has none: the card's own status counts.
+    const used = cat?.sheet ? undefined : usage.get(item.id);
+    const covered = used?.coveredOf.get(r.id);
+    const place = item.locationId ?? (item.groupId ? groupPlace.get(item.groupId) : null) ?? null;
+    return [covered === undefined ? null : { itemId: item.id, covered, order: orderOf.get(item.id) ?? null, ordered: used?.orderOf.get(r.id), refill: used?.coming.get(r.id) }, place];
+  };
+  const of = new Map<string, PartStock>();
+  const said = rows.map((r) => {
+    const [shelf, place] = shelfOf(r);
+    const row = { ...r, vendor: vendorOf(r.link) };
+    of.set(r.id, stockOf(row, shelf, place));
+    const { have, inStock, where, due, coming } = stockOf({ ...row, inRobot: 0 }, shelf, place);
+    return [r.id, r.quantity, have, inStock, where, due, coming, place];
+  });
+  return { of, word: short(JSON.stringify(said)) };
+}
+
+const firstLink = sql<CotsLink | null>`${parts.cotsLinks}->0`;
+const vendorOf = (link: CotsLink | null) => (link?.url ? siteOf(link) : null);
+
+// The same word for the ticks route, worked out once for every phone until a table it reads changes.
+export function stockWord(robotId: string): Promise<string> {
+  return cached(`assembly-stock:${robotId}`, ["parts", "systems", "robots", "inventory_items", "inventory_categories", "base_materials", "bores", "inventory_groups", "inventory_conditions", "batch_stock"], async () => {
+    const ids = (await db.select({ id: systems.id }).from(systems).where(eq(systems.robotId, robotId))).map((s) => s.id);
+    return ids.length ? (await loadStock(ids)).word : "";
+  });
 }
 
 // The screws that share a 3D key, told apart by the size of their mesh. Those sizes never change under a
@@ -249,7 +277,7 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
         const name = r.displayName ?? r.onshapeName ?? "Unnamed part";
         const key = assemblyKey(r);
         const thumbUrl = r.thumbnailRev ? await imageUrl(thumbKey(r.id, r.thumbnailRev)) : null;
-        const st = stock?.get(r.id);
+        const st = stock?.of.get(r.id);
         return { key, id: r.id, systemId: r.systemId, name, number: r.partNumber, qty: r.quantity, sub: subOf.get(`${r.systemId}|${key}`) ?? null, cots: r.classification === "cots", thumbUrl, ...(st && { stock: st }), ...(amounts?.has(r.id) && { amounts: amounts.get(r.id) }) } satisfies AssemblyPart;
       }),
     )
@@ -281,6 +309,7 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
   const copyPart = stepRows.length ? await loadCopyParts(robotId, partsOut).catch(() => null) : null;
   const all: AssemblyData = {
     ...(copyPart && { copyPart }),
+    ...(stock && { stockWord: stock.word }),
     systems: sysRows,
     parts: partsOut,
     subs: subRows.map((r) => ({ systemId: r.systemId, code: r.code, name: r.name })),
