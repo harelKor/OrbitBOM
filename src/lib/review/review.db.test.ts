@@ -12,7 +12,7 @@ else
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
     const { applyPartChanges } = await import("@/lib/parts/apply");
-    const { applySuggestions, approveReviews, listAiLogs, listRobotReviews, logAiAction, rejectReviews } = await import("./review");
+    const { applySuggestions, approveReviews, listAiLogs, listRobotReviews, logAiAction, okSetups, rejectReviews, setupFacts } = await import("./review");
 
     const userId = randomUUID();
     const [member] = await db.insert(schema.members).values({ userId, email: `${userId}@t.org`, name: "Reviewer" }).returning();
@@ -107,5 +107,28 @@ else
       expect(await approveReviews([b.id])).toBe(1);
       expect((await get(b.id)).process1).toBe("laser");
       expect(await listRobotReviews(robot.id)).toEqual([]);
+    });
+
+    it("sets alike parts up with one OK, and leaves one a colleague released meanwhile", async () => {
+      const [one, two, gone] = await db
+        .insert(schema.parts)
+        .values(["Shaft 1", "Shaft 2", "Shaft 3"].map((onshapeName) => ({ systemId: system.id, onshapeName, classification: "undefined" as const })))
+        .returning();
+      // Nothing is set by looking.
+      const facts = await setupFacts([one.id, two.id, gone.id]);
+      expect(Object.keys(facts).sort()).toEqual([one.id, two.id, gone.id].sort());
+      expect((await get(one.id)).classification).toBe("undefined");
+
+      // One already waits with a suggestion: the member's OK answers it, with the member's own values.
+      await applySuggestions([{ id: two.id, changes: { classification: "inhouse", material: "PLA", process1: "laser" }, reason: "a guess" }], { ...ctx, source: "rule", via: "ui" });
+      await applyPartChanges([gone.id], { classification: "inhouse", material: "7075", process1: "cnc", status: "Released" }, { memberId: member.id, via: "ui" });
+      const changes = { classification: "inhouse" as const, material: "7075-T6", inventoryItemId: null, process1: "lathe", addedProcesses: [{ machine: "cnc", qa: false }] };
+      const r = await okSetups([one.id, two.id, gone.id].map((id) => ({ id, changes })), member.id);
+      expect({ done: [...r.done].sort(), left: r.left }).toEqual({ done: [one.id, two.id].sort(), left: 1 });
+      for (const id of [one.id, two.id]) expect(await get(id)).toMatchObject({ classification: "inhouse", material: "7075-T6", process1: "lathe", addedProcesses: [{ machine: "cnc" }] });
+      expect((await get(gone.id)).process1).toBe("cnc");
+      expect(await listRobotReviews(robot.id)).toEqual([]);
+      // Pressed twice: nothing is left to do.
+      expect((await okSetups([{ id: one.id, changes }], member.id)).done).toEqual([]);
     });
   });

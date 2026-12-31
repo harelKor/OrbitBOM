@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CardPart } from "./types";
-import { leftCounts, nextStep, whatsLeft } from "./whatsLeft";
+import { leftCounts, managing, nextStep, whatsLeft } from "./whatsLeft";
 
 let n = 0;
 // A made part with nothing left to do but its release; only what the counts read.
@@ -67,5 +67,17 @@ describe("what's left on a system", () => {
     const c = count([part({ spareOf: "p0", hasDrawing: false }), part({ removedFromCadAt: new Date(), material: null })]);
     expect(c).toEqual({ setup: 0, name: 0, draw: 0, release: 0 });
     expect(nextStep(c)).toBeNull();
+  });
+});
+
+describe("once it's in the shop", () => {
+  it("counts what is being made, what waits for QA, and orders past their day", () => {
+    const made = part({ designState: "Released" });
+    const order = { classification: "cots" as const, process1: null, designState: "In Route" };
+    const late = part({ ...order, cotsDeliveryDate: "2027-01-03" });
+    const m = managing([made, part(), late, part({ ...order, cotsDeliveryDate: "2027-01-09" }), part({ ...order, designState: "In Stock", cotsDeliveryDate: "2027-01-03" })], "2027-01-05");
+    expect(m.shop).toEqual([made]);
+    expect(m.qa).toEqual([]);
+    expect(m.late).toEqual([late]);
   });
 });

@@ -69,7 +69,7 @@ To decide many at once, each run and each system box has **Approve all** and **R
       title: "Run Suggest setup",
       body: `Press **Suggest setup** at the top and pick **All systems** or one system. It looks at every part with no material or processes and suggests a setup; the results land here as a new run.
 
-From a system page you can also press **Suggest**, pick any parts (or **Select undefined**), and press **Suggest setup for N parts**. In a part window, **Suggest** does it for that one part.`,
+On a system page, **What's left** → **Set up** shows alike parts together with their suggestion filled in, and one **OK** answers for all of them. For fresh suggestions there, open the **⋯** menu, press **Suggest**, pick any parts (or **Select undefined**), and press **Suggest setup for N parts**. In a part window, **Suggest** does it for that one part.`,
       video: "ai-review/4",
       shot: "PC as CAD. AI review: click Suggest setup, pick Intake; the notice says how many parts got suggestions and a new run appears. Then on the Intake system page click Suggest, Select undefined, Suggest setup for N parts.",
     },
@@ -88,7 +88,7 @@ From a system page you can also press **Suggest**, pick any parts (or **Select u
   troubleshoot: [
     {
       problem: "“Every part already has a material and processes.”",
-      fix: "Suggest setup only fills parts that aren't set up. To get fresh suggestions for set-up parts, use **Suggest** on the system page and pick them.",
+      fix: "Suggest setup only fills parts that aren't set up. To get fresh suggestions for set-up parts, use **Suggest** in the system page's **⋯** menu and pick them.",
     },
     {
       problem: "“… parts have no Onshape material or 3D measurement: press Update 3D model on the robot page, then Suggest again.”",

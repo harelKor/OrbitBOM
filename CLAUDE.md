@@ -577,8 +577,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   Hebrew made of pieces: `he-rtl` on its block, `<bdi dir="ltr">` around number pairs.
 - Decided after the review (Harel, 2026-12-29):
   Stock: `parts.taken_qty` = units a Take took for a bought line that still waits ("4/8 taken", `TakenTag`); the last ones turn it In
-  Stock and clear it (`planPartUpdate`). What systems hold is `heldBy` / `heldOf`; a typed count is the drawer's, so `countShelf` adds
-  what's held. A linked In Stock line CAD asks more of goes back to the Order List for the rest (`orderTheRest` in `sync/applyBom.ts`).
+  Stock (`planPartUpdate`); it stays then (how many left the drawer) and is cleared when the part goes back to be bought. What systems hold
+  is `heldBy` / `heldOf`. A typed count is the drawer's: every one goes through `countShelf`, which adds only the systems' units not in the
+  drawer (`lib/inventory/counting.ts`: taken, sent to assembly, in the robot; arrived ones nobody took still lie in it). The page asks once
+  (`inventory/CountQuestion.tsx`), MCP `adjust_stock` `counted` says what it assumed. With variants the systems' units are counted in one (`held`). A linked In Stock line CAD asks more of goes back to the Order List for the rest (`orderTheRest` in `sync/applyBom.ts`).
   Statuses: In Stock on a made, factory or printed part comes only from its QA (admins excepted); the CAD Team moves orders too.
   Assembly: a ticked step CAD grew keeps its tick and says "N more since it was built" (`more` in `assembly/ready.ts`); ticking again counts
   just those. Done is at the end of the open step (`onFinish`); other phones ask `/api/robots/<id>/assembly/ticks` every 30 s.
@@ -641,6 +643,26 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   refused (`CHANGED_MEANWHILE`, `?at=` = the `savedAt` it loaded). `updateFab` redraws the drawing at the new lock after the response,
   from kept geometry only (`redrawAtLock` in `drawing/heal.ts`). Onshape calls per day, member and flow: `onshape_usage_by`
   (`onshape/usageBy.ts`; `onshapeClient`'s `flow`), this month's split on Profile (`/api/onshape/usage`, `profile/OnshapeCalls.tsx`).
+- What's left (Harel, 2026-12-31; no mode, no page of its own): a system page's line for whoever sets the BOM up (`guided` in `BomView`: CAD and
+  admins; the Build Team keeps `ReleaseLine`): Set up → Name → Draw → Release, each opening its tool with exactly its parts. One meaning per count,
+  pure in `bom/whatsLeft.ts`, also read by the dashboard's row per system (`dashboard/SystemsLeft.tsx`; from FAB on `managing`: in the shop, QA,
+  late orders) and Home. `?show=<step>` on a system page opens it once. Set up (`bom/SetUpWindow.tsx`) puts alike parts in one row
+  (`lib/parts/alike.ts`): facts `setupFacts` (a dry run of Suggest), OK `okSetups`, which leaves parts set up or released meanwhile alone.
+  New parts of an update get suggestions by themselves: at the commit (`versions/commit.ts`) and once their 3D is built (`suggestNewParts`).
+- Update CAD's moves (2026-12-31): `versions/moves.ts` (pure: 0.01 mm slack, `movedParts`, `together` = the whole system by one motion). A part that
+  only moved is a `CadChange` with `moved` (`onlyMoved`), folded in the Commit window; it enables Commit and the interference check, and its file is
+  never exported for it. Moves inside a Part Studio come from the centre of mass kept beside the shape fingerprints (`@<partId>`).
+  CAD page presence is per member and page (`tab`): a view counts as sent after a 200, goes out again when the answer's `led` is false; its size
+  limit is `MAX_VIEW_TEXT` in `viewer/viewState.ts`.
+- Assembly, open pages (Harel, 2026-12-31): the ticks route also answers `layout` (steps' order, sub-assemblies) and `stock` (`stockWord` in
+  `lib/data/assembly.ts`: amounts and where parts are, never In Robot, so a tick doesn't move it); `behind` in `lib/assembly/live.ts` says when the
+  page is read again. Whatever would lose its place under a page read carries `data-keeps-page`. "What opens more steps" (the robot's own column):
+  rules pure in `lib/assembly/opens.ts`, UI `assembly/OpensList.tsx`.
+- Shop (Harel, 2026-12-31): `part_groups.sent` = a factory pack's zip downloaded and what the factory was sent, part by part (rules
+  `lib/factory/packSent.ts`, saves `packStore.ts`, UI `components/factory/PackSent.tsx`); a pack with `sent` never takes parts by itself. `batch_stock.cut_for` =
+  the parts its sheet was answered for; `askedOf` / `notCutFrom` (`fab/stockPlan.ts`) raise "Same sheet?" for ones that joined or failed QA since.
+  A scanned sticker's `failedQa` (`stickers/state.ts`) goes before "Right version". People kept by name (`made_by`, `fabricators`,
+  `designer_name`) are renamed only through `renameMember` (`lib/memberName.ts`); a new column holding a member's name joins it.
 - Group A fixes (2026-12-30), where the rules now live:
   Status: `statusChangeDenied(ids, changes, { via, release })`: through MCP a part not released yet can't be Released
   (`RELEASE_IN_WINDOW`); the Release bar, and the CAD Team's own status menu, need the system's release lines ticked.

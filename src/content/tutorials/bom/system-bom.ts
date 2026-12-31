@@ -112,6 +112,14 @@ The **3D View** above the list shows only this system; right-click a part there 
       video: "system-bom/6",
       shot: "PC. System page in Cards: point at the type tag, status pill, material and machine pills of one card, then click the card's picture so the part window opens; close it; right-click a part in the 3D View and pick Open part.",
     },
+    {
+      title: "Set the BOM up with What's left (CAD Team)",
+      body: `Above the parts, **What's left** counts the jobs this system still needs, in the order you do them: **Set up**, **Name**, **Draw**, **Release**. The filled button is the next one. A press opens that job with exactly those parts; a finished job gets a tick, and when all of them are done the line is gone.
+
+**Set up** opens a window where alike parts share one row, for example five hex shafts of one size. The app's suggestion is filled in: change the type, material or machine if it's wrong, then **OK** sets up every part in the row. Open a row to see its parts, and **Take out** one that is different.
+
+After an Update BOM, a small line says what that version left to do. The same counts are on the robot dashboard, one row per system.`,
+    },
   ],
   tips: [
     "Parts with a red **Name collision** tag share a part number with a different shape. Tap it to see them side by side and **Dismiss** the one that isn't used (admins and the CAD Team): it's dimmed at the end of the page, counts nowhere, and **Use again** brings it back. If they are really one part, **Merge** shows them as one card. Or rename one in Onshape. An amber **Type?** tag means a part marked COTS looks like it's really made.",
