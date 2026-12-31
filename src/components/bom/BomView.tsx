@@ -436,52 +436,6 @@ export function BomView({
   const canSuggest = canReview && !!mergeSystemId && view !== "kanban";
   const canAssembly = canWork && anyDone && view !== "kanban";
   const canSpare = spares && canManage && view !== "kanban";
-  // A press on a step: its tool, with exactly the parts it counts (`among`: only these of them, the ones
-  // the last update touched). The filters go, or they would hide some of the picked parts.
-  const openStep = (step: Step, among?: ReadonlySet<string>) => {
-    if (!left) return;
-    if (stepOn === step && !among) {
-      setMode(null);
-      setSelected(new Set());
-      return;
-    }
-    const list = among ? left[step].filter((p) => among.has(p.id)) : left[step];
-    const rows = (of: CardPart[]) => new Set(of.map((p) => rowOf.get(p.id) ?? p.id));
-    if (view === "kanban") setView("card");
-    if (step === "setup") {
-      setSelected(new Set());
-      setStepPick({ step, ids: new Set(list.map((p) => p.id)) });
-      return setMode("setup");
-    }
-    if (step === "name") {
-      namingState.opensWith(list.map((p) => p.id));
-      return setMode("naming");
-    }
-    clearFilters();
-    setStepPick({ step, ids: rows(list) });
-    // Drawings only waiting to be looked through are shown, not picked: there's nothing to make.
-    setSelected(rows(step === "draw" ? list.filter(toMakeDrawing) : list));
-    setMode(step === "draw" ? "drawings" : "release");
-  };
-  // "?show=draw" (the dashboard's rows): done once, then gone from the address, so Back or a reload
-  // doesn't open it again.
-  const asksFor = searchParams.get("show");
-  const openAsked = useEffectEvent((what: string | null) => {
-    const params = new URLSearchParams(searchParams);
-    params.delete("show");
-    window.history.replaceState(null, "", `${pathname}${params.size ? `?${params}` : ""}`);
-    if (!isShow(what)) return;
-    if ((STEPS as readonly string[]).includes(what)) {
-      if (left?.[what as Step].length) openStep(what as Step);
-      return;
-    }
-    clearFilters();
-    const list = managing(optimisticParts, new Date().toISOString().slice(0, 10))[what as Manage];
-    if (list.length) setSentTo({ what: what as Manage, ids: new Set(list.map((p) => rowOf.get(p.id) ?? p.id)) });
-  });
-  useEffect(() => {
-    if (asksFor && mergeSystemId) openAsked(asksFor);
-  }, [asksFor, mergeSystemId]);
   const updated = versions?.update;
   const touched = useMemo(() => new Set(updated?.partIds ?? []), [updated]);
   const router = useRouter();
@@ -548,6 +502,53 @@ export function BomView({
     setSentTo(null);
     setFilters(boxes ? { process: "", q: "" } : { material: "", process: "", q: "" });
   };
+  // A press on a step: its tool, with exactly the parts it counts (`among`: only these of them, the ones
+  // the last update touched). The filters go, or they would hide some of the picked parts.
+  const openStep = (step: Step, among?: ReadonlySet<string>) => {
+    if (!left) return;
+    if (stepOn === step && !among) {
+      setMode(null);
+      setSelected(new Set());
+      return;
+    }
+    const list = among ? left[step].filter((p) => among.has(p.id)) : left[step];
+    const rows = (of: CardPart[]) => new Set(of.map((p) => rowOf.get(p.id) ?? p.id));
+    if (view === "kanban") setView("card");
+    if (step === "setup") {
+      setSelected(new Set());
+      setStepPick({ step, ids: new Set(list.map((p) => p.id)) });
+      return setMode("setup");
+    }
+    if (step === "name") {
+      namingState.opensWith(list.map((p) => p.id));
+      return setMode("naming");
+    }
+    clearFilters();
+    setStepPick({ step, ids: rows(list) });
+    // Drawings only waiting to be looked through are shown, not picked: there's nothing to make.
+    setSelected(rows(step === "draw" ? list.filter(toMakeDrawing) : list));
+    setMode(step === "draw" ? "drawings" : "release");
+  };
+  // "?show=draw" (the dashboard's rows): done once, then gone from the address, so Back or a reload
+  // doesn't open it again.
+  const asksFor = searchParams.get("show");
+  const openAsked = useEffectEvent((what: string | null) => {
+    const params = new URLSearchParams(searchParams);
+    params.delete("show");
+    window.history.replaceState(null, "", `${pathname}${params.size ? `?${params}` : ""}`);
+    if (!isShow(what)) return;
+    if ((STEPS as readonly string[]).includes(what)) {
+      if (left?.[what as Step].length) openStep(what as Step);
+      return;
+    }
+    clearFilters();
+    const list = managing(optimisticParts, new Date().toISOString().slice(0, 10))[what as Manage];
+    if (list.length) setSentTo({ what: what as Manage, ids: new Set(list.map((p) => rowOf.get(p.id) ?? p.id)) });
+  });
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address asks once, and it's cleared
+    if (asksFor && mergeSystemId) openAsked(asksFor);
+  }, [asksFor, mergeSystemId]);
   // The toolbar's filters, as nodes: in the line while they fit, else at the top of the ⋯ menu.
   const filterNodes = {
     type: (
