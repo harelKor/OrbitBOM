@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COTS_IN_STOCK, COTS_IN_ROUTE } from "@/config/cots";
-import { heldOf, leftOnShelf, planTake, type TakeLine } from "./takePlan";
+import { heldOf, leftOnShelf, planTake, takenOfTheirs, type TakeLine } from "./takePlan";
 
 const line = (id: string, quantity: number, designState: string | null = null, byTake = false): TakeLine => ({ id, quantity, designState, byTake });
 
@@ -36,6 +36,12 @@ describe("what taking an item does to the system's BOM", () => {
     expect(planTake(four, 4, "extra")).toMatchObject({ rest: 4 });
     expect(planTake([line("way", 2, COTS_IN_ROUTE)], 3)).toMatchObject({ already: 2, shelved: 0 });
   });
+});
+
+it("\"I took those\" marks the In Stock lines' units as taken, never more than they have", () => {
+  const lines = [line("cad", 4, COTS_IN_STOCK), { ...line("part", 3, COTS_IN_STOCK), taken: 2 }, line("mine", 5, COTS_IN_STOCK, true), line("way", 2, COTS_IN_ROUTE)];
+  expect(takenOfTheirs(lines, 5)).toEqual([{ id: "cad", n: 4 }, { id: "part", n: 1 }]);
+  expect(takenOfTheirs([{ ...line("cad", 4, COTS_IN_STOCK), taken: 4 }], 4)).toEqual([]);
 });
 
 it("the shelf has less than the count by what systems hold", () => {

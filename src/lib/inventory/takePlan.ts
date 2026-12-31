@@ -49,6 +49,18 @@ export function planTake(lines: TakeLine[], count: number, own?: "same" | "extra
   return { fill, grow, rest, counted: 0, part: null, already, shelved };
 }
 
+// "I took those": the units the BOM's own In Stock lines have, which stayed in the drawer until now. The
+// lines remember them as taken, so a count of the drawer doesn't look for them there (Harel, 2026-12-31).
+export function takenOfTheirs(lines: TakeLine[], shelved: number): { id: string; n: number }[] {
+  let rest = shelved;
+  return lines.flatMap((l) => {
+    if (l.byTake || cotsStatusOf(l.designState) !== COTS_IN_STOCK) return [];
+    const n = Math.min(rest, Math.max(l.quantity - (l.taken ?? 0), 0));
+    rest -= n;
+    return n > 0 ? [{ id: l.id, n }] : [];
+  });
+}
+
 // How many of the item's count systems already hold (their In Stock parts, and what was taken so far): the count keeps them
 // (lib/inventory/usage.ts), so the shelf has that many less.
 export const heldBySystems = (usage: Pick<ItemUsage, "parts"> | null | undefined) => (usage?.parts ?? []).reduce((n, p) => n + heldBy(p), 0);

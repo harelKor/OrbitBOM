@@ -33,6 +33,7 @@ import { missing } from "@/lib/inventory/season";
 import { heldOf } from "@/lib/inventory/takePlan";
 import { type PieceOp, applyPieceOp, formatStock, formatStockExact, isSheetGoods, parseStock, pieceBase, pieceLabel, pieceRows, snapStock, sortedRows, stepStock } from "@/lib/inventory/stock";
 import { ProductSearch } from "./ProductSearch";
+import type { CountTold } from "./CountQuestion";
 import { CartButton, CountBox, ItemPrice, LentTag, NewSize, PieceStepper, conditionColor, hostOf } from "./ItemCard";
 import { ItemForm, draftOf } from "./ItemForm";
 import { ConditionSelect } from "./ConditionSelect";
@@ -71,7 +72,7 @@ function Stepper({
 }: {
   item: Pick<Item, "inStock" | "sheet" | "pieces" | "specs" | "name" | "category"> & { variants?: Item["variants"]; usage?: Item["usage"] };
   onStep: (d: number, size?: string) => void;
-  onCount?: (n: number) => void;
+  onCount?: (n: number, told: CountTold) => void;
   big?: boolean;
   pieces?: boolean; // the item window has Spread instead of pieces ▾
   children?: React.ReactNode;
@@ -337,7 +338,7 @@ export function ItemBody({
   item: Item;
   data: ItemData | null;
   onStep: (d: number, size?: string) => void;
-  onCount: (n: number) => void;
+  onCount: (n: number, told: CountTold) => void;
   onSaved: () => void;
   onChange: ChangeItem;
   onClose: () => void;
@@ -630,10 +631,10 @@ export function ItemBody({
           <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:flex-none">
             {chips}
             {pictured && <div className="flex">{findPlace}</div>}
-            {/* What the drawer holds, and what systems took of the count (Harel, 2026-12-29). */}
+            {/* What's free to take, and what systems have of the count (Harel, 2026-12-29). */}
             {held > 0 && item.inStock - held > 0 && (
               <div className="text-sm font-semibold text-fg-2 tabular-nums">
-                <span>{`${Math.max(item.inStock - held, 0)} on the shelf`}</span>
+                <span>{`${Math.max(item.inStock - held, 0)} free on the shelf`}</span>
                 <span className="text-muted">{" · "}</span>
                 <span className="text-muted">{`${held} with systems`}</span>
               </div>

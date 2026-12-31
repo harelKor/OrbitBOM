@@ -14,7 +14,7 @@ import { listPlaces } from "./places";
 import { lentByItem, type ItemLent } from "./lends";
 import type { Shelf, ShelfSuggestion } from "@/components/bom/types";
 import { itemMatcher, suggestItem } from "@/lib/inventory/match";
-import { computeUsage, isOrderingCard, withRefills, type ItemUsage, type Refill, type UsagePart } from "@/lib/inventory/usage";
+import { awayOf, computeUsage, isOrderingCard, withRefills, type ItemUsage, type Refill, type UsagePart } from "@/lib/inventory/usage";
 import { hasNewNeed, newMissing, newestOpenOrders, seasonLeft, type OpenOrder } from "@/lib/inventory/season";
 import { newIdOf, newStockOf } from "@/lib/inventory/variants";
 import { shortOf } from "@/lib/cots";
@@ -44,6 +44,12 @@ export type InventoryLocation = typeof schema.inventoryLocations.$inferSelect;
 
 type Exec = Pick<typeof db, "select">;
 
+// A made part's item is its material: only a bought part's units are the item's own.
+const awayIn = (r: { classification: string | null; quantity: number; takenQty: number; inRobot: number; assemblySentAt: Date | null }) => {
+  const away = r.classification === "cots" ? awayOf({ quantity: r.quantity, taken: r.takenQty, inRobot: r.inRobot, sent: !!r.assemblySentAt }) : 0;
+  return away > 0 ? { away } : {};
+};
+
 const usageVersion = sql<string>`left(md5(row("parts"."xmin", ${systems.name}, ${systems.robotId}, ${robots.name}, ${robots.year})::text), 12)`;
 // Live BOM parts that draw on an inventory item, in active robots only.
 async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemIds?: string[] } = {}): Promise<UsagePart[]> {
@@ -69,6 +75,8 @@ async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemId
     onshapeName: parts.onshapeName,
     orderQty: parts.orderQty,
     takenQty: parts.takenQty,
+    inRobot: parts.inRobot,
+    assemblySentAt: parts.assemblySentAt,
     // Everything the row shows or is sorted by.
     v: usageVersion,
   };
@@ -129,6 +137,7 @@ async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemId
     inStock: isDone(r),
     orderQty: r.orderQty,
     ...(r.classification === "cots" && r.takenQty > 0 && { taken: r.takenQty }),
+    ...awayIn(r),
   }));
 }
 

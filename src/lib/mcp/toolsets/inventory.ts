@@ -5,9 +5,9 @@ import { z } from "zod";
 import { effectiveMode } from "@/components/shell/mode";
 import { db, schema } from "@/db";
 import { vendorOfUrl } from "@/config/vendors";
-import { listInventory } from "@/lib/data/inventory";
+import { listInventory, usageOf } from "@/lib/data/inventory";
 import { autoLink, fastenerLinkProblems, findLinks, writePendingLinks } from "@/lib/inventory/autolink";
-import { checkSpecs, fieldChoices, getCategory, rawSizeProblem, slugify, type InvCategory } from "@/lib/inventory/categories";
+import { categoryOf, checkSpecs, fieldChoices, getCategory, rawSizeProblem, slugify, type InvCategory } from "@/lib/inventory/categories";
 import { recordItemChanges } from "@/lib/inventory/history";
 import { pushItemToCards } from "@/lib/inventory/cotsSync";
 import { readProduct, saveProductPhoto } from "@/lib/inventory/product";
@@ -16,11 +16,13 @@ import { addCategoryForReview, applyItemEdits } from "@/lib/review/inventory";
 import { createItem } from "@/lib/inventory/create";
 import { listCategories } from "@/lib/data/categories";
 import { moveStock } from "@/lib/inventory/moves";
-import { storedVariants } from "@/lib/inventory/variants";
+import { amongCounted, elsewhere, heldUnits } from "@/lib/inventory/counting";
+import { countShelf } from "@/lib/inventory/take";
+import { countInDrawer, countingSum, storedVariants, variantConds } from "@/lib/inventory/variants";
 import { statusChangeDeniedFor } from "@/lib/mode";
 import { webUrl } from "@/lib/webUrl";
 import { applyEachPartChanges } from "@/lib/parts/apply";
-import { uuid, read, write, afterSaved, ToolError, nameOf } from "../registry";
+import { uuid, read, write, afterSaved, ToolError, nameOf, type Planned } from "../registry";
 import { robotNotOld } from "@/lib/robotFolders";
 import { DOOR_HOLDS_NOTHING, isDoor } from "@/lib/inventory/places";
 
@@ -28,17 +30,57 @@ const { parts, systems, robots, inventoryConditions, inventoryItems, inventoryLo
 
 // The shared inventory: stock, items, links to BOM parts, specs, products and categories.
 
+// adjust_stock's `counted`: what's in the drawer, saved as a count typed in the app is (countShelf), and
+// what it takes for granted about the units systems have (Harel, 2026-12-31).
+async function countPlan(item: typeof inventoryItems.$inferSelect, counted: number, held: "as_known" | "in_drawer" | "not_in_drawer", variantId: string | undefined, by: { memberId: string; aiName?: string }): Promise<Planned> {
+  const variants = storedVariants(item.variants);
+  if (variants.length && !variantId) throw new ToolError("This item has variants: count one of them at a time (variant).");
+  const { usage, cats } = await usageOf([item.id]);
+  const conds = variantConds(await db.select().from(inventoryConditions));
+  const sheet = !!getCategory(cats, categoryOf(item, cats))?.sheet;
+  if (!sheet && !Number.isInteger(counted)) throw new ToolError("This item is counted in whole units.");
+  const units = heldUnits({ sheet, usage: usage.get(item.id) });
+  const answer = Object.fromEntries(units.map((u) => [u.key, held === "as_known" ? u.here : held === "in_drawer"]));
+  const away = elsewhere(units, answer);
+  const next = variantId ? countInDrawer(variants, variantId, counted, { any: units.length > 0, away }, conds.uncounted, conds.newId) : null;
+  const to = next ? countingSum(next, conds.uncounted) : counted + away;
+  return {
+    count: to === item.inStock && (!next || JSON.stringify(next) === JSON.stringify(variants)) ? 0 : 1,
+    state: JSON.stringify([item.inStock, variants.map((v) => [v.id, v.count]), units]),
+    preview: {
+      item: item.name,
+      counted_in_drawer: counted,
+      in_stock: { from: item.inStock, to },
+      ...(units.length > 0 && {
+        with_systems: units.map((u) => ({ system: u.name, units: u.n, assumed: answer[u.key] ? "among the counted ones" : "not in the drawer, added" })),
+        assumed: `${amongCounted(units, answer)} units systems have are among the ${counted} counted, ${away} aren't and are added.${next && away ? " With variants they are all counted in one condition, and added when that one is counted." : ""} If the member says otherwise, preview again with held_units.`,
+      }),
+    },
+    apply: async () => {
+      const batchId = randomUUID();
+      const moved = await db.transaction((tx) => countShelf(tx, item.id, counted, { memberId: by.memberId, via: "mcp", aiName: by.aiName, batchId }, { answer, variantId }));
+      return { item: item.name, in_stock: moved?.to, batch_id: batchId };
+    },
+  };
+}
+
 write(
   "adjust_stock",
   { cap: "work", destructive: true },
-  "Add to or take from an inventory item's stock (delta can be negative; sheet items take pieces such as 0.25, 1/3 = 0.3333). Say why: received (an order came), used, broke, counted (a recount), returned. An item with variants (list_inventory's variants: the same item in several conditions) moves the variant named, else its first one that counts; Defective variants count toward nothing and aren't moved here.",
+  "Add to or take from an inventory item's stock (delta can be negative; sheet items take pieces such as 0.25, 1/3 = 0.3333). Say why: received (an order came), used, broke, counted (a recount), returned. For a stocktake pass `counted` instead of delta: how many are in the drawer. The item's count also holds the units robot systems have, so those not in the drawer are added; the preview lists each system's and what was assumed (show it to the member), and `held_units` changes the assumption. An item with variants (list_inventory's variants: the same item in several conditions) moves the variant named, else its first one that counts; Defective variants count toward nothing and aren't moved here.",
   z.object({
     item_id: uuid,
-    delta: z.number(),
+    delta: z.number().optional().describe("How many to add or take. Give this or counted."),
+    counted: z.number().min(0).max(100000).optional().describe("A stocktake: how many were counted in the drawer. With variants, of the one variant named."),
+    held_units: z
+      .enum(["as_known", "in_drawer", "not_in_drawer"])
+      .default("as_known")
+      .describe("With counted: are the units robot systems have among the counted ones? as_known: ones that arrived and nobody took are, ones in the robot, sent to assembly or taken aren't. in_drawer / not_in_drawer: all of them are / aren't, when the member says so."),
     reason: z.enum(["received", "used", "broke", "counted", "returned"]).optional(),
     variant: z.string().trim().max(80).optional().describe("An item with variants: the variant's id or its condition's name, from list_inventory."),
   }),
-  async ({ item_id, delta, reason, variant }, { member, aiName }) => {
+  async ({ item_id, delta, counted, held_units, reason, variant }, { member, aiName }) => {
+    if ((delta === undefined) === (counted === undefined)) throw new ToolError("Give either delta (add or take) or counted (what's in the drawer), one of them.");
     const [item] = await db.select().from(inventoryItems).where(eq(inventoryItems.id, item_id));
     if (!item) throw new ToolError("No such inventory item.");
     const variants = storedVariants(item.variants);
@@ -53,7 +95,9 @@ write(
       variantId = hit.id;
       variantName = label(hit.conditionId);
     }
-    const to = Math.max(0, item.inStock + delta);
+    if (counted !== undefined) return countPlan(item, counted, held_units, variantId, { memberId: member.id, aiName });
+    const by = delta!;
+    const to = Math.max(0, item.inStock + by);
     return {
       count: to === item.inStock ? 0 : 1,
       // Stock that moved since the preview: the member sees the new numbers first.
@@ -62,7 +106,7 @@ write(
       apply: async () => {
         const batchId = randomUUID();
         const moved = await db.transaction((tx) =>
-          moveStock(tx, { itemId: item_id, delta, reason: reason ?? (delta > 0 ? "received" : "used"), variantId }, { memberId: member.id, via: "mcp", aiName, batchId }),
+          moveStock(tx, { itemId: item_id, delta: by, reason: reason ?? (by > 0 ? "received" : "used"), variantId }, { memberId: member.id, via: "mcp", aiName, batchId }),
         );
         return { item: item.name, in_stock: moved?.to, batch_id: batchId };
       },

@@ -89,4 +89,17 @@ else
       const [row] = await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, item.id));
       expect(row.inStock).toBe(4);
     });
+
+    // A stocktake through Claude is what's in the drawer, as in the app (Harel, 2026-12-31).
+    it("counts a drawer and says what it assumed of the systems' units", async () => {
+      await db.insert(schema.parts).values({ systemId: system.id, displayName: "Bearing", classification: "cots", inventoryItemId: item.id, quantity: 4, designState: "In Stock" });
+      const ask = async (args: Record<string, unknown>) => (await callTool("adjust_stock", { item_id: item.id, ai_name: "Test", ...args }, { member })) as Preview & { preview: Record<string, unknown> };
+      expect((await ask({ counted: 5 })).preview).toMatchObject({ in_stock: { from: 4, to: 5 }, with_systems: [{ units: 4, assumed: "among the counted ones" }] });
+      const p = await ask({ counted: 5, held_units: "not_in_drawer" });
+      expect(p.preview).toMatchObject({ in_stock: { from: 4, to: 9 }, with_systems: [{ units: 4, assumed: "not in the drawer, added" }] });
+      await ask({ counted: 5, held_units: "not_in_drawer", confirm_token: p.confirm_token });
+      expect((await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, item.id)))[0].inStock).toBe(9);
+      await expect(ask({ counted: 5, delta: 1 })).rejects.toThrow("one of them");
+      await expect(ask({})).rejects.toThrow("one of them");
+    });
   });

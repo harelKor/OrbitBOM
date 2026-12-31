@@ -11,6 +11,7 @@ import { ListPill, ListRow } from "@/components/ui/ListRow";
 import { getCategory, specLine } from "@/lib/inventory/categories";
 import { hasSeasonNeed, missing, neededFor, standing, type NeedView } from "@/lib/inventory/season";
 import { formatStock, isSheetGoods } from "@/lib/inventory/stock";
+import type { CountTold } from "./CountQuestion";
 import { CountBox, LentTag, PieceStepper, conditionColor, standingTint } from "./ItemCard";
 import { VariantDots, useVariantStep } from "./Variants";
 import { conditionsFor } from "@/lib/inventory/variants";
@@ -52,7 +53,7 @@ export function ItemListRow({
   conditions?: Condition[];
   locations?: Location[];
   onStep?: (delta: number, size?: string, variantId?: string) => void;
-  onCount?: (amount: number) => void;
+  onCount?: (amount: number, told: CountTold) => void;
   categories: InvCategory[];
   condition?: { id: string; label: string; color: string };
   location?: { id: string; name: string };

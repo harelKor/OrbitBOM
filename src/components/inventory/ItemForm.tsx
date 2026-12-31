@@ -10,6 +10,8 @@ import { useCan } from "@/components/shell/ModeContext";
 import { askConfirm, showProblem, type ConfirmOptions } from "@/components/ui/useConfirm";
 import { FieldInput } from "./fields";
 import { conditionsFor } from "@/lib/inventory/variants";
+import { elsewhere, heldUnits, type HeldUnits } from "@/lib/inventory/counting";
+import { askHeld } from "./CountQuestion";
 import { hostOf } from "./ItemCard";
 import { LocationPicker, PlaceTag } from "./LocationPicker";
 import { PhotoButtons } from "./photo";
@@ -25,6 +27,7 @@ export type Draft = {
   nameTyped?: boolean; // typed in the name box during this edit
   inStock: string;
   inStockLoaded?: string; // the count the edit started from: left as it is, the save doesn't count it again
+  held?: HeldUnits[]; // an edit's: the systems' units; the count is what's in the drawer (lib/inventory/counting.ts)
   locationId: string | null;
   locationTouched: boolean;
   conditionId: string | null;
@@ -50,13 +53,15 @@ export const emptyDraft = (over: Partial<Draft> = {}): Draft => ({
   ...over,
 });
 
+const drawerOf = (item: Item) => formatStock(Math.max(item.inStock - (item.variants.length ? 0 : elsewhere(heldUnits(item))), 0), item.sheet);
 export const draftOf = (item: Item): Draft => ({
   category: item.categorySet ?? item.category,
   specs: item.specs,
   name: item.name,
   nameTouched: true,
-  inStock: formatStock(item.inStock, item.sheet),
-  inStockLoaded: formatStock(item.inStock, item.sheet),
+  inStock: drawerOf(item),
+  inStockLoaded: drawerOf(item),
+  held: item.variants.length ? [] : heldUnits(item),
   locationId: item.locationId,
   locationTouched: true,
   conditionId: item.conditionId,
@@ -116,6 +121,7 @@ export function ItemForm({
   const built = cat ? buildName(cat, d.specs) : "";
   const name = d.nameTouched || !built ? d.name : built;
   const sheet = !!cat?.sheet;
+  const away = elsewhere(d.held ?? []);
 
   const pickCategory = (id: string | null) => {
     const next = getCategory(categories, id);
@@ -144,7 +150,7 @@ export function ItemForm({
     setError(note ?? null);
     return true;
   };
-  const submit = () => {
+  const submit = async () => {
     // Raw Stock sizes: X, Y and the wall filled in, Y no bigger than X (Harel, 2026-11-24): a popup
     // says what's wrong, nothing saves.
     const sizeProblem = rawSizeProblem(cat, d.specs);
@@ -163,6 +169,13 @@ export function ItemForm({
       imageUrl: d.imageUrl,
       photoKey: d.photo?.key ?? null,
     };
+    // The same question as a count typed on its card, before anything is saved.
+    const n = itemId && input.inStock !== undefined && !sheet && d.held?.length ? parseStock(input.inStock, sheet) : null;
+    if (n !== null) {
+      const told = await askHeld(n, d.held!);
+      if (!told) return;
+      input.drawer = told.answer;
+    }
     if (onSubmit) return onSubmit(input);
     startTransition(async () => {
       setError(null);
@@ -176,7 +189,7 @@ export function ItemForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        submit();
+        void submit();
       }}
       className="space-y-4"
     >
@@ -232,6 +245,7 @@ export function ItemForm({
                 className="input min-h-11 w-20 text-center font-mono text-lg tabular-nums"
               />
               <StepButton step={1} size="lg" onClick={() => step(1)} />
+              {!sheet && away > 0 && <span className="text-xs whitespace-nowrap text-muted">{`+ ${away} with systems`}</span>}
             </div>
           )}
         </div>

@@ -14,9 +14,10 @@ import { orderHref } from "@/lib/inventory/season";
 import type { PartChanges } from "@/lib/parts/changes";
 import type { CotsOrderInfo } from "./CotsOrderBox";
 import { variantConds } from "@/lib/inventory/variants";
-import { heldOf } from "@/lib/inventory/takePlan";
+import { elsewhere, heldUnits } from "@/lib/inventory/counting";
 import { countItem, stepItem } from "@/lib/inventory/variantStock";
 import { ProductName } from "@/components/ui/ProductName";
+import type { CountTold } from "./CountQuestion";
 import type { Item } from "./types";
 import { printStickers } from "@/components/stickers/StickerHost";
 import { useCan } from "@/components/shell/ModeContext";
@@ -186,7 +187,7 @@ export function InventoryPopupProvider({ children }: { children: React.ReactNode
   };
   const uncounted = variantConds(state?.kind === "item" ? (state.data?.conditions ?? []) : []);
   const step = (itemId: string, delta: number, size?: string) => saveNow(itemId, (i) => stepItem(i, delta, size, undefined, uncounted), () => adjustStock(itemId, delta, size));
-  const count = (itemId: string, amount: number) => saveNow(itemId, (i) => countItem(i, amount + heldOf(i), uncounted), () => countStock(itemId, amount));
+  const count = (itemId: string, amount: number, told: CountTold) => saveNow(itemId, (i) => countItem(i, amount + elsewhere(heldUnits(i), told.answer), uncounted), () => countStock(itemId, amount, told));
 
   const item = state?.kind === "item" ? (state.data?.item ?? state.preview) : null;
   // Every item has a picture box (its photo or its category's drawing), so the title is the same for all.
@@ -232,7 +233,7 @@ export function InventoryPopupProvider({ children }: { children: React.ReactNode
             item={item}
             data={state.data}
             onStep={(d, b) => step(state.id, d, b)}
-            onCount={(n) => count(state.id, n)}
+            onCount={(n, told) => count(state.id, n, told)}
             onSaved={() => after({})}
             onChange={(change, run) => saveNow(state.id, change, run)}
             onClose={close}

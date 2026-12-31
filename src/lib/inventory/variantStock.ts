@@ -1,5 +1,5 @@
 import { type StoredPieces, countPieces, stepStock } from "./stock";
-import { type ItemVariant, type VariantConds, countVariants, countingSum, newStockOf, stepVariants } from "./variants";
+import { type HeldCount, type ItemVariant, type VariantConds, countInDrawer, countVariants, countingSum, newStockOf, stepVariants } from "./variants";
 
 // What a − / + or a typed count does to an item on the page before the save answers, the way
 // lib/inventory/moves.ts will: an item with variants moves the variant (or its first counting one).
@@ -15,6 +15,10 @@ export function countItem(item: Stocked, amount: number, conds: VariantConds, va
   if (!item.variants?.length || item.sheet) return countPieces(item, amount);
   return withVariants(countVariants(item.variants, Math.round(amount), conds.uncounted, variantId, tempId), conds);
 }
+
+// One variant's typed count, as `countVariant` (moves.ts) saves it.
+export const countVariantOf = (item: Stocked, variantId: string, inDrawer: number, held: HeldCount, conds: VariantConds) =>
+  withVariants(countInDrawer(item.variants ?? [], variantId, Math.round(inDrawer), held, conds.uncounted, conds.newId), conds);
 
 // An item's new variants with the totals the cards read (in_stock, and its New stock).
 export const withVariants = (variants: ItemVariant[], conds: VariantConds) => ({ variants, inStock: countingSum(variants, conds.uncounted), newStock: newStockOf(variants, conds.newId) });

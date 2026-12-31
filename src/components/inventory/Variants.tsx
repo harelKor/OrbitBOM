@@ -6,10 +6,12 @@ import { StepButton } from "@/components/ui/Stepper";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { useCan } from "@/components/shell/ModeContext";
 import { textOn } from "@/components/bom/options";
-import { type ItemVariant, type VariantOp, applyVariantOp, conditionsFor, countingVariants, counts, uncountedOf, variantConds, variantsAllowed } from "@/lib/inventory/variants";
-import { stepItem, withVariants } from "@/lib/inventory/variantStock";
-import { adjustStock, editItemVariants } from "@/app/(app)/inventory/actions";
-import { CountBox, conditionColor } from "./ItemCard";
+import { type ItemVariant, type VariantOp, applyVariantOp, conditionsFor, countingVariants, counts, heldVariant, uncountedOf, variantConds, variantsAllowed } from "@/lib/inventory/variants";
+import { elsewhere, heldUnits } from "@/lib/inventory/counting";
+import { countVariantOf, stepItem, withVariants } from "@/lib/inventory/variantStock";
+import { adjustStock, countStock, editItemVariants } from "@/app/(app)/inventory/actions";
+import type { CountTold } from "./CountQuestion";
+import { CountBox, conditionColor, type HeldHere } from "./ItemCard";
 import { ConditionSelect } from "./ConditionSelect";
 import type { Condition, InvCategory, Item } from "./types";
 
@@ -125,6 +127,23 @@ export function VariantsSection({
       (i) => withVariants(applyVariantOp(i, op, () => "new").variants, conds),
       () => editItemVariants(item.id, op),
     );
+  // A typed count is what's in the drawer, like a plain item's: the systems' units that aren't in it are
+  // counted in one of the variants (heldVariant), and only that one asks about them.
+  const units = heldUnits(item);
+  const counting = countingVariants(variants, unc);
+  const holds = heldVariant(variants, elsewhere(units), unc, conds.newId);
+  const heldHere = (v: ItemVariant): HeldHere =>
+    counts(v, unc)
+      ? {
+          units,
+          adds: v.id === holds?.id,
+          pick: holds && counting.length > 1 ? { options: counting.map((c) => ({ id: c.id, label: labelOf(conditions, c.conditionId) })), value: holds.id } : undefined,
+        }
+      : { units: [], adds: false };
+  const count = (v: ItemVariant, n: number, told: CountTold) =>
+    counts(v, unc)
+      ? onChange((i) => countVariantOf(i, v.id, n, { any: units.length > 0, away: elsewhere(heldUnits(i), told.answer), heldIn: told.heldIn }, conds), () => countStock(item.id, Math.round(n), { ...told, variantId: v.id }))
+      : set({ set: { id: v.id, count: Math.round(n) } });
   // A counting variant's − / + is a stock move (a step, so two phones tapping both count); a
   // Defective one's just sets its count.
   const step = (v: ItemVariant, delta: number) =>
@@ -166,7 +185,7 @@ export function VariantsSection({
                 <span className="flex items-center gap-1.5">
                   {work && <StepButton step={-1} onClick={() => step(v, -1)} disabled={v.count < 1} label={`One less ${labelOf(conditions, v.conditionId)}`} />}
                   <span className="min-w-8 text-center font-mono text-sm font-semibold tabular-nums">
-                    <CountBox item={{ inStock: v.count, sheet: false }} onCount={(n) => set({ set: { id: v.id, count: Math.round(n) } })} />
+                    <CountBox item={{ inStock: v.count, sheet: false }} held={heldHere(v)} onCount={(n, told) => count(v, n, told)} />
                   </span>
                   {work && <StepButton step={1} onClick={() => step(v, 1)} label={`One more ${labelOf(conditions, v.conditionId)}`} />}
                 </span>

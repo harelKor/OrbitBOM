@@ -53,7 +53,7 @@ else
       expect(await takeItem(item.id, 1, { kind: "system", id: s.id }, ctx)).toMatchObject({ counted: 1, waits: { taken: 1, of: 2 } });
       expect(await lines(s.id)).toMatchObject([{ quantity: 2, takenQty: 1, designState: null }]);
       await takeItem(item.id, 1, { kind: "system", id: s.id }, ctx);
-      expect(await lines(s.id)).toMatchObject([{ quantity: 2, takenQty: 0, designState: "In Stock" }]);
+      expect(await lines(s.id)).toMatchObject([{ quantity: 2, takenQty: 2, designState: "In Stock" }]);
     });
 
     it("takes 8 in two goes of 4: one line, 8 off the shelf, and Undo gives the last 4 back", async () => {
@@ -70,7 +70,7 @@ else
       expect(await row()).toMatchObject({ takenQty: 4, designState: "Released" });
       expect(await left()).toBe(6);
       const { undo } = await takeItem(other.id, 4, to, ctx);
-      expect(await row()).toMatchObject({ takenQty: 0, designState: "In Stock", quantity: 8 });
+      expect(await row()).toMatchObject({ takenQty: 8, designState: "In Stock", quantity: 8 });
       expect(await left()).toBe(2);
       await undoBatch(undo!.batchId, member.id);
       expect(await row()).toMatchObject({ takenQty: 4, designState: "Released" });
@@ -86,6 +86,38 @@ else
       expect(await count(3)).toEqual({ stock: 7, need: 8 });
       await db.delete(schema.systems).where(eq(schema.systems.id, s.id));
       await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, other.id));
+    });
+
+    it("counts a drawer that still has a system's units in it, plain and in conditions", async () => {
+      const [s] = await db.insert(schema.systems).values({ robotId: robot.id, name: "Hood" }).returning();
+      const [fresh, used] = await db.insert(schema.inventoryConditions).values([{ label: `New ${tag}`, color: "emerald", isNew: false }, { label: `Used ${tag}`, color: "amber" }]).returning();
+      const [plain, both] = await db
+        .insert(schema.inventoryItems)
+        .values([
+          { name: `Count bearing ${tag}`, category, inStock: 4 },
+          { name: `Count motor ${tag}`, category, inStock: 9, variants: [{ id: randomUUID(), conditionId: fresh.id, count: 6, note: null }, { id: randomUUID(), conditionId: used.id, count: 3, note: null }] },
+        ])
+        .returning();
+      const cad = { systemId: s.id, displayName: "Bearing", classification: "cots" as const, quantity: 4, designState: "In Stock" };
+      const [p, q] = await db.insert(schema.parts).values([{ ...cad, inventoryItemId: plain.id }, { ...cad, inventoryItemId: both.id, inRobot: 4 }]).returning();
+      const count = async (id: string, n: number, told: Parameters<typeof countShelf>[4] = {}) => {
+        await db.transaction((tx) => countShelf(tx, id, n, { memberId: member.id, via: "ui" }, told));
+        return (await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, id)))[0].inStock;
+      };
+      // Arrived, nobody took them: 4 in the drawer are 4. Said to be with the Hood: 8.
+      expect(await count(plain.id, 4)).toBe(4);
+      expect(await count(plain.id, 4, { answer: { [`${p.id}:here`]: false } })).toBe(8);
+      // Taken since: 4 in the drawer and 4 with the Hood.
+      await db.update(schema.parts).set({ takenQty: 4 }).where(eq(schema.parts.id, p.id));
+      expect(await count(plain.id, 4)).toBe(8);
+      // In the robot, and counted a condition at a time: added once.
+      const [n, u] = both.variants as { id: string }[];
+      expect(await count(both.id, 5, { variantId: u.id })).toBe(11);
+      expect(await count(both.id, 1, { variantId: n.id })).toBe(10);
+      expect(await count(both.id, 1, { variantId: n.id, answer: { [`${q.id}:away`]: true } })).toBe(6);
+      await db.delete(schema.systems).where(eq(schema.systems.id, s.id));
+      await db.delete(schema.inventoryItems).where(inArray(schema.inventoryItems.id, [plain.id, both.id]));
+      await db.delete(schema.inventoryConditions).where(inArray(schema.inventoryConditions.id, [fresh.id, used.id]));
     });
 
     it("makes a new prototype once, only in a Prototypes project", async () => {
@@ -126,8 +158,10 @@ else
       const ask = await takeItem(item.id, 4, to, ctx).catch((e) => e);
       expect(ask).toBeInstanceOf(TakeAsk);
       expect(ask.ask).toEqual({ place: "Climber", already: 4, more: true });
+      expect(await takeItem(item.id, 4, to, ctx, "same")).toMatchObject({ already: 4, undo: { batchId: expect.any(String) } });
+      // The line stays one, and remembers they left the drawer.
+      expect(await lines(s.id)).toMatchObject([{ quantity: 4, takenQty: 4 }]);
       expect(await takeItem(item.id, 4, to, ctx, "same")).toMatchObject({ already: 4, undo: null });
-      expect(await lines(s.id)).toHaveLength(1);
       expect(await need()).toBe(before);
       // 4 left on the shelf: 2 more on top fit, then Undo takes just those back.
       const { undo } = await takeItem(item.id, 2, to, ctx, "extra");

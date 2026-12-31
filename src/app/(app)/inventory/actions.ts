@@ -22,7 +22,7 @@ import { autoLink } from "@/lib/inventory/autolink";
 import { categoryOf, getCategory, rawSizeProblem, slugify, storedBoreField, type InvCategory } from "@/lib/inventory/categories";
 import { pushItemToCards } from "@/lib/inventory/cotsSync";
 import { recordItemChanges } from "@/lib/inventory/history";
-import { editPieces, editVariants, moveStock, refitPieces, setStock } from "@/lib/inventory/moves";
+import { editPieces, editVariants, moveStock, refitPieces } from "@/lib/inventory/moves";
 import { storedVariants, type VariantOp } from "@/lib/inventory/variants";
 import { readProduct, saveProductPhoto, toUsd } from "@/lib/inventory/product";
 import { openOrNewOrder, orderMaterial } from "@/lib/inventory/restock";
@@ -38,6 +38,8 @@ import { startSize } from "@/lib/storage/uploads";
 import { webUrl } from "@/lib/webUrl";
 import { deleteToTrash } from "@/lib/trash";
 import { createItem } from "@/lib/inventory/create";
+import type { DrawerAnswer } from "@/lib/inventory/counting";
+import { lockShelf } from "@/lib/inventory/lends";
 import { countShelf } from "@/lib/inventory/take";
 import { DOOR_HOLDS_NOTHING, isDoor } from "@/lib/inventory/places";
 import { itemDevices, stationPanorama } from "@/lib/inventory/devices";
@@ -75,11 +77,14 @@ function finishLater(itemId: string, memberId: string, imageUrl?: string | null)
 const PHOTO_KEY = /^inventory\/photos\/[0-9a-f-]{36}\.jpg$/;
 
 const linkSchema = z.object({ url: webUrl("A product link must be a web link."), site: z.string().trim().max(80).optional() });
+// What the member said of the systems' units when they counted (lib/inventory/counting.ts).
+const drawerAnswer = z.record(z.string().max(60), z.boolean()).refine((a) => Object.keys(a).length <= 2000);
 const itemInput = z.object({
   name: z.string().trim().min(1, "Part name is required.").max(200),
   category: z.string().nullable(),
   specs: z.record(z.string(), z.string()).default({}),
-  inStock: z.string().optional(), // left out on an edit: the stock stays as it is
+  inStock: z.string().optional(), // what's in the drawer; left out on an edit: the stock stays as it is
+  drawer: drawerAnswer.optional(), // an edit's: which of the systems' units are among them
   conditionId: z.string().nullable().refine((v) => v === null || isUuid(v), "Unknown condition."),
   locationId: z.string().nullable().refine((v) => v === null || isUuid(v), "Unknown location."),
   links: z.array(linkSchema).max(10).default([]),
@@ -124,6 +129,7 @@ export async function saveItem(itemId: string | null, input: ItemInput): Promise
   const id = await db.transaction(async (tx) => {
     let id = itemId;
     if (id) {
+      if (inStock !== undefined) await lockShelf(tx, [id]); // before its row, as Take does
       const [before] = await tx.select().from(inventoryItems).where(eq(inventoryItems.id, id)).for("update");
       if (!before) return null;
       // A PC station keeps its name and category (config/stations.ts).
@@ -139,7 +145,7 @@ export async function saveItem(itemId: string | null, input: ItemInput): Promise
       // A new Length or size keeps the pieces as they are (INV-3), before any typed count.
       await refitPieces(tx, id, before, ctx);
       // An item with variants is counted per variant (INV-7): a typed total isn't applied.
-      if (inStock !== undefined && !storedVariants(before.variants).length) await setStock(tx, id, inStock, ctx);
+      if (inStock !== undefined && !storedVariants(before.variants).length) await countShelf(tx, id, inStock, ctx, { answer: d.drawer });
     } else {
       id = await createItem(tx, values, inStock ?? 0, ctx);
     }
@@ -493,16 +499,24 @@ export async function updateDevice(deviceId: string, patch: z.input<typeof devic
   return done.length ? {} : { error: "That PC was deleted." };
 }
 
+// Counting one condition of an item with variants: which, and which one the systems' units are of.
+export type CountOf = { answer?: DrawerAnswer; variantId?: string; heldIn?: string };
+const countOf = z.object({ answer: drawerAnswer.optional(), variantId: z.uuid().optional(), heldIn: z.uuid().optional() });
+
 // The count typed on a card or in the item window: what's in the drawer, as a "Counted" move.
-export async function countStock(itemId: string, amount: number): Promise<ActionResult> {
+export async function countStock(itemId: string, amount: number, told: CountOf = {}): Promise<ActionResult> {
   const member = await requireCapability("work");
   if (!isUuid(itemId) || !Number.isFinite(amount) || amount < 0) return { error: "Type a count of 0 or more." };
+  const parsed = countOf.safeParse(told);
+  if (!parsed.success) return { error: "Unknown item." };
   const cats = await listCategories();
   const [item] = await db.select({ variants: inventoryItems.variants }).from(inventoryItems).where(eq(inventoryItems.id, itemId));
   if (!item) return { error: "That item was deleted." };
   // A typed total would land on one variant (audit 2026-11-25, INV-7).
-  if (storedVariants(item.variants).length) return { error: "This item has variants: count each one in the item window." };
-  await db.transaction((tx) => countShelf(tx, itemId, amount, { memberId: member.id, via: "ui", cats }));
+  const variants = storedVariants(item.variants);
+  if (variants.length && !parsed.data.variantId) return { error: "This item has variants: count each one in the item window." };
+  if (parsed.data.variantId && !variants.some((v) => v.id === parsed.data.variantId)) return { error: "Unknown variant." };
+  await db.transaction((tx) => countShelf(tx, itemId, amount, { memberId: member.id, via: "ui", cats }, parsed.data));
   refresh();
   return {};
 }

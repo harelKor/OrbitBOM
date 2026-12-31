@@ -19,8 +19,14 @@ export type UsagePart = {
   status?: string;
   inStock?: boolean; // done, bought or made: it holds its share already ("Currently in")
   orderQty?: number | null; // the amount typed (or frozen at In Route) on the order pages
-  taken?: number; // units it took off the shelf while it waits for the rest ("4/8 taken")
+  taken?: number; // units it took off the shelf ("4/8 taken" while it waits for the rest)
+  away?: number; // units known not to be in the item's drawer: `awayOf`
 };
+
+// How many of a bought part's units are known to have left the drawer: taken with Take, counted into the
+// robot, or all of them once it was sent to assembly (Harel, 2026-12-31).
+export const awayOf = (p: { quantity: number; taken?: number | null; inRobot?: number | null; sent?: boolean }) =>
+  Math.min(Math.max(p.taken ?? 0, p.inRobot ?? 0, p.sent ? p.quantity : 0, 0), Math.max(p.quantity, 0));
 
 // Units a part has with it, though the item's count keeps them: all of an In Stock one's, or those
 // taken so far (Harel, 2026-12-29).

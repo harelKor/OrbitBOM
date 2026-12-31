@@ -477,7 +477,8 @@ export const parts = pgTable(
     // (orderAmount in lib/cots.ts). Ordering, the vendor cart, Copy list and receiving follow it.
     orderQty: integer("order_qty"),
     // Units of it already taken off the shelf while the card still waits for the rest (Harel, 2026-12-29:
-    // "4/8 taken"). 0 once it is In Stock, when all of its quantity counts.
+    // "4/8 taken"). In Stock, when all of its quantity counts anyway, it says how many of them are known to
+    // have left the drawer, for a count of it (lib/inventory/counting.ts; Harel, 2026-12-31).
     takenQty: integer("taken_qty").notNull().default(0),
     // When the COTS part reached In Stock (null while it isn't), and when someone cleared it from
     // the COTS page's In Stock sections (they also drop it a week after it arrived).
