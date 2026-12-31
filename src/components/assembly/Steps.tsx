@@ -13,6 +13,7 @@ import { copiesIn, holds, itemKey } from "@/lib/assembly/copies";
 import { asksToTakeBack, clock, nextUp, shownDone, type OwnTick } from "@/lib/assembly/doing";
 import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import type { GuideOffer } from "@/lib/assembly/copyGuideSave";
+import type { Opens } from "@/lib/assembly/opens";
 import type { Readiness } from "@/lib/assembly/ready";
 import { childOf, standsFor, stepKeys, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
 import { nextRows } from "@/lib/assembly/working";
@@ -23,6 +24,7 @@ import { CopiedToLook, CopyGuideOffer } from "./CopyGuide";
 import { FetchButton } from "./FetchWindow";
 import { OnItButton, OnItName, useWorking, type Me } from "./OnIt";
 import { useKeptWork } from "./apart/kept";
+import { OpensList } from "./OpensList";
 import type { ListTarget } from "./PartsList";
 import { Progress } from "./Progress";
 import { NextSteps, ReadySummary } from "./ReadyLine";
@@ -52,6 +54,7 @@ export function Steps({
   onLive,
   recheck,
   ready,
+  opens,
   place,
   model,
   onReload,
@@ -70,6 +73,7 @@ export function Steps({
   onLive: (l: Live) => void; // a press's answer: the rows it moved, into the page's data (lib/assembly/live.ts)
   recheck: () => void; // ask the server for the ticks now
   ready: Readiness; // what can be built now, and what the rest waits for
+  opens: Opens[]; // what to do so more steps can be built (the robot's own column)
   place: Place;
   model: ViewerModel | null | undefined;
   onReload?: () => void; // set when the model couldn't be fetched
@@ -461,6 +465,7 @@ export function Steps({
         <NextSteps book={book} place={place} rows={rows} me={me?.id} onGo={goTo}>
           {canTick && <FetchButton book={book} data={data} ready={ready} first={rows.filter((r) => !r.worker || r.worker.id === me?.id)} all={now.filter((x) => !others(x.step))} />}
         </NextSteps>
+        <OpensList opens={opens} />
         <div className="relative flex flex-col gap-3">
           <StepDots dots={list.map((s, i) => ({ id: s.id, n: i + 1, name: stepTitle(book, s, lang), done: isDone(s), draft: !!s.draft }))} onGo={show} />
           {early.length > 0 && (

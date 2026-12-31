@@ -35,11 +35,15 @@ function fake(model: ViewerModel, names: Record<string, string>): AssemblyData {
   parts.forEach((p, i) => {
     const all: PartStock = { have: p.qty, inStock: true, inRobot: 0, made: 0, status: "In Stock", where: { kind: "unreleased" }, due: null, item: null, place: i % 5 ? "sandbox-drawer" : null, sent: i % 7 === 3 };
     const late: Partial<PartStock>[] = [
-      { have: 0, made: Math.floor(p.qty / 2), status: "In Process", where: { kind: "machine", name: "CNC", factory: false } },
-      { have: 0, status: "Ready for QA", where: { kind: "qa" } },
-      { have: 0, status: "In Factory", where: { kind: "machine", name: "Zivudim", factory: true } },
+      { have: 0, made: Math.floor(p.qty / 2), status: "In Process", where: { kind: "machine", name: "CNC", factory: false }, coming: { copies: p.qty, how: "made" } },
+      { have: 0, status: "Ready for QA", where: { kind: "qa" }, coming: { copies: p.qty, how: "qa" } },
+      { have: 0, status: "In Factory", where: { kind: "machine", name: "Zivudim", factory: true }, coming: { copies: p.qty, how: "made" } },
     ];
-    const bought: Partial<PartStock>[] = [{}, { have: 10, where: { kind: "route" }, due: "2027-02-12" }, { have: 0, where: { kind: "route" }, due: "2026-12-01" }];
+    const bought: Partial<PartStock>[] = [
+      {},
+      { have: 10, where: { kind: "route" }, due: "2027-02-12", coming: { copies: p.qty, how: "order", vendor: "WCP", order: "WCP|2027-02-12" } },
+      { have: 0, where: { kind: "route" }, due: "2026-12-01", coming: { copies: p.qty, how: "order", vendor: "AndyMark", order: "AndyMark|2026-12-01" } },
+    ];
     p.stock = { ...all, ...(p.cots ? bought[i % 3] : i % 4 === 1 ? { inStock: false, ...late[i % 3] } : {}) };
   });
   const step = (o: Partial<AssemblyStep>): AssemblyStep => ({

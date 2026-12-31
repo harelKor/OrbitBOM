@@ -21,6 +21,7 @@ import { itemKey, splitModel, withCopies } from "@/lib/assembly/copies";
 import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import { bomKeys } from "@/lib/assembly/bomKeys";
 import type { GuideOffer } from "@/lib/assembly/copyGuideSave";
+import { whatOpens } from "@/lib/assembly/opens";
 import { makeReadiness } from "@/lib/assembly/ready";
 import { childOf, makeBook, published, subModel, type Book } from "@/lib/assembly/view";
 import type { AssemblyData } from "@/lib/data/assembly";
@@ -58,9 +59,10 @@ export function Assembly({
   const { data, apply, recheck } = useLiveTicks(robotId, useSame(sent));
   const book = useMemo(() => makeBook(data), [data]);
   // What can be built now is about approved steps: Claude's drafts (CAD's page holds them) don't count.
-  const ready = useMemo(() => {
+  const [seenBook, ready] = useMemo(() => {
     const seen = published(data);
-    return makeReadiness(seen === data ? book : makeBook(seen), seen);
+    const b = seen === data ? book : makeBook(seen);
+    return [b, makeReadiness(b, seen)] as const;
   }, [book, data]);
   const urlAt = useMemo(() => {
     const p = parsePlace(params.get("at"));
@@ -125,6 +127,8 @@ export function Assembly({
   const [whole3D, setWhole3D] = useState(false); // the top 3D, asked for on a pictures-only device
   // A part tapped in the whole view: on to its next step.
   const [jump, setJump] = useState<{ key: string; n: number } | null>(null);
+  // For who plans the evening: on the robot's own column only (Harel, 2026-12-31).
+  const opens = useMemo(() => (!at.systemId && ready.known ? whatOpens(seenBook, ready) : []), [at.systemId, seenBook, ready]);
   const sys = at.systemId ? book.systems.find((s) => s.id === at.systemId) : undefined;
   return (
     <div className="mx-auto w-full max-w-[100rem] space-y-4 p-3 sm:p-4 lg:pr-10">
@@ -182,6 +186,7 @@ export function Assembly({
           onLive={apply}
           recheck={recheck}
           ready={ready}
+          opens={opens}
           place={at}
           model={model}
           onReload={onReload}

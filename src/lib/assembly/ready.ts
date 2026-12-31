@@ -7,7 +7,7 @@ import { placeKey, ROBOT, type Place } from "./groups";
 import type { PartStock, Where } from "./stock";
 import { standsFor, type Book } from "./view";
 
-type Stocked = AssemblyPart & { stock: PartStock };
+export type Stocked = AssemblyPart & { stock: PartStock };
 
 // What one step (or a place's parts no step holds) needs of one part.
 export type Need = {
@@ -24,7 +24,7 @@ export type Need = {
 
 // A unit takes parts: a plain step, a sub-assembly or system step with no steps inside, or (step
 // null) the parts of a place that none of its steps holds.
-type Unit = { step: AssemblyStep | null; place: Place; ticked: boolean; items: string[]; needs: Need[]; gone: number };
+export type Unit = { step: AssemblyStep | null; place: Place; ticked: boolean; items: string[]; needs: Need[]; gone: number };
 
 export type StepReady = {
   // done; now = can be built; after = its parts are here, `after` comes first; waiting = parts
@@ -52,6 +52,7 @@ type Target = { place: Place } | { step: AssemblyStep };
 export type Readiness = {
   known: boolean; // false: the parts came without their stock
   units: Unit[]; // in build order
+  unitsOf: (s: AssemblyStep) => Unit[]; // what a step takes: a sub-assembly or system step, all of what's inside
   step: (s: AssemblyStep) => StepReady;
   place: (p: Place) => PlaceReady;
 };
@@ -133,6 +134,7 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
   return {
     known: parts.length > 0,
     units,
+    unitsOf: (s) => unitsOf({ step: s }),
     step: (s) => {
       const kept = answers.get(s.id) ?? stepReady(s);
       answers.set(s.id, kept);
@@ -288,12 +290,13 @@ function buildOrder(book: Book): Unit[] {
   return out;
 }
 
+export const pileKey = (p: Stocked) => (p.stock.item ? `item:${p.stock.item}` : p.id);
+
 // Hands the copies that are here to the units: the ticked ones took theirs, then in build order.
 // The robot's parts of one inventory item are one pile.
 function hand(units: Unit[], parts: Stocked[]) {
   type Pile = { left: number; robot: number; rows: Stocked[]; got: { copies: number; step: AssemblyStep }[] };
   const piles = new Map<string, Pile>();
-  const pileKey = (p: Stocked) => (p.stock.item ? `item:${p.stock.item}` : p.id);
   for (const p of parts) {
     const pile = piles.get(pileKey(p)) ?? { left: 0, robot: 0, rows: [], got: [] };
     pile.left += p.stock.have;
