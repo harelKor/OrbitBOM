@@ -3,6 +3,7 @@
 
 import { sql } from "drizzle-orm";
 import type { Part as DrawingPart } from "../lib/drawing/read";
+import type { PushChoices } from "../config/push";
 import type { PieceRow } from "../lib/inventory/stock";
 import type { ConditionScope, ItemVariant } from "../lib/inventory/variants";
 import type { Shape } from "../lib/review/shape";
@@ -63,8 +64,11 @@ export const members = pgTable("members", {
   // Build Team: the Shop Fab machines the member works, set by an admin on /members. Work mode shows
   // their parts first (Harel, 2026-12-25).
   machines: text("machines").array().notNull().default(sql`'{}'::text[]`),
-  // Which Web Push notifications the member gets (plan/web-push.md, config/push.ts); null = the
-  // defaults for their role.
+  // Which Web Push notifications the member switched on or off themselves, by kind (plan/web-push.md,
+  // config/push.ts); every other kind follows the defaults for their role (Harel, 2026-12-31).
+  pushChoices: jsonb("push_choices").$type<PushChoices>(),
+  // What it was before: the whole list of kinds they get. Still written, for a release from before
+  // push_choices; to drop in a later push.
   pushKinds: text("push_kinds").array(),
   // Inside every Onshape panel cookie (src/lib/panelSession.ts): bumped to sign out all of the
   // member's panels (the panel's Sign out, an admin's "Sign out all Onshape panels").
