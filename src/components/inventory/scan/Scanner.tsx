@@ -750,7 +750,11 @@ export function Scanner({
           onUnknown={(field) => say(field, null)}
           onAdd={canAdd ? (d) => void addNew(d) : undefined}
           onNone={canAdd ? () => none(reading) : undefined}
-          onTaken={teach}
+          onTaken={(item) => {
+            teach(item);
+            // One after another (Unpack, the Pit): the camera looks for the next one.
+            if (pick?.one) again();
+          }}
           onOpenItem={open}
           onAgain={again}
           onDone={onClose}
@@ -764,6 +768,8 @@ export function Scanner({
           categories={categories}
           locations={locations}
           pick={pick}
+          shelf={items}
+          onTaken={pick?.one ? () => again() : undefined}
           onOpenItem={open}
           onAgain={again}
           onDone={onClose}

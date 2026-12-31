@@ -62,6 +62,7 @@ import { useSame } from "@/components/ui/useSame";
 import { ItemTable } from "./ItemTable";
 import { useDesktop, usePhone } from "@/components/ui/usePhone";
 import { ScanButton } from "./ScanButton";
+
 import { takeOver } from "./scan/handOver";
 import { LocationPicker } from "./LocationPicker";
 import { ShopMap } from "@/components/map/ShopMap";

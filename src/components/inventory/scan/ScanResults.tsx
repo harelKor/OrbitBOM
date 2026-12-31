@@ -16,7 +16,7 @@ import type { Recognized } from "@/lib/recognize/answer";
 import type { Draft } from "../ItemForm";
 import { TakeButton } from "../TakeWindow";
 import type { InvCategory, Item } from "../types";
-import type { ScanPick } from "./ScanFound";
+import { OneButton, type ScanPick } from "./ScanFound";
 
 export type Pending<T> = { loading: boolean; value: T | null; error?: string | null };
 // A gear the live counter locked on: its count (and bore shape, not size) without the AI.
@@ -136,7 +136,9 @@ export function ScanResults({
               <span translate="no" className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
               <span className="shrink-0 text-sm tabular-nums text-muted">{`${formatStock(m.inStock, m.sheet)} ${m.sheet ? "sheets" : "in stock"}`}</span>
             </button>
-            {pick ? (
+            {pick?.one ? (
+              <OneButton one={pick.one} item={m} onRan={onAgain} className="btn-primary min-h-11 shrink-0 active:scale-[0.98]" />
+            ) : pick ? (
               <button type="button" className="btn-primary min-h-11 shrink-0 active:scale-[0.98]" disabled={pick.countOf(m.id) >= pick.maxOf(m)} onClick={() => pick.onStep(m.id, 1)}>
                 {pick.countOf(m.id) ? `Added ${pick.countOf(m.id)}` : "Add"}
               </button>

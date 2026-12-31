@@ -7,6 +7,7 @@ import { releasedQuantity } from "@/lib/parts/released";
 import { isDone } from "@/lib/status";
 import { NOT_LAID_OUT } from "@/config/rawStock";
 import { categoryOf, getCategory, type InvCategory } from "@/lib/inventory/categories";
+import { nearestSizes } from "@/lib/inventory/whereUnits";
 import { cached, cachedQuery, cachedRows, type Watched } from "./cache";
 import { categoryImageUrl, listCategories } from "./categories";
 import { listPlaces } from "./places";
@@ -373,6 +374,14 @@ export async function inventoryItemWithLists(itemId: string) {
   const { items, conditions, locations, groups, categories } = await listInventory({ itemIds: [itemId] });
   const item = items.find((i) => i.id === itemId);
   return item ? { item, conditions, locations, groups, categories } : null;
+}
+
+// The items of the same category on the shelf nearest in size to one that's nowhere (Harel,
+// 2026-12-31; lib/inventory/whereUnits.ts). The whole shelf is cached, so this costs no query.
+export async function nearestOnShelf(item: { id: string; name: string; category: string; specs: Record<string, string> }) {
+  const [rows, cats] = await Promise.all([shelfRows(), listCategories()]);
+  const shelf = rows.map((r) => ({ id: r.id, name: r.name, category: categoryOf(r, cats), specs: (r.specs ?? {}) as Record<string, string>, inStock: r.inStock }));
+  return nearestSizes(item, shelf).map(({ id, name, inStock }) => ({ id, name, inStock }));
 }
 
 // An item's last 30 stock moves and 30 edits, newest first. `inStock` is today's count (read
