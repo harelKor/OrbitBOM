@@ -48,13 +48,15 @@ else
     await db.insert(schema.onshapeTokens).values({ memberId: member.id, accessTokenEnc: encrypt("a"), refreshTokenEnc: encrypt("r"), expiresAt: new Date(Date.now() + 3600_000) });
     const [robot] = await db.insert(schema.robots).values({ name: "MCP bot", year: 2027 }).returning();
     const [system] = await db.insert(schema.systems).values({ robotId: robot.id, name: "Arm", assemblyUrl: `https://cad.onshape.com/documents/${DID}/w/${DID}/e/${DID}` }).returning();
-    const [category] = await db.select().from(schema.inventoryCategories).limit(1);
-    const [item] = await db.insert(schema.inventoryItems).values({ name: `Bearing ${userId}`, inStock: 10, category: category?.id }).returning();
+    // A counted category of its own: a fresh database's first one is a sheet one, and nothing holds units of a sheet.
+    const [category] = await db.insert(schema.inventoryCategories).values({ id: `counted-${userId}`, label: "Counted things" }).returning();
+    const [item] = await db.insert(schema.inventoryItems).values({ name: `Bearing ${userId}`, inStock: 10, category: category.id }).returning();
 
     afterAll(async () => {
       await db.delete(schema.aiLogs).where(eq(schema.aiLogs.memberId, member.id));
       await db.delete(schema.robots).where(eq(schema.robots.id, robot.id));
       await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, item.id));
+      await db.delete(schema.inventoryCategories).where(eq(schema.inventoryCategories.id, category.id));
       await db.delete(schema.members).where(eq(schema.members.id, member.id));
     });
     type Preview = { confirm_token: string | null; count: number; preview: { changes?: { change: string; part: string }[] } };

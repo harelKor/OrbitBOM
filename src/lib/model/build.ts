@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { gzip as gzipCb } from "node:zlib";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { reportError } from "@/lib/health/appErrors";
 import { afterResponse } from "@/lib/later";
 import type { GeometrySketch, ModelKind, VersionRef } from "@/db/schema";
 import { modelSig } from "@/lib/check/sig";
@@ -504,7 +505,8 @@ async function buildInTurn(robotId: string, memberId: string, deadline: number, 
   try {
     const step = await buildStep(robotId, client, sources, deadline, kind);
     // New parts' shapes are here now: their setup is suggested from them (Harel, 2026-12-31). No Onshape calls.
-    if (kind !== "basepart" && step.state === "done" && !step.unchanged) await afterResponse(async () => (await import("@/lib/review/review")).suggestNewParts(robotId, memberId));
+    // The model is built and saved: a suggestion that fails never fails it.
+    if (kind !== "basepart" && step.state === "done" && !step.unchanged) await afterResponse(async () => (await import("@/lib/review/review")).suggestNewParts(robotId, memberId)).catch((err) => reportError("Suggesting new parts' setup failed", err));
     return step;
   } finally {
     logCalls(kind === "basepart" ? "3d-model-basepart" : kind === "bom" ? "3d-model-bom" : "3d-model", client);
