@@ -58,7 +58,7 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
   const cad = mode === "cad";
   // Update 3D model is an Onshape sync: CAD Team and Edit.
   const edit = can(mode, "sync");
-  const [data, parts, inventoryNames, inventory, modelBuiltAt, actions, stored, groups, issueCounts] = await Promise.all([
+  const [data, allParts, inventoryNames, inventory, modelBuiltAt, actions, stored, groups, issueCounts] = await Promise.all([
     getRobot(robotId),
     listRobotParts(robotId),
     listInventoryNames(),
@@ -71,6 +71,11 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
   ]);
   if (!data) notFound();
   const { robot, breakdown } = data;
+  // Retired prototypes are only in the side panel (Harel, 2026-12-31). What still comes for one (an order
+  // on its way when it was retired) waits for its QA here like any other.
+  const retired = new Set(data.systems.filter((s) => s.retired).map((s) => s.id));
+  const parts = retired.size ? allParts.filter((p) => !retired.has(p.systemId) || p.status === "Ready for QA") : allParts;
+  const systems = data.systems.filter((s) => !s.retired);
   const phase = shownPhase(robot);
   const dim = phase === "cad";
   const assembling = assemblyPhase(phase);
@@ -168,7 +173,7 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
   // (Harel, 2026-12-31). A Project has no systems; prototypes have no phases and are always being designed.
   const setsUp = dim || isPrototypes(robot.kind);
   const systemRows = can(mode, "draw") && !projectSystem && (
-    <SystemsLeft robotId={robot.id} systems={data.systems} parts={parts} cad={setsUp} prototype={isPrototypes(robot.kind)} own={member.systemId} today={new Date().toISOString().slice(0, 10)} />
+    <SystemsLeft robotId={robot.id} systems={systems} parts={parts} cad={setsUp} prototype={isPrototypes(robot.kind)} own={member.systemId} today={new Date().toISOString().slice(0, 10)} />
   );
   return (
     <div className="@container/dash space-y-5">

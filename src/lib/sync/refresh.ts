@@ -67,6 +67,7 @@ export async function refreshDueSystems(deadline: number): Promise<RefreshResult
     .where(
       and(
         robotNotOld,
+        isNull(systems.retired),
         isNotNull(systems.assemblyUrl),
         // Checked on the account of the member who last ran Update BOM; systems without one
         // (nobody pulled them yet, or that member left) wait for a member's next Update BOM.

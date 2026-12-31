@@ -18,7 +18,8 @@ import { liveStatusRows } from "./liveStatus";
 const { robots, systems, parts, partReviews } = schema;
 
 // `main`: on a Prototypes entry, the main assembly the prototype is part of (null: stands alone).
-export type ShellSystem = { id: string; name: string; assemblyUrl: string | null; studio: boolean; followVersions: boolean; main: string | null; percent: number; total: number; thumbUrl: string | null; sync: SystemSync };
+// `retired`: a prototype put away (lib/prototypes/retire.ts).
+export type ShellSystem = { id: string; name: string; retired: boolean; assemblyUrl: string | null; studio: boolean; followVersions: boolean; main: string | null; percent: number; total: number; thumbUrl: string | null; sync: SystemSync };
 export type ShellRobot = {
   id: string;
   name: string;
@@ -101,6 +102,7 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
         robotId: s.robotId,
         id: s.id,
         name: s.name,
+        retired: !!s.retired,
         assemblyUrl: s.assemblyUrl,
         studio: s.finalKind === "partstudio",
         followVersions: s.followVersions,
@@ -152,9 +154,9 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
         kind: isRobotKind(r.kind) ? r.kind : "robot_a",
         phase: shownPhase(r),
         mains: isPrototypes(r.kind) ? r.prototypeMains : [],
-        percent: statusBreakdown(rows).percent,
+        percent: statusBreakdown(own.flatMap((s) => (s.retired ? [] : (statusOf.get(s.id) ?? [])))).percent,
         thumbUrl: r.thumbnailPath ? await imageUrl(r.thumbnailPath) : (own.find((s) => s.thumbUrl)?.thumbUrl ?? null),
-        systems: own.map((s) => ({ id: s.id, name: s.name, assemblyUrl: s.assemblyUrl, studio: s.studio, followVersions: s.followVersions, main: isPrototypes(r.kind) ? s.main : null, percent: s.percent, total: s.total, thumbUrl: s.thumbUrl, sync: s.sync })),
+        systems: own.map((s) => ({ id: s.id, name: s.name, retired: s.retired, assemblyUrl: s.assemblyUrl, studio: s.studio, followVersions: s.followVersions, main: isPrototypes(r.kind) ? s.main : null, percent: s.percent, total: s.total, thumbUrl: s.thumbUrl, sync: s.sync })),
       };
     }),
   );

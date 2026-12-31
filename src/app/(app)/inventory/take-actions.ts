@@ -36,7 +36,7 @@ export async function takeOptions(): Promise<TakeOptions> {
     return seen.has(key) ? [] : (seen.add(key), [{ id: l.id, name: l.team, use: l.kind !== "team" }]);
   });
   return {
-    robot: robot && { id: robot.id, name: robot.name, prototypes: isPrototypes(robot.kind), project: isProject(robot.kind), systems: robot.systems.map((s) => ({ id: s.id, name: s.name })) },
+    robot: robot && { id: robot.id, name: robot.name, prototypes: isPrototypes(robot.kind), project: isProject(robot.kind), systems: robot.systems.filter((s) => !s.retired).map((s) => ({ id: s.id, name: s.name })) },
     lends,
   };
 }

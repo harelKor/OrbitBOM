@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
 import { modelPartsOfRobot } from "@/lib/data/parts";
+import { retiredSystems } from "@/lib/data/robots";
 import { reportError } from "@/lib/health/appErrors";
 import { DENIED, hasCapability } from "@/lib/mode";
 import { buildRobotModel, robotModel } from "@/lib/model/build";
@@ -25,6 +26,8 @@ export const maxDuration = 300;
 // ?spread=1: a whole view; on a Prototypes entry its standalone prototypes stand beside the main
 // assemblies (Harel, 2026-12-20, lib/model/spread.ts). Views that line the model up with saved
 // versions or pictures leave it out.
+// ?inuse=1: without the retired prototypes (the dashboard; the CAD and Assembly pages keep their
+// comments and steps, so they keep the parts too).
 // Reads the database only; Onshape is called by POST.
 export async function GET(request: Request, { params }: { params: Promise<{ robotId: string }> }) {
   if (!(await getMember())) return new NextResponse("Sign in first.", { status: 401 });
@@ -32,9 +35,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ robo
   if (!isUuid(robotId)) return new NextResponse("Not found", { status: 404 });
   const url = new URL(request.url);
   const system = url.searchParams.get("system");
+  const out = url.searchParams.get("inuse") === "1" ? await retiredSystems(robotId) : undefined;
   // ?parts=1: also the BOM parts by model key, for a view with no cards on its page.
   const [model, parts] = await Promise.all([
-    robotModel(robotId, system && isUuid(system) ? system : undefined, kindOf(url), url.searchParams.get("spread") === "1"),
+    robotModel(robotId, system && isUuid(system) ? system : undefined, kindOf(url), url.searchParams.get("spread") === "1", out),
     url.searchParams.get("parts") ? modelPartsOfRobot(robotId) : undefined,
   ]);
   return NextResponse.json({ model, parts });

@@ -91,17 +91,18 @@ export async function takeItem(itemId: string, count: number, to: TakeTo, ctx: C
 async function takeToSystem(tx: Tx, item: typeof inventoryItems.$inferSelect, count: number, to: Extract<TakeTo, { kind: "system" | "prototype" }>, ctx: Ctx, own?: "same" | "extra"): Promise<Taken> {
   // The system's row is held, so two phones taking for it at once can't each make a line. Parts are
   // locked before items everywhere else, so the item's row isn't held here.
-  let system: { id: string; name: string } | undefined;
+  let system: { id: string; name: string; retired?: unknown } | undefined;
   if (to.kind === "system") {
-    [system] = await tx.select({ id: systems.id, name: systems.name }).from(systems).where(eq(systems.id, to.id)).for("update");
+    [system] = await tx.select({ id: systems.id, name: systems.name, retired: systems.retired }).from(systems).where(eq(systems.id, to.id)).for("update");
     if (!system) throw new TakeError("That system was deleted.");
   } else {
     const [robot] = await tx.select({ kind: robots.kind }).from(robots).where(eq(robots.id, to.robotId)).for("update");
     if (!isPrototypes(robot?.kind)) throw new TakeError("New prototypes go in a Prototypes project.");
     // The same name again is the same prototype.
-    [system] = await tx.select({ id: systems.id, name: systems.name }).from(systems).where(and(eq(systems.robotId, to.robotId), sql`lower(${systems.name}) = lower(${to.name})`)).limit(1);
+    [system] = await tx.select({ id: systems.id, name: systems.name, retired: systems.retired }).from(systems).where(and(eq(systems.robotId, to.robotId), sql`lower(${systems.name}) = lower(${to.name})`)).limit(1);
     system ??= (await tx.insert(systems).values({ robotId: to.robotId, name: to.name }).returning({ id: systems.id, name: systems.name }))[0];
   }
+  if (system.retired) throw new TakeError(`${system.name} is retired. Bring it back first, on its page.`);
   // One Take of an item at a time, for any system or team: the second sees what the first took.
   await lockShelf(tx, [item.id]);
   const lines = await tx

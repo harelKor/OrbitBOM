@@ -169,6 +169,8 @@ export const robots = pgTable("robots", {
 });
 
 export type PrototypeMain = { id: string; name: string };
+// What Bring back needs: the edits Retire made (part_history batches) and the shop batches its parts left.
+export type Retired = { at: string; by: string; batches: string[]; groups: { groupId: string; partId: string; key: Record<string, string | null> }[] };
 
 // A Build Team member's way into a project that isn't the team's (Harel, 2026-12-23,
 // lib/projectAccess.ts): asked for in the Projects panel, answered on Members. A refusal or an
@@ -234,6 +236,8 @@ export const systems = pgTable(
     // On a Prototypes entry (Harel, 2026-12-20): the main assembly (robots.prototype_mains id) this
     // prototype is part of; null = it stands alone, beside the mains in the 3D view.
     prototypeMain: text("prototype_main"),
+    // A prototype put away (Harel, 2026-12-31; lib/prototypes/retire.ts); null = in use.
+    retired: jsonb("retired").$type<Retired>(),
     createdAt: createdAt(),
   },
   (t) => [index("systems_robot_idx").on(t.robotId)],

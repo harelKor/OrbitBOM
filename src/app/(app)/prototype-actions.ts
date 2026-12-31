@@ -5,7 +5,9 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { isPrototypes } from "@/config/robotKinds";
 import { db, schema } from "@/db";
+import { logAdmin } from "@/lib/adminLog";
 import { requireCapability } from "@/lib/mode";
+import { bringBack, putBackOnShelf, retirePrototype } from "@/lib/prototypes/retire";
 import { cleanTest } from "@/lib/prototypes/tests";
 import { checkUpload, PHOTO_MAX_BYTES, presignUpload, StorageNotConfiguredError } from "@/lib/storage/r2";
 import { takeUpload, UPLOAD_CAP_REACHED } from "@/lib/storage/uploadCap";
@@ -13,6 +15,7 @@ import { startSize, TEST_PHOTO } from "@/lib/storage/uploads";
 import { isUuid } from "@/lib/uuid";
 
 // A prototype's test cards (Harel, 2026-12-31): any team member fills them in, beside the prototype.
+// Retire and Bring back are the CAD Team's and admins', who made it; anyone puts its parts back on the shelf.
 
 const { systems, robots, prototypeTests } = schema;
 
@@ -52,4 +55,35 @@ export async function saveTest(systemId: string, testId: string, isNew: boolean,
   }
   revalidatePath("/robots", "layout");
   return {};
+}
+
+const idList = (ids: unknown): string[] => (Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string" && isUuid(id)).slice(0, 2000) : []);
+const refresh = () => {
+  revalidatePath("/", "layout"); // the side panel, the queues, the shelf's counts
+};
+
+export async function retirePrototypeAction(systemId: string, back: string[]): Promise<{ error?: string }> {
+  const member = await requireCapability("shape");
+  if (!isUuid(systemId)) return { error: "Unknown prototype." };
+  const { name } = await retirePrototype(systemId, idList(back), member);
+  await logAdmin(member.id, "Retired a prototype", name);
+  refresh();
+  return {};
+}
+
+export async function putBackAction(systemId: string, ids: string[]): Promise<{ error?: string }> {
+  const member = await requireCapability("work");
+  if (!isUuid(systemId)) return { error: "Unknown prototype." };
+  await putBackOnShelf(systemId, idList(ids), member);
+  refresh();
+  return {};
+}
+
+export async function bringBackAction(systemId: string): Promise<{ error?: string; gone?: string[]; kept?: number }> {
+  const member = await requireCapability("shape");
+  if (!isUuid(systemId)) return { error: "Unknown prototype." };
+  const { name, gone, kept } = await bringBack(systemId, member);
+  await logAdmin(member.id, "Brought a prototype back", name);
+  refresh();
+  return { gone, kept };
 }

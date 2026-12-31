@@ -1,8 +1,9 @@
 import "server-only";
-import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { statusBreakdown, type Breakdown } from "@/lib/stats";
 import { isUuid } from "@/lib/uuid";
+import { cachedQuery } from "./cache";
 import { liveStatusRows } from "./liveStatus";
 import { robotNotOld } from "@/lib/robotFolders";
 
@@ -19,7 +20,7 @@ export type RobotSummary = typeof robots.$inferSelect & { breakdown: Breakdown }
 export async function listRobots(): Promise<RobotSummary[]> {
   const [all, allSystems] = await Promise.all([
     db.select().from(robots).orderBy(desc(robots.year), asc(robots.name)),
-    db.select({ id: systems.id, robotId: systems.robotId }).from(systems),
+    db.select({ id: systems.id, robotId: systems.robotId }).from(systems).where(isNull(systems.retired)),
   ]);
   const rows = await statusRows(allSystems.map((s) => s.id));
   const robotOf = new Map(allSystems.map((s) => [s.id, s.robotId]));
@@ -42,7 +43,8 @@ export async function getRobot(robotId: string) {
   if (!robot) return null;
   return {
     robot,
-    breakdown: statusBreakdown(rows),
+    // Without its retired prototypes' parts, which nobody is finishing.
+    breakdown: statusBreakdown(rows.filter((r) => !robotSystems.find((s) => s.id === r.systemId)!.retired)),
     systems: robotSystems.map((system) => ({
       ...system,
       breakdown: statusBreakdown(rows.filter((r) => r.systemId === system.id)),
@@ -65,13 +67,19 @@ export async function getSystem(robotId: string, systemId: string) {
   return { ...row, breakdown: statusBreakdown(rows) };
 }
 
-// Robot → systems for pickers such as Inventory's "To BOM". Archived robots are left out.
+// A Prototypes project's retired prototypes, for views that leave them out.
+export async function retiredSystems(robotId: string): Promise<Set<string>> {
+  const rows = await cachedQuery(db.select({ id: systems.id }).from(systems).where(and(eq(systems.robotId, robotId), isNotNull(systems.retired))), ["systems"]);
+  return new Set(rows.map((r) => r.id));
+}
+
+// Robot → systems for pickers such as Inventory's "To BOM". Archived robots and retired prototypes are left out.
 export async function listBomTargets() {
   const rows = await db
     .select({ robotId: robots.id, robotName: robots.name, systemId: systems.id, systemName: systems.name })
     .from(robots)
     .innerJoin(systems, eq(systems.robotId, robots.id))
-    .where(robotNotOld)
+    .where(and(robotNotOld, isNull(systems.retired)))
     .orderBy(desc(robots.year), asc(robots.name), asc(systems.name));
   const out: { id: string; name: string; systems: { id: string; name: string }[] }[] = [];
   for (const r of rows) {

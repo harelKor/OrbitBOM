@@ -14,7 +14,7 @@ import { listPlaces } from "./places";
 import { lentByItem, type ItemLent } from "./lends";
 import type { Shelf, ShelfSuggestion } from "@/components/bom/types";
 import { itemMatcher, suggestItem } from "@/lib/inventory/match";
-import { awayOf, computeUsage, isOrderingCard, withRefills, type ItemUsage, type Refill, type UsagePart } from "@/lib/inventory/usage";
+import { awayOf, computeUsage, heldBy, isOrderingCard, withRefills, type ItemUsage, type Refill, type UsagePart } from "@/lib/inventory/usage";
 import { hasNewNeed, newMissing, newestOpenOrders, seasonLeft, type OpenOrder } from "@/lib/inventory/season";
 import { newIdOf, newStockOf } from "@/lib/inventory/variants";
 import { shortOf } from "@/lib/cots";
@@ -50,7 +50,7 @@ const awayIn = (r: { classification: string | null; quantity: number; takenQty: 
   return away > 0 ? { away } : {};
 };
 
-const usageVersion = sql<string>`left(md5(row("parts"."xmin", ${systems.name}, ${systems.robotId}, ${robots.name}, ${robots.year})::text), 12)`;
+const usageVersion = sql<string>`left(md5(row("parts"."xmin", ${systems.name}, ${systems.robotId}, ${systems.retired}, ${robots.name}, ${robots.year})::text), 12)`;
 // Live BOM parts that draw on an inventory item, in active robots only.
 async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemIds?: string[] } = {}): Promise<UsagePart[]> {
   if (filter.itemIds && !filter.itemIds.length) return [];
@@ -71,6 +71,7 @@ async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemId
     robotName: robots.name,
     systemId: systems.id,
     systemName: systems.name,
+    retired: sql<boolean>`${systems.retired} is not null`,
     displayName: parts.displayName,
     onshapeName: parts.onshapeName,
     orderQty: parts.orderQty,
@@ -124,7 +125,8 @@ async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemId
     // A transaction reads its own.
     rows = await read(exec, and(live, filter.robotIds ? inArray(robots.id, filter.robotIds) : undefined, filter.itemIds ? inArray(parts.inventoryItemId, filter.itemIds) : undefined));
   }
-  return rows.map((r) => ({
+  const used = rows.map((r) => ({
+    retired: r.retired,
     partId: r.partId,
     inventoryItemId: r.inventoryItemId!,
     quantity: r.quantity,
@@ -139,6 +141,8 @@ async function usageParts(exec: Exec = db, filter: { robotIds?: string[]; itemId
     ...(r.classification === "cots" && r.takenQty > 0 && { taken: r.takenQty }),
     ...awayIn(r),
   }));
+  // A retired prototype needs nothing any more: it counts only for the units it still holds (Harel, 2026-12-31).
+  return used.flatMap(({ retired, ...p }) => (!retired ? [p] : heldBy(p) > 0 ? [{ ...p, quantity: heldBy(p) }] : []));
 }
 
 // Refill cards (sent by Inventory, no robot) ordered at a set amount and not arrived, by item. Few
