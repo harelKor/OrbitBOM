@@ -2,8 +2,9 @@
 // removed, or whose count or Part Studio file changed between the model's plan for a system and
 // its plan as Onshape has it now. Pure, so it's tested without Onshape; cad.ts adds the shape
 // check for parts whose file changed (another part of the same Part Studio may be what moved).
+import type { Moved } from "./moves";
 
-type Plan = { jobs: { key: string; path: string; state?: string }[]; placements: { j: number; k: string }[]; names: Record<string, string> };
+type Plan = { jobs: { key: string; path: string; state?: string; configuration?: string }[]; placements: { j: number; k: string }[]; names: Record<string, string> };
 
 // `before` / `after`: the Part Studio file holding the part (its preview, no Onshape calls).
 export type CadChange = {
@@ -13,9 +14,19 @@ export type CadChange = {
   geometry: boolean;
   count?: { from: number; to: number };
   note?: string;
+  moved?: boolean; // copies sit somewhere else now
+  copies?: { moved: number; of: number }; // of a part that only moved
   before?: { file: string; k: string };
   after?: { file: string; k: string };
 };
+
+// The part is the same, and so is its amount: it only sits somewhere else (moves.ts).
+export const onlyMoved = (c: CadChange) => !!c.moved && c.change === "modified" && !c.geometry && !c.count;
+
+export const movedChanges = (moved: Moved[], names: Record<string, string>): CadChange[] =>
+  moved
+    .map(({ key, moved, of }): CadChange => ({ key, name: names[key] ?? partIdOf(key), change: "modified", geometry: false, moved: true, copies: { moved, of } }))
+    .sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true }));
 
 // A part whose file changed: compare shapes to tell.
 export type ShapeCandidate = { k: string; before: Plan["jobs"][number]; after: Plan["jobs"][number] };

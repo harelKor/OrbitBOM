@@ -7,7 +7,7 @@ import { Icon } from "@/components/ui/Icon";
 import type { ModelKind } from "@/db/schema";
 import { kg, signedKg } from "@/lib/check/commit";
 import { pairKey, type Clash } from "@/lib/check/types";
-import type { CadChange } from "@/lib/versions/cadDiff";
+import { onlyMoved, type CadChange } from "@/lib/versions/cadDiff";
 import { runCommitChecks, type CommitCheckRun, type CommitModels } from "./commitChecks";
 
 const ModelCanvas = dynamic(() => import("@/components/dashboard/ModelCanvas").then((m) => m.ModelCanvas), { ssr: false });
@@ -16,7 +16,7 @@ const PAIR = ["#ef4444", "#38bdf8"]; // the pair's two parts, see-through so the
 
 // The checks run once a window, when it first opens with changes (their numbers stay while it's
 // closed and opened again).
-export function useCommitChecks(robotId: string, check: { kind: ModelKind; owner: string; draftId: string } | undefined, changes: CadChange[], on: boolean): CommitCheckRun | null {
+export function useCommitChecks(robotId: string, check: { kind: ModelKind; owner: string; draftId: string } | undefined, changes: CadChange[], together: boolean, on: boolean): CommitCheckRun | null {
   const [run, setRun] = useState<CommitCheckRun | null>(null);
   const [started, setStarted] = useState(false);
   useEffect(() => {
@@ -26,7 +26,7 @@ export function useCommitChecks(robotId: string, check: { kind: ModelKind; owner
   const draftId = check?.draftId;
   useEffect(() => {
     if (!started || !check) return;
-    return runCommitChecks(robotId, check, changes.filter((c) => c.change !== "removed").map((c) => c.key), setRun);
+    return runCommitChecks(robotId, check, changes.filter((c) => c.change !== "removed" && !(together && onlyMoved(c))).map((c) => c.key), together, setRun);
     // One run per check (the window is made again for a new one).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [started, robotId, draftId]);

@@ -6,7 +6,8 @@ import { Dialog } from "@/components/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import type { ModelKind } from "@/db/schema";
-import type { CadChange } from "@/lib/versions/cadDiff";
+import { onlyMoved, type CadChange } from "@/lib/versions/cadDiff";
+import type { Together } from "@/lib/versions/moves";
 import { ChangePreviews } from "./ChangePreviews";
 import { CommitWarnings, useCommitChecks } from "./CommitWarnings";
 import { OneName } from "./OneName";
@@ -17,8 +18,9 @@ const CHIP: Record<string, { label: string; className: string }> = {
   count: { label: "Count", className: "bg-amber-500/15 text-warn" },
   added: { label: "Added", className: "bg-emerald-500/15 text-ok" },
   removed: { label: "Removed", className: "bg-rose-500/15 text-bad" },
+  moved: { label: "Moved", className: "bg-sky-500/15 text-info" },
 };
-const chipOf = (c: CadChange) => CHIP[c.change === "modified" && !c.geometry ? "count" : c.change];
+const chipOf = (c: CadChange) => CHIP[onlyMoved(c) ? "moved" : c.change === "modified" && !c.geometry ? "count" : c.change];
 
 // Update CAD / Update Basepart's Commit window (Harel, 2026-11-13): the parts added, removed and
 // changed in Onshape since the model's last update, each opening its Before → After 3D (from the
@@ -30,6 +32,7 @@ export function CadCommitWindow({
   robotId,
   what,
   changes,
+  together,
   oneName,
   committing = false,
   error = null,
@@ -42,6 +45,7 @@ export function CadCommitWindow({
   robotId: string;
   what: "CAD" | "Basepart";
   changes: CadChange[];
+  together?: Together; // everything moved as one
   oneName?: string[];
   committing?: boolean;
   error?: string | null;
@@ -55,12 +59,16 @@ export function CadCommitWindow({
   useHelpTopic("cad-commit", open);
   const [makeVersion, setMakeVersion] = useState(false);
   const [name, setName] = useState("");
+  // Parts of the same shape and amount that only sit somewhere else are one folded line: moving one
+  // thing moves all that sits on it (Harel, 2026-12-31).
+  const moved = changes.filter(onlyMoved);
+  const listed = changes.filter((c) => !onlyMoved(c));
   const [expanded, setExpanded] = useState<string | null>(null);
   // Not on a version's window shown again: what's in fab now has nothing to do with it.
-  const { fab: inFab } = useFabNow({ robot: robotId }, open && !!onCommit && changes.length > 0);
-  const checks = useCommitChecks(robotId, onCommit ? check : undefined, changes, open);
+  const { fab: inFab } = useFabNow({ robot: robotId }, open && !!onCommit && listed.length > 0);
+  const checks = useCommitChecks(robotId, onCommit ? check : undefined, changes, !!together, open);
   const source = (at: CadChange["before"]) => (at ? { url: `/api/robots/${robotId}/cad-preview?${new URLSearchParams({ file: at.file, k: at.k })}` } : null);
-  const counts = (["modified", "count", "added", "removed"] as const)
+  const counts = (["modified", "count", "added", "removed", "moved"] as const)
     .map((k) => ({ k, n: changes.filter((c) => chipOf(c) === CHIP[k]).length }))
     .filter((c) => c.n > 0);
   return (
@@ -76,7 +84,7 @@ export function CadCommitWindow({
           ) : (
             <span>{onCommit ? "No part changed since the last update." : "No part changed in this version."}</span>
           )}
-          <InFabCount n={changes.filter((c) => inFab.has(c.key)).length} />
+          <InFabCount n={listed.filter((c) => inFab.has(c.key)).length} />
         </div>
 
         <OneName names={oneName} />
@@ -107,18 +115,20 @@ export function CadCommitWindow({
               <input className="input" value={name} maxLength={120} placeholder="The next V number" onChange={(e) => setName(e.target.value)} />
             </label>
           )}
-          <button type="submit" className="btn-primary h-11 w-full justify-center text-base" disabled={committing || (!changes.length && !makeVersion)} {...costHint(commitCadCost(changes.length, makeVersion))}>
+          <button type="submit" className="btn-primary h-11 w-full justify-center text-base" disabled={committing || (!changes.length && !makeVersion)} {...costHint(commitCadCost(listed.length, makeVersion))}>
             {committing ? "Committing…" : `Commit ${what === "CAD" ? "CAD" : "Basepart"}`}
           </button>
           {/* What the commit spends, in sight and not only on hover (Harel, 2026-12-19). */}
-          <p className="text-center text-xs text-subtle tabular-nums">{costLabel(commitCadCost(changes.length, makeVersion))}</p>
+          <p className="text-center text-xs text-subtle tabular-nums">{costLabel(commitCadCost(listed.length, makeVersion))}</p>
           {error && <p className="text-sm text-bad">{error}</p>}
         </form>
         )}
 
-        {changes.length > 0 && (
+        {moved.length > 0 && <MovedParts moved={moved} together={together} />}
+
+        {listed.length > 0 && (
           <ul className="max-h-[50dvh] space-y-2 overflow-y-auto pr-1">
-            {changes.map((c) => {
+            {listed.map((c) => {
               const isOpen = expanded === c.key;
               const chip = chipOf(c);
               const fab = inFab.get(c.key);
@@ -139,7 +149,7 @@ export function CadCommitWindow({
                   </button>
                   {isOpen && (
                     <div className="space-y-2 border-t border-line px-3 py-3 text-sm">
-                      {c.geometry && <p className="text-fg">{c.note ? "No shape was stored for this part before, so it can't be compared: check Before → After." : "The part’s shape changed."}</p>}
+                      {c.geometry && <p className="text-fg">{c.note && c.note !== "Moved" ? "No shape was stored for this part before, so it can't be compared: check Before → After." : "The part’s shape changed."}</p>}
                       <ChangePreviews name={c.name} before={source(c.before)} after={source(c.after)} label={c.before ? "Removed" : "Added"} />
                     </div>
                   )}
@@ -150,5 +160,38 @@ export function CadCommitWindow({
         )}
       </div>
     </Dialog>
+  );
+}
+
+const far = (mm: number) => (mm < 10 ? mm.toFixed(1) : Math.round(mm).toString());
+
+// "6 parts only moved", a press lists them. A whole system shifted is said once, with no list.
+function MovedParts({ moved, together }: { moved: CadChange[]; together?: Together }) {
+  const [open, setOpen] = useState(false);
+  if (together)
+    return (
+      <div className="panel px-3 py-2 text-sm">
+        <p className="font-semibold tabular-nums">{together.mm === null ? "Everything moved together" : `Everything moved ${far(together.mm)} mm together`}</p>
+        <p className="text-xs text-subtle">Only parts in here are checked against each other. The Design check on the CAD page finds overlaps with other systems.</p>
+      </div>
+    );
+  return (
+    <div className="panel overflow-hidden">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="press flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-raised pointer-coarse:min-h-11">
+        <span className="min-w-0 flex-1 text-sm font-semibold tabular-nums">{moved.length === 1 ? "1 part only moved" : `${moved.length} parts only moved`}</span>
+        <Icon name="chevron" className={`h-4 w-4 text-subtle transition-transform ${open ? "rotate-90" : ""}`} />
+      </button>
+      {open && (
+        <ul className="max-h-[30dvh] overflow-y-auto border-t border-line py-1 text-sm">
+          {moved.map((c) => (
+            <li key={c.key} className="flex items-center gap-2 px-3 py-1">
+              <span translate="no" dir="auto" className="min-w-0 flex-1 break-words">{c.name}</span>
+              {/* Some of its copies, or all of them. */}
+              {c.copies && c.copies.of > 1 && <span className="shrink-0 font-mono text-xs text-subtle tabular-nums">{c.copies.moved < c.copies.of ? `${c.copies.moved}/${c.copies.of}` : `×${c.copies.of}`}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

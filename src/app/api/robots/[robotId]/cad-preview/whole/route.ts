@@ -66,6 +66,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ robo
       now,
       names: { ...kept.plan?.names, ...draft.plan.names },
       facts: check?.facts ?? {},
+      shifts: draft.shifts ?? {},
       ignored: check?.ignored ?? [], // overlaps marked fine on the CAD page
     },
     { headers: { "Cache-Control": "private, no-store" } },

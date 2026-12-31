@@ -8,6 +8,7 @@ import { CadCommitWindow } from "@/components/versions/CadCommitWindow";
 import { UpdateCostWindow } from "@/components/versions/UpdateCostWindow";
 import type { ModelKind } from "@/db/schema";
 import type { CadChange } from "@/lib/versions/cadDiff";
+import type { Together } from "@/lib/versions/moves";
 import { scopedMessage, scopedTitle } from "@/lib/robotScope";
 
 // Update CAD and Update Basepart in the Onshape panel (Harel, 2026-11-13): check Onshape (the tile
@@ -19,7 +20,7 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
   const router = useRouter();
   const [checking, startCheck] = useTransition();
   const [committing, startCommit] = useTransition();
-  const [found, setFound] = useState<{ draftId: string; changes: CadChange[]; oneName?: string[] } | null>(null);
+  const [found, setFound] = useState<{ draftId: string; changes: CadChange[]; together?: Together; oneName?: string[] } | null>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -40,7 +41,7 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
         return setNote(b.ok ? { text: scopedMessage(`3D view updated (${b.calls} Onshape calls).`, scope) } : { text: scopedMessage(b.error, scope), bad: true });
       }
       if (r.error || !r.draftId) return setNote({ text: scopedMessage(r.error ?? "The check failed.", scope), bad: true });
-      setFound({ draftId: r.draftId, changes: r.changes ?? [], oneName: r.oneName });
+      setFound({ draftId: r.draftId, changes: r.changes ?? [], together: r.together, oneName: r.oneName });
       setOpen(true);
     });
 
@@ -72,6 +73,7 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
       what={what}
       title={scope ? scopedTitle(`Update ${what}`, scope) : undefined}
       changes={found?.changes ?? []}
+      together={found?.together}
       oneName={found?.oneName}
       committing={committing}
       error={error}
@@ -92,7 +94,7 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
 
 // A server action or build that threw (Onshape or the site unreachable, a lost connection): the
 // tile says so instead of the panel falling to the error page.
-export function asError(err: unknown): { error: string } & Partial<Record<"rebuildOnly" | "draftId" | "draft" | "changes" | "message" | "calls" | "rebuild", undefined>> {
+export function asError(err: unknown): { error: string } & Partial<Record<"rebuildOnly" | "draftId" | "draft" | "changes" | "together" | "message" | "calls" | "rebuild", undefined>> {
   console.error(err);
   return { error: "The update didn't get an answer. Check the connection and try again." };
 }

@@ -8,10 +8,11 @@ import { adoptGroupPlan, forgetSystemPlan, planGroupNow, runJobs, type GroupPlan
 import { logCalls, onshapeClient, OnshapeError } from "@/lib/onshape/client";
 import { cachedPayloads, keepPayload } from "@/lib/onshape/studioRevs";
 import { parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url";
-import { comparePlans, settleCandidates, sortChanges, type CadChange } from "./cadDiff";
+import { comparePlans, movedChanges, settleCandidates, sortChanges, type CadChange } from "./cadDiff";
 import { addKeptVersion, keptDocVersions, nextVersionName, readBranchVersions } from "./docVersions";
 import { branchOf, newestOf } from "./branches";
 import { heldParts } from "./history";
+import { centreShift, movedParts, type Shift, type Together } from "./moves";
 import { shapeFingerprints, shapeKey, sigsKey } from "./shape";
 import { saveSnapshot } from "@/lib/model/snapshotStore";
 
@@ -35,7 +36,9 @@ export type CadDraft = {
   workspace: { did: string; eid?: string; wvmid: string; baseUrl: string };
   microversion: string;
   plan: GroupPlan;
-  changes: CadChange[];
+  changes: CadChange[]; // the parts that only moved last
+  together?: Together; // everything moved as one
+  shifts?: Record<string, Shift>; // parts that moved inside their Part Studio (metres)
   at: string;
 };
 
@@ -91,6 +94,19 @@ export async function checkModelUpdate(kind: ModelKind, owner: ModelOwner, membe
     }
     const all = sortChanges([...changes, ...settleCandidates(old, plan, candidates, sigs)]);
 
+    // Parts of the same shape that sit somewhere else now (Harel, 2026-12-31): moved in the assembly,
+    // or inside their Part Studio, which the kept mass properties tell. No Onshape calls.
+    const studios = await cachedPayloads<Record<string, string>>(candidates.flatMap((c) => [c.before.state, c.after.state].flatMap((s) => (s ? [sigsKey(s)] : []))));
+    const listed = new Set(all.map((c) => c.key));
+    const shifts: Record<string, Shift> = {};
+    for (const { k, before, after } of candidates) {
+      // A configured Part Studio's kept answer is of its default configuration.
+      if (listed.has(k) || !before.state || !after.state || before.configuration || after.configuration) continue;
+      const d = centreShift(studios.get(sigsKey(before.state)), studios.get(sigsKey(after.state)), partIdOf(k));
+      if (d) shifts[k] = d;
+    }
+    const { moved, together } = movedParts(old?.placements ?? [], plan.placements, listed, shifts);
+
     // The new Part Studio files the previews show (the rebuild after the commit reuses them).
     const needed = new Set(all.flatMap((c) => (c.after ? [c.after.file] : [])));
     const jobs = plan.jobs.filter((j) => needed.has(j.key) && !j.sketches).map((j) => ({ ...j }));
@@ -104,7 +120,9 @@ export async function checkModelUpdate(kind: ModelKind, owner: ModelOwner, membe
       workspace: { did: link.did, eid: link.eid, wvmid: link.wvmid, baseUrl: link.baseUrl },
       microversion,
       plan,
-      changes: all,
+      changes: [...all, ...movedChanges(moved, { ...old?.names, ...plan.names })],
+      ...(together ? { together } : {}),
+      ...(Object.keys(shifts).length ? { shifts } : {}),
       at: new Date().toISOString(),
     };
     await keepPayload(draftKey(kind, owner), draft);

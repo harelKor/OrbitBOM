@@ -92,8 +92,9 @@ export function modelCheckCost(s: { assembly: boolean; studios: number | null; j
 }
 
 // The exact count's lines: how many Part Studios changed and what the update will still read.
-export function exactWhy(changed: number, of: number | null, nothing: boolean): string[] {
+export function exactWhy(changed: number, of: number | null, nothing: boolean, moved = 0): string[] {
   if (nothing) return ["Nothing changed in Onshape since the last check."];
+  if (!changed && moved) return [`${plural(moved, "part")} only moved.`];
   return [`${plural(changed, "Part Studio")} changed${of ? ` of ${of}` : ""}.`, "The update reuses what the count just read: it reads the document's current state again, then only what changed."];
 }
 

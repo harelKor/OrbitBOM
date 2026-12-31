@@ -28,6 +28,7 @@ export default tutorial({
     "old 3d",
     "cad version tree",
     "changed count added removed",
+    "moved parts",
   ],
   help: ["window:cad-commit"],
   intro: `**Update BOM** changes what the Build Team makes. **Update CAD** only moves the **3D views and the CAD page's version tree** to the design as it is now, so the CAD Team and mentors can look at it and comment, while the BOM stays as it was.
@@ -49,6 +50,8 @@ The tile says *Checking Onshape for changes…* while OrbitParts compares the as
 - **Changed**: its shape changed.
 - **Count**: only how many there are changed (×4 → ×6).
 - **Added** / **Removed**: new in the assembly, or gone from it.
+
+Parts that are the same but sit somewhere else are one line, *6 parts only moved*: press it for their names. A whole system that was shifted says *Everything moved 50 mm together*. You can commit when parts only moved, too.
 
 Tap a row to see its **Before → After** in 3D. Tap a view to open it full screen, with measuring, the section view and a **Before | After** switch.
 

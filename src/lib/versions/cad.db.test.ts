@@ -28,6 +28,9 @@ else
     const revOf: Record<string, string> = { mv1: "r1" };
     let parts: Record<string, string[]> = { mv1: ["A"] };
     // Shapes by Part Studio revision: part → volume.
+    // Where the assembly has the parts (mm along X, by microversion) and the Part Studio its own (by revision).
+    const placedAt: Record<string, number> = {};
+    const drawnAt: Record<string, number> = {};
     const shapes: Record<string, Record<string, number>> = { r1: { A: 1 }, r2: { A: 1, B: 2 } };
     let versions = [{ id: "v12", name: "V12", createdAt: "2026-11-01T00:00:00Z" }];
     const bucket = new Map<string, string>();
@@ -51,7 +54,7 @@ else
         return json({
           rootAssembly: {
             instances: list.map((p) => ({ id: `i${p}`, type: "Part", documentId: DID, elementId: S1, partId: p, name: `${p === "A" ? "Plate" : "Spacer"} <1>` })),
-            occurrences: list.map((p) => ({ path: [`i${p}`], transform: I4 })),
+            occurrences: list.map((p) => ({ path: [`i${p}`], transform: I4.map((x, i) => (i === 3 && p === "A" ? (placedAt[at] ?? 0) / 1000 : x)) })),
           },
         });
       }
@@ -59,7 +62,7 @@ else
       if (path.includes("/massproperties")) {
         const wanted = [...u.searchParams.getAll("partId")];
         const s = shapes[revOf[at]];
-        return json({ bodies: Object.fromEntries(wanted.map((id) => [id, { volume: [s[id]], periphery: [6], principalInertia: [1, 2, 3], hasMass: true }])) });
+        return json({ bodies: Object.fromEntries(wanted.map((id) => [id, { volume: [s[id]], periphery: [6], principalInertia: [1, 2, 3], centroid: [(drawnAt[revOf[at]] ?? 0) / 1000, 0.01, 0], hasMass: true }])) });
       }
       if (path.includes("/tessellatedfaces")) return json([]);
       if (path === `documents/d/${DID}/versions` && req.method === "POST") {
@@ -143,5 +146,38 @@ else
       expect(failed).toHaveLength(1);
       expect(failed[0]).toMatch(/already committed or replaced/);
       expect((await listCadUpdates(owner, "final")).subs.length).toBe(subsBefore + 1);
+    });
+
+    it("lists a part that only moved in the assembly, with no call more, and commits it", async () => {
+      mv = "mv3";
+      revOf.mv3 = "r2";
+      parts = { ...parts, mv3: ["A", "B"] };
+      placedAt.mv3 = 50;
+      calls.length = 0;
+      const d = await checkModelUpdate("final", owner, member.id);
+      expect(d.changes).toEqual([expect.objectContaining({ name: "Plate", change: "modified", geometry: false, moved: true, copies: { moved: 1, of: 1 } })]);
+      expect(d.together).toBeUndefined();
+      expect(calls.some((c) => /massproperties|tessellatedfaces/.test(c))).toBe(false);
+      const r = await commitModelUpdate("final", owner, d.id, member.id, { makeVersion: false });
+      expect(r.label).toBe("V13 v2");
+      const [s] = await db.select().from(schema.systems).where(eq(schema.systems.id, system.id));
+      expect(s.modelRef).toEqual({ wvm: "m", wvmid: "mv3" });
+      // Taken: the next check finds nothing.
+      expect((await checkModelUpdate("final", owner, member.id)).changes).toEqual([]);
+    });
+
+    it("lists parts that moved inside their Part Studio, once as a whole, without exporting it", async () => {
+      mv = "mv4";
+      revOf.mv4 = "r3";
+      shapes.r3 = { A: 1, B: 2 };
+      drawnAt.r3 = 20;
+      parts = { ...parts, mv4: ["A", "B"] };
+      placedAt.mv4 = 50;
+      calls.length = 0;
+      const d = await checkModelUpdate("final", owner, member.id);
+      expect(d.changes.map((c) => [c.name, c.moved])).toEqual([["Plate", true], ["Spacer", true]]);
+      expect(d.together!.mm).toBeCloseTo(20);
+      expect(Object.keys(d.shifts ?? {})).toHaveLength(2);
+      expect(calls.some((c) => c.includes("tessellatedfaces"))).toBe(false);
     });
   });
