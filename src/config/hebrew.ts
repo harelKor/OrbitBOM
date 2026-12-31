@@ -3211,6 +3211,8 @@ const exact: Record<string, string> = {
   "Sign out all": "נתק הכול",
   "Every Onshape panel is signed out.": "כל חלוניות Onshape נותקו.",
   // Naming window (2026-12-22)
+  "Tap a part to see its row": "הקישו על חלק כדי לראות את השורה שלו",
+  "The 3D view is in the Set up window.": "תצוגת התלת-ממד נמצאת בחלון ההגדרה.",
   "The 3D view is in the Naming window.": "תצוגת התלת-ממד נמצאת בחלון מתן השמות.",
   "Tap parts to add and pick them, again to open one": "הקישו על חלקים כדי להוסיף ולבחור אותם, שוב כדי לפתוח",
   "Drag to resize the 3D view": "גררו כדי לשנות את גודל תצוגת התלת-ממד",

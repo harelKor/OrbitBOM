@@ -378,7 +378,7 @@ export function RobotViewer({
         />
       )}
       {/* Its place on the page while it's docked in the Naming window. */}
-      {docked && <div className="stage-frame flex min-h-80 flex-1 items-center justify-center p-6 text-center text-sm text-muted">The 3D view is in the Naming window.</div>}
+      {docked && <div className="stage-frame flex min-h-80 flex-1 items-center justify-center p-6 text-center text-sm text-muted">{dock?.plain ? "The 3D view is in the Set up window." : "The 3D view is in the Naming window."}</div>}
       <section
         id="viewer"
         tabIndex={large || docked ? undefined : 0}
@@ -543,7 +543,7 @@ export function RobotViewer({
           )}
           {bulk ? (
             <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 animate-pop rounded-md border border-accent/40 bg-surface/95 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-fg-2 shadow-sm backdrop-blur">
-              {docked ? "Tap parts to add and pick them, again to open one" : "Bulk edit: tap parts to select them"}
+              {dock?.plain ? "Tap a part to see its row" : docked ? "Tap parts to add and pick them, again to open one" : "Bulk edit: tap parts to select them"}
             </div>
           ) : null}
           {/* Over the colour legend, which stays readable beside it on a wide view. */}
