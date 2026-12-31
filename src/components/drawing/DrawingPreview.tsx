@@ -166,7 +166,7 @@ export function DrawingPreview({
                 <button className="btn h-8 text-xs" onClick={regenerate} disabled={!!busy} title="Make it again from Onshape (keeps saved notes and dimensions)">
                   Regenerate
                 </button>
-                <button className="btn h-8 text-xs text-rose-600" onClick={deleteApp} disabled={!!busy}>
+                <button className="btn h-8 text-xs text-bad" onClick={deleteApp} disabled={!!busy}>
                   Delete
                 </button>
               </>
@@ -183,7 +183,7 @@ export function DrawingPreview({
                 Replace
               </button>
             )}
-            <button className="btn h-8 text-xs text-rose-600" onClick={deleteFile} disabled={!!busy}>
+            <button className="btn h-8 text-xs text-bad" onClick={deleteFile} disabled={!!busy}>
               Delete
             </button>
             <input
@@ -220,7 +220,7 @@ export function DrawingPreview({
             ))}
           </div>
         )}
-        {error && <p className="mb-2 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+        {error && <p className="mb-2 text-sm text-bad">{error}</p>}
         {source === "app" && lock?.changed && (
           // CAD changed the drawing after the part was released: the shop should know before cutting.
           <Notice tone="warning" className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -310,7 +310,7 @@ export function FileView({ file, title, fill = false }: { file: DrawingFile; tit
     img.src = src;
   }, [image, src]);
 
-  if (failed) return <p className="text-sm text-rose-700 dark:text-rose-300">Couldn&apos;t load {file.filename}.</p>;
+  if (failed) return <p className="text-sm text-bad">Couldn&apos;t load {file.filename}.</p>;
   if (image) {
     return aspect ? (
       <ZoomStage aspect={aspect} className={fill ? "h-full" : "h-[calc(100dvh-9rem)] rounded-md"}>

@@ -42,7 +42,7 @@ export function MadeCountWindow({ made, full, machine, title, onSave, onClose }:
             <span className="font-mono text-lg font-bold text-muted tabular-nums">/ {full}</span>
           </span>
         </label>
-        {!valid && text.trim() !== "" && <p className="text-xs text-red-500">{`Between 0 and ${full}.`}</p>}
+        {!valid && text.trim() !== "" && <p className="text-xs text-bad">{`Between 0 and ${full}.`}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           {made < full && (
             <button type="button" className="btn h-10 px-3 tabular-nums active:scale-[0.98]" onClick={() => save(full)}>

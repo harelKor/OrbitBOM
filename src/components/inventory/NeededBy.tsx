@@ -35,7 +35,7 @@ function Box({ title, icon, tone, parts: ps, usage, sheet }: { title: string; ic
         <span className="shrink-0 text-base font-bold text-fg">{title}</span>
         <span className="shrink-0 rounded-full bg-surface px-2 font-mono text-sm font-bold tabular-nums">{ps.length}</span>
         {robots.length === 1 && only && (
-          <span translate="no" className="min-w-0 flex-1 truncate text-right text-sm text-muted">{systems === 1 ? trail(only) : only.robotName}</span>
+          <span translate="no" dir="auto" className="min-w-0 flex-1 truncate text-right text-sm text-muted">{systems === 1 ? trail(only) : only.robotName}</span>
         )}
         <span className="ml-auto"><Chevron open={open} small /></span>
       </button>
@@ -77,7 +77,7 @@ function Fold({ title, count, nested = false, children }: { title: string; count
         className={`flex w-full items-center gap-1 py-1.5 pr-2 text-left pointer-coarse:min-h-10 font-semibold hover:bg-raised ${nested ? "pl-4 text-xs" : "pl-1"}`}
       >
         <Chevron open={open} small />
-        <span translate="no" className="min-w-0 flex-1 truncate">{title}</span>
+        <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">{title}</span>
         <span className="shrink-0 font-mono text-xs text-muted tabular-nums">{count}</span>
       </button>
       {open && <div className={nested ? "pl-4" : "pl-2"}>{children}</div>}
@@ -107,14 +107,14 @@ function Rows({ parts, usage, sheet }: { parts: UsagePart[]; usage: ItemUsage; s
               disabled={opening === p.partId}
               className="flex w-full items-center gap-2 px-2 py-1.5 text-left pointer-coarse:min-h-10 hover:bg-raised active:scale-[0.98] disabled:opacity-60"
             >
-              <span translate="no" className="min-w-0 flex-1 truncate">{p.partName}</span>
-              {failed === p.partId && <span className="shrink-0 text-xs text-amber-600">Not found</span>}
+              <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">{p.partName}</span>
+              {failed === p.partId && <span className="shrink-0 text-xs text-warn">Not found</span>}
               {p.status && <span className="shrink-0 text-xs text-subtle">{statusText(p.status)}</span>}
               {!!p.taken && !p.inStock && <span className="shrink-0 text-xs font-semibold text-teal-700 tabular-nums dark:text-teal-300">{`${p.taken}/${p.quantity} taken`}</span>}
               {sheet || p.inStock ? (
                 <span className="shrink-0 font-mono text-xs tabular-nums">×{p.quantity}</span>
               ) : (
-                <span className={`shrink-0 font-mono text-xs font-semibold tabular-nums ${covered < p.quantity ? "text-amber-600" : "text-emerald-600"}`}>
+                <span className={`shrink-0 font-mono text-xs font-semibold tabular-nums ${covered < p.quantity ? "text-warn" : "text-ok"}`}>
                   {covered}/{p.quantity}
                 </span>
               )}

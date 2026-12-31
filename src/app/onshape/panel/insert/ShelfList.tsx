@@ -62,7 +62,7 @@ export function ShelfList({ query, readOnly, items }: { query: string; readOnly:
           ) : null}
         </div>
       )}
-      {readOnly && <p className="text-xs text-amber-500">This tab is a version: open the workspace to insert.</p>}
+      {readOnly && <p className="text-xs text-warn">This tab is a version: open the workspace to insert.</p>}
       <div className="sticky bottom-0 flex items-center gap-2 bg-bg py-2">
         <span className="flex-1 text-xs text-muted tabular-nums">{chosen.length ? `${chosen.length} picked` : "Tap items to pick them."}</span>
         <button type="button" className="btn btn-primary min-h-9 active:scale-[0.98] disabled:cursor-wait disabled:opacity-60" disabled={!chosen.length || busy || readOnly} onClick={() => void insert()}>

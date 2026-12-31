@@ -94,13 +94,13 @@ function PartTiles({ parts, bar, onRemove }: { parts: CardPart[]; bar: boolean; 
         const name = partTitle(p);
         const held = heldBack(p, bar);
         const tag = held ?? (missingDrawing(p) ? "No drawing" : staleDrawing(p) ? "Out of date" : uncheckedDrawing(p) ? "Check drawing" : null);
-        const tagColor = held === ALREADY ? "text-muted" : held ? "text-rose-500" : "text-amber-500";
+        const tagColor = held === ALREADY ? "text-muted" : held ? "text-bad" : "text-warn";
         return (
           <li key={p.id} className={`relative rounded-lg border bg-raised/40 ${held === ALREADY ? "border-line opacity-60" : held ? "border-rose-500/50 opacity-60" : "border-line"}`}>
             {/* Opens the part's window on top; this one stays open under it. */}
             <button type="button" onClick={() => void openPartWindow(p.id)} title={`Open ${name}`} className="press flex w-full flex-col items-center gap-1 rounded-lg p-2 hover:bg-raised active:scale-[0.98]">
               <Thumb part={p} size={72} />
-              <span translate="no" className="w-full truncate text-center text-xs font-medium">{name}</span>
+              <span translate="no" dir="auto" className="w-full truncate text-center text-xs font-medium">{name}</span>
               {tag && <span className={`text-center text-[0.6875rem] font-semibold ${tagColor}`}>{tag}</span>}
             </button>
             {onRemove && (
@@ -145,7 +145,7 @@ function Readiness({ parts }: { parts: CardPart[] }) {
               {r.bad ? "!" : <CheckIcon className="h-3 w-3" />}
             </span>
             <span className="min-w-0 flex-1">{r.text}</span>
-            <span className={`font-mono text-xs tabular-nums ${r.bad ? (r.stops ? "text-rose-500" : "text-amber-500") : "text-subtle"}`}>
+            <span className={`font-mono text-xs tabular-nums ${r.bad ? (r.stops ? "text-bad" : "text-warn") : "text-subtle"}`}>
               {r.of - r.bad}/{r.of}
             </span>
           </li>
@@ -260,7 +260,7 @@ function SystemLines({ systemId, report }: { systemId: string; report: (id: stri
           {data?.version && <span translate="no" className="ml-2 font-mono text-xs font-normal text-subtle">{data.version}</span>}
         </span>
         {data && (
-          <span className={`font-mono text-xs tabular-nums ${left ? "text-amber-500" : "text-emerald-500"}`}>
+          <span className={`font-mono text-xs tabular-nums ${left ? "text-warn" : "text-ok"}`}>
             {lines.length - left}/{lines.length}
           </span>
         )}

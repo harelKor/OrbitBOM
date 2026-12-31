@@ -152,7 +152,7 @@ export async function saveItem(itemId: string | null, input: ItemInput): Promise
   return error ? { id, error } : { id };
 }
 
-const linkMessage = (n: number) => `${n} BOM part${n === 1 ? " looks" : "s look"} like this item; ${n === 1 ? "it waits" : "they wait"} in To Review for Approve.`;
+const linkMessage = (n: number) => `${n} BOM part${n === 1 ? " looks" : "s look"} like this item; ${n === 1 ? "it waits" : "they wait"} in AI review for Approve.`;
 
 // The item window's "Find BOM parts": auto-link for this one item.
 export async function findBomParts(itemId: string): Promise<ActionResult> {
@@ -160,7 +160,7 @@ export async function findBomParts(itemId: string): Promise<ActionResult> {
   if (!isUuid(itemId)) return { error: "Unknown item." };
   const n = await autoLink({ itemIds: [itemId] }, { memberId: member.id, via: "ui" });
   refresh({ robots: true });
-  return { message: n ? linkMessage(n) : "No new BOM part looks like this item. Parts already waiting in To Review, and links someone rejected, aren't suggested again." };
+  return { message: n ? linkMessage(n) : "No new BOM part looks like this item. Parts already waiting in AI review, and links someone rejected, aren't suggested again." };
 }
 
 // Step 1 of a photo: a presigned PUT for the browser's shrunk JPEG, signed for its exact size.

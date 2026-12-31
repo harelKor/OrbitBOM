@@ -4,7 +4,7 @@ export function OneName({ names }: { names?: string[] }) {
   if (!names?.length) return null;
   return (
     <div className="space-y-1 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm text-fg">
-      <p className="font-semibold text-amber-600">Two sizes under one name</p>
+      <p className="font-semibold text-warn">Two sizes under one name</p>
       <p translate="no" className="font-semibold break-words">{names.join(", ")}</p>
       <p>The BOM counts them as one part, so the shop would make one size. Put the length in each name in Onshape.</p>
     </div>

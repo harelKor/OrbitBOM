@@ -154,7 +154,7 @@ export function BatchCard({
   // machine): flagged, never changed for the team (audit 2026-11-20).
   const problems = pack ? [] : fabBatchProblems(batch.machine, members);
   const warn = problems.length > 0 && (
-    <div className="flex min-w-0 items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400" title={problems.join(" · ")}>
+    <div className="flex min-w-0 items-center gap-1 text-xs font-semibold text-bad" title={problems.join(" · ")}>
       <span aria-hidden>⚠</span>
       <span className="min-w-0 truncate">{problems.join(" · ")}</span>
     </div>
@@ -307,7 +307,7 @@ export function BatchCard({
       aria-label={`Who makes ${what}`}
       title={mine ? "You make this batch" : undefined}
       className={`press max-w-full min-w-0 cursor-pointer truncate rounded-full border bg-surface/90 px-2 py-0.5 text-[0.6875rem] font-bold shadow-sm backdrop-blur-md transition-shadow hover:border-accent focus:outline-none pointer-coarse:min-h-9 pointer-coarse:text-xs ${
-        mine ? "border-sky-400 text-sky-600 shadow-[0_0_10px_2px_rgba(56,189,248,0.55)] dark:text-sky-300" : "border-line-strong text-fg"
+        mine ? "border-sky-400 text-info shadow-[0_0_10px_2px_rgba(56,189,248,0.55)]" : "border-line-strong text-fg"
       }`}
     >
       <option value="">Nobody yet</option>
@@ -758,7 +758,8 @@ export function BatchCard({
                 {cart ? cart.delivery : userBox}
               </span>
             )}
-            <BatchDate at={batch.createdAt} overlay />
+            {/* In Work the day only matters once it's done (Harel, 2026-12-31). */}
+            {(!work || stage === "finished") && <BatchDate at={batch.createdAt} overlay />}
           </div>
           {/* On the picture's bottom only in Work (Harel, 2026-12-27); never dimmed, so a batch sent on can be called back. */}
           {work && (
@@ -773,8 +774,13 @@ export function BatchCard({
           )}
           {/* A part in it changed after release: open the batch for its Changed tag and Update (Harel, 2026-12-22). */}
           {/* A part QA sent back: open the batch for its notes (Harel, 2026-12-22). */}
+          {/* On a phone the pills are a red strip along the top edge, so the picture stays clear
+              (Harel, 2026-12-31); the open batch says which part and why. */}
           {(members.some(fabOutdated) || members.some(isSentBack)) && (
-            <span className={`pointer-events-none absolute inset-x-0 flex flex-wrap justify-center gap-1 ${work ? "bottom-12" : "bottom-2"}`}>
+            <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-10 h-1.5 bg-red-600 shadow-[0_0_8px_1px_rgba(220,38,38,0.5)] sm:hidden" />
+          )}
+          {(members.some(fabOutdated) || members.some(isSentBack)) && (
+            <span className={`pointer-events-none absolute inset-x-0 flex flex-wrap justify-center gap-1 max-sm:sr-only ${work ? "bottom-12" : "bottom-2"}`}>
               {members.some(fabOutdated) && (
                 <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase shadow-[0_0_10px_2px_rgba(220,38,38,0.45)]" title="A part in this batch changed after it was released">
                   Changed
@@ -815,7 +821,7 @@ export function BatchCard({
           {warn}
           {/* Which parts, always in words: a pale plate's picture on the pale well can look blank. */}
           {work?.sentBack ? (
-            <div dir="auto" translate="no" className="-mt-1.5 min-w-0 truncate text-xs font-semibold text-red-600 dark:text-red-300" title={work.sentBack}>
+            <div dir="auto" translate="no" className="-mt-1.5 min-w-0 truncate text-xs font-semibold text-bad" title={work.sentBack}>
               {work.sentBack}
             </div>
           ) : members.length === 1 ? (
@@ -908,7 +914,7 @@ export function BatchDownloadMenu({ batch, members, what, onLayout }: { batch: B
               title="The batch's Onshape layout assembly as one STEP file"
             >
               <span className="font-medium text-fg">Layout STEP</span>
-              {batch.onshapeLayoutOld && <span className="text-[0.6875rem] font-bold text-red-600 dark:text-red-300">Out of date</span>}
+              {batch.onshapeLayoutOld && <span className="text-[0.6875rem] font-bold text-bad">Out of date</span>}
             </button>
           )}
           {steps.length > 0 && (
@@ -991,11 +997,11 @@ export function GcodeRow({ batch }: { batch: Batch }) {
       />
       {batch.gcode ? (
         <>
-          <a href={`/api/files/${batch.gcode.id}?download=1`} onClick={(e) => askOldGcode(e, batch)} className={`flex min-w-0 items-center gap-1 font-medium pointer-coarse:min-h-10 ${old ? "text-red-600 dark:text-red-300" : "text-fg hover:text-accent"}`} title={batch.gcode.filename}>
+          <a href={`/api/files/${batch.gcode.id}?download=1`} onClick={(e) => askOldGcode(e, batch)} className={`flex min-w-0 items-center gap-1 font-medium pointer-coarse:min-h-10 ${old ? "text-bad" : "text-fg hover:text-accent"}`} title={batch.gcode.filename}>
             <Icon name="gcode" className="h-4 w-4 shrink-0" />
             <span className="truncate">{batch.gcode.filename}</span>
           </a>
-          {old && <span className="font-semibold text-red-600 dark:text-red-300">{old}</span>}
+          {old && <span className="font-semibold text-bad">{old}</span>}
           {work && <><button className={btn} disabled={busy} onClick={() => input.current?.click()}>
             {busy ? "Uploading…" : "Replace"}
           </button>
@@ -1015,7 +1021,7 @@ export function GcodeRow({ batch }: { batch: Batch }) {
           {busy ? "Uploading…" : "Upload G-code"}
         </button>
       )}
-      {error && <span className="text-rose-700 dark:text-rose-300">{error}</span>}
+      {error && <span className="text-bad">{error}</span>}
     </div>
   );
 }

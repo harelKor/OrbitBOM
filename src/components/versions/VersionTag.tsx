@@ -33,7 +33,7 @@ export function VersionTag({ partId, tags, manual = false }: { partId: string; t
     <span onClick={(e) => e.stopPropagation()} className="contents">
       <Popover
         hideCaret
-        triggerClassName="inline-flex h-6 max-w-full min-w-0 items-center gap-1 rounded-full border border-sky-400/50 bg-white/90 px-2 text-[0.6875rem] font-semibold text-sky-600 shadow-sm backdrop-blur-md hover:border-sky-400"
+        triggerClassName="inline-flex h-6 max-w-full min-w-0 items-center gap-1 rounded-full border border-sky-400/50 bg-white/90 px-2 text-[0.6875rem] font-semibold text-info shadow-sm backdrop-blur-md hover:border-sky-400"
         trigger={
           <>
             <CheckIcon className="h-3 w-3 shrink-0" />
@@ -123,7 +123,7 @@ function OutdatedTag({ partId, tag, tags, outdated }: { partId: string; tag: Par
               <Icon name="arrow" className="h-4 w-4 text-subtle" />
             </button>
           </div>
-          {error && <p className="text-rose-600">{error}</p>}
+          {error && <p className="text-bad">{error}</p>}
           {edit ? (
             <button type="button" className="btn-primary w-full justify-center" disabled={pending} onClick={update} {...(outdated.key ? costHint(CALL_COSTS.commitOnePart) : {})}>
               {pending ? "Updating…" : "Update"}

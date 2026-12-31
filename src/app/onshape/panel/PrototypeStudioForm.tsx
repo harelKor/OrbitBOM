@@ -26,8 +26,8 @@ export function PrototypeStudioForm({
       <h1 className="text-base font-semibold">Sync as prototype</h1>
       <p className="text-muted">Every solid part in this Part Studio goes on the prototype&apos;s BOM, one of each, and it shows in 3D as it is here.</p>
       <SystemChoice robots={entries} systems={prototypes} idPrefix="prototype" words={{ robot: "Prototypes", system: "Prototype" }} />
-      {!onshapeConnected && <p className="text-amber-700">Connect Onshape on your OrbitParts profile page to pull the parts.</p>}
-      {state?.error && <p className="text-rose-700 dark:text-rose-300">{state.error}</p>}
+      {!onshapeConnected && <p className="text-warn">Connect Onshape on your OrbitParts profile page to pull the parts.</p>}
+      {state?.error && <p className="text-bad">{state.error}</p>}
       <button className="btn-primary w-full active:scale-[0.98]" disabled={pending} {...costHint(CALL_COSTS.linkAssembly)}>
         {pending ? "Linking and syncing…" : "Sync as prototype"}
       </button>

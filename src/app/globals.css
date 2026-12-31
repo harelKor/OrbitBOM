@@ -42,6 +42,12 @@
   --color-muted: #4b5260;
   --color-subtle: #6b7280;
   --color-faint: #9aa1ad;
+  /* Tones for what a tag or a line says (Harel, 2026-12-31): ok / warn / bad / info. Text in them
+     reads at 4.5:1 on cards in both themes; fills use them at /15. Use these, not amber-600 etc. */
+  --color-ok: #047857;
+  --color-warn: #b45309;
+  --color-bad: #be123c;
+  --color-info: #0369a1;
   /* Never under 11px, where the root size shrinks on a laptop (Harel, 2026-12-25). */
   --text-xs: max(11px, 0.75rem);
   --ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
@@ -91,6 +97,11 @@
 
 /* Dark mode: follows the device unless the greyscale slider picked a shade (data-theme on <html>). */
 @layer base {
+/* Team names keep their own direction (dir="auto"), so a Hebrew name is cut at its end, not its
+   start (Harel, 2026-12-31); the line still starts on the left, like the rest of the page. */
+:where(.truncate[dir="auto"]) {
+  text-align: left;
+}
 :root[data-theme="dark"] {
   --color-accent: #1e40ff;
   --color-bar: #0d1aa6;
@@ -109,6 +120,10 @@
   --color-muted: #a3a9b8;
   --color-subtle: #8a91a2;
   --color-faint: #5d6476;
+  --color-ok: #6ee7b7;
+  --color-warn: #fcd34d;
+  --color-bad: #fda4af;
+  --color-info: #7dd3fc;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -130,6 +145,10 @@
   --color-muted: #a3a9b8;
   --color-subtle: #8a91a2;
   --color-faint: #5d6476;
+  --color-ok: #6ee7b7;
+  --color-warn: #fcd34d;
+  --color-bad: #fda4af;
+  --color-info: #7dd3fc;
   color-scheme: dark;
   }
 }

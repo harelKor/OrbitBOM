@@ -21,10 +21,10 @@ export function ReleaseLine({ blockers, picked, onPick }: { blockers: Record<Rel
   if (!shown.length && !picked) return null;
   const tone = (r: ReleaseReason) =>
     r === "ready"
-      ? "text-emerald-700 dark:text-emerald-300"
+      ? "text-ok"
       : blockers[r].some((p) => stopsRelease(r, p))
-        ? "text-rose-600 dark:text-rose-300"
-        : "text-amber-700 dark:text-amber-300";
+        ? "text-bad"
+        : "text-warn";
   return (
     <div className="flex flex-wrap items-center gap-x-1 gap-y-1 text-sm">
       {shown.map((r, i) => {

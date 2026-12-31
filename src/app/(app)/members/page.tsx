@@ -1,4 +1,5 @@
 import { shortDay } from "@/lib/dates";
+import { Avatar } from "@/components/ui/Avatar";
 import { and, asc, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
@@ -76,9 +77,10 @@ export default async function MembersPage() {
             {requests.map((r) => (
               <li key={r.userId} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 {/* On a phone the name has its own line above the three buttons. */}
+                <Avatar name={r.name} src={r.avatarUrl} size={32} />
                 <div className="min-w-0 flex-1 basis-full sm:basis-0">
                   <div dir="auto" translate="no" className="truncate font-medium">{r.name}</div>
-                  <div translate="no" className="truncate text-sm text-muted">{r.email}</div>
+                  <div translate="no" dir="auto" className="truncate text-sm text-muted">{r.email}</div>
                 </div>
                 <form action={approveRequest.bind(null, r.userId, "build")}>
                   <button className="btn">Approve as Build</button>
@@ -103,7 +105,7 @@ export default async function MembersPage() {
               <li key={`${a.memberId}|${a.robotId}`} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1 max-sm:basis-full">
                   <div dir="auto" translate="no" className="truncate font-medium">{memberName.get(a.memberId)}</div>
-                  <div translate="no" className="truncate text-sm text-muted">{a.robotName}</div>
+                  <div translate="no" dir="auto" className="truncate text-sm text-muted">{a.robotName}</div>
                 </div>
                 <form action={approveProjectAccess.bind(null, a.memberId, a.robotId)}>
                   <button className="btn">Approve</button>
@@ -135,6 +137,7 @@ export default async function MembersPage() {
                   being cut (Harel, 2026-12-25). */}
               <div className="min-w-0 flex-1 max-sm:basis-full">
                 <div className="font-medium wrap-anywhere sm:truncate">
+                  <Avatar name={m.name} src={m.avatarUrl} size={28} className="mr-2 align-middle" />
                   <bdi translate="no">{m.name}</bdi>
                   {m.isAdmin && (
                     <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[0.6875rem] text-white">
@@ -145,7 +148,7 @@ export default async function MembersPage() {
                 </div>
                 {/* Emails are for admins only (audit, 2026-11-20): members see each other's team. */}
                 {me.isAdmin ? (
-                  <div translate="no" className="truncate text-sm text-muted">{m.email}</div>
+                  <div translate="no" dir="auto" className="truncate text-sm text-muted">{m.email}</div>
                 ) : (
                   m.team && (
                     <div className="truncate text-sm text-muted">
@@ -211,7 +214,7 @@ export default async function MembersPage() {
                   </span>
                   <CopyLink path={`/invite/${i.token}`} />
                   <form action={revokeInvite.bind(null, i.token)}>
-                    <button className="text-sm text-rose-700 dark:text-rose-300">Revoke</button>
+                    <button className="text-sm text-bad">Revoke</button>
                   </form>
                 </li>
               ))}

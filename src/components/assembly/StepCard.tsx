@@ -94,10 +94,10 @@ export function StepCard(p: Props) {
             <span translate="no" dir="auto">{stepTitle(book, step, lang)}</span>
           </h2>
           {!inner && <Takes book={book} data={data} step={step} />}
-          {step.draft && <p className="text-xs font-bold text-amber-600">Draft · only the CAD Team sees it</p>}
+          {step.draft && <p className="text-xs font-bold text-warn">Draft · only the CAD Team sees it</p>}
           {!step.draft && <ReadyLine step={step} list={list} ready={ready} done={done} onMissing={p.onMissing} onMore={canTick ? () => p.onTick(true) : undefined} />}
           {!done && p.worker}
-          {p.tools && lostParts(data, step, p.copies) && <p className="text-xs font-semibold text-amber-600">Some of its parts aren&apos;t in CAD any more. Edit it to take them out.</p>}
+          {p.tools && lostParts(data, step, p.copies) && <p className="text-xs font-semibold text-warn">Some of its parts aren&apos;t in CAD any more. Edit it to take them out.</p>}
         </div>
         {open && !done && p.onIt}
         {step.draft ? p.approve : inner && !canTick ? <Progress {...book.progress(inner)} /> : <DoneButton step={step} done={done} canTick={canTick} offer={!open && canBuild} onTick={p.onTick} />}
@@ -420,14 +420,14 @@ function DoneButton({ step, done, canTick, offer, onTick }: { step: AssemblyStep
         aria-checked={done}
         disabled={!canTick}
         onClick={() => onTick(!done)}
-        className={`press inline-flex h-10 items-center gap-1.5 rounded-md px-3 font-semibold active:scale-[0.98] sm:px-4 ${done ? "bg-emerald-500/15 text-emerald-600" : "border border-emerald-600/60 text-emerald-600 hover:bg-emerald-500/10"}`}
+        className={`press inline-flex h-10 items-center gap-1.5 rounded-md px-3 font-semibold active:scale-[0.98] sm:px-4 ${done ? "bg-emerald-500/15 text-ok" : "border border-emerald-600/60 text-ok hover:bg-emerald-500/10"}`}
       >
         ✓ <span>Done</span>
       </button>
       {done && step.tick && (
         // On a phone the name over the time: in one line they left the title a word wide.
         <span className="flex max-w-24 flex-col items-end text-[0.6875rem] text-subtle sm:max-w-none sm:flex-row sm:gap-1">
-          <span translate="no" className="max-w-full truncate">{step.tick.by ?? "Someone"}</span>
+          <span translate="no" dir="auto" className="max-w-full truncate">{step.tick.by ?? "Someone"}</span>
           <span className="max-sm:hidden">·</span>
           <LocalTime at={step.tick.at} />
         </span>

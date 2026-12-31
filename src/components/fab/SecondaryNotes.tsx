@@ -77,7 +77,7 @@ function QaBy({ qa }: { qa: NonNullable<CardPart["qaFail"]> }) {
   );
 }
 
-function FailedLines({ part, mark = "text-rose-500" }: { part: CardPart; mark?: string }) {
+function FailedLines({ part, mark = "text-bad" }: { part: CardPart; mark?: string }) {
   return part.qaFail?.failed.map((f, i) => (
     <p key={i}>
       <span className={mark}>✗ </span>
@@ -107,7 +107,7 @@ export function SecondaryNotes({ part, withNote = false, className = "" }: { par
       }}
       className={`cursor-pointer rounded-lg border border-red-500/60 bg-red-500/10 px-2 py-1.5 text-[0.75rem] leading-snug text-fg ${className}`}
     >
-      <p className="flex flex-wrap items-center gap-x-1.5 font-bold text-red-600 uppercase dark:text-red-300">
+      <p className="flex flex-wrap items-center gap-x-1.5 font-bold text-bad uppercase">
         <span>{headline(part)}</span>
         {qa && (
           <span className="font-normal normal-case text-subtle">

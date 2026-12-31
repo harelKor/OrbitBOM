@@ -383,7 +383,7 @@ function Fold({ title, count, thumb, onIsolate, initial = false, reveal = 0, chi
             </span>
           )}
           <span className="min-w-0 flex-1 truncate">{title}</span>
-          {count > 0 && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-600 tabular-nums">{count} open</span>}
+          {count > 0 && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-warn tabular-nums">{count} open</span>}
           <span className={`text-xs text-subtle ${open ? "" : "rotate-180"}`}>▴</span>
         </button>
         {onIsolate && (

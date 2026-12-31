@@ -28,7 +28,7 @@ export function ApartBar({ apart, nameOf, ready, several, onSeveral, canGroup }:
           ) : ask ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <div className="min-w-0">
-                <p translate="no" className="max-w-[26rem] truncate font-semibold">{say(ask.parts)}</p>
+                <p translate="no" dir="auto" className="max-w-[26rem] truncate font-semibold">{say(ask.parts)}</p>
                 {screws > 0 && <p className="text-fg-2">{screws === 1 ? "1 screw holds it" : `${screws} screws hold it`}</p>}
                 {along.length > 0 && (
                   <p className="max-w-[26rem] text-fg-2">
@@ -36,7 +36,7 @@ export function ApartBar({ apart, nameOf, ready, several, onSeveral, canGroup }:
                   </p>
                 )}
                 {by.length > 0 && (
-                  <p className="text-amber-600">
+                  <p className="text-warn">
                     <span translate="no">{say(by)}</span> <span>{by.length === 1 ? "is in the way" : "are in the way"}</span>
                   </p>
                 )}
@@ -99,7 +99,7 @@ export function ApartBar({ apart, nameOf, ready, several, onSeveral, canGroup }:
         </div>
       </div>
       {apart.failed && (
-        <p className="absolute inset-x-0 top-2 z-20 mx-auto w-fit rounded-md bg-rose-500/15 px-3 py-1.5 text-sm text-rose-600">The parts couldn&apos;t be read. Close the window and open it again.</p>
+        <p className="absolute inset-x-0 top-2 z-20 mx-auto w-fit rounded-md bg-rose-500/15 px-3 py-1.5 text-sm text-bad">The parts couldn&apos;t be read. Close the window and open it again.</p>
       )}
     </>
   );
@@ -119,7 +119,7 @@ function SubName({ n, screws, by, onYes, onNo }: { n: number; screws: number; by
         <p className="font-semibold">{`Sub-assembly of ${n} parts`}</p>
         {screws > 0 && <p className="text-fg-2">{screws === 1 ? "1 screw holds it" : `${screws} screws hold it`}</p>}
         {by.length > 0 && (
-          <p className="text-amber-600">
+          <p className="text-warn">
             <span translate="no">{by.join(", ")}</span> <span>{by.length === 1 ? "is in the way" : "are in the way"}</span>
           </p>
         )}

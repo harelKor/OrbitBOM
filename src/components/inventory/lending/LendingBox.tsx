@@ -35,7 +35,7 @@ export function LendingBox({ summary }: { summary: LendingSummary }) {
             <>
               <span className="font-mono tabular-nums">{summary.open}</span> lend{summary.open === 1 ? "" : "s"} out ·{" "}
               <span className="font-mono tabular-nums">{summary.parts}</span> part{summary.parts === 1 ? "" : "s"}
-              {summary.overdue > 0 && <span className="font-semibold text-rose-500"> · {summary.overdue} overdue</span>}
+              {summary.overdue > 0 && <span className="font-semibold text-bad"> · {summary.overdue} overdue</span>}
             </>
           ) : !summary.borrowed ? (
             "Nothing out. Parts lent to teams or taken for something else show here."
@@ -43,12 +43,12 @@ export function LendingBox({ summary }: { summary: LendingSummary }) {
             "Nothing out"
           )}
           {!!summary.borrowed && (
-            <span className="font-semibold text-amber-600 dark:text-amber-400">
+            <span className="font-semibold text-warn">
               {" · "}
               <span className="font-mono tabular-nums">{summary.borrowed}</span> borrowed from teams
             </span>
           )}
-          {!!summary.giveBack && <span className="font-semibold text-rose-500"> · {summary.giveBack} to give back</span>}
+          {!!summary.giveBack && <span className="font-semibold text-bad"> · {summary.giveBack} to give back</span>}
         </span>
       </span>
       <Icon name="arrow" className="h-5 w-5 shrink-0 text-muted" />

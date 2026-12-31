@@ -79,7 +79,7 @@ export function AddMaterialDialog({ partId, open, onClose }: { partId: string; o
         ) : (
           !error && <p className="text-sm text-subtle">Loading…</p>
         )}
-        {error && <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="btn" onClick={onClose}>
             Cancel

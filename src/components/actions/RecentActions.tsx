@@ -175,7 +175,7 @@ export function RecentActions({
                     <span className="block truncate">
                       <span className="font-bold">{a.memberName ? <span translate="no">{a.memberName}</span> : "Someone"}</span>
                       {a.kind === "system" ? (
-                        <span className="text-sky-600"> · System update {a.label}</span>
+                        <span className="text-info"> · System update {a.label}</span>
                       ) : a.statusTo ? (
                         <span className="text-muted"> → {statusText(a.statusTo)}</span>
                       ) : (
@@ -266,7 +266,7 @@ export function RecentActions({
                     <div className="truncate font-semibold">
                       {a.kind === "system" ? (
                         <>
-                          <span className="text-sky-600">System update {a.label}</span> <span className="font-normal text-subtle">in</span> <Place a={a} />
+                          <span className="text-info">System update {a.label}</span> <span className="font-normal text-subtle">in</span> <Place a={a} />
                         </>
                       ) : (
                         <>

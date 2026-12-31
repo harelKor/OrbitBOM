@@ -263,7 +263,7 @@ export function InsertFromRobot({
                     )}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-xs font-medium text-fg">{name}</span>
-                      <span className={`block truncate text-[0.6875rem] ${v?.ok === false ? "text-amber-500" : "text-muted"}`}>
+                      <span className={`block truncate text-[0.6875rem] ${v?.ok === false ? "text-warn" : "text-muted"}`}>
                         {sid ? sysName(sid) : "No system"}
                         {v ? ` · ${v.text}` : ""}
                       </span>
@@ -277,7 +277,7 @@ export function InsertFromRobot({
             </ul>
           )}
         </div>
-        {readOnly && <p className="text-xs text-amber-500">This tab is a version: open the workspace to insert.</p>}
+        {readOnly && <p className="text-xs text-warn">This tab is a version: open the workspace to insert.</p>}
         {result && (
           <div className={`rounded-lg border p-2 text-xs ${result.ok ? "border-emerald-500/40 bg-emerald-500/10 text-fg" : "border-red-500/40 bg-red-500/10 text-fg"}`} role="status">
             <p>{result.text}</p>

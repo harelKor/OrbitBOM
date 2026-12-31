@@ -67,18 +67,18 @@ export function ProductName({ item, className = "", wrap = false }: { item: Pick
     );
   return (
     <span className={`flex min-w-0 items-center gap-1 ${className}`} onClick={(e) => e.stopPropagation()}>
-      <a dir="auto" translate="no" href={first.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className={`min-w-0 ${fit} text-sky-600 underline-offset-2 hover:underline dark:text-sky-400`} title={`${item.name} · ${first.site || hostOf(first.url)}`}>
+      <a dir="auto" translate="no" href={first.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className={`min-w-0 ${fit} text-info underline-offset-2 hover:underline`} title={`${item.name} · ${first.site || hostOf(first.url)}`}>
         {item.name}
       </a>
       {more.length > 0 && (
-        <Popover hideCaret triggerClassName="shrink-0 text-xs text-sky-600" trigger={<span aria-label="Other product links">▾</span>}>
+        <Popover hideCaret triggerClassName="shrink-0 text-xs text-info" trigger={<span aria-label="Other product links">▾</span>}>
           {() => (
             <ul className="space-y-1 p-1 text-sm">
               {item.cotsLinks.map((l) => (
                 <li key={l.url}>
-                  <a href={l.url} target="_blank" rel="noreferrer" className="block truncate rounded-md px-2 py-1.5 text-sky-600 hover:bg-raised">
+                  <a href={l.url} target="_blank" rel="noreferrer" className="block truncate rounded-md px-2 py-1.5 text-info hover:bg-raised">
                     {l.site || hostOf(l.url)}
-                    {l.priceUsd != null && <span className="ml-2 font-mono text-xs text-emerald-600 tabular-nums">${l.priceUsd.toFixed(2)}</span>}
+                    {l.priceUsd != null && <span className="ml-2 font-mono text-xs text-ok tabular-nums">${l.priceUsd.toFixed(2)}</span>}
                   </a>
                 </li>
               ))}
@@ -262,7 +262,7 @@ export const ItemCard = memo(function ItemCard({
               stop(e);
               pushQuery({ loc: location.id });
             }}
-            className="press flex h-7 w-7 items-center justify-center rounded-full border border-line bg-surface/90 text-accent backdrop-blur-md active:scale-[0.98]"
+            className="press flex h-7 w-7 items-center pointer-coarse:h-9 pointer-coarse:w-9 justify-center rounded-full border border-line bg-surface/90 text-accent backdrop-blur-md active:scale-[0.98]"
           >
             <Icon name="map" className="h-4 w-4" />
           </button>
@@ -399,7 +399,7 @@ export function ItemPrice({ price, suffix = "" }: { price: number; suffix?: stri
   const currency = useCurrency();
   return (
     <span className="inline-flex items-center gap-1">
-      <span className="font-mono font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
+      <span className="font-mono font-semibold text-ok tabular-nums">
         {formatPrice(price, currency)}
         {suffix}
       </span>
@@ -545,7 +545,7 @@ export function PieceStepper({ item, onStep }: { item: Pick<Item, "inStock" | "p
       hideCaret
       align="right"
       // Bigger on phones so it opens on the first tap in the shop (Harel, 2026-11-05).
-      triggerClassName="ml-1 rounded-full bg-white/20 px-1.5 text-[0.625rem] hover:bg-white/30 pointer-coarse:min-h-8 pointer-coarse:px-3 pointer-coarse:text-xs pointer-coarse:font-semibold"
+      triggerClassName="ml-1 rounded-full bg-white/20 px-1.5 text-[0.625rem] hover:bg-white/30 pointer-coarse:min-h-9 pointer-coarse:px-3 pointer-coarse:text-xs pointer-coarse:font-semibold"
       panelClassName="ring-1 ring-white/15 shadow-lg"
       trigger={<span>pieces ▾</span>}
     >
@@ -612,7 +612,7 @@ export function NewSize({ base, label, onAdd, bare = false }: { base: PieceBase;
     setA("");
     setB("");
   };
-  const box = "h-8 min-w-0 rounded-md border border-line bg-raised px-2 font-mono text-sm tabular-nums outline-none focus:border-sky-400/60";
+  const box = "h-8 min-w-0 pointer-coarse:h-10 rounded-md border border-line bg-raised px-2 font-mono text-sm tabular-nums outline-none focus:border-sky-400/60";
   const keys = (e: React.KeyboardEvent) => e.key === "Enter" && add();
   return (
     <div className={`flex items-center gap-1.5 ${bare ? "" : "border-t border-line p-1 pt-2"}`} onClick={(e) => e.stopPropagation()}>
@@ -626,7 +626,7 @@ export function NewSize({ base, label, onAdd, bare = false }: { base: PieceBase;
       ) : (
         <input value={a} onChange={(e) => setA(e.target.value)} onKeyDown={keys} inputMode="numeric" placeholder="Length (mm)" aria-label="Length (mm)" className={`${box} w-24 flex-1`} />
       )}
-      <button type="button" disabled={!size} onClick={add} className="press h-8 shrink-0 rounded-md bg-sky-500 px-2.5 text-xs font-semibold text-white hover:bg-sky-400 active:scale-[0.98] disabled:opacity-40">
+      <button type="button" disabled={!size} onClick={add} className="press h-8 shrink-0 pointer-coarse:h-10 rounded-md bg-sky-500 px-2.5 text-xs font-semibold text-white hover:bg-sky-400 active:scale-[0.98] disabled:opacity-40">
         Add
       </button>
     </div>

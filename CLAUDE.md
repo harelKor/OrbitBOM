@@ -593,6 +593,13 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `countShortForRobots`). A system page on a phone folds its 3D (`bom/PhoneModelFold.tsx`, never mounted until opened); its release
   line (`bom/ReleaseLine.tsx`) groups unreleased parts by `releaseReason` (`bom/releaseReasons.ts`, shared with `ReleaseChecklist`).
   Push kinds `changed` (from `commitDraft`, to the batch's maker), `order` (bought parts Released), `late` (daily, past delivery date).
+- Look (Harel, 2026-12-31): status text colours are the tones `text-ok` / `text-warn` / `text-bad` / `text-info` (`globals.css`, 4.5:1
+  in both themes), never amber-600 etc.; a tag that says something is `<Badge tone>` (`ui/Badge.tsx`, `solid` over pictures), a
+  tappable one `Chip`. A card picture shows at most two tags, the rest behind "+N" (`PictureTags` in `PartCard.tsx`). Short status
+  names live in `config/statuses.ts` (`shortStatus`, `midStatus`). Truncated team names carry `dir="auto"`. Member pictures:
+  `<Avatar name src?>` (`ui/Avatar.tsx`, by name from `/api/members/pictures` when the page has no `src`). Loading placeholders
+  are shaped by the coming path (`shapeOf` in `ui/PageSkeleton.tsx`). `celebrate()` (`ui/celebrate.ts`) for a finished batch;
+  `CelebrateAt100` for a system reaching 100%. The other team's menu group starts folded (`OTHER_TEAMS` in `LeftNav.tsx`).
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
   Browser uploads: `startSize` (`storage/uploads.ts`) and `presignUpload(key, bytes)`, which signs the exact length so
   R2 stores only what `takeUpload` counted; finish with `checkUpload`. Keep-alive's `sweepStrayUploads` (`storage/sweep.ts`)

@@ -349,7 +349,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
       className="press flex min-h-9 max-w-full shrink-0 items-center gap-1.5 rounded-full border border-current px-3 py-1 text-xs font-semibold transition-colors duration-150 hover:bg-current/10 active:scale-[0.98] disabled:opacity-50"
     >
       <span>Remove</span>
-      <span translate="no" className="max-w-[12rem] truncate font-bold">{suggested.part.name}{suggested.part.quantity > 1 && ` ×${suggested.part.quantity}`}</span>
+      <span translate="no" dir="auto" className="max-w-[12rem] truncate font-bold">{suggested.part.name}{suggested.part.quantity > 1 && ` ×${suggested.part.quantity}`}</span>
       <span className="font-normal">{suggested.fits ? "so the rest fits" : "to start with"}</span>
     </button>
   );
@@ -406,13 +406,13 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
       }
     >
       {error ? (
-        <p className="text-sm text-rose-600">{error}</p>
+        <p className="text-sm text-bad">{error}</p>
       ) : !data || !nested ? (
         <p className="text-sm text-muted">Laying the parts flat…</p>
       ) : (
         <div className="flex flex-col gap-4">
           {saveError && (
-            <p role="alert" className="rounded-lg border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
+            <p role="alert" className="rounded-lg border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-sm text-bad">
               <span className="font-semibold">This layout isn&apos;t saved.</span> <span>{saveError}</span> <span>Trying again…</span>
             </p>
           )}
@@ -498,9 +498,9 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
             <span>
               <span className="font-mono tabular-nums text-fg">{placements.length}</span>/<span className="font-mono tabular-nums">{total}</span> copies placed
             </span>
-            {over > 0 && <span className="text-amber-500">{over} don&apos;t fit on this sheet</span>}
-            {over > 0 && !noPiece && suggestButton && <span className="text-amber-600 dark:text-amber-400">{suggestButton}</span>}
-            {clashes.size > 0 && <span className="text-rose-500">{clashes.size} too close or off the sheet</span>}
+            {over > 0 && <span className="text-warn">{over} don&apos;t fit on this sheet</span>}
+            {over > 0 && !noPiece && suggestButton && <span className="text-warn">{suggestButton}</span>}
+            {clashes.size > 0 && <span className="text-bad">{clashes.size} too close or off the sheet</span>}
             <span>Drag to move · ←/→ turn 5° left / right (Shift 1°) · R turns 90° · double-click a part for its 3D view and the face it lies on · right-click (or hold) a part for its menu · wheel or pinch zooms, drag the sheet to move around</span>
             {/* Its room is kept while nothing is picked, or a press on a part moved the window under the pointer. */}
             <span className={`flex items-center gap-1 ${selected && !busy ? "" : "invisible"}`}>
@@ -535,7 +535,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
               width="w-[min(30rem,calc(100vw-2rem))]"
               title={
                 <span className="flex min-w-0 items-center gap-2">
-                  <span translate="no" className="truncate">{previewPart.name}</span>
+                  <span translate="no" dir="auto" className="truncate">{previewPart.name}</span>
                   <span className="shrink-0 font-mono text-xs font-normal text-muted tabular-nums">
                     {mm(previewPart.w)} × {mm(previewPart.h)} × {Math.round(previewPart.thickness * 10) / 10}mm
                   </span>
@@ -557,10 +557,10 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
                   )}
                 </div>
                 <p className="text-xs text-muted">
-                  The <span className="font-semibold text-emerald-500">green</span> face lies on the sheet. Click another flat face to lay the part on it, or
+                  The <span className="font-semibold text-ok">green</span> face lies on the sheet. Click another flat face to lay the part on it, or
                   Flip it. Every copy of this part follows, in the layout, its Onshape assembly and the DXFs.
                 </p>
-                {faceError && <p className="text-sm text-rose-600">{faceError}</p>}
+                {faceError && <p className="text-sm text-bad">{faceError}</p>}
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {previewPart.chosen && (
                     <button type="button" className="btn min-h-10 active:scale-[0.98]" disabled={faceBusy || busy} onClick={() => void setFace(previewPart.partId, null)}>
@@ -583,7 +583,7 @@ export function BatchLayoutDialog({ groupId, name, machine = null, open, onClose
           <PartList parts={parts} />
           {data.missing.length > 0 && (
             <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-xs">
-              <div className="mb-1 font-semibold text-amber-600 dark:text-amber-400">Not in the layout</div>
+              <div className="mb-1 font-semibold text-warn">Not in the layout</div>
               <ul className="flex flex-col gap-0.5">
                 {data.missing.map((m) => (
                   <li key={m.partId}>
@@ -627,7 +627,7 @@ function Advisor({ data, advice, action }: { data: BatchLayout; advice: ReturnTy
     return (
       <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]">
         <span className="text-muted">Recommended stock on shelf: </span>
-        <span className="font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
+        <span className="font-mono font-bold tabular-nums text-warn">
           {advice.piece.label}mm{advice.piece.share && advice.piece.share !== "≈" ? ` (${advice.piece.share === "Full" ? "full sheet" : `${advice.piece.share} sheet`})` : ""}
         </span>
         <span className="text-muted">
@@ -641,7 +641,7 @@ function Advisor({ data, advice, action }: { data: BatchLayout; advice: ReturnTy
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-rose-500/50 bg-rose-500/10 p-3 text-sm">
       <div className="min-w-0 sm:flex-1">
-      <span className="font-semibold text-rose-600 dark:text-rose-400">No single piece on the shelf fits all the parts.</span>{" "}
+      <span className="font-semibold text-bad">No single piece on the shelf fits all the parts.</span>{" "}
       {biggest && advice.sheetsNeeded > 0 ? (
         <span className="text-muted">
           It splits over <span className="font-mono tabular-nums text-fg">{advice.sheetsNeeded}</span> × {biggest.label}mm (
@@ -655,7 +655,7 @@ function Advisor({ data, advice, action }: { data: BatchLayout; advice: ReturnTy
         </span>
       )}
       </div>
-      {action && <div className="ml-auto max-w-full text-rose-600 dark:text-rose-400">{action}</div>}
+      {action && <div className="ml-auto max-w-full text-bad">{action}</div>}
     </div>
   );
 }
@@ -676,13 +676,13 @@ function PartList({ parts }: { parts: FlatPart[] }) {
           }
         >
           <span className="h-2 w-2 rounded-full bg-slate-400" />
-          <span translate="no" className="max-w-[12rem] truncate font-medium">{p.name}</span>
+          <span translate="no" dir="auto" className="max-w-[12rem] truncate font-medium">{p.name}</span>
           <span className="font-mono tabular-nums text-muted">×{p.quantity}</span>
           <span className="font-mono tabular-nums text-subtle">
             {mm(p.w)}×{mm(p.h)}×{p.thickness.toFixed(1)}
           </span>
-          {p.sheetMetal && <span className="text-sky-500">flat pattern</span>}
-          {!p.plate && <span className="text-amber-500">not flat</span>}
+          {p.sheetMetal && <span className="text-info">flat pattern</span>}
+          {!p.plate && <span className="text-warn">not flat</span>}
         </span>
       ))}
     </div>

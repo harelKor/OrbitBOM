@@ -20,7 +20,7 @@ export function SpareNote({ spare }: { spare: SpareState }) {
   const match = matchText(spare);
   return (
     <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-      <span className={`tabular-nums ${spare.ready >= spare.need ? "text-muted" : "font-semibold text-amber-800 dark:text-amber-300"}`}>{`${spare.ready} of ${spare.need} ready`}</span>
+      <span className={`tabular-nums ${spare.ready >= spare.need ? "text-muted" : "font-semibold text-warn"}`}>{`${spare.ready} of ${spare.need} ready`}</span>
       {spare.coming.map((c) => (
         <span key={c.status} className="text-muted tabular-nums">
           {c.count} {c.status}

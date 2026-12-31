@@ -108,7 +108,7 @@ function ItemNotesBox({ item, onSaved, onError }: { item: Item; onSaved: () => v
   }
   return (
     <label className="block rounded-xl border-2 border-amber-400/70 bg-amber-50 px-3 py-2 shadow-[3px_4px_0_0_rgba(245,158,11,0.25)] focus-within:border-amber-500 dark:bg-amber-400/10">
-      <span className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-amber-700 uppercase dark:text-amber-300">
+      <span className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-warn uppercase">
         <Icon name="note" className="h-3.5 w-3.5" />
         Notes
       </span>
@@ -547,7 +547,7 @@ export function ItemBody({
   );
   const footer = (
     <>
-      {message && <p className="text-sm text-emerald-700">{message}</p>}
+      {message && <p className="text-sm text-ok">{message}</p>}
       {/* History and the pencil share the last line. */}
       <div className="flex items-start justify-between gap-2 border-t border-line pt-2">
         <div className="min-w-0 flex-1">
@@ -556,7 +556,7 @@ export function ItemBody({
         {work && !item.station && (
           <button
             type="button"
-            className="btn mt-1 h-8 w-8 shrink-0 justify-center px-0 active:scale-[0.98]"
+            className="btn mt-1 h-8 w-8 shrink-0 pointer-coarse:h-10 pointer-coarse:w-10 justify-center px-0 active:scale-[0.98]"
             disabled={!data}
             onClick={() => {
               setDraft(draftOf(item));
@@ -642,7 +642,7 @@ export function ItemBody({
                 {item.sheet && <span>{isSheetGoods(cat?.label ?? item.name) ? "sheets on the shelf" : "on the shelf"}</span>}
                 {item.sheet && usage?.need ? " · " : ""}
                 {usage?.need ? <span>{`Robots need ${usage.need}`}</span> : null}
-                {gap > 0 && <span className="font-mono font-semibold text-rose-500 tabular-nums">{item.sheet || usage?.need ? " · " : ""}{gap} short</span>}
+                {gap > 0 && <span className="font-mono font-semibold text-bad tabular-nums">{item.sheet || usage?.need ? " · " : ""}{gap} short</span>}
               </div>
             )}
           </div>
@@ -757,7 +757,7 @@ function ItemMenu({
       // Edit link widens the panel into a clearly framed search box.
       width={linking ? 352 : undefined}
       panelClassName={linking ? "rounded-xl! border-2! border-accent/60! bg-surface! p-3! shadow-[0_12px_32px_rgba(0,0,0,0.6)]! ring-1 ring-white/15" : ""}
-      triggerClassName="press flex h-8 w-8 items-center justify-center rounded-full border border-white/40 bg-[#0D111A]/60 leading-none text-white shadow-sm backdrop-blur-md transition-colors duration-150 hover:border-sky-400/60 hover:text-sky-300 active:scale-[0.98]"
+      triggerClassName="press flex h-8 w-8 items-center pointer-coarse:h-10 pointer-coarse:w-10 justify-center rounded-full border border-white/40 bg-[#0D111A]/60 leading-none text-white shadow-sm backdrop-blur-md transition-colors duration-150 hover:border-sky-400/60 hover:text-sky-300 active:scale-[0.98]"
       trigger={
         <>
           <Icon name="more" className="h-4 w-4" />
@@ -787,7 +787,7 @@ function ItemMenu({
               <Icon name="download" className="h-4 w-4 rotate-180" /> Upload photo
             </button>
             {hasPhoto && (
-              <button type="button" className={`${row} text-rose-500`} onClick={() => done(onDeletePhoto)}>
+              <button type="button" className={`${row} text-bad`} onClick={() => done(onDeletePhoto)}>
                 <Icon name="close" className="h-4 w-4" /> Delete photo
               </button>
             )}
@@ -800,7 +800,7 @@ function ItemMenu({
               </>
             )}
             {item.cotsLinks.map((l) => (
-              <button key={l.url} type="button" className={`${row} text-rose-500`} onClick={() => done(() => onUnlink(l))}>
+              <button key={l.url} type="button" className={`${row} text-bad`} onClick={() => done(() => onUnlink(l))}>
                 <Icon name="close" className="h-4 w-4" /> Unlink {l.site || hostOf(l.url)}
               </button>
             ))}

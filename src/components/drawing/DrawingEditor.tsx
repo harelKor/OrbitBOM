@@ -1254,7 +1254,7 @@ export function DrawingEditor({
       className="modal-enter m-0 h-dvh max-h-none w-screen max-w-none flex-col border-0 bg-[#07090E]/95 p-3 text-fg backdrop-blur open:flex sm:p-5"
     >
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h2 translate="no" className="min-w-0 basis-full truncate text-lg font-semibold text-white sm:flex-1 sm:basis-auto">{data?.title.name ?? "Drawing"}</h2>
+        <h2 translate="no" dir="auto" className="min-w-0 basis-full truncate text-lg font-semibold text-white sm:flex-1 sm:basis-auto">{data?.title.name ?? "Drawing"}</h2>
         {locked ? (
           reason === null ? (
             <>
@@ -1289,7 +1289,7 @@ export function DrawingEditor({
         {!locked && <button className="btn" onClick={regenerate} disabled={!data || !!busy} title="Make it again from Onshape (keeps saved notes and dimensions)">
           {busy === "regenerate" ? "Regenerating…" : "Regenerate"}
         </button>}
-        {!locked && <button className="btn text-rose-600" onClick={deleteDrawing} disabled={!data || !!busy}>
+        {!locked && <button className="btn text-bad" onClick={deleteDrawing} disabled={!data || !!busy}>
           {busy === "delete" ? "Deleting…" : "Delete"}
         </button>}
         <button className="btn" onClick={() => downloadDrawing(partId, "pdf").catch((e: Error) => setError(e.message))} disabled={!drawing || h.dirty} title={h.dirty ? "Save first" : undefined}>
@@ -1315,7 +1315,7 @@ export function DrawingEditor({
           {addBusy && !adding ? "Loading…" : "Add view"}
         </button>
         {selected?.type === "view" && isExtra(selected.id) && (
-          <button className="btn h-8 text-rose-500" onClick={() => remove(selected)} title="Delete this added view (Delete)">
+          <button className="btn h-8 text-bad" onClick={() => remove(selected)} title="Delete this added view (Delete)">
             Delete view
           </button>
         )}

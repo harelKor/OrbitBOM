@@ -47,7 +47,7 @@ export function GeometryPicker({ studioUrl, initial = [] }: { studioUrl: string;
       <legend className="label">Geometry sketches</legend>
       <input type="hidden" name="sketches" value={value} />
       <p className="text-xs text-muted">Shown in the 3D views where Onshape draws them; Shift+H shows or hides them.</p>
-      {error && <p className="text-amber-700 dark:text-amber-300">{error}</p>}
+      {error && <p className="text-warn">{error}</p>}
       {!all && !error && <p className="text-muted">Loading the sketches…</p>}
       {all && !list.length && <p className="text-muted">This Part Studio has no sketches.</p>}
       {list.length > 0 && (

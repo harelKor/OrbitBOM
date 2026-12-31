@@ -800,7 +800,7 @@ export function Scanner({
       )}
       {saving && <p className="animate-pulse text-sm text-muted">Saving the photo…</p>}
       {/* No how-to text under Capture (Harel, 2026-11-12); only a camera problem shows. */}
-      {camError && <p className="text-sm text-rose-600">{camError}</p>}
+      {camError && <p className="text-sm text-bad">{camError}</p>}
     </div>
   );
 }

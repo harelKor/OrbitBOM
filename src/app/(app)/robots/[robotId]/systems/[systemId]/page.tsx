@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CelebrateAt100 } from "@/components/ui/CelebrateAt100";
 import { isActive } from "@/lib/reviews/status";
 import { notFound, redirect } from "next/navigation";
 import { branchRobotLabel, hasSpares, isProject, isPrototypes } from "@/config/robotKinds";
@@ -97,7 +98,7 @@ export default async function SystemPage({
           </Link>
           {/* Versions and Update system sit on the name's line. */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <h1 translate="no" className="min-w-0 truncate display text-3xl text-accent">{system.name}</h1>
+            <h1 translate="no" dir="auto" className="min-w-0 truncate display text-3xl text-accent">{system.name}</h1>
             {system.assemblyUrl && (
               <div className="flex flex-wrap items-center gap-3">
                 <Suspense>
@@ -117,6 +118,7 @@ export default async function SystemPage({
         <div className="w-full flex-1 max-sm:basis-full sm:max-w-md sm:min-w-60">
           <div className="mb-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold tabular-nums">{breakdown.percent}%</span>
+            <CelebrateAt100 id={`system:${system.id}`} percent={breakdown.percent} />
             <span className="text-sm text-subtle tabular-nums">
               {breakdown.done}/{breakdown.total} parts done
             </span>
@@ -178,8 +180,8 @@ function ReviewChip({ href, open, waiting }: { href: string; open: number; waiti
       className="press inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-sm font-semibold text-fg-2 hover:border-accent/50 hover:text-fg active:scale-[0.98] pointer-coarse:min-h-9"
     >
       CAD
-      {open > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 text-xs whitespace-nowrap text-amber-600 tabular-nums">{open} open</span>}
-      {waiting > 0 && <span className="rounded-full bg-sky-500/15 px-1.5 text-xs whitespace-nowrap text-sky-600 tabular-nums">{waiting} to approve</span>}
+      {open > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 text-xs whitespace-nowrap text-warn tabular-nums">{open} open</span>}
+      {waiting > 0 && <span className="rounded-full bg-sky-500/15 px-1.5 text-xs whitespace-nowrap text-info tabular-nums">{waiting} to approve</span>}
     </Link>
   );
 }

@@ -730,7 +730,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
             title={c.typed ? "Typed: clear it to number by place" : "Type a number to move the part to that place"}
             onLive={(v) => setNums((all) => (Number(v) > 0 ? { ...all, [id]: Number(v) } : without(all, id)))}
             onCommit={(v) => commitNumber(id, key, Number(v))}
-            className={`${field} w-7 ${c.typed ? "text-accent" : ""} ${c.clash ? "border-rose-500 text-rose-500" : ""}`}
+            className={`${field} w-7 ${c.typed ? "text-accent" : ""} ${c.clash ? "border-rose-500 text-bad" : ""}`}
           />
           {/* Prototype codes have no letter (Harel, 2026-12-20). */}
           {!proto && (
@@ -997,7 +997,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
           <span className="px-1 text-center text-[0.625rem] leading-tight text-slate-500">No picture</span>
         )}
       </span>
-      <span translate="no" className="truncate text-[0.6875rem] text-fg-2">
+      <span translate="no" dir="auto" className="truncate text-[0.6875rem] text-fg-2">
         {partTitle(p)}
       </span>
     </div>
@@ -1011,7 +1011,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
           <span className="text-[0.6875rem] text-subtle tabular-nums">{otherQuery ? `${shownOthers.length} / ${others.length}` : others.length}</span>
         </button>
         {toOthers ? (
-          <span className="ml-auto text-xs font-semibold text-rose-500">Drop to take out of Naming</span>
+          <span className="ml-auto text-xs font-semibold text-bad">Drop to take out of Naming</span>
         ) : (
           othersOpen && (
             <div className="ml-auto flex items-center gap-1.5">
@@ -1102,7 +1102,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
             </button>
           )}
         </div>
-        {!proto && !number && <p className="w-full text-xs text-rose-500">Name this system by its number (300, 200…) to number its parts.</p>}
+        {!proto && !number && <p className="w-full text-xs text-bad">Name this system by its number (300, 200…) to number its parts.</p>}
       </div>
       <div
         ref={setList}
@@ -1136,7 +1136,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
       </div>
       <div className="shrink-0 space-y-1.5 border-t border-line px-3 py-2">
         {(changes.length > 0 || clashes > 0) && (
-          <p className={`text-xs tabular-nums ${clashes ? "text-rose-500" : "text-muted"}`}>
+          <p className={`text-xs tabular-nums ${clashes ? "text-bad" : "text-muted"}`}>
             {clashes ? `${clashes} parts share a number.` : `✓ renames ${changes.length} part${changes.length === 1 ? "" : "s"} in OrbitParts.`}
           </p>
         )}

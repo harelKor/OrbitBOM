@@ -166,7 +166,7 @@ export function TypeField({ part, save, badge = false }: Props & { badge?: boole
         ) : (
           <span
             className={`rounded border px-1.5 py-0.5 text-[0.625rem] font-semibold ${
-              part.classification === "cots" ? "border-amber-300 text-amber-700" : "border-emerald-300 text-emerald-700"
+              part.classification === "cots" ? "border-amber-300 text-warn" : "border-emerald-300 text-ok"
             }`}
           >
             {PART_TAG_LABELS[partTag(part)]}

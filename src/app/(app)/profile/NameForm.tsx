@@ -41,7 +41,7 @@ export function NameForm({ name }: { name: string }) {
       <button type="button" onClick={() => setEditing(false)} className="btn">
         Cancel
       </button>
-      {error && <p className="w-full text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+      {error && <p className="w-full text-sm text-bad">{error}</p>}
     </form>
   );
 }

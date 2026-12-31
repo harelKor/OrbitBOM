@@ -47,9 +47,9 @@ export function WatchOut({ step }: { step: AssemblyStep }) {
   if (!text) return null;
   return (
     <section className="flex gap-2 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2">
-      <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+      <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-bad" />
       <div>
-        <h3 className="text-xs font-semibold text-rose-600">Watch out</h3>
+        <h3 className="text-xs font-semibold text-bad">Watch out</h3>
         <p translate="no" dir="auto" className="mt-0.5 text-[0.9375rem] font-medium">{text}</p>
       </div>
     </section>
@@ -72,7 +72,7 @@ export function CheckLine({ step }: { step: AssemblyStep }) {
   if (!text) return null;
   return (
     <section className="rounded-md bg-emerald-500/10 px-3 py-2">
-      <h3 className="text-xs font-semibold text-emerald-600">Check before you continue</h3>
+      <h3 className="text-xs font-semibold text-ok">Check before you continue</h3>
       <p translate="no" dir="auto" className="mt-0.5 text-[0.9375rem]">{text}</p>
     </section>
   );
@@ -86,7 +86,7 @@ export function RightWrong({ step, urls }: { step: AssemblyStep; urls: [string |
   if (!f) return null;
   const words = (i: 0 | 1) => <span translate="no" dir="auto">{say(i ? f.bad : f.ok, lang)}</span>;
   const head = (i: 0 | 1) => (
-    <span className={`font-bold ${i ? "text-rose-600" : "text-emerald-600"}`}>
+    <span className={`font-bold ${i ? "text-bad" : "text-ok"}`}>
       {i ? "✕" : "✓"} <span>{i ? "Wrong way" : "Right way"}</span>
     </span>
   );
@@ -145,7 +145,7 @@ export function StepSide({
                 <button type="button" onClick={() => onStep(r.step.id)} className="press flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-raised pointer-coarse:min-h-9">
                   <span className="h-3.5 w-3.5 shrink-0 rounded-sm" style={{ background: r.color }} />
                   <span className="shrink-0 font-semibold tabular-nums">Step {r.n}</span>
-                  <span translate="no" className="min-w-0 flex-1 truncate text-fg-2">{stepTitle(book, r.step, lang)}</span>
+                  <span translate="no" dir="auto" className="min-w-0 flex-1 truncate text-fg-2">{stepTitle(book, r.step, lang)}</span>
                 </button>
               </li>
             ))}

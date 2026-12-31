@@ -128,7 +128,7 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
           {activeStatuses.map((s) => (
             <li key={s.name} className="flex items-center gap-2">
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.color }} />
-              <span translate="no" className="min-w-0 flex-1 truncate text-fg-2">{s.name}</span>
+              <span translate="no" dir="auto" className="min-w-0 flex-1 truncate text-fg-2">{s.name}</span>
               <span className="font-semibold tabular-nums">{s.count}</span>
               <span className="w-10 text-right text-xs text-subtle tabular-nums">{s.percent}%</span>
             </li>
@@ -213,7 +213,7 @@ export default async function RobotPage({ params }: { params: Promise<{ robotId:
       {/* What broke and isn't closed yet, while the robot plays (Harel, 2026-12-24). */}
       {openIssues > 0 && (
         <Link href={`/robots/${robot.id}/issues`} className="card-interactive group flex items-center gap-3 border-rose-400/60 px-4 py-3 active:scale-[0.98]">
-          <Icon name="alert" className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-300" />
+          <Icon name="alert" className="h-5 w-5 shrink-0 text-bad" />
           <span className="flex-1 font-medium text-fg-2">{openIssues === 1 ? "1 open issue" : `${openIssues} open issues`}</span>
           <Icon name="arrow" className="h-5 w-5 shrink-0 text-subtle transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-fg" />
         </Link>
@@ -296,7 +296,7 @@ function LaunchCard({ href, icon, title, count, detail, tag, glow, dim }: { href
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span className="text-lg font-medium text-muted">{title}</span>
-          {tag && <span className="rounded-full border border-amber-400/60 bg-amber-400/15 px-2.5 py-0.5 text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-300 @min-[34rem]:hidden">{tag}</span>}
+          {tag && <span className="rounded-full border border-amber-400/60 bg-amber-400/15 px-2.5 py-0.5 text-xs font-semibold text-warn tabular-nums @min-[34rem]:hidden">{tag}</span>}
         </div>
         <div className="display text-6xl text-accent tabular-nums">
           {count} <span className="text-2xl font-medium text-muted">{count === 1 ? "part" : "parts"}</span>
@@ -305,7 +305,7 @@ function LaunchCard({ href, icon, title, count, detail, tag, glow, dim }: { href
       </div>
       {/* A wide card's tag fills its empty right side, bigger the more room there is (Harel, 2026-11-07). */}
       {tag && (
-        <span className="hidden shrink-0 rounded-2xl border-2 border-amber-400/70 bg-amber-400/15 px-4 py-2 text-xl font-bold whitespace-nowrap text-amber-700 tabular-nums dark:text-amber-300 @min-[34rem]:block @min-[44rem]:px-6 @min-[44rem]:py-3 @min-[44rem]:text-2xl">
+        <span className="hidden shrink-0 rounded-2xl border-2 border-amber-400/70 bg-amber-400/15 px-4 py-2 text-xl font-bold whitespace-nowrap text-warn tabular-nums @min-[34rem]:block @min-[44rem]:px-6 @min-[44rem]:py-3 @min-[44rem]:text-2xl">
           {tag}
         </span>
       )}

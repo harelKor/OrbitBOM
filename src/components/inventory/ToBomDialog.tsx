@@ -33,7 +33,7 @@ export function ToBomDialog({ item, targets, onClose }: { item: Item | null; tar
             is allocated to the new part automatically.
           </p>
           {targets.length === 0 ? (
-            <p className="text-sm text-amber-700">Create a robot with a system first.</p>
+            <p className="text-sm text-warn">Create a robot with a system first.</p>
           ) : (
             <>
               <div>
@@ -83,8 +83,8 @@ export function ToBomDialog({ item, targets, onClose }: { item: Item | null; tar
               </div>
             </>
           )}
-          {result?.error && <p className="text-sm text-rose-700 dark:text-rose-300">{result.error}</p>}
-          {result?.message && <p className="text-sm text-emerald-700">{result.message}</p>}
+          {result?.error && <p className="text-sm text-bad">{result.error}</p>}
+          {result?.message && <p className="text-sm text-ok">{result.message}</p>}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn" onClick={onClose}>
               {result?.message ? "Close" : "Cancel"}

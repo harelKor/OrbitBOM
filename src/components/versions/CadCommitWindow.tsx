@@ -11,10 +11,10 @@ import { OneName } from "./OneName";
 import { InFabCount, InFabWarning, useFabNow } from "./InFabWarning";
 
 const CHIP: Record<string, { label: string; className: string }> = {
-  modified: { label: "Changed", className: "bg-sky-500/15 text-sky-600" },
-  count: { label: "Count", className: "bg-amber-500/15 text-amber-600" },
-  added: { label: "Added", className: "bg-emerald-500/15 text-emerald-600" },
-  removed: { label: "Removed", className: "bg-rose-500/15 text-rose-600" },
+  modified: { label: "Changed", className: "bg-sky-500/15 text-info" },
+  count: { label: "Count", className: "bg-amber-500/15 text-warn" },
+  added: { label: "Added", className: "bg-emerald-500/15 text-ok" },
+  removed: { label: "Removed", className: "bg-rose-500/15 text-bad" },
 };
 const chipOf = (c: CadChange) => CHIP[c.change === "modified" && !c.geometry ? "count" : c.change];
 
@@ -102,7 +102,7 @@ export function CadCommitWindow({
           </button>
           {/* What the commit spends, in sight and not only on hover (Harel, 2026-12-19). */}
           <p className="text-center text-xs text-subtle tabular-nums">{costLabel(commitCadCost(changes.length, makeVersion))}</p>
-          {error && <p className="text-sm text-rose-600">{error}</p>}
+          {error && <p className="text-sm text-bad">{error}</p>}
         </form>
         )}
 
@@ -116,7 +116,7 @@ export function CadCommitWindow({
                 <li key={`${c.change}:${c.key}`} className={`panel overflow-hidden ${fab ? "border-2 border-red-600" : ""}`}>
                   {fab && <InFabWarning fab={fab} next="Fab works from the BOM: this change gets there only after Update BOM." />}
                   <button type="button" onClick={() => setExpanded(isOpen ? null : c.key)} aria-expanded={isOpen} className="press flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-raised pointer-coarse:min-h-11">
-                    <span translate="no" className="min-w-0 flex-1 truncate text-sm font-semibold">
+                    <span translate="no" dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold">
                       {c.name}
                     </span>
                     {c.count && (

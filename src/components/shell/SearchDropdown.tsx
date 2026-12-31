@@ -240,7 +240,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
       {!results && loading && <p className="px-2 py-3 text-sm text-subtle">Searching…</p>}
       {empty && <p className="px-2 py-3 text-sm text-subtle">Nothing on the BOM, the shelf or in the tutorials matches “{query}”.</p>}
       {failed && query && !loading && (
-        <div className="flex flex-wrap items-center gap-2 px-2 py-2 text-sm text-rose-700 dark:text-rose-300">
+        <div className="flex flex-wrap items-center gap-2 px-2 py-2 text-sm text-bad">
           <span className="min-w-0 flex-1">Couldn&apos;t search. Check the connection.</span>
           <button type="button" onClick={() => setTries((n) => n + 1)} className="btn active:scale-[0.98] pointer-coarse:min-h-9">Try again</button>
         </div>
@@ -254,7 +254,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
               null,
               <>
                 {tile(r.kind === "part" ? "cube" : "box")}
-                <span translate="no" className="min-w-0 flex-1 truncate text-sm font-semibold">{r.name}</span>
+                <span translate="no" dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold">{r.name}</span>
               </>,
             ),
       )}
@@ -273,7 +273,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
               <>
                 {thumb(p.thumbUrl)}
                 <span className="min-w-0 flex-1">
-                  <span translate="no" className="block truncate text-sm font-semibold">{p.name}</span>
+                  <span translate="no" dir="auto" className="block truncate text-sm font-semibold">{p.name}</span>
                   {p.partNumber && <span className="block truncate text-xs text-subtle tabular-nums">{p.partNumber}</span>}
                 </span>
                 <StatusPill status={p.status} size="sm" />

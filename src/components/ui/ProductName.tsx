@@ -5,7 +5,7 @@
 export function ProductName({ name, url }: { name: React.ReactNode; url?: string | null }) {
   if (!url || !/^https?:\/\//i.test(url))
     return (
-      <span translate="no" className="min-w-0 truncate">
+      <span translate="no" dir="auto" className="min-w-0 truncate">
         {name}
       </span>
     );

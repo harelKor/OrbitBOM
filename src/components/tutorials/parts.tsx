@@ -8,9 +8,9 @@ import { Dual } from "./Dual";
 
 const AUDIENCE: Record<Audience, { label: string; className: string }> = {
   everyone: { label: "Everyone", className: "border-line-strong text-fg-2" },
-  build: { label: "Build Team", className: "border-amber-400/60 bg-amber-400/10 text-amber-800 dark:text-amber-300" },
-  cad: { label: "CAD Team", className: "border-sky-400/60 bg-sky-400/10 text-sky-800 dark:text-sky-300" },
-  admin: { label: "Admins", className: "border-rose-400/60 bg-rose-400/10 text-rose-800 dark:text-rose-300" },
+  build: { label: "Build Team", className: "border-amber-400/60 bg-amber-400/10 text-warn" },
+  cad: { label: "CAD Team", className: "border-sky-400/60 bg-sky-400/10 text-info" },
+  admin: { label: "Admins", className: "border-rose-400/60 bg-rose-400/10 text-bad" },
 };
 
 export function AudienceChips({ who, minutes }: { who: Audience[]; minutes?: number }) {

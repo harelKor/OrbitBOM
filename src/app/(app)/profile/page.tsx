@@ -95,7 +95,7 @@ export default async function ProfilePage({
         {team.usedUp && <Notice tone="error">Onshape says this year&rsquo;s calls are used up, so OrbitParts stopped calling it. It tries again every hour.</Notice>}
         <p className="text-sm text-fg-2">
           Team: <span className="font-mono tabular-nums">{team.today}</span> of {team.cap.toLocaleString("en-US")} Onshape calls today ·{" "}
-          <span className={`font-mono tabular-nums ${team.year >= YEARLY_CALLS * 0.75 ? "font-semibold text-amber-600 dark:text-amber-300" : ""}`}>{team.year.toLocaleString("en-US")}</span> of{" "}
+          <span className={`font-mono tabular-nums ${team.year >= YEARLY_CALLS * 0.75 ? "font-semibold text-warn" : ""}`}>{team.year.toLocaleString("en-US")}</span> of{" "}
           {YEARLY_CALLS.toLocaleString("en-US")} this year.
         </p>
         <p className="text-xs text-muted">

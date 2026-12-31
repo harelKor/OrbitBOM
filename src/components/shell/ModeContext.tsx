@@ -94,3 +94,14 @@ export function ReadOnlyNote() {
     </p>
   );
 }
+
+// "Switch to Edit" where a page needs Edit mode (Settings in a CAD / Build preview; Harel, 2026-12-31).
+export function SwitchToEdit() {
+  const { isAdmin, pick } = useMode();
+  if (!isAdmin) return null;
+  return (
+    <button type="button" className="btn btn-primary active:scale-[0.98]" onClick={() => pick("edit")}>
+      Switch to Edit
+    </button>
+  );
+}

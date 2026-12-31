@@ -13,7 +13,7 @@ export const RELEASED_STATUS = "Released";
 
 function UnplacedWarning({ count }: { count: number }) {
   return (
-    <p role="alert" className="flex items-center gap-2 rounded-md border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-sm font-medium text-rose-500">
+    <p role="alert" className="flex items-center gap-2 rounded-md border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-sm font-medium text-bad">
       <span aria-hidden className="font-bold">✕</span>
       <span>
         {FAB_SETUP_REQUIRED} <span className="font-mono tabular-nums">{count}</span> selected {count === 1 ? "part has" : "parts have"} none and won&apos;t be released.
@@ -32,7 +32,7 @@ function AlreadyNote({ count }: { count: number }) {
 
 function UnlinkedWarning({ count }: { count: number }) {
   return (
-    <p role="alert" className="flex items-center gap-2 rounded-md border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-sm font-medium text-rose-500">
+    <p role="alert" className="flex items-center gap-2 rounded-md border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-sm font-medium text-bad">
       <span aria-hidden className="font-bold">✕</span>
       <span>
         {COTS_LINK_REQUIRED} <span className="font-mono tabular-nums">{count}</span> selected COTS {count === 1 ? "part isn't" : "parts aren't"} linked and won&apos;t be released.
@@ -43,7 +43,7 @@ function UnlinkedWarning({ count }: { count: number }) {
 
 function LatheWarning({ count }: { count: number }) {
   return (
-    <p role="alert" className="flex items-center gap-2 rounded-md border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-sm font-medium text-rose-500">
+    <p role="alert" className="flex items-center gap-2 rounded-md border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-sm font-medium text-bad">
       <span aria-hidden className="font-bold">✕</span>
       <span>
         {LATHE_NEEDS_DRAWING} <span className="font-mono tabular-nums">{count}</span> selected {count === 1 ? "part has" : "parts have"} none and won&apos;t be released.

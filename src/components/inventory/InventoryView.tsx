@@ -898,7 +898,7 @@ export function InventoryView({
                 className={`card-interactive group flex min-w-0 items-center gap-3 p-3 text-left active:scale-[0.98] sm:gap-4 sm:px-4 sm:py-3 ${tint}`}
               >
                 <span
-                  className={`display font-mono text-3xl tabular-nums sm:text-4xl ${urgent ? "text-rose-500" : "text-accent"}`}
+                  className={`display font-mono text-3xl tabular-nums sm:text-4xl ${urgent ? "text-bad" : "text-accent"}`}
                 >
                   {t.items.length}
                 </span>
@@ -1181,7 +1181,7 @@ export function InventoryView({
                 </button>
                 {discard && (
                   <button
-                    className="btn min-h-11 text-rose-600 active:scale-[0.98]"
+                    className="btn min-h-11 text-bad active:scale-[0.98]"
                     disabled={busy || selected.size === 0}
                     onClick={confirmDelete}
                   >

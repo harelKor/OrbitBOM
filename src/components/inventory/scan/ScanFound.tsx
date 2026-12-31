@@ -110,7 +110,7 @@ export function FoundItem({ item, categories, locations, pick, onOpenItem, onTak
           </span>
           <span className="min-w-0">
             <span dir="auto" translate="no" className="line-clamp-3 leading-snug font-semibold break-words text-fg">{item.name}</span>
-            <span className={`block text-sm tabular-nums ${item.inStock > 0 ? "text-muted" : "text-rose-600 dark:text-rose-400"}`}>{`${formatStock(item.inStock, item.sheet)} ${item.sheet ? "sheets" : "in stock"}`}</span>
+            <span className={`block text-sm tabular-nums ${item.inStock > 0 ? "text-muted" : "text-bad"}`}>{`${formatStock(item.inStock, item.sheet)} ${item.sheet ? "sheets" : "in stock"}`}</span>
           </span>
         </button>
         {!pick && !pictured && <FindButton places={locations} placeId={item.locationId} />}

@@ -304,7 +304,7 @@ function ZoneEditor({ zones, selId, onSelect, run, pending }: { zones: Place[]; 
           >
             <span className="h-2.5 w-2.5 rounded-full" style={{ background: zoneColor(z, i) }} />
             <span translate="no">{z.name}</span>
-            {!z.outline?.length && <span className="text-rose-500">· not drawn</span>}
+            {!z.outline?.length && <span className="text-bad">· not drawn</span>}
           </button>
         ))}
       </div>
@@ -424,7 +424,7 @@ function ZonePanel({ zone, places, run, onDeleted }: { zone: Place; places: Plac
         </button>
         <button
           type="button"
-          className="btn min-h-9 text-xs text-rose-600"
+          className="btn min-h-9 text-xs text-bad"
           onClick={async () => {
             if (await askConfirm({ title: `Delete ${zone.name} and its ${spots.length} drawers?`, confirm: "Delete", danger: true })) run(() => deleteZone(zone.id), onDeleted);
           }}
@@ -469,7 +469,7 @@ function ZonePanel({ zone, places, run, onDeleted }: { zone: Place; places: Plac
             360° panorama
           </label>
         )}
-        {uploadError && <span className="text-xs text-rose-600">{uploadError}</span>}
+        {uploadError && <span className="text-xs text-bad">{uploadError}</span>}
       </div>
 
       {image ? (
@@ -560,7 +560,7 @@ function ZonePanel({ zone, places, run, onDeleted }: { zone: Place; places: Plac
                   <Icon name="printer" className="h-3.5 w-3.5" /> Print QR code
                 </button>
               )}
-              <button type="button" className="btn min-h-8 text-xs text-rose-600" onClick={() => run(() => deleteSpot(picked.id), () => setSpotSel(null))}>
+              <button type="button" className="btn min-h-8 text-xs text-bad" onClick={() => run(() => deleteSpot(picked.id), () => setSpotSel(null))}>
                 Delete
               </button>
             </div>

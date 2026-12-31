@@ -140,7 +140,7 @@ export function ScanTest({ configured }: { configured: boolean }) {
       <div className="panel relative overflow-hidden p-0">
         <video ref={video} className="block h-auto w-full bg-black" muted playsInline />
         <canvas ref={overlay} className="pointer-events-none absolute inset-0" />
-        {camError && <p className="p-3 text-sm text-rose-600">{camError}</p>}
+        {camError && <p className="p-3 text-sm text-bad">{camError}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn btn-primary min-h-12 px-6 active:scale-[0.98]" disabled={busy || !!camError} onClick={() => video.current && send(video.current)}>

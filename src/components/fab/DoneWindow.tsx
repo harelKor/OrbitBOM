@@ -1,4 +1,6 @@
 "use client";
+import { midStatus } from "@/config/statuses";
+import { celebrate } from "@/components/ui/celebrate";
 
 import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
@@ -41,7 +43,10 @@ export function DoneWindow({
     setTop(where);
     setOwn({});
   };
-  const confirm = () => onConfirm(doneSaves(parts, whereOf, put), offcut ? answer : null);
+  const confirm = () => {
+    onConfirm(doneSaves(parts, whereOf, put), offcut ? answer : null);
+    celebrate();
+  };
   const tick = (on: boolean, set: (on: boolean) => void, label: React.ReactNode) => (
     <label className="press flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-line px-3 py-2 text-sm font-semibold active:scale-[0.98]">
       <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} className="h-5 w-5 shrink-0 accent-[var(--color-accent)]" />
@@ -89,7 +94,7 @@ export function DoneWindow({
               <ul className="mt-1 divide-y divide-line rounded-xl border border-line">
                 {parts.map((p) => (
                   <li key={p.id} className="flex items-center gap-2 px-3 py-1.5">
-                    <span translate="no" className="min-w-0 flex-1 truncate text-sm font-semibold" title={partTitle(p)}>
+                    <span translate="no" dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold" title={partTitle(p)}>
                       {partTitle(p)}
                     </span>
                     <Where value={whereOf(p)} onChange={(w) => setOwn((o) => ({ ...o, [p.id]: w }))} />
@@ -113,7 +118,7 @@ export function DoneWindow({
 
 const WHERE: { value: DoneWhere; label: string }[] = [
   { value: "qa", label: "QA" },
-  { value: "pp", label: "P-P" },
+  { value: "pp", label: midStatus("Post Processing") },
   { value: "skip", label: "Not yet" },
 ];
 

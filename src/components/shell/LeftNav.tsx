@@ -9,7 +9,7 @@ import type { ShellCategory, ShellRobot } from "@/lib/data/shell";
 import { Brand } from "./Brand";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { FastLink, ShallowLink } from "@/components/ui/FastLink";
-import { useManage } from "./ModeContext";
+import { useManage, useMode } from "./ModeContext";
 import { useRobotContext } from "./useRobotContext";
 import { useArrivals } from "./Arrivals";
 import { InstallApp } from "./InstallApp";
@@ -104,7 +104,7 @@ export function LeftNav({
                             active ? SUB_ACTIVE : "text-fg-2 hover:bg-raised hover:text-fg"
                           }`}
                         >
-                          <span translate="no" className="truncate">{g.label}</span>
+                          <span translate="no" dir="auto" className="truncate">{g.label}</span>
                           {children.length > 0 && <Count n={children.length} className="ml-auto" />}
                         </ShallowLink>
                         {children.length > 0 && (
@@ -132,7 +132,7 @@ export function LeftNav({
                               className={`press block truncate rounded-md px-2 py-0.5 text-[0.6875rem] pointer-coarse:py-2.5 pointer-coarse:text-xs ${
                                 shownCategory?.id === c.id ? SUB_ACTIVE : "text-muted hover:bg-raised hover:text-fg"
                               }`}
-                              translate="no"
+                              translate="no" dir="auto"
                             >
                               {c.label}
                             </FastLink>
@@ -360,14 +360,20 @@ function useWaiting(isAdmin: boolean) {
 // doesn't look like a page (Harel, 2026-12-25). Each browser remembers which are folded. Once the
 // column shows only icons the name is a thin line and every page shows.
 const FOLDED_KEY = "orbit-nav-folded:";
+// The other team's group starts folded (Harel, 2026-12-31): Design for the Build Team, Make for the
+// CAD Team; a tap opens it and the browser remembers that as for any group.
+const OTHER_TEAMS: Record<string, string[]> = { build: ["design"], cad: ["make"] };
 function NavGroup({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(true);
+  const { mode } = useMode();
+  const folded = OTHER_TEAMS[mode]?.includes(id) ?? false;
+  const [open, setOpen] = useState(!folded);
   useEffect(() => {
     try {
+      const kept = localStorage.getItem(FOLDED_KEY + id);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only memory
-      setOpen(localStorage.getItem(FOLDED_KEY + id) !== "1");
+      setOpen(kept === null ? !folded : kept !== "1");
     } catch {}
-  }, [id]);
+  }, [id, folded]);
   const toggle = () => {
     setOpen(!open);
     try {
@@ -380,7 +386,7 @@ function NavGroup({ id, label, children }: { id: string; label: string; children
         type="button"
         onClick={toggle}
         aria-expanded={open}
-        className="press flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[0.6875rem] font-bold tracking-wider text-amber-700 uppercase hover:bg-raised @max-[10rem]:hidden pointer-coarse:min-h-9 dark:text-amber-400"
+        className="press flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[0.6875rem] font-bold tracking-wider text-warn uppercase hover:bg-raised @max-[10rem]:hidden pointer-coarse:min-h-9"
       >
         <Icon name="chevron" className={`h-3 w-3 shrink-0 transition-transform duration-150 ${open ? "rotate-90" : ""}`} />
         {label}

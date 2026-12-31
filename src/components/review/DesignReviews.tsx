@@ -105,7 +105,7 @@ function StartWindow({ robotId, systems, onClose }: { robotId: string; systems: 
           <span className="label">State</span>
           <textarea value={state} onChange={(e) => setState(e.target.value)} rows={4} maxLength={MAX_STATE} className="input min-h-24 w-full" placeholder="What's being reviewed, and where it's at" />
         </label>
-        {error && <p className="text-sm text-rose-600">{error}</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="btn h-10 px-4 active:scale-[0.98]" onClick={onClose} disabled={pending}>
             Cancel
@@ -157,7 +157,7 @@ export function FinishWindow({ robotId, dr, nextVersion, onClose, onDone }: { ro
             <span className="block text-xs text-muted">Keeps every system as it is now, like Create version. No Onshape calls.</span>
           </label>
         )}
-        {error && <p className="text-sm text-rose-600">{error}</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="btn h-10 px-4 active:scale-[0.98]" onClick={onClose} disabled={pending}>
             Cancel
@@ -206,7 +206,7 @@ export function ReviewTag({ c }: { c: ReviewComment }) {
     <Popover
       hideCaret
       width={260}
-      triggerClassName="press inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-sky-700 hover:bg-sky-500/25 dark:text-sky-300 pointer-coarse:min-h-9"
+      triggerClassName="press inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-info hover:bg-sky-500/25 pointer-coarse:min-h-9"
       trigger={<span title={`${dr.name}: tap for its state`}>DR · {versionText(dr.version)}</span>}
     >
       {() => (
@@ -229,7 +229,7 @@ export function ReviewFilterMenu({ list, value, onChange }: { list: DesignReview
       hideCaret
       width={240}
       onClosed={() => setHover(null)}
-      triggerClassName={`press flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-semibold active:scale-[0.98] pointer-coarse:h-9 ${now ? "border-sky-500/60 bg-sky-500/10 text-sky-700 dark:text-sky-300" : "border-line bg-surface text-fg-2 hover:bg-raised hover:text-fg"}`}
+      triggerClassName={`press flex h-7 items-center gap-1 rounded-md border px-2 text-xs font-semibold active:scale-[0.98] pointer-coarse:h-9 ${now ? "border-sky-500/60 bg-sky-500/10 text-info" : "border-line bg-surface text-fg-2 hover:bg-raised hover:text-fg"}`}
       trigger={
         <span className="flex items-center gap-1" title="Show one Design Review's comments">
           {now ? now.name : "DR's"}
@@ -318,7 +318,7 @@ export function AddToReviewWindow({ c, list, onClose }: { c: ReviewComment; list
       ) : (
         <p className="text-sm text-muted">No Design Reviews on this robot yet. An admin starts one from Start DR beside the robot&rsquo;s name.</p>
       )}
-      {error && <p className="mt-2 text-sm text-rose-600">{error}</p>}
+      {error && <p className="mt-2 text-sm text-bad">{error}</p>}
     </Dialog>
   );
 }

@@ -92,7 +92,7 @@ export function PartsFound({
                   <span dir="auto" translate="no" className="line-clamp-2 min-w-0 flex-1 leading-snug font-semibold break-words text-fg">{p.name}</span>
                   <span className="shrink-0 font-mono text-sm font-semibold text-muted tabular-nums" title="How many the robot needs">×{p.quantity}</span>
                 </span>
-                <span translate="no" className="block truncate text-sm text-muted">{robot ? p.system : `${p.robot} · ${p.system}`}</span>
+                <span translate="no" dir="auto" className="block truncate text-sm text-muted">{robot ? p.system : `${p.robot} · ${p.system}`}</span>
                 <span className="flex flex-wrap items-center gap-1.5">
                   <StatusPill status={p.status} label={p.statusLabel} />
                   {p.place && p.placeLabel && (

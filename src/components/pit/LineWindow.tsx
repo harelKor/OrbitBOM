@@ -202,7 +202,7 @@ export function LineWindow({
             ))}
           </ul>
         )}
-        {error && <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
         {canEdit && (
           <div className="flex items-center justify-between gap-2">
             <button type="submit" className="btn-primary min-h-11" disabled={busy || !name.trim()}>

@@ -168,10 +168,10 @@ export function CotsOrderBox({ info, title, onSave, editable, onLeave }: { info:
               }}
               aria-label="Delivery date"
               title={late ? "Passed and the order isn't here yet" : undefined}
-              className={`min-w-0 cursor-pointer rounded-md bg-transparent px-1 text-right text-sm font-bold tabular-nums ${late ? "text-rose-600 dark:text-rose-300" : "text-fg"} outline-none [color-scheme:light_dark] hover:bg-surface focus:bg-surface focus:ring-1 focus:ring-sky-400/60`}
+              className={`min-w-0 cursor-pointer rounded-md bg-transparent px-1 text-right text-sm font-bold tabular-nums ${late ? "text-bad" : "text-fg"} outline-none [color-scheme:light_dark] hover:bg-surface focus:bg-surface focus:ring-1 focus:ring-sky-400/60`}
             />
           ) : (
-            <span className={`text-sm font-bold tabular-nums ${late ? "text-rose-600 dark:text-rose-300" : "text-fg"}`}>{delivery}</span>
+            <span className={`text-sm font-bold tabular-nums ${late ? "text-bad" : "text-fg"}`}>{delivery}</span>
           )}
         </label>
       )}

@@ -72,7 +72,7 @@ export function ListRow({
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => e.stopPropagation()}
             dir="auto"
-            className="self-start max-w-full truncate text-base font-bold text-sky-500 underline-offset-2 hover:underline dark:text-sky-400"
+            className="self-start max-w-full truncate text-base font-bold text-info underline-offset-2 hover:underline"
           >
             {title}
           </a>

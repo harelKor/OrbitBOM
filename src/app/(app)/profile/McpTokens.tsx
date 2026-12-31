@@ -73,7 +73,7 @@ export function McpTokens({ tokens, origin }: { tokens: Token[]; origin: string 
                 {t.lastUsedAt ? ` · last used ${shortDay(t.lastUsedAt)}` : " · never used"}
               </span>
               <button
-                className="text-xs text-rose-700 dark:text-rose-300"
+                className="text-xs text-bad"
                 onClick={async () => {
                   if (await askConfirm({ title: "Revoke this link?", body: "Claude stops working with it at once.", confirm: "Revoke", danger: true })) startTransition(async () => {
                       const r = await safeAction(async (): Promise<{ error?: string }> => { await revokeMcpToken(t.id); return {}; });

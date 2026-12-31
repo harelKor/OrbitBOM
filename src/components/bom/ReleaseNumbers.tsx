@@ -13,10 +13,10 @@ export function ReleaseComments({ systemId, now }: { systemId: string; now: Rele
   const [open, setOpen] = useState(false);
   const toCheck = now.comments.filter((c) => c.state === "to_check").length;
   const left = now.comments.length - toCheck;
-  if (!now.comments.length) return <p className="text-sm text-emerald-600 dark:text-emerald-400">No open comments on this system.</p>;
+  if (!now.comments.length) return <p className="text-sm text-ok">No open comments on this system.</p>;
   return (
     <div className="rounded-md border border-amber-500/40 bg-amber-500/8">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="press flex min-h-9 w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm font-semibold text-amber-700 dark:text-amber-300">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="press flex min-h-9 w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm font-semibold text-warn">
         <span className="he-rtl min-w-0 flex-1 text-left tabular-nums">
           {left > 0 && <span>{left === 1 ? "1 open comment on this system" : `${left} open comments on this system`}</span>}
           {left > 0 && toCheck > 0 && " · "}
@@ -37,7 +37,7 @@ export function ReleaseComments({ systemId, now }: { systemId: string; now: Rele
                       <span translate="no">{c.partName}</span>
                     </>
                   )}
-                  {c.state === "to_check" && <span className="font-semibold text-sky-600 dark:text-sky-400"> · To check</span>}
+                  {c.state === "to_check" && <span className="font-semibold text-info"> · To check</span>}
                 </p>
                 <p translate="no" dir="auto" className="whitespace-pre-wrap break-words">{c.body}</p>
               </li>
@@ -52,8 +52,8 @@ export function ReleaseComments({ systemId, now }: { systemId: string; now: Rele
   );
 }
 
-const warn = "text-amber-600 dark:text-amber-400";
-const over = "font-semibold text-red-600 dark:text-red-400";
+const warn = "text-warn";
+const over = "font-semibold text-bad";
 
 // The line's own numbers, under its words. Lines the app knows nothing about have none.
 export function ReleaseFact({ line, now }: { line: string; now: ReleaseNumbers }) {

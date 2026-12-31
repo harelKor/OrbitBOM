@@ -80,7 +80,7 @@ export function ScanResults({
           {spec.loading && !live ? (
             <p className="animate-pulse text-sm text-muted">Reading the part…</p>
           ) : spec.error && !live ? (
-            <p className="text-sm text-rose-600">{spec.error}</p>
+            <p className="text-sm text-bad">{spec.error}</p>
           ) : (
             <>
               <div>
@@ -133,7 +133,7 @@ export function ScanResults({
             <button type="button" className="press flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left active:scale-[0.98]" onClick={() => onOpenItem(m)}>
               {/* eslint-disable-next-line @next/next/no-img-element -- R2 thumbnails */}
               {m.thumbUrl ? <img src={m.thumbUrl} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" /> : <span className="h-11 w-11 shrink-0 rounded-lg bg-line" />}
-              <span translate="no" className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
+              <span translate="no" dir="auto" className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
               <span className="shrink-0 text-sm tabular-nums text-muted">{`${formatStock(m.inStock, m.sheet)} ${m.sheet ? "sheets" : "in stock"}`}</span>
             </button>
             {pick ? (

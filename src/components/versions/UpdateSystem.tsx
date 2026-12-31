@@ -184,16 +184,16 @@ export function UpdateSystem({
             setCommitError(null);
             setOpen(true);
           }}
-          className="press inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-sm font-semibold text-amber-600 hover:border-amber-500/70"
+          className="press inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-sm font-semibold text-warn hover:border-amber-500/70"
         >
           <span className="h-2 w-2 rounded-full bg-amber-500" />
           <span className="font-mono tabular-nums">{waiting}</span> {waiting === 1 ? "change waiting in Onshape" : "changes waiting in Onshape"}
         </button>
       )}
       {checking && <span className="animate-pulse text-sm text-subtle sm:hidden">Checking Onshape…</span>}
-      {message && <span className="text-sm text-emerald-600">{message}</span>}
+      {message && <span className="text-sm text-ok">{message}</span>}
       {loading && <span className="animate-pulse text-sm text-subtle">Loading the new part data and 3D views…</span>}
-      {error && <span className="text-sm text-rose-600">{error}</span>}
+      {error && <span className="text-sm text-bad">{error}</span>}
       {!message && !error && !draft && lastSyncedAt && (
         <span className="text-xs text-subtle max-sm:hidden">Last committed <LocalTime at={lastSyncedAt.toISOString()} /></span>
       )}

@@ -68,7 +68,7 @@ export function CommentView3D({ c, robotId, onClose }: { c: ReviewComment; robot
           <span translate={c.partName ? "no" : undefined} className="block truncate">{c.partName ?? "A part"}</span>
           <span className="flex gap-1.5 text-xs font-normal text-muted">
             <span>{c.anchor ? anchorKindName(c.anchor) : "The whole part"}</span>
-            {c.systemName && <span translate="no" className="truncate">· {c.systemName}</span>}
+            {c.systemName && <span translate="no" dir="auto" className="truncate">· {c.systemName}</span>}
           </span>
         </span>
       }

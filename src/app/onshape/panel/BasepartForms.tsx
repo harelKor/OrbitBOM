@@ -30,13 +30,13 @@ export function SyncBasepartForm({
   if (!robots.length) return <p className="text-muted">Create a robot in OrbitParts first, then reopen this panel.</p>;
   return (
     <div className="space-y-6">
-      {!onshapeConnected && <p className="text-amber-700">Connect Onshape on your OrbitParts profile page to show it in 3D.</p>}
+      {!onshapeConnected && <p className="text-warn">Connect Onshape on your OrbitParts profile page to show it in 3D.</p>}
       <form action={action} className="space-y-3">
         <h1 className="text-base font-semibold">Sync as system Basepart</h1>
         <p className="text-muted">Shown in the system&apos;s Basepart 3D view. The BOM comes later, from its Final assembly.</p>
         <SystemChoice robots={robots} systems={systems} idPrefix="basepart" />
         <GeometryPicker studioUrl={studioUrl} />
-        {state?.error && <p className="text-rose-700 dark:text-rose-300">{state.error}</p>}
+        {state?.error && <p className="text-bad">{state.error}</p>}
         <button className="btn-primary w-full active:scale-[0.98]" disabled={pending} {...costHint(CALL_COSTS.basepart)}>
           {pending ? "Syncing…" : "Sync as system Basepart"}
         </button>
@@ -52,7 +52,7 @@ export function SyncBasepartForm({
             ))}
           </select>
           <GeometryPicker studioUrl={studioUrl} />
-          {robotState?.error && <p className="text-rose-700 dark:text-rose-300">{robotState.error}</p>}
+          {robotState?.error && <p className="text-bad">{robotState.error}</p>}
           <button className="btn w-full active:scale-[0.98]" disabled={robotPending} {...costHint(CALL_COSTS.basepart)}>
             {robotPending ? "Syncing…" : "Sync as robot Basepart"}
           </button>
@@ -99,7 +99,7 @@ export function ReplaceBasepartForm({
               </p>
             </>
           )}
-          {state?.error && <p className="text-rose-700 dark:text-rose-300">{state.error}</p>}
+          {state?.error && <p className="text-bad">{state.error}</p>}
           <button className="btn-primary w-full active:scale-[0.98]" disabled={pending} {...costHint(CALL_COSTS.basepart)}>
             {pending ? "Replacing…" : "Replace as system Basepart"}
           </button>
@@ -120,7 +120,7 @@ export function ReplaceBasepartForm({
           ) : (
             <input type="hidden" name="id" value={robots[0].id} />
           )}
-          {robotState?.error && <p className="text-rose-700 dark:text-rose-300">{robotState.error}</p>}
+          {robotState?.error && <p className="text-bad">{robotState.error}</p>}
           <button className="btn w-full active:scale-[0.98]" disabled={robotPending} {...costHint(CALL_COSTS.basepart)}>
             {robotPending ? "Replacing…" : robots.length === 1 ? `Replace as ${robots[0].name}'s Basepart` : "Replace as robot Basepart"}
           </button>
@@ -136,7 +136,7 @@ export function GeometryForm({ target, id, query, studioUrl, initial }: { target
   return (
     <form action={action} className="space-y-3">
       <GeometryPicker studioUrl={studioUrl} initial={initial} />
-      {state?.error && <p className="text-rose-700 dark:text-rose-300">{state.error}</p>}
+      {state?.error && <p className="text-bad">{state.error}</p>}
       <button className="btn-primary w-full active:scale-[0.98]" disabled={pending} {...costHint(CALL_COSTS.basepart)}>
         {pending ? "Saving…" : "Save Geometry"}
       </button>

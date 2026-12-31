@@ -243,7 +243,7 @@ export function PartFaceViewer({ meshUrl, onshapePartId, down, onPick, busy }: {
     <div className="relative h-full w-full">
       <div ref={host} className="absolute inset-0 touch-none" />
       {(loading || error) && (
-        <p className={`absolute inset-0 flex items-center justify-center p-4 text-center text-sm ${error ? "text-rose-500" : "text-muted"}`}>{error ?? "Loading the 3D shape…"}</p>
+        <p className={`absolute inset-0 flex items-center justify-center p-4 text-center text-sm ${error ? "text-bad" : "text-muted"}`}>{error ?? "Loading the 3D shape…"}</p>
       )}
     </div>
   );

@@ -29,7 +29,7 @@ export function ApartList({ apart, nameOf, before, tools, saving, canSave, onSav
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
         {sub ? (
           <button className="btn h-9 min-w-0 px-3 text-sm" onClick={() => enter(null)}>
-            <span>←</span> <span translate="no" className="truncate">{sub.sub!.name}</span>
+            <span>←</span> <span translate="no" dir="auto" className="truncate">{sub.sub!.name}</span>
           </button>
         ) : (
           <h3 className="text-sm font-semibold">Steps, as they are built</h3>
@@ -110,7 +110,7 @@ const Card = memo(function Card({ group: g, n, now, open, nameOf, lang, joins, l
             {g.sub && g.sub.column.groups.length > 0 && <span>{g.sub.column.groups.length === 1 ? "1 step inside" : `${g.sub.column.groups.length} steps inside`}</span>}
           </span>
           {by.length > 0 && (
-            <span className="block text-xs text-amber-600">
+            <span className="block text-xs text-warn">
               <span translate="no">{by.join(", ")}</span> <span>{by.length === 1 ? "was in the way" : "were in the way"}</span>
             </span>
           )}

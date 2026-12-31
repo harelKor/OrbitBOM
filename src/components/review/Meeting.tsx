@@ -206,7 +206,7 @@ export function MeetingCard({ meet, robotId, nextVersion, onView }: { meet: Retu
         </span>
         {c && <span className="shrink-0 text-lg font-bold whitespace-nowrap text-fg tabular-nums lg:text-2xl">{`${place + 1} of ${list.length}`}</span>}
         {fresh.length > 0 && (
-          <button type="button" onClick={() => meet.go((_, l) => l.findIndex((x) => x.id === fresh[0].id))} disabled={meet.busy} className="press min-h-9 shrink-0 animate-pop rounded-full bg-amber-500/15 px-3 text-sm font-semibold whitespace-nowrap text-amber-700 tabular-nums hover:bg-amber-500/25 active:scale-[0.98] dark:text-amber-300" title="Written since you started: show it">
+          <button type="button" onClick={() => meet.go((_, l) => l.findIndex((x) => x.id === fresh[0].id))} disabled={meet.busy} className="press min-h-9 shrink-0 animate-pop rounded-full bg-amber-500/15 px-3 text-sm font-semibold whitespace-nowrap text-warn tabular-nums hover:bg-amber-500/25 active:scale-[0.98]" title="Written since you started: show it">
             {`${fresh.length} new`}
           </button>
         )}
@@ -266,7 +266,7 @@ export function MeetingCard({ meet, robotId, nextVersion, onView }: { meet: Retu
 const LOOK: Record<MeetingButton["kind"], { label: string; className: string }> = {
   on_it: { label: "On it", className: "border-blue-500/60 text-blue-600 hover:bg-blue-500/10 dark:text-blue-400" },
   done: { label: "✓ Done", className: "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-500" },
-  send_back: { label: "Send back", className: "border-rose-500/60 text-rose-600 hover:bg-rose-500/10 dark:text-rose-400" },
+  send_back: { label: "Send back", className: "border-rose-500/60 text-bad hover:bg-rose-500/10" },
 };
 
 // What the member can press about this comment, and Previous / Next. Once they pressed, Next is the
@@ -292,7 +292,7 @@ function Steps({ c, meet }: { c: ReviewComment; meet: ReturnType<typeof useMeeti
   const big = "press inline-flex min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border font-semibold whitespace-nowrap active:scale-[0.98] disabled:opacity-50 h-11 px-3 text-base lg:h-13 lg:text-lg";
   return (
     <div className="shrink-0 space-y-2 border-t border-line px-4 py-2.5 lg:space-y-3 lg:px-6 lg:py-4">
-      {error && <p className="text-sm text-rose-600">{error}</p>}
+      {error && <p className="text-sm text-bad">{error}</p>}
       {back && why !== null ? (
         <form
           className="space-y-2"

@@ -98,7 +98,7 @@ export function IssuesView({ robotId, issues, systems, owners, memberId, isMento
                     <li key={l.issues[0].id} className="panel space-y-2 p-4">
                       <div className="flex flex-wrap items-baseline gap-x-3">
                         <h3 className="font-semibold">{l.name ? <span translate="no">{l.name}</span> : ABOUT_LABEL[l.about]}</h3>
-                        {l.times > 1 && <span className="text-sm font-semibold text-rose-600 dark:text-rose-300">{`Broke ${l.times} times`}</span>}
+                        {l.times > 1 && <span className="text-sm font-semibold text-bad">{`Broke ${l.times} times`}</span>}
                       </div>
                       {l.issues.map((i) => (
                         <div key={i.id} className="space-y-0.5 border-t border-line pt-2 text-sm">

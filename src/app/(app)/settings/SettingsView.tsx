@@ -126,7 +126,7 @@ function SmallButton({ label, onClick, disabled, danger, children }: { label: st
       title={label}
       onClick={onClick}
       disabled={disabled}
-      className={`press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line text-sm hover:bg-raised active:scale-[0.98] disabled:opacity-30 ${danger ? "text-rose-600" : "text-fg-2"}`}
+      className={`press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line text-sm hover:bg-raised active:scale-[0.98] disabled:opacity-30 ${danger ? "text-bad" : "text-fg-2"}`}
     >
       {children}
     </button>

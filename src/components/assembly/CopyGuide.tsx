@@ -57,7 +57,7 @@ export function CopiedToLook({ book, steps, onGo }: { book: Book; steps: Assembl
       {look.map((s) => {
         const place = { systemId: s.systemId, sub: s.subCode };
         return (
-          <button key={s.id} type="button" onClick={() => onGo(place, s.id)} className="press max-w-56 truncate rounded-md border border-amber-500/60 px-2 py-0.5 font-semibold text-amber-600 hover:bg-amber-500/10 active:scale-[0.98] pointer-coarse:min-h-9">
+          <button key={s.id} type="button" onClick={() => onGo(place, s.id)} className="press max-w-56 truncate rounded-md border border-amber-500/60 px-2 py-0.5 font-semibold text-warn hover:bg-amber-500/10 active:scale-[0.98] pointer-coarse:min-h-9">
             <span className="tabular-nums">{book.steps(place).indexOf(s) + 1}.</span> <span translate="no" dir="auto">{stepTitle(book, s, lang)}</span>
           </button>
         );
@@ -71,7 +71,7 @@ export function CopiedNote({ step }: { step: AssemblyStep }) {
   const c = step.draft ? step.guide?.copied : undefined;
   if (!c) return null;
   return (
-    <p className="flex flex-wrap gap-x-2 border-t border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-semibold text-amber-600">
+    <p className="flex flex-wrap gap-x-2 border-t border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-semibold text-warn">
       <span>{`Not the same as on ${c.robot}`}</span>
       <span translate="no" className="text-fg">{c.parts.join(", ")}</span>
     </p>

@@ -72,7 +72,7 @@ export function OnItName({ worker, mine }: { worker: Worker; mine: boolean }) {
   return (
     <p className="flex items-center gap-1 text-xs font-semibold text-accent">
       <Icon name="wrench" className="h-3.5 w-3.5 shrink-0" />
-      {mine ? <span>You&apos;re on it</span> : <span translate="no" className="truncate">{worker.by}</span>}
+      {mine ? <span>You&apos;re on it</span> : <span translate="no" dir="auto" className="truncate">{worker.by}</span>}
     </p>
   );
 }

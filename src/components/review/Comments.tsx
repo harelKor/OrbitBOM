@@ -156,7 +156,7 @@ export function StatusMenu({ c, onDone }: { c: ReviewComment; onDone?: () => voi
           )
         }
       </Popover>
-      {error && <span className="mt-0.5 text-[0.6875rem] text-rose-600">{error}</span>}
+      {error && <span className="mt-0.5 text-[0.6875rem] text-bad">{error}</span>}
     </span>
   );
 }
@@ -226,7 +226,7 @@ function VersionChip({ c }: { c: ReviewComment }) {
   const ctx = useContext(CommentContext);
   if (!c.version) return null;
   const show = ctx?.versionLink?.(c) ?? null;
-  const look = `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold ${c.version.ahead ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-raised text-fg-2"}`;
+  const look = `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold ${c.version.ahead ? "bg-amber-500/15 text-warn" : "bg-raised text-fg-2"}`;
   const body = (
     <>
       <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
@@ -303,7 +303,7 @@ function MoreMenu({ items }: { items: { label: string; danger?: boolean; run: ()
                   close();
                   it.run();
                 }}
-                className={`flex min-h-9 w-full items-center rounded-md px-2.5 py-1.5 text-left hover:bg-raised active:scale-[0.98] ${it.danger ? "text-rose-600" : "text-fg-2"}`}
+                className={`flex min-h-9 w-full items-center rounded-md px-2.5 py-1.5 text-left hover:bg-raised active:scale-[0.98] ${it.danger ? "text-bad" : "text-fg-2"}`}
               >
                 {it.label}
               </button>
@@ -401,7 +401,7 @@ function ReplyItem({ c, r, big, onFocus }: { c: ReviewComment; r: CommentReply; 
           </button>
         )}
         {r.snip && <ReplySnip snip={r.snip} />}
-        {error && <p className="text-xs text-rose-600">{error}</p>}
+        {error && <p className="text-xs text-bad">{error}</p>}
       </div>
     </li>
   );
@@ -535,7 +535,7 @@ function Thread({ c, full, big, onFocus }: { c: ReviewComment; full: boolean; bi
           Reply
         </button>
       )}
-      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
+      {error && <p className="mt-1 text-xs text-bad">{error}</p>}
     </div>
   );
 }
@@ -609,7 +609,7 @@ export function CommentRow({
               {next && (
                 <button
                   type="button"
-                  className={`press rounded-full border px-2 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap active:scale-[0.98] disabled:opacity-50 pointer-coarse:min-h-9 ${next === "on_it" ? "border-blue-500/50 text-blue-600 hover:bg-blue-500/10 dark:text-blue-400" : "border-emerald-500/50 text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400"}`}
+                  className={`press rounded-full border px-2 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap active:scale-[0.98] disabled:opacity-50 pointer-coarse:min-h-9 ${next === "on_it" ? "border-blue-500/50 text-blue-600 hover:bg-blue-500/10 dark:text-blue-400" : "border-emerald-500/50 text-ok hover:bg-emerald-500/10"}`}
                   disabled={pending}
                   onClick={() => run(() => setReviewCommentStatus(c.id, next))}
                   title={next === "on_it" ? "Take it: On it" : next === "done" ? "Approve: Done" : "It's done: goes to To check, for a mentor"}
@@ -662,7 +662,7 @@ export function CommentRow({
             )}
             {ctx?.canApprove && !big && c.state === "to_check" && (
               <button
-                className="press rounded-full border border-emerald-500/50 px-2 py-0.5 font-semibold text-emerald-600 hover:bg-emerald-500/10 active:scale-[0.98] pointer-coarse:min-h-9"
+                className="press rounded-full border border-emerald-500/50 px-2 py-0.5 font-semibold text-ok hover:bg-emerald-500/10 active:scale-[0.98] pointer-coarse:min-h-9"
                 disabled={pending}
                 onClick={() => run(() => setReviewCommentStatus(c.id, "done"))}
                 title="Approve: Done"
@@ -671,7 +671,7 @@ export function CommentRow({
               </button>
             )}
           </div>
-          {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
+          {error && <p className="mt-1 text-xs text-bad">{error}</p>}
           <Thread c={c} full={full} big={big} onFocus={c.robot?.away ? undefined : onFocus} />
         </div>
       </div>
@@ -1080,7 +1080,7 @@ export function AddCommentDialog({
             }
           }}
           rows={3} maxLength={2000} className="input min-h-20 w-full flex-1" placeholder="What should change?" />
-        {error && <p className="text-sm text-rose-600">{error}</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
         <button className="btn-primary w-full justify-center active:scale-[0.98]" disabled={pending || !body.trim() || missing}>
           {pending ? "Saving…" : "Add comment"}
         </button>

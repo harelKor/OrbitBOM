@@ -1,4 +1,5 @@
 import { dayAndTime } from "@/lib/dates";
+import { Badge } from "@/components/ui/Badge";
 import { machineName } from "@/config/machines";
 import { branchRobotLabel } from "@/config/robotKinds";
 import { requireMember } from "@/lib/auth";
@@ -118,7 +119,7 @@ function LogRow({ log }: { log: AiLog }) {
               {itemCount > 1 ? ` on ${itemCount} items` : ""}
             </span>
           )}
-          {log.waiting > 0 && <span className="rounded-full bg-gold/10 px-2 py-0.5 text-[0.6875rem] font-semibold text-gold tabular-nums">{log.waiting} in AI review</span>}
+          {log.waiting > 0 && <Badge tone="accent" className="tabular-nums">{log.waiting} in AI review</Badge>}
           <span className="text-xs text-subtle tabular-nums">
             {log.memberName ? `${log.memberName}, ` : ""}
             {when(log.at)}

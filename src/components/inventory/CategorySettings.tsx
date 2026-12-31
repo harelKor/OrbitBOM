@@ -88,7 +88,7 @@ export function CategorySettings({
     <div className="space-y-4">
       <div className="flex items-center gap-3">
         <p className="flex-1 text-sm text-muted">Each category&apos;s fields build its items&apos; names. Changes save by themselves.</p>
-        <span className="text-xs text-muted">{status.error ? <span className="text-rose-600">{status.error}</span> : status.saving ? "Saving…" : status.saved ? "Saved" : ""}</span>
+        <span className="text-xs text-muted">{status.error ? <span className="text-bad">{status.error}</span> : status.saving ? "Saving…" : status.saved ? "Saved" : ""}</span>
       </div>
       <div className="space-y-4">
           <div className="space-y-2">
@@ -325,7 +325,7 @@ export function CategorySettings({
                 </button>
                 <button
                   type="button"
-                  className="btn ml-auto min-h-10 text-rose-700 dark:text-rose-300"
+                  className="btn ml-auto min-h-10 text-bad"
                   onClick={async () => {
                     if (!(await askConfirm({ title: `Delete the category "${cat.label}"?`, confirm: "Delete", danger: true }))) return;
                     run(() => deleteCategory(cat.id), () => setSelected(categories.find((c) => c.id !== cat.id)?.id ?? null));

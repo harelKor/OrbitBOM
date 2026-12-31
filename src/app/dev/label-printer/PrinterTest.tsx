@@ -83,7 +83,7 @@ export function PrinterTest() {
         <button className="btn-primary" disabled={busy} onClick={() => void print(1)}>Print 1</button>
         <button className="btn" disabled={busy} onClick={() => void print(2)}>Print 2 in a row</button>
       </div>
-      <ol className="space-y-1 font-mono text-xs">{log.map((l, i) => <li key={i} className={l.bad ? "text-red-600" : "text-fg-2"}>{l.text}</li>)}</ol>
+      <ol className="space-y-1 font-mono text-xs">{log.map((l, i) => <li key={i} className={l.bad ? "text-bad" : "text-fg-2"}>{l.text}</li>)}</ol>
       <div className="text-sm text-muted">
         <p className="font-semibold text-fg">What to look at</p>
         <ol className="ml-5 list-decimal space-y-1">

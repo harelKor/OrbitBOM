@@ -1343,7 +1343,7 @@ export function ReviewScreen({
           className={`${sideChoice === null ? "lg:hidden" : ""} press absolute top-[8.25rem] right-3 z-10 flex w-9 flex-col items-center gap-2 rounded-md border border-line bg-surface/95 py-3 text-xs font-semibold text-fg-2 shadow-md hover:bg-raised xl:static xl:shrink-0 xl:rounded-none xl:border-y-0 xl:border-r-0 xl:shadow-none`}
         >
           <span aria-hidden>‹</span>
-          <span className="rounded-full bg-amber-500/15 px-1.5 text-amber-600 tabular-nums">{open.length}</span>
+          <span className="rounded-full bg-amber-500/15 px-1.5 text-warn tabular-nums">{open.length}</span>
           <span className="[writing-mode:vertical-rl]">Comments</span>
           {/* The open Design Review, where new comments go: on a phone the Versions panel was the
             only place showing it (phone audit G9, Harel 2026-11-19). */}
@@ -1537,7 +1537,7 @@ function SystemSection({ name, team, count, onIsolate, children }: { name: strin
 // `twoRows`: the tools go under the title on wide screens. With Design Reviews there are two filters, and
 // beside the title they pushed Hide comments out of the column.
 function Popup({ title, count, onHide, tone, big = false, twoRows = false, tools, lead, className = "", children }: { title: string; count: number; onHide?: () => void; tone: "amber" | "violet"; big?: boolean; twoRows?: boolean; tools?: React.ReactNode; lead?: React.ReactNode; className?: string; children: React.ReactNode }) {
-  const badge = tone === "amber" ? "bg-amber-500/15 text-amber-600" : "bg-violet-500/15 text-violet-600 dark:text-violet-300";
+  const badge = tone === "amber" ? "bg-amber-500/15 text-warn" : "bg-violet-500/15 text-violet-600 dark:text-violet-300";
   return (
     <div className={`flex min-h-0 flex-col overflow-hidden rounded-lg border border-line bg-surface/95 shadow-md backdrop-blur ${className}`}>
       {/* No folding up and down: the column folds sideways from the arrow (Harel, 2026-11-11).

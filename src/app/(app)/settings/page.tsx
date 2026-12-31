@@ -1,4 +1,5 @@
 import { asc, desc, eq } from "drizzle-orm";
+import { SwitchToEdit } from "@/components/shell/ModeContext";
 import { db, schema } from "@/db";
 import { requireMember } from "@/lib/auth";
 import { isEditMode } from "@/lib/mode";
@@ -27,8 +28,9 @@ export default async function SettingsPage() {
       <div className="max-w-xl space-y-2">
         <h1 className="display text-3xl text-accent">Settings</h1>
         <p className="text-muted">
-          {member.isAdmin ? "Settings is available in Edit mode. Switch to Edit to open it." : "Settings is available in Edit mode, which admins use."}
+          {member.isAdmin ? "Settings is available in Edit mode." : "Settings is available in Edit mode, which admins use."}
         </p>
+        <SwitchToEdit />
       </div>
     );
   const [categories, materials, boreList, conditions, locations, items, backups, robots, deleted, qaLines] = await Promise.all([

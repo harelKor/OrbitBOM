@@ -399,7 +399,7 @@ export function Steps({
               <button className="btn h-9 w-9 justify-center px-0" onClick={() => move(i, 1)} disabled={i === list.length - 1} aria-label="Move down">
                 ↓
               </button>
-              <button className="btn h-9 px-3 text-sm text-rose-600" onClick={() => remove(s)}>
+              <button className="btn h-9 px-3 text-sm text-bad" onClick={() => remove(s)}>
                 Delete
               </button>
             </div>
@@ -413,7 +413,7 @@ export function Steps({
     <main className="min-w-0 space-y-3">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {place.sub && <span className="h-4 w-4 rounded" style={{ background: subColor(place.sub) }} />}
-        <h1 translate="no" className="display min-w-0 truncate text-2xl text-accent">{title}</h1>
+        <h1 translate="no" dir="auto" className="display min-w-0 truncate text-2xl text-accent">{title}</h1>
         {place.sub && sys && <span className="text-sm text-muted">in {sys.name}</span>}
         {!sys && <span className="text-sm text-muted">whole robot</span>}
         <Progress done={done} total={live} />
@@ -421,7 +421,7 @@ export function Steps({
         {ready.known && (
           <button className="btn h-9 px-3 text-sm" onClick={() => setListOf({ filter: "all" })}>
             <Icon name="list" className="h-4 w-4" /> <span>Parts list</span>
-            {short > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 text-[0.6875rem] text-amber-600 tabular-nums">{`${short} missing`}</span>}
+            {short > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 text-[0.6875rem] text-warn tabular-nums">{`${short} missing`}</span>}
           </button>
         )}
         {canEdit && editing && place.sub && (
@@ -439,7 +439,7 @@ export function Steps({
 
       {canEdit && draftIds.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">
-          <span className="font-semibold text-amber-600">{draftIds.length === 1 ? "1 draft to check" : `${draftIds.length} drafts to check`}</span>
+          <span className="font-semibold text-warn">{draftIds.length === 1 ? "1 draft to check" : `${draftIds.length} drafts to check`}</span>
           <span className="hidden sm:inline min-w-0 flex-1 text-fg-2">Only the CAD Team sees them until they are approved.</span>
           <button className="btn h-9 px-3" disabled={approving} onClick={approveAll}>
             Approve all
@@ -462,7 +462,7 @@ export function Steps({
               <button className="press flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold pointer-coarse:min-h-11" onClick={() => setShowFinished((v) => !v)} aria-expanded={showFinished}>
                 <span className="text-fg-2">{showFinished ? "▾" : "▸"}</span>
                 <span>Finished</span>
-                <span className="rounded-full bg-emerald-500/15 px-1.5 text-[0.6875rem] text-emerald-600 tabular-nums">{early.length}</span>
+                <span className="rounded-full bg-emerald-500/15 px-1.5 text-[0.6875rem] text-ok tabular-nums">{early.length}</span>
               </button>
               {showFinished && <div className="flex flex-col gap-3 border-t border-line p-3">{early.map(card)}</div>}
             </section>

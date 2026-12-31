@@ -120,7 +120,7 @@ export function ItemPage({
               <div className="display font-mono text-5xl text-fg tabular-nums">{formatStock(item.inStock, item.sheet)}</div>
               <div className="text-xs text-muted">
                 {item.sheet && isSheetGoods(category?.label ?? item.name) ? "sheets on the shelf" : usage?.need ? `on the shelf · robots need ${usage.need}` : "on the shelf"}
-                {!!usage?.short && <span className="font-semibold text-amber-600"> · {usage.short} short</span>}
+                {!!usage?.short && <span className="font-semibold text-warn"> · {usage.short} short</span>}
               </div>
             </div>
             {work && <StepButton step={1} size="xl" onClick={(e) => variantStep.step(1, e)} />}
@@ -146,7 +146,7 @@ export function ItemPage({
                 <dt className="text-muted">Buy at</dt>
                 <dd className="flex flex-wrap gap-x-3">
                   {item.cotsLinks.map((l) => (
-                    <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="text-sky-600 hover:underline dark:text-sky-400">
+                    <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="text-info hover:underline">
                       {l.site || hostOf(l.url)} ↗
                     </a>
                   ))}
@@ -156,7 +156,7 @@ export function ItemPage({
             {item.price != null && (
               <>
                 <dt className="text-muted">Price</dt>
-                <dd className="font-mono text-emerald-600 tabular-nums">${item.price.toFixed(2)}</dd>
+                <dd className="font-mono text-ok tabular-nums">${item.price.toFixed(2)}</dd>
               </>
             )}
           </dl>
@@ -175,7 +175,7 @@ export function ItemPage({
                 To BOM
               </button>
               <button
-                className="btn ml-auto text-rose-700 dark:text-rose-300"
+                className="btn ml-auto text-bad"
                 onClick={async () => {
                   const warn = usage?.parts.length ? `${usage.parts.length} BOM parts will no longer draw from it. ` : "";
                   if (!(await askConfirm({ title: `Delete "${item.name}" from the inventory?`, body: `${warn}It stays in Settings → Recently deleted for 30 days.`, confirm: "Delete", danger: true }))) return;
@@ -190,8 +190,8 @@ export function ItemPage({
               </button>
             </div>
           </EditOnly>
-          {result?.error && <p className="text-sm text-rose-700 dark:text-rose-300">{result.error}</p>}
-          {result?.message && <p className="text-sm text-emerald-700">{result.message}</p>}
+          {result?.error && <p className="text-sm text-bad">{result.error}</p>}
+          {result?.message && <p className="text-sm text-ok">{result.message}</p>}
         </div>
       </section>
 

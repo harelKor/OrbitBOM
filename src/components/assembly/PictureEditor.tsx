@@ -119,7 +119,7 @@ export function PictureEditor({
   const setMove = (i: number, m: ShotMove, tag?: string) => onChange({ ...shot, moves: shot.moves.map((x, j) => (j === i ? m : x)) }, tag);
   const chip = (i: string, off: () => void) => (
     <li key={i} className="flex max-w-full items-center gap-1 rounded-md bg-raised py-0.5 pr-0.5 pl-2 text-xs">
-      <span translate="no" className="truncate">{nameOf(i)}</span>
+      <span translate="no" dir="auto" className="truncate">{nameOf(i)}</span>
       <button type="button" className="press flex h-7 w-7 shrink-0 items-center justify-center text-muted hover:text-fg" onClick={off} aria-label={`Remove ${nameOf(i)}`}>
         ✕
       </button>
@@ -143,7 +143,7 @@ export function PictureEditor({
         <button type="button" className="btn h-9 px-3 text-sm aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-white" aria-pressed={labelling} disabled={!tools} onClick={() => onLabelling(!labelling)}>
           Add a label
         </button>
-        <button type="button" className="btn h-9 px-3 text-sm text-rose-600" onClick={onDelete}>
+        <button type="button" className="btn h-9 px-3 text-sm text-bad" onClick={onDelete}>
           Delete picture
         </button>
       </div>
@@ -153,7 +153,7 @@ export function PictureEditor({
         {tapped ? (
           <>
             <div className="mb-2 flex items-center gap-2">
-              <span translate="no" className="min-w-0 flex-1 truncate text-sm font-semibold">{nameOf(tapped)}</span>
+              <span translate="no" dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold">{nameOf(tapped)}</span>
               <Checkbox checked={every} onChange={setEvery}>
                 <span className="text-xs">Every copy</span>
               </Checkbox>
@@ -212,7 +212,7 @@ export function PictureEditor({
                   </button>
                 </div>
                 {hit && (
-                  <p className="mt-1.5 text-xs font-semibold text-amber-600">
+                  <p className="mt-1.5 text-xs font-semibold text-warn">
                     <span>Runs into</span> <span translate="no">{nameOf(hit)}</span>
                   </p>
                 )}
@@ -307,7 +307,7 @@ export function FlipEditor({ flip, wrong, onWrong, lang, tools, name, onChange, 
         <p className="label">What&apos;s wrong</p>
         <WordsInput value={flip.bad ?? noWords()} lang={lang} onChange={(bad) => onChange({ ...flip, bad }, "bad")} max={120} label="What's wrong" placeholder="Flange on the inside" />
       </div>
-      <button type="button" className="btn h-9 px-3 text-sm text-rose-600" onClick={onDelete}>
+      <button type="button" className="btn h-9 px-3 text-sm text-bad" onClick={onDelete}>
         <Icon name="close" className="h-4 w-4" /> Remove these two pictures
       </button>
     </div>

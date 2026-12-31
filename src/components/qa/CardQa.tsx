@@ -44,7 +44,7 @@ export function CardQa({ part }: { part: CardPart; save?: SaveFn }) {
               else setApproved(null);
             })
           }
-          className="press flex h-9 shrink-0 items-center rounded-md border border-emerald-500 bg-surface/95 px-2.5 text-xs font-bold text-emerald-600 shadow-sm active:scale-[0.98]" aria-label={`Undo QA of ${partTitle(part)}`}>
+          className="press flex h-9 shrink-0 items-center rounded-md border border-emerald-500 bg-surface/95 px-2.5 text-xs font-bold text-ok shadow-sm active:scale-[0.98]" aria-label={`Undo QA of ${partTitle(part)}`}>
           Undo
         </button>
       ) : (

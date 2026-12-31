@@ -26,12 +26,12 @@ export function FabVersionBadge({ lock }: { lock: FabLock }) {
   const label = lock.label ?? "locked";
   return (
     <span
-      className={`ml-2 inline-flex min-w-0 shrink-[4] items-center gap-1 rounded-full px-2 py-0.5 align-middle text-[0.6875rem] font-semibold ${lock.changed ? "bg-red-600/15 text-red-500" : "bg-amber-500/15 text-amber-500"}`}
+      className={`ml-2 inline-flex min-w-0 shrink-[4] items-center gap-1 rounded-full px-2 py-0.5 align-middle text-[0.6875rem] font-semibold ${lock.changed ? "bg-red-600/15 text-bad" : "bg-amber-500/15 text-warn"}`}
       title={`Shop Fab shows the part as it was released${lock.label ? ` at ${lock.label}` : ""}, ${shortDay(lock.at)}.`}
     >
       <Icon name="lock" className="h-3 w-3" />
       <span className="max-w-[8rem] shrink-0 truncate font-mono tabular-nums">Fab: {label}</span>
-      {lock.name && lock.name !== lock.label && <span translate="no" className="max-w-[10rem] min-w-0 truncate">· {lock.name}</span>}
+      {lock.name && lock.name !== lock.label && <span translate="no" dir="auto" className="max-w-[10rem] min-w-0 truncate">· {lock.name}</span>}
       {lock.bomLabel && <span className="max-w-[8rem] shrink-0 truncate font-mono tabular-nums">(BOM: {lock.bomLabel})</span>}
     </span>
   );
@@ -80,7 +80,7 @@ export function PartVersionsButton({ partId, lock, released }: { partId: string;
       {question}
       <Dialog open={open} onClose={() => setOpen(false)} title="Part versions" width="w-[min(46rem,calc(100vw-2rem))]">
         <div className="space-y-3">
-          {error && <p className="text-sm text-rose-600">{error}</p>}
+          {error && <p className="text-sm text-bad">{error}</p>}
           {!data && !error && <p className="text-sm text-muted">Loading…</p>}
           {data && !data.entries.length && <p className="text-sm text-muted">No committed versions changed this part yet.</p>}
           {data && data.entries.length > 0 && (

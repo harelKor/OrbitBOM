@@ -96,7 +96,7 @@ export function TutorialArticle({ t, robotId }: { t: Tutorial; robotId: string |
           {!!t.tips?.length && (
             <section className="rounded-xl border border-emerald-400/40 bg-emerald-400/8 p-4">
               <h2 className="mb-2 flex items-center gap-2 font-semibold text-fg">
-                <Icon name="spark" className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <Icon name="spark" className="h-4 w-4 text-ok" />
                 Tips
               </h2>
               <ul className="space-y-2">

@@ -128,7 +128,7 @@ export function ItemHistory({
             {h.kind === "move" ? (
               <>
                 <span
-                  className={`w-14 shrink-0 text-right font-mono font-semibold tabular-nums ${h.delta > 0 ? "text-emerald-600" : "text-rose-600"}`}
+                  className={`w-14 shrink-0 text-right font-mono font-semibold tabular-nums ${h.delta > 0 ? "text-ok" : "text-bad"}`}
                 >
                   {h.delta > 0 ? "+" : "−"}
                   {stock(h.delta)}

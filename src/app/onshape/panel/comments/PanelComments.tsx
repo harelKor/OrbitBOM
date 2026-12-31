@@ -167,7 +167,7 @@ export function PanelComments({
             ))}
           </select>
         )}
-        {error && <p className="text-xs text-rose-600">{error}</p>}
+        {error && <p className="text-xs text-bad">{error}</p>}
         <div className="flex gap-2">
           <button type="button" className="btn h-10 justify-center px-4 active:scale-[0.98]" disabled={pending} onClick={reset}>
             Cancel
@@ -189,7 +189,7 @@ export function PanelComments({
             setStateFilter("all");
           }}
         />
-        {openReview && <span className="min-w-0 truncate text-[0.6875rem] font-semibold text-sky-600 dark:text-sky-300">{openReview.name} open</span>}
+        {openReview && <span className="min-w-0 truncate text-[0.6875rem] font-semibold text-info">{openReview.name} open</span>}
         <span className="flex-1" />
         {me.isAdmin && <DesignReviewButton robotId={robotId} systems={reviews.systems} open={openReview} nextVersion={reviews.nextVersion} compact />}
       </div>
@@ -258,7 +258,7 @@ function VersionLine({ state }: { state: VersionState }) {
         <p className="flex flex-wrap items-center gap-1.5 text-fg-2">
           On Onshape version <span className="font-mono font-semibold text-fg">{v.name || "(unnamed)"}</span>
           {state.data?.ahead && (
-            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-amber-600" title="Update system hasn't brought this version into the BOM yet">
+            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-warn" title="Update system hasn't brought this version into the BOM yet">
               Newer than the BOM{state.data.bom ? ` (${state.data.bom})` : ""}
             </span>
           )}
@@ -266,7 +266,7 @@ function VersionLine({ state }: { state: VersionState }) {
       ) : (
         <p className="text-muted">Not tied to an Onshape version: it goes where its date puts it.</p>
       )}
-      {(state.data?.note || state.error) && <p className="text-amber-600">{state.data?.note ?? state.error}</p>}
+      {(state.data?.note || state.error) && <p className="text-warn">{state.data?.note ?? state.error}</p>}
     </div>
   );
 }
@@ -299,7 +299,7 @@ function CommentSection({ name, comments }: { name: string; comments: ReviewComm
           ▶
         </span>
         <span className="min-w-0 flex-1 truncate font-semibold text-fg">{name}</span>
-        {nActive > 0 && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-amber-600 tabular-nums">{nActive} open</span>}
+        {nActive > 0 && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-warn tabular-nums">{nActive} open</span>}
         {nCheck > 0 && <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-violet-600 tabular-nums dark:text-violet-300">{nCheck} to check</span>}
         {!nActive && !nCheck && <span className="text-[0.6875rem] text-subtle tabular-nums">{done.length} done</span>}
       </summary>

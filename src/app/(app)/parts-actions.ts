@@ -271,7 +271,7 @@ export async function suggestParts(ids: string[]): Promise<ActionResult> {
     message:
       `Suggested a new setup for ${suggested} of ${checked} part${checked === 1 ? "" : "s"}.` +
       (linked ? ` ${linked} inventory ${linked === 1 ? "link" : "links"} to approve.` : "") +
-      " They wait in To Review for Approve or Reject." +
+      " They wait in AI review for Approve or Reject." +
       needModel,
   };
 }

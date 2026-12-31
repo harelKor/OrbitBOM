@@ -80,7 +80,7 @@ export function RawStockPlanner({ robotId, withId, groups, uncounted, canEdit }:
           );
         })}
       </div>
-      {error && <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+      {error && <p className="text-sm text-bad">{error}</p>}
       {current && (
         <PlannerWindow
           group={current}
@@ -103,7 +103,7 @@ function NotCounted({ parts }: { parts: Uncounted[] }) {
   if (!parts.length) return null;
   return (
     <details className="group/not mb-3 rounded-lg border border-amber-500/40 bg-amber-500/5 text-sm">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 font-semibold text-amber-600 select-none [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 font-semibold text-warn select-none [&::-webkit-details-marker]:hidden">
         <span className="transition-transform group-open/not:rotate-90">›</span>
         <span>{parts.length === 1 ? "1 part isn't counted" : `${parts.length} parts aren't counted`}</span>
       </summary>
@@ -123,7 +123,7 @@ function NotCounted({ parts }: { parts: Uncounted[] }) {
 
 function PartName({ part }: { part: Pick<RawPart, "name" | "systemName" | "robotName"> }) {
   return (
-    <span translate="no" className="min-w-0 flex-1 truncate">
+    <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">
       <span className="text-muted">
         {part.robotName && `${part.robotName} › `}
         {part.systemName} ›{" "}
@@ -136,7 +136,7 @@ function PartName({ part }: { part: Pick<RawPart, "name" | "systemName" | "robot
 // The card's one number: how many pieces to order, or that nothing is. With a part that couldn't be
 // laid out it stays a number: "Enough" would be a promise.
 function Headline({ group, plan, count }: { group: RawGroup; plan: RawPlan; count: number }) {
-  if (!count && !plan.tooBig.length && !group.missing.length) return <div className="shrink-0 pt-0.5 text-sm font-semibold text-emerald-600">{plan.copies ? "Enough" : "All cut"}</div>;
+  if (!count && !plan.tooBig.length && !group.missing.length) return <div className="shrink-0 pt-0.5 text-sm font-semibold text-ok">{plan.copies ? "Enough" : "All cut"}</div>;
   return (
     <div className="shrink-0 text-right text-accent">
       <div className="font-mono text-2xl leading-none font-semibold tabular-nums">{count}</div>
@@ -200,7 +200,7 @@ function OrderRow({ group, size, count }: { group: RawGroup; size: string; count
 function Warnings({ group, plan }: { group: RawGroup; plan: RawPlan }) {
   if (!plan.tooBig.length && !group.missing.length) return null;
   return (
-    <div className="space-y-0.5 text-[0.6875rem] text-amber-600">
+    <div className="space-y-0.5 text-[0.6875rem] text-warn">
       {plan.tooBig.length > 0 && <div>{plan.tooBig.length === 1 ? "1 part is bigger than the piece" : `${plan.tooBig.length} parts are bigger than the piece`}</div>}
       {group.missing.length > 0 && <div>{group.missing.length === 1 ? "1 part has no size" : `${group.missing.length} parts have no size`}</div>}
     </div>

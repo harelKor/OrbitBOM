@@ -32,7 +32,7 @@ export function Branches({ book, robotName, at, onOpen, onFold }: { book: Book; 
         )}
       </div>
       <Row here={here === placeKey(ROBOT)} trail={!!at.systemId} onClick={() => onOpen(null)}>
-        <span translate="no" className="min-w-0 flex-1 truncate font-semibold">{robotName}</span>
+        <span translate="no" dir="auto" className="min-w-0 flex-1 truncate font-semibold">{robotName}</span>
         <Progress {...book.progress(ROBOT)} />
       </Row>
       <ol className="relative ml-[13px] border-l-2 border-line">
@@ -47,7 +47,7 @@ export function Branches({ book, robotName, at, onOpen, onFold }: { book: Book; 
               {/* the branch off the trunk */}
               <span className="absolute top-[19px] left-0 h-0.5 w-3 bg-line" />
               <Row here={isHere} trail={inside && !isHere} onClick={() => onOpen(sysPlace)}>
-                <span translate="no" className="min-w-0 flex-1 truncate font-semibold">{s.name}</span>
+                <span translate="no" dir="auto" className="min-w-0 flex-1 truncate font-semibold">{s.name}</span>
                 <Progress {...book.progress(sysPlace)} />
               </Row>
               {listed.length > 0 && (
@@ -65,7 +65,7 @@ export function Branches({ book, robotName, at, onOpen, onFold }: { book: Book; 
                           <li key={x.code} className="relative pt-1 pl-4">
                             <span className="absolute top-[17px] left-0 h-0.5 w-3 bg-line" />
                             <Row here={here === placeKey(p)} dot={subColor(x.code)} onClick={() => onOpen(p)}>
-                              <span translate="no" className="min-w-0 flex-1 truncate">{x.name}</span>
+                              <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">{x.name}</span>
                               <Progress {...book.progress(p)} />
                             </Row>
                           </li>

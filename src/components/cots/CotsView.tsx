@@ -1075,7 +1075,7 @@ export function CotsView({
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="font-semibold tabular-nums">{picked.length} selected</span>
             {mergeBlocked ? (
-              <span className="text-rose-600 dark:text-rose-400">{MERGE_ITEMS_DIFFER}</span>
+              <span className="text-bad">{MERGE_ITEMS_DIFFER}</span>
             ) : (
               <span className="text-subtle">Tap the parts to order as one.</span>
             )}
@@ -1213,7 +1213,7 @@ function GroupBox({ row, line, onClose, children, ...drag }: { row: Row; line: O
           <Thumb part={{ thumbUrl: orderPicture(p) }} dim={dimPicture(p)} size={52} />
         </span>
         <span className="min-w-0 flex-1">
-          <span translate="no" className="block truncate text-base font-semibold text-fg">{line.title}</span>
+          <span translate="no" dir="auto" className="block truncate text-base font-semibold text-fg">{line.title}</span>
           <span className="font-mono text-xs text-subtle tabular-nums">
             ×{p.quantity} {merged ? `· ${merged.count} parts merged` : `in ${new Set(row.members.map((m) => m.systemId)).size} systems`}
           </span>
@@ -1286,10 +1286,10 @@ function CotsTable({
         <td>
           <ThumbLocate part={p} />
         </td>
-        <td className={`sheet-name font-semibold ${crossed ? "line-through" : ""} ${row.members.length > 1 ? "text-amber-500" : ""}`}>
+        <td className={`sheet-name font-semibold ${crossed ? "line-through" : ""} ${row.members.length > 1 ? "text-warn" : ""}`}>
           <span className="flex items-center justify-between gap-1">
             {link ? (
-              <a href={link.url} target="_blank" rel="noreferrer" className="min-w-0 truncate text-sky-500 underline-offset-2 hover:underline dark:text-sky-400">
+              <a href={link.url} target="_blank" rel="noreferrer" className="min-w-0 truncate text-info underline-offset-2 hover:underline">
                 {titleOf(row)}
               </a>
             ) : (
@@ -1308,8 +1308,8 @@ function CotsTable({
         <td className="text-right">
           <OrderAmount {...amount} size="sm" />
         </td>
-        <td className="text-right font-mono text-emerald-500 tabular-nums">{p.unitPrice == null ? "—" : formatPrice(p.unitPrice, currency)}</td>
-        <td className="text-right font-mono font-semibold text-emerald-500 tabular-nums">{total == null ? "—" : formatPrice(total, currency)}</td>
+        <td className="text-right font-mono text-ok tabular-nums">{p.unitPrice == null ? "—" : formatPrice(p.unitPrice, currency)}</td>
+        <td className="text-right font-mono font-semibold text-ok tabular-nums">{total == null ? "—" : formatPrice(total, currency)}</td>
         <td className="text-xs">
           {(p.cotsLinks ?? []).map((l, i) => (
             <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">

@@ -12,8 +12,8 @@ import { notSavedMessage } from "@/lib/safeAction";
 
 const COLORS: Record<string, string> = {
   drawing: "text-accent border-accent/40",
-  gcode: "text-amber-700 border-amber-300",
-  image: "text-emerald-700 border-emerald-300",
+  gcode: "text-warn border-amber-300",
+  image: "text-ok border-emerald-300",
   flattened: "text-fuchsia-300 border-fuchsia-700",
 };
 
@@ -142,7 +142,7 @@ function FileRow({
             onClick={async () => {
               if (await askConfirm({ title: `Delete ${file.filename}?`, confirm: "Delete", danger: true })) run(async () => (await deleteFile(owner.kind, file.id)).error ?? null);
             }}
-            className="text-rose-700 dark:text-rose-300"
+            className="text-bad"
             aria-label={`Delete ${type.label}`}
           >
             ✕
@@ -159,7 +159,7 @@ function FileRow({
           }}
         />
       </div>
-      {error && <div className="mt-1 text-rose-700 dark:text-rose-300">{error}</div>}
+      {error && <div className="mt-1 text-bad">{error}</div>}
     </li>
   );
 }

@@ -17,10 +17,10 @@ import { OneName } from "./OneName";
 import type { PiecesAnswer } from "@/lib/versions/fabUpdate";
 
 const CHANGE_CHIP: Record<VersionChange["change"] | "props", { label: string; className: string }> = {
-  added: { label: "Added", className: "bg-emerald-500/15 text-emerald-600" },
-  modified: { label: "Modified", className: "bg-sky-500/15 text-sky-600" },
-  props: { label: "Properties", className: "bg-amber-500/15 text-amber-600" },
-  removed: { label: "Removed", className: "bg-rose-500/15 text-rose-600" },
+  added: { label: "Added", className: "bg-emerald-500/15 text-ok" },
+  modified: { label: "Modified", className: "bg-sky-500/15 text-info" },
+  props: { label: "Properties", className: "bg-amber-500/15 text-warn" },
+  removed: { label: "Removed", className: "bg-rose-500/15 text-bad" },
 };
 
 const FIELD_NAMES: Record<string, string> = {
@@ -128,7 +128,7 @@ export function CommitWindow({
 
         {draft.collisions?.length > 0 && (
           <p className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-fg" title={COLLISION_HINT}>
-            <span className="font-semibold text-red-600 dark:text-red-400">Name collision:</span> <span className="font-mono tabular-nums">{draft.collisions.join(", ")}</span>{" "}
+            <span className="font-semibold text-bad">Name collision:</span> <span className="font-mono tabular-nums">{draft.collisions.join(", ")}</span>{" "}
             {draft.collisions.length === 1 ? "is" : "are each"} on two different shapes. You can still commit; rename one in Onshape.
           </p>
         )}
@@ -172,7 +172,7 @@ export function CommitWindow({
         ) : (
           <p className="rounded-md border border-line bg-raised px-3 py-2 text-sm text-muted">The CAD Team commits these changes to the BOM.</p>
         )}
-        {error && <p className="text-sm text-rose-600">{error}</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
 
         <ul className="max-h-[55dvh] space-y-2 overflow-y-auto pr-1">
           {draft.changes.map((c) => (

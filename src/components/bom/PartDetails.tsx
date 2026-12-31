@@ -92,7 +92,7 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
         part={part}
         format={format}
         align="left"
-        triggerClassName="btn h-7 gap-1.5 border-2 border-amber-400/70 bg-amber-50 px-2 text-xs font-semibold text-amber-700 shadow-sm hover:border-amber-500 hover:bg-amber-100 sm:h-8 sm:px-3 pointer-coarse:h-9 dark:bg-amber-400/15 dark:text-amber-300 dark:hover:bg-amber-400/25"
+        triggerClassName="btn h-7 gap-1.5 border-2 border-amber-400/70 bg-amber-50 px-2 text-xs font-semibold text-warn shadow-sm hover:border-amber-500 hover:bg-amber-100 sm:h-8 sm:px-3 pointer-coarse:h-9 dark:bg-amber-400/15 dark:hover:bg-amber-400/25"
         text="Download"
       />
     ) : null;
@@ -167,7 +167,7 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
           {/* Robot A's spares (Harel, 2026-12-13): a spare copy's tag, or the part's own "needs spares". */}
           {part.spareOf && <SparePill />}
           {!part.spareOf && part.spareQty > 0 && (
-            <span className="shrink-0 rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-semibold text-amber-600 tabular-nums">
+            <span className="shrink-0 rounded-full bg-amber-400/20 px-2 py-0.5 text-xs font-semibold text-warn tabular-nums">
               Needs {part.spareQty} spare{part.spareQty === 1 ? "" : "s"}
             </span>
           )}
@@ -184,7 +184,7 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
             {drawingTools}
             {drawer}
             {canReset && (
-              <button type="button" className="btn h-8 gap-1.5 text-xs text-rose-500" onClick={resetSetup}>
+              <button type="button" className="btn h-8 gap-1.5 text-xs text-bad" onClick={resetSetup}>
                 <Icon name="undo" className="h-3.5 w-3.5" />
                 Reset setup
               </button>
@@ -431,7 +431,7 @@ function SpareTag({ part, save }: { part: CardPart; save: SaveFn }) {
   const canEdit = canManage && spares && !part.memberIds;
   if (!n && !canEdit) return null;
   const tag = (
-    <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums ${n ? "border-amber-400/70 text-amber-600" : "border-dashed border-line-strong text-muted"}`} title={!n || !spares ? undefined : short === 0 ? "Spares made or on their way" : isDone(part) ? undefined : "Fabricate spare? shows once it's in stock"}>
+    <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold tabular-nums ${n ? "border-amber-400/70 text-warn" : "border-dashed border-line-strong text-muted"}`} title={!n || !spares ? undefined : short === 0 ? "Spares made or on their way" : isDone(part) ? undefined : "Fabricate spare? shows once it's in stock"}>
       {n ? `+${n} spare` : "+ Spare"}
     </span>
   );
@@ -526,7 +526,7 @@ function Row({ label, was, note, strong, children }: { label: string; was?: stri
     <>
       <dt className={`shrink-0 sm:w-28 ${strong ? "text-sm font-semibold text-fg sm:text-base" : "text-xs text-muted sm:text-sm"}`}>{label}</dt>
       <dd className="min-w-0 py-0 text-sm font-medium break-words text-fg sm:py-0.5 sm:text-base">
-        {note && <span className="mb-0.5 block text-xs font-medium text-amber-600 dark:text-amber-400">{note}</span>}
+        {note && <span className="mb-0.5 block text-xs font-medium text-warn">{note}</span>}
         {was === undefined ? (
           children
         ) : (
@@ -560,7 +560,7 @@ function NotesBox({ part, save }: { part: CardPart; save: SaveFn }) {
   }
   return (
     <label data-notes-box="" className="block rounded-xl border-2 border-amber-400/70 bg-amber-50 px-2.5 py-1.5 shadow-[3px_4px_0_0_rgba(245,158,11,0.25)] focus-within:border-amber-500 dark:bg-amber-400/10">
-      <span className="flex items-center gap-1.5 text-[0.6875rem] font-bold tracking-wide text-amber-700 uppercase sm:text-xs dark:text-amber-300">
+      <span className="flex items-center gap-1.5 text-[0.6875rem] font-bold tracking-wide text-warn uppercase sm:text-xs">
         <Icon name="note" className="h-3.5 w-3.5" />
         Notes
       </span>
@@ -920,7 +920,7 @@ function useSuggest(part: CardPart, enabled: boolean): {
 
   const suggestButton = (
     <button type="button" className={`btn h-8 gap-1.5 text-xs active:scale-[0.98] ${busy === "suggest" ? "animate-pulse" : ""}`} disabled={!!busy} onClick={() => run("suggest")} title="Guess material, machines and the inventory item for this part">
-      <SuggestIcon className="h-3.5 w-3.5 text-amber-500" />
+      <SuggestIcon className="h-3.5 w-3.5 text-warn" />
       {busy === "suggest" ? "Suggesting…" : "Suggest"}
     </button>
   );
@@ -928,7 +928,7 @@ function useSuggest(part: CardPart, enabled: boolean): {
     <div className="mt-auto flex items-center justify-end gap-3 pt-1 sm:pt-4">
       <button
         type="button"
-        className={`rounded-xl border border-rose-500/50 bg-rose-500/15 px-5 py-2.5 text-sm font-semibold text-rose-700 transition-colors duration-150 hover:bg-rose-500/25 active:scale-[0.98] disabled:opacity-60 dark:text-rose-200 ${busy === "reject" ? "animate-pulse" : ""}`}
+        className={`rounded-xl border border-rose-500/50 bg-rose-500/15 px-5 py-2.5 text-sm font-semibold text-bad transition-colors duration-150 hover:bg-rose-500/25 active:scale-[0.98] disabled:opacity-60 ${busy === "reject" ? "animate-pulse" : ""}`}
         disabled={!!busy}
         onClick={() => run("reject")}
         title="Put the old values back"
@@ -937,7 +937,7 @@ function useSuggest(part: CardPart, enabled: boolean): {
       </button>
       <button
         type="button"
-        className={`rounded-xl border border-emerald-500/60 bg-emerald-500/20 px-5 py-2.5 text-sm font-semibold text-emerald-700 shadow-[0_0_16px_rgba(16,185,129,0.25)] transition-colors duration-150 hover:bg-emerald-500/30 active:scale-[0.98] disabled:opacity-60 dark:text-emerald-200 ${busy === "approve" ? "animate-pulse" : ""}`}
+        className={`rounded-xl border border-emerald-500/60 bg-emerald-500/20 px-5 py-2.5 text-sm font-semibold text-ok shadow-[0_0_16px_rgba(16,185,129,0.25)] transition-colors duration-150 hover:bg-emerald-500/30 active:scale-[0.98] disabled:opacity-60 ${busy === "approve" ? "animate-pulse" : ""}`}
         disabled={!!busy}
         onClick={() => run("approve")}
         title="Keep the suggested values"
@@ -1004,7 +1004,7 @@ function CotsRows({ part, save, was }: { part: CardPart; save: SaveFn; was: Was 
         {links.length ? (
           <span className="flex flex-wrap gap-x-3 gap-y-1">
             {links.map((l) => (
-              <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="text-sky-600 underline-offset-2 hover:underline dark:text-sky-400">
+              <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="text-info underline-offset-2 hover:underline">
                 {siteOf(l)}
               </a>
             ))}

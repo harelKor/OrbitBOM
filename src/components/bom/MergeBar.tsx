@@ -46,7 +46,7 @@ export function MergeBar({ systemId, selected, onDone }: { systemId: string; sel
         <button className="btn ml-auto" onClick={onDone}>
           Done
         </button>
-        {error && <span className="w-full text-rose-700 dark:text-rose-300">{error}</span>}
+        {error && <span className="w-full text-bad">{error}</span>}
       </div>
       <Dialog open={warn} onClose={() => setWarn(false)} title="These parts have different names">
         <div className="space-y-4 text-sm">

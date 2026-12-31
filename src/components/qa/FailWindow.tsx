@@ -1,4 +1,5 @@
 "use client";
+import { midStatus } from "@/config/statuses";
 
 import { useState } from "react";
 import { Dialog } from "@/components/Dialog";
@@ -37,7 +38,7 @@ export function FailWindow({ way, failed, pieces, pending, error, onClose, onSen
       bad,
     );
   const confirm = "btn min-h-12 justify-center border-rose-600 bg-rose-600 text-base font-semibold text-white hover:bg-rose-700 active:scale-[0.98] disabled:opacity-40";
-  const title = way === "ask" ? "Fail" : way === "In Order List" ? "Order again" : secondary ? "Secondary-P" : "Reproduction";
+  const title = way === "ask" ? "Fail" : way === "In Order List" ? "Order again" : midStatus(secondary ? "Secondary Production" : "Reproduction");
   return (
     <Dialog open onClose={onClose} title={title} sheet>
       <div className="space-y-3">
@@ -62,7 +63,7 @@ export function FailWindow({ way, failed, pieces, pending, error, onClose, onSen
             <StepButton step={1} size="md" quiet label="One more failed" disabled={bad >= pieces.count} onClick={() => setBad(bad + 1)} />
           </div>
         )}
-        {!badOk && <p className="text-xs text-rose-600">{`Between 1 and ${pieces.count}.`}</p>}
+        {!badOk && <p className="text-xs text-bad">{`Between 1 and ${pieces.count}.`}</p>}
         {error && <Notice tone="error">{error}</Notice>}
         {way !== "ask" || pieces.again === "order" ? (
           <button type="button" className={`${confirm} w-full`} disabled={!ready} onClick={() => send(way === "ask" ? "In Order List" : way)}>
@@ -71,7 +72,7 @@ export function FailWindow({ way, failed, pieces, pending, error, onClose, onSen
         ) : (
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className={confirm} disabled={!ready || bad < pieces.count} title={bad < pieces.count ? "Secondary Production is for all the pieces. The ones that failed can be made again." : undefined} onClick={() => send("Secondary Production")}>
-              Secondary-P
+              {midStatus("Secondary Production")}
             </button>
             <button type="button" className={confirm} disabled={!ready} onClick={() => send("Reproduction")}>
               Reproduction

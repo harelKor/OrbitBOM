@@ -278,7 +278,7 @@ export function Flyers({ data, feed, frameRef, stageRef, rows }: { data: Assembl
     <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" aria-hidden>
       {list.map((f) =>
         f.kind === "tag" ? (
-          <span key={f.id} translate="no" className="absolute max-w-[14rem] -translate-x-1/2 -translate-y-full truncate rounded-md px-2 py-0.5 text-xs font-semibold text-white shadow-lg" style={{ left: f.x, top: f.y, background: NEW_PART }}>
+          <span key={f.id} translate="no" dir="auto" className="absolute max-w-[14rem] -translate-x-1/2 -translate-y-full truncate rounded-md px-2 py-0.5 text-xs font-semibold text-white shadow-lg" style={{ left: f.x, top: f.y, background: NEW_PART }}>
             {f.name}
           </span>
         ) : (

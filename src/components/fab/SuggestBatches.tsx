@@ -250,7 +250,7 @@ function Row({ row, all, byId, shelf, short, joins, joinsParts, hand, makers, me
               </span>
             )}
             {!row.itemId && takesStock(taking) && <span>Not linked to an inventory item</span>}
-            {short && <span className="font-semibold text-amber-700 dark:text-amber-400">Not enough for all of it</span>}
+            {short && <span className="font-semibold text-warn">Not enough for all of it</span>}
           </span>
           {!open && (
             <span className="flex flex-wrap items-center gap-1.5">
@@ -334,8 +334,8 @@ function PartLine({ part, save, on, onTake, targets, onMove }: { part: CardPart;
       <button type="button" onClick={show} className={`press flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg text-left active:scale-[0.99] ${on ? "" : "opacity-50"}`}>
         <Thumb part={part} size={40} />
         <span className="min-w-0 flex-1">
-          <span translate="no" className="block truncate text-sm font-semibold">{title}</span>
-          <span translate="no" className="block truncate text-xs text-muted">
+          <span translate="no" dir="auto" className="block truncate text-sm font-semibold">{title}</span>
+          <span translate="no" dir="auto" className="block truncate text-xs text-muted">
             <span className="mr-1.5 font-mono text-sm font-bold text-fg tabular-nums">×{piecesLeft(part)}</span>
             {part.systemName}
           </span>
@@ -365,7 +365,7 @@ function BlockedParts({ blocked, byId, saveFor }: { blocked: Blocked; byId: Map<
   return (
     <div className="space-y-1.5">
       <p className="flex flex-wrap gap-x-2 text-sm">
-        <span className="font-semibold text-rose-700 dark:text-rose-400">{REASONS[blocked.reason]}</span>
+        <span className="font-semibold text-bad">{REASONS[blocked.reason]}</span>
         {blocked.stock && <span translate="no" className="text-fg-2">{blocked.stock}</span>}
       </p>
       <ul className="flex flex-wrap gap-1.5">
@@ -384,7 +384,7 @@ function BlockedPart({ part, save }: { part: CardPart; save: SaveFn }) {
     <li className="min-w-0">
       <button type="button" onClick={show} className="press flex min-h-9 max-w-full items-center gap-1.5 rounded-lg border border-line bg-raised/50 py-1 pr-2.5 pl-1 text-sm font-medium hover:border-accent active:scale-[0.98] pointer-coarse:min-h-11">
         <Thumb part={part} size={28} />
-        <span translate="no" className="min-w-0 truncate">{partTitle(part)}</span>
+        <span translate="no" dir="auto" className="min-w-0 truncate">{partTitle(part)}</span>
       </button>
     </li>
   );

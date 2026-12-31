@@ -163,7 +163,7 @@ function PreviewStage({ name, sides, only, side, onSide, onClose }: { name: stri
     >
       <div className="flex h-full flex-col">
         <div className="flex items-center gap-3 border-b border-line px-4 py-2">
-          <h2 translate="no" className="min-w-0 flex-1 truncate text-sm font-semibold">
+          <h2 translate="no" dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold">
             {name}
           </h2>
           {sides && (

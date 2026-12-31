@@ -104,7 +104,7 @@ export function BatchStockWindow({
           </span>
           {data && <FindButton placeId={data.locationId} title="Where the stock is" />}
         </div>
-        {problem ? <p className="text-sm text-rose-700 dark:text-rose-300">{problem}</p> : !data ? <div className="skeleton h-24 rounded-xl" /> : keeping ? (
+        {problem ? <p className="text-sm text-bad">{problem}</p> : !data ? <div className="skeleton h-24 rounded-xl" /> : keeping ? (
           <Keep data={data} taken={open ?? null} suggest={ask === "keep"} pending={pending} onKeep={(kept) => run(() => keepBatchOffcut(batch.id, info.stamp, kept))} onLater={onClose} />
         ) : (
           <Take
@@ -205,7 +205,7 @@ function Take({
                   <span className="min-w-0 flex-1">
                     <span className="font-mono font-semibold tabular-nums">{p.label}</span>
                     {suggest && advice.fits.has(p.size) && (
-                      <span className="ml-2 inline-flex items-center gap-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                      <span className="ml-2 inline-flex items-center gap-0.5 text-xs font-semibold text-ok">
                         <span aria-hidden>✓</span>
                         Fits
                       </span>
@@ -406,7 +406,7 @@ function Drafts({ kind, list, onChange }: { kind: "plate" | "length"; list: Draf
   );
 }
 
-const Warn = ({ children }: { children: React.ReactNode }) => <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">{children}</p>;
+const Warn = ({ children }: { children: React.ReactNode }) => <p className="text-sm font-semibold text-warn">{children}</p>;
 
 // ---------- the open batch's line ----------
 
@@ -433,7 +433,7 @@ export function BatchStockLines({ batch, info, onAsk }: { batch: BatchName; info
             <>
               <span className="font-semibold text-fg tabular-nums">{`${pieces(l.taken)} taken`}</span>
               {l.shared && <span className="text-muted">shared with another batch</span>}
-              {l.kept.length > 0 && <span className="font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">{`${l.kept.join(" + ")} kept`}</span>}
+              {l.kept.length > 0 && <span className="font-semibold text-ok tabular-nums">{`${l.kept.join(" + ")} kept`}</span>}
             </>
           )}
           {l.by && <span translate="no" className="text-muted">{l.by}</span>}

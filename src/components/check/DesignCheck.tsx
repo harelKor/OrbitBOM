@@ -231,11 +231,11 @@ Likely fix: ${ai.fixes[id]}` : text);
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="press flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm font-semibold text-fg hover:bg-raised active:scale-[0.98] pointer-coarse:min-h-11">
         <span className={`text-subtle transition-transform ${open ? "" : "-rotate-90"}`}>▾</span>
         <span className="flex-1">Design check</span>
-        {badge && <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${badge.tone === "red" ? "bg-red-500/15 text-red-600 dark:text-red-400" : badge.tone === "green" ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/15 text-amber-600 dark:text-amber-400"}`}>{badge.text}</span>}
+        {badge && <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${badge.tone === "red" ? "bg-red-500/15 text-bad" : badge.tone === "green" ? "bg-emerald-500/15 text-ok" : "bg-amber-500/15 text-warn"}`}>{badge.text}</span>}
       </button>
       {open && (
         <div className="space-y-3 border-t border-line p-3 text-sm">
-          {failed && <p className="text-xs text-red-600">The design check couldn&apos;t load. Reload the page.</p>}
+          {failed && <p className="text-xs text-bad">The design check couldn&apos;t load. Reload the page.</p>}
           {!failed && !data && <p className="text-xs text-muted">Loading…</p>}
           {data && (
             <>
@@ -245,7 +245,7 @@ Likely fix: ${ai.fixes[id]}` : text);
                     {running ? "Checking…" : results ? "Run again" : "Run the check"}
                   </button>
                 )}
-                {canCheck && moved && !running && <span className="text-xs text-amber-600 dark:text-amber-400">Parts are exploded or moved: reset them to run the check.</span>}
+                {canCheck && moved && !running && <span className="text-xs text-warn">Parts are exploded or moved: reset them to run the check.</span>}
                 {canManage && (
                   <button className="btn h-9 px-3 active:scale-[0.98] pointer-coarse:min-h-10" onClick={() => setLimitsOpen(true)}>
                     Limits
@@ -273,7 +273,7 @@ Likely fix: ${ai.fixes[id]}` : text);
                   Ran <LocalTime at={data.latest.ranAt} style="ago" />
                   {data.latest.ranBy ? ` by ${data.latest.ranBy}` : ""}
                   {results ? ` · ${(results.ms / 1000).toFixed(1)} s` : ""}
-                  {stale && <span className="text-amber-600"> · the 3D model changed since: run it again</span>}
+                  {stale && <span className="text-warn"> · the 3D model changed since: run it again</span>}
                 </p>
               )}
 
@@ -478,7 +478,7 @@ function FindingRow({ f, fix, canCheck, onShow, onComment, onFine }: { f: Design
         {fix && <span className="mt-1 block text-violet-600 dark:text-violet-300">Likely fix: {fix}</span>}
       </button>
       <div className="flex gap-3 border-t border-line px-2.5 py-1 text-[0.6875rem] font-semibold">
-        <button className="press text-red-600 hover:underline pointer-coarse:min-h-9 dark:text-red-400" onClick={onShow} title="Dim everything else and mark the spot in red">
+        <button className="press text-bad hover:underline pointer-coarse:min-h-9" onClick={onShow} title="Dim everything else and mark the spot in red">
           Show
         </button>
         <button className="press text-accent-hover hover:underline pointer-coarse:min-h-9" onClick={onComment}>
@@ -508,7 +508,7 @@ function ClashRow({ c, fix, canCheck, onShow, onOverlap, onComment, onFine }: { 
         {fix && <span className="mt-1 block text-xs text-violet-600 dark:text-violet-300">Likely fix: {fix}</span>}
       </button>
       <div className="flex gap-3 border-t border-line px-2.5 py-1 text-[0.6875rem] font-semibold">
-        <button className="press text-red-600 hover:underline pointer-coarse:min-h-9 dark:text-red-400" onClick={onOverlap} title="Dim everything else and show where they overlap in red">
+        <button className="press text-bad hover:underline pointer-coarse:min-h-9" onClick={onOverlap} title="Dim everything else and show where they overlap in red">
           Show
         </button>
         <button className="press text-accent-hover hover:underline pointer-coarse:min-h-9" onClick={onComment}>
@@ -553,7 +553,7 @@ function Weight({
   return (
     <Block title="Weight">
       <div className="flex items-baseline gap-2">
-        <span className={`text-2xl font-semibold tabular-nums ${over ? "text-red-600 dark:text-red-400" : "text-fg"}`}>{kg(totalG)} kg</span>
+        <span className={`text-2xl font-semibold tabular-nums ${over ? "text-bad" : "text-fg"}`}>{kg(totalG)} kg</span>
         <span className="text-xs text-muted tabular-nums">{lb(totalG)} lb</span>
       </div>
       {limitKg != null && (
@@ -561,7 +561,7 @@ function Weight({
           <div className="h-1.5 overflow-hidden rounded-full bg-raised">
             <div className={`h-full ${over ? "bg-red-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(100, (totalG / 10 / limitKg))}%` }} />
           </div>
-          <p className={`mt-1 text-xs tabular-nums ${over ? "text-red-600 dark:text-red-400" : "text-muted"}`}>
+          <p className={`mt-1 text-xs tabular-nums ${over ? "text-bad" : "text-muted"}`}>
             {over ? `${kg(totalG - limitKg * 1000)} kg over` : `${kg(limitKg * 1000 - totalG)} kg left`} of {kg(limitKg * 1000)} kg · {lb(limitKg * 1000)} lb
           </p>
         </div>
@@ -578,7 +578,7 @@ function Weight({
             return (
               <li key={s.systemId ?? "none"} className="flex gap-2 text-xs">
                 <span className="min-w-0 flex-1 truncate text-fg-2">{s.systemId ? (sysName.get(s.systemId) ?? "System") : "No system"}</span>
-                <span className={`tabular-nums ${o ? "font-semibold text-red-600 dark:text-red-400" : "text-fg"}`}>
+                <span className={`tabular-nums ${o ? "font-semibold text-bad" : "text-fg"}`}>
                   {kg(s.g)}
                   {budget != null ? ` / ${kg(budget * 1000)}` : ""} kg
                 </span>
@@ -635,13 +635,13 @@ function WeightRow({ p, canSet, onSet, onShow }: { p: WeightPart; canSet: boolea
               setText(String(p.eachG));
               setEditing(true);
             }}
-            className={`press tabular-nums hover:underline pointer-coarse:min-h-9 ${p.source === "guess" ? "text-amber-600" : "text-fg"}`}
+            className={`press tabular-nums hover:underline pointer-coarse:min-h-9 ${p.source === "guess" ? "text-warn" : "text-fg"}`}
             title={`${SOURCE[p.source]} · tap to set`}
           >
             {grams(p)}
           </button>
         ) : (
-          !editing && <span className={`tabular-nums ${p.source === "guess" ? "text-amber-600" : "text-fg"}`} title={SOURCE[p.source]}>{grams(p)}</span>
+          !editing && <span className={`tabular-nums ${p.source === "guess" ? "text-warn" : "text-fg"}`} title={SOURCE[p.source]}>{grams(p)}</span>
         )}
       </div>
       {editing && (
@@ -693,7 +693,7 @@ function Row({ label, value, over, limit }: { label: string; value: string; over
   return (
     <div className="flex flex-wrap items-baseline gap-x-2 text-xs">
       <span className="flex-1 text-fg-2">{label}</span>
-      <span className={`tabular-nums ${over ? "font-semibold text-red-600 dark:text-red-400" : "text-fg"}`}>{value}</span>
+      <span className={`tabular-nums ${over ? "font-semibold text-bad" : "text-fg"}`}>{value}</span>
       {limit && <span className="basis-full text-right text-muted tabular-nums">/ {limit}</span>}
     </div>
   );
@@ -767,7 +767,7 @@ function LimitsDialog({ limits, systems, onClose, onSave }: { limits: CheckLimit
       localStorage.setItem(UNITS_STORE, to);
     } catch {}
   };
-  const cantRead = (q: Quantity) => <span className="mt-0.5 block text-xs text-red-600 dark:text-red-400">{q === "weight" ? "Can't read this. Type a weight, like 115 lb or 52 kg." : "Can't read this. Type a length, like 78 in or 1981 mm."}</span>;
+  const cantRead = (q: Quantity) => <span className="mt-0.5 block text-xs text-bad">{q === "weight" ? "Can't read this. Type a weight, like 115 lb or 52 kg." : "Can't read this. Type a length, like 78 in or 1981 mm."}</span>;
   const field = (key: FieldKey, label: string, hint?: string) => (
     <label className="block">
       <span className="label">{label}</span>
@@ -827,7 +827,7 @@ function LimitsDialog({ limits, systems, onClose, onSave }: { limits: CheckLimit
                       setExclude(next);
                     }}
                   />
-                  <span translate="no" className="truncate">{s.name}</span>
+                  <span translate="no" dir="auto" className="truncate">{s.name}</span>
                 </label>
                 <input className={`input h-8 w-20 tabular-nums ${bad(budgets[s.id], "weight") ? "border-red-500" : ""}`} inputMode="decimal" placeholder="Budget" value={budgets[s.id].text} onChange={(e) => setBudgets({ ...budgets, [s.id]: { ...budgets[s.id], text: e.target.value } })} aria-invalid={bad(budgets[s.id], "weight")} aria-label={`${s.name} weight budget, ${unitOf("weight", units)}`} />
                 <span className="text-xs text-muted">{unitOf("weight", units)}</span>

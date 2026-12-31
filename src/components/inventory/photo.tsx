@@ -93,7 +93,7 @@ export function PhotoButtons({ onPhoto, compact = false, startUpload }: { onPhot
       <button type="button" className={btn} disabled={busy} onClick={upload}>
         <Icon name="download" className="h-4 w-4 rotate-180" /> Upload
       </button>
-      {error && <span className="text-xs text-rose-700 dark:text-rose-300">{error}</span>}
+      {error && <span className="text-xs text-bad">{error}</span>}
     </div>
   );
 }

@@ -135,9 +135,9 @@ function CollisionCard({ part, canDismiss, picked, onPick, onChanged }: { part: 
   const dim = part.dismissed ? "opacity-40 grayscale" : "";
   return (
     <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface-2">
-      {!canDismiss && !part.dismissed && <span className="m-2 flex h-9 items-center justify-center text-sm font-semibold text-emerald-600 dark:text-emerald-400">In use</span>}
+      {!canDismiss && !part.dismissed && <span className="m-2 flex h-9 items-center justify-center text-sm font-semibold text-ok">In use</span>}
       {canDismiss && (
-        <button type="button" onClick={toggle} disabled={pending} className={`btn m-2 h-9 justify-center active:scale-[0.98] ${part.dismissed ? "" : "text-rose-600 dark:text-rose-300"}`}>
+        <button type="button" onClick={toggle} disabled={pending} className={`btn m-2 h-9 justify-center active:scale-[0.98] ${part.dismissed ? "" : "text-bad"}`}>
           {pending ? "Saving…" : part.dismissed ? "Use again" : "Dismiss"}
         </button>
       )}

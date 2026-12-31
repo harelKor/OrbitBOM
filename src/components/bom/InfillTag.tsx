@@ -5,7 +5,7 @@ import { partInfill, type Infill } from "@/config/printMaterials";
 // "PLA" (Harel, 2026-12-14). Nothing for other materials.
 const TONE: Record<Infill, string> = {
   High: "border-orange-500/50 bg-orange-400/15 text-orange-700 dark:text-orange-300",
-  Low: "border-sky-500/50 bg-sky-400/15 text-sky-700 dark:text-sky-300",
+  Low: "border-sky-500/50 bg-sky-400/15 text-info",
 };
 
 export function InfillTag({ onshapeMaterial, material, className = "" }: { onshapeMaterial: string | null | undefined; material?: string | null; className?: string }) {

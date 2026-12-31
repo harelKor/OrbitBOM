@@ -156,7 +156,7 @@ function RobotCard({
       <button type="button" onClick={onAsk} title="Request access" className="card-interactive flex w-full items-center gap-3 p-2 text-left opacity-45 hover:opacity-70 active:scale-[0.98]">
         <Picture url={robot.thumbUrl} className="h-12 w-12" />
         <span className="min-w-0 flex-1">
-          <span translate="no" className="block truncate text-sm font-semibold">{robot.name}</span>
+          <span translate="no" dir="auto" className="block truncate text-sm font-semibold">{robot.name}</span>
           <span className="block text-xs text-subtle">{robot.requested ? "Requested" : "No access"}</span>
         </span>
         <Icon name="lock" className="h-4 w-4 shrink-0" />
@@ -181,7 +181,7 @@ function RobotCard({
       >
         <Picture url={robot.thumbUrl} className="h-12 w-12" />
         <div className="min-w-0 flex-1">
-          <div translate="no" className="truncate text-sm font-semibold">{robot.name}</div>
+          <div translate="no" dir="auto" className="truncate text-sm font-semibold">{robot.name}</div>
           <div className="text-xs text-subtle tabular-nums">
             {robot.year}
             {robot.kind !== "robot_a" && <>, <span>{robotKindLabel(robot.kind)}</span></>}, <span>{`${robot.percent}% done`}</span>
@@ -257,7 +257,7 @@ function SystemTile({ robotId, system, mains, active, isAdmin, pathname }: { rob
             {system.percent}%
           </span>
         </span>
-        <span translate="no" className={`block truncate px-2 py-1.5 text-xs font-medium ${active ? "text-accent" : "text-fg-2"}`}>{system.name}</span>
+        <span translate="no" dir="auto" className={`block truncate px-2 py-1.5 text-xs font-medium ${active ? "text-accent" : "text-fg-2"}`}>{system.name}</span>
         {main && (
           <span className="-mt-1 block truncate px-2 pb-1.5 text-[0.625rem] text-subtle">
             In <span translate="no">{main.name}</span>

@@ -24,7 +24,7 @@ export function ShelfPill({ part, shelf, save }: { part: CardPart; shelf: Shelf 
   const { openItem } = useInventoryPopup();
   if (shelf) {
     const missing = Math.max(0, part.quantity - shelf.covered);
-    const tone = shelf.sheet ? "border-line-strong text-fg-2" : missing ? "border-amber-500/60 text-amber-600 dark:text-amber-400" : "border-emerald-500/60 text-emerald-600 dark:text-emerald-400";
+    const tone = shelf.sheet ? "border-line-strong text-fg-2" : missing ? "border-amber-500/60 text-warn" : "border-emerald-500/60 text-ok";
     return (
       <Popover
         hideCaret
@@ -77,7 +77,7 @@ export function ShelfPill({ part, shelf, save }: { part: CardPart; shelf: Shelf 
                     save({ inventoryItemId: null });
                     close();
                   }}
-                  className="press text-xs font-medium text-rose-600 hover:underline"
+                  className="press text-xs font-medium text-bad hover:underline"
                 >
                   Unlink
                 </button>
@@ -270,7 +270,7 @@ export function ShelfCoversPrompt({ part, shelf, save, cloud }: { part: CardPart
     );
   }
   return (
-    <span className="inline-flex max-w-full min-w-0 shrink-0 items-center overflow-hidden rounded-full border border-emerald-500/60 bg-emerald-500/10 text-[0.6875rem] font-semibold text-emerald-600 dark:text-emerald-400">
+    <span className="inline-flex max-w-full min-w-0 shrink-0 items-center overflow-hidden rounded-full border border-emerald-500/60 bg-emerald-500/10 text-[0.6875rem] font-semibold text-ok">
       <button
         type="button"
         onClick={(e) => {

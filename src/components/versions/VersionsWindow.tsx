@@ -106,7 +106,7 @@ export function VersionsWindow({ systemId, tags, thumbs, scope = null }: { syste
         }
       >
         <div className="space-y-3">
-          {message && <p className={`text-sm ${message.error ? "text-rose-600" : "text-emerald-600"}`}>{message.text}</p>}
+          {message && <p className={`text-sm ${message.error ? "text-bad" : "text-ok"}`}>{message.text}</p>}
           {!list && <p className="text-sm text-muted">{failed ? "Couldn't load the versions. Close this window and open it again." : "Loading…"}</p>}
           {list?.versions.length === 0 && <p className="text-sm text-muted">No versions yet. Update system checks Onshape for the first one.</p>}
           <ul className="max-h-[65dvh] space-y-2 overflow-y-auto pr-1">
@@ -155,9 +155,9 @@ function VersionBox({
   const [expanded, setExpanded] = useState<string | null>(null);
   const count = (k: string) => v.changes.filter((c) => c.change === k).length;
   const counts = [
-    { n: count("modified"), label: "modified", className: "bg-sky-500/15 text-sky-600" },
-    { n: count("added"), label: "added", className: "bg-emerald-500/15 text-emerald-600" },
-    { n: count("removed"), label: "removed", className: "bg-rose-500/15 text-rose-600" },
+    { n: count("modified"), label: "modified", className: "bg-sky-500/15 text-info" },
+    { n: count("added"), label: "added", className: "bg-emerald-500/15 text-ok" },
+    { n: count("removed"), label: "removed", className: "bg-rose-500/15 text-bad" },
   ].filter((c) => c.n > 0);
   return (
     <li className={`panel overflow-hidden ${latestAhead ? "border-emerald-500/60 bg-emerald-500/5" : current ? "border-accent/50" : ""}`}>

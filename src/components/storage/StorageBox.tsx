@@ -40,7 +40,7 @@ export function StorageBox({ total }: { total: number }) {
         onClick={() => setOpen(true)}
         className={`card-interactive flex w-full items-center gap-4 px-5 py-3 text-left ${warn ? "border-amber-500/50 bg-amber-500/5" : ""}`}
       >
-        <Icon name="box" className={`h-6 w-6 ${warn ? "text-amber-500" : "text-subtle"}`} />
+        <Icon name="box" className={`h-6 w-6 ${warn ? "text-warn" : "text-subtle"}`} />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">
             File storage <span className="font-mono tabular-nums">{size(total)}</span> <span className="text-subtle">/ {size(STORAGE_LIMIT)}</span>
@@ -211,7 +211,7 @@ function StorageWindow({ onClose }: { onClose: () => void }) {
                 {pending ? "Working…" : "Recount now"}
               </button>
             )}
-            {message && <span className={message.error ? "text-rose-600" : "text-emerald-600"}>{message.text}</span>}
+            {message && <span className={message.error ? "text-bad" : "text-ok"}>{message.text}</span>}
           </div>
         </div>
       )}

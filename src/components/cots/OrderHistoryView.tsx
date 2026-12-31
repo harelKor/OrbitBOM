@@ -71,7 +71,7 @@ export function OrderHistoryView({ cards: initial }: { cards: OrderHistoryCard[]
             ]}
           />
           <span className="ml-2 text-xs font-semibold tracking-wide text-subtle uppercase">Total</span>
-          <span className="font-mono text-2xl font-bold text-emerald-500 tabular-nums sm:text-3xl">{formatPrice(total, currency)}</span>
+          <span className="font-mono text-2xl font-bold text-ok tabular-nums sm:text-3xl">{formatPrice(total, currency)}</span>
           <button
             type="button"
             onClick={() => setCurrency(currency === "usd" ? "ils" : "usd")}
@@ -165,7 +165,7 @@ function HistoryCard({ card, onDismiss, onText }: { card: OrderHistoryCard; onDi
               target="_blank"
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="text-sky-500 underline-offset-2 hover:underline dark:text-sky-400"
+              className="text-info underline-offset-2 hover:underline"
               translate="no"
             >
               {card.name}
@@ -204,7 +204,7 @@ function HistoryRow({ card, onDismiss, onText }: { card: OrderHistoryCard; onDis
             <span className="text-subtle">→</span>
             <DateSlot date={card.arrivedAt} text={card.arrivedText} editable={work} onSave={(t) => onText("arrived", t)} />
           </span>
-          {card.unitPrice != null && <span className="text-emerald-500">{formatPrice(card.quantity * card.unitPrice, currency)}</span>}
+          {card.unitPrice != null && <span className="text-ok">{formatPrice(card.quantity * card.unitPrice, currency)}</span>}
         </span>
       }
       actions={

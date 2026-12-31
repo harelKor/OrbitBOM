@@ -1,6 +1,7 @@
 "use client";
 
 import { statusText } from "@/config/statuses";
+import { Badge } from "@/components/ui/Badge";
 import { BumpedName } from "@/components/naming/BumpedName";
 import { costHint, exportCost } from "@/config/callCosts";
 import { toast } from "@/components/ui/Toaster";
@@ -43,6 +44,7 @@ import { CardSuggest } from "./CardSuggest";
 import { CollisionTag } from "./Collision";
 import { safeAction } from "@/lib/safeAction";
 import { InfillTag } from "./InfillTag";
+import { partTag } from "@/lib/partTag";
 import { MadeCountWindow, useHoldToType } from "@/components/fab/MadeCount";
 
 export { NoteCloud };
@@ -208,9 +210,7 @@ function MadePartCard({
               {work ? <QuantityField part={part} save={save} /> : `×${part.quantity}`}
             </span>
           )}
-          {!fabCounter && !post && (canClassify ? <TypeField part={part} save={save} badge /> : <TypeBadge part={part} />)}
-          <MergedBadge part={part} />
-          <DataBadges part={part} />
+          <PictureTags part={part} type={!fabCounter && !post ? (canClassify ? <TypeField part={part} save={save} badge /> : <TypeBadge part={part} />) : null} />
         </div>
         {part.nameCollision && (
           // A line of its own over the picture, so Download never covers it (Harel, 2026-12-23).
@@ -236,7 +236,7 @@ function MadePartCard({
             </button>
           ) : (
             <>
-              {qa && work && <span className="rounded-full bg-[#111318]/85 px-2 py-1 text-[0.6875rem] font-bold text-white">Waiting for CAD&apos;s QA</span>}
+              {qa && work && <Badge tone="neutral" solid className="py-1">Waiting for CAD&apos;s QA</Badge>}
               {download && <span className={bottomDownload ? "dl-wide" : "contents"}><DownloadMenu part={part} format={format} onOpenDrawing={() => setDrawing(true)} /></span>}
             </>
           )}
@@ -511,7 +511,7 @@ export function DownloadMenu({ part, format, triggerClassName = "overlay-btn", t
               <span className="font-medium text-fg">{label(f)}</span>
               {/* A flat DXF holds only what goes right through: a pocket cut on a laser would be a hole. */}
               {f === "DXF" && part.geometry?.cut?.clearedCm3 ? (
-                <span className="text-[0.6875rem] font-semibold text-amber-700 dark:text-amber-300">pockets not in it</span>
+                <span className="text-[0.6875rem] font-semibold text-warn">pockets not in it</span>
               ) : (
                 i === 0 && <span className="text-[0.6875rem] text-subtle">for its machine</span>
               )}
@@ -609,12 +609,38 @@ const COUNT_BTN = "press flex h-6 w-6 items-center justify-center rounded-full t
 
 // A data check that only warns (audit 2026-11-20): a COTS-typed part that is really made. The other
 // one, a part number on two different shapes, is the CollisionTag.
+// Tags over a card's picture (Harel, 2026-12-31): what blocks work first, then what needs someone, then
+// plain information; at most two shown, the rest behind "+N", so the picture stays a picture.
+function PictureTags({ part, type }: { part: CardPart; type: React.ReactNode }) {
+  const tags: { key: string; level: number; node: React.ReactNode }[] = [];
+  if (part.typeWarning) tags.push({ key: "warn", level: 1, node: <DataBadges part={part} /> });
+  if (type && partTag(part) !== "inhouse") tags.push({ key: "type", level: partTag(part) === "undefined" ? 1 : 2, node: type });
+  if (part.memberIds) tags.push({ key: "merged", level: 2, node: <MergedBadge part={part} /> });
+  tags.sort((a, b) => a.level - b.level);
+  const shown = tags.length > 2 ? tags.slice(0, 1) : tags;
+  const rest = tags.slice(shown.length);
+  return (
+    <>
+      {shown.map((t) => <span key={t.key} className="contents">{t.node}</span>)}
+      {rest.length > 0 && (
+        <Popover
+          hideCaret
+          triggerClassName="rounded-full bg-[#111318]/85 px-2 py-0.5 text-[0.6875rem] leading-none font-bold text-white tabular-nums shadow-sm"
+          trigger={<span className="py-0.5" title={`${rest.length} more tags`}>+{rest.length}</span>}
+        >
+          {() => <div className="flex flex-wrap items-center gap-1.5 p-1">{rest.map((t) => <span key={t.key} className="contents">{t.node}</span>)}</div>}
+        </Popover>
+      )}
+    </>
+  );
+}
+
 export function DataBadges({ part }: { part: Pick<CardPart, "typeWarning"> }) {
   if (!part.typeWarning) return null;
   return (
-    <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[0.6875rem] leading-none font-bold text-slate-950 shadow-sm" title={part.typeWarning}>
-      <span className="py-0.5">Type?</span>
-    </span>
+    <Badge tone="warn" solid className="shadow-sm" title={part.typeWarning}>
+      Type?
+    </Badge>
   );
 }
 
@@ -666,7 +692,7 @@ export function EditMenu({ part }: { part: CardPart }) {
       {(close) => (
         <div className="space-y-0.5 text-sm">
           <button
-            className="block w-full rounded px-2 py-1.5 text-left text-rose-700 hover:bg-raised dark:text-rose-300 pointer-coarse:py-2.5"
+            className="block w-full rounded px-2 py-1.5 text-left text-bad hover:bg-raised pointer-coarse:py-2.5"
             onClick={async () => {
               close();
               if (await askConfirm({ title: `Delete "${partTitle(part)}"?`, body: "It stays in Settings → Recently deleted for 30 days.", confirm: "Delete", danger: true })) startTransition(async () => { const r = await safeAction(() => deleteManualPart(part.id)); if (r.error) toast(r.error, true); });

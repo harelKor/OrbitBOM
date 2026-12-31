@@ -369,7 +369,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
             {lend.returnBy && (
               <>
                 {" · "}
-                <span className={overdue ? "font-semibold text-rose-600 dark:text-rose-400" : ""}>
+                <span className={overdue ? "font-semibold text-bad" : ""}>
                   {inward ? "Give back by " : overdue ? "Overdue since " : "Back by "}
                   <span className="font-semibold tabular-nums">{dayLabel(lend.returnBy)}</span>
                 </span>
@@ -505,7 +505,7 @@ function LentTile({ lendId, row, inward }: { lendId: string; row: LendRow; inwar
         <span className="absolute right-2 bottom-2 rounded-full bg-[#111318]/80 px-2 py-0.5 font-mono text-xs font-semibold text-white tabular-nums">×{formatStock(row.count, row.sheet)}</span>
       </button>
       <div className="flex min-w-0 flex-1 flex-col gap-2 p-2">
-        {picker.error && <span className="text-xs text-rose-600 dark:text-rose-400">{picker.error}</span>}
+        {picker.error && <span className="text-xs text-bad">{picker.error}</span>}
         <button type="button" dir="auto" onClick={custom ? undefined : open} disabled={custom || !open} className={`line-clamp-2 text-left font-semibold break-words text-fg enabled:hover:text-accent ${back ? "opacity-60" : ""}`} title={row.name}>
           {row.name}
         </button>

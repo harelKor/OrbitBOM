@@ -263,7 +263,7 @@ export function CotsCard({
                 href={links[0].url}
                 target="_blank"
                 rel="noreferrer"
-                className="text-sky-500 underline-offset-2 hover:underline dark:text-sky-400"
+                className="text-info underline-offset-2 hover:underline"
                 title={`Open on ${siteOf(links[0])}`}
               >
                 {title}
@@ -324,7 +324,7 @@ function LinksMenu({ links }: { links: CardPart["cotsLinks"] }) {
           {links.map((l) => (
             <a key={l.url} href={l.url} target="_blank" rel="noreferrer" onClick={close} className="flex items-center justify-between gap-3 rounded px-2 py-1.5 hover:bg-raised">
               <span className="min-w-0 truncate font-medium text-fg">{siteOf(l)}</span>
-              {l.priceUsd != null && <span className="shrink-0 font-mono text-[0.6875rem] text-emerald-500 tabular-nums">${l.priceUsd.toFixed(2)}</span>}
+              {l.priceUsd != null && <span className="shrink-0 font-mono text-[0.6875rem] text-ok tabular-nums">${l.priceUsd.toFixed(2)}</span>}
             </a>
           ))}
         </div>
@@ -344,7 +344,7 @@ function Price({ part, big, amount }: { part: CardPart; big: boolean; amount?: n
         <span className="text-xs whitespace-nowrap text-faint">No price yet</span>
       ) : (
         <span
-          className={`font-mono font-bold text-emerald-500 tabular-nums ${big ? "text-lg sm:text-xl" : "text-sm sm:text-base"}`}
+          className={`font-mono font-bold text-ok tabular-nums ${big ? "text-lg sm:text-xl" : "text-sm sm:text-base"}`}
           title={(amount ?? part.quantity) > 1 ? `${formatPrice(part.unitPrice!, currency)} each` : undefined}
         >
           {formatPrice(total, currency)}

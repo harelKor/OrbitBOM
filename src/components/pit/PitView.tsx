@@ -309,7 +309,7 @@ export function PitView({ events, event, lines: saved, robots, noSpare = [], sug
                     <span dir="auto" className="min-w-0 truncate text-sm font-semibold text-fg">
                       {s.name === null ? "Other" : <span translate="no">{s.name}</span>}
                     </span>
-                    <span translate="no" className={`ml-auto shrink-0 text-sm tabular-nums ${done === total ? "font-semibold text-emerald-700 dark:text-emerald-300" : "text-muted"}`}>
+                    <span translate="no" className={`ml-auto shrink-0 text-sm tabular-nums ${done === total ? "font-semibold text-ok" : "text-muted"}`}>
                       {done === total && "✓ "}
                       {done}/{total}
                     </span>

@@ -171,7 +171,7 @@ export function StressDialog({
           </svg>
         </div>
         </div>
-        {!holes.length && <p className="text-xs text-amber-600">This plate has no round holes to bolt or load.</p>}
+        {!holes.length && <p className="text-xs text-warn">This plate has no round holes to bolt or load.</p>}
         <div className="flex flex-wrap items-end gap-3">
           <label className="block">
             <span className="label">Force</span>
@@ -213,21 +213,21 @@ export function StressDialog({
         </div>
         {why && <p className="rounded-md bg-raised px-3 py-2 text-xs text-fg-2">{why}</p>}
         {(!load || held.length < 2) && <p className="text-xs text-muted">Pick at least two bolted holes and the hole the load goes in.</p>}
-        {!material && <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">This plate&apos;s material isn&apos;t known. Pick one first.</p>}
+        {!material && <p className="text-xs font-semibold text-warn">This plate&apos;s material isn&apos;t known. Pick one first.</p>}
         {result && material && (
           <div className="space-y-1 text-xs">
             <p>
               Highest stress <span className="font-semibold tabular-nums">{result.max.toFixed(0)} MPa</span> (ringed). {material.name} yields at {material.yield} MPa:{" "}
               {result.doubt ? (
-                <span className="font-semibold text-amber-600">Can&apos;t judge: {DOUBTS[result.doubt]}</span>
+                <span className="font-semibold text-warn">Can&apos;t judge: {DOUBTS[result.doubt]}</span>
               ) : (
                 <>
-                  <span className={`font-semibold tabular-nums ${{ breaks: "text-red-600", thin: "text-amber-600", ok: "text-emerald-600" }[verdict(safe!)]}`}>safety factor {safe! > 99 ? "over 99" : safe!.toFixed(1)}</span>
+                  <span className={`font-semibold tabular-nums ${{ breaks: "text-bad", thin: "text-warn", ok: "text-ok" }[verdict(safe!)]}`}>safety factor {safe! > 99 ? "over 99" : safe!.toFixed(1)}</span>
                   {{ breaks: ": it bends for good or breaks.", thin: ": thin for a robot that gets hit; add material round the ring or go thicker.", ok: "." }[verdict(safe!)]}
                 </>
               )}
             </p>
-            {material.printed && <p className="text-amber-700 dark:text-amber-300">For a solid print lying flat. Less infill, or a push that pulls the layers apart, breaks sooner.</p>}
+            {material.printed && <p className="text-warn">For a solid print lying flat. Less infill, or a push that pulls the layers apart, breaks sooner.</p>}
             <p className="text-muted">
               Moves up to {result.dispMax.toFixed(2)} mm. Grid {result.h.toFixed(1)} mm{result.converged ? "" : " (the solver didn't fully settle: treat the numbers as rough)"}.
             </p>

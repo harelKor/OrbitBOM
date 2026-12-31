@@ -14,7 +14,7 @@ export const FEATURES: Feature[] = [
   { title: "Assembly guide", href: "/robots/{robot}/assembly", icon: "screw", keywords: ["assembly", "assemble", "build", "steps", "instructions", "sub-assembly", "how to build", "הרכבה", "להרכיב", "שלבים", "הוראות הרכבה"] },
   { title: "Robot issues", href: "/robots/{robot}/issues", icon: "wrench", playing: true, keywords: ["issues", "broke", "broken", "repair", "lessons", "תקלות", "נשבר", "תיקון", "לקחים"] },
   { title: "Pit", href: "/pit", icon: "wrench", keywords: ["pit", "competition", "event", "packing", "pack list", "spares", "tools", "פיט", "תחרות", "אריזה", "ספיירים", "כלים"] },
-  { title: "To Review", href: "/robots/{robot}/review", icon: "review", keywords: ["review", "approve", "suggestions", "suggest setup", "ai review", "pending changes", "qa", "ready for qa", "בדיקה", "אישור", "לאשר", "הצעות"] },
+  { title: "AI review", href: "/robots/{robot}/review", icon: "review", keywords: ["review", "approve", "suggestions", "suggest setup", "ai review", "to review", "pending changes", "בדיקה", "אישור", "לאשר", "הצעות"] },
   { title: "New project", href: "/robots/new", icon: "cube", cap: "manage", keywords: ["create robot", "add robot", "new project", "new season", "פרויקט חדש", "רובוט חדש"] },
   { title: "Orders: Released", href: "/cots/released", icon: "cart", keywords: ["cots", "released", "to buy", "purchase", "orders", "buy parts", "הזמנות", "רכש", "לקנות"] },
   { title: "Orders: Order list", href: "/cots/order-list", icon: "cart", keywords: ["order list", "shopping list", "vendor carts", "copy list", "what to buy", "in route", "arrived", "רשימת הזמנות", "רכש", "קניות", "מה להזמין"] },

@@ -93,7 +93,7 @@ export function CardSuggest({ part, variant = "card" }: { part: CardPart; varian
         type="button"
         onClick={(e) => run(e, "suggest")}
         disabled={!!busy}
-        className={`${btn} text-amber-500 ${busy ? "animate-pulse" : ""}`}
+        className={`${btn} text-warn ${busy ? "animate-pulse" : ""}`}
         aria-label={`Suggest setup for ${partTitle(part)}`}
         title="Suggest: guess the type, material, machines and inventory item"
       >

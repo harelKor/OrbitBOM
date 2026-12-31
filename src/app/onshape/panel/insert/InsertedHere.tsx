@@ -33,14 +33,14 @@ export function InsertedHere({ query, rows }: { query: string; rows: InsertedRow
             </div>
             {r.newer && (
               <span className="flex shrink-0 items-center gap-1">
-                <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-500">Newer: {r.newer}</span>
+                <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-warn">Newer: {r.newer}</span>
                 <button type="button" className="btn min-h-9 px-2 text-xs active:scale-[0.98] disabled:cursor-wait" disabled={busy === r.id} onClick={() => void update(r.id)}>
                   {busy === r.id ? "Updating…" : "Update"}
                 </button>
               </span>
             )}
           </div>
-          {note?.id === r.id && <p className={`mt-1 text-xs ${note.ok ? "text-emerald-500" : "text-red-500"}`}>{note.text}</p>}
+          {note?.id === r.id && <p className={`mt-1 text-xs ${note.ok ? "text-ok" : "text-bad"}`}>{note.text}</p>}
         </li>
       ))}
     </ul>

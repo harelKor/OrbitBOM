@@ -58,9 +58,9 @@ export function BackupsSettings({ backups, scopes, isAdmin }: { backups: BackupF
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold">
                 <LocalTime at={b.at} style="full" />
-                {isSafetyCopy(b) && <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-amber-600 dark:text-amber-300">Before a restore</span>}
+                {isSafetyCopy(b) && <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-warn">Before a restore</span>}
               </span>
-              <span translate="no" className="block truncate font-mono text-xs text-subtle tabular-nums">
+              <span translate="no" dir="auto" className="block truncate font-mono text-xs text-subtle tabular-nums">
                 {b.name} · {size(b.bytes)}
               </span>
             </span>
@@ -154,7 +154,7 @@ function RestoreDialog({
           </button>
           <button
             type="button"
-            className="btn min-h-11 border-rose-500/60 bg-rose-500/10 font-semibold text-rose-600 active:scale-[0.98] dark:text-rose-300"
+            className="btn min-h-11 border-rose-500/60 bg-rose-500/10 font-semibold text-bad active:scale-[0.98]"
             disabled={pending || !chosen.length}
             onClick={() => onRestore(chosen, removeAdded)}
           >

@@ -169,7 +169,7 @@ export function ProductPicker({
                       className="press min-h-8 rounded-full border border-line-strong px-2.5 text-xs font-semibold text-fg-2 hover:border-accent hover:text-accent"
                     >
                       {o.vendor}
-                      {o.price != null && <span className="ml-1.5 font-mono text-emerald-600 tabular-nums">${o.price.toFixed(2)}</span>}
+                      {o.price != null && <span className="ml-1.5 font-mono text-ok tabular-nums">${o.price.toFixed(2)}</span>}
                     </button>
                   ))}
                 </div>

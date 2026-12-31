@@ -182,7 +182,7 @@ function DeliveryPill({ value, status, mixed, editable, onChange }: { value: str
     <span
       title={late ? "Delivery date: passed and the order isn't here yet" : value ? "Delivery date" : "Set the delivery date"}
       className={`relative flex items-center gap-1 rounded-full border bg-surface/90 px-2 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap tabular-nums shadow-sm backdrop-blur-md ${
-        late ? "border-rose-400/70 text-rose-600 dark:text-rose-300" : value ? "border-emerald-400/60 text-emerald-600 dark:text-emerald-300" : "border-dashed border-line-strong text-muted"
+        late ? "border-rose-400/70 text-bad" : value ? "border-emerald-400/60 text-ok" : "border-dashed border-line-strong text-muted"
       } ${editable ? "press cursor-pointer hover:border-accent" : ""}`}
     >
       <Icon name="truck" className="h-3.5 w-3.5" />

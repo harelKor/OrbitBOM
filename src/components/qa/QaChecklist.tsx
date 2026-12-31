@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { addPartQaLine, deletePartQaLine, putBackQaLine, submitPartQa } from "@/app/(app)/qa-actions";
 import { Dialog } from "@/components/Dialog";
-import { statusText } from "@/config/statuses";
+import { midStatus, statusText } from "@/config/statuses";
 import { ownerPartId, partPicture, partTitle, type CardPart } from "@/components/bom/types";
 import { DrawingPreview } from "@/components/drawing/DrawingPreview";
 import { LocalTime } from "@/components/ui/LocalTime";
@@ -105,7 +105,7 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
   const sourceId = part.spareOf ?? ownerPartId(part);
   const beside = !qa || qa.drawing.app || !!qa.drawing.file || !!partPicture(part);
   const both = !!qa?.drawing.app && !!qa.drawing.file;
-  const red = "btn min-h-12 w-full justify-center border-rose-500/60 text-base font-semibold text-rose-600 active:scale-[0.98]";
+  const red = "btn min-h-12 w-full justify-center border-rose-500/60 text-base font-semibold text-bad active:scale-[0.98]";
 
   return (
     <Dialog
@@ -186,7 +186,7 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
                 ) : (
                   <div className="grid grid-cols-2 gap-2">
                     <button type="button" className={red} disabled={pending} onClick={() => setFailing("Secondary Production")}>
-                      Secondary-P
+                      {midStatus("Secondary Production")}
                     </button>
                     <button type="button" className={red} disabled={pending} onClick={() => setFailing("Reproduction")}>
                       Reproduction
@@ -245,7 +245,7 @@ function LineRow({ line: l, state, doing, on, onPick, onAnswer }: { line: QaLine
           )}
         </span>
         {sizeOf(l) && <span translate="no" className="mt-0.5 block text-sm text-muted tabular-nums">{sizeOf(l)}</span>}
-        {l.ai?.old && <span className="mt-0.5 block text-xs text-amber-600">Written for an older shape of the part</span>}
+        {l.ai?.old && <span className="mt-0.5 block text-xs text-warn">Written for an older shape of the part</span>}
         {on && l.ai?.why && <span dir="auto" translate="no" className="mt-0.5 block text-sm text-muted">{l.ai.why}</span>}
       </button>
       {doing && (
@@ -299,7 +299,7 @@ function TakenOff({ partId, off, canPutBack, onPutBack }: { partId: string; off:
             )}
           </li>
         ))}
-        {error && <li className="text-xs text-rose-600">{error}</li>}
+        {error && <li className="text-xs text-bad">{error}</li>}
       </ul>
     </details>
   );
@@ -332,7 +332,7 @@ export function AddLine({ partId, own, onAdded }: { partId: string; own: PartQa[
               {o.text}
               {o.ai && <span className="ms-1.5 text-xs font-semibold text-violet-600 dark:text-violet-300">{shortName(o.ai.name)}</span>}
             </span>
-            <button type="button" className="press h-8 w-8 rounded-md text-rose-600 hover:bg-raised active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:w-9" aria-label={`Remove "${o.text}"`} disabled={pending} onClick={() => run(() => deletePartQaLine(o.id))}>
+            <button type="button" className="press h-8 w-8 rounded-md text-bad hover:bg-raised active:scale-[0.98] pointer-coarse:h-9 pointer-coarse:w-9" aria-label={`Remove "${o.text}"`} disabled={pending} onClick={() => run(() => deletePartQaLine(o.id))}>
               ✕
             </button>
           </div>
@@ -352,7 +352,7 @@ export function AddLine({ partId, own, onAdded }: { partId: string; own: PartQa[
             + Add
           </button>
         </form>
-        {error && <p className="text-xs text-rose-600">{error}</p>}
+        {error && <p className="text-xs text-bad">{error}</p>}
       </div>
     </details>
   );
@@ -367,7 +367,7 @@ export function LastQas({ last }: { last: PartQa["last"] }) {
       <div className="label">Earlier QAs</div>
       {last.map((q, i) => (
         <div key={i} className="text-xs text-muted">
-          <span className={`font-semibold ${q.outcome === "approved" ? "text-emerald-600" : "text-rose-600"}`}>{OUTCOME_TEXT[q.outcome]}</span>
+          <span className={`font-semibold ${q.outcome === "approved" ? "text-ok" : "text-bad"}`}>{OUTCOME_TEXT[q.outcome]}</span>
           {q.by && ` by ${q.by}`}, <LocalTime at={q.at} />
           {q.pieces && <span className="block">{`${q.pieces.failed} of ${q.pieces.of} failed`}</span>}
           {q.failed.length > 0 && <span className="block">Failed: {q.failed.join(", ")}</span>}

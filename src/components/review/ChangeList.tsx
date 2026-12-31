@@ -10,10 +10,10 @@ import type { ChangeRow, SystemChanges } from "@/lib/versions/versionDiff";
 // for one line with ‹ ›, so the part isn't under it.
 
 const KIND: Record<ChangeRow["kind"], { text: string; tone: string }> = {
-  added: { text: "Added", tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
-  changed: { text: "Changed", tone: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
-  removed: { text: "Removed", tone: "bg-red-500/15 text-red-700 dark:text-red-300" },
-  moved: { text: "Moved", tone: "bg-sky-500/15 text-sky-700 dark:text-sky-300" },
+  added: { text: "Added", tone: "bg-emerald-500/15 text-ok" },
+  changed: { text: "Changed", tone: "bg-amber-500/15 text-warn" },
+  removed: { text: "Removed", tone: "bg-red-500/15 text-bad" },
+  moved: { text: "Moved", tone: "bg-sky-500/15 text-info" },
 };
 
 // Parts that only moved are many when one thing they sit on moved: folded past this many.
@@ -52,11 +52,11 @@ export const ChangeList = memo(function ChangeList({
             <span className="shrink-0 text-xs text-subtle tabular-nums">
               {at + 1}/{all.length}
             </span>
-            <span translate="no" className="truncate font-semibold">{row.name}</span>
+            <span translate="no" dir="auto" className="truncate font-semibold">{row.name}</span>
           </span>
           <span className="flex items-center gap-1.5 text-xs text-subtle">
             <What row={row} />
-            <span translate="no" className="truncate">{name}</span>
+            <span translate="no" dir="auto" className="truncate">{name}</span>
           </span>
         </button>
         <button type="button" onClick={() => step(1)} aria-label="Next change" className={arrow}>
@@ -96,7 +96,7 @@ function System({ s, shown, onShow }: { s: SystemChanges; shown: string | null; 
   return (
     <div className="border-b border-line pb-1 last:border-b-0">
       <h3 className="sticky top-0 z-[1] flex items-center gap-2 bg-surface px-3 py-1.5 text-xs font-semibold text-muted">
-        <span translate="no" className="min-w-0 truncate">{s.name}</span>
+        <span translate="no" dir="auto" className="min-w-0 truncate">{s.name}</span>
         {s.whole && <span className={`rounded-full px-1.5 py-0.5 text-[0.6875rem] ${KIND[s.whole].tone}`}>{s.whole === "added" ? "New system" : "System removed"}</span>}
         <span className="ml-auto font-mono font-normal text-subtle tabular-nums">{s.rows.length}</span>
       </h3>

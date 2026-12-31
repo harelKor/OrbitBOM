@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Avatar } from "@/components/ui/Avatar";
 import { getMachine } from "@/config/machines";
 import { gatherMyBatches, startFabBatch, takeFabParts, updateGroup } from "@/app/(app)/groups/actions";
 import type { CardPart } from "@/components/bom/types";
@@ -236,6 +237,7 @@ function WorkCard({ work: w, me, save, card, arrived, questionOf, onAskSheet }: 
         corner: w.batch && w.owner === me && w.state === "making" && mode !== "none" && nothingMade(w) && <PutBack work={w} />,
         who: w.owner && w.owner !== me && (
           <>
+            <Avatar name={w.owner} size={16} className="mr-1 -ml-1 align-[-3px]" />
             {w.state === "waiting" ? "For" : "On it:"} <bdi translate="no">{w.owner}</bdi>
           </>
         ),

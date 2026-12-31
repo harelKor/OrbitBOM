@@ -72,12 +72,12 @@ export function RobotInventory({ robotIds, items }: { robotIds: string[]; items:
             {pending ? "Sending…" : "Send shortages to Order List"}
           </button>
       </div>
-      {result?.error && <p className="text-sm text-rose-700 dark:text-rose-300">{result.error}</p>}
-      {result?.message && <p className="text-sm text-emerald-700">{result.message}</p>}
+      {result?.error && <p className="text-sm text-bad">{result.error}</p>}
+      {result?.message && <p className="text-sm text-ok">{result.message}</p>}
 
       <div className="card-grid" style={{ "--card-min": "280px" } as React.CSSProperties}>
         {shown.map((item) => {
-          const tone = item.sheet ? "text-fg" : isShort(item) ? "text-amber-600" : "text-emerald-600";
+          const tone = item.sheet ? "text-fg" : isShort(item) ? "text-warn" : "text-ok";
           return (
             <div
               key={item.id}
@@ -148,7 +148,7 @@ export function RobotInventory({ robotIds, items }: { robotIds: string[]; items:
                         </span>
                         {p.status && <span className="shrink-0 text-xs text-subtle">{statusText(p.status)}</span>}
                         {!item.sheet && (
-                          <span className={`shrink-0 font-mono text-xs tabular-nums ${p.covered < p.quantity ? "text-amber-600" : "text-emerald-600"}`}>
+                          <span className={`shrink-0 font-mono text-xs tabular-nums ${p.covered < p.quantity ? "text-warn" : "text-ok"}`}>
                             {p.covered}/{p.quantity}
                           </span>
                         )}
@@ -172,7 +172,7 @@ function Stat({ label, value, warn = false }: { label: string; value: string; wa
   return (
     <div className="panel p-4">
       <div className="text-xs font-semibold text-muted">{label}</div>
-      <div className={`display font-mono text-4xl tabular-nums ${warn ? "text-amber-600" : "text-accent"}`}>{value}</div>
+      <div className={`display font-mono text-4xl tabular-nums ${warn ? "text-warn" : "text-accent"}`}>{value}</div>
     </div>
   );
 }

@@ -31,7 +31,7 @@ export function TwinSetupCard({ systemId, offer }: { systemId: string; offer: Tw
 
   if (done) {
     return (
-      <div role="status" className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2 text-sm ${done.error ? "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-500/50 dark:bg-rose-500/15 dark:text-rose-300" : "border-accent/40 bg-accent/5 text-fg-2"}`}>
+      <div role="status" className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2 text-sm ${done.error ? "border-rose-300 bg-rose-50 text-bad dark:border-rose-500/50 dark:bg-rose-500/15" : "border-accent/40 bg-accent/5 text-fg-2"}`}>
         <span className="min-w-0 flex-1">{done.error ?? done.message}</span>
         {done.batchId && !done.undone && !done.error && (
           <button type="button" className="btn" disabled={pending} onClick={undo}>

@@ -32,7 +32,7 @@ export function FabUpdates({ parts, notices }: { parts: CardPart[]; notices: Fab
     <div className="space-y-2">
       {changed.length > 0 && (
         <div role="alert" className="rounded-xl border-2 border-red-500/70 bg-red-500/10 px-3 py-2.5 text-sm">
-          <p className="font-bold text-red-600 dark:text-red-300">
+          <p className="font-bold text-bad">
             {changed.length === 1 ? "1 part changed after release" : `${changed.length} parts changed after release`}
           </p>
           <p className="text-[0.8125rem] text-fg-2">Shop Fab still makes the released version until it is updated.</p>
@@ -47,7 +47,7 @@ export function FabUpdates({ parts, notices }: { parts: CardPart[]; notices: Fab
         const p = byId.get(n.partId)!;
         return (
           <div key={n.id} role="status" className="flex items-center gap-2 rounded-xl border border-amber-400/70 bg-amber-400/10 px-3 py-2 text-sm">
-            <Icon name="history" className="h-4 w-4 shrink-0 text-amber-500" />
+            <Icon name="history" className="h-4 w-4 shrink-0 text-warn" />
             <p className="min-w-0 flex-1">
               <button type="button" className="font-semibold underline-offset-2 hover:underline" onClick={() => scrollToPart(p.id)}>
                 <span translate="no">{partTitle(p)}</span>

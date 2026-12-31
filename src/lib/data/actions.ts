@@ -269,7 +269,7 @@ export function pageName(page: string, systemName: Map<string, string>) {
   if (/^\/robots\/[^/]+\/fab/.test(path)) return "Shop Fab";
   if (/^\/robots\/[^/]+\/printing/.test(path)) return "3D Printing";
   if (/^\/robots\/[^/]+\/factory/.test(path)) return "Factory Fab";
-  if (/^\/robots\/[^/]+\/review/.test(path)) return "To Review";
+  if (/^\/robots\/[^/]+\/review/.test(path)) return "AI review";
   if (/^\/robots\/[^/]+\/main/.test(path)) return "Main assembly";
   if (/^\/robots\/[^/]+\/?$/.test(path)) return "Dashboard";
   if (path.startsWith("/my-parts")) return "My parts";

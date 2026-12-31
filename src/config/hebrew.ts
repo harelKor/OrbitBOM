@@ -24,6 +24,10 @@
 import type { WordList } from "@/lib/hebrew/translate";
 
 const exact: Record<string, string> = {
+  // Wave 1 (Harel, 2026-12-31): the look.
+  "Switch to Edit": "מעבר לעריכה",
+  "Settings is available in Edit mode.": "ההגדרות זמינות במצב עריכה.",
+  "1 BOM part looks like this item; it waits in AI review for Approve.": "חלק BOM אחד נראה כמו הפריט הזה; הוא מחכה בבדיקת AI לאישור.",
   // Shell: menus, top bar, search, appearance, sign-in, errors
   "Language": "שפה",
   "Appearance": "מראה",
@@ -1438,7 +1442,7 @@ const exact: Record<string, string> = {
   "No item here is used by an active robot.": "אף פריט כאן לא בשימוש של רובוט פעיל.",
   "No items here yet.": "עדיין אין כאן פריטים.",
   "No location": "בלי מיקום",
-  "No new BOM part looks like this item. Parts already waiting in To Review, and links someone rejected, aren't suggested again.": "אין חלק BOM חדש שנראה כמו הפריט הזה. חלקים שכבר מחכים לבדיקה, וקישורים שמישהו דחה, לא מוצעים שוב.",
+  "No new BOM part looks like this item. Parts already waiting in AI review, and links someone rejected, aren't suggested again.": "אין חלק BOM חדש שנראה כמו הפריט הזה. חלקים שכבר מחכים בבדיקת AI, וקישורים שמישהו דחה, לא מוצעים שוב.",
   "No place": "בלי מקום",
   "No plate, tube or box tube parts yet. Set a part's material to a Raw Stock item (or give it a material) and they show here.": "עדיין אין חלקי פלטה, צינור או פרופיל. קבעו לחלק חומר שהוא פריט חומר גלם (או תנו לו חומר) והם יופיעו כאן.",
   "No robot part is linked to this item yet.": "עדיין אין חלק רובוט שמקושר לפריט הזה.",
@@ -2940,7 +2944,7 @@ const exact: Record<string, string> = {
   "The still is too big.": "התמונה גדולה מדי.",
   "the team default": "ברירת המחדל של הצוות",
   "The upload didn't reach file storage. Try again.": "ההעלאה לא הגיעה לאחסון הקבצים. נסו שוב.",
-  "They wait in To Review for Approve or Reject.": "הם מחכים לבדיקה, לאישור או לדחייה.",
+  "They wait in AI review for Approve or Reject.": "הם מחכים בבדיקת AI, לאישור או לדחייה.",
   "This design has no Onshape versions yet: make one in Onshape first.": "לתכן הזה עוד אין גרסאות ב-Onshape: קודם צרו אחת ב-Onshape.",
   "This part has no drawing yet.": "לחלק הזה עוד אין שרטוט.",
   // Drawings locked at release (plan/drawing-lock.md)
@@ -3727,6 +3731,9 @@ const exact: Record<string, string> = {
 };
 
 const patterns: Record<string, string> = {
+  // Wave 1 (Harel, 2026-12-31): the look.
+  "{n} more tags": "עוד {n} תגיות",
+  "{n} BOM parts look like this item; they wait in AI review for Approve.": "{n} חלקי BOM נראים כמו הפריט הזה; הם מחכים בבדיקת AI לאישור.",
   // Suggest batches (Shop Fab's Plan)
   "Can't start ({n})": "לא יכולים להתחיל ({n})",
   "{n} pieces": "{n} יחידות",

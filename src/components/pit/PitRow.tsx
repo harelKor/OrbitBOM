@@ -67,7 +67,7 @@ function TickBox({ tick, label, disabled, onClick }: { tick: { by: string | null
         {tick && <CheckIcon className="h-4 w-4" />}
       </span>
       {tick?.by && (
-        <span translate="no" className="max-w-full truncate text-[0.6875rem] leading-none text-muted">
+        <span translate="no" dir="auto" className="max-w-full truncate text-[0.6875rem] leading-none text-muted">
           {tick.by.split(" ")[0]}
         </span>
       )}

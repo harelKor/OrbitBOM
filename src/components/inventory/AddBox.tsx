@@ -339,7 +339,7 @@ export function AddBox({
         <button
           type="button"
           onClick={createNew}
-          className="press flex min-h-11 w-full items-center gap-2 rounded-xl border border-dashed border-sky-400/50 bg-sky-500/5 px-3 text-left text-sm font-semibold text-sky-600 transition-colors duration-150 hover:border-sky-400 hover:bg-sky-500/10 active:scale-[0.98] dark:text-sky-400"
+          className="press flex min-h-11 w-full items-center gap-2 rounded-xl border border-dashed border-sky-400/50 bg-sky-500/5 px-3 text-left text-sm font-semibold text-info transition-colors duration-150 hover:border-sky-400 hover:bg-sky-500/10 active:scale-[0.98]"
         >
           <span aria-hidden className="text-base leading-none">+</span>
           <span className="min-w-0 truncate">Create “{query}” as new item</span>
@@ -382,7 +382,7 @@ export function AddBox({
                         fromOffer(g, o);
                       }} className="press min-h-9 rounded-full border border-line-strong px-3 text-xs font-semibold text-fg-2 hover:border-accent hover:text-accent" title={o.title}>
                       {o.vendor}
-                      {o.price != null && <span className="ml-1.5 font-mono text-emerald-600 tabular-nums">${o.price.toFixed(2)}</span>}
+                      {o.price != null && <span className="ml-1.5 font-mono text-ok tabular-nums">${o.price.toFixed(2)}</span>}
                     </button>
                   ))}
                 </div>
@@ -407,7 +407,7 @@ export function AddBox({
               {products.elsewhere.map((e, i) => (
                 <span key={e.name}>
                   {i > 0 && ", "}
-                  <a href={e.url} target="_blank" rel="noreferrer" className="text-sky-600 hover:underline">
+                  <a href={e.url} target="_blank" rel="noreferrer" className="text-info hover:underline">
                     {e.name} ↗
                   </a>
                 </span>
@@ -595,7 +595,7 @@ export function AddBox({
             </div>
           ))}
 
-      {readError && <p className="mt-2 text-sm text-amber-700">{readError}</p>}
+      {readError && <p className="mt-2 text-sm text-warn">{readError}</p>}
       {phone ? (
         // On phones the form is a sheet from the bottom, the whole width, its Add button always
         // in view.

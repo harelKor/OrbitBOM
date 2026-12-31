@@ -12,7 +12,7 @@ import { NO_MATERIAL_KEY } from "./fabModel";
 // The two boxes beside the machines (Harel, 2026-12-26): Post Processing glows purple, To organise is yellow.
 const TONES = {
   post: { box: "invite-glow", count: "text-fuchsia-600 dark:text-fuchsia-300", style: { "--invite": "217 70 239", borderColor: "rgb(217 70 239)", backgroundColor: "color-mix(in srgb, rgb(217 70 239) 14%, var(--color-surface))" } as React.CSSProperties },
-  organise: { box: "", count: "text-amber-600 dark:text-amber-300", style: { borderColor: "rgb(251 191 36)", backgroundColor: "color-mix(in srgb, rgb(251 191 36) 26%, var(--color-surface))" } as React.CSSProperties },
+  organise: { box: "", count: "text-warn", style: { borderColor: "rgb(251 191 36)", backgroundColor: "color-mix(in srgb, rgb(251 191 36) 26%, var(--color-surface))" } as React.CSSProperties },
 };
 
 // To Fab's machine boxes (and the phone's Machines panel) and material filter boxes.

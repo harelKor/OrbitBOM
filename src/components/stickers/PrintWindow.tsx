@@ -156,7 +156,7 @@ export function PrintWindow({ request, onClose }: { request: PrintRequest; onClo
               <ul className="mt-2 space-y-1.5">
                 {changed.map((d) => (
                   <li key={d.key} className="flex items-center justify-between gap-2">
-                    <span translate="no" className="min-w-0 truncate">{d.content.name}</span>
+                    <span translate="no" dir="auto" className="min-w-0 truncate">{d.content.name}</span>
                     <button type="button" className="btn h-8 shrink-0 text-xs active:scale-[0.98] pointer-coarse:h-10" disabled={!canWork || updating || busy} onClick={() => update(d.key)}>Update in Shop Fab</button>
                   </li>
                 ))}

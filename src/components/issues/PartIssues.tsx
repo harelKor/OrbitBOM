@@ -28,7 +28,7 @@ function Loaded({ partId, onLeave }: { partId: string; onLeave: () => void }) {
   if (!times) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <span className="text-sm font-semibold text-rose-600 dark:text-rose-300">{times === 1 ? "Broke once" : `Broke ${times} times`}</span>
+      <span className="text-sm font-semibold text-bad">{times === 1 ? "Broke once" : `Broke ${times} times`}</span>
       {now && (
         <Link href={`/robots/${now.robotId}/issues?open=${now.id}`} onClick={onLeave} className="inline-flex min-h-9 items-center text-sm font-semibold text-accent underline-offset-2 hover:underline">
           Open the issue

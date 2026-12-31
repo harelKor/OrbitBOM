@@ -50,8 +50,8 @@ export async function ProjectBom({
               className="press inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-sm font-semibold text-fg-2 hover:border-accent/50 hover:text-fg active:scale-[0.98] pointer-coarse:min-h-9"
             >
               CAD
-              {open.length > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 text-xs text-amber-600 tabular-nums">{open.length} open</span>}
-              {waiting > 0 && <span className="rounded-full bg-sky-500/15 px-1.5 text-xs text-sky-600 tabular-nums">{waiting} to approve</span>}
+              {open.length > 0 && <span className="rounded-full bg-amber-500/15 px-1.5 text-xs text-warn tabular-nums">{open.length} open</span>}
+              {waiting > 0 && <span className="rounded-full bg-sky-500/15 px-1.5 text-xs text-info tabular-nums">{waiting} to approve</span>}
             </Link>
             <a href={system.assemblyUrl} target="_blank" rel="noreferrer" className="text-sm text-subtle hover:text-fg">
               Open in Onshape ↗

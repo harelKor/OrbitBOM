@@ -23,7 +23,7 @@ export function RevertLogButton({ batchId, what }: { batchId: string; what: stri
       }}
     >
       {note && (
-        <span role="status" className={`max-w-64 truncate text-xs ${note.error ? "text-rose-500" : "text-subtle"}`} title={note.error ?? note.message}>
+        <span role="status" className={`max-w-64 truncate text-xs ${note.error ? "text-bad" : "text-subtle"}`} title={note.error ?? note.message}>
           {note.error ?? note.message}
         </span>
       )}

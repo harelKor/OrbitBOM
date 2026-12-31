@@ -126,6 +126,17 @@ export const MACHINE_STATUS_LABELS: Record<MachineKind, Partial<Record<StatusNam
 // tools; only what's shown is shorter (Harel, 2026-12-27).
 export const statusText = (status: string): string => (status === READY_FOR_QA ? "Ready QA" : status);
 
+// Shorter names for statuses, in one place (Harel, 2026-12-31): `short` where the full name would be cut
+// off (a narrow card's pill, Harel 2026-12-27), `mid` on buttons that say the status.
+const STATUS_SHORT: Record<string, { short: string; mid: string }> = {
+  "Secondary Production": { short: "S-P", mid: "Secondary-P" },
+  "Post Processing": { short: "P-P", mid: "P-P" },
+  Reproduction: { short: "Repro", mid: "Reproduction" },
+  "Ready QA": { short: "QA", mid: "Ready QA" },
+};
+export const shortStatus = (shown: string): string | undefined => STATUS_SHORT[shown]?.short;
+export const midStatus = (status: string): string => STATUS_SHORT[statusText(status)]?.mid ?? statusText(status);
+
 export function statusLabel(status: string, machineId?: string | null): string {
   const kind = machineId ? getMachine(machineId)?.kind : undefined;
   return (kind && MACHINE_STATUS_LABELS[kind][status as StatusName]) || statusText(status);

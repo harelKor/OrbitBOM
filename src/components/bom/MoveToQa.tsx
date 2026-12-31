@@ -45,7 +45,7 @@ export function useMoveToQa(part: CardPart, save: SaveFn, place: "card" | "row" 
 // Why a part's "+" is gone: its next process waits for CAD's QA (audit 2026-11-25, BOM-1).
 export function QaGateChip({ n }: { n: number }) {
   return (
-    <span className="rounded-full border border-amber-500/50 bg-amber-400/15 px-2 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap text-amber-700 dark:text-amber-300" title={`Process ${n} starts once CAD approves the QA`}>
+    <span className="rounded-full border border-amber-500/50 bg-amber-400/15 px-2 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap text-warn" title={`Process ${n} starts once CAD approves the QA`}>
       QA before P{n}
     </span>
   );

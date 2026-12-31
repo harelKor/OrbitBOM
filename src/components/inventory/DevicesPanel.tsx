@@ -910,7 +910,7 @@ function PcMenu({
       )}
       <PcNote device={d} work={work} onSave={onSave} />
       {work && (
-        <button type="button" onClick={onDelete} className="press mt-1 flex min-h-10 w-full items-center gap-2 rounded-lg px-2 text-sm font-medium text-rose-500 hover:bg-raised active:scale-[0.98]">
+        <button type="button" onClick={onDelete} className="press mt-1 flex min-h-10 w-full items-center gap-2 rounded-lg px-2 text-sm font-medium text-bad hover:bg-raised active:scale-[0.98]">
           <Icon name="close" className="h-4 w-4" /> Delete PC
         </button>
       )}

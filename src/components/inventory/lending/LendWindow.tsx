@@ -214,7 +214,7 @@ export function LendWindow({
           </>
         )}
 
-        {error && <p className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
         <div className="flex flex-wrap items-center gap-2">
           {mode === "edit" && (
             <>
@@ -224,7 +224,7 @@ export function LendWindow({
                 </button>
               )}
               {discard && (
-                <button type="button" className="btn min-h-11 text-rose-600 active:scale-[0.98]" disabled={busy} onClick={remove}>
+                <button type="button" className="btn min-h-11 text-bad active:scale-[0.98]" disabled={busy} onClick={remove}>
                   Delete
                 </button>
               )}

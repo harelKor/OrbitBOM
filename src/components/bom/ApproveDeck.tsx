@@ -522,13 +522,13 @@ function DeckCard({
           <>
             <span
               style={{ opacity: "clamp(0, var(--lean, 0), 1)" }}
-              className="pointer-events-none absolute top-4 left-4 z-20 -rotate-12 rounded-xl border-4 border-emerald-500 px-3 py-1 text-3xl font-black tracking-wide text-emerald-500"
+              className="pointer-events-none absolute top-4 left-4 z-20 -rotate-12 rounded-xl border-4 border-emerald-500 px-3 py-1 text-3xl font-black tracking-wide text-ok"
             >
               {leaving ? "APPROVED" : "APPROVE"}
             </span>
             <span
               style={{ opacity: "clamp(0, -1 * var(--lean, 0), 1)" }}
-              className="pointer-events-none absolute top-4 right-4 z-20 rotate-12 rounded-xl border-4 border-rose-500 px-3 py-1 text-3xl font-black tracking-wide text-rose-500"
+              className="pointer-events-none absolute top-4 right-4 z-20 rotate-12 rounded-xl border-4 border-rose-500 px-3 py-1 text-3xl font-black tracking-wide text-bad"
             >
               {leaving ? "REJECTED" : "REJECT"}
             </span>
@@ -548,7 +548,7 @@ function DeckCard({
               {edit && renamed.canPutBack && <PutBack label="name" from={renamed.from} busy={!!edit.saving} onClick={() => edit.reset("displayName", ["displayName"])} />}
             </div>
           ) : (
-            <h2 translate="no" className="truncate text-2xl leading-tight font-bold sm:text-3xl">{partTitle(part)}</h2>
+            <h2 translate="no" dir="auto" className="truncate text-2xl leading-tight font-bold sm:text-3xl">{partTitle(part)}</h2>
           )}
           {part.systemName && <p className="truncate text-sm text-muted">{part.systemName}</p>}
         </div>
@@ -574,7 +574,7 @@ function DeckCard({
                 {kept.map((k) => (
                   <div key={k.label} className="min-w-0">
                     <dt className="text-xs font-semibold tracking-wide text-subtle uppercase">{k.label}</dt>
-                    <dd className={`text-lg ${k.value ? "text-fg" : "text-amber-500"}`} translate={k.team ? "no" : undefined}>
+                    <dd className={`text-lg ${k.value ? "text-fg" : "text-warn"}`} translate={k.team ? "no" : undefined}>
                       {k.value ?? "Not set"}
                     </dd>
                   </div>

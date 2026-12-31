@@ -1,6 +1,8 @@
 "use client";
 
 import { statusText } from "@/config/statuses";
+import { Badge } from "@/components/ui/Badge";
+import { Avatar } from "@/components/ui/Avatar";
 import { memo } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { LocalTime } from "@/components/ui/LocalTime";
@@ -24,7 +26,7 @@ export const IssueCard = memo(function IssueCard({ issue, onOpen }: { issue: Iss
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <StatePill issue={issue} />
-          {issue.timesBroke > 1 && <span className="text-xs font-semibold text-rose-600 dark:text-rose-300">{`Broke ${issue.timesBroke} times`}</span>}
+          {issue.timesBroke > 1 && <span className="text-xs font-semibold text-bad">{`Broke ${issue.timesBroke} times`}</span>}
         </span>
         <IssueTitle issue={issue} className="truncate text-sm font-semibold text-fg" />
         {issue.what && (
@@ -33,7 +35,7 @@ export const IssueCard = memo(function IssueCard({ issue, onOpen }: { issue: Iss
           </span>
         )}
         <span className="mt-auto flex flex-wrap items-center gap-x-2 text-xs text-muted">
-          {issue.owner ? <span translate="no">{issue.owner.name}</span> : issue.state !== "closed" && <span className="font-semibold text-amber-600 dark:text-amber-400">Nobody has it</span>}
+          {issue.owner ? <span translate="no" className="inline-flex items-center gap-1"><Avatar name={issue.owner.name} size={18} />{issue.owner.name}</span> : issue.state !== "closed" && <Badge tone="warn">Nobody has it</Badge>}
           <LocalTime at={issue.happenedAt} style="day" />
           {issue.copy && !issue.copy.in && <span>{statusText(issue.copy.status)}</span>}
         </span>

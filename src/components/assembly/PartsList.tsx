@@ -132,7 +132,7 @@ export function PartsList({
                     onFold={() => fold(key)}
                     color={<span className="h-5 w-1.5 shrink-0 rounded-full" style={{ background: colorOf(s.place) }} />}
                     name={<span translate="no">{nameOf(s.place)}</span>}
-                    end={short ? <span className="text-sm font-semibold text-amber-600 tabular-nums">{`${short} missing`}</span> : <AllHere />}
+                    end={short ? <span className="text-sm font-semibold text-warn tabular-nums">{`${short} missing`}</span> : <AllHere />}
                   >
                     {s.steps.map((x, i) => (
                       <StepGroup key={x.step?.id ?? i} group={x} title={x.step ? stepTitle(book, x.step, lang) : null} onPress={(part) => setPeek({ part, group: x })} onGo={x.step ? () => visit({ systemId: x.step!.systemId, sub: x.step!.subCode }, x.step!.id) : null} />
@@ -151,7 +151,7 @@ export function PartsList({
                 <li key={k}>
                   <button type="button" onClick={() => visit({ systemId: x.systemId, sub: x.subCode }, x.id)} title="Go to this step" className="press flex min-h-9 w-full items-center gap-2 rounded-md px-1 text-left text-sm font-medium hover:bg-raised">
                     <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: colorOf(p) }} />
-                    <span translate="no" className="min-w-0 truncate">{nameOf(p)}</span>
+                    <span translate="no" dir="auto" className="min-w-0 truncate">{nameOf(p)}</span>
                     <span className="shrink-0 tabular-nums">{`Step ${n}`}</span>
                     <span className="shrink-0 text-muted tabular-nums">×{copies}</span>
                     <span className="flex-1" />
@@ -170,7 +170,7 @@ export function PartsList({
 }
 
 const AllHere = () => (
-  <span className="text-emerald-600" title="Every part is here.">
+  <span className="text-ok" title="Every part is here.">
     <Icon name="check" className="h-5 w-5" />
   </span>
 );
@@ -189,7 +189,7 @@ function Fold({ id, open, onFold, color, name, end, children }: { id: string; op
   );
 }
 
-const Nothing = ({ missing }: { missing: boolean }) => <p className={`rounded-xl border border-dashed border-line p-8 text-center ${missing ? "font-semibold text-emerald-600" : "text-muted"}`}>{missing ? "Every part is here." : "No parts match."}</p>;
+const Nothing = ({ missing }: { missing: boolean }) => <p className={`rounded-xl border border-dashed border-line p-8 text-center ${missing ? "font-semibold text-ok" : "text-muted"}`}>{missing ? "Every part is here." : "No parts match."}</p>;
 
 function StepGroup({ group: g, title, onPress, onGo }: { group: StepRows; title: string | null; onPress: (partId: string) => void; onGo: (() => void) | null }) {
   return (

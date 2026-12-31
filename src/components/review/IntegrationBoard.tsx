@@ -78,8 +78,8 @@ export function IntegrationButtons({ robotId, robotLabel, hasBase, hasModel, can
   );
 }
 
-const amber = "text-amber-600 dark:text-amber-400";
-const red = "text-red-600 dark:text-red-400";
+const amber = "text-warn";
+const red = "text-bad";
 
 function Board({ robotId, robotLabel, hasModel, canSync, canCheck, onClose, onCompare, onCheck, onComments }: { robotId: string; robotLabel: string | null; hasModel: boolean; canSync: boolean; canCheck: boolean; onClose: () => void; onCompare: (n: RobotNumbers) => void; onCheck: () => void; onComments: (systemId: string | null) => void }) {
   const [data, setData] = useState<{ n: RobotNumbers; name: string } | null>(null);
@@ -142,7 +142,7 @@ function Board({ robotId, robotLabel, hasModel, canSync, canCheck, onClose, onCo
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-3 text-sm max-sm:px-4">
             {n.last ? (
               <>
-                <p className={`min-w-0 flex-1 basis-60 font-semibold ${late.length ? amber : "text-emerald-600 dark:text-emerald-400"}`}>
+                <p className={`min-w-0 flex-1 basis-60 font-semibold ${late.length ? amber : "text-ok"}`}>
                   <span className="block tabular-nums">{!late.length ? "Every system was updated since the last integration" : `${late.length} of ${linked.length} systems not updated since the last integration`}</span>
                   <span className="block text-xs font-normal text-subtle">
                     <span translate="no">{n.last.name}</span>
@@ -239,7 +239,7 @@ const Change = ({ kg }: { kg: number }) => (
 );
 
 const OpenComments = ({ n, onClick }: { n: number; onClick: () => void }) => (
-  <button type="button" onClick={onClick} title="Read them" className="press flex min-h-8 shrink-0 items-center rounded-full bg-amber-500/15 px-2.5 text-xs font-semibold text-amber-700 tabular-nums hover:bg-amber-500/25 active:scale-[0.98] pointer-coarse:min-h-9 dark:text-amber-300">
+  <button type="button" onClick={onClick} title="Read them" className="press flex min-h-8 shrink-0 items-center rounded-full bg-amber-500/15 px-2.5 text-xs font-semibold text-warn tabular-nums hover:bg-amber-500/25 active:scale-[0.98] pointer-coarse:min-h-9">
     {n === 1 ? "1 comment" : `${n} comments`}
   </button>
 );
@@ -249,7 +249,7 @@ function Row({ s, n, onComments }: { s: SystemNumbers; n: RobotNumbers; onCommen
   if (!s.linked)
     return (
       <li className="flex items-center gap-3 px-5 py-2.5 text-sm text-subtle max-sm:px-4">
-        <span translate="no" className="min-w-0 flex-1 truncate">{s.name}</span>
+        <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">{s.name}</span>
         <span className="text-xs">Not linked to Onshape</span>
       </li>
     );
@@ -258,7 +258,7 @@ function Row({ s, n, onComments }: { s: SystemNumbers; n: RobotNumbers; onCommen
   const change = n.last && !s.leftOut ? kgChange(s.kg, n.last.numbers.systems[s.id]?.kg) : null;
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-5 py-2 text-sm max-sm:px-4 sm:min-h-12 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)_10.5rem_7rem]">
-      <span translate="no" className="truncate font-semibold">{s.name}</span>
+      <span translate="no" dir="auto" className="truncate font-semibold">{s.name}</span>
       <span className={`flex min-w-0 items-center gap-1.5 max-sm:order-3 max-sm:text-xs ${late ? `font-semibold ${amber}` : "text-fg-2"}`}>
         <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${late ? "bg-amber-500" : n.last ? "bg-emerald-500" : "bg-line-strong"}`} />
         <span className="he-rtl min-w-0 truncate" title={s.updated?.label ?? undefined}>

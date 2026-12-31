@@ -542,7 +542,7 @@ export function BomView({
               onClick={() => toggleMode("suggest")}
               title="Pick parts, set up or not, and get fresh setup and inventory suggestions for AI review"
             >
-              <SuggestIcon className="h-4 w-4 text-amber-500" />
+              <SuggestIcon className="h-4 w-4 text-warn" />
               Suggest
             </button>
           )}

@@ -14,7 +14,7 @@ import { RealScrew, ScreenSizeWindow, useScreenSize } from "./RealScrew";
 import { StepRobotButton } from "./RobotCount";
 
 export const STAGE_COLOR: Record<Stage, string> = { 0: "bg-rose-500", 1: "bg-amber-500", 2: "bg-amber-500", 3: "bg-emerald-500", 4: "bg-purple-500" };
-const STAGE_TEXT: Record<Stage, string> = { 0: "text-rose-600", 1: "text-amber-600", 2: "text-amber-600", 3: "text-emerald-600", 4: "text-purple-600" };
+const STAGE_TEXT: Record<Stage, string> = { 0: "text-bad", 1: "text-warn", 2: "text-warn", 3: "text-ok", 4: "text-purple-600" };
 
 // Where a part is, in one or two words: all the lists say about it (Harel, 2026-12-26).
 export function PartStatus({ need, className = "" }: { need: Need; className?: string }) {

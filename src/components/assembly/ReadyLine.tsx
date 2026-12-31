@@ -21,7 +21,7 @@ export function Due({ due }: { due: string | null }) {
   if (!due) return null;
   const late = due < today();
   return late ? (
-    <span className="font-semibold text-rose-600">
+    <span className="font-semibold text-bad">
       (<span>was due</span> <LocalTime at={due} style="day" />)
     </span>
   ) : (
@@ -49,10 +49,10 @@ export function ReadyLine({ step, list, ready, done, onMissing, onMore }: { step
   if (done)
     return (
       <>
-        {r.remade > 0 && <p className="text-xs font-semibold text-amber-600">{r.remade === 1 ? "1 part is being remade" : `${r.remade} parts are being remade`}</p>}
+        {r.remade > 0 && <p className="text-xs font-semibold text-warn">{r.remade === 1 ? "1 part is being remade" : `${r.remade} parts are being remade`}</p>}
         {/* CAD asked for more after the step was built: the tick stays (Harel, 2026-12-29). */}
         {r.more && (
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-amber-600">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-warn">
             <span>{`${r.more.copies} more since it was built`}</span>
             {!r.more.here && <span className="font-normal text-muted">Not here yet</span>}
             {r.more.here && onMore && (
@@ -68,11 +68,11 @@ export function ReadyLine({ step, list, ready, done, onMissing, onMore }: { step
   const n = r.inside?.now ?? 0;
   const inside = n > 0 && <span>{n === 1 ? "1 step can be built now" : `${n} steps can be built now`}</span>;
   if (r.state === "now")
-    return <p className="text-xs font-semibold text-emerald-600">{inside || (r.needs.length ? "Parts ready" : "Ready to start")}</p>;
+    return <p className="text-xs font-semibold text-ok">{inside || (r.needs.length ? "Parts ready" : "Ready to start")}</p>;
   // Whatever holds it opens the window: its own missing parts, then those of the steps before it.
   return (
     // Several pieces of text: in Hebrew they follow each other from the right ("auto" can't tell, as each is isolated).
-    <button type="button" dir={lang === "he" ? "rtl" : undefined} onClick={onMissing} className={`press -mx-1 rounded px-1 text-left text-xs font-semibold hover:bg-raised pointer-coarse:min-h-9 ${r.state === "after" ? "text-muted" : "text-amber-600"}`}>
+    <button type="button" dir={lang === "he" ? "rtl" : undefined} onClick={onMissing} className={`press -mx-1 rounded px-1 text-left text-xs font-semibold hover:bg-raised pointer-coarse:min-h-9 ${r.state === "after" ? "text-muted" : "text-warn"}`}>
       {r.state === "after" ? (
         <span>{`${r.needs.length ? "Parts ready, after step" : "After step"} ${list.indexOf(r.after!) + 1}`}</span>
       ) : (
@@ -135,7 +135,7 @@ export function NextSteps({ book, place, rows, me, onGo, children }: { book: Boo
                   </span>
                 )}
                 {x.next > 0 && <span className="shrink-0 text-xs text-subtle">{`and ${x.next} more`}</span>}
-                {!!x.more && <span className="shrink-0 text-xs font-semibold text-amber-600">{`${x.more} more to put in`}</span>}
+                {!!x.more && <span className="shrink-0 text-xs font-semibold text-warn">{`${x.more} more to put in`}</span>}
               </button>
             </li>
           );
@@ -186,10 +186,10 @@ export function ReadySummary({
       )}
       {(r.waiting.length > 0 || r.short.length > 0) && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-semibold text-amber-600">Waiting for parts</span>
+          <span className="font-semibold text-warn">Waiting for parts</span>
           {chips(r.waiting)}
           {r.short.length > 0 && (
-            <button className="press rounded px-1.5 font-semibold text-amber-600 underline underline-offset-2 hover:bg-raised pointer-coarse:min-h-9" onClick={onMissing}>
+            <button className="press rounded px-1.5 font-semibold text-warn underline underline-offset-2 hover:bg-raised pointer-coarse:min-h-9" onClick={onMissing}>
               {`${parts(r.short.length)} missing`}
             </button>
           )}

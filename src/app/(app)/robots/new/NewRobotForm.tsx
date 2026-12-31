@@ -56,7 +56,7 @@ export function NewRobotForm() {
         <input id="mainAssemblyUrl" name="mainAssemblyUrl" className="input" placeholder="https://…onshape.com/documents/…/w/…/e/…" />
         <p className="mt-1 text-xs text-subtle">{project ? "Its parts are read from this assembly with Update System." : "Used for the robot\u2019s thumbnail."}</p>
       </div>
-      {state?.error && <p className="text-sm text-rose-700 dark:text-rose-300">{state.error}</p>}
+      {state?.error && <p className="text-sm text-bad">{state.error}</p>}
       <button className="btn-primary active:scale-[0.98]" disabled={pending}>
         {pending ? "Creating…" : "Create project"}
       </button>

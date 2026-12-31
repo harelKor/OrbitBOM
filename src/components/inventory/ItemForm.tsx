@@ -291,7 +291,7 @@ export function ItemForm({
             <div className="min-w-0 flex-1 space-y-1">
               {d.links.map((l, i) => (
                 <div key={l.url} className="flex min-w-0 items-center gap-2 text-sm">
-                  <a href={l.url} target="_blank" rel="noreferrer" className="truncate text-sky-600 hover:underline">
+                  <a href={l.url} target="_blank" rel="noreferrer" className="truncate text-info hover:underline">
                     {l.site || hostOf(l.url)} ↗
                   </a>
                   <button type="button" className="press ml-auto text-subtle hover:text-rose-600" aria-label="Remove link" onClick={() => setDraft({ ...d, links: d.links.filter((_, j) => j !== i) })}>
@@ -325,11 +325,11 @@ export function ItemForm({
         </div>
       </div>
 
-      {error && <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+      {error && <p className="text-sm text-bad">{error}</p>}
       {/* On phones the buttons stay at the bottom of the sheet, Add full width. */}
       <div className="flex items-center justify-end gap-2 max-sm:sticky max-sm:bottom-0 max-sm:z-[1] max-sm:-mx-4 max-sm:border-t max-sm:border-line max-sm:bg-surface max-sm:px-4 max-sm:py-3">
         {itemId && onDelete && discard && (
-          <button type="button" className="btn mr-auto min-h-11 text-rose-700 dark:text-rose-300 active:scale-[0.98]" disabled={deleting} onClick={async () => (await askConfirm(onDelete.confirm)) && startDelete(async () => void (await onDelete.run()))}>
+          <button type="button" className="btn mr-auto min-h-11 text-bad active:scale-[0.98]" disabled={deleting} onClick={async () => (await askConfirm(onDelete.confirm)) && startDelete(async () => void (await onDelete.run()))}>
             {deleting ? "Deleting…" : "Delete"}
           </button>
         )}

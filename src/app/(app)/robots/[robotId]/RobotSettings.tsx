@@ -217,7 +217,7 @@ export function OnshapeLinkField({ id, name, label, value }: { id: string; name:
 export function SaveRow({ pending, state }: { pending: boolean; state: FormState }) {
   return (
     <>
-      {state?.error && <p className="text-xs text-rose-500">{state.error}</p>}
+      {state?.error && <p className="text-xs text-bad">{state.error}</p>}
       {state?.saved && !pending && <p className="text-xs text-subtle">Saved.</p>}
       <button className="btn-primary w-full justify-center" disabled={pending}>
         {pending ? "Saving…" : "Save"}

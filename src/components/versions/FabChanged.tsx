@@ -125,9 +125,9 @@ export function FabChangedBox({ part }: { part: CardPart }) {
   if (!fabTagged(part)) return null;
   return (
     <div role="alert" className="flex gap-2.5 rounded-xl border-2 border-red-500/70 bg-red-500/10 px-3 py-2.5 text-sm text-red-900 dark:text-red-100">
-      <Triangle className="mt-0.5 h-5 w-5 text-red-500" />
+      <Triangle className="mt-0.5 h-5 w-5 text-bad" />
       <div className="min-w-0 flex-1">
-        <p className="font-bold text-red-600 dark:text-red-300">Changed after release</p>
+        <p className="font-bold text-bad">Changed after release</p>
         <FabChangedBody part={part} />
       </div>
     </div>

@@ -279,7 +279,7 @@ function VersionMenu({ item, pick, list, owner, did, onshape, current, bomVersio
                     close();
                     it.run();
                   }}
-                  className={`flex min-h-9 w-full items-center rounded-md px-2.5 py-1.5 text-left hover:bg-raised active:scale-[0.98] ${"danger" in it && it.danger ? "text-rose-600" : "text-fg-2"}`}
+                  className={`flex min-h-9 w-full items-center rounded-md px-2.5 py-1.5 text-left hover:bg-raised active:scale-[0.98] ${"danger" in it && it.danger ? "text-bad" : "text-fg-2"}`}
                 >
                   {it.label}
                 </button>
@@ -350,14 +350,14 @@ function SubVersions({ node, newest, list, owner, did, onshape, current }: RowPr
 function BomMarks({ node }: { node: TreeNode }) {
   if (node.ahead)
     return (
-      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-amber-600" title="A newer Onshape version than the one the BOM is on: Update system hasn't brought it in yet">
+      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[0.6875rem] font-semibold text-warn" title="A newer Onshape version than the one the BOM is on: Update system hasn't brought it in yet">
         Newer in Onshape · BOM not updated
       </span>
     );
   if (!node.bom.length) return null;
   const current = node.bom.some((b) => b.current);
   return (
-    <span className={`rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold ${current ? "bg-emerald-500/15 text-emerald-600" : "bg-raised text-fg-2"}`} title={`BOM updated: ${node.bom.map((b) => b.label).join(", ")}`}>
+    <span className={`rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold ${current ? "bg-emerald-500/15 text-ok" : "bg-raised text-fg-2"}`} title={`BOM updated: ${node.bom.map((b) => b.label).join(", ")}`}>
       {current ? "BOM is on this" : "BOM updated"}
     </span>
   );
@@ -425,7 +425,7 @@ function RefreshVersions({ systemId, readAt }: { systemId: string; readAt: strin
         {state.busy ? "Reading Onshape…" : "Refresh from Onshape"}
       </button>
       {state.error ? (
-        <span className="text-[0.6875rem] text-rose-600">{state.error}</span>
+        <span className="text-[0.6875rem] text-bad">{state.error}</span>
       ) : (
         readAt && (
           <span className="text-[0.625rem] text-subtle">

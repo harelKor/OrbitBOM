@@ -69,7 +69,7 @@ export function EventWindow({ event, events, robots, suggested, onClose, onDone 
             </select>
           </label>
         )}
-        {error && <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
         <button type="submit" className="btn-primary min-h-11" disabled={busy || !name.trim()}>
           {event ? "Save" : "Start event"}
         </button>

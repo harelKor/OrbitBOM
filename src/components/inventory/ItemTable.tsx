@@ -166,7 +166,7 @@ export function ItemTable({
                   <span className="flex items-center justify-center gap-1.5">
                     <VariantSteps item={item} conditions={conditions} show={work && !item.station} onStep={(d, b, v) => onStep(item.id, d, b, v)}>
                     <span
-                      className={`min-w-10 text-center font-mono font-semibold tabular-nums ${gap > 0 ? "text-rose-500" : ""}`}
+                      className={`min-w-10 text-center font-mono font-semibold tabular-nums ${gap > 0 ? "text-bad" : ""}`}
                     >
                       <CountBox
                         item={item}
@@ -313,7 +313,7 @@ function NoteButton({ note }: { note: string }) {
     <span onClick={(e) => e.stopPropagation()} className="shrink-0">
       <Popover
         hideCaret
-        triggerClassName="press relative flex h-7 w-7 items-center justify-center rounded-full border border-amber-400/70 bg-amber-50 text-amber-700 hover:border-amber-500 active:scale-[0.98] dark:bg-amber-400/10 dark:text-amber-300"
+        triggerClassName="press relative flex h-7 w-7 items-center justify-center rounded-full border border-amber-400/70 bg-amber-50 text-warn hover:border-amber-500 active:scale-[0.98] dark:bg-amber-400/10"
         trigger={
           <>
             <Icon name="note" className="h-3.5 w-3.5" />

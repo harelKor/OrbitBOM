@@ -128,7 +128,7 @@ export function OnshapeLayoutButton({
         </>
       )}
       {error && (
-        <span role="alert" className="basis-full text-xs font-medium text-rose-600 dark:text-rose-400">
+        <span role="alert" className="basis-full text-xs font-medium text-bad">
           {error}
         </span>
       )}

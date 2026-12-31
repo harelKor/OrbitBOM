@@ -101,7 +101,7 @@ export function CategoryBoxes({
           const selected = !!g && (picked ? picked.has(b.id) : b.id === category);
           const select = () => (g ? onCategory?.(picked || !selected ? b.id : null) : onGroup(b.id as CategoryGroupId));
           const number = (
-            <span className={`font-mono tabular-nums ${n.short ? "text-rose-500" : compact ? "text-subtle" : "text-accent"}`} title={n.short ? `${n.short} short` : undefined}>
+            <span className={`font-mono tabular-nums ${n.short ? "text-bad" : compact ? "text-subtle" : "text-accent"}`} title={n.short ? `${n.short} short` : undefined}>
               {n.count}
             </span>
           );

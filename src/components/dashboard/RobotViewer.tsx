@@ -557,7 +557,7 @@ export function RobotViewer({
               role="status"
               // Under the view cube when the model shows.
               className={`absolute ${model ? "top-33" : "top-3"} right-3 max-w-72 animate-pop rounded-md border bg-surface/95 px-3 py-2 text-xs shadow-sm backdrop-blur ${
-                message.error ? "border-rose-400/60 text-rose-500" : "border-line text-fg-2"
+                message.error ? "border-rose-400/60 text-bad" : "border-line text-fg-2"
               }`}
             >
               {message.text}

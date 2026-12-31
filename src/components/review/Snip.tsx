@@ -279,7 +279,7 @@ export function SnipEditor({
           </svg>
         </div>
         {!isAuthor && lines.some((l) => l.by !== me) && <p className="text-xs text-subtle">You can erase your own lines; the others are the comment author&rsquo;s to erase.</p>}
-        {error && <p className="text-sm text-rose-600">{error}</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
       </div>
     </Dialog>
   );
@@ -301,7 +301,7 @@ export function CommentSnip({ c, small = false, big = false }: { c: ReviewCommen
       {snip.changed && snip.changed.length > 0 && <span className="block text-[0.6875rem] text-subtle">{snip.changed.map((x) => `${x.name} changed`).join(" · ")}</span>}
       {open && me && (
         <SnipEditor
-          title={<span translate="no" className="block truncate" title={c.body}>{c.body || "Snip"}</span>}
+          title={<span translate="no" dir="auto" className="block truncate" title={c.body}>{c.body || "Snip"}</span>}
           src={snip.url}
           w={snip.w}
           h={snip.h}

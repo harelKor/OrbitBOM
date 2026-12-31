@@ -12,7 +12,7 @@ export function SearchStrip() {
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-sm">
       <span>Showing only</span>
-      <b translate="no" className="min-w-0 max-w-full truncate">“{q}”</b>
+      <b translate="no" dir="auto" className="min-w-0 max-w-full truncate">“{q}”</b>
       <button type="button" onClick={() => setFilters({ q: "" })} className="btn ml-auto min-h-8 py-1 active:scale-[0.98] pointer-coarse:min-h-9">
         Show all
       </button>

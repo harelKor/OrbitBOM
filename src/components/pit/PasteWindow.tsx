@@ -58,7 +58,7 @@ export function PasteWindow({ eventId, list, sections, onClose }: { eventId: str
             ))}
           </ul>
         )}
-        {error && <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+        {error && <p className="text-sm text-bad">{error}</p>}
         <button type="submit" className="btn-primary min-h-11" disabled={busy || !lines.length}>
           {lines.length === 1 ? "Add 1 line" : `Add ${lines.length} lines`}
         </button>

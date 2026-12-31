@@ -60,7 +60,7 @@ function RobotRow({ robot }: { robot: RobotLayoutsDoc }) {
           {pending ? "Saving…" : "Save"}
         </button>
       </div>
-      {note?.error && <p className="text-xs text-rose-600 sm:basis-full">{note.error}</p>}
+      {note?.error && <p className="text-xs text-bad sm:basis-full">{note.error}</p>}
       {note?.saved && !pending && <p className="text-xs text-subtle">Saved.</p>}
     </li>
   );

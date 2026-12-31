@@ -69,7 +69,7 @@ export function UpdateCostWindow({ open, onClose, onConfirm, title, query, confi
               <span className="text-2xl font-semibold tabular-nums">{callsText(cost)}</span>
               <span className="text-xs text-subtle">{cost.exact ? "exact" : "estimate"}</span>
             </p>
-            <p className={`rounded-md border px-3 py-2 tabular-nums ${short ? "border-rose-500/40 bg-rose-500/10 text-rose-600" : "border-line bg-raised text-muted"}`}>
+            <p className={`rounded-md border px-3 py-2 tabular-nums ${short ? "border-rose-500/40 bg-rose-500/10 text-bad" : "border-line bg-raised text-muted"}`}>
               Left today: <span className="font-semibold">{cost.left.toLocaleString("en-US")}</span> for the whole team
             </p>
             <details className="text-xs text-muted">
@@ -83,7 +83,7 @@ export function UpdateCostWindow({ open, onClose, onConfirm, title, query, confi
             </details>
           </>
         )}
-        {error && <p className="text-rose-600">{error}</p>}
+        {error && <p className="text-bad">{error}</p>}
         <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           {cost && !cost.exact && cost.exactCost && (
             <button type="button" className="btn mr-auto active:scale-[0.98] pointer-coarse:min-h-9" disabled={counting} onClick={() => void countExactly()}>

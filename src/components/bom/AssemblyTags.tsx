@@ -34,7 +34,7 @@ export function AssemblyChips({ part }: { part: CardPart }) {
   return (
     <>
       {part.spareQty > 0 && !offerSpare && (
-        <span className="rounded-full border border-amber-400/70 px-1.5 py-0.5 text-[0.625rem] font-semibold text-amber-600 tabular-nums" title={`Needs ${part.spareQty} spare${part.spareQty === 1 ? "" : "s"} on top of its ${part.quantity}`}>
+        <span className="rounded-full border border-amber-400/70 px-1.5 py-0.5 text-[0.625rem] font-semibold text-warn tabular-nums" title={`Needs ${part.spareQty} spare${part.spareQty === 1 ? "" : "s"} on top of its ${part.quantity}`}>
           +{part.spareQty} spare
         </span>
       )}
@@ -86,7 +86,7 @@ export function FabricateSpare({ part, big = false }: { part: CardPart; big?: bo
   const [pending, start] = useTransition();
   const n = useSparesShort(part);
   const more = !!spareCopies?.get(part.id)?.length;
-  if (!canWork) return <span className="rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[0.625rem] font-semibold text-amber-600 tabular-nums">{`${n} spare to make`}</span>;
+  if (!canWork) return <span className="rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[0.625rem] font-semibold text-warn tabular-nums">{`${n} spare to make`}</span>;
   return (
     <button
       type="button"

@@ -177,7 +177,7 @@ function TakeWindow({ item, onClose, onTaken, onUndone }: { item: Takeable; onCl
                 <button type="button" className="btn min-h-9 tabular-nums active:scale-[0.98]" aria-pressed={n === needs} onClick={() => change(String(needs))}>{`All it needs: ${needs}`}</button>
               )}
             </div>
-            {(n > max || total > left) && <p className={`mt-1.5 text-sm tabular-nums ${n > max ? "text-rose-600 dark:text-rose-400" : "text-muted"}`}>{total > left ? `${total - left} more are with systems` : `The count says only ${max} are left.`}</p>}
+            {(n > max || total > left) && <p className={`mt-1.5 text-sm tabular-nums ${n > max ? "text-bad" : "text-muted"}`}>{total > left ? `${total - left} more are with systems` : `The count says only ${max} are left.`}</p>}
           </div>
           <div>
             <label className="label" htmlFor={`${ids}to`}>What for</label>
@@ -209,7 +209,7 @@ function TakeWindow({ item, onClose, onTaken, onUndone }: { item: Takeable; onCl
               <input id={`${ids}name`} dir="auto" className="input min-h-12" value={name} onChange={(e) => setName(e.target.value)} placeholder={ask.placeholder} maxLength={120} autoComplete="off" autoFocus />
             </div>
           )}
-          {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
+          {error && <p role="alert" className="text-sm text-bad">{error}</p>}
           {asking ? (
             <div role="alert" className="space-y-2 rounded-xl border border-amber-500/50 bg-amber-500/10 p-3">
               <p className="font-semibold text-fg tabular-nums">{asking.already === 1 ? `${asking.place} has 1 of these on its BOM already.` : `${asking.place} has ${asking.already} of these on its BOM already.`}</p>

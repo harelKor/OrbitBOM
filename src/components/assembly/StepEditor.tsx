@@ -539,10 +539,10 @@ export function StepEditor({
                   {chosen.map(({ p, n }) => (
                     <li key={p.key} className="flex max-w-full items-center gap-1.5 rounded-md border border-line bg-raised py-0.5 pr-1 pl-0.5 text-sm">
                       <Thumb url={p.thumbUrl} small />
-                      <span translate="no" className="min-w-0 truncate">{p.name}</span>
+                      <span translate="no" dir="auto" className="min-w-0 truncate">{p.name}</span>
                       {/* Single copies: how many of all; the whole part: every copy. */}
                       <span className="shrink-0 text-xs text-fg-2 tabular-nums">{n === null ? `all ×${copies.get(p.key)?.length || p.qty}` : `×${n} of ${copies.get(p.key)?.length ?? p.qty}`}</span>
-                      {p.cots && <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[0.625rem] font-bold text-amber-600">COTS</span>}
+                      {p.cots && <span className="shrink-0 rounded bg-amber-500/15 px-1 text-[0.625rem] font-bold text-warn">COTS</span>}
                       <button onClick={() => setPicked((x) => dropAll(x, p.key))} className="press flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted hover:bg-surface hover:text-fg" aria-label={`Remove ${p.name}`}>
                         ✕
                       </button>
@@ -551,7 +551,7 @@ export function StepEditor({
                 </ul>
               )}
               {lost.length > 0 && (
-                <p className="mt-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-amber-600">
+                <p className="mt-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-warn">
                   <span>{lost.length === 1 ? "1 part isn't in CAD any more" : `${lost.length} parts aren't in CAD any more`}</span>
                   <button type="button" className="btn h-8 px-2.5 text-xs pointer-coarse:h-10" onClick={() => setPicked((p) => new Set([...p].filter((i) => !lost.includes(i))))}>
                     Take out

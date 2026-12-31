@@ -79,7 +79,7 @@ export function ItemOrderMenu({
             )}
             <button
               type="button"
-              className={`${row} text-rose-600 dark:text-rose-300`}
+              className={`${row} text-bad`}
               title="Take it off the order pages; Inventory stays as it is"
               onClick={() => {
                 close();

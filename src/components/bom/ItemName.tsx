@@ -18,7 +18,7 @@ export function ItemName({ item, className = "" }: { item: Shelf; className?: st
       }}
       onKeyDown={(e) => e.stopPropagation()}
       title={item.itemName}
-      className={`press block max-w-full truncate text-left text-sky-500 underline-offset-2 hover:underline dark:text-sky-400 ${className}`}
+      className={`press block max-w-full truncate text-left text-info underline-offset-2 hover:underline ${className}`}
     >
       {item.itemName}
     </button>

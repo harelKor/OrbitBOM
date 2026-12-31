@@ -124,7 +124,7 @@ export function PartSearch({
               >
                 <Thumb url={p.thumbUrl} />
                 <span className="min-w-0 flex-1">
-                  <span translate="no" className="block truncate text-sm font-semibold">{p.name}</span>
+                  <span translate="no" dir="auto" className="block truncate text-sm font-semibold">{p.name}</span>
                   <span className="block truncate text-xs text-subtle tabular-nums">
                     {[
                       p.number,
@@ -135,7 +135,7 @@ export function PartSearch({
                       .join(" · ")}
                   </span>
                 </span>
-                {p.cots && <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.625rem] font-bold text-amber-600">COTS</span>}
+                {p.cots && <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.625rem] font-bold text-warn">COTS</span>}
                 {!p.key.startsWith("id:") ? null : <span className="shrink-0 text-[0.625rem] text-subtle" title="Not placed in the 3D model: listed with the step, not drawn">no 3D</span>}
                 {many && onOne && some < c.total && (
                   <span
