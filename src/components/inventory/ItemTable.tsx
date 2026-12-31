@@ -28,6 +28,7 @@ import { useInventoryPopup } from "./InventoryPopup";
 import { LocationPicker, PlaceTag } from "./LocationPicker";
 import { SeasonTag } from "./SeasonTag";
 import { VariantDots, useVariantStep } from "./Variants";
+import type { CountTold } from "./CountQuestion";
 import type { Condition, InvCategory, Item, Location } from "./types";
 import { SheetViewport } from "@/components/ui/SheetViewport";
 import { safeAction } from "@/lib/safeAction";
@@ -63,7 +64,7 @@ export function ItemTable({
   hidePrice?: boolean; // Show prices is off (Harel, 2026-12-27)
   hideSeason?: boolean; // filtered to one season: the tag would be the same on every row
   onStep: (id: string, delta: number, size?: string, variantId?: string) => void;
-  onCount: (id: string, amount: number) => void;
+  onCount: (id: string, amount: number, told: CountTold) => void;
   selected: Set<string>;
   onToggleSelect?: (id: string) => void;
   glowOf?: (id: string) => "lit" | "fade" | undefined; // just added: a warm light until the next click
@@ -170,7 +171,7 @@ export function ItemTable({
                     >
                       <CountBox
                         item={item}
-                        onCount={(n) => onCount(item.id, n)}
+                        onCount={(n, told) => onCount(item.id, n, told)}
                       />
                       {needed != null && (
                         <span className="font-normal text-subtle">

@@ -44,7 +44,8 @@ import {
   type NeedView,
 } from "@/lib/inventory/season";
 import { matchesSearch } from "@/lib/inventory/searchWords";
-import { heldOf, leftOnShelf } from "@/lib/inventory/takePlan";
+import { elsewhere, heldUnits } from "@/lib/inventory/counting";
+import { leftOnShelf } from "@/lib/inventory/takePlan";
 import { keepPicks, matchesPicks, specGroups, togglePickIn, type SpecGroup, type SpecPicks } from "@/lib/inventory/specFilters";
 import { countItem, stepItem } from "@/lib/inventory/variantStock";
 import { inCondition, variantConds } from "@/lib/inventory/variants";
@@ -53,6 +54,7 @@ import { AddBox, haloItem, type AddBoxHandle } from "./AddBox";
 import { RecentActions } from "@/components/actions/RecentActions";
 import type { RecentAction } from "@/lib/data/actions";
 import { useInventoryPopup } from "./InventoryPopup";
+import type { CountTold } from "./CountQuestion";
 import { ItemListRow } from "./ItemListRow";
 import { ItemCard } from "./ItemCard";
 import { PlaceStatsContext } from "@/components/map/FindButton";
@@ -232,12 +234,12 @@ export function InventoryView({
   // Stock steps, and an item being added (on top, glowing, until its save comes back).
   const [optimistic, addOptimistic] = useOptimistic(
     items,
-    (state, change: { id: string; delta: number; size?: string; variantId?: string } | { id: string; count: number } | { add: Item }) =>
+    (state, change: { id: string; delta: number; size?: string; variantId?: string } | { id: string; count: number; told: CountTold } | { add: Item }) =>
       "add" in change
         ? [change.add, ...state]
         : state.map((i) =>
             i.id === change.id
-              ? { ...i, ...("count" in change ? countItem(i, change.count + heldOf(i), uncounted) : stepItem(i, change.delta, change.size, change.variantId, uncounted)) }
+              ? { ...i, ...("count" in change ? countItem(i, change.count + elsewhere(heldUnits(i), change.told.answer), uncounted) : stepItem(i, change.delta, change.size, change.variantId, uncounted)) }
               : i,
           ),
   );
@@ -252,11 +254,11 @@ export function InventoryView({
       if (result.error) setError(result.error);
     });
 
-  const count = (id: string, amount: number) =>
+  const count = (id: string, amount: number, told: CountTold) =>
     startTransition(async () => {
       setError(null);
-      addOptimistic({ id, count: amount });
-      const result = await safeAction(() => countStock(id, amount));
+      addOptimistic({ id, count: amount, told });
+      const result = await safeAction(() => countStock(id, amount, told));
       if (result.error) setError(result.error);
     });
 
@@ -645,7 +647,7 @@ export function InventoryView({
             conditions={conditions}
             locations={locations}
             onStep={(d, b, v) => step(item.id, d, b, v)}
-            onCount={(n) => count(item.id, n)}
+            onCount={(n, told) => count(item.id, n, told)}
             view={cardView}
             hideCategory={scope.kind === "category" || !!cat}
             hideSeason={hideSeason}

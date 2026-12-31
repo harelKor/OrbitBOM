@@ -17,9 +17,10 @@ import { safeAction } from "@/lib/safeAction";
 import { softStatusTint } from "@/components/ui/statusTint";
 import { cardSize, getCategory } from "@/lib/inventory/categories";
 import { hasSeasonNeed, missing, neededFor, orderHref, standing, type NeedView, type Standing } from "@/lib/inventory/season";
-import { heldOf } from "@/lib/inventory/takePlan";
+import { elsewhere, heldUnits, type HeldUnits } from "@/lib/inventory/counting";
 import { type PieceBase, canTakePiece, formatStock, formatStockExact, isSheetGoods, parseSize, parseStock, pieceBase, pieceLabel, pieceRatio, pieceRows, sortedRows } from "@/lib/inventory/stock";
 import { useCan } from "@/components/shell/ModeContext";
+import { askHeld, type CountTold, type HeldPick } from "./CountQuestion";
 import { useInventoryPopup } from "./InventoryPopup";
 import { LocationPicker } from "./LocationPicker";
 import { FindButton } from "@/components/map/FindButton";
@@ -142,7 +143,7 @@ export const ItemCard = memo(function ItemCard({
   // With every place, the card's map icon opens the shop map and flies to it.
   locations?: Location[];
   onStep: (delta: number, size?: string, variantId?: string) => void;
-  onCount: (amount: number) => void;
+  onCount: (amount: number, told: CountTold) => void;
 }) {
   const work = useCan("work");
   const { openItem } = useInventoryPopup();
@@ -463,23 +464,37 @@ export function CartButton({ item, gap, onLeave, onSent }: { item: Item; gap: nu
 
 // The count on a card or in the item window: tap it to type the real count. Saving moves the
 // stock by the difference (a "Counted" move), so the history shows "Set to 12 (was 9)".
-// What's typed is what's in the drawer (Harel, 2026-12-29): what systems took is added by itself, so the
-// box opens with the drawer's number and says how many more are with systems.
+// What's typed is what's in the drawer (Harel, 2026-12-29): the systems' units that left it are added, so
+// the box opens with the drawer's number and says how many more are with systems. Another number than
+// that asks which of theirs are among the counted ones (CountQuestion.tsx; Harel, 2026-12-31).
 // An item with variants shows its total read-only: each variant is counted in the item window, as
-// a typed total would land on one of them (audit 2026-11-25, INV-7).
-export function CountBox({ item, onCount, big = false }: { item: Pick<Item, "inStock" | "sheet"> & { variants?: unknown[]; usage?: Item["usage"] }; onCount: (amount: number) => void; big?: boolean }) {
+// a typed total would land on one of them (audit 2026-11-25, INV-7). There `held` says what of the
+// systems' units this variant has: `adds` = they're counted in it, so its count is the one that asks.
+export type HeldHere = { units: HeldUnits[]; adds: boolean; pick?: HeldPick };
+export function CountBox({
+  item,
+  onCount,
+  big = false,
+  held: here,
+}: {
+  item: Pick<Item, "inStock" | "sheet"> & { variants?: unknown[]; usage?: Item["usage"] };
+  onCount: (amount: number, told: CountTold) => void;
+  big?: boolean;
+  held?: HeldHere;
+}) {
   const work = useCan("work");
   const [text, setText] = useState<string | null>(null);
   const [typed, setTyped] = useState(false);
-  const held = item.variants?.length ? 0 : heldOf(item);
+  const units = here?.units ?? (item.variants?.length ? [] : heldUnits(item));
+  const held = here && !here.adds ? 0 : elsewhere(units);
   const shelf = Math.max(item.inStock - held, 0);
-  const done = () => {
+  const done = async () => {
     const n = text === null ? null : parseStock(text, item.sheet);
     setText(null);
-    // Only looked at: nothing was counted.
+    // Only looked at, or just what was expected: nothing to save, nothing to ask.
     if (!typed || n == null || n < 0 || Math.abs(n + held - item.inStock) <= 1e-9) return;
-    onCount(n);
-    if (held) toast(`${n} on the shelf + ${held} with systems = ${n + held}`);
+    const told = units.length && here?.adds !== false ? await askHeld(n, units, here?.pick) : { answer: {} };
+    if (told) onCount(n, told);
   };
   if (!work || item.variants?.length)
     return (
@@ -497,7 +512,7 @@ export function CountBox({ item, onCount, big = false }: { item: Pick<Item, "inS
           setText(formatStockExact(shelf, item.sheet));
         }}
         className={`rounded px-0.5 underline decoration-dotted decoration-white/40 underline-offset-4 hover:decoration-current ${big ? "text-3xl sm:text-4xl" : ""}`}
-        title={held ? `${shelf} on the shelf, ${held} with systems. Tap to type what's on the shelf` : "Type the real count"}
+        title={held ? `${shelf} in the drawer, ${held} with systems. Tap to type what's in the drawer` : "Type the real count"}
         aria-label="Type the real count"
       >
         {formatStock(item.inStock, item.sheet)}
@@ -514,9 +529,12 @@ export function CountBox({ item, onCount, big = false }: { item: Pick<Item, "inS
         setTyped(true);
         setText(e.target.value);
       }}
-      onBlur={done}
+      onBlur={() => void done()}
       onKeyDown={(e) => {
-        if (e.key === "Enter") done();
+        if (e.key === "Enter") {
+          e.preventDefault(); // or the question's Save takes this same press
+          void done();
+        }
         if (e.key === "Escape") setText(null);
       }}
       aria-label="Real count"

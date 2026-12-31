@@ -56,7 +56,7 @@ The same − / + are in the item's window, in **List** rows and in **Table** row
       title: "Counted them all? Type the real number",
       body: `Tap the count itself (the number with the dotted line), type how many are really there, and press Enter or tap away. OrbitParts saves the difference as a *Counted* change, so History shows, for example, *Set to 12 (was 9)*.
 
-Type only what's in the drawer. Units that systems already took are still part of the item's count, so OrbitParts adds them by itself: 6 in the drawer and 4 with systems is saved as 10. The box shows how many it adds.
+Type only what's in the drawer. When systems have some of the item, **Which of these did you count?** opens, already answered: units that arrived and nobody took are in the drawer, so they're part of your number; units taken or in the robot aren't, so they're added to it. 6 in the drawer and 4 in the robot is saved as 10. Change a tick if it's wrong (**One by one** shows each system), then press **Save**.
 
 Use this after a stock check instead of tapping + many times.`,
       video: "change-stock/2",
