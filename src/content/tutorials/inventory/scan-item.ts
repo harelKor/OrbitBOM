@@ -1,9 +1,9 @@
 import { tutorial } from "@/lib/tutorials/types";
 
-// Sources: src/components/inventory/scan/Scanner.tsx (the camera, what it says live, "Hold it flat to the camera",
-// Capture, "Getting the scanner ready, N%", camera error), src/lib/recognize/reading.ts (when it opens),
+// Sources: src/components/inventory/scan/Scanner.tsx (the camera, the mat's hints, "Hold it flat to the camera",
+// Capture, "Print the mat", camera error), scan/sight.ts (the mat), src/lib/recognize/reading.ts (what fits),
 // scan/ScanAnswer.tsx (chips, the question, "Not in the inventory", Add), src/components/scan/ (the button beside the
-// search, the robots' list, "Longest side, mm"), scan/shelfLooks.ts (learns from Take and Add),
+// search, the robots' list), src/lib/scan/ (measuring), scan/LastScans.tsx,
 // scan/ScanResults.tsx ("What it is", "Open with these specs →", "On the shelf", "Search results", "↺ Scan again"),
 // src/app/api/inventory/recognize/route.ts ("That's enough scans for today"), src/lib/recognize/lens.ts ("The
 // photo search is used up for today."), src/config/apiLimits.ts, scan/ScanTest.tsx (/inventory/scan-test).
@@ -12,7 +12,7 @@ export default tutorial({
   category: "inventory",
   title: "Scan a part with the camera",
   summary:
-    "Hold a part to the camera: Scan works out what it is, counts its teeth, and opens the item or the robot part it is. If we don't have it, it says so and helps you add it.",
+    "Lay a part on the printed scan mat and point the camera at it: Scan measures it and shows the item or the robot part it is. If we don't have it, it says so and helps you add it.",
   who: ["build", "cad"],
   minutes: 3,
   keywords: [
@@ -26,6 +26,9 @@ export default tutorial({
     "what is this part",
     "identify part",
     "recognize",
+    "scan mat",
+    "print the mat",
+    "measure a part",
     "count teeth",
     "teeth counter",
     "gear teeth",
@@ -48,40 +51,42 @@ export default tutorial({
       title: "Open Scan",
       body: `Tap the scan button beside the search at the top of any page: it finds the robots' parts and the inventory's items. So does **Scan** in **Inventory**; the one you get when you pick items to lend finds items only. The first time, allow the camera.
 
-The first time on each device it also says **Getting the scanner ready**: it downloads once (about 75 MB), so do it on Wi-Fi. You can already scan codes and gears meanwhile.`,
+The scan mat is a pink sheet with black and white markers. No mat in the shop yet? Tap **A4** or **A3** beside **Print the mat** in the Scan window. Print it in colour at 100% ("Actual size"), then check with a ruler that its line is 100 mm long. Lay it flat, or glue it to a board.`,
       video: "scan-item/1",
       shot: "Phone. Inventory: tap Scan beside the search box; the camera view opens in the Scan window.",
       phone: true,
     },
     {
-      title: "Hold it on a part, then Take",
-      body: `Point at one part, anywhere in the picture. Several things in view? Tap the one you mean, as you'd focus a camera. Blue light scans over it and what Scan reads shows above it, for example **44T Gear**. Then a window opens with what it is and our items that fit, with or without a picture.
+      title: "Lay it on the mat, then Take",
+      body: `Put one part on the mat, off the markers, and hold the camera over it so the whole mat is in the picture. Blue light follows the part and its size shows above it. Hold still for a moment: a window opens with our items of that size, with or without a picture.
 
 - **More than one fits?** It asks the one thing that tells them apart, like the bore or the diameter: tap the answer, or tap **Take** on the right item.
 - **It read something wrong?** Tap the × on it, and pick the right one.
 - **Not in the inventory** means none of our items is that part. **+ Add it to the inventory** opens the add form with what it read.
 
-**Take** asks how many and what for (a system of the robot you're on, a team, or **+ Else**). If the system's BOM already has some, it asks whether you took those or more on top; **Undo** on the message takes it back. Took only some of what the system needs? Its part shows *4/8 taken* and turns In Stock with the last ones; if they went back on the shelf, tap that tag. Each Take teaches Scan what that part looks like in your shop, so it gets better at it for everyone.
+**Take** asks how many and what for (a system of the robot you're on, a team, or **+ Else**). If the system's BOM already has some, it asks whether you took those or more on top; **Undo** on the message takes it back. Took only some of what the system needs? Its part shows *4/8 taken* and turns In Stock with the last ones; if they went back on the shelf, tap that tag.
 
 One of our QR stickers works too: an item's opens that item, a drawer's shows everything kept in it.`,
       phone: true,
     },
     {
-      title: "A gear, pulley or sprocket: hold it flat",
-      body: `Scan counts the teeth, so the whole part has to be in the picture. If it says **Hold it flat to the camera**, turn its round face to the camera. Fingers over a few teeth are fine.
+      title: "No mat? Gears, pulleys and sprockets",
+      body: `Without the mat Scan counts the teeth, so the whole part has to be in the picture. If it says **Hold it flat to the camera**, turn its round face to the camera. Fingers over a few teeth are fine.
 
-If it can't count them, it asks **How many teeth?**: tap the number.`,
+If it can't count them, it asks **How many teeth?**: tap the number.
+
+Any other part without the mat: hold it still and the AI has a look. It knows parts with a printed name or number best.`,
       video: "scan-item/3",
       shot: "Phone. Point at a 44-tooth gear on a plain table; “44T Gear” shows above it; the window opens with the 44T items; tap a bore; tap Take.",
       phone: true,
     },
     {
       title: "A part of the robot",
-      body: `Scan compares the part with the 3D shapes of the robots' parts, and shows each one's picture, name, system, status and where it's kept. Tap it to open its window.
+      body: `This needs the mat. Scan compares the part's outline with the 3D shapes of the robots' parts, and shows each one's picture, name, system, status and where it's kept, the likeliest first. Tap it to open its window.
 
 - It looks through every robot, the ones under **Old** too. Pick the robot the part is from and only its parts stay. On a robot's page that one is picked already.
-- Many plates look alike. Measure the part and type its **Longest side, mm**: only parts of that size stay.
-- Tapping the right part teaches Scan that look.
+- Many plates have nearly the same outline, so look through the list before you tap. A blue frame marks one that fits clearly better than the rest.
+- Lay a part on its flat side. The right one isn't there? Turn the part over and scan it again.
 
 If it says that parts **can't be found yet**, a CAD member has to leave that robot's 3D view open on a computer for a while: it reads the shapes by itself.`,
       phone: true,
@@ -116,9 +121,9 @@ Wrong part in the photo? **↺ Scan again**.`,
     },
   ],
   tips: [
-    "Light matters: a plain background and no shadows help both the teeth counter and the AI.",
-    "Counting teeth and recognizing parts run on your device, so they don't use any of the team's daily scans. Only a part it isn't sure of spends an AI answer, up to five until **Scan again**. **Capture** spends one AI answer and one photo search.",
-    "*/inventory/scan-test* (not linked anywhere) shows the raw answers and what the counter saw, for checking Scan on real parts.",
+    "Light matters: even light with no glare on the part. Shadows on the mat are fine.",
+    "Measuring and counting teeth run on your device, so they don't use any of the team's daily scans. Only a part it isn't sure of spends an AI answer, up to five until **Scan again**. **Capture** spends one AI answer and one photo search.",
+    "*/inventory/scan-test* (not linked anywhere) shows the last scans, with what was offered and what was picked, and how often Scan was right.",
   ],
   troubleshoot: [
     {
@@ -134,12 +139,24 @@ Wrong part in the photo? **↺ Scan again**.`,
       fix: "Today's web photo searches are spent. **What it is** and **On the shelf** still work.",
     },
     {
+      problem: "“Turn the part a little, it shines”",
+      fix: "Polished metal mirrors the mat. Turn the part, or move it away from the lamp.",
+    },
+    {
+      problem: "“Print the mat in colour”",
+      fix: "Scan finds the part by the mat's colour, so a black and white print doesn't work.",
+    },
+    {
+      problem: "The sizes are off",
+      fix: "The mat was printed smaller or larger. Measure its line: it has to be 100 mm. Print it again at 100%, without \"Fit to page\".",
+    },
+    {
       problem: "The teeth are counted wrong, or not at all",
       fix: "Hold its round face flat to the camera, all of it in the picture, in good light. In the window, tap the × on the count and pick the right number.",
     },
     {
-      problem: "“Not sure. Tap the part or move closer”",
-      fix: "Tap the part on the screen. Fill more of the picture with it, on a plain background, and turn any printed number to the camera.",
+      problem: "“Not sure. Put it on the mat”",
+      fix: "Lay the part on the scan mat, or turn any printed name or number to the camera.",
     },
     {
       problem: "There's no Scan button",

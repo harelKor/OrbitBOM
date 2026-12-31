@@ -1,5 +1,3 @@
-import type { Point } from "@/lib/recognize/find";
-import type { View } from "./sight";
 
 // The scanner's looks (Harel, 2026-12-27: "a futuristic scanner… green scanning animations on parts",
 // and no circle to aim with). Two layers over the camera: a shader that draws the camera's own picture
@@ -8,6 +6,10 @@ import type { View } from "./sight";
 // between its corners. Orbit blue, a light picture and few dots (Harel, 2026-12-28). Where there's no WebGL only the lines are drawn. Only drawing here.
 
 export type HudMode = "look" | "lock";
+type Point = { x: number; y: number };
+// What's lit, 0..1 of the frame: the part's box, a small map of it (`w` × `h` for the whole frame) and some of its corners. `of`: how
+// it was found (sight.ts).
+export type View = { of?: "mat" | "ring"; box: (Point & { w: number; h: number }) | null; mask: Float32Array | null; w: number; h: number; points: Point[] };
 
 const BLUE = "30,64,255"; // Orbit blue as on dark
 const SWEEP_MS = 1500; // the laser, one way

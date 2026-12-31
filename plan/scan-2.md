@@ -1,7 +1,7 @@
 # Scan 2: measure the part, don't guess what it looks like
 
-Status (2026-12-31): a proposal, waiting for Harel's go. Nothing in the app has changed. It would replace the
-recognition in `plan/item-recognition.md` (rounds 1-10).
+Status (2026-12-31): built, after Harel's go ("make sure you build it the best way, check again then build"). It replaces the
+recognition in `plan/item-recognition.md` (rounds 1-10). **Not tried on real parts yet**: every number below is from made-up photos.
 
 ## Why today's Scan can't be tuned into a good one
 
@@ -62,15 +62,21 @@ model each phone downloads. **Stays**: codes, the tooth counter, matching by fie
 
 **Cost**: nothing. The measuring runs on the phone, the 3D shapes are already in R2 (no Onshape calls), the AI stays on the free key.
 
-## Order of work
+## As built
 
-1. **Real photos first.** Print a mat, photograph 30 real parts on it and the same 30 in the hand. Go on only if the right part is in the first six
-   for at least 27 of 30 on the mat. If not, stop: nothing was built.
-2. The mat in Scan, for robot parts and items, with the record of every scan.
-3. The no-mat way, then the old recognition comes out.
-4. Stickers for the drawers, printed from Settings → Map.
+What changed from the design when it was checked again:
 
-## The mat
+- **The mat is hot pink, not blue.** Blue parts and Orbit blue ones vanished on the blue sheet. Scan reads the colour off the sheet, so any strong
+  colour works, and three visible markers are enough.
+- **Teeth count on the mat too**, and win over the size: a 47T and a 48T differ by 1 mm.
+- The shapes of the robots' parts are still read ahead (their sides in mm, by a CAD member's browser), so only the few that could fit are compared.
 
-`plan/scan-mat/scan-mat-A4.pdf` (parts up to about 20 cm) and `scan-mat-A3.pdf` (up to about 30 cm). Print in colour at 100%, on matt paper; the line on it
-must measure 100 mm. Two sizes have different marker numbers, so a photo says which one it is.
+56 made-up photos, 286 real shapes, the lens not known: right part first 75%, in the first three 88%, in the first six 93%. When it was 0.02
+ahead it was never wrong (12 photos), so only then the first one gets a frame. Weakest: polished metal (first 50%), and red and green parts.
+
+## Next
+
+1. Print the A3 mat in colour at 100%, on matt paper; the line on it must measure 100 mm.
+2. Scan 30 real parts on it, picking the right one each time. `/inventory/scan-test` then says how often it was right.
+   The aim: the right part in the list for at least 27 of 30.
+3. Stickers for the drawers, printed from Settings → Map.

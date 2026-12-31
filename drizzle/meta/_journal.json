@@ -1072,6 +1072,13 @@
       "when": 1798719610059,
       "tag": "0152_owner_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1798748321471,
+      "tag": "0153_scan_shapes",
+      "breakpoints": true
     }
   ]
 }

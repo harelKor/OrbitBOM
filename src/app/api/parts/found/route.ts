@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getMember } from "@/lib/auth";
-import { foundParts } from "@/lib/data/partLooks";
+import { foundParts } from "@/lib/data/partShapes";
 import { myAccess } from "@/lib/projectAccess";
 import { isUuid } from "@/lib/uuid";
 

@@ -16,13 +16,13 @@ const FIRST = 5; // shown before "Show all"
 
 export function ScanAnswer({
   reading,
-  sure,
   photo,
   items,
   categories,
   locations,
   pick,
   looking,
+  size,
   parts,
   partsFirst = false,
   onAnswer,
@@ -35,14 +35,14 @@ export function ScanAnswer({
   onDone,
 }: {
   reading: Reading;
-  sure: string | null; // the item it surely is
   photo: string | null;
   items: Item[];
   categories: InvCategory[];
   locations: Location[];
   pick?: ScanPick;
   looking: boolean; // the AI hasn't answered yet
-  parts?: React.ReactNode; // the robots' parts it could be (components/scan/ScanAnywhere.tsx)
+  size?: string; // measured on the mat
+  parts?: React.ReactNode; // the robots' parts it could be (components/scan/useRobotParts.tsx)
   partsFirst?: boolean; // it's one of those rather than one of ours
   onAnswer: (field: string, value: string) => void;
   onUnknown: (field: string) => void;
@@ -55,22 +55,20 @@ export function ScanAnswer({
 }) {
   const [all, setAll] = useState(false);
   const fit = fitItems(reading, items, categories);
-  const one = sure ? items.find((i) => i.id === sure) : null;
-  const rest = [...fit.items, ...fit.partly].filter((i) => i !== one);
-  const list = one ? [one, ...rest] : rest;
+  const list = [...fit.items, ...fit.partly];
   const shown = all ? list : list.slice(0, FIRST);
   const cat = reading.categories.length === 1 ? getCategory(categories, reading.categories[0]) : undefined;
   const known = Object.entries(reading.must).filter(([, v]) => v.length === 1);
   const picked = pick ? items.reduce((n, i) => n + pick.countOf(i.id), 0) : 0;
-  const own = one?.name || (!partsFirst && (fit.name || (list.length === 1 && list[0].name)));
-  const title = own || (partsFirst ? "A part of a robot" : "Which one is it?");
+  const own = !partsFirst && (fit.name || (list.length === 1 && list[0].name));
+  const title = own || (partsFirst ? "A part of a robot" : !list.length && size ? size : "Which one is it?");
   const nearest = list.length ? [] : nearCounts(reading, items, categories);
 
   return (
     <div className="space-y-3">
-      <ScanHead title={title} ours={!own} photo={photo} looking={looking} note={one || partsFirst || !list.length ? undefined : list.length === 1 ? "In the inventory" : `${list.length} in the inventory could be it`} onAgain={onAgain} />
+      <ScanHead title={title} ours={!own} photo={photo} looking={looking} note={partsFirst || !list.length ? undefined : list.length === 1 ? "In the inventory" : `${list.length} in the inventory could be it`} onAgain={onAgain} />
 
-      {(cat || known.length > 0) && !one && !partsFirst && (
+      {(cat || known.length > 0) && !partsFirst && (
         <div className="flex flex-wrap gap-1.5">
           {cat && <Fact label={cat.noun || cat.label} onRemove={() => onUnknown("category")} />}
           {known.map(([field, [v]]) => (
@@ -79,7 +77,7 @@ export function ScanAnswer({
         </div>
       )}
 
-      {fit.ask && !one && !partsFirst && (
+      {fit.ask && !partsFirst && (
         <div className="space-y-1.5">
           <p className="text-sm font-semibold text-fg">{fit.ask.field === "teeth" ? "How many teeth?" : fit.ask.label}</p>
           <div className={`flex flex-wrap gap-1.5 ${fit.ask.choices.length > 12 ? "max-h-40 overflow-y-auto" : ""}`}>
@@ -104,7 +102,7 @@ export function ScanAnswer({
         !partsFirst &&
         !looking && (
           <div className="panel space-y-3 p-4">
-            <p className="font-semibold text-fg">{"Not in the inventory"}</p>
+            <p className="font-semibold text-fg">{size && !cat && !known.length ? "No item of this size" : "Not in the inventory"}</p>
             {nearest.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-sm text-muted">Or is it</span>

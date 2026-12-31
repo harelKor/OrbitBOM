@@ -2,7 +2,7 @@ import { countTeethInRing, type TeethResult } from "@/lib/recognize/teeth";
 import { TIPS_SIZE, type Ring, type TipsAsk, type TipsSay } from "@/lib/recognize/tips";
 
 // Counts a gear's teeth in the camera's picture, in the background: with our network (tips.worker.ts),
-// kept open between scans like the eye; only where it can't run, with the older counter (teeth.worker.ts),
+// kept open between scans; only where it can't run, with the older counter (teeth.worker.ts),
 // which sees teeth on a plate now and then, and on the page itself if even that worker fails, so a scan never hangs
 // (2026-11-12: a build that shipped the worker uncompiled left Capture on "Reading…").
 
@@ -76,7 +76,10 @@ export function startCounter() {
   let old: ReturnType<typeof startOld> | null = null;
   return {
     size: TIPS_SIZE,
-    ready: () => ready,
+    // The mat's one sharp photo can come before the network has opened: it's worth a wait.
+    async opened(ms: number) {
+      for (const end = performance.now() + ms; net && !ready && !failed && performance.now() < end; ) await new Promise((r) => setTimeout(r, 50));
+    },
     async count(rgba: Uint8ClampedArray, size: number): Promise<Count | null> {
       if (ready && net && size === TIPS_SIZE) {
         const m = await askNet(rgba);

@@ -2,8 +2,8 @@
 // giving me the 54T gear which had an image, it should count the teeth and give the correct by name
 // suggestion, since not all parts have an image"). Scan first reads the part: its kind, tooth count, bore,
 // size. Then every item is held against that, by its fields and by its name, whether or not it has a
-// picture. An item that says something else is out, however alike its picture is; likeness only sorts the
-// ones that fit. When nothing fits, the answer is what the part is, not the nearest picture. Pure.
+// picture. An item that says something else is out; likeness only sorts the ones that fit. A part measured on the
+// mat (lib/scan/) is held against their sizes too. When nothing fits, the answer is what the part is. Pure.
 
 import { buildName, fieldChoices, getCategory, type InvCategory } from "@/lib/inventory/categories";
 import { parseSpecs } from "@/lib/inventory/quick";
@@ -14,8 +14,10 @@ export type Reading = {
   must: Record<string, string[]>; // field → the values it can have; anything else isn't it
   lean: Record<string, Record<string, number>>; // field → value → how likely, to sort by only
   text: string; // what's printed on it
-  like: Record<string, number>; // item → how alike its looks are, 0..1
+  like: Record<string, number>; // item → how surely it's that one by other means (the AI, its 3D shape), 0..1
+  size?: Record<string, number>; // measured on the mat: item → how far off its size is (lib/scan/size.ts misfit), for the ones that say one
 };
+export const FAR = 3; // that far off it isn't it
 export const NOTHING: Reading = { categories: [], must: {}, lean: {}, text: "", like: {} };
 export type Ask = { field: string; label: string; choices: { value: string; label: string; items: number }[] };
 export type Fit<T> = {
@@ -145,10 +147,12 @@ export function fitItems<T extends MatchItem>(r: Reading, items: T[], cats: InvC
   // With nothing read off the part there's only what it looks like: its picture, or its kind for those without one.
   const onlyLike = !read.length && !r.categories.length;
   for (const item of items) {
-    if (onlyLike && !r.like[item.id] && (r.lean.category?.[item.category] ?? 0) < LIKELY) continue;
+    const off = r.size?.[item.id];
+    if (off !== undefined && off > FAR) continue;
+    if (onlyLike && off === undefined && !r.like[item.id] && (r.lean.category?.[item.category] ?? 0) < LIKELY) continue;
     if (r.categories.length && !r.categories.includes(item.category)) continue;
     const facts = factsOf(item, getCategory(cats, item.category));
-    let silent = 0;
+    let silent = r.size && off === undefined && !r.like[item.id] ? 1 : 0; // measured, and it doesn't say its size
     let out = false;
     for (const [field, values] of read) {
       const v = facts[field]?.trim();
@@ -157,8 +161,8 @@ export function fitItems<T extends MatchItem>(r: Reading, items: T[], cats: InvC
       if (out) break;
     }
     // Nothing it says agrees with what was read: not a match, just an item that says little.
-    if (out || (read.length && silent >= read.length)) continue;
-    let score = (r.like[item.id] ?? 0) * 2 + (r.lean.category?.[item.category] ?? 0);
+    if (out || (read.length && silent >= read.length && off === undefined)) continue;
+    let score = (r.like[item.id] ?? 0) * 2 + (r.lean.category?.[item.category] ?? 0) + (off === undefined ? 0 : 2 * Math.exp((-off * off) / 2));
     for (const [field, likely] of Object.entries(r.lean)) {
       const v = facts[field];
       if (v) for (const [value, p] of Object.entries(likely)) if (sameValue(field, value, v)) score += p;
@@ -169,6 +173,9 @@ export function fitItems<T extends MatchItem>(r: Reading, items: T[], cats: InvC
     }
     fits.push({ item, facts, score, silent });
   }
+  // Measured, and some are that size: the ones that say no size, or anything else, only get in the way.
+  const sized = !!r.size && fits.some((f) => r.size![f.item.id] !== undefined);
+  if (sized && !read.length) for (let i = fits.length - 1; i >= 0; i--) if (r.size![fits[i].item.id] === undefined && !r.like[fits[i].item.id]) fits.splice(i, 1);
   fits.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name, "en", { numeric: true }));
   const full = fits.filter((f) => !f.silent);
   // Ours that fit are all of one kind: it goes by that.

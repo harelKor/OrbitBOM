@@ -1,5 +1,7 @@
 # Scan anything: item recognition from the phone camera
 
+Replaced on 2026-12-31 by `plan/scan-2.md`: the look-alike matching in here is gone. Codes and Capture stayed.
+
 Status (2026-11-11): Phase 0 test page and Phase 1 (Scan on phones) shipped together at Harel's
 ask; the teeth counter runs live in Scan too (Phase 2's first part). Accuracy on real parts not yet
 checked.

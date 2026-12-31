@@ -6,6 +6,8 @@ import type { Part as DrawingPart } from "../lib/drawing/read";
 import type { PieceRow } from "../lib/inventory/stock";
 import type { ConditionScope, ItemVariant } from "../lib/inventory/variants";
 import type { Shape } from "../lib/review/shape";
+import type { Pose } from "../lib/scan/shape";
+import type { ScanOffer, ScanPicked, ScanRead, ScanWay } from "../lib/scan/record";
 import type { ViewState } from "../components/viewer/viewState";
 import type { CheckLimits, CheckResults } from "../lib/check/types";
 import type { Anchor } from "../lib/reviews/anchor";
@@ -1552,9 +1554,8 @@ export const inventoryItems = pgTable("inventory_items", {
   createdAt: createdAt(),
 });
 
-// What Scan's eye read off an item's pictures (lib/recognize/looks.ts, Harel 2026-12-27): numbers, made
-// in a member's browser, no photo. "picture": the item's own picture, `picture` saying which one, one row
-// an item. "scan": the camera's looks of a part someone took as this item, so it's known sooner next time.
+// No longer read since Scan measures parts (2026-12-31, plan/scan-2.md): what its old eye read off an item's
+// pictures. To drop in a later push.
 export const itemLooks = pgTable(
   "item_looks",
   {
@@ -1571,10 +1572,7 @@ export const itemLooks = pgTable(
   (t) => [index("item_looks_item_idx").on(t.itemId), uniqueIndex("item_looks_picture_uq").on(t.itemId).where(sql`source = 'picture'`)],
 );
 
-// What Scan's eye reads off a BOM part's 3D mesh, drawn from all round (lib/recognize/parts.ts). A row a
-// shape, `shape` being the mesh's hash: parts.thumbnail_rev without its first letter, so parts of one shape
-// share it. `eye`: the model and the views it was read with; `size`: its three sides in mm, longest
-// first; `learned`: what the camera saw when people picked it, newest first.
+// No longer read either (2026-12-31): the old eye's looks of the BOM parts. To drop in a later push.
 export const partLooks = pgTable("part_looks", {
   shape: text("shape").primaryKey(),
   eye: text("eye").notNull(),
@@ -1584,6 +1582,38 @@ export const partLooks = pgTable("part_looks", {
   createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
   createdAt: createdAt(),
 });
+
+// A BOM part's shape as Scan holds it against the camera's photo (lib/scan/shape.ts, plan/scan-2.md), read off the kept
+// 3D model in a CAD member's browser. A row a shape, `shape` being the mesh's hash: parts.thumbnail_rev without its
+// first letter, so parts of one shape share it. `reader`: the way it was read; `size`: its three sides in mm,
+// longest first; `poses`: the ways it can lie; `skin`, `mesh`: packed.
+export const partShapes = pgTable("part_shapes", {
+  shape: text("shape").primaryKey(),
+  reader: text("reader").notNull(),
+  size: real("size").array().notNull(),
+  poses: jsonb("poses").$type<Pose[]>().notNull(),
+  skin: text("skin").notNull(),
+  mesh: text("mesh").notNull(),
+  createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+// Every scan (Harel, 2026-12-31): the photo, what Scan read, what it offered and what was picked, so how often it's
+// right is known and a wrong one can be looked at. Shown on /inventory/scan-test, kept for a while (lib/data/scans.ts).
+export const scans = pgTable(
+  "scans",
+  {
+    id: id(),
+    memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
+    way: text("way").$type<ScanWay>().notNull(),
+    read: jsonb("read").$type<ScanRead>().notNull(),
+    offered: jsonb("offered").$type<ScanOffer[]>().notNull(),
+    picked: jsonb("picked").$type<ScanPicked>(), // null: nothing was pressed
+    photoKey: text("photo_key"), // in R2
+    createdAt: createdAt(),
+  },
+  (t) => [index("scans_created_idx").on(t.createdAt)],
+);
 
 // "lent": out to another team on a lend (lends below); it comes back as "returned". "borrowed": in
 // from another team on a borrow (a lend with direction "in"); it leaves as "gave_back".

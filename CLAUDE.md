@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0153. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0154. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -310,37 +310,33 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   "S-P" / "P-P" when the status is cut off (`ShortWhenCut`); a make-again cloud says only Secondary production / Reproduction until pressed, and never "X of Y failed"; a note's cloud is one line with "…" until pressed (`NoteCloud`).
   "Ready for QA" is shown as "Ready QA": the saved name stays; a status shown on screen goes through `statusText` / `statusLabel`.
   A system page has no Ready QA section: those parts come first, each with a QA button (`qa/CardQa.tsx`).
-- Scan (Harel, 2026-12-28; plan/item-recognition.md round 9): works out WHAT the part is first, then finds it among our items by
-  name and fields, with or without a picture. A picture only sorts what fits: a counted 44T must never come back as the 54T, and
-  when nothing fits it says "Not in the inventory" with Add. The camera is `scan/Scanner.tsx`, shared by Inventory's Scan, lending's
-  picking (`pick`) and the Scan beside the search on every page (`components/scan/ScanAnywhere.tsx`, which also finds BOM parts).
-  Pure rules in `src/lib/recognize/`: `kind.ts` (what it looks like; only its `group` and a firm kind may rule a category out),
-  `tips.ts` (tooth tips → count, `settle` votes the frames), `reading.ts` (what's known, and when to open: `nextMove`), `match.ts`
-  (`fitItems`: `must` rules out, `lean` and `like` sort; the one question that splits the rest), `bore.ts` and `wheel.ts` (sort only).
-  Window `scan/ScanAnswer.tsx`. Nothing may skip `fitItems`: the AI's answer goes through it (`withAi`), so do bought parts known by shape.
-  With no outline there's nothing in view: looks at a bare bench count for nothing (`outlines` in `sight.ts`), and what only may have
-  teeth waits for its count (`maybeToothed`). A learned look sorts at once, but opens a robot's part by itself only after 3 picks.
-  Workers built by `npm run worker` (`public/scan/`, only the `.onnx` models are in git): `find` outlines the part, `eye`
-  (DINOv2-small, onnxruntime-web; WebGPU, else the CPU, also when the chip gives every picture the same look: `sees`) makes a look
-  of 384 numbers, `tips` counts (`teeth-1.onnx`, our own small network), `codes` reads barcodes. Items' looks: `item_looks` (its picture, and
-  up to 12 learned from Take / Add; `scan/shelfLooks.ts`). A new model needs a new file name (devices keep the old one), and a new eye
-  also empties `item_looks`, bumps `PART_EYE` and needs `kindWeights.ts` made again. No aim ring; Orbit blue light in `scan/hud.ts`.
-  The AI (`/api/inventory/recognize` with `quick`) is asked only when the device leaves a question, at most `MAX_LOOKS` until Scan again.
-  Speed (Harel, 2026-12-28): two agreeing counts of our own network open a gear without the eye; the counter runs on the processor, and the eye reads
-  several pictures in one go (`look([…])`), a robot's parts only when it isn't toothed / wheel / belt / chain; the rest opens once it lies still
-  (`TIMES` in `reading.ts`). A tap on the picture scans that object (`aimAt` in `sight.ts`, `aim` in `find.ts`) and focuses the lens where the phone lets it.
-  Our QR codes open `scan/ScanFound.tsx`. Places have codes too (`stickers.place_id`, printed in Settings → Map). Sandbox `/dev/scan`.
-- Scan's BOM parts (2026-12-28): `part_looks`, a row per shape (the mesh's hash in `parts.thumbnail_rev`): 24 drawn views of the kept 3D
-  model, its three sides in mm, and up to 12 looks learned from picks. Read in the idle time of a CAD member's computer after the part
-  pictures (`components/viewer/partLooks.ts`, every robot in turn, the Old folder's last), no Onshape calls. Matching `lib/recognize/parts.ts`, data
-  `lib/data/partLooks.ts` (projects the member may see), used by the top bar's Scan and Inventory's (`components/scan/useRobotParts.tsx`; not lending's), window `PartsFound.tsx`: every robot, Old ones too, or the one picked; "Longest side, mm".
-- Scan anything (plan/item-recognition.md): Inventory's Scan, on phones and laptops (`ScanButton.tsx`; a laptop's camera is shown mirrored), reads
-  barcodes as before; the older teeth counter `src/lib/recognize/teeth.ts` is the fallback where the network can't run, and
-  serves `/inventory/scan-test`. Capture shows `scan/ScanResults.tsx` as answers arrive: the AI's
-  specs card (`/api/inventory/recognize`, Gemini free tier, `answer.ts`), shelf matches
-  (`shelf.ts`), search results (stores by name + Google Lens through Serper, `/api/inventory/lens`,
-  `lens.ts`, 3 credits a search, 60 a day). Nothing opens by itself; each result opens the add
-  window. Raw answers and what the counter saw on `/inventory/scan-test`.
+- Scan 2 (Harel, 2026-12-31: "even if it means redoing everything"; plan/scan-2.md): it measures the part, it doesn't guess from
+  looks. Three ways, each sure or saying it isn't: a code; the printed mat (`public/scan/mat-A4.pdf` / `mat-A3.pdf`, drawn by
+  `scripts/scan-mat.ts` from `lib/scan/mat.ts`: change both together, and shops print it again); without the mat the tooth counter, and
+  the AI once the camera is held still (`steady.ts`). The camera is `scan/Scanner.tsx`, shared by Inventory's Scan, lending's picking
+  (`pick`), Unpack, the Pit and the Scan beside the search on every page (`components/scan/ScanAnywhere.tsx`, which also finds BOM parts).
+  The mat: `lib/scan/` (pure, run in `mat.worker.ts`): `tags.ts` finds the markers (AprilTag 36h11), `pose.ts` the camera (sheet in mm,
+  y up, so a point on the mat has y < 0), `cut.ts` the part by the sheet's own colour, `shape.ts` its outline and size, `size.ts` an
+  item's fields as a size and how far off it is, `fit.ts` / `parts.ts` a robot part's 3D shape drawn as that camera sees it.
+  `sight.ts` runs the live loop on a 640 px frame and the close look on the full one. A robot's part is always a list, never opened by itself.
+  Items: rules in `src/lib/recognize/`: `reading.ts` (`matReading`; the counted teeth win over the size: a 47T never comes back as the 48T),
+  `match.ts` (`fitItems`: `must` and a size more than `FAR` off rule out, the rest sorts; then the one question that splits what's left).
+  Nothing may skip `fitItems`: the AI's answer goes through it (`joinAi`), and can't empty a list the size made. Window `scan/ScanAnswer.tsx`.
+  Workers built by `npm run worker` (`public/scan/`, only `teeth-1.onnx` and the mats are in git): `mat`, `tips` (counts, our own small
+  network), `codes`. A new network needs a new file name (devices keep the old one). Orbit blue light in `scan/hud.ts`, no how-to text.
+  Robots' parts: `part_shapes`, a row per shape (the mesh's hash in `parts.thumbnail_rev`) with its sides in mm; which could be it is
+  worked out from them, then their meshes are read (`/api/parts/shapes`, `/meshes`). Read in the idle time of a CAD member's
+  computer after the part pictures (`components/viewer/partShapes.ts`), no Onshape calls. UI `components/scan/PartsFound.tsx`: every
+  robot, Old ones too, or the one picked.
+  Every scan is a row in `scans` (photo in R2, what was read, offered, picked; `keepScan.ts`, `lib/data/scans.ts`; keep-alive prunes):
+  `/inventory/scan-test` shows the last ones and how often each way was right. Tune against those, never against made-up photos alone.
+  `item_looks` and `part_looks` are no longer read: to drop in a later push. Sandbox `/dev/scan` ("On the mat", or a photo of your own).
+- Scan's codes and Capture (plan/item-recognition.md): phones and laptops (`ScanButton.tsx`; a laptop's camera is shown mirrored). Barcodes
+  go in the search box; our QR codes open `scan/ScanFound.tsx`; places have codes too (`stickers.place_id`, printed in Settings → Map).
+  Capture shows `scan/ScanResults.tsx` as answers arrive: the AI's specs card (`/api/inventory/recognize`, Gemini free tier, `answer.ts`;
+  its `quick` look asks Flash-Lite first), shelf matches (`shelf.ts`), search results (stores by name + Google Lens through Serper,
+  `/api/inventory/lens`, `lens.ts`, 3 credits a search, 60 a day). Nothing opens by itself; each result opens the add window.
+  The older teeth counter `src/lib/recognize/teeth.ts` is the fallback where the network can't run.
 - Shop map (2026-11-14): places are `inventory_locations` rows: a zone (outline on the floor plan
   `config/workshopMap.ts`, colour, first-person picture in R2 `map/zones/`, `facing`) or a spot
   (`parent_id` = zone, `spot_x/y` its centre, `spot_w/h` its size, 0..1 of the picture, drawer / shelf /

@@ -42,6 +42,7 @@ export class RecognizeError extends Error {}
 // closed to new keys. Thinking "low" saves ~2 s and is enough to name a part.
 // GEMINI_MODEL (comma-separated) replaces the list.
 const MODELS = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-flash-latest"];
+const QUICKEST = "gemini-flash-lite-latest";
 const TRY_MS = 15_000;
 const DEADLINE_MS = 45_000;
 const SIT_OUT_MS = 5 * 60_000;
@@ -57,12 +58,12 @@ export async function askGemini(jpegBase64: string, cats: InvCategory[]): Promis
 
 // Which of our items the part held still in front of the camera could be (quick.ts).
 export async function askQuick(jpegBase64: string, items: QuickItem[], cats: InvCategory[], teeth: number | null): Promise<QuickLook> {
-  return cleanQuick((await askPhoto<QuickAnswer>(jpegBase64, quickPrompt(items, cats, teeth), QUICK_SCHEMA)).value, items, cats);
+  return cleanQuick((await askPhoto<QuickAnswer>(jpegBase64, quickPrompt(items, cats, teeth), QUICK_SCHEMA, true)).value, items, cats);
 }
 
-async function askPhoto<T>(jpegBase64: string, text: string, schema: object) {
+async function askPhoto<T>(jpegBase64: string, text: string, schema: object, quick = false) {
   try {
-    return await geminiJson<T>([{ inline_data: { mime_type: "image/jpeg", data: jpegBase64 } }, { text }], schema, "low");
+    return await geminiJson<T>([{ inline_data: { mime_type: "image/jpeg", data: jpegBase64 } }, { text }], schema, "low", quick);
   } catch (err) {
     if (!(err instanceof GeminiError)) throw err;
     if (err.code === "unset") throw new RecognizeError("Recognition isn't set up: the server has no GEMINI_API_KEY.");
@@ -87,7 +88,7 @@ export class GeminiError extends Error {
 // One JSON answer from Gemini's free models (`parts`: the prompt's text and pictures, `schema`
 // its answer's shape), trying the models in turn as described above. Used by Scan and by the
 // Design check's AI (src/lib/check/ai.ts).
-export async function geminiJson<T>(parts: unknown[], schema: object, thinking: "low" | "high" = "low"): Promise<{ value: T; model: string }> {
+export async function geminiJson<T>(parts: unknown[], schema: object, thinking: "low" | "high" = "low", quick = false): Promise<{ value: T; model: string }> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new GeminiError("unset", "The server has no GEMINI_API_KEY.");
   // The team's own daily cap (config/apiLimits.ts), kept across restarts.
@@ -95,7 +96,8 @@ export async function geminiJson<T>(parts: unknown[], schema: object, thinking: 
   const list = process.env.GEMINI_MODEL ? process.env.GEMINI_MODEL.split(",").map((m) => m.trim()).filter(Boolean) : MODELS;
   const now = Date.now();
   const resting = (m: string) => now - (failedAt.get(m) ?? 0) < SIT_OUT_MS;
-  const lastGood = rest.lastGood;
+  // Someone holds a part still and waits: the quickest one goes first (2 s against 3-5 s).
+  const lastGood = quick ? QUICKEST : rest.lastGood;
   const ordered = lastGood && list.includes(lastGood) ? [lastGood, ...list.filter((m) => m !== lastGood)] : list;
   const models = [...ordered.filter((m) => !resting(m)), ...ordered.filter(resting)];
   const body = JSON.stringify({
@@ -120,7 +122,7 @@ export async function geminiJson<T>(parts: unknown[], schema: object, thinking: 
       const text = out.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
       try {
         const value = JSON.parse(text) as T;
-        rest.lastGood = model;
+        if (!quick) rest.lastGood = model;
         failedAt.delete(model);
         return { value, model: out.modelVersion ?? model };
       } catch {

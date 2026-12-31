@@ -57,7 +57,7 @@ const nextConfig: NextConfig = {
       // The pictures in public/: without this the browser asked about every one on every visit. A
       // replaced picture shows within a day.
       ...["/categories/:path*", "/apps/:path*"].map((source) => ({ source, headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }] })),
-      // Scan's models and runtime: big, and kept by the worker itself (lib/recognize/eye.worker.ts).
+      // Scan's tooth counter and its runtime: big, and kept by the worker itself (lib/recognize/kept.ts).
       { source: "/scan/:file(.*\\.(?:onnx|wasm))", headers: [{ key: "Cache-Control", value: "public, max-age=2592000" }] },
       {
         source: "/onshape/:path*",

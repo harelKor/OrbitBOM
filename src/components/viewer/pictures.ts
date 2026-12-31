@@ -105,7 +105,7 @@ export async function drawPictures(
     return 0;
   } finally {
     // The same browser then reads the shapes Scan doesn't know yet, in its idle time.
-    void import("./partLooks").then((m) => m.fillPartLooks(robotId)).catch(() => {});
+    void import("./partShapes").then((m) => m.fillPartShapes(robotId)).catch(() => {});
   }
 }
 

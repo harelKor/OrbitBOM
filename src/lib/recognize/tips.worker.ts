@@ -1,9 +1,9 @@
 // Counts teeth off the page's main thread (Harel, 2026-12-28): our own small network marks every tooth's
 // tip on the camera's picture and tips.ts counts them. On the processor, which it's small enough for: a count takes
-// 50 ms there, and it's ready 0.4 s after Scan opens, where a graphics chip needed 3.4 s to build its programs and
-// then kept the eye waiting (measured). Built on its own by esbuild (`npm run worker`).
-import * as ort from "onnxruntime-web/webgpu";
-import { keptFile, startRuntime, TEETH } from "./kept";
+// 50 ms there, and it's ready 0.4 s after Scan opens, where a graphics chip needed 3.4 s to build its programs
+// (measured). Built on its own by esbuild (`npm run worker`).
+import * as ort from "onnxruntime-web/wasm";
+import { dropOld, keptFile, startRuntime, TEETH } from "./kept";
 import { countTips, TIPS_MAP, TIPS_SIZE, type TipsAsk, type TipsSay } from "./tips";
 
 const say = (m: TipsSay) => postMessage(m);
@@ -23,7 +23,10 @@ async function open(): Promise<ort.InferenceSession> {
 
 const opened = open();
 opened.then(
-  () => say({ kind: "ready" }),
+  () => {
+    say({ kind: "ready" });
+    void dropOld().catch(() => {});
+  },
   (e) => say({ kind: "failed", why: String(e) }),
 );
 

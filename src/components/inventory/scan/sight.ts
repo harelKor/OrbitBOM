@@ -1,219 +1,153 @@
-import { EYE_SIZE, PATCHES } from "@/lib/recognize/eye";
-import { eyeSquare, type Box, type FindAsk, type FindSay, type Hint, type Point } from "@/lib/recognize/find";
-import { FRAMES, type Look, type Shelf } from "@/lib/recognize/looks";
-import { eyeState, look } from "./eye";
+import type { MatEye } from "@/components/scan/matEye";
+import type { OnMat } from "@/lib/scan/matTalk";
+import type { Ring } from "@/lib/recognize/tips";
+import type { View } from "./hud";
 
-// What Scan sees, live: the part's outline many times a second (find.worker.ts), and the eye's look at
-// it, compared with the shelf, as fast as the device goes. No drawing here (hud.ts) and no deciding
-// (ScanButton).
+// Watches the camera for Scan's mat (lib/scan/, plan/scan-2.md): finds it several times a second, follows the part on
+// it, and once the part lies still takes one sharp photo and has it measured. No drawing here (hud.ts) and no
+// deciding (Scanner).
 
-const FIND_SIDE = 96; // the frame's long side for the outline, px
-const FIND_MS = 55; // no more often than this
-const HINT_MS = 900; // the eye's map is of where the part was: soon out of date
-const GONE = 5; // empty frames in a row before the part is let go
-const RECENT = 8; // looks kept for the kind of part
-const OTHER = 0.5; // two looks less alike than this are of two different things
+const LIVE = 640; // the live frame's long side, px: enough to find the mat and the part's outline
+export const SHARP = 1920; // the photo that's measured
+const MIN_MS = 110; // no more often than this
+const LOST = 4; // looks in a row without the mat before it's gone
+const STILL = { looks: 2, ms: 350, frame: 0.014, mm: 2.5 }; // how still: of the picture's width, and on the sheet
+const DOTS = 10;
 
-export type View = { box: Box | null; mask: Float32Array | null; w: number; h: number; points: Point[] };
+// What the mat has to say, when there's something the person should do.
+export type MatHint = "none" | "half" | "empty" | "colour" | "shiny" | "cutoff" | "part";
 
-const dot = (a: Look, b: Look) => a.reduce((s, x, i) => s + x * b[i], 0);
-const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+export const noView = (): View => ({ box: null, mask: null, w: 0, h: 0, points: [] });
 
-// More pictures of the same moment for the eye to take in one go, and what it made of them (the robots' parts,
-// components/scan/useRobotParts.tsx). Null: none this time.
-export type AlsoLook = { cut: (video: HTMLVideoElement, view: View) => Uint8ClampedArray[] | null; take: (looks: Look[]) => void };
-
-// `onOther`: what was in front of the camera isn't any more: it's gone, or something else is shown.
-export function startSight(video: HTMLVideoElement, shelf: () => Shelf | null, onLook: (frames: Float32Array[]) => void, onOther: (gone: boolean) => void, also?: AlsoLook) {
+export function startSight(video: HTMLVideoElement, eye: MatEye, say: (hint: MatHint, part: OnMat | null) => void, lying: (part: OnMat, photo: HTMLCanvasElement) => void) {
   let stopped = false;
-  let worker: Worker | null = null;
-  let answer: ((s: FindSay) => void) | null = null;
-  try {
-    worker = new Worker("/scan/find.js");
-    worker.onmessage = (e: MessageEvent<FindSay>) => answer?.(e.data);
-    worker.onerror = () => {
-      worker?.terminate();
-      worker = null;
-      answer?.({ id: 0, found: null, points: [] });
-    };
-  } catch {
-    // no outline then; the middle of the picture is looked at
+  let missed = 0;
+  let last: { part: OnMat; since: number; looks: number } | null = null;
+  const view = noView();
+  const live = document.createElement("canvas");
+  const running = () => !video.paused && !!video.videoWidth;
+  const clear = () => {
+    last = null;
+    Object.assign(view, noView());
+  };
+
+  function frame(c: HTMLCanvasElement, long: number) {
+    const k = Math.min(1, long / Math.max(video.videoWidth, video.videoHeight));
+    const w = Math.round(video.videoWidth * k);
+    const h = Math.round(video.videoHeight * k);
+    if (c.width !== w || c.height !== h) Object.assign(c, { width: w, height: h });
+    const g = c.getContext("2d", { willReadFrequently: true })!;
+    g.drawImage(video, 0, 0, w, h);
+    return g.getImageData(0, 0, w, h).data;
   }
 
-  const view: View = { box: null, mask: null, w: 0, h: 0, points: [] };
-  let hint: (Hint & { at: number }) | null = null;
-  let aim: Point | null = null; // tapped: that object, wherever it goes from there
-  let empty = 0;
-  let frames: { shelf: Shelf; likeness: Float32Array[] }[] = [];
-  let last: Look | null = null;
-  let seen: Look[] | null = null; // the newest looks, for learning
-  let recent: Look[] = []; // and the last few of them, for what kind of part it is
-
-  const forget = () => {
-    frames = [];
-    last = seen = null;
-    recent = [];
-  };
-  const running = () => !video.paused && !!video.videoWidth;
-  const nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-  const small = document.createElement("canvas");
-  async function findLoop() {
-    const g = small.getContext("2d", { willReadFrequently: true })!;
-    let id = 0;
-    while (!stopped && worker) {
+  async function loop() {
+    while (!stopped && eye.works()) {
       const from = performance.now();
       if (running()) {
-        const k = FIND_SIDE / Math.max(video.videoWidth, video.videoHeight);
-        const w = Math.round(video.videoWidth * k);
-        const h = Math.round(video.videoHeight * k);
-        if (small.width !== w || small.height !== h) Object.assign(small, { width: w, height: h });
-        g.drawImage(video, 0, 0, w, h);
-        const rgba = g.getImageData(0, 0, w, h).data;
-        const fresh = hint && from - hint.at < HINT_MS ? { grid: hint.grid, size: hint.size, box: hint.box } : null;
-        const s = await new Promise<FindSay>((r) => {
-          answer = r;
-          worker!.postMessage({ id: ++id, rgba, w, h, hint: fresh, aim } satisfies FindAsk, [rgba.buffer]);
-        });
+        const rgba = frame(live, LIVE);
+        const { width: w, height: h } = live;
+        const s = await eye.look(rgba, w, h, false);
         if (stopped) return;
-        take(s, w, h);
+        if (running() && s) await take(s.mat ? (s.part?.cutOff ? "cutoff" : s.part ? "part" : (s.why ?? "empty")) : s.tags ? "half" : "none", s.part, w, h);
       }
-      await nap(Math.max(8, FIND_MS - (performance.now() - from)));
+      await new Promise((r) => setTimeout(r, Math.max(16, MIN_MS - (performance.now() - from))));
     }
   }
-  function take(s: FindSay, w: number, h: number) {
-    const f = s.found;
-    if (!f) {
-      if (++empty >= GONE) aim = null;
-      if (empty >= GONE && view.box) {
-        view.box = view.mask = null;
-        view.points = [];
-        forget();
-        onOther(true);
-      }
+
+  async function take(hint: MatHint, part: OnMat | null, w: number, h: number) {
+    if (hint === "none" || hint === "half") {
+      if (++missed < LOST) return;
+      clear();
+      return say(hint, null);
+    }
+    missed = 0;
+    if (!part) {
+      clear();
+      return say(hint, null);
+    }
+    viewOf(part, w, h, view);
+    say(hint, part);
+    const now = performance.now();
+    if (hint === "cutoff" || !last || moved(last.part, part, w)) {
+      last = hint === "cutoff" ? null : { part, since: now, looks: 0 };
       return;
     }
-    empty = 0;
-    const old = view.mask;
-    view.mask = old && view.w === w && view.h === h ? f.mask.map((v, i) => mix(old[i], v, 0.55)) : f.mask;
-    const b = view.box;
-    view.box = b ? { x: mix(b.x, f.box.x, 0.5), y: mix(b.y, f.box.y, 0.5), w: mix(b.w, f.box.w, 0.5), h: mix(b.h, f.box.h, 0.5) } : f.box;
-    if (aim) aim = { x: view.box.x + view.box.w / 2, y: view.box.y + view.box.h / 2 };
-    Object.assign(view, { w, h, points: s.points });
+    last = { part, since: last.since, looks: last.looks + 1 };
+    if (last.looks < STILL.looks || now - last.since < STILL.ms) return;
+    const photo = document.createElement("canvas");
+    const rgba = frame(photo, SHARP);
+    const sharp = await eye.look(rgba, photo.width, photo.height, true);
+    if (stopped || !running()) return;
+    last = null;
+    if (!sharp?.part?.measured || sharp.part.cutOff) return;
+    viewOf(sharp.part, photo.width, photo.height, view);
+    lying(sharp.part, photo);
   }
 
-  const crop = document.createElement("canvas");
-  const cut = document.createElement("canvas");
-  const shape = document.createElement("canvas");
-  crop.width = crop.height = cut.width = cut.height = EYE_SIZE;
-  async function eyeLoop() {
-    const g = crop.getContext("2d", { willReadFrequently: true })!;
-    const m = cut.getContext("2d", { willReadFrequently: true })!;
-    while (!stopped) {
-      if (!running() || eyeState().kind !== "ready") {
-        await nap(80);
-        continue;
-      }
-      const { videoWidth: vw, videoHeight: vh } = video;
-      const sq = eyeSquare(view.box, vw, vh);
-      g.fillStyle = "#808080";
-      g.fillRect(0, 0, EYE_SIZE, EYE_SIZE);
-      g.drawImage(video, sq.x, sq.y, sq.side, sq.side, 0, 0, EYE_SIZE, EYE_SIZE);
-      // The same picture with only the part on white, like a shop's picture of it.
-      const masked = !!view.mask && !!view.box;
-      // With no graphics chip each picture takes half a second or more: after the first look only the plain one.
-      const eye = eyeState();
-      const white = masked && !(eye.kind === "ready" && eye.chip === "cpu" && seen);
-      if (white) {
-        paintMask(shape, view);
-        const k = view.w / vw;
-        m.globalCompositeOperation = "copy";
-        m.imageSmoothingEnabled = true;
-        m.drawImage(shape, sq.x * k, sq.y * k, sq.side * k, sq.side * k, 0, 0, EYE_SIZE, EYE_SIZE);
-        m.globalCompositeOperation = "source-in";
-        m.drawImage(crop, 0, 0);
-        m.globalCompositeOperation = "destination-over";
-        m.fillStyle = "#fff";
-        m.fillRect(0, 0, EYE_SIZE, EYE_SIZE);
-      }
-      const at = performance.now();
-      const pictures = [g.getImageData(0, 0, EYE_SIZE, EYE_SIZE).data];
-      if (white) pictures.push(m.getImageData(0, 0, EYE_SIZE, EYE_SIZE).data);
-      const own = pictures.length;
-      const more = masked && also ? also.cut(video, view) : null;
-      const all = await look(more ? [...pictures, ...more] : pictures, true);
-      if (stopped) return;
-      if (!all) {
-        await nap(80);
-        continue;
-      }
-      // A bare bench: what it looks like says nothing about the part laid there next (44 teeth counted five times
-      // over were passed over, as the looks at the bench said "fastener").
-      const bare = !!worker && !masked;
-      if (all.part) hint = { grid: all.part, size: PATCHES, box: { x: sq.x / vw, y: sq.y / vh, w: sq.side / vw, h: sq.side / vh }, at };
-      if (bare) {
-        if (running() && !view.box) {
-          forget();
-          onLook([]);
-        }
-        continue;
-      }
-      if (!running() || (masked && !view.box)) continue; // taken away meanwhile
-      const looks = all.vecs.slice(0, own);
-      if (last && dot(last, looks[0]) < OTHER) {
-        forget();
-        onOther(false);
-      }
-      last = looks[0];
-      seen = [...looks, ...(seen ?? []).slice(own)]; // the newest of each
-      recent = [...recent, ...looks].slice(-RECENT);
-      if (more) also!.take(all.vecs.slice(own));
-      const s = shelf();
-      if (!s?.size) {
-        onLook([]);
-        continue;
-      }
-      frames = [...frames.filter((f) => f.shelf === s), { shelf: s, likeness: looks.map(s.compare) }].slice(-FRAMES);
-      onLook(frames.flatMap((f) => f.likeness));
-    }
-  }
-
-  void findLoop();
-  void eyeLoop();
+  void loop();
   return {
     view,
-    looks: () => seen,
-    recent: () => recent,
-    seenFrames: () => frames.length,
-    // The outline is being looked for: with none, there's nothing in front of the camera.
-    outlines: () => !!worker,
-    // The square to count teeth in: round the part, whole, with room for its edge.
-    square: () => eyeSquare(view.box, video.videoWidth, video.videoHeight, 1.16),
-    forget,
-    aimAt(p: Point) {
-      aim = p;
-      hint = null;
-      empty = 0;
-      view.box = view.mask = null;
-      view.points = [];
-      forget();
+    // Something with teeth, seen without the mat: the ring of its tips in a square of the frame.
+    ring(r: Ring | null, size: number, box: { sx: number; sy: number; side: number }) {
+      if (last || view.of === "mat") return;
+      if (!r) return void Object.assign(view, noView());
+      ringView(r, size, box, video.videoWidth, video.videoHeight, view);
     },
+    onMat: () => view.of === "mat",
+    forget: clear,
     stop() {
       stopped = true;
-      worker?.terminate();
-      worker = null;
-      answer?.({ id: 0, found: null, points: [] });
     },
   };
 }
 export type Sight = ReturnType<typeof startSight>;
 
-// The outline as see-through: a sharper edge than the small map's own blur.
-function paintMask(c: HTMLCanvasElement, v: View) {
-  c.width = v.w;
-  c.height = v.h;
-  const g = c.getContext("2d")!;
-  const d = g.createImageData(v.w, v.h);
-  for (let i = 0; i < v.mask!.length; i++) d.data[i * 4 + 3] = Math.min(1, Math.max(0, (v.mask![i] - 0.25) * 2.5)) * 255;
-  g.putImageData(d, 0, 0);
+const moved = (a: OnMat, b: OnMat, w: number) =>
+  Math.hypot(a.middle[0] - b.middle[0], a.middle[1] - b.middle[1]) > STILL.frame * w ||
+  Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) > STILL.mm ||
+  Math.abs(a.size[0] - b.size[0]) + Math.abs(a.size[1] - b.size[1]) > 2 * STILL.mm;
+
+const MAP = 240; // the light's map of the part: its long side, px
+
+// The part as the scanner's light needs it (hud.ts): a small map of the whole frame, its box and some of its corners.
+function viewOf(p: OnMat, w: number, h: number, into: View) {
+  const s = MAP / Math.max(w, h);
+  const [mw, mh] = [Math.round(w * s), Math.round(h * s)];
+  const mask = new Float32Array(mw * mh);
+  for (let y = 0; y < mh; y++) {
+    const v = Math.floor(((y + 0.5) / s - p.y) * p.k);
+    if (v < 0 || v >= p.h) continue;
+    for (let x = 0; x < mw; x++) {
+      const u = Math.floor(((x + 0.5) / s - p.x) * p.k);
+      if (u >= 0 && u < p.w) mask[y * mw + x] = p.mask[v * p.w + u];
+    }
+  }
+  const xs = p.outline.map((q) => q[0] / w);
+  const ys = p.outline.map((q) => q[1] / h);
+  const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
+  const step = Math.max(1, Math.ceil(p.outline.length / DOTS));
+  Object.assign(into, { of: "mat", mask, w: mw, h: mh, box: { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 }, points: p.outline.filter((_, i) => i % step === 0).map(([x, y]) => ({ x: x / w, y: y / h })) });
+}
+
+function ringView(r: Ring, size: number, box: { sx: number; sy: number; side: number }, w: number, h: number, into: View) {
+  const k = box.side / size;
+  const [cx, cy, a, b] = [box.sx + r.x * k, box.sy + r.y * k, r.a * k, r.b * k];
+  const [c, s] = [Math.cos(r.turn), Math.sin(r.turn)];
+  const m = MAP / Math.max(w, h);
+  const [mw, mh] = [Math.round(w * m), Math.round(h * m)];
+  const mask = new Float32Array(mw * mh);
+  for (let y = 0; y < mh; y++)
+    for (let x = 0; x < mw; x++) {
+      const [dx, dy] = [(x + 0.5) / m - cx, (y + 0.5) / m - cy];
+      const far = Math.hypot((dx * c + dy * s) / a, (-dx * s + dy * c) / b);
+      mask[y * mw + x] = Math.max(0, Math.min(1, (1.03 - far) * 12));
+    }
+  const rx = Math.hypot(a * c, b * s);
+  const ry = Math.hypot(a * s, b * c);
+  const points = Array.from({ length: 8 }, (_, i) => {
+    const [p, q] = [a * Math.cos((i * Math.PI) / 4), b * Math.sin((i * Math.PI) / 4)];
+    return { x: (cx + p * c - q * s) / w, y: (cy + p * s + q * c) / h };
+  });
+  Object.assign(into, { of: "ring", mask, w: mw, h: mh, box: { x: (cx - rx) / w, y: (cy - ry) / h, w: (2 * rx) / w, h: (2 * ry) / h }, points });
 }

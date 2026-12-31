@@ -10,6 +10,7 @@ import { purgeTrash } from "@/lib/trash";
 import { suggestLetterBumps } from "@/lib/naming/bump";
 import { pruneOnshapeCache } from "@/lib/onshape/cachePrune";
 import { pruneVisits } from "@/lib/data/activity";
+import { pruneScans } from "@/lib/data/scans";
 import { pushDaily } from "@/lib/push/events";
 
 export const maxDuration = 300;
@@ -53,6 +54,8 @@ export async function GET(request: NextRequest) {
   const onshapeCachePruned = await pruneOnshapeCache().catch(failed);
   // The owner's Activity page keeps page visits 30 days (Harel, 2026-12-31).
   const visitsPruned = await pruneVisits().catch(failed);
+  // Scans kept to see how often Scan is right, with their photos (Harel, 2026-12-31).
+  const scansPruned = await pruneScans().catch(failed);
   // Robot A parts changed since Robot B made them (plan/part-naming.md): Robot B parts made since
   // Robot A's last commit are caught here. A few small reads, no Onshape calls.
   const letterBumps = await suggestLetterBumps().catch(failed);
@@ -60,7 +63,7 @@ export async function GET(request: NextRequest) {
   // forgetting sent keys older than 60 days.
   const push = await pushDaily().catch(failed);
   const supabase = await wakeSupabase().catch(failed);
-  const steps = { supabase, backup, uploadsSwept, storage, dismissedPruned: dismissed, syncJobsPruned: syncJobs, trashPurged, onshapeCachePruned, visitsPruned, letterBumps, push };
+  const steps = { supabase, backup, uploadsSwept, storage, dismissedPruned: dismissed, syncJobsPruned: syncJobs, trashPurged, onshapeCachePruned, visitsPruned, scansPruned, letterBumps, push };
   const errors = Object.entries(steps).filter(([, v]) => !!v && typeof v === "object" && "error" in v).map(([k]) => k);
   if (errors.length) console.error("keep-alive: failed steps", errors.join(", "), JSON.stringify(steps));
   return NextResponse.json(
