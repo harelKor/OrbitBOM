@@ -1,0 +1,1 @@
+ALTER TABLE "qa_checks" ADD COLUMN "photo_key" text;

@@ -541,7 +541,8 @@ export async function shelfOfParts(rows: ShelfPart[]) {
 
 // ---------- COTS Order History (Harel, 2026-11-02; rows from lib/parts/orderHistory.ts) ----------
 
-export type OrderHistoryCard = Omit<typeof schema.cotsOrderHistory.$inferSelect, "dismissedAt"> & { thumbUrl: string | null };
+// `system`: the robot's system the order was for ("Robot A · 300"), null for an order made from Inventory.
+export type OrderHistoryCard = Omit<typeof schema.cotsOrderHistory.$inferSelect, "dismissedAt"> & { thumbUrl: string | null; system: string | null };
 
 // The order's date for sorting: when it went In Route, else when it arrived, else when it was recorded.
 const orderDate = (r: { inRouteAt: Date | null; arrivedAt: Date | null; createdAt: Date }) => (r.inRouteAt ?? r.arrivedAt ?? r.createdAt).getTime();
@@ -549,17 +550,20 @@ const orderDate = (r: { inRouteAt: Date | null; arrivedAt: Date | null; createdA
 async function orderHistoryRows(itemId?: string): Promise<OrderHistoryCard[]> {
   const h = schema.cotsOrderHistory;
   const rows = await db
-    .select({ card: h, item: { id: inventoryItems.id, name: inventoryItems.name, category: inventoryItems.category, imagePath: inventoryItems.imagePath } })
+    .select({ card: h, item: { id: inventoryItems.id, name: inventoryItems.name, category: inventoryItems.category, imagePath: inventoryItems.imagePath }, system: systems.name, robot: robots.name, restock: parts.restock })
     .from(h)
     .leftJoin(inventoryItems, eq(inventoryItems.id, h.inventoryItemId))
+    .leftJoin(parts, eq(parts.id, h.partId))
+    .leftJoin(systems, eq(systems.id, parts.systemId))
+    .leftJoin(robots, eq(robots.id, systems.robotId))
     .where(and(isNull(h.dismissedAt), itemId ? eq(h.inventoryItemId, itemId) : undefined));
   const items = [...new Map(rows.filter((r) => r.item).map((r) => [r.item!.id, r.item!])).values()];
   const thumbs = items.length ? await itemThumbs(items, await listCategories()) : new Map<string, string>();
   return rows
-    .map(({ card }) => {
+    .map(({ card, system, robot, restock }) => {
       const { dismissedAt, ...rest } = card;
       void dismissedAt;
-      return { ...rest, thumbUrl: (card.inventoryItemId && thumbs.get(card.inventoryItemId)) || null };
+      return { ...rest, thumbUrl: (card.inventoryItemId && thumbs.get(card.inventoryItemId)) || null, system: system && !restock ? [robot, system].filter(Boolean).join(" · ") : null };
     })
     .sort((a, b) => orderDate(b) - orderDate(a));
 }

@@ -14,6 +14,7 @@ import { moveStock } from "@/lib/inventory/moves";
 import { listCategories } from "@/lib/data/categories";
 import { areaOf, computeStatus, isDone, processMachines, type StatusInput } from "@/lib/status";
 import { pushQaFailedLater, type QaFail } from "@/lib/push/events";
+import { imageUrl } from "@/lib/storage/r2";
 import { approveBlocker, checkedItems, checkedMachines, checklist, freshAnswers, qaStage, type DrawingLine, type OffLine, type PartLine, type QaAnswer, type QaLine, type QaOutcome } from "./checklist";
 import { planQaFail, qaFailDenied, qaFailReason, qaPieces, type QaPieces } from "./fail";
 
@@ -133,12 +134,13 @@ export async function loadPartQa(partId: string): Promise<PartQa | null> {
 
 // Each part's newest QA when it failed (the box on Shop Fab, Factory Fab and 3D Printing cards, Harel
 // 2026-12-22): how many pieces, who failed it and when, the checker's note and the lines that failed, with the size found.
-export type QaFailNote = { at: string; by: string | null; note: string | null; failed: { text: string; value?: string; nominal?: string }[]; pieces: QaFailed | null };
+// `photo`: a signed link to the checker's photo of what failed, when one was taken.
+export type QaFailNote = { at: string; by: string | null; note: string | null; failed: { text: string; value?: string; nominal?: string }[]; pieces: QaFailed | null; photo?: string };
 export async function lastQaFails(partIds: string[]): Promise<Map<string, QaFailNote>> {
   const out = new Map<string, QaFailNote>();
   if (!partIds.length) return out;
   const rows = await db
-    .selectDistinctOn([qaChecks.partId], { partId: qaChecks.partId, at: qaChecks.createdAt, outcome: qaChecks.outcome, note: qaChecks.note, items: qaChecks.items, failedCount: qaChecks.failedCount, checkedCount: qaChecks.checkedCount, by: members.name })
+    .selectDistinctOn([qaChecks.partId], { partId: qaChecks.partId, at: qaChecks.createdAt, outcome: qaChecks.outcome, note: qaChecks.note, items: qaChecks.items, failedCount: qaChecks.failedCount, checkedCount: qaChecks.checkedCount, photoKey: qaChecks.photoKey, by: members.name })
     .from(qaChecks)
     .leftJoin(members, eq(members.id, qaChecks.memberId))
     .where(inArray(qaChecks.partId, partIds))
@@ -146,7 +148,8 @@ export async function lastQaFails(partIds: string[]): Promise<Map<string, QaFail
   for (const r of rows) {
     if (r.outcome === "approved") continue;
     const failed = r.items.filter((i) => !i.pass).map((i) => ({ text: i.text, ...(i.value && { value: i.value }), ...(i.nominal && { nominal: i.nominal }) }));
-    out.set(r.partId, { at: r.at.toISOString(), by: r.by, note: r.note, failed, pieces: failedPieces(r) });
+    const photo = r.photoKey ? await imageUrl(r.photoKey) : null;
+    out.set(r.partId, { at: r.at.toISOString(), by: r.by, note: r.note, failed, pieces: failedPieces(r), ...(photo && { photo }) });
   }
   return out;
 }
@@ -191,6 +194,7 @@ export async function submitQa(
   note: string | null,
   memberId: string,
   failedCount?: number, // how many pieces failed; all of them by default
+  photoKey: string | null = null, // a fail's photo, already checked in R2 (qa-actions.ts)
 ): Promise<{ error: string } | { batchId: string }> {
   let fail: QaFail | null = null;
   const saved = await db.transaction(async (tx) => {
@@ -216,7 +220,7 @@ export async function submitQa(
     const batchId = randomUUID();
     const items = checkedItems(lines, fresh);
     const text = note?.trim().slice(0, 1500) || null;
-    await tx.insert(qaChecks).values({ partId, stage, items, outcome, note: text, memberId, ...(outcome !== "approved" && { failedCount: failed, checkedCount: pieces.count }) });
+    await tx.insert(qaChecks).values({ partId, stage, items, outcome, note: text, memberId, ...(outcome !== "approved" && { failedCount: failed, checkedCount: pieces.count, photoKey }) });
     if (outcome === "approved") {
       await applyPartChanges([partId], { qa: "approve" }, { memberId, via: "ui", tx, batchId });
       // Claude's lines need no approval of their own: "they are confirmed when the part is approved" (Harel, 2026-12-27).
@@ -231,7 +235,7 @@ export async function submitQa(
     // The lines the checker failed, not the ones left unanswered.
     const wrong = lines.filter((l) => fresh[l.key] && !fresh[l.key].pass).map((l) => l.text);
     const reason = qaFailReason(failed, pieces.count, wrong, text);
-    fail = { id: batchId, partId, makers: await makersOf(tx, part), failed, of: pieces.count, why: [wrong.join(", "), text].filter(Boolean).join(". ") };
+    fail = { id: batchId, partId, makers: await makersOf(tx, part), failed, of: pieces.count, why: [wrong.join(", "), text].filter(Boolean).join(". "), photo: photoKey };
     // `receive: false`: what arrived stays on the shelf, only the failed pieces come off it below.
     await applyEachPartChanges([{ id: partId, changes: {} }], {
       memberId,

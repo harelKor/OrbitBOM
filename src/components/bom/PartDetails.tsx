@@ -17,6 +17,7 @@ import { syncOnshapeDrawings } from "@/components/drawing/syncOnshape";
 import { AddBox } from "@/components/inventory/AddBox";
 import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
 import { useCan, useManage, usePermissions } from "@/components/shell/ModeContext";
+import { PartStory } from "./PartStory";
 import { useHelpTopic } from "@/components/tutorials/helpTopic";
 import { RESET_SPECS } from "@/components/shell/mode";
 import { formatPrice, useCurrency } from "@/components/cots/currency";
@@ -346,6 +347,8 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
             {/* On the right under Inventory (Harel, 2026-12-17). */}
             <NotesBox part={part} save={save} />
             {suggest.actions}
+            {/* A merged row is several parts, each with its own story. */}
+            {!part.memberIds && <PartStory partId={part.id} />}
           </div>
         </div>
     </Dialog>

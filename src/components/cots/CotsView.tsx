@@ -37,7 +37,7 @@ import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { orderStatus } from "@/lib/status";
 import type { CotsCart } from "@/lib/data/cotsCarts";
 import { OpenBatchContext } from "@/components/fab/BatchCard";
-import { CartButton, CartCard, CartStatus, cartTitle, type CartLine } from "./CartCard";
+import { CartButton, CartCard, CartStatus, cartTitle, PriceTotal, type CartLine } from "./CartCard";
 import { CotsCard, dimPicture, orderPicture, OrderStatusButton } from "./CotsCard";
 import { ItemOrderMenu } from "./ItemOrderMenu";
 import { useArrivalHalo } from "@/components/shell/Arrivals";
@@ -853,6 +853,13 @@ export function CotsView({
         </div>
       )}
 
+      {/* The whole Order List's cost (Harel, 2026-12-31), what is still to buy or on its way. */}
+      {list === "order" && (
+        <div className="flex justify-end empty:hidden">
+          <PriceTotal label="Order List total" className="text-lg" lines={listed.filter((p) => !isArrived(p) && orderStatus(p) !== COTS_IN_STOCK).map((p) => ({ unitPrice: p.unitPrice, amount: orderAmount(p) }))} />
+        </div>
+      )}
+
       {shownCarts.length > 0 && (
         <Section title="Carts" count={shownCarts.length}>
           <BomProvider value={{ inventory: [], isAdmin: false }}>
@@ -863,7 +870,11 @@ export function CotsView({
                 groups={shownCarts.map(({ cart, members }) => ({
                   key: cart.id,
                   label: cartTitle(cart),
-                  sub: `${members.length} part${members.length === 1 ? "" : "s"}`,
+                  sub: (
+                    <>
+                      {`${members.length} part${members.length === 1 ? "" : "s"}`} <PriceTotal className="ml-1 text-xs" lines={members.map((p) => ({ unitPrice: p.unitPrice, amount: orderAmount(p) }))} />
+                    </>
+                  ),
                   foldable: true,
                   right: (
                     <>
@@ -1237,7 +1248,7 @@ function GroupBox({ row, line, onClose, children, ...drag }: { row: Row; line: O
 // The table ("chart") view of the same cards, lined like Google Sheets (globals.css .cots-table).
 // `groups`: sections of rows, each under a header row with its name when it has one; a cart's
 // header row (`foldable`) has a ▸ / ▾ that folds its rows, and its status and button on the right.
-type TableGroup = { key: string; label?: string; sub?: string; right?: React.ReactNode; foldable?: boolean; rows: Row[] };
+type TableGroup = { key: string; label?: string; sub?: React.ReactNode; right?: React.ReactNode; foldable?: boolean; rows: Row[] };
 
 function CotsTable({
   groups,

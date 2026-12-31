@@ -704,7 +704,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   member is making, what's for them and those machines' parts, as Plan's own cards with one big button (`action` on
   `PartCard`, `work` on `BatchCard`), priority as colour only. A member's machines: `members.machines`, set by admins on Members. I'm on it on a loose part, or on parts at
   their next machine, makes a batch of the member's own (`takeFabParts`).
-  Harel, 2026-12-30: more waiting parts of its material open "Add to new batch?" (`AddToBatch.tsx`, `alsoHere`), and what a member is
+  Harel, 2026-12-30: more waiting parts of its material are offered after "I'm on it", in a toast ("Add the N others", `alsoHere`; Harel 2026-12-31: it starts at once), and what a member is
   making of one material on one machine becomes one batch by itself (`fab/gather.ts` rules, `gatherMine.ts`; never one with G-code or a layout).
   A cut-off name on a card opens in full over it (`ui/CutName.tsx`). A new batch has no maker. The Build Team opens
   in Work, others in Plan; the device keeps the choice. Both filter by material (`?mat=`): Plan counts the queue, Work only the cards it shows (`materialCounts`). Nothing about robot assembly is written on Shop Fab.

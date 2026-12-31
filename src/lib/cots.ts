@@ -120,6 +120,28 @@ export const onOrderElsewhere = (shelf: { onOrderAll?: number; ownOrder?: number
 // A price for the amount being ordered (one's price while nothing is left to order).
 export const orderTotal = (p: { unitPrice: number | null }, amount: number) => (p.unitPrice == null ? null : p.unitPrice * Math.max(amount, 1));
 
+// ---------- Totals on the order pages (Harel, 2026-12-31; never on the BOM) ----------
+
+// What lines cost together: their prices times the amounts, and how many have no price yet (left out).
+export type PriceSum = { total: number; unpriced: number };
+export function sumPrices(lines: { unitPrice: number | null; amount: number }[]): PriceSum {
+  let total = 0;
+  let unpriced = 0;
+  for (const l of lines) {
+    if (l.amount <= 0) continue;
+    if (l.unitPrice == null) unpriced++;
+    else total += l.unitPrice * l.amount;
+  }
+  return { total, unpriced };
+}
+
+// The same split by a key (a system, a vendor), the dearest first.
+export function pricesBy<T>(lines: T[], keyOf: (l: T) => string, line: (l: T) => { unitPrice: number | null; amount: number }): ({ key: string } & PriceSum)[] {
+  const by = new Map<string, { unitPrice: number | null; amount: number }[]>();
+  for (const l of lines) by.set(keyOf(l), [...(by.get(keyOf(l)) ?? []), line(l)]);
+  return [...by].map(([key, ls]) => ({ key, ...sumPrices(ls) })).sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
+}
+
 // ---------- Stock sizes in order names (Harel, 2026-11-24) ----------
 
 // The Raw Stock categories whose pieces have a size worth naming when ordering (plates, tubes, box

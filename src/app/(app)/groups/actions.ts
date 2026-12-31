@@ -354,7 +354,7 @@ export async function gatherMyBatches(robotId: string): Promise<ActionResult> {
 
 // "I'm on it" on parts nobody batched for the machine they are at: a loose part, or a batch's parts
 // that moved on to their next machine (`fromGroups`, whose most urgent priority they keep), or several of
-// both, picked together in "Add to new batch?" (Harel, 2026-12-30). They become a batch of the
+// both, the rest offered after "I'm on it" (Harel, 2026-12-30 / 2026-12-31). They become a batch of the
 // member's own, so its time, its sheet and who is on it are kept like any other's.
 export async function takeFabParts(robotId: string, partIds: string[], fromGroups: string | string[] | null): Promise<ActionResult> {
   const member = await requireCapability("work");

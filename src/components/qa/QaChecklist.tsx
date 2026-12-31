@@ -91,10 +91,10 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
   const failed = lines.filter((l) => states[l.key] === false);
   const left = lines.filter((l) => states[l.key] === undefined).length;
   const pieces = qa?.pieces ?? { count: 1, failed: 1, again: "make" as const };
-  const send = (outcome: QaOutcome, note: string | null = null, bad?: number) =>
+  const send = (outcome: QaOutcome, note: string | null = null, bad?: number, photo: string | null = null) =>
     start(async () => {
       setError(null);
-      const r = await safeAction(() => submitPartQa(part.id, answers, outcome, note, bad));
+      const r = await safeAction(() => submitPartQa(part.id, answers, outcome, note, bad, photo));
       if (!r.error) {
         forgetAnswers(part.id);
         return onDone(outcome, r.batchId);
@@ -219,7 +219,7 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
             setFailing(null);
             setError(null);
           }}
-          onSend={(outcome: QaFailOutcome, note, bad) => send(outcome, note, bad)}
+          onSend={(outcome: QaFailOutcome, note, bad, photo) => send(outcome, note, bad, photo)}
         />
       )}
       {viewing && qa && <DrawingPreview partId={sourceId} systemId={part.systemId} title={partTitle(part)} hasDrawing={qa.drawing.app} file={qa.drawing.file} onClose={() => setViewing(false)} />}
