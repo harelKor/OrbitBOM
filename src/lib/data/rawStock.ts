@@ -49,7 +49,7 @@ export async function robotRawStock({ robotIds, sizesOf, standIns = [] }: RawSto
       .from(parts)
       .innerJoin(systems, eq(systems.id, parts.systemId))
       .innerJoin(robots, eq(robots.id, systems.robotId))
-      .where(and(inArray(systems.robotId, robotIds), isNull(parts.removedFromCadAt)))
+      .where(and(inArray(systems.robotId, robotIds), isNull(systems.retired), isNull(parts.removedFromCadAt)))
       .orderBy(desc(robots.kind), asc(systems.name), asc(parts.displayName), asc(parts.id)),
     db.select({ sizes: robots.rawStockSizes }).from(robots).where(eq(robots.id, sizesOf)),
     // The parts whose batch answered for its sheet: off the shelf, or not ours (lib/fab/batchStock.ts).

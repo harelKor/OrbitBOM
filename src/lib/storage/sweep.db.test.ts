@@ -19,12 +19,23 @@ else
       .insert(schema.deletedRecords)
       .values({ kind: "item", label: "Sweep test", rows: { tables: [{ table: "inventory_items", rows: [{ id: randomUUID(), image_path: trashedRow }] }], links: [] }, fileKeys: [trashedFile] })
       .returning();
+    const testPic = key("prototypes/photos");
+    const [season] = await db.insert(schema.robots).values({ name: `Sweep test ${randomUUID()}`, year: 2027, kind: "prototypes" }).returning();
+    const [proto] = await db.insert(schema.systems).values({ robotId: season.id, name: "Claw" }).returning();
+    await db.insert(schema.prototypeTests).values([{ systemId: proto.id, question: "Does it hold?", photoKey: testPic }, { systemId: proto.id, question: "And now?" }]);
     afterAll(async () => {
+      await db.delete(schema.robots).where(eq(schema.robots.id, season.id));
       await db.delete(schema.inventoryLocations).where(eq(schema.inventoryLocations.id, zone.id));
       await db.delete(schema.deletedRecords).where(eq(schema.deletedRecords.id, trash.id));
     });
 
     it("keeps what a row or Recently deleted holds, and only that", async () => {
-      expect((await heldKeys([zonePic, trashedRow, trashedFile, loose])).sort()).toEqual([zonePic, trashedRow, trashedFile].sort());
+      expect((await heldKeys([zonePic, trashedRow, trashedFile, testPic, loose])).sort()).toEqual([zonePic, trashedRow, trashedFile, testPic].sort());
+    });
+
+    it("a prototype's test photos go with it", async () => {
+      const { fileKeysFor } = await import("./cleanup");
+      expect(await fileKeysFor({ systemId: proto.id })).toEqual([testPic]);
+      expect(await fileKeysFor({ robotId: season.id })).toEqual([testPic]);
     });
   });

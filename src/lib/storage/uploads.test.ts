@@ -28,6 +28,7 @@ describe("browser uploads", () => {
     expect(isUploadKey(`inventory/photos/${id}.jpg`)).toBe(true);
     expect(isUploadKey(`issues/photos/${id}.jpg`)).toBe(true);
     expect(isUploadKey(`qa/photos/${id}.jpg`)).toBe(true);
+    expect(isUploadKey(`prototypes/photos/${id}.jpg`)).toBe(true);
     expect(isUploadKey(`map/zones/${id}.webp`)).toBe(true);
     // The server's own files under the same folders.
     expect(isUploadKey(`parts/${id}/drawing/onshape-abc-123.pdf`)).toBe(false);

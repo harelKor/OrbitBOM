@@ -11,8 +11,10 @@ import { REFRESH } from "@/config/refresh";
 import { BomView } from "@/components/bom/BomView";
 import { PhoneModelFold } from "@/components/bom/PhoneModelFold";
 import { TwinSetup } from "@/components/bom/TwinSetup";
-import { partTitle } from "@/components/bom/types";
+import { partPicture, partTitle } from "@/components/bom/types";
 import { RobotViewer } from "@/components/dashboard/RobotViewer";
+import { RetireButton, RetiredNote } from "@/components/prototypes/Retire";
+import { TestCards } from "@/components/prototypes/TestCards";
 import { StatusBar } from "@/components/StatusBar";
 import { UpdateSystem } from "@/components/versions/UpdateSystem";
 import { VersionsWindow } from "@/components/versions/VersionsWindow";
@@ -20,6 +22,7 @@ import { STATUSES } from "@/config/statuses";
 import { requireProjectMember } from "@/lib/projectAccess";
 import { listRecentActions } from "@/lib/data/actions";
 import { listComments } from "@/lib/data/cadReview";
+import { listPrototypeTests } from "@/lib/data/prototypeTests";
 import { listInventoryNames } from "@/lib/data/inventory";
 import { listDismissedParts, listSystemMerges, listSystemParts } from "@/lib/data/parts";
 import { DismissedParts } from "@/components/bom/Collision";
@@ -28,6 +31,7 @@ import { listShellRobots } from "@/lib/data/shell";
 import { fabStage } from "@/lib/fab";
 import { robotModelBuiltAt } from "@/lib/model/build";
 import { hasCapability } from "@/lib/mode";
+import { unitsHeld, whatStops, type Stop } from "@/lib/prototypes/retirePlan";
 import { isUuid } from "@/lib/uuid";
 import { loadDraft } from "@/lib/versions/detect";
 import { loadVersionTags } from "@/lib/versions/tags";
@@ -70,6 +74,12 @@ export default async function SystemPage({
   const { system, robot, breakdown } = data;
   // A Project has no systems: its parts and their tools are on its dashboard (Harel, 2026-12-13).
   if (isProject(robot.kind)) redirect(`/robots/${robot.id}`);
+  const prototype = isPrototypes(robot.kind);
+  const tests = prototype ? await listPrototypeTests(system.id) : [];
+  // What Retire stops, and the bought parts to put back on the shelf (Harel, 2026-12-31).
+  const stops: Record<Stop, number> = { make: 0, qa: 0, order: 0, way: 0 };
+  if (prototype) for (const p of parts) { const s = whatStops(p); if (s) stops[s]++; }
+  const held = prototype ? parts.flatMap((p) => { const n = unitsHeld(p); return n > 0 ? [{ id: p.id, name: partTitle(p), n, thumbUrl: partPicture(p) }] : []; }) : [];
   // A 3D view for a system with its Final; the Basepart is on the CAD page only (Harel, 2026-11-13).
   const has3d = !!system.assemblyUrl;
   // Open CAD Review comments: ticked off in the Commit window, counted on the chip.
@@ -99,6 +109,7 @@ export default async function SystemPage({
           {/* Versions and Update system sit on the name's line. */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <h1 translate="no" dir="auto" className="min-w-0 truncate display text-3xl text-accent">{system.name}</h1>
+            {prototype && !system.retired && <RetireButton systemId={system.id} stops={stops} held={held} />}
             {system.assemblyUrl && (
               <div className="flex flex-wrap items-center gap-3">
                 <Suspense>
@@ -129,7 +140,11 @@ export default async function SystemPage({
 
       {system.assemblyUrl && <TwinSetup systemId={system.id} />}
 
-      {system.assemblyUrl && REFRESH.openPages && <AutoRefresh systemId={system.id} />}
+      {system.assemblyUrl && REFRESH.openPages && !system.retired && <AutoRefresh systemId={system.id} />}
+
+      {system.retired && <RetiredNote systemId={system.id} at={system.retired.at} by={system.retired.by} held={held} />}
+
+      {prototype && <TestCards systemId={system.id} tests={tests} />}
 
       {/* With a 3D view: on a big screen Recent actions is a column on its right that folds sideways,
           and the 3D view takes the rest (Harel, 2026-11-08). */}
@@ -155,7 +170,7 @@ export default async function SystemPage({
         )}
       </div>
 
-      <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease versions={versions} stickyToolbar spares={hasSpares(robot.kind)} naming={{ systemId: system.id, year: robot.year, systemName: system.name, prototype: isPrototypes(robot.kind) }} />
+      <BomView parts={parts} inventory={inventory} isAdmin={member.isAdmin} merges={merges} mergeSystemId={system.id} robotId={robot.id} allowRelease={!system.retired} versions={versions} stickyToolbar spares={hasSpares(robot.kind)} naming={{ systemId: system.id, year: robot.year, systemName: system.name, prototype }} />
       <DismissedParts parts={dismissed} />
       {parts.length === 0 && (
         <p className="rounded-lg border border-dashed border-line-strong p-8 text-center text-sm text-muted">
@@ -163,7 +178,7 @@ export default async function SystemPage({
             ? edit
               ? "No parts yet. Click Update System to pull this system\u2019s parts from Onshape."
               : "No parts yet. The CAD Team clicks Update System to pull this system\u2019s parts from Onshape."
-            : isPrototypes(robot.kind)
+            : prototype
               ? "No parts yet. That\u2019s fine for a prototype: sync it from Onshape once there is CAD."
               : "No parts yet. An admin adds manual parts in Edit mode, or gives this system an Onshape assembly."}
         </p>

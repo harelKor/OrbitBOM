@@ -39,6 +39,7 @@ export const BACKUP_TABLES = {
   stickers: schema.stickers,
   // What broke and why (plan/robot-issues.md): kept with the BOM it is about.
   robotIssues: schema.robotIssues,
+  prototypeTests: schema.prototypeTests,
   pitEvents: schema.pitEvents,
   pitLines: schema.pitLines,
   pitTicks: schema.pitTicks,

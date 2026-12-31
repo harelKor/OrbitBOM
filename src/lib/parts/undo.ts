@@ -27,8 +27,8 @@ export type CopiedSetup = { from: string; robot: string; drawingAt?: string; fil
 // undo_batch (plan §6): put every field a batch changed back to its old value. A field that
 // was changed again after the batch is left alone and reported, so an undo never overwrites
 // someone's later edit. The undo is itself a new batch.
-export async function planUndo(batchId: string) {
-  return planUndoRows(await db.select().from(partHistory).where(eq(partHistory.batchId, batchId)).orderBy(asc(partHistory.at)));
+export async function planUndo(batchId: string | string[]) {
+  return planUndoRows(await db.select().from(partHistory).where(inArray(partHistory.batchId, [batchId].flat())).orderBy(asc(partHistory.at)));
 }
 
 // The same for every change made in one page visit (Recent actions' Revert).
@@ -124,8 +124,8 @@ export async function applyUndo(reverts: Revert[], memberId: string, via: "ui" |
 // links and price, the COTS Order History card). Each part is locked first and a field is put back
 // only if it still holds the value the plan saw: an edit that landed after planning is kept
 // (counted in `kept`), never overwritten. Stock isn't moved here (receive: false): the caller
-// reverses the undone batch's moves.
-export async function applyUndoIn(tx: Tx, reverts: Revert[], { memberId, via, batchId, boxes }: { memberId: string; via: "ui" | "mcp"; batchId: string; boxes?: Set<string> }) {
+// reverses the undone batch's moves. `keepOrder`: the undone batch left Order History alone, so this does too.
+export async function applyUndoIn(tx: Tx, reverts: Revert[], { memberId, via, batchId, boxes, keepOrder }: { memberId: string; via: "ui" | "mcp"; batchId: string; boxes?: Set<string>; keepOrder?: boolean }) {
   let kept = 0;
   const applied: Revert[] = [];
   await lockBatches(tx, [...new Set(reverts.map((r) => r.partId))]); // before any part, as every part edit does
@@ -166,6 +166,7 @@ export async function applyUndoIn(tx: Tx, reverts: Revert[], { memberId, via, ba
       tx,
       receive: false,
       undo: true,
+      keepOrder,
       plan: (row) => {
         const now = row as unknown as Record<string, unknown>;
         const all = byPart.get(row.id) ?? [];

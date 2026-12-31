@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0153. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0156. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -668,6 +668,16 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   the parts its sheet was answered for; `askedOf` / `notCutFrom` (`fab/stockPlan.ts`) raise "Same sheet?" for ones that joined or failed QA since.
   A scanned sticker's `failedQa` (`stickers/state.ts`) goes before "Right version". People kept by name (`made_by`, `fabricators`,
   `designer_name`) are renamed only through `renameMember` (`lib/memberName.ts`); a new column holding a member's name joins it.
+- Notifications (Harel, 2026-12-31): `members.push_choices` holds only what a member switched themselves (`choicesOf` / `kindsOf` in
+  `config/push.ts`); the rest follows the defaults, so a new kind reaches everyone. `push_kinds` is still written for an older release: to drop
+  in a later push. Kind `batch`: whatever gives a Shop Fab batch to someone calls `pushBatchesGivenLater` (`push/events.ts`, once per batch and
+  person); `/robots/<id>/fab?batch=<id>` opens Work on it. Kind `machines`: `pushEvening` from `/api/cron/evening` (`orbitparts-evening.timer`,
+  19:00 Israel, setup version 3); what counts as waiting is `fab/machineWork.ts`.
+- Prototypes, lighter (Harel, 2026-12-31): in a Prototypes project the release asks `PROTOTYPE_RELEASE` (`config/checklists.ts`,
+  `releaseGroups(kind)`) and QA is one line, `PROTOTYPE_LINE` (`PartQa.quick`). Test cards: `prototype_tests`, `lib/prototypes/tests.ts`,
+  `components/prototypes/TestCards.tsx`. Retire: `systems.retired` (null = in use), rules `lib/prototypes/retirePlan.ts` (pure), saves `retire.ts`:
+  one history batch, and Bring back is its undo (`planUndo` takes several batches). No stock moves: units put back are only no longer held
+  (`usageParts` counts a retired prototype only for what it holds). A new list or picker of systems leaves out `retired` ones; CAD and Assembly keep them.
 - Group A fixes (2026-12-30), where the rules now live:
   Status: `statusChangeDenied(ids, changes, { via, release })`: through MCP a part not released yet can't be Released
   (`RELEASE_IN_WINDOW`); the Release bar, and the CAD Team's own status menu, need the system's release lines ticked.

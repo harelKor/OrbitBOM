@@ -22,6 +22,7 @@ import { QaSheet } from "./QaSheet";
 // pressing what is coloured there its line. Fail and Approve are at the bottom; once a line failed,
 // the two ways to send the part back (Secondary-P, Reproduction; a bought part is ordered again).
 // Opened by the big check on a Ready for QA card.
+// A prototype's part has no list: one button, "Good enough to test", or Fail (Harel, 2026-12-31).
 
 export async function fetchPartQa(partId: string): Promise<PartQa> {
   const res = await fetch(`/api/parts/${partId}/qa`, { cache: "no-store" });
@@ -91,10 +92,10 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
   const failed = lines.filter((l) => states[l.key] === false);
   const left = lines.filter((l) => states[l.key] === undefined).length;
   const pieces = qa?.pieces ?? { count: 1, failed: 1, again: "make" as const };
-  const send = (outcome: QaOutcome, note: string | null = null, bad?: number, photo: string | null = null) =>
+  const send = (outcome: QaOutcome, note: string | null = null, bad?: number, photo: string | null = null, given = answers) =>
     start(async () => {
       setError(null);
-      const r = await safeAction(() => submitPartQa(part.id, answers, outcome, note, bad, photo));
+      const r = await safeAction(() => submitPartQa(part.id, given, outcome, note, bad, photo));
       if (!r.error) {
         forgetAnswers(part.id);
         return onDone(outcome, r.batchId);
@@ -135,8 +136,10 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
               <>
                 <p className="px-4 pt-2.5 pb-2 text-sm text-muted">
                   {doing
-                    ? `${qa.stage === "final" ? "Final QA" : qa.stage === "bought" ? "Arrival QA" : `QA ${qa.stage}`}, ×${pieces.count}. Every line must pass to approve it.`
-                    : qa.waiting
+                    ? `${qa.stage === "final" ? "Final QA" : qa.stage === "bought" ? "Arrival QA" : `QA ${qa.stage}`}, ×${pieces.count}. ${qa.quick ? "A prototype's part only has to be good enough to test." : "Every line must pass to approve it."}`
+                    : qa.quick
+                      ? "A prototype's part has no checklist: its QA is one button."
+                      : qa.waiting
                       ? "Waiting for CAD's QA. The lines it is checked against:"
                       : "Not waiting for QA now. Its next QA checks these lines (its drawing's sizes at the final QA):"}
                 </p>
@@ -158,7 +161,7 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
                   </div>
                 )}
                 {notice && <Notice tone="warning" className="mx-3 mb-2">{notice}</Notice>}
-                {lines.length === 0 ? (
+                {qa.quick ? null : lines.length === 0 ? (
                   <p className="mx-3 rounded-lg border border-dashed border-line-strong p-4 text-center text-sm text-muted">No checklist lines for this part yet. Settings → QA checklists, its drawing&apos;s sizes or a line of its own add them.</p>
                 ) : (
                   <ol className="border-t border-line">
@@ -169,7 +172,7 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
                 )}
                 <div className="space-y-2 p-3">
                   {qa.off.length > 0 && <TakenOff partId={part.id} off={qa.off} canPutBack={canReview} onPutBack={reload} />}
-                  {canReview && <AddLine partId={part.id} onAdded={reload} own={qa.own} />}
+                  {canReview && !qa.quick && <AddLine partId={part.id} onAdded={reload} own={qa.own} />}
                   <LastQas last={qa.last} />
                 </div>
               </>
@@ -198,9 +201,14 @@ export function QaChecklist({ part, checkTo, failAs = null, onClose, onDone }: {
                   <button type="button" className={red} disabled={pending} onClick={() => setFailing("ask")}>
                     Fail
                   </button>
-                  <button type="button" className="btn btn-primary min-h-12 w-full flex-col justify-center gap-0 text-base leading-tight font-semibold active:scale-[0.98]" disabled={pending || !!approveBlocker(lines, answers)} onClick={() => send("approved")}>
-                    <span>Approve</span>
-                    <span className="text-xs font-normal">{left ? `${left} left to check` : statusText(checkTo)}</span>
+                  <button
+                    type="button"
+                    className="btn btn-primary min-h-12 w-full flex-col justify-center gap-0 text-base leading-tight font-semibold active:scale-[0.98]"
+                    disabled={pending || (!qa.quick && !!approveBlocker(lines, answers))}
+                    onClick={() => send("approved", null, undefined, null, qa.quick ? Object.fromEntries(lines.map((l) => [l.key, answerFor(l, true)])) : answers)}
+                  >
+                    <span>{qa.quick ? "Good enough to test" : "Approve"}</span>
+                    <span className="text-xs font-normal">{left && !qa.quick ? `${left} left to check` : statusText(checkTo)}</span>
                   </button>
                 </div>
               )}

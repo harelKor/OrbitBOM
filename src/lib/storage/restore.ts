@@ -19,8 +19,8 @@ export const RESTORE_SCOPES = {
   },
   bom: {
     label: "BOM",
-    text: "Robots, systems, parts with their status, counts and notes, fab batches with their sheets, times and stickers, merges, file and drawing links, robot issues, pit lists, and the material list.",
-    tables: ["robots", "systems", "parts", "partFiles", "partDrawings", "partGroups", "groupMembers", "groupFiles", "fabTimes", "batchStock", "stickers", "merges", "mergeMembers", "materialGroups", "materialColors", "robotIssues", "pitEvents", "pitLines", "pitTicks"],
+    text: "Robots, systems, parts with their status, counts and notes, fab batches with their sheets, times and stickers, merges, file and drawing links, robot issues, prototype tests, pit lists, and the material list.",
+    tables: ["robots", "systems", "parts", "partFiles", "partDrawings", "partGroups", "groupMembers", "groupFiles", "fabTimes", "batchStock", "stickers", "merges", "mergeMembers", "materialGroups", "materialColors", "robotIssues", "prototypeTests", "pitEvents", "pitLines", "pitTicks"],
   },
 } as const satisfies Record<string, { label: string; text: string; tables: BackupTable[] }>;
 export type RestoreScope = keyof typeof RESTORE_SCOPES;

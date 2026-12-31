@@ -69,8 +69,9 @@ function boxesOf(id: string, built: Spreadable): Promise<(Box | null)[]> {
   return hit;
 }
 
-// Each group's shift on a Prototypes entry, or null (another kind, or nothing to move).
-export async function prototypeShifts(robotId: string, id: string, built: Spreadable): Promise<(Shift | null)[] | null> {
+// Each group's shift on a Prototypes entry, or null (another kind, or nothing to move). `isOut`: a
+// group that isn't drawn, so the others close up.
+export async function prototypeShifts(robotId: string, id: string, built: Spreadable, isOut: (g: number) => boolean = () => false): Promise<(Shift | null)[] | null> {
   if (!built.groups?.length || built.groups.length < 2) return null;
   const [[robot], rows] = await Promise.all([
     cachedQuery(db.select({ kind: robots.kind, mains: robots.prototypeMains }).from(robots).where(eq(robots.id, robotId)), ["robots"]),
@@ -78,7 +79,7 @@ export async function prototypeShifts(robotId: string, id: string, built: Spread
   ]);
   if (!robot || !isPrototypes(robot.kind)) return null;
   const mainOf = new Map(rows.map((r) => [r.id, r.main]));
-  const boxes = await boxesOf(id, built);
+  const boxes = (await boxesOf(id, built)).map((b, g) => (isOut(g) ? null : b));
   const shifts = spreadGroups(built.groups, boxes, (s) => mainOf.get(s) ?? null, robot.mains.map((m) => m.id));
   return shifts.some(Boolean) ? shifts : null;
 }

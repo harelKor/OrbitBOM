@@ -37,6 +37,15 @@ export function RobotSwitcher({ robots, lastRobotId, isAdmin, onClose }: { robot
   const loose = robots.filter((r) => r.folder !== "old");
   const old = robots.filter((r) => r.folder === "old");
   const expanded = current;
+  const inUse = expanded?.systems.filter((s) => !s.retired) ?? [];
+  const retired = expanded?.systems.filter((s) => s.retired) ?? [];
+  const tiles = (r: ShellRobot, list: ShellSystem[]) => (
+    <div className="grid grid-cols-2 gap-2">
+      {list.map((s) => (
+        <SystemTile key={s.id} robotId={r.id} system={s} mains={isPrototypes(r.kind) ? r.mains : undefined} active={s.id === systemId} isAdmin={isAdmin} pathname={pathname} />
+      ))}
+    </div>
+  );
   const card = (r: ShellRobot) => (
     <RobotCard
       key={r.id}
@@ -82,12 +91,19 @@ export function RobotSwitcher({ robots, lastRobotId, isAdmin, onClose }: { robot
               <NewSystemButton robotId={expanded.id} small prototype={isPrototypes(expanded.kind)} />
             </EditOnly>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            {expanded.systems.map((s) => (
-              <SystemTile key={s.id} robotId={expanded.id} system={s} mains={isPrototypes(expanded.kind) ? expanded.mains : undefined} active={s.id === systemId} isAdmin={isAdmin} pathname={pathname} />
-            ))}
-          </div>
-          {expanded.systems.length === 0 && <p className="px-2 text-xs text-subtle">{isPrototypes(expanded.kind) ? "No prototypes yet." : "No systems yet."}</p>}
+          {tiles(expanded, inUse)}
+          {inUse.length === 0 && <p className="px-2 text-xs text-subtle">{isPrototypes(expanded.kind) ? "No prototypes yet." : "No systems yet."}</p>}
+          {/* Prototypes put away (Harel, 2026-12-31); closed until pressed, open on one of them. */}
+          {retired.length > 0 && (
+            <details key={expanded.id} open={retired.some((s) => s.id === systemId)} className="group/retired mt-2">
+              <summary className="press flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-md px-2 text-xs font-semibold text-muted hover:text-fg active:scale-[0.98] [&::-webkit-details-marker]:hidden">
+                <Icon name="chevron" className="h-3.5 w-3.5 shrink-0 transition-transform group-open/retired:rotate-90" />
+                <span className="min-w-0 flex-1 truncate">Retired</span>
+                <span className="font-normal tabular-nums text-subtle">{retired.length}</span>
+              </summary>
+              <div className="mt-2">{tiles(expanded, retired)}</div>
+            </details>
+          )}
         </div>
       )}
 

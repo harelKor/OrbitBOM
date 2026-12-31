@@ -55,6 +55,21 @@ else
       expect(await statusChangeDeniedFor("build", [plate.id], release, { release: "bar" })).toBeNull();
     });
 
+    it("a prototype's release asks its own two lines, no others", async () => {
+      const [season] = await db.insert(schema.robots).values({ name: `Prototypes ${randomUUID().slice(0, 6)}`, year: 2027, kind: "prototypes" }).returning();
+      try {
+        const [claw] = await db.insert(schema.systems).values({ robotId: season.id, name: "Claw" }).returning();
+        const [p] = await db.insert(schema.parts).values({ ...made, systemId: claw.id, onshapeName: "Finger" }).returning();
+        const ask = () => statusChangeDeniedFor("cad", [p.id], { status: "Released" }, { release: "menu" });
+        await setReleaseTick(claw.id, "proto_material", true, member.id);
+        expect(await ask()).toMatch(/release checklist/);
+        await setReleaseTick(claw.id, "proto_bought", true, member.id);
+        expect(await ask()).toBeNull();
+      } finally {
+        await db.delete(schema.robots).where(eq(schema.robots.id, season.id));
+      }
+    });
+
     it("a QA on the way is passed only by its checklist; an admin in Edit may still skip it", async () => {
       const [bent] = await db
         .insert(schema.parts)

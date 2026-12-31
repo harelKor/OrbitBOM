@@ -261,18 +261,19 @@ export type RobotModel = { builtAt: string; studios: (string | null)[]; keys: st
 // `bom`: the BOM model, or the Final while the BOM model isn't built yet; it shows the Basepart's
 // sketches like the Final. `spread`: the whole model of a Prototypes entry with its standalone
 // prototypes beside the main assemblies (Harel, 2026-12-20; spread.ts); a system's own view and other
-// kinds are never moved.
-export async function robotModel(robotId: string, systemId?: string, kind: BuildKind = "final", spread = false): Promise<RobotModel | null> {
+// kinds are never moved. `leaveOut`: systems not drawn (retired prototypes, on the dashboard).
+export async function robotModel(robotId: string, systemId?: string, kind: BuildKind = "final", spread = false, leaveOut: ReadonlySet<string> = new Set()): Promise<RobotModel | null> {
   const { built, basepart } = kind === "basepart" ? { built: await loadBuilt(robotId, kind), basepart: undefined } : await loadWithSketches(robotId, kind);
-  if (kind === "bom" && !built) return robotModel(robotId, systemId, "final", spread);
+  if (kind === "bom" && !built) return robotModel(robotId, systemId, "final", spread, leaveOut);
   if (!built || !storageConfigured()) return null;
   const groups = built.groups ?? [];
-  const own = (g: number | undefined) => !systemId || !groups.length || (g !== undefined && !!groups[g]?.systemIds.includes(systemId));
+  const isOut = (g: number | undefined) => leaveOut.size > 0 && g !== undefined && !!groups[g]?.systemIds.length && groups[g].systemIds.every((id) => leaveOut.has(id));
+  const own = (g: number | undefined) => !isOut(g) && (!systemId || !groups.length || (g !== undefined && !!groups[g]?.systemIds.includes(systemId)));
   const sketchKeys = new Set((built.sketches ?? []).map((s) => built.studios[s.s]));
   // Sketch files aren't meshes: the viewer gets them apart, and no studio link for them.
   let studios = built.studios.map((k) => (sketchKeys.has(k) ? null : k));
   let { placements } = built;
-  if (systemId && groups.length) {
+  if ((systemId || leaveOut.size) && groups.length) {
     const kept = placements.filter((p) => own(p.g));
     const used = [...new Set(kept.map((p) => p.s))];
     const index = new Map(used.map((s, i) => [s, i]));
@@ -280,7 +281,7 @@ export async function robotModel(robotId: string, systemId?: string, kind: Build
     placements = kept.map((p) => ({ ...p, s: index.get(p.s)! }));
   }
   let sketches: Omit<ModelSketches, "url">[] = (built.sketches ?? []).filter((s) => own(s.g)).map((s) => ({ key: built.studios[s.s], t: s.t, g: s.g, owner: s.owner }));
-  if (kind !== "basepart") sketches = basepartSketchesFor(basepart, robotId, groups, systemId);
+  if (kind !== "basepart") sketches = basepartSketchesFor(basepart, robotId, groups, systemId).filter((s) => !isOut(s.g));
   // The joints of the groups sent, and the relations between them (renumbered).
   const jointIndex = new Map<number, number>();
   const joints = (built.joints ?? []).filter((j, i) => own(j.g) && jointIndex.set(i, jointIndex.size));
@@ -288,7 +289,7 @@ export async function robotModel(robotId: string, systemId?: string, kind: Build
   let shifts: ([number, number, number] | null)[] | null = null;
   let movedJoints = joints;
   if (spread && !systemId) {
-    shifts = await prototypeShifts(robotId, cacheKey(robotId, kind), built).catch((err) => {
+    shifts = await prototypeShifts(robotId, cacheKey(robotId, kind), built, isOut).catch((err) => {
       console.warn("Prototypes layout skipped", err instanceof Error ? err.message : err);
       return null;
     });
