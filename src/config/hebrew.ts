@@ -3759,7 +3759,6 @@ const exact: Record<string, string> = {
   "It arrived": "הגיע",
   "Cancel this order": "ביטול ההזמנה הזו",
   "Cancel the order": "לבטל את ההזמנה",
-  "Keep it": "להשאיר",
   "It leaves the Order List and its units stop counting as on order. The vendor isn't told.": "היא יורדת מרשימת ההזמנה והיחידות שלה מפסיקות להיספר כמוזמנות. הספק לא מקבל הודעה.",
   "A part removed from CAD can only be received or cancelled.": "חלק שהוסר מה-CAD אפשר רק לקבל או לבטל.",
   "This order already arrived, was cancelled, or its part is back in CAD.": "ההזמנה כבר הגיעה, בוטלה, או שהחלק חזר ל-CAD.",
