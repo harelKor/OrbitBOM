@@ -326,7 +326,7 @@ export function StepEditor({
 
   return (
     <Dialog open guard onClose={() => void leave()} title={asSub ? (step ? "Edit sub-assembly" : "New sub-assembly") : step ? "Edit step" : target.kind === "system" ? "New system step" : "New step"} width="w-[min(75rem,96vw)]">
-      <div className="mb-3 flex flex-wrap items-center gap-1.5">
+      <div data-keeps-page="" className="mb-3 flex flex-wrap items-center gap-1.5">
         {(["step", ...guide.shots.map((_, i) => i), ...(guide.flip ? (["flip"] as const) : [])] as const).map((t) => (
           <button key={t} type="button" onClick={() => openTab(t)} aria-pressed={tab === t} className="btn h-9 px-3 text-sm aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-white">
             {t === "step" ? "Step" : t === "flip" ? "Right and wrong" : `Picture ${t + 1}`}

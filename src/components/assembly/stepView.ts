@@ -31,8 +31,9 @@ export type StepView = {
 export function useStepView(book: Book, data: AssemblyData, place: Place, list: AssemblyStep[], step: AssemblyStep | null, model: ViewerModel | null | undefined): StepView {
   const lang = useLang();
   const index = step ? list.indexOf(step) : list.length;
-  const refs = useMemo(() => (step ? stepRefsOf(book, list, step) : []), [book, list, step]);
-  // The same after a tick or a save elsewhere: the page's data is new then, the 3D isn't.
+  // The same after a tick or a save elsewhere: the page's data is new then, the 3D isn't, and the film that
+  // is playing goes on (new names or colours started its picture again).
+  const refs = useSame(useMemo(() => (step ? stepRefsOf(book, list, step) : []), [book, list, step]));
   const pieces = useSame(
     useMemo(() => {
       const all = { keys: book.keys(place), systemId: place.systemId };
@@ -56,11 +57,12 @@ export function useStepView(book: Book, data: AssemblyData, place: Place, list: 
     for (const k of own) m.set(k, mine);
     return shown ? perCopy(shown, m) : m;
   }, [refs, own, mine, shown]);
+  const known = useSame(useMemo(() => ({ parts: data.parts.map(({ id, key, systemId, name }) => ({ id, key, systemId, name })), copyPart: data.copyPart }), [data]));
   const names = useMemo(() => {
-    const find = partFinder(data);
-    if (!shown) return new Map(data.parts.map((p) => [p.key, p.name]));
+    const find = partFinder(known);
+    if (!shown) return new Map(known.parts.map((p) => [p.key, p.name]));
     return new Map(shown.placements.map((p) => [p.k, find(p.k)?.name ?? ""]));
-  }, [data, shown]);
+  }, [known, shown]);
   const shots = useMemo(() => (step ? shotsOf(step) : []), [step]);
   const copies = useMemo(() => [...new Set((shown?.placements ?? []).map((p) => p.k))], [shown]);
   const drawn = useSame(

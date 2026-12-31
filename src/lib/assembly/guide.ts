@@ -203,8 +203,8 @@ export function stillSig(model: ViewerModel, s: Scene, colors: ReadonlyMap<strin
   const rest = [c && [...c.target.map(r), ...c.dir.map(r), r(c.half), c.projection], s.cut && [s.cut.axis, r(s.cut.at), s.cut.flip], s.moves.map((m) => [[...m.keys].sort(), m.path.map((p) => p.map(r))]), s.turned && [s.turned.key, s.turned.axis]];
   return short(`${drawn.sort().join("\n")}\n${JSON.stringify(rest)}`);
 }
-// Two 32-bit FNV-1a sums: enough to tell two pictures of one step apart.
-function short(text: string): string {
+// Two 32-bit FNV-1a sums: enough to tell two pictures of one step apart, or a page from a newer one (live.ts).
+export function short(text: string): string {
   let a = 0x811c9dc5;
   let b = 0x9dc5811c;
   for (let i = 0; i < text.length; i++) {

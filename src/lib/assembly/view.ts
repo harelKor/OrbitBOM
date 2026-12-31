@@ -29,12 +29,17 @@ export function standsFor(s: AssemblyStep): Place | null {
   return null;
 }
 
+// Whether everyone sees a sub-assembly: not one whose own step is still a draft.
+export function seenSubs(steps: readonly Pick<AssemblyStep, "draft" | "kind" | "systemId" | "subRef">[]) {
+  const off = new Set(steps.filter((s) => s.draft && s.kind === "sub").map((s) => `${s.systemId}:${s.subRef}`));
+  return (systemId: string | null, code: string | null) => !code || !off.has(`${systemId}:${code}`);
+}
+
 // What everyone sees: without Claude's drafts, a sub-assembly whose own step is still a draft, and
 // everything in it (its parts are the system's until it is approved). The same data when there are none.
 export function published(data: AssemblyData): AssemblyData {
   if (!data.steps.some((s) => s.draft)) return data;
-  const off = new Set(data.steps.filter((s) => s.draft && s.kind === "sub").map((s) => `${s.systemId}:${s.subRef}`));
-  const on = (systemId: string | null, code: string | null) => !code || !off.has(`${systemId}:${code}`);
+  const on = seenSubs(data.steps);
   return {
     ...data,
     parts: data.parts.map((p) => (on(p.systemId, p.sub) ? p : { ...p, sub: null })),

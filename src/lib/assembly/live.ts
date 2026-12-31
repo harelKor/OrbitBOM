@@ -3,6 +3,8 @@
 // bench made each tick cost about twelve page renders). The press's answer and the ticks route
 // (api/robots/<id>/assembly/ticks) both send a Live. Pure.
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
+import { short } from "./guide";
+import { seenSubs } from "./view";
 import type { Worker } from "./working";
 
 export type Live = {
@@ -63,3 +65,37 @@ export function sameSteps(data: AssemblyData, server: readonly { id: string; upd
   const mine = new Map(data.steps.flatMap((s) => (s.draft ? [] : [[s.id, s.updatedAt ?? ""] as const])));
   return mine.size === server.length && server.every((s) => mine.get(s.id) === s.updatedAt);
 }
+
+// ---------- When the page has to be read again ----------
+
+// Every column's order, and each sub-assembly's name and parts, in a word: none of them changes a step's own
+// save time, and an editor open on a moved step has nothing to be told about (Harel, 2026-12-31). The same
+// from the page's data and from the server; drafts and what is in them don't count. `steps` in their order.
+type Laid = { steps: readonly Pick<AssemblyStep, "id" | "systemId" | "subCode" | "kind" | "subRef" | "draft">[]; subs: AssemblyData["subs"]; subItems?: AssemblyData["subItems"] };
+export function layoutWord({ steps, subs, subItems = [] }: Laid): string {
+  const on = seenSubs(steps);
+  const columns = new Map<string, string[]>();
+  for (const s of steps) {
+    if (s.draft || !on(s.systemId, s.subCode)) continue;
+    const key = `${s.systemId}:${s.subCode}`;
+    columns.set(key, [...(columns.get(key) ?? []), s.id]);
+  }
+  const names = subs.filter((x) => on(x.systemId, x.code));
+  const there = new Set(names.map((x) => `${x.systemId}:${x.code}`));
+  const items = subItems.filter((x) => there.has(`${x.systemId}:${x.code}`)).map((x) => `${x.systemId}:${x.code}:${x.item}`);
+  return short(JSON.stringify([[...columns].map((c) => JSON.stringify(c)).sort(), names.map((x) => [x.systemId, x.code, x.name]), items.sort()]));
+}
+
+export type Words = { layout?: string; stock?: string }; // left out: not known (an older server, the sandbox)
+// Parts arrive, pass QA and move all day in the season: the page is read for them every two minutes at most,
+// and when the tablet wakes. A new order of the steps is read at once, as an edited step is.
+export const STOCK_EVERY_MS = 2 * 60_000;
+// `asked`: the server's words the page was read for last, so never twice for the same answer.
+export function behind(page: Words, server: Words, asked: Words, at: { woke: boolean; sinceStock: number }): boolean {
+  const moved = (k: keyof Words) => !!server[k] && !!page[k] && server[k] !== page[k] && server[k] !== asked[k];
+  return moved("layout") || (moved("stock") && (at.woke || at.sinceStock >= STOCK_EVERY_MS));
+}
+
+// On whatever would lose its place if the page was read under it: the step editor, Take it apart, a film
+// that is playing, each marked with it. It is read once they are done.
+export const KEEPS_PAGE = "data-keeps-page";

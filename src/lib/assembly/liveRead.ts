@@ -1,9 +1,9 @@
 import "server-only";
-import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
-import { assemblySteps, assemblyTicks, members, parts, systems } from "@/db/schema";
+import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, members, parts, systems } from "@/db/schema";
 import { inIds } from "@/db/ids";
-import type { Live } from "./live";
+import { layoutWord, type Live } from "./live";
 import { whoIsOn } from "./workingSave";
 
 // The rows a tick or "I'm on it" moves (live.ts), read for the press's answer and for the ticks route.
@@ -18,6 +18,26 @@ export async function stepTicks(robotId: string, stepId?: string) {
     .leftJoin(members, eq(members.id, assemblyTicks.memberId))
     .where(and(or(eq(systems.robotId, robotId), eq(assemblySteps.robotId, robotId)), eq(assemblySteps.draft, false), stepId ? eq(assemblySteps.id, stepId) : undefined));
   return rows.map((r) => ({ id: r.id, updatedAt: r.updatedAt.toISOString(), tick: r.at ? { by: r.by, at: r.at.toISOString() } : null }));
+}
+
+// The order of the steps and the sub-assemblies' names and parts, as one word (live.ts), in the order the
+// page's data has them (lib/data/assembly.ts).
+export async function robotLayout(robotId: string): Promise<string> {
+  const own = db.select({ id: systems.id }).from(systems).where(eq(systems.robotId, robotId));
+  const [steps, subs, subItems] = await Promise.all([
+    db
+      .select({ id: assemblySteps.id, systemId: assemblySteps.systemId, subCode: assemblySteps.subCode, kind: assemblySteps.kind, subRef: assemblySteps.subRef, draft: assemblySteps.draft })
+      .from(assemblySteps)
+      .where(or(inArray(assemblySteps.systemId, own), eq(assemblySteps.robotId, robotId)))
+      .orderBy(asc(assemblySteps.position), asc(assemblySteps.createdAt)),
+    db
+      .select({ systemId: assemblySubs.systemId, code: assemblySubs.code, name: assemblySubs.name })
+      .from(assemblySubs)
+      .where(inArray(assemblySubs.systemId, own))
+      .orderBy(asc(assemblySubs.position), asc(assemblySubs.code)),
+    db.select({ systemId: assemblySubParts.systemId, item: assemblySubParts.partKey, code: assemblySubParts.code }).from(assemblySubParts).where(inArray(assemblySubParts.systemId, own)),
+  ]);
+  return layoutWord({ steps, subs, subItems });
 }
 
 // In Robot counts: of the parts named (zeros too), or of every part of the robot with copies in (`allParts`).
