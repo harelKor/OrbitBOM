@@ -54,7 +54,9 @@ export default tutorial({
     },
     {
       title: "Download the pack for the factory",
-      body: `Tap the pack's **download** icon: one zip of every part's file in the format that factory takes, each file named with how many to make. Send that zip to the factory.`,
+      body: `Tap the pack's **download** icon: one zip of every part's file in the format that factory takes, each file named with how many to make. Send that zip to the factory.
+
+The app then asks **Sent to Zivudim?** (or whichever factory it is). **Yes, sent** moves the parts to **In Factory**. **Not yet** leaves the question as a yellow button in the open pack. Parts released after you downloaded a Zivudim pack start a new one.`,
       video: "factory-fab/3",
       shot: "PC. On the pack card click the download icon; the zip downloads; open it to show the file names with quantities.",
     },
@@ -65,6 +67,8 @@ export default tutorial({
 1. **In Factory** when the factory has it.
 2. **Ready QA** when it's back in the shop, for the CAD Team to check.
 3. It goes **In Stock** once every line of its QA checklist passed. Only an admin sets In Stock without that check.
+
+The open pack keeps what was sent. When a delivery comes, press **What came?**: **All of it came**, or how many of each. A part that's all here moves to **Ready QA**; the rest stays In Factory. If CAD changes a part after it was sent, the pack says so in red.
 
 A pack whose parts are all In Stock moves to the folded **In Stock** section for 30 days.`,
       video: "factory-fab/4",

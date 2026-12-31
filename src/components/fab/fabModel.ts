@@ -6,6 +6,7 @@ import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus, isDone, processesOf, statusMachine } from "@/lib/status";
 import { statusTint, tint } from "@/components/ui/statusTint";
 import type { BatchStockInfo } from "@/lib/fab/stockPlan";
+import type { PackView } from "@/lib/factory/packSent";
 import { waitsForBatch } from "@/lib/fab/suggestBatches";
 
 // To Fab's rules, without React: batches, stages, colours and what a part takes from its batch.
@@ -41,6 +42,7 @@ export type Batch = {
   createdAt: string; // ISO; a closed batch shows its date
   need?: BatchNeed | null; // the assembly steps that wait for it, for the order (batchOrder in lib/fab.ts)
   stock?: BatchStockInfo | null; // the sheet it took (lib/fab/batchStock.ts); null: nothing to ask about
+  sent?: PackView | null; // a factory pack's: what the factory was sent (lib/factory/packSent.ts)
   onshapeLayoutUrl?: string | null; // the batch's "Batch - <name>" assembly in Onshape, once made
   onshapeLayoutOld?: boolean; // the batch or its parts changed since
 };

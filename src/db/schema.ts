@@ -844,10 +844,19 @@ export const partGroups = pgTable(
     // and the "Batch - <name>" assembly it made in Onshape (src/lib/fab/onshapeLayout.ts). Saving
     // one half merges into the column (jsonb ||), never wiping the other.
     layoutData: jsonb("layout_data").$type<LayoutData>(),
+    // A Factory Fab pack's: the zip that was downloaded and what the factory was sent, part by part
+    // (src/lib/factory/packSent.ts, Harel 2026-12-31). Null: never downloaded, so it may take new parts.
+    sent: jsonb("sent").$type<PackSent>(),
     createdAt: createdAt(),
   },
   (t) => [index("part_groups_robot_idx").on(t.robotId)],
 );
+
+// One part's file as it went out: how many, and the version and shape of its fab lock. `came`: how many
+// were delivered so far. `total`: the part's amount then (a remake sends only the pieces that failed).
+export type PackFile = { partId: string; name: string; quantity: number; total: number; version: string | null; shapeSig: string | null; at: string; came?: number };
+// `zip`: downloaded, "Sent?" not answered yet; only the files the factory doesn't have.
+export type PackSent = { zip?: { at: string; files: PackFile[] }; sent?: { at: string; files: PackFile[] } };
 
 // A copy's place on the sheet: its flat-frame origin (mm) and turn about Z (degrees, any angle).
 export type LayoutPlacement = { partId: string; copy: number; x: number; y: number; rotation: number };

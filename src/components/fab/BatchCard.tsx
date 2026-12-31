@@ -26,6 +26,8 @@ import { READY_STATUS, fabBatchProblems, isFabFinished } from "@/lib/fab";
 import { type PartChanges } from "@/lib/parts/changes";
 import { computeStatus, isDone } from "@/lib/status";
 import { statusTint, tint } from "@/components/ui/statusTint";
+import { cameOf } from "@/lib/factory/packSent";
+import { downloadPack, SentButton, SentList, useWorksFactory } from "@/components/factory/PackSent";
 import { downloadExport, prepareExport } from "@/components/bom/downloadExport";
 import { MakerOptions } from "./MakerOptions";
 import { BatchLayoutDialog } from "./BatchLayoutDialog";
@@ -113,6 +115,7 @@ export function BatchCard({
 }) {
   // Fab batches are Build Team work: any team renames, deletes and re-statuses them.
   const edit = useCan("work");
+  const worksFactory = useWorksFactory();
   // Setting one status for the whole batch: Reproduction and Secondary Production need a reason
   // per part, so both teams set those on each card; the Build Team picks from its own others.
   const { mode } = useMode();
@@ -186,6 +189,9 @@ export function BatchCard({
   // Released P2+ / In Process 2+ are each part's own numbered status: not set for a whole batch.
   const statusOptions = STATUSES.filter((s) => (!pickable || pickable.includes(s.name)) && !processStatusOf(s.name)).map((s) => ({ value: s.name, label: s.name === READY_STATUS ? "Batched" : statusLabel(s.name, batch.machine), color: s.color }));
   const thumbs = members.slice(0, 9);
+  // A part changed since it was released, or since the factory was sent its file.
+  const changed = members.some(fabOutdated) || !!batch.sent?.lines.some((l) => l.changed);
+  const came = batch.sent?.at ? cameOf(batch.sent) : null;
 
   const mine = !pack && !!madeBy && madeBy === me;
   const ref = useRef<HTMLDivElement>(null);
@@ -425,7 +431,7 @@ export function BatchCard({
     downloads.length > 0 && (
       <button
         className="overlay-btn"
-        onClick={() => void downloadExport(`/api/groups/${batch.id}/zip`, "POST")}
+        onClick={() => void downloadPack(batch, worksFactory)}
         {...costHint(exportManyCost(members.length))}
         aria-label={`Download ${what}'s ${members.length} parts as a zip`}
         title={`All ${members.length} parts in one zip, named with each part's quantity`}
@@ -615,8 +621,10 @@ export function BatchCard({
                 {askButton}
               </>
             )}
+            {pack && !cart && <SentButton pack={batch} ask={batch.sent?.ask ?? null} />}
             {canTakeApart && <span className="ml-auto">{deleteButton}</span>}
           </div>
+          {pack && !cart && batch.sent && <SentList pack={batch} view={batch.sent} />}
           {warn}
           {onAsk && edit && batch.stock && <BatchStockLines batch={batch} info={batch.stock} onAsk={onAsk} />}
           <div className={list ? "list-stack" : "card-grid"} style={list ? { zoom: 1 } : undefined}>
@@ -774,16 +782,19 @@ export function BatchCard({
               {downloadButtons}
             </span>
           )}
+          {came && came.came < came.of && (
+            <span className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-surface/90 px-2 py-0.5 text-[0.6875rem] font-bold text-fg tabular-nums shadow-sm">{`${came.came} of ${came.of} came`}</span>
+          )}
           {/* A part in it changed after release: open the batch for its Changed tag and Update (Harel, 2026-12-22). */}
           {/* A part QA sent back: open the batch for its notes (Harel, 2026-12-22). */}
           {/* On a phone the pills are a red strip along the top edge, so the picture stays clear
               (Harel, 2026-12-31); the open batch says which part and why. */}
-          {(members.some(fabOutdated) || members.some(isSentBack)) && (
+          {(changed || members.some(isSentBack)) && (
             <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-10 h-1.5 bg-red-600 shadow-[0_0_8px_1px_rgba(220,38,38,0.5)] sm:hidden" />
           )}
-          {(members.some(fabOutdated) || members.some(isSentBack)) && (
-            <span className={`pointer-events-none absolute inset-x-0 flex flex-wrap justify-center gap-1 max-sm:sr-only ${work ? "bottom-12" : "bottom-2"}`}>
-              {members.some(fabOutdated) && (
+          {(changed || members.some(isSentBack)) && (
+            <span className={`pointer-events-none absolute inset-x-0 flex flex-wrap justify-center gap-1 max-sm:sr-only ${work ? "bottom-12" : came ? "bottom-9" : "bottom-2"}`}>
+              {changed && (
                 <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase shadow-[0_0_10px_2px_rgba(220,38,38,0.45)]" title="A part in this batch changed after it was released">
                   Changed
                 </span>
