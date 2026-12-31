@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { batchCut, partCut } from "@/lib/fab";
 import type { StatusInput } from "@/lib/status";
-import { adviseStock, offcutsOf, stockQuestion, type BatchStockInfo, type ShelfPiece, type StockLine } from "./stockPlan";
+import { adviseStock, offcutsOf, stockQuestion, type BatchStockInfo, type SheetPart, type ShelfPiece, type StockLine } from "./stockPlan";
 
 const plate = (size: string, count = 1): ShelfPiece => {
   const [x, y] = size.split("x").map(Number);
@@ -104,10 +104,10 @@ describe("where a batch's parts are at its machine", () => {
 });
 
 describe("what the app asks", () => {
-  const line = (over: Partial<StockLine> = {}): StockLine => ({ id: "s", sheet: "s", answer: "taken", open: true, shared: false, plate: true, taken: [], kept: [], by: null, ...over });
+  const line = (over: Partial<StockLine> = {}): StockLine => ({ id: "s", sheet: "s", answer: "taken", open: true, shared: false, plate: true, taken: [], kept: [], by: null, at: "2026-12-10T08:00:00Z", cutFor: null, ...over });
   const stock = (lines: StockLine[], undone = false): BatchStockInfo => ({ itemId: "i", lines, undone, stamp: "" });
-  const ask = (cut: "waiting" | "cutting" | "cut", s: BatchStockInfo | null, others: Parameters<typeof stockQuestion>[1] = []) => {
-    const b = { id: "b", cut, stock: s };
+  const ask = (cut: "waiting" | "cutting" | "cut", s: BatchStockInfo | null, others: Parameters<typeof stockQuestion>[1] = [], parts: SheetPart[] = []) => {
+    const b = { id: "b", cut, stock: s, parts };
     return stockQuestion(b, [b, ...others]);
   };
   it("follows the parts and the saved answer", () => {
@@ -123,10 +123,40 @@ describe("what the app asks", () => {
     expect(ask("cutting", null)).toBeNull();
   });
   it("asks about a shared sheet once, when the last batch on it is done", () => {
-    const other = (cut: "waiting" | "cutting" | "cut") => [{ id: "o", cut, stock: stock([line({ id: "o", shared: true })]) }];
+    const other = (cut: "waiting" | "cutting" | "cut") => [{ id: "o", cut, stock: stock([line({ id: "o", shared: true })]), parts: [] }];
     expect(ask("cut", stock([line()]), other("cutting"))).toBeNull();
     expect(ask("cut", stock([line()]), other("cut"))).toBe("keep");
     expect(ask("waiting", stock([line()]), other("cut"))).toBeNull();
     expect(ask("waiting", stock([line()]), other("waiting"))).toBe("putBack");
+  });
+  const p = (id: string, making = false, failedAt: string | null = null): SheetPart => ({ id, making, failedAt });
+  const cutFor = { parts: ["a", "b"], at: "2026-12-10T08:00:00Z" };
+  const later = "2026-12-11T08:00:00Z";
+  it("asks again when what failed QA is being cut again, not before", () => {
+    const gone = stock([line({ open: false, cutFor })]);
+    expect(ask("cutting", gone, [], [p("a"), p("b", false, later)])).toBeNull();
+    expect(ask("cutting", gone, [], [p("a"), p("b", true, later)])).toBe("take");
+    expect(ask("cut", gone, [], [p("a"), p("b", false, later)])).toBeNull();
+    // An answer from before cut_for was kept asks too; a bar and "Not from our shelf" the same.
+    expect(ask("cutting", stock([line({ open: false })]), [], [p("b", true, later)])).toBe("take");
+    expect(ask("cutting", stock([line({ open: false, plate: false, cutFor })]), [], [p("b", true, later)])).toBe("take");
+    expect(ask("cutting", stock([line({ open: false, answer: "not_ours", cutFor })]), [], [p("b", true, later)])).toBe("take");
+    // Answered since: a new sheet, or the same one again.
+    expect(ask("cutting", stock([line({ open: false, cutFor: { ...cutFor, at: "2026-12-11T09:00:00Z" } })]), [], [p("b", true, later)])).toBeNull();
+    // Its sheet is still out.
+    expect(ask("cutting", stock([line({ cutFor })]), [], [p("a"), p("b", true, later)])).toBe("same");
+  });
+  it("asks whether parts that joined are cut from the same sheet", () => {
+    const open = stock([line({ cutFor })]);
+    expect(ask("cutting", open, [], [p("a", true), p("b")])).toBeNull();
+    expect(ask("cutting", open, [], [p("a", true), p("c")])).toBe("same");
+    expect(ask("waiting", open, [], [p("a"), p("c")])).toBe("putBack");
+    expect(ask("cut", open, [], [p("a"), p("c")])).toBe("keep");
+    // Nothing says what an older answer was for.
+    expect(ask("cutting", stock([line()]), [], [p("c", true)])).toBeNull();
+    // The plate is finished: another one. A bar may still hold them. Not ours: neither are these.
+    expect(ask("cutting", stock([line({ open: false, cutFor })]), [], [p("c", true)])).toBe("take");
+    expect(ask("cutting", stock([line({ open: false, plate: false, cutFor })]), [], [p("c", true)])).toBe("same");
+    expect(ask("cutting", stock([line({ open: false, answer: "not_ours", cutFor })]), [], [p("c", true)])).toBeNull();
   });
 });

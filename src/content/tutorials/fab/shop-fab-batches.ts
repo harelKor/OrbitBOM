@@ -161,7 +161,9 @@ Inside an open batch each part has its own status and counter, so one part can b
 
 When the cutting is done the app asks **Keep the offcut?** with the size filled in: measure, correct it and press **Keep it**, or **Nothing left**. A tube or bar asks once, at the start, how much goes back on the rack.
 
-**Later** leaves the yellow button on the batch card, for you or anyone else. The open batch shows what was taken and kept, with **Undo** and **Take another**.`,
+**Later** leaves the yellow button on the batch card, for you or anyone else. The open batch shows what was taken and kept, with **Undo** and **Take another**.
+
+When parts join a batch that has a sheet, or some are cut again after a failed QA, the yellow button comes back: **Same sheet**, or **Another one**.`,
       video: "shop-fab-batches/8",
       shot: "Phone. Move a laser batch to In process, press its Which sheet? button, then Take it. Move it to Ready QA; in Keep the offcut? correct the size and press Keep it.",
       phone: true,

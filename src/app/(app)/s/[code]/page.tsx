@@ -4,6 +4,7 @@ import { ScannedItem, ScannedPart, ScanProblem } from "@/components/stickers/Sca
 import { requireMember } from "@/lib/auth";
 import { getPart } from "@/lib/data/parts";
 import { isStickerCode } from "@/lib/stickers/code";
+import { fabNow, qaFailNow } from "@/lib/stickers/fabNow";
 import { scanSticker } from "@/lib/stickers/stickers";
 
 export const metadata: Metadata = { title: "Sticker · OrbitParts" };
@@ -12,7 +13,7 @@ export const metadata: Metadata = { title: "Sticker · OrbitParts" };
 // member may look. An item's opens its window; a part's says whether it's still the right version.
 // Never kept for offline (public/sw.js): an old copy could say "Right version" wrongly.
 export default async function StickerPage({ params }: { params: Promise<{ code: string }> }) {
-  await requireMember();
+  const member = await requireMember();
   const code = (await params).code.toUpperCase();
   const scanned = isStickerCode(code) ? await scanSticker(code) : null;
   if (!scanned) return <ScanProblem title="Unknown sticker" text="No sticker has this code. If it was just printed, scan it again." />;
@@ -25,5 +26,6 @@ export default async function StickerPage({ params }: { params: Promise<{ code: 
     redirect(`/inventory?loc=${scanned.placeId}`);
   }
   const found = await getPart(scanned.partId);
-  return <ScannedPart scanned={scanned} part={found?.part ?? null} robotId={found?.robotId ?? null} />;
+  const [fab, qaFail] = found ? await Promise.all([fabNow(found.part), qaFailNow(found.part)]) : [null, null];
+  return <ScannedPart scanned={scanned} part={found?.part ?? null} robotId={found?.robotId ?? null} me={member.name} fab={fab} qaFail={qaFail} />;
 }

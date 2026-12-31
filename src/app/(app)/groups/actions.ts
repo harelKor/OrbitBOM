@@ -9,7 +9,8 @@ import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, processStatusOf, type Statu
 import { db, schema } from "@/db";
 import { requireCapability, statusChangeDenied } from "@/lib/mode";
 import { IN_PROCESS_STATUS, JOIN_STATUSES, READY_STATUS, READY_STATUSES, batchWaiting, fabBatchName, fabBatchRefusal, fabStage, isWaiting, stockOf } from "@/lib/fab";
-import { deleteBatch, keepForBatch, notOursForBatch, shareForBatch, takeForBatch, undoForBatch } from "@/lib/fab/batchStock";
+import { deleteBatch, keepForBatch, notOursForBatch, sameForBatch, shareForBatch, takeForBatch, undoForBatch } from "@/lib/fab/batchStock";
+import { packAsk, sendPack, takeDelivery } from "@/lib/factory/packStore";
 import { gatherMine } from "@/lib/fab/gatherMine";
 import { reportError } from "@/lib/health/appErrors";
 import { SIZE_KEY, type PieceRow } from "@/lib/inventory/stock";
@@ -58,6 +59,32 @@ export async function removeFromGroup(groupId: string, partId: string): Promise<
   await db.delete(groupMembers).where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.partId, partId)));
   refresh();
   return {};
+}
+
+// A factory pack's zip was downloaded (lib/factory/packStore.ts, Harel 2026-12-31): what to ask about it.
+export async function packDownloaded(groupId: string): Promise<{ error?: string; ask?: { at: string; parts: number } | null }> {
+  await requireCapability("work");
+  if (!isUuid(groupId)) return { error: "Unknown pack." };
+  refresh();
+  return { ask: await packAsk(groupId) };
+}
+
+export async function markPackSent(groupId: string, zipAt: string): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(groupId)) return { error: "Unknown pack." };
+  const r = await sendPack(groupId, String(zipAt), member.id);
+  refresh();
+  return r;
+}
+
+const delivery = z.array(z.tuple([z.string().uuid(), z.number().int().min(1).max(100_000)])).min(1).max(1000);
+export async function packCame(groupId: string, stamp: string, came: [string, number][]): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  const parsed = delivery.safeParse(came);
+  if (!isUuid(groupId) || !parsed.success) return { error: "Unknown pack." };
+  const r = await takeDelivery(groupId, String(stamp), new Map(parsed.data), member.id);
+  refresh();
+  return r;
 }
 
 const groupDetails = z.object({
@@ -169,6 +196,12 @@ export async function shareBatchStock(groupId: string, stamp: string, sheet: str
   const member = await requireCapability("work");
   if (!isUuid(groupId) || !isUuid(sheet)) return { error: "Unknown batch." };
   return stockDone(await shareForBatch(groupId, String(stamp), sheet, member));
+}
+
+export async function sameBatchStock(groupId: string, stamp: string): Promise<ActionResult> {
+  await requireCapability("work");
+  if (!isUuid(groupId)) return { error: "Unknown batch." };
+  return stockDone(await sameForBatch(groupId, String(stamp)));
 }
 
 export async function notOurBatchStock(groupId: string, stamp: string): Promise<ActionResult> {

@@ -7,6 +7,7 @@ import type { CardPart } from "@/components/bom/types";
 import { usePartSave } from "@/components/bom/usePartSave";
 import { useSavedAhead } from "@/components/bom/useSavedAhead";
 import { DrawingPreview } from "@/components/drawing/DrawingPreview";
+import { SecondaryNotes } from "@/components/fab/SecondaryNotes";
 import { useInventoryPopup } from "@/components/inventory/InventoryPopup";
 import { SystemDrawerButton } from "@/components/map/SystemDrawerButton";
 import { Icon } from "@/components/ui/Icon";
@@ -14,10 +15,12 @@ import { LocalTime } from "@/components/ui/LocalTime";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { toast } from "@/components/ui/Toaster";
 import { getMachine } from "@/config/machines";
-import { fabCounts } from "@/lib/fab";
+import { fabCounts, isSentBackStatus } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus, displayStatus, partStatusLabel } from "@/lib/status";
-import type { Change, Verdict } from "@/lib/stickers/state";
+import type { QaFailNote } from "@/lib/qa/qa";
+import type { FabNow } from "@/lib/stickers/fabNow";
+import { failedQa, type Change, type Verdict } from "@/lib/stickers/state";
 import type { Scanned } from "@/lib/stickers/stickers";
 import { NextSteps } from "./NextSteps";
 
@@ -33,10 +36,17 @@ const BANDS: Record<Verdict["tone"], { title: string; className: string; icon: R
 };
 const CHANGED: Record<Change["label"], string> = { Shape: "Its shape changed", Amount: "Amount", Name: "Name", Material: "Material", Drawing: "The drawing changed after release" };
 
+// The pieces it's on failed QA (Harel, 2026-12-31): said before "right version", which would send them to
+// the robot. Only while no QA passed the part since.
+const FAILED: Record<"all" | "some", (typeof BANDS)["right"]> = {
+  all: { ...BANDS.old, title: "Failed QA: don't use" },
+  some: { ...BANDS.check, title: "Some failed QA: check this one" },
+};
+
 // The part as the next step's save leaves it, shown before the page comes back (as Shop Fab's cards do).
 const show = (p: CardPart | null, changes: PartChanges): CardPart | null => p && ({ ...p, ...planPartUpdate(p, changes, "ui").set } as CardPart);
 
-export function ScannedPart({ scanned, part: sent, robotId }: { scanned: Extract<Scanned, { kind: "part" }>; part: CardPart | null; robotId: string | null }) {
+export function ScannedPart({ scanned, part: sent, robotId, me, fab, qaFail }: { scanned: Extract<Scanned, { kind: "part" }>; part: CardPart | null; robotId: string | null; me: string; fab: FabNow | null; qaFail: QaFailNote | null }) {
   const { made, verdict, bom } = scanned;
   const [saved, ahead] = useSavedAhead(sent, sent, show);
   const [part, addOptimistic] = useOptimistic(saved, show);
@@ -49,7 +59,10 @@ export function ScannedPart({ scanned, part: sent, robotId }: { scanned: Extract
       if (r.error) toast(r.error, true);
     });
   const [drawing, setDrawing] = useState(false);
-  const band = BANDS[verdict.tone];
+  const failed = failedQa(made, qaFail);
+  const band = failed && verdict.tone !== "old" && verdict.tone !== "gone" ? FAILED[failed] : BANDS[verdict.tone];
+  // A new sticker of pieces made again: what failed before is only told while the part still waits for it.
+  const back = part && qaFail && (failed || isSentBackStatus(part)) ? { ...part, qaFail } : null;
   const name = made.name ?? scanned.name;
   const file = part?.files.find((f) => f.type === "drawing") ?? null;
   const counts = part ? fabCounts(part) : null;
@@ -79,6 +92,9 @@ export function ScannedPart({ scanned, part: sent, robotId }: { scanned: Extract
           </ul>
         )}
       </section>
+
+      {/* How many failed, why, and the checker's photo. */}
+      {back && <SecondaryNotes part={back} startOpen />}
 
       <section className="panel overflow-hidden">
         {part?.thumbUrl && (
@@ -113,7 +129,7 @@ export function ScannedPart({ scanned, part: sent, robotId }: { scanned: Extract
         )}
       </section>
 
-      {part && <NextSteps part={part} robotId={robotId} tone={verdict.tone} save={save} />}
+      {part && <NextSteps part={part} robotId={robotId} tone={verdict.tone} me={me} fab={fab} save={save} />}
       {part && (
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className="btn min-h-12 justify-center active:scale-[0.98]" onClick={async () => !(await openPartWindow(scanned.partId)) && toast("Couldn't open the part.", true)}>Open part</button>

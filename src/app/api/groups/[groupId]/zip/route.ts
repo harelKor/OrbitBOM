@@ -17,6 +17,7 @@ import { isUuid } from "@/lib/uuid";
 import { zip } from "@/lib/zip";
 import { contentDisposition } from "@/lib/http/disposition";
 import { amountsToMake } from "@/lib/qa/qa";
+import { savePackZip } from "@/lib/factory/packStore";
 import { packFiles, type PackPart } from "@/lib/fab/packFiles";
 
 export const maxDuration = 60;
@@ -27,6 +28,7 @@ export const maxDuration = 60;
 // are listed in skipped.txt. A Beth El pack has a folder per part with its drawing as PDF too, and
 // says which have none; when time runs out, what's exported so far is stored and the browser
 // is told to try again.
+// What went into it is kept with the pack (lib/factory/packStore.ts), for "Sent to Zivudim?".
 // A POST needing `work` (audit 2026-11-25, SEC-5): parts not exported yet cost Onshape calls from
 // the team's day, so never from a plain link, a prefetch or a member who can't use To Fab. The
 // zip is compressed with zlib's async deflate, off the one Node thread every request shares.
@@ -65,6 +67,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
   };
 
   const files: PackPart[] = [];
+  const out: Parameters<typeof savePackZip>[1] = []; // what's in the zip, kept with the pack
   const undrawn: string[] = [];
   const skipped: string[] = [];
   let unfinished = 0;
@@ -90,6 +93,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
           if (!pdf || drawing?.outdated) undrawn.push(`${label}: ${!drawing ? "no drawing yet" : pdf ? "its drawing is older than the part, check it before sending" : "its drawing couldn't be made into a PDF, download it from the part"}`);
         }
         files.push({ name: qty > 1 ? file.filename.replace(new RegExp(`\\.${file.ext}$`), `_qty${qty}.${file.ext}`) : file.filename, bytes: file.bytes, pdf });
+        const lock = row.part.releasedSnapshot;
+        out.push({ partId: row.part.id, name: label, quantity: qty, total: lock?.quantity ?? row.part.quantity, version: lock?.versionLabel ?? null, shapeSig: lock ? lock.shapeSig : row.part.shapeSig });
       } catch (err) {
         if (err instanceof PartFileError && err.status === 403) throw err;
         if (err instanceof PartFileError || err instanceof OnshapeError) skipped.push(`${label}: ${err.message}`);
@@ -114,6 +119,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ gr
   // Each file compressed in the thread pool, one at a time so a big pack doesn't hold every copy.
   const packed = new Map<Uint8Array, Uint8Array>();
   for (const [, data] of named) if (data instanceof Uint8Array) packed.set(data, new Uint8Array(await deflate(data)));
+  await savePackZip(groupId, out, all.map((r) => r.part.id));
   return new NextResponse(zip(named, (data) => packed.get(data)) as BodyInit, {
     headers: { "content-type": "application/zip", "content-disposition": contentDisposition(filename) },
   });

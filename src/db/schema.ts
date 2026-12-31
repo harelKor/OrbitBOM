@@ -845,10 +845,19 @@ export const partGroups = pgTable(
     // and the "Batch - <name>" assembly it made in Onshape (src/lib/fab/onshapeLayout.ts). Saving
     // one half merges into the column (jsonb ||), never wiping the other.
     layoutData: jsonb("layout_data").$type<LayoutData>(),
+    // A Factory Fab pack's: the zip that was downloaded and what the factory was sent, part by part
+    // (src/lib/factory/packSent.ts, Harel 2026-12-31). Null: never downloaded, so it may take new parts.
+    sent: jsonb("sent").$type<PackSent>(),
     createdAt: createdAt(),
   },
   (t) => [index("part_groups_robot_idx").on(t.robotId)],
 );
+
+// One part's file as it went out: how many, and the version and shape of its fab lock. `came`: how many
+// were delivered so far. `total`: the part's amount then (a remake sends only the pieces that failed).
+export type PackFile = { partId: string; name: string; quantity: number; total: number; version: string | null; shapeSig: string | null; at: string; came?: number };
+// `zip`: downloaded, "Sent?" not answered yet; only the files the factory doesn't have.
+export type PackSent = { zip?: { at: string; files: PackFile[] }; sent?: { at: string; files: PackFile[] } };
 
 // A copy's place on the sheet: its flat-frame origin (mm) and turn about Z (degrees, any angle).
 export type LayoutPlacement = { partId: string; copy: number; x: number; y: number; rotation: number };
@@ -1624,6 +1633,7 @@ export const inventoryMoves = pgTable(
 // What a Shop Fab batch took off the shelf and what came back (src/lib/fab/batchStock.ts, Harel
 // 2026-12-24). A row stays when its batch is deleted: the material is still used, and the season's
 // need counts it. The pieces are kept by size, since a move holds only a share of a sheet.
+export type CutFor = { parts: string[]; at: string };
 export const batchStock = pgTable(
   "batch_stock",
   {
@@ -1645,6 +1655,10 @@ export const batchStock = pgTable(
     createdAt: createdAt(),
     closedAt: timestamp("closed_at", { withTimezone: true }), // the offcut is answered (a bar's at once)
     putBackAt: timestamp("put_back_at", { withTimezone: true }), // undone: everything is back on the shelf
+    // The batch's parts when a member last said they're cut from it (taken, shared, "Same sheet"), so the
+    // ones that join later, or fail QA after, are asked about (Harel, 2026-12-31). Null: an older answer,
+    // where only a failed QA asks again.
+    cutFor: jsonb("cut_for").$type<CutFor>(),
   },
   (t) => [
     index("batch_stock_item_idx").on(t.itemId),

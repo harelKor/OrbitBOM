@@ -218,17 +218,17 @@ describe("Shop Fab's Work mode", () => {
   });
 
   it("knows when a count finishes the batch's sheet, shared sheets too", () => {
-    const line = (sheet: string, shared = false) => ({ id: `l-${sheet}`, sheet, answer: "taken" as const, open: true, shared, plate: true, taken: [], kept: [], by: null });
+    const line = (sheet: string, shared = false) => ({ id: `l-${sheet}`, sheet, answer: "taken" as const, open: true, shared, plate: true, taken: [], kept: [], by: null, at: "2026-12-01T10:00:00Z", cutFor: null });
     const stock = (sheet: string, shared = false): BatchStockInfo => ({ itemId: "i", lines: [line(sheet, shared)], undone: false, stamp: "s" });
     const made = [part("a", { doneProcess1: 2, designState: null, qaHeld: true }, "b")];
     const cutting = [part("a", { doneProcess1: 1, designState: null }, "b")];
-    const alone = [{ id: "b", machine: "laser", stock: stock("s1"), cut: "cutting" as const }];
+    const alone = [{ id: "b", machine: "laser", stock: stock("s1"), cut: "cutting" as const, parts: [] }];
     expect(offcutAfter("b", alone, made)).toBe(true);
     expect(offcutAfter("b", alone, cutting)).toBe(false);
     // Another batch on the same sheet is still being cut: its last count asks.
-    const shared = [...alone, { id: "o", machine: "laser", stock: stock("s1", true), cut: "cutting" as const }];
+    const shared = [...alone, { id: "o", machine: "laser", stock: stock("s1", true), cut: "cutting" as const, parts: [] }];
     expect(offcutAfter("b", shared, made)).toBe(false);
     // No sheet taken (a print pack, a factory pack): nothing to ask.
-    expect(offcutAfter("b", [{ id: "b", machine: "laser", stock: null, cut: "cutting" }], made)).toBe(false);
+    expect(offcutAfter("b", [{ id: "b", machine: "laser", stock: null, cut: "cutting", parts: [] }], made)).toBe(false);
   });
 });

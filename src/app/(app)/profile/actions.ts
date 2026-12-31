@@ -7,6 +7,7 @@ import { PUSH_KINDS, canPick } from "@/config/push";
 import type { Team } from "@/config/teams";
 import { requireAdmin, requireMember } from "@/lib/auth";
 import { createMcpToken } from "@/lib/mcp/tokens";
+import { renameMember } from "@/lib/memberName";
 import { sendPush } from "@/lib/push/send";
 import { allowMoreToday, disconnect } from "@/lib/onshape/client";
 import { RefusedError } from "@/lib/refused";
@@ -53,12 +54,13 @@ export async function revokeMcpToken(tokenId: string) {
   revalidatePath("/profile");
 }
 
-// The member's own display name, shown across the app (Google's name until they change it).
+// The member's own display name, shown across the app (Google's name until they change it). Their
+// batches come along.
 export async function renameSelf(name: string): Promise<{ error?: string }> {
   const member = await requireMember();
   const clean = name.trim().replace(/\s+/g, " ").slice(0, 60);
   if (!clean) return { error: "Enter a name." };
-  await db.update(schema.members).set({ name: clean }).where(eq(schema.members.id, member.id));
+  await renameMember(member.id, clean);
   revalidatePath("/", "layout");
   return {};
 }

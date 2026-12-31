@@ -138,9 +138,10 @@ export function FactoryView({
   const targetPack = view.packs.find((b) => b.id === target) ?? null;
   const packLabel = (b: (typeof view.packs)[number]) =>
     `${shortDay(b.createdAt)} · ${b.members.length} part${b.members.length === 1 ? "" : "s"}`;
+  // A part added to a pack that went out wasn't in its zip: it stays Released until the pack is downloaded again.
   const submitPack = () =>
     startTransition(async () => {
-      const r = targetPack ? await safeAction(() => moveToFabBatch(targetPack.id, [...selected], null, joinStatus(targetPack.members))) : await safeAction(() => createFabBatch(robotId, [...selected], factory));
+      const r = targetPack ? await safeAction(() => moveToFabBatch(targetPack.id, [...selected], null, targetPack.sent ? null : joinStatus(targetPack.members))) : await safeAction(() => createFabBatch(robotId, [...selected], factory));
       setError(r.error ?? null);
       if (!r.error) startPack(false);
     });

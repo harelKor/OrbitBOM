@@ -85,6 +85,26 @@ else
       expect((await batchStockInfos([b])).get(b)).toMatchObject({ lines: [], undone: true });
     });
 
+    it("asks about parts that joined, and about what failed QA, and takes a sheet only for those", async () => {
+      const b = await batchOf(item);
+      await actions.takeBatchStock(b, "", [{ size: "f12", count: 1 }]);
+      const [first] = await db.select().from(schema.groupMembers).where(eq(schema.groupMembers.groupId, b));
+      expect(await lines(b)).toMatchObject([{ cutFor: { parts: [first.partId] } }]);
+      const other = await batchOf(item);
+      await db.update(schema.groupMembers).set({ groupId: b }).where(eq(schema.groupMembers.groupId, other));
+      expect((await lines(b))[0].cutFor!.parts).toEqual([first.partId]);
+      expect(await actions.sameBatchStock(b, "an older page")).toHaveProperty("error");
+      expect(await actions.sameBatchStock(b, await stamp(b))).toEqual({});
+      expect((await lines(b))[0].cutFor!.parts).toHaveLength(2);
+      await actions.keepBatchOffcut(b, await stamp(b), []);
+      // One of them fails QA: the next sheet is for that part alone, and the first one's answer stays.
+      await db.insert(schema.qaChecks).values({ partId: first.partId, stage: "final", items: [], outcome: "Reproduction", failedCount: 2, checkedCount: 2, memberId: member.id });
+      await db.update(schema.parts).set({ designState: "In Process 1" }).where(eq(schema.parts.id, first.partId));
+      expect((await stockWindow(b))!.parts.map((p) => p.partId)).toEqual([first.partId]);
+      expect(await actions.takeBatchStock(b, await stamp(b), [{ size: "p300x500", count: 1 }])).toEqual({});
+      expect(await lines(b)).toMatchObject([{ open: false }, { open: true, taken: [{ label: "300×500", count: 1 }] }]);
+    });
+
     it("two phones take one sheet", async () => {
       const b = await batchOf(item);
       const s = await stamp(b);

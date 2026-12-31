@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { packsByMaterial } from "@/config/machines";
 import { db, schema } from "@/db";
 import { cachedQuery } from "@/lib/data/cache";
@@ -12,7 +12,7 @@ const { parts, systems, robots, partGroups, groupMembers } = schema;
 export const packName = (material: string | null) => material || "No material";
 
 // Zivudim packs its Released parts by itself: each loose Released part joins the open pack of its
-// material (one whose parts are all still Released, so not sent yet), else a new pack named after
+// material (one nobody downloaded, with every part still Released), else a new pack named after
 // the material (Harel, 2026-11-04). Run when the factory's pages load; the robot row is locked so
 // two loads at once don't make the same pack twice. Returns how many parts were packed.
 export async function autoPackByMaterial(robotId: string, factory: string): Promise<number> {
@@ -53,8 +53,14 @@ export async function autoPackByMaterial(robotId: string, factory: string): Prom
     const byId = new Map(mine.map((p) => [p.id, p]));
     const packs = new Map<string, (typeof mine)[number][]>();
     for (const m of members) packs.set(m.groupId, [...(packs.get(m.groupId) ?? []), ...(byId.has(m.partId) ? [byId.get(m.partId)!] : [])]);
+    // Once downloaded, a pack is what the zip holds: a part that joined would never reach the factory
+    // (Harel, 2026-12-31). Locked, as a zip being saved locks its pack.
+    const mineNow = [...packs.keys()];
+    if (mineNow.length) await tx.select({ id: partGroups.id }).from(partGroups).where(inArray(partGroups.id, mineNow)).orderBy(partGroups.id).for("update");
+    const downloaded = new Set((mineNow.length ? await tx.select({ id: partGroups.id }).from(partGroups).where(and(inArray(partGroups.id, mineNow), isNotNull(partGroups.sent))) : []).map((g) => g.id));
     const openFor = new Map<string, string>(); // material -> pack id
     for (const [id, list] of packs) {
+      if (downloaded.has(id)) continue;
       if (!list.length || !list.every((p) => computeStatus(p) === "Released")) continue;
       const material = list[0].material ?? "";
       if (list.every((p) => (p.material ?? "") === material) && !openFor.has(material)) openFor.set(material, id);

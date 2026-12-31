@@ -23,9 +23,9 @@ import { useEscape } from "@/components/ui/useEscape";
 import { useBoxSelect } from "@/components/ui/useBoxSelect";
 import { Segmented } from "@/components/ui/Segmented";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
-import { FINISHED_STATUS, batchCut, fabStage, machinesOf, sortBatches, stockOf, type BatchNeed } from "@/lib/fab";
+import { FINISHED_STATUS, fabStage, machinesOf, sortBatches, stockOf, type BatchNeed } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
-import { stockQuestion, type StockQuestion } from "@/lib/fab/stockPlan";
+import { askedOf, stockQuestion, type StockQuestion } from "@/lib/fab/stockPlan";
 import { computeStatus, statusMachine, statusQuantity } from "@/lib/status";
 import { FabPartListRow } from "./FabListRow";
 import { useArrivalHalo } from "@/components/shell/Arrivals";
@@ -121,7 +121,7 @@ export function FabView({
   const sheets = useMemo(() => {
     const all = batches.map((b) => {
       const members = locked.filter((p) => p.groups.some((g) => g.id === b.id));
-      return { id: b.id, machine: b.machine, stock: b.stock, members, cut: batchCut(b.machine, members, b.stock?.lines.some((l) => l.open)) };
+      return { ...askedOf(b, members), machine: b.machine, members };
     });
     return new Map(all.map((b) => [b.id, { ...b, question: stockQuestion(b, all) }]));
   }, [batches, locked]);
@@ -167,8 +167,8 @@ export function FabView({
     for (const b of sheets.values()) {
       if (!b.members.some((p) => moved.ids.includes(p.id)) || answered.get(b.id) === b.question) continue;
       // Only a question this change raised: one answered "Later" stays on the card's button. Which sheet to
-      // take is never asked by itself, only from that button (Harel, 2026-12-28).
-      if (b.question && b.question !== "take" && b.question !== moved.before.get(b.id)?.question) return { id: b.id, ask: b.question as StockAsk };
+      // take, or whether it's the same one, is never asked by itself, only from that button (Harel, 2026-12-28).
+      if (b.question && b.question !== "take" && b.question !== "same" && b.question !== moved.before.get(b.id)?.question) return { id: b.id, ask: b.question as StockAsk };
     }
     return null;
   })();
@@ -740,6 +740,8 @@ export function FabView({
             ask={stockAsk.ask}
             info={stockBatch.stock}
             machines={batches}
+            members={stockBatch.members}
+            onAnother={() => setAsked({ id: stockAsk.id, ask: "another" })}
             onClose={closeStock}
           />
         )}

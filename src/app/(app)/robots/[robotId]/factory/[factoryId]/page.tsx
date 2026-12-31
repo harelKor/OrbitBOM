@@ -7,6 +7,7 @@ import { MarkSeen } from "@/components/shell/Arrivals";
 import { requireProjectMember } from "@/lib/projectAccess";
 import { getSeenAt } from "@/lib/data/seen";
 import { autoPackByMaterial } from "@/lib/factory/autoPack";
+import { packViews } from "@/lib/factory/packStore";
 import { listRobotGroups } from "@/lib/data/groups";
 import { listInventoryNames } from "@/lib/data/inventory";
 import { listRobotParts } from "@/lib/data/parts";
@@ -37,6 +38,9 @@ export default async function FactoryPage({ params }: { params: Promise<{ robotI
   // The parts here, those being made again with the failed QA that sent them back.
   const here = await withQaFails(parts.filter((p) => p.classification !== "cots" && factoryOf(p) === factory.id));
 
+  const packs = groups.filter((g) => g.machine === factory.id);
+  const sent = await packViews(packs.map((g) => g.id));
+
   return (
     <div className="space-y-5">
       <div>
@@ -51,9 +55,7 @@ export default async function FactoryPage({ params }: { params: Promise<{ robotI
         factory={factory.id}
         byMaterial={packsByMaterial(factory.id)}
         parts={here}
-        packs={groups
-          .filter((g) => g.machine === factory.id)
-          .map(({ id, name, machine, madeBy, priority, gcode, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, createdAt: createdAt.toISOString() }))}
+        packs={packs.map(({ id, name, machine, madeBy, priority, gcode, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, createdAt: createdAt.toISOString(), sent: sent.get(id) ?? null }))}
         robotId={data.robot.id}
         inventory={inventory}
         isAdmin={member.isAdmin}

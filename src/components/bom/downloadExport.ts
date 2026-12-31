@@ -30,11 +30,13 @@ export async function prepareExport(url: string, method: "GET" | "POST" = "GET")
   return { href, filename: /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "part" };
 }
 
-export async function downloadExport(url: string, method: "GET" | "POST" = "GET") {
+// Answers whether the download started.
+export async function downloadExport(url: string, method: "GET" | "POST" = "GET"): Promise<boolean> {
   const file = await prepareExport(url, method);
-  if (!file) return;
+  if (!file) return false;
   const a = document.createElement("a");
   a.href = file.href;
   if (file.filename) a.download = file.filename;
   a.click();
+  return true;
 }

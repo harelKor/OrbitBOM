@@ -5,7 +5,7 @@ import { processStatusName, processStatusOf } from "@/config/statuses";
 import { heldForQa } from "@/components/bom/heldForQa";
 import { FINISHED_STATUS, batchCut, batchOrder, batchWaiting, countAt, fabCounts, fabStage, isSentBackStatus, isWaiting, stockOf, type BatchNeed } from "@/lib/fab";
 import { makingStock } from "@/lib/fab/gather";
-import { stockQuestion, type BatchStockInfo } from "@/lib/fab/stockPlan";
+import { askedOf, stockQuestion, type Asked } from "@/lib/fab/stockPlan";
 import type { PartChanges } from "@/lib/parts/changes";
 import { computeStatus, isMidQa, stageOf, statusMachine, statusQuantity } from "@/lib/status";
 import { POST_PROCESSING, atProcess, isPostProcessing, materialKeyOf, type Batch } from "./fabModel";
@@ -232,9 +232,9 @@ export function doneSaves(parts: readonly CardPart[], whereOf: (p: CardPart) => 
 
 // Whether counting these members raises the batch's "Keep the offcut?": every batch on its sheet is then
 // cut. `sheets`: the page's batches as saved, this one among them.
-type Sheet = { id: string; machine: string | null; stock?: BatchStockInfo | null; cut: "waiting" | "cutting" | "cut" };
+type Sheet = Asked & { machine: string | null };
 export function offcutAfter(id: string, sheets: readonly Sheet[], members: readonly CardPart[]): boolean {
-  const all = sheets.map((b) => (b.id === id ? { ...b, cut: batchCut(b.machine, members, b.stock?.lines.some((l) => l.open)) } : b));
+  const all = sheets.map((b) => (b.id === id ? askedOf(b, members) : b));
   const b = all.find((x) => x.id === id);
   return !!b && stockQuestion(b, all) === "keep";
 }

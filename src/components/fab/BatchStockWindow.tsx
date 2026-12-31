@@ -2,13 +2,14 @@
 
 import { useEffect, useEffectEvent, useState, useTransition } from "react";
 import { getMachine } from "@/config/machines";
-import { keepBatchOffcut, notOurBatchStock, shareBatchStock, takeBatchStock, undoBatchStock } from "@/app/(app)/groups/actions";
+import { keepBatchOffcut, notOurBatchStock, sameBatchStock, shareBatchStock, takeBatchStock, undoBatchStock } from "@/app/(app)/groups/actions";
 import { Dialog } from "@/components/Dialog";
 import { FindButton } from "@/components/map/FindButton";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
-import { adviseStock, offcutsOf, type BatchStockInfo, type StockLine, type StockQuestion } from "@/lib/fab/stockPlan";
+import { partTitle, type CardPart } from "@/components/bom/types";
+import { adviseStock, notCutFrom, offcutsOf, type BatchStockInfo, type StockLine, type StockQuestion } from "@/lib/fab/stockPlan";
 import type { StockWindowData } from "@/lib/fab/batchStock";
 import { safeAction } from "@/lib/safeAction";
 
@@ -18,7 +19,7 @@ import { safeAction } from "@/lib/safeAction";
 // "another": one more sheet for a batch that has one. "offcut": a plate answered with nothing left
 // after all has one.
 export type StockAsk = Exclude<StockQuestion, null> | "another" | "offcut";
-export const ASK_LABEL: Record<Exclude<StockQuestion, null>, string> = { take: "Which sheet?", keep: "Keep the offcut?", putBack: "Put the sheet back?" };
+export const ASK_LABEL: Record<Exclude<StockQuestion, null>, string> = { take: "Which sheet?", keep: "Keep the offcut?", putBack: "Put the sheet back?", same: "Same sheet?" };
 
 const pieces = (list: StockLine["taken"]) => list.map((t) => `${t.count} × ${t.label}`).join(" + ");
 const LINK = "press min-h-9 rounded-md px-1 text-sm font-semibold text-accent hover:underline disabled:opacity-50 pointer-coarse:min-h-11";
@@ -31,12 +32,16 @@ export function BatchStockWindow({
   ask,
   info,
   machines,
+  members,
+  onAnother,
   onClose,
 }: {
   batch: BatchName;
   ask: StockAsk;
   info: BatchStockInfo;
   machines: BatchName[]; // the page's batches, to name the ones whose sheet can be shared
+  members: CardPart[];
+  onAnother: () => void; // "Another one": asks which
   onClose: () => void;
 }) {
   const [data, setData] = useState<StockWindowData | null>(null);
@@ -56,7 +61,7 @@ export function BatchStockWindow({
     setData(d);
   });
   useEffect(() => {
-    if (ask === "putBack") return;
+    if (ask === "putBack" || ask === "same") return;
     let live = true;
     fetch(`/api/groups/${batch.id}/stock`)
       .then(async (res) => {
@@ -90,6 +95,29 @@ export function BatchStockWindow({
       </Dialog>
     );
 
+  if (ask === "same") {
+    const line = open ?? info.lines.at(-1);
+    const { joined, again } = line ? notCutFrom(line, members.map((p) => ({ id: p.id, failedAt: p.qaFail?.at ?? null, part: p }))) : { joined: [], again: [] };
+    return (
+      <Dialog open onClose={onClose} title="Same sheet, or another one?" sheet>
+        <div className="space-y-4">
+          {line && <p className="font-mono text-lg font-bold tabular-nums">{`${pieces(line.taken)} taken`}</p>}
+          <SameParts title="Joined since" parts={joined.map((p) => p.part)} />
+          <SameParts title="Made again after QA" parts={again.map((p) => p.part)} />
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" disabled={pending} onClick={() => run(() => sameBatchStock(batch.id, info.stamp))} className="btn-primary min-h-12 justify-center text-base font-bold active:scale-[0.98]">
+              Same sheet
+            </button>
+            <button type="button" disabled={pending} onClick={onAnother} className="btn min-h-12 justify-center text-base font-bold active:scale-[0.98]">
+              Another one
+            </button>
+          </div>
+          <button type="button" onClick={onClose} className={LINK}>Later</button>
+        </div>
+      </Dialog>
+    );
+  }
+
   const keeping = ask === "keep" || ask === "offcut";
   // Quiet until it's known that there is an offcut to ask about.
   if (ask === "keep" && !data && !problem) return null;
@@ -109,7 +137,7 @@ export function BatchStockWindow({
         ) : (
           <Take
             data={data}
-            suggest={ask === "take"}
+            suggest={ask === "take" || !open}
             pending={pending}
             machines={machines}
             onTake={(take, kept) => run(() => takeBatchStock(batch.id, info.stamp, take, kept))}
@@ -120,6 +148,20 @@ export function BatchStockWindow({
         )}
       </div>
     </Dialog>
+  );
+}
+
+function SameParts({ title, parts }: { title: string; parts: CardPart[] }) {
+  if (!parts.length) return null;
+  return (
+    <div className="space-y-1 text-sm">
+      <p className="text-muted">{title}</p>
+      <ul className="space-y-0.5">
+        {parts.map((p) => (
+          <li key={p.id} dir="auto" translate="no" className="truncate font-semibold text-fg">{partTitle(p)}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

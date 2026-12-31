@@ -56,12 +56,14 @@ export function ArrivedWindow({ title, total, onSave, onClose }: { title: string
 // didn't come stays on its way.
 export function ArrivedLinesWindow({
   title,
+  note = "Or set how many of each came. The rest stays on order.",
   lines,
   onAll,
   onSave,
   onClose,
 }: {
   title: string | null;
+  note?: string;
   lines: { key: string; title: string; total: number }[];
   onAll: () => void;
   onSave: (came: Map<string, number>) => void;
@@ -81,7 +83,7 @@ export function ArrivedLinesWindow({
         <button type="button" className="btn-primary min-h-12 w-full justify-center text-base active:scale-[0.98]" onClick={() => finish(onAll)}>
           All of it came
         </button>
-        <p className="text-sm text-muted">Or set how many of each came. The rest stays on order.</p>
+        <p className="text-sm text-muted">{note}</p>
         <ul className="max-h-[45vh] divide-y divide-line overflow-y-auto overscroll-contain rounded-xl border border-line">
           {lines.map((l) => (
             <li key={l.key} className="flex flex-wrap items-center justify-end gap-2 px-3 py-2">
