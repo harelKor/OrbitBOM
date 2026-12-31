@@ -69,7 +69,8 @@ export async function qaForClaude(part: Part) {
 // What this would write on a part, or why it can't.
 export async function planClaudeLines(part: Part, input: Pick<ClaudeLines, "add" | "takeOff">): Promise<{ error: string } | { takeOff: { key: string; text: string; why: string }[]; add: ClaudeLines["add"]; replaces: string[] }> {
   if (part.spareOf) return { error: "It's a spare copy: it is checked by its part's lines. Write them on the part." };
-  const { lines, off, own, shown } = await linesFor(db, part, { last: true });
+  const { quick, lines, off, own, shown } = await linesFor(db, part, { last: true });
+  if (quick) return { error: "It's a prototype's part: its QA is one button, with no lines to add or take off." };
   const known = new Set([...(shown?.dims ?? []), ...(shown?.notes ?? []), ...(shown?.holes ?? [])].map((x) => x.id));
   for (const a of input.add) {
     const bad = a.place?.find((id) => !known.has(id));

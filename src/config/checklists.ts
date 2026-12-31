@@ -1,10 +1,12 @@
+import { isProject, isPrototypes } from "./robotKinds";
+
 // The release checklist (Harel, 2026-12-22), from the season CAD briefing and the system checklist
 // (Orbit1690Claude/checklists.md). Ticked once per system's BOM version and kept with who ticked
 // it (release_checks), so releasing one more part doesn't ask everything again. The part's own
 // lines (machine, drawing, inventory item) are read from the parts, not ticked.
 // `mentor`: checked together with a mentor or CAD lead. The ids are what's saved: don't reuse one.
 export type ReleaseLine = { id: string; text: string; mentor?: boolean };
-export type ReleaseGroup = { id: "system" | "robot" | "go"; title: string; lines: ReleaseLine[] };
+export type ReleaseGroup = { id: "system" | "robot" | "go" | "prototype"; title: string; lines: ReleaseLine[] };
 
 export const RELEASE_GROUPS: ReleaseGroup[] = [
   {
@@ -40,7 +42,20 @@ export const RELEASE_GROUPS: ReleaseGroup[] = [
   },
 ];
 
-export const RELEASE_LINE_IDS = RELEASE_GROUPS.flatMap((g) => g.lines.map((l) => l.id));
+// A prototype is made to learn something, not to compete: these two lines are all its release asks
+// (Harel, 2026-12-31).
+export const PROTOTYPE_RELEASE: ReleaseGroup[] = [
+  {
+    id: "prototype",
+    title: "The prototype",
+    lines: [
+      { id: "proto_material", text: "Right material and thickness" },
+      { id: "proto_bought", text: "Screws and bought parts are here" },
+    ],
+  },
+];
 
-// A project or a prototype isn't part of a robot: no whole-robot lines.
-export const releaseGroups = (robotKind: string | null | undefined) => RELEASE_GROUPS.filter((g) => g.id !== "robot" || (robotKind !== "project" && robotKind !== "prototypes"));
+export const RELEASE_LINE_IDS = [...RELEASE_GROUPS, ...PROTOTYPE_RELEASE].flatMap((g) => g.lines.map((l) => l.id));
+
+// A project isn't part of a robot: no whole-robot lines. A prototype has its own short list.
+export const releaseGroups = (robotKind: string | null | undefined) => (isPrototypes(robotKind) ? PROTOTYPE_RELEASE : RELEASE_GROUPS.filter((g) => g.id !== "robot" || !isProject(robotKind)));

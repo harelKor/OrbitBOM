@@ -8,6 +8,7 @@
 // - its drawing's thickness, toleranced sizes and fits, and whatever else is marked "Check at
 //   QA" there (lib/drawing/checks.ts), reading what the drawing shows.
 // Each line is Pass or Fail, nothing is typed (Harel, 2026-12-27).
+// A prototype's part has none of them, only PROTOTYPE_LINE (Harel, 2026-12-31).
 // A failed QA sends the part to Reproduction (made again from zero) or Secondary Production
 // (changed, then released again), the checker's choice; a bought part is ordered again. Only some
 // of the pieces can fail (Harel, 2026-12-24): fail.ts. Pure: the server and the window share it.
@@ -31,6 +32,9 @@ export type DrawingLine = { id: string; text: string; name?: string };
 export type QaLine = { key: string; text: string; nominal?: string; from: "list" | "part" | "drawing"; place?: string[]; ai?: LineAi };
 // Its size as shown beside it: "6.7 mm". Undefined when its words already say it.
 export const sizeOf = (l: Pick<QaLine, "text" | "nominal">) => (!l.nominal || l.nominal === l.text ? undefined : /^[\d.]+$/.test(l.nominal) ? `${l.nominal} mm` : l.nominal);
+// All a prototype's part is asked, as one button: it's made to learn something, then thrown away
+// (Harel, 2026-12-31). Kept with its QA like any line.
+export const PROTOTYPE_LINE: QaLine = { key: "proto:good", text: "Good enough to test", from: "list" };
 // `seen`: the line as it was when answered (lineSeen). A Pass is for that size and tolerance: once the
 // drawing says another, the line is open again.
 export type QaAnswer = { pass: boolean; seen?: string };

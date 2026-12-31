@@ -66,6 +66,27 @@ else
       expect(await submitQa(plate.id, answers, "approved", null, member.id)).toEqual({ error: "This part isn't waiting for QA any more." });
     });
 
+    it("a prototype's part is asked one thing, whatever the team's list and its own lines say", async () => {
+      const [season] = await db.insert(schema.robots).values({ name: `Prototypes ${tag}`, year: 2027, kind: "prototypes" }).returning();
+      try {
+        const [proto] = await db.insert(schema.systems).values({ robotId: season.id, name: "Claw" }).returning();
+        const [p, q] = await db.insert(schema.parts).values([{ ...ready, systemId: proto.id, onshapeName: "Finger" }, { ...ready, systemId: proto.id, onshapeName: "Palm" }]).returning();
+        await db.insert(schema.partQaItems).values({ partId: p.id, text: "Hole spacing" });
+        expect(await loadPartQa(p.id)).toMatchObject({ waiting: true, quick: true, off: [], lines: [{ key: "proto:good", text: "Good enough to test" }] });
+        expect((await loadPartQa(plate.id))!.quick).toBe(false);
+        // Still an answer the server asks for.
+        expect(await submitQa(p.id, {}, "approved", null, member.id)).toMatchObject({ error: expect.any(String) });
+        expect(await submitQa(p.id, await allPass(p.id), "approved", null, member.id)).toHaveProperty("batchId");
+        expect(await status(p.id)).toBe("In Stock");
+        // A fail is as everywhere: it says why, and how many.
+        expect(await submitQa(q.id, {}, "Reproduction", null, member.id)).toMatchObject({ error: expect.any(String) });
+        expect(await submitQa(q.id, {}, "Reproduction", "Too short", member.id, 1)).toHaveProperty("batchId");
+        expect((await lastQaFails([q.id])).get(q.id)).toMatchObject({ note: "Too short", pieces: { failed: 1, of: 2 } });
+      } finally {
+        await db.delete(schema.robots).where(eq(schema.robots.id, season.id));
+      }
+    });
+
     it("a Pass is for the line as it read: one changed since is checked again", async () => {
       const [p] = await db.insert(schema.parts).values({ ...ready, onshapeName: "Changing" }).returning();
       const [mine] = await db.insert(schema.partQaItems).values({ partId: p.id, text: "Slot 8 wide" }).returning();

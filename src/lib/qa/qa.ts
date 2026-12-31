@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { isPrototypes } from "@/config/robotKinds";
 import { db, schema } from "@/db";
 import { addedViews } from "@/lib/drawing/addedViews";
 import { DIM_LABELS, qaMarks } from "@/lib/drawing/checks";
@@ -15,7 +16,7 @@ import { listCategories } from "@/lib/data/categories";
 import { areaOf, computeStatus, isDone, processMachines, type StatusInput } from "@/lib/status";
 import { pushQaFailedLater, type QaFail } from "@/lib/push/events";
 import { imageUrl } from "@/lib/storage/r2";
-import { approveBlocker, checkedItems, checkedMachines, checklist, freshAnswers, qaStage, type DrawingLine, type OffLine, type PartLine, type QaAnswer, type QaLine, type QaOutcome } from "./checklist";
+import { approveBlocker, checkedItems, checkedMachines, checklist, freshAnswers, PROTOTYPE_LINE, qaStage, type DrawingLine, type OffLine, type PartLine, type QaAnswer, type QaLine, type QaOutcome } from "./checklist";
 import { planQaFail, qaFailDenied, qaFailReason, qaPieces, type QaPieces } from "./fail";
 
 // Reading a part's QA checklist and saving a QA (src/lib/qa/checklist.ts has the rules).
@@ -23,7 +24,7 @@ import { planQaFail, qaFailDenied, qaFailReason, qaPieces, type QaPieces } from 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Exec = typeof db | Tx;
 type Part = typeof schema.parts.$inferSelect;
-const { parts, partFiles, qaChecklistItems, partQaItems, partQaOff, qaChecks, partDrawings, inventoryItems, inventoryCategories, inventoryMoves, groupMembers, partGroups, members } = schema;
+const { parts, partFiles, qaChecklistItems, partQaItems, partQaOff, qaChecks, partDrawings, inventoryItems, inventoryCategories, inventoryMoves, groupMembers, partGroups, members, systems, robots } = schema;
 
 export type LastQa = { at: string; outcome: QaOutcome; by: string | null; note: string | null; failed: string[]; pieces: QaFailed | null };
 // "3 of 10 failed"; null when every piece failed together (and on QAs from before 2026-12-24).
@@ -36,6 +37,7 @@ export type PartQa = {
   round: string; // which QA of the part this is, for answers kept on a device (keptAnswers.ts)
   pieces: QaPieces; // how many it checks, and what happens to the ones that fail
   drawing: { app: boolean; file: { id: string; filename: string } | null }; // what it's checked beside
+  quick: boolean; // a prototype's part: one button instead of the list
   lines: QaLine[];
   own: PartLine[];
   off: (OffLine & { text: string })[]; // what Claude took off
@@ -77,6 +79,8 @@ async function drawingLines(exec: Exec, partId: string) {
 // `last`: as at its last QA, whichever it is at now (Claude writes its lines ahead).
 export async function linesFor(exec: Exec, part: Part, { last = false }: { last?: boolean } = {}) {
   const source = sourceOf(part);
+  const [on] = part.systemId ? await exec.select({ kind: robots.kind }).from(systems).innerJoin(robots, eq(robots.id, systems.robotId)).where(eq(systems.id, part.systemId)) : [];
+  const quick = isPrototypes(on?.kind);
   const [item, team, ownRows, offRows, { app, shown, lines: drawing }, [file]] = await Promise.all([
     part.inventoryItemId
       ? exec
@@ -102,13 +106,14 @@ export async function linesFor(exec: Exec, part: Part, { last = false }: { last?
   const own = ownRows.map((o): PartLine => ({ id: o.id, text: o.text, place: o.place, ...(o.aiName ? { ai: { name: o.aiName, why: o.why, ...(otherShape(o.shapeSig, shape) ? { old: true } : {}) } } : {}) }));
   // A line taken off for a shape the part no longer has is asked again.
   const off = offRows.filter((o) => !otherShape(o.shapeSig, shape)).map((o) => ({ key: o.lineKey, why: o.why, name: o.aiName }));
-  return { stage, kind, own, shown, shows: { app, file: file ?? null }, ...checklist({ ctx, stage, team, own, drawing, off }) };
+  const asked = quick ? { lines: [PROTOTYPE_LINE], off: [] } : checklist({ ctx, stage, team, own, drawing, off });
+  return { stage, kind, quick, own, shown, shows: { app, file: file ?? null }, ...asked };
 }
 
 export async function loadPartQa(partId: string): Promise<PartQa | null> {
   const [part] = await db.select().from(parts).where(eq(parts.id, partId));
   if (!part) return null;
-  const [{ stage, own, shows, lines, off }, history] = await Promise.all([
+  const [{ stage, quick, own, shows, lines, off }, history] = await Promise.all([
     linesFor(db, part),
     db
       .select({ id: qaChecks.id, at: qaChecks.createdAt, outcome: qaChecks.outcome, note: qaChecks.note, items: qaChecks.items, failedCount: qaChecks.failedCount, checkedCount: qaChecks.checkedCount, by: members.name })
@@ -125,6 +130,7 @@ export async function loadPartQa(partId: string): Promise<PartQa | null> {
     round: [stage, part.releasedSnapshot?.at, qaShape(part), pieces.count, part.stageAt?.getTime(), history[0]?.id].join("|"),
     pieces,
     drawing: shows,
+    quick,
     lines,
     own,
     off,
