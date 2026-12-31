@@ -10,6 +10,7 @@ import { commitDraft, VersionError } from "@/lib/versions/commit";
 import { checkSystem, type Draft } from "@/lib/versions/detect";
 import { checkModelUpdate, commitModelUpdate, pinModelToVersion, rebuildAtLastCheck } from "@/lib/versions/cad";
 import type { CadChange } from "@/lib/versions/cadDiff";
+import type { Together } from "@/lib/versions/moves";
 import type { ModelKind } from "@/db/schema";
 import { releaseBomVersion } from "@/lib/versions/onshapeName";
 import { listPartVersions, revertSystem, updatePartToLatest, type PartVersionEntry } from "@/lib/versions/history";
@@ -105,7 +106,7 @@ export async function commitChanges(systemId: string, draftId: string, seen: str
 export type CadOwner = { systemId: string } | { robotId: string };
 // `rebuildOnly`: nothing to compare (the robot's own Basepart once systems have theirs): just
 // rebuild that robot's Basepart model.
-export type CadCheck = { error?: string; draftId?: string; changes?: CadChange[]; oneName?: string[]; calls?: number; robotId?: string; rebuildOnly?: string };
+export type CadCheck = { error?: string; draftId?: string; changes?: CadChange[]; together?: Together; oneName?: string[]; calls?: number; robotId?: string; rebuildOnly?: string };
 export type CadResult = { error?: string; message?: string; rebuild?: string; calls?: number };
 
 // "Make again" on a part whose design changed: the reason Reproduction asks for.
@@ -118,7 +119,7 @@ export async function checkCad(kind: ModelKind, owner: CadOwner): Promise<CadChe
   if (!member.onshapeConnected) return { error: "Connect your Onshape account first (Profile → Connect Onshape)." };
   try {
     const d = await checkModelUpdate(kind === "basepart" ? "basepart" : "final", "systemId" in owner ? { systemId: owner.systemId } : { robotId: owner.robotId }, member.id);
-    return { draftId: d.id, changes: d.changes, oneName: d.plan.oneName, calls: d.calls, robotId: d.robotId };
+    return { draftId: d.id, changes: d.changes, together: d.together, oneName: d.plan.oneName, calls: d.calls, robotId: d.robotId };
   } catch (err) {
     if (err instanceof OnshapeError && err.status === 409 && "robotId" in owner) return { rebuildOnly: owner.robotId };
     if (err instanceof OnshapeError) return { error: err.message };

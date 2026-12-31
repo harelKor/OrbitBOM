@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SceneTools } from "@/components/dashboard/ModelCanvas";
 import type { ModelKind } from "@/components/dashboard/ModelToggle";
-import { applyView, captureView, decodeView, encodeView } from "@/components/viewer/viewState";
+import { applyView, captureView, decodeView, encodeToFollow } from "@/components/viewer/viewState";
 import { following as ownerFollowing } from "@/components/shell/follow";
 import { Avatar } from "@/components/ui/Avatar";
 
@@ -11,17 +11,23 @@ import { Avatar } from "@/components/ui/Avatar";
 // corner; while someone presents a Design Review the others can follow their camera. The page asks a
 // small route every 5 s (every 1.5 s while following); nothing is kept in the database.
 type Other = { id: string; name: string; avatar: string | null; presenting: boolean };
-type Lead = { id: string; name: string; view: string; kind: string; seq: number };
+type Lead = { id: string; name: string; view?: string; kind: string; seq: number };
 
 const EVERY_MS = 5000;
 const FOLLOW_MS = 1500;
 const SEND_MS = 600; // the presenter's view, at most this often
+
+// This page, told apart from the member's other devices and tabs. Not kept in sessionStorage: a
+// duplicated tab copies that.
+const TAB = (Math.random().toString(36) + Math.random().toString(36)).replace(/[^a-z0-9]/g, "");
 
 export function Presence({ robotId, tools, kind, presenting }: { robotId: string; tools: SceneTools | null; kind: ModelKind; presenting: boolean }) {
   const [others, setOthers] = useState<Other[]>([]);
   const [lead, setLead] = useState<Lead | null>(null);
   const [following, setFollowing] = useState(false);
   const applied = useRef(0);
+  const latest = useRef<Lead | null>(null); // `lead`, for the next ask
+  const sent = useRef(""); // the presenter's view the server has
 
   // Being here, and seeing who else is.
   useEffect(() => {
@@ -32,12 +38,20 @@ export function Presence({ robotId, tools, kind, presenting }: { robotId: string
       asking = true;
       // The owner following someone here isn't shown among those on the page (Harel, 2026-12-31).
       const quiet = !presenting && !!ownerFollowing();
-      const r = await fetch(`/api/robots/${robotId}/presence${presenting ? "?p=1" : quiet ? "?quiet=1" : ""}`, { cache: "no-store" }).catch(() => null);
-      const d = r?.ok ? ((await r.json().catch(() => null)) as { others: Other[]; lead: Lead | null } | null) : null;
+      const had = latest.current;
+      const query = new URLSearchParams({ t: TAB, have: following ? String(had?.view ? had.seq : 0) : "-", ...(presenting ? { p: "1" } : quiet ? { quiet: "1" } : {}) });
+      const r = await fetch(`/api/robots/${robotId}/presence?${query}`, { cache: "no-store" }).catch(() => null);
+      const d = r?.ok ? ((await r.json().catch(() => null)) as { others: Other[]; lead: Lead | null; led?: boolean } | null) : null;
       asking = false;
       if (gone || !d) return;
       setOthers(d.others);
-      setLead(d.lead);
+      // The server leaves out a view this page has: it's the one from before.
+      const lead = d.lead && { ...d.lead, view: d.lead.view ?? (had?.seq === d.lead.seq ? had.view : undefined) };
+      latest.current = lead;
+      setLead(lead);
+      // Nobody's view is there to follow (this page was away for a while, the server started again):
+      // the presenter's goes out again, though the camera didn't move.
+      if (presenting && d.led === false) sent.current = "";
     };
     void ask();
     const timer = setInterval(ask, following ? FOLLOW_MS : EVERY_MS);
@@ -50,23 +64,30 @@ export function Presence({ robotId, tools, kind, presenting }: { robotId: string
   }, [robotId, presenting, following]);
 
   // Presenting: the view goes out when it changes (the camera, or what's hidden, every 2 s at most).
+  // It counts as sent once the server took it, so one lost on the way goes out again.
   useEffect(() => {
     if (!presenting || !tools) return;
-    let sent = "";
+    sent.current = "";
     let timer = 0;
+    let sending = false;
+    let gone = false;
     const send = () => {
       clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const view = encodeView(captureView(tools));
-        if (view === sent) return;
-        sent = view;
-        void fetch(`/api/robots/${robotId}/presence`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ view, kind }) }).catch(() => {});
+      timer = window.setTimeout(async () => {
+        if (sending) return; // the next turn sends what changed meanwhile
+        const view = encodeToFollow(captureView(tools));
+        if (view === sent.current) return;
+        sending = true;
+        const r = await fetch(`/api/robots/${robotId}/presence`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ view, kind, tab: TAB }) }).catch(() => null);
+        sending = false;
+        if (r?.ok && !gone) sent.current = view;
       }, SEND_MS);
     };
     send();
     const unWatch = tools.watch(send);
     const again = setInterval(send, 2000);
     return () => {
+      gone = true;
       clearTimeout(timer);
       clearInterval(again);
       unWatch();
@@ -77,7 +98,7 @@ export function Presence({ robotId, tools, kind, presenting }: { robotId: string
   const canFollow = !!lead && lead.kind === kind && !presenting;
   const followNow = following && canFollow;
   useEffect(() => {
-    if (!followNow || !tools || !lead || applied.current === lead.seq) return;
+    if (!followNow || !tools || !lead?.view || applied.current === lead.seq) return;
     const v = decodeView(lead.view);
     applied.current = lead.seq;
     if (v) applyView(tools, v, true);

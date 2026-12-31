@@ -8,10 +8,11 @@ import { findClashes, type ClashInstance } from "@/lib/check/clash";
 import { newClashes, touchedKeys, weightChange, type PlacedVolume, type WeightChange } from "@/lib/check/commit";
 import { pairKey, type Clash } from "@/lib/check/types";
 import { meshVolume, type PartFacts } from "@/lib/check/weight";
+import { shifted, type Shift } from "@/lib/versions/moves";
 import { loadStudioShapes, matrixOf, partIdOf } from "./studioShapes";
 
 type Placed = { s: number; k: string; t: number[] };
-export type CommitModels = { studios: (string | null)[]; keys: string[]; old: Placed[]; now: Placed[]; names: Record<string, string>; facts: Record<string, PartFacts>; ignored: string[] };
+export type CommitModels = { studios: (string | null)[]; keys: string[]; old: Placed[]; now: Placed[]; names: Record<string, string>; facts: Record<string, PartFacts>; ignored: string[]; shifts?: Record<string, Shift> };
 export type CommitChecks = { clashes: Clash[]; weight: WeightChange; models: CommitModels };
 export type CommitCheckRun = { state: "working"; step: string } | ({ state: "done" } & CommitChecks) | { state: "error"; error: string };
 
@@ -36,6 +37,7 @@ export function runCommitChecks(
   robotId: string,
   check: { kind: ModelKind; owner: string; draftId: string },
   changed: string[], // the parts the check lists (not the removed ones)
+  together: boolean, // everything else moved as one
   onStep: (run: CommitCheckRun) => void,
 ): () => void {
   let stopped = false;
@@ -44,19 +46,24 @@ export function runCommitChecks(
   void (async () => {
     step("Reading the model…");
     const res = await fetch(`/api/robots/${robotId}/cad-preview/whole?${new URLSearchParams({ kind: check.kind, owner: check.owner, draft: check.draftId })}`);
-    const models = (await res.json().catch(() => ({ error: `The check couldn't load (${res.status}).` }))) as CommitModels & { error?: string };
+    const sent = (await res.json().catch(() => ({ error: `The check couldn't load (${res.status}).` }))) as CommitModels & { error?: string };
     if (stopped) return;
-    if (!res.ok || models.error) return onStep({ state: "error", error: models.error ?? `The check couldn't load (${res.status}).` });
+    if (!res.ok || sent.error) return onStep({ state: "error", error: sent.error ?? `The check couldn't load (${res.status}).` });
 
-    const used = new Set([...models.old, ...models.now].map((p) => p.s));
-    const files = [...used].flatMap((s) => (models.studios[s] ? [{ s, url: models.studios[s]!, key: models.keys[s] ?? null }] : []));
+    const used = new Set([...sent.old, ...sent.now].map((p) => p.s));
+    const files = [...used].flatMap((s) => (sent.studios[s] ? [{ s, url: sent.studios[s]!, key: sent.keys[s] ?? null }] : []));
     const load = loadStudioShapes(files, (done, total) => step(`Loading parts ${done}/${total}…`));
     stopLoad = load.stop;
     const shapes = await load.done;
     if (stopped) return;
 
-    // A part's mesh on its side, else the other side's: a Part Studio file the check didn't export
-    // again holds a part whose shape it found the same.
+    // A Part Studio file the check didn't export again holds parts whose shape it found the same: they
+    // are drawn and checked from the file the model has, moved by as much as they moved inside their
+    // Part Studio (a turn in there isn't known, only how far the part's middle went).
+    const has = (p: Placed) => !!shapes.get(p.s)?.has(partIdOf(p.k));
+    const kept = new Map(sent.old.filter(has).map((p) => [p.k, p.s]));
+    const models: CommitModels = { ...sent, now: sent.now.map((p) => (has(p) || !kept.has(p.k) ? p : { ...p, s: kept.get(p.k)!, t: shifted(p.t, sent.shifts?.[p.k]) })) };
+    // A part's mesh on its side, else the other side's.
     const own = (list: Placed[]) => {
       const m = new Map<string, THREE.BufferGeometry>();
       for (const p of list) {
@@ -90,7 +97,7 @@ export function runCommitChecks(
     if (stopped) return;
 
     // The overlaps of the new model with a touched part in them, then the same pairs in the old one.
-    const touched = touchedKeys(models.old, models.now, changed);
+    const touched = touchedKeys(models.old, models.now, changed, together);
     const instances = (side: "old" | "now", list: Placed[], keep: (k: string) => boolean): ClashInstance[] =>
       list.flatMap((p) => {
         const g = keep(p.k) ? geometry(side, p) : null;

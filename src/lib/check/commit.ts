@@ -1,3 +1,4 @@
+import { copiesMoved } from "@/lib/versions/moves";
 import { pairKey, type Clash } from "./types";
 import { weigh, type PartFacts, type WeighInput } from "./weight";
 
@@ -7,24 +8,24 @@ import { weigh, type PartFacts, type WeighInput } from "./weight";
 
 type Placed = { k: string; t: number[] };
 
-// Copies' places rounded to a hundredth of a mm (as versionDiff.ts compares them), sorted.
-const placeOf = (t: number[]) => t.map((x, i) => (i % 4 === 3 && i < 12 ? Math.round(x * 1e5) : Math.round(x * 1e4))).join(",");
-function placesByKey(list: Placed[]) {
-  const out = new Map<string, string[]>();
-  for (const p of list) out.set(p.k, [...(out.get(p.k) ?? []), placeOf(p.t)]);
-  for (const v of out.values()) v.sort();
+const placesByKey = (list: Placed[]) => {
+  const out = new Map<string, number[][]>();
+  for (const p of list) out.set(p.k, [...(out.get(p.k) ?? []), p.t]);
   return out;
-}
+};
 
 // The parts this commit touches: those the check lists (shape or count changed, added), and those
 // whose copies sit somewhere else now, which the check's list doesn't name but which can run into
-// something just the same. Only pairs with one of these in them can be new overlaps.
-export function touchedKeys(old: Placed[], now: Placed[], changed: Iterable<string>): Set<string> {
+// something just the same. Only pairs with one of these in them can be new overlaps. `together`:
+// everything moved as one (moves.ts), so the parts that aren't in the list still sit as they did
+// against each other.
+export function touchedKeys(old: Placed[], now: Placed[], changed: Iterable<string>, together = false): Set<string> {
   const out = new Set(changed);
+  if (together) return out;
   const before = placesByKey(old);
   for (const [k, places] of placesByKey(now)) {
     const was = before.get(k);
-    if (!was || was.join("|") !== places.join("|")) out.add(k);
+    if (!was || was.length !== places.length || copiesMoved(was, places)) out.add(k);
   }
   return out;
 }

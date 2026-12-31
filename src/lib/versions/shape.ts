@@ -1,6 +1,7 @@
 import "server-only";
 import { isNoAnswer, OnshapeError, UnreachableError, type OnshapeClient } from "@/lib/onshape/client";
 import { cachedPayloads, keepPayload, studioStates } from "@/lib/onshape/studioRevs";
+import { centreKey, centreOf } from "./moves";
 
 // A part's shape fingerprint: its volume, surface area and principal moments of inertia, from
 // Onshape's mass properties. None of these change when a part only moves, is re-generated with
@@ -8,7 +9,7 @@ import { cachedPayloads, keepPayload, studioStates } from "@/lib/onshape/studioR
 // equal fingerprints mean fab makes the same part. A moved hole changes the inertia.
 // Keyed like mvKey: did|eid|partId.
 
-type Body = { volume?: number[]; periphery?: number[]; principalInertia?: number[]; hasMass?: boolean };
+type Body = { volume?: number[]; periphery?: number[]; principalInertia?: number[]; centroid?: number[]; hasMass?: boolean };
 type MassProperties = { bodies?: Record<string, Body> };
 
 const round = (n: number) => (Math.abs(n) < 1e-15 ? "0" : n.toPrecision(6));
@@ -43,7 +44,10 @@ export async function shapeFingerprints(client: OnshapeClient, studios: Map<stri
         const sigs: Record<string, string> = {};
         for (const [partId, body] of Object.entries(mp.bodies ?? {})) {
           const sig = fingerprint(body);
-          if (sig) sigs[partId] = out[shapeKey(did, eid, partId)] = sig;
+          if (!sig) continue;
+          sigs[partId] = out[shapeKey(did, eid, partId)] = sig;
+          const centre = centreOf(body);
+          if (centre) sigs[centreKey(partId)] = centre;
         }
         const state = states.get(path);
         if (state) await keepPayload(sigsKey(state), { ...kept.get(sigsKey(state)), ...sigs });

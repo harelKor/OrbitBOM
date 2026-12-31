@@ -14,6 +14,7 @@ import { objectExists, storageConfigured } from "@/lib/storage/r2";
 import { branchOf } from "./branches";
 import { ownerLink } from "./cad";
 import { bomPathOf, bomPeekKey, readBom, fingerprintStudios, newestVersion, pinnedOf, versionsToName } from "./detect";
+import { movedParts } from "./moves";
 import { pendingFingerprints } from "./shape";
 import { bomCheckCost, exactWhy, modelCheckCost, type UpdateCost } from "./updateCostMath";
 
@@ -179,7 +180,9 @@ export async function modelUpdateCost(kind: ModelKind, owner: ModelOwner, member
     const lists = await cachedPayloads(listKeys);
     const colours = [...sure, ...perhaps].filter((j) => !j.state || !lists.has(`parts-list:${j.state}${j.configuration ? `:${j.configuration}` : ""}`)).length;
     const changedStudios = new Set([...changes.flatMap((c) => (c.after ? [c.after.file] : c.before ? [c.before.file] : [])), ...candidates.map((c) => c.after.key)]).size;
-    const nothing = !changes.length && !candidates.length;
+    // Parts that were only moved: no Part Studio changed, but there is something to commit.
+    const { moved } = movedParts(now.old?.placements ?? [], now.plan.placements, new Set(changes.map((c) => c.key)));
+    const nothing = !changes.length && !candidates.length && !moved.length;
     const low = 1 + masses + sure.length;
     return {
       low,
@@ -187,7 +190,7 @@ export async function modelUpdateCost(kind: ModelKind, owner: ModelOwner, member
       exact: true,
       changed: changedStudios,
       nothing,
-      why: exactWhy(changedStudios, studios.size || null, nothing),
+      why: exactWhy(changedStudios, studios.size || null, nothing, moved.length),
       then: free.then,
       spent: client.calls,
       left: await callsLeft(),

@@ -44,4 +44,5 @@ it("texts", () => {
   expect(callsText({ low: 3, high: 18 })).toBe("3–18 Onshape calls");
   expect(exactWhy(0, 15, true)).toEqual(["Nothing changed in Onshape since the last check."]);
   expect(exactWhy(2, 15, false)[0]).toBe("2 Part Studios changed of 15.");
+  expect(exactWhy(0, 15, false, 6)).toEqual(["6 parts only moved."]);
 });

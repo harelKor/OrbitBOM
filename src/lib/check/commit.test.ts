@@ -25,6 +25,8 @@ describe("touchedKeys", () => {
       { k: "bracket", t: I },
     ];
     expect([...touchedKeys(old, now, ["plate"])].sort()).toEqual(["bracket", "plate", "tube"]);
+    // Everything moved as one: only what the check lists can run into something new.
+    expect([...touchedKeys(old, now, ["bracket"], true)]).toEqual(["bracket"]);
   });
 });
 

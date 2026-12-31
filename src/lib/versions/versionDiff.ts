@@ -9,7 +9,7 @@ export const OLD = "~";
 export const isOld = (k: string) => k.startsWith(OLD);
 export const plainKey = (k: string) => (isOld(k) ? k.slice(OLD.length) : k);
 
-export type VersionChange = CadChange & { moved?: boolean };
+export type VersionChange = CadChange;
 
 type Placement = { s: number; k: string; t: number[] };
 
@@ -58,7 +58,7 @@ export function diffVersions(model: { keys: (string | null)[]; placements: Place
     });
   }
   for (const [k, b] of older) if (!newer.has(k)) out.push({ key: k, name: name(k), change: "removed", geometry: false, before: { file: file(b[0]), k: OLD + k } });
-  return sortChanges(out) as VersionChange[];
+  return sortChanges(out);
 }
 
 // The same changes as a list to read, system by system (Harel, 2026-12-29: "What changed" only said how
