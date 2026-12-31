@@ -240,7 +240,9 @@ export function FabView({
   const { mode: team } = useMode();
   const [storedMode, storeMode] = useStoredChoice<FabMode>("orbit-fab-mode", VIEWS, team === "build" ? "work" : "plan");
   // The dashboard's "You have 2" opens on the member's own work (?mine=1), whatever they used last.
-  const [toMine, setToMine] = useState(() => searchParams.get("mine") === "1");
+  // "You got a batch" opens there too, on that batch (?batch=).
+  const [given] = useState(() => searchParams.get("batch"));
+  const [toMine, setToMine] = useState(() => searchParams.get("mine") === "1" || !!given);
   const mode: FabMode = toMine ? "work" : storedMode;
   const planning = mode === "plan";
   // ?show=: only the parts to post-process, or only the ones to put away.
@@ -758,6 +760,7 @@ export function FabView({
             me={me}
             machines={myMachines}
             picked={machine}
+            given={given}
             all={searchParams.get("show") === "all"}
             material={rawMat}
             card={workCard}

@@ -5,12 +5,14 @@ import { BEFORE_IN_ROUTE, COTS_IN_ROUTE } from "@/config/cots";
 import { areaOfMachine, COTS_PROCESS } from "@/config/machines";
 import { allowanceYearStart, YEARLY_CALLS } from "@/config/onshapeBudget";
 import { ONSHAPE_WARN_AT, SENT_KEEP_DAYS, SENT_WINDOW_MS, type PushKind } from "@/config/push";
-import { fabStage } from "@/lib/fab";
+import { fabStage, partCut } from "@/lib/fab";
+import { waitingAtMachines } from "@/lib/fab/machineWork";
 import { reportError } from "@/lib/health/appErrors";
 import { afterResponse } from "@/lib/later";
 import { fabChanged } from "@/lib/versions/release";
 import { orderStatus } from "@/lib/status";
-import { arrivedMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
+import { TEAM_ZONE } from "@/lib/dates";
+import { arrivedMessage, batchMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, machinesMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
 import type { PartEvent } from "./partEvents";
 import { sendPush, type PushMessage, type PushTarget } from "./send";
 import { vapidKeys } from "./vapid";
@@ -157,6 +159,36 @@ export async function notifyFabChanged(partIds: string[], by: string | null) {
   }
 }
 
+// ---------- A batch given to somebody (createFabBatch, updateGroup) ----------
+
+// Shop Fab batches that just got a maker: that member is told, unless they picked themselves (Harel,
+// 2026-12-31). Once per batch and person, and only while it's still theirs with work left on it (a name
+// put on a finished batch is for the record). All of one robot's, in one notification.
+export async function notifyBatchesGiven(ids: string[], by: string | null) {
+  if (!ids.length || !vapidKeys()) return;
+  const groups = (await db.select({ id: partGroups.id, robotId: partGroups.robotId, machine: partGroups.machine, madeBy: partGroups.madeBy }).from(partGroups).where(and(inArray(partGroups.id, ids), isNotNull(partGroups.madeBy)))).filter((g) => g.machine && !areaOfMachine(g.machine));
+  if (!groups.length) return;
+  const [people, inside] = await Promise.all([
+    // Batches keep their maker by name.
+    db.select({ id: members.id, name: members.name }).from(members).where(inArray(members.name, [...new Set(groups.map((g) => g.madeBy!))])),
+    db
+      .select({ groupId: groupMembers.groupId, part: parts })
+      .from(groupMembers)
+      .innerJoin(parts, eq(parts.id, groupMembers.partId))
+      .where(and(inArray(groupMembers.groupId, groups.map((g) => g.id)), isNull(parts.removedFromCadAt))),
+  ]);
+  const work = groups
+    .map((g) => ({ id: g.id, robotId: g.robotId, madeBy: g.madeBy, machine: g.machine!, parts: inside.filter((m) => m.groupId === g.id && partCut(m.part, g.machine!) !== "cut").length }))
+    .filter((g) => g.parts > 0);
+  for (const person of people) {
+    if (person.id === by) continue;
+    const theirs = work.filter((g) => g.madeBy === person.name);
+    const claimed = await claim("batch", theirs.map((g) => `batch:${g.id}:${person.id}`));
+    const fresh = theirs.filter((g) => claimed.has(`batch:${g.id}:${person.id}`));
+    for (const robotId of new Set(fresh.map((g) => g.robotId))) await send({ kind: "batch", to: [person.id], except: by }, batchMessage(robotId, fresh.filter((g) => g.robotId === robotId)));
+  }
+}
+
 // ---------- CAD comments (tickComments, setCommentStatus) ----------
 
 // Comments just set To check: mentors are asked to approve them.
@@ -223,6 +255,9 @@ export function pushQaFailedLater(fail: QaFail, by: string | null) {
 }
 export function pushFabChangedLater(partIds: string[], by: string | null) {
   if (partIds.length && vapidKeys()) void afterResponse(() => notifyFabChanged(partIds, by));
+}
+export function pushBatchesGivenLater(ids: string[], by: string | null) {
+  if (ids.length && vapidKeys()) void afterResponse(() => notifyBatchesGiven(ids, by));
 }
 export function pushCommentsLater(ids: string[], by: string | null) {
   if (ids.length && vapidKeys()) void afterResponse(() => notifyCommentsToCheck(ids, by));
@@ -305,4 +340,70 @@ export async function pushDaily(now = new Date()) {
   if (!vapidKeys()) return { pruned, lends: 0, late: 0, onshape: 0 };
   const today = now.toISOString().slice(0, 10);
   return { pruned, lends: await overdueLends(today), late: await lateOrders(today), onshape: await onshapeLow(today) };
+}
+
+// ---------- Every evening (the orbitparts-evening timer) ----------
+
+const israelDay = new Intl.DateTimeFormat("en-CA", { timeZone: TEAM_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+
+// The parts waiting at each Build Team member's machines with nobody on them, one notification a
+// person and evening, none when nothing waits (Harel, 2026-12-31). Only the projects open to them, and
+// not the Old folder's.
+export async function pushEvening(now = new Date()) {
+  if (!vapidKeys()) return { machines: 0 };
+  const people = await db
+    .select({ id: members.id, isAdmin: members.isAdmin, machines: members.machines })
+    .from(members)
+    .where(and(eq(members.team, "build"), sql`cardinality(${members.machines}) > 0`));
+  if (!people.length) return { machines: 0 };
+  // Loaded here: both read the schema as they load, and part edits import this file.
+  const [{ releasedQuantity }, { accessFor }] = await Promise.all([import("@/lib/parts/released"), import("@/lib/projectAccess")]);
+  const notOld = sql`${robots.folder} is distinct from 'old'`;
+  const [rows, batched] = await Promise.all([
+    db
+      .select({
+        id: parts.id,
+        robotId: systems.robotId,
+        robot: robots.name,
+        material: parts.material,
+        classification: parts.classification,
+        quantity: parts.quantity,
+        releasedQuantity,
+        designState: parts.designState,
+        process1: parts.process1,
+        doneProcess1: parts.doneProcess1,
+        addedProcesses: parts.addedProcesses,
+        qaHeld: parts.qaHeld,
+        cotsQa: parts.cotsQa,
+        inRobot: parts.inRobot,
+      })
+      .from(parts)
+      .innerJoin(systems, eq(systems.id, parts.systemId))
+      .innerJoin(robots, eq(robots.id, systems.robotId))
+      .where(and(isNull(parts.removedFromCadAt), isNotNull(parts.process1), notOld)),
+    db
+      .select({ id: partGroups.id, machine: partGroups.machine, madeBy: partGroups.madeBy, partId: groupMembers.partId })
+      .from(partGroups)
+      .innerJoin(robots, eq(robots.id, partGroups.robotId))
+      .innerJoin(groupMembers, eq(groupMembers.groupId, partGroups.id))
+      .where(and(isNotNull(partGroups.machine), notOld)),
+  ]);
+  const batches = new Map<string, { machine: string | null; madeBy: string | null; partIds: string[] }>();
+  for (const b of batched) {
+    const at = batches.get(b.id) ?? { machine: b.machine, madeBy: b.madeBy, partIds: [] };
+    at.partIds.push(b.partId);
+    batches.set(b.id, at);
+  }
+  const nameOf = new Map(rows.map((r) => [r.robotId, r.robot]));
+  const work = waitingAtMachines(rows, [...batches.values()]).map((w) => ({ ...w, robot: nameOf.get(w.robotId)! }));
+  if (!work.length) return { machines: 0 };
+  const day = israelDay.format(now);
+  let told = 0;
+  for (const person of people) {
+    const access = person.isAdmin ? null : await accessFor(person.id);
+    const theirs = work.filter((w) => person.machines.includes(w.machine) && (!access || access.open.has(w.robotId)));
+    if (!theirs.length || !(await claim("machines", [`machines:${day}:${person.id}`])).size) continue;
+    if ((await send({ kind: "machines", to: [person.id] }, machinesMessage(theirs)))?.sent) told++;
+  }
+  return { machines: told };
 }

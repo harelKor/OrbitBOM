@@ -57,11 +57,12 @@ const machineLabel = (id: string) => getMachine(id)?.name ?? id;
 // Shop Fab for whoever makes the parts (Harel, 2026-12-25: "simple and quick"): machine boxes on top,
 // then what you're on, what is for you, and the machines picked. The cards are Plan's, picture first,
 // each with one big button for its next step. The materials of what is shown filter it (Harel, 2026-12-29).
-export function WorkView({ jobs, everyJob, machines, picked, all, robotId, me, save, onMoved, onAskQa, onUndo, finished, boxes, only, material, ...cards }: Shared & Cards & {
+export function WorkView({ jobs, everyJob, machines, picked, given = null, all, robotId, me, save, onMoved, onAskQa, onUndo, finished, boxes, only, material, ...cards }: Shared & Cards & {
   jobs: Work[];
   everyJob: Work[]; // the ones the page's filters hide too
   machines: string[];
   picked?: string;
+  given?: string | null; // the batch a notification's link opens
   material: string | null; // ?mat=: the material box picked
   all: boolean;
   finished: Work[]; // the member's own batches that are made
@@ -106,6 +107,11 @@ export function WorkView({ jobs, everyJob, machines, picked, all, robotId, me, s
   });
   const alsoOf = useCallback((w: Work) => (w.state === "waiting" ? alsoHere(w, every.current) : []), []);
   const shared = useMemo(() => ({ robotId, me, save, onMoved, onAskQa, onUndo, alsoOf }), [robotId, me, save, onMoved, onAskQa, onUndo, alsoOf]);
+  // The linked batch starts open, in view.
+  const holdsGiven = (list: Work[]) => (list.some((w) => w.key === given) ? given! : undefined);
+  useEffect(() => {
+    if (given) document.querySelector(`[data-batch-card="${CSS.escape(given)}"]`)?.scrollIntoView({ block: "center" });
+  }, [given]);
   const grid = (list: Work[]) => list.map((w) => <WorkCard key={w.key} work={w} me={me} save={save} {...cards} />);
   return (
     <ActionContext.Provider value={shared}>
@@ -130,12 +136,12 @@ export function WorkView({ jobs, everyJob, machines, picked, all, robotId, me, s
         {!only && <>
         {!jobs.length && <p className="text-sm text-subtle">{nothing("No parts are waiting to be made.")}</p>}
         {plan.making.length > 0 && (
-          <FabSection title="You're making" count={partsLeft(plan.making)} openAtFirst={plan.making.length === 1 && plan.making[0].state === "making" ? plan.making[0].key : undefined}>
+          <FabSection title="You're making" count={partsLeft(plan.making)} openAtFirst={holdsGiven(plan.making) ?? (plan.making.length === 1 && plan.making[0].state === "making" ? plan.making[0].key : undefined)}>
             {grid(plan.making)}
           </FabSection>
         )}
         {plan.forMe.length > 0 && (
-          <FabSection title="For you" count={partsLeft(plan.forMe)}>
+          <FabSection title="For you" count={partsLeft(plan.forMe)} openAtFirst={holdsGiven(plan.forMe)}>
             {grid(plan.forMe)}
           </FabSection>
         )}

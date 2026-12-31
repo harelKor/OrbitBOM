@@ -15,6 +15,8 @@ Kinds (`src/config/push.ts`), each a member's own choice in Profile → Notifica
 | `qa` QA waiting | CAD team and admins (`review`) | yes | a part becomes Ready for QA (`applyEachPartChanges`) | the robot's dashboard (QA box) |
 | `comments` Comments to approve | mentors (`members.isMentor`) | yes | a CAD comment is set To check (`tickComments`, `setCommentStatus`) | the robot's CAD page (isolated to the system) |
 | `arrived` Your system's parts arrived | members with a system (`members.systemId`) | yes | a COTS part of that system goes Arrived / In Stock from the Order List | the system's page |
+| `batch` A batch for you | everyone | yes | someone else picks the member for a Shop Fab batch (`createFabBatch`, `updateGroup`, Suggest batches), once per batch and person | that batch in Shop Fab's Work |
+| `machines` Parts for your machines | Build Team members with machines | yes | every evening (`/api/cron/evening`, `orbitparts-evening.timer`): parts waiting there with nobody on them | Shop Fab's Work |
 | `lends` Lends overdue | everyone | admins | daily keep-alive: a lend (out or in) past its return date with items not back | Lent to teams |
 | `join` Join requests | admins | yes | someone new asks to join (`resolveMembership`; name only, never the email) | Members |
 | `onshape` Onshape year running low | admins | yes | daily keep-alive: the year's calls pass 75 % and 90 % | Profile (team usage) |
@@ -30,7 +32,9 @@ Not someone's own doing: the member who made the change isn't told about it.
   A key is claimed atomically (insert … on conflict do update where older than the kind's window …
   returning), so two paths or a quick undo / redo never send the same thing twice. Pruned after 60
   days by the keep-alive.
-- `members.push_kinds` (text[], null = the defaults for the member's role).
+- `members.push_choices` (jsonb, kind → on / off): only what the member switched themselves; every other
+  kind follows the defaults (Harel, 2026-12-31). `push_kinds`, the whole list saved before, is still written
+  for an older release and is to be dropped.
 
 ## Keys
 
@@ -44,7 +48,7 @@ sent. `PUSH_SUBJECT` (optional) is the VAPID contact, default the site's address
 
 - Profile → Notifications: "Turn on for this device" asks the browser's permission, subscribes with
   the public key, `POST /api/push/subscription`. "Turn off" unsubscribes and `DELETE`s. Checkboxes
-  for the kinds the member can pick (`setPushKinds` action). "Send a test".
+  for the kinds the member can pick (`setPushKind` action). "Send a test".
 - `public/sw.js`: `push` shows the notification (title, body, `tag` so a newer one replaces an
   older one of the same thing, `data.url`); `notificationclick` focuses an open OrbitParts window
   and navigates it, else opens one; `pushsubscriptionchange` re-subscribes and tells the server.
