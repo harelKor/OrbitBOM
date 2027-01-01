@@ -5,7 +5,7 @@ import type { CommitModels } from "@/components/versions/commitChecks";
 import type { Draft } from "@/lib/versions/detect";
 import type { ModelPart } from "@/lib/data/parts";
 import type { RobotModel } from "@/lib/model/build";
-import type { Change, Copy } from "@/lib/panel/changesDrawn";
+import { modelKeyOf, type Change, type Copy } from "@/lib/panel/changesDrawn";
 import { partIdOf, readFile, shapeIdOf, type Kept } from "../live/overlay";
 import { ownParts } from "../live/ownParts";
 import type { Bridge } from "../live/useBridge";
@@ -14,15 +14,16 @@ import type { Bridge } from "../live/useBridge";
 export type Scene = { old: Copy[]; now: Copy[]; shapes: Map<string, Kept>; missing: number };
 type State = { scene: Scene | null; error: string | null };
 
-type Placed = { s: number; k: string; t: number[] };
+type Placed = { s: number; k: string; t: number[]; m?: string };
 type Files = { studios: (string | null)[]; keys: string[] };
 
 // Kept parts as copies, with their files read into `shapes`. `keyOf`: what the part is called now.
 async function keptCopies(files: Files, placed: Placed[], shapes: Map<string, Kept>, nameOf: (k: string) => string | null, keyOf: (k: string) => string = (k) => k): Promise<Copy[]> {
   const read = new Map(await Promise.all([...new Set(placed.map((p) => p.s))].map(async (s) => [s, files.studios[s] ? await readFile({ url: files.studios[s]!, key: files.keys[s] }).catch(() => null) : null] as const)));
   return placed.map((p) => {
-    const mesh = read.get(p.s)?.get(partIdOf(p.k));
-    const id = shapeIdOf(files.keys[p.s], partIdOf(p.k));
+    const part = p.m ?? partIdOf(p.k);
+    const mesh = read.get(p.s)?.get(part);
+    const id = shapeIdOf(files.keys[p.s], part);
     if (mesh) shapes.set(id, mesh);
     return { key: keyOf(p.k), name: nameOf(p.k), t: p.t, shape: mesh ? id : null };
   });
@@ -51,9 +52,6 @@ export function useCadScene(models: CommitModels | undefined, changes: Change[])
   }, [models]);
   return state;
 }
-
-// A part's 3D model key from a BOM change's ("document:tab:part:name").
-export const modelKeyOf = (key: string) => key.split(":").slice(0, 3).join(":");
 
 // Update BOM: the parts as they are in the open tab, the changed ones' shapes read from Onshape by the member's own page
 // (none of the team's calls), and as the BOM's own 3D model had them.

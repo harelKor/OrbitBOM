@@ -3,6 +3,7 @@ import type { SnipStroke } from "@/db/schema";
 import type { V3 } from "@/lib/model/topology";
 import type { Anchor } from "@/lib/reviews/anchor";
 import type { CommentStatus } from "@/lib/reviews/status";
+import { newIds } from "@/lib/versions/sameParts";
 
 // What the extension's strip inside Onshape knows about the open tab (plan/onshape-extension.md). Pure.
 
@@ -64,9 +65,27 @@ export type Live = {
   word: string;
 };
 
+// What we know, under the ids the open tab's parts have now: a newer version of a Derive gives them others, and the BOM
+// only learns them at its next Update BOM. `open`: the tab's parts, key and Onshape name.
+const plainName = (name: string) => name.replace(/\s*<\d+>$/, "").trim();
+export function followOpen(live: Live, open: { key: string; name: string }[]): Live {
+  const was = Object.entries(live.rows);
+  const ids = newIds(
+    { keys: was.map(([k]) => k), names: Object.fromEntries(was.flatMap(([k, rows]) => (rows[0].onshapeName ? [[k, rows[0].onshapeName]] : []))) },
+    { keys: open.map((p) => p.key), names: Object.fromEntries(open.map((p) => [p.key, plainName(p.name)])) },
+  );
+  if (!ids.size) return live;
+  const to = (k: string) => ids.get(k) ?? k;
+  return {
+    ...live,
+    rows: Object.fromEntries(was.map(([k, rows]) => [to(k), rows])),
+    comments: live.comments.map((c) => ({ ...c, partKey: c.partKey && to(c.partKey), anchors: c.anchors.map((a) => ({ ...a, key: to(a.key) })) })),
+  };
+}
+
 // The rows of a picked part, the one its Onshape name says first, then the open system's.
 export function rowsFor(live: Live, key: string, name: string | null): LiveRow[] {
-  const plain = name?.replace(/\s*<\d+>$/, "").trim() ?? null;
+  const plain = name === null ? null : plainName(name);
   const score = (r: LiveRow) => (plain && r.onshapeName === plain ? 2 : 0) + (r.systemId === live.link?.systemId ? 1 : 0);
   return [...(live.rows[key] ?? [])].sort((a, b) => score(b) - score(a));
 }

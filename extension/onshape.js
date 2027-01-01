@@ -62,12 +62,15 @@
   // tab opens and again when something turns up that isn't in it (a part just inserted), at most every few seconds.
   const NONE = { of: "", instances: new Map(), copies: [], at: 0 };
   let asm = NONE;
-  let reading = false;
+  let reading = null; // whoever asks meanwhile waits for the same answer
   const AGAIN_MS = 4000;
-  async function readAssembly(p) {
-    const of = pathOf(p);
-    if (reading || (asm.of === of && Date.now() - asm.at < AGAIN_MS)) return;
-    reading = true;
+  async function readAssembly(p, fresh) {
+    if (reading) await reading;
+    if (!fresh && asm.of === pathOf(p) && Date.now() - asm.at < AGAIN_MS) return;
+    reading ??= readNow(pathOf(p)).finally(() => (reading = null));
+    await reading;
+  }
+  async function readNow(of) {
     try {
       const d = await get(`/assemblies/${of}`);
       const instances = new Map();
@@ -81,7 +84,6 @@
     } catch {
       asm = { ...(asm.of === of ? asm : NONE), of, at: Date.now() };
     }
-    reading = false;
   }
 
   // A drawn copy of a part: its place in the model (column-major 4x4, metres).
@@ -539,8 +541,7 @@
     look: (p, { to }) => look(to),
     // Every copy in the open assembly where it is now: row-major, metres, as the API gives them.
     copies: async (p, { fresh }) => {
-      if (fresh) asm = NONE;
-      await readAssembly(p);
+      await readAssembly(p, fresh);
       bind();
       return asm.copies.map((c) => ({ key: c.key, name: c.name, path: c.path, from: c.from, t: columns(placeOfCopy(c)) }));
     },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cameraFor, middleAt, pickRobotOf, rowsFor, toLocal, toWorld, viewAt, type Live, type LiveRow } from "./live";
+import { cameraFor, followOpen, middleAt, pickRobotOf, rowsFor, toLocal, toWorld, viewAt, type Live, type LiveRow } from "./live";
 
 const row = (x: Partial<LiveRow>) => ({ id: "p", systemId: "s1", onshapeName: null, ...x }) as LiveRow;
 
@@ -9,6 +9,14 @@ describe("the strip in Onshape", () => {
     expect(rowsFor(live, "k", "M5x20 <3>").map((r) => r.id)).toEqual(["c", "b", "a"]);
     expect(rowsFor(live, "k", null)[0].id).toBe("b");
     expect(rowsFor(live, "other", null)).toEqual([]);
+  });
+
+  it("finds a part Onshape gave another id, with its comments, before the next Update BOM", () => {
+    const live = { rows: { "d:e:A": [row({ onshapeName: "Plate" })], "d:e:B": [row({ id: "b", onshapeName: "Tube" })] }, comments: [{ partKey: "d:e:A", anchors: [{ key: "d:e:A" }, { key: "d:e:B" }] }] } as unknown as Live;
+    const now = followOpen(live, [{ key: "d:e:A9", name: "Plate <1>" }, { key: "d:e:A9", name: "Plate <2>" }, { key: "d:e:B", name: "Tube <1>" }]);
+    expect(Object.keys(now.rows)).toEqual(["d:e:A9", "d:e:B"]);
+    expect(now.comments).toEqual([{ partKey: "d:e:A9", anchors: [{ key: "d:e:A9" }, { key: "d:e:B" }] }]);
+    expect(followOpen(live, [])).toBe(live);
   });
 
   it("moves a point into a turned part's frame and back", () => {

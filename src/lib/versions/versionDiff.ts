@@ -4,12 +4,19 @@
 // copies sit elsewhere moved; one whose Part Studio file differs is compared by its mesh
 // (`shapeSig`), since another part of the same Part Studio may be what changed. No Onshape calls.
 import { sortChanges, type CadChange } from "./cadDiff";
+import { newIds } from "./sameParts";
 
 export const OLD = "~";
 export const isOld = (k: string) => k.startsWith(OLD);
 export const plainKey = (k: string) => (isOld(k) ? k.slice(OLD.length) : k);
 
 export type VersionChange = CadChange;
+
+// The older side's parts that Onshape gave another id since: their key there to the one they have now.
+export const idsSince = (placements: { k: string }[], names: Record<string, string>) => {
+  const keys = (old: boolean) => placements.flatMap((p) => (isOld(p.k) === old ? [plainKey(p.k)] : []));
+  return newIds({ keys: keys(true), names }, { keys: keys(false), names });
+};
 
 type Placement = { s: number; k: string; t: number[] };
 
@@ -20,9 +27,10 @@ const placesOf = (list: Placement[]) => list.map(placeOf).sort().join("|");
 export function diffVersions(model: { keys: (string | null)[]; placements: Placement[] }, names: Record<string, string>, shapeSig?: (key: string) => string | null): VersionChange[] {
   const newer = new Map<string, Placement[]>();
   const older = new Map<string, Placement[]>();
+  const ids = idsSince(model.placements, names);
   for (const p of model.placements) {
     const side = isOld(p.k) ? older : newer;
-    const k = plainKey(p.k);
+    const k = isOld(p.k) ? (ids.get(plainKey(p.k)) ?? plainKey(p.k)) : p.k;
     side.set(k, [...(side.get(k) ?? []), p]);
   }
   const file = (p: Placement) => model.keys[p.s] ?? "";
@@ -39,7 +47,7 @@ export function diffVersions(model: { keys: (string | null)[]; placements: Place
     let note: string | undefined;
     if (!sameFile) {
       const s1 = shapeSig?.(k) ?? null;
-      const s0 = shapeSig?.(OLD + k) ?? null;
+      const s0 = shapeSig?.(b[0].k) ?? null;
       if (!s0 || !s1) [geometry, note] = [true, "Shape not compared"];
       else geometry = s0 !== s1;
     }
@@ -53,7 +61,7 @@ export function diffVersions(model: { keys: (string | null)[]; placements: Place
       geometry,
       ...(count ? { count } : {}),
       ...(moved ? { moved, note: note ?? "Moved" } : note ? { note } : {}),
-      before: { file: file(b[0]), k: OLD + k },
+      before: { file: file(b[0]), k: b[0].k },
       after: { file: file(a[0]), k },
     });
   }
@@ -66,6 +74,7 @@ export function diffVersions(model: { keys: (string | null)[]; placements: Place
 // changed. A part's copies are one row.
 export type ChangeRow = {
   key: string;
+  old?: string; // its key in the older version, when Onshape gave it another since
   name: string;
   kind: "added" | "changed" | "removed" | "moved";
   copies: number; // in the newer version; a removed part's in the older one
@@ -101,7 +110,7 @@ export function changesBySystem(
     for (const p of s.placements) at.set(p.k, [...(at.get(p.k) ?? []), placeOf(p)]);
     const rows = diffVersions({ keys: model.keys, placements: s.placements }, names, shapeSig).map((c): ChangeRow => {
       const now = at.get(c.key) ?? [];
-      const then = [...(at.get(OLD + c.key) ?? [])];
+      const then = [...(at.get(c.before?.k ?? OLD + c.key) ?? [])];
       if (c.change !== "modified") return { key: c.key, name: c.name, kind: c.change, copies: (c.change === "added" ? now : then).length, shape: false };
       const moved = now.filter((x) => {
         const i = then.indexOf(x);
@@ -111,6 +120,7 @@ export function changesBySystem(
       }).length;
       return {
         key: c.key,
+        ...(c.before && plainKey(c.before.k) !== c.key && { old: plainKey(c.before.k) }),
         name: c.name,
         kind: c.geometry || c.count ? "changed" : "moved",
         copies: now.length,

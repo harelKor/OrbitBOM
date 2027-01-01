@@ -137,7 +137,7 @@ export function Sources({ b, call, links, run, busy, reading, onRead }: Part & {
                     {tab}
                   </span>
                   <span className="shrink-0 text-muted tabular-nums">
-                    {list.reduce((n, l) => n + l.ids.length, 0)} parts
+                    {((n) => (n === 1 ? "1 part" : `${n} parts`))(list.reduce((n, l) => n + l.ids.length, 0))}
                     {list.some((l) => l.empty > 0 && l.kind === "derive") && ` (${list.reduce((n, l) => n + l.empty, 0)} not found)`}
                   </span>
                   <b translate="no" className={`shrink-0 ${list.some((l) => s.at.behind.includes(l) || s.at.strays.includes(l)) ? "text-warn" : ""}`}>

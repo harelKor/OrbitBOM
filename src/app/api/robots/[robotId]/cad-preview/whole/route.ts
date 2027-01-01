@@ -11,7 +11,7 @@ import { imageUrl, storageConfigured } from "@/lib/storage/r2";
 import { isUuid } from "@/lib/uuid";
 import { draftKey, type CadDraft } from "@/lib/versions/cad";
 
-type Placed = { s: number; k: string; t: number[] };
+type Placed = { s: number; k: string; t: number[]; m?: string };
 
 // The Commit window's checks (Harel, 2026-12-31): the owner's part of the model as it is now and as
 // the check the member is looking at found it, as file links and placements, with what the Design
@@ -56,7 +56,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ robo
     });
     return plan.placements.flatMap((p) => (at[p.j] >= 0 ? [{ s: at[p.j], k: p.k, t: p.t }] : []));
   };
-  const old = place(kept.plan);
+  // Under the ids the parts have now; `m`: the one their file holds them under.
+  const old = place(kept.plan).map((p) => (draft.ids?.[p.k] ? { ...p, k: draft.ids[p.k], m: p.k.slice(p.k.lastIndexOf(":") + 1) } : p));
   const now = place(draft.plan);
   return NextResponse.json(
     {

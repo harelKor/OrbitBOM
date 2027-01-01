@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { counts, drawnChanges, itemsOf, pairItems, type Change, type Copy } from "./changesDrawn";
+import { partKey } from "@/lib/onshape/bom";
+import { counts, drawnChanges, itemsOf, modelKeyOf, pairItems, type Change, type Copy } from "./changesDrawn";
 
 const at = (x: number) => [1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const copy = (key: string, x: number, more: Partial<Copy> = {}): Copy => ({ key, name: key, t: at(x), shape: `${key}@now`, ...more });
@@ -41,4 +42,8 @@ describe("itemsOf", () => {
   });
   it("hides what's behind the parts nothing happened to", () => expect(itemsOf(d, { open: null, mix: 1 })[1]).toEqual({ shape: "b@now", t: at(1), mask: true }));
   it("shows an interference's two parts", () => expect(pairItems(d, "plate", "b").filter((i) => !("mask" in i)).length).toBe(2));
+});
+
+it("finds a BOM change's part in the 3D model", () => {
+  expect(modelKeyOf(partKey({ sourceDid: "d", sourceEid: "e", onshapePartId: "JND", onshapeName: "Adapter: 8mm | long" }))).toBe("d:e:JND");
 });

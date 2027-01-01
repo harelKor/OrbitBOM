@@ -101,9 +101,9 @@ export function centreOf(b: { centroid?: number[]; hasMass?: boolean }): string 
 }
 export const centreKey = (partId: string) => `@${partId}`;
 
-// How far a part went between two kept Part Studio answers; null when either doesn't say, or nothing moved.
-export function centreShift(before: Record<string, string> | undefined, after: Record<string, string> | undefined, partId: string): Shift | null {
-  const [a, b] = [before, after].map((sigs) => sigs?.[centreKey(partId)]?.split(",").map(Number));
+// How far a part went between two kept Part Studio answers (`was`: its id in the older one); null when either doesn't say, or nothing moved.
+export function centreShift(before: Record<string, string> | undefined, after: Record<string, string> | undefined, was: string, partId = was): Shift | null {
+  const [a, b] = [[before, was] as const, [after, partId] as const].map(([sigs, id]) => sigs?.[centreKey(id)]?.split(",").map(Number));
   if (!a || !b) return null;
   const d: Shift = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   return Math.hypot(...d) > 1e-6 ? d : null;

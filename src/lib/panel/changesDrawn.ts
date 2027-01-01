@@ -12,6 +12,9 @@ export type Role = "added" | "removed" | "changed" | "moved";
 // `role` null: nothing happened to it. `was`: an old shape or place that's only shown with its change open.
 export type Drawn = { copy: Copy; side: "old" | "now"; role: Role | null; id: string | null; was?: boolean };
 
+// A part's 3D model key from a BOM change's (partKey in lib/onshape/bom.ts: "document|tab|part|name").
+export const modelKeyOf = (key: string) => key.split("|").slice(0, 3).join(":");
+
 const plain = (name: string) => name.replace(/ <\d+>$/, "").trim().toLowerCase();
 
 export function drawnChanges(old: Copy[], now: Copy[], changes: Change[], together = false): Drawn[] {

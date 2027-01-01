@@ -7,7 +7,7 @@ import { CadCommitBody } from "@/components/versions/CadCommitWindow";
 import { useCommitChecks } from "@/components/versions/CommitWarnings";
 import { CommitBody } from "@/components/versions/CommitWindow";
 import { scopedTitle } from "@/lib/robotScope";
-import type { Change } from "@/lib/panel/changesDrawn";
+import { modelKeyOf, type Change } from "@/lib/panel/changesDrawn";
 import { UpdateBasepartTile } from "../BasepartTile";
 import { useBridge, type Bridge } from "../live/useBridge";
 import { tileClass, TileBody } from "../tiles";
@@ -15,7 +15,7 @@ import { UpdateSystemTile } from "../UpdateTile";
 import { useBomUpdate } from "../useBomUpdate";
 import { useModelUpdate } from "../useModelUpdate";
 import { useChangesOnModel } from "./useChangesOnModel";
-import { modelKeyOf, useBomScene, useCadScene } from "./useScene";
+import { useBomScene, useCadScene } from "./useScene";
 
 type Props = { query: string; eid: string; robotId: string; systemId: string | null; basepart: boolean; name: string; robotName: string; robotLabel: string | null; scope: string | null; go: "bom" | "cad" | "basepart" | null };
 type Update = ReturnType<typeof useModelUpdate>;

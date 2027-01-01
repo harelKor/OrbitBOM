@@ -148,7 +148,7 @@ export async function commitDraft(
       })
       .where(eq(systems.id, systemId));
     const seq = target?.seq ?? nextSeq;
-    return { versionId, seq, label: versionLabel({ seq, onshapeRef: draft.onshapeRef }), added: applied.added, updated: applied.updated, removed: applied.removed, unknownMachines: rows.unknownMachines, newIds: applied.newIds, changed: changes.flatMap((x) => (x.partId && x.change !== "removed" ? [x.partId] : [])) };
+    return { versionId, seq, label: versionLabel({ seq, onshapeRef: draft.onshapeRef }), added: applied.added, updated: Math.max(applied.updated, changes.filter((c) => c.change === "modified").length), removed: applied.removed, unknownMachines: rows.unknownMachines, newIds: applied.newIds, changed: changes.flatMap((x) => (x.partId && x.change !== "removed" ? [x.partId] : [])) };
   });
 
   // A new part that is an Onshape library part (or product) the inventory knows is linked to

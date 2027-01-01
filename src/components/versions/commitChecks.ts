@@ -11,7 +11,8 @@ import { meshVolume, type PartFacts } from "@/lib/check/weight";
 import { shifted, type Shift } from "@/lib/versions/moves";
 import { loadStudioShapes, matrixOf, partIdOf } from "./studioShapes";
 
-type Placed = { s: number; k: string; t: number[] };
+// `m`: the part's id in its file, when Onshape gave it another since.
+type Placed = { s: number; k: string; t: number[]; m?: string };
 export type CommitModels = { studios: (string | null)[]; keys: string[]; old: Placed[]; now: Placed[]; names: Record<string, string>; facts: Record<string, PartFacts>; ignored: string[]; shifts?: Record<string, Shift> };
 export type CommitChecks = { clashes: Clash[]; weight: WeightChange; models: CommitModels };
 export type CommitCheckRun = { state: "working"; step: string; models?: CommitModels /* once their files are read */ } | ({ state: "done" } & CommitChecks) | { state: "error"; error: string };
@@ -61,21 +62,21 @@ export function runCommitChecks(
     // A Part Studio file the check didn't export again holds parts whose shape it found the same: they
     // are drawn and checked from the file the model has, moved by as much as they moved inside their
     // Part Studio (a turn in there isn't known, only how far the part's middle went).
-    const has = (p: Placed) => !!shapes.get(p.s)?.has(partIdOf(p.k));
-    const kept = new Map(sent.old.filter(has).map((p) => [p.k, p.s]));
-    models = { ...sent, now: sent.now.map((p) => (has(p) || !kept.has(p.k) ? p : { ...p, s: kept.get(p.k)!, t: shifted(p.t, sent.shifts?.[p.k]) })) };
+    const has = (p: Placed) => !!shapes.get(p.s)?.has(partIdOf(p.k, p.m));
+    const kept = new Map(sent.old.filter(has).map((p) => [p.k, p]));
+    models = { ...sent, now: sent.now.map((p) => (has(p) || !kept.has(p.k) ? p : { ...p, s: kept.get(p.k)!.s, m: kept.get(p.k)!.m, t: shifted(p.t, sent.shifts?.[p.k]) })) };
     const both = models;
     // A part's mesh on its side, else the other side's.
     const own = (list: Placed[]) => {
       const m = new Map<string, THREE.BufferGeometry>();
       for (const p of list) {
-        const g = shapes.get(p.s)?.get(partIdOf(p.k));
+        const g = shapes.get(p.s)?.get(partIdOf(p.k, p.m));
         if (g && !m.has(p.k)) m.set(p.k, g);
       }
       return m;
     };
     const [oldGeo, nowGeo] = [own(both.old), own(both.now)];
-    const geometry = (side: "old" | "now", p: Placed) => shapes.get(p.s)?.get(partIdOf(p.k)) ?? (side === "now" ? oldGeo : nowGeo).get(p.k) ?? null;
+    const geometry = (side: "old" | "now", p: Placed) => shapes.get(p.s)?.get(partIdOf(p.k, p.m)) ?? (side === "now" ? oldGeo : nowGeo).get(p.k) ?? null;
 
     step("Weighing…");
     const pause = pauser();

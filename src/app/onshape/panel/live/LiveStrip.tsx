@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { initials } from "@/components/ui/Avatar";
 import type { Picked, PinMark, Place } from "@/lib/panel/bridge";
 import { diameterIn, holeNote, oddHoles, type OddHole } from "@/lib/panel/holes";
-import { rowsFor, type Live, type LiveRow } from "@/lib/panel/live";
+import { followOpen, rowsFor, type Live, type LiveRow } from "@/lib/panel/live";
 import { Close } from "./Close";
 import { Comment } from "./comments/Comment";
 import { PartComments } from "./comments/PartComments";
@@ -14,7 +14,7 @@ import { Neighbours } from "./neighbours/Neighbours";
 import { RobotLine } from "./robot/RobotLine";
 import type { StripProps } from "./strip";
 import { Tools } from "./Tools";
-import { useBridge } from "./useBridge";
+import { useBridge, type Bridge } from "./useBridge";
 
 const REFRESH_MS = 30_000;
 type Answer = { for: string; live: Live | null; signedOut?: boolean; failed?: boolean };
@@ -67,6 +67,23 @@ function useLive(place: Place | null, again: number) {
   return { answer: answer?.for === key ? answer : null, reload };
 }
 
+// The open tab's parts, read from the page itself (no calls of the team's), so a part under a new id is still found.
+function useOpenParts({ bridge, place, again, ask }: Bridge, live: Live | null, picked: string | null): Live | null {
+  const [open, setOpen] = useState<{ eid: string; parts: { key: string; name: string }[] } | null>(null);
+  const unknown = picked && open && !open.parts.some((p) => p.key === picked) ? picked : null; // put in since
+  useEffect(() => {
+    if (bridge < 2 || !place || place.kind === "other" || !live?.robot) return;
+    let on = true;
+    (place.kind === "assembly" ? ask("copies", {}) : ask("parts").then((list) => list.map((p) => ({ key: `${place.did}:${place.eid}:${p.partId}`, name: p.name }))))
+      .then((parts) => on && setOpen({ eid: place.eid, parts }))
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [bridge, place, live, again, ask, unknown]);
+  return useMemo(() => (live && open && open.eid === place?.eid ? followOpen(live, open.parts) : live), [live, open, place?.eid]);
+}
+
 const round = (n: number) => String(Math.round(n * 1000) / 1000);
 const BUSY: Record<NonNullable<LiveRow["busy"]>["kind"], (b: NonNullable<LiveRow["busy"]>) => string> = {
   making: (b) => `In ${b.where} now${b.n ? `, ${b.n} made` : ""}. A change here means making it again.`,
@@ -78,7 +95,8 @@ export function LiveStrip() {
   const b = useBridge();
   const { place, items, measure, pin, again, tell, ask } = b;
   const { answer, reload } = useLive(place, again);
-  const live = answer?.live ?? null;
+  const one = items.length === 1 && items[0].kind !== "other" ? items[0] : null;
+  const live = useOpenParts(b, answer?.live ?? null, one?.key ?? null);
   const [writing, setWriting] = useState<{ on: Picked | null } | null>(null);
   const [neighbours, setNeighbours] = useState(false);
   const [openComment, setOpenComment] = useState<string | null>(null);
@@ -93,7 +111,6 @@ export function LiveStrip() {
     setListing(hole);
     setOpenComment(pin && !hole ? pin.id : null);
   }
-  const one = items.length === 1 && items[0].kind !== "other" ? items[0] : null;
   const pickedNow = one ? `${one.key} ${one.world?.join()}` : "";
   const [seenPick, setSeenPick] = useState(pickedNow);
   if (pickedNow !== seenPick) {

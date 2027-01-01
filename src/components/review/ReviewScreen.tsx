@@ -34,7 +34,7 @@ import type { ReviewComment } from "@/lib/data/cadReview";
 import { toast } from "@/components/ui/Toaster";
 import { Icon } from "@/components/ui/Icon";
 import { CadCommitWindow } from "@/components/versions/CadCommitWindow";
-import { changesBySystem, diffVersions, isOld, OLD, plainKey, type SystemChanges, type VersionChange } from "@/lib/versions/versionDiff";
+import { changesBySystem, diffVersions, idsSince, isOld, OLD, plainKey, type SystemChanges, type VersionChange } from "@/lib/versions/versionDiff";
 import { ChangeList, type ShownChange } from "./ChangeList";
 import { Presence } from "./Presence";
 import type { PageTools } from "./IntegrationBoard";
@@ -460,7 +460,7 @@ export function ReviewScreen({
       setChange(c);
       setSelected(null);
       setFocus(null);
-      const keys = c && (c.kind === "added" ? [c.key] : c.kind === "removed" ? [OLD + c.key] : [c.key, OLD + c.key]);
+      const keys = c && (c.kind === "added" ? [c.key] : c.kind === "removed" ? [OLD + c.key] : [c.key, OLD + (c.old ?? c.key)]);
       tools?.isolate(keys, keys ? { ghost: 0.35 } : undefined);
       if (keys) tools?.zoomTo(keys, 0.4); // with what it sits on around it
       else tools?.view("fit");
@@ -494,7 +494,8 @@ export function ReviewScreen({
       if (!live) return;
       setVdiff({ of: vReady, list: diffVersions(vReady.model, vReady.names, tools.shapeSig), systems: vt?.mode === "compare" ? changesBySystem(vReady.model, vReady.older, vReady.names, tools.shapeSig) : [] });
       if (vt?.mode === "compare" && vt.only?.length) {
-        const only = [...vt.only, ...vt.only.map((k) => OLD + k)];
+        const older = new Map([...idsSince(vReady.model.placements, vReady.names)].map(([was, now]) => [now, was]));
+        const only = [...vt.only, ...vt.only.map((k) => OLD + (older.get(k) ?? k))];
         tools.isolate(only);
         tools.zoomTo(only); // a view of its own, just opened
       }
@@ -505,7 +506,7 @@ export function ReviewScreen({
   }, [tools, vReady, vt]);
   const versionColors = useMemo(() => {
     if (!vt || !vReady) return null;
-    const changed = new Map((diffNow ?? []).map((c) => [c.key, c]));
+    const changed = new Map((diffNow ?? []).flatMap((c) => [[c.key, c] as const, ...(c.before ? [[plainKey(c.before.k), c] as const] : [])]));
     const m = new Map<string, string>();
     for (const p of vReady.model.placements) {
       const c = changed.get(plainKey(p.k));

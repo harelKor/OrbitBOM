@@ -62,6 +62,12 @@ export type DesignFinding = {
 };
 export const findingId = (code: string, keys: string[], extra = "") => [code, ...[...keys].sort(), extra].join("|");
 
+// Either of those with its parts' keys as they are now (rekeyIgnored.ts).
+export function rekeyPair(pair: string, moved: ReadonlyMap<string, string>): string {
+  const words = pair.split("|").map((w) => moved.get(w) ?? w);
+  return words.length === 2 ? pairKey(words[0], words[1]) : [words[0], ...words.slice(1, -1).sort(), words.at(-1)].join("|");
+}
+
 // The AI's write-up of a run (src/lib/check/ai.ts): a summary, and a likely fix per finding id
 // (an overlap's is "clash:<a>|<b>").
 export type AiReview = { summary: string; fixes: Record<string, string>; model: string; at: string };
