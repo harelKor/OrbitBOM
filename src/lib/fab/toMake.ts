@@ -27,14 +27,16 @@ export function batchPieces<P extends StatusInput & { id: string }>(machine: str
   return new Map(parts.map((p) => [p.id, done(p) ? 0 : piecesToMake(p, fails.get(p.id)?.pieces)]));
 }
 
+// The pieces counted at the batch's machine.
+export const printed = (part: StatusInput, machine: string | null) => processesOf(part).reduce((n, x) => (x.machine === machine ? Math.max(n, x.done) : n), 0);
+
 // What a print pack's plates hold. Unlike a sheet's layout, which stays as it was cut, a printed piece that is
 // counted isn't printed again: a pack half done gets plates for the other half (2027-01-01).
 export function piecesToPrint<P extends StatusInput & { id: string }>(machine: string | null, parts: readonly P[], fails: ReadonlyMap<string, OpenFail>): Map<string, number> {
   const amounts = batchPieces(machine, parts, fails);
   for (const p of machine ? parts : []) {
     if (sentBack(p, fails.get(p.id))) continue;
-    const counted = processesOf(p).reduce((n, x) => (x.machine === machine ? Math.max(n, x.done) : n), 0);
-    amounts.set(p.id, atMachine(p, machine!).at === "made" ? 0 : Math.max(0, amounts.get(p.id)! - counted));
+    amounts.set(p.id, atMachine(p, machine!).at === "made" ? 0 : Math.max(0, amounts.get(p.id)! - printed(p, machine)));
   }
   return amounts;
 }

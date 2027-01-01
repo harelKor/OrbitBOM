@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/storage/r2", async (real) => ({ ...(await real<object>()), storageConfigured: () => true, objectExists: async (key: string) => key.includes("kept"), presignDownload: async (key: string) => `https://files/${key}` }));
+const deleted: string[] = [];
+vi.mock("@/lib/storage/cleanup", async (real) => ({ ...(await real<object>()), deleteObjects: async (keys: string[]) => void deleted.push(...keys) }));
+vi.mock("@/lib/storage/uploadCap", () => ({ takeUpload: async () => true, UPLOAD_CAP_REACHED: "cap" }));
+vi.mock("@/lib/storage/r2", async (real) => ({ ...(await real<object>()), storageConfigured: () => true, checkUpload: async () => null, objectSize: async () => 1234, presignUpload: async (key: string) => `https://put/${key}`, objectExists: async (key: string) => key.includes("kept"), presignDownload: async (key: string) => `https://files/${key}` }));
 const url = process.env.TEST_DATABASE_URL;
 
 // A 3D Printing pack handed to Claude (plan/print-builds.md, Harel 2027-01-01).
@@ -52,5 +55,39 @@ else
       expect(files).toHaveLength(2);
       expect(files[0].why_not).toContain("isn't from Onshape");
       await expect(call("get_print_work", { pack_id: shop.id })).rejects.toThrow("isn't a 3D Printing pack");
+    });
+
+    type Part = { id: string; name: string; quantity: number; made: number; shape: unknown; material: string; high: boolean; down: null };
+    const taken = async () => (await call<{ parts: Part[] }>("get_print_work", { pack_id: pack.id })).parts.map(({ id, name, quantity, made, shape, material, high, down }) => ({ id, name, quantity, made, shape, material, high, down, special: "", why: "Flat side down" }));
+    const send = async (parts: Awaited<ReturnType<typeof taken>>) => {
+      const { file_key } = await call<{ file_key: string }>("print_build_upload_link", { pack_id: pack.id, bytes: 1234 });
+      const args = { pack_id: pack.id, file_key, printer: "a1", plates: [{ material: "PLA", seconds: 3600, grams: 20, parts: parts.map((p) => ({ id: p.id, n: p.quantity })) }], parts, ai_name: "Claude" };
+      const { confirm_token } = await call<{ confirm_token: string }>("save_print_build", args);
+      await call("save_print_build", { ...args, confirm_token });
+      return file_key;
+    };
+    it("saves a build on the pack, one at a time, and says when the pack moved on", async () => {
+      const { robotBuilds } = await import("@/lib/print/buildStore");
+      const view = async () => (await robotBuilds(robot.id)).get(pack.id)!;
+      const parts = await taken();
+      const first = await send(parts);
+      expect(await view()).toMatchObject({ by: "Noa", ai: "Claude", printer: "A1", bytes: 1234, old: [] });
+      const second = await send(parts);
+      expect(deleted).toEqual([first]);
+      expect(await db.select().from(schema.printBuilds).where(eq(schema.printBuilds.groupId, pack.id))).toMatchObject([{ fileKey: second }]);
+      // Printing two hubs is what the build is for; asking for more of them isn't in it.
+      await db.update(schema.parts).set({ doneProcess1: 3 }).where(eq(schema.parts.id, hub.id));
+      expect((await view()).old).toEqual([]);
+      await db.update(schema.parts).set({ quantity: 9 }).where(eq(schema.parts.id, hub.id));
+      expect((await view()).old).toEqual([{ part: "Hub", text: "6 to print, the build has 3" }]);
+      await expect(send(parts)).rejects.toThrow("Take it again");
+    });
+    it("takes the build's file along when the pack is deleted", async () => {
+      const { fileKeysFor, fileKeysForGroup } = await import("@/lib/storage/cleanup");
+      const { heldKeys } = await import("@/lib/storage/sweep");
+      const keys = await fileKeysForGroup(pack.id);
+      expect(keys).toHaveLength(1);
+      expect(await fileKeysFor({ robotId: robot.id })).toEqual(keys);
+      expect(await heldKeys([...keys, "prints/other.3mf"])).toEqual(keys);
     });
   });

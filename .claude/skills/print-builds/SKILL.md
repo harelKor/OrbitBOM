@@ -84,10 +84,15 @@ project to read them. No Bambu Studio on this PC: the project is still made, wit
 **Markforged:** the plans here are for Bambu. Make its plates in the app (Print plates on the pack) and give a short list to set
 in Eiger by hand: fibre in which layers, walls, where supports come out.
 
-## 5. Hand over
+## 5. Save it on the pack, and hand over
 
-The project file's path, then a short table: plate, time, grams, and each part with what's special and why. Then what needs a
-person: a mentor's look for PA612 and for big PLA prints, a check of warnings in Bambu Studio, anything you weren't sure of.
+`npm run print -- send <folder> [--note "..."]` shows what would be saved: every part needs its `why`. Show that to the member, and on
+their yes add `--apply`. The pack's card then has the build, with the project to download, in place of the one it had. If the pack
+changed since you took it, it's refused: `take` it again (your plan stays) and slice again. Builds made from STL files have no pack:
+hand over the file's path.
+
+Then say: a short table of plate, time, grams, and each part with what's special and why, and what needs a person: the warnings in
+Bambu Studio, anything you weren't sure of. Nobody has to approve a build (Harel, 2027-01-01).
 Don't call a build good because it sliced: nobody has printed it yet.
 
 ## 6. Learn

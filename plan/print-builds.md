@@ -26,8 +26,15 @@ What it can't know: which way a part is loaded. That is part 2.
 ## Part 2: Claude makes the build
 
 Harel, 2027-01-01: "start building. I want it to be able to do advanced settings like putting more infill in the teeth area of
-pulleys and similar stuff." **Step 1 is built**: the skill, `get_print_work`, `get_print_files`, `npm run print`. It hands over a
-project as a file. Steps 2 to 4 (Order, below) are not built.
+pulleys and similar stuff." **Steps 1 and 2 are built**: the skill, the MCP tools, `npm run print`, and the build saved on its pack.
+Steps 3 and 4 (Order, below) are not built.
+
+Saved builds (step 2): `npm run print -- send <folder> --apply` uploads the project and saves it with `save_print_build`. One a pack
+(`print_builds`, `lib/print/buildStore.ts`), a new one in place of the old one. The pack's card shows "Claude · 3 h 55 min" on its picture;
+pressing it opens `components/fab/BuildWindow.tsx`. Out of date (`buildOld` in `lib/print/build.ts`, worked out as the page opens): a part joined,
+left, changed shape, amount, material, High or side, or the pack went to another printer. Printing its own pieces never makes it old, nor does a newer
+version with the same shape. A build of a pack that changed since it was taken isn't saved. **No approval on a build** (Harel, 2027-01-01: "no need
+for mentor approval").
 
 How the settings of an area work: `src/lib/print/features.ts` finds teeth, bores, screw holes, hex and spline bores in the STL;
 Claude writes `plan.json` by their numbers; `src/lib/print/recipe.ts` checks it (only Bambu's settings we know, `planSchema`) and turns it
@@ -62,8 +69,7 @@ named: it lists the packs that wait and asks which.
 5. **Previews, then saves to the pack**: the project, time and grams per plate, and the reasons. The pack's card shows
    "Claude's build · 3 h 10 min · 95 g" and downloads it. A person opens it, looks, and presses Print.
 
-Claude never starts a printer. PA612 and large PLA prints still go past a mentor, and the card says so until a mentor
-ticks it.
+Claude never starts a printer.
 
 ### What has to be built
 
@@ -71,9 +77,9 @@ ticks it.
 |---|---|
 | MCP `get_print_work` | Packs that wait; for one pack: parts, amounts, material, High / Low, side picked, notes, past prints of the same part. `printBatch` is most of it |
 | MCP `get_print_files` | Links to the parts' released STLs, ten minutes each |
-| MCP `print_upload_link`, `save_print_build` | As the wiring tool sends its 3D: upload, then preview, confirm, save |
+| MCP `print_build_upload_link`, `save_print_build` | As the wiring tool sends its 3D: upload, then preview, confirm, save |
 | MCP `print_result` | "The bore came out tight", "came off the bed": kept with the part and its settings, for the next time |
-| Table `print_builds` | One row a build: pack, file, plates (minutes, grams), settings and why per part, who asked, the mentor's tick, and a word for the parts and shapes it was made from, so an older one is marked out of date |
+| Table `print_builds` | One row a build: pack, file, plates (minutes, grams), settings and why per part, who asked, and a word for the parts and shapes it was made from, so an older one is marked out of date |
 | `npm run print` (on the PC) | `pack` (fetch), `plates`, `slice`, `draw`, `send`. Uses `src/lib/print/` as it is, adding height ranges, modifiers and support blockers to the writer, which the project format has files for |
 | Skill `.claude/skills/print-builds/` | `SKILL.md` = the steps above; `knowledge/` = `settings.md` (the team's, with dates), `materials.md` (PLA, PA612, Onyx), `shapes.md` (pulley, bearing block, spacer, gear, bracket: how each is printed), `results.md` (what printing taught) |
 | The pack's card | Claude's build beside Print plates, with its time and reasons; Out of date when the pack or a part changed |
@@ -93,7 +99,7 @@ where the supports come out. Worth a look in CAD too: a 45 degree chamfer under 
 ### Order, each useful alone
 
 1. **Built 2027-01-01.** Skill, `get_print_work`, `get_print_files`, `npm run print`: Claude hands over a project, sliced here to check it, as a file.
-2. `print_builds`, saving to the pack, the card, out of date, the mentor's tick.
+2. **Built 2027-01-01.** `print_builds`, saving to the pack, the card, out of date.
 3. `print_result` and the knowledge that grows from it.
 4. Markforged list; Eiger itself if the keys turn out to be available.
 

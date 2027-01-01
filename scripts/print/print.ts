@@ -1,14 +1,16 @@
 // npm run print -- <command>: a 3D Printing pack's build for a Claude Code session
 // (.claude/skills/print-builds, plan/print-builds.md, Harel 2027-01-01). It never talks to a printer.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { z } from "zod";
 import { BAMBU_PRINTERS, OVERHANG } from "../../src/config/printPlates";
 import { bambuProject } from "../../src/lib/print/bambu3mf";
+import { buildTotal, hoursText, type BuildPart, type BuildPlate, type Shape } from "../../src/lib/print/build";
 import { features, featureText } from "../../src/lib/print/features";
 import { lay, makePlates, plateParts, type PlatePart } from "../../src/lib/print/plates";
-import { cook, firstPlan, planSchema, PlanError } from "../../src/lib/print/recipe";
+import { cook, firstPlan, planSchema, planWords, PlanError } from "../../src/lib/print/recipe";
 import { sidesOf } from "../../src/lib/print/side";
 import { readStl } from "../../src/lib/print/stl";
 import { zip } from "../../src/lib/zip";
@@ -26,6 +28,9 @@ const HELP = `npm run print -- <command>
                                         and a picture of the middle of each plate
   layer <folder> <plate> <height mm> [--part n]
                                         a picture of one printed layer, whole plate or one part close up
+  send <folder> [--note "..."] [--apply]
+                                        the sliced build onto its pack in OrbitParts, in place of the one there. Without
+                                        --apply it only shows what would be saved
 Printers: ${Object.keys(BAMBU_PRINTERS).join(", ")}`;
 
 const WORK = join(__dirname, "..", "..", "cad-work", "prints");
@@ -33,13 +38,17 @@ const argv = process.argv.slice(2);
 const options = new Map<string, string>();
 const words: string[] = [];
 for (let i = 0; i < argv.length; i++) {
-  if (!argv[i].startsWith("--")) words.push(argv[i]);
+  if (argv[i] === "--apply") options.set("apply", "");
+  else if (!argv[i].startsWith("--")) words.push(argv[i]);
   else options.set(argv[i].slice(2), argv[++i] ?? "");
 }
 const [command, ...rest] = words;
 
-type JobPart = { n: number; id: string; name: string; quantity: number; material: string | null; high: boolean; down: [number, number, number] | null; file: string; about?: unknown };
-type Job = { name: string; pack: string | null; printer: string; parts: JobPart[] };
+type JobPart = { n: number; id: string; name: string; quantity: number; material: string | null; high: boolean; down: [number, number, number] | null; file: string; made?: number; shape?: Shape; about?: unknown };
+type Job = { name: string; pack: string | null; printer: string; parts: JobPart[]; out?: (JobPart & { why: string })[] };
+// What `send` saves, as `slice` left it, and the plan it was made from.
+type Build = { from: string; project: string; plates: BuildPlate[]; parts: BuildPart[] };
+const planWord = (dir: string) => createHash("sha1").update(readFileSync(join(dir, "job.json"))).update(readFileSync(join(dir, "plan.json"))).digest("hex");
 const planFile = z.array(planSchema.extend({ part: z.number().int().positive(), name: z.string().optional() }));
 type PackAnswer = { name: string; machine: string; printer: string | null; parts: (Omit<JobPart, "n" | "file" | "down"> & { down: JobPart["down"] })[] };
 type FilesAnswer = { files: { part_id: string; url?: string; why_not?: string }[] };
@@ -110,9 +119,12 @@ function show(dir: string, only?: number) {
 
 async function make(dir: string) {
   const job = jobOf(dir);
+  const from = planWord(dir);
+  rmSync(join(dir, "build.json"), { force: true });
   const printer = printerOf(job.printer);
   const read = planFile.safeParse(JSON.parse(readFileSync(join(dir, "plan.json"), "utf8")));
   if (!read.success) throw new PlanError(read.error.issues.map((i) => `plan.json ${i.path.join(".")}: ${i.message}`).join("\n"));
+  const special = new Map<string, string>();
   const parts = job.parts.map((p): PlatePart => {
     const plan = read.data.find((x) => x.part === p.n);
     const part = platePart(dir, p);
@@ -122,7 +134,9 @@ async function make(dir: string) {
     const down = lay(turned, false)?.flat.down as [number, number, number] | undefined;
     if (!down) return part;
     try {
-      return { ...turned, recipe: cook(part.mesh, features(part.mesh), down, plan) };
+      const found = features(part.mesh);
+      special.set(p.id, planWords(plan, found));
+      return { ...turned, recipe: cook(part.mesh, found, down, plan) };
     } catch (err) {
       throw err instanceof PlanError ? new PlanError(`Part ${p.n} (${p.name}): ${err.message}`) : err;
     }
@@ -136,9 +150,26 @@ async function make(dir: string) {
   writeFileSync(project, zip(entries, (raw) => deflateRawSync(raw)));
   writeFileSync(join(dir, "plates.json"), JSON.stringify(plates.map((p) => p.copies.map((c) => ({ part: job.parts.find((j) => j.id === c.partId)!.n, outline: c.outline })))));
   console.log(`Project: ${project}`);
-  if (!canSlice()) return console.log("This PC has no Bambu Studio: not sliced, so no time or grams.");
+  const keep = (sliced: { seconds: number; grams: number }[]) => {
+    const build: Build = {
+      from,
+      project,
+      plates: plates.map((p, i) => ({ material: p.material, seconds: sliced[i]?.seconds ?? null, grams: sliced[i]?.grams ?? null, parts: plateParts(p).map((c) => ({ id: c.partId, n: c.count })) })),
+      parts: [...job.parts, ...(job.out ?? [])].map((p) => {
+        const on = plates.reduce((n, x) => n + x.copies.filter((c) => c.partId === p.id).length, 0);
+        const out = "why" in p ? String(p.why) : on < p.quantity ? (left.find((l) => l.partId === p.id)?.why ?? "Its shape couldn't be laid flat") : undefined;
+        return { id: p.id, name: p.name, quantity: p.quantity, made: p.made ?? 0, shape: p.shape ?? { file: null, sig: null }, material: p.material, high: p.high, down: p.down, special: special.get(p.id) ?? "", why: read.data.find((x) => x.part === p.n)?.why ?? "", ...(out && { out }) };
+      }),
+    };
+    writeFileSync(join(dir, "build.json"), JSON.stringify(build, null, 1));
+  };
+  if (!canSlice()) {
+    keep([]);
+    return console.log("This PC has no Bambu Studio: not sliced, so no time or grams.");
+  }
 
   const sliced = await slice(entries, join(dir, "sliced"), printer, [...new Set(plates.map((p) => p.material))]);
+  keep(sliced);
   const was = jsonAt<{ seconds: number; grams: number }>(join(dir, "last.json"));
   sliced.forEach((s, i) => {
     const kinds = Object.entries(s.cm3).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k.toLowerCase()} ${v.toFixed(1)}`);
@@ -151,6 +182,29 @@ async function make(dir: string) {
   const hours = (x: number) => `${Math.floor(x / 3600)} h ${Math.round((x % 3600) / 60)} min`;
   console.log(`\nAll: ${hours(sum.seconds)}, ${sum.grams.toFixed(0)} g${was ? ` (last time ${hours(was.seconds)}, ${was.grams.toFixed(0)} g)` : ""}. Pictures: plate-1.png… (${colourName})`);
   writeFileSync(join(dir, "last.json"), JSON.stringify(sum));
+}
+
+async function send(dir: string, apply: boolean) {
+  const job = jobOf(dir);
+  if (!job.pack) throw new PlanError("This was made from files, not from a pack: there is nowhere to save it. Hand over the project file.");
+  const build = jsonAt<Build>(join(dir, "build.json"));
+  if (!build || build.from !== planWord(dir)) throw new PlanError("The plan changed since it was sliced, or it wasn't yet. Run slice first.");
+  const silent = build.parts.filter((p) => !p.out && !p.why).map((p) => p.name);
+  if (silent.length) throw new PlanError(`Say why in plan.json first, for: ${silent.join(", ")}.`);
+  if (job.parts.some((p) => !p.shape)) throw new PlanError("This pack was taken by an older version of this tool. Take it again: its plan stays.");
+  const total = buildTotal(build.plates);
+  console.log(`${job.name}, ${BAMBU_PRINTERS[job.printer].name}: ${build.plates.length} plate${build.plates.length === 1 ? "" : "s"}${total ? `, ${hoursText(total.seconds)}, ${total.grams.toFixed(0)} g` : ", not sliced"}`);
+  for (const p of build.parts) console.log(p.out ? `   NOT IN IT: ${p.name}: ${p.out}` : `   ${p.quantity} x ${p.name}: ${p.special || "nothing special"}. ${p.why}`);
+  if (!apply) return console.log("Nothing sent. Add --apply to save it on the pack.");
+  const file = readFileSync(build.project);
+  const { file_key, put_url } = await call<{ file_key: string; put_url: string }>("print_build_upload_link", { pack_id: job.pack, bytes: file.length });
+  const put = await fetch(put_url, { method: "PUT", body: new Uint8Array(file) });
+  if (!put.ok) throw new Error(`The project didn't upload (${put.status}). Try again.`);
+  const args = { pack_id: job.pack, file_key, printer: job.printer, plates: build.plates, parts: build.parts, ...(options.get("note") && { note: options.get("note") }), ai_name: "Claude" };
+  const plan = await call<{ confirm_token: string; preview: Record<string, unknown> }>("save_print_build", args);
+  if (plan.preview.replaces) console.log(`In place of ${String(plan.preview.replaces)}.`);
+  await call("save_print_build", { ...args, confirm_token: plan.confirm_token });
+  console.log("Saved on the pack's card.");
 }
 
 async function main() {
@@ -172,9 +226,10 @@ async function main() {
         shapes.set(f.part_id, new Uint8Array(await res.arrayBuffer()));
       }
     }
-    const parts = pack.parts.filter((p) => shapes.has(p.id)).map(({ id, name, quantity, material, high, down, ...about }, i) => ({ n: i + 1, id, name, quantity, material, high, down, file: `stl/${i + 1}.stl`, about }));
+    const parts = pack.parts.filter((p) => shapes.has(p.id)).map(({ id, name, quantity, material, high, down, made, shape, ...about }, i) => ({ n: i + 1, id, name, quantity, material, high, down, made, shape, file: `stl/${i + 1}.stl`, about }));
+    const out = pack.parts.filter((p) => !shapes.has(p.id)).map(({ id, name, quantity, material, high, down, made, shape }) => ({ n: 0, id, name, quantity, material, high, down, made, shape, file: "", why: files.find((f) => f.part_id === id)?.why_not ?? "It has no file" }));
     if (!parts.length) throw new PlanError("None of its parts have a shape to print.");
-    show(save({ name: pack.name, pack: rest[0], printer: printer!, parts }, shapes));
+    show(save({ name: pack.name, pack: rest[0], printer: printer!, parts, out }, shapes));
   } else if (command === "files") {
     printerOf(options.get("printer"));
     const shapes = new Map<string, Uint8Array>();
@@ -192,6 +247,7 @@ async function main() {
     show(save({ name: parts.length > 1 ? `${parts[0].name} and ${parts.length - 1} more` : parts[0].name, pack: null, printer: options.get("printer")!, parts }, shapes));
   } else if (command === "show") show(folder(rest[0]), Number(rest[1]) || undefined);
   else if (command === "slice") await make(folder(rest[0]));
+  else if (command === "send") await send(folder(rest[0]), options.has("apply"));
   else if (command === "layer") {
     const dir = folder(rest[0]);
     const s = readGcode(join(dir, "sliced", `plate_${rest[1]}.gcode`));

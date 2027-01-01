@@ -19,8 +19,8 @@ export const RESTORE_SCOPES = {
   },
   bom: {
     label: "BOM",
-    text: "Robots, systems, parts with their status, counts and notes, fab batches with their sheets, times and stickers, merges, file and drawing links, robot issues, prototype tests, wiring, pit lists, and the material list.",
-    tables: ["robots", "systems", "parts", "partFiles", "partDrawings", "partGroups", "groupMembers", "groupFiles", "fabTimes", "batchStock", "stickers", "merges", "mergeMembers", "materialGroups", "materialColors", "robotIssues", "prototypeTests", "robotWirings", "wiringTicks", "pitEvents", "pitLines", "pitTicks"],
+    text: "Robots, systems, parts with their status, counts and notes, fab batches with their sheets, times, print builds and stickers, merges, file and drawing links, robot issues, prototype tests, wiring, pit lists, and the material list.",
+    tables: ["robots", "systems", "parts", "partFiles", "partDrawings", "partGroups", "groupMembers", "groupFiles", "printBuilds", "fabTimes", "batchStock", "stickers", "merges", "mergeMembers", "materialGroups", "materialColors", "robotIssues", "prototypeTests", "robotWirings", "wiringTicks", "pitEvents", "pitLines", "pitTicks"],
   },
 } as const satisfies Record<string, { label: string; text: string; tables: BackupTable[] }>;
 export type RestoreScope = keyof typeof RESTORE_SCOPES;
@@ -35,7 +35,7 @@ const KEEP_ADDED: BackupTable[] = ["stickers"];
 const UNIQUE_NAMES: Partial<Record<BackupTable, string>> = { inventoryLocations: "name", inventoryConditions: "label", baseMaterials: "name", bores: "name" };
 // One row per batch (one open one, for its sheet), one line per part on a pit list: a row made since
 // for the same one would refuse the backup's, so it gives way.
-const ONE_PER: Partial<Record<BackupTable, string[]>> = { fabTimes: ["groupId"], batchStock: ["groupId"], pitLines: ["eventId", "partId"] };
+const ONE_PER: Partial<Record<BackupTable, string[]>> = { fabTimes: ["groupId"], printBuilds: ["groupId"], batchStock: ["groupId"], pitLines: ["eventId", "partId"] };
 
 export type RestoreResult = { safetyCopy: string | null; tables: { table: string; restored: number; removed: number }[] };
 

@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0159. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0160. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -791,6 +791,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   teeth, bores and holes in the STL, `recipe.ts` turns a written plan into areas with other settings, support blockers and height ranges (`PlatePart.recipe`;
   the plates window gives none), the PC's Bambu Studio slices it and `gcode.ts` draws a printed layer. Look at that layer before believing a
   setting: 100% grid infill isn't solid. What a print pack still makes is `piecesToPrint` (`fab/toMake.ts`), not `batchPieces`.
+  `npm run print -- send` saves it on the pack (`print_builds`, one a pack, `lib/print/buildStore.ts`; MCP `save_print_build`): the card's "Claude" button opens
+  `BuildWindow`, and `buildOld` (`lib/print/build.ts`, pure) says why it's out of date. No approval on a build (Harel, 2027-01-01).
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
   A batch nobody started is **Batched** (was "Ready to Fab"); a loose Released part may start with no batch, from its own

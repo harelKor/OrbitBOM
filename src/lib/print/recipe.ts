@@ -253,3 +253,29 @@ export function cook(mesh: Tris, list: Feature[], down: V3, plan: z.output<typeo
   if (layers.some((l, i) => i && l.from < layers[i - 1].to - 1e-6)) fail("Two height ranges overlap.");
   return { settings: solid(plan.settings), areas, layers };
 }
+
+// What a plan sets, in a few words, for the pack's card: "teeth 100% infill, no supports · 0.12 mm layers at teeth".
+const WORDS: Record<string, (v: string) => string | null> = {
+  sparse_infill_density: (v) => `${v} infill`,
+  sparse_infill_pattern: () => null,
+  wall_loops: (v) => `${v} walls`,
+  layer_height: (v) => `${v} mm layers`,
+  brim_width: (v) => `${v} mm brim`,
+  brim_type: (v) => (v === "no_brim" ? "no brim" : null),
+  enable_support: (v) => (v === "1" ? "supports" : "no supports"),
+  wall_generator: (v) => (v === "arachne" ? "thin spots filled" : null),
+};
+const settingWords = (s: Settings) => Object.entries(s).flatMap(([k, v]) => (WORDS[k] ? (WORDS[k](v) ?? []) : `${k.replaceAll("_", " ")} ${v}`));
+export function planWords(plan: z.output<typeof planSchema>, list: Feature[]): string {
+  const KIND = { teeth: "teeth", bore: "bore", hole: "holes", hex: "hex bore", spline: "spline bore", boss: "round outside" };
+  const where = (at: z.output<typeof place>["at"]) => (typeof at === "string" ? at : [...new Set((at ?? []).flatMap((n) => list.find((f) => f.n === n)?.kind ?? []))].map((k) => KIND[k]).join(" and "));
+  const supports = { none: "no supports", always: "supports" };
+  return [
+    settingWords(plan.settings).join(", "),
+    ...plan.areas.map((a) => `${a.name ?? (where(a.at) || "an area")}: ${[...settingWords(a.settings ?? {}), ...(a.supports ? [supports[a.supports]] : [])].join(", ")}`),
+    ...plan.layers.map((l) => `${settingWords(l.settings).join(", ")} ${l.at ? `at the ${where(l.at)}` : `from ${l.from ?? 0}${l.to ? ` to ${l.to}` : ""} mm up`}`),
+  ]
+    .filter(Boolean)
+    .join(" · ")
+    .slice(0, 500);
+}

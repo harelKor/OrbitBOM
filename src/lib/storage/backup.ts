@@ -41,6 +41,7 @@ export const BACKUP_TABLES = {
   robotIssues: schema.robotIssues,
   prototypeTests: schema.prototypeTests,
   robotWirings: schema.robotWirings,
+  printBuilds: schema.printBuilds,
   wiringTicks: schema.wiringTicks,
   pitEvents: schema.pitEvents,
   pitLines: schema.pitLines,

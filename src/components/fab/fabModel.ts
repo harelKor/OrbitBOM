@@ -1,3 +1,4 @@
+import type { BuildView } from "@/lib/print/build";
 import type { Priority } from "@/config/priorities";
 import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, type StatusName } from "@/config/statuses";
 import { type CardPart } from "@/components/bom/types";
@@ -38,6 +39,7 @@ export type Batch = {
   machine: string | null;
   madeBy: string | null;
   printer?: string | null; // a 3D Printing batch's own printer (batchPrinters in config/machines.ts)
+  build?: BuildView | null; // a Bambu pack's build made by Claude (lib/print/build.ts)
   priority: Priority;
   gcode: { id: string; filename: string; olderThan?: string[] } | null; // `olderThan`: its parts that changed after it was uploaded
   createdAt: string; // ISO; a closed batch shows its date

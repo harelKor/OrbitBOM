@@ -18,6 +18,7 @@ import { asksWhy, pickableStatuses } from "@/components/shell/mode";
 import { Chevron } from "@/components/ui/Chevron";
 import { Icon } from "@/components/ui/Icon";
 import { toast } from "@/components/ui/Toaster";
+import { buildTotal, hoursText } from "@/lib/print/build";
 import { notSavedMessage, safeAction } from "@/lib/safeAction";
 import { CutName, NAME_BOX } from "@/components/ui/CutName";
 import { LocalTime } from "@/components/ui/LocalTime";
@@ -41,6 +42,7 @@ import { isSecondary, isSentBack } from "./SecondaryNotes";
 import { ASK_LABEL, BatchStockLines, type StockAsk } from "./BatchStockWindow";
 import type { StockQuestion } from "@/lib/fab/stockPlan";
 
+const BuildWindow = dynamic(() => import("./BuildWindow").then((m) => m.BuildWindow), { ssr: false });
 const PlatesWindow = dynamic(() => import("./PlatesWindow").then((m) => m.PlatesWindow), { ssr: false });
 
 export { collageGrid };
@@ -128,6 +130,7 @@ export function BatchCard({
   const open = section ? section.id === batch.id : ownOpen;
   const setOpen = (next: boolean) => (section ? section.set(next ? batch.id : null) : setOwnOpen(next));
   const [layoutOpen, setLayoutOpen] = useState(false);
+  const [buildOpen, setBuildOpen] = useState(false);
   const [over, setOver] = useState(false);
   const [madeBy, setMadeBy] = useState(batch.madeBy ?? "");
   const [priority, setPriority] = useState(batch.priority);
@@ -351,6 +354,35 @@ export function BatchCard({
       ))}
     </select>
   );
+  // Claude's build of a print pack (Harel, 2027-01-01): over the picture, so a card keeps its height when one comes.
+  const build = pack ? batch.build : null;
+  const buildTime = build && buildTotal(build.plates);
+  const buildButton = build && (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        setBuildOpen(true);
+      }}
+      title={build.old.length ? "The pack changed since this build was made" : "What it takes, what was set for each part, and the file for Bambu Studio"}
+      className={`press pointer-events-auto flex max-w-full min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[0.6875rem] font-bold shadow-sm transition-shadow hover:border-accent active:scale-[0.98] pointer-coarse:min-h-9 pointer-coarse:text-xs ${
+        build.old.length ? "border-amber-500 bg-amber-400 text-slate-950" : "border-line-strong bg-surface/90 text-fg backdrop-blur-md"
+      }`}
+    >
+      <Icon name="layers" className="h-3.5 w-3.5 shrink-0" />
+      <span className="min-w-0 truncate">Claude</span>
+      {build.old.length > 0 ? <span className="shrink-0">· <span>Out of date</span></span> : buildTime && <span className="shrink-0 tabular-nums">· <span>{hoursText(buildTime.seconds)}</span></span>}
+    </button>
+  );
+  const buildDialog =
+    build &&
+    buildOpen &&
+    createPortal(
+      <div onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+        <BuildWindow build={build} name={title || batch.name} onClose={() => setBuildOpen(false)} />
+      </div>,
+      document.body,
+    );
   // Controls inside the card don't open or close it.
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   // Cards from elsewhere dropped on the batch join it (a whole batch doesn't).
@@ -735,6 +767,7 @@ export function BatchCard({
             <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
               {!pack && <span className="min-w-0 max-w-40">{userBox}</span>}
               {printerBox && <span onClick={stop}>{printerBox}</span>}
+              {buildButton}
               {cart && <span onClick={stop}>{cart.delivery}</span>}
               {cart?.subtotal}
               <span onClick={stop}>{statusMenu}</span>
@@ -747,6 +780,7 @@ export function BatchCard({
           <Chevron open={open} small />
         </div>
         {layoutDialog}
+        {buildDialog}
       </div>
       {panel}
       </>
@@ -825,6 +859,7 @@ export function BatchCard({
               {downloadButtons}
             </span>
           )}
+          {buildButton && <span className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex">{buildButton}</span>}
           {came && came.came < came.of && (
             <span className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-surface/90 px-2 py-0.5 text-[0.6875rem] font-bold text-fg tabular-nums shadow-sm">{`${came.came} of ${came.of} came`}</span>
           )}
@@ -836,7 +871,7 @@ export function BatchCard({
             <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-10 h-1.5 bg-red-600 shadow-[0_0_8px_1px_rgba(220,38,38,0.5)] sm:hidden" />
           )}
           {(changed || members.some(isSentBack)) && (
-            <span className={`pointer-events-none absolute inset-x-0 flex flex-wrap justify-center gap-1 max-sm:sr-only ${work ? "bottom-12" : came ? "bottom-9" : "bottom-2"}`}>
+            <span className={`pointer-events-none absolute inset-x-0 flex flex-wrap justify-center gap-1 max-sm:sr-only ${work || build ? "bottom-12" : came ? "bottom-9" : "bottom-2"}`}>
               {changed && (
                 <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[0.6875rem] font-bold tracking-wide text-white uppercase shadow-[0_0_10px_2px_rgba(220,38,38,0.45)]" title="A part in this batch changed after it was released">
                   Changed
@@ -907,6 +942,7 @@ export function BatchCard({
             </div>
           )}
           {layoutDialog}
+          {buildDialog}
           {work?.action && <div data-undo="" className="mt-auto" onClick={stop}>{work.action}</div>}
         </div>
         )}
