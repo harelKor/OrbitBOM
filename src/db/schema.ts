@@ -1298,6 +1298,10 @@ export const reviewComments = pgTable(
     anchors: jsonb("anchors").$type<Anchor[]>(),
     // The Design Review it belongs to (Harel, 2026-11-18).
     designReviewId: uuid("design_review_id").references(() => designReviews.id, { onDelete: "set null" }),
+    // The one person it's for (Harel, 2027-01-01). Taking it on (onItBy) is theirs to do.
+    assignedTo: uuid("assigned_to").references(() => members.id, { onDelete: "set null" }),
+    // The CAD version it was fixed in, set with To check / Done: Onshape's id (null: not a version yet) and its name.
+    fixedIn: jsonb("fixed_in").$type<{ id: string | null; name: string }>(),
   },
   (t) => [
     index("review_comments_design_review_idx").on(t.designReviewId),
@@ -1327,6 +1331,32 @@ export const reviewCommentReplies = pgTable(
     editedAt: timestamp("edited_at", { withTimezone: true }),
   },
   (t) => [index("review_comment_replies_comment_idx").on(t.commentId, t.createdAt)],
+);
+
+// What each Onshape tab takes from other documents: a Derive, or a system in a robot's assembly, and the version it
+// stands on (Harel, 2027-01-01, plan/onshape-extension.md). The extension reads it from the open document and sends the
+// whole list of that workspace, so who uses a system's geometry is known without Onshape calls. `parts`: Onshape names
+// of what's taken, when they're known.
+export const onshapeLinks = pgTable(
+  "onshape_links",
+  {
+    did: text("did").notNull(),
+    wid: text("wid").notNull(),
+    eid: text("eid").notNull(),
+    featureId: text("feature_id").notNull(),
+    docName: text("doc_name").notNull(),
+    tabName: text("tab_name").notNull(),
+    featureName: text("feature_name").notNull(),
+    kind: text("kind").$type<"derive" | "assembly">().notNull(),
+    sourceDid: text("source_did").notNull(),
+    sourceEid: text("source_eid").notNull(),
+    sourceVersionId: text("source_version_id"), // null: follows the same document's workspace
+    sourceVersionName: text("source_version_name"),
+    parts: jsonb("parts").$type<string[]>().notNull().default([]),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+    seenBy: uuid("seen_by").references(() => members.id, { onDelete: "set null" }),
+  },
+  (t) => [primaryKey({ columns: [t.wid, t.eid, t.featureId] }), index("onshape_links_source_idx").on(t.sourceDid)],
 );
 
 // Onshape's Named views of a robot's 3D view (S6, plan/cad-3d-viewer.md): saved from the view
