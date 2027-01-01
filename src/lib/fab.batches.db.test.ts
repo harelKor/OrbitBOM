@@ -21,7 +21,7 @@ else
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
     const { applyPartChanges } = await import("./parts/apply");
-    const { createFabBatch, moveToFabBatch, startFabBatch, takeFabParts, gatherMyBatches } = await import("@/app/(app)/groups/actions");
+    const { createFabBatch, moveToFabBatch, startFabBatch, takeFabParts, gatherMyBatches, updateGroup } = await import("@/app/(app)/groups/actions");
     const { computeStatus, partStatusLabel } = await import("./status");
 
     const tag = randomUUID().slice(0, 8);
@@ -263,5 +263,24 @@ else
       expect(now.map((p) => computeStatus(p))).toEqual(["Gcoded", "Not Started", "Released", computeStatus(busy)]);
       expect(now[0].doneProcess1).toBe(2);
       expect(now[3].addedProcesses[0].done).toBe(1);
+    });
+
+    it("links a Bambu batch to its printer, and only to one of Bambu's", async () => {
+      const [a, b] = await db
+        .insert(schema.parts)
+        .values(["Hub", "Cap"].map((n, i) => ({ systemId: system.id, material: "PLA", quantity: 1, process1: i ? "3d-markforged" : "3d-bambu", onshapeName: `${n} ${tag}`, designState: "Released" })))
+        .returning();
+      expect(await createFabBatch(robot.id, [a.id], "3d-bambu", undefined, undefined, { printer: "ender" })).toHaveProperty("error");
+      expect(await createFabBatch(robot.id, [a.id], "3d-bambu", undefined, undefined, { printer: "h2d" })).not.toHaveProperty("error");
+      const { id } = await batchOf(a.id);
+      const printerNow = async () => (await db.select({ printer: schema.partGroups.printer }).from(schema.partGroups).where(eq(schema.partGroups.id, id)))[0].printer;
+      expect(await printerNow()).toBe("h2d");
+      expect(await updateGroup(id, { printer: "p2s" })).toEqual({});
+      expect(await updateGroup(id, { printer: "ender" })).toHaveProperty("error");
+      expect(await printerNow()).toBe("p2s");
+      expect(await updateGroup(id, { printer: null })).toEqual({});
+      expect(await printerNow()).toBeNull();
+      // The Markforged's page is one printer: nothing to pick.
+      expect(await createFabBatch(robot.id, [b.id], "3d-markforged", undefined, undefined, { printer: "h2d" })).toHaveProperty("error");
     });
   });

@@ -154,7 +154,7 @@ const machinesSoFar = (p: StatusInput) => {
 // stock with the batch's other parts (`already`).
 export function fabBatchRefusal(machine: { id: string; name: string }, parts: BatchPart[], already: BatchPart[] = []): string | null {
   const name = (p: BatchPart) => ("displayName" in p && (p.displayName as string | null)) || ("onshapeName" in p && (p.onshapeName as string | null)) || "A part";
-  const off = parts.find((p) => statusMachine(p) !== machine.id);
+  const off = parts.find((p) => getMachine(statusMachine(p) ?? "")?.id !== machine.id);
   if (off) {
     const at = statusMachine(off);
     return at ? `${name(off)} is at ${getMachine(at)?.name ?? at} now, not ${machine.name}: a batch only takes parts at its machine.` : `${name(off)} has no machine: give it one before it goes into a batch.`;

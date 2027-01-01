@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0158. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0159. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -779,6 +779,9 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   back exactly (`drawing/dxf.ts`); an outline with any other curve (`isRough`) is read once at 0.01 mm (`fineShape`, `flatMesh`'s `finer`;
   1 call per part and version). Never round an outline coarser than 0.0001 mm: circles stop being found.
   A Beth El pack has a folder per part with its drawing PDF (`packWithDrawings`, `drawing/sheet.ts`, `sheetPdf`).
+- 3D Printing has two pages, Bambu and Markforged (a Mark Two) (Harel, 2027-01-01). Each Bambu pack is linked to the printer it prints on:
+  `part_groups.printer`, the list `batchPrinters` in `config/machines.ts` (by model), picked with ＋ Pack or on the pack's card. The H2D is one of
+  them, no longer a machine: `3d-h2d` / "H2D" (Onshape, history, old links) resolve to Bambu.
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
   A batch nobody started is **Batched** (was "Ready to Fab"); a loose Released part may start with no batch, from its own

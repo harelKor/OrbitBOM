@@ -31,7 +31,7 @@ import {
   toPrintStatus,
   type StatusName,
 } from "@/config/statuses";
-import { COTS_PROCESS, areaOfMachine, isFactoryFabMachine, isPrinter, type FabArea } from "@/config/machines";
+import { COTS_PROCESS, areaOfMachine, getMachine, isFactoryFabMachine, isPrinter, type FabArea } from "@/config/machines";
 import { COTS_IN_STOCK, ORDER_STATUSES, cotsStatusOf, isCotsStatusName, type CotsStatusName } from "@/config/cots";
 
 // A made part's status or a COTS part's.
@@ -226,7 +226,7 @@ export const factoryOf = (part: StatusInput) => {
 };
 export const printerOf = (part: StatusInput) => {
   const m = statusMachine(part);
-  return isPrinter(m) ? m : null;
+  return isPrinter(m) ? getMachine(m!)!.id : null; // by id: an undo can bring "3d-h2d" back (config/machines.ts)
 };
 export const areaOf = (part: StatusInput): FabArea | null => areaOfMachine(statusMachine(part));
 

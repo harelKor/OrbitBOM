@@ -308,7 +308,7 @@ const PARTS: PartDef[] = [
   { sys: "intake", pn: "1690-26-201-03", name: "Intake Gusset", qty: 4, item: "al3", p1: "laser", status: "Released", expect: "Released", designer: "yael" },
   { sys: "intake", pn: "1690-26-201-02", name: "Intake Bumper Plate", qty: 1, item: "pc3", p1: "laser", status: "Not Started", expect: "Not Started", designer: "yael" },
   { sys: "intake", pn: "1690-26-221-01", name: "Roller Shaft", qty: 3, item: "hexshaft", p1: "lathe", status: "Released", expect: "Released", designer: "yael" },
-  { sys: "intake", pn: "1690-26-221-02", name: "Roller Spacer", qty: 6, item: "petg", p1: "3d-h2d", status: "Gcoded", expect: "Sliced", designer: "yael" },
+  { sys: "intake", pn: "1690-26-221-02", name: "Roller Spacer", qty: 6, item: "petg", p1: "3d-bambu", status: "Gcoded", expect: "Sliced", designer: "yael" },
   { sys: "intake", pn: "1690-26-231-01", name: "Pivot Bracket", qty: 2, item: "al5", p1: "zivudim", status: "In Factory", expect: "In Factory", designer: "yael" },
   { sys: "intake", name: "NEO 550", qty: 2, cots: true, item: "neo550", status: "In Order List", expect: "In Order List", orderQty: 4 },
   { sys: "intake", name: "SPARK MAX Motor Controller", qty: 2, cots: true, item: "sparkmax", status: "In Order List", expect: "In Order List" },
@@ -436,7 +436,7 @@ const BATCHES = [
   { key: "laser-3mm", name: "Laser – 3mm plates", machine: "laser", madeBy: "omer", color: "#38bdf8", parts: ["1690-26-101-01"] },
   { key: "laser-5mm", name: "Laser – 5mm plates", machine: "laser", madeBy: "omer", color: "#f472b6", parts: ["1690-26-201-01"] },
   { key: "cnc-rails", name: "CNC – frame rails", machine: "cnc", madeBy: "maya", color: "#a3e635", parts: ["1690-26-101-02", "1690-26-101-03"] },
-  { key: "bambu-pla", name: "Bambu – PLA hubs", machine: "3d-bambu", madeBy: "maya", color: "#fbbf24", parts: ["1690-26-112-01"] },
+  { key: "bambu-pla", name: "Bambu – PLA hubs", machine: "3d-bambu", printer: "p2s", madeBy: "maya", color: "#fbbf24", parts: ["1690-26-112-01"] },
   // The signed-in account's own (the recorder names it "Demo Admin"): the dashboard's Shop Fab box
   // says "You have 2" (record/robot-dashboard.ts).
   { key: "lathe-rollers", name: "Lathe – roller shafts", machine: "lathe", madeBy: "me", color: "#c084fc", parts: ["1690-26-221-01"] },
@@ -445,7 +445,7 @@ const BATCHES = [
   { key: "laser-skid", name: "Laser – skid plate", machine: "laser", madeBy: "omer", color: "#22d3ee", parts: ["1690-26-103-01"] },
   { key: "laser-brackets", name: "Laser – brackets", machine: "laser", madeBy: "maya", color: "#e879f9", parts: ["1690-26-103-02", "1690-26-103-03", "1690-26-103-04"] },
   { key: "laser-gearbox", name: "Laser – gearbox plates", machine: "laser", madeBy: "omer", color: "#34d399", parts: ["1690-26-104-01", "1690-26-104-02"] },
-  { key: "bambu-mounts", name: "Bambu – mounts", machine: "3d-bambu", madeBy: null, color: "#f59e0b", parts: ["1690-26-342-01", "1690-26-342-02"] },
+  { key: "bambu-mounts", name: "Bambu – mounts", machine: "3d-bambu", printer: "h2d", madeBy: null, color: "#f59e0b", parts: ["1690-26-342-01", "1690-26-342-02"] },
   { key: "pcbway-guides", name: "PCBway – cable guides", machine: "3d-pcbway", madeBy: null, color: "#60a5fa", parts: ["1690-26-501-02"] },
 ];
 const ME = "Demo Admin";
@@ -909,7 +909,7 @@ async function seedVersions(tx: Tx) {
 }
 
 async function seedFab(tx: Tx) {
-  await tx.insert(s.partGroups).values(BATCHES.map((b, i) => ({ id: demoId(`batch:${b.key}`), robotId: DEMO_ROBOT_ID, name: b.name, color: b.color, machine: b.machine, madeBy: b.madeBy === "me" ? ME : b.madeBy ? memberName(b.madeBy) : null, createdAt: ago(1, i) })));
+  await tx.insert(s.partGroups).values(BATCHES.map((b, i) => ({ id: demoId(`batch:${b.key}`), robotId: DEMO_ROBOT_ID, name: b.name, color: b.color, machine: b.machine, printer: b.printer ?? null, madeBy: b.madeBy === "me" ? ME : b.madeBy ? memberName(b.madeBy) : null, createdAt: ago(1, i) })));
   await tx.insert(s.groupMembers).values(
     BATCHES.flatMap((b) =>
       b.parts.map((pn) => {
@@ -1231,10 +1231,10 @@ async function seedAiLogs(tx: Tx, dev: string | null) {
   for (const pn of ["1690-26-421-01", "1690-26-421-02"]) setup("review-batch:ai", memberId("dana"), "mcp", ago(0, 4), pn);
   for (const pn of ["1690-26-201-02", "1690-26-501-01", "1690-26-511-04", "1690-26-501-03", "1690-26-501-02", "1690-26-511-01"]) setup("review-batch:rule", memberId("yael"), "ui", ago(0, 8), pn);
   for (const pn of ["1690-26-331-01", "1690-26-332-01"]) setup("ai-batch:hood", memberId("itai"), "mcp", ago(1, 2), pn);
-  // Reverted: Process 1 moved to the H2D and back (the undo is a batch of its own).
+  // Reverted: Process 1 moved to the Markforged and back (the undo is a batch of its own).
   for (const pn of ["1690-26-341-01", "1690-26-341-02"]) {
-    set("ai-batch:printer", memberId("itai"), "mcp", ago(2, 3), pn, "process1", "3d-bambu", "3d-h2d");
-    set("ai-batch:printer-undo", memberId("itai"), "ui", ago(2, 1), pn, "process1", "3d-h2d", "3d-bambu");
+    set("ai-batch:printer", memberId("itai"), "mcp", ago(2, 3), pn, "process1", "3d-bambu", "3d-markforged");
+    set("ai-batch:printer-undo", memberId("itai"), "ui", ago(2, 1), pn, "process1", "3d-markforged", "3d-bambu");
   }
   await tx.insert(s.partHistory).values(rows);
   await tx.insert(s.inventoryItemHistory).values({ id: demoId("item-history:al5:need"), itemId: itemId("al5"), field: "seasonNeed", oldValue: 2, newValue: 3, memberId: memberId("itai"), via: "mcp", aiName: "Claude Opus 5.5", batchId: demoId("ai-batch:hood"), at: ago(1, 2) });

@@ -37,6 +37,7 @@ export type Batch = {
   name: string;
   machine: string | null;
   madeBy: string | null;
+  printer?: string | null; // a 3D Printing batch's own printer (batchPrinters in config/machines.ts)
   priority: Priority;
   gcode: { id: string; filename: string; olderThan?: string[] } | null; // `olderThan`: its parts that changed after it was uploaded
   createdAt: string; // ISO; a closed batch shows its date

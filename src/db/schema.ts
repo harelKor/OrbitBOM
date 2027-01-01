@@ -873,6 +873,7 @@ export const partGroups = pgTable(
     priority: priority("priority").notNull().default("normal"),
     machine: text("machine"), // set on a To Fab batch: the machine (config id) its parts are made on
     madeBy: text("made_by"), // a To Fab batch's member, by name (who created it, changeable)
+    printer: text("printer"), // a 3D Printing batch's own printer (`batchPrinters` in config/machines.ts), once picked
     // The Auto Layout window's last state (positions, turns, gap, margin, sheet), restored on open,
     // and the "Batch - <name>" assembly it made in Onshape (src/lib/fab/onshapeLayout.ts). Saving
     // one half merges into the column (jsonb ||), never wiping the other.

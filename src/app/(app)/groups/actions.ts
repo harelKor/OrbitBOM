@@ -3,7 +3,7 @@
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { areaOfMachine, getMachine } from "@/config/machines";
+import { areaOfMachine, batchPrinters, getMachine } from "@/config/machines";
 import { PRIORITIES, type Priority } from "@/config/priorities";
 import { IN_PROCESS_LATER, RELEASED_LATER, STATUSES, processStatusOf, type StatusName } from "@/config/statuses";
 import { db, schema } from "@/db";
@@ -100,7 +100,9 @@ const groupDetails = z.object({
     .optional(),
   priority: z.enum(PRIORITIES).optional(),
   madeBy: z.string().trim().min(1).max(200).nullable().optional(),
+  printer: z.string().max(40).nullable().optional(), // one of its machine's (batchPrinters)
 });
+const noSuchPrinter = (machine: string | null | undefined, printer: string | null | undefined) => !!printer && !batchPrinters(machine).some((p) => p.id === printer);
 
 export async function updateGroup(groupId: string, details: unknown): Promise<ActionResult> {
   const member = await requireCapability("work");
@@ -108,9 +110,10 @@ export async function updateGroup(groupId: string, details: unknown): Promise<Ac
   const parsed = groupDetails.safeParse(details);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const to = parsed.data.madeBy;
-  const [before] = to ? await db.select({ madeBy: partGroups.madeBy }).from(partGroups).where(eq(partGroups.id, groupId)) : [];
+  const [before] = to || parsed.data.printer ? await db.select({ madeBy: partGroups.madeBy, machine: partGroups.machine }).from(partGroups).where(eq(partGroups.id, groupId)) : [];
+  if (noSuchPrinter(before?.machine, parsed.data.printer)) return { error: "Unknown printer." };
   await db.update(partGroups).set(parsed.data).where(eq(partGroups.id, groupId));
-  if (before && before.madeBy !== to) pushBatchesGivenLater([groupId], member.id);
+  if (to && before && before.madeBy !== to) pushBatchesGivenLater([groupId], member.id);
   refresh();
   return {};
 }
@@ -261,16 +264,17 @@ export async function createFabBatch(
   machineId: string,
   picked?: string,
   customName?: string,
-  hand?: { madeBy?: string | null; priority?: Priority; tell?: boolean },
+  hand?: { madeBy?: string | null; priority?: Priority; printer?: string | null; tell?: boolean },
 ): Promise<ActionResult & { batches?: string[] }> {
   const status = picked ? plainStatus(picked) : undefined;
   if (status === null) return { error: "Unknown status." };
   const member = await requireCapability("work");
   if (!isUuid(robotId)) return { error: "Unknown robot." };
-  const given = groupDetails.pick({ madeBy: true, priority: true }).safeParse(hand ?? {});
+  const given = groupDetails.pick({ madeBy: true, priority: true, printer: true }).safeParse(hand ?? {});
   if (!given.success) return { error: given.error.issues[0].message };
   const machine = getMachine(machineId);
   if (!machine) return { error: "Pick the machine for this batch." };
+  if (noSuchPrinter(machine.id, given.data.printer)) return { error: "Unknown printer." };
   if (!partIds.length || partIds.some((id) => !isUuid(id))) return { error: "Pick parts to batch." };
   const area = !!areaOfMachine(machine.id);
   const check = (rows: (typeof parts.$inferSelect)[]) => {

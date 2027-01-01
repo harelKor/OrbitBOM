@@ -39,7 +39,6 @@ export const MACHINES = [
   { id: "zivudim", kind: "factory", name: "Zivudim", stage: "Process", cadFormat: "PARASOLID", factoryFab: true, packsByMaterial: true },
   { id: "3d-bambu", kind: "print", name: "Bambu", stage: "Process", cadFormat: "STL" },
   { id: "3d-markforged", kind: "print", name: "3D Print - Markforged", stage: "Process", cadFormat: "STL" },
-  { id: "3d-h2d", kind: "print", name: "H2D", stage: "Process", cadFormat: "STL" },
   { id: "3d-aran", kind: "print", name: "3D Print - ARAN", stage: "Process", cadFormat: "STL", factoryFab: true },
   { id: "beth-el", kind: "factory", name: "Beth El", stage: "Process", cadFormat: "PARASOLID", factoryFab: true, packWithDrawings: true },
 ] as const satisfies readonly MachineDef[];
@@ -50,6 +49,10 @@ const byId = new Map<string, MachineDef>(MACHINES.map((m) => [m.id, m]));
 const byName = new Map<string, MachineDef>(MACHINES.map((m) => [m.name.toLowerCase(), m]));
 // Hadasa was "HadasaS" until 2026-11-04; Onshape properties may still say so.
 byName.set("hadasas", byId.get("hadasas")!);
+// The H2D was a machine of its own until 2027-01-01 (Harel): now it's one of the Bambu printers a batch
+// is linked to. Onshape properties, and an undo of an older change, may still say it.
+byId.set("3d-h2d", byId.get("3d-bambu")!);
+byName.set("h2d", byId.get("3d-bambu")!);
 
 export function getMachine(id: string): MachineDef | undefined {
   return byId.get(id);
@@ -65,10 +68,23 @@ export const FACTORY_FAB_MACHINES = MACHINES.filter((m): m is Extract<(typeof MA
 export const packsByMaterial = (id: string | null | undefined) => !!id && !!getMachine(id)?.packsByMaterial;
 export const isFactoryFabMachine = (id: string | null | undefined) => !!id && !!getMachine(id)?.factoryFab;
 
-// The team's own 3D printers (Bambu, Markforged, H2D), each with a 3D Printing page; ARAN and
+// The team's own 3D printers (Bambu, Markforged), each with a 3D Printing page; ARAN and
 // PCBway print too but are factories (Harel, 2026-11-04).
 export const PRINTERS = MACHINES.filter((m) => m.kind === "print" && !("factoryFab" in m && m.factoryFab));
 export const isPrinter = (id: string | null | undefined) => !!id && getMachine(id)?.kind === "print" && !getMachine(id)?.factoryFab;
+
+// The printers one 3D Printing page stands for: each batch there is linked to the one it prints on
+// (`part_groups.printer`; Harel, 2027-01-01). A page with one printer has none to pick.
+const BATCH_PRINTERS: Record<string, readonly { id: string; name: string }[]> = {
+  "3d-bambu": [
+    { id: "h2d", name: "H2D" },
+    { id: "x1c", name: "X1 Carbon" },
+    { id: "p2s", name: "P2S" },
+    { id: "a1", name: "A1" },
+    { id: "a1-mini", name: "A1 mini" },
+  ],
+};
+export const batchPrinters = (machine: string | null | undefined) => (machine && BATCH_PRINTERS[machine]) || [];
 
 // The pages a part's work is on besides Shop Fab: a factory's (Factory Fab) or a printer's (3D
 // Printing). Which one follows the process the part is at now (areaOf in src/lib/status.ts).

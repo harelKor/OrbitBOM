@@ -3,7 +3,7 @@
 import { CALL_COSTS, costHint, exportManyCost } from "@/config/callCosts";
 import { createContext, useContext, useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { areaOfMachine, getMachine } from "@/config/machines";
+import { areaOfMachine, batchPrinters, getMachine } from "@/config/machines";
 import type { Priority } from "@/config/priorities";
 import { STATUSES, processStatusOf, statusLabel, type StatusName } from "@/config/statuses";
 import { removeBatchGcode } from "@/app/(app)/files-actions";
@@ -129,9 +129,11 @@ export function BatchCard({
   const [madeBy, setMadeBy] = useState(batch.madeBy ?? "");
   const [priority, setPriority] = useState(batch.priority);
   // Follow the saved maker and priority when they change from elsewhere (another phone, a refresh).
-  const [saved, setSaved] = useState({ madeBy: batch.madeBy, priority: batch.priority });
-  if (saved.madeBy !== batch.madeBy || saved.priority !== batch.priority) {
-    setSaved({ madeBy: batch.madeBy, priority: batch.priority });
+  const [printer, setPrinter] = useState(batch.printer ?? "");
+  const [saved, setSaved] = useState({ madeBy: batch.madeBy, priority: batch.priority, printer: batch.printer });
+  if (saved.madeBy !== batch.madeBy || saved.priority !== batch.priority || saved.printer !== batch.printer) {
+    setSaved({ madeBy: batch.madeBy, priority: batch.priority, printer: batch.printer });
+    setPrinter(batch.printer ?? "");
     setMadeBy(batch.madeBy ?? "");
     setPriority(batch.priority);
   }
@@ -319,6 +321,31 @@ export function BatchCard({
     >
       <option value="">Nobody yet</option>
       <MakerOptions buildNames={buildNames} memberNames={memberNames} current={batch.madeBy} />
+    </select>
+  );
+  // The printer a 3D Printing batch is on, where Shop Fab's shows who makes it (Harel, 2027-01-01).
+  // Yellow until one is picked: batches from before, or whose printer isn't known yet.
+  const printers = pack ? batchPrinters(batch.machine) : [];
+  const printerBox = printers.length > 0 && (
+    <select
+      value={printer}
+      disabled={!edit}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => {
+        setPrinter(e.target.value);
+        saveDetail({ printer: e.target.value || null }, () => setPrinter(batch.printer ?? ""));
+      }}
+      aria-label={`Printer of ${what}`}
+      className={`press max-w-full min-w-0 cursor-pointer truncate rounded-full border px-2 py-0.5 text-[0.6875rem] font-bold shadow-sm transition-shadow hover:border-accent focus:outline-none pointer-coarse:min-h-9 pointer-coarse:text-xs ${
+        printer ? "border-line-strong bg-surface/90 text-fg backdrop-blur-md" : "border-amber-500 bg-amber-400 text-slate-950"
+      }`}
+    >
+      <option value="">Printer?</option>
+      {printers.map((p) => (
+        <option key={p.id} value={p.id} translate="no" className="bg-surface text-fg">
+          {p.name}
+        </option>
+      ))}
     </select>
   );
   // Controls inside the card don't open or close it.
@@ -692,6 +719,7 @@ export function BatchCard({
                 the controls keep their clicks: the rest of the row opens the batch. */}
             <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
               {!pack && <span className="min-w-0 max-w-40">{userBox}</span>}
+              {printerBox && <span onClick={stop}>{printerBox}</span>}
               {cart && <span onClick={stop}>{cart.delivery}</span>}
               {cart?.subtotal}
               <span onClick={stop}>{statusMenu}</span>
@@ -763,9 +791,9 @@ export function BatchCard({
             ))}
           </button>
           <div className="pointer-events-none absolute inset-x-2 top-2 flex items-start gap-1.5">
-            {(!pack || cart) && (
+            {(!pack || cart || printerBox) && (
               <span className="pointer-events-auto min-w-0" onClick={stop}>
-                {cart ? cart.delivery : userBox}
+                {cart ? cart.delivery : printerBox || userBox}
               </span>
             )}
             {/* In Work the day only matters once it's done (Harel, 2026-12-31). */}

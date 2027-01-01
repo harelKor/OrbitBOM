@@ -11,7 +11,7 @@ export default tutorial({
   category: "fab",
   title: "Print parts on the team's 3D printers",
   summary:
-    "3D Printing has one page per team printer (Bambu, Markforged, H2D). Group released parts into a pack, download their files, and move them from Sliced to Printing to the shelf.",
+    "3D Printing has a page for the Bambu printers and one for the Markforged. Group released parts into a pack, pick its printer, download their files, and move them from Sliced to Printing to the shelf.",
   who: ["build", "cad"],
   minutes: 3,
   keywords: [
@@ -22,6 +22,9 @@ export default tutorial({
     "bambu",
     "markforged",
     "h2d",
+    "p2s",
+    "a1",
+    "which printer",
     "stl",
     "pack",
     "create pack",
@@ -34,24 +37,26 @@ export default tutorial({
   ],
   open: { href: "/robots/{robot}/printing", label: "Open 3D Printing" },
   help: ["/robots/*/printing/*", "/robots/*/printing"],
-  intro: `Parts whose machine is one of the team's own printers don't show on Shop Fab: they're on **3D Printing**, one page per printer. Printed parts use a short list of statuses: **Released**, **Sliced**, **Printing**, **Ready QA**, **In Stock** and **Reproduction**.
+  intro: `Parts whose machine is one of the team's own printers don't show on Shop Fab: they're on **3D Printing**, with a page for **Bambu** (the H2D included) and one for **Markforged**. Printed parts use a short list of statuses: **Released**, **Sliced**, **Printing**, **Ready QA**, **In Stock** and **Reproduction**.
 
 > Both the Build Team and the CAD Team work printer parts. ARAN and PCBway print too, but they're outside partners: see [Factory Fab](/tutorials/fab/factory-fab).`,
   steps: [
     {
-      title: "Open 3D Printing and pick a printer",
-      body: `In the left panel, open **3D Printing** (its arrow lists each printer with a count). The page has one big box per printer: the number is how many parts wait there, and the line under it says how many are released and how many packs are open. Tap a printer.`,
+      title: "Open 3D Printing and pick Bambu or Markforged",
+      body: `In the left panel, open **3D Printing** (its arrow lists both with a count). The page has a big box for each: the number is how many parts wait there, and the line under it says how many are released and how many packs are open. Tap one.`,
       video: "print-parts/1",
-      shot: "Phone. Left panel → 3D Printing; the page shows Bambu, Markforged, H2D boxes; tap Bambu.",
+      shot: "Phone. Left panel → 3D Printing; the page shows Bambu and Markforged boxes; tap Bambu.",
       phone: true,
     },
     {
       title: "Put released parts in a pack",
       body: `A printer's page has **Released** (parts waiting), **Packs** and **In Stock**. Press **＋ Pack**, tap the Released cards you'll print together (one plate, say), keep **New pack** (or pick an open pack to add to) and press **✓ Create pack**.
 
+On Bambu, pick the printer it will print on too (H2D, P2S, A1…). It shows on the pack's picture, where you can change it; a yellow **Printer?** means nobody has yet.
+
 A pack has no name: it shows the day it was made and its parts.`,
       video: "print-parts/2",
-      shot: "PC. Bambu page: press ＋ Pack, tap three Released cards, press ✓ Create pack; the pack appears under Packs.",
+      shot: "PC. Bambu page: press ＋ Pack, tap three Released cards, pick P2S, press ✓ Create pack; the pack appears under Packs.",
     },
     {
       title: "Download the files to slice",
@@ -83,7 +88,7 @@ Then a CAD member goes through its QA checklist, and approving it puts it **In S
   troubleshoot: [
     {
       problem: "My printed part isn't on 3D Printing",
-      fix: "Its machine isn't a team printer. Open the part and set its process to **Bambu**, **3D Print - Markforged** or **H2D**.",
+      fix: "Its machine isn't a team printer. Open the part and set its process to **Bambu** or **3D Print - Markforged**. For the H2D it's **Bambu** too: the pack says which printer.",
     },
     {
       problem: "“Only an admin sets a 3D printed part back to Not Started”",

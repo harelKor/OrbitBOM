@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getMachine, isPrinter } from "@/config/machines";
 import { printerOf } from "@/lib/status";
 import { FactoryView } from "@/components/factory/FactoryView";
@@ -20,6 +20,9 @@ export const metadata = { title: "3D Printing · OrbitParts" };
 export default async function PrinterPage({ params }: { params: Promise<{ robotId: string; printerId: string }> }) {
   const { robotId, printerId } = await params;
   if (!isUuid(robotId) || !isPrinter(printerId)) notFound();
+  // The H2D had a page of its own until 2027-01-01: saved links open the Bambu page.
+  const own = getMachine(printerId)!.id;
+  if (own !== printerId) redirect(`/robots/${robotId}/printing/${own}`);
   const member = await requireProjectMember(robotId);
   // The new parts glow: when this member last opened this printer's page, from before this visit.
   const seenPage = `print:${robotId}:${printerId}`;
@@ -51,7 +54,7 @@ export default async function PrinterPage({ params }: { params: Promise<{ robotI
         parts={here}
         packs={groups
           .filter((g) => g.machine === printer.id)
-          .map(({ id, name, machine, madeBy, priority, gcode, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, createdAt: createdAt.toISOString() }))}
+          .map(({ id, name, machine, madeBy, printer, priority, gcode, createdAt }) => ({ id, name, machine, madeBy, printer, priority, gcode, createdAt: createdAt.toISOString() }))}
         robotId={data.robot.id}
         inventory={inventory}
         isAdmin={member.isAdmin}
