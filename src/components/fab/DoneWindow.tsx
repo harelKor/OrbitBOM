@@ -8,7 +8,11 @@ import { partTitle, type CardPart } from "@/components/bom/types";
 import type { BatchStockInfo } from "@/lib/fab/stockPlan";
 import type { PartChanges } from "@/lib/parts/changes";
 import { OffcutChoice, type OffcutAnswer } from "./BatchStockWindow";
-import { doneSaves, type DoneWhere } from "./workModel";
+import { useJobs } from "./useJobs";
+import { doneSaves, hasPocketLeft, type DoneWhere } from "./workModel";
+
+const SHOW_SIZES = 3; // parts at most: a long list isn't read
+const NO_IDS: string[] = [];
 
 // After "All made" (or the last "+1 made") on a Work card: one window in place of three in a row (Harel,
 // 2026-12-30): where the parts go (QA, or Post Processing first), that they're put in their place there,
@@ -20,16 +24,22 @@ export function DoneWindow({
   pick,
   offcut,
   onConfirm,
+  onUndo,
   onClose,
 }: {
   parts: CardPart[]; // the ones made, held at their machine
   pick: "qa" | "pp"; // where they go unless changed
   offcut: { batchId: string; info: BatchStockInfo } | null; // the sheet this count finished
   onConfirm: (saves: { ids: string[]; changes: PartChanges }[], offcut: OffcutAnswer) => void;
+  onUndo?: () => void; // the count was a mistake: back to what it was
   onClose: () => void;
 }) {
-  const [top, setTop] = useState(pick);
-  const [own, setOwn] = useState<Readonly<Record<string, DoneWhere>>>({});
+  // A pocket the laser left is milled first: those start on P-P (Harel, 2027-01-01).
+  const pockets = parts.filter(hasPocketLeft);
+  const [top, setTop] = useState(pockets.length === parts.length ? "pp" : pick);
+  const [own, setOwn] = useState<Readonly<Record<string, DoneWhere>>>(() => Object.fromEntries(top === "qa" ? pockets.map((p) => [p.id, "pp" as const]) : []));
+  // The sizes CAD checks next, so a wrong one is found here and not tomorrow (Harel, 2027-01-01).
+  const jobs = useJobs(parts.length <= SHOW_SIZES ? parts.map((p) => p.id) : NO_IDS);
   const [put, setPut] = useState({ qa: true, pp: true });
   const [each, setEach] = useState(false);
   const [answer, setAnswer] = useState<OffcutAnswer>({ later: true, asked: false });
@@ -65,6 +75,19 @@ export function DoneWindow({
             P-P first
           </button>
         </div>
+        {pockets.length > 0 && <p className="text-sm font-semibold text-warn">{pockets.length === 1 && parts.length === 1 ? "The laser doesn't cut its pocket, so it goes to P-P first." : `With a pocket the laser doesn't cut, so P-P first: ${pockets.length}`}</p>}
+        {toQa.map((p) => {
+          const sizes = jobs?.[p.id]?.sizes ?? [];
+          return sizes.length ? (
+            <div key={p.id} className="rounded-xl border border-line px-3 py-2 text-sm">
+              <p className="text-xs text-muted">
+                <span>CAD checks</span>
+                {parts.length > 1 && <span translate="no" dir="auto">{` · ${partTitle(p)}`}</span>}
+              </p>
+              <p translate="no" dir="ltr" className="font-mono font-semibold break-words text-fg tabular-nums">{sizes.slice(0, 6).join(" · ")}{sizes.length > 6 ? " …" : ""}</p>
+            </div>
+          ) : null;
+        })}
         {toQa.length > 0 &&
           tick(
             put.qa,
@@ -111,6 +134,11 @@ export function DoneWindow({
         <button type="button" className="press min-h-9 w-full text-sm font-semibold text-muted hover:text-fg active:scale-[0.98] pointer-coarse:min-h-11" onClick={onClose}>
           Not yet
         </button>
+        {onUndo && (
+          <button type="button" className="press min-h-9 w-full text-sm font-semibold text-bad hover:underline active:scale-[0.98] pointer-coarse:min-h-11" onClick={onUndo}>
+            Not made, undo
+          </button>
+        )}
       </div>
     </Dialog>
   );

@@ -47,7 +47,9 @@ export default tutorial({
       title: "Tap − when you take one, + when you add one",
       body: `Find the item (search or its category). On its card, the big red **−** takes one off and the green **+** adds one. Each tap saves right away; you don't need to press anything else.
 
-The same − / + are in the item's window, in **List** rows and in **Table** rows.`,
+The same − / + are in the item's window, in **List** rows and in **Table** rows.
+
+Taking it for a system or a team? Press **Take** beside the name instead: it also says who it's for, so orders stay right.`,
       video: "change-stock/1",
       shot: `Phone. Inventory: type "608" in the box, tap − twice on the bearing card (count goes 10 → 8), tap + once (→ 9).`,
       phone: true,
@@ -94,6 +96,8 @@ Use this after a stock check instead of tapping + many times.`,
   tips: [
     "Two people tapping − on the same item at the same time both count: taps are saved as steps, not as a new total.",
     "An item kept in several conditions asks which one you take from when you tap − (see [Conditions and variants](/tutorials/inventory/conditions-variants)).",
+    "The drawer is empty but the count says otherwise? Open the item and press **We're out**: the count goes to 0 and more is ordered.",
+    "**Take** works at 0 too: it asks how many are really there first.",
     "Took a lot by mistake? Typing the real count fixes it in one go.",
   ],
   troubleshoot: [

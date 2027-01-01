@@ -52,6 +52,13 @@ describe("part events for Web Push", () => {
     expect(partEvents(cots("In Route", { removedFromCadAt: new Date() }), cots("In Stock", { cotsQa: true, removedFromCadAt: new Date() }))).toEqual([]);
   });
 
+  it("sees a spare copy come into stock, once", () => {
+    const copy = (designState: string) => made({ spareOf: "p0", designState });
+    expect(partEvents(copy("Ready for QA"), copy("In Stock")).map((e) => e.kind)).toContain("spare");
+    expect(partEvents(copy("In Stock"), copy("In Stock")).map((e) => e.kind)).not.toContain("spare");
+    expect(partEvents(made({ designState: "Ready for QA" }), made({ designState: "In Stock" })).map((e) => e.kind)).not.toContain("spare");
+  });
+
   it("names a part with no name", () => {
     expect(partEvents(cots("In Route", { displayName: null }), cots("Arrived", { displayName: null }))[0].name).toBe("Unnamed part");
   });

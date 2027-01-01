@@ -25,6 +25,7 @@ import { useInventoryPopup } from "./InventoryPopup";
 import { LocationPicker } from "./LocationPicker";
 import { FindButton } from "@/components/map/FindButton";
 import { SeasonTag } from "./SeasonTag";
+import { TakeButton } from "./TakeWindow";
 import type { Condition, InvCategory, Item, Location } from "./types";
 import { VariantDots, useVariantStep } from "./Variants";
 
@@ -311,7 +312,11 @@ export const ItemCard = memo(function ItemCard({
 
       <div className="flex min-w-0 flex-col gap-1.5 p-3 pt-2">
         {size && <span translate="no" className="text-xl leading-tight font-bold break-words text-fg tabular-nums">{size}</span>}
-        <ProductName item={item} wrap className="text-[1.0625rem] leading-snug font-semibold" />
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          <ProductName item={item} wrap className="text-[1.0625rem] leading-snug font-semibold" />
+          {/* − only changes the count; Take also says who for, so orders and systems stay right (Harel, 2027-01-01). */}
+          {!onLendStep && !onToggleSelect && <TakeButton item={item} className="btn h-8 shrink-0 px-3 text-xs active:scale-[0.98] pointer-coarse:h-9" />}
+        </div>
         {/* No vendor tag (Harel, 2026-12-27): the name's link and the item's window say where it's from. */}
         {item.price != null && !hidePrice && (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[0.6875rem]">

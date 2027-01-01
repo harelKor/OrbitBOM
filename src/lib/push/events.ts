@@ -62,6 +62,9 @@ export async function notifyPartEvents(events: PartEvent[], by: string | null) {
   const systemOf = new Map(sys.map((s) => [s.id, s]));
   const robotOf = (e: PartEvent) => e.robotId ?? (e.systemId ? systemOf.get(e.systemId)?.robotId : undefined) ?? null;
 
+  const spares = events.filter((e) => e.kind === "spare").map((e) => e.partId);
+  if (spares.length) await notifySparesIn(spares, by);
+
   const qa = events.filter((e) => e.kind === "qa");
   const qaClaimed = await claim("qa", qa.map((e) => `qa:${e.partId}`));
   // Its own system's members are told; everyone who does QA only when that reached nobody
@@ -244,7 +247,8 @@ export async function notifyJoinRequest(userId: string, name: string) {
 
 // ---------- Robot issues (lib/issues/issues.ts) ----------
 
-// "given": its owner is told. "new": the members of its system.
+// "given": its owner is told. "new": the members of its system; on the wiring or the whole robot, which
+// no member is on, the admins (it reached nobody before 2027-01-01).
 export async function notifyIssue(why: "new" | "given", id: string, by: string | null) {
   if (!vapidKeys()) return;
   const [row] = await db
@@ -255,12 +259,27 @@ export async function notifyIssue(why: "new" | "given", id: string, by: string |
     .where(eq(robotIssues.id, id));
   if (!row) return;
   const { issue } = row;
-  const to = why === "given" ? (issue.ownerId ? [issue.ownerId] : []) : issue.systemId ? (await db.select({ id: members.id }).from(members).where(eq(members.systemId, issue.systemId))).map((m) => m.id) : [];
+  const to = why === "given" ? (issue.ownerId ? [issue.ownerId] : []) : (await db.select({ id: members.id }).from(members).where(issue.systemId ? eq(members.systemId, issue.systemId) : eq(members.isAdmin, true))).map((m) => m.id);
   if (!to.length) return;
   // Given back and forth within a minute tells each owner once.
   const key = why === "new" ? `issue:new:${id}` : `issue:given:${id}:${issue.ownerId}:${Math.floor(Date.now() / 60_000)}`;
   if (!(await claim("issues", [key])).size) return;
   await send({ kind: "issues", to, except: by }, issueMessage(issue, why, issue.partName ?? row.system ?? row.robot));
+}
+
+// The new part made for a broken robot is in stock: whoever has the job (or reported it) can put it in.
+async function notifySparesIn(partIds: string[], by: string | null) {
+  const rows = await db
+    .select({ issue: robotIssues, robot: robots.name, system: systems.name })
+    .from(robotIssues)
+    .innerJoin(robots, eq(robots.id, robotIssues.robotId))
+    .leftJoin(systems, eq(systems.id, robotIssues.systemId))
+    .where(and(inArray(robotIssues.fixPartId, partIds), eq(robotIssues.fix, "make"), inArray(robotIssues.state, ["open", "on_it"])));
+  const claimed = await claim("issues", rows.map((r) => `issue:spare:${r.issue.id}:${r.issue.fixPartId}`));
+  for (const { issue, robot, system } of rows) {
+    const to = issue.ownerId ?? issue.reportedBy;
+    if (to && claimed.has(`issue:spare:${issue.id}:${issue.fixPartId}`)) await send({ kind: "issues", to: [to], except: by }, issueMessage(issue, "spare", issue.partName ?? system ?? robot));
+  }
 }
 
 // After the answer went out; the helpers above never throw into a save.

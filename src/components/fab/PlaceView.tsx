@@ -11,13 +11,15 @@ import { Icon } from "@/components/ui/Icon";
 import { useCan } from "@/components/shell/ModeContext";
 import { useNothingText } from "@/components/shell/SearchStrip";
 import { KEPT_IN, KEPT_IN_COLOR, homeOf, keptInLabel, organiseState, type KeptIn } from "@/lib/parts/keptIn";
+import type { PartChanges } from "@/lib/parts/changes";
 import { computeStatus } from "@/lib/status";
+import { askConfirm } from "@/components/ui/useConfirm";
 import { FabSection } from "./WorkView";
 
 // To organise (Harel, 2026-12-26): every machined or post-processed part that isn't where it belongs
 // yet, with a box saying where it is. One put in its place stays in its spot until the member leaves
 // (`placed`), so a wrong tap can be changed; the ones already put away fold below.
-export function OrganiseView({ parts, placed, saveFor }: { parts: CardPart[]; placed: ReadonlySet<string>; saveFor: (id: string) => SaveFn }) {
+export function OrganiseView({ parts, placed, saveFor, save }: { parts: CardPart[]; placed: ReadonlySet<string>; saveFor: (id: string) => SaveFn; save: (ids: string[], changes: PartChanges) => void }) {
   const nothing = useNothingText();
   const todo: CardPart[] = [];
   const away: CardPart[] = [];
@@ -26,10 +28,46 @@ export function OrganiseView({ parts, placed, saveFor }: { parts: CardPart[]; pl
     if (state) (state === "todo" || placed.has(p.id) ? todo : away).push(p);
   }
   const bySystem = (a: CardPart, b: CardPart) => a.systemName.localeCompare(b.systemName, undefined, { numeric: true });
+  // A whole box or drawer at once (Harel, 2027-01-01): several parts carried to one place together.
+  const work = useCan("work");
+  const trips = new Map<string, { home: KeptIn; system: string; parts: CardPart[] }>();
+  for (const p of todo) {
+    const home = homeOf(p);
+    if (!home || organiseState(p) !== "todo") continue;
+    const key = keptInLabel(home, p.systemName);
+    const trip = trips.get(key) ?? { home, system: p.systemName, parts: [] };
+    trip.parts.push(p);
+    trips.set(key, trip);
+  }
+  const many = [...trips].filter(([, t]) => t.parts.length > 1).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+  const putAll = async (label: string, t: { home: KeptIn; parts: CardPart[] }) => {
+    const yes = await askConfirm({
+      title: `All ${t.parts.length} in ${label}?`,
+      body: (
+        <ul translate="no" className="space-y-0.5">
+          {t.parts.map((p) => (
+            <li key={p.id} dir="auto" className="truncate">{partTitle(p)}</li>
+          ))}
+        </ul>
+      ),
+      confirm: "They're in",
+    });
+    if (yes) save(t.parts.map((p) => p.id), { keptIn: t.home });
+  };
   const cards = (list: CardPart[]) => list.sort(bySystem).map((p) => <PlaceCard key={p.id} part={p} save={saveFor(p.id)} />);
   return (
     <>
       <FabSection title="To organise" count={todo.filter((p) => organiseState(p) === "todo").length} empty={todo.length ? undefined : nothing("Every part is in its place.")}>
+        {work && many.length > 0 && (
+          <div className="flex flex-wrap gap-1.5" style={{ gridColumn: "1 / -1" }}>
+            {many.map(([label, t]) => (
+              <button key={label} type="button" className="btn min-h-10 gap-2 active:scale-[0.98] pointer-coarse:min-h-11" onClick={() => void putAll(label, t)}>
+                <span>{`All to ${label}`}</span>
+                <span className="font-mono text-xs text-muted tabular-nums">{t.parts.length}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {cards(todo)}
       </FabSection>
       {away.length > 0 && (

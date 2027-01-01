@@ -82,6 +82,20 @@ export async function listPitLines(event: Pick<PitEvent, "id" | "robotId">): Pro
   return [...bom, ...typed];
 }
 
+// Moves with every tick and line of the event, whoever made it: an open Pit page asks for it and reads the
+// page again when it changed (two people pack at once).
+export async function pitWord(eventId: string): Promise<string> {
+  const [[l], [t]] = await Promise.all([
+    db.select({ word: sql<string>`coalesce(md5(string_agg(${pitLines.id}::text || ${pitLines}.xmin::text, ',' order by ${pitLines.id})), '')` }).from(pitLines).where(eq(pitLines.eventId, eventId)),
+    db
+      .select({ word: sql<string>`coalesce(md5(string_agg(${pitTicks.lineId}::text || ${pitTicks.what}, ',' order by ${pitTicks.lineId}, ${pitTicks.what})), '')` })
+      .from(pitTicks)
+      .innerJoin(pitLines, eq(pitLines.id, pitTicks.lineId))
+      .where(eq(pitLines.eventId, eventId)),
+  ]);
+  return `${l.word}${t.word}`;
+}
+
 // How many parts of each robot need spares: the Pit page says so when the event's own robot has none.
 export async function spareNeeds(): Promise<Map<string, number>> {
   const robotId = sql<string>`coalesce(${systems.robotId}, ${parts.robotId})`;

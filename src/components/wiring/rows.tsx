@@ -2,7 +2,7 @@
 
 import { CheckIcon } from "@/components/ui/CheckBadge";
 import { Checkbox } from "@/components/ui/Checkbox";
-import { cableKey } from "@/lib/wiring/ticks";
+import { cableKey, isMade, madeKey } from "@/lib/wiring/ticks";
 import type { Cable } from "@/lib/wiring/types";
 import { legs } from "@/lib/wiring/view";
 import { isPicked, useWiring } from "./context";
@@ -36,12 +36,21 @@ const Cut = ({ mm, pole }: { mm: number; pole?: "red" | "black" }) => (
 export const size = (c: Cable) => [c.awg && `${c.awg} AWG`, c.breaker && `${c.breaker} A`, c.volts && `${c.volts} V`].filter(Boolean).join(" · ");
 
 // One cable: a tick, where it goes, and each piece's length to cut. Pressing it shows it in the 3D.
-export function CableRow({ c }: { c: Cable }) {
-  const { picked, pick } = useWiring();
+// `bench`: the tick says it's made; everywhere else, that it's in the robot.
+export function CableRow({ c, bench = false }: { c: Cable; bench?: boolean }) {
+  const { picked, pick, ticked } = useWiring();
+  const laid = ticked.has(cableKey(c));
+  const made = isMade(c, ticked);
   const on = isPicked(picked, c);
   return (
     <li id={`cable-${c.id}`} className={`flex items-start gap-1 border-b border-line last:border-0 ${on ? "bg-accent/10" : ""}`}>
-      <Tick keys={[cableKey(c)]} label={`Done: ${c.name}`} />
+      {bench && laid ? (
+        <span className="flex w-9 shrink-0 justify-center pt-2.5" title="In the robot">
+          <CheckIcon className="h-4 w-4 text-ok" />
+        </span>
+      ) : (
+        <Tick keys={[bench ? madeKey(c) : cableKey(c)]} label={bench ? `Made: ${c.name}` : `In the robot: ${c.name}`} />
+      )}
       <button type="button" aria-pressed={on} onClick={() => pick({ cables: [c.id] })} className="press min-w-0 flex-1 rounded-md py-2 pr-2 text-left text-sm">
         <span className="flex items-center gap-2">
           {c.ch !== undefined && <Channel n={c.ch} />}
@@ -52,6 +61,7 @@ export function CableRow({ c }: { c: Cable }) {
             {size(c)}
           </span>
         </span>
+        {(bench ? laid : made && !laid) && <span className={`block text-xs font-semibold ${laid ? "text-ok" : "text-info"}`}>{laid ? "In the robot" : "Made, not in the robot yet"}</span>}
         <span className="mt-1 block space-y-0.5 text-xs text-subtle">
           {legs(c.pieces).map((l, i) => (
             <span key={i} className="flex items-baseline gap-3">
@@ -69,10 +79,10 @@ export function CableRow({ c }: { c: Cable }) {
   );
 }
 
-export const CableList = ({ cables }: { cables: Cable[] }) => (
+export const CableList = ({ cables, bench }: { cables: Cable[]; bench?: boolean }) => (
   <ul className="overflow-hidden rounded-xl border border-line bg-surface">
     {cables.map((c) => (
-      <CableRow key={c.id} c={c} />
+      <CableRow key={c.id} c={c} bench={bench} />
     ))}
   </ul>
 );

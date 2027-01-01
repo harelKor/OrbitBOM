@@ -7,7 +7,7 @@ import { RefusedError } from "@/lib/refused";
 import { deleteObjects } from "@/lib/storage/cleanup";
 import { WIRING_MODEL } from "@/lib/storage/uploads";
 import { wiringProblems } from "./check";
-import { allKeys, boxKey } from "./ticks";
+import { allKeys, boxKey, madeKey } from "./ticks";
 import type { WiringData, WiringLines } from "./types";
 
 // Every write of a robot's wiring (plan/robot-wiring.md). A session with Claude sends it whole; here it's
@@ -89,7 +89,7 @@ export async function hideWiring(robotId: string) {
 // Only what one of the robot's kept wirings has can be ticked.
 export async function setTicks(robotId: string, keys: string[], on: boolean, memberId: string) {
   const rows = await db.select({ data: wirings.data }).from(wirings).where(eq(wirings.robotId, robotId));
-  const known = new Set(rows.flatMap((r) => [...allKeys(r.data), ...r.data.boxes.map((b) => boxKey(b.name))]));
+  const known = new Set(rows.flatMap((r) => [...allKeys(r.data), ...r.data.cables.map(madeKey), ...r.data.boxes.map((b) => boxKey(b.name))]));
   const own = [...new Set(keys)].filter((k) => known.has(k));
   if (!own.length) throw new RefusedError("The wiring changed. Reload the page.");
   if (on) await db.insert(ticks).values(own.map((key) => ({ robotId, key, memberId }))).onConflictDoNothing();

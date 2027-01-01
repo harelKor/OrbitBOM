@@ -26,12 +26,14 @@ import { MachineBox, MaterialFilters, useDropMaterial } from "./MachineFilters";
 import { useWakeLock } from "@/components/assembly/useWakeLock";
 import { allMade, alsoHere, cantTake, type AlsoHere, machineCounts, materialCounts, mineByStock, nothingMade, ofMaterial, oneMore, partsLeft, piecesMade, planWork, sentBackLine, type Work } from "./workModel";
 
+const CNC = "cnc";
 type Save = (ids: string[], changes: PartChanges, moves?: boolean) => void;
 type Shared = {
   robotId: string;
   me: string;
   save: Save;
   onMoved: (ids: string[]) => void; // after "I'm on it": the sheet's question follows
+  onStart: (ids: string[], auto: boolean) => void; // the CNC's "Before you press Start" (BeforeStart.tsx)
   // Parts held at their machine, made: the Done window asks where they go. `batch`: the card's, for its
   // offcut; `pick`: where they go unless changed there.
   onAskQa: (ids: string[], batch: string | null, pick?: "qa" | "pp") => void;
@@ -57,7 +59,7 @@ const machineLabel = (id: string) => getMachine(id)?.name ?? id;
 // Shop Fab for whoever makes the parts (Harel, 2026-12-25: "simple and quick"): machine boxes on top,
 // then what you're on, what is for you, and the machines picked. The cards are Plan's, picture first,
 // each with one big button for its next step. The materials of what is shown filter it (Harel, 2026-12-29).
-export function WorkView({ jobs, everyJob, machines, picked, given = null, all, robotId, me, save, onMoved, onAskQa, onUndo, finished, boxes, only, material, ...cards }: Shared & Cards & {
+export function WorkView({ jobs, everyJob, machines, picked, given = null, all, robotId, me, save, onMoved, onAskQa, onStart, onUndo, finished, boxes, only, material, ...cards }: Shared & Cards & {
   jobs: Work[];
   everyJob: Work[]; // the ones the page's filters hide too
   machines: string[];
@@ -106,7 +108,7 @@ export function WorkView({ jobs, everyJob, machines, picked, given = null, all, 
     every.current = everyJob;
   });
   const alsoOf = useCallback((w: Work) => (w.state === "waiting" ? alsoHere(w, every.current) : []), []);
-  const shared = useMemo(() => ({ robotId, me, save, onMoved, onAskQa, onUndo, alsoOf }), [robotId, me, save, onMoved, onAskQa, onUndo, alsoOf]);
+  const shared = useMemo(() => ({ robotId, me, save, onMoved, onAskQa, onStart, onUndo, alsoOf }), [robotId, me, save, onMoved, onAskQa, onStart, onUndo, alsoOf]);
   // The linked batch starts open, in view.
   const holdsGiven = (list: Work[]) => (list.some((w) => w.key === given) ? given! : undefined);
   useEffect(() => {
@@ -228,7 +230,7 @@ function WorkCard({ work: w, me, save, card, arrived, questionOf, onAskSheet }: 
 
 // The card's next step.
 function WorkAction({ work: w }: { work: Work }) {
-  const { robotId, me, save, onMoved, onAskQa, onUndo, alsoOf } = useContext(ActionContext)!;
+  const { robotId, me, save, onMoved, onAskQa, onStart, onUndo, alsoOf } = useContext(ActionContext)!;
   const { mode } = useMode();
   const canWork = canStart(mode);
   const [busy, startTransition] = useTransition();
@@ -254,6 +256,7 @@ function WorkAction({ work: w }: { work: Work }) {
       const r = await safeAction(() => (w.batch ? startFabBatch(w.batch.id, w.owner) : takeFabParts(robotId, ids, w.from?.id ?? null)));
       if (r.error) return toast(r.error, true);
       onMoved(ids);
+      if (w.machine === CNC) onStart(ids, true);
       if (also.length) offerOthers(robotId, also, onMoved);
     });
   };
@@ -323,7 +326,18 @@ function WorkAction({ work: w }: { work: Work }) {
     </>
   );
 
-  return buttons && <div className="space-y-1.5">{buttons}</div>;
+  return (
+    buttons && (
+      <div className="space-y-1.5">
+        {buttons}
+        {w.machine === CNC && w.state === "making" && mine && (
+          <button type="button" className="press min-h-9 w-full text-sm font-semibold text-accent hover:underline active:scale-[0.98] pointer-coarse:min-h-10" onClick={() => onStart(w.parts.map((p) => p.id), false)}>
+            Before Start
+          </button>
+        )}
+      </div>
+    )
+  );
 }
 
 // "I'm on it" took one card; the other waiting parts of its material come along with one press.

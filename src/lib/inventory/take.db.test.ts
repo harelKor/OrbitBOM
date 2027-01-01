@@ -120,6 +120,26 @@ else
       await db.delete(schema.inventoryConditions).where(inArray(schema.inventoryConditions.id, [fresh.id, used.id]));
     });
 
+    it("We're out: the count goes to what systems have, and what's missing is ordered once", async () => {
+      const { runOut } = await import("./out");
+      const [s] = await db.insert(schema.systems).values({ robotId: robot.id, name: "Out" }).returning();
+      const [glue] = await db.insert(schema.inventoryItems).values({ name: `Glue ${tag}`, category, inStock: 7 }).returning();
+      await db.insert(schema.parts).values({ systemId: s.id, displayName: "Glue", classification: "cots", quantity: 2, designState: "In Stock", inventoryItemId: glue.id });
+      const out = await runOut(glue.id, { memberId: member.id, via: "ui" });
+      expect(out).toMatchObject({ made: true });
+      expect(out!.quantity).toBeGreaterThanOrEqual(1);
+      expect((await db.select().from(schema.inventoryItems).where(eq(schema.inventoryItems.id, glue.id)))[0].inStock).toBe(2);
+      const cards = () => db.select().from(schema.parts).where(and(eq(schema.parts.inventoryItemId, glue.id), eq(schema.parts.restock, true)));
+      const before = await cards();
+      expect(before).toHaveLength(1);
+      // Pressed again by someone else: still one order.
+      expect(await runOut(glue.id, { memberId: member.id, via: "ui" })).toMatchObject({ made: false });
+      expect((await cards()).map((c) => c.quantity)).toEqual(before.map((c) => c.quantity));
+      await db.delete(schema.parts).where(eq(schema.parts.inventoryItemId, glue.id));
+      await db.delete(schema.systems).where(eq(schema.systems.id, s.id));
+      await db.delete(schema.inventoryItems).where(eq(schema.inventoryItems.id, glue.id));
+    });
+
     it("makes a new prototype once, only in a Prototypes project", async () => {
       await takeItem(item.id, 1, { kind: "prototype", robotId: protos.id, name: "Roller" }, ctx);
       await takeItem(item.id, 1, { kind: "prototype", robotId: protos.id, name: "roller" }, ctx);

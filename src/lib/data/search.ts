@@ -2,14 +2,15 @@ import "server-only";
 import { and, eq, isNull, ne } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { computeStatus } from "@/lib/status";
-import { categoryOf } from "@/lib/inventory/categories";
+import { categoryOf, getCategory } from "@/lib/inventory/categories";
 import { placeIndex, placeName } from "@/lib/inventory/places";
 import { correctQuery, searchRank } from "@/lib/inventory/searchWords";
+import { leftOnShelf } from "@/lib/inventory/takePlan";
 import { thumbKey } from "@/lib/onshape/thumbnails";
 import { imageUrl } from "@/lib/storage/r2";
 import { cachedQuery } from "./cache";
 import { listCategories } from "./categories";
-import { itemThumbs } from "./inventory";
+import { itemThumbs, usageOf } from "./inventory";
 import { robotNotOld } from "@/lib/robotFolders";
 import { releasedQuantity } from "@/lib/parts/released";
 
@@ -131,6 +132,9 @@ export async function globalSearch(typed: string): Promise<SearchResults> {
     itemThumbs(shownItems, categories),
   ]);
   const label = new Map(categories.map((c) => [c.id, c.label]));
+  // What's there to take, as the item's window says it: not what systems hold (2027-01-01).
+  const { usage } = await usageOf(shownItems.map((i) => i.id));
+  const shelf = (i: (typeof shownItems)[number]) => (getCategory(categories, i.cat)?.sheet ? i.inStock : leftOnShelf({ inStock: i.inStock, usage: usage.get(i.id) }));
 
   return {
     ...(meant && { meant }),
@@ -146,7 +150,7 @@ export async function globalSearch(typed: string): Promise<SearchResults> {
     inventory: itemSections.map((list) => ({
       category: list[0].cat,
       label: label.get(list[0].cat) ?? "Other",
-      items: list.slice(0, PER_SECTION).map((h) => ({ id: h.id, name: h.name, inStock: h.inStock, place: placeName(h.locationId, places), thumbUrl: itemPics.get(h.id) ?? null })),
+      items: list.slice(0, PER_SECTION).map((h) => ({ id: h.id, name: h.name, inStock: shelf(h), place: placeName(h.locationId, places), thumbUrl: itemPics.get(h.id) ?? null })),
       more: Math.max(0, list.length - PER_SECTION),
     })),
   };

@@ -28,6 +28,9 @@ export function FixChoice({ place, n, value, onPick, disabled = false }: { place
       {fixOptions(place, n).map((o) =>
         row(o.key, o.ok, titles[o.key], o.key === "spare" ? (place.spares ? `${place.spares} left` : "None left") : o.key === "shelf" ? (place.shelf ? `${place.shelf} left` : "None left") : null),
       )}
+      {!!place.wrongSpares && (
+        <p className="px-1 text-xs font-semibold text-warn">{place.wrongSpares === 1 ? "1 spare is another version than the robot's part, so it may not fit." : `${place.wrongSpares} spares are another version than the robot's part, so they may not fit.`}</p>
+      )}
       {place.makeDenied && <p className="px-1 text-xs text-muted">{place.makeDenied}</p>}
       {row(null, true, "Decide later", null)}
     </div>

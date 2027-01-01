@@ -212,6 +212,9 @@ export function oneMore(w: Work): { part: CardPart; changes: PartChanges } | nul
   return counting.length === 1 ? counting[0] : null;
 }
 
+// Cut on the laser with a pocket in it: the pocket is still to be milled, so it isn't ready for QA.
+export const hasPocketLeft = (p: CardPart) => statusMachine(p) === "laser" && !!p.geometry?.cut?.clearedCm3;
+
 export const TO_QA: PartChanges = { qaHeld: false };
 export const TO_POST: PartChanges = atProcess(POST_PROCESSING);
 

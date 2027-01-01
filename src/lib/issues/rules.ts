@@ -71,9 +71,10 @@ export const canDeleteIssue = (who: IssueWho, issue: { state: IssueState; report
 
 // ---------- What goes in its place ----------
 
-// What there is to put in a broken part's place. `shelf`: null = not a bought part on the shelf.
+// What there is to put in a broken part's place. `wrongSpares`: finished ones of another version, which
+// don't fit the robot's part. `shelf`: null = not a bought part on the shelf.
 // `makeDenied`: why a new one can't be released now.
-export type InPlace = { bought: boolean; spares: number; shelf: number | null; makeDenied: string | null };
+export type InPlace = { bought: boolean; spares: number; wrongSpares?: number; shelf: number | null; makeDenied: string | null };
 export type FixOption = { key: FixKind; ok: boolean };
 
 // The choices for `n` broken copies, in the order they're offered: one that hasn't enough stays

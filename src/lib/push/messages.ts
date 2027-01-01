@@ -138,7 +138,8 @@ export function lendMessage(lend: { id: string; team: string; direction: string 
 
 // A robot issue (plan/robot-issues.md): a job given to its new owner, or something new on a member's
 // system. A tap opens the issue.
-export function issueMessage(issue: { id: string; robotId: string; kind: "broke" | "change" }, why: "new" | "given", place: string): PushMessage {
+export function issueMessage(issue: { id: string; robotId: string; kind: "broke" | "change" }, why: "new" | "given" | "spare", place: string): PushMessage {
+  if (why === "spare") return { title: "The new part is ready", body: `${place} can go in the robot`, url: `/robots/${issue.robotId}/issues?open=${issue.id}`, tag: `issue:${issue.id}` };
   return {
     title: why === "given" ? "A job for you" : issue.kind === "broke" ? "Something broke" : "Something to change",
     body: why === "given" ? `${place} is your job now` : issue.kind === "broke" ? `${place} broke` : `${place} needs a change`,

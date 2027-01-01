@@ -14,12 +14,13 @@ import { toast } from "@/components/ui/Toaster";
 import type { PitLine } from "@/lib/data/pit";
 import { matchesSearch } from "@/lib/inventory/searchWords";
 import { STAGES, type Stage } from "@/lib/pit/stages";
-import { linesOfItem } from "@/lib/pit/view";
+import { atStage, linesOfItem } from "@/lib/pit/view";
 
 type ShelfData = { items: Item[]; categories: InvCategory[]; locations: Location[] };
 const NONE: ShelfData = { items: [], categories: [], locations: [] };
 
-export function PitScan({ lines, stage, onTick, onClose }: { lines: PitLine[]; stage: Stage; onTick: (line: PitLine, what: Stage) => void; onClose: () => void }) {
+// `noneYet`: what to say of a line this stage doesn't ask about (never packed, so it can't come back).
+export function PitScan({ lines, stage, noneYet, onTick, onClose }: { lines: PitLine[]; stage: Stage; noneYet: string | null; onTick: (line: PitLine, what: Stage) => void; onClose: () => void }) {
   const [shelf, setShelf] = useState<ShelfData | null>(null);
   const [failed, setFailed] = useState(false);
   const [count, setCount] = useState(0);
@@ -38,15 +39,19 @@ export function PitScan({ lines, stage, onTick, onClose }: { lines: PitLine[]; s
     };
   }, []);
   const label = STAGES.find((s) => s.key === stage)!.label;
-  const tickFirst = (found: PitLine[]) => {
+  const tickFirst = (on: PitLine[]) => {
+    if (!on.length) return toast("That isn't on this list.", true);
+    const found = atStage(on, stage);
+    if (!found.length && noneYet) return toast(noneYet, true);
     const line = found.find((l) => !l.ticks[stage]);
-    if (!found.length) return toast("That isn't on this list.", true);
     if (!line) return toast(`Already ticked: ${found[0].name}`);
     onTick(line, stage);
     setCount((n) => n + 1);
+    // Packed all the same: a by-hand check may say it fits.
+    if (stage !== "back" && line.spare?.match === "different") return toast(`Ticked, but ${line.name} is another version than the robot's part.`, true);
     toast(`Ticked: ${line.name}`);
   };
-  const left = lines.filter((l) => !l.ticks[stage]).length;
+  const left = atStage(lines, stage).filter((l) => !l.ticks[stage]).length;
 
   return (
     <Dialog open onClose={onClose} title={`Scan: ${label}`}>

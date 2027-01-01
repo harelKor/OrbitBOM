@@ -25,6 +25,7 @@ import { recordItemChanges } from "@/lib/inventory/history";
 import { editPieces, editVariants, moveStock, refitPieces } from "@/lib/inventory/moves";
 import { storedVariants, type VariantOp } from "@/lib/inventory/variants";
 import { readProduct, saveProductPhoto, toUsd } from "@/lib/inventory/product";
+import { runOut } from "@/lib/inventory/out";
 import { openOrNewOrder, orderMaterial } from "@/lib/inventory/restock";
 import { missing, orderHref } from "@/lib/inventory/season";
 import { type PieceOp, SIZE_KEY, parseStock } from "@/lib/inventory/stock";
@@ -663,6 +664,16 @@ export async function sendItemToReleased(itemId: string): Promise<ActionResult &
   if (!made) return { href: orderHref(order) };
   refresh({ cots: true });
   return { message: `Sent ${quantity} ${item.name} to Released.`, href: orderHref(order) };
+}
+
+// "We're out": the shelf is empty whatever the count says (Harel, 2027-01-01; lib/inventory/out.ts).
+export async function declareOut(itemId: string): Promise<ActionResult> {
+  const member = await requireCapability("work");
+  if (!isUuid(itemId)) return { error: "Unknown item." };
+  const out = await runOut(itemId, { memberId: member.id, via: "ui", cats: await listCategories() });
+  if (!out) return { error: "That item was deleted." };
+  refresh({ cots: true, robots: true });
+  return { message: out.made ? `Sent ${out.quantity} ${out.name} to Released.` : `${out.name} is already on order.` };
 }
 
 // Being ordered, or on its way.

@@ -7,6 +7,7 @@ import { categoryOf } from "@/lib/inventory/categories";
 import { isOpenOrder, newestOpenOrders, type OpenOrder } from "@/lib/inventory/season";
 import { applyPartChanges } from "@/lib/parts/apply";
 import { inOrders } from "@/lib/parts/onOrder";
+import { pushPartEventsLater } from "@/lib/push/events";
 
 const { parts, inventoryItems } = schema;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -53,6 +54,8 @@ async function newOrder(tx: Tx, item: OrderItem, quantity: number, memberId: str
       lastModifiedBy: memberId,
     })
     .returning({ id: parts.id });
+  // The card is made already Released, so no status change tells whoever orders (2027-01-01).
+  pushPartEventsLater([{ kind: "order", partId: card.id, systemId: null, robotId: null, name: item.name }], memberId);
   return { partId: card.id, status: COTS_RELEASED };
 }
 

@@ -374,6 +374,17 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   (`components/bom/types.ts`) give the item's name and picture, and the name (`ItemName`) opens the item's window; only order
   pages (`line` / `title`) link to the shop. "In Stock?" on a card is a cloud (`ShelfCoversPrompt` `cloud`). Add Manual Part's
   name box searches the inventory (`ItemSearch`, the shared `AddBox`: shelf, shops, Search the web; not Raw Stock): a picked or added item is the part, bought and linked. Sandbox `/dev/bought-parts`.
+- Build Team fixes (Harel, 2027-01-01: "start building"; no shifts or workload in the app):
+  Shelf: "We're out" (`OutButton`, `lib/inventory/out.ts` `runOut`) counts the drawer to 0 and orders at least one; Take works at 0 (asks the count
+  first). Search and Scan say what's on the shelf, not what systems hold. Every order made from Inventory pushes kind `order`.
+  Drawing on a phone: `SheetWalk.tsx` opens on a view and goes size by size (`lib/drawing/walk.ts`, pure); `ZoomStage`'s `controls` = + / − and double tap.
+  What a drawing asks of the maker (taps, fits, countersinks, both faces, the sizes QA checks) is `lib/drawing/jobs.ts`, read through
+  `GET /api/parts/jobs` (`useJobs`): Post Processing's chips, the Done window's "CAD checks", and "Before you press Start" on the CNC
+  (`fab/BeforeStart.tsx`: by itself after "I'm on it" only when the parts have something special).
+  Shop Fab: a part going on to its next machine says so with Undo and asks "In the Machining Box?"; To organise puts a whole drawer's parts away at once;
+  the Done window has "Not made, undo", and a laser part with a pocket left (`hasPocketLeft`) starts on P-P.
+  Issues: a spare of another version is shown and never taken (`wrongSpares`), Fixed needs what went in its place, the new part's owner is told once it's In Stock.
+  Wiring: a cable made on the bench (`madeKey`) isn't one in the robot (`cableKey`). Pit: "came back" asks only for what was packed (`atStage`).
 - Insert (2026-11-21, like FRCDesignLib): the Onshape panel's `/onshape/panel/insert` (From robot
   3D view, From shelf, Inserted here) puts parts into the open Part Studio (one Derived feature per
   source Part Studio and version) or assembly (instances), always at an Onshape version

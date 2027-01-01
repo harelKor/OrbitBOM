@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState, useTransition } from "react";
+import { countStock } from "@/app/(app)/inventory/actions";
 import { takeFromShelf, undoTake, type TakeAnswer, type TakeOptions } from "@/app/(app)/inventory/take-actions";
 import { Dialog } from "@/components/Dialog";
 import { useCan } from "@/components/shell/ModeContext";
@@ -13,6 +14,7 @@ import { leftOnShelf } from "@/lib/inventory/takePlan";
 import { read } from "@/lib/reads";
 import { safeAction } from "@/lib/safeAction";
 import { localDay } from "./lending/dates";
+import { OutButton } from "./OutButton";
 import type { Item } from "./types";
 
 // Take (Harel, 2026-12-27): "a number box to input how much was taken" and a dropdown of who for:
@@ -42,23 +44,69 @@ const PICKS = [2, 4, 6, 8]; // amounts one tap away
 export function TakeButton({ item, className = "btn-primary min-h-11 active:scale-[0.98]", onTaken, onUndone }: { item: Takeable; className?: string; onTaken?: (count: number) => void; onUndone?: () => void }) {
   const work = useCan("work");
   const [open, setOpen] = useState(false);
+  // The count said none: what the member says is there, taken from at once (Harel, 2027-01-01).
+  const [counted, setCounted] = useState<number | null>(null);
   if (!work || !canTake(item)) return null;
   return (
     <>
       <button
         type="button"
         className={className}
-        disabled={item.inStock < 1}
-        title={item.inStock < 1 ? "None in stock" : "Take some off the shelf"}
+        title={item.inStock < 1 ? "The count says none are left" : "Take some off the shelf"}
         onClick={(e) => {
           e.stopPropagation();
+          setCounted(null);
           setOpen(true);
         }}
       >
         Take
       </button>
-      {open && <TakeWindow item={item} onClose={() => setOpen(false)} onTaken={onTaken} onUndone={onUndone} />}
+      {open &&
+        (item.inStock < 1 && counted === null ? (
+          <CountFirst item={item} onClose={() => setOpen(false)} onCounted={setCounted} />
+        ) : (
+          <TakeWindow item={counted === null ? item : { ...item, inStock: Math.max(item.inStock, counted) }} onClose={() => setOpen(false)} onTaken={onTaken} onUndone={onUndone} />
+        ))}
     </>
+  );
+}
+
+// Take was grey at 0, so whoever held one in their hand took it and nobody knew. Now it asks how many there
+// are; none = We're out.
+function CountFirst({ item, onClose, onCounted }: { item: Takeable; onClose: () => void; onCounted: (n: number) => void }) {
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const n = /^\d+$/.test(text.trim()) ? Number(text) : 0;
+  const save = () => {
+    if (!n || busy) return;
+    start(async () => {
+      const r = await safeAction(() => countStock(item.id, n));
+      if (r.error) return setError(r.error);
+      onCounted(n);
+    });
+  };
+  return (
+    <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <Dialog open onClose={onClose} title="How many are there?" sheet>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save();
+          }}
+        >
+          <p translate="no" dir="auto" className="font-semibold break-words text-fg">{item.name}</p>
+          <p className="text-sm text-muted">The count says none are left. Type how many are in the drawer.</p>
+          <input autoFocus value={text} onChange={(e) => setText(e.target.value)} inputMode="numeric" aria-label="How many are there?" className="input h-12 w-full text-center font-mono text-2xl font-bold tabular-nums" />
+          {error && <p className="text-sm text-bad">{error}</p>}
+          <div className="flex gap-2">
+            <OutButton itemId={item.id} left={0} className="btn min-h-12 flex-1 justify-center active:scale-[0.98]" onDone={onClose} />
+            <button type="submit" disabled={!n || busy} className="btn-primary min-h-12 flex-1 justify-center active:scale-[0.98]">Next</button>
+          </div>
+        </form>
+      </Dialog>
+    </div>
   );
 }
 

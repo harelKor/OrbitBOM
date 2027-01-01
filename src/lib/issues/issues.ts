@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Mode } from "@/components/shell/mode";
 import { statusDenied } from "@/components/shell/mode";
+import { PRIORITIES } from "@/config/priorities";
 import { branchRobotLabel } from "@/config/robotKinds";
 import { db, schema } from "@/db";
 import { inRobotOf } from "@/lib/assembly/inRobot";
@@ -17,6 +18,7 @@ import { applyEachPartChanges, applyPartChanges } from "@/lib/parts/apply";
 import { cotsLinkDenied } from "@/lib/parts/cotsLink";
 import { fabSetupDenied } from "@/lib/parts/fabSetup";
 import { releaseCopy } from "@/lib/parts/spares";
+import { matchOf } from "@/lib/pit/spares";
 import { findTwin } from "@/lib/parts/twinSetup";
 import { matchTwinParts } from "@/lib/parts/twins";
 import { pushIssueLater } from "@/lib/push/events";
@@ -52,6 +54,7 @@ export type NewIssue = {
 };
 
 const whoOf = (member: Member, mode: Mode): IssueWho => ({ mode, memberId: member.id, isMentor: member.isMentor });
+const TOP_PRIORITY = PRIORITIES[0];
 const NO_TEAM = "Ask an admin to put you on a team (Build or CAD) to make changes.";
 const nameOf = (p: Pick<Part, "displayName" | "onshapeName">) => p.displayName ?? p.onshapeName ?? "Part";
 // A bought part goes by its inventory item's name, as on its card (partTitle; Harel, 2026-12-27).
@@ -101,8 +104,9 @@ export const identOf = (p: Part) => ({
 // ---------- What goes in its place ----------
 
 // The part's spare copies that are done, each with its pieces not used yet. A new copy another issue
-// is waiting for isn't a spare to take.
-async function readySpares(exec: Exec, partId: string) {
+// is waiting for isn't a spare to take. `wrong`: made at another shape than the part on the robot (the
+// Pit's own test), so it's shown and never taken: wrong-version spares came to DCMP 2026.
+async function readySpares(exec: Exec, part: Pick<Part, "id" | "classification" | "releasedSnapshot">) {
   const waiting = exec
     .select({ id: robotIssues.fixPartId })
     .from(robotIssues)
@@ -110,9 +114,10 @@ async function readySpares(exec: Exec, partId: string) {
   const copies = await exec
     .select()
     .from(parts)
-    .where(and(eq(parts.spareOf, partId), isNull(parts.removedFromCadAt), sql`${parts.id} not in (${waiting})`))
+    .where(and(eq(parts.spareOf, part.id), isNull(parts.removedFromCadAt), sql`${parts.id} not in (${waiting})`))
     .orderBy(asc(parts.id));
-  return copies.filter((c) => isDone(c)).flatMap((c) => (c.quantity > inRobotOf(c) ? [{ id: c.id, left: c.quantity - inRobotOf(c) }] : []));
+  const wrong = (c: Part) => part.classification !== "cots" && matchOf(part.releasedSnapshot, c.releasedSnapshot) === "different";
+  return copies.filter((c) => isDone(c)).flatMap((c) => (c.quantity > inRobotOf(c) ? [{ id: c.id, left: c.quantity - inRobotOf(c), wrong: wrong(c) }] : []));
 }
 
 // Why a new copy of the part can't be released by this mode, or null.
@@ -137,11 +142,12 @@ async function onShelf(exec: Exec, itemId: string) {
 export async function inPlaceOf(part: Part, mode: Mode, exec: Exec = db): Promise<InPlace> {
   const bought = part.classification === "cots";
   const [spares, shelf] = await Promise.all([
-    readySpares(exec, part.id),
+    readySpares(exec, part),
     // A made part's inventory item is its material: only a bought part comes off the shelf whole.
     bought && part.inventoryItemId ? onShelf(exec, part.inventoryItemId) : null,
   ]);
-  return { bought, spares: spares.reduce((n, s) => n + s.left, 0), shelf, makeDenied: makeDenied(part, mode) };
+  const left = (wrong: boolean) => spares.reduce((n, s) => n + (s.wrong === wrong ? s.left : 0), 0);
+  return { bought, spares: left(false), wrongSpares: left(true), shelf, makeDenied: makeDenied(part, mode) };
 }
 
 // The batches of every part a fix can touch (the part, its copies, what the issue took), locked
@@ -168,7 +174,8 @@ async function takeFix(tx: Tx, part: Part, n: number, fix: FixKind | null, membe
     // count stay: the spare fills its place.
     const taken: Taken[] = [];
     let left = n;
-    for (const s of await readySpares(tx, part.id)) {
+    for (const s of await readySpares(tx, locked)) {
+      if (s.wrong) continue;
       const count = Math.min(s.left, left);
       if (count > 0) taken.push({ partId: s.id, count });
       left -= count;
@@ -187,7 +194,8 @@ async function takeFix(tx: Tx, part: Part, n: number, fix: FixKind | null, membe
   }
   const denied = makeDenied(locked, mode);
   if (denied) throw new IssueError(denied);
-  const { spareId } = await releaseCopy(tx, locked, n, member.id);
+  // First in the shop's queue: the robot waits for it (Harel, 2027-01-01).
+  const { spareId } = await releaseCopy(tx, { ...locked, priority: TOP_PRIORITY }, n, member.id);
   // The robot misses those copies until the new ones are in: Assembly shows 3/4 in.
   const outCount = isDone(locked) ? Math.min(inRobotOf(locked), n) : 0;
   if (outCount) await applyPartChanges([part.id], { add: { inRobot: -outCount } }, { ...ctx, tx });
@@ -297,6 +305,8 @@ export async function markIssueFixed(member: Member, mode: Mode, id: string) {
   await db.transaction(async (tx) => {
     const issue = await lockIssue(tx, id);
     must(issue.state === "open" || issue.state === "on_it", "It's fixed already.");
+    // Nothing picked would leave a used spare counted as ready. A part deleted since can't be asked about.
+    must(issue.about !== "part" || issue.kind !== "broke" || issue.fix !== null || !issue.partId, "Say what went in its place first.");
     const set: Partial<Issue> = { state: "fixed", fixedBy: member.id, fixedAt: new Date(), ownerId: issue.ownerId ?? member.id };
     if (issue.fix === "make" && issue.fixPartId && !issue.taken.length) {
       await lockFixBatches(tx, issue.partId, issue);

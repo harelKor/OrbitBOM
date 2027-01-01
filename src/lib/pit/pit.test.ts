@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ReleasedSnapshot } from "@/db/schema";
 import { MAX_PASTE, parsePaste } from "./paste";
 import { matchOf, spareState, type SparePart } from "./spares";
-import { bySection, ticked, typed, robotFor, finds, nextLeft, linesOfItem } from "./view";
+import { atStage, bySection, ticked, typed, robotFor, finds, nextLeft, linesOfItem } from "./view";
 
 const snap = (shapeSig: string | null, versionLabel = "V14", material: string | null = "Aluminum 4mm") => ({ name: "Plate", quantity: 1, material, shapeSig, versionLabel, status: "Released", at: "2027-01-01T00:00:00Z" }) as unknown as ReleasedSnapshot;
 const part = (over: Partial<SparePart> = {}): SparePart => ({
@@ -86,6 +86,11 @@ describe("the list's layout", () => {
   const l = (section: string | null, ticks = {}) => ({ section, ticks });
   it("puts headings in the order they appear, lines without one last", () => {
     expect(bySection([l(null), l("B"), l("A"), l("B")]).map((s) => [s.name, s.lines.length])).toEqual([["B", 2], ["A", 1], [null, 1]]);
+  });
+  it("asks back only for what was packed", () => {
+    const lines = [l("A", { packed: {} }), l("A"), l("A", { back: {} })];
+    expect(atStage(lines, "back")).toEqual([lines[0], lines[2]]);
+    expect(atStage(lines, "packed")).toEqual(lines);
   });
   it("counts a stage's ticks and lists what was typed once", () => {
     expect(ticked([l("A", { packed: {} }), l("A", { back: {} })], "packed")).toBe(1);

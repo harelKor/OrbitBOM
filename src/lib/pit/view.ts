@@ -33,6 +33,9 @@ export function finds(line: { name: string; box: string | null }, query: string)
   return query.toLowerCase().split(/\s+/).every((w) => text.includes(w));
 }
 
+// What a stage asks about: only what was packed can come back. Lines never packed stayed home.
+export const atStage = <T extends { ticks: Partial<Record<Stage, unknown>> }>(lines: readonly T[], stage: Stage): T[] => (stage === "back" ? lines.filter((l) => l.ticks.packed || l.ticks.back) : [...lines]);
+
 export const ticked = (lines: readonly { ticks: Partial<Record<Stage, unknown>> }[], stage: Stage) => lines.reduce((n, l) => n + (l.ticks[stage] ? 1 : 0), 0);
 
 // An event's robot, and how many of its parts need spares.
