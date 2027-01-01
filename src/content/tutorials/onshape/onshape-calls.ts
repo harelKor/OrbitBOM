@@ -33,7 +33,7 @@ export default tutorial({
 
 So OrbitParts counts every call and gives each day its share, by the season:
 
-- **January from kickoff** gets the biggest days: about 910 calls a day in CAD week (16 to 23 January) and about 330 on the days around it. February days get about 130, competition days in March and April about 65, and the rest of the year about 20.
+- **January from kickoff** gets the biggest days: about 890 calls a day in CAD week (16 to 23 January) and about 320 on the days around it. February days get about 130, competition days in March and April about 65, and the rest of the year about 20.
 - **Quiet days save calls**: what isn't used goes to the days after it, so the numbers move a little every day.
 - **Automatic work** (new part pictures, 3D previews) stops at 60% of the day, and for the rest of the year from 90% used, so what members press still works.
 - **Update BOM and Update CAD** can go past the day's share, up to 1,500 calls a day, and the 3D they rebuild goes with them. The year's last 2,000 calls are kept for them too, from 1 March on, so competitions never run dry.

@@ -4,10 +4,11 @@
 // and stops itself before that. Edit here.
 
 // Onshape's yearly allowance and the day it renews each year (month-day of the subscription's
-// renewal date): the year's count starts again from that day. Not confirmed yet (2026-12-25): the
-// right date only needs changing here, everything below follows it.
+// renewal date): the year's count starts again from that day. Read on Onshape's own page on
+// 2027-01-01: day 148 of 365 of the billing year, so about 6 August. The right date only needs
+// changing here, everything below follows it.
 export const YEARLY_CALLS = 25_000;
-export const RENEWS_ON = "01-01";
+export const RENEWS_ON = "08-06";
 // Calls Onshape's dashboard showed when the app started counting team-wide (2026-11-03): the
 // allowance year that day falls in starts from here; later years start from 0.
 export const COUNTING_STARTED = "2026-11-03";
@@ -39,7 +40,7 @@ export function daysLeftInYear(day: string): number {
 export const SEASON = [
   { from: "01-01", to: "01-08", weight: 1 }, // before kickoff
   { from: "01-09", to: "01-15", weight: 10 }, // kickoff
-  { from: "01-16", to: "01-23", weight: 28 }, // CAD week: about 910 a day (Harel, 2026-12-25)
+  { from: "01-16", to: "01-23", weight: 28 }, // CAD week: about 890 a day (Harel, 2026-12-25)
   { from: "01-24", to: "01-31", weight: 10 },
   { from: "02-01", to: "02-29", weight: 4 }, // building
   { from: "03-01", to: "04-25", weight: 2 }, // competitions
