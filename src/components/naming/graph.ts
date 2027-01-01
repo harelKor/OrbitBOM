@@ -8,7 +8,7 @@ import type { NamingInput } from "@/lib/naming/suggest";
 // All in the browser, no Onshape calls. `partIds`: the parts Suggest numbers; the rest (screws,
 // bearings, spacers) only tie them together.
 export async function namingGraph(
-  tools: SceneTools,
+  tools: Pick<SceneTools, "whenLoaded" | "checkParts" | "groupOf">, // the page's 3D view, or the kept model with no view (modelTools.ts)
   partByKey: Map<string, { id: string; name: string }>,
   partIds: string[],
   progress: (text: string) => void = () => {},

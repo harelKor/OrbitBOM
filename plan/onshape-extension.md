@@ -15,9 +15,18 @@ Not a copy of FRCShaper. Ranked by what helps in general, not by the time of the
 - **Window** (Alt+O): the panel's pages as they are (Update BOM / CAD, comments, insert). It never changes page by itself,
   as an update may be running in it: after a change of tab it offers "Show this tab".
 
+- **Links** (Tools): every Derive of the open document, its version, what's behind, See changes, Update one or all, Insert from Basepart (through one
+  "From Basepart" tab), Take from another system, Send to systems (an Onshape version with a line), who takes from here. Refuses a circle.
+- **Updates**: Update BOM / CAD / Basepart with the changes coloured on Onshape's model, a row goes to its part, Before / After slider, warnings at their place.
+- **Neighbours**: other systems drawn half see-through over the open one, and the nearest distance to a picked part. Nothing goes into the document.
+- **Systems** (the whole robot's assembly): which version of each is in, Update, Insert at the origin in one mate group, "Put it in its place".
+- **Names**: the model coloured by section, press parts to number them, Suggest, Apply to both sides.
+- **Comments**: Alt+M on what's picked, with the edge linked and Onshape's own picture; draw on it; who it's for; fixed in which version.
+- Each change of the document has a Put back, kept on the device, which refuses when somebody changed it since.
+
 ## How it's built
-- `extension/onshape.js` runs in Onshape's page and is the only file with Onshape's inside names. It reads; nothing in it changes
-  a document. `extension/ui.js` makes the two frames and draws the pins. No permissions, no keys, no server calls of its own.
+- `extension/onshape.js` runs in Onshape's page and is the only file with Onshape's inside names. It changes only the open
+  document, by the short list `WRITES`, when a member pressed a button. `extension/ui.js` makes the two frames and draws the pins. No permissions, no keys, no server calls of its own.
 - Everything written or pressed is our page `/onshape/panel/live` in a frame: it has the panel's sign-in, and it changes with a
   deploy. Chrome doesn't let an extension run code from a site, so whatever sits in the extension needs a new copy on every PC.
 - The two talk over a `MessageChannel` the extension hands the frame, which Onshape's page can't hear. Words:
@@ -26,10 +35,16 @@ Not a copy of FRCShaper. Ranked by what helps in general, not by the time of the
   nothing changed.
 - What's read from Onshape goes through the member's own open page, which doesn't count toward the team's yearly calls. Saving a
   comment asks for the version as the panel does (1 call at most, when the kept list is over two minutes old).
+- A newer version of a Derive gives its parts other ids. Everything that compares two states pairs parts by tab and name (`src/lib/versions/sameParts.ts`).
 - Sizes: `src/config/holeSizes.ts`. "Nearly" = within 0.35 mm.
 
 ## Installing
-Chrome → `chrome://extensions` → Developer mode on → Load unpacked → the `extension` folder. Developer mode has to stay on.
+`/extension` on the site gives the zip and the steps. Chrome → `chrome://extensions` → Developer mode on → Load unpacked → the folder. Developer mode has to stay
+on. A PC with an older copy keeps what it had, and the strip says a new one is out.
+
+## Tried
+In real Onshape on copies of one real system and a test robot (2027-01-01): all of the above through the window's own buttons, with Put back. "Near" agreed with
+Onshape's own distance within 0.11 mm on 16 pairs. Not tried: a prototype's Part Studio in Names, and a robot with Robot A / Robot B branches.
 
 ## Not in it yet
 Filling holes with screws, one-press team sizes, release and set-up in place, a belt and gear calculator. The first two change the

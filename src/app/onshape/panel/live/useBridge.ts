@@ -1,21 +1,27 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BRIDGE, type AnswerOf, type FromOnshape, type Picked, type Place, type ToOnshape } from "@/lib/panel/bridge";
+import { BRIDGE, type AnswerOf, type AskOf, type FromOnshape, type Picked, type Place, type ToOnshape } from "@/lib/panel/bridge";
 
-// The strip's line to the extension around it: a private channel it hands over once this page says it's listening.
+// A page's line to the extension around it (the strip's, and since bridge 2 the window's pages'): a private channel it
+// hands over once this page says it's listening. Outside the extension (Onshape's own panel) `bridge` stays 0.
 // Only a page of Onshape's may (the server lets nobody else frame us either).
 const ONSHAPE = /^https:\/\/[a-z0-9-]+\.onshape\.com$/i;
-const WAIT_MS = 60_000; // a big part's faces take a few seconds
+const WAIT_MS = 90_000; // a big part's faces take a few seconds, moving a system's Derives longer
+const NO_LIMIT = new Set<keyof AnswerOf>(["region"]); // the member drags it in their own time
 
+export type Ask = <W extends keyof AnswerOf>(what: W, ...more: AskOf[W] extends undefined ? [] : [AskOf[W]]) => Promise<AnswerOf[W]>;
 export type Bridge = {
+  bridge: number; // 0: not in the extension (or not yet), 1: a member's old copy
   place: Place | null;
   items: Picked[];
   measure: string;
   pin: { id: string } | null; // the pin pressed; a new object each press
   again: number; // goes up when something may have changed in the window
   tell: (m: ToOnshape) => void;
-  ask: <W extends keyof AnswerOf>(what: W, partId?: string) => Promise<AnswerOf[W]>;
+  shown: number; // goes up when what this page drew has to be sent again
+  key: { key: string } | null; // a key asked for with `keys`; a new object each press
+  ask: Ask;
 };
 
 export function useBridge(): Bridge {
@@ -26,8 +32,15 @@ export function useBridge(): Bridge {
   const [picked, setPicked] = useState<{ items: Picked[]; measure: string }>({ items: [], measure: "" });
   const [pin, setPin] = useState<{ id: string } | null>(null);
   const [again, setAgain] = useState(0);
+  const [shown, setShown] = useState(0);
+  const [key, setKey] = useState<{ key: string } | null>(null);
+  const [bridge, setBridge] = useState(0);
 
-  const tell = useCallback((m: ToOnshape) => port.current?.postMessage(m), []);
+  const tell = useCallback((m: ToOnshape) => {
+    // A drawing's numbers are handed over, not copied: a system is several MB.
+    const move = m.type === "draw" ? [...new Set(m.shapes.flatMap((s) => [s.positions.buffer, s.index.buffer, ...(s.edges ? [s.edges.buffer] : [])]))] : [];
+    port.current?.postMessage(m, move as Transferable[]);
+  }, []);
 
   useEffect(() => {
     const waiting = asked.current;
@@ -39,6 +52,8 @@ export function useBridge(): Bridge {
       } else if (m.type === "selection") setPicked({ items: m.items, measure: m.measure });
       else if (m.type === "pin") setPin({ id: m.id });
       else if (m.type === "again") setAgain((n) => n + 1);
+      else if (m.type === "shown") setShown((n) => n + 1);
+      else if (m.type === "key") setKey({ key: m.key });
       else if (m.type === "answer") {
         const w = waiting.get(m.n);
         waiting.delete(m.n);
@@ -52,6 +67,7 @@ export function useBridge(): Bridge {
       port.current = e.ports[0];
       port.current.onmessage = heard;
       tell({ type: "ready", bridge: BRIDGE });
+      setBridge(Number(e.data.bridge) || 1);
     };
     window.addEventListener("message", hello);
     // Only says this page is listening: whoever frames us answers with a channel, and is checked above.
@@ -64,22 +80,25 @@ export function useBridge(): Bridge {
   }, [tell]);
 
   const ask = useCallback(
-    <W extends keyof AnswerOf>(what: W, partId?: string) =>
-      new Promise<AnswerOf[W]>((ok, no) => {
+    (what: keyof AnswerOf, more?: object) =>
+      new Promise<unknown>((ok, no) => {
+        if (!port.current) return no(new Error("This works in the OrbitParts extension."));
         const n = ++count.current;
-        const late = setTimeout(() => {
-          asked.current.delete(n);
-          no(new Error("Onshape didn't answer. Try again."));
-        }, WAIT_MS);
+        const late = NO_LIMIT.has(what)
+          ? undefined
+          : setTimeout(() => {
+              asked.current.delete(n);
+              no(new Error("Onshape didn't answer. Try again."));
+            }, WAIT_MS);
         const done = <A,>(fn: (a: A) => void) => (a: A) => {
           clearTimeout(late);
           fn(a);
         };
-        asked.current.set(n, { ok: done(ok as (x: unknown) => void), no: done(no) });
-        tell(what === "body" ? { type: "ask", n, what: "body", partId: partId! } : { type: "ask", n, what: "parts" });
+        asked.current.set(n, { ok: done(ok), no: done(no) });
+        tell({ type: "ask", ...more, n, what });
       }),
     [tell],
-  );
+  ) as Ask;
 
-  return { place, ...picked, pin, again, tell, ask };
+  return { bridge, place, ...picked, pin, again, shown, key, tell, ask };
 }

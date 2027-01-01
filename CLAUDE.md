@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0162. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0163. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -627,10 +627,21 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   wiring keeps those of unchanged cables. UI `components/wiring/` (tabs Top view | Build | Cables | Map | Parts; `scene.ts` = the 3D on the app's own stage and
   camera). Weight: `wiringWeight` (`lib/data/wiring.ts`) is added to the Design check's total wherever it's read (the check, Integration, Release, MCP), never
   saved into a check; a weight typed from the scale is a `part_weights` row `wiring:<name>`, for every robot. Sandbox `/dev/wiring` (reads `cad-work/<robot>/site`).
-- Extension in Onshape (Harel, 2027-01-01, plan/onshape-extension.md): `extension/` is a thin bridge every CAD member loads by hand in Chrome; what it
-  shows is ours, `/onshape/panel/live` (the strip) and the panel's pages (the window, Alt+O), so new words and buttons need only a deploy. `extension/onshape.js` is the only
-  file with Onshape's inside names (how each was found: `extension/NOTES.md`) and only reads. The two talk in `lib/panel/bridge.ts`: old copies stay on PCs, so add
-  words, never change them. Data `lib/data/panelLive.ts` (`POST /api/panel/live`, no Onshape calls). Hole sizes of the team: `config/holeSizes.ts`, rules `lib/panel/holes.ts`.
+- Extension in Onshape (Harel, 2027-01-01, plan/onshape-extension.md): `extension/` is a thin bridge every CAD member loads by hand in Chrome
+  (`/extension` gives it); what it shows is ours, `/onshape/panel/live` (the strip) and the panel's pages (the window, Alt+O), so new words and buttons need
+  only a deploy. `extension/onshape.js` is the only file with Onshape's inside names (how each was found: `extension/NOTES.md`); it changes only the open
+  document and only by its `WRITES`. The two talk in `lib/panel/bridge.ts`: old copies stay on PCs, so add words, never change them (`b.bridge`: 0 outside, 1 an
+  old copy, 2 this one; one `useBridge` a page). A route a panel page calls must be in `lib/panelScope.ts`. Data `lib/data/panelLive.ts`, no Onshape calls. Hole
+  sizes: `config/holeSizes.ts`, `lib/panel/holes.ts`. What a member's page reads or writes in Onshape isn't counted in the team's calls, and isn't in Ctrl+Z:
+  every button that changes the document has its own Put back.
+  Links (`panel/links`, `lib/panel/links.ts` pure, `linksRun.ts`, table `onshape_links`, sandbox `/dev/links`): one "From Basepart" tab per new Final. Whole robot
+  (`panel/robot`, `lib/panel/wholeRobot.ts` pure, `wholeRobotRun.ts`): the mate group is "Systems"; a system is offered only at its last Update CAD; any CAD member
+  may press Update. Changes and Neighbours are drawn over Onshape's model (`panel/changes`, `live/neighbours`, `lib/panel/changesDrawn.ts`).
+  Names (`panel/names`): the Naming window's draft and codes (`naming/codes.ts`), written by the member's page (`naming/onModel.ts`), then `namedInOnshape`.
+  Comments: `lib/panel/anchors.ts` turns Onshape's face / edge ids into a comment's look and back; an edge that's gone says so. `assigned_to` = who it's for
+  (push kind `comments`), `fixed_in` = the CAD version (`lib/reviews/fixedIn.ts`, "V12 +" = after V12).
+  **A newer version of a Derive gives its parts new ids.** Whatever compares two 3D states pairs them through `lib/versions/sameParts.ts` (same tab, a name only one
+  part has); a CAD commit moves comments and interferences marked fine to the new ids (`rekeyComments`, `check/rekeyIgnored.ts`), the strip reads `followOpen`.
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
   Browser uploads: `startSize` (`storage/uploads.ts`) and `presignUpload(key, bytes)`, which signs the exact length so
   R2 stores only what `takeUpload` counted; finish with `checkUpload`. Keep-alive's `sweepStrayUploads` (`storage/sweep.ts`)

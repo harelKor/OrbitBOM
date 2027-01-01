@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { can, type Mode } from "@/components/shell/mode";
 import { db, schema } from "@/db";
-import { pushCommentsLater } from "@/lib/push/events";
+import { pushCommentGivenLater, pushCommentsLater } from "@/lib/push/events";
 import type { ModelKind } from "@/db/schema";
 import type { Member } from "@/lib/auth";
 import { cleanView, type ViewState } from "@/components/viewer/viewState";
@@ -11,9 +11,10 @@ import { deleteObject } from "@/lib/storage/r2";
 import { cleanAnchor } from "./anchor";
 import { MAX_AI_BODY } from "./claude";
 import { reviewForNewComment } from "./designReviews";
+import { fixedAtVersion, fixedNow } from "./fixedIn";
 import { maySnip } from "./snipPath";
 import { cleanStrokes, mergeStrokes } from "./snipStrokes";
-import { allowedStatuses, COMMENT_STATUSES, needsNote, type CommentStatus } from "./status";
+import { allowedStatuses, COMMENT_STATUSES, isActive, needsNote, type CommentStatus } from "./status";
 
 // A snip as the browser sends it: its picture already uploaded (/api/review-snips), its lines.
 export type SnipInput = { path: string; w: number; h: number; strokes: unknown };
@@ -42,7 +43,7 @@ export function canApprove(mode: Mode, member: Pick<Member, "isMentor">) {
 // written in (viewState.ts), `pin`: the newest pick's point there, assembly mm (S6).
 export async function addComment(
   member: Member,
-  input: { robotId?: string; systemId: string | null; body: string; partKey?: string | null; partName?: string | null; onshapeVersion?: { id: string; name: string } | null; snip?: SnipInput | null; view?: unknown; pin?: unknown; anchor?: unknown; anchors?: unknown; model?: ModelKind; aiName?: string | null },
+  input: { robotId?: string; systemId: string | null; body: string; partKey?: string | null; partName?: string | null; onshapeVersion?: { id: string; name: string } | null; snip?: SnipInput | null; view?: unknown; pin?: unknown; anchor?: unknown; anchors?: unknown; model?: ModelKind; aiName?: string | null; assignedTo?: string | null },
 ) {
   const body = cleanBody(input.body, "comment", input.aiName);
   let robotId = input.robotId ?? null;
@@ -54,6 +55,7 @@ export async function addComment(
     const [robot] = robotId ? await db.select({ id: schema.robots.id }).from(schema.robots).where(eq(schema.robots.id, robotId)) : [];
     if (!robot) throw new CommentError("That robot is gone.");
   }
+  const assignedTo = await memberOf(input.assignedTo ?? null);
   const snip = await cleanSnip(member, input.snip);
   const partKey = plainPart(input.partKey);
   // Written while a Design Review is open on the robot, and in its scope: it's that DR's.
@@ -79,9 +81,48 @@ export async function addComment(
       anchors: anchorsOf(input.anchors),
       model: input.model === "basepart" ? "basepart" : "final",
       designReviewId,
+      assignedTo,
     })
     .returning();
+  if (assignedTo) pushCommentGivenLater(row.id, member.id);
   return row;
+}
+
+async function memberOf(id: string | null) {
+  if (!id) return null;
+  const [m] = await db.select({ id: schema.members.id }).from(schema.members).where(eq(schema.members.id, id));
+  if (!m) throw new CommentError("That person isn't a member any more.");
+  return m.id;
+}
+
+// Who it's for (Harel, 2027-01-01): the CAD Team, mentors and its author pick anyone, everybody themselves.
+export async function assignComment(member: Member, mode: Mode, id: string, to: string | null) {
+  const c = await commentOf(id);
+  const own = (to ?? c.assignedTo) === member.id;
+  if (!canTick(mode, member) && c.authorId !== member.id && !own) throw new CommentError("Only the CAD Team or its author gives a comment to somebody.");
+  const assignedTo = await memberOf(to);
+  if (assignedTo === c.assignedTo) return c;
+  await db.update(reviewComments).set({ assignedTo }).where(eq(reviewComments.id, id));
+  if (assignedTo) pushCommentGivenLater(id, member.id);
+  return c;
+}
+
+export type FixedIn = { id: string | null; name: string };
+// As a browser sends it: Onshape's id of the version (null: none yet, "V12 +") and its name.
+export function cleanFixedIn(x: unknown): FixedIn | null {
+  const f = x as Partial<FixedIn> | null | undefined;
+  const name = typeof f?.name === "string" ? f.name.trim().slice(0, 200) : "";
+  if (!name) return null;
+  return { id: typeof f!.id === "string" && /^[0-9a-f]{24}$/i.test(f!.id) ? f!.id.toLowerCase() : null, name };
+}
+
+// The CAD version it was fixed in, corrected by hand; empty takes it off.
+export async function setFixedIn(member: Member, mode: Mode, id: string, fixed: unknown) {
+  const c = await commentOf(id);
+  if (!canTick(mode, member) && c.authorId !== member.id) throw new CommentError("Only the CAD Team or its author says where it was fixed.");
+  if (isActive(c.state)) throw new CommentError("Set it To check first.");
+  await db.update(reviewComments).set({ fixedIn: cleanFixedIn(fixed) }).where(eq(reviewComments.id, id));
+  return c;
 }
 
 // A snip as sent (its picture already uploaded), checked, with its lines marked as the sender's. One
@@ -147,7 +188,7 @@ export async function tickComments(member: Member, mode: Mode, systemId: string 
   if (!ids.length) return 0;
   const rows = await tx
     .update(reviewComments)
-    .set({ state: "to_check", doneAt: new Date(), doneBy: member.id, doneVersionId: versionId })
+    .set({ state: "to_check", doneAt: new Date(), doneBy: member.id, doneVersionId: versionId, fixedIn: versionId ? await fixedAtVersion(versionId) : null })
     .where(and(systemId ? eq(reviewComments.systemId, systemId) : undefined, inArray(reviewComments.id, ids), inArray(reviewComments.state, ["open", "on_it"])))
     .returning({ id: reviewComments.id });
   // Mentors are asked to approve them (Web Push), once the answer went out: inside a commit's
@@ -164,8 +205,8 @@ async function commentOf(id: string) {
 
 // Sets a comment's status (rules in status.ts). Each status keeps who set it and when; going back
 // clears what came after it. A mentor sending a To check one back writes `note`, kept as the
-// last rejection.
-export async function setCommentStatus(member: Member, mode: Mode, id: string, to: CommentStatus, note = "") {
+// last rejection. `fixed`: the CAD version it was fixed in, when the sender has one open; else the newest one is taken.
+export async function setCommentStatus(member: Member, mode: Mode, id: string, to: CommentStatus, note = "", fixed: unknown = null) {
   if (!COMMENT_STATUSES.some((s) => s.key === to)) throw new CommentError("Unknown status.");
   const c = await commentOf(id);
   if (c.state === to) return c;
@@ -185,6 +226,11 @@ export async function setCommentStatus(member: Member, mode: Mode, id: string, t
     Object.assign(set, { approvedAt: null, approvedBy: null });
     if (to !== "to_check") Object.assign(set, { doneAt: null, doneBy: null, doneVersionId: null });
     if (to === "open") Object.assign(set, { onItAt: null, onItBy: null });
+  }
+  if (isActive(to)) set.fixedIn = null;
+  else if (!back) {
+    const given = cleanFixedIn(fixed);
+    if (given || !c.fixedIn) set.fixedIn = given ?? (await fixedNow(c));
   }
   if (why) Object.assign(set, { rejectNote: why.slice(0, MAX_BODY), rejectedAt: now, rejectedBy: member.id });
   // Only if nobody changed it meanwhile.

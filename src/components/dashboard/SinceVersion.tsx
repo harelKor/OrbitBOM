@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PopupMenu } from "@/components/ui/PopupMenu";
 import { geometrySig, loadStudioShapes, partIdOf } from "@/components/versions/studioShapes";
-import { diffVersions, OLD, type VersionChange } from "@/lib/versions/versionDiff";
+import { diffVersions, idsSince, OLD, type VersionChange } from "@/lib/versions/versionDiff";
 import type { ViewerModel } from "./ModelCanvas";
 
 // "Since BOM V…" on a system page's 3D view (Harel, 2026-12-31): what changed since one of the
@@ -51,8 +51,11 @@ export function useSince(robotId: string, systemId: string | undefined, model: V
       // Parts on both sides in other files: their shapes decide (another part of the file may be what moved).
       const first = new Map<string, (typeof placements)[number]>();
       for (const p of placements) if (!first.has(p.k)) first.set(p.k, p);
-      const ask = [...first.values()].filter((p) => !p.k.startsWith(OLD) && first.has(OLD + p.k) && keys[p.s] !== keys[first.get(OLD + p.k)!.s]);
-      const need = new Set(ask.flatMap((p) => [p.s, first.get(OLD + p.k)!.s]));
+      const allNames = { ...old.names, ...Object.fromEntries(namesRef.current) };
+      const wasKey = new Map([...idsSince(placements, allNames)].map(([was, now]) => [now, was])); // a part Onshape gave another id since
+      const olderOf = (k: string) => first.get(OLD + (wasKey.get(k) ?? k));
+      const ask = [...first.values()].filter((p) => !p.k.startsWith(OLD) && olderOf(p.k) && keys[p.s] !== keys[olderOf(p.k)!.s]);
+      const need = new Set(ask.flatMap((p) => [p.s, olderOf(p.k)!.s]));
       const load = loadStudioShapes([...need].flatMap((s) => (studios[s] ? [{ s, url: studios[s]!, key: keys[s] || null }] : [])));
       stop = load.stop;
       const shapes = await load.done;
@@ -62,7 +65,6 @@ export function useSince(robotId: string, systemId: string | undefined, model: V
         const g = p && shapes.get(p.s)?.get(partIdOf(k.startsWith(OLD) ? k.slice(OLD.length) : k, p.m));
         return g ? geometrySig(g) : null;
       };
-      const allNames = { ...old.names, ...Object.fromEntries(namesRef.current) };
       const changes = new Map<string, VersionChange>(diffVersions({ keys, placements }, allNames, shapeSig).map((c) => [c.key, c]));
       const colors = new Map<string, string>();
       let [added, changed, moved, removed] = [0, 0, 0, 0];

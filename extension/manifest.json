@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "OrbitParts for Onshape",
-  "version": "1.0.0",
-  "description": "Team 1690's OrbitParts inside Onshape: a picked part's status, its comments on the model, hole sizes, and the whole panel on Alt+O.",
+  "version": "2.0.0",
+  "description": "Team 1690's OrbitParts inside Onshape: a part's status, comments and snips, updates and neighbours on the model, linked Derives, the whole robot and names.",
   "minimum_chrome_version": "116",
   "homepage_url": "https://orbitparts.duckdns.org",
   "content_scripts": [

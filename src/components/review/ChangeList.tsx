@@ -19,7 +19,7 @@ const KIND: Record<ChangeRow["kind"], { text: string; tone: string }> = {
 // Parts that only moved are many when one thing they sit on moved: folded past this many.
 const MANY_MOVED = 6;
 
-export type ShownChange = { system: string; key: string; kind: ChangeRow["kind"] };
+export type ShownChange = { system: string; key: string; old?: string; kind: ChangeRow["kind"] };
 
 export const ChangeList = memo(function ChangeList({
   systems,
@@ -39,7 +39,7 @@ export const ChangeList = memo(function ChangeList({
   if (phone && at >= 0) {
     const step = (by: number) => {
       const next = all[(at + by + all.length) % all.length];
-      onShow({ system: next.system, key: next.row.key, kind: next.row.kind });
+      onShow({ system: next.system, key: next.row.key, old: next.row.old, kind: next.row.kind });
     };
     const { row, name } = all[at];
     return (
@@ -106,7 +106,7 @@ function System({ s, shown, onShow }: { s: SystemChanges; shown: string | null; 
             <button
               type="button"
               aria-pressed={shown === r.key}
-              onClick={() => onShow(shown === r.key ? null : { system: s.id, key: r.key, kind: r.kind })}
+              onClick={() => onShow(shown === r.key ? null : { system: s.id, key: r.key, old: r.old, kind: r.kind })}
               className={`press flex min-h-9 w-full items-center gap-2 px-3 py-1 text-left hover:bg-raised ${shown === r.key ? "bg-accent/30 font-semibold" : ""}`}
             >
               <span translate="no" className="min-w-0 flex-1 break-words">{r.name}</span>

@@ -15,6 +15,7 @@ import { branchOf } from "./branches";
 import { ownerLink } from "./cad";
 import { bomPathOf, bomPeekKey, readBom, fingerprintStudios, newestVersion, pinnedOf, versionsToName } from "./detect";
 import { movedParts } from "./moves";
+import { followIds } from "./sameParts";
 import { pendingFingerprints } from "./shape";
 import { bomCheckCost, exactWhy, modelCheckCost, type UpdateCost } from "./updateCostMath";
 
@@ -151,7 +152,8 @@ export async function modelUpdateCost(kind: ModelKind, owner: ModelOwner, member
   const client = onshapeClient(memberId, link.baseUrl, { priority: true, flow: "update-cost-cad" });
   try {
     const now = await peekGroupNow(client, robotId, kind, owner, link);
-    const { changes, candidates } = comparePlans(now.old, now.plan);
+    const old = now.old && followIds(now.old, now.plan).old;
+    const { changes, candidates } = comparePlans(old, now.plan);
     const group = (list: { path: string; k: string }[]) => {
       const m = new Map<string, string[]>();
       for (const { path, k } of list) m.set(path, [...(m.get(path) ?? []), k.slice(k.lastIndexOf(":") + 1)]);
@@ -160,7 +162,7 @@ export async function modelUpdateCost(kind: ModelKind, owner: ModelOwner, member
     const frozenBefore = candidates.filter((c) => /^d\/[^/]+\/[vm]\//.test(c.before.path));
     const masses =
       (await pendingFingerprints(client, group(candidates.map((c) => ({ path: c.after.path, k: c.k }))))) +
-      (await pendingFingerprints(client, group(frozenBefore.map((c) => ({ path: c.before.path, k: c.k })))));
+      (await pendingFingerprints(client, group(frozenBefore.map((c) => ({ path: c.before.path, k: c.was })))));
     // The 3D files the previews need: certainly the added and recounted parts', maybe the ones
     // whose Part Studio changed (only if their shape did). A file already in R2 costs nothing; one
     // whose colours aren't kept may cost its parts list.
@@ -181,7 +183,7 @@ export async function modelUpdateCost(kind: ModelKind, owner: ModelOwner, member
     const colours = [...sure, ...perhaps].filter((j) => !j.state || !lists.has(`parts-list:${j.state}${j.configuration ? `:${j.configuration}` : ""}`)).length;
     const changedStudios = new Set([...changes.flatMap((c) => (c.after ? [c.after.file] : c.before ? [c.before.file] : [])), ...candidates.map((c) => c.after.key)]).size;
     // Parts that were only moved: no Part Studio changed, but there is something to commit.
-    const { moved } = movedParts(now.old?.placements ?? [], now.plan.placements, new Set(changes.map((c) => c.key)));
+    const { moved } = movedParts(old?.placements ?? [], now.plan.placements, new Set(changes.map((c) => c.key)));
     const nothing = !changes.length && !candidates.length && !moved.length;
     const low = 1 + masses + sure.length;
     return {

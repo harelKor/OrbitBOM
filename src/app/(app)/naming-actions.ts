@@ -8,6 +8,7 @@ import { checkCapability } from "@/lib/mode";
 import { applyEachPartChanges } from "@/lib/parts/apply";
 import { OnshapeError } from "@/lib/onshape/client";
 import { renameInOnshape } from "@/lib/onshape/rename";
+import { systemClosed } from "@/lib/projectAccess";
 import { isUuid } from "@/lib/uuid";
 
 // Part naming (plan/part-naming.md, Harel 2026-12-19): the Naming panel's Apply and the Rename in
@@ -17,7 +18,7 @@ export type NamingResult = { error?: string; message?: string; renamed?: number;
 
 const applySchema = z.object({
   systemId: z.string().uuid(),
-  names: z.array(z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(80), from: z.string().max(500).optional() })).max(1000),
+  names: z.array(z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(500), from: z.string().max(500).optional() })).max(1000),
 });
 
 // Sets the names in one batch (Undo and Recent actions see it as one). Nothing reaches Onshape here:
@@ -61,4 +62,37 @@ export async function renamePartsInOnshape(partIds: string[]): Promise<NamingRes
     if (err instanceof OnshapeError) return { error: err.message };
     throw err;
   }
+}
+
+const writtenSchema = z.object({ systemId: z.string().uuid(), names: z.array(z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(500) })).min(1).max(1000) });
+
+// Names the member's own Onshape page has just written (app/onshape/panel/names): kept as `pushed_name`, as
+// renameInOnshape does, so the next BOM check pairs the renamed part (sync/merge.ts step 4) instead of seeing one
+// removed and one added. Only a name that is the part's: OrbitParts' name for it, or after Put back the BOM's.
+export async function namedInOnshape(input: unknown): Promise<{ error?: string; kept?: number }> {
+  const { error } = await checkCapability("draw");
+  if (error !== undefined) return { error };
+  const parsed = writtenSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { systemId, names } = parsed.data;
+  if (await systemClosed(systemId)) return { error: "This project isn't open to you." };
+  const { parts } = schema;
+  let kept = 0;
+  await db.transaction(async (tx) => {
+    const rows = await tx
+      .select({ id: parts.id, displayName: parts.displayName, onshapeName: parts.onshapeName, pushedName: parts.pushedName })
+      .from(parts)
+      .where(and(eq(parts.systemId, systemId), eq(parts.isManual, false), inArray(parts.id, names.map((n) => n.id))))
+      .orderBy(parts.id)
+      .for("update");
+    const nameOf = new Map(names.map((n) => [n.id, n.name]));
+    for (const p of rows) {
+      const name = nameOf.get(p.id)!;
+      if (name !== p.displayName?.trim() && name !== p.onshapeName?.trim()) continue;
+      kept++;
+      if (p.pushedName !== name) await tx.update(parts).set({ pushedName: name }).where(eq(parts.id, p.id));
+    }
+  });
+  revalidatePath("/robots", "layout");
+  return { kept };
 }

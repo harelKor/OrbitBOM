@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { checkCad, commitCad, type CadOwner } from "@/app/(app)/versions-actions";
 import { buildModel, buildModelAndPictures } from "@/components/viewer/buildModel";
-import { CadCommitWindow } from "@/components/versions/CadCommitWindow";
+import { CadCommitWindow, type CadCommitProps } from "@/components/versions/CadCommitWindow";
 import { UpdateCostWindow } from "@/components/versions/UpdateCostWindow";
 import type { ModelKind } from "@/db/schema";
 import type { CadChange } from "@/lib/versions/cadDiff";
@@ -16,7 +16,7 @@ import { scopedMessage, scopedTitle } from "@/lib/robotScope";
 // from here (and, for the Final, the pictures). `busy` and `status` drive the tile. `scope`
 // ("Robot B · Intake", Robot A / Robot B only) goes on the Commit window's title and the notes
 // (Harel, 2026-12-16).
-export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string, scope: string | null = null) {
+export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string, scope: string | null = null, start = false) {
   const router = useRouter();
   const [checking, startCheck] = useTransition();
   const [committing, startCommit] = useTransition();
@@ -25,7 +25,7 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
-  const [ask, setAsk] = useState(false); // the cost window first (Harel, 2026-12-19)
+  const [ask, setAsk] = useState(start); // the cost window first (Harel, 2026-12-19)
   const what = kind === "basepart" ? "Basepart" : "CAD";
   const costQuery = `flow=${kind === "basepart" ? "basepart" : "cad"}&${"systemId" in owner ? `system=${owner.systemId}` : `robot=${owner.robotId}`}`;
 
@@ -62,33 +62,36 @@ export function useModelUpdate(kind: ModelKind, owner: CadOwner, robotId: string
       router.refresh();
     });
 
-  const dialog = (
-    <>
-    <UpdateCostWindow open={ask} onClose={() => setAsk(false)} onConfirm={run} title={scopedTitle(`Update ${what}`, scope)} query={costQuery} />
-    <CadCommitWindow
-      key={found?.draftId ?? "none"}
-      open={open && !!found}
-      onClose={() => setOpen(false)}
-      robotId={robotId}
-      what={what}
-      title={scope ? scopedTitle(`Update ${what}`, scope) : undefined}
-      changes={found?.changes ?? []}
-      together={found?.together}
-      oneName={found?.oneName}
-      committing={committing}
-      error={error}
-      onCommit={commit}
-      check={found ? { kind, owner: "systemId" in owner ? owner.systemId : "robot", draftId: found.draftId } : undefined}
-    />
-    </>
-  );
+  const before = <UpdateCostWindow open={ask} onClose={() => setAsk(false)} onConfirm={run} title={scopedTitle(`Update ${what}`, scope)} query={costQuery} />;
+  const window: (CadCommitProps & { id: string }) | null = found && {
+    id: found.draftId,
+    open,
+    robotId,
+    what,
+    title: scope ? scopedTitle(`Update ${what}`, scope) : undefined,
+    changes: found.changes,
+    together: found.together,
+    oneName: found.oneName,
+    committing,
+    error,
+    onCommit: commit,
+    check: { kind, owner: "systemId" in owner ? owner.systemId : "robot", draftId: found.draftId },
+  };
   return {
     check: () => setAsk(true),
     reopen: found ? () => setOpen(true) : null,
     busy: checking || committing || !!progress,
     status: progress ?? (checking ? "Checking Onshape for changes…" : committing ? "Committing…" : null),
     note,
-    dialog,
+    window, // what the Commit window shows, for the page beside Onshape's own model (changes/)
+    before, // the cost window
+    close: () => setOpen(false),
+    dialog: (
+      <>
+        {before}
+        {window && <CadCommitWindow {...window} key={window.id} onClose={() => setOpen(false)} />}
+      </>
+    ),
   };
 }
 

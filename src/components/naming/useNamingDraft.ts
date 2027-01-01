@@ -251,6 +251,8 @@ export function useNamingDraft(parts: CardPart[], setup: NamingSetup | undefined
     discardAside: () => setAside(null),
     // Every part's name as the draft knows it, so Apply can tell one a colleague changed since.
     from: base?.from,
+    // Renamed apart from the draft (one part typed by hand inside Onshape): only what it knows they're called.
+    renamed: (names: { id: string; name: string }[]) => setBase((b) => b && { ...b, from: { ...b.from, ...Object.fromEntries(names.map((n) => [n.id, n.name])) } }),
     // Applied: the parts have these names now, so nothing is left to keep.
     applied: (names: { id: string; name: string }[]) => {
       setBase((b) => b && { ...b, start: { draft, letters, nums, texts }, from: { ...b.from, ...Object.fromEntries(names.map((n) => [n.id, n.name])) } });

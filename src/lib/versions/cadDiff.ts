@@ -4,7 +4,7 @@
 // check for parts whose file changed (another part of the same Part Studio may be what moved).
 import type { Moved } from "./moves";
 
-type Plan = { jobs: { key: string; path: string; state?: string; configuration?: string }[]; placements: { j: number; k: string }[]; names: Record<string, string> };
+type Plan = { jobs: { key: string; path: string; state?: string; configuration?: string }[]; placements: { j: number; k: string; was?: string }[]; names: Record<string, string> };
 
 // `before` / `after`: the Part Studio file holding the part (its preview, no Onshape calls).
 export type CadChange = {
@@ -29,16 +29,17 @@ export const movedChanges = (moved: Moved[], names: Record<string, string>): Cad
     .sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true }));
 
 // A part whose file changed: compare shapes to tell.
-export type ShapeCandidate = { k: string; before: Plan["jobs"][number]; after: Plan["jobs"][number] };
+// `was`: the part's id in the older file, when Onshape gave it another since (sameParts.ts).
+export type ShapeCandidate = { k: string; was: string; before: Plan["jobs"][number]; after: Plan["jobs"][number] };
 
 const partIdOf = (k: string) => k.slice(k.lastIndexOf(":") + 1);
 
 function byPart(plan: Plan | null) {
-  const out = new Map<string, { count: number; job: Plan["jobs"][number] }>();
+  const out = new Map<string, { count: number; was: string; job: Plan["jobs"][number] }>();
   for (const p of plan?.placements ?? []) {
     const had = out.get(p.k);
     if (had) had.count++;
-    else out.set(p.k, { count: 1, job: plan!.jobs[p.j] });
+    else out.set(p.k, { count: 1, was: p.was ?? p.k, job: plan!.jobs[p.j] });
   }
   return out;
 }
@@ -55,14 +56,14 @@ export function comparePlans(old: Plan | null, now: Plan): { changes: CadChange[
       changes.push({ key: k, name: name(k), change: "added", geometry: false, after: { file: a.job.key, k } });
       continue;
     }
-    if (b.job.key !== a.job.key) candidates.push({ k, before: b.job, after: a.job });
+    if (b.job.key !== a.job.key) candidates.push({ k, was: b.was, before: b.job, after: a.job });
     else if (b.count !== a.count) changes.push(modified(k, name(k), b, a, false));
   }
   for (const [k, b] of before) if (!after.has(k)) changes.push({ key: k, name: name(k), change: "removed", geometry: false, before: { file: b.job.key, k } });
   return { changes, candidates };
 }
 
-function modified(k: string, name: string, b: { count: number; job: { key: string } }, a: { count: number; job: { key: string } }, geometry: boolean, note?: string): CadChange {
+function modified(k: string, name: string, b: { count: number; was: string; job: { key: string } }, a: { count: number; job: { key: string } }, geometry: boolean, note?: string): CadChange {
   return {
     key: k,
     name,
@@ -70,7 +71,7 @@ function modified(k: string, name: string, b: { count: number; job: { key: strin
     geometry,
     ...(b.count !== a.count ? { count: { from: b.count, to: a.count } } : {}),
     ...(note ? { note } : {}),
-    before: { file: b.job.key, k },
+    before: { file: b.job.key, k: b.was },
     after: { file: a.job.key, k },
   };
 }

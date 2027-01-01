@@ -96,7 +96,8 @@ hidden in the UI.
 | `/pit` (+ `/<event>`) | What's packed for a competition: spares (with a check of their version against the robot's) and tools, ticks, photos, a printed list | everyone (ticks and lines: work; events: admins) |
 | `/ai-logs` | Changes made by members' Claude | admins |
 | `/members`, `/profile`, `/settings` | Team and project requests, own profile (MCP token, Onshape connect), app settings (categories, places, map, backups, recently deleted) | admins / everyone |
-| `/onshape/panel` (+ `/comments`, `/geometry`) | Runs inside Onshape | CAD |
+| `/onshape/panel` (+ `/comments`, `/geometry`, `/insert`, `/links`, `/changes`, `/robot`, `/names`, `/live`) | Runs inside Onshape: the panel, and the extension's strip (`/live`) and window | CAD |
+| `/extension` | The Chrome extension for Onshape: download and how to load it | CAD |
 | `/login`, `/pending`, `/invite/<token>` | Sign-in, waiting for approval, invites | new people |
 | `/dev/viewer`, `/dev/shop-map`, `/dev/assembly`, `/dev/wiring`, `/dev/label-printer` | Sandboxes (local dev only; 404 in production) | developers |
 

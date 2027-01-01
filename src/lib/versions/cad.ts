@@ -13,7 +13,10 @@ import { addKeptVersion, keptDocVersions, nextVersionName, readBranchVersions } 
 import { branchOf, newestOf } from "./branches";
 import { heldParts } from "./history";
 import { centreShift, movedParts, type Shift, type Together } from "./moves";
+import { followIds } from "./sameParts";
 import { shapeFingerprints, shapeKey, sigsKey } from "./shape";
+import { rekeyIgnored } from "@/lib/check/rekeyIgnored";
+import { rekeyComments } from "@/lib/reviews/rekeyComments";
 import { saveSnapshot } from "@/lib/model/snapshotStore";
 
 const { cadUpdates, onshapeCache, robots, systems, systemVersions } = schema;
@@ -38,6 +41,7 @@ export type CadDraft = {
   plan: GroupPlan;
   changes: CadChange[]; // the parts that only moved last
   together?: Together; // everything moved as one
+  ids?: Record<string, string>; // parts Onshape gave another id, their old key to the new one (sameParts.ts)
   shifts?: Record<string, Shift>; // parts that moved inside their Part Studio (metres)
   at: string;
 };
@@ -66,7 +70,8 @@ export async function checkModelUpdate(kind: ModelKind, owner: ModelOwner, membe
   // Update CAD is a member's own: it may use the day's reserve (config/onshapeBudget.ts).
   const client = onshapeClient(memberId, link.baseUrl, { priority: true, flow: kind === "final" ? "check-cad" : "check-basepart" });
   try {
-    const { plan, old, microversion } = await planGroupNow(client, robotId, kind, owner, link);
+    const { plan, old: kept3d, microversion } = await planGroupNow(client, robotId, kind, owner, link);
+    const { old, ids } = kept3d ? followIds(kept3d, plan) : { old: null, ids: new Map<string, string>() };
     const { changes, candidates } = comparePlans(old, plan);
 
     // Parts whose Part Studio file changed: same shape (another part of it moved) or not.
@@ -78,7 +83,7 @@ export async function checkModelUpdate(kind: ModelKind, owner: ModelOwner, membe
     };
     const afterSigs = await shapeFingerprints(client, group(candidates.map((c) => ({ path: c.after.path, k: c.k }))));
     const frozenBefore = candidates.filter((c) => isFrozen(c.before.path));
-    const beforeSigs = await shapeFingerprints(client, group(frozenBefore.map((c) => ({ path: c.before.path, k: c.k }))));
+    const beforeSigs = await shapeFingerprints(client, group(frozenBefore.map((c) => ({ path: c.before.path, k: c.was }))));
     // A workspace read before can't be read again: what was kept under its revision, if anything.
     const kept = await cachedPayloads<Record<string, string>>(candidates.flatMap((c) => (!isFrozen(c.before.path) && c.before.state ? [sigsKey(c.before.state)] : [])));
     const sigOf = (sigs: Record<string, string>, k: string) => {
@@ -88,7 +93,7 @@ export async function checkModelUpdate(kind: ModelKind, owner: ModelOwner, membe
     const sigs = { before: {} as Record<string, string>, after: {} as Record<string, string> };
     for (const c of candidates) {
       const a = sigOf(afterSigs, c.k);
-      const b = isFrozen(c.before.path) ? sigOf(beforeSigs, c.k) : c.before.state ? kept.get(sigsKey(c.before.state))?.[partIdOf(c.k)] : undefined;
+      const b = isFrozen(c.before.path) ? sigOf(beforeSigs, c.was) : c.before.state ? kept.get(sigsKey(c.before.state))?.[partIdOf(c.was)] : undefined;
       if (a) sigs.after[c.k] = a;
       if (b) sigs.before[c.k] = b;
     }
@@ -99,10 +104,10 @@ export async function checkModelUpdate(kind: ModelKind, owner: ModelOwner, membe
     const studios = await cachedPayloads<Record<string, string>>(candidates.flatMap((c) => [c.before.state, c.after.state].flatMap((s) => (s ? [sigsKey(s)] : []))));
     const listed = new Set(all.map((c) => c.key));
     const shifts: Record<string, Shift> = {};
-    for (const { k, before, after } of candidates) {
+    for (const { k, was, before, after } of candidates) {
       // A configured Part Studio's kept answer is of its default configuration.
       if (listed.has(k) || !before.state || !after.state || before.configuration || after.configuration) continue;
-      const d = centreShift(studios.get(sigsKey(before.state)), studios.get(sigsKey(after.state)), partIdOf(k));
+      const d = centreShift(studios.get(sigsKey(before.state)), studios.get(sigsKey(after.state)), partIdOf(was), partIdOf(k));
       if (d) shifts[k] = d;
     }
     const { moved, together } = movedParts(old?.placements ?? [], plan.placements, listed, shifts);
@@ -122,6 +127,7 @@ export async function checkModelUpdate(kind: ModelKind, owner: ModelOwner, membe
       plan,
       changes: [...all, ...movedChanges(moved, { ...old?.names, ...plan.names })],
       ...(together ? { together } : {}),
+      ...(ids.size ? { ids: Object.fromEntries(ids) } : {}),
       ...(Object.keys(shifts).length ? { shifts } : {}),
       at: new Date().toISOString(),
     };
@@ -202,6 +208,13 @@ async function commitDraft(draft: CadDraft, kind: ModelKind, owner: ModelOwner, 
     }
     await pinModel(kind, owner, pin);
     await adoptGroupPlan(draft.robotId, kind, owner, draft.plan);
+    // Comments and overlaps marked fine are on the CAD page's parts, so they follow here, not at the next Update BOM.
+    const ids = new Map(Object.entries(draft.ids ?? {}));
+    if (ids.size && kind === "final" && "systemId" in owner)
+      await db.transaction(async (tx) => {
+        await rekeyComments(tx, owner.systemId, ids);
+        await rekeyIgnored(tx, draft.robotId, ids);
+      });
     // This state's model, for the version tree: under its microversion and its new version.
     if (draft.workspace.eid) {
       const src = { did, eid: draft.workspace.eid, wvm: "m", wvmid: draft.microversion };

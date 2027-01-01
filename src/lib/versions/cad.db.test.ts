@@ -53,8 +53,8 @@ else
         const list = parts[at] ?? [];
         return json({
           rootAssembly: {
-            instances: list.map((p) => ({ id: `i${p}`, type: "Part", documentId: DID, elementId: S1, partId: p, name: `${p === "A" ? "Plate" : "Spacer"} <1>` })),
-            occurrences: list.map((p) => ({ path: [`i${p}`], transform: I4.map((x, i) => (i === 3 && p === "A" ? (placedAt[at] ?? 0) / 1000 : x)) })),
+            instances: list.map((p) => ({ id: `i${p}`, type: "Part", documentId: DID, elementId: S1, partId: p, name: `${/^A/.test(p) ? "Plate" : "Spacer"} <1>` })),
+            occurrences: list.map((p) => ({ path: [`i${p}`], transform: I4.map((x, i) => (i === 3 && /^A/.test(p) ? (placedAt[at] ?? 0) / 1000 : x)) })),
           },
         });
       }
@@ -179,5 +179,24 @@ else
       expect(d.together!.mm).toBeCloseTo(20);
       expect(Object.keys(d.shifts ?? {})).toHaveLength(2);
       expect(calls.some((c) => c.includes("tessellatedfaces"))).toBe(false);
+    });
+
+    it("keeps the parts Onshape gave other ids, with their comments and the overlaps marked fine", async () => {
+      const key = (p: string) => `${DID}:${S1}:${p}`;
+      const [comment] = await db.insert(schema.reviewComments).values({ robotId: robot.id, systemId: system.id, body: "This one", partKey: key("A") }).returning();
+      await db.insert(schema.designCheckIgnores).values({ robotId: robot.id, pair: `${key("A")}|${key("B")}` });
+      mv = "mv5";
+      revOf.mv5 = "r5";
+      shapes.r5 = { A9: 1, B9: 3 };
+      parts = { ...parts, mv5: ["A9", "B9"] };
+      placedAt.mv5 = placedAt.mv3; // where it was last committed
+      const d = await checkModelUpdate("final", owner, member.id);
+      expect(d.changes).toEqual([expect.objectContaining({ key: key("B9"), name: "Spacer", change: "modified", geometry: true, before: expect.objectContaining({ k: key("B") }) })]);
+      await commitModelUpdate("final", owner, d.id, member.id, { makeVersion: false });
+      const [now] = await db.select().from(schema.reviewComments).where(eq(schema.reviewComments.id, comment.id));
+      expect(now.partKey).toBe(key("A9"));
+      const pairs = (await db.select().from(schema.designCheckIgnores).where(eq(schema.designCheckIgnores.robotId, robot.id))).map((r) => r.pair);
+      expect(pairs).toContain(`${key("A9")}|${key("B9")}`);
+      expect((await checkModelUpdate("final", owner, member.id)).changes).toEqual([]);
     });
   });

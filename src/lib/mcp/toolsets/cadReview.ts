@@ -33,7 +33,7 @@ const asTool = async <T,>(fn: () => Promise<T>) => {
 read(
   "list_review_comments",
   "member",
-  "A system's CAD Review comments, or with robot_id every one of a robot (its own and its systems'; no version tree then). written_by_ai: Claude's or another AI's, and asked_by, the member whose session wrote it (snip: a picture cut from the 3D view with lines drawn on it): status (open; on_it = someone is working on it; to_check = waiting for a mentor to check; done = a mentor approved it), text, the part it's about, who wrote it and when, the version it is on, robot (Robot A or Robot B, once a season has both in 3D), its replies (a thread like Onshape's; a mentor sending it back writes why there), its pin (x, y, z in assembly mm: the point in the 3D view it was written about), linked_to (the face, edge or point of its part it's about, when one was picked), design_review (the Design Review it belongs to; design_review_id filters to one) and view (the 3D view it was written in: camera, hidden / isolated parts, section, edges on or off), and the version tree (Onshape versions, newest first, which ones the BOM was updated to, and the comment ids added and set To check or Done at each).",
+  "A system's CAD Review comments, or with robot_id every one of a robot (its own and its systems'; no version tree then). written_by_ai: Claude's or another AI's, and asked_by, the member whose session wrote it (snip: a picture cut from the 3D view with lines drawn on it): status (open; on_it = someone is working on it; to_check = waiting for a mentor to check; done = a mentor approved it), text, the part it's about, who wrote it and when, the version it is on, robot (Robot A or Robot B, once a season has both in 3D), its replies (a thread like Onshape's; a mentor sending it back writes why there), its pin (x, y, z in assembly mm: the point in the 3D view it was written about), linked_to (the face, edge or point of its part it's about, when one was picked), for (the member it was given to), fixed_in (the CAD version it was fixed in; V12 + is after V12, not a version yet), design_review (the Design Review it belongs to; design_review_id filters to one) and view (the 3D view it was written in: camera, hidden / isolated parts, section, edges on or off), and the version tree (Onshape versions, newest first, which ones the BOM was updated to, and the comment ids added and set To check or Done at each).",
   z.object({ system_id: uuid.optional(), robot_id: uuid.optional(), state: z.enum(["open", "on_it", "to_check", "done"]).optional(), design_review_id: uuid.optional() }),
   async ({ system_id, robot_id, state, design_review_id }) => {
     if (!system_id === !robot_id) throw new ToolError("Give system_id, or robot_id for a whole robot.");
@@ -45,7 +45,7 @@ read(
     return {
       comments: review.comments
         .filter((c) => (!state || c.state === state) && (!design_review_id || c.designReview?.id === design_review_id))
-        .map((c) => ({ id: c.id, ...(robot ? { robot } : {}), state: c.state, text: c.body, part: c.partName, ...(system_id ? {} : { system: c.systemName }), by: c.author, ...(c.ai ? { written_by_ai: true, asked_by: c.ai.askedBy } : {}), at: c.createdAt, on_it_by: c.onItBy, to_check_by: c.doneBy, done_by: c.approvedBy, version: c.version?.name ?? null, edited: c.editedAt, replies: c.replies.map((r) => ({ id: r.id, text: r.body, by: r.author, ...(r.ai ? { written_by_ai: true, asked_by: r.ai.askedBy } : {}), at: r.createdAt, edited: r.editedAt })), snip: c.snip ? { picture: c.snip.url, lines: c.snip.strokes.length, changed_by: (c.snip.changed ?? []).map((x) => x.name) } : null, pin: c.pin, design_review: c.designReview ? { id: c.designReview.id, name: c.designReview.name, robot_version: c.designReview.version } : null, linked_to: c.anchor ? { what: anchorKindName(c.anchor).toLowerCase(), part: c.partName, at_mm: c.anchor.at } : null, view: c.view })),
+        .map((c) => ({ id: c.id, ...(robot ? { robot } : {}), state: c.state, text: c.body, part: c.partName, ...(system_id ? {} : { system: c.systemName }), by: c.author, ...(c.ai ? { written_by_ai: true, asked_by: c.ai.askedBy } : {}), at: c.createdAt, on_it_by: c.onItBy, to_check_by: c.doneBy, done_by: c.approvedBy, version: c.version?.name ?? null, edited: c.editedAt, replies: c.replies.map((r) => ({ id: r.id, text: r.body, by: r.author, ...(r.ai ? { written_by_ai: true, asked_by: r.ai.askedBy } : {}), at: r.createdAt, edited: r.editedAt })), snip: c.snip ? { picture: c.snip.url, lines: c.snip.strokes.length, changed_by: (c.snip.changed ?? []).map((x) => x.name) } : null, pin: c.pin, for: c.assignedTo, fixed_in: c.fixedIn?.name ?? null, design_review: c.designReview ? { id: c.designReview.id, name: c.designReview.name, robot_version: c.designReview.version } : null, linked_to: c.anchor ? { what: anchorKindName(c.anchor).toLowerCase(), part: c.partName, at_mm: c.anchor.at } : null, view: c.view })),
       versions: review.tree.map((n) => ({ name: n.name, at: n.at, bom: n.bom.map((b) => b.label), bom_current: n.bom.some((b) => b.current), added: n.added, checked: n.done })),
     };
   },
@@ -63,15 +63,24 @@ const oneComment = z.object({
   text: commentText,
   pin: pinPoint.optional().describe("The point it's about, assembly mm. Left out with a part: the part's middle."),
   view: z.record(z.string(), z.unknown()).optional(),
+  for_member: z.string().trim().min(1).max(100).optional().describe("The name of the member it's for, who is notified. Left out: nobody in particular."),
 });
 
 async function planComments(member: Member, robotId: string | undefined, list: z.infer<typeof oneComment>[], aiName: string | null): Promise<Planned> {
   const systemIds = [...new Set(list.flatMap((c) => c.system_id ?? []))];
   const partIds = [...new Set(list.flatMap((c) => c.part_id ?? []))];
-  const [rows, partRows] = await Promise.all([
+  const [rows, partRows, people] = await Promise.all([
     systemIds.length ? db.select({ id: systems.id, name: systems.name, robotId: systems.robotId }).from(systems).where(inArray(systems.id, systemIds)) : [],
     partIds.length ? db.select().from(schema.parts).where(inArray(schema.parts.id, partIds)) : [],
+    list.some((c) => c.for_member) ? db.select({ id: schema.members.id, name: schema.members.name }).from(schema.members) : [],
   ]);
+  // A whole name, or a part of it that only one member has.
+  const personOf = (said: string) => {
+    const like = people.filter((m) => m.name.toLowerCase().includes(said.toLowerCase()));
+    const hit = like.find((m) => m.name.toLowerCase() === said.toLowerCase()) ?? (like.length === 1 ? like[0] : null);
+    if (!hit) throw new ToolError(like.length ? `"${said}" is more than one member: ${like.map((m) => m.name).join(", ")}.` : `No member is called "${said}".`);
+    return hit;
+  };
   const robot = robotId ?? rows[0]?.robotId;
   const [r] = robot ? await db.select({ name: schema.robots.name }).from(schema.robots).where(eq(schema.robots.id, robot)) : [];
   if (!robot || !r) throw new ToolError(systemIds.length ? "Unknown system." : "Give system_id, or robot_id for a comment on the whole robot.");
@@ -90,13 +99,13 @@ async function planComments(member: Member, robotId: string | undefined, list: z
     }
     if (c.pin && !cleanPin(c.pin)) throw new ToolError(`${at}pin: three numbers in mm, within 100 m.`);
     if (c.view && !cleanView(c.view)) throw new ToolError(`${at}view: not a 3D view (use one list_review_comments gave).`);
-    return { ...c, part, place: c.system_id ? where.get(c.system_id)! : r.name };
+    return { ...c, part, who: c.for_member ? personOf(c.for_member) : null, place: c.system_id ? where.get(c.system_id)! : r.name };
   });
   const places = [...new Set(planned.map((c) => c.place))];
   return {
     count: planned.length,
     summary: planned.length === 1 ? `Commented on ${places[0]}` : `Wrote ${planned.length} comments on ${places.length === 1 ? places[0] : r.name}`,
-    preview: { as: aiName ? aiAuthor(aiName).name : member.name, comments: planned.map((c) => ({ system: c.place, part: c.part?.name ?? null, text: c.text, pin: c.pin ?? null, view: c.view ? "saved" : null })) },
+    preview: { as: aiName ? aiAuthor(aiName).name : member.name, comments: planned.map((c) => ({ system: c.place, part: c.part?.name ?? null, text: c.text, pin: c.pin ?? null, view: c.view ? "saved" : null, ...(c.who && { for: c.who.name }) })) },
     inSteps: { batchId: null },
     apply: () =>
       asTool(async () => {
@@ -105,7 +114,7 @@ async function planComments(member: Member, robotId: string | undefined, list: z
         const points = await partPoints(robot, keys).catch((err) => (console.error("No 3D points for comments", err), new Map<string, [number, number, number]>()));
         const ids: string[] = [];
         for (const c of planned)
-          ids.push((await addComment(member, { robotId: robot, systemId: c.system_id ?? null, body: c.text, partKey: c.part?.key, partName: c.part?.name, pin: c.pin ?? (c.part && points.get(c.part.key)), view: c.view, aiName })).id);
+          ids.push((await addComment(member, { robotId: robot, systemId: c.system_id ?? null, body: c.text, partKey: c.part?.key, partName: c.part?.name, pin: c.pin ?? (c.part && points.get(c.part.key)), view: c.view, aiName, assignedTo: c.who?.id })).id);
         return { ids };
       }),
   };
@@ -159,9 +168,9 @@ write(
 write(
   "set_review_comment_status",
   { cap: "member", destructive: true },
-  "Set the status of CAD Review comments of a system: open, on_it (someone is working on it), to_check (ready for a mentor) or done (approved). The CAD Team, mentors and each comment's author move it between open, on_it and to_check; only mentors (or an admin in Edit mode) set done or take a done one back. A mentor sending a to_check one back to open or on_it gives a note (why it isn't done).",
-  z.object({ system_id: uuid, comment_ids: z.array(uuid).min(1).max(100), status: z.enum(["open", "on_it", "to_check", "done"]), note: z.string().trim().max(2000).optional() }),
-  async ({ system_id, comment_ids, status, note }, { member }) => {
+  "Set the status of CAD Review comments of a system: open, on_it (someone is working on it), to_check (ready for a mentor) or done (approved). The CAD Team, mentors and each comment's author move it between open, on_it and to_check; only mentors (or an admin in Edit mode) set done or take a done one back. A mentor sending a to_check one back to open or on_it gives a note (why it isn't done). fixed_in: the CAD version it was fixed in, by its name, with to_check or done; left out, it's the newest version known (\"V12 +\": after V12).",
+  z.object({ system_id: uuid, comment_ids: z.array(uuid).min(1).max(100), status: z.enum(["open", "on_it", "to_check", "done"]), note: z.string().trim().max(2000).optional(), fixed_in: z.string().trim().min(1).max(200).optional() }),
+  async ({ system_id, comment_ids, status, note, fixed_in }, { member }) => {
     const mode = effectiveMode(member);
     const rows = await db
       .select({ id: reviewComments.id, body: reviewComments.body, state: reviewComments.state, authorId: reviewComments.authorId })
@@ -177,7 +186,7 @@ write(
       preview: ok.map((r) => ({ id: r.id, text: r.body, from: r.state, to: status })),
       apply: () =>
         asTool(async () => {
-          for (const r of ok) await setCommentStatus(member, mode, r.id, status, note ?? "");
+          for (const r of ok) await setCommentStatus(member, mode, r.id, status, note ?? "", fixed_in ? { id: null, name: fixed_in } : null);
           return { set: ok.length, still_to_act_on: (await listComments(system_id)).filter((c) => isActive(c.state)).length };
         }),
     };

@@ -21,7 +21,7 @@ else
     const { checkSystem } = await import("./detect");
     const { commitDraft } = await import("./commit");
     const { docVersionsKey } = await import("./docVersions");
-    const { addComment, addReply, deleteReply, editComment, editReply, saveSnipLines, setCommentStatus, tickComments } = await import("@/lib/reviews/comments");
+    const { addComment, addReply, deleteReply, editComment, editReply, saveSnipLines, setCommentStatus, setFixedIn, tickComments, assignComment } = await import("@/lib/reviews/comments");
     const { loadSystemReview, reviewCounts } = await import("@/lib/data/cadReview");
 
     const onshape: string[] = [];
@@ -108,6 +108,26 @@ else
       // The mentor's why is in the thread.
       expect(byId.get(b.id)!.replies.map((r) => [r.author, r.body])).toEqual([["Mentor", "Still sharp"]]);
       expect(byId.get(c.id)).toMatchObject({ state: "done", approvedBy: "Builder" });
+    });
+
+    it("a comment is for somebody, and remembers the CAD version it was fixed in until it's taken up again", async () => {
+      const c = await addComment(member, { systemId: system.id, body: "Move this hole", assignedTo: builder.id });
+      const now = async () => (await loadSystemReview(system.id))!.comments.find((x) => x.id === c.id)!;
+      expect(await now()).toMatchObject({ assignedTo: { id: builder.id, name: "Builder" }, fixedIn: null });
+      // Build neither wrote it nor works on CAD: only themselves, off it or on it.
+      await expect(assignComment(builder, "build", c.id, mentor.id)).rejects.toThrow("Only the CAD Team");
+      await assignComment(builder, "build", c.id, null);
+      expect((await now()).assignedTo).toBeNull();
+      await expect(setFixedIn(member, "cad", c.id, { id: null, name: "V9" })).rejects.toThrow("Set it To check first");
+      // Nobody said which: after the newest version we know of.
+      await setCommentStatus(member, "cad", c.id, "to_check");
+      expect((await now()).fixedIn).toEqual({ id: null, name: expect.stringMatching(/^V\d+ \+$/) });
+      await setFixedIn(member, "cad", c.id, { id: "nonsense", name: " V9 " });
+      await setCommentStatus(mentor, "none", c.id, "done");
+      expect((await now()).fixedIn).toEqual({ id: null, name: "V9" });
+      await setCommentStatus(mentor, "none", c.id, "open");
+      expect((await now()).fixedIn).toBeNull();
+      await db.delete(schema.reviewComments).where(eq(schema.reviewComments.id, c.id));
     });
 
     it("a thread: anyone replies, only the author edits, the author or an admin deletes; edits show", async () => {

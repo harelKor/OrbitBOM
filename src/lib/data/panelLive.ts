@@ -14,6 +14,9 @@ import { robotModel } from "@/lib/model/build";
 import { parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url";
 import { linkedAt } from "@/lib/panel/linked";
 import { pickRobotOf, toLocal, type Live, type LiveComment, type LiveLink, type LiveRow } from "@/lib/panel/live";
+import { getMember } from "@/lib/auth";
+import { getMode } from "@/lib/mode";
+import { canApprove, canTick } from "@/lib/reviews/comments";
 import { statusOf } from "@/lib/reviews/status";
 import { isBought, orderStatus } from "@/lib/status";
 import { keptDocVersions } from "@/lib/versions/docVersions";
@@ -110,12 +113,24 @@ async function placed(robotId: string, list: ReviewComment[]): Promise<LiveComme
       id: c.id,
       body: c.body,
       author: c.author,
+      authorId: c.authorId,
+      avatar: c.authorAvatar,
+      ai: !!c.ai,
       at: c.createdAt,
       state: c.state,
       color: statusOf(c.state).color,
       partKey: c.partKey,
+      partName: c.partName,
+      systemId: c.systemId,
       systemName: c.systemName,
+      model: c.model,
       replies: c.replies.length,
+      thread: c.replies.map((r) => ({ id: r.id, author: r.author, avatar: r.authorAvatar, ai: !!r.ai, at: r.createdAt, body: r.body })),
+      anchors: c.anchors ?? (c.anchor ? [c.anchor] : []),
+      pose: c.view?.pose ?? null,
+      snip: c.snip && { url: c.snip.url, w: c.snip.w, h: c.snip.h, strokes: c.snip.strokes },
+      assignedTo: c.assignedTo,
+      fixedIn: c.fixedIn,
       world: c.pin,
       local: c.anchor && c.anchor.key === c.partKey ? c.anchor.sig.c : copies.length === 1 ? toLocal(copies[0].t, c.pin!) : null,
     };
@@ -129,8 +144,10 @@ export async function panelLive(ref: OnshapeRef, studios: string[], open: Readon
   const here = new Set(studios);
   const link = await linkOf(ref, isOpen);
   const robotId = link?.robotId ?? (await robotOf(ref, here, isOpen));
-  if (!robotId) return { link: null, robot: null, systemName: null, rows: {}, comments: [], word: "" };
-  const [list, all, [robot], [system]] = await Promise.all([
+  if (!robotId) return { me: null, link: null, robot: null, systemName: null, rows: {}, comments: [], word: "" };
+  const [member, mode, list, all, [robot], [system]] = await Promise.all([
+    getMember(),
+    getMode(),
     listRobotParts(robotId),
     listComments({ robotId }),
     db.select({ id: robots.id, name: robots.name, kind: robots.kind }).from(robots).where(eq(robots.id, robotId)),
@@ -142,8 +159,9 @@ export async function panelLive(ref: OnshapeRef, studios: string[], open: Readon
   // The tab's own comments (a whole robot's assembly has everybody's), and any on a part that's here.
   const mine = (c: ReviewComment) => !!link && c.model === link.model && (!link.systemId || c.systemId === link.systemId);
   const comments = await placed(robotId, all.filter((c) => c.state !== "done" && (mine(c) || (!!c.partKey && here.has(studioOf(c.partKey))))));
-  const out = { link, robot: robot ? { id: robot.id, name: robot.name, label: branchRobotLabel(robot.kind) } : null, systemName: system?.name ?? null, rows, comments };
+  const me = member && { id: member.id, isMentor: member.isMentor, team: canTick(mode, member), approver: canApprove(mode, member) };
+  const out = { me, link, robot: robot ? { id: robot.id, name: robot.name, label: branchRobotLabel(robot.kind) } : null, systemName: system?.name ?? null, rows, comments };
   // Picture links are signed again each time: they don't make it a new answer.
-  const word = createHash("sha1").update(JSON.stringify(out, (k, v) => (k === "thumbUrl" ? undefined : v))).digest("base64url").slice(0, 16);
+  const word = createHash("sha1").update(JSON.stringify(out, (k, v) => (k === "thumbUrl" || k === "url" ? undefined : v))).digest("base64url").slice(0, 16);
   return { ...out, word };
 }

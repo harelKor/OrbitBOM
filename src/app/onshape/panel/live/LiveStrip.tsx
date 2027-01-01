@@ -1,15 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Badge } from "@/components/ui/Badge";
 import { initials } from "@/components/ui/Avatar";
 import type { Picked, PinMark, Place } from "@/lib/panel/bridge";
 import { diameterIn, holeNote, oddHoles, type OddHole } from "@/lib/panel/holes";
-import { rowsFor, viewAt, type Live, type LiveComment, type LiveRow } from "@/lib/panel/live";
-import type { PanelVersion } from "@/lib/reviews/panelVersion";
-import { statusOf } from "@/lib/reviews/status";
-import { commentHere } from "./actions";
-import { useBridge } from "./useBridge";
+import { followOpen, rowsFor, type Live, type LiveRow } from "@/lib/panel/live";
+import { Close } from "./Close";
+import { Comment } from "./comments/Comment";
+import { PartComments } from "./comments/PartComments";
+import { Write } from "./comments/Write";
+import { LinksLine } from "./links/LinksLine";
+import { Neighbours } from "./neighbours/Neighbours";
+import { RobotLine } from "./robot/RobotLine";
+import type { StripProps } from "./strip";
+import { Tools } from "./Tools";
+import { useBridge, type Bridge } from "./useBridge";
 
 const REFRESH_MS = 30_000;
 type Answer = { for: string; live: Live | null; signedOut?: boolean; failed?: boolean };
@@ -62,6 +67,23 @@ function useLive(place: Place | null, again: number) {
   return { answer: answer?.for === key ? answer : null, reload };
 }
 
+// The open tab's parts, read from the page itself (no calls of the team's), so a part under a new id is still found.
+function useOpenParts({ bridge, place, again, ask }: Bridge, live: Live | null, picked: string | null): Live | null {
+  const [open, setOpen] = useState<{ eid: string; parts: { key: string; name: string }[] } | null>(null);
+  const unknown = picked && open && !open.parts.some((p) => p.key === picked) ? picked : null; // put in since
+  useEffect(() => {
+    if (bridge < 2 || !place || place.kind === "other" || !live?.robot) return;
+    let on = true;
+    (place.kind === "assembly" ? ask("copies", {}) : ask("parts").then((list) => list.map((p) => ({ key: `${place.did}:${place.eid}:${p.partId}`, name: p.name }))))
+      .then((parts) => on && setOpen({ eid: place.eid, parts }))
+      .catch(() => {});
+    return () => {
+      on = false;
+    };
+  }, [bridge, place, live, again, ask, unknown]);
+  return useMemo(() => (live && open && open.eid === place?.eid ? followOpen(live, open.parts) : live), [live, open, place?.eid]);
+}
+
 const round = (n: number) => String(Math.round(n * 1000) / 1000);
 const BUSY: Record<NonNullable<LiveRow["busy"]>["kind"], (b: NonNullable<LiveRow["busy"]>) => string> = {
   making: (b) => `In ${b.where} now${b.n ? `, ${b.n} made` : ""}. A change here means making it again.`,
@@ -70,10 +92,13 @@ const BUSY: Record<NonNullable<LiveRow["busy"]>["kind"], (b: NonNullable<LiveRow
 };
 
 export function LiveStrip() {
-  const { place, items, measure, pin, again, tell, ask } = useBridge();
+  const b = useBridge();
+  const { place, items, measure, pin, again, tell, ask } = b;
   const { answer, reload } = useLive(place, again);
-  const live = answer?.live ?? null;
-  const [writing, setWriting] = useState<Picked | null>(null);
+  const one = items.length === 1 && items[0].kind !== "other" ? items[0] : null;
+  const live = useOpenParts(b, answer?.live ?? null, one?.key ?? null);
+  const [writing, setWriting] = useState<{ on: Picked | null } | null>(null);
+  const [neighbours, setNeighbours] = useState(false);
   const [openComment, setOpenComment] = useState<string | null>(null);
   const [holes, setHoles] = useState<Checked | null>(null);
   const [listing, setListing] = useState(false); // the holes' list over the picked part
@@ -86,13 +111,14 @@ export function LiveStrip() {
     setListing(hole);
     setOpenComment(pin && !hole ? pin.id : null);
   }
-  const one = items.length === 1 && items[0].kind !== "other" ? items[0] : null;
   const pickedNow = one ? `${one.key} ${one.world?.join()}` : "";
   const [seenPick, setSeenPick] = useState(pickedNow);
   if (pickedNow !== seenPick) {
     setSeenPick(pickedNow);
     if (pickedNow) {
-      setOpenComment(null);
+      // An open comment picks its own part or edge: that keeps it open.
+      const c = live?.comments.find((x) => x.id === openComment);
+      if (!c || (c.partKey !== one?.key && !c.anchors.some((a) => a.key === one?.key))) setOpenComment(null);
       setListing(false);
     }
   }
@@ -104,6 +130,14 @@ export function LiveStrip() {
     setHoles(null);
     setListing(false);
     setOpenComment(null);
+  }
+
+  // Alt+M: a comment on what's picked.
+  useEffect(() => tell({ type: "keys", keys: ["KeyM"] }), [tell, place]);
+  const [seenKey, setSeenKey] = useState(b.key);
+  if (b.key !== seenKey) {
+    setSeenKey(b.key);
+    if (b.key?.key === "KeyM" && live?.robot && !writing) setWriting({ on: one });
   }
 
   // The frame is exactly as big as what's in it.
@@ -147,22 +181,37 @@ export function LiveStrip() {
   const d = one ? diameterIn(measure) : null;
   const rows = one?.key && live ? rowsFor(live, one.key, one.name) : [];
 
+  const strip: StripProps = { b, live, query, reload };
+  const wholeRobot = live?.link?.model === "final" && !live.link.systemId;
+  // Opens a page of the panel on this tab. The window's own pages are found in Tools.
+  const openPage = (page: string) => tell({ type: "open", path: `/onshape/panel/${page}?${query}${owner ? `&${owner}` : ""}${live?.link?.model === "basepart" ? "&model=basepart" : ""}` });
+
   return (
     <div ref={box} className="w-85 bg-surface text-sm text-fg" data-onshape-panel>
+      <Neighbours {...strip} open={neighbours} onClose={() => setNeighbours(false)} />
       {writing && live?.robot ? (
-        <Write picked={writing} live={live} place={place} onClose={() => setWriting(null)} onSaved={reload} />
+        <Write {...strip} live={live} picked={writing.on} onClose={() => setWriting(null)} />
       ) : comment ? (
-        <Comment c={comment} onAll={allComments} onClose={() => setOpenComment(null)} />
+        <Comment {...strip} c={comment} onAll={allComments} onClose={() => setOpenComment(null)} />
       ) : holes && (listing || !one) ? (
         <Holes checked={holes} onClose={() => setHoles(null)} />
       ) : one && (rows.length > 0 || d !== null || live?.robot) ? (
         <div className="space-y-2 border-b border-line p-3">
           {rows.length > 0 ? <PartLines rows={rows} /> : live?.robot && one.key && <p className="text-muted">Not in {live.robot.label ?? live.robot.name}&apos;s BOM.</p>}
           {d !== null && <HoleLine d={d} />}
-          {live?.robot && one.key && <PartComments list={live.comments.filter((c) => c.partKey === one.key)} onOpen={setOpenComment} onWrite={() => setWriting(one)} />}
+          {live?.robot && one.key && <PartComments list={live.comments.filter((c) => c.partKey === one.key)} onOpen={setOpenComment} onWrite={() => setWriting({ on: one })} />}
         </div>
       ) : null}
-      <div className="flex min-h-10 items-center gap-2 px-3 py-1.5">
+      {b.bridge >= 2 && !writing && !comment && (wholeRobot ? <RobotLine {...strip} /> : <LinksLine {...strip} />)}
+      {b.bridge === 1 && (
+        <p className="border-b border-line px-3 py-2 text-xs">
+          A new copy of this extension is out.{" "}
+          <a href="/extension" target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">
+            Get it
+          </a>
+        </p>
+      )}
+      <div className="flex min-h-10 flex-wrap items-center gap-2 px-3 py-1.5">
         <button onClick={home} className="min-w-0 flex-1 truncate text-start font-semibold text-accent hover:underline" title="Open OrbitParts here (Alt+O)">
           {answer?.signedOut ? "Sign in to OrbitParts" : "OrbitParts"}
           {live?.robot && (
@@ -177,6 +226,12 @@ export function LiveStrip() {
           {answer?.failed && <span className="font-normal text-muted"> · not answering</span>}
         </button>
         {place.kind === "partstudio" && <CheckHoles only={one?.key ? one.key.slice(one.key.lastIndexOf(":") + 1) : null} ask={ask} onDone={checked} />}
+        {live?.robot && !writing && (
+          <button onClick={() => setWriting({ on: one })} className="btn h-8 shrink-0 px-2.5 text-xs active:scale-[0.98]" title="Write a comment (Alt+M)">
+            Comment
+          </button>
+        )}
+        {b.bridge >= 2 && !answer?.signedOut && <Tools live={live} wholeRobot={wholeRobot} neighbours={neighbours} onNeighbours={() => setNeighbours((x) => !x)} onPage={openPage} />}
       </div>
     </div>
   );
@@ -232,134 +287,6 @@ function HoleLine({ d }: { d: number }) {
   );
 }
 
-function PartComments({ list, onOpen, onWrite }: { list: LiveComment[]; onOpen: (id: string) => void; onWrite: () => void }) {
-  return (
-    <div className="space-y-1">
-      {list.slice(0, 3).map((c) => (
-        <button key={c.id} onClick={() => onOpen(c.id)} className="flex w-full items-center gap-1.5 rounded-md bg-raised px-2 py-1 text-start text-xs hover:bg-line">
-          <span className="size-2 shrink-0 rounded-full" style={{ background: c.color }} />
-          <span className="truncate" translate="no" dir="auto">
-            {c.body}
-          </span>
-        </button>
-      ))}
-      <button onClick={onWrite} className="btn h-8 w-full text-xs active:scale-[0.98]">
-        Comment here
-      </button>
-    </div>
-  );
-}
-
-function Comment({ c, onAll, onClose }: { c: LiveComment; onAll: () => void; onClose: () => void }) {
-  return (
-    <div className="space-y-2 border-b border-line p-3">
-      <div className="flex items-center gap-2 text-xs text-muted">
-        <b translate="no" className="text-fg-2">
-          {c.author ?? "Someone"}
-        </b>
-        <Badge size="xs">{statusOf(c.state).label}</Badge>
-        {c.systemName && (
-          <span translate="no" className="truncate">
-            {c.systemName}
-          </span>
-        )}
-        <Close onClose={onClose} />
-      </div>
-      <p translate="no" dir="auto" className="max-h-40 overflow-y-auto break-words whitespace-pre-wrap">
-        {c.body}
-      </p>
-      <button onClick={onAll} className="btn h-8 w-full text-xs active:scale-[0.98]">
-        {c.replies ? `${c.replies} ${c.replies === 1 ? "reply" : "replies"} · answer or change its status` : "Answer or change its status"}
-      </button>
-    </div>
-  );
-}
-
-const Close = ({ onClose }: { onClose: () => void }) => (
-  <button onClick={onClose} aria-label="Close" title="Close" className="ms-auto size-7 shrink-0 rounded-md text-base leading-none text-muted hover:bg-raised">
-    ×
-  </button>
-);
-
-// The comment goes on the part and the point picked when "Comment here" was pressed, on the Onshape version the
-// panel's own comment page would use.
-function Write({ picked, live, place, onClose, onSaved }: { picked: Picked; live: Live; place: Place; onClose: () => void; onSaved: () => void }) {
-  const row = picked.key ? rowsFor(live, picked.key, picked.name)[0] : undefined;
-  const systemId = live.link ? live.link.systemId : (row?.systemId ?? null);
-  const partName = row?.name ?? picked.name;
-  const [body, setBody] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const version = useRef<Promise<PanelVersion["version"]>>(Promise.resolve(null));
-  useEffect(() => {
-    if (!systemId) return;
-    const q = new URLSearchParams({ systemId, did: place.did, wv: place.wvm === "v" ? "v" : "w", wvId: place.wvmid });
-    version.current = fetch(`/api/panel/version?${q}`)
-      .then((r) => (r.ok ? (r.json() as Promise<PanelVersion>) : null))
-      .then((v) => v?.version ?? null)
-      .catch(() => null);
-  }, [systemId, place.did, place.wvm, place.wvmid]);
-
-  async function save() {
-    if (busy || !body.trim()) return;
-    setBusy(true);
-    setError(null);
-    const final = live.link; // its tab's points are the 3D view's own
-    const r = await version.current
-      .then((v) =>
-        commentHere({
-          robotId: live.robot!.id,
-          systemId,
-          model: live.link?.model ?? "final",
-          body,
-          part: picked.key ? { key: picked.key, name: partName } : null,
-          version: v,
-          world: final && place.kind === "assembly" ? picked.world : null,
-          local: picked.local,
-          view: final && place.kind === "assembly" && picked.world ? viewAt(picked.view, picked.world) : null,
-        }),
-      )
-      .catch(() => ({ error: "Couldn't save it. Check the connection and try again." }));
-    setBusy(false);
-    if (r.error) return setError(r.error);
-    onSaved();
-    onClose();
-  }
-
-  return (
-    <div className="space-y-2 border-b border-line p-3">
-      <div className="flex items-center gap-2 text-xs text-muted">
-        <span className="min-w-0 truncate">
-          On{" "}
-          <b translate="no" className="text-fg-2">
-            {partName ?? "the model"}
-          </b>
-        </span>
-        <Close onClose={onClose} />
-      </div>
-      <textarea
-        autoFocus
-        dir="auto"
-        rows={3}
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            void save();
-          }
-        }}
-        placeholder="What should change here?"
-        className="input w-full resize-none"
-      />
-      {error && <p className="text-xs text-bad">{error}</p>}
-      <button onClick={save} disabled={busy || !body.trim()} className="btn-primary h-9 w-full text-sm active:scale-[0.98] disabled:opacity-60">
-        {busy ? "Saving…" : "Comment"}
-      </button>
-    </div>
-  );
-}
-
 type Checked = { seen: number; parts: number; odd: (OddHole & { name: string })[]; unread: string[] };
 
 // Every hole of the picked part, or of all the tab's parts: one after the other, as Onshape takes a few seconds for
@@ -376,7 +303,7 @@ function CheckHoles({ only, ask, onDone }: { only: string | null; ask: ReturnTyp
       const out: Checked = { seen: 0, parts: list.length, odd: [], unread: [] };
       for (const [i, p] of list.entries()) {
         setAt(`${i + 1} of ${list.length}`);
-        const body = await ask("body", p.partId).catch(() => null);
+        const body = await ask("body", { partId: p.partId }).catch(() => null);
         if (!body) {
           out.unread.push(p.name);
           continue;

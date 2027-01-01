@@ -8,7 +8,7 @@ export const PANEL_COOKIE_PATHS = ["/onshape/panel", "/api/panel"] as const;
 // next.config.ts rewrites it).
 export const PANEL_VIA = "/api/panel/x/";
 // The panel's own routes (src/app/api/panel/). A new one answers 404 until it's added here.
-export const PANEL_OWN = ["/api/panel/login", "/api/panel/logout", "/api/panel/version", "/api/panel/live"];
+export const PANEL_OWN = ["/api/panel/login", "/api/panel/logout", "/api/panel/version", "/api/panel/live", "/api/panel/links", "/api/panel/neighbours"];
 // The scope mark the proxy sets on panel requests (value: `panelScopeToken()`).
 export const PANEL_SCOPE_HEADER = "x-orbit-panel-scope";
 
@@ -20,13 +20,14 @@ export const inPanelScope = (path: string) => PANEL_COOKIE_PATHS.some((p) => und
 // The API routes (after /api/) the panel's pages and shared components call: Update system's
 // windows (preview, update cost, CAD preview, part data, what the shop has now, the model build and
 // pictures), comments
-// (version, snips, Onshape versions), Insert's 3D view and the Basepart's Geometry. A new fetch from
+// (version, snips, Onshape versions, who one is for), Insert's 3D view and the Basepart's Geometry. A new fetch from
 // a panel page to another route answers 404 until it's added here. client-error: a page of it crashed.
 const PANEL_API: RegExp[] = [
-  /^robots\/[\w-]+\/(model|model\/version|cad-preview|cad-preview\/whole|pictures)$/,
+  /^robots\/[\w-]+\/(model|model\/version|cad-preview|cad-preview\/whole|pictures|comments)$/,
   /^systems\/[\w-]+\/(part-data|preview|onshape-versions)$/,
   /^onshape\/(update-cost|sketches)$/,
   /^fab-now$/,
+  /^members\/team$/,
   /^review-snips$/,
   /^client-error$/,
 ];

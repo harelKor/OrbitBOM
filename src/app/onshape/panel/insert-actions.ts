@@ -192,7 +192,7 @@ export async function updateInsert(query: string, insertId: string): Promise<Ins
     const { parts } = await resolveSystemParts(client, { did: ref.did, eid: ref.eid, kind }, newest.versionId, row.partIds.map((p) => `${row.sourceDid}:${row.sourceEid}:${p}`));
     const [g] = groupParts(parts);
     if (!g) return { error: `Those parts aren't in ${sys.name} at ${newest.label} any more.` };
-    await updateDerived(client, { did: target.did, wid: target.wvmid, eid: target.eid }, row.createdIds[0], featureName(sys.name, model, newest.label), g);
+    await updateDerived(client, { did: target.did, wid: target.wvmid, eid: target.eid }, row.createdIds[0], featureName(sys.name, model, newest.label), row.versionId, g);
     const label = `${sys.name} · ${model === "basepart" ? "Basepart" : "Final"} · ${newest.label}`;
     await db.update(onshapeInserts).set({ versionId: g.versionId, systemVersionId: newest.versionId, partIds: g.partIds, label, updatedAt: new Date() }).where(eq(onshapeInserts.id, row.id));
     return { message: `Updated to ${label} (${newest.bom ? "BOM" : "CAD"} update ${day(newest.at)}).` };

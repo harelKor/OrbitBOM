@@ -35,6 +35,14 @@ describe("diffVersions", () => {
     expect(by.get("d:e:shape")).toMatchObject({ change: "modified", geometry: true });
   });
 
+  it("follows a part to its new Onshape id by its tab and name", () => {
+    const model = { keys: ["f1", "f2"], placements: [{ s: 0, k: "d:e:A9", t: I, g: 0 }, { s: 0, k: "d:e:B9", t: I, g: 0 }, { s: 1, k: `${OLD}d:e:A`, t: I, g: 1 }, { s: 1, k: `${OLD}d:e:B`, t: I, g: 1 }], groups: [{ systemIds: ["s"], name: "Arm" }, { systemIds: ["s"], name: "Arm (older)" }] };
+    const names = { "d:e:A": "Plate", "d:e:A9": "Plate", "d:e:B": "Spacer", "d:e:B9": "Spacer" };
+    const sig = (k: string) => (k === "d:e:A9" ? "new" : "same");
+    expect(diffVersions(model, names, sig)).toMatchObject([{ key: "d:e:A9", change: "modified", geometry: true, before: { k: `${OLD}d:e:A` } }]);
+    expect(changesBySystem(model, [1], names, sig)).toMatchObject([{ rows: [{ key: "d:e:A9", old: "d:e:A", kind: "changed", copies: 1 }] }]);
+  });
+
   it("marks a file change it can't compare as a shape change", () => {
     const model = { keys: ["f1", "f2"], placements: [{ s: 0, k: "a:b:c", t: I }, { s: 1, k: `${OLD}a:b:c`, t: I }] };
     expect(diffVersions(model, {})).toMatchObject([{ change: "modified", geometry: true, note: "Shape not compared" }]);

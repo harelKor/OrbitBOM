@@ -53,12 +53,17 @@ export function weighPlaced(list: PlacedVolume[], names: Record<string, string>,
 
 // Before and after in grams; `guessed`: parts of the new model weighed with no material known
 // (counted as aluminium, as on the Design check), so the number may be off until they get one.
-export type WeightChange = { beforeG: number; afterG: number; deltaG: number; guessed: number };
+// `parts`: the few the change comes from most, grams for all their copies.
+export type WeightChange = { beforeG: number; afterG: number; deltaG: number; guessed: number; parts?: { key: string; name: string; g: number }[] };
 export function weightChange(old: PlacedVolume[], now: PlacedVolume[], names: Record<string, string>, facts: Record<string, PartFacts>): WeightChange {
   const a = weighPlaced(old, names, facts);
   const b = weighPlaced(now, names, facts);
   const oldKeys = new Set(old.map((p) => p.key));
-  return { beforeG: a.totalG, afterG: b.totalG, deltaG: b.totalG - a.totalG, guessed: b.parts.filter((p) => p.source === "guess" && !oldKeys.has(p.key)).length };
+  const by = new Map<string, { key: string; name: string; g: number }>();
+  for (const [list, sign] of [[a.parts, -1], [b.parts, 1]] as const)
+    for (const p of list) by.set(p.key, { key: p.key, name: p.name, g: (by.get(p.key)?.g ?? 0) + sign * p.eachG * p.count });
+  const parts = [...by.values()].filter((p) => Math.abs(p.g) >= 5).sort((x, y) => Math.abs(y.g) - Math.abs(x.g)).slice(0, 4);
+  return { parts, beforeG: a.totalG, afterG: b.totalG, deltaG: b.totalG - a.totalG, guessed: b.parts.filter((p) => p.source === "guess" && !oldKeys.has(p.key)).length };
 }
 
 // "+0.42 kg", "−0.05 kg", "0 kg": a commit's change, in kg to the hundredth.

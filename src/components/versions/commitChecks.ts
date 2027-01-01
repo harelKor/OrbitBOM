@@ -11,10 +11,11 @@ import { meshVolume, type PartFacts } from "@/lib/check/weight";
 import { shifted, type Shift } from "@/lib/versions/moves";
 import { loadStudioShapes, matrixOf, partIdOf } from "./studioShapes";
 
-type Placed = { s: number; k: string; t: number[] };
+// `m`: the part's id in its file, when Onshape gave it another since.
+type Placed = { s: number; k: string; t: number[]; m?: string };
 export type CommitModels = { studios: (string | null)[]; keys: string[]; old: Placed[]; now: Placed[]; names: Record<string, string>; facts: Record<string, PartFacts>; ignored: string[]; shifts?: Record<string, Shift> };
 export type CommitChecks = { clashes: Clash[]; weight: WeightChange; models: CommitModels };
-export type CommitCheckRun = { state: "working"; step: string } | ({ state: "done" } & CommitChecks) | { state: "error"; error: string };
+export type CommitCheckRun = { state: "working"; step: string; models?: CommitModels /* once their files are read */ } | ({ state: "done" } & CommitChecks) | { state: "error"; error: string };
 
 // A pause that lets the window draw and take taps (as the Design check's runCheck.ts: a
 // MessageChannel, which a hidden tab doesn't slow to one a second).
@@ -42,7 +43,8 @@ export function runCommitChecks(
 ): () => void {
   let stopped = false;
   let stopLoad = () => {};
-  const step = (s: string) => !stopped && onStep({ state: "working", step: s });
+  let models: CommitModels | undefined;
+  const step = (s: string) => !stopped && onStep({ state: "working", step: s, models });
   void (async () => {
     step("Reading the model…");
     const res = await fetch(`/api/robots/${robotId}/cad-preview/whole?${new URLSearchParams({ kind: check.kind, owner: check.owner, draft: check.draftId })}`);
@@ -60,20 +62,21 @@ export function runCommitChecks(
     // A Part Studio file the check didn't export again holds parts whose shape it found the same: they
     // are drawn and checked from the file the model has, moved by as much as they moved inside their
     // Part Studio (a turn in there isn't known, only how far the part's middle went).
-    const has = (p: Placed) => !!shapes.get(p.s)?.has(partIdOf(p.k));
-    const kept = new Map(sent.old.filter(has).map((p) => [p.k, p.s]));
-    const models: CommitModels = { ...sent, now: sent.now.map((p) => (has(p) || !kept.has(p.k) ? p : { ...p, s: kept.get(p.k)!, t: shifted(p.t, sent.shifts?.[p.k]) })) };
+    const has = (p: Placed) => !!shapes.get(p.s)?.has(partIdOf(p.k, p.m));
+    const kept = new Map(sent.old.filter(has).map((p) => [p.k, p]));
+    models = { ...sent, now: sent.now.map((p) => (has(p) || !kept.has(p.k) ? p : { ...p, s: kept.get(p.k)!.s, m: kept.get(p.k)!.m, t: shifted(p.t, sent.shifts?.[p.k]) })) };
+    const both = models;
     // A part's mesh on its side, else the other side's.
     const own = (list: Placed[]) => {
       const m = new Map<string, THREE.BufferGeometry>();
       for (const p of list) {
-        const g = shapes.get(p.s)?.get(partIdOf(p.k));
+        const g = shapes.get(p.s)?.get(partIdOf(p.k, p.m));
         if (g && !m.has(p.k)) m.set(p.k, g);
       }
       return m;
     };
-    const [oldGeo, nowGeo] = [own(models.old), own(models.now)];
-    const geometry = (side: "old" | "now", p: Placed) => shapes.get(p.s)?.get(partIdOf(p.k)) ?? (side === "now" ? oldGeo : nowGeo).get(p.k) ?? null;
+    const [oldGeo, nowGeo] = [own(both.old), own(both.now)];
+    const geometry = (side: "old" | "now", p: Placed) => shapes.get(p.s)?.get(partIdOf(p.k, p.m)) ?? (side === "now" ? oldGeo : nowGeo).get(p.k) ?? null;
 
     step("Weighing…");
     const pause = pauser();
@@ -93,25 +96,25 @@ export function runCommitChecks(
       }
       return out;
     };
-    const weight = weightChange(await volumes("old", models.old), await volumes("now", models.now), models.names, models.facts);
+    const weight = weightChange(await volumes("old", both.old), await volumes("now", both.now), both.names, both.facts);
     if (stopped) return;
 
     // The overlaps of the new model with a touched part in them, then the same pairs in the old one.
-    const touched = touchedKeys(models.old, models.now, changed, together);
+    const touched = touchedKeys(both.old, both.now, changed, together);
     const instances = (side: "old" | "now", list: Placed[], keep: (k: string) => boolean): ClashInstance[] =>
       list.flatMap((p) => {
         const g = keep(p.k) ? geometry(side, p) : null;
-        return g ? [{ key: p.k, name: models.names[p.k] ?? "Unnamed part", geometry: g, matrix: matrixOf(p.t) }] : [];
+        return g ? [{ key: p.k, name: both.names[p.k] ?? "Unnamed part", geometry: g, matrix: matrixOf(p.t) }] : [];
       });
     const progress = (what: string) => (done: number, total: number) => step(`${what} ${done}/${total}…`);
-    const now = await findClashes(instances("now", models.now, () => true), { only: (a, b) => touched.has(a.key) || touched.has(b.key), pause, progress: progress("Looking for interference") });
+    const now = await findClashes(instances("now", both.now, () => true), { only: (a, b) => touched.has(a.key) || touched.has(b.key), pause, progress: progress("Looking for interference") });
     if (stopped) return;
-    const ignored = new Set(models.ignored);
+    const ignored = new Set(both.ignored);
     const asked = new Set(newClashes(now, [], touched, ignored).map((c) => pairKey(c.a, c.b)));
     const inPair = new Set(now.filter((c) => asked.has(pairKey(c.a, c.b))).flatMap((c) => [c.a, c.b]));
-    const before = asked.size ? await findClashes(instances("old", models.old, (k) => inPair.has(k)), { only: (a, b) => asked.has(pairKey(a.key, b.key)), pause }) : [];
+    const before = asked.size ? await findClashes(instances("old", both.old, (k) => inPair.has(k)), { only: (a, b) => asked.has(pairKey(a.key, b.key)), pause }) : [];
     if (stopped) return;
-    onStep({ state: "done", clashes: newClashes(now, before, touched, ignored), weight, models });
+    onStep({ state: "done", clashes: newClashes(now, before, touched, ignored), weight, models: both });
   })().catch((e: unknown) => !stopped && onStep({ state: "error", error: e instanceof Error ? e.message : "The checks couldn't run." }));
   return () => {
     stopped = true;

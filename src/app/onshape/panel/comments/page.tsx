@@ -92,6 +92,7 @@ export default async function PanelCommentsPage({ searchParams }: { searchParams
         comments={pair ? tagComments(comments, pair.label) : comments}
         place={{ did: ref?.did ?? null, wv: ref?.wvm === "v" ? "v" : ref ? "w" : null, wvId: ref?.wvmid ?? null }}
         me={{ id: member.id, isAdmin: member.isAdmin, isMentor: member.isMentor }}
+        mySystem={systemId ? { id: systemId, mine: systemId === member.systemId } : allSystems.some((s) => s.id === member.systemId) ? { id: member.systemId!, mine: true } : null}
         canTick={canTick(mode, member)}
         canApprove={canApprove(mode, member)}
         model={params.model === "basepart" ? "basepart" : "final"}
