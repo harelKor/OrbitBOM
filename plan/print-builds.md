@@ -23,7 +23,20 @@ the browser, from the parts' STLs (1 Onshape call a part, the first time only). 
 
 What it can't know: which way a part is loaded. That is part 2.
 
-## Part 2: Claude makes the build (planned, waits for Harel's go)
+## Part 2: Claude makes the build
+
+Harel, 2027-01-01: "start building. I want it to be able to do advanced settings like putting more infill in the teeth area of
+pulleys and similar stuff." **Step 1 is built**: the skill, `get_print_work`, `get_print_files`, `npm run print`. It hands over a
+project as a file. Steps 2 to 4 (Order, below) are not built.
+
+How the settings of an area work: `src/lib/print/features.ts` finds teeth, bores, screw holes, hex and spline bores in the STL;
+Claude writes `plan.json` by their numbers; `src/lib/print/recipe.ts` checks it (only Bambu's settings we know, `planSchema`) and turns it
+into modifier shapes, support blockers and height ranges; `bambu3mf.ts` writes them. `scripts/print/slicer.ts` slices with the PC's
+own Bambu Studio and `gcode.ts` draws any printed layer, which is how a plan is checked.
+
+Learned building it: Bambu Studio's command line crashes on a project with settings missing, and merging its profiles ourselves lacked
+119 of them, so it is asked to save a cube's project once and that one's settings are used. Its warnings file isn't written on Windows.
+A pack half printed gets plates for the other half only (`piecesToPrint` in `fab/toMake.ts`, the Print plates window too).
 
 In a Claude Code session on a PC with Bambu Studio: **`/print-builds`**, or "make the build for the Intake pack". No pack
 named: it lists the packs that wait and asks which.
@@ -65,7 +78,7 @@ ticks it.
 | Skill `.claude/skills/print-builds/` | `SKILL.md` = the steps above; `knowledge/` = `settings.md` (the team's, with dates), `materials.md` (PLA, PA612, Onyx), `shapes.md` (pulley, bearing block, spacer, gear, bracket: how each is printed), `results.md` (what printing taught) |
 | The pack's card | Claude's build beside Print plates, with its time and reasons; Out of date when the pack or a part changed |
 
-The command line needs every setting written out, unlike the app itself. The PC's own profiles are read for that at the
+The command line needs every setting written out, unlike the app itself. They come from the PC's own Bambu Studio at the
 time, so they are never copied into this repo.
 
 A session that isn't on a PC with Bambu Studio (Claude on the web or a phone) does all but slicing: no time or grams, and it
@@ -79,7 +92,7 @@ where the supports come out. Worth a look in CAD too: a 45 degree chamfer under 
 
 ### Order, each useful alone
 
-1. Skill, `get_print_work`, `get_print_files`, `npm run print`: Claude hands over a sliced project as a file.
+1. **Built 2027-01-01.** Skill, `get_print_work`, `get_print_files`, `npm run print`: Claude hands over a project, sliced here to check it, as a file.
 2. `print_builds`, saving to the pack, the card, out of date, the mentor's tick.
 3. `print_result` and the knowledge that grows from it.
 4. Markforged list; Eiger itself if the keys turn out to be available.
@@ -89,4 +102,4 @@ Costs nothing: no new service, files of a few MB in R2 (one build kept per pack)
 ### To decide
 
 - How strong is "High"? Part 1 uses 60%. Nothing we have written says a number.
-- May Claude change walls and infill by itself, or only suggest them? Planned: by itself, shown with its reasons.
+- May Claude change walls and infill by itself, or only suggest them? Built: by itself, shown with its reasons.

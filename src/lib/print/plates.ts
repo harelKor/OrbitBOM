@@ -2,6 +2,7 @@
 // outlines with Auto Layout's nester. Pure; the window (components/fab/PlatesWindow.tsx) runs it in the browser.
 import { isPulley, MARK_TWO, OVERHANG, PLATE_GAP, PLATE_MARGIN, type BambuPrinter, type Bed } from "@/config/printPlates";
 import { flattenMesh, layoutBox, nestOnSheets, placementMatrix, placePoint, type FlatPart, type Mat4, type Pt } from "@/lib/fab/layout";
+import type { Recipe } from "./recipe";
 import { sidesOf, type V3 } from "./side";
 import type { Tris } from "./stl";
 
@@ -13,6 +14,7 @@ export type PlatePart = {
   high?: boolean; // its Onshape material's High infill
   mesh: Tris;
   down?: V3 | null; // the side a member picked
+  recipe?: Recipe; // settings of its own (recipe.ts); none from the plates window
 };
 // A part lying on its side: what's kept while only the amounts or another part change.
 export type Laid = { part: PlatePart; flat: FlatPart; height: number; support: boolean };

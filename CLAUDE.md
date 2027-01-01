@@ -786,7 +786,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   profiles in `config/printPlates.ts`, all in the browser from the parts' STLs. The Bambu `.3mf` only names Bambu Studio's own profiles and the settings
   we change (each one listed in `different_settings_to_system`, or it is put back); their command line needs every setting, the app itself doesn't.
   Keep `filament_diameter` one per material: Bambu Studio cuts every filament list to its length, and PA612 would go out as PLA.
-  A side picked there is the batch's `layoutData.faces`. Sandbox `/dev/print-plates`. Claude making builds from packs: planned in that note.
+  A side picked there is the batch's `layoutData.faces`. Sandbox `/dev/print-plates`.
+  Claude makes a pack's build with `/print-builds` (`npm run print`, `scripts/print/`; MCP `get_print_work`, `get_print_files`): `lib/print/features.ts` finds
+  teeth, bores and holes in the STL, `recipe.ts` turns a written plan into areas with other settings, support blockers and height ranges (`PlatePart.recipe`;
+  the plates window gives none), the PC's Bambu Studio slices it and `gcode.ts` draws a printed layer. Look at that layer before believing a
+  setting: 100% grid infill isn't solid. What a print pack still makes is `piecesToPrint` (`fab/toMake.ts`), not `batchPieces`.
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
   A batch nobody started is **Batched** (was "Ready to Fab"); a loose Released part may start with no batch, from its own

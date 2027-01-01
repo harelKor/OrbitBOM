@@ -32,3 +32,34 @@ export function join(...all: Tris[]): Tris {
   }
   return { positions: new Float32Array(pos), indices: new Uint32Array(idx) };
 }
+
+// An HTD-5M pulley, its axis up: a flange, the teeth, a flange, and a bore right through.
+export function pulley({ teeth = 24, belt = 9, bore = 22.2, flange = 1.5, over = 2.5 } = {}): Tris {
+  const tip = (teeth * 5) / (2 * Math.PI) - 0.57;
+  const n = teeth * 16;
+  // Round grooves 2.06 deep, 3 wide, as near as 16 corners a tooth shows.
+  const groove = (i: number) => {
+    const x = (((i % 16) - 8) / 16) * 5;
+    return Math.abs(x) >= 1.53 ? tip : tip - Math.min(2.06, Math.sqrt(1.53 ** 2 - x ** 2) * 1.35);
+  };
+  const rim = () => tip + over;
+  const levels: [number, (i: number) => number][] = [[0, rim], [flange, rim], [flange, groove], [flange + belt, groove], [flange + belt, rim], [2 * flange + belt, rim]];
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const put = (z: number, r: (i: number) => number) => {
+    for (let i = 0; i < n; i++) pos.push(r(i) * Math.cos((i / n) * 2 * Math.PI), r(i) * Math.sin((i / n) * 2 * Math.PI), z);
+  };
+  for (const [z, r] of levels) put(z, r);
+  const last = levels.length - 1;
+  put(levels[last][0], () => bore / 2);
+  put(0, () => bore / 2);
+  const rows = levels.length + 2;
+  for (let k = 0; k < rows; k++) {
+    const next = (k + 1) % rows;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      idx.push(k * n + i, k * n + j, next * n + j, k * n + i, next * n + j, next * n + i);
+    }
+  }
+  return { positions: new Float32Array(pos), indices: new Uint32Array(idx) };
+}

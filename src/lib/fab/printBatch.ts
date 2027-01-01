@@ -2,7 +2,8 @@ import { and, eq, isNull } from "drizzle-orm";
 import { partInfill } from "@/config/printMaterials";
 import { db } from "@/db";
 import { groupMembers, partGroups, parts } from "@/db/schema";
-import { amountsToMake } from "@/lib/qa/qa";
+import { lastQaFails } from "@/lib/qa/qa";
+import { piecesToPrint } from "./toMake";
 
 // What a 3D Printing batch asks for, before any shape is read: each part it still has to make, how many, and
 // what it's printed in (the plates window, and Claude later: plan/print-builds.md).
@@ -21,7 +22,8 @@ export async function printBatch(groupId: string): Promise<PrintBatch | null> {
     .from(groupMembers)
     .innerJoin(parts, eq(parts.id, groupMembers.partId))
     .where(and(eq(groupMembers.groupId, groupId), isNull(parts.removedFromCadAt)));
-  const amounts = await amountsToMake(group.machine, rows.map((r) => r.part));
+  const list = rows.map((r) => r.part);
+  const amounts = piecesToPrint(group.machine, list, await lastQaFails(list.map((p) => p.id)));
   return {
     name: group.name,
     machine: group.machine,

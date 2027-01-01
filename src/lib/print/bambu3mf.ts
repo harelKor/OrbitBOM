@@ -7,6 +7,7 @@ import type { Mat4 } from "@/lib/fab/layout";
 import type { PlatePart, Plate } from "./plates";
 
 const VERSION = "02.05.00.66"; // the one these files were tried with
+const LAYER = "0.2"; // every process in config/printPlates.ts
 const COLORS: Record<string, string> = { PLA: "#F2754E", PA612: "#3F3F46", PETG: "#38BDF8", TPU: "#A3E635", ABS: "#FBBF24", ASA: "#C084FC" };
 const xml = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const num = (n: number) => String(Math.round(n * 1e5) / 1e5 || 0);
@@ -26,10 +27,15 @@ export function bambuProject(parts: PlatePart[], plates: Plate[], printer: Bambu
   const items: string[] = [];
   const settings: string[] = [];
   const onPlate = plates.map(() => [] as string[]);
+  const ranges: string[] = [];
+  let ids = 0;
+  const meta = (values: Record<string, string>) => Object.entries(values).map(([k, v]) => `<metadata key="${k}" value="${xml(v)}"/>`).join("");
   let seen = 0;
   used.forEach((part, k) => {
-    const [meshId, id] = [k * 2 + 1, k * 2 + 2];
-    const { positions: P, indices: I } = part.mesh;
+    const { recipe } = part;
+    const volumes = [part.mesh, ...(recipe?.areas.map((a) => a.mesh) ?? [])].map((mesh) => ({ mesh, id: ++ids }));
+    const id = ++ids;
+    const P = part.mesh.positions;
     // The mesh is written as it lies in its first copy, its middle at 0: Bambu Studio's own way.
     const first = plates.flatMap((p) => p.copies).find((c) => c.partId === part.id)!;
     const turn = (m: Mat4, x: number, y: number, z: number) => [m[0] * x + m[1] * y + m[2] * z, m[4] * x + m[5] * y + m[6] * z, m[8] * x + m[9] * y + m[10] * z];
@@ -37,11 +43,18 @@ export function bambuProject(parts: PlatePart[], plates: Plate[], printer: Bambu
     for (let i = 0; i < P.length; i += 3) at.push(turn(first.m, P[i], P[i + 1], P[i + 2]));
     const lo = [0, 1, 2].map((a) => at.reduce((s, p) => Math.min(s, p[a]), Infinity));
     const mid = [0, 1, 2].map((a) => (lo[a] + at.reduce((s, p) => Math.max(s, p[a]), -Infinity)) / 2);
-    const v = at.map((p) => `<vertex x="${num(p[0] - mid[0])}" y="${num(p[1] - mid[1])}" z="${num(p[2] - mid[2])}"/>`);
-    const t: string[] = [];
-    for (let i = 0; i < I.length; i += 3) t.push(`<triangle v1="${I[i]}" v2="${I[i + 1]}" v3="${I[i + 2]}"/>`);
-    meshes.push(`<object id="${meshId}" type="model"><mesh><vertices>${v.join("")}</vertices><triangles>${t.join("")}</triangles></mesh></object>`);
-    objects.push(`<object id="${id}" type="model"><components><component p:path="/3D/Objects/parts.model" objectid="${meshId}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/></components></object>`);
+    // The part itself, then the areas with settings of their own, all in the same place.
+    for (const { mesh, id: meshId } of volumes) {
+      const [v, t]: string[][] = [[], []];
+      for (let i = 0; i < mesh.positions.length; i += 3) {
+        const p = turn(first.m, mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2]);
+        v.push(`<vertex x="${num(p[0] - mid[0])}" y="${num(p[1] - mid[1])}" z="${num(p[2] - mid[2])}"/>`);
+      }
+      const I = mesh.indices;
+      for (let i = 0; i < I.length; i += 3) t.push(`<triangle v1="${I[i]}" v2="${I[i + 1]}" v3="${I[i + 2]}"/>`);
+      meshes.push(`<object id="${meshId}" type="model"><mesh><vertices>${v.join("")}</vertices><triangles>${t.join("")}</triangles></mesh></object>`);
+    }
+    objects.push(`<object id="${id}" type="model"><components>${volumes.map((v) => `<component p:path="/3D/Objects/parts.model" objectid="${v.id}" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>`).join("")}</components></object>`);
     let instance = 0;
     plates.forEach((plate, i) => {
       const [ox, oy] = plateOrigin(i, plates.length, printer.bed);
@@ -56,9 +69,20 @@ export function bambuProject(parts: PlatePart[], plates: Plate[], printer: Bambu
       }
     });
     const material = plates.find((p) => p.copies.some((c) => c.partId === part.id))!.material;
-    const infill = part.high ? `<metadata key="sparse_infill_density" value="${HIGH_INFILL}"/>` : "";
-    const name = xml(part.name);
-    settings.push(`<object id="${id}"><metadata key="name" value="${name}"/><metadata key="extruder" value="${materials.indexOf(material) + 1}"/>${infill}<part id="${meshId}" subtype="normal_part"><metadata key="name" value="${name}"/><metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/></part></object>`);
+    const own = { ...(part.high && { sparse_infill_density: HIGH_INFILL }), ...recipe?.settings };
+    const volume = (n: number, type: string, title: string, values: Record<string, string> = {}) =>
+      `<part id="${volumes[n].id}" subtype="${type}"><metadata key="name" value="${xml(title)}"/><metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>${meta(values)}</part>`;
+    settings.push(
+      `<object id="${id}"><metadata key="name" value="${xml(part.name)}"/><metadata key="extruder" value="${materials.indexOf(material) + 1}"/>${meta(own)}${volume(0, "normal_part", part.name)}${(recipe?.areas ?? []).map((a, n) => volume(n + 1, a.type, a.name, a.settings)).join("")}</object>`,
+    );
+    // Height ranges go by the object's place in the list, not its id (bbs_3mf.cpp). One always says its layer
+    // height, which Bambu Studio reads from each of them.
+    if (recipe?.layers.length)
+      ranges.push(
+        `<object id="${k + 1}">${recipe.layers
+          .map((l) => `<range min_z="${l.from}" max_z="${l.to}">${Object.entries({ layer_height: recipe.settings.layer_height ?? LAYER, ...l.settings }).map(([key, v]) => `<option opt_key="${key}">${xml(v)}</option>`).join("")}</range>`)
+          .join("")}</object>`,
+      );
   });
 
   const ours: Record<string, string> = { enable_support: "1", support_type: "tree(auto)", ...(printer.strong && STRONG) };
@@ -100,5 +124,6 @@ export function bambuProject(parts: PlatePart[], plates: Plate[], printer: Bambu
         })
         .join("")}</config>`,
     ],
+    ...(ranges.length ? [["Metadata/layer_config_ranges.xml", `${head}<objects>${ranges.join("")}</objects>`] as [string, string]] : []),
   ];
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { planPartUpdate, type Saved } from "@/lib/parts/changes";
 import { planQaFail } from "@/lib/qa/fail";
 import { batchChangedSince } from "./stale";
-import { batchPieces, type OpenFail } from "./toMake";
+import { batchPieces, piecesToPrint, type OpenFail } from "./toMake";
 
 const part = (id: string, over: Partial<Saved> = {}): Saved & { id: string } => ({
   id, displayName: id, partNumber: null, classification: "inhouse", description: null, material: "3mm", quantity: 10, process1: "laser", addedProcesses: [],
@@ -49,6 +49,16 @@ describe("what a batch still has to make", () => {
   it("doesn't count a part that's In Stock again as sent back", () => {
     const list = [approved("a"), approved("b")];
     expect(batchPieces("laser", list, new Map([["a", { pieces: { failed: 3 } }]])).get("b")).toBe(10);
+  });
+});
+
+describe("what a print pack's plates hold", () => {
+  const made = part("b", { doneProcess1: 10 });
+  it("leaves out the pieces already printed", () => {
+    expect([...piecesToPrint("laser", [part("a"), made, part("c", { doneProcess1: 4 })], none).values()]).toEqual([10, 0, 6]);
+  });
+  it("prints the ones QA failed again", () => {
+    expect([...piecesToPrint("laser", [failed(part("a", { doneProcess1: 10 }), 3), made], new Map([["a", { pieces: { failed: 3 } }]])).values()]).toEqual([3, 0]);
   });
 });
 

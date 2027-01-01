@@ -13,6 +13,7 @@ import "./toolsets/assembly";
 import "./toolsets/assemblyDrafts";
 import "./toolsets/cad";
 import "./toolsets/fab";
+import "./toolsets/print";
 import "./toolsets/wiring";
 
 export { ToolError, WithPicture, callTool, listTools } from "./registry";
