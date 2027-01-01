@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BRIDGE, type AnswerOf, type AskOf, type FromOnshape, type Picked, type Place, type ToOnshape } from "@/lib/panel/bridge";
+import { BRIDGE, type AnswerOf, type AskOf, type FromOnshape, type Picked, type Place, type PopOf, type ToOnshape } from "@/lib/panel/bridge";
 
 // A page's line to the extension around it (the strip's, and since bridge 2 the window's pages'): a private channel it
 // hands over once this page says it's listening. Outside the extension (Onshape's own panel) `bridge` stays 0.
@@ -12,7 +12,7 @@ const NO_LIMIT = new Set<keyof AnswerOf>(["region"]); // the member drags it in 
 
 export type Ask = <W extends keyof AnswerOf>(what: W, ...more: AskOf[W] extends undefined ? [] : [AskOf[W]]) => Promise<AnswerOf[W]>;
 export type Bridge = {
-  bridge: number; // 0: not in the extension (or not yet), 1: a member's old copy
+  bridge: number; // 0: not in the extension (or not yet), 1 or 2: a member's old copy
   place: Place | null;
   items: Picked[];
   measure: string;
@@ -20,6 +20,9 @@ export type Bridge = {
   again: number; // goes up when something may have changed in the window
   tell: (m: ToOnshape) => void;
   shown: number; // goes up when what this page drew has to be sent again
+  pop: PopOf | null; // the comment this page shows beside its pin
+  popped: number; // goes up when that one was closed
+  tap: number; // goes up when the model is pressed while it's open
   key: { key: string } | null; // a key asked for with `keys`; a new object each press
   ask: Ask;
 };
@@ -34,6 +37,9 @@ export function useBridge(): Bridge {
   const [again, setAgain] = useState(0);
   const [shown, setShown] = useState(0);
   const [key, setKey] = useState<{ key: string } | null>(null);
+  const [pop, setPop] = useState<PopOf | null>(null);
+  const [popped, setPopped] = useState(0);
+  const [tap, setTap] = useState(0);
   const [bridge, setBridge] = useState(0);
 
   const tell = useCallback((m: ToOnshape) => {
@@ -54,6 +60,9 @@ export function useBridge(): Bridge {
       else if (m.type === "again") setAgain((n) => n + 1);
       else if (m.type === "shown") setShown((n) => n + 1);
       else if (m.type === "key") setKey({ key: m.key });
+      else if (m.type === "pop") setPop(m.data);
+      else if (m.type === "popped") setPopped((n) => n + 1);
+      else if (m.type === "tap") setTap((n) => n + 1);
       else if (m.type === "answer") {
         const w = waiting.get(m.n);
         waiting.delete(m.n);
@@ -100,5 +109,5 @@ export function useBridge(): Bridge {
     [tell],
   ) as Ask;
 
-  return { bridge, place, ...picked, pin, again, shown, key, tell, ask };
+  return { bridge, place, ...picked, pin, again, shown, key, pop, popped, tap, tell, ask };
 }

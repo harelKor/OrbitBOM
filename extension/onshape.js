@@ -195,7 +195,8 @@
       return spots.reduce((a, b) => (far(b) < far(a) ? b : a));
     }
     if (world) return world;
-    const copy = here.kind === "partstudio" && p.key ? drawn().find(([k]) => partOf(k) === p.key.split(":")[2])?.[1] : null;
+    // Written on a part as a whole: its middle.
+    const copy = !p.key ? null : here.kind === "partstudio" ? drawn().find(([k]) => partOf(k) === p.key.split(":")[2])?.[1] : asm.copies.find((c) => c.key === p.key && c.drawn)?.drawn;
     return copy ? tryOr(() => Array.from(copy.getCenter()).slice(0, 3)) : null;
   }
   // A pin stands on its point: too near the top, it would lie over Onshape's toolbar.
@@ -327,6 +328,32 @@
     if (c[3] < r && Math.abs(q[11]) > 0) return true; // the eye is in or beside it
     return Math.abs(c[0]) - r * Math.hypot(q[0], q[11]) < w && Math.abs(c[1]) - r * Math.hypot(q[5], q[11]) < w && (r * Math.abs(q[0]) * width) / w > 1;
   }
+  // Onshape's projection with a depth of our own: its is only as deep as the open tab's parts, which would cut a
+  // bigger neighbour open.
+  function deepEnough(all, v, q) {
+    let [close, far] = [Infinity, -Infinity];
+    for (const { i, sh } of all) {
+      const ball = ballOf(sh);
+      const d = -through(v, through(i.columns, ball))[2];
+      close = Math.min(close, d - ball[3]);
+      far = Math.max(far, d + ball[3]);
+    }
+    const own = new Float32Array(q);
+    if (!(far > close)) return own;
+    const spare = (far - close) * 0.01;
+    far += spare;
+    if (Math.abs(q[11]) > 0) {
+      if (far <= 0) return own;
+      close = Math.max(close - spare, far / 1000); // never behind the eye
+      own[10] = -(far + close) / (far - close);
+      own[14] = (-2 * far * close) / (far - close);
+    } else {
+      close -= spare;
+      own[10] = -2 / (far - close);
+      own[14] = -(far + close) / (far - close);
+    }
+    return own;
+  }
   const MANY = 500; // items: from here the picture is a simpler one while the camera turns
   let settle = 0;
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -358,8 +385,8 @@
     gl.enable(gl.DEPTH_TEST);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.uniformMatrix4fv(at.v, false, cam.viewMatrix);
-    gl.uniformMatrix4fv(at.q, false, cam.projectionMatrix);
     const all = [...layers.values()].filter((l) => l.eid === here.eid).flatMap((l) => l.items.map((i) => ({ i, sh: l.shapes.get(i.shape) }))).filter((x) => x.sh && onScreen(x, cam.viewMatrix, cam.projectionMatrix, canvas.width));
+    gl.uniformMatrix4fv(at.q, false, deepEnough(all, cam.viewMatrix, cam.projectionMatrix));
     const quick = turning && all.length > MANY;
     clearTimeout(settle);
     if (quick) settle = setTimeout(() => (layersMoved = true), 150); // all of it once it stands still

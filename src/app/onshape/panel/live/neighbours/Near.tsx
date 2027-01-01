@@ -6,7 +6,7 @@ import { fromOnshape, Layer, nearest } from "../overlay";
 import type { Bridge } from "../useBridge";
 import type { useNeighbours } from "./useNeighbours";
 
-type Row = { id: string; mm: number; a: V; b: V; name: string; system: { name: string; color: string } };
+type Row = { id: string; mm: number; a: V; b: V; name: string; system: { name: string } };
 const ROWS = 5;
 const CANDIDATES = 80;
 const TONE = { ok: "text-ok", warn: "text-warn", bad: "text-bad" } as const;
@@ -91,13 +91,12 @@ export function Near({ b, n }: { b: Bridge; n: ReturnType<typeof useNeighbours> 
             <li key={r.id}>
               <button onClick={() => look(r)} aria-pressed={mark?.id === r.id} className={`w-full rounded-md px-1.5 py-1 text-start hover:bg-raised ${mark?.id === r.id ? "bg-raised" : ""}`}>
                 <span className="flex items-center gap-2">
-                  <span className="size-2.5 shrink-0 rounded-sm" style={{ background: r.system.color }} />
                   <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">
-                    {r.name}
+                    {r.name} <span className="text-xs text-muted">{r.system.name}</span>
                   </span>
                   <b className={`shrink-0 tabular-nums ${says ? TONE[says.level] : ""}`}>{gapText(r.mm)}</b>
                 </span>
-                {says && mark?.id === r.id && <span className={`block ps-4.5 text-xs ${TONE[says.level]}`}>{says.text}</span>}
+                {says && mark?.id === r.id && <span className={`block text-xs ${TONE[says.level]}`}>{says.text}</span>}
               </button>
             </li>
           );

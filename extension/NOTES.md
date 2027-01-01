@@ -39,6 +39,8 @@ Tried in a private test document. What the extension does: `plan/onshape-extensi
 - **Picking from code:** Onshape's own selection class, found by what's written in its module (`suppressInteriorHighlight`,
   `createOccurrenceSelection(`). An edge picked this way highlights and is measured, but doesn't say what it is: `select` remembers what it was asked for.
 - **Camera:** `getPrimaryViewController().animateToCustomView(camera, ms, null)`. `viewer.animateTo` takes a frame, not a camera.
+- **A drawn part's middle:** `getCenter()` is in the tab's own frame, in an assembly too (no need to move it by the copy's place).
+- **Depth of the view:** the camera's projection is only as deep as the open tab's own parts (about 9 cm in a tab with one disc), so our drawing takes its x and y from it and a depth of its own (`deepEnough`).
 - **Drawing over the model:** our own WebGL canvas right after `#canvas`, drawn with Onshape's camera matrices in the same frame it draws.
   Its depth can't be read, so what should hide ours is drawn by us first, unseen (`mask`).
 - **A picture:** draw and read the canvas in one go; waiting a frame never ends while the browser window is covered.

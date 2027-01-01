@@ -200,6 +200,7 @@ export function PanelComments({
               router.refresh();
               reload();
             }}
+            big={() => {}}
             onClose={() => setAdding(false)}
           />
           <button type="button" onClick={() => setByHand(true)} className="press px-3 py-2 text-xs text-muted hover:text-fg hover:underline">

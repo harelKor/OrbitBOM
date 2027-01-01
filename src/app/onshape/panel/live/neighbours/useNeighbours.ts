@@ -11,10 +11,12 @@ import type { Bridge } from "../useBridge";
 
 // The robot's other systems drawn round the open one, as OrbitParts' 3D model has them (the last Update CAD of each).
 
-const COLORS = ["#38bdf8", "#a78bfa", "#2dd4bf", "#f472b6", "#a3e635", "#fbbf24", "#818cf8", "#fb7185"];
-export type System = Neighbour & { id: string; color: string };
+// Each part in its own CAD colour (Harel, 2027-01-01), as the CAD page shows it; a part with none is that page's grey.
+const PLAIN = "#9aa1ad"; // viewer/paint.ts, which would bring three.js along
+const hex = (c: number[]) => `#${c.map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("")}`;
+export type System = Neighbour & { id: string };
 export type Placed = FileAt & { k: string; partId: string; t: number[]; box: Box; system: System }; // in the robot's frame
-type Loaded = { items: { shape: string; t: number[]; part: Placed; triangles: number }[]; failed: number };
+type Loaded = { items: { shape: string; t: number[]; part: Placed; color: string; opacity: number; triangles: number }[]; failed: number };
 
 // What a member chose, per robot, on this computer.
 export type Choice = { on: string[] | null; strength: number; shown: boolean }; // `on` null: all of them
@@ -155,7 +157,7 @@ export function useNeighbours(b: Bridge, live: Live | null, open: boolean) {
   const systems = useMemo<System[]>(() => {
     if (!data || !frame) return [];
     const mine = (n: Neighbour) => (link ? !!link.systemId && n.ids.includes(link.systemId) : frame.groups.includes(n.g));
-    return data.systems.map((n, i) => ({ ...n, id: n.ids.join() || n.name, color: COLORS[i % COLORS.length] })).filter((n) => !mine(n));
+    return data.systems.map((n) => ({ ...n, id: n.ids.join() || n.name })).filter((n) => !mine(n));
   }, [data, frame, link]);
   const on = useMemo(() => new Set(!choice.shown ? [] : (choice.on ?? systems.map((s) => s.id))), [choice, systems]);
 
@@ -179,13 +181,13 @@ export function useNeighbours(b: Bridge, live: Live | null, open: boolean) {
       if (!on.has(s.id) || there || reading.current.has(word)) continue;
       reading.current.add(word);
       void drawingOf({ ...model, placements: model.placements.filter((p) => p.g === s.g) }, () => ({ mask: true }))
-        .then(({ shapes, failed }) => {
+        .then(({ shapes, looks, failed }) => {
           const shape = new Map(shapes.map((x) => [x.id, x]));
           const items: Loaded["items"] = model.placements.flatMap((p) => {
             const partId = p.k.slice(p.k.lastIndexOf(":") + 1);
             const id = `${model.keys[p.s]}#${partId}`;
             const mesh = p.g === s.g ? shape.get(id) : undefined;
-            return mesh ? [{ shape: id, t: p.t, part: { url: model.studios[p.s]!, key: model.keys[p.s], k: p.k, partId, t: p.t, box: boxOf(mesh.positions, p.t), system: s }, triangles: mesh.index.length / 3 }] : [];
+            return mesh ? [{ shape: id, t: p.t, part: { url: model.studios[p.s]!, key: model.keys[p.s], k: p.k, partId, t: p.t, box: boxOf(mesh.positions, p.t), system: s }, color: looks.has(id) ? hex(looks.get(id)!.color) : PLAIN, opacity: looks.get(id)?.opacity ?? 1, triangles: mesh.index.length / 3 }] : [];
           });
           for (const x of shapes) ready.current.set(x.id, x);
           const one: Loaded = { items, failed };
@@ -204,7 +206,7 @@ export function useNeighbours(b: Bridge, live: Live | null, open: boolean) {
   const lost = !!frame?.lost;
   useEffect(() => {
     if (!active || !eid || !frame || lost || !drawn.length) return layer.clear();
-    const items: DrawItem[] = drawn.filter((d) => !light || !isSmall(d.part.box)).map((d) => ({ shape: d.shape, t: at ? multiply(at, d.t) : d.t, color: d.part.system.color, alpha: choice.strength, behind: choice.strength * 0.15 }));
+    const items: DrawItem[] = drawn.filter((d) => !light || !isSmall(d.part.box)).map((d) => ({ shape: d.shape, t: at ? multiply(at, d.t) : d.t, color: d.color, alpha: choice.strength * d.opacity, behind: choice.strength * d.opacity * 0.15 }));
     for (const p of own?.parts ?? []) items.push({ shape: p.shape, t: p.t, mask: true });
     const mine = own && shapeFrom(own);
     const id = requestAnimationFrame(() => {

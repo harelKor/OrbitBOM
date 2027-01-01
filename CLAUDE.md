@@ -630,8 +630,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - Extension in Onshape (Harel, 2027-01-01, plan/onshape-extension.md): `extension/` is a thin bridge every CAD member loads by hand in Chrome
   (`/extension` gives it); what it shows is ours, `/onshape/panel/live` (the strip) and the panel's pages (the window, Alt+O), so new words and buttons need
   only a deploy. `extension/onshape.js` is the only file with Onshape's inside names (how each was found: `extension/NOTES.md`); it changes only the open
-  document and only by its `WRITES`. The two talk in `lib/panel/bridge.ts`: old copies stay on PCs, so add words, never change them (`b.bridge`: 0 outside, 1 an
-  old copy, 2 this one; one `useBridge` a page). A route a panel page calls must be in `lib/panelScope.ts`. Data `lib/data/panelLive.ts`, no Onshape calls. Hole
+  document and only by its `WRITES`. The two talk in `lib/panel/bridge.ts`: old copies stay on PCs, so add words, never change them (`b.bridge`: 0 outside, 1 and 2
+  old copies, 3 this one; one `useBridge` a page). A route a panel page calls must be in `lib/panelScope.ts`. Data `lib/data/panelLive.ts`, no Onshape calls. Hole
   sizes: `config/holeSizes.ts`, `lib/panel/holes.ts`. What a member's page reads or writes in Onshape isn't counted in the team's calls, and isn't in Ctrl+Z:
   every button that changes the document has its own Put back.
   Links (`panel/links`, `lib/panel/links.ts` pure, `linksRun.ts`, table `onshape_links`, sandbox `/dev/links`): one "From Basepart" tab per new Final. Whole robot
