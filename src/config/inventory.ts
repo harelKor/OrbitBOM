@@ -275,7 +275,7 @@ export const DEFAULT_CATEGORIES: CategorySeed[] = [
     image: "/categories/wheels.png",
     noun: "Wheel",
     match:
-      /wheel|omni|mecanum|colson|traction|compliant|stealth|tread|roller|silicone\s*tubing/i,
+      /wheel|omni|mecanum|colson|traction|compliant|stealth|tread|roller/i,
     fields: [
       {
         id: "type",
@@ -445,6 +445,23 @@ export const DEFAULT_CATEGORIES: CategorySeed[] = [
       { id: "material", label: "Material", kind: "material" },
       { id: "od", label: "OD (mm)", kind: "number" },
       { id: "wall", label: "Wall (mm)", kind: "text" },
+      stockLength,
+    ],
+  },
+  // Bought by the length and cut to pieces like a tube (Harel, 2026-12-30): its Spread offers the four
+  // quick lengths of length stock (stock.ts LENGTH_STOCK).
+  {
+    id: "silicone-tubing",
+    group: "consumables",
+    label: "Silicone tubing",
+    image: "/categories/round-tubes.png",
+    noun: "Silicone tubing",
+    sheet: true,
+    match: /silicone|סיליקון/i,
+    fields: [
+      { id: "id", label: "ID", kind: "text", name: " {} ID" },
+      { id: "od", label: "OD", kind: "text", name: " {} OD" },
+      { id: "durometer", label: "Durometer", kind: "text" },
       stockLength,
     ],
   },

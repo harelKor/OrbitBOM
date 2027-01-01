@@ -74,10 +74,10 @@ export type PieceBase = { kind: "mm"; length: number } | { kind: "xy"; x: number
 export const PRESET_TWELFTHS = [12, 9, 8, 6, 4, 3];
 // Length stock's quick lengths (Harel, 2026-11-24): ¼, ½, ¾ and all of the full piece.
 const LENGTH_TWELFTHS = [12, 9, 6, 3];
-// Tubes, box tubes and shafts: stock bought by length. With no Length typed (nor one in the name)
+// Tubes, box tubes, shafts and silicone tubing: stock bought by length. With no Length typed (nor one in the name)
 // their full piece counts as 2000 mm, so the quick lengths are 500 / 1000 / 1500 / 2000; the
 // spec itself stays empty (nothing fills the length in).
-export const LENGTH_STOCK = new Set(["square-tubes", "round-tubes", "shafts"]);
+export const LENGTH_STOCK = new Set(["square-tubes", "round-tubes", "shafts", "silicone-tubing"]);
 const DEFAULT_LENGTH = 2000;
 export const SIZE_KEY = /^(f\d{1,3}|m\d{1,5}|p\d{1,5}x\d{1,5})$/;
 const EPS = 1e-3;
