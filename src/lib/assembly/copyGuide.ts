@@ -5,7 +5,7 @@
 import type { ViewerModel } from "@/components/viewer/types";
 import type { StepCamera } from "@/db/schema";
 import { copyItem, itemCopy, itemKey } from "./copies";
-import { cleanCamera, cleanGuide, emptyGuide, type StepGuide } from "./guide";
+import { cleanCamera, cleanGuide, emptyGuide, type StepGuide, type Words } from "./guide";
 import { nextCode } from "./groups";
 import { rekeyGuide } from "./rekey";
 
@@ -125,6 +125,8 @@ export type SourceStep = {
   critical: boolean;
   partKeys: string[];
   stepRefs: string[];
+  needs: string[] | null;
+  job: Words | null;
   camera: StepCamera | null;
   guide: StepGuide | null;
   draft: boolean;
@@ -203,6 +205,8 @@ export function mapGuide(
       critical: s.critical,
       partKeys: [...new Set(s.partKeys.map((i) => item(i).item))],
       stepRefs: s.stepRefs.flatMap((id) => ids.get(id) ?? []),
+      needs: s.needs && s.needs.flatMap((id) => ids.get(id) ?? []),
+      job: s.job,
       camera: cleanCamera(s.camera),
       guide: parts.length ? { ...(guide ?? emptyGuide()), copied: { robot, parts } } : guide,
       draft: true,

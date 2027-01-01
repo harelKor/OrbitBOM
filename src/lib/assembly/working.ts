@@ -34,9 +34,11 @@ export function shownWorker(own: OwnWork | null, page: unknown, s: AssemblyStep)
 }
 
 // Next steps, a row a bench: the first step of each place that nobody else is on, so a student is sent to
-// free work, then the ones others are building. `next`: how many of its place are ready after it.
+// free work, then the ones others are building. A job is a bench too. `next`: how many of its bench are ready
+// after it; `soon`: those that can be built straight after the ones that can be now.
 export type NextRow = NowStep & { next: number; worker: Worker | null };
-export function nextRows(now: readonly NowStep[], who: (s: AssemblyStep) => Worker | null, me: string | null): NextRow[] {
+const benchOf = (x: NowStep) => `${placeKey(x.place)}~${x.step.job?.en ?? ""}`;
+export function nextRows(now: readonly NowStep[], who: (s: AssemblyStep) => Worker | null, me: string | null, soon: readonly NowStep[] = []): NextRow[] {
   const free = new Map<string, NextRow>();
   const busy: NextRow[] = [];
   for (const x of now) {
@@ -47,10 +49,14 @@ export function nextRows(now: readonly NowStep[], who: (s: AssemblyStep) => Work
     }
     // A sub-assembly built on its own bench doesn't wait for the steps round it: a row of its own.
     // So is a finished step that only takes the copies CAD added, and the one this member is on.
-    const key = standsFor(x.step) || x.more || worker ? x.step.id : placeKey(x.place);
+    const key = standsFor(x.step) || x.more || worker ? x.step.id : benchOf(x);
     const row = free.get(key);
     if (row) row.next++;
     else free.set(key, { ...x, next: 0, worker });
+  }
+  for (const x of soon) {
+    const row = free.get(benchOf(x));
+    if (row) row.next++;
   }
   const rows = [...free.values()];
   return [...rows.filter((r) => r.worker), ...rows.filter((r) => !r.worker), ...busy];

@@ -274,7 +274,8 @@ describe("3D Printing parts", () => {
     expect(computeStatus({ ...bambu, designState: "Post Processing" })).toBe("Ready for QA");
     expect(computeStatus({ ...bambu, designState: "Secondary Production" })).toBe("Not Started");
     expect(computeStatus({ ...bambu, designState: "Reproduction" })).toBe("Reproduction");
-    expect(computeStatus({ ...one, process1: "3d-h2d", designState: "In Process 1" })).toBe("In Process 1");
+    // The H2D's own machine is gone: whatever still says it is at Bambu.
+    expect(areaQueue({ ...one, process1: "3d-h2d", designState: "In Process 1" }, "print")).toBe("3d-bambu");
   });
 
   it("leave Shop Fab; ARAN stays a factory", () => {

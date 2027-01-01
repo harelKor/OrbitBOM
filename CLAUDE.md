@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0158. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0162. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -292,6 +292,13 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   parts, and a why per step; `steps --check` adds ORDER advice against it. A step's `guide.warn` (Watch out) and `guide.why` (Why now),
   and a picture's `turn` (the film swings round with "Turn it over"). Each step's parts tray under its film (`Tray.tsx`): parts fly
   out of their tiles into place, fed by `watchFilm` in `shots.ts`.
+  Build map (plan/assembly-build-map.md, Harel 2027-01-01: "the general structure is simple like before"): `assembly_steps.needs` = the earlier
+  steps of its column a step waits for (null = nobody said: every one before it; only earlier ones are kept, `earlierOf`), which `ready.ts` and
+  `opens.ts` go by; `job` (en / he) = what one pair takes to one bench. `lib/assembly/jobs.ts` (pure): a system's jobs = its sub-assemblies + the
+  steps of one job name, what waits for what, each one's state, the lanes. Shown in `Branches.tsx` under the open system (`JobMap.tsx`); a system with no
+  jobs looks as before. A picked job (`&job=<English name>`, state beside `at`) is the same page with only its steps; `column` in `Steps.tsx` = all of
+  them, `list` = the shown ones, and numbers are always the column's. Needs come from the 3D (`needs.ts`, `npm run cad -- needs`); MCP
+  `draft_assembly_steps` `plan` writes both on approved steps too.
   What's missing to start (plan/missing-to-start.md, 2026-12-24): each part's copies here and where the rest
   are (`lib/assembly/stock.ts`, loaded with `loadAssembly(id, { stock: true })`; Ready for QA isn't here yet),
   handed to the steps in build order (`ready.ts`: `makeReadiness`; `blockingParts` = the parts that
@@ -779,6 +786,20 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   back exactly (`drawing/dxf.ts`); an outline with any other curve (`isRough`) is read once at 0.01 mm (`fineShape`, `flatMesh`'s `finer`;
   1 call per part and version). Never round an outline coarser than 0.0001 mm: circles stop being found.
   A Beth El pack has a folder per part with its drawing PDF (`packWithDrawings`, `drawing/sheet.ts`, `sheetPdf`).
+- 3D Printing has two pages, Bambu and Markforged (a Mark Two) (Harel, 2027-01-01). Each Bambu pack is linked to the printer it prints on:
+  `part_groups.printer`, the list `batchPrinters` in `config/machines.ts` (one each of H2D, P2S, A1, A1 mini), picked with ＋ Pack or on the pack's card. The H2D is one of
+  them, no longer a machine: `3d-h2d` / "H2D" (Onshape, history, old links) resolve to Bambu.
+  A pack's ready plates (plan/print-builds.md, Harel 2027-01-01): `components/fab/PlatesWindow.tsx`, pure rules in `src/lib/print/`, beds and
+  profiles in `config/printPlates.ts`, all in the browser from the parts' STLs. The Bambu `.3mf` only names Bambu Studio's own profiles and the settings
+  we change (each one listed in `different_settings_to_system`, or it is put back); their command line needs every setting, the app itself doesn't.
+  Keep `filament_diameter` one per material: Bambu Studio cuts every filament list to its length, and PA612 would go out as PLA.
+  A side picked there is the batch's `layoutData.faces`. Sandbox `/dev/print-plates`.
+  Claude makes a pack's build with `/print-builds` (`npm run print`, `scripts/print/`; MCP `get_print_work`, `get_print_files`): `lib/print/features.ts` finds
+  teeth, bores and holes in the STL, `recipe.ts` turns a written plan into areas with other settings, support blockers and height ranges (`PlatePart.recipe`;
+  the plates window gives none), the PC's Bambu Studio slices it and `gcode.ts` draws a printed layer. Look at that layer before believing a
+  setting: 100% grid infill isn't solid. What a print pack still makes is `piecesToPrint` (`fab/toMake.ts`), not `batchPieces`.
+  `npm run print -- send` saves it on the pack (`print_builds`, one a pack, `lib/print/buildStore.ts`; MCP `save_print_build`): the card's "Claude" button opens
+  `BuildWindow`, and `buildOld` (`lib/print/build.ts`, pure) says why it's out of date. No approval on a build (Harel, 2027-01-01).
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
   A batch nobody started is **Batched** (was "Ready to Fab"); a loose Released part may start with no batch, from its own

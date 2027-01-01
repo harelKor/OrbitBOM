@@ -57,7 +57,7 @@ export async function dropSub(tx: Tx, systemId: string, code: string, memberId: 
       { root: assemblySubParts, where: and(eq(assemblySubParts.systemId, systemId), eq(assemblySubParts.code, code))! },
     ],
     // Steps that brought them in let go of them (ASM-4), and get them back on restore.
-    arrays: [{ table: assemblySteps, column: assemblySteps.stepRefs, values: ids }],
+    arrays: [assemblySteps.stepRefs, assemblySteps.needs].map((column) => ({ table: assemblySteps, column, values: ids })),
     memberId,
     fileKeys: doomed.flatMap(stillKeys),
   });

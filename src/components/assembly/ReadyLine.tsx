@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useLang } from "@/components/shell/Hebrew";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
+import { say } from "@/lib/assembly/guide";
 import { byWhere, whereText, type Group, type Readiness } from "@/lib/assembly/ready";
 import { standsFor, stepTitle, type Book } from "@/lib/assembly/view";
 import type { NextRow } from "@/lib/assembly/working";
@@ -74,7 +75,14 @@ export function ReadyLine({ step, list, ready, done, onMissing, onMore }: { step
     // Several pieces of text: in Hebrew they follow each other from the right ("auto" can't tell, as each is isolated).
     <button type="button" dir={lang === "he" ? "rtl" : undefined} onClick={onMissing} className={`press -mx-1 rounded px-1 text-left text-xs font-semibold hover:bg-raised pointer-coarse:min-h-9 ${r.state === "after" ? "text-muted" : "text-warn"}`}>
       {r.state === "after" ? (
-        <span>{`${r.needs.length ? "Parts ready, after step" : "After step"} ${list.indexOf(r.after!) + 1}`}</span>
+        // In another job: its name, as on the build map (that step isn't on a job's own page).
+        r.after!.job && r.after!.job.en !== step.job?.en ? (
+          <span>
+            <span>{r.needs.length ? "Parts ready, after" : "After"}</span> <span translate="no" dir="auto">{say(r.after!.job, lang)}</span>
+          </span>
+        ) : (
+          <span>{`${r.needs.length ? "Parts ready, after step" : "After step"} ${list.indexOf(r.after!) + 1}`}</span>
+        )
       ) : (
         <>
           {inside}

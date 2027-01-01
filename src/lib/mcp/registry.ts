@@ -16,7 +16,7 @@ import { checkConfirmToken, claimConfirmToken, confirmToken } from "./confirm";
 // history as the UI (via = "mcp"). Every write previews first and applies only with the
 // confirm_token from its preview; changes to more than 50 parts also need confirm_large.
 
-export const { parts, systems, robots, partFiles, partGroups, groupMembers, inventoryItems, inventoryMoves, inventoryLocations } = schema;
+export const { parts, systems, robots, partFiles, partGroups, printBuilds, groupMembers, inventoryItems, inventoryMoves, inventoryLocations } = schema;
 
 export const LARGE = 50;
 export const uuid = z.guid(); // any UUID shape, like isUuid

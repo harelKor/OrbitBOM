@@ -79,6 +79,13 @@ Harel runs Update BOM first.
   ("The bearing goes in flange first: pressed in the wrong way it can't come out"). Only when there is one.
 - **why** (Why now, one line under the step): why this step comes at this point, when a builder would wonder
   ("Before the side plate: after it, the shaft can't get in"). Take it from the order's why lines.
+- **job** on every step of the system's own column (`{ "en": "Drum", "he": "תוף" }`): what one pair takes to one
+  bench, usually 2 to 9 steps. Steps with the same English name are one row on the page's build map, where a
+  sub-assembly is a row by itself. Split where two pairs could work side by side; name it as the shop would say it.
+- **needs** only to correct the 3D. What each step waits for is worked out from it (what its parts go on, whose way
+  in it would close; a step with no parts waits for its job so far). The 3D can't know rules like "square the frame
+  before anything rides on it": give that step no parts of its own, or say `"needs": ["square"]` on what comes after.
+  `"all"` = everything before it ("Onto the robot").
 - **turn** on a picture (`"turn": true`): the build is turned over before it; the film swings round slowly with
   "Turn it over" on it. Its view looks from the other side.
 
@@ -90,6 +97,8 @@ Harel runs Update BOM first.
   ORDER lines are advice against the order found by taking it apart: not starting on the base, the same part in
   steps far apart, motors or electronics early in the system's column, many turn-overs, a group that comes off
   whole built in place. Change it, or know why the builder's way is better.
+- Its last lines say what each step waits for, and what can start with nothing built. Read them as a builder:
+  a step that waits for too little sends a pair to a bench too early; too much keeps them waiting.
 - `npm run cad -- steps <folder>` draws every picture, six to a sheet: orange is new, grey is there already, blue arrows are
   the way in, red numbers are the labels. **Look at every sheet.** For each picture ask: would a student see which
   part, where it goes and which way round? `--only <id>` draws one step big.
@@ -99,6 +108,10 @@ Harel runs Update BOM first.
 
 - `npm run cad -- steps <folder> --send` previews; `--apply` sends them as drafts. Run it again after changes: it
   changes the same drafts, and leaves alone what someone changed, approved or deleted on the page.
+- Steps already on the page (written before jobs, or approved): write the folder's `jobs.json`
+  (`[{ "en": "Frame", "he": "שלדה", "steps": "1-6", "needs": { "6": "all" } }]`, numbers of the system's own column), look at
+  `npm run cad -- needs <folder>`, then `--send` and, after Harel's OK, `--send --apply`. It changes no word, part or
+  picture, but everybody's page goes by it at once.
 - Tell Harel: the order, how many steps, what you aren't sure of, and what `--check` still says and why. The CAD
   Team opens the Assembly page, plays each draft, edits, and approves.
 

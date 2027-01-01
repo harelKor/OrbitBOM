@@ -98,6 +98,14 @@ else
       expect(order).toEqual([live.id, sent.steps.g, sent.steps.a]);
     });
 
+    it("says what steps wait for and their jobs, approved ones too", async () => {
+      await send([{ action: "plan", steps: [{ step: live.id, needs: [], job: { en: "Base", he: "בסיס" } }, { step: sent.steps.a, needs: [live.id] }] }]);
+      const steps = (await loadAssembly(robot.id, { drafts: true })).steps;
+      const of = (id: string) => steps.find((s) => s.id === id)!;
+      expect([of(live.id).needs, of(live.id).job, of(live.id).title, of(sent.steps.a).needs]).toEqual([[], { en: "Base", he: "בסיס" }, "Live", [live.id]]);
+      await expect(send([{ action: "plan", steps: [{ step: randomUUID(), needs: [] }] }])).rejects.toThrow("No step");
+    });
+
     it("keeps the stills CAD's browser drew, and never replaces one", async () => {
       const still = () => `assembly-stills/${randomUUID()}.jpg`;
       const get = async () => (await loadAssembly(robot.id, { drafts: true })).steps.find((s) => s.id === sent.steps.a)!;

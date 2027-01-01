@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull, lte, max, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, lte, max, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, assemblyWorking, robots, systems, type StepCamera } from "@/db/schema";
 import { deleteObject } from "@/lib/storage/r2";
@@ -7,7 +7,7 @@ import { loadAssembly, systemPartKeys } from "@/lib/data/assembly";
 import { applyEachPartChanges } from "@/lib/parts/apply";
 import { deleteToTrash } from "@/lib/trash";
 import { itemKey } from "./copies";
-import { cleanCamera, cleanGuide, LOOK, stillKeys, type StepGuide } from "./guide";
+import { cleanCamera, cleanGuide, cleanJob, LOOK, stillKeys, type StepGuide, type Words } from "./guide";
 import { nextCode, SUB_CODE } from "./groups";
 import { stepMore, stepRobot, type StepRobot } from "./stepRobot";
 import { dropSub, MAX_SUB_NAME, setSubParts, trashedSubCodes } from "./subs";
@@ -38,6 +38,8 @@ export type StepInput = {
   critical: boolean;
   partKeys: string[];
   stepRefs?: string[]; // earlier steps of the same column, brought in whole
+  needs?: string[] | null; // the earlier steps of the column it waits for; null: every one before it; left out: as it was
+  job?: Words | null; // the job it is part of; left out: as it was
   camera: StepCamera | null;
   imageKey: string | null; // a still already uploaded (/api/assembly-stills), or the one it has
   guide?: StepGuide | null; // its pictures, tools and check (guide.ts); left out: as it was
@@ -108,6 +110,7 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     // A brought-in step deleted since is left out: refused, the step could never be saved again (ASM-4).
     stepRefs = stepRefs.filter((id) => found.some((s) => s.id === id));
   }
+  const needs = input.needs ? await earlierOf(robotId, input, input.needs, exec) : input.needs;
   const guide = input.guide === undefined ? undefined : cleanGuide(input.guide);
   const values = {
     kind: input.kind,
@@ -121,6 +124,8 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     camera: cleanCamera(input.camera),
     imageKey: input.imageKey,
     ...(guide !== undefined && { guide }),
+    ...(needs !== undefined && { needs }),
+    ...(input.job !== undefined && { job: cleanJob(input.job) }),
     updatedAt: new Date(),
   };
 
@@ -182,6 +187,38 @@ export async function saveStep(robotId: string, memberId: string, input: StepInp
     return row;
   };
   return outer ? add(outer) : db.transaction(add);
+}
+
+// Of these ids, the steps that come before the step in its column: it can only wait for those, so no two
+// steps ever wait for each other.
+async function earlierOf(robotId: string, at: Pick<StepInput, "id" | "systemId" | "subCode" | "before">, ids: unknown, exec: typeof db | Tx): Promise<string[]> {
+  const want = new Set(Array.isArray(ids) ? ids : []);
+  const column = await exec.select({ id: assemblySteps.id }).from(assemblySteps).where(sameColumn(robotId, at.systemId ?? null, at.subCode)).orderBy(asc(assemblySteps.position), asc(assemblySteps.createdAt));
+  const end = column.findIndex((s) => s.id === (at.id ?? at.before));
+  return (end < 0 ? column : column.slice(0, end)).flatMap((s) => (want.has(s.id) ? [s.id] : []));
+}
+
+// What steps wait for and the jobs they are in, and nothing else of them (Harel, 2027-01-01): approved steps
+// too, as no word, part or picture changes.
+export type StepPlan = { id: string; needs?: string[] | null; job?: Words | null };
+export async function planSteps(robotId: string, systemId: string | null, plan: readonly StepPlan[]) {
+  if (systemId) await systemOf(robotId, systemId);
+  await db.transaction(async (tx) => {
+    for (const p of plan) {
+      const [s] = await tx
+        .select({ id: assemblySteps.id, subCode: assemblySteps.subCode })
+        .from(assemblySteps)
+        .where(and(eq(assemblySteps.id, p.id), systemId ? eq(assemblySteps.systemId, systemId) : and(isNull(assemblySteps.systemId), eq(assemblySteps.robotId, robotId))))
+        .for("update");
+      if (!s) throw new StepError("That step is gone. Reload the page.");
+      const needs = p.needs ? await earlierOf(robotId, { id: s.id, systemId, subCode: s.subCode }, p.needs, tx) : p.needs;
+      if (needs === undefined && p.job === undefined) continue;
+      await tx
+        .update(assemblySteps)
+        .set({ ...(needs !== undefined && { needs }), ...(p.job !== undefined && { job: cleanJob(p.job) }), updatedAt: new Date() })
+        .where(eq(assemblySteps.id, s.id));
+    }
+  });
 }
 
 // Drafts become steps everyone sees (CAD's Approve). A step inside a sub-assembly that is itself a
@@ -250,15 +287,16 @@ export async function reorderSteps(robotId: string, systemId: string | null, sub
   if (systemId) await systemOf(robotId, systemId);
   else if (subCode) throw new StepError("Unknown sub-assembly.");
   await db.transaction(async (tx) => {
-    const rows = await tx.select({ id: assemblySteps.id, stepRefs: assemblySteps.stepRefs }).from(assemblySteps).where(sameColumn(robotId, systemId, subCode)).for("update");
+    const rows = await tx.select({ id: assemblySteps.id, stepRefs: assemblySteps.stepRefs, needs: assemblySteps.needs }).from(assemblySteps).where(sameColumn(robotId, systemId, subCode)).for("update");
     const have = new Set(rows.map((r) => r.id));
     if (ids.length !== have.size || !ids.every((id) => have.has(id))) throw new StepError("The steps changed meanwhile. Reload the page.");
     for (let i = 0; i < ids.length; i++) await tx.update(assemblySteps).set({ position: i }).where(eq(assemblySteps.id, ids[i]));
-    // A step brings in earlier steps only: one that comes after it now is let go of (the editor
-    // doesn't list it, so nobody could take it out).
+    // A step brings in, and waits for, earlier steps only: one that comes after it now is let go of (the
+    // editor doesn't list it, so nobody could take it out).
     for (const r of rows) {
-      const stepRefs = r.stepRefs.filter((id) => !have.has(id) || ids.indexOf(id) < ids.indexOf(r.id));
-      if (stepRefs.length < r.stepRefs.length) await tx.update(assemblySteps).set({ stepRefs }).where(eq(assemblySteps.id, r.id));
+      const before = (id: string) => !have.has(id) || ids.indexOf(id) < ids.indexOf(r.id);
+      const [stepRefs, needs] = [r.stepRefs.filter(before), r.needs?.filter(before) ?? null];
+      if (stepRefs.length < r.stepRefs.length || (r.needs && needs!.length < r.needs.length)) await tx.update(assemblySteps).set({ stepRefs, needs }).where(eq(assemblySteps.id, r.id));
     }
   });
 }
@@ -278,6 +316,13 @@ export async function deleteStep(robotId: string, memberId: string | null, id: s
       await dropSub(tx, s.systemId, s.subRef, memberId);
       return;
     }
+    // What waited for it waits for what it waited for (for the step before it, when nobody said).
+    const [own] = await tx.select({ needs: assemblySteps.needs, position: assemblySteps.position, subCode: assemblySteps.subCode }).from(assemblySteps).where(eq(assemblySteps.id, s.id));
+    if (!own) return;
+    const column = sameColumn(robotId, s.systemId, own.subCode);
+    const waiting = await tx.select({ id: assemblySteps.id, needs: assemblySteps.needs }).from(assemblySteps).where(and(column, sql`${s.id}::uuid = any(${assemblySteps.needs})`));
+    const instead = own.needs ?? (waiting.length ? await tx.select({ id: assemblySteps.id }).from(assemblySteps).where(and(column, lt(assemblySteps.position, own.position))).orderBy(desc(assemblySteps.position)).limit(1) : []).map((x) => x.id);
+    for (const r of waiting) await tx.update(assemblySteps).set({ needs: [...new Set([...r.needs!, ...instead])] }).where(eq(assemblySteps.id, r.id));
     const [robot] = s.place ? [] : await tx.select({ name: robots.name }).from(robots).where(eq(robots.id, robotId));
     await deleteToTrash(tx, {
       kind: "step",
@@ -285,7 +330,7 @@ export async function deleteStep(robotId: string, memberId: string | null, id: s
       root: assemblySteps,
       where: eq(assemblySteps.id, s.id),
       // Later steps that brought it in let go of it, so they can still be saved (ASM-4).
-      arrays: [{ table: assemblySteps, column: assemblySteps.stepRefs, values: [s.id] }],
+      arrays: [assemblySteps.stepRefs, assemblySteps.needs].map((c) => ({ table: assemblySteps, column: c, values: [s.id] })),
       memberId,
       fileKeys: stillKeys(s),
     });

@@ -13,6 +13,7 @@ import { copiesIn, holds, itemKey } from "@/lib/assembly/copies";
 import { asksToTakeBack, clock, nextUp, shownDone, type OwnTick } from "@/lib/assembly/doing";
 import { placeKey, subColor, systemColor, type Place } from "@/lib/assembly/groups";
 import type { GuideOffer } from "@/lib/assembly/copyGuideSave";
+import { hasJobs, inJob, nextJob, type Job } from "@/lib/assembly/jobs";
 import type { Opens } from "@/lib/assembly/opens";
 import type { Readiness } from "@/lib/assembly/ready";
 import { childOf, standsFor, stepKeys, stepTitle, wholeKeys, type Book } from "@/lib/assembly/view";
@@ -24,6 +25,7 @@ import { CopiedToLook, CopyGuideOffer } from "./CopyGuide";
 import { FetchButton } from "./FetchWindow";
 import { OnItButton, OnItName, useWorking, type Me } from "./OnIt";
 import { useKeptWork } from "./apart/kept";
+import { jobKey, JobName } from "./JobMap";
 import { OpensList } from "./OpensList";
 import type { ListTarget } from "./PartsList";
 import { Progress } from "./Progress";
@@ -56,6 +58,8 @@ export function Steps({
   ready,
   opens,
   place,
+  jobs,
+  job,
   model,
   onReload,
   canEdit,
@@ -75,11 +79,13 @@ export function Steps({
   ready: Readiness; // what can be built now, and what the rest waits for
   opens: Opens[]; // what to do so more steps can be built (the robot's own column)
   place: Place;
+  jobs: Job[]; // the system's (lib/assembly/jobs.ts)
+  job: string | null; // only that job's steps of the system; null: all
   model: ViewerModel | null | undefined;
   onReload?: () => void; // set when the model couldn't be fetched
   canEdit: boolean;
   canTick: boolean;
-  onOpen: (p: Place | null, stepId?: string) => void;
+  onOpen: (p: Place | null, stepId?: string, job?: string | null) => void;
   jump: { key: string; n: number } | null; // a part tapped in the whole view: go to its next step
   me?: Me;
   offer?: GuideOffer; // the pair's other robot has steps for this place, and it has none
@@ -88,8 +94,9 @@ export function Steps({
   // A move shows at once, and only the last order of a quick row of presses is sent (AU-10).
   const [order, setOrder] = useState<string[] | null>(null);
   const served = useMemo(() => book.steps(place), [book, place]);
-  const list = useMemo(() => inOrder(served, order), [served, order]);
-  if (order && list.every((s, i) => s === served[i])) setOrder(null); // the page has it now, or other steps
+  const column = useMemo(() => inOrder(served, order), [served, order]);
+  const list = useMemo(() => (job === null ? column : column.filter((s) => inJob(s, job))), [column, job]); // the ones shown
+  if (order && column.every((s, i) => s === served[i])) setOrder(null); // the page has it now, or other steps
   const copies = useMemo(() => (model && canEdit ? copiesIn(model, place.systemId) : undefined), [model, canEdit, place.systemId]);
   const sys = place.systemId ? book.systems.find((s) => s.id === place.systemId) : undefined;
   const title = sys ? (place.sub ? book.subName(sys.id, place.sub) : sys.name) : robotName;
@@ -99,7 +106,7 @@ export function Steps({
     : place.sub
       ? []
       : sys.subs.map((x) => ({ id: x.code, name: x.name, color: subColor(x.code), place: { systemId: sys.id, sub: x.code } as Place }));
-  const placed = new Set(list.flatMap((s) => (s.kind === "system" && s.systemRef ? [s.systemRef] : s.kind === "sub" && s.subRef ? [s.subRef] : [])));
+  const placed = new Set(column.flatMap((s) => (s.kind === "system" && s.systemRef ? [s.systemRef] : s.kind === "sub" && s.subRef ? [s.subRef] : [])));
   const unplaced = children.filter((c) => !placed.has(c.id));
   // What "+ … here" makes besides a plain step: a new sub-assembly in a system's column, a step for
   // a system not placed yet in the robot's (Harel, 2026-12-20: sub-assemblies are made as steps).
@@ -260,6 +267,9 @@ export function Steps({
     jumped.current = jump.n;
     const has = list.filter((s) => wholeKeys(book, s).some((i) => holds(i, jump.key)));
     const target = has.find((s) => !isDone(s)) ?? has[0];
+    // In another job of the system.
+    const other = target ? undefined : column.find((s) => wholeKeys(book, s).some((i) => holds(i, jump.key)));
+    if (other) return onOpen(place, other.id, other.job?.en ?? "");
     if (!target) {
       const child = childOf(book, place, jump.key);
       if (child) return onOpen(child);
@@ -270,7 +280,7 @@ export function Steps({
     return () => clearTimeout(t);
   });
   // A step named in the summary: here, or in a place under this one.
-  const goTo = (p: Place, id: string) => (placeKey(p) === placeKey(place) ? show(id) : onOpen(p, id));
+  const goTo = (p: Place, id: string) => (placeKey(p) === placeKey(place) && list.some((s) => s.id === id) ? show(id) : onOpen(p, id));
 
   const [editing, setEditing] = useState(false);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
@@ -289,12 +299,12 @@ export function Steps({
   // Leaving this place right after a press still saves it.
   useEffect(() => () => void sendOrder(), [sendOrder]);
   const move = (i: number, by: number) => {
-    const ids = list.map((s) => s.id);
-    const j = i + by;
-    if (j < 0 || j >= ids.length) return;
+    const past = list[i + by]; // over the next one shown, whatever lies between them in the column
+    if (!past) return;
+    const id = list[i].id;
     const top = () => cardOf(id)?.getBoundingClientRect().top ?? 0;
-    const id = ids[i];
-    [ids[i], ids[j]] = [ids[j], ids[i]];
+    const ids = column.flatMap((s) => (s.id === id ? [] : [s.id]));
+    ids.splice(ids.indexOf(past.id) + (by > 0 ? 1 : 0), 0, id);
     const was = top();
     flushSync(() => setOrder(ids));
     // The card stays under the mouse, so the next press moves the same step.
@@ -342,13 +352,20 @@ export function Steps({
   const done = list.filter((s) => !s.draft && isDone(s)).length;
   const [pictures, playIn3D] = usePictures();
 
-  const now = ready.known ? ready.place(place).now : [];
-  const rows = nextRows(now, working.who, me?.id ?? null);
+  const mapped = !!sys && hasJobs(book, sys.id);
+  const inView = (x: { step: AssemblyStep }) => job === null || list.some((s) => s.id === x.step.id);
+  const now = ready.known ? ready.place(place).now.filter(inView) : [];
+  const soon = ready.known ? ready.place(place).soon.filter(inView) : [];
+  const rows = nextRows(now, working.who, me?.id ?? null, soon);
+  const fetch = canTick && <FetchButton book={book} data={data} ready={ready} first={rows.filter((r) => !r.worker || r.worker.id === me?.id)} all={[...now, ...soon].filter((x) => !others(x.step))} />;
+  // A job that's built leads on to one that waited for it.
+  const here = jobs.find((j) => j.key === jobKey(place, job));
+  const goOn = mapped && here && live > 0 && done === live ? nextJob(book, ready, jobs, here.key) : null;
 
   const early = list.filter((s) => finished.has(s.id));
   const after = place.sub ? book.steps({ systemId: place.systemId, sub: null }).find((s) => s.kind === "sub" && s.subRef === place.sub) : undefined;
   const card = (s: AssemblyStep) => {
-    const i = list.indexOf(s);
+    const i = list.indexOf(s); // among the ones shown; its number is its place in the column
     const worker = working.who(s);
     return (
       <StepCard
@@ -357,9 +374,9 @@ export function Steps({
         data={data}
         ready={ready}
         place={place}
-        list={list}
+        list={column}
         step={s}
-        index={i}
+        index={column.indexOf(s)}
         model={model}
         copies={copies}
         onReload={onReload}
@@ -423,8 +440,8 @@ export function Steps({
     <main className="min-w-0 space-y-3">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {place.sub && <span className="h-4 w-4 rounded" style={{ background: subColor(place.sub) }} />}
-        <h1 translate="no" dir="auto" className="display min-w-0 truncate text-2xl text-accent">{title}</h1>
-        {place.sub && sys && <span className="text-sm text-muted">in {sys.name}</span>}
+        <h1 translate="no" dir="auto" className="display min-w-0 truncate text-2xl text-accent">{job !== null && here ? <JobName job={here} book={book} /> : title}</h1>
+        {(place.sub || job !== null) && sys && <span className="text-sm text-muted">in {sys.name}</span>}
         {!sys && <span className="text-sm text-muted">whole robot</span>}
         <Progress done={done} total={live} />
         <span className="flex-1" />
@@ -439,7 +456,7 @@ export function Steps({
             Rename
           </button>
         )}
-        {apartButton}
+        {job === null && apartButton}
         {canEdit && (
           <button className={`h-9 px-3 text-sm ${editing ? "btn-primary" : "btn"}`} onClick={() => setEditing((e) => !e)}>
             <Icon name="pencil" className="h-4 w-4" /> {editing ? "Done editing" : "Edit steps"}
@@ -459,15 +476,20 @@ export function Steps({
       )}
 
       <div ref={cards} className="space-y-4 pb-[25vh]">
-        <ReadySummary book={book} place={place} ready={ready} onStep={show} onMissing={() => setListOf({ filter: "missing" })} />
+        {/* With a build map at the side, that says it. */}
+        {!mapped && <ReadySummary book={book} place={place} ready={ready} onStep={show} onMissing={() => setListOf({ filter: "missing" })} />}
         {!list.length && canEdit && offer && !place.sub && <CopyGuideOffer robotId={robotId} systemId={place.systemId} offer={offer} />}
         {!list.length && !(canEdit && offer && !place.sub) && <p className="rounded-lg border border-dashed border-line p-6 text-center text-sm text-muted">{canEdit ? sys ? "No steps yet. Take it apart in 3D, or edit steps to write the first one." : "No steps yet. Edit steps to write the first one." : "No steps written here yet."}</p>}
-        <NextSteps book={book} place={place} rows={rows} me={me?.id} onGo={goTo}>
-          {canTick && <FetchButton book={book} data={data} ready={ready} first={rows.filter((r) => !r.worker || r.worker.id === me?.id)} all={now.filter((x) => !others(x.step))} />}
-        </NextSteps>
+        {job === null ? (
+          <NextSteps book={book} place={place} rows={rows} me={me?.id} onGo={goTo}>
+            {fetch}
+          </NextSteps>
+        ) : (
+          rows.length > 0 && fetch
+        )}
         <OpensList opens={opens} />
         <div className="relative flex flex-col gap-3">
-          <StepDots dots={list.map((s, i) => ({ id: s.id, n: i + 1, name: stepTitle(book, s, lang), done: isDone(s), draft: !!s.draft }))} onGo={show} />
+          <StepDots dots={list.map((s) => ({ id: s.id, n: column.indexOf(s) + 1, name: stepTitle(book, s, lang), done: isDone(s), draft: !!s.draft }))} onGo={show} />
           {early.length > 0 && (
             <section className="rounded-lg border border-line bg-surface">
               <button className="press flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-semibold pointer-coarse:min-h-11" onClick={() => setShowFinished((v) => !v)} aria-expanded={showFinished}>
@@ -481,8 +503,13 @@ export function Steps({
           {list.filter((s) => !finished.has(s.id)).map(card)}
         </div>
         {/* A sub-assembly's last card leads on to where it goes in its system. */}
-        {after && sys && list.length > 0 && (
-          <button className="btn h-11 w-full justify-center" onClick={() => onOpen({ systemId: sys.id, sub: null }, after.id)}>
+        {goOn && (
+          <button className="btn h-11 w-full justify-center" onClick={() => onOpen(goOn.place, undefined, goOn.job)}>
+            <span>Continue in</span> <JobName job={goOn} book={book} className="truncate" /> →
+          </button>
+        )}
+        {!goOn && after && sys && list.length > 0 && (
+          <button className="btn h-11 w-full justify-center" onClick={() => onOpen({ systemId: sys.id, sub: null }, after.id, mapped ? (after.job?.en ?? "") : null)}>
             {`Continue in ${sys.name} →`}
           </button>
         )}
@@ -502,14 +529,14 @@ export function Steps({
         {editing && (
           <p className="text-xs text-subtle">
             {!sys ? "A system step stands for a whole system; its own steps are written on its page. " : !place.sub ? "A sub-assembly is a step holding some of the system's parts; its own steps are written on its page. " : ""}
-            {countUnused(book, place, new Set(list.flatMap((s) => stepKeys(book, s))))}
+            {countUnused(book, place, new Set(column.flatMap((s) => stepKeys(book, s))))}
           </p>
         )}
       </div>
 
       {away && next && !editor && (
         <button onClick={() => show(next)} className="btn-primary fixed inset-x-0 bottom-4 z-30 mx-auto h-11 w-fit animate-pop px-4 shadow-lg active:scale-[0.98]">
-          {away === "up" ? "↑" : "↓"} <span>{`Back to step ${list.findIndex((s) => s.id === next) + 1}`}</span>
+          {away === "up" ? "↑" : "↓"} <span>{`Back to step ${column.findIndex((s) => s.id === next) + 1}`}</span>
         </button>
       )}
 
@@ -539,7 +566,8 @@ export function Steps({
             book={book}
             data={data}
             place={place}
-            list={list}
+            list={column}
+            job={job === null ? null : (here?.name ?? null)}
             model={model}
             onReload={onReload}
             target={editor}

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getMachine, isPrinter } from "@/config/machines";
 import { printerOf } from "@/lib/status";
 import { FactoryView } from "@/components/factory/FactoryView";
@@ -10,6 +10,7 @@ import { listRobotGroups } from "@/lib/data/groups";
 import { listInventoryNames } from "@/lib/data/inventory";
 import { listRobotParts } from "@/lib/data/parts";
 import { getRobot } from "@/lib/data/robots";
+import { robotBuilds } from "@/lib/print/buildStore";
 import { withQaFails } from "@/lib/qa/qa";
 import { isUuid } from "@/lib/uuid";
 
@@ -20,15 +21,19 @@ export const metadata = { title: "3D Printing · OrbitParts" };
 export default async function PrinterPage({ params }: { params: Promise<{ robotId: string; printerId: string }> }) {
   const { robotId, printerId } = await params;
   if (!isUuid(robotId) || !isPrinter(printerId)) notFound();
+  // The H2D had a page of its own until 2027-01-01: saved links open the Bambu page.
+  const own = getMachine(printerId)!.id;
+  if (own !== printerId) redirect(`/robots/${robotId}/printing/${own}`);
   const member = await requireProjectMember(robotId);
   // The new parts glow: when this member last opened this printer's page, from before this visit.
   const seenPage = `print:${robotId}:${printerId}`;
-  const [data, parts, groups, inventory, seenAt] = await Promise.all([
+  const [data, parts, groups, inventory, seenAt, builds] = await Promise.all([
     getRobot(robotId),
     listRobotParts(robotId),
     listRobotGroups(robotId),
     listInventoryNames(),
     getSeenAt(member.id, seenPage),
+    robotBuilds(robotId),
   ]);
   if (!data) notFound();
   const printer = getMachine(printerId)!;
@@ -51,7 +56,7 @@ export default async function PrinterPage({ params }: { params: Promise<{ robotI
         parts={here}
         packs={groups
           .filter((g) => g.machine === printer.id)
-          .map(({ id, name, machine, madeBy, priority, gcode, createdAt }) => ({ id, name, machine, madeBy, priority, gcode, createdAt: createdAt.toISOString() }))}
+          .map(({ id, name, machine, madeBy, printer, priority, gcode, createdAt }) => ({ id, name, machine, madeBy, printer, priority, gcode, createdAt: createdAt.toISOString(), build: builds.get(id) ?? null }))}
         robotId={data.robot.id}
         inventory={inventory}
         isAdmin={member.isAdmin}

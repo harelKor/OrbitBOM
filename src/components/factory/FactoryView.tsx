@@ -16,7 +16,7 @@ import { Chevron } from "@/components/ui/Chevron";
 import { statusTint } from "@/components/ui/statusTint";
 import { useEscape } from "@/components/ui/useEscape";
 import { useBoxSelect } from "@/components/ui/useBoxSelect";
-import type { FabArea } from "@/config/machines";
+import { batchPrinters, type FabArea } from "@/config/machines";
 import { AREA_READY, FACTORY_IN_STOCK_DAYS } from "@/lib/fab";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus } from "@/lib/status";
@@ -37,7 +37,8 @@ const tintOf = (p: CardPart) => (computeStatus(p) === "Released" ? {} : statusTi
 // a printer's Reproduction ones too, each with the big status button), Packs (always open: packs
 // not yet all In Stock, then loose parts already being made) and In Stock (folded: packs and parts
 // that got there in the last month). ＋ Pack picks Released parts and makes them a pack, or adds
-// them to an open one, like Shop Fab's ＋ Batch.
+// them to an open one, like Shop Fab's ＋ Batch. Where the page stands for several printers (Bambu), a new
+// pack is linked to the one it prints on (Harel, 2027-01-01).
 export function FactoryView({
   area = "factory",
   factory,
@@ -111,10 +112,13 @@ export function FactoryView({
   const [packing, setPacking] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [target, setTarget] = useState(""); // "" = a new pack
+  const printers = batchPrinters(factory);
+  const [printer, setPrinter] = useState(""); // the new pack's, picked before it's made
   const startPack = (on: boolean) => {
     setPacking(on);
     setSelected(new Set());
     setTarget("");
+    setPrinter("");
   };
   useEscape(packing, () => startPack(false));
   const toggle = (id: string) =>
@@ -137,11 +141,11 @@ export function FactoryView({
   });
   const targetPack = view.packs.find((b) => b.id === target) ?? null;
   const packLabel = (b: (typeof view.packs)[number]) =>
-    `${shortDay(b.createdAt)} · ${b.members.length} part${b.members.length === 1 ? "" : "s"}`;
+    `${[printers.find((p) => p.id === b.printer)?.name, shortDay(b.createdAt)].filter(Boolean).join(" · ")} · ${b.members.length} part${b.members.length === 1 ? "" : "s"}`;
   // A part added to a pack that went out wasn't in its zip: it stays Released until the pack is downloaded again.
   const submitPack = () =>
     startTransition(async () => {
-      const r = targetPack ? await safeAction(() => moveToFabBatch(targetPack.id, [...selected], null, targetPack.sent ? null : joinStatus(targetPack.members))) : await safeAction(() => createFabBatch(robotId, [...selected], factory));
+      const r = targetPack ? await safeAction(() => moveToFabBatch(targetPack.id, [...selected], null, targetPack.sent ? null : joinStatus(targetPack.members))) : await safeAction(() => createFabBatch(robotId, [...selected], factory, undefined, undefined, { printer: printer || null }));
       setError(r.error ?? null);
       if (!r.error) startPack(false);
     });
@@ -231,7 +235,17 @@ export function FactoryView({
                   </option>
                 ))}
               </select>
-              <button className="btn-primary active:scale-[0.98]" disabled={pending || selected.size === 0} onClick={submitPack}>
+              {printers.length > 0 && !targetPack && (
+                <select className="input w-auto py-1" value={printer} onChange={(e) => setPrinter(e.target.value)} aria-label="The pack's printer">
+                  <option value="">Pick a printer</option>
+                  {printers.map((p) => (
+                    <option key={p.id} value={p.id} translate="no">
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button className="btn-primary active:scale-[0.98]" disabled={pending || selected.size === 0 || (printers.length > 0 && !targetPack && !printer)} onClick={submitPack}>
                 {targetPack ? "✓ Add to pack" : "✓ Create pack"}
               </button>
               <button className="btn active:scale-[0.98]" onClick={() => setSelected(new Set())} disabled={selected.size === 0}>

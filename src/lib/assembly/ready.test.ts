@@ -230,3 +230,28 @@ describe("byWhere", () => {
     expect(go(null, "2027-02-20")[0].due).toBe("2027-02-12");
   });
 });
+
+// Harel, 2027-01-01: what a step needs, not its place in the list, says whether it can start.
+describe("steps that say what they need", () => {
+  const four = (needs: (string[] | null)[], done: string[] = [], late: string[] = []) => {
+    const names = ["a", "b", "c", "d"];
+    const steps = names.map((x, i) => step(x, { partKeys: [x], needs: needs[i]?.map((y) => `step-${y}`) ?? null, tick: done.includes(x) ? tick : null }));
+    const r = ready(names.map((x) => part(x, 1, stock(late.includes(x) ? 0 : 1))), steps);
+    return { r, states: steps.map((s) => r.step(s).state), steps };
+  };
+  it("waits for those steps only", () => {
+    const { r, states, steps } = four([[], ["a"], [], ["b", "c"]]);
+    expect(states).toEqual(["now", "after", "now", "after"]);
+    expect(r.step(steps[1]).after?.title).toBe("a");
+    expect(r.step(steps[3]).before.map((s) => s.title)).toEqual(["b", "c"]);
+    expect(r.place(own).now.map((x) => x.n)).toEqual([1, 3]);
+    expect(r.place(own).soon.map((x) => x.n)).toEqual([2, 4]);
+  });
+  it("isn't held by a missing part of a step it doesn't need", () => {
+    expect(four([[], ["a"], [], ["c"]], [], ["a"]).states).toEqual(["waiting", "after", "now", "after"]);
+    expect(four([[], ["a"], [], ["c"]], ["c"], ["a"]).states).toEqual(["waiting", "after", "done", "now"]);
+  });
+  it("goes by the list where nobody said, and forgets a step that is gone", () => {
+    expect(four([null, null, null, ["z"]], [], ["b"]).states).toEqual(["now", "waiting", "after", "now"]);
+  });
+});

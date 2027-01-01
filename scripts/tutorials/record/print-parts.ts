@@ -29,7 +29,7 @@ export default clips([
     id: "print-parts/1",
     reseed: true,
     viewport: "phone",
-    shot: "Phone. Left panel → 3D Printing; the page shows Bambu, Markforged, H2D boxes; tap Bambu.",
+    shot: "Phone. Left panel → 3D Printing; the page shows Bambu and Markforged boxes; tap Bambu.",
     start: `/robots/${R}`,
     warm: [PRINTING, BAMBU],
     run: async (t) => {
@@ -46,7 +46,7 @@ export default clips([
   {
     id: "print-parts/2",
     viewport: "pc",
-    shot: "PC. Bambu page: press ＋ Pack, tap three Released cards, press ✓ Create pack; the pack appears under Packs.",
+    shot: "PC. Bambu page: press ＋ Pack, tap three Released cards, pick P2S, press ✓ Create pack; the pack appears under Packs.",
     start: BAMBU,
     prepare: async ({ page }) => robotsPanel(page, false),
     run: async (t) => {
@@ -55,6 +55,7 @@ export default clips([
       await t.click(select("Sensor Mount"));
       await t.click(select("Cable Clip"));
       await t.wait(600);
+      await t.select(`main select[aria-label="The pack's printer"]`, "p2s", "Pick the printer");
       await t.click('main button:text-is("✓ Create pack")', "✓ Create pack");
       await t.waitFor(`${section("Packs")} ${packOf("Note Guide")}`);
       await t.scrollTo(pack("Note Guide"));

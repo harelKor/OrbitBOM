@@ -62,6 +62,8 @@ It's a tree: the **robot** has its own steps, some of which stand for a whole **
       title: "Pick a system or a sub-assembly",
       body: `**Branches** (on the right on a PC, a button on a phone) shows the robot and its systems like a tree. Systems are built side by side, so every group opens its own: tap a system to go there. On a PC the arrow beside its title folds it away, so the steps get more room.
 
+A system whose steps are in **jobs** opens into them, its sub-assemblies among them, in the order they are built. A line runs from each job to the ones that wait for it: two that stand side by side can be built side by side. An orange dot is **Ready to build**, a green one with a check is done, and under the others it says which parts are missing or which job comes first. Tap a job to see only its steps; tap the system to see them all.
+
 **Next steps**, above the cards, lists what can be built right now, one for each system or sub-assembly whose parts are here. Tap one to go straight to that step.
 
 A step with the layers icon is a whole sub-assembly, one with the cube icon a whole system. Opened, it lists its own steps with a tick on each one done and how far it has got, and **Open** goes into them: build it first, then it goes in here whole.`,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatStock, formatStockExact, parseStock, snapStock } from "./stock";
 import { applyPieceOp, canTakePiece, fractionText, parseSize, pieceBase, pieceLabel, pieceRows, sortedRows, stepStock } from "./stock";
+import { guessCategory } from "@/config/inventory";
 
 it("keeps sheets in twelfths and counts in whole units", () => {
   expect(snapStock(1 / 3 + 2 / 3, true)).toBe(1);
@@ -84,5 +85,16 @@ describe("length stock's quick lengths", () => {
     expect(lengths(specs, "25x25 box tube", "square-tubes")).toEqual(["2000mm", "1500mm", "1000mm", "500mm"]);
     expect(specs).toEqual({});
     expect(pieceBase({}, "PLA filament", "filament")).toEqual({ kind: "none" });
+  });
+});
+
+describe("silicone tubing (Harel, 2026-12-30)", () => {
+  it("is cut to pieces like a tube: four quick lengths of a 2000 mm piece", () => {
+    const base = pieceBase({}, '1/2" ID Silicone tubing', "silicone-tubing");
+    expect(base).toEqual({ kind: "mm", length: 2000 });
+    expect(pieceRows(1, null, base).map((r) => r.size)).toEqual(["f12", "f9", "f6", "f3"]);
+  });
+  it("is guessed into its own category, not Wheels", () => {
+    expect(guessCategory('1/2" ID Silicone tubing', ["wheels", "round-tubes", "silicone-tubing"])).toBe("silicone-tubing");
   });
 });

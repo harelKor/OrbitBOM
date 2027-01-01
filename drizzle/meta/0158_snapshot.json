@@ -1,5 +1,5 @@
 {
-  "id": "799ce079-3539-4d6a-9a70-8597d927e65e",
+  "id": "45d802ff-f563-4a49-a3e4-8e2e8e8086e4",
   "prevId": "a438b703-7f07-4a1e-bc64-c2044aacd935",
   "version": "7",
   "dialect": "postgresql",
@@ -433,6 +433,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "needs": {
+          "name": "needs",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "job": {
+          "name": "job",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_by": {
           "name": "created_by",
@@ -5222,150 +5234,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.onshape_links": {
-      "name": "onshape_links",
-      "schema": "",
-      "columns": {
-        "did": {
-          "name": "did",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "wid": {
-          "name": "wid",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "eid": {
-          "name": "eid",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "feature_id": {
-          "name": "feature_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "doc_name": {
-          "name": "doc_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tab_name": {
-          "name": "tab_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "feature_name": {
-          "name": "feature_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_did": {
-          "name": "source_did",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_eid": {
-          "name": "source_eid",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_version_id": {
-          "name": "source_version_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source_version_name": {
-          "name": "source_version_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "parts": {
-          "name": "parts",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "seen_at": {
-          "name": "seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "seen_by": {
-          "name": "seen_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "onshape_links_source_idx": {
-          "name": "onshape_links_source_idx",
-          "columns": [
-            {
-              "expression": "source_did",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "onshape_links_seen_by_members_id_fk": {
-          "name": "onshape_links_seen_by_members_id_fk",
-          "tableFrom": "onshape_links",
-          "tableTo": "members",
-          "columnsFrom": [
-            "seen_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "onshape_links_wid_eid_feature_id_pk": {
-          "name": "onshape_links_wid_eid_feature_id_pk",
-          "columns": [
-            "wid",
-            "eid",
-            "feature_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.onshape_tokens": {
       "name": "onshape_tokens",
       "schema": "",
@@ -8939,18 +8807,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "assigned_to": {
-          "name": "assigned_to",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fixed_in": {
-          "name": "fixed_in",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -9138,19 +8994,6 @@
           "tableTo": "design_reviews",
           "columnsFrom": [
             "design_review_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "review_comments_assigned_to_members_id_fk": {
-          "name": "review_comments_assigned_to_members_id_fk",
-          "tableFrom": "review_comments",
-          "tableTo": "members",
-          "columnsFrom": [
-            "assigned_to"
           ],
           "columnsTo": [
             "id"
