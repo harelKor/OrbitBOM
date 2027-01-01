@@ -120,7 +120,7 @@
     if (m.type === "ask") {
       if (m.what === "region") region().then((data) => say("answer", { n: m.n, data }, who));
       else {
-        const { type, ...ask } = m;
+        const { type: _, ...ask } = m;
         tell("ask", { ...ask, who });
       }
     }

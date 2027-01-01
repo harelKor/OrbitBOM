@@ -99,7 +99,9 @@ export function LiveStrip() {
   if (pickedNow !== seenPick) {
     setSeenPick(pickedNow);
     if (pickedNow) {
-      setOpenComment(null);
+      // An open comment picks its own part or edge: that keeps it open.
+      const c = live?.comments.find((x) => x.id === openComment);
+      if (!c || (c.partKey !== one?.key && !c.anchors.some((a) => a.key === one?.key))) setOpenComment(null);
       setListing(false);
     }
   }
@@ -212,7 +214,7 @@ export function LiveStrip() {
             Comment
           </button>
         )}
-        {b.bridge >= 2 && !answer?.signedOut && <Tools live={live} kind={place.kind} wholeRobot={wholeRobot} neighbours={neighbours} onNeighbours={() => setNeighbours((x) => !x)} onPage={openPage} />}
+        {b.bridge >= 2 && !answer?.signedOut && <Tools live={live} wholeRobot={wholeRobot} neighbours={neighbours} onNeighbours={() => setNeighbours((x) => !x)} onPage={openPage} />}
       </div>
     </div>
   );

@@ -16,24 +16,17 @@ import { toast } from "@/components/ui/Toaster";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { useBoxSelect } from "@/components/ui/useBoxSelect";
 import { usePhone } from "@/components/ui/usePhone";
-import {
-  formatCode,
-  formatPrototypeCode,
-  letterFor,
-  MAX_GROUPS,
-  placeDraft,
-  prototypeToken,
-  withText,
-  yearCode,
-} from "@/lib/naming/code";
+import { MAX_GROUPS, placeDraft, prototypeToken, yearCode } from "@/lib/naming/code";
+import { codesOf, draftFromGraph, moveToNumber, sectionAt } from "@/lib/naming/codes";
 import { addGroup, addSub, insertParts, LOOSE, partsOf, placeGroup, placeParts, placeSub, removeParts, removeSection, sectionParts, type SectionKey } from "@/lib/naming/draft";
-import { suggestDraft } from "@/lib/naming/suggest";
 import { groupParts, teamGroupName } from "@/lib/parts/bomGroups";
 import { safeAction } from "@/lib/safeAction";
-import { isDone } from "@/lib/status";
 import { originalName, type NamingSetup, type NamingState } from "./useNamingDraft";
 import { RenameInOnshape } from "./RenameInOnshape";
 import { announceRenames } from "./RenameWindow";
+import { confirmRename } from "./confirmRename";
+import { partColors, sectionColor } from "./sectionColors";
+import { TypedInput } from "./TypedInput";
 
 // The Naming window (plan/part-naming.md, Harel 2026-12-19): a system's parts numbered
 // 1690-<yy>-<system><group><sub>-<nn><letter>. A window over almost the whole screen (Harel,
@@ -47,24 +40,6 @@ import { announceRenames } from "./RenameWindow";
 // space drops them. A part not in the window yet joins it when tapped: into the section whose head
 // is pressed, else beside its 3D neighbours. Picked parts and a pressed section light orange in the 3D view.
 
-// Section colours for the docked 3D view and the heads' dots: bright, full colours (Harel,
-// 2026-12-22: "make the colors of the named parts brighter"), one hue a group; its sub-groups are
-// shades of that hue, lighter and darker in turn, so neighbours differ ("different shades"). x00 a
-// light steel blue, apart from the grey of parts not in the window.
-const HUES = [212, 28, 145, 355, 275, 188, 320, 85, 48];
-const SHADES = [14, -12, 26, -22, 7, -6, 20, -17, 32]; // lightness steps from the group's
-const LOOSE_COLOR = "#8fb3ff";
-const hsl = (h: number, s: number, l: number) => {
-  const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
-  const ch = (n: number) => {
-    const k = (n + h / 30) % 12;
-    const v = l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-    return Math.round(v * 255).toString(16).padStart(2, "0");
-  };
-  return `#${ch(0)}${ch(8)}${ch(4)}`;
-};
-const sectionColor = (gi: number | null, si: number | null) =>
-  gi === null ? LOOSE_COLOR : hsl(HUES[gi % HUES.length], 100, Math.max(32, Math.min(84, 60 + (si === null ? 0 : SHADES[si % SHADES.length]))));
 // The cards' width (rem), changed with Ctrl + the mouse wheel over them and kept per browser
 // (Harel, 2026-12-22).
 const CARD_KEY = "orbit-naming-card";
@@ -166,28 +141,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
 
   // Each part's new name, as placed now (or as the drag would place it).
   const placed = useMemo(() => placeDraft(view, nums), [view, nums]);
-  const codeOf = useMemo(() => {
-    const m = new Map<string, { name: string; section: string; n: number; typed: boolean; letter: string; clash: boolean }>();
-    const seen = new Map<string, number>();
-    for (const p of placed) seen.set(`${p.group}${p.sub}-${p.n}`, (seen.get(`${p.group}${p.sub}-${p.n}`) ?? 0) + 1);
-    for (const p of placed) {
-      if (proto) {
-        m.set(p.partId, { name: withText(formatPrototypeCode(yy, token, p.n), texts[p.partId]), section: `1690-${yy}-${token}`, n: p.n, typed: p.typed, letter: "", clash: seen.get(`${p.group}${p.sub}-${p.n}`)! > 1 });
-        continue;
-      }
-      const at = { year: yy, system: number ?? 0, group: p.group, sub: p.sub, n: p.n };
-      const letter = letters[p.partId] || letterFor(partTitle(byId.get(p.partId) ?? { displayName: null, onshapeName: null }), { team: "1690", ...at });
-      m.set(p.partId, {
-        name: withText(formatCode({ ...at, letter }), texts[p.partId]),
-        section: `${sys}${p.group}${p.sub}`,
-        n: p.n,
-        typed: p.typed,
-        letter,
-        clash: seen.get(`${p.group}${p.sub}-${p.n}`)! > 1,
-      });
-    }
-    return m;
-  }, [placed, letters, texts, byId, yy, number, sys, proto, token]);
+  const codeOf = useMemo(() => codesOf(placed, { year: yy, system: number, token: proto ? token : null }, { letters, texts }, (id) => partTitle(byId.get(id) ?? { displayName: null, onshapeName: null })), [placed, letters, texts, byId, yy, number, proto, token]);
   const changes = placed.filter((p) => {
     const part = byId.get(p.partId);
     return part && partTitle(part) !== codeOf.get(p.partId)!.name;
@@ -216,20 +170,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     if (proto ? !token : !number) return toast(proto ? "Give the prototype a name to number its parts." : `Name the system by its number (300, 200…) to number its parts: "${setup.systemName}" has none.`, true);
     if (clashes) return toast("Two parts share a number: change one.", true);
     if (!changes.length) return toast("Nothing to rename: every part already has this name.");
-    // Drawings are matched to Onshape drawing tabs by code (drawing/drawingMatch.ts).
-    const made = changes.map((p) => byId.get(p.partId)!).filter((p) => p.hasDrawing || p.fabFinishedAt || isDone(p) || p.doneProcess1 > 0);
-    if (
-      made.length &&
-      !(await askConfirm({
-        title: `Rename ${changes.length} part${changes.length === 1 ? "" : "s"}?`,
-        body: `${made.length} of them already ${made.length === 1 ? "has a drawing or is" : "have drawings or are"} being made (${made
-          .slice(0, 3)
-          .map(partTitle)
-          .join(", ")}${made.length > 3 ? ", …" : ""}). Their Onshape drawing tabs keep the old code until someone renames them.`,
-        confirm: "Rename",
-      }))
-    )
-      return;
+    if (!(await confirmRename(changes.map((p) => byId.get(p.partId)!)))) return;
     setBusy("apply");
     const names = changes.map((p) => ({ id: p.partId, name: codeOf.get(p.partId)!.name, from: state.from?.[p.partId] }));
     const r = await safeAction(() => applyNaming({ systemId: setup.systemId, names }));
@@ -254,26 +195,18 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     setSuggestNote("Reading the 3D model…");
     // The graph the panel read when it opened (or is still reading): every part of the system, so
     // here only the made ones and the links between them.
-    const all = await state.readGraph(setSuggestNote);
-    const wanted = new Set(candidates.map((p) => p.id));
-    // Other parts only tie the made ones together (suggest.ts `made`).
-    const graph = all && { ...all, copies: all.copies.map((c) => ({ ...c, made: wanted.has(c.part) })) };
+    const graph = await state.readGraph(setSuggestNote);
     setBusy(null);
     setSuggestNote(null);
     if (graph === undefined) return toast("Suggest reads the 3D view above: wait for it to load (or build it), then try again.", true);
     if (!graph) return toast("The 3D model couldn't be read. Try again.", true);
-    const seen = new Set(graph.copies.filter((c) => c.made).map((c) => c.part));
-    const missing = candidates.filter((p) => !seen.has(p.id));
-    const grouped = suggestDraft(graph);
-    // A prototype has no groups: one list, in the order the groups put the parts (near ones together).
-    const next = proto ? { loose: [...grouped.loose, ...grouped.groups.flatMap((g) => [...g.parts, ...g.subs.flatMap((s) => s.parts)])], groups: [] } : grouped;
-    // Parts the 3D model doesn't have go at the end, to place by hand.
-    setDraft({ ...next, loose: [...next.loose, ...missing.map((p) => p.id)] });
+    const { draft: next, missing } = draftFromGraph(graph, candidates.map((p) => p.id), proto);
+    setDraft(next);
     setLetters({});
     setNums({});
     setActive(LOOSE);
     state.setFocus(null);
-    if (proto) return toast(`Numbered ${next.loose.length} parts by where they sit${missing.length ? `; ${missing.length} not in the 3D model are at the end` : ""}. Drag to fix.`);
+    if (proto) return toast(`Numbered ${next.loose.length - missing.length} parts by where they sit${missing.length ? `; ${missing.length} not in the 3D model are at the end` : ""}. Drag to fix.`);
     toast(`Suggested ${next.groups.length || 1} group${next.groups.length === 1 ? "" : "s"}${missing.length ? `; ${missing.length} part${missing.length === 1 ? "" : "s"} not in the 3D model are at the top` : ""}. Drag to fix.`);
   };
 
@@ -288,31 +221,15 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     setFocus(null);
   };
 
-  // A typed number moves its part to that place in its section (Harel, 2026-12-22: "when changing
-  // the number of a part change its order"): after the parts numbered below it. A number past the
-  // end stays typed, so the gap shows.
   const commitNumber = (id: string, key: SectionKey, v: number) => {
     if (!(v > 0)) return; // cleared: it numbers by its place again
-    const rest = without(nums, id);
-    const at = partsOf(draft, key).filter((x) => x !== id && (codeOf.get(x)?.n ?? 0) < v).length;
-    const next = placeParts(draft, key, [id], at);
-    const now = placeDraft(next, rest).find((p) => p.partId === id);
-    setDraft(next);
-    setNums(now?.n === v ? rest : { ...rest, [id]: v });
+    const next = moveToNumber(draft, nums, id, key, v);
+    setDraft(next.draft);
+    setNums(next.nums);
   };
   // A section typed over a card's code ("31" of 311-04): the part moves there once confirmed.
-  const sectionAt = (digits: string): SectionKey | null => {
-    if (!/^\d\d$/.test(digits)) return null;
-    const [g, s] = [Number(digits[0]), Number(digits[1])];
-    if (g === 0) return s === 0 ? LOOSE : null;
-    const group = draft.groups.slice(0, MAX_GROUPS)[g - 1];
-    if (!group) return null;
-    if (s === 0) return `g:${group.id}`;
-    const sub = group.subs.slice(0, MAX_GROUPS)[s - 1];
-    return sub ? `s:${sub.id}` : null;
-  };
   const commitSection = async (id: string, from: SectionKey, digits: string) => {
-    const key = sectionAt(digits);
+    const key = sectionAt(draft, digits);
     const code = `${sys}${digits}`;
     if (!key) return toast(`There's no section ${code}: add it first.`, true);
     if (key === from) return;
@@ -581,15 +498,7 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
     window.addEventListener("pointercancel", up);
   };
   const slotRef = useRef<HTMLDivElement>(null);
-  const dockColors = useMemo(() => {
-    const out: Record<string, string> = {};
-    view.loose.forEach((id) => (out[id] = sectionColor(null, null)));
-    view.groups.slice(0, MAX_GROUPS).forEach((g, gi) => {
-      g.parts.forEach((id) => (out[id] = sectionColor(gi, null)));
-      g.subs.slice(0, MAX_GROUPS).forEach((sub, si) => sub.parts.forEach((id) => (out[id] = sectionColor(gi, si))));
-    });
-    return out;
-  }, [view]);
+  const dockColors = useMemo(() => partColors(view), [view]);
   useEffect(() => {
     const slot = slotRef.current;
     if (!dock3d || !slot) return;
@@ -1198,54 +1107,6 @@ export function NamingPanel({ parts, setup, state, onClose }: { parts: CardPart[
         {menu && <PopupMenu x={menu.x} y={menu.y} label="Naming" title={menuTitle(menu)} groups={"section" in menu ? sectionItems(menu.section) : partItems(menu.ids, true)} onClose={closeMenu} />}
       </aside>
     </>
-  );
-}
-
-// A short field typed over (a number, a section's digits): what's typed shows as typed ("0", "05")
-// until the field is left (or Enter), which commits it; Esc puts it back. `onLive`: each keystroke.
-function TypedInput({ label, value, max, title, className, onLive, onCommit }: { label: string; value: string; max: number; title: string; className: string; onLive?: (v: string) => void; onCommit: (v: string) => void }) {
-  const [typing, setTyping] = useState<string | null>(null);
-  const undo = useRef<string | null>(null);
-  return (
-    <input
-      aria-label={label}
-      inputMode="numeric"
-      value={typing ?? value}
-      title={title}
-      onFocus={(e) => {
-        setTyping(e.target.value);
-        undo.current = e.target.value;
-        e.target.select();
-      }}
-      onChange={(e) => {
-        const v = e.target.value.replace(/\D/g, "").slice(0, max);
-        setTyping(v);
-        onLive?.(v);
-      }}
-      onKeyDown={(e) => {
-        // Without its keypress, so the Enter doesn't also answer the confirm the commit may open.
-        if (e.key === "Enter") {
-          e.preventDefault();
-          e.currentTarget.blur();
-        }
-        if (e.key === "Escape" && undo.current !== null) {
-          e.preventDefault();
-          e.stopPropagation();
-          onLive?.(undo.current);
-          setTyping(undo.current);
-          undo.current = null;
-          e.currentTarget.blur();
-        }
-      }}
-      onBlur={() => {
-        const v = typing;
-        const was = undo.current;
-        setTyping(null);
-        undo.current = null;
-        if (v !== null && was !== null && v !== was) onCommit(v);
-      }}
-      className={className}
-    />
   );
 }
 

@@ -6,6 +6,7 @@ import { flattenAssembly, partKey, type AssemblyDefinition } from "@/lib/model/a
 import type { OnshapeClient } from "@/lib/onshape/client";
 import { bomModelRef } from "@/lib/model/build";
 import { parseOnshapeUrl, type OnshapeRef } from "@/lib/onshape/url";
+import { deriveOf, idsOf, withMore, type Features } from "@/lib/panel/links";
 import { keptDocVersions } from "@/lib/versions/docVersions";
 import { versionLabel } from "@/lib/versions/label";
 import { MAX_INSERT_FEATURES, MAX_INSERT_PARTS, derivedFeature, groupParts, type InsertGroup, type InsertPart } from "./insertPlan";
@@ -77,7 +78,26 @@ export async function insertParts(client: OnshapeClient, target: InsertTarget, p
   const base = { targetDid: target.did, targetWid: target.wvmid, targetEid: target.eid, targetKind: target.kind, label: meta.label, systemId: meta.systemId ?? null, systemVersionId: meta.systemVersionId ?? null, itemId: meta.itemId ?? null, model: meta.model ?? null, memberId: meta.memberId };
   let inserted = 0;
   if (target.kind === "partstudio") {
+    const path = `partstudios/d/${target.did}/w/${target.wvmid}/e/${target.eid}/features`;
+    const here = await client.json<Features>(path);
     for (const g of groups) {
+      // Onshape fails a second Derive of the same tab and version in one Part Studio, and its parts are gone (tried
+      // 2027-01-01): what's there already takes the new parts too.
+      const had = deriveOf(here, target.did, { did: g.did, eid: g.eid, vid: g.versionId });
+      if (had) {
+        const fresh = g.partIds.filter((id) => !idsOf(had).includes(id));
+        if (fresh.length < g.partIds.length) skipped.push(`${g.partIds.length - fresh.length} already in this Part Studio`);
+        if (!fresh.length) continue;
+        await client.json(`${path}/featureid/${encodeURIComponent(had.featureId)}`, { method: "POST", body: JSON.stringify({ btType: "BTFeatureDefinitionCall-1406", feature: withMore(had, { ids: fresh }), serializationVersion: here.serializationVersion, sourceMicroversion: here.sourceMicroversion }) });
+        const { onshapeInserts: t } = schema;
+        const rows = await db.select().from(t).where(and(eq(t.targetDid, target.did), eq(t.targetEid, target.eid), eq(t.versionId, g.versionId)));
+        // An item of the shelf keeps a line of its own; a system's parts join its line.
+        const row = meta.itemId ? undefined : rows.find((r) => r.createdIds[0] === had.featureId && r.systemId === base.systemId && !r.itemId);
+        if (row) await db.update(t).set({ partIds: [...row.partIds, ...fresh], updatedAt: new Date() }).where(eq(t.id, row.id));
+        else await db.insert(t).values({ ...base, createdIds: [had.featureId], sourceDid: g.did, sourceEid: g.eid, partIds: fresh, versionId: g.versionId });
+        inserted += fresh.length;
+        continue;
+      }
       const mv = await elementMicroversion(client, g.did, g.versionId, g.eid);
       const made = await client.json<{ feature?: { featureId?: string } }>(`partstudios/d/${target.did}/w/${target.wvmid}/e/${target.eid}/features`, { method: "POST", body: JSON.stringify(derivedFeature(meta.featureName, { ...g, microversion: mv })) });
       const fid = made.feature?.featureId;
@@ -134,11 +154,22 @@ export async function versionName(did: string, versionId: string): Promise<{ nam
 }
 
 
-// Update on a Derived feature: the same feature at another version of its Part Studio.
-export async function updateDerived(client: OnshapeClient, target: { did: string; wid: string; eid: string }, featureId: string, name: string, g: InsertGroup) {
-  const mv = await elementMicroversion(client, g.did, g.versionId, g.eid);
-  const body = derivedFeature(name, { ...g, microversion: mv });
-  await client.json(`partstudios/d/${target.did}/w/${target.wid}/e/${target.eid}/features/featureid/${featureId}`, { method: "POST", body: JSON.stringify({ ...body, feature: { ...body.feature, featureId } }) });
+// Update on a Derived feature: the tab's references to this Part Studio move from the version it stands on to `g`'s.
+// Writing another version into the feature itself lost 26 of a real system's 33 parts (tried 2027-01-01): Onshape finds
+// them again only when it moves the reference itself.
+// The feature's name says the version, so it's written after, on the feature as Onshape has it then.
+export async function updateDerived(client: OnshapeClient, target: { did: string; wid: string; eid: string }, featureId: string, name: string, from: string, g: InsertGroup) {
+  const ref = (versionId: string) => ({ documentId: g.did, versionId, elementId: g.eid });
+  await client.raw(`elements/d/${target.did}/w/${target.wid}/e/${target.eid}/updatereferences`, { method: "POST", body: JSON.stringify({ referenceUpdates: [{ fromReference: ref(from), toReference: ref(g.versionId) }] }) });
+  type Feature = { featureId: string; name: string; parameters?: { namespace?: string }[] };
+  const features = `partstudios/d/${target.did}/w/${target.wid}/e/${target.eid}/features`;
+  const now = await client.json<{ features?: Feature[]; serializationVersion?: string; sourceMicroversion?: string }>(`${features}?featureId=${encodeURIComponent(featureId)}`);
+  const feature = now.features?.find((f) => f.featureId === featureId);
+  if (!feature) throw new Error("That Derived feature isn't in this tab any more.");
+  // Onshape says nothing when there was nothing to move: somebody had moved it already (the Links page, or by hand).
+  if (!feature.parameters?.some((p) => p.namespace?.includes(`::v${g.versionId}::`))) throw new Error("It stands on another version than OrbitParts put it on. Update it in Tools → Links.");
+  if (feature.name === name) return;
+  await client.json(`${features}/featureid/${encodeURIComponent(featureId)}`, { method: "POST", body: JSON.stringify({ btType: "BTFeatureDefinitionCall-1406", feature: { ...feature, name }, serializationVersion: now.serializationVersion, sourceMicroversion: now.sourceMicroversion }) });
 }
 
 // Where Insert takes a system's parts from. `bom`: its BOM version, not a CAD update.

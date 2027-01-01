@@ -8,6 +8,7 @@ import type { ModelKind } from "@/db/schema";
 import { kg, signedKg } from "@/lib/check/commit";
 import { pairKey, type Clash } from "@/lib/check/types";
 import { onlyMoved, type CadChange } from "@/lib/versions/cadDiff";
+import type { OnModel } from "./onModel";
 import { runCommitChecks, type CommitCheckRun, type CommitModels } from "./commitChecks";
 
 const ModelCanvas = dynamic(() => import("@/components/dashboard/ModelCanvas").then((m) => m.ModelCanvas), { ssr: false });
@@ -35,7 +36,8 @@ export function useCommitChecks(robotId: string, check: { kind: ModelKind; owner
 
 // What the commit brings in, as warnings that never hold Commit back (Harel, 2026-12-31): overlaps
 // that weren't there before, each tap showing the two parts in 3D, and the weight change.
-export function CommitWarnings({ run }: { run: CommitCheckRun | null }) {
+// `onModel`: beside Onshape's model they are shown there, and the parts that weigh most in the change are named.
+export function CommitWarnings({ run, onModel }: { run: CommitCheckRun | null; onModel?: OnModel }) {
   const [shown, setShown] = useState<string | null>(null);
   if (!run) return null;
   if (run.state === "working") return <p className="text-xs text-subtle tabular-nums">
@@ -60,7 +62,10 @@ export function CommitWarnings({ run }: { run: CommitCheckRun | null }) {
               const open = shown === k;
               return (
                 <li key={k}>
-                  <button type="button" onClick={() => setShown(open ? null : k)} aria-expanded={open} className="press flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-raised pointer-coarse:min-h-11">
+                  <button type="button" onClick={() => {
+                      setShown(open ? null : k);
+                      if (!open) onModel?.clash(c);
+                    }} aria-expanded={open} className="press flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-raised pointer-coarse:min-h-11">
                     <span className="min-w-0 flex-1">
                       <span translate="no" className="font-semibold">{c.aName}</span>
                       <span className="text-subtle"> ↔ </span>
@@ -70,7 +75,7 @@ export function CommitWarnings({ run }: { run: CommitCheckRun | null }) {
                     {c.copies > 1 && <span className="shrink-0 text-xs text-subtle tabular-nums">×{c.copies}</span>}
                     <Icon name="chevron" className={`h-4 w-4 shrink-0 text-subtle transition-transform ${open ? "rotate-90" : ""}`} />
                   </button>
-                  {open && <PairView models={run.models} clash={c} />}
+                  {open && !onModel && <PairView models={run.models} clash={c} />}
                 </li>
               );
             })}
@@ -82,6 +87,18 @@ export function CommitWarnings({ run }: { run: CommitCheckRun | null }) {
         <span className={`font-semibold tabular-nums ${heavier ? "text-warn" : ""}`}>{signedKg(weight.deltaG)}</span>
         <span className="text-subtle tabular-nums"> {`(${kg(weight.beforeG)} → ${kg(weight.afterG)})`}</span>
       </p>
+      {onModel && (weight.parts ?? []).length > 0 && (
+        <ul className="text-xs">
+          {weight.parts!.map((p) => (
+            <li key={p.key}>
+              <button type="button" onClick={() => onModel.part(p.key)} className="flex min-h-7 w-full items-center gap-2 rounded px-1 text-left hover:bg-raised">
+                <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">{p.name}</span>
+                <span className={`shrink-0 tabular-nums ${p.g > 0 ? "text-warn" : ""}`}>{signedKg(p.g)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {weight.guessed > 0 && <p className="text-xs text-subtle">New parts with no material yet are counted as aluminium.</p>}
     </div>
   );

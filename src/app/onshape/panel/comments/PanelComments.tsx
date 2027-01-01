@@ -12,7 +12,13 @@ import { SnipEditor, SnipMe, SnipPicture, uploadSnip, type SnipDraft } from "@/c
 import type { ReviewComment } from "@/lib/data/cadReview";
 import type { ModelKind } from "@/db/schema";
 import type { PanelPlace, PanelVersion } from "@/lib/reviews/panelVersion";
+import { useBridge } from "../live/useBridge";
+import { versionHere } from "../live/comments/fixed";
+import { takeShot, takeSnip } from "../live/comments/shot";
+import { Write } from "../live/comments/Write";
+import { OnModel } from "./OnModel";
 import { SnipPaste, type Shot } from "./PanelSnip";
+import { useTab } from "./useTab";
 import { safeAction } from "@/lib/safeAction";
 
 // three.js loads only when a part tag is pressed.
@@ -33,6 +39,7 @@ export function PanelComments({
   comments,
   place,
   me,
+  mySystem,
   canTick,
   canApprove,
   model = "final",
@@ -47,6 +54,7 @@ export function PanelComments({
   comments: ReviewComment[];
   place: PanelPlace;
   me: { id: string; isAdmin: boolean; isMentor: boolean };
+  mySystem: { id: string; mine: boolean } | null;
   canTick: boolean;
   canApprove: boolean;
   // A Basepart's comments go on the Basepart model, and on no Onshape version: versions belong
@@ -92,12 +100,43 @@ export function PanelComments({
 
   const [in3d, setIn3d] = useState<ReviewComment | null>(null); // its part tag pressed
 
+  // In the extension (its second version) the model beside this page is Onshape's own (plan/onshape-extension.md):
+  // comments are found on it, and written on what's picked there. Elsewhere the page is as it always was.
+  const b = useBridge();
+  const onModel = b.bridge >= 2;
+  const { live, reload } = useTab(b);
+  const [current, setCurrent] = useState<string | null>(null);
+  const [seenPin, setSeenPin] = useState(b.pin);
+  if (b.pin !== seenPin) {
+    setSeenPin(b.pin);
+    if (b.pin) setCurrent(b.pin.id);
+  }
+  const [byHand, setByHand] = useState(false); // the system picked from the list, not by the part on the model
+  const writeOn = onModel && !byHand && live?.robot?.id === robotId ? live : null;
+  // The strip saved something.
+  useEffect(() => {
+    if (b.again) router.refresh();
+  }, [b.again, router]);
+  const [taking, setTaking] = useState(false);
+  const take = async (what: "view" | "snip") => {
+    setTaking(true);
+    setError(null);
+    try {
+      const s = what === "snip" ? await takeSnip(b) : await takeShot(b);
+      if (s) took(s);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The picture didn't come. Try again.");
+    }
+    setTaking(false);
+  };
+
   const reset = () => {
     setBody("");
     setPartKey("");
     setSnip(null);
     setError(null);
     setAdding(false);
+    setByHand(false);
   };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,17 +153,59 @@ export function PanelComments({
       if (r.error) return setError(r.error);
       reset();
       router.refresh();
+      if (onModel) b.tell({ type: "again" });
     });
   };
 
+  const list = (
+    <div className="space-y-5">
+      <div className="flex items-center gap-1.5">
+        <StateFilterMenu value={stateFilter} onChange={setStateFilter} />
+        <ReviewFilterMenu
+          list={reviews.list}
+          value={reviewFilter}
+          onChange={(id) => {
+            setReviewFilter(id);
+            setStateFilter("all");
+          }}
+        />
+        {openReview && <span className="min-w-0 truncate text-[0.6875rem] font-semibold text-info">{openReview.name} open</span>}
+        <span className="flex-1" />
+        {me.isAdmin && <DesignReviewButton robotId={robotId} systems={reviews.systems} open={openReview} nextVersion={reviews.nextVersion} compact />}
+      </div>
+      {sections.length ? (
+        sections.map((s) => <CommentSection key={s.id ?? "robot"} name={s.name} comments={s.comments} />)
+      ) : (
+        <p className="text-xs text-muted">{comments.length ? "No comments match the filters." : "No comments yet."}</p>
+      )}
+    </div>
+  );
+
   return (
     <SnipMe.Provider value={me.id}>
-    <CommentContext.Provider value={{ me, canTick, canApprove, quick: true, reviews: reviews.list, open: (c) => setWindowed(c.id), focus: setIn3d }}>
+    <CommentContext.Provider value={{ me, canTick, canApprove, quick: true, reviews: reviews.list, open: (c) => setWindowed(c.id), focus: onModel ? (c) => setCurrent(c.id) : setIn3d, fixedHere: onModel ? (c) => versionHere(b, c) : undefined }}>
     <div className="space-y-5">
       {!adding ? (
         <button type="button" className="btn-primary h-10 w-full justify-center active:scale-[0.98]" onClick={() => setAdding(true)}>
           {where ? `+ Comment on ${where}` : "+ Add comment"}
         </button>
+      ) : writeOn ? (
+        <div className="overflow-hidden rounded-lg border border-line bg-surface">
+          <Write
+            b={b}
+            live={writeOn}
+            query=""
+            picked={null}
+            reload={() => {
+              router.refresh();
+              reload();
+            }}
+            onClose={() => setAdding(false)}
+          />
+          <button type="button" onClick={() => setByHand(true)} className="press px-3 py-2 text-xs text-muted hover:text-fg hover:underline">
+            {fixedSystem ? "Pick the part from a list" : "Pick the system and part from a list"}
+          </button>
+        </div>
       ) : (
       <form onSubmit={submit} className="space-y-2.5 rounded-lg border border-line bg-surface p-3">
         {where && <p className="text-xs font-semibold text-accent">Comment on {where}</p>}
@@ -154,6 +235,15 @@ export function PanelComments({
               </button>
             </div>
           </div>
+        ) : onModel ? (
+          <div className="flex gap-1.5">
+            <button type="button" onClick={() => take("view")} disabled={taking} className="btn h-9 px-3 text-xs active:scale-[0.98] disabled:opacity-60">
+              Picture
+            </button>
+            <button type="button" onClick={() => take("snip")} disabled={taking} className="btn h-9 px-3 text-xs active:scale-[0.98] disabled:opacity-60" title="Drag a rectangle on the model">
+              {taking ? "Waiting for the model…" : "Snip"}
+            </button>
+          </div>
         ) : (
           <SnipPaste onShot={took} onError={setError} />
         )}
@@ -179,24 +269,12 @@ export function PanelComments({
       </form>
       )}
 
-      <div className="flex items-center gap-1.5">
-        <StateFilterMenu value={stateFilter} onChange={setStateFilter} />
-        <ReviewFilterMenu
-          list={reviews.list}
-          value={reviewFilter}
-          onChange={(id) => {
-            setReviewFilter(id);
-            setStateFilter("all");
-          }}
-        />
-        {openReview && <span className="min-w-0 truncate text-[0.6875rem] font-semibold text-info">{openReview.name} open</span>}
-        <span className="flex-1" />
-        {me.isAdmin && <DesignReviewButton robotId={robotId} systems={reviews.systems} open={openReview} nextVersion={reviews.nextVersion} compact />}
-      </div>
-      {sections.length ? (
-        sections.map((s) => <CommentSection key={s.id ?? "robot"} name={s.name} comments={s.comments} />)
+      {onModel ? (
+        <OnModel b={b} live={live} comments={comments} mySystem={mySystem} current={current} onCurrent={setCurrent}>
+          {list}
+        </OnModel>
       ) : (
-        <p className="text-xs text-muted">{comments.length ? "No comments match the filters." : "No comments yet."}</p>
+        list
       )}
       {drawing && snip && (
         <SnipEditor

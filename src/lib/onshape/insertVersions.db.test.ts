@@ -13,7 +13,7 @@ else
     process.env.DATABASE_URL = url;
     const { db, schema } = await import("@/db");
     const { eq } = await import("drizzle-orm");
-    const { newestCadVersionsOf } = await import("./insert");
+    const { insertParts, newestCadVersionsOf } = await import("./insert");
 
     const hex = () => randomUUID().replace(/-/g, "").slice(0, 24);
     const [robot] = await db.insert(schema.robots).values({ name: `Insert bot ${hex()}`, year: 2027 }).returning();
@@ -28,6 +28,37 @@ else
     const cad = (s: { id: string; did: string }, vid: string | null, label: string, at: { createdAt?: Date; microversion?: string } = {}) =>
       db.insert(schema.cadUpdates).values({ systemId: s.id, robotId: robot.id, did: s.did, microversion: hex(), onshapeVersionId: vid, label, model: "final", createdAt: new Date("2026-12-21T10:00:00Z"), ...at });
     afterAll(() => db.delete(schema.robots).where(eq(schema.robots.id, robot.id)));
+
+    // Onshape fails a second Derive of the same tab and version in one Part Studio (2027-01-01).
+    it("adds to the Derive that's there instead of making a second one", async () => {
+      const [member] = await db.insert(schema.members).values({ userId: randomUUID(), name: "Insert tester", email: `${hex()}@example.test` }).returning();
+      const s = await system("600 Joined", { mv: hex() });
+      const [eid, from, versionId] = [hex(), hex(), hex()];
+      const features: unknown[] = [];
+      const sent: string[] = [];
+      const client = {
+        json: async (path: string, init?: { body?: string }) => {
+          if (path.startsWith("documents/")) return [{ id: from, microversionId: hex() }];
+          if (!init) return { features, serializationVersion: "1", sourceMicroversion: "m" };
+          const feature = { ...JSON.parse(init.body!).feature, featureId: "F1" };
+          features.splice(0, 1, feature);
+          sent.push(path.split("/").at(-1)!);
+          return { feature };
+        },
+      } as never;
+      const target = { baseUrl: "https://cad.onshape.com", did: hex(), wvm: "w" as const, wvmid: hex(), eid, kind: "partstudio" as const };
+      const put = (ids: string[]) => insertParts(client, target, ids.map((partId) => ({ did: s.did, eid: from, partId, versionId })), { label: "600", featureName: "From 600", systemId: s.id, systemVersionId: versionId, model: "final", memberId: member.id });
+      expect((await put(["A", "B"])).inserted).toBe(2);
+      const again = await put(["B", "C"]);
+      expect(again).toEqual({ inserted: 1, skipped: ["1 already in this Part Studio"] });
+      expect((await put(["C"])).inserted).toBe(0);
+      expect(sent).toEqual(["features", "F1"]); // one Derive made, then added to
+      const rows = await db.select().from(schema.onshapeInserts).where(eq(schema.onshapeInserts.targetDid, target.did));
+      expect(rows.map((r) => [r.createdIds, r.partIds])).toEqual([[["F1"], ["A", "B", "C"]]]);
+      await db.delete(schema.onshapeInserts).where(eq(schema.onshapeInserts.targetDid, target.did));
+      await db.delete(schema.members).where(eq(schema.members.id, member.id));
+    });
+
 
     it("uses the BOM version only when there is no CAD update", async () => {
       const [bomVid, cadVid] = [hex(), hex()];

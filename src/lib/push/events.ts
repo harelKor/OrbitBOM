@@ -13,7 +13,7 @@ import { fabChanged } from "@/lib/versions/release";
 import { boughtParts, inOrders } from "@/lib/parts/onOrder";
 import { orderStatus } from "@/lib/status";
 import { TEAM_ZONE } from "@/lib/dates";
-import { arrivedMessage, batchMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, machinesMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
+import { arrivedMessage, batchMessage, commentGivenMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, machinesMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
 import type { PartEvent } from "./partEvents";
 import { sendPush, type PushMessage, type PushTarget } from "./send";
 import { vapidKeys } from "./vapid";
@@ -201,6 +201,8 @@ export async function notifyCommentsToCheck(ids: string[], by: string | null) {
     .innerJoin(robots, eq(robots.id, reviewComments.robotId))
     .leftJoin(systems, eq(systems.id, reviewComments.systemId))
     .where(and(inArray(reviewComments.id, ids), eq(reviewComments.state, "to_check"), isNotNull(reviewComments.doneAt)));
+  // Mentors only: everyone may have this kind on, for the comments given to them.
+  const mentors = rows.length ? (await db.select({ id: members.id }).from(members).where(eq(members.isMentor, true))).map((m) => m.id) : [];
   const key = (r: (typeof rows)[number]) => `check:${r.id}:${r.doneAt!.getTime()}`;
   const claimed = await claim("comments", rows.map(key));
   const byRobot = new Map<string, typeof rows>();
@@ -209,8 +211,22 @@ export async function notifyCommentsToCheck(ids: string[], by: string | null) {
     const systemIds = new Set(list.map((r) => r.systemId));
     const one = systemIds.size === 1 ? list[0] : null;
     const place = one?.system ?? list[0].robot;
-    await send({ kind: "comments", except: by }, commentsMessage(robotId, one?.systemId ?? null, place, list.length));
+    await send({ kind: "comments", to: mentors, except: by }, commentsMessage(robotId, one?.systemId ?? null, place, list.length));
   }
+}
+
+// A comment given to somebody: they're told. Back and forth within a minute tells each once, as with issues.
+export async function notifyCommentGiven(id: string, by: string | null) {
+  if (!vapidKeys()) return;
+  const [c] = await db
+    .select({ to: reviewComments.assignedTo, body: reviewComments.body, part: reviewComments.partName, robotId: reviewComments.robotId, systemId: reviewComments.systemId, robot: robots.name, system: systems.name })
+    .from(reviewComments)
+    .innerJoin(robots, eq(robots.id, reviewComments.robotId))
+    .leftJoin(systems, eq(systems.id, reviewComments.systemId))
+    .where(eq(reviewComments.id, id));
+  if (!c?.to || c.to === by) return;
+  if (!(await claim("comments", [`comment:given:${id}:${c.to}:${Math.floor(Date.now() / 60_000)}`])).size) return;
+  await send({ kind: "comments", to: [c.to], except: by }, commentGivenMessage({ id, robotId: c.robotId, systemId: c.systemId, body: c.body }, c.part ?? c.system ?? c.robot));
 }
 
 // ---------- Join requests (resolveMembership) ----------
@@ -262,6 +278,9 @@ export function pushBatchesGivenLater(ids: string[], by: string | null) {
 }
 export function pushCommentsLater(ids: string[], by: string | null) {
   if (ids.length && vapidKeys()) void afterResponse(() => notifyCommentsToCheck(ids, by));
+}
+export function pushCommentGivenLater(id: string, by: string | null) {
+  if (vapidKeys()) void afterResponse(() => notifyCommentGiven(id, by));
 }
 
 // Part of signing in, so whatever goes wrong here is only logged.

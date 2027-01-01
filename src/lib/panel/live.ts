@@ -1,4 +1,8 @@
+import type { ViewPose } from "@/components/viewer/camera";
+import type { SnipStroke } from "@/db/schema";
 import type { V3 } from "@/lib/model/topology";
+import type { Anchor } from "@/lib/reviews/anchor";
+import type { CommentStatus } from "@/lib/reviews/status";
 
 // What the extension's strip inside Onshape knows about the open tab (plan/onshape-extension.md). Pure.
 
@@ -25,18 +29,33 @@ export type LiveComment = {
   id: string;
   body: string;
   author: string | null;
+  authorId: string | null;
+  avatar: string | null;
+  ai: boolean; // Claude wrote it: its words may hold bold, bullets and links
   at: string;
-  state: string;
+  state: CommentStatus;
   color: string;
   partKey: string | null;
+  partName: string | null;
+  systemId: string | null;
   systemName: string | null;
+  model: LiveLink["model"];
   replies: number;
+  thread: { id: string; author: string | null; avatar: string | null; ai: boolean; at: string; body: string }[];
+  anchors: Anchor[]; // the faces, edges and corners it's linked to
+  pose: ViewPose | null; // the view it was written in
+  snip: { url: string | null; w: number; h: number; strokes: SnipStroke[] } | null;
+  assignedTo: { id: string; name: string } | null;
+  fixedIn: { id: string | null; name: string } | null;
   world: V3 | null; // its point, mm: in the linked assembly's frame
   local: V3 | null; // and in its part's own, when it's known which copy it's on
 };
 
 export type LiveLink = { robotId: string; systemId: string | null; model: "final" | "basepart" };
+// Who is asking, for what they may do with a comment (lib/reviews/status.ts).
+export type LiveMe = { id: string; isMentor: boolean; team: boolean; approver: boolean };
 export type Live = {
+  me: LiveMe | null;
   link: LiveLink | null; // the tab is this system's (or the whole robot's) assembly or Basepart
   robot: { id: string; name: string; label: string | null } | null;
   systemName: string | null;
@@ -83,4 +102,29 @@ export function viewAt(cam: unknown, at: V3): { pose: { target: V3; dir: V3; hal
   if (!(half > 0)) return null;
   const up = (p: V3): V3 => [p[0], p[2], -p[1]];
   return { pose: { target: up(m), dir: up([v[2], v[6], v[10]]), half, projection: ortho ? "ortho" : "perspective", aspect: Math.round(c.aspect! * 1000) / 1000 } };
+}
+
+// The point of a view's middle line that is as far as `near` (mm): a view kept with it opens exactly as the picture
+// taken with it, instead of moving the picked point to the middle.
+export function middleAt(cam: unknown, near: V3): V3 {
+  const v = (cam as Partial<OnshapeCamera> | null)?.view;
+  if (!Array.isArray(v) || v.length !== 16 || !v.every((n) => Number.isFinite(n))) return near;
+  // The point in the camera's own frame, sideways parts taken off.
+  const [x, y] = [0, 1].map((r) => v[r] * near[0] + v[r + 4] * near[1] + v[r + 8] * near[2] + v[r + 12] * 1000);
+  return [0, 1, 2].map((k) => near[k] - x * v[k * 4] - y * v[k * 4 + 1]) as V3;
+}
+
+// A kept view for Onshape's camera: viewAt the other way. A kept view has no up of its own, as the CAD page's is
+// always Z; looking straight down, its up is Y.
+export function cameraFor(pose: Pick<ViewPose, "target" | "dir" | "half">): { view: { view: number[] }; at: V3; half: number } {
+  const back = ([x, y, z]: V3): V3 => [x, -z, y];
+  const unit = (a: V3): V3 => a.map((x) => x / (Math.hypot(...a) || 1)) as V3;
+  const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const at = back(pose.target);
+  const z = unit(back(pose.dir));
+  const x = unit(cross(Math.abs(z[2]) > 0.999 ? [0, 1, 0] : [0, 0, 1], z));
+  const y = cross(z, x);
+  const eye = at.map((p, k) => p + z[k]) as V3;
+  const off = [x, y, z].map((a) => -(a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2]));
+  return { view: { view: [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, ...off, 1] }, at: at.map((p) => p * 1000) as V3, half: pose.half * 1000 };
 }

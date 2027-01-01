@@ -27,3 +27,18 @@ Tried in a private test document. What the extension does: `plan/onshape-extensi
 - **Light or dark:** `document.body.dataset.osTheme`.
 - **Trying it against a local site:** Chrome doesn't let Onshape's page reach this computer. Answer the site's address from the test script
   (Playwright `route`), and use a built site: the dev server's page waits for its web socket.
+
+## What the second version taught us (2027-01-01)
+
+- **Moving a Derive to another version:** `POST /elements/d/../w/../e/../updatereferences` with the old and new document, version and tab. On a copy
+  of a real system all parts, names and materials stayed and its assembly followed, in 1 to 7 s. **Every part gets another inner id**, so what we keep
+  by part key follows at the next BOM update (`rekeySteps.ts`, `rekeyComments.ts`). Changing the version inside the Derive's feature instead
+  lost 26 of 33 parts: never do that. `latestdocumentreferences` does nothing.
+- **A Derive in the same document** follows its tab by itself (`e<eid>::m<mv>`); one from another document stands on a version.
+- **Changes through the REST API aren't in Ctrl+Z**, so every button that makes one has its own Put back.
+- **Picking from code:** Onshape's own selection class, found by what's written in its module (`suppressInteriorHighlight`,
+  `createOccurrenceSelection(`). An edge picked this way highlights and is measured, but doesn't say what it is: `select` remembers what it was asked for.
+- **Camera:** `getPrimaryViewController().animateToCustomView(camera, ms, null)`. `viewer.animateTo` takes a frame, not a camera.
+- **Drawing over the model:** our own WebGL canvas right after `#canvas`, drawn with Onshape's camera matrices in the same frame it draws.
+  Its depth can't be read, so what should hide ours is drawn by us first, unseen (`mask`).
+- **A picture:** draw and read the canvas in one go; waiting a frame never ends while the browser window is covered.

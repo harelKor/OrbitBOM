@@ -35,6 +35,7 @@
     ["POST", "/partstudios/d/D/w/W/e/E/features/featureid/F"],
     ["DELETE", "/partstudios/d/D/w/W/e/E/features/featureid/F"],
     ["POST", "/assemblies/d/D/w/W/e/E/transformedinstances"],
+    ["POST", "/assemblies/d/D/w/W/e/E/occurrencetransforms"],
     ["POST", "/assemblies/d/D/w/W/e/E/features"],
     ["DELETE", "/assemblies/d/D/w/W/e/E/features/featureid/F"],
     ["DELETE", "/assemblies/d/D/w/W/e/E/instance/nodeid/F"],
@@ -133,13 +134,14 @@
   }
 
   const ours = new Map(); // by entity id: what `select` was asked to pick last
-  function describe(s, here) {
+  const MOST = 300; // picks told at once; where each one is only for the first ones, as Onshape takes its time to say
+  function describe(s, here, where = true) {
     const is = (name) => tryOr(() => s[name](), false);
     let kind = is("isFace") ? "face" : is("isEdge") ? "edge" : is("isVertex") ? "vertex" : is("isBody") ? "part" : "other";
     const shape = is("isCylinder") ? "cylinder" : is("isCircle") ? "circle" : is("isPlanarFace") ? "plane" : is("isLine") ? "line" : null;
     const partId = tryOr(() => s.getPartId()) || null;
     const path = tryOr(() => (Array.isArray(s.occurrence) ? s.occurrence : (s.occurrence.path ?? s.occurrence.getPath?.())));
-    const point = partId ? tryOr(() => Array.from(viewer().retrieveSelectionPosition(s)).slice(0, 3)) : null;
+    const point = partId && where ? tryOr(() => Array.from(viewer().retrieveSelectionPosition(s)).slice(0, 3)) : null;
     let key = null;
     let from = null;
     let name = tryOr(() => s.getName?.() ?? s.name) || null;
@@ -276,22 +278,55 @@
   }
   function buffersOf(gl, shape) {
     if (shape.made) return shape.made;
+    const buffers = [];
+    const buffer = () => buffers[buffers.push(gl.createBuffer()) - 1];
     const vao = (data, index) => {
       const v = gl.createVertexArray();
       gl.bindVertexArray(v);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer());
       gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
       if (index) {
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer());
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
       }
       return v;
     };
-    shape.made = { faces: vao(shape.positions, shape.index), count: shape.index.length, edges: shape.edges?.length ? vao(shape.edges) : null, points: (shape.edges?.length ?? 0) / 3 };
+    shape.made = { faces: vao(shape.positions, shape.index), count: shape.index.length, edges: shape.edges?.length ? vao(shape.edges) : null, points: (shape.edges?.length ?? 0) / 3, buffers };
     return shape.made;
   }
+  // Graphics memory isn't given back by itself in time.
+  function letGo(shape) {
+    if (!shape?.made || !pen) return;
+    for (const v of [shape.made.faces, shape.made.edges]) if (v) pen.gl.deleteVertexArray(v);
+    for (const b of shape.made.buffers) pen.gl.deleteBuffer(b);
+    shape.made = null;
+  }
+  // A ball round the shape: what's off the screen or smaller than a pixel isn't drawn.
+  function ballOf(shape) {
+    if (shape.ball) return shape.ball;
+    const [lo, hi] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+    for (let i = 0; i < shape.positions.length; i++) {
+      const x = shape.positions[i];
+      if (x < lo[i % 3]) lo[i % 3] = x;
+      if (x > hi[i % 3]) hi[i % 3] = x;
+    }
+    shape.ball = [...lo.map((x, i) => (x + hi[i]) / 2), Math.hypot(...lo.map((x, i) => hi[i] - x)) / 2];
+    return shape.ball;
+  }
+  const through = (m, [x, y, z]) => [0, 1, 2, 3].map((r) => m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]);
+  function onScreen({ i, sh }, v, q, width) {
+    const ball = ballOf(sh);
+    const e = through(v, through(i.columns, ball));
+    const c = through(q, e);
+    const [r, w] = [ball[3], Math.max(c[3], 1e-6)];
+    if (c[3] + r <= 0) return false;
+    if (c[3] < r && Math.abs(q[11]) > 0) return true; // the eye is in or beside it
+    return Math.abs(c[0]) - r * Math.hypot(q[0], q[11]) < w && Math.abs(c[1]) - r * Math.hypot(q[5], q[11]) < w && (r * Math.abs(q[0]) * width) / w > 1;
+  }
+  const MANY = 500; // items: from here the picture is a simpler one while the camera turns
+  let settle = 0;
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   function paint() {
     const any = [...layers.values()].some((l) => l.items.length);
@@ -308,6 +343,7 @@
     const cam = viewer().getCamera();
     const now = `${under.width} ${under.height} ${under.offsetLeft} ${under.offsetTop} ${under.offsetWidth} ${under.offsetHeight} ${here.eid} ${cam.viewMatrix.join()} ${cam.projectionMatrix.join()}`;
     if (now === lastPaint && !layersMoved) return;
+    const turning = now !== lastPaint && !!lastPaint && !layersMoved;
     lastPaint = now;
     layersMoved = false;
     if (canvas.width !== under.width || canvas.height !== under.height) Object.assign(canvas, { width: under.width, height: under.height });
@@ -321,7 +357,10 @@
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.uniformMatrix4fv(at.v, false, cam.viewMatrix);
     gl.uniformMatrix4fv(at.q, false, cam.projectionMatrix);
-    const all = [...layers.values()].filter((l) => l.eid === here.eid).flatMap((l) => l.items.map((i) => ({ i, sh: l.shapes.get(i.shape) }))).filter((x) => x.sh);
+    const all = [...layers.values()].filter((l) => l.eid === here.eid).flatMap((l) => l.items.map((i) => ({ i, sh: l.shapes.get(i.shape) }))).filter((x) => x.sh && onScreen(x, cam.viewMatrix, cam.projectionMatrix, canvas.width));
+    const quick = turning && all.length > MANY;
+    clearTimeout(settle);
+    if (quick) settle = setTimeout(() => (layersMoved = true), 150); // all of it once it stands still
     const one = ({ i, sh }, what) => {
       const made = buffersOf(gl, sh);
       gl.uniformMatrix4fv(at.m, false, i.columns);
@@ -353,10 +392,10 @@
     const solid = seen.filter((x) => !x.i.lines);
     pass(masks, { color: false, depth: true, test: gl.LESS });
     // Behind your parts: faint. In front: the nearest face only, so a see-through part isn't a muddle of its insides.
-    if (masks.length) pass(solid.filter((x) => x.i.behind), { color: true, depth: false, test: gl.GREATER, alpha: (i) => i.behind });
+    if (masks.length && !quick) pass(solid.filter((x) => x.i.behind), { color: true, depth: false, test: gl.GREATER, alpha: (i) => i.behind });
     pass(solid, { color: false, depth: true, test: gl.LESS });
     pass(solid, { color: true, depth: false, test: gl.LEQUAL, near: 1e-6, alpha: (i) => i.alpha ?? 1 });
-    pass(seen, { color: true, depth: false, test: gl.LEQUAL, near: 2e-5, flat: 0.6, alpha: (i) => Math.min(1, (i.lines ? 1 : 0.35) * (i.alpha ?? 1) + 0.15), what: "edges" });
+    pass(quick ? seen.filter((x) => x.i.lines) : seen, { color: true, depth: false, test: gl.LEQUAL, near: 2e-5, flat: 0.6, alpha: (i) => Math.min(1, (i.lines ? 1 : 0.35) * (i.alpha ?? 1) + 0.15), what: "edges" });
     gl.bindVertexArray(null);
   }
   const floats = (x) => x instanceof Float32Array && x.length % 3 === 0;
@@ -364,12 +403,15 @@
   function setLayer(name, { shapes = [], items = [], eid }) {
     const layer = layers.get(name) ?? { shapes: new Map(), items: [], eid };
     layer.eid = eid;
-    for (const sh of shapes) if (floats(sh.positions) && sh.index instanceof Uint32Array) layer.shapes.set(sh.id, { positions: sh.positions, index: sh.index, edges: floats(sh.edges) ? sh.edges : null, made: null });
+    for (const sh of shapes) if (floats(sh.positions) && sh.index instanceof Uint32Array) {
+      letGo(layer.shapes.get(sh.id));
+      layer.shapes.set(sh.id, { positions: sh.positions, index: sh.index, edges: floats(sh.edges) ? sh.edges : null, made: null });
+    }
     layer.items = items.filter((i) => Array.isArray(i.t) && i.t.length === 16 && (i.mask || /^#[0-9a-f]{6}$/i.test(i.color))).map((i) => ({ ...i, columns: new Float32Array(columns(i.t)) }));
     const used = new Set(layer.items.map((i) => i.shape));
     for (const [id, sh] of layer.shapes)
       if (!used.has(id)) {
-        if (sh.made && pen) for (const v of [sh.made.faces, sh.made.edges]) if (v) pen.gl.deleteVertexArray(v);
+        letGo(sh);
         layer.shapes.delete(id);
       }
     if (layer.items.length) layers.set(name, layer);
@@ -521,7 +563,7 @@
     const { type, data } = e.data;
     if (type === "hello") lastPlace = lastSelection = "";
     if (type === "marks") {
-      marksOf[data.who] = data.marks;
+      marksOf[data.who] = data.who === "window" && !data.marks.length ? null : data.marks;
       setMarks(marksOf.window ?? marksOf.strip);
     }
     if (type === "pins") pins = data.pins; // both pages' already
@@ -559,7 +601,7 @@
     }
     if (!p || p.kind === "other") return;
     dots(p);
-    const items = tryOr(() => selections().slice(0, 20).map((s) => describe(s, p)), []);
+    const items = tryOr(() => selections().slice(0, MOST).map((s, i) => describe(s, p, i < 20)), []);
     const picked = JSON.stringify({ items, measure: items.length === 1 ? measure() : "" });
     if (picked !== lastSelection) {
       lastSelection = picked;

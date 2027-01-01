@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickRobotOf, rowsFor, toLocal, toWorld, viewAt, type Live, type LiveRow } from "./live";
+import { cameraFor, middleAt, pickRobotOf, rowsFor, toLocal, toWorld, viewAt, type Live, type LiveRow } from "./live";
 
 const row = (x: Partial<LiveRow>) => ({ id: "p", systemId: "s1", onshapeName: null, ...x }) as LiveRow;
 
@@ -36,5 +36,19 @@ describe("the strip in Onshape", () => {
     expect(pose.half).toBeCloseTo(0.2834, 3);
     expect(viewAt(null, [0, 0, 0])).toBeNull();
     expect(viewAt({ view, projection: [1], aspect: 1 }, [0, 0, 0])).toBeNull();
+  });
+
+  it("turns a kept view back into Onshape's camera, as the picture was", () => {
+    const view = [0.866, -0.25, 0.433, 0, 0.5, 0.433, -0.75, 0, 0, 0.866, 0.5, 0, 0.052, -0.058, -0.623, 1];
+    const projection = [2.0992, 0, 0, 0, 0, 3.5281, 0, 0, 0, 0, -2.325, 0, 0, 0, -1.1308, 1];
+    const at = middleAt({ view }, [100, 200, 300]);
+    // On the view's middle line: nothing sideways in the camera's own frame.
+    for (const r of [0, 1]) expect(view[r] * at[0] + view[r + 4] * at[1] + view[r + 8] * at[2] + view[r + 12] * 1000).toBeCloseTo(0, 0);
+    const cam = cameraFor(viewAt({ view, projection, aspect: 1.68 }, at)!.pose);
+    for (const i of [0, 1, 2, 4, 5, 6, 8, 9, 10]) expect(cam.view.view[i]).toBeCloseTo(view[i], 2);
+    cam.at.forEach((x, k) => expect(x).toBeCloseTo(at[k], 3));
+    expect(cam.half).toBeCloseTo(283.4, 0);
+    // Straight down has an up too.
+    expect(cameraFor({ target: [0, 0, 0], dir: [0, 1, 0], half: 1 }).view.view.every(Number.isFinite)).toBe(true);
   });
 });

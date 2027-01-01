@@ -10,8 +10,11 @@ import type { CommentReply, ReviewComment } from "@/lib/data/cadReview";
 import { allowedStatuses, isActive, needsNote, quickStatus, statusOf, type CommentStatus } from "@/lib/reviews/status";
 import { anchorKindName } from "@/lib/reviews/anchor";
 import type { DesignReview } from "@/lib/reviews/designReviews";
-import { MAX_AI_BODY, textLines } from "@/lib/reviews/claude";
+import { MAX_AI_BODY } from "@/lib/reviews/claude";
 import { AddToReviewWindow, removeFromReview, ReviewTag } from "./DesignReviews";
+import { CommentText } from "./CommentText";
+import { ForAndFixed } from "./ForAndFixed";
+import { ForSelect } from "./ForSelect";
 import { RobotTag } from "./RobotTag";
 import { CommentSnip, SnipPicture, uploadSnip, type SnipDraft } from "./Snip";
 import { askConfirm } from "@/components/ui/useConfirm";
@@ -35,6 +38,7 @@ export type CommentCtx = {
   // What a tap on its version tag does: its version, highlighted in the version tree (the CAD page;
   // null: it's in none there) (Harel, 2026-12-24).
   versionLink?: (c: ReviewComment) => (() => void) | null;
+  fixedHere?: (c: ReviewComment) => Promise<{ id: string | null; name: string } | null>; // the CAD version open beside the page, for "Fixed in" (the Onshape extension)
   quick?: boolean; // the On it / Done button beside the status (the Onshape panel; Harel, 2026-12-24)
   drafts?: Map<string, string>; // replies being written, by comment: kept while Present goes through the others
   reply?: ReplyAttach; // a snip and a linked part for the comment window's Reply box
@@ -114,7 +118,7 @@ export function StatusMenu({ c, onDone }: { c: ReviewComment; onDone?: () => voi
   const pick = (to: CommentStatus, close: () => void) => {
     if (needsNote(c.state, to, { mentor: !!ctx?.me.isMentor })) return setAsking(to);
     close();
-    run(() => setReviewCommentStatus(c.id, to), onDone);
+    run(async () => setReviewCommentStatus(c.id, to, "", await ctx?.fixedHere?.(c)), onDone);
   };
   return (
     <span className={`inline-flex flex-col ${pending ? "opacity-60" : ""}`}>
@@ -182,28 +186,6 @@ export function Avatar({ name, src, id, small = false }: { name: string | null; 
   return (
     <span className={`${size} flex shrink-0 items-center justify-center rounded-full font-semibold text-white`} style={{ background: `hsl(${hue} 55% 45%)` }} aria-hidden>
       {initials}
-    </span>
-  );
-}
-
-// A comment's or reply's words. Claude's may hold bold, bullets and links (Harel, 2026-12-29); a long
-// one is cut in the list, where a tap opens it whole (no links there: the text is a button).
-export function CommentText({ c, short = false }: { c: { body: string; ai?: unknown }; short?: boolean }) {
-  if (!c.ai) return <span translate="no">{c.body}</span>;
-  return (
-    <span translate="no" className={short ? "line-clamp-8" : "block"}>
-      {textLines(c.body).map((line, i) => (
-        <span key={i} className="block min-h-[1lh] text-start [unicode-bidi:plaintext]">
-          {line.map((p, j) => {
-            const look = p.bold ? "font-semibold" : undefined;
-            return p.href && !short ? (
-              <a key={j} href={p.href} target="_blank" rel="noopener noreferrer" className={`break-all text-accent-hover hover:underline ${look ?? ""}`}>{p.text}</a>
-            ) : (
-              <span key={j} className={look}>{p.text}</span>
-            );
-          })}
-        </span>
-      ))}
     </span>
   );
 }
@@ -616,7 +598,7 @@ export function CommentRow({
                   type="button"
                   className={`press rounded-full border px-2 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap active:scale-[0.98] disabled:opacity-50 pointer-coarse:min-h-9 ${next === "on_it" ? "border-blue-500/50 text-blue-600 hover:bg-blue-500/10 dark:text-blue-400" : "border-emerald-500/50 text-ok hover:bg-emerald-500/10"}`}
                   disabled={pending}
-                  onClick={() => run(() => setReviewCommentStatus(c.id, next))}
+                  onClick={() => run(async () => setReviewCommentStatus(c.id, next, "", await ctx?.fixedHere?.(c)))}
                   title={next === "on_it" ? "Take it: On it" : next === "done" ? "Approve: Done" : "It's done: goes to To check, for a mentor"}
                 >
                   {next === "on_it" ? "On it" : "✓ Done"}
@@ -669,12 +651,13 @@ export function CommentRow({
               <button
                 className="press rounded-full border border-emerald-500/50 px-2 py-0.5 font-semibold text-ok hover:bg-emerald-500/10 active:scale-[0.98] pointer-coarse:min-h-9"
                 disabled={pending}
-                onClick={() => run(() => setReviewCommentStatus(c.id, "done"))}
+                onClick={() => run(async () => setReviewCommentStatus(c.id, "done", "", await ctx?.fixedHere?.(c)))}
                 title="Approve: Done"
               >
                 ✓ Done
               </button>
             )}
+            <ForAndFixed c={c} edit={full && !big} />
           </div>
           {error && <p className="mt-1 text-xs text-bad">{error}</p>}
           <Thread c={c} full={full} big={big} onFocus={c.robot?.away ? undefined : onFocus} />
@@ -930,6 +913,7 @@ export function AddCommentDialog({
   const [picked, setPicked] = useState("");
   const systemId = !onRobot ? target.systemId : scope === "robot" ? null : (part?.systemId ?? (picked || null));
   const missing = onRobot && scope === "system" && !systemId;
+  const [whose, setWhose] = useState<{ id: string; name: string } | null>(null); // who it's for
   return (
     <Dialog
       open={open}
@@ -971,10 +955,11 @@ export function AddCommentDialog({
                 if ("error" in up) return up;
                 shot = up.snip;
               }
-              return addReviewComment(robotId, systemId, body, part && { key: part.key, name: part.name }, null, shot, at?.() ?? null, model);
+              return addReviewComment(robotId, systemId, body, part && { key: part.key, name: part.name }, null, shot, at?.() ?? null, model, whose?.id ?? null);
             },
             () => {
               setBody("");
+              setWhose(null);
               onClose();
             },
           );
@@ -1086,6 +1071,9 @@ export function AddCommentDialog({
           }}
           rows={3} maxLength={2000} className="input min-h-20 w-full flex-1" placeholder="What should change?" />
         {error && <p className="text-sm text-bad">{error}</p>}
+        <div>
+          <ForSelect value={whose} onChange={setWhose} />
+        </div>
         <button className="btn-primary w-full justify-center active:scale-[0.98]" disabled={pending || !body.trim() || missing}>
           {pending ? "Saving…" : "Add comment"}
         </button>
