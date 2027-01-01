@@ -204,7 +204,7 @@ write(
 read(
   "get_design_check",
   "member",
-  "A robot's newest Design check (plan/design-check.md: run by the CAD Team on the CAD page, from the 3D model): when and by whom, the limits set, weight (total, by system, the heaviest parts, ones whose weight is a guess), frame perimeter / size / height and parts past the frame perimeter, overlapping parts (depth in mm, the usual kinds such as screws in tapped holes marked), and every other finding (not attached, holes that don't line up, hole sizes, screw length and thread, hard to reach, held by one screw, plates, printed parts) with its parts, plain-words text, level (warn / info), a point in assembly mm, and the AI write-up if one was made. Findings and overlaps marked fine are left out. robot_id from list_robots.",
+  "A robot's newest Design check (plan/design-check.md: run by the CAD Team on the CAD page, from the 3D model): when and by whom, the limits set, weight (total with its wiring, by system, the wiring alone, the heaviest parts, ones whose weight is a guess), frame perimeter / size / height and parts past the frame perimeter, overlapping parts (depth in mm, the usual kinds such as screws in tapped holes marked), and every other finding (not attached, holes that don't line up, hole sizes, screw length and thread, hard to reach, held by one screw, plates, printed parts) with its parts, plain-words text, level (warn / info), a point in assembly mm, and the AI write-up if one was made. Findings and overlaps marked fine are left out. robot_id from list_robots.",
   z.object({ robot_id: uuid, model: z.enum(["final", "basepart"]).optional() }),
   async ({ robot_id, model }) => {
     const { loadCheckData } = await import("@/lib/check/store");
@@ -220,7 +220,8 @@ read(
       ran_by: data.latest.ranBy,
       limits: data.limits,
       weight: {
-        total_kg: r.weight.totalG / 1000,
+        total_kg: (r.weight.totalG + (data.wiring?.totalG ?? 0)) / 1000, // the wires too
+        wiring_kg: data.wiring ? data.wiring.totalG / 1000 : null,
         by_system: r.weight.bySystem.map((s) => ({ system: s.systemId ? (names.get(s.systemId) ?? s.systemId) : null, kg: s.g / 1000, budget_kg: s.systemId ? (data.limits.budgets?.[s.systemId] ?? null) : null })),
         heaviest: r.weight.parts.slice(0, 15).map((p) => ({ part: p.name, each_g: p.eachG, count: p.count, source: p.source })),
         guessed: r.weight.parts.filter((p) => p.source === "guess").map((p) => p.name),

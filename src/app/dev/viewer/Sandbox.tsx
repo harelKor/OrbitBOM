@@ -61,7 +61,7 @@ export function Sandbox() {
       if (/roller-standoff/.test(k)) facts[k] = { material: "PLA", onshapeMaterial: null, printed: true, setG: null, machines: ["3d-bambu"] };
       if (/carriage-plate/.test(k)) facts[k] = { material: "6061 Aluminum", onshapeMaterial: null, printed: false, setG: null, machines: ["cnc"] };
     }
-    return { limits: { weightKg: 50, perimeterMm: 2800, heightMm: 1000, frameZoneMm: 60 }, facts, ignored: [], latest: null };
+    return { limits: { weightKg: 50, perimeterMm: 2800, heightMm: 1000, frameZoneMm: 60 }, facts, ignored: [], latest: null, wiring: null };
   }, [names]);
   // `window.viewerTools` lets a check in the browser console drive the pins and views.
   // `window.designCheck()` runs the CAD page's Design check (plan/design-check.md) on the sandbox

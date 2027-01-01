@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0157. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0158. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -613,6 +613,13 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   followed tab's page, top part window (`topPartWindow`) and 3D view (`followBus.ts`, registered by `ModelCanvas`). The feed is one
   query over the tables that already record work (`lib/data/activity.ts`); admins' changes nothing else records go through
   `logAdmin` (`src/lib/adminLog.ts`, `admin_log`): a new admin or settings action calls it.
+- Wiring (Harel, 2027-01-01, plan/robot-wiring.md): a session with Claude lays a robot's whole wiring outside the app (the tool is in the team's
+  private folder, `design/wiring/`) and sends it with MCP `wiring_upload_link` + `publish_wiring`; `/robots/<id>/wiring` only shows it: no routing, no editing, no
+  approval here. `robot_wirings` (newest 3 + the one shown; `data` = lists and steps, `lines` = what the 3D draws, the robot's light 3D in R2
+  `wiring/`), admins first until "Show to the team". Ticks (`wiring_ticks`) belong to a cable as it is made (`cableKey` in `lib/wiring/ticks.ts`), so a new
+  wiring keeps those of unchanged cables. UI `components/wiring/` (tabs Top view | Build | Cables | Map | Parts; `scene.ts` = the 3D on the app's own stage and
+  camera). Weight: `wiringWeight` (`lib/data/wiring.ts`) is added to the Design check's total wherever it's read (the check, Integration, Release, MCP), never
+  saved into a check; a weight typed from the scale is a `part_weights` row `wiring:<name>`, for every robot. Sandbox `/dev/wiring` (reads `cad-work/<robot>/site`).
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
   Browser uploads: `startSize` (`storage/uploads.ts`) and `presignUpload(key, bytes)`, which signs the exact length so
   R2 stores only what `takeUpload` counted; finish with `checkUpload`. Keep-alive's `sweepStrayUploads` (`storage/sweep.ts`)

@@ -9,6 +9,7 @@ const board = (over: Partial<RobotNumbers> = {}): RobotNumbers => ({
   ],
   robotOpen: 1,
   totalKg: 50,
+  wiringKg: null,
   limits: { weightKg: 52, perimeterMm: 2850, heightMm: 1000 },
   check: { at: "2027-01-18T11:00:00.000Z", by: "Dana", moved: false, size },
   last: null,

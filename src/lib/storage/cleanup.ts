@@ -3,7 +3,7 @@ import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { deleteObject } from "./r2";
 
-const { partFiles, groupFiles, partGroups, parts, systems, robotIssues, prototypeTests } = schema;
+const { partFiles, groupFiles, partGroups, parts, systems, robotIssues, prototypeTests, robotWirings } = schema;
 
 // The database cascades file rows when a part, system or robot goes; this removes the R2
 // objects behind them. Call it before the delete, then run the delete.
@@ -32,6 +32,8 @@ export async function fileKeysFor(scope: { partId: string } | { systemId: string
       : [];
   // A robot's issues go with it, and their photos.
   const issues = "robotId" in scope ? await db.select({ photos: robotIssues.photos }).from(robotIssues).where(eq(robotIssues.robotId, scope.robotId)) : [];
+  // Its wirings, and their 3D files.
+  const wirings = "robotId" in scope ? await db.select({ key: robotWirings.modelKey }).from(robotWirings).where(eq(robotWirings.robotId, scope.robotId)) : [];
   // A prototype's tests go with it, and their photos.
   const tests =
     "partId" in scope
@@ -40,7 +42,7 @@ export async function fileKeysFor(scope: { partId: string } | { systemId: string
           .select({ key: prototypeTests.photoKey })
           .from(prototypeTests)
           .where(and(isNotNull(prototypeTests.photoKey), "systemId" in scope ? eq(prototypeTests.systemId, scope.systemId) : inArray(prototypeTests.systemId, db.select({ id: systems.id }).from(systems).where(eq(systems.robotId, scope.robotId)))));
-  return [...[...rows, ...groupRows, ...tests].map((r) => r.key!), ...issues.flatMap((i) => i.photos)];
+  return [...[...rows, ...groupRows, ...tests, ...wirings].map((r) => r.key!), ...issues.flatMap((i) => i.photos)];
 }
 
 export async function deleteObjects(keys: string[]) {

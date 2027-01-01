@@ -9,7 +9,8 @@ import type { FrozenRef } from "@/lib/reviews/tree";
 // next board says what changed since.
 export type IntegrationNumbers = {
   v: 1;
-  totalKg: number | null; // the newest Design check's; null when it was never run
+  totalKg: number | null; // the newest Design check's, with the wiring; null when it was never run
+  wiringKg?: number | null; // the wiring's part of it
   limitKg: number | null;
   checkAt: string | null; // when that check ran
   systems: Record<string, { kg: number | null; updatedAt: string | null; open: number }>;
@@ -34,7 +35,8 @@ export type VersionBase = { id: string; name: string; at: string; entries: { own
 export type RobotNumbers = {
   systems: SystemNumbers[];
   robotOpen: number; // comments on the whole robot
-  totalKg: number | null;
+  totalKg: number | null; // the newest Design check's, with the wiring
+  wiringKg: number | null; // the wiring's part of it; null = none sent yet
   limits: Pick<CheckLimits, "weightKg" | "perimeterMm" | "heightMm">;
   // The newest Design check. `moved`: the 3D model changed since it ran, so its numbers are old.
   check: { at: string; by: string | null; moved: boolean; size: { lengthMm: number; widthMm: number; heightMm: number; perimeterMm: number } | null } | null;
@@ -60,6 +62,7 @@ export function kgChange(now: number | null, was: number | null | undefined): nu
 export const numbersOf = (r: RobotNumbers): IntegrationNumbers => ({
   v: 1,
   totalKg: r.totalKg,
+  ...(r.wiringKg != null && { wiringKg: r.wiringKg }),
   limitKg: r.limits.weightKg ?? null,
   checkAt: r.check?.at ?? null,
   systems: Object.fromEntries(r.systems.filter((s) => s.linked).map((s) => [s.id, { kg: s.kg, updatedAt: s.updated?.at ?? null, open: s.open }])),

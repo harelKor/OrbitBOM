@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { reviewCounts } from "@/lib/data/cadReview";
+import { wiringWeight } from "@/lib/data/wiring";
 import { builtSig, modelSources } from "@/lib/model/build";
 import { partKey } from "@/lib/model/assembly";
 import { aiAuthor } from "@/lib/reviews/claude";
@@ -20,7 +21,7 @@ const { cadUpdates, designChecks, members, partWeights, parts, reviewComments, r
 export async function loadRobotNumbers(robotId: string): Promise<RobotNumbers | null> {
   const [robot] = await db.select({ limits: robots.checkLimits }).from(robots).where(eq(robots.id, robotId));
   if (!robot) return null;
-  const [rows, cad, bom, comments, [check], versions, sources, sig] = await Promise.all([
+  const [rows, cad, bom, comments, [check], versions, sources, sig, wiring] = await Promise.all([
     db.select({ id: systems.id, name: systems.name, url: systems.assemblyUrl }).from(systems).where(eq(systems.robotId, robotId)).orderBy(asc(systems.name)),
     db
       .selectDistinctOn([cadUpdates.systemId], { systemId: cadUpdates.systemId, at: cadUpdates.createdAt, label: cadUpdates.label, by: members.name })
@@ -62,6 +63,7 @@ export async function loadRobotNumbers(robotId: string): Promise<RobotNumbers | 
       .orderBy(sql`${robotVersions.numbers} is null`, desc(robotVersions.seq)),
     modelSources(robotId),
     builtSig(robotId),
+    wiringWeight(robotId),
   ]);
   const cadOf = new Map(cad.map((c) => [c.systemId, c]));
   const bomOf = new Map(bom.map((v) => [v.systemId, v]));
@@ -95,7 +97,8 @@ export async function loadRobotNumbers(robotId: string): Promise<RobotNumbers | 
       };
     }),
     robotOpen: comments.robot?.open ?? 0,
-    totalKg: check?.totalG == null ? null : kgOf(check.totalG),
+    totalKg: check?.totalG == null ? null : kgOf(check.totalG + (wiring?.totalG ?? 0)),
+    wiringKg: wiring && kgOf(wiring.totalG),
     limits: { weightKg, perimeterMm, heightMm },
     // Old too when a system had an Update CAD since, whose 3D may still be on its way into the model.
     check: check ? { at: check.at.toISOString(), by: check.by, moved: check.sig !== sig || cad.some((c) => c.at > check.at), size: check.size } : null,
@@ -112,7 +115,7 @@ export type ReleaseNumbers = {
   robotId: string;
   comments: ReleaseComment[]; // not done yet, newest first
   noMaterial: number; // parts weighed as a guess: no material here or in Onshape, no weight typed
-  robot: (Pick<RobotNumbers, "check" | "totalKg" | "limits" | "last"> & { over: { weight: boolean; size: boolean }; updated: RobotNumbers["systems"][number]["updated"] }) | null;
+  robot: (Pick<RobotNumbers, "check" | "totalKg" | "wiringKg" | "limits" | "last"> & { over: { weight: boolean; size: boolean }; updated: RobotNumbers["systems"][number]["updated"] }) | null;
 };
 
 export async function loadReleaseNumbers(systemId: string, robotId: string, wholeRobot: boolean): Promise<ReleaseNumbers> {
@@ -146,6 +149,7 @@ export async function loadReleaseNumbers(systemId: string, robotId: string, whol
     robot: robot && {
       check: robot.check,
       totalKg: robot.totalKg,
+      wiringKg: robot.wiringKg,
       limits: robot.limits,
       last: robot.last,
       over: overLimits(robot),

@@ -286,7 +286,9 @@ export function createCamera(stage: Stage, shown: () => THREE.Box3, meshes: Part
     const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
     const t0 = performance.now();
     const step = (now: number) => {
-      const k = still ? 1 : Math.min(1, (now - t0) / 250);
+      // A frame's time can be a hair before `t0`: below 0 the zoom's power went NaN and the view stayed blank
+      // (seen on a phone-sized window, 2027-01-01).
+      const k = still ? 1 : Math.max(0, Math.min(1, (now - t0) / 250));
       const e = k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
       place({
         target: from.target.clone().lerp(to.target, e),

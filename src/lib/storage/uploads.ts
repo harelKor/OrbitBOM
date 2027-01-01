@@ -33,16 +33,19 @@ const FILE_TYPES = PART_FILE_TYPES.map((t) => t.id).join("|");
 export const QA_PHOTO = new RegExp(`^qa/photos/${UUID}\\.jpg$`);
 // A prototype test's photo (prototype_tests.photo_key).
 export const TEST_PHOTO = new RegExp(`^prototypes/photos/${UUID}\\.jpg$`);
+// A wiring's 3D file (robot_wirings.model_key), sent by a session with Claude.
+export const WIRING_MODEL = new RegExp(`^wiring/${UUID}/${UUID}\\.bin\\.gz$`);
 const UPLOAD_SHAPES = [
   new RegExp(`^(parts|groups)/${UUID}/(${FILE_TYPES})/[0-9a-f]{8}-[\\w.\\-]{1,120}$`),
   new RegExp(`^inventory/photos/${UUID}\\.jpg$`),
   new RegExp(`^issues/photos/${UUID}\\.jpg$`),
   QA_PHOTO,
   TEST_PHOTO,
+  WIRING_MODEL,
   new RegExp(`^map/zones/${UUID}\\.(webp|jpg)$`),
 ];
 // The folders to list for them.
-export const UPLOAD_PREFIXES = ["parts/", "groups/", "inventory/photos/", "issues/photos/", "qa/photos/", "prototypes/photos/", "map/zones/"];
+export const UPLOAD_PREFIXES = ["parts/", "groups/", "inventory/photos/", "issues/photos/", "qa/photos/", "prototypes/photos/", "wiring/", "map/zones/"];
 export const isUploadKey = (key: string) => UPLOAD_SHAPES.some((re) => re.test(key));
 
 // An upload nothing took within a day: started, maybe sent, never finished (or its row is gone
