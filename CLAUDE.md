@@ -780,7 +780,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   1 call per part and version). Never round an outline coarser than 0.0001 mm: circles stop being found.
   A Beth El pack has a folder per part with its drawing PDF (`packWithDrawings`, `drawing/sheet.ts`, `sheetPdf`).
 - 3D Printing has two pages, Bambu and Markforged (a Mark Two) (Harel, 2027-01-01). Each Bambu pack is linked to the printer it prints on:
-  `part_groups.printer`, the list `batchPrinters` in `config/machines.ts` (by model), picked with ＋ Pack or on the pack's card. The H2D is one of
+  `part_groups.printer`, the list `batchPrinters` in `config/machines.ts` (one each of H2D, P2S, A1, A1 mini), picked with ＋ Pack or on the pack's card. The H2D is one of
   them, no longer a machine: `3d-h2d` / "H2D" (Onshape, history, old links) resolve to Bambu.
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).

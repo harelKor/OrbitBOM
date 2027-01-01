@@ -78,7 +78,6 @@ export const isPrinter = (id: string | null | undefined) => !!id && getMachine(i
 const BATCH_PRINTERS: Record<string, readonly { id: string; name: string }[]> = {
   "3d-bambu": [
     { id: "h2d", name: "H2D" },
-    { id: "x1c", name: "X1 Carbon" },
     { id: "p2s", name: "P2S" },
     { id: "a1", name: "A1" },
     { id: "a1-mini", name: "A1 mini" },
