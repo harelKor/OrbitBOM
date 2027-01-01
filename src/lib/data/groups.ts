@@ -91,7 +91,7 @@ const layoutOff = sql<boolean>`coalesce(${partGroups.layoutData} ->> 'sig' <> ${
 export async function listRobotGroups(robotId: string) {
   const [rows, gcodes] = await Promise.all([
     db
-      .select({ id: partGroups.id, name: partGroups.name, color: partGroups.color, machine: partGroups.machine, madeBy: partGroups.madeBy, priority: partGroups.priority, onshapeLayoutUrl: sql<string | null>`${partGroups.layoutData} -> 'onshape' ->> 'url'`, onshapeLayoutAt: sql<string | null>`${partGroups.layoutData} -> 'onshape' ->> 'createdAt'`, onshapeLayoutOff: layoutOff, createdAt: partGroups.createdAt })
+      .select({ id: partGroups.id, name: partGroups.name, color: partGroups.color, machine: partGroups.machine, madeBy: partGroups.madeBy, printer: partGroups.printer, priority: partGroups.priority, onshapeLayoutUrl: sql<string | null>`${partGroups.layoutData} -> 'onshape' ->> 'url'`, onshapeLayoutAt: sql<string | null>`${partGroups.layoutData} -> 'onshape' ->> 'createdAt'`, onshapeLayoutOff: layoutOff, createdAt: partGroups.createdAt })
       .from(partGroups)
       .where(eq(partGroups.robotId, robotId))
       .orderBy(asc(partGroups.name)),

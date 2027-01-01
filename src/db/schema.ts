@@ -40,6 +40,7 @@ import {
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { IntegrationNumbers } from "../lib/reviews/integration";
 import type { WiringData, WiringLines } from "../lib/wiring/types";
+import type { BuildPart, BuildPlate } from "../lib/print/build";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -873,6 +874,7 @@ export const partGroups = pgTable(
     priority: priority("priority").notNull().default("normal"),
     machine: text("machine"), // set on a To Fab batch: the machine (config id) its parts are made on
     madeBy: text("made_by"), // a To Fab batch's member, by name (who created it, changeable)
+    printer: text("printer"), // a 3D Printing batch's own printer (`batchPrinters` in config/machines.ts), once picked
     // The Auto Layout window's last state (positions, turns, gap, margin, sheet), restored on open,
     // and the "Batch - <name>" assembly it made in Onshape (src/lib/fab/onshapeLayout.ts). Saving
     // one half merges into the column (jsonb ||), never wiping the other.
@@ -884,6 +886,26 @@ export const partGroups = pgTable(
   },
   (t) => [index("part_groups_robot_idx").on(t.robotId)],
 );
+
+// A 3D Printing pack's build made by Claude (plan/print-builds.md, Harel 2027-01-01): the Bambu Studio project,
+// sliced on the PC it was made on. One a pack: a new one takes its place (lib/print/buildStore.ts).
+export const printBuilds = pgTable("print_builds", {
+  id: id(),
+  groupId: uuid("group_id")
+    .notNull()
+    .unique("print_builds_group_uq")
+    .references(() => partGroups.id, { onDelete: "cascade" }),
+  fileKey: text("file_key").notNull(), // R2, prints/<pack>/
+  bytes: integer("bytes").notNull(),
+  printer: text("printer").notNull(), // batchPrinters in config/machines.ts
+  plates: jsonb("plates").$type<BuildPlate[]>().notNull(),
+  // What it was made from, part by part, so the card says when it's out of date, with the reasons for each choice.
+  parts: jsonb("parts").$type<BuildPart[]>().notNull(),
+  note: text("note"), // about the whole build, in Claude's words
+  aiName: text("ai_name"),
+  createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
 
 // One part's file as it went out: how many, and the version and shape of its fab lock. `came`: how many
 // were delivered so far. `total`: the part's amount then (a remake sends only the pieces that failed).

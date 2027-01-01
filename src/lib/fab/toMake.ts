@@ -10,7 +10,7 @@
 
 import { isSentBackStatus } from "@/lib/fab";
 import { piecesToMake } from "@/lib/qa/fail";
-import { computeStatus, type StatusInput } from "@/lib/status";
+import { computeStatus, processesOf, type StatusInput } from "@/lib/status";
 import { atMachine } from "./batchRun";
 
 // The part's newest QA when it failed (lastQaFails in qa/qa.ts): `pieces` = how many failed, null when all did.
@@ -25,4 +25,18 @@ export function batchPieces<P extends StatusInput & { id: string }>(machine: str
   const back = new Set(parts.filter((p) => sentBack(p, fails.get(p.id))).map((p) => p.id));
   const done = (p: P) => !!machine && back.size > 0 && !back.has(p.id) && atMachine(p, machine).at === "made";
   return new Map(parts.map((p) => [p.id, done(p) ? 0 : piecesToMake(p, fails.get(p.id)?.pieces)]));
+}
+
+// The pieces counted at the batch's machine.
+export const printed = (part: StatusInput, machine: string | null) => processesOf(part).reduce((n, x) => (x.machine === machine ? Math.max(n, x.done) : n), 0);
+
+// What a print pack's plates hold. Unlike a sheet's layout, which stays as it was cut, a printed piece that is
+// counted isn't printed again: a pack half done gets plates for the other half (2027-01-01).
+export function piecesToPrint<P extends StatusInput & { id: string }>(machine: string | null, parts: readonly P[], fails: ReadonlyMap<string, OpenFail>): Map<string, number> {
+  const amounts = batchPieces(machine, parts, fails);
+  for (const p of machine ? parts : []) {
+    if (sentBack(p, fails.get(p.id))) continue;
+    amounts.set(p.id, atMachine(p, machine!).at === "made" ? 0 : Math.max(0, amounts.get(p.id)! - printed(p, machine)));
+  }
+  return amounts;
 }
