@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0163. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0164. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -299,6 +299,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   jobs looks as before. A picked job (`&job=<English name>`, state beside `at`) is the same page with only its steps; `column` in `Steps.tsx` = all of
   them, `list` = the shown ones, and numbers are always the column's. Needs come from the 3D (`needs.ts`, `npm run cad -- needs`); MCP
   `draft_assembly_steps` `plan` writes both on approved steps too.
+  Reading (Harel, 2027-01-01): inside a job or sub-assembly one 3D view stays and plays the sentence on the reading line (`Reader.tsx`, `reading.ts`);
+  a system's whole column keeps a film per card. The opening 3D is the build so far with a bar over all of it (`TopView.tsx`, `timeline.ts`); I'm free =
+  `FreeWindow.tsx`, `free.ts`. "?" on a sentence = `assembly_asks` (`asks.ts`, `Asks.tsx`), closed by Fixed or by a save that changes that picture. What CAD changed
+  since a step was drawn: `drawn_of` (`drawn.ts` pure, `drawnSave.ts`, from the kept 3D). New pictures of an approved step wait in `next_guide`
+  (`proposePictures` / `settlePictures`; `withNext` shows them to CAD only): whatever reads or re-keys `guide` does the same for it.
   What's missing to start (plan/missing-to-start.md, 2026-12-24): each part's copies here and where the rest
   are (`lib/assembly/stock.ts`, loaded with `loadAssembly(id, { stock: true })`; Ready for QA isn't here yet),
   handed to the steps in build order (`ready.ts`: `makeReadiness`; `blockingParts` = the parts that

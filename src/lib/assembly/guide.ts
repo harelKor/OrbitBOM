@@ -129,10 +129,10 @@ export function cleanGuide(v: unknown): StepGuide | null {
   return out.titleHe || shots.length || out.tools.length || out.check.en || out.check.he || flip || out.warn || out.why ? out : null;
 }
 
-// Every still a step holds in R2.
-export function stillKeys(s: { imageKey: string | null; guide: StepGuide | null }): string[] {
-  const g = s.guide;
-  return [...new Set([s.imageKey, ...(g?.shots.map((x) => x.imageKey) ?? []), g?.flip?.okKey, g?.flip?.badKey].filter((k): k is string => !!k))];
+// Every still a step holds in R2, those of its pictures waiting for CAD too.
+export function stillKeys(s: { imageKey: string | null; guide: StepGuide | null; nextGuide?: StepGuide | null }): string[] {
+  const of = (g: StepGuide | null | undefined) => [...(g?.shots.map((x) => x.imageKey) ?? []), g?.flip?.okKey, g?.flip?.badKey];
+  return [...new Set([s.imageKey, ...of(s.guide), ...of(s.nextGuide)].filter((k): k is string => !!k))];
 }
 
 // The pictures a step shows. One written before pictures has its one view, with nothing said in it.

@@ -22,6 +22,7 @@ import { nextRows } from "@/lib/assembly/working";
 import type { Live } from "@/lib/assembly/live";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
 import { safeAction } from "@/lib/safeAction";
+import { StepNews, ToLook, useAsks, type Changes } from "./Asks";
 import { CopiedToLook, CopyGuideOffer } from "./CopyGuide";
 import { FetchButton } from "./FetchWindow";
 import { FreeButton } from "./FreeWindow";
@@ -39,6 +40,7 @@ import { StepDots } from "./StepDots";
 import type { EditorTarget } from "./StepEditor";
 import { useWakeLock } from "./useWakeLock";
 
+const NO_ASKS: never[] = [];
 const cardOf = (id: string) => document.getElementById(`step-${id}`);
 
 const PartsList = lazy(() => import("./PartsList").then((m) => ({ default: m.PartsList })));
@@ -72,6 +74,8 @@ export function Steps({
   jump,
   me,
   offer,
+  changes,
+  onLooked,
 }: {
   robotId: string;
   robotName: string;
@@ -94,6 +98,8 @@ export function Steps({
   jump: { key: string; n: number; step?: string } | null; // a part tapped in the whole view: go to that step, else its next one
   me?: Me;
   offer?: GuideOffer; // the pair's other robot has steps for this place, and it has none
+  changes: Changes; // what CAD changed since the pictures, by step; for who writes steps
+  onLooked: () => void; // one was looked at: ask again
 }) {
   const lang = useLang();
   // A move shows at once, and only the last order of a quick row of presses is sent (AU-10).
@@ -257,6 +263,7 @@ export function Steps({
   }, [next, reads, readingTop]);
   // A column's drafts with those of the sub-assemblies it opens.
   const draftIds = list.flatMap((s) => [...(s.draft ? [s.id] : []), ...(s.kind === "sub" && s.systemId && s.subRef ? book.steps({ systemId: s.systemId, sub: s.subRef }).flatMap((x) => (x.draft ? [x.id] : [])) : [])]);
+  const asks = useAsks(robotId, onLooked);
   const [approving, setApproving] = useState(false);
   const approve = async (ids: string[], next?: string) => {
     setApproving(true);
@@ -418,6 +425,13 @@ export function Steps({
         onReload={onReload}
         open={!overview && open.has(s.id)}
         reading={reads ? { at: reader.spot?.id === s.id ? reader.spot.at : -1, onPick: (at) => goReading(s.id, at) } : undefined}
+        ask={{
+          asks: data.asks?.[s.id] ?? NO_ASKS,
+          me: me?.id,
+          ...(canTick && me && !s.draft && !s.redrawn && { onAsk: (shot, kind) => asks.ask(s.id, shot, kind) }),
+          ...(canEdit && !s.redrawn && { onFixed: (shot) => asks.fixed(s.id, shot) }),
+        }}
+        news={canEdit && !s.draft && <StepNews step={s} asks={data.asks?.[s.id] ?? NO_ASKS} changes={changes[s.id]} busy={asks.busy} onPictures={(what) => asks.pictures(s.id, what)} onRight={() => void asks.stillRight(s.id)} />}
         onFold={() => (open.has(s.id) ? setOpen((o) => new Set([...o].filter((id) => id !== s.id))) : show(s.id))}
         live={!editor && !apart && !pictures && active === s.id}
         onLive={() => {
@@ -512,9 +526,11 @@ export function Steps({
         </div>
       )}
 
+      {canEdit && <ToLook book={book} data={data} place={place} changes={changes} onGo={goTo} onOpen={onOpen} />}
+
       <StepDots dots={list.map((s) => ({ id: s.id, n: column.indexOf(s) + 1, name: stepTitle(book, s, lang), done: isDone(s), draft: !!s.draft }))} onGo={show} reading={reads ? (reader.spot?.id ?? null) : undefined} />
       <div className={reads ? "@container" : ""}>
-      <div className={reads ? "gap-4 @2xl:grid @2xl:grid-cols-[minmax(0,1fr)_19rem] @4xl:grid-cols-[minmax(0,1fr)_23rem] @5xl:grid-cols-[minmax(0,1fr)_27rem] @7xl:grid-cols-[minmax(0,1fr)_31rem]" : ""}>
+      <div className={reads ? "gap-4 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_23rem] @5xl:grid-cols-[minmax(0,1fr)_27rem] @7xl:grid-cols-[minmax(0,1fr)_31rem]" : ""}>
       {reads && (
         <ReaderStage
           book={book}

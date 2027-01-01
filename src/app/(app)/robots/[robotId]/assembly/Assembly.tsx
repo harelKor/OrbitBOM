@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useChanges } from "@/components/assembly/Asks";
 import { Branches } from "@/components/assembly/Branches";
 import { jobKey, JobName } from "@/components/assembly/JobMap";
 import type { Me } from "@/components/assembly/OnIt";
@@ -56,6 +57,7 @@ export function Assembly({
   // "I'm on it" come as their own rows, from the press's answer and from the other phones' (useLiveTicks).
   const { data, apply, recheck } = useLiveTicks(robotId, useSame(sent));
   const book = useMemo(() => makeBook(data), [data]);
+  const { changes, again } = useChanges(robotId, canEdit, data.steps);
   // What can be built now is about approved steps: Claude's drafts (CAD's page holds them) don't count.
   const [seenBook, ready] = useMemo(() => {
     const seen = published(data);
@@ -228,6 +230,8 @@ export function Assembly({
           jump={jump}
           me={me}
           offer={offers?.[at.systemId ?? "robot"]}
+          changes={changes}
+          onLooked={again}
         />
         {side === "open" ? (
           <aside className="sticky top-[calc(var(--topbar-h)+1rem)] max-h-[calc(100vh-var(--topbar-h)-2rem)] self-start overflow-y-auto rounded-lg border border-line bg-surface p-3 max-lg:hidden">

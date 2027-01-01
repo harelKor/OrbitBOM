@@ -10,7 +10,8 @@ seen the CAD must be able to build it from your pictures. The CAD Team corrects 
 step; until then only they see it. How it works inside: `plan/assembly-steps.md`.
 
 Starting `/assembly-steps` is Harel's OK to send **drafts** of the system he named. Nothing else on the
-live site: no approving, and no changing of steps that are already there.
+live site: no approving, and no changing of steps that are already there. New pictures for an approved step (section 5)
+are fine too: nobody but the CAD Team sees them until they press Use them.
 
 ## Before you start
 
@@ -18,7 +19,9 @@ live site: no approving, and no changing of steps that are already there.
    you'd guess.** What a mechanism does may be written in `../setup-system/knowledge/systems/` too.
 2. `npm run cad` lists the commands; `npm run cad -- systems` finds the system's id. No token on this PC, or a
    fresh worktree: `../setup-system/SKILL.md`, "Before you start".
-3. `npm run cad -- call list_assembly_steps '{"robot_id":"…","system_id":"…"}'`: steps already there? Tell Harel, and ask
+3. **A system that has steps already: `npm run cad -- fix <folder>` first** (section 5). What a builder didn't understand
+   comes before anything new, and is the best lesson there is.
+4. `npm run cad -- call list_assembly_steps '{"robot_id":"…","system_id":"…"}'`: steps already there? Tell Harel, and ask
    whether yours go after them.
 
 Reading costs no Onshape calls. The 3D is the system's current BOM version; if the CAD moved on since,
@@ -115,7 +118,20 @@ Harel runs Update BOM first.
 - Tell Harel: the order, how many steps, what you aren't sure of, and what `--check` still says and why. The CAD
   Team opens the Assembly page, plays each draft, edits, and approves.
 
-## 5. Learn (when they are approved, or "learn from system X")
+## 5. Fix what builders asked, redraw what CAD changed
+
+1. `npm run cad -- read <system id>` again if the CAD moved on, then `fix <folder>`: each sentence somebody pressed "?" on, with what
+   wasn't clear, and each step whose parts CAD changed since its pictures. Touch only those steps.
+2. Not in your steps.json, or changed on the page since? `pull <folder>` writes it again from the page, with the cameras as they
+   are (`camera`; take it out to look from somewhere else). The old file is kept beside it.
+3. What the words mean: **Can't see it** = another view, `clear`, `hide`, `cut` or closer. **Which part?** = a label, or fewer parts in one
+   picture. **Doesn't fit** = look at the way in and at the CAD; when the part itself is wrong, tell Harel, a picture won't help.
+   **Wrong order** = `--check` and the order; moving approved steps is the CAD Team's, so say which.
+4. `steps <folder> --only id` and look, then `steps <folder> --redraw id,id` previews and `--apply` sends. Builders keep the old pictures until
+   the CAD Team presses Use them. A change that leaves the pictures right needs no redraw: say so, and they press Still right.
+5. The same question on two steps is a rule: section 6.
+
+## 6. Learn (when they are approved, or "learn from system X")
 
 - `npm run cad -- call list_assembly_steps '{"robot_id":"…","system_id":"…","details":true}'` against your `steps.json`: what was changed,
   moved, deleted, added? Work out *why*; ask Harel when it isn't clear.

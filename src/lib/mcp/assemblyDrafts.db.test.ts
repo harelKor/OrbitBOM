@@ -126,4 +126,18 @@ else
       await tickStep(robot.id, builder.id, sent.steps.a, true);
       expect((await loadAssembly(robot.id)).steps.find((s) => s.id === sent.steps.a)!.tick?.by).toBe("build");
     });
+
+    it("lists what builders asked about, and draws an approved step again for CAD to take", async () => {
+      const { askAbout } = await import("@/lib/assembly/steps");
+      const step = async () => (await loadAssembly(robot.id, { drafts: true })).steps.find((s) => s.id === sent.steps.a)!;
+      await askAbout(robot.id, builder.id, sent.steps.a, (await step()).guide!.shots[0].id, "see");
+      const toFix = async () => ((await callTool("get_assembly_to_fix", { robot_id: robot.id }, { member: cad } as never)) as { steps: object[] }).steps;
+      expect(await toFix()).toEqual([expect.objectContaining({ id: sent.steps.a, title: "First, changed", system: "Arm", asked: [{ picture: 1, sentence: shot.text, what: "Can't see it", how_many: 1 }], changed_in_cad: undefined, new_pictures_wait: undefined })]);
+      await expect(callTool("get_assembly_to_fix", { robot_id: robot.id }, { member: builder } as never)).rejects.toThrow();
+      await send([{ action: "redraw", step: sent.steps.a, shots: [{ ...shot, text: en("From below.") }, shot] }]);
+      const s = await step();
+      expect([s.guide!.shots.length, s.next!.shots.map((x) => x.text.en), s.next!.titleHe, s.title]).toEqual([1, ["From below.", "Slide it in."], "ראשון", "First, changed"]);
+      expect(await toFix()).toEqual([expect.objectContaining({ id: sent.steps.a, new_pictures_wait: true })]);
+      await send([{ action: "add_step", ref: "z", title: "Draft" }]).then((d) => expect(send([{ action: "redraw", step: d.steps.z, shots: [shot] }])).rejects.toThrow("is a draft"));
+    });
   });

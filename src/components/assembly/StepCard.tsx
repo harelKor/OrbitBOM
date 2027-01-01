@@ -16,6 +16,7 @@ import { say, shotsOf, type Scene, type StepShot } from "@/lib/assembly/guide";
 import type { Readiness } from "@/lib/assembly/ready";
 import { earlierKeys, standsFor, stepKeys, stepRefsOf, stepTitle, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
+import { AskButton, Asked, type AskFor } from "./Asks";
 import { CopiedNote } from "./CopyGuide";
 import { Progress } from "./Progress";
 import { ReadyLine } from "./ReadyLine";
@@ -60,6 +61,8 @@ type Props = {
   onOpen: (p: Place) => void;
   tools: React.ReactNode;
   reading?: Reading;
+  ask?: AskFor; // "?" on its sentences
+  news?: React.ReactNode; // what CAD has to look at in it (Asks.tsx StepNews)
 };
 
 // One step: one film on top that plays through its pictures, a line for each under it (tap one to see it
@@ -109,6 +112,7 @@ export function StepCard(p: Props) {
         </button>
       </header>
       {open && <CopiedNote step={step} />}
+      {open && p.news}
       {open && (p.reading ? <Words {...p} reading={p.reading} /> : near ? <Near {...p} {...film} /> : <Far {...p} {...film} />)}
       {/* Where the work on it ends (Harel, 2026-12-29): the last thing read is what to check. */}
       {open && canTick && !done && (
@@ -184,7 +188,7 @@ function Near(p: Props & FilmAt) {
 
 // The step's sentences, one a picture; a press plays that picture. `step`: in the reader, where the one on
 // the reading line is what the 3D shows (Reader.tsx); `at` -1: another step is being read.
-function Sentences({ shots, at, onPick, step }: { shots: readonly StepShot[]; at: number; onPick: (i: number) => void; step?: string }) {
+function Sentences({ shots, at, onPick, step, ask }: { shots: readonly StepShot[]; at: number; onPick: (i: number) => void; step?: string; ask?: AskFor }) {
   const lang = useLang();
   return (
     <ol className="overflow-hidden rounded-xl border border-line">
@@ -192,24 +196,28 @@ function Sentences({ shots, at, onPick, step }: { shots: readonly StepShot[]; at
         const on = i === at;
         return (
           <li key={s.id} data-say={step} data-at={i} className="border-line not-first:border-t">
-            <button
-              type="button"
-              onClick={() => onPick(i)}
-              aria-current={on ? "step" : undefined}
-              style={on ? { borderLeftColor: NEW_PART } : undefined}
-              className={`press flex min-h-12 w-full items-start gap-3 border-l-4 px-3 py-2.5 text-left transition-colors ${on ? "bg-orange-500/8" : "border-transparent hover:bg-raised"}`}
-            >
-              {shots.length > 1 && <span style={on ? { background: NEW_PART } : undefined} className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${on ? "text-white" : "bg-raised text-fg-2"}`}>{i + 1}</span>}
-              <span className="min-w-0 flex-1">
-                {s.turn && (
-                  <span className="mr-1.5 inline-flex items-center gap-1 rounded-full bg-orange-500/15 px-1.5 py-px align-[1px] text-xs font-bold text-orange-600">
-                    <Icon name="turn" className="h-3 w-3" /> <span>Turn it over</span>
-                  </span>
-                )}
-                {/* In the reader every line keeps its size, or the page would move under the one being read. */}
-                <span translate="no" dir="auto" className={`leading-snug ${step ? `text-lg ${on ? "font-semibold" : "text-fg-2"}` : on ? "text-lg font-semibold" : "text-base text-fg-2"}`}>{say(s.text, lang)}</span>
-              </span>
-            </button>
+            <div className={`flex transition-colors ${on ? "bg-orange-500/8" : ""}`}>
+              <button
+                type="button"
+                onClick={() => onPick(i)}
+                aria-current={on ? "step" : undefined}
+                style={on ? { borderLeftColor: NEW_PART } : undefined}
+                className={`press flex min-h-12 min-w-0 flex-1 items-start gap-3 border-l-4 py-2.5 pl-3 text-left transition-colors ${ask?.onAsk ? "pr-1" : "pr-3"} ${on ? "" : "border-transparent hover:bg-raised"}`}
+              >
+                {shots.length > 1 && <span style={on ? { background: NEW_PART } : undefined} className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${on ? "text-white" : "bg-raised text-fg-2"}`}>{i + 1}</span>}
+                <span className="min-w-0 flex-1">
+                  {s.turn && (
+                    <span className="mr-1.5 inline-flex items-center gap-1 rounded-full bg-orange-500/15 px-1.5 py-px align-[1px] text-xs font-bold text-orange-600">
+                      <Icon name="turn" className="h-3 w-3" /> <span>Turn it over</span>
+                    </span>
+                  )}
+                  {/* In the reader every line keeps its size, or the page would move under the one being read. */}
+                  <span translate="no" dir="auto" className={`leading-snug ${step ? `text-lg ${on ? "font-semibold" : "text-fg-2"}` : on ? "text-lg font-semibold" : "text-base text-fg-2"}`}>{say(s.text, lang)}</span>
+                </span>
+              </button>
+              {ask && <AskButton shot={s.id} ask={ask} />}
+            </div>
+            {ask && <Asked shot={s.id} ask={ask} />}
           </li>
         );
       })}
@@ -229,7 +237,7 @@ function Words(p: Props & { reading: Reading }) {
   return (
     <div className="space-y-4 border-t border-line p-3" {...(!said && { "data-say": step.id, "data-at": 0 })}>
       <WhyNow step={step} />
-      {said && <Sentences shots={shots} at={reading.at} onPick={reading.onPick} step={step.id} />}
+      {said && <Sentences shots={shots} at={reading.at} onPick={reading.onPick} step={step.id} ask={p.ask} />}
       {inner?.systemId && <Inside book={book} inner={{ systemId: inner.systemId, sub: inner.sub }} onOpen={p.onOpen} />}
       <StepSide book={book} step={step} refs={refs} flipUrls={[flip?.okUrl ?? null, flip?.badUrl ?? null]} onStep={p.onStep} />
     </div>
@@ -294,6 +302,7 @@ function Body({
   picture,
   chapter,
   setChapter,
+  ask,
   onLight,
   feed = null,
   inModel = NONE,
@@ -325,7 +334,15 @@ function Body({
   const said = (
     <>
       {why && <WhyNow step={step} />}
-      {only && <p translate="no" dir="auto" className={`text-lg leading-snug font-medium ${wide ? "p-4" : "px-1"}`}>{only}</p>}
+      {only && (
+        <div>
+          <div className="flex">
+            <p translate="no" dir="auto" className={`min-w-0 flex-1 text-lg leading-snug font-medium ${wide ? "p-4" : "px-1"}`}>{only}</p>
+            {ask && <AskButton shot={shots[0].id} ask={ask} />}
+          </div>
+          {ask && <Asked shot={shots[0].id} ask={ask} />}
+        </div>
+      )}
       {many && (
         <section>
           <h3 className="label px-1">What to do</h3>
@@ -336,6 +353,7 @@ function Body({
               setChapter({ at: i, n: chapter.n + 1 });
               if (!live) onLive();
             }}
+            ask={ask}
           />
         </section>
       )}

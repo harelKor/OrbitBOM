@@ -229,11 +229,11 @@ export function ReaderStage({
   return (
     <div
       ref={stage}
-      className="sticky top-[calc(var(--topbar-h)+3.25rem)] z-10 -mx-3 mb-3 overflow-hidden shadow-md sm:mx-0 sm:rounded-xl lg:top-[calc(var(--topbar-h)+1rem)] @2xl:mb-0 @2xl:flex @2xl:h-[calc(100dvh-var(--topbar-h)-5rem)] @2xl:flex-col @2xl:self-start lg:@2xl:h-[calc(100dvh-var(--topbar-h)-2rem)]"
+      className="sticky top-[calc(var(--topbar-h)+3.25rem)] z-10 -mx-3 mb-3 overflow-hidden shadow-md sm:mx-0 sm:rounded-xl lg:top-[calc(var(--topbar-h)+1rem)] @3xl:mb-0 @3xl:flex @3xl:h-[calc(100dvh-var(--topbar-h)-5rem)] @3xl:flex-col @3xl:self-start lg:@3xl:h-[calc(100dvh-var(--topbar-h)-2rem)]"
       style={{ background: SHOT_BACK }}
     >
-      <div ref={frame} className="relative @2xl:flex @2xl:min-h-0 @2xl:flex-1 @2xl:flex-col">
-        <div ref={box} className="relative h-[clamp(10rem,34dvh,62vw)] w-full overflow-hidden @2xl:h-auto @2xl:min-h-0 @2xl:flex-1 [&_canvas]:bg-transparent!">
+      <div ref={frame} className="relative @3xl:flex @3xl:min-h-0 @3xl:flex-1 @3xl:flex-col">
+        <div ref={box} className="relative h-[clamp(10rem,34dvh,62vw)] w-full overflow-hidden @3xl:h-auto @3xl:min-h-0 @3xl:flex-1 [&_canvas]:bg-transparent!">
           {live ? (
             <StepFilm data={data} view={view} sentences={sentences} chapter={chapter} onChapter={onChapter} picked={picked} stills={drawn} feed={feed} onTools={setTools} reader={film} />
           ) : whole && view.shown && !pictures && !asleep ? (
@@ -259,7 +259,7 @@ export function ReaderStage({
           {live && <TurnSign feed={feed} />}
         </div>
         {tray && (
-          <div className="@2xl:max-h-[40%] @2xl:shrink-0 @2xl:overflow-y-auto @2xl:[scrollbar-width:thin]">
+          <div className="@3xl:max-h-[40%] @3xl:shrink-0 @3xl:overflow-y-auto @3xl:[scrollbar-width:thin]">
             <Tray
               key={step.id}
               data={data}

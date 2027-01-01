@@ -21,7 +21,7 @@ import { call } from "./client";
 import { colourOf, draw, hex, VIEW_NAMES } from "./draw";
 import { liveNeeds } from "./needs";
 import { showOrder } from "./order";
-import { checkSteps, drawSteps, sendSteps, showCopies } from "./steps";
+import { checkSteps, drawSteps, pullSteps, redrawSteps, sendSteps, showCopies, showToFix } from "./steps";
 import { blind, openSystem, readStep, readSystem, type Bom, type System } from "./system";
 
 const HELP = `npm run cad -- <command>
@@ -46,13 +46,17 @@ const HELP = `npm run cad -- <command>
   steps <folder> [--only id,id]         the folder's steps.json: draw every picture (sheets of six), or some steps big
   steps <folder> --check                forgotten and repeated parts, ways in, room for tools, words, the order
   steps <folder> --send [--apply]       preview, or send them as drafts only the CAD Team sees
+  fix <folder>                          what builders pressed "?" on, and the steps whose parts CAD changed since
+  pull <folder>                         steps.json written again from the steps on the page, with their cameras
+  steps <folder> --redraw id,id [--apply]
+                                        new pictures for approved steps; they wait for the CAD Team's "Use them"
   needs <folder>                        for the steps on the page now: what each waits for, from the 3D, with the
                                         jobs in the folder's jobs.json ([{"en", "he", "steps": "1-6,9"}])
   needs <folder> --send [--apply]       preview, or put both on those steps: everybody's build map goes by it`;
 
 const argv = process.argv.slice(2);
 const [command, ...rest] = argv;
-const TAKES = new Set(["step", "parts", "views", "held", "load", "material", "thickness", "out", "only", "from"]);
+const TAKES = new Set(["step", "parts", "views", "held", "load", "material", "thickness", "out", "only", "from", "redraw"]);
 const options = new Map<string, string>();
 const words: string[] = [];
 for (let i = 0; i < rest.length; i++) {
@@ -383,8 +387,13 @@ async function main() {
       return showOrder(system());
     case "steps":
       if (options.has("check")) return checkSteps(system());
+      if (options.has("redraw")) return redrawSteps(system(), options.get("redraw")!.split(","), options.has("apply"));
       if (options.has("send")) return sendSteps(system(), options.has("apply"));
       return drawSteps(system(), options.get("only")?.split(",") ?? []);
+    case "fix":
+      return showToFix(system());
+    case "pull":
+      return pullSteps(system());
     case "needs":
       return liveNeeds(system(), { from: options.get("from"), out: options.get("out"), send: options.has("send"), apply: options.has("apply") });
     case "compare":

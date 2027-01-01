@@ -140,8 +140,8 @@ export function Tray({
   const full = count === all.length;
   const peeked = all.find((r) => r.id === peek);
   return (
-    <section className={`border-t border-white/10 px-2 pt-2 ${slim ? "pb-1 @2xl:pb-2.5" : "pb-2.5"}`} aria-label="Parts">
-      <div className={`min-h-8 ${slim ? "hidden @2xl:flex" : "flex"} items-center gap-2 px-1 text-white`}>
+    <section className={`border-t border-white/10 px-2 pt-2 ${slim ? "pb-1 @3xl:pb-2.5" : "pb-2.5"}`} aria-label="Parts">
+      <div className={`min-h-8 ${slim ? "hidden @3xl:flex" : "flex"} items-center gap-2 px-1 text-white`}>
         <h3 className="text-sm font-semibold">Parts</h3>
         <span className={`rounded-full px-2 text-xs font-bold tabular-nums ${full ? "bg-emerald-500/25 text-emerald-300" : "bg-white/10 text-white/80"}`} title="Here">{`${count}/${all.length}`}</span>
         <span className="flex-1" />
@@ -156,7 +156,7 @@ export function Tray({
           </button>
         )}
       </div>
-      <ul ref={strip} className={`flex gap-2 overflow-x-auto px-1 pb-1 ${slim ? "pt-1 [scrollbar-width:none] @2xl:mt-1 @2xl:flex-wrap @2xl:overflow-visible" : "mt-1.5 [scrollbar-width:thin] sm:flex-wrap sm:overflow-visible"}`}>
+      <ul ref={strip} className={`flex gap-2 overflow-x-auto px-1 pb-1 ${slim ? "pt-1 [scrollbar-width:none] @3xl:mt-1 @3xl:flex-wrap @3xl:overflow-visible" : "mt-1.5 [scrollbar-width:thin] sm:flex-wrap sm:overflow-visible"}`}>
         {all.map((r) => {
           const [state, there] = (states.get(r.id) ?? "plain:0").split(":") as [State, string];
           const on = have(r);
@@ -168,7 +168,7 @@ export function Tray({
               onPointerEnter={(e) => e.pointerType === "mouse" && onLight?.(r.id)}
               onPointerLeave={() => onLight?.(null)}
               style={state === "now" ? { borderColor: NEW_PART, boxShadow: `0 0 0 1px ${NEW_PART}, 0 6px 18px -6px ${NEW_PART}` } : undefined}
-              className={`relative flex ${slim ? "w-16 p-0.5 @2xl:w-[6.5rem] @2xl:p-1.5" : "w-[6.5rem] p-1.5"} shrink-0 flex-col rounded-lg border bg-white/[0.06] text-white transition-[transform,opacity,border-color] duration-200 ${state === "now" ? "-translate-y-0.5" : ""} ${hovered === r.id ? "border-white/70" : "border-white/10"} ${state === "in" ? "opacity-55" : ""}`}
+              className={`relative flex ${slim ? "w-16 p-0.5 @3xl:w-[6.5rem] @3xl:p-1.5" : "w-[6.5rem] p-1.5"} shrink-0 flex-col rounded-lg border bg-white/[0.06] text-white transition-[transform,opacity,border-color] duration-200 ${state === "now" ? "-translate-y-0.5" : ""} ${hovered === r.id ? "border-white/70" : "border-white/10"} ${state === "in" ? "opacity-55" : ""}`}
             >
               <button type="button" onClick={() => setPeek(r.id)} className="press flex flex-col items-stretch gap-1 text-left" aria-label={`${r.name}, ${r.qty}`}>
                 <span data-thumb className={`relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-md bg-white/90 transition-[filter] ${state === "in" ? "grayscale" : ""}`}>
@@ -182,7 +182,7 @@ export function Tray({
                     {state === "some" || state === "now" ? `${there}/${r.qty}` : `×${r.qty}`}
                   </span>
                 </span>
-                <span translate="no" className={`${slim ? "line-clamp-1 px-0.5 text-[0.6875rem] @2xl:line-clamp-2 @2xl:min-h-[2lh] @2xl:px-0 @2xl:text-xs" : "line-clamp-2 min-h-[2lh] text-xs"} leading-tight font-medium break-words`}>{r.name}</span>
+                <span translate="no" className={`${slim ? "line-clamp-1 px-0.5 text-[0.6875rem] @3xl:line-clamp-2 @3xl:min-h-[2lh] @3xl:px-0 @3xl:text-xs" : "line-clamp-2 min-h-[2lh] text-xs"} leading-tight font-medium break-words`}>{r.name}</span>
               </button>
               {r.waits ? (
                 <span className="mt-0.5 flex items-center gap-1 truncate text-[0.6875rem] font-semibold text-amber-300 first-letter:uppercase" title={r.waits}>
