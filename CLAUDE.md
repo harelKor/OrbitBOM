@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0158. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0159. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -292,6 +292,13 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   parts, and a why per step; `steps --check` adds ORDER advice against it. A step's `guide.warn` (Watch out) and `guide.why` (Why now),
   and a picture's `turn` (the film swings round with "Turn it over"). Each step's parts tray under its film (`Tray.tsx`): parts fly
   out of their tiles into place, fed by `watchFilm` in `shots.ts`.
+  Build map (plan/assembly-build-map.md, Harel 2027-01-01: "the general structure is simple like before"): `assembly_steps.needs` = the earlier
+  steps of its column a step waits for (null = nobody said: every one before it; only earlier ones are kept, `earlierOf`), which `ready.ts` and
+  `opens.ts` go by; `job` (en / he) = what one pair takes to one bench. `lib/assembly/jobs.ts` (pure): a system's jobs = its sub-assemblies + the
+  steps of one job name, what waits for what, each one's state, the lanes. Shown in `Branches.tsx` under the open system (`JobMap.tsx`); a system with no
+  jobs looks as before. A picked job (`&job=<English name>`, state beside `at`) is the same page with only its steps; `column` in `Steps.tsx` = all of
+  them, `list` = the shown ones, and numbers are always the column's. Needs come from the 3D (`needs.ts`, `npm run cad -- needs`); MCP
+  `draft_assembly_steps` `plan` writes both on approved steps too.
   What's missing to start (plan/missing-to-start.md, 2026-12-24): each part's copies here and where the rest
   are (`lib/assembly/stock.ts`, loaded with `loadAssembly(id, { stock: true })`; Ready for QA isn't here yet),
   handed to the steps in build order (`ready.ts`: `makeReadiness`; `blockingParts` = the parts that

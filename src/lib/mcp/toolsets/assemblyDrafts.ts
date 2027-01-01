@@ -1,15 +1,15 @@
 import "server-only";
 import { z } from "zod";
 import { itemKey } from "@/lib/assembly/copies";
-import { ALL_NEW, emptyGuide, MAX_SENTENCE, MAX_SHOTS, type StepGuide } from "@/lib/assembly/guide";
-import { deleteStep, reorderSteps, saveStep, StepError, type StepInput } from "@/lib/assembly/steps";
+import { ALL_NEW, emptyGuide, MAX_JOB, MAX_SENTENCE, MAX_SHOTS, type StepGuide } from "@/lib/assembly/guide";
+import { deleteStep, planSteps, reorderSteps, saveStep, StepError, type StepInput } from "@/lib/assembly/steps";
 import { makeBook, stepTitle } from "@/lib/assembly/view";
 import { loadAssembly, type AssemblyStep } from "@/lib/data/assembly";
 import { ToolError, uuid, write } from "../registry";
 
 // Claude's first draft of a system's assembly steps (plan/assembly-steps.md, Harel 2026-12-25). It
 // writes drafts only: CAD approves or deletes each on the page, and a step they approved can't be
-// changed from here. Meant for `npm run cad -- steps` (.claude/skills/assembly-steps), which works out
+// changed from here, but for what it waits for and its job (`plan`, Harel 2027-01-01). Meant for `npm run cad -- steps` (.claude/skills/assembly-steps), which works out
 // the cameras and movements from the 3D.
 
 const vec = z.tuple([z.number(), z.number(), z.number()]);
@@ -48,13 +48,26 @@ const change = z.discriminatedUnion("action", [
   z.object({ action: z.literal("edit"), step: uuid, name: z.string().trim().min(1).max(80).optional(), ...content }),
   z.object({ action: z.literal("delete"), step: uuid }),
   z.object({ action: z.literal("reorder"), in: column, steps: z.array(z.string()).min(1).max(500).describe("Every step of the column in its new order (ids or refs). Approved steps keep their order among themselves.") }),
+  z.object({
+    action: z.literal("plan"),
+    steps: z
+      .array(
+        z.object({
+          step: z.string().describe("Its id, or the ref of one added in this call."),
+          needs: z.array(z.string()).max(200).nullable().optional().describe("The steps of the same column that must be built before it, ids or refs: only the ones it really waits for, so the rest can be built side by side. [] = it can start with nothing built; null = nobody knows, so it waits for every step before it. Left out: as it was."),
+          job: z.object({ en: z.string().trim().min(1).max(MAX_JOB), he: z.string().trim().max(MAX_JOB).default("") }).nullable().optional().describe("What it is part of: what one pair takes to one bench (\"Gearbox\"). Steps of the system's own column with the same English name are one job on the build map. Not for steps inside a sub-assembly, which is a job by itself."),
+        }),
+      )
+      .min(1)
+      .max(500),
+  }),
 ]);
 type Content = { [K in keyof typeof content]?: z.infer<(typeof content)[K]> };
 
 write(
   "draft_assembly_steps",
   { cap: "instruct", destructive: true },
-  "Write the first draft of a system's assembly steps (or, with system_id null, of the robot's own column): steps with pictures, and sub-assemblies with their parts. Everything it adds is a draft: only the CAD Team sees it on the Assembly page, and it counts for nothing, until they approve it there. It edits, deletes and moves drafts only; a step already approved is changed on the page. Give every sentence in English and Hebrew. No torque values and no Loctite (the team doesn't want them). A sub-assembly's parts must be free (in no other sub-assembly). Changes apply in order.",
+  "Write the first draft of a system's assembly steps (or, with system_id null, of the robot's own column): steps with pictures, and sub-assemblies with their parts. Everything it adds is a draft: only the CAD Team sees it on the Assembly page, and it counts for nothing, until they approve it there. It edits, deletes and moves drafts only; a step already approved is changed on the page, except that plan (what each step waits for, and its job on the build map) works on approved steps too and everyone sees it at once. Give every sentence in English and Hebrew. No torque values and no Loctite (the team doesn't want them). A sub-assembly's parts must be free (in no other sub-assembly). Changes apply in order.",
   z.object({ robot_id: uuid, system_id: uuid.nullable(), changes: z.array(change).min(1).max(300) }),
   async ({ robot_id, system_id, changes }, { member }) => {
     const data = await loadAssembly(robot_id, { drafts: true });
@@ -189,6 +202,12 @@ write(
           for (const [i, code] of [...held]) if (code === old.subRef) held.delete(i);
         }
         plan.push({ text: `Delete draft "${stepTitle(book, old)}"${inner.length ? ` and its ${count(inner.length, "step")}` : ""}`, run: () => deleteStep(robot_id, member.id, old.id) });
+      } else if (c.action === "plan") {
+        const steps = c.steps.map((s) => ({ id: known(s.step), needs: s.needs?.map(known) ?? s.needs, job: s.job }));
+        plan.push({
+          text: `What ${count(steps.length, "step")} wait for${steps.some((s) => s.job) ? ", and their jobs" : ""}`,
+          run: (made) => planSteps(robot_id, system_id, steps.map((s) => ({ ...s, id: stepId(s.id, made), needs: s.needs?.map((r) => stepId(r, made)) ?? s.needs }))),
+        });
       } else {
         const col = subName(c.in);
         const code = col ? subs.get(col) : null;

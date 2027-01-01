@@ -64,7 +64,7 @@ describe("which copy is which", () => {
 });
 
 let n = 0;
-const step = (id: string, over: Partial<SourceStep> = {}): SourceStep => ({ id, systemId: "S", subCode: null, position: n++, kind: "step", subRef: null, systemRef: null, title: id, body: "", critical: false, partKeys: [], stepRefs: [], camera: null, guide: null, draft: false, ...over });
+const step = (id: string, over: Partial<SourceStep> = {}): SourceStep => ({ id, systemId: "S", subCode: null, position: n++, kind: "step", subRef: null, systemRef: null, title: id, body: "", critical: false, partKeys: [], stepRefs: [], needs: null, job: null, camera: null, guide: null, draft: false, ...over });
 const camera = { target: [0, 0, 0], dir: [1, 1, 1], half: 0.2, projection: "ortho" } as const;
 
 const copy = (steps: SourceStep[], over: { subs?: { systemId: string; code: string; name: string; position: number }[]; subParts?: { systemId: string; partKey: string; code: string }[]; to?: GuidePart[]; taken?: string[] } = {}) => {

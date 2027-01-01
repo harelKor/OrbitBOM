@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { COTS_IN_STOCK, COTS_RELEASED, ORDER_STATUSES, cotsStatusOf } from "@/config/cots";
 import { db } from "@/db";
 import { assemblySteps, assemblySubParts, assemblySubs, assemblyTicks, inventoryGroups, members, partHistory, parts, systems, type CotsLink, type StepCamera } from "@/db/schema";
-import { short, type StepGuide } from "@/lib/assembly/guide";
+import { short, type StepGuide, type Words } from "@/lib/assembly/guide";
 import { published } from "@/lib/assembly/view";
 import { stockOf, type PartStock, type ShelfOf } from "@/lib/assembly/stock";
 import type { Worker } from "@/lib/assembly/working";
@@ -44,6 +44,8 @@ export type AssemblyStep = {
   critical: boolean;
   partKeys: string[];
   stepRefs: string[]; // earlier steps of the same column brought in whole
+  needs?: string[] | null; // the earlier steps of the column it waits for; null: every one before it
+  job?: Words | null; // the job it is part of (lib/assembly/jobs.ts)
   camera: StepCamera | null;
   imageKey: string | null;
   imageUrl: string | null;
@@ -296,6 +298,8 @@ export async function loadAssembly(robotId: string, { stock: withStock = false, 
       critical: s.critical,
       partKeys: s.partKeys,
       stepRefs: s.stepRefs,
+      needs: s.needs,
+      job: s.job,
       camera: s.camera,
       imageKey: s.imageKey,
       imageUrl: s.imageKey ? await imageUrl(s.imageKey) : null,

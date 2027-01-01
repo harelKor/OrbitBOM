@@ -65,6 +65,14 @@ const still = (v: unknown) => (typeof v === "string" && STILL.test(v) ? v : null
 const sigOf = (v: unknown) => (typeof v === "string" && /^[0-9a-z]{1,30}$/.test(v) ? { sig: v } : {});
 const axis = (v: unknown): CutAxis | null => (v === "x" || v === "y" || v === "z" ? v : null);
 
+// A job's name (assembly_steps.job): steps with the same English one are one job. One written in Hebrew only is both.
+export const MAX_JOB = 60;
+export function cleanJob(v: unknown): Words | null {
+  const w = words(v, MAX_JOB);
+  const [en, he] = [w.en.trim(), w.he.trim()];
+  return en || he ? { en: en || he, he } : null;
+}
+
 export function cleanCamera(c: unknown): StepCamera | null {
   const { target, dir, half, projection } = obj(c);
   if (!vec(target) || !vec(dir) || !num(half) || half <= 0 || (projection !== "ortho" && projection !== "perspective")) return null;

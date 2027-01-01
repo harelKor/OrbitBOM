@@ -21,7 +21,7 @@ else
     const { db, schema } = await import("@/db");
     const { eq, inArray, sql } = await import("drizzle-orm");
     const { restoreFromTrash, purgeTrash } = await import("@/lib/trash");
-    const { saveStep, reorderSteps, tickStep, deleteStep, fillStills } = await import("./steps");
+    const { saveStep, reorderSteps, tickStep, deleteStep, fillStills, planSteps } = await import("./steps");
     const { renameSub, moveSubParts, deleteSub } = await import("./subs");
     const { loadAssembly } = await import("@/lib/data/assembly");
     const { applyPartChanges } = await import("@/lib/parts/apply");
@@ -318,6 +318,31 @@ else
       expect(deletedKeys).toEqual(expect.arrayContaining([a, b, d]));
       expect(deletedKeys).not.toContain(c);
       await deleteStep(robot.id, member.id, id);
+    });
+
+    it("keeps what a step waits for to the steps before it", async () => {
+      const add = async (title: string, over: object = {}) => (await saveStep(robot.id, member.id, { ...base, title, partKeys: [], ...over })).id;
+      const a = await add("A");
+      const b = await add("B", { job: { en: " Frame ", he: "" } });
+      const c = await add("C");
+      const d = await add("D", { needs: [c, b, randomUUID()] });
+      const of = async (id: string) => (await loadAssembly(robot.id)).steps.find((s) => s.id === id)!;
+      expect([(await of(a)).needs, (await of(b)).job, (await of(d)).needs]).toEqual([null, { en: "Frame", he: "" }, [b, c]]);
+      // On approved steps, all at once; what comes later in the column is left out.
+      await planSteps(robot.id, system.id, [{ id: b, needs: [a, d] }, { id: c, needs: [a], job: { en: "Wheel", he: "גלגל" } }]);
+      expect([(await of(b)).needs, (await of(b)).job?.en, (await of(c)).needs, (await of(c)).job]).toEqual([[a], "Frame", [a], { en: "Wheel", he: "גלגל" }]);
+      await expect(planSteps(robot.id, system.id, [{ id: randomUUID(), needs: [] }])).rejects.toThrow("gone");
+      // An edit that says nothing of them leaves them.
+      await saveStep(robot.id, member.id, { ...base, id: c, title: "C2", partKeys: [] });
+      expect((await of(c)).job?.en).toBe("Wheel");
+      // Deleted: what waited for it waits for what it waited for.
+      await deleteStep(robot.id, member.id, b);
+      expect((await of(d)).needs!.sort()).toEqual([a, c].sort());
+      // Moved before a step it waited for: it doesn't any more.
+      const ids = (await loadAssembly(robot.id)).steps.filter((s) => s.systemId === system.id && !s.subCode).map((s) => s.id);
+      await reorderSteps(robot.id, system.id, null, [...ids.filter((id) => ![a, c, d].includes(id)), a, d, c]);
+      expect((await of(d)).needs).toEqual([a]);
+      for (const id of [a, c, d]) await deleteStep(robot.id, member.id, id);
     });
 
     it("brings a sub-assembly's step back only with its sub-assembly", async () => {

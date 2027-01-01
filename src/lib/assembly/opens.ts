@@ -1,7 +1,7 @@
 // "What opens more steps" (Harel, 2026-12-31): what to do so more steps can be built, the quickest first:
 // parts that wait only for their last QA, what arrived and isn't put away, an order on its way, a part being
-// made. It works out sets (two parts at QA for one step), and a step counts only when the steps before it in
-// its column are built or can be by then. Pure, over ready.ts; shown by components/assembly/OpensList.tsx.
+// made. It works out sets (two parts at QA for one step), and a step counts only when the steps it needs (the
+// ones before it in its column, when nobody said) are built or can be by then. Pure, over ready.ts; shown by components/assembly/OpensList.tsx.
 import { pileKey, type Readiness, type Stocked, type Unit } from "./ready";
 import { ROBOT, type Place } from "./groups";
 import type { Coming } from "./stock";
@@ -79,16 +79,19 @@ export function whatOpens(book: Book, ready: Pick<Readiness, "units" | "unitsOf"
   const places: Place[] = [ROBOT, ...book.systems.flatMap((s) => [{ systemId: s.id, sub: null }, ...s.subs.map((x) => ({ systemId: s.id, sub: x.code }))])];
   for (const place of places) {
     let before: Want | null = new Map(); // what the steps so far in this column wait for
+    const upToOf = new Map<string, Want | null>(); // and each step with all it needs
     for (const s of book.steps(place)) {
       if (book.done(s)) continue;
       const inner = standsFor(s);
       const own = wantOf(ready.unitsOf(s));
-      const upTo: Want | null = own && before && join(before, own);
+      const needed: Want | null = s.needs ? s.needs.reduce<Want | null>((a, id) => (a && upToOf.has(id) ? (upToOf.get(id) ? join(a, upToOf.get(id)!) : null) : a), new Map()) : before;
+      const upTo: Want | null = own && needed && join(needed, own);
+      upToOf.set(s.id, upTo);
       // A sub-assembly or a system is built on its own bench; one with steps inside is counted by those.
       const want = inner ? (book.steps(inner).length ? null : own) : upTo;
       const parts = want?.size ? partsFor(want) : null;
       if (parts) found.push({ at: found.length, parts });
-      before = upTo;
+      before = own && before && join(before, own);
     }
   }
 

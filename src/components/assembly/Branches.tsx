@@ -3,15 +3,35 @@
 import { useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { placeKey, ROBOT, subColor, type Place } from "@/lib/assembly/groups";
+import { hasJobs, jobsOf } from "@/lib/assembly/jobs";
+import type { Readiness } from "@/lib/assembly/ready";
 import type { Book } from "@/lib/assembly/view";
+import { jobKey, JobMap } from "./JobMap";
 import { Progress } from "./Progress";
 
 // The branches (Harel, 2026-11-10): the robot, its systems down a line, and each system's
 // sub-assemblies branching off it, like a version tree. Where you are is marked; a tap on any
 // row goes there. The open system's sub-assemblies are unfolded, the others fold. The robot is a
 // branch like the others, with its own steps (Harel, 2026-12-20). Only places to go to: a step is a card
-// on its place's page, never a row here (Harel, 2026-12-26).
-export function Branches({ book, robotName, at, onOpen, onFold }: { book: Book; robotName: string; at: Place; onOpen: (p: Place | null) => void; onFold?: () => void }) {
+// on its place's page, never a row here (Harel, 2026-12-26). A system whose steps are in jobs unfolds into
+// them and its sub-assemblies together, with what waits for what (JobMap, Harel 2027-01-01).
+export function Branches({
+  book,
+  ready,
+  robotName,
+  at,
+  job,
+  onOpen,
+  onFold,
+}: {
+  book: Book;
+  ready: Readiness;
+  robotName: string;
+  at: Place;
+  job: string | null;
+  onOpen: (p: Place | null, job: string | null) => void;
+  onFold?: () => void;
+}) {
   const [open, setOpen] = useState<Set<string>>(() => new Set(at.systemId ? [at.systemId] : []));
   const toggle = (id: string) =>
     setOpen((o) => {
@@ -20,18 +40,19 @@ export function Branches({ book, robotName, at, onOpen, onFold }: { book: Book; 
       else next.add(id);
       return next;
     });
-  const here = placeKey(at);
+  const here = jobKey(at, job);
   return (
     <section>
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="label">Branches</h2>
-        {onFold && (
+      {/* The phone's sheet has the title already. */}
+      {onFold && (
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="label">Branches</h2>
           <button type="button" onClick={onFold} aria-expanded title="Hide branches" className="press -my-1 -mr-1 flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-fg pointer-coarse:h-9 pointer-coarse:w-9">
             <Icon name="chevron" className="h-4 w-4" />
           </button>
-        )}
-      </div>
-      <Row here={here === placeKey(ROBOT)} trail={!!at.systemId} onClick={() => onOpen(null)}>
+        </div>
+      )}
+      <Row here={here === placeKey(ROBOT)} trail={!!at.systemId} onClick={() => onOpen(null, null)}>
         <span translate="no" dir="auto" className="min-w-0 flex-1 truncate font-semibold">{robotName}</span>
         <Progress {...book.progress(ROBOT)} />
       </Row>
@@ -42,15 +63,26 @@ export function Branches({ book, robotName, at, onOpen, onFold }: { book: Book; 
           const inside = at.systemId === s.id;
           const listed = s.subs;
           const unfolded = open.has(s.id) || inside;
+          const jobs = hasJobs(book, s.id);
           return (
             <li key={s.id} className="relative pt-1.5 pl-4">
               {/* the branch off the trunk */}
               <span className="absolute top-[19px] left-0 h-0.5 w-3 bg-line" />
-              <Row here={isHere} trail={inside && !isHere} onClick={() => onOpen(sysPlace)}>
+              <Row here={isHere} trail={inside && !isHere} onClick={() => onOpen(sysPlace, null)}>
                 <span translate="no" dir="auto" className="min-w-0 flex-1 truncate font-semibold">{s.name}</span>
                 <Progress {...book.progress(sysPlace)} />
               </Row>
-              {listed.length > 0 && (
+              {jobs && (
+                <>
+                  {!inside && (
+                    <button onClick={() => toggle(s.id)} className="press ml-1.5 text-[0.6875rem] text-subtle hover:text-fg pointer-coarse:min-h-8" aria-expanded={unfolded}>
+                      {unfolded ? "▾" : "▸"} <span>{`${jobsOf(book, s.id).length} jobs`}</span>
+                    </button>
+                  )}
+                  {unfolded && <JobMap book={book} ready={ready} systemId={s.id} here={here} onOpen={onOpen} />}
+                </>
+              )}
+              {!jobs && listed.length > 0 && (
                 <>
                   {!inside && (
                     <button onClick={() => toggle(s.id)} className="press ml-1.5 text-[0.6875rem] text-subtle hover:text-fg pointer-coarse:min-h-8" aria-expanded={unfolded}>
@@ -64,7 +96,7 @@ export function Branches({ book, robotName, at, onOpen, onFold }: { book: Book; 
                         return (
                           <li key={x.code} className="relative pt-1 pl-4">
                             <span className="absolute top-[17px] left-0 h-0.5 w-3 bg-line" />
-                            <Row here={here === placeKey(p)} dot={subColor(x.code)} onClick={() => onOpen(p)}>
+                            <Row here={here === placeKey(p)} dot={subColor(x.code)} onClick={() => onOpen(p, null)}>
                               <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">{x.name}</span>
                               <Progress {...book.progress(p)} />
                             </Row>

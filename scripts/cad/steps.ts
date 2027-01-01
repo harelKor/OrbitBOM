@@ -10,6 +10,7 @@ import { makeBuild, wayName, WAYS, type BuildStep, type StepIssue } from "../../
 import { ALL_NEW, emptyGuide, flipScene, inTurn, marksOf, MAX_SHOTS, newShot, offsetAt, projector, sceneOf, type CutAxis, type Scene, type ShotCut, type StepFlip, type StepShot, type V3, type Words } from "../../src/lib/assembly/guide";
 import type { StepCamera } from "../../src/db/schema";
 import { call } from "./client";
+import { planNeeds, showNeeds, type PlanStep } from "./needs";
 import { orderNotes } from "./order";
 import { fill, flatten, layer, number, png, VIEWS } from "./draw";
 import type { Copy, System } from "./system";
@@ -40,6 +41,8 @@ type StepIn = {
   check?: Say;
   warn?: Say; // Watch out: the one costly mistake easy to make here
   why?: Say; // Why now: one line, when the order isn't plain
+  job?: Say; // in the system's own column: what it is part of, what one pair takes to one bench
+  needs?: string[] | "all"; // ids of the steps it waits for, only to correct what the 3D says; "all": everything before it
   flip?: { part: Sel; axis: CutAxis; from?: string | V3; zoom?: number; cut?: ShotCut | null; ok: Say; bad: Say };
 };
 type File = { ai_name: string; steps: StepIn[] };
@@ -410,6 +413,19 @@ async function problems(sys: System, { steps, world, notes, nums }: Built): Prom
   return [...out, ...notes, ...wordNotes(steps), ...advice];
 }
 
+// What each waits for, and its job (needs.ts).
+const planOf = ({ steps, nums }: Built): PlanStep[] =>
+  steps.map((s) => ({
+    id: s.id,
+    title: s.sub ?? words(s.title).en,
+    column: s.column,
+    bench: !!s.sub,
+    copies: nums(s.copies),
+    moves: s.shotsOut.flatMap((x) => x.moves.map((m) => ({ copies: nums(m.items.includes(ALL_NEW) ? s.copies : s.copies.filter((c) => m.items.includes(c.item))), path: m.path }))),
+    job: s.job && !s.column ? words(s.job) : null,
+    ...(s.needs && { needs: s.needs }),
+  }));
+
 // ---------- The commands ----------
 
 export async function checkSteps(sys: System) {
@@ -417,6 +433,8 @@ export async function checkSteps(sys: System) {
   const list = await problems(sys, b);
   console.log(list.length ? list.join("\n") : "Nothing to fix.");
   console.log(`(${b.steps.length} steps, ${b.steps.reduce((n, s) => n + s.shotsOut.length, 0)} pictures)`);
+  const plan = planOf(b);
+  showNeeds(plan, await planNeeds(sys, plan, b.world));
 }
 
 // Six pictures to a sheet, numbered, with what each says; `only`: these steps, one picture a file.
@@ -526,6 +544,12 @@ export async function sendSteps(sys: System, apply: boolean) {
     const ours = new Set(order);
     changes.push({ action: "reorder", in: column || null, steps: there.map((id) => (ours.has(id) ? order.shift()! : id)) });
   }
+  // Last, once every step is there in its place: what each waits for, and its job.
+  const steps = planOf(b);
+  const needs = await planNeeds(sys, steps, b.world);
+  const ref = (id: string) => sent[id]?.id ?? id;
+  const planned = steps.filter((s) => mine.includes(s.id));
+  if (planned.length) changes.push({ action: "plan", steps: planned.map((s) => ({ step: ref(s.id), needs: needs.get(s.id)!.filter((id) => sent[id] || mine.includes(id)).map(ref), ...(!s.column && { job: s.job }) })) });
   if (!changes.length) return console.log("Nothing to send.");
   const args = { robot_id: system.robotId, system_id: system.id, ai_name: b.file.ai_name, changes };
   const plan = await call<{ confirm_token: string | null; preview: { changes: string[] } }>("draft_assembly_steps", args);

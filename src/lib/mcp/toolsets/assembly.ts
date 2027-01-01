@@ -43,6 +43,9 @@ read(
         ticked: s.tick,
         sub_assembly: s.kind === "sub" ? s.subRef : undefined,
         system_id: s.kind === "system" ? s.systemRef : undefined,
+        // The build map (lib/assembly/jobs.ts): what it is part of, and the numbers of the steps it waits for.
+        job: s.job?.en,
+        after_steps: s.needs ? s.needs.flatMap((id) => (list.findIndex((x) => x.id === id) + 1) || []) : undefined,
         brings_in_steps: s.stepRefs.length ? stepRefsOf(book, list, s).map((r) => r.n) : undefined,
         parts: s.kind !== "step" ? undefined : parts(stepKeys(book, s), s.systemId).map(({ p, n }) => ({ id: p.id, name: p.name, part_number: p.number, quantity: n, cots: p.cots })),
         ...(details && {

@@ -2272,6 +2272,11 @@ export const assemblySteps = pgTable(
     guide: jsonb("guide").$type<StepGuide>(),
     // Written by Claude and not approved yet: only who can write steps sees it (Harel, 2026-12-25).
     draft: boolean("draft").notNull().default(false),
+    // The earlier steps of its column that have to be built before it (plan/assembly-build-map.md, Harel
+    // 2027-01-01). Null: nobody said, so it waits for every step before it.
+    needs: uuid("needs").array(),
+    // What one pair takes to one bench: the steps of a column with the same job are one (by its English name).
+    job: jsonb("job").$type<{ en: string; he: string }>(),
     createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

@@ -22,10 +22,12 @@ import { uploadStill } from "./stills";
 import { useLang } from "@/components/shell/Hebrew";
 import { Icon } from "@/components/ui/Icon";
 import { Segmented } from "@/components/ui/Segmented";
-import { LOOK, ALL_NEW, emptyGuide, flipScene, MAX_SHOTS, newShot, noWords, sceneOf, stillSig, type Scene, type StepGuide, type StepShot } from "@/lib/assembly/guide";
+import { LOOK, ALL_NEW, emptyGuide, flipScene, MAX_SHOTS, newShot, MAX_JOB, noWords, say, sceneOf, stillSig, type Scene, type StepGuide, type StepShot, type Words } from "@/lib/assembly/guide";
 import { safeAction } from "@/lib/safeAction";
 
 const COMMON_TOOLS = ["2.5 mm hex key", "3 mm hex key", "4 mm hex key", "5 mm hex key", "8 mm wrench", "10 mm wrench", "Rubber mallet", "Snap ring pliers", "Arbor press", "Cordless driver"];
+
+const CHIP = "press rounded-md border border-line px-2 py-1 text-sm text-fg-2 hover:bg-raised pointer-coarse:min-h-10 aria-pressed:border-accent aria-pressed:bg-accent/15 aria-pressed:font-semibold aria-pressed:text-fg";
 
 export type EditorTarget = { kind: "step" | "sub" | "system"; step?: AssemblyStep; before?: string };
 
@@ -44,6 +46,7 @@ export function StepEditor({
   model,
   onReload,
   target,
+  job: inJob,
   onClose,
 }: {
   robotId: string;
@@ -54,6 +57,7 @@ export function StepEditor({
   model: ViewerModel | null | undefined;
   onReload?: () => void; // set when the model couldn't be fetched
   target: EditorTarget;
+  job?: Words | null; // the job open on the page: a new step joins it
   onClose: (saved?: string) => void; // saved: the step's id
 }) {
   const step = target.step;
@@ -104,8 +108,13 @@ export function StepEditor({
   // Earlier steps brought in whole, each drawn in one colour (Harel, 2026-11-10).
   // A ref to a step deleted since is dropped, so it can't block the save (ASM-4).
   const [refs, setRefs] = useState<string[]>(() => (step?.stepRefs ?? []).filter((id) => list.some((s) => s.id === id)));
+  // What it waits for (null: every step before it) and the job it is part of (Harel, 2027-01-01).
+  const [needs, setNeeds] = useState<string[] | null>(() => step?.needs?.filter((id) => list.some((s) => s.id === id)) ?? null);
+  const [job, setJob] = useState<Words | null>(() => (step ? (step.job ?? null) : (inJob ?? (list[index - 1] ?? list[index])?.job ?? null)));
+  const [newJob, setNewJob] = useState(false);
+  const jobs = useMemo(() => [...new Map(list.flatMap((s) => (s.job ? [[s.job.en, s.job] as const] : []))).values()], [list]);
   // What was written, to ask before it is thrown away. Turning the 3D alone isn't.
-  const written = JSON.stringify([title, guide, body, subName, subRef, [...picked].sort(), refs]);
+  const written = JSON.stringify([title, guide, body, subName, subRef, [...picked].sort(), refs, needs, job]);
   const [opened] = useState(written);
   const leave = async () => {
     if (busy) return;
@@ -307,6 +316,8 @@ export function StepEditor({
       critical: step?.critical ?? false, // no longer shown (Harel, 2026-12-26)
       partKeys: target.kind === "step" ? [...picked] : [],
       stepRefs: refs,
+      needs,
+      ...(place.systemId && !place.sub && { job: job && (job.en.trim() || job.he.trim()) ? job : null }),
       camera,
       imageKey,
       before: step ? null : (target.before ?? null),
@@ -559,6 +570,51 @@ export function StepEditor({
                 </p>
               )}
               <p className="mt-1.5 text-xs text-subtle">Or tap parts in the 3D: a tap takes that one copy, Shift-click every copy.</p>
+            </div>
+          )}
+          {place.systemId && !place.sub && (
+            <div>
+              <p className="label mb-1">Job</p>
+              <div className="flex flex-wrap gap-1.5">
+                {jobs.map((j) => (
+                  <button key={j.en} type="button" translate="no" dir="auto" aria-pressed={!newJob && job?.en === j.en} onClick={() => (setNewJob(false), setJob(!newJob && job?.en === j.en ? null : j))} className={CHIP}>
+                    {say(j, lang)}
+                  </button>
+                ))}
+                <button type="button" aria-pressed={newJob} onClick={() => (setNewJob(!newJob), setJob(newJob ? null : noWords()))} className={CHIP}>
+                  + New job
+                </button>
+              </div>
+              {newJob && (
+                <div className="mt-1.5">
+                  <WordsInput value={job ?? noWords()} lang={lang} onChange={setJob} max={MAX_JOB} label="Job" placeholder="Gearbox" />
+                </div>
+              )}
+              <p className="mt-1.5 text-xs text-subtle">Steps of one job are built at one bench, and are one row in Branches.</p>
+            </div>
+          )}
+          {target.kind === "step" && earlier.length > 0 && (
+            <div>
+              <p className="label mb-1">Can start after</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button type="button" aria-pressed={needs === null} onClick={() => setNeeds(needs === null ? [] : null)} className={CHIP}>
+                  Every step before it
+                </button>
+                {earlier.filter((e) => needs?.includes(e.id)).map((e) => (
+                  <button key={e.id} type="button" aria-pressed onClick={() => setNeeds((n) => n!.filter((x) => x !== e.id))} title="Take out" className={`${CHIP} flex max-w-full items-center gap-1.5`}>
+                    <span className="shrink-0 tabular-nums">{list.indexOf(e) + 1}.</span>
+                    <span translate="no" dir="auto" className="min-w-0 truncate">{stepTitle(book, e, appLang)}</span>
+                    <span aria-hidden className="text-muted">✕</span>
+                  </button>
+                ))}
+                <select className="input w-44" value="" aria-label="Add a step" onChange={(e) => setNeeds((n) => [...(n ?? []), e.target.value])}>
+                  <option value="">+ Add a step</option>
+                  {earlier.filter((e) => !needs?.includes(e.id)).map((e) => (
+                    <option key={e.id} value={e.id} translate="no">{`${list.indexOf(e) + 1}. ${stepTitle(book, e, appLang)}`}</option>
+                  ))}
+                </select>
+              </div>
+              {needs?.length === 0 && <p className="mt-1.5 text-xs text-subtle">Nothing: it can start at once.</p>}
             </div>
           )}
           {earlier.length > 0 && (

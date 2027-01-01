@@ -31,6 +31,7 @@ export type StepReady = {
   // missing; gone = a part of it left CAD.
   state: "done" | "now" | "after" | "waiting" | "gone";
   after: AssemblyStep | null;
+  before: AssemblyStep[]; // the steps it waits for, not built yet
   needs: Need[]; // a sub-assembly or system step: all of what's inside
   short: Need[]; // one per part
   gone: number;
@@ -43,6 +44,7 @@ export type StepReady = {
 export type NowStep = { place: Place; step: AssemblyStep; n: number; more?: number };
 export type PlaceReady = {
   now: NowStep[]; // this column's own steps and those of the places under it
+  soon: NowStep[]; // what can be built straight after those, its parts here too (only steps whose needs are known)
   after: AssemblyStep[]; // this column's
   waiting: AssemblyStep[]; // this column's
   short: Need[]; // one per part, everything in the place
@@ -171,18 +173,26 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
     return i < 0 ? list.length : i;
   }
 
+  // The steps a step waits for: of those it needs, the ones not built yet (Harel, 2027-01-01). When nobody
+  // said what it needs, the step that stops its column. A sub-assembly or a system is built on its own
+  // bench: the steps round it don't hold it.
+  function waitsFor(s: AssemblyStep, list: AssemblyStep[]): AssemblyStep[] {
+    if (standsFor(s)) return [];
+    if (s.needs) return list.filter((x) => s.needs!.includes(x.id) && !book.done(x));
+    const at = stopper(list);
+    return list.indexOf(s) > at ? [list[at]] : [];
+  }
+
   function stepReady(s: AssemblyStep): StepReady {
     const own = unitsOf({ step: s });
-    const list = book.steps({ systemId: s.systemId, sub: s.subCode });
-    const at = stopper(list);
+    const before = waitsFor(s, book.steps({ systemId: s.systemId, sub: s.subCode }));
     const inner = standsFor(s);
     const inSteps = inner ? book.steps(inner).length : 0;
     const base = plainState(s);
-    // A sub-assembly or a system is built on its own bench: the steps before it don't hold it.
-    const free = !!inner || list.indexOf(s) < at;
     return {
-      state: base === "ready" ? (free ? "now" : "after") : base,
-      after: base === "ready" && !free ? list[at] : null,
+      state: base === "ready" ? (before.length ? "after" : "now") : base,
+      after: base === "ready" ? (before[0] ?? null) : null,
+      before: base === "done" ? [] : before,
       needs: own.flatMap((u) => u.needs),
       short: shortOf(own),
       gone: own.reduce((n, u) => n + (u.ticked ? 0 : u.gone), 0),
@@ -194,8 +204,7 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
 
   function placeReady(p: Place): PlaceReady {
     const list = book.steps(p);
-    const at = stopper(list);
-    const out: PlaceReady = { now: [], after: [], waiting: [], short: shortOf(unitsOf({ place: p })) };
+    const out: PlaceReady = { now: [], soon: [], after: [], waiting: [], short: shortOf(unitsOf({ place: p })) };
     list.forEach((s, i) => {
       const state = plainState(s);
       const inner = standsFor(s);
@@ -208,8 +217,14 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
       if (inner && book.steps(inner).length) {
         if (state !== "ready") out.waiting.push(s);
       } else if (state !== "ready") out.waiting.push(s);
-      else if (inner || i < at) out.now.push({ place: p, step: s, n: i + 1 });
-      else out.after.push(s);
+      else {
+        const before = waitsFor(s, list);
+        if (!before.length) out.now.push({ place: p, step: s, n: i + 1 });
+        else {
+          out.after.push(s);
+          if (s.needs && before.every((b) => [...out.now, ...out.soon].some((x) => x.step === b))) out.soon.push({ place: p, step: s, n: i + 1 });
+        }
+      }
     });
     // The places under it, whether or not a step here stands for them.
     const under: Place[] = !p.systemId
@@ -217,7 +232,11 @@ export function makeReadiness(book: Book, data: AssemblyData): Readiness {
       : p.sub
         ? []
         : (book.systems.find((s) => s.id === p.systemId)?.subs ?? []).map((x) => ({ systemId: p.systemId, sub: x.code }));
-    for (const u of under) out.now.push(...placeReady(u).now);
+    for (const u of under) {
+      const { now, soon } = placeReady(u);
+      out.now.push(...now);
+      out.soon.push(...soon);
+    }
     return out;
   }
 }
