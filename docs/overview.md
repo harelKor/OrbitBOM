@@ -86,6 +86,7 @@ hidden in the UI.
 | `/s/<code>` | What a sticker's QR code opens: is the part still the right version, its status, drawing, Open part | everyone |
 | `/robots/<id>/cad-review` | CAD page: 3D, comments, versions, Design check (`?system=` isolates one system) | CAD, mentors |
 | `/robots/<id>/assembly` | Assembly guide | Build |
+| `/robots/<id>/wiring` | The robot's wiring: 3D, steps, cut lists, channel map, weight (made by a Claude session, only on a robot that has one) | Build |
 | `/robots/<id>/issues` | Issues: what broke and why, each a job with an owner, and the season's Lessons (only a robot in the Playing phase) | Build, CAD, mentors |
 | `/robots/<id>/review` | To Review (automatic changes to approve) | CAD |
 | `/robots/<id>/inventory` | What this robot draws from the shelf; raw-stock planner | Build, mentors |
@@ -97,7 +98,7 @@ hidden in the UI.
 | `/members`, `/profile`, `/settings` | Team and project requests, own profile (MCP token, Onshape connect), app settings (categories, places, map, backups, recently deleted) | admins / everyone |
 | `/onshape/panel` (+ `/comments`, `/geometry`) | Runs inside Onshape | CAD |
 | `/login`, `/pending`, `/invite/<token>` | Sign-in, waiting for approval, invites | new people |
-| `/dev/viewer`, `/dev/shop-map`, `/dev/assembly`, `/dev/label-printer` | Sandboxes (local dev only; 404 in production) | developers |
+| `/dev/viewer`, `/dev/shop-map`, `/dev/assembly`, `/dev/wiring`, `/dev/label-printer` | Sandboxes (local dev only; 404 in production) | developers |
 
 Some old URLs only redirect (`/reviews`, `/robots/<id>/main`, `/systems/<id>/cad-review`).
 

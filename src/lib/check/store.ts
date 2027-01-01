@@ -2,21 +2,26 @@ import "server-only";
 import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { getMachine } from "@/config/machines";
 import { db, schema } from "@/db";
+import { wiringWeight } from "@/lib/data/wiring";
 import { partKey } from "@/lib/model/assembly";
 import { reweigh, type PartFacts } from "./weight";
 import { pairKey, type AiReview, type CheckLimits, type CheckResults, type SavedCheck } from "./types";
 
 const { designChecks, designCheckIgnores, partWeights, parts, robots, systems, members } = schema;
 
+// The wires, which the CAD has none of (Harel, 2027-01-01: "so we can better check the total weight after
+// CAD"): added to a run's total wherever it's read, never saved into it, so new wiring counts at once.
+export type WiringAdds = { totalG: number; guessedG: number } | null;
+
 // What the CAD page's Design check needs to run and show (a GET, src/app/api/robots/<id>/design-check):
 // the robot's limits, what the database knows about each part for its weight, the pairs marked
 // fine, and the newest saved run on this model. Database only.
-export type CheckData = { limits: CheckLimits; facts: Record<string, PartFacts>; ignored: string[]; latest: SavedCheck | null };
+export type CheckData = { limits: CheckLimits; facts: Record<string, PartFacts>; ignored: string[]; latest: SavedCheck | null; wiring: WiringAdds };
 
 export async function loadCheckData(robotId: string, model: "final" | "basepart"): Promise<CheckData | null> {
   const [robot] = await db.select({ limits: robots.checkLimits }).from(robots).where(eq(robots.id, robotId));
   if (!robot) return null;
-  const [rows, ignores, latest] = await Promise.all([
+  const [rows, ignores, latest, wiring] = await Promise.all([
     db
       .select({ did: parts.sourceDid, eid: parts.sourceEid, pid: parts.onshapePartId, material: parts.material, geometry: parts.geometry, process1: parts.process1, addedProcesses: parts.addedProcesses, classification: parts.classification })
       .from(parts)
@@ -30,6 +35,7 @@ export async function loadCheckData(robotId: string, model: "final" | "basepart"
       .where(and(eq(designChecks.robotId, robotId), eq(designChecks.model, model)))
       .orderBy(desc(designChecks.createdAt))
       .limit(1),
+    wiringWeight(robotId, model),
   ]);
   const facts: Record<string, PartFacts> = {};
   for (const r of rows) {
@@ -47,6 +53,7 @@ export async function loadCheckData(robotId: string, model: "final" | "basepart"
     facts,
     ignored: ignores.map((i) => i.pair),
     latest: l ? { id: l.id, model: l.model === "basepart" ? "basepart" : "final", sig: l.sig, ranAt: l.ranAt.toISOString(), ranBy: l.ranBy, results: l.results } : null,
+    wiring: wiring && { totalG: wiring.totalG, guessedG: wiring.guessedG },
   };
 }
 

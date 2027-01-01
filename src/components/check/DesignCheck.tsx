@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { CALL_COSTS, costHint } from "@/config/callCosts";
 import { useCallback, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 import { aiReviewCheck, aiSuggestLoads, saveCheckLimits, saveDesignCheck, savePartWeight, setFindingIgnored, setOverlapIgnored } from "@/app/(app)/design-check-actions";
@@ -188,7 +189,8 @@ export function DesignCheck({
   const usual = clashes.filter((c) => c.expected);
   const weightParts = (results?.weight.parts ?? []).filter((p) => !onlySystem || p.systemId === onlySystem);
   const limits = data?.limits ?? {};
-  const totalG = onlySystem ? (results?.weight.bySystem.find((s) => s.systemId === onlySystem)?.g ?? 0) : (results?.weight.totalG ?? 0);
+  const wiringG = onlySystem ? 0 : (data?.wiring?.totalG ?? 0);
+  const totalG = onlySystem ? (results?.weight.bySystem.find((s) => s.systemId === onlySystem)?.g ?? 0) : (results?.weight.totalG ?? 0) + wiringG;
   const limitKg = onlySystem ? (limits.budgets?.[onlySystem] ?? null) : (limits.weightKg ?? null);
   const env = results?.envelope;
   const issues =
@@ -294,7 +296,7 @@ Likely fix: ${ai.fixes[id]}` : text);
                       <p className="mt-1 text-[0.6875rem] text-muted">Sends the findings&apos; names and numbers (no pictures) to Google&apos;s free Gemini, which may use them to improve its products.</p>
                     </div>
                   )}
-                  <Weight totalG={totalG} limitKg={limitKg} parts={weightParts} bySystem={onlySystem ? [] : results.weight.bySystem} budgets={limits.budgets ?? {}} sysName={sysName} excluded={(limits.exclude ?? []).map((id) => sysName.get(id) ?? "System")} canSet={canCheck} onSet={setWeight} onShow={(p) => onShow({ keys: [p.key], body: "", key: p.key, name: p.name, systemId: p.systemId, pin: null })} />
+                  <Weight totalG={totalG} wiringG={wiringG} robotId={robotId} limitKg={limitKg} parts={weightParts} bySystem={onlySystem ? [] : results.weight.bySystem} budgets={limits.budgets ?? {}} sysName={sysName} excluded={(limits.exclude ?? []).map((id) => sysName.get(id) ?? "System")} canSet={canCheck} onSet={setWeight} onShow={(p) => onShow({ keys: [p.key], body: "", key: p.key, name: p.name, systemId: p.systemId, pin: null })} />
                   {!onlySystem && env && (
                     <Block title="Size">
                       <Row label="Frame perimeter" value={`${Math.round(env.perimeterMm)} mm · ${inch(env.perimeterMm)} in`} over={!!limits.perimeterMm && env.perimeterMm > limits.perimeterMm} limit={limits.perimeterMm ? `${Math.round(limits.perimeterMm)} mm · ${inch(limits.perimeterMm)} in` : null} />
@@ -526,6 +528,8 @@ function ClashRow({ c, fix, canCheck, onShow, onOverlap, onComment, onFine }: { 
 
 function Weight({
   totalG,
+  wiringG,
+  robotId,
   limitKg,
   parts,
   bySystem,
@@ -537,6 +541,8 @@ function Weight({
   onShow,
 }: {
   totalG: number;
+  wiringG: number; // in the total; 0 = no wiring yet, or one system
+  robotId: string;
   limitKg: number | null;
   parts: WeightPart[];
   bySystem: { systemId: string | null; g: number }[];
@@ -570,7 +576,7 @@ function Weight({
         From each part&apos;s volume and material; printed parts at {Math.round(0.6 * 100)}% solid.{excluded.length ? ` Leaves out ${excluded.join(", ")}.` : ""}
         {guessed.length ? ` ${guessed.length} part${guessed.length > 1 ? "s have" : " has"} no known material and count${guessed.length > 1 ? "" : "s"} as aluminium: set their weight below.` : ""}
       </p>
-      {bySystem.length > 1 && (
+      {(bySystem.length > 1 || wiringG > 0) && (
         <ul className="space-y-0.5">
           {bySystem.map((s) => {
             const budget = s.systemId ? budgets[s.systemId] : undefined;
@@ -585,6 +591,14 @@ function Weight({
               </li>
             );
           })}
+          {wiringG > 0 && (
+            <li className="flex gap-2 text-xs">
+              <Link href={`/robots/${robotId}/wiring`} className="min-w-0 flex-1 text-fg-2 hover:underline">
+                Wiring
+              </Link>
+              <span className="text-fg tabular-nums">{kg(wiringG)} kg</span>
+            </li>
+          )}
         </ul>
       )}
       {guessed.length > 0 && (

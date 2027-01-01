@@ -272,6 +272,12 @@ export function LeftNav({
           <Item href={base && `${base}/assembly`} icon="screw" active={pathname.endsWith("/assembly")}>
             Assembly
           </Item>
+          {/* Once Claude sent its wiring (plan/robot-wiring.md); before an admin shows it, only for admins. */}
+          {base && (robot!.wiring === "shown" || (robot!.wiring && canManage)) && (
+            <Item href={`${base}/wiring`} icon="bolt" active={pathname.endsWith("/wiring")}>
+              Wiring
+            </Item>
+          )}
           {/* What broke on it and why: only a robot that's playing (Harel, 2026-12-24). */}
           {base && robot!.phase === "playing" && (
             <div className="relative flex items-center">

@@ -4,6 +4,7 @@ import { requireCapability } from "@/lib/mode";
 import { AiError, reviewRun, suggestLoads, type LoadGuess, type LoadInput } from "@/lib/check/ai";
 import { latestRun, reweighLatest, saveCheck, saveReview, setIgnored, setIgnoredId, setLimits, setPartWeight } from "@/lib/check/store";
 import type { AiReview, CheckLimits, CheckResults } from "@/lib/check/types";
+import { wiringWeight } from "@/lib/data/wiring";
 import { isUuid } from "@/lib/uuid";
 
 // Design check (plan/design-check.md): the run happens in the CAD member's browser; these save
@@ -80,7 +81,8 @@ export async function aiReviewCheck(robotId: string, model: "final" | "basepart"
   const last = await latestRun(robotId, model);
   if (!last) return { error: "Run the check first." };
   try {
-    const ai = await reviewRun(last.robot, last.limits, last.run.results, last.systems);
+    const wiring = await wiringWeight(robotId, model);
+    const ai = await reviewRun(last.robot, last.limits, last.run.results, last.systems, wiring?.totalG);
     await saveReview(last.run.id, ai);
     return { ai };
   } catch (err) {

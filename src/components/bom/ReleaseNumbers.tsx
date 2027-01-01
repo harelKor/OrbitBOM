@@ -65,7 +65,7 @@ const Weights = ({ n }: { n: number }) => (n ? <span className={warn}>{n === 1 ?
 
 function Limits({ robot }: { robot: ReleaseNumbers["robot"] }) {
   if (!robot) return null;
-  const { check, totalKg, limits, over: past } = robot;
+  const { check, totalKg, wiringKg, limits, over: past } = robot;
   if (!check) return <span className={warn}>No Design check yet</span>;
   const size = check.size;
   return (
@@ -73,6 +73,7 @@ function Limits({ robot }: { robot: ReleaseNumbers["robot"] }) {
       {totalKg != null && (
         <span className={past.weight ? over : "text-fg-2"}>
           <bdi dir="ltr" className="whitespace-nowrap">{limits.weightKg ? `${totalKg.toFixed(1)} / ${limits.weightKg}` : totalKg.toFixed(1)}</bdi> <span>kg</span>
+          {!!wiringKg && <span>, wiring included</span>}
         </span>
       )}
       {size && (

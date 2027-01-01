@@ -14,6 +14,7 @@ import { countInventoryReviews } from "@/lib/review/inventory";
 import { cachedQuery } from "./cache";
 import { openIssueCounts } from "./issues";
 import { liveStatusRows } from "./liveStatus";
+import { robotsWired } from "./wiring";
 
 const { robots, systems, parts, partReviews } = schema;
 
@@ -48,6 +49,7 @@ export type ShellRobot = {
   print: { total: number; byPrinter: Record<string, number> };
   review: number; // parts waiting in To Review
   issues: number; // robot issues not closed yet (plan/robot-issues.md)
+  wiring: "shown" | "admins" | null; // has a wiring (plan/robot-wiring.md); "admins": not shown to the team yet
 };
 
 // The right sidebar: every robot with its systems, completion and a picture. A system's
@@ -58,7 +60,7 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
   // One read of the systems for the panel and their sync state (a Drizzle query runs again each
   // time it is awaited, so it is turned into a promise once).
   const systemsRead = cachedQuery(db.select().from(systems).orderBy(asc(systems.name)), ["systems"]);
-  const [robotRows, systemRows, statusRows, partThumbs, reviewRows, sync, inventoryReviews, issues] = await Promise.all([
+  const [robotRows, systemRows, statusRows, partThumbs, reviewRows, sync, inventoryReviews, issues, wired] = await Promise.all([
     cachedQuery(db.select().from(robots).orderBy(desc(robots.year), asc(robots.name)), ["robots"]),
     systemsRead,
     liveStatusRows(),
@@ -83,6 +85,7 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
     // Inventory changes waiting in To Review count on every active robot (one shared shelf).
     countInventoryReviews(),
     openIssueCounts(),
+    robotsWired(),
   ]);
   const partThumb = new Map(partThumbs.map((t) => [t.systemId, thumbKey(t.id, t.rev!)]));
   const reviewsOf = new Map(reviewRows.map((r) => [r.systemId, r.n]));
@@ -145,6 +148,7 @@ async function loadShellRobots(): Promise<ShellRobot[]> {
         print,
         review: own.reduce((n, s) => n + (reviewsOf.get(s.id) ?? 0), 0) + (r.folder === "old" ? 0 : inventoryReviews),
         issues: issues.get(r.id) ?? 0,
+        wiring: wired.has(r.id) ? (wired.get(r.id)!.shown ? "shown" : "admins") : null,
         id: r.id,
         name: r.name,
         year: r.year,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { cubeMatrix } from "./camera";
+import { cubeMatrix, type CameraTools } from "./camera";
 import type { SectionView } from "./section";
 import { QUALITY_LABELS, type Quality } from "./quality";
 import { UnitsSwitch } from "./units";
@@ -38,28 +38,31 @@ const box = "rounded-md border border-line bg-surface/95 shadow-sm backdrop-blur
 // should help a phone run the view). On phones it's 64 px, no arrows (a swipe turns the view). The `?` key opens the shortcuts sheet.
 const arrowStep = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => (e.shiftKey ? 90 : e.ctrlKey || e.metaKey ? 5 : 15);
 
-export function ViewCube({ tools }: { tools: SceneTools }) {
+// `basic`: a view with only a camera (the Wiring page), so no quality, edges, units, section or explode.
+export function ViewCube(props: { tools: SceneTools; basic?: undefined } | { tools: CameraTools; basic: [string, string][] }) {
+  const { tools } = props;
+  const full = props.basic ? null : props.tools;
   const cube = useRef<HTMLDivElement>(null);
   const [hot, setHot] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(false);
   const [ortho, setOrtho] = useState(() => tools.projection() === "ortho");
   const [section, setSection] = useState<SectionView | null>(null);
-  const [edges, setEdges] = useState(() => tools.edges());
-  const [quality, setQuality] = useState<Quality>(() => tools.quality());
+  const [edges, setEdges] = useState(() => full?.edges() ?? true);
+  const [quality, setQuality] = useState<Quality>(() => full?.quality() ?? 1);
 
   useEffect(() => {
     const stop = tools.watch((q) => {
       if (cube.current) cube.current.style.transform = cubeMatrix(q);
     });
-    const unSection = tools.onSection(setSection);
+    const unSection = full?.onSection(setSection);
     tools.onShortcuts(() => setHelp((h) => !h));
     return () => {
       stop();
-      unSection();
+      unSection?.();
       tools.onShortcuts(null);
     };
-  }, [tools]);
+  }, [tools, full]);
 
   // The menu and the sheet close on a click elsewhere or Esc.
   useEffect(() => {
@@ -150,8 +153,10 @@ export function ViewCube({ tools }: { tools: SceneTools }) {
           onClick={() => {
             // A view put back from a comment or a link may have changed these since the menu was last open.
             setOrtho(tools.projection() === "ortho");
-            setEdges(tools.edges());
-            setQuality(tools.quality());
+            if (full) {
+              setEdges(full.edges());
+              setQuality(full.quality());
+            }
             setMenu(!menu);
           }}
         >
@@ -170,6 +175,8 @@ export function ViewCube({ tools }: { tools: SceneTools }) {
             <button className={item} role="menuitemradio" aria-checked={ortho} onClick={() => project(true)}>
               <span className="w-3 text-accent-hover">{ortho ? "✓" : ""}</span>Orthographic
             </button>
+            {full && (
+              <>
             {/* Quality and Edges replace the render modes (Harel, 2026-11-19); both stay open to try. */}
             <div className={line} />
             <label className="flex flex-col gap-1 px-2 py-1.5 text-xs text-fg-2" title="Lower runs smoother on slow devices; remembered on this device">
@@ -188,7 +195,7 @@ export function ViewCube({ tools }: { tools: SceneTools }) {
                 className="ml-5 h-1 accent-accent pointer-coarse:h-9"
                 onChange={(e) => {
                   const q = Number(e.target.value) as Quality;
-                  tools.setQuality(q);
+                  full.setQuality(q);
                   setQuality(q);
                 }}
               />
@@ -198,7 +205,7 @@ export function ViewCube({ tools }: { tools: SceneTools }) {
               role="menuitemcheckbox"
               aria-checked={edges}
               onClick={() => {
-                tools.setEdges(!edges);
+                full.setEdges(!edges);
                 setEdges(!edges);
               }}
             >
@@ -212,28 +219,30 @@ export function ViewCube({ tools }: { tools: SceneTools }) {
             </div>
             <div className={line} />
             {!section && (
-              <button className={item} role="menuitem" onClick={run(() => tools.sectionShow(true))}>
+              <button className={item} role="menuitem" onClick={run(() => full.sectionShow(true))}>
                 <span className="w-3" />
                 Section view <kbd className={hint}>Shift+X</kbd>
               </button>
             )}
             {section && !section.open && (
-              <button className={item} role="menuitem" onClick={run(() => tools.sectionEdit())}>
+              <button className={item} role="menuitem" onClick={run(() => full.sectionEdit())}>
                 <span className="w-3" />
                 Edit section view
               </button>
             )}
             {section && (
-              <button className={item} role="menuitem" onClick={run(() => tools.sectionShow(false))}>
+              <button className={item} role="menuitem" onClick={run(() => full.sectionShow(false))}>
                 <span className="w-3" />
                 Turn off section view <kbd className={hint}>Shift+X</kbd>
               </button>
             )}
             {/* Onshape's exploded view (S7). */}
-            <button className={item} role="menuitem" onClick={run(() => tools.explodeShow(true))}>
+            <button className={item} role="menuitem" onClick={run(() => full.explodeShow(true))}>
               <span className="w-3" />
               Exploded view
             </button>
+              </>
+            )}
             <div className={`${line} pointer-coarse:hidden`} />
             <button className={`${item} pointer-coarse:hidden`} role="menuitem" onClick={run(() => setHelp(true))}>
               <span className="w-3" />
@@ -242,7 +251,7 @@ export function ViewCube({ tools }: { tools: SceneTools }) {
           </div>
         )}
       </div>
-      {help && <Shortcuts onClose={() => setHelp(false)} />}
+      {help && <Shortcuts list={props.basic ?? SHORTCUTS} onClose={() => setHelp(false)} />}
     </>
   );
 }
@@ -268,7 +277,7 @@ const SHORTCUTS: [string, string][] = [
   ["?", "This list"],
 ];
 
-function Shortcuts({ onClose }: { onClose: () => void }) {
+function Shortcuts({ list, onClose }: { list: [string, string][]; onClose: () => void }) {
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/10 p-4" onClick={(e) => (e.stopPropagation(), onClose())} onPointerDown={(e) => e.stopPropagation()}>
       <div className={`w-full max-w-sm animate-pop p-3 ${box}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Keyboard shortcuts">
@@ -279,7 +288,7 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
-          {SHORTCUTS.map(([k, what]) => (
+          {list.map(([k, what]) => (
             <div key={k} className="contents">
               <dt>
                 <kbd className="rounded border border-line bg-raised px-1.5 py-0.5 font-mono text-[0.6875rem] whitespace-nowrap text-fg">{k}</kbd>

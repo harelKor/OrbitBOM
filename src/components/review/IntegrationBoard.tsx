@@ -212,7 +212,10 @@ function Total({ n }: { n: RobotNumbers }) {
   const limit = n.limits.weightKg;
   return (
     <div className="flex items-baseline gap-3">
-      <span className="flex-1 font-semibold">Total weight</span>
+      <span className="flex-1 font-semibold">
+        <span>Total weight</span>
+        {n.totalKg != null && !!n.wiringKg && <span className="block text-xs font-normal text-subtle tabular-nums">{`With ${n.wiringKg.toFixed(2)} kg of wiring`}</span>}
+      </span>
       {change ? <Change kg={change} /> : null}
       <span className={`text-lg font-semibold tabular-nums ${n.totalKg == null ? "text-subtle" : over ? red : n.check?.moved ? amber : ""}`}>
         <Kg kg={n.totalKg} of={limit} />

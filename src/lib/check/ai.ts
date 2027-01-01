@@ -68,7 +68,7 @@ const REVIEW_SCHEMA = {
   required: ["summary", "fixes"],
 };
 
-export async function reviewRun(robot: string, limits: CheckLimits, r: CheckResults, systems: Record<string, string>): Promise<AiReview> {
+export async function reviewRun(robot: string, limits: CheckLimits, r: CheckResults, systems: Record<string, string>, wiringG = 0): Promise<AiReview> {
   const kg = (g: number) => (g / 1000).toFixed(1);
   const items = [
     ...r.clashes.filter((c) => !c.expected).slice(0, 30).map((c) => ({ id: `clash:${c.a}|${c.b}`, text: `${c.aName} and ${c.bName} overlap${c.depthMm >= 0.1 ? ` by about ${c.depthMm.toFixed(1)} mm` : ""}${c.copies > 1 ? ` (${c.copies} places)` : ""}.` })),
@@ -77,7 +77,7 @@ export async function reviewRun(robot: string, limits: CheckLimits, r: CheckResu
   const sys = r.weight.bySystem.map((s) => `${s.systemId ? (systems[s.systemId] ?? "a system") : "no system"} ${kg(s.g)} kg${s.systemId && limits.budgets?.[s.systemId] ? ` (budget ${limits.budgets[s.systemId]} kg)` : ""}`).join(", ");
   const env = r.envelope;
   const text = `You are a senior mentor reviewing a FIRST Robotics Competition robot's CAD ("${robot}") from an automatic design check. The numbers below were measured from the 3D model; trust them, don't invent others.
-Weight: ${kg(r.weight.totalG)} kg${limits.weightKg ? ` (limit ${limits.weightKg} kg)` : ""}. By system: ${sys}.
+Weight: ${kg(r.weight.totalG + wiringG)} kg${limits.weightKg ? ` (limit ${limits.weightKg} kg)` : ""}. By system: ${sys}${wiringG ? `, wiring ${kg(wiringG)} kg` : ""}.
 ${env ? `Frame perimeter ${env.perimeterMm.toFixed(0)} mm${limits.perimeterMm ? ` (limit ${limits.perimeterMm})` : ""}, frame ${env.lengthMm.toFixed(0)} × ${env.widthMm.toFixed(0)} mm, height ${env.heightMm.toFixed(0)} mm${limits.heightMm ? ` (limit ${limits.heightMm})` : ""}${env.out.length ? `; ${env.out.length} parts reach past the frame perimeter, the most ${env.out[0].name} by ${env.out[0].mm} mm` : ""}.` : ""}
 Findings:
 ${items.map((i) => `- (${i.id}) ${i.text}`).join("\n") || "- none"}

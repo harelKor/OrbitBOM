@@ -39,6 +39,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { IntegrationNumbers } from "../lib/reviews/integration";
+import type { WiringData, WiringLines } from "../lib/wiring/types";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -2349,6 +2350,47 @@ export const pitTicks = pgTable(
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.lineId, t.what] })],
+);
+
+// A robot's wiring, made whole by a session with Claude and sent through MCP (plan/robot-wiring.md, Harel
+// 2026-12-31): never edited here. A new one is a new row; the newest few are kept (lib/wiring/store.ts).
+export const robotWirings = pgTable(
+  "robot_wirings",
+  {
+    id: id(),
+    robotId: uuid("robot_id")
+      .notNull()
+      .references(() => robots.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(), // W1, W2… on the page
+    data: jsonb("data").$type<WiringData>().notNull(), // the lists and the words
+    lines: jsonb("lines").$type<WiringLines>().notNull(), // what only the 3D draws
+    modelKey: text("model_key").notNull(), // R2, wiring/<robot>/: the robot as it was when the wires were laid
+    modelBytes: integer("model_bytes").notNull(),
+    // Each system's CAD then ("v:<id>"), so the page can say which moved since.
+    cad: jsonb("cad").$type<Record<string, string>>().notNull(),
+    note: text("note"), // what changed in it, in Claude's words
+    aiName: text("ai_name"),
+    createdBy: uuid("created_by").references(() => members.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    // When an admin showed it to the team; the newest shown is the one members see. Null: admins only.
+    shownAt: timestamp("shown_at", { withTimezone: true }),
+  },
+  (t) => [unique("robot_wirings_seq_uq").on(t.robotId, t.seq)],
+);
+
+// What's done on the real robot: a cable, a box or a step (lib/wiring/ticks.ts). Two people ticking the same
+// one: the first stays. By key and not by version, so a new wiring keeps the ticks of what didn't change.
+export const wiringTicks = pgTable(
+  "wiring_ticks",
+  {
+    robotId: uuid("robot_id")
+      .notNull()
+      .references(() => robots.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    memberId: uuid("member_id").references(() => members.id, { onDelete: "set null" }),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.robotId, t.key] })],
 );
 
 // One counter per table the server keeps in memory (src/lib/data/cache.ts). Triggers (migration

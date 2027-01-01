@@ -40,6 +40,8 @@ export const BACKUP_TABLES = {
   // What broke and why (plan/robot-issues.md): kept with the BOM it is about.
   robotIssues: schema.robotIssues,
   prototypeTests: schema.prototypeTests,
+  robotWirings: schema.robotWirings,
+  wiringTicks: schema.wiringTicks,
   pitEvents: schema.pitEvents,
   pitLines: schema.pitLines,
   pitTicks: schema.pitTicks,
