@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   MOST_A_DAY,
   PACE_FLOOR_CALLS,
@@ -28,6 +28,8 @@ function run(day: string, used: number, spend: (cap: number, day: string) => num
   }
   return { caps, used };
 }
+
+vi.unmock("@/config/onshapeBudget"); // the real pacing (src/test/onshapeBudget.ts)
 
 describe("Onshape year pacing", () => {
   it("counts the days left to the next renewal, today included", () => {

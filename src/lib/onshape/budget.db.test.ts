@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.unmock("@/config/onshapeBudget"); // the real pacing (src/test/onshapeBudget.ts)
 const url = process.env.TEST_DATABASE_URL;
 
 if (!url) describe.skip("Onshape call budget (database): set TEST_DATABASE_URL", () => {});
