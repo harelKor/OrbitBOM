@@ -1,6 +1,6 @@
 # What the proof taught us (2027-01-01)
 
-Tried in a private test document. Nothing here is used by the site yet. Onshape's inside names can change any day.
+Tried in a private test document. What the extension does: `plan/onshape-extension.md`. Onshape's inside names can change any day.
 
 - **Calls to Onshape** go through its own `$http` (it adds the safety header); a plain `fetch` POST gets 401.
 - **Changes through the REST API can't be undone** with Ctrl+Z. Changes sent as Onshape's own messages can.
@@ -19,3 +19,11 @@ Tried in a private test document. Nothing here is used by the site yet. Onshape'
 - **Matching a clicked part:** take the instance's `documentId:elementId:partId` from the assembly definition. Every length of a standard screw shares that key;
   Onshape's name tells them apart. Robot A and B are told apart by the workspace.
 - A folder-loaded extension needs Chrome's Developer mode left on.
+- **A picked edge's size** is on the page already: `.measurement-item` says "Diameter:7.200mm", in the document's units.
+- **Which drawn copy is which instance:** the viewer's own numbers ("36.RryT") say nothing, so a copy is matched by part id and by standing
+  where the assembly definition put it, then followed as it moves.
+- **Holes:** `bodydetails?partIds=` takes 2-3 s for a part with 100-340 faces; a hole's wall has `orientation` false and a rim at each end.
+- **Speed** (a real assembly, 121 parts, 11 pins): turning and still, about the same with pins as without (55 to 60 frames a second).
+- **Light or dark:** `document.body.dataset.osTheme`.
+- **Trying it against a local site:** Chrome doesn't let Onshape's page reach this computer. Answer the site's address from the test script
+  (Playwright `route`), and use a built site: the dev server's page waits for its web socket.

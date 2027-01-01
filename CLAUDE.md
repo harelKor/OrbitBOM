@@ -146,7 +146,7 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   every call against the team budget (`src/config/onshapeBudget.ts`, `onshape_usage`); automatic
   work (thumbnails, previews) passes `background: true` so it stops first.
   The year is 25,000 calls (Harel, 2026-12-24), paced by season weights (`SEASON`; January most, unused
-  days roll forward up to `MOST_A_DAY`; CAD week 16-23 January is about 910 a day; Profile has "Allow 300 more today"). The last 2,000 are only for `priority: true` (Update BOM / CAD), from
+  days roll forward up to `MOST_A_DAY`; the year renews about 6 August, `RENEWS_ON`, not 1 January; CAD week 16-23 January is about 890 a day; Profile has "Allow 300 more today"). The last 2,000 are only for `priority: true` (Update BOM / CAD), from
   1 March. A member's limit is the team's. After a 402 nothing is sent for an hour (`quotaUsedUp`).
   `checkSystem`'s `priority` = a member asked for it; `force` = read again even if nothing moved.
   A member with no Onshape account works through an admin's who shares theirs (`members.shares_onshape`, a button on Profile; Harel,
@@ -620,6 +620,10 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   wiring keeps those of unchanged cables. UI `components/wiring/` (tabs Top view | Build | Cables | Map | Parts; `scene.ts` = the 3D on the app's own stage and
   camera). Weight: `wiringWeight` (`lib/data/wiring.ts`) is added to the Design check's total wherever it's read (the check, Integration, Release, MCP), never
   saved into a check; a weight typed from the scale is a `part_weights` row `wiring:<name>`, for every robot. Sandbox `/dev/wiring` (reads `cad-work/<robot>/site`).
+- Extension in Onshape (Harel, 2027-01-01, plan/onshape-extension.md): `extension/` is a thin bridge every CAD member loads by hand in Chrome; what it
+  shows is ours, `/onshape/panel/live` (the strip) and the panel's pages (the window, Alt+O), so new words and buttons need only a deploy. `extension/onshape.js` is the only
+  file with Onshape's inside names (how each was found: `extension/NOTES.md`) and only reads. The two talk in `lib/panel/bridge.ts`: old copies stay on PCs, so add
+  words, never change them. Data `lib/data/panelLive.ts` (`POST /api/panel/live`, no Onshape calls). Hole sizes of the team: `config/holeSizes.ts`, rules `lib/panel/holes.ts`.
 - Files: `src/lib/storage/r2.ts`; backups and restore: `src/lib/storage/backup.ts`, `restore.ts`.
   Browser uploads: `startSize` (`storage/uploads.ts`) and `presignUpload(key, bytes)`, which signs the exact length so
   R2 stores only what `takeUpload` counted; finish with `checkUpload`. Keep-alive's `sweepStrayUploads` (`storage/sweep.ts`)
