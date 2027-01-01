@@ -782,6 +782,11 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
 - 3D Printing has two pages, Bambu and Markforged (a Mark Two) (Harel, 2027-01-01). Each Bambu pack is linked to the printer it prints on:
   `part_groups.printer`, the list `batchPrinters` in `config/machines.ts` (one each of H2D, P2S, A1, A1 mini), picked with ＋ Pack or on the pack's card. The H2D is one of
   them, no longer a machine: `3d-h2d` / "H2D" (Onshape, history, old links) resolve to Bambu.
+  A pack's ready plates (plan/print-builds.md, Harel 2027-01-01): `components/fab/PlatesWindow.tsx`, pure rules in `src/lib/print/`, beds and
+  profiles in `config/printPlates.ts`, all in the browser from the parts' STLs. The Bambu `.3mf` only names Bambu Studio's own profiles and the settings
+  we change (each one listed in `different_settings_to_system`, or it is put back); their command line needs every setting, the app itself doesn't.
+  Keep `filament_diameter` one per material: Bambu Studio cuts every filament list to its length, and PA612 would go out as PLA.
+  A side picked there is the batch's `layoutData.faces`. Sandbox `/dev/print-plates`. Claude making builds from packs: planned in that note.
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in
   `BatchLayoutDialog` + `src/lib/fab/layout.ts`, `batchLayout.ts`).
   A batch nobody started is **Batched** (was "Ready to Fab"); a loose Released part may start with no batch, from its own

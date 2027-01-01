@@ -59,8 +59,14 @@ A pack has no name: it shows the day it was made and its parts.`,
       shot: "PC. Bambu page: press ＋ Pack, tap three Released cards, pick P2S, press ✓ Create pack; the pack appears under Packs.",
     },
     {
-      title: "Download the files to slice",
-      body: `Tap the pack's **download** icon: you get each part's own STL file, nothing to unzip. Load them into the slicer.`,
+      title: "Open the print plates",
+      body: `Tap the pack's **layers** icon: **Print plates** lays out every part still to make, over as many plates as it takes, for the pack's printer. A part that doesn't fit, or a material the printer can't print, is listed on top.
+
+Look at **Which side is down**. The app picks the side with the least supports; for a part that carries load, tap it and press the side that should lie on the plate.
+
+On Bambu, press **Bambu Studio file** and open it: every plate is there with the printer, filament and settings set. Slice and print. On Markforged, press **STL** on each plate and load it into Eiger; pulleys have a plate of their own, where you take out the supports inside them.
+
+The **download** icon still gives each part's own STL file.`,
       video: "print-parts/3",
       shot: "PC. On the new pack card click the download icon; three STL files download one after another.",
     },

@@ -3,7 +3,8 @@
 import { CALL_COSTS, costHint, exportManyCost } from "@/config/callCosts";
 import { createContext, useContext, useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { areaOfMachine, batchPrinters, getMachine } from "@/config/machines";
+import dynamic from "next/dynamic";
+import { areaOfMachine, batchPrinters, getMachine, isPrinter } from "@/config/machines";
 import type { Priority } from "@/config/priorities";
 import { STATUSES, processStatusOf, statusLabel, type StatusName } from "@/config/statuses";
 import { removeBatchGcode } from "@/app/(app)/files-actions";
@@ -39,6 +40,8 @@ import { printStickers, stickerIds } from "@/components/stickers/StickerHost";
 import { isSecondary, isSentBack } from "./SecondaryNotes";
 import { ASK_LABEL, BatchStockLines, type StockAsk } from "./BatchStockWindow";
 import type { StockQuestion } from "@/lib/fab/stockPlan";
+
+const PlatesWindow = dynamic(() => import("./PlatesWindow").then((m) => m.PlatesWindow), { ssr: false });
 
 export { collageGrid };
 
@@ -440,7 +443,11 @@ export function BatchCard({
     createPortal(
       // The window sits outside the card in the page, but React still hands its clicks to the card.
       <div onClick={stop} onDoubleClick={stop}>
-        <BatchLayoutDialog groupId={batch.id} name={[machineName, material].filter(Boolean).join(" · ")} machine={batch.machine} open onClose={() => setLayoutOpen(false)} />
+        {isPrinter(batch.machine) ? (
+          <PlatesWindow groupId={batch.id} name={title || machineName || ""} onClose={() => setLayoutOpen(false)} />
+        ) : (
+          <BatchLayoutDialog groupId={batch.id} name={[machineName, material].filter(Boolean).join(" · ")} machine={batch.machine} open onClose={() => setLayoutOpen(false)} />
+        )}
       </div>,
       document.body,
     );
@@ -450,9 +457,17 @@ export function BatchCard({
     cart.button
   ) : pack && areaOfMachine(batch.machine) === "print" ? (
     downloads.length > 0 && (
-      <button className="overlay-btn" onClick={() => void downloadAll(downloads)} {...costHint(exportManyCost(downloads.length))} aria-label={`Download ${what}'s ${downloads.length} files`} title={`Download ${downloads.length} files`}>
-        <Icon name="download" />
-      </button>
+      <>
+        {/* The plates ready to slice, for the printers standing here (PlatesWindow). */}
+        {edit && isPrinter(batch.machine) && (
+          <button className="overlay-btn" onClick={() => setLayoutOpen(true)} {...costHint(exportManyCost(downloads.length))} aria-label={`Print plates of ${what}`} title="Print plates, ready to slice">
+            <Icon name="layers" />
+          </button>
+        )}
+        <button className="overlay-btn" onClick={() => void downloadAll(downloads)} {...costHint(exportManyCost(downloads.length))} aria-label={`Download ${what}'s ${downloads.length} files`} title={`Download ${downloads.length} files`}>
+          <Icon name="download" />
+        </button>
+      </>
     )
   ) : pack ? (
     downloads.length > 0 && (

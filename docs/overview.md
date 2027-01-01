@@ -81,7 +81,7 @@ hidden in the UI.
 | `/robots/<id>` | Robot dashboard: To Fab counts, status breakdown, 3D status view, systems | everyone |
 | `/robots/<id>/systems/<id>` | A system's BOM: cards / list / table / Kanban, part window, bulk edit, Update from Onshape | CAD, Build |
 | `/robots/<id>/fab` | Shop Fab: parts and batches by machine; count parts made; Auto Layout | Build |
-| `/robots/<id>/printing`, `/printing/<printer>` | 3D Printing: Bambu (each batch linked to its printer: H2D, P2S…) and Markforged | Build |
+| `/robots/<id>/printing`, `/printing/<printer>` | 3D Printing: Bambu (each batch linked to its printer: H2D, P2S…) and Markforged; a pack's Print plates lays its parts out ready to slice | Build |
 | `/robots/<id>/factory`, `/factory/<factory>` | Factory Fab per partner factory | Build, mentors |
 | `/s/<code>` | What a sticker's QR code opens: is the part still the right version, its status, drawing, Open part | everyone |
 | `/robots/<id>/cad-review` | CAD page: 3D, comments, versions, Design check (`?system=` isolates one system) | CAD, mentors |
