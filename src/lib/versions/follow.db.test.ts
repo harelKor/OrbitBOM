@@ -127,6 +127,7 @@ else
       expect((await now()).fixedIn).toEqual({ id: null, name: "V9" });
       await setCommentStatus(mentor, "none", c.id, "open");
       expect((await now()).fixedIn).toBeNull();
+      await db.delete(schema.reviewComments).where(eq(schema.reviewComments.id, c.id));
     });
 
     it("a thread: anyone replies, only the author edits, the author or an admin deletes; edits show", async () => {

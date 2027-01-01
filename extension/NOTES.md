@@ -42,3 +42,9 @@ Tried in a private test document. What the extension does: `plan/onshape-extensi
 - **Drawing over the model:** our own WebGL canvas right after `#canvas`, drawn with Onshape's camera matrices in the same frame it draws.
   Its depth can't be read, so what should hide ours is drawn by us first, unseen (`mask`).
 - **A picture:** draw and read the canvas in one go; waiting a frame never ends while the browser window is covered.
+- **A second Derive of the same tab at the same version** in one Part Studio fails, and its parts are gone. Add the parts to the one that's there.
+- **Changes need Onshape's own page:** the same request from any other page gets 401, signed in or not.
+- **Moving an instance:** `occurrencetransforms` with `isRelative: false` and the identity does nothing, so send the way back from where it is, relative. What's
+  grouped with it comes along. The API ignores "fixed".
+- **Mates after an instance takes another version:** they hold while the edge still exists, a changed size included; a rounded-off edge or a lost part breaks them.
+- **The assembly's definition** includes hidden parts (`occurrences[].hidden`); the 3D model leaves them out on purpose.
