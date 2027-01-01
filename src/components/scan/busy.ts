@@ -1,8 +1,8 @@
-// A camera is scanning: the background reading of part shapes (viewer/partLooks.ts) leaves Scan's eye to it.
+// A camera is scanning: the background reading of part shapes (viewer/partShapes.ts) waits for it.
 let cameras = 0;
 export const scanBusy = () => cameras > 0;
 // Call it when the camera opens; what it returns, when it closes.
-export function holdEye(): () => void {
+export function holdScan(): () => void {
   cameras++;
   let held = true;
   return () => {

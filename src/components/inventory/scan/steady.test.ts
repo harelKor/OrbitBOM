@@ -24,4 +24,13 @@ describe("when Scan looks by itself", () => {
   it("doesn't ask about a bare wall", () => {
     expect(feed(steadyWatch(), Array(10).fill(new Uint8Array(N).fill(120))).some(Boolean)).toBe(false);
   });
+
+  it("asks about a small part on a plain table, and again when another one takes its place", () => {
+    const table = (at: number, grey: number) => Uint8Array.from({ length: N }, (_, i) => (Math.abs((i % STEADY_SIZE) - at) < 4 && Math.abs(Math.floor(i / STEADY_SIZE) - 16) < 4 ? grey : 120));
+    const w = steadyWatch();
+    expect(feed(w, Array(6).fill(table(16, 40))).some(Boolean)).toBe(true);
+    w.asked();
+    expect(feed(w, Array(6).fill(table(16, 45))).some(Boolean)).toBe(false);
+    expect(feed(w, Array(6).fill(table(16, 220))).some(Boolean)).toBe(true);
+  });
 });

@@ -32,7 +32,8 @@ export const torchOf = (stream: MediaStream | null) => {
 export const setTorch = (track: MediaStreamTrack, on: boolean) =>
   track.readyState === "live" ? track.applyConstraints({ advanced: [{ torch: on } as MediaTrackConstraintSet] }).then(() => true, () => false) : Promise.resolve(false);
 
+// 1920 wide: on the mat a millimetre is then 4 to 6 pixels, half as many again as with 1280.
 export const openCamera = (): Promise<MediaStream> =>
   process.env.NODE_ENV !== "production" && window.scanCamera
     ? window.scanCamera()
-    : navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false });
+    : navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1920 } }, audio: false });

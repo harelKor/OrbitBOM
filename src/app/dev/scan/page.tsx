@@ -5,7 +5,8 @@ import { InventoryPopupProvider } from "@/components/inventory/InventoryPopup";
 import { InventoryView } from "@/components/inventory/InventoryView";
 import { ScanAnywhereButton } from "@/components/scan/ScanAnywhereButton";
 import { ScanButton } from "@/components/inventory/ScanButton";
-import { PLATES, plateCards, plateLooks, platePicture } from "./plates";
+import { PLATES, plateCards, plateMeshes, platePicture, plateShapes, PX } from "./plates";
+import { BLACK, CELLS, CODES, MAT_COLOUR, MATS } from "@/lib/scan/mat";
 import { ScanFound } from "@/components/inventory/scan/ScanFound";
 import { DEFAULT_CATEGORIES } from "@/config/inventory";
 import type { InvCategory, Item } from "@/components/inventory/types";
@@ -40,40 +41,38 @@ function gearPicture(teeth: number, colour = "#2b2d33") {
   d.fill();
   d.globalCompositeOperation = "destination-out";
   d.beginPath();
-  for (let i = 0; i < 6; i++) d.lineTo(36 * Math.cos((i * Math.PI) / 3), 36 * Math.sin((i * Math.PI) / 3));
+  for (let i = 0; i < 6; i++) d.lineTo((2309 / (teeth + 2)) * Math.cos((i * Math.PI) / 3), (2309 / (teeth + 2)) * Math.sin((i * Math.PI) / 3)); // 1/2" hex
   d.fill();
   return c.toDataURL();
 }
 if (typeof window !== "undefined" && process.env.NODE_ENV !== "production" && window.location.pathname === "/dev/scan") {
   const real = window.fetch;
-  // Scan's looks stay in the page, so the item pictures are read here once a visit.
-  const looks = new Map<string, unknown>();
   const answer = (o: object) => Promise.resolve(new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } }));
   window.fetch = (input, init) => {
     const url = String(input);
-    if (url.includes("/api/inventory/looks")) {
-      if (init?.method !== "POST") return answer({ items: [...looks.values()] });
-      const body = JSON.parse(String(init.body)) as { pictures?: { itemId: string }[] };
-      body.pictures?.forEach((p) => looks.set(p.itemId, { ...p, learned: [] }));
-      return answer({ saved: 1 });
-    }
     if (url.includes("/api/inventory/shelf")) return answer({ items: shelf(), categories: DEFAULT_CATEGORIES, locations: [] });
     if (url.includes("/api/parts/found")) return answer({ parts: plateCards((new URL(url, window.location.href).searchParams.get("ids") ?? "").split(",")) });
-    if (url.includes("/api/parts/looks")) return init?.method === "POST" ? answer({ saved: 1 }) : plateLooks(url.includes("old=1")).then(answer);
-    if (url.includes("/api/inventory/recognize")) return answer({ look: null });
+    if (url.includes("/api/parts/shapes/meshes")) return plateMeshes((new URL(url, window.location.href).searchParams.get("s") ?? "").split(",")).then(answer);
+    if (url.includes("/api/parts/shapes")) return plateShapes(url.includes("old=1")).then(answer);
+    if (url.includes("/api/scans")) {
+      const { photo, ...kept } = JSON.parse(String(init?.body)) as { photo?: string };
+      console.log("scan kept", JSON.stringify(kept), photo?.length);
+      return answer({ id: "00000000-0000-4000-8000-000000000600" });
+    }
+    if (url.includes("/api/inventory/recognize")) return answer({ look: shown.name === "motors" && !shown.photo ? { part: "Brushless motor", toothed: false, category: "motors", must: {}, lean: {}, text: "", itemIds: [], like: {} } : null });
     return url.includes("takeOptions") ? Promise.resolve(new Response(JSON.stringify(OPTIONS), { headers: { "content-type": "application/json" } })) : real(input, init);
   };
-  // No camera in the desktop app's browser: a part on a bench, held by a hand that shakes.
+  // No camera in the desktop app's browser: a part on a bench or on the mat, held by a hand that shakes; or a photo.
   window.scanCamera = async () => {
-    const c = Object.assign(document.createElement("canvas"), { width: 960, height: 720 });
+    const c = Object.assign(document.createElement("canvas"), { width: 1920, height: 1080 });
     const g = c.getContext("2d")!;
-    const bench = Object.assign(document.createElement("canvas"), { width: 960, height: 720 });
+    const bench = Object.assign(document.createElement("canvas"), { width: 1960, height: 1120 });
     const b = bench.getContext("2d")!;
     b.fillStyle = "#8a6a48";
-    b.fillRect(0, 0, 960, 720);
+    b.fillRect(0, 0, 1960, 1120);
     for (let i = 0; i < 900; i++) {
       b.fillStyle = `rgba(${i % 2 ? "40,25,10" : "230,190,140"},${0.03 + (i % 7) * 0.01})`;
-      b.fillRect((i * 397) % 960, (i * 211) % 720, 60 + ((i * 31) % 240), 1 + (i % 3));
+      b.fillRect((i * 797) % 1960, (i * 411) % 1120, 60 + ((i * 31) % 240), 1 + (i % 3));
     }
     const pictures = new Map<string, HTMLImageElement>();
     const pictureOf = (name: string) => {
@@ -85,25 +84,41 @@ if (typeof window !== "undefined" && process.env.NODE_ENV !== "production" && wi
       }
       return img;
     };
+    const mat = matPicture();
     const draw = (t: number) => {
-      const [name, beside] = shown.name.split(" and ");
-      const img = pictureOf(name);
       g.setTransform(1, 0, 0, 1, 0, 0);
-      g.drawImage(bench, Math.sin(t / 900) * 5 - 6, Math.cos(t / 700) * 5 - 6, 972, 732);
-      if (img?.naturalWidth) {
-        g.translate(520 + Math.sin(t / 800) * 14, 350 + Math.cos(t / 950) * 12);
-        g.rotate(0.45 + Math.sin(t / 1500) * 0.06);
-        const s = 400 / Math.max(img.naturalWidth, img.naturalHeight);
-        g.shadowColor = "rgba(0,0,0,.5)";
-        g.shadowBlur = 30;
-        g.shadowOffsetY = 14;
-        g.drawImage(img, (-img.naturalWidth * s) / 2, (-img.naturalHeight * s) / 2, img.naturalWidth * s, img.naturalHeight * s);
-        g.shadowColor = "transparent";
-      }
-      const other = beside && pictureOf(beside);
-      if (other && other.naturalWidth) {
-        g.setTransform(1, 0, 0, 1, 40 + Math.sin(t / 800) * 14, 60 + Math.cos(t / 950) * 12);
-        g.drawImage(other, 0, 0, 210, (210 * other.naturalHeight) / other.naturalWidth);
+      const sway = [Math.sin(t / 900) * 3, Math.cos(t / 700) * 3];
+      if (shown.photo) g.drawImage(shown.photo, 0, 0, 1920, 1080);
+      else {
+        const { name } = shown;
+        const img = pictureOf(name);
+        const plate = PLATES.some((p) => p.name === name);
+        g.drawImage(bench, sway[0] - 20, sway[1] - 20);
+        // On the mat everything has its real size: 5 px to a mm.
+        if (shown.mat) g.drawImage(mat, 217 + sway[0], 15 + sway[1], 297 * MAT_PX, 210 * MAT_PX);
+        if (img?.naturalWidth) {
+          g.translate(217 + 150 * MAT_PX + sway[0], 15 + 92 * MAT_PX + sway[1]);
+          g.rotate(0.45);
+          const wide = shown.mat && plate ? (img.naturalWidth / PX) * MAT_PX : shown.mat && /^\d+T$/.test(name) ? (((parseInt(name) + 2) * 25.4) / 20) * MAT_PX * (420 / 400) : 620;
+          const s = wide / img.naturalWidth;
+          if (!shown.mat) {
+            g.shadowColor = "rgba(0,0,0,.5)";
+            g.shadowBlur = 30;
+            g.shadowOffsetY = 14;
+          }
+          const lay = () => g.drawImage(img, (-img.naturalWidth * s) / 2, (-img.naturalHeight * s) / 2, img.naturalWidth * s, img.naturalHeight * s);
+          lay();
+          // A gear is half an inch thick, and its top is nearer the camera 30 cm above.
+          if (shown.mat && !plate)
+            for (const h of [4, 8, 12.7]) {
+              const k = 298 / (298 - h);
+              const m = g.getTransform();
+              g.setTransform(m.a * k, m.b * k, m.c * k, m.d * k, 960 + (m.e - 960) * k, 540 + (m.f - 540) * k);
+              lay();
+              g.setTransform(m);
+            }
+          g.shadowColor = "transparent";
+        }
       }
       setTimeout(() => draw(performance.now()), 33);
     };
@@ -111,14 +126,39 @@ if (typeof window !== "undefined" && process.env.NODE_ENV !== "production" && wi
     return c.captureStream(30);
   };
 }
-const shown = { name: "44T" };
-const PARTS = ["44T", "54T", "36T", "47T", "54T and 36T", "wheels", "motors", "bearings", "belts", "pulleys", "sprockets", "sensors", "chain", ...PLATES.map((p) => p.name)];
+const MAT_PX = 5;
+// The A4 mat as it's printed (lib/scan/mat.ts).
+function matPicture() {
+  const m = MATS[0];
+  const s = 6;
+  const c = Object.assign(document.createElement("canvas"), { width: m.w * s, height: m.h * s });
+  const g = c.getContext("2d")!;
+  g.scale(s, s);
+  g.fillStyle = MAT_COLOUR;
+  g.fillRect(0, 0, m.w, m.h);
+  m.at.forEach(([x, y], n) => {
+    g.fillStyle = "#fff";
+    g.fillRect(x, y, m.tag, m.tag);
+    const side = m.tag * BLACK;
+    const o = (m.tag - side) / 2;
+    g.fillStyle = "#000";
+    g.fillRect(x + o, y + o, side, side);
+    g.fillStyle = "#fff";
+    const cell = side / CELLS;
+    [...CODES[m.first + n]].forEach((bit, i) => bit === "1" && g.fillRect(x + o + cell * (1 + (i % 6)) - 0.02, y + o + cell * (1 + Math.floor(i / 6)) - 0.02, cell + 0.04, cell + 0.04));
+  });
+  g.fillStyle = "#fff";
+  g.fillRect(m.line.x, m.line.y, m.line.w, m.line.h);
+  return c;
+}
+const shown: { name: string; mat: boolean; photo: HTMLImageElement | null } = { name: "44T", mat: true, photo: null };
+const PARTS = ["44T", "54T", "36T", "47T", "wheels", "motors", "bearings", ...PLATES.map((p) => p.name)];
 
 // Harel's own case (2026-12-28): the 54T has a picture, the 44T has none, and it's the 44T that's shown.
 const own = (n: number, category: string, name: string, specs: Record<string, string>, thumbUrl: string | null = null) => ({ ...item(1, name, 4), id: `00000000-0000-4000-8000-0000000003${String(n).padStart(2, "0")}`, category, categorySet: category, specs, thumbUrl }) as unknown as Item;
 const shelf = () => [
-  own(1, "gears", "54T Spur Gear 20DP (1/2\" Hex)", { teeth: "54", bore: '1/2" Hex' }, gearPicture(54)),
-  own(2, "gears", "44T Spur Gear 20DP (1/2\" Hex)", { teeth: "44", bore: '1/2" Hex' }),
+  own(1, "gears", "54T Spur Gear 20DP (1/2\" Hex)", { teeth: "54", dp: "20 DP", bore: '1/2" Hex' }, gearPicture(54)),
+  own(2, "gears", "44T Spur Gear 20DP (1/2\" Hex)", { teeth: "44", dp: "20 DP", bore: '1/2" Hex' }),
   own(3, "gears", "44T Spur Gear 20DP (1.125\" Bearing)", {}),
   own(4, "gears", "36T Spur Gear 20DP (1/2\" Hex)", { teeth: "36", bore: '1/2" Hex' }),
   own(5, "sprockets", "36T #25 Sprocket (1/2\" Hex)", { teeth: "36", bore: '1/2" Hex' }),
@@ -134,18 +174,28 @@ const shelf = () => [
 function TryScan() {
   const [part, setPart] = useState(shown.name);
   const [items, setItems] = useState<Item[]>([]);
-  const [read, setRead] = useState(false);
+  const [mat, setMat] = useState(shown.mat);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- its pictures are drawn in the browser
     setItems(shelf());
-    void plateLooks().then(() => setRead(true));
   }, []);
   if (!items.length) return null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <ScanButton items={items} categories={DEFAULT_CATEGORIES as unknown as InvCategory[]} locations={[]} onCode={() => {}} onNew={() => {}} />
       <ScanAnywhereButton className="btn min-h-11" />
-      <span className="text-xs text-muted">{read ? "Plates read" : "Reading the plates…"}</span>
+      <button type="button" className={mat ? "btn-primary" : "btn"} onClick={() => setMat((shown.mat = !mat))}>
+        On the mat
+      </button>
+      <input
+        type="file"
+        accept="image/*"
+        aria-label="A photo for the camera"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          shown.photo = file ? Object.assign(new Image(), { src: URL.createObjectURL(file) }) : null;
+        }}
+      />
       {["", ...PARTS].map((p) => (
         <button key={p} type="button" className={p === part ? "btn-primary" : "btn"} onClick={() => setPart((shown.name = p))}>
           {p || "nothing"}
