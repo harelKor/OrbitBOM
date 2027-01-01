@@ -1,4 +1,4 @@
-// Made-up shapes, mm: the tests' and the sandbox's (/dev/print-plates).
+// Made-up shapes, mm: the tests'.
 import type { Tris } from "./stl";
 
 export function block(w: number, d: number, h: number, x = 0, y = 0, z = 0): Tris {

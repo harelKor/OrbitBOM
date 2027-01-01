@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { batchPrinters } from "@/config/machines";
+import { buildPrinters, MARK_TWO_ID } from "@/config/machines";
 import { db, schema } from "@/db";
 import { packsNow } from "@/lib/fab/printBatch";
 import { RefusedError } from "@/lib/refused";
@@ -14,9 +14,12 @@ import { buildOld, buildProblem, type BuildPart, type BuildPlate, type BuildView
 const { printBuilds, partGroups, members } = schema;
 
 export const BUILD_MAX_BYTES = 40 * 2 ** 20;
-export const newBuildKey = (groupId: string) => `prints/${groupId}/${randomUUID()}.3mf`;
-export const isBuildKey = (groupId: string, key: string) => PRINT_BUILD.test(key) && key.startsWith(`prints/${groupId}/`);
-export const printerName = (machine: string | null, id: string) => batchPrinters(machine).find((p) => p.id === id)?.name ?? id;
+// Bambu: one project for Bambu Studio. Markforged: a zip with an STL per plate, for Eiger.
+const fileOf = (machine: string | null) => (buildPrinters(machine).some((p) => p.id === MARK_TWO_ID) ? "zip" : "3mf");
+export const newBuildKey = (groupId: string, machine: string | null) => `prints/${groupId}/${randomUUID()}.${fileOf(machine)}`;
+export const isBuildKey = (groupId: string, machine: string | null, key: string) => PRINT_BUILD.test(key) && key.startsWith(`prints/${groupId}/`) && key.endsWith(`.${fileOf(machine)}`);
+const kindOf = (key: string) => (key.endsWith(".zip") ? "zip" : "3mf");
+export const printerName = (machine: string | null, id: string) => buildPrinters(machine).find((p) => p.id === id)?.name ?? id;
 
 export type NewBuild = { groupId: string; fileKey: string; bytes: number; printer: string; plates: BuildPlate[]; parts: BuildPart[]; note: string | null; aiName: string | null; memberId: string };
 
@@ -25,7 +28,7 @@ export type NewBuild = { groupId: string; fileKey: string; bytes: number; printe
 export async function buildRefusal(b: Pick<NewBuild, "groupId" | "printer" | "plates" | "parts">): Promise<string | null> {
   const pack = (await packsNow([b.groupId])).get(b.groupId);
   if (!pack) return "That pack is gone.";
-  if (!batchPrinters(pack.machine).some((p) => p.id === b.printer)) return `${b.printer} isn't a printer of this pack.`;
+  if (!buildPrinters(pack.machine).some((p) => p.id === b.printer)) return `${b.printer} isn't a printer of this pack.`;
   const problem = buildProblem(b.plates, b.parts);
   if (problem) return problem;
   const old = buildOld(b, pack, (id) => printerName(pack.machine, id));
@@ -45,7 +48,7 @@ export async function keepBuild(b: NewBuild): Promise<string> {
       .values({ groupId: b.groupId, fileKey: b.fileKey, bytes: b.bytes, printer: b.printer, plates: b.plates, parts: b.parts, note: b.note, aiName: b.aiName, createdBy: b.memberId })
       .returning({ id: printBuilds.id });
     // A pack with no printer yet takes the one its build is for.
-    if (!group.printer) await tx.update(partGroups).set({ printer: b.printer }).where(eq(partGroups.id, b.groupId));
+    if (!group.printer && b.printer !== MARK_TWO_ID) await tx.update(partGroups).set({ printer: b.printer }).where(eq(partGroups.id, b.groupId));
     return { id: row.id, gone: gone.map((g) => g.key).filter((k) => k !== b.fileKey) };
   });
   await deleteObjects(gone);
@@ -74,6 +77,7 @@ export async function robotBuilds(robotId: string): Promise<Map<string, BuildVie
           ai: b.aiName ?? "Claude",
           printer: printerName(machine, b.printer),
           bytes: b.bytes,
+          file: kindOf(b.fileKey),
           note: b.note,
           plates: b.plates,
           parts: b.parts.map((p) => ({ id: p.id, name: names.get(p.id) ?? p.name, quantity: p.quantity, special: p.special, why: p.why, ...(p.out && { out: p.out }) })),

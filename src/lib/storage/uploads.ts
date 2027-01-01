@@ -36,7 +36,7 @@ export const TEST_PHOTO = new RegExp(`^prototypes/photos/${UUID}\\.jpg$`);
 // A wiring's 3D file (robot_wirings.model_key), sent by a session with Claude.
 export const WIRING_MODEL = new RegExp(`^wiring/${UUID}/${UUID}\\.bin\\.gz$`);
 // A pack's print build (print_builds.file_key), sent by a session with Claude.
-export const PRINT_BUILD = new RegExp(`^prints/${UUID}/${UUID}\\.3mf$`);
+export const PRINT_BUILD = new RegExp(`^prints/${UUID}/${UUID}\\.(3mf|zip)$`);
 const UPLOAD_SHAPES = [
   new RegExp(`^(parts|groups)/${UUID}/(${FILE_TYPES})/[0-9a-f]{8}-[\\w.\\-]{1,120}$`),
   new RegExp(`^inventory/photos/${UUID}\\.jpg$`),

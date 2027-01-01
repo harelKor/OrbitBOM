@@ -142,6 +142,13 @@ it("cuts a countersunk hole at its drill size, whichever side is up, or both", (
     const { positions, indices } = tilt(pts, idx, over);
     expect(cuts(flattenMesh(positions, indices))).toEqual([5.2, 5.2, 5.2]);
   }
+  // As many corners in a hole as a detailed print has: more than one call takes as arguments (2027-01-01).
+  const { positions, indices } = tilt(pts, idx, false);
+  const at = 3 * pts.findIndex((p) => Math.abs(p[0] - 82.6) < 1e-9 && p[2] === 1.4);
+  const many = new Float32Array(positions.length + 3 * 150_000);
+  many.set(positions);
+  for (let i = positions.length; i < many.length; i++) many[i] = positions[at + (i % 3)];
+  expect(cuts(flattenMesh(many, indices))).toEqual([5.2, 5.2, 5.2]);
 });
 
 it("leaves out a seat that doesn't go through", () => {

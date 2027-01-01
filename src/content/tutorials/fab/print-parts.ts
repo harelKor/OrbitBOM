@@ -59,14 +59,12 @@ A pack has no name: it shows the day it was made and its parts.`,
       shot: "PC. Bambu page: press ＋ Pack, tap three Released cards, pick P2S, press ✓ Create pack; the pack appears under Packs.",
     },
     {
-      title: "Open the print plates",
-      body: `Tap the pack's **layers** icon: **Print plates** lays out every part still to make, over as many plates as it takes, for the pack's printer. A part that doesn't fit, or a material the printer can't print, is listed on top.
+      title: "Get the print plates",
+      body: `**Claude** makes the plates, on a PC with the OrbitBOM folder: open a new Claude Code session there and ask, for example, "make the build for the pack of 1 Jan". It lays out every part still to make, picks each part's side and saves the build on the pack. On Bambu it also puts more infill where the load is and keeps supports out of pulley teeth.
 
-Look at **Which side is down**. The app picks the side with the least supports; for a part that carries load, tap it and press the side that should lie on the plate.
+The pack's picture then has a **Claude** button. Tap it to see each plate, what was set for each part and why, and to download the file. On Bambu, open it in Bambu Studio, look at its warnings, slice and print. On Markforged, load each plate into Eiger and set what the parts say. A yellow **Out of date** means the pack changed since: ask for a new build.
 
-On Bambu, press **Bambu Studio file** and open it: every plate is there with the printer, filament and settings set. Slice and print. On Markforged, press **STL** on each plate and load it into Eiger; pulleys have a plate of their own, where you take out the supports inside them.
-
-The **download** icon still gives each part's own STL file.`,
+Printing something simple yourself? The **download** icon gives each part's own STL file.`,
       video: "print-parts/3",
       shot: "PC. On the new pack card click the download icon; three STL files download one after another.",
     },

@@ -82,6 +82,23 @@ else
       expect((await view()).old).toEqual([{ part: "Hub", text: "6 to print, the build has 3" }]);
       await expect(send(parts)).rejects.toThrow("Take it again");
     });
+    it("keeps the Markforged's plates as a zip, with no printer to pick", async () => {
+      const { robotBuilds } = await import("@/lib/print/buildStore");
+      const [plate] = await db.insert(schema.parts).values({ ...print, process1: "3d-markforged", material: "Onyx", onshapeName: "Plate", quantity: 2 }).returning();
+      const [mark] = await db.insert(schema.partGroups).values({ robotId: robot.id, name: "Onyx", machine: "3d-markforged" }).returning();
+      await db.insert(schema.groupMembers).values({ groupId: mark.id, partId: plate.id, keySnapshot: {} });
+      const { parts } = await call<{ parts: Part[] }>("get_print_work", { pack_id: mark.id });
+      const { file_key } = await call<{ file_key: string }>("print_build_upload_link", { pack_id: mark.id, bytes: 1234 });
+      expect(file_key).toMatch(/\.zip$/);
+      const args = { pack_id: mark.id, file_key, printer: "mark-two", plates: [{ material: "Onyx", seconds: null, grams: null, parts: [{ id: plate.id, n: 2 }] }], parts: parts.map(({ id, name, quantity, made, shape, material, high, down }) => ({ id, name, quantity, made, shape, material, high, down, special: "4 walls", why: "Flat" })), ai_name: "Claude" };
+      await expect(call("save_print_build", { ...args, file_key: file_key.replace("zip", "3mf") })).rejects.toThrow("file_key");
+      await expect(call("save_print_build", { ...args, printer: "a1" })).rejects.toThrow("isn't a printer of this pack");
+      const { confirm_token } = await call<{ confirm_token: string }>("save_print_build", args);
+      await call("save_print_build", { ...args, confirm_token });
+      expect((await robotBuilds(robot.id)).get(mark.id)).toMatchObject({ printer: "Mark Two", file: "zip", old: [] });
+      expect(await db.select({ printer: schema.partGroups.printer }).from(schema.partGroups).where(eq(schema.partGroups.id, mark.id))).toEqual([{ printer: null }]);
+      await db.delete(schema.partGroups).where(eq(schema.partGroups.id, mark.id));
+    });
     it("takes the build's file along when the pack is deleted", async () => {
       const { fileKeysFor, fileKeysForGroup } = await import("@/lib/storage/cleanup");
       const { heldKeys } = await import("@/lib/storage/sweep");

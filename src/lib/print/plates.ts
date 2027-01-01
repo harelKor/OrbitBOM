@@ -1,5 +1,5 @@
 // A 3D Printing batch's parts on plates: which side down, one material a plate, laid out by their real
-// outlines with Auto Layout's nester. Pure; the window (components/fab/PlatesWindow.tsx) runs it in the browser.
+// outlines with Auto Layout's nester. Pure; `npm run print` (scripts/print) runs it on a PC.
 import { isPulley, MARK_TWO, OVERHANG, PLATE_GAP, PLATE_MARGIN, type BambuPrinter, type Bed } from "@/config/printPlates";
 import { flattenMesh, layoutBox, nestOnSheets, placementMatrix, placePoint, type FlatPart, type Mat4, type Pt } from "@/lib/fab/layout";
 import type { Recipe } from "./recipe";
@@ -13,8 +13,8 @@ export type PlatePart = {
   material: string | null; // the base: "PLA", "PA612", "Onyx"
   high?: boolean; // its Onshape material's High infill
   mesh: Tris;
-  down?: V3 | null; // the side a member picked
-  recipe?: Recipe; // settings of its own (recipe.ts); none from the plates window
+  down?: V3 | null; // the side it is to lie on
+  recipe?: Recipe; // settings of its own (recipe.ts); none for the Markforged
 };
 // A part lying on its side: what's kept while only the amounts or another part change.
 export type Laid = { part: PlatePart; flat: FlatPart; height: number; support: boolean };
@@ -37,7 +37,8 @@ export function baseMaterial(material: string | null): string | null {
   return ["PA612", "PLA", "PETG", "TPU", "ABS", "ASA", "ONYX"].find((b) => new RegExp(`\\b${b}\\b`).test(m)) ?? null;
 }
 
-export function makePlates(laid: Laid[], printer: BambuPrinter | null): Plates {
+// `gap`: mm between two parts; more when their supports turned out to run into each other.
+export function makePlates(laid: Laid[], printer: BambuPrinter | null, gap = PLATE_GAP): Plates {
   const bed: Bed = printer?.bed ?? MARK_TWO;
   const [x0, x1] = bed.from ?? [0, bed.w];
   const left: Plates["left"] = [];
@@ -59,7 +60,7 @@ export function makePlates(laid: Laid[], printer: BambuPrinter | null): Plates {
   }
   const plates: Plate[] = [];
   for (const g of groups.values()) {
-    const { sheets, tooBig } = nestOnSheets(g.list.map((l) => l.flat), x1 - x0, bed.d, PLATE_GAP, PLATE_MARGIN);
+    const { sheets, tooBig } = nestOnSheets(g.list.map((l) => l.flat), x1 - x0, bed.d, gap, PLATE_MARGIN);
     tooBig.forEach((partId) => left.push({ partId, why: `Too big for the ${printer?.name ?? "Markforged"}` }));
     const byId = new Map(g.list.map((l) => [l.part.id, l]));
     for (const sheet of sheets) {

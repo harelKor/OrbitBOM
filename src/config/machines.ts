@@ -84,6 +84,9 @@ const BATCH_PRINTERS: Record<string, readonly { id: string; name: string }[]> = 
   ],
 };
 export const batchPrinters = (machine: string | null | undefined) => (machine && BATCH_PRINTERS[machine]) || [];
+// The printers a batch's print build can be for: the Markforged too, the only one of its kind, so nobody picks it.
+export const MARK_TWO_ID = "mark-two";
+export const buildPrinters = (machine: string | null | undefined) => (machine === "3d-markforged" ? [{ id: MARK_TWO_ID, name: "Mark Two" }] : batchPrinters(machine));
 
 // The pages a part's work is on besides Shop Fab: a factory's (Factory Fab) or a printer's (3D
 // Printing). Which one follows the process the part is at now (areaOf in src/lib/status.ts).
