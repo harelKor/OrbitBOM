@@ -9,6 +9,7 @@ import { partKey, type BomRow } from "@/lib/onshape/bom";
 import { planPartUpdate } from "@/lib/parts/changes";
 import { keptAmounts } from "@/lib/parts/keptAmounts";
 import { orderTheRest } from "@/lib/parts/orderRest";
+import { rekeyComments } from "@/lib/reviews/rekeyComments";
 import { moreToMake, planMerge } from "./merge";
 
 const { parts, partHistory, inventoryItems } = schema;
@@ -186,14 +187,16 @@ export async function applyBomRows(
     await tx.update(parts).set(set).where(eq(parts.id, id));
     history.push(...changed.map((h) => ({ partId: id, ...h, memberId, via: "sync" as const, batchId })));
   }
-  // A part Onshape gave another id is still the same part: its assembly steps follow it. The parts
+  // A part Onshape gave another id is still the same part: its assembly steps and comments follow it. The parts
   // looked at are those in the BOM after this, spare copies aside (they keep their part's old key).
   const nowOf = new Map(plan.update.map((u) => [u.id, u.identity]));
   const leaving = new Set(plan.remove);
   const keyOf = (p: { sourceDid: string | null; sourceEid: string | null; onshapePartId: string | null }) =>
     p.sourceDid && p.sourceEid && p.onshapePartId ? modelKey(p.sourceDid, p.sourceEid, p.onshapePartId) : null;
   const staying = existing.filter((p) => !p.isManual && (nowOf.has(p.id) || (!p.removedFromCadAt && !leaving.has(p.id))));
-  await rekeySteps(tx, systemId, movedKeys(staying.map((p) => ({ was: keyOf(p), now: keyOf(nowOf.get(p.id) ?? p) }))));
+  const moved = movedKeys(staying.map((p) => ({ was: keyOf(p), now: keyOf(nowOf.get(p.id) ?? p) })));
+  await rekeySteps(tx, systemId, moved);
+  await rekeyComments(tx, systemId, moved);
   // The whole sync's history in a few inserts, not one per part.
   for (let i = 0; i < history.length; i += 500) await tx.insert(partHistory).values(history.slice(i, i + 500));
 
