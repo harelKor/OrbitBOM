@@ -33,7 +33,8 @@ export type PinMark = { id: string; key: string | null; world: V3 | null; local:
 export type DrawShape = { id: string; positions: Float32Array; index: Uint32Array; edges?: Float32Array };
 export type DrawItem = { shape: string; t: number[] } & ({ mask: true } | { mask?: false; color: string; alpha?: number; behind?: number; lines?: boolean });
 // A part to pick: every copy of `key`, or the copy at `path`, or the face / edge / corner `entity` of it.
-export type Pick = { key?: string; path?: string[]; entity?: string };
+// `kind`: what the entity is, for `selection` to say it back.
+export type Pick = { key?: string; path?: string[]; entity?: string; kind?: "face" | "edge" | "vertex" };
 export type LookAt = { view?: unknown; at?: V3; half?: number }; // mm
 export type Region = { x: number; y: number; w: number; h: number }; // parts of the 3D view's width and height
 export type PictureOf = { dataUrl: string; w: number; h: number; view: unknown };

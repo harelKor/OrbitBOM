@@ -165,7 +165,7 @@ export function LiveStrip() {
   const strip: StripProps = { b, live, query, reload };
   const wholeRobot = live?.link?.model === "final" && !live.link.systemId;
   // Opens a page of the panel on this tab. The window's own pages are found in Tools.
-  const openPage = (page: string) => tell({ type: "open", path: `/onshape/panel/${page}?${query}${owner ? `&${owner}` : ""}` });
+  const openPage = (page: string) => tell({ type: "open", path: `/onshape/panel/${page}?${query}${owner ? `&${owner}` : ""}${live?.link?.model === "basepart" ? "&model=basepart" : ""}` });
 
   return (
     <div ref={box} className="w-85 bg-surface text-sm text-fg" data-onshape-panel>
@@ -184,6 +184,14 @@ export function LiveStrip() {
         </div>
       ) : null}
       {b.bridge >= 2 && !writing && !comment && (wholeRobot ? <RobotLine {...strip} /> : <LinksLine {...strip} />)}
+      {b.bridge === 1 && (
+        <p className="border-b border-line px-3 py-2 text-xs">
+          A new copy of this extension is out.{" "}
+          <a href="/extension" target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">
+            Get it
+          </a>
+        </p>
+      )}
       <div className="flex min-h-10 flex-wrap items-center gap-2 px-3 py-1.5">
         <button onClick={home} className="min-w-0 flex-1 truncate text-start font-semibold text-accent hover:underline" title="Open OrbitParts here (Alt+O)">
           {answer?.signedOut ? "Sign in to OrbitParts" : "OrbitParts"}

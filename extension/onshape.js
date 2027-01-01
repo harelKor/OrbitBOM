@@ -132,9 +132,10 @@
     return { view: Array.from(c.viewMatrix), projection: Array.from(c.projectionMatrix), aspect: box.width / box.height };
   }
 
+  const ours = new Map(); // by entity id: what `select` was asked to pick last
   function describe(s, here) {
     const is = (name) => tryOr(() => s[name](), false);
-    const kind = is("isFace") ? "face" : is("isEdge") ? "edge" : is("isVertex") ? "vertex" : is("isBody") ? "part" : "other";
+    let kind = is("isFace") ? "face" : is("isEdge") ? "edge" : is("isVertex") ? "vertex" : is("isBody") ? "part" : "other";
     const shape = is("isCylinder") ? "cylinder" : is("isCircle") ? "circle" : is("isPlanarFace") ? "plane" : is("isLine") ? "line" : null;
     const partId = tryOr(() => s.getPartId()) || null;
     const path = tryOr(() => (Array.isArray(s.occurrence) ? s.occurrence : (s.occurrence.path ?? s.occurrence.getPath?.())));
@@ -158,6 +159,11 @@
         if (copy) local = back(placeOfCopy(copy), point);
       } else if (partId) void readAssembly(here).then(() => (lastSelection = ""));
     }
+    // An edge we picked from code comes without what Onshape knows about a clicked one: we know what we asked for.
+    const own = kind === "other" && ours.get(tryOr(() => s.selectionId) ?? "");
+    if (own) [kind, key] = [own.kind ?? "edge", key ?? own.key ?? null];
+    // A row of an assembly's list, or a copy picked from code: the whole part.
+    else if (kind === "other" && here.kind === "assembly" && key) kind = "part";
     return { kind, shape, key, name, world: mm(point), local: mm(local), entity: kind === "face" || kind === "edge" || kind === "vertex" ? (tryOr(() => s.selectionId) ?? null) : null, path: path ?? null, from };
   }
   // What Onshape writes about the pick in the corner ("Diameter:5.200mm").
@@ -436,6 +442,8 @@
   function select(items, here, add) {
     const service_ = service("SelectionService");
     if (!add) service_.clearSelectionList();
+    if (!add) ours.clear();
+    for (const x of items) if (x.entity) ours.set(x.entity, { key: x.key, kind: x.kind });
     let n = 0;
     for (const item of items.slice(0, 300))
       for (const pick of tryOr(() => toPicks(item, here), []).filter(Boolean)) {

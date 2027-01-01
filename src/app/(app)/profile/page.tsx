@@ -127,6 +127,13 @@ export default async function ProfilePage({
                 </span>
               </form>
             )}
+            <p className="text-sm text-fg-2">
+              CADing on a PC?{" "}
+              <a href="/extension" className="font-semibold text-accent hover:underline">
+                Get the extension for Onshape
+              </a>
+              : OrbitParts on the model itself.
+            </p>
             <form action={disconnectOnshape}>
               <button className="btn">Disconnect</button>
             </form>

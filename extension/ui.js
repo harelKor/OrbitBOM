@@ -279,6 +279,29 @@
     tell("pins", { pins: list.map(({ id, key, world, local }) => ({ id, key, world, local })) });
   }
 
+  // Pins on one spot stand side by side, in the order they came, so each can be read and pressed.
+  const wide = new Map(); // a pin's width by its text, measured once
+  function putPins(data) {
+    const taken = [];
+    for (const p of data) {
+      const el = shown.get(p.id);
+      if (!el) continue;
+      el.hidden = !p.at;
+      if (!p.at) continue;
+      const text = el.textContent;
+      if (!wide.has(text)) wide.set(text, el.offsetWidth);
+      const w = wide.get(text) + 3;
+      let [x, y] = p.at;
+      for (let n = 0; n < 12; n++) {
+        const hit = taken.find((t) => Math.abs(t.y - y) < 24 && x < t.x + t.w && t.x < x + w);
+        if (!hit) break;
+        x = hit.x + hit.w;
+      }
+      taken.push({ x, y, w });
+      el.style.transform = `translate(${x}px, calc(${y}px - 100%))`;
+    }
+  }
+
   window.addEventListener("message", (e) => {
     if (e.source !== window || e.origin !== location.origin || e.data?.tag !== TAG || e.data.from !== "onshape") return;
     const { type, data } = e.data;
@@ -298,13 +321,7 @@
       say("selection", data);
     }
     if (type === "answer") say("answer", data, data.who);
-    if (type === "pins")
-      for (const p of data) {
-        const el = shown.get(p.id);
-        if (!el) continue;
-        el.hidden = !p.at;
-        if (p.at) el.style.transform = `translate(${p.at[0]}px, calc(${p.at[1]}px - 100%))`;
-      }
+    if (type === "pins") putPins(data);
   });
   tell("hello");
 })();
