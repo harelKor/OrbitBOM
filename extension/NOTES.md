@@ -1,0 +1,21 @@
+# What the proof taught us (2027-01-01)
+
+Tried in a private test document. Nothing here is used by the site yet. Onshape's inside names can change any day.
+
+- **Calls to Onshape** go through its own `$http` (it adds the safety header); a plain `fetch` POST gets 401.
+- **Changes through the REST API can't be undone** with Ctrl+Z. Changes sent as Onshape's own messages can.
+- **Message classes:** module 11673 on 2027-01-01. Find the module by the text `getMessageName(){return"ui.GBTUiUndo"}`, and a class by
+  `prototype.getMessageName()`, never by its short key: those change with every Onshape update. Send with
+  `DocumentConnectionService.callAndPromise(message)`.
+- **Change a size:** `GBTUiQuickEditFeature` with `featureChange` = `liveParameter.makeBooleanParameterChangeEdit(false)`, whose `newNode` is a clone of the
+  parameter with the new `expression` and the same `nodeId`. One Ctrl+Z.
+- **Insert a part:** `GBTUiQueryInsertablesForConfiguration` (`filter.includeParts = true`, or the list comes back empty), then
+  `GBTUiAssemblyInsertOccurrence` with the part in `insertables`.
+- **Mate it:** `GBTUiCreateInferencedMate` with two `queries` (hole, screw), `addToModel = true`. The centres of a picked hole come from
+  `GBTUiGetCoordinateSystemInference`. `flipPrimary = true` kept both parts the same way up. It moved the plate, because the plate was free.
+- Insert and mate are **two** Ctrl+Z presses. An undo button of ours takes both: event `command:undoChanges` with `2`.
+  `GBTUiCreateMultipleInferencedMates` takes both in one message, but only the insert arrived, even with a mate connector on the screw.
+- **Selection:** clicks add to it, Space clears it, Escape doesn't. `occurrence` is the same path the REST API gives.
+- **Matching a clicked part:** take the instance's `documentId:elementId:partId` from the assembly definition. Every length of a standard screw shares that key;
+  Onshape's name tells them apart. Robot A and B are told apart by the workspace.
+- A folder-loaded extension needs Chrome's Developer mode left on.
