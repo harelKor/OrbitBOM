@@ -43,6 +43,7 @@ export function mergeBoxes(boxes: THREE.Box3[], max = MAX_BOXES): THREE.Box3[] {
 export type GhostLook = {
   material: THREE.MeshStandardMaterial;
   around: (boxes: THREE.Box3[], modelSize: number, s: number, look?: typeof ghostReach) => void;
+  plan: () => void; // every ghost alike wherever it is, a blue drawing of what isn't there yet
   dispose: () => void;
 };
 
@@ -53,6 +54,7 @@ export function createGhostLook(): GhostLook {
     ghostCount: { value: 0 },
     ghostReach: { value: 1 },
     ghostPeak: { value: PEAK_MIN },
+    ghostPlan: { value: 0 },
   };
   const material = new THREE.MeshStandardMaterial({ color: 0xb4bcc8, roughness: 0.6, transparent: true, depthWrite: false });
   material.onBeforeCompile = (shader) => {
@@ -76,6 +78,7 @@ export function createGhostLook(): GhostLook {
         uniform int ghostCount;
         uniform float ghostReach;
         uniform float ghostPeak;
+        uniform float ghostPlan;
         float ghostAlpha() {
           float d = 1e9;
           for ( int i = 0; i < ${MAX_BOXES}; i ++ ) {
@@ -90,7 +93,12 @@ export function createGhostLook(): GhostLook {
       .replace(
         "#include <opaque_fragment>",
         `#include <opaque_fragment>
-        gl_FragColor.a = ghostAlpha();
+        if ( ghostPlan > 0.5 ) {
+          // Clear seen face on, bright where the part turns away: its outline says what it is.
+          vec3 toEye = isOrthographic ? vec3( 0.0, 0.0, 1.0 ) : normalize( vViewPosition );
+          float rim = 1.0 - abs( dot( normalize( normal ), toEye ) );
+          gl_FragColor = vec4( mix( vec3( 0.10, 0.28, 0.95 ), vec3( 0.45, 0.68, 1.0 ), rim ), 0.05 + 0.38 * rim * rim );
+        } else gl_FragColor.a = ghostAlpha();
         if ( gl_FragColor.a < 0.004 ) discard;`,
       );
   };
@@ -98,7 +106,9 @@ export function createGhostLook(): GhostLook {
 
   return {
     material,
+    plan: () => void (uniforms.ghostPlan.value = 1),
     around: (boxes, modelSize, s, look = ghostReach) => {
+      uniforms.ghostPlan.value = 0;
       const merged = mergeBoxes(boxes);
       merged.forEach((b, i) => {
         uniforms.ghostMin.value[i].copy(b.min);

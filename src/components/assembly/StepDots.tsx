@@ -7,10 +7,12 @@ export type Dot = { id: string; n: number; name: string; done: boolean; draft: b
 // A dot a step at the side of the page (Harel, 2026-12-26: "a scroller in the side with a dot at each step"):
 // hovering says which step it is, a click goes there, the one being read is blue. With a finger: slide
 // along the dots, the name shows, and letting go goes there.
-export function StepDots({ dots, onGo }: { dots: Dot[]; onGo: (id: string) => void }) {
+// `reading`: the step the reader's 3D is on (Reader.tsx); without it, the first card still on the screen.
+export function StepDots({ dots, onGo, reading }: { dots: Dot[]; onGo: (id: string) => void; reading?: string | null }) {
   const bar = useRef<HTMLElement>(null);
   const [over, setOver] = useState<number | null>(null);
-  const [now, setNow] = useState(0);
+  const [seen, setNow] = useState(0);
+  const now = reading === undefined ? seen : dots.findIndex((d) => d.id === reading);
   const ids = dots.map((d) => d.id).join();
   useEffect(() => {
     let frame = 0;
@@ -40,12 +42,13 @@ export function StepDots({ dots, onGo }: { dots: Dot[]; onGo: (id: string) => vo
   if (dots.length < 2) return null;
   return (
     // The right edge of the screen, past the branches (Harel, 2026-12-26).
-    <div className="pointer-events-none fixed inset-y-0 right-0 z-20 flex w-5 items-center lg:right-1.5 lg:w-6">
+    // In the reader on a phone, beside what is read: the 3D is over it.
+    <div className={`pointer-events-none fixed bottom-0 right-0 z-20 flex w-5 items-center lg:top-0 lg:right-1.5 lg:w-6 ${reading === undefined ? "top-0" : "top-[54dvh]"}`}>
       <nav
         ref={bar}
         aria-label="Steps"
         className="pointer-events-auto relative flex w-full touch-none flex-col select-none"
-        style={{ height: `min(${dots.length * 1.75}rem, 70vh)` }}
+        style={{ height: `min(${dots.length * 1.75}rem, 70vh)`, maxHeight: "94%" }}
         onPointerDown={(e) => setOver(at(e.clientY))}
         onPointerMove={(e) => setOver(at(e.clientY))}
         onPointerUp={(e) => {

@@ -12,7 +12,7 @@ import { covers, itemKey } from "@/lib/assembly/copies";
 import { partFinder, rowsOf } from "@/lib/assembly/copySizes";
 import { isFastener } from "@/lib/assembly/fastenerSize";
 import type { Place } from "@/lib/assembly/groups";
-import { say, shotsOf, type Scene } from "@/lib/assembly/guide";
+import { say, shotsOf, type Scene, type StepShot } from "@/lib/assembly/guide";
 import type { Readiness } from "@/lib/assembly/ready";
 import { earlierKeys, standsFor, stepKeys, stepRefsOf, stepTitle, type Book } from "@/lib/assembly/view";
 import type { AssemblyData, AssemblyStep } from "@/lib/data/assembly";
@@ -27,6 +27,8 @@ import { NEW_PART } from "./colors";
 import { oldFlip, oldStill, useFillStills, useStills } from "./stills";
 import { partOf, useStepView } from "./stepView";
 
+// In the reader: which of its sentences the 3D shows (-1: none).
+type Reading = { at: number; onPick: (i: number) => void };
 type FilmAt = { chapter: Chapter; setChapter: (c: Chapter) => void };
 const NONE: ReadonlySet<string> = new Set();
 type Props = {
@@ -57,6 +59,7 @@ type Props = {
   onStep: (id: string) => void;
   onOpen: (p: Place) => void;
   tools: React.ReactNode;
+  reading?: Reading;
 };
 
 // One step: one film on top that plays through its pictures, a line for each under it (tap one to see it
@@ -84,7 +87,7 @@ export function StepCard(p: Props) {
     fold();
   };
   return (
-    <article ref={box} id={`step-${step.id}`} className={`scroll-mt-[calc(var(--topbar-h)+4rem)] overflow-hidden rounded-xl border-2 bg-surface shadow-md lg:scroll-mt-20 ${open ? "my-4" : "hover:border-accent/60"} ${done ? "border-emerald-500/50 border-l-[6px] border-l-emerald-500" : "border-line-strong"}`}>
+    <article ref={box} id={`step-${step.id}`} className={`scroll-mt-[var(--read-top,calc(var(--topbar-h)+4rem))] overflow-hidden rounded-xl border-2 bg-surface shadow-md lg:scroll-mt-[var(--read-top,5rem)] ${open ? "my-4" : "hover:border-accent/60"} ${done ? "border-emerald-500/50 border-l-[6px] border-l-emerald-500" : "border-line-strong"}`}>
       {p.tools}
       <header onClick={press} className="flex cursor-pointer items-center gap-3 bg-raised/60 px-3 py-3">
         <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-bold tabular-nums ${done ? "bg-emerald-500 text-white" : "bg-accent text-white"}`}>{index + 1}</span>
@@ -106,7 +109,7 @@ export function StepCard(p: Props) {
         </button>
       </header>
       {open && <CopiedNote step={step} />}
-      {open && (near ? <Near {...p} {...film} /> : <Far {...p} {...film} />)}
+      {open && (p.reading ? <Words {...p} reading={p.reading} /> : near ? <Near {...p} {...film} /> : <Far {...p} {...film} />)}
       {/* Where the work on it ends (Harel, 2026-12-29): the last thing read is what to check. */}
       {open && canTick && !done && (
         <div className="border-t border-line p-3">
@@ -176,6 +179,60 @@ function Near(p: Props & FilmAt) {
         )
       }
     />
+  );
+}
+
+// The step's sentences, one a picture; a press plays that picture. `step`: in the reader, where the one on
+// the reading line is what the 3D shows (Reader.tsx); `at` -1: another step is being read.
+function Sentences({ shots, at, onPick, step }: { shots: readonly StepShot[]; at: number; onPick: (i: number) => void; step?: string }) {
+  const lang = useLang();
+  return (
+    <ol className="overflow-hidden rounded-xl border border-line">
+      {shots.map((s, i) => {
+        const on = i === at;
+        return (
+          <li key={s.id} data-say={step} data-at={i} className="border-line not-first:border-t">
+            <button
+              type="button"
+              onClick={() => onPick(i)}
+              aria-current={on ? "step" : undefined}
+              style={on ? { borderLeftColor: NEW_PART } : undefined}
+              className={`press flex min-h-12 w-full items-start gap-3 border-l-4 px-3 py-2.5 text-left transition-colors ${on ? "bg-orange-500/8" : "border-transparent hover:bg-raised"}`}
+            >
+              {shots.length > 1 && <span style={on ? { background: NEW_PART } : undefined} className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${on ? "text-white" : "bg-raised text-fg-2"}`}>{i + 1}</span>}
+              <span className="min-w-0 flex-1">
+                {s.turn && (
+                  <span className="mr-1.5 inline-flex items-center gap-1 rounded-full bg-orange-500/15 px-1.5 py-px align-[1px] text-xs font-bold text-orange-600">
+                    <Icon name="turn" className="h-3 w-3" /> <span>Turn it over</span>
+                  </span>
+                )}
+                {/* In the reader every line keeps its size, or the page would move under the one being read. */}
+                <span translate="no" dir="auto" className={`leading-snug ${step ? `text-lg ${on ? "font-semibold" : "text-fg-2"}` : on ? "text-lg font-semibold" : "text-base text-fg-2"}`}>{say(s.text, lang)}</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+// An open step in the reader: its words only, as the 3D stays beside them.
+function Words(p: Props & { reading: Reading }) {
+  const { book, list, step, reading } = p;
+  const lang = useLang();
+  const refs = useMemo(() => stepRefsOf(book, list, step), [book, list, step]);
+  const inner = standsFor(step);
+  const shots = shotsOf(step);
+  const said = shots.some((s) => say(s.text, lang));
+  const flip = step.guide?.flip;
+  return (
+    <div className="space-y-4 border-t border-line p-3" {...(!said && { "data-say": step.id, "data-at": 0 })}>
+      <WhyNow step={step} />
+      {said && <Sentences shots={shots} at={reading.at} onPick={reading.onPick} step={step.id} />}
+      {inner?.systemId && <Inside book={book} inner={{ systemId: inner.systemId, sub: inner.sub }} onOpen={p.onOpen} />}
+      <StepSide book={book} step={step} refs={refs} flipUrls={[flip?.okUrl ?? null, flip?.badUrl ?? null]} onStep={p.onStep} />
+    </div>
   );
 }
 
@@ -272,35 +329,14 @@ function Body({
       {many && (
         <section>
           <h3 className="label px-1">What to do</h3>
-          <ol className="overflow-hidden rounded-xl border border-line">
-            {shots.map((s, i) => {
-              const on = i === chapter.at;
-              return (
-                <li key={s.id} className="border-line not-first:border-t">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setChapter({ at: i, n: chapter.n + 1 });
-                      if (!live) onLive();
-                    }}
-                    aria-current={on ? "step" : undefined}
-                    style={on ? { borderLeftColor: NEW_PART } : undefined}
-                    className={`press flex min-h-12 w-full items-start gap-3 border-l-4 px-3 py-2.5 text-left transition-colors ${on ? "bg-orange-500/8" : "border-transparent hover:bg-raised"}`}
-                  >
-                    <span style={on ? { background: NEW_PART } : undefined} className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${on ? "text-white" : "bg-raised text-fg-2"}`}>{i + 1}</span>
-                    <span className="min-w-0 flex-1">
-                      {s.turn && (
-                        <span className="mr-1.5 inline-flex items-center gap-1 rounded-full bg-orange-500/15 px-1.5 py-px align-[1px] text-xs font-bold text-orange-600">
-                          <Icon name="turn" className="h-3 w-3" /> <span>Turn it over</span>
-                        </span>
-                      )}
-                      <span translate="no" dir="auto" className={`leading-snug ${on ? "text-lg font-semibold" : "text-base text-fg-2"}`}>{say(s.text, lang)}</span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
+          <Sentences
+            shots={shots}
+            at={chapter.at}
+            onPick={(i) => {
+              setChapter({ at: i, n: chapter.n + 1 });
+              if (!live) onLive();
+            }}
+          />
         </section>
       )}
     </>

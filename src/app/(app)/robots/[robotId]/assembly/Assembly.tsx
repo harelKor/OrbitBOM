@@ -1,31 +1,27 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Branches } from "@/components/assembly/Branches";
-import { LOOSE, NEW_PART } from "@/components/assembly/colors";
 import { jobKey, JobName } from "@/components/assembly/JobMap";
-import { MoveIt } from "@/components/assembly/MoveIt";
 import type { Me } from "@/components/assembly/OnIt";
-import { LoadFailed } from "@/components/dashboard/LoadFailed";
 import { usePictures } from "@/components/assembly/ShotStage";
 import { useLiveTicks } from "@/components/assembly/useOthersTicks";
-import { usePageScroll } from "@/components/assembly/usePageScroll";
-import { StepCanvas } from "@/components/assembly/StepCanvas";
 import { Steps } from "@/components/assembly/Steps";
-import type { SceneTools, ViewerModel } from "@/components/dashboard/ModelCanvas";
+import { TopView } from "@/components/assembly/TopView";
+import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Dialog } from "@/components/Dialog";
 import { Icon } from "@/components/ui/Icon";
 import { useSame } from "@/components/ui/useSame";
 import { useStoredChoice } from "@/components/ui/useStoredChoice";
-import { forCopy, itemKey, splitModel, withCopies } from "@/lib/assembly/copies";
-import { parsePlace, placeKey, ROBOT, subColor, systemColor, type Place } from "@/lib/assembly/groups";
+import { withCopies } from "@/lib/assembly/copies";
+import { parsePlace, placeKey, ROBOT, type Place } from "@/lib/assembly/groups";
 import { bomKeys } from "@/lib/assembly/bomKeys";
 import type { GuideOffer } from "@/lib/assembly/copyGuideSave";
 import { whatOpens } from "@/lib/assembly/opens";
 import { makeReadiness } from "@/lib/assembly/ready";
-import { inJob, jobsOf } from "@/lib/assembly/jobs";
-import { childOf, makeBook, published, subModel, wholeKeys, type Book } from "@/lib/assembly/view";
+import { hasJobs, inJob, jobOf, jobsOf } from "@/lib/assembly/jobs";
+import { makeBook, published } from "@/lib/assembly/view";
 import type { AssemblyData } from "@/lib/data/assembly";
 
 // The Assembly page (plan/assembly-guides.md, Harel 2026-11-10). Opens on the robot's own column
@@ -133,22 +129,36 @@ export function Assembly({
   const [side, setSide] = useStoredChoice("assembly-branches", ["open", "folded"], "open"); // PC: folded gives the steps the width (Harel, 2026-12-26)
   const [pictures] = usePictures();
   const [whole3D, setWhole3D] = useState(false); // the top 3D, asked for on a pictures-only device
-  // A part tapped in the whole view: on to its next step.
-  const [jump, setJump] = useState<{ key: string; n: number } | null>(null);
+  // A part tapped in the whole view: on to the step that puts it in, else its next step here.
+  const [jump, setJump] = useState<{ key: string; n: number; step?: string } | null>(null);
   // For who plans the evening: on the robot's own column only (Harel, 2026-12-31).
   const opens = useMemo(() => (!at.systemId && ready.known ? whatOpens(seenBook, ready) : []), [at.systemId, seenBook, ready]);
   const sys = at.systemId ? book.systems.find((s) => s.id === at.systemId) : undefined;
   const jobs = useMemo(() => (at.systemId ? jobsOf(book, at.systemId) : []), [book, at.systemId]);
   const here = job === null ? undefined : jobs.find((j) => j.key === jobKey(at, job));
-  const lit = useSame(useMemo(() => here && here.steps.flatMap((s) => wholeKeys(book, s)), [here, book]));
+  // A job, a sub-assembly, or a system that isn't in jobs is read beside one 3D that stays (Reader.tsx): the
+  // whole 3D on top is the robot's, and an overview of a system's jobs.
+  const reads = !!at.systemId && (!!at.sub || job !== null || !hasJobs(book, at.systemId)) && book.steps(at).length > 0;
   return (
     <div className="mx-auto w-full max-w-[100rem] space-y-4 p-3 sm:p-4 lg:pr-10">
-      {pictures && !whole3D ? (
+      {reads ? null : pictures && !whole3D ? (
         <button className="btn h-12 w-full justify-center" onClick={() => setWhole3D(true)}>
           <Icon name="cube" className="h-4 w-4" /> Show in 3D
         </button>
       ) : (
-        <TopView key={placeKey(at)} model={model} onReload={onReload} book={book} data={data} at={at} lit={lit} onPart={(key) => setJump((j) => ({ key, n: (j?.n ?? 0) + 1 }))} />
+        <TopView
+          key={placeKey(at)}
+          model={model}
+          onReload={onReload}
+          book={seenBook}
+          data={data}
+          ready={ready}
+          at={at}
+          onPart={(key, to) => {
+            if (to && placeKey(to.place) !== placeKey(at)) return go(to.place, to.step.id, jobOf(book, to.place, to.step));
+            setJump((j) => ({ key, n: (j?.n ?? 0) + 1, step: to?.step.id }));
+          }}
+        />
       )}
       {/* Phones: where you are, and the branches behind a button. */}
       <div className="sticky top-[var(--topbar-h)] z-20 -mx-3 flex items-center gap-2 border-b border-line bg-bg/95 px-3 py-2 backdrop-blur lg:hidden">
@@ -199,6 +209,7 @@ export function Assembly({
           key={jobKey(at, job)}
           jobs={jobs}
           job={job}
+          reads={reads}
           robotId={robotId}
           robotName={robotName}
           book={book}
@@ -236,105 +247,5 @@ export function Assembly({
         )}
       </div>
     </div>
-  );
-}
-
-// The whole view: the robot coloured by system, an opened system by sub-assembly, an opened
-// sub-assembly in Onshape's colours. Hovering a part names its system or sub-assembly (the colours
-// stay: Harel, 2026-12-20); a click goes to the part's next step. An opened job's parts are orange.
-function TopView({
-  model,
-  onReload,
-  book,
-  data,
-  at,
-  lit,
-  onPart,
-}: {
-  model: ViewerModel | null | undefined;
-  onReload?: () => void; // set when the model couldn't be fetched
-  book: Book;
-  data: AssemblyData;
-  at: Place;
-  lit?: string[]; // the opened job's parts
-  onPart: (key: string) => void; // a part tapped, to find its step
-}) {
-  const box = useRef<HTMLElement>(null);
-  usePageScroll(box);
-  const [look, setLook] = useState<"assembly" | "cad">("assembly");
-  const [hover, setHover] = useState<string | null>(null); // the hovered part's key
-  const [tools, setTools] = useState<SceneTools | null>(null);
-  const keys = useSame(useMemo(() => (at.systemId ? book.keys(at) : null), [at, book]));
-  // In a system or sub-assembly each copy is drawn on its own, so a copy shows the sub-assembly it's
-  // in and a tap finds its own step; the robot stays one mesh per part (thousands of copies).
-  const shown = useMemo(() => (model && keys ? splitModel(subModel(model, keys, at.systemId)) : model), [model, keys, at.systemId]);
-  const inSub = !!at.sub;
-  const sysIndex = useMemo(() => new Map(book.systems.map((s, i) => [s.id, i])), [book]);
-  // A part's colour here: its system's (robot), its sub-assembly's (a system), none (a sub-assembly).
-  const colorOf = useCallback(
-    (key: string): string | null => {
-      const child = childOf(book, at, key);
-      if (!child?.systemId) return null;
-      return child.sub ? subColor(child.sub) : systemColor(sysIndex.get(child.systemId) ?? 0);
-    },
-    [book, at, sysIndex],
-  );
-  const colors = useMemo(() => {
-    const on = lit && new Map(lit.map((k) => [k, NEW_PART]));
-    return new Map((shown?.placements ?? []).map((p) => [p.k, on ? (forCopy(on, p.k) ?? LOOSE) : (colorOf(p.k) ?? LOOSE)]));
-  }, [shown, colorOf, lit]);
-  const childName = useCallback(
-    (key: string) => {
-      const child = childOf(book, at, key);
-      if (!child?.systemId) return null;
-      return child.sub ? book.subName(child.systemId, child.sub) : book.systemName(child.systemId);
-    },
-    [book, at],
-  );
-  const names = useMemo(() => {
-    const partName = new Map(data.parts.map((p) => [p.key, p.name]));
-    const m = new Map<string, string>();
-    for (const { k } of shown?.placements ?? []) {
-      const name = partName.get(itemKey(k)) ?? "";
-      const c = childName(k);
-      m.set(k, c ? `${c} · ${name}` : name);
-    }
-    return m;
-  }, [data.parts, shown, childName]);
-  const onPick = useCallback((key: string | null) => key && onPart(key), [onPart]);
-  const hoveredName = hover ? childName(hover) : null;
-  const mode = inSub || look === "cad" ? "cad" : "status";
-
-  return (
-    <section ref={box} className="relative h-[42vh] min-h-72 overflow-hidden rounded-lg border border-line bg-surface lg:h-[48vh]">
-      {shown ? (
-        <StepCanvas model={shown} colors={colors} mode={mode} names={names} onPick={onPick} onHover={setHover} onTools={setTools} />
-      ) : (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted">
-          {onReload ? <LoadFailed onRetry={onReload} /> : shown === undefined ? "Loading the 3D view…" : "The 3D view shows here once the robot's 3D model is exported (Update 3D model on the robot page)."}
-        </div>
-      )}
-      {!inSub && (
-        <div className="absolute top-3 left-3 z-10 flex rounded-md border border-line bg-surface/95 p-0.5 text-xs font-semibold shadow-sm backdrop-blur">
-          {(["assembly", "cad"] as const).map((v) => (
-            <button
-              key={v}
-              onClick={() => setLook(v)}
-              className={`press rounded px-2.5 py-1 pointer-coarse:min-h-9 ${look === v ? "bg-accent text-white" : "text-fg-2 hover:bg-raised"}`}
-            >
-              {v === "assembly" ? "Assembly" : "CAD colours"}
-            </button>
-          ))}
-        </div>
-      )}
-      {at.systemId && shown && <MoveIt tools={tools} />}
-      {hover && hoveredName && (
-        <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex items-center gap-2 rounded-md border border-line bg-surface/95 px-2.5 py-1.5 text-sm shadow-sm backdrop-blur">
-          <span className="h-3 w-3 rounded-full" style={{ background: colorOf(hover) ?? LOOSE }} />
-          <span className="font-semibold">{hoveredName}</span>
-          <span className="text-muted">· click for its step</span>
-        </div>
-      )}
-    </section>
   );
 }
