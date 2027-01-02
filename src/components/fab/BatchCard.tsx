@@ -156,8 +156,10 @@ export function BatchCard({
   const shared = statuses.length === 1 ? statuses[0] : null;
   const lowest: CardPart | undefined = members.reduce((a, p) => (rank(p) < rank(a) ? p : a), members[0]);
   const stage = batchStage(members, batch.machine);
+  // A 3D printing pack has no priority: one saved before isn't shown either (Harel, 2027-01-02).
+  const printPack = pack && areaOfMachine(batch.machine) === "print";
   // A finished batch drops its priority colour.
-  const textColor = stage === "finished" ? undefined : priorityColor(priority);
+  const textColor = stage === "finished" || printPack ? undefined : priorityColor(priority);
   const materials = [...new Set(members.map((p) => p.material ?? ""))];
   const material = !members.length ? "No parts left" : materials.length === 1 ? materials[0] || "No material" : "Mixed materials";
   const machineName = batch.machine ? (getMachine(batch.machine)?.name ?? batch.machine) : null;
@@ -436,8 +438,8 @@ export function BatchCard({
       )}
     </Popover>
   );
-  // Only while the batch is open (Harel, 2026-12-27). A cart has none.
-  const prioritySelect = work || !open || cart ? null : (
+  // Only while the batch is open (Harel, 2026-12-27). A cart and a 3D printing pack have none.
+  const prioritySelect = work || !open || cart || printPack ? null : (
     <select
       value={priority}
       disabled={!edit}
@@ -482,7 +484,7 @@ export function BatchCard({
   // (Harel, 2026-11-04).
   const downloadButtons = work?.loose ? null : cart ? (
     cart.button
-  ) : pack && areaOfMachine(batch.machine) === "print" ? (
+  ) : printPack ? (
     downloads.length > 0 && (
       <button className="overlay-btn" onClick={() => void downloadAll(downloads)} {...costHint(exportManyCost(downloads.length))} aria-label={`Download ${what}'s ${downloads.length} files`} title={`Download ${downloads.length} files`}>
         <Icon name="download" />
