@@ -140,9 +140,9 @@ export function SnipEditor({
   error?: string | null;
   onConfirm: (lines: Line[]) => void;
   onClose: () => void;
-  full?: boolean; // the picture as big as its page (the strip in Onshape)
+  full?: boolean; // over Onshape's model, which still shows round it (Harel, 2027-01-02)
 }) {
-  const room = full ? "100dvh - 11rem" : "70dvh";
+  const room = full ? "100dvh - 15rem" : "70dvh";
   const [lines, setLines] = useState<Line[]>(initial);
   const [history, setHistory] = useState<Line[][]>([]);
   const [color, setColor] = useState<string>(SNIP_COLORS[0]);
@@ -183,7 +183,7 @@ export function SnipEditor({
       open
       onClose={onClose}
       title={title}
-      width={full ? "w-[calc(100vw-1rem)]" : "w-[min(64rem,calc(100vw-1rem))]"}
+      width={full ? "w-[calc(100vw-8rem)]" : "w-[min(64rem,calc(100vw-1rem))]"}
       compact
       actions={
         editing ? (

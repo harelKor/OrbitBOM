@@ -46,7 +46,6 @@ export type LiveComment = {
   anchors: Anchor[]; // the faces, edges and corners it's linked to
   pose: ViewPose | null; // the view it was written in
   snip: { url: string | null; w: number; h: number; strokes: SnipStroke[] } | null;
-  assignedTo: { id: string; name: string } | null;
   fixedIn: { id: string | null; name: string } | null;
   world: V3 | null; // its point, mm: in the linked assembly's frame
   local: V3 | null; // and in its part's own, when it's known which copy it's on

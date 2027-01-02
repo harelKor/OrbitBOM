@@ -57,7 +57,6 @@ export type ReviewComment = {
   // Its Design Review (Harel, 2026-11-18): its tag "DR · R7" and the State text it opens.
   designReview: { id: string; name: string; version: string | null; state: string; open: boolean } | null;
   model: ModelKind; // written on the Basepart or the Final 3D model (Harel, 2026-11-12)
-  assignedTo: { id: string; name: string } | null; // who it's for (Harel, 2027-01-01)
   fixedIn: { id: string | null; name: string } | null; // the CAD version it was fixed in
   authorAvatar: string | null;
   editedAt: string | null;
@@ -102,7 +101,7 @@ export async function listComments(scope: string | { robotId: string }): Promise
         .where(inArray(reviewCommentReplies.commentId, rows.map((r) => r.id)))
         .orderBy(asc(reviewCommentReplies.createdAt))
     : [];
-  const ids = [...new Set([...rows.flatMap((r) => [r.authorId, r.onItBy, r.doneBy, r.approvedBy, r.rejectedBy, r.assignedTo]), ...replies.map((r) => r.authorId)].filter((x): x is string => !!x))];
+  const ids = [...new Set([...rows.flatMap((r) => [r.authorId, r.onItBy, r.doneBy, r.approvedBy, r.rejectedBy]), ...replies.map((r) => r.authorId)].filter((x): x is string => !!x))];
   const people = new Map((ids.length ? await db.select({ id: members.id, name: members.name, avatarUrl: members.avatarUrl }).from(members).where(inArray(members.id, ids)) : []).map((m) => [m.id, m]));
   const name = (id: string | null) => (id ? (people.get(id)?.name ?? null) : null);
   const avatar = (id: string | null) => (id ? (people.get(id)?.avatarUrl ?? null) : null);
@@ -157,7 +156,6 @@ export async function listComments(scope: string | { robotId: string }): Promise
     anchors: r.anchors ?? null,
     designReview: r.dr?.id ? { id: r.dr.id, name: reviewName(r.dr.seq), version: r.dr.version, state: r.dr.state, open: !r.dr.finishedAt } : null,
     model: r.model,
-    assignedTo: r.assignedTo ? { id: r.assignedTo, name: name(r.assignedTo) ?? "Someone" } : null,
     fixedIn: r.fixedIn ?? null,
     editedAt: iso(r.editedAt),
     replies: thread.get(r.id) ?? [],

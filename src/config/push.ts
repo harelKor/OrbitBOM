@@ -10,7 +10,7 @@ export const PUSH_KIND_INFO: Record<PushKind, { label: string; detail: string }>
   batch: { label: "A batch for you", detail: "Someone gave you a batch on Shop Fab." },
   machines: { label: "Parts for your machines", detail: "Every evening: how many parts wait for the machines you work." },
   changed: { label: "Your part changed in CAD", detail: "A part in a batch you're making changed after it was released." },
-  comments: { label: "CAD comments", detail: "A comment is given to you. Mentors: also when one waits for approval." },
+  comments: { label: "Comments to approve", detail: "A CAD comment is set To check." },
   arrived: { label: "Your system's parts arrived", detail: "An order for your system arrived." },
   order: { label: "Parts to order", detail: "Bought parts were released and wait to be ordered." },
   late: { label: "Orders past their delivery date", detail: "Once a day: orders not here yet after their delivery date." },
@@ -42,10 +42,11 @@ export function canPick(kind: PushKind, who: PushWho): boolean {
     case "failed":
     case "batch":
     case "changed":
-    case "comments":
     case "lends":
     case "issues":
       return true;
+    case "comments":
+      return who.isMentor;
     case "onshape":
     case "join":
       return who.isAdmin;
@@ -74,8 +75,7 @@ const LISTED_LAST: PushKind[] = ["changed", "order", "late"];
 // empty list is someone who wanted none of them.
 function choicesInList(list: string[], who: PushWho): PushChoices {
   const sawLast = !list.length || LISTED_LAST.some((k) => list.includes(k));
-  // Only mentors could tick "comments" then.
-  const known = (k: PushKind) => list.includes(k) || (canPick(k, who) && (k !== "comments" || who.isMentor) && (sawLast || !LISTED_LAST.includes(k)));
+  const known = (k: PushKind) => list.includes(k) || (canPick(k, who) && (sawLast || !LISTED_LAST.includes(k)));
   return Object.fromEntries(LISTED.filter(known).map((k) => [k, list.includes(k)]));
 }
 

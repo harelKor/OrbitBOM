@@ -129,7 +129,6 @@ async function placed(robotId: string, list: ReviewComment[]): Promise<LiveComme
       anchors: c.anchors ?? (c.anchor ? [c.anchor] : []),
       pose: c.view?.pose ?? null,
       snip: c.snip && { url: c.snip.url, w: c.snip.w, h: c.snip.h, strokes: c.snip.strokes },
-      assignedTo: c.assignedTo,
       fixedIn: c.fixedIn,
       world: c.pin,
       local: c.anchor && c.anchor.key === c.partKey ? c.anchor.sig.c : copies.length === 1 ? toLocal(copies[0].t, c.pin!) : null,

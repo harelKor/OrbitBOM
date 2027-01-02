@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ForSelect } from "@/components/review/ForSelect";
 import { SnipPicture, uploadSnip } from "@/components/review/Snip";
 import type { Picked } from "@/lib/panel/bridge";
 import type { Live } from "@/lib/panel/live";
@@ -15,8 +14,8 @@ import { saveHere, whereOf } from "./save";
 import { takeShot, takeSnip, type Shot } from "./shot";
 import { useLinks } from "./useLinks";
 
-// A comment from the model (plan/onshape-extension.md): what's picked is linked and a picture of the view goes along by
-// itself, so it's pick, Alt+M, type, Enter. A member's old copy of the extension gives the part and the point alone.
+// A comment from the model (plan/onshape-extension.md): what's picked is linked by itself, so it's pick, Alt+M, type,
+// Enter. A picture goes along only when the member takes one (Harel, 2027-01-02). A member's old copy of the extension gives the part and the point alone.
 export function Write({ b, live, reload, big, picked, onClose }: StripProps & { live: Live; picked: Picked | null; onClose: () => void }) {
   const place = b.place!;
   const me = live.me?.id ?? "";
@@ -26,10 +25,9 @@ export function Write({ b, live, reload, big, picked, onClose }: StripProps & { 
   const where = whereOf(live, picks);
   const { systemId } = where;
   const [body, setBody] = useState("");
-  const [whose, setWhose] = useState<{ id: string; name: string } | null>(null);
   const [shot, setShot] = useState<Shot | null>(null);
-  const camera = useRef<unknown>(null); // of the last picture: the comment opens in that view even without it
-  const [taking, setTaking] = useState<"view" | "snip" | null>(full ? "view" : null);
+  const camera = useRef<unknown>(null); // the comment opens in the view it was written in, or its picture's
+  const [taking, setTaking] = useState<"view" | "snip" | null>(null);
   const [drawing, setDrawing] = useState(false);
   const [asking, setAsking] = useState(false); // Esc with words written
   const [busy, setBusy] = useState(false);
@@ -47,19 +45,16 @@ export function Write({ b, live, reload, big, picked, onClose }: StripProps & { 
       .catch(() => null);
   }, [systemId, place.did, place.wvm, place.wvmid]);
 
-  // The view as it is now, taken once.
+  // Where the camera stands now, asked once.
   const { ask } = b;
   useEffect(() => {
     if (!full) return;
     let on = true;
-    takeShot({ ask })
-      .then((s) => {
-        if (!on) return;
-        camera.current = s.view;
-        setShot(s);
+    ask("picture")
+      .then((p) => {
+        if (on) camera.current ??= p.view;
       })
-      .catch(() => {}) // a comment without its picture is still one; "Picture" takes another
-      .finally(() => on && setTaking(null));
+      .catch(() => {}); // a comment without its view is still one
     return () => {
       on = false;
     };
@@ -90,7 +85,7 @@ export function Write({ b, live, reload, big, picked, onClose }: StripProps & { 
     try {
       const up = shot ? await uploadSnip(shot) : null;
       if (up && "error" in up) return setError(up.error);
-      const r = await saveHere({ b, live, body, picks: full ? await ready() : picks, version: await version.current, snip: up?.snip ?? null, camera: camera.current, assignedTo: whose?.id ?? null });
+      const r = await saveHere({ b, live, body, picks: full ? await ready() : picks, version: await version.current, snip: up?.snip ?? null, camera: camera.current });
       if (r.error) return setError(r.error);
       reload();
       b.tell({ type: "again" });
@@ -191,7 +186,6 @@ export function Write({ b, live, reload, big, picked, onClose }: StripProps & { 
             <button type="button" onClick={() => take("snip")} disabled={!!taking} className="btn h-9 px-3 text-sm active:scale-[0.98] disabled:opacity-60" title="Drag a rectangle on the model">
               {taking === "snip" ? "Drag on the model…" : "Snip"}
             </button>
-            <ForSelect value={whose} onChange={setWhose} className="h-9" />
           </div>
         </div>
       )}

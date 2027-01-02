@@ -19,11 +19,12 @@ Not a copy of FRCShaper. Ranked by what helps in general, not by the time of the
 
 - **Links** (Tools): every Derive of the open document, its version, what's behind, See changes, Update one or all, Insert from Basepart (through one
   "From Basepart" tab), Take from another system, Send to systems (an Onshape version with a line), who takes from here. Refuses a circle.
-- **Updates**: Update BOM / CAD / Basepart with the changes coloured on Onshape's model, a row goes to its part, Before / After slider, warnings at their place.
+- **Updates**: Update BOM / CAD / Basepart with the changes coloured on Onshape's model (each row's dot is its colour there), what changed first, then new interferences and weight, Commit always in sight; a row goes to its part, Before / After slider, warnings at their place.
 - **Neighbours**: other systems drawn half see-through over the open one, in their own CAD colours (Harel, 2027-01-01), and the nearest distance to a picked part. Nothing goes into the document.
 - **Systems** (the whole robot's assembly): which version of each is in, Update, Insert at the origin in one mate group, "Put it in its place".
 - **Names**: the model coloured by section, press parts to number them, Suggest, Apply to both sides.
-- **Comments**: Alt+M on what's picked, with the edge linked and Onshape's own picture; pressed, it opens over nearly the whole screen to draw on; who it's for; fixed in which version.
+- **Comments**: Alt+M on what's picked, with the edge linked and Onshape's own picture; only when Picture or Snip is pressed (Harel, 2027-01-02); pressed, it opens over most of the screen to draw on; fixed in which version. No "For" (Harel, 2027-01-02).
+- **A part's own window** (2027-01-02): its name in the strip opens OrbitParts' real part window over the model (`panel/part`), editing included. The strip's frame grows over the page and is see-through but for its windows (`data-over`, `live/useOver.ts`). Other pages of the app open in a tab.
 - Each change of the document has a Put back, kept on the device, which refuses when somebody changed it since.
 
 ## How it's built

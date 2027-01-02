@@ -1,14 +1,13 @@
 "use client";
 
 import { useContext, useState } from "react";
-import { assignReviewComment, setReviewCommentFixedIn } from "@/app/(app)/review-comments-actions";
+import { setReviewCommentFixedIn } from "@/app/(app)/review-comments-actions";
 import type { ReviewComment } from "@/lib/data/cadReview";
 import { isActive } from "@/lib/reviews/status";
 import { CommentContext, useCommentAction } from "./Comments";
-import { ForSelect } from "./ForSelect";
 
-// "For Noa" and "Fixed in V12" on a comment: in the comment window both can be set, in a list they only show.
-export function ForAndFixed({ c, edit }: { c: ReviewComment; edit: boolean }) {
+// "Fixed in V12" on a comment: in the comment window it can be changed, in a list it only shows.
+export function FixedIn({ c, edit }: { c: ReviewComment; edit: boolean }) {
   const ctx = useContext(CommentContext);
   const { pending, error, run } = useCommentAction();
   const [typing, setTyping] = useState<string | null>(null);
@@ -21,13 +20,6 @@ export function ForAndFixed({ c, edit }: { c: ReviewComment; edit: boolean }) {
   };
   return (
     <>
-      {edit && ctx && (may || !c.assignedTo || c.assignedTo.id === ctx.me.id) ? (
-        <ForSelect value={c.assignedTo} disabled={pending} onChange={(to) => run(() => assignReviewComment(c.id, to?.id ?? null))} />
-      ) : (
-        c.assignedTo && (
-          <span className={`rounded-full px-2 py-0.5 font-semibold ${c.assignedTo.id === ctx?.me.id ? "bg-accent/15 text-accent-hover" : "bg-raised text-fg-2"}`}>{c.assignedTo.id === ctx?.me.id ? "For you" : <>For <span translate="no">{c.assignedTo.name}</span></>}</span>
-        )
-      )}
       {typing !== null ? (
         <input
           autoFocus

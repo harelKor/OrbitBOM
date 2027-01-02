@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { assignReviewComment, replyToReviewComment, saveReviewSnip, setReviewCommentStatus, type CommentResult } from "@/app/(app)/review-comments-actions";
+import { replyToReviewComment, saveReviewSnip, setReviewCommentStatus, type CommentResult } from "@/app/(app)/review-comments-actions";
 import { CommentText } from "@/components/review/CommentText";
-import { ForSelect } from "@/components/review/ForSelect";
 import { SnipPicture } from "@/components/review/Snip";
 import { Avatar } from "@/components/ui/Avatar";
 import { LocalTime } from "@/components/ui/LocalTime";
@@ -125,7 +124,6 @@ export function Comment({ b, live, reload, big, c, turn = true, onDraft, onAll, 
             </option>
           ))}
         </select>
-        <ForSelect value={c.assignedTo} disabled={busy || !me || !(me.team || author || !c.assignedTo || c.assignedTo.id === me.id)} onChange={(to) => void run(() => assignReviewComment(c.id, to?.id ?? null))} className="h-7" />
         {c.fixedIn && !isActive(c.state) && <span className="text-xs text-fg-2">{`Fixed in ${c.fixedIn.name}`}</span>}
       </div>
       {back ? (

@@ -45,7 +45,7 @@ read(
     return {
       comments: review.comments
         .filter((c) => (!state || c.state === state) && (!design_review_id || c.designReview?.id === design_review_id))
-        .map((c) => ({ id: c.id, ...(robot ? { robot } : {}), state: c.state, text: c.body, part: c.partName, ...(system_id ? {} : { system: c.systemName }), by: c.author, ...(c.ai ? { written_by_ai: true, asked_by: c.ai.askedBy } : {}), at: c.createdAt, on_it_by: c.onItBy, to_check_by: c.doneBy, done_by: c.approvedBy, version: c.version?.name ?? null, edited: c.editedAt, replies: c.replies.map((r) => ({ id: r.id, text: r.body, by: r.author, ...(r.ai ? { written_by_ai: true, asked_by: r.ai.askedBy } : {}), at: r.createdAt, edited: r.editedAt })), snip: c.snip ? { picture: c.snip.url, lines: c.snip.strokes.length, changed_by: (c.snip.changed ?? []).map((x) => x.name) } : null, pin: c.pin, for: c.assignedTo, fixed_in: c.fixedIn?.name ?? null, design_review: c.designReview ? { id: c.designReview.id, name: c.designReview.name, robot_version: c.designReview.version } : null, linked_to: c.anchor ? { what: anchorKindName(c.anchor).toLowerCase(), part: c.partName, at_mm: c.anchor.at } : null, view: c.view })),
+        .map((c) => ({ id: c.id, ...(robot ? { robot } : {}), state: c.state, text: c.body, part: c.partName, ...(system_id ? {} : { system: c.systemName }), by: c.author, ...(c.ai ? { written_by_ai: true, asked_by: c.ai.askedBy } : {}), at: c.createdAt, on_it_by: c.onItBy, to_check_by: c.doneBy, done_by: c.approvedBy, version: c.version?.name ?? null, edited: c.editedAt, replies: c.replies.map((r) => ({ id: r.id, text: r.body, by: r.author, ...(r.ai ? { written_by_ai: true, asked_by: r.ai.askedBy } : {}), at: r.createdAt, edited: r.editedAt })), snip: c.snip ? { picture: c.snip.url, lines: c.snip.strokes.length, changed_by: (c.snip.changed ?? []).map((x) => x.name) } : null, pin: c.pin, fixed_in: c.fixedIn?.name ?? null, design_review: c.designReview ? { id: c.designReview.id, name: c.designReview.name, robot_version: c.designReview.version } : null, linked_to: c.anchor ? { what: anchorKindName(c.anchor).toLowerCase(), part: c.partName, at_mm: c.anchor.at } : null, view: c.view })),
       versions: review.tree.map((n) => ({ name: n.name, at: n.at, bom: n.bom.map((b) => b.label), bom_current: n.bom.some((b) => b.current), added: n.added, checked: n.done })),
     };
   },
@@ -63,24 +63,15 @@ const oneComment = z.object({
   text: commentText,
   pin: pinPoint.optional().describe("The point it's about, assembly mm. Left out with a part: the part's middle."),
   view: z.record(z.string(), z.unknown()).optional(),
-  for_member: z.string().trim().min(1).max(100).optional().describe("The name of the member it's for, who is notified. Left out: nobody in particular."),
 });
 
 async function planComments(member: Member, robotId: string | undefined, list: z.infer<typeof oneComment>[], aiName: string | null): Promise<Planned> {
   const systemIds = [...new Set(list.flatMap((c) => c.system_id ?? []))];
   const partIds = [...new Set(list.flatMap((c) => c.part_id ?? []))];
-  const [rows, partRows, people] = await Promise.all([
+  const [rows, partRows] = await Promise.all([
     systemIds.length ? db.select({ id: systems.id, name: systems.name, robotId: systems.robotId }).from(systems).where(inArray(systems.id, systemIds)) : [],
     partIds.length ? db.select().from(schema.parts).where(inArray(schema.parts.id, partIds)) : [],
-    list.some((c) => c.for_member) ? db.select({ id: schema.members.id, name: schema.members.name }).from(schema.members) : [],
   ]);
-  // A whole name, or a part of it that only one member has.
-  const personOf = (said: string) => {
-    const like = people.filter((m) => m.name.toLowerCase().includes(said.toLowerCase()));
-    const hit = like.find((m) => m.name.toLowerCase() === said.toLowerCase()) ?? (like.length === 1 ? like[0] : null);
-    if (!hit) throw new ToolError(like.length ? `"${said}" is more than one member: ${like.map((m) => m.name).join(", ")}.` : `No member is called "${said}".`);
-    return hit;
-  };
   const robot = robotId ?? rows[0]?.robotId;
   const [r] = robot ? await db.select({ name: schema.robots.name }).from(schema.robots).where(eq(schema.robots.id, robot)) : [];
   if (!robot || !r) throw new ToolError(systemIds.length ? "Unknown system." : "Give system_id, or robot_id for a comment on the whole robot.");
@@ -99,13 +90,13 @@ async function planComments(member: Member, robotId: string | undefined, list: z
     }
     if (c.pin && !cleanPin(c.pin)) throw new ToolError(`${at}pin: three numbers in mm, within 100 m.`);
     if (c.view && !cleanView(c.view)) throw new ToolError(`${at}view: not a 3D view (use one list_review_comments gave).`);
-    return { ...c, part, who: c.for_member ? personOf(c.for_member) : null, place: c.system_id ? where.get(c.system_id)! : r.name };
+    return { ...c, part, place: c.system_id ? where.get(c.system_id)! : r.name };
   });
   const places = [...new Set(planned.map((c) => c.place))];
   return {
     count: planned.length,
     summary: planned.length === 1 ? `Commented on ${places[0]}` : `Wrote ${planned.length} comments on ${places.length === 1 ? places[0] : r.name}`,
-    preview: { as: aiName ? aiAuthor(aiName).name : member.name, comments: planned.map((c) => ({ system: c.place, part: c.part?.name ?? null, text: c.text, pin: c.pin ?? null, view: c.view ? "saved" : null, ...(c.who && { for: c.who.name }) })) },
+    preview: { as: aiName ? aiAuthor(aiName).name : member.name, comments: planned.map((c) => ({ system: c.place, part: c.part?.name ?? null, text: c.text, pin: c.pin ?? null, view: c.view ? "saved" : null })) },
     inSteps: { batchId: null },
     apply: () =>
       asTool(async () => {
@@ -114,7 +105,7 @@ async function planComments(member: Member, robotId: string | undefined, list: z
         const points = await partPoints(robot, keys).catch((err) => (console.error("No 3D points for comments", err), new Map<string, [number, number, number]>()));
         const ids: string[] = [];
         for (const c of planned)
-          ids.push((await addComment(member, { robotId: robot, systemId: c.system_id ?? null, body: c.text, partKey: c.part?.key, partName: c.part?.name, pin: c.pin ?? (c.part && points.get(c.part.key)), view: c.view, aiName, assignedTo: c.who?.id })).id);
+          ids.push((await addComment(member, { robotId: robot, systemId: c.system_id ?? null, body: c.text, partKey: c.part?.key, partName: c.part?.name, pin: c.pin ?? (c.part && points.get(c.part.key)), view: c.view, aiName })).id);
         return { ids };
       }),
   };

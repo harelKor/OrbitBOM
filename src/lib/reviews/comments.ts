@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { can, type Mode } from "@/components/shell/mode";
 import { db, schema } from "@/db";
-import { pushCommentGivenLater, pushCommentsLater } from "@/lib/push/events";
+import { pushCommentsLater } from "@/lib/push/events";
 import type { ModelKind } from "@/db/schema";
 import type { Member } from "@/lib/auth";
 import { cleanView, type ViewState } from "@/components/viewer/viewState";
@@ -43,7 +43,7 @@ export function canApprove(mode: Mode, member: Pick<Member, "isMentor">) {
 // written in (viewState.ts), `pin`: the newest pick's point there, assembly mm (S6).
 export async function addComment(
   member: Member,
-  input: { robotId?: string; systemId: string | null; body: string; partKey?: string | null; partName?: string | null; onshapeVersion?: { id: string; name: string } | null; snip?: SnipInput | null; view?: unknown; pin?: unknown; anchor?: unknown; anchors?: unknown; model?: ModelKind; aiName?: string | null; assignedTo?: string | null },
+  input: { robotId?: string; systemId: string | null; body: string; partKey?: string | null; partName?: string | null; onshapeVersion?: { id: string; name: string } | null; snip?: SnipInput | null; view?: unknown; pin?: unknown; anchor?: unknown; anchors?: unknown; model?: ModelKind; aiName?: string | null },
 ) {
   const body = cleanBody(input.body, "comment", input.aiName);
   let robotId = input.robotId ?? null;
@@ -55,7 +55,6 @@ export async function addComment(
     const [robot] = robotId ? await db.select({ id: schema.robots.id }).from(schema.robots).where(eq(schema.robots.id, robotId)) : [];
     if (!robot) throw new CommentError("That robot is gone.");
   }
-  const assignedTo = await memberOf(input.assignedTo ?? null);
   const snip = await cleanSnip(member, input.snip);
   const partKey = plainPart(input.partKey);
   // Written while a Design Review is open on the robot, and in its scope: it's that DR's.
@@ -81,30 +80,9 @@ export async function addComment(
       anchors: anchorsOf(input.anchors),
       model: input.model === "basepart" ? "basepart" : "final",
       designReviewId,
-      assignedTo,
     })
     .returning();
-  if (assignedTo) pushCommentGivenLater(row.id, member.id);
   return row;
-}
-
-async function memberOf(id: string | null) {
-  if (!id) return null;
-  const [m] = await db.select({ id: schema.members.id }).from(schema.members).where(eq(schema.members.id, id));
-  if (!m) throw new CommentError("That person isn't a member any more.");
-  return m.id;
-}
-
-// Who it's for (Harel, 2027-01-01): the CAD Team, mentors and its author pick anyone, everybody themselves.
-export async function assignComment(member: Member, mode: Mode, id: string, to: string | null) {
-  const c = await commentOf(id);
-  const own = (to ?? c.assignedTo) === member.id;
-  if (!canTick(mode, member) && c.authorId !== member.id && !own) throw new CommentError("Only the CAD Team or its author gives a comment to somebody.");
-  const assignedTo = await memberOf(to);
-  if (assignedTo === c.assignedTo) return c;
-  await db.update(reviewComments).set({ assignedTo }).where(eq(reviewComments.id, id));
-  if (assignedTo) pushCommentGivenLater(id, member.id);
-  return c;
 }
 
 export type FixedIn = { id: string | null; name: string };

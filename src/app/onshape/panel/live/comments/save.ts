@@ -22,7 +22,7 @@ export function whereOf(live: Live, picks: Draft[]) {
 }
 
 // Saves it, with what's linked (read by now), the picture (uploaded) and the camera it was taken with.
-export async function saveHere({ b, live, body, picks, version, snip, camera, assignedTo }: { b: Bridge; live: Live; body: string; picks: Draft[]; version: { id: string; name: string } | null; snip: SnipInput | null; camera: unknown; assignedTo: string | null }) {
+export async function saveHere({ b, live, body, picks, version, snip, camera }: { b: Bridge; live: Live; body: string; picks: Draft[]; version: { id: string; name: string } | null; snip: SnipInput | null; camera: unknown }) {
   const { systemId, part } = whereOf(live, picks);
   const main = mainOf(picks)?.pick ?? null;
   const same = sameFrame(live, b.place); // its points are the CAD page's own
@@ -43,6 +43,5 @@ export async function saveHere({ b, live, body, picks, version, snip, camera, as
       return linked && kind && pick.key ? [{ key: pick.key, kind: kindOf(kind), n: NO_NUMBER, sig: linked.sig, at: linked.at }] : [];
     }),
     snip,
-    assignedTo,
   });
 }

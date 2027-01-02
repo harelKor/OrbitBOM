@@ -17,7 +17,7 @@ import { useModelUpdate } from "../useModelUpdate";
 import { useChangesOnModel } from "./useChangesOnModel";
 import { useBomScene, useCadScene } from "./useScene";
 
-type Props = { query: string; eid: string; robotId: string; systemId: string | null; basepart: boolean; name: string; robotName: string; robotLabel: string | null; scope: string | null; go: "bom" | "cad" | "basepart" | null };
+type Props = { query: string; eid: string; robotId: string; systemId: string | null; basepart: boolean; name: string; robotName: string; robotLabel: string | null; scope: string | null; go: "bom" | "cad" | "basepart" | null; me: string };
 type Update = ReturnType<typeof useModelUpdate>;
 type BomUpdate = ReturnType<typeof useBomUpdate>;
 
@@ -33,23 +33,11 @@ export function ChangesPage(p: Props) {
   }, []);
   return (
     <div className="space-y-4 p-4 text-sm">
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <p className="text-xs text-muted" translate="no">{p.robotName}</p>
-          <h1 className="truncate text-lg font-semibold">
-            {p.robotLabel && <span className="mr-1.5 inline-block rounded-md bg-accent px-1.5 py-0.5 align-[0.1em] text-sm text-white">{p.robotLabel}</span>}
-            <span translate="no">{p.name}</span>
-            {p.basepart && " · Basepart"}
-          </h1>
-        </div>
-        <Link href={`/onshape/panel?${p.query}`} className="btn h-9 shrink-0 px-3 text-xs active:scale-[0.98]">
-          ← Back
-        </Link>
-      </div>
       {b.bridge >= 2 ? (
         p.basepart ? <Basepart {...p} b={b} /> : <Final {...p} b={b} systemId={p.systemId!} />
       ) : waited ? (
         <>
+          <PageHead {...p} />
           <p className="text-xs text-muted">To see the changes on the model you need the new OrbitParts extension.</p>
           {p.basepart ? <UpdateBasepartTile robotId={p.robotId} systemId={p.systemId} robotLabel={p.robotLabel} scope={p.scope} /> : <UpdateSystemTile systemId={p.systemId!} robotId={p.robotId} robotLabel={p.robotLabel} scope={p.scope} />}
         </>
@@ -58,7 +46,28 @@ export function ChangesPage(p: Props) {
   );
 }
 
-function Final({ b, eid, robotId, systemId, robotLabel, scope, go }: Props & { b: Bridge; systemId: string }) {
+// Which system, and the way back: an open update has its own (Head), with nothing said twice.
+function PageHead(p: Props) {
+  return (
+    <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-muted" translate="no">{p.robotName}</p>
+        <h1 className="truncate text-lg font-semibold">
+          {p.robotLabel && <span className="mr-1.5 inline-block rounded-md bg-accent px-1.5 py-0.5 align-[0.1em] text-sm text-white">{p.robotLabel}</span>}
+          <span translate="no">{p.name}</span>
+          {p.basepart && " · Basepart"}
+        </h1>
+      </div>
+      <Link href={`/onshape/panel?${p.query}`} className="btn h-9 shrink-0 px-3 text-xs active:scale-[0.98]">
+        ← Back
+      </Link>
+    </div>
+  );
+}
+
+function Final({ b, systemId, ...p }: Props & { b: Bridge; systemId: string }) {
+  const { eid, robotId, robotLabel, scope, go } = p;
+  const sub = subOf(p);
   const bom = useBomUpdate(systemId, robotId, scope, go === "bom");
   const cad = useModelUpdate("final", { systemId }, robotId, scope, go === "cad");
   const busy = bom.busy || cad.busy;
@@ -67,11 +76,12 @@ function Final({ b, eid, robotId, systemId, robotLabel, scope, go }: Props & { b
       {bom.before}
       {cad.before}
       {bom.window?.open ? (
-        <BomChanges key={bom.window.id} b={b} eid={eid} robotId={robotId} systemId={systemId} u={bom} />
+        <BomChanges key={bom.window.id} b={b} eid={eid} robotId={robotId} systemId={systemId} u={bom} sub={sub} me={p.me} />
       ) : cad.window?.open ? (
-        <CadChanges key={cad.window.id} b={b} eid={eid} u={cad} />
+        <CadChanges key={cad.window.id} b={b} eid={eid} u={cad} sub={sub} me={p.me} />
       ) : (
         <div className="grid gap-3">
+          <PageHead {...p} systemId={systemId} />
           <UpdateButton u={bom} busy={busy} icon="☰" title={scopedTitle("Update BOM", robotLabel)} sub="Check Onshape and commit the BOM's next version" tone="accent" cost={CALL_COSTS.checkBom} waiting={bom.waiting} />
           <UpdateButton u={cad} busy={busy} icon="◈" title={scopedTitle("Update CAD", robotLabel)} sub="See what changed, then move the 3D views and the CAD version tree to now" tone="violet" cost={CALL_COSTS.checkCad} waiting={cad.window?.changes.length ?? 0} />
         </div>
@@ -80,15 +90,20 @@ function Final({ b, eid, robotId, systemId, robotLabel, scope, go }: Props & { b
   );
 }
 
-function Basepart({ b, eid, robotId, systemId, robotLabel, scope, go }: Props & { b: Bridge }) {
+function Basepart({ b, ...p }: Props & { b: Bridge }) {
+  const { eid, robotId, systemId, robotLabel, scope, go } = p;
+  const sub = subOf(p);
   const u = useModelUpdate("basepart", systemId ? { systemId } : { robotId }, robotId, scope, go === "basepart");
   return (
     <>
       {u.before}
       {u.window?.open ? (
-        <CadChanges key={u.window.id} b={b} eid={eid} u={u} />
+        <CadChanges key={u.window.id} b={b} eid={eid} u={u} sub={sub} me={p.me} />
       ) : (
+        <div className="grid gap-3">
+        <PageHead {...p} />
         <UpdateButton u={u} busy={u.busy} icon="⟳" title={scopedTitle("Update Basepart", robotLabel)} sub="See what changed, then update the Basepart's 3D and version tree" tone="accent" cost={CALL_COSTS.checkCad} waiting={u.window?.changes.length ?? 0} />
+        </div>
       )}
     </>
   );
@@ -106,46 +121,58 @@ function UpdateButton({ u, busy, icon, title, sub, tone, cost, waiting }: { u: U
   );
 }
 
-function Head({ title, onClose }: { title: string; onClose: () => void }) {
+const subOf = (p: Omit<Props, "systemId">) => [p.robotLabel, p.name, p.basepart && "Basepart", p.robotName].filter(Boolean).join(" · ");
+function Head({ title, sub, onClose }: { title: string; sub: string; onClose: () => void }) {
   return (
-    <div className="flex items-center gap-2">
-      <h2 className="min-w-0 flex-1 text-base font-semibold">{title}</h2>
-      <button type="button" onClick={onClose} className="btn h-8 px-2.5 text-xs active:scale-[0.98]" title="Nothing is lost: the changes wait until you commit">
+    <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <h1 className="text-lg leading-tight font-semibold">{title}</h1>
+        <p translate="no" className="truncate text-xs text-muted">{sub}</p>
+      </div>
+      <button type="button" onClick={onClose} className="btn h-9 shrink-0 px-3 text-xs active:scale-[0.98]" title="Nothing is lost: the changes wait until you commit">
         Not now
       </button>
     </div>
   );
 }
 
-// The colours and the camera's way back, kept in sight while the list is read.
+// Update BOM's colours and the camera's way back, kept in sight while the list is read.
 const Legend = ({ children }: { children: React.ReactNode }) => <div className="sticky top-0 z-10 -mx-4 border-b border-line bg-surface px-4 py-1.5">{children}</div>;
 
-function CadChanges({ b, eid, u }: { b: Bridge; eid: string; u: Update }) {
+function CadChanges({ b, eid, u, sub, me }: { b: Bridge; eid: string; u: Update; sub: string; me: string }) {
   const w = u.window!;
   const changes = useMemo<Change[]>(() => w.changes.map((c) => ({ id: c.key, key: c.key, name: c.name, change: c.change, geometry: c.geometry })), [w.changes]);
   const checks = useCommitChecks(w.robotId, w.check, w.changes, !!w.together, true);
   const { scene, error } = useCadScene(checks && "models" in checks ? checks.models : undefined, changes);
-  const { model, legend } = useChangesOnModel(b, eid, scene, changes, !!w.together);
+  const { model } = useChangesOnModel(b, eid, scene, changes, !!w.together);
   const bad = error ?? (checks?.state === "error" ? checks.error : null);
   return (
     <div className="space-y-3">
-      <Head title={w.title ?? `Update ${w.what}`} onClose={u.close} />
-      {changes.length > 0 && <Legend>{bad ? <p className="text-xs text-bad">{`The changes can't be shown on the model: ${bad}`}</p> : scene ? legend : <p className="text-xs text-muted">Reading the 3D…</p>}</Legend>}
-      <CadCommitBody {...w} checks={checks} onModel={model} />
+      <Head title={`Update ${w.what}`} sub={sub} onClose={u.close} />
+      <CadCommitBody
+        {...w}
+        checks={checks}
+        onModel={{
+          ...model,
+          me,
+          head: scene || bad ? model.head : <span className="text-xs text-muted">Reading the 3D…</span>,
+          note: bad ? <p className="text-xs text-bad">{`The changes can't be shown on the model: ${bad}`}</p> : model.note,
+        }}
+      />
     </div>
   );
 }
 
-function BomChanges({ b, eid, robotId, systemId, u }: { b: Bridge; eid: string; robotId: string; systemId: string; u: BomUpdate }) {
+function BomChanges({ b, eid, robotId, systemId, u, sub, me }: { b: Bridge; eid: string; robotId: string; systemId: string; u: BomUpdate; sub: string; me: string }) {
   const w = u.window!;
   const changes = useMemo<Change[]>(() => w.draft.changes.map((c) => ({ id: c.key, key: modelKeyOf(c.key), name: c.name, change: c.change, geometry: c.geometry })), [w.draft]);
   const { scene, error } = useBomScene(b, eid, robotId, systemId, w.draft);
   const { model, legend } = useChangesOnModel(b, eid, scene, changes, false);
   return (
     <div className="space-y-3">
-      <Head title={w.title ?? "Update BOM"} onClose={u.close} />
+      <Head title="Update BOM" sub={sub} onClose={u.close} />
       <Legend>{error ? <p className="text-xs text-bad">{`The changes can't be shown on the model: ${error}`}</p> : scene ? legend : <p className="text-xs text-muted">Reading the 3D…</p>}</Legend>
-      <CommitBody {...w} onModel={model} />
+      <CommitBody {...w} onModel={{ ...model, me }} />
     </div>
   );
 }

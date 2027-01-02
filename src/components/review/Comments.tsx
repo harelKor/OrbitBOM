@@ -13,8 +13,7 @@ import type { DesignReview } from "@/lib/reviews/designReviews";
 import { MAX_AI_BODY } from "@/lib/reviews/claude";
 import { AddToReviewWindow, removeFromReview, ReviewTag } from "./DesignReviews";
 import { CommentText } from "./CommentText";
-import { ForAndFixed } from "./ForAndFixed";
-import { ForSelect } from "./ForSelect";
+import { FixedIn } from "./FixedIn";
 import { RobotTag } from "./RobotTag";
 import { CommentSnip, SnipPicture, uploadSnip, type SnipDraft } from "./Snip";
 import { askConfirm } from "@/components/ui/useConfirm";
@@ -657,7 +656,7 @@ export function CommentRow({
                 ✓ Done
               </button>
             )}
-            <ForAndFixed c={c} edit={full && !big} />
+            <FixedIn c={c} edit={full && !big} />
           </div>
           {error && <p className="mt-1 text-xs text-bad">{error}</p>}
           <Thread c={c} full={full} big={big} onFocus={c.robot?.away ? undefined : onFocus} />
@@ -913,7 +912,6 @@ export function AddCommentDialog({
   const [picked, setPicked] = useState("");
   const systemId = !onRobot ? target.systemId : scope === "robot" ? null : (part?.systemId ?? (picked || null));
   const missing = onRobot && scope === "system" && !systemId;
-  const [whose, setWhose] = useState<{ id: string; name: string } | null>(null); // who it's for
   return (
     <Dialog
       open={open}
@@ -955,11 +953,10 @@ export function AddCommentDialog({
                 if ("error" in up) return up;
                 shot = up.snip;
               }
-              return addReviewComment(robotId, systemId, body, part && { key: part.key, name: part.name }, null, shot, at?.() ?? null, model, whose?.id ?? null);
+              return addReviewComment(robotId, systemId, body, part && { key: part.key, name: part.name }, null, shot, at?.() ?? null, model);
             },
             () => {
               setBody("");
-              setWhose(null);
               onClose();
             },
           );
@@ -1071,9 +1068,6 @@ export function AddCommentDialog({
           }}
           rows={3} maxLength={2000} className="input min-h-20 w-full flex-1" placeholder="What should change?" />
         {error && <p className="text-sm text-bad">{error}</p>}
-        <div>
-          <ForSelect value={whose} onChange={setWhose} />
-        </div>
         <button className="btn-primary w-full justify-center active:scale-[0.98]" disabled={pending || !body.trim() || missing}>
           {pending ? "Saving…" : "Add comment"}
         </button>

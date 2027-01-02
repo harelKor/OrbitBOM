@@ -47,7 +47,7 @@ export default async function PanelChangesPage({ searchParams }: { searchParams:
   const go = params.go === "bom" || params.go === "cad" || params.go === "basepart" ? params.go : null;
   return (
     <ModeProvider initial={await getMode()} isAdmin={member.isAdmin}>
-      <ChangesPage query={query} eid={ref!.eid!} robotId={robotId} systemId={systemId} basepart={basepart} name={system?.name ?? "Whole robot"} robotName={robot.name} robotLabel={branchRobotLabel(robot.kind)} scope={robotScope(robot.kind, system?.name ?? "Whole robot")} go={go} />
+      <ChangesPage query={query} eid={ref!.eid!} robotId={robotId} systemId={systemId} basepart={basepart} name={system?.name ?? "Whole robot"} robotName={robot.name} robotLabel={branchRobotLabel(robot.kind)} scope={robotScope(robot.kind, system?.name ?? "Whole robot")} go={go} me={member.name} />
       <Toaster />
       <ConfirmHost />
     </ModeProvider>

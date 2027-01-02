@@ -3,7 +3,7 @@ import { HEBREW } from "@/config/hebrew";
 import { SHOP_MACHINES } from "@/config/machines";
 import { PUSH_KIND_INFO } from "@/config/push";
 import { createTranslator, stripIsolates } from "@/lib/hebrew/translate";
-import { arrivedMessage, batchMessage, commentGivenMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, machinesMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
+import { arrivedMessage, batchMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, machinesMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
 
 const t = createTranslator(HEBREW);
 const he = (s: string) => {
@@ -20,7 +20,6 @@ describe("Web Push messages", () => {
     expect(arrivedMessage("r1", "s1", "Intake", ["Bearing"])).toMatchObject({ body: "Bearing arrived for Intake", url: "/robots/r1/systems/s1" });
     expect(commentsMessage("r1", "s1", "Intake", 3)).toMatchObject({ body: "3 comments on Intake are waiting for approval", url: "/robots/r1/cad-review?system=s1" });
     expect(commentsMessage("r1", null, "Robot A", 1)).toMatchObject({ body: "A comment on Robot A is waiting for approval", url: "/robots/r1/cad-review" });
-    expect(commentGivenMessage({ id: "c1", robotId: "r1", systemId: "s1", body: "Move this hole\n5 mm" }, "Side plate")).toMatchObject({ title: "A comment for you", body: "Side plate: Move this hole 5 mm", url: "/robots/r1/cad-review?system=s1" });
     expect(lendMessage({ id: "l1", team: "5654", direction: "out" }, 1).body).toBe("5654 was due to return our parts yesterday");
     expect(lendMessage({ id: "l1", team: "5654", direction: "in" }, 4)).toMatchObject({ body: "Parts borrowed from 5654 were due back 4 days ago", url: "/inventory/lending" });
     expect(issueMessage({ id: "i1", robotId: "r1", kind: "broke" }, "new", "Side plate")).toEqual({ title: "Something broke", body: "Side plate broke", url: "/robots/r1/issues?open=i1", tag: "issue:i1" });

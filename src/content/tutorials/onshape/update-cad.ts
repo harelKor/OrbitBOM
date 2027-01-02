@@ -45,7 +45,7 @@ The tile says *Checking Onshape for changes…* while OrbitParts compares the as
     },
     {
       title: "Look through what changed",
-      body: `The **Commit window** (*Update CAD: changes in Onshape*) lists every part that's different, each with a chip:
+      body: `The **Commit window** lists every part that's different. In the OrbitParts extension the colour beside each one is its colour on Onshape's own model:
 
 - **Changed**: its shape changed.
 - **Count**: only how many there are changed (×4 → ×6).
@@ -53,11 +53,13 @@ The tile says *Checking Onshape for changes…* while OrbitParts compares the as
 
 Parts that are the same but sit somewhere else are one line, *6 parts only moved*: press it for their names. A whole system that was shifted says *Everything moved 50 mm together*. You can commit when parts only moved, too.
 
-Tap a row to see its **Before → After** in 3D. Tap a view to open it full screen, with measuring, the section view and a **Before | After** switch.
+Tap a row to see it: on the model itself in the extension, as **Before → After** in 3D elsewhere. Tap a view to open it full screen, with measuring, the section view and a **Before | After** switch.
+
+Under the list are the **new interferences**, the deepest first (tap one to see the two parts), and how much the weight changed. They only warn: you can commit anyway.
 
 A red **In Shop Fab now** band means the part is being made right now: tell the shop before you commit.`,
       video: "update-cad/2",
-      shot: "onshape: Tutorial Demo document only (a CAD change waiting). After Update CAD, the Commit window opens; point at the chips at the top, tap one Changed row to show Before → After, turn the After preview a little; end there.",
+      shot: "onshape: Tutorial Demo document only (a CAD change waiting). After Update CAD, the Commit window opens; point at the list, tap one Changed row to show Before → After, turn the After preview a little; end there.",
     },
     {
       title: "New Onshape version, or a sub-version",
@@ -84,7 +86,7 @@ The tile then shows *Updating the 3D views…* while the 3D model and pictures a
     },
     {
       title: "On a Basepart: Update Basepart",
-      body: `A Basepart has no BOM, so its panel home has **Update Basepart** instead. It works the same way: a Commit window titled *Update Basepart: changes in Onshape*, **Create version** or a sub-version, then **Commit Basepart**.`,
+      body: `A Basepart has no BOM, so its panel home has **Update Basepart** instead. It works the same way: a Commit window, **Create version** or a sub-version, then **Commit Basepart**.`,
       video: "update-cad/6",
       shot: "onshape: on a Basepart's panel home (Robot · Basepart on top), hover Update Basepart until its cost popup shows; end there (press it only on the Tutorial Demo document).",
     },

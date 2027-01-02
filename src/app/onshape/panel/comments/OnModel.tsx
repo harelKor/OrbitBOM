@@ -11,7 +11,7 @@ import type { Spot } from "../live/comments/links";
 import { useGo } from "../live/comments/useGo";
 import type { Bridge } from "../live/useBridge";
 
-export type Tab = "part" | "system" | "me" | "check" | "all";
+export type Tab = "part" | "system" | "check" | "all";
 
 // A comment as the model finds it: its place in its part's own frame is known for the open tab's comments.
 const spotOf = (c: ReviewComment, live: Live | null): Spot & { id: string } => {
@@ -46,7 +46,6 @@ export function OnModel({
   const of: Record<Exclude<Tab, "all">, (c: ReviewComment) => boolean> = {
     part: (c) => c.state !== "done" && isOn(c, keys),
     system: (c) => isActive(c.state) && c.systemId === mySystem?.id,
-    me: (c) => isActive(c.state) && c.assignedTo?.id === ctx.me.id,
     check: (c) => c.state === "to_check",
   };
   // What's picked, when it has comments; what the member chose from then on.
@@ -95,11 +94,10 @@ export function OnModel({
   const tabs: { key: Tab; label: string; n: number | null }[] = [
     { key: "part", label: "This part", n: comments.filter(of.part).length },
     ...(mySystem ? [{ key: "system" as const, label: mySystem.mine ? "My system" : "This system", n: comments.filter(of.system).length }] : []),
-    { key: "me", label: "For me", n: comments.filter(of.me).length },
     { key: "check", label: "To check", n: comments.filter(of.check).length },
     { key: "all", label: "All", n: null },
   ];
-  const nothing = { part: keys.size ? "No comments on this part." : "Pick a part on the model.", system: "Nothing open here.", me: "Nothing is waiting for you.", check: "Nothing to check.", all: "" };
+  const nothing = { part: keys.size ? "No comments on this part." : "Pick a part on the model.", system: "Nothing open here.", check: "Nothing to check.", all: "" };
   const where = now && (
     <div className="mx-2 mt-2 mb-2 space-y-1.5">
       <LinkChips c={spotOf(now, live)} links={links} onPress={press} />

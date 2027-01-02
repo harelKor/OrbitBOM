@@ -111,17 +111,6 @@ export function commentsMessage(robotId: string, systemId: string | null, place:
   };
 }
 
-// A CAD comment given to this member: its own words, as they say what to do.
-export function commentGivenMessage(c: { id: string; robotId: string; systemId: string | null; body: string }, place: string): PushMessage {
-  const words = c.body.trim().replace(/\s+/g, " ");
-  return {
-    title: "A comment for you",
-    body: `${place}: ${words.length > 120 ? `${words.slice(0, 119)}…` : words}`,
-    url: `/robots/${c.robotId}/cad-review${c.systemId ? `?system=${c.systemId}` : ""}`,
-    tag: `comment:${c.id}`,
-  };
-}
-
 // A lend past its return date with items not back: Lent items.
 export function lendMessage(lend: { id: string; team: string; direction: string }, daysLate: number): PushMessage {
   const team = lend.team.trim() || "?";

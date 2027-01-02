@@ -30,7 +30,8 @@ export function useBackCloses(open: boolean, close: () => void, own?: () => Elem
     latest.current = { close, own };
   });
   useEffect(() => {
-    if (!open) return;
+    // Inside Onshape, Back is Onshape's own: a step back taken here could change its tab.
+    if (!open || window.location.pathname.startsWith("/onshape/panel")) return;
     const id = backStack().opened({ close: () => latest.current.close(), own: () => latest.current.own?.() ?? null });
     return () => backStack().closed(id);
   }, [open]);

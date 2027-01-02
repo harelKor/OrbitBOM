@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireMember } from "@/lib/auth";
 import { getMode } from "@/lib/mode";
-import { addComment, addReply, assignComment, CommentError, deleteComment, deleteReply, editComment, editReply, saveSnipLines, setCommentStatus, setFixedIn, type SnipInput } from "@/lib/reviews/comments";
+import { addComment, addReply, CommentError, deleteComment, deleteReply, editComment, editReply, saveSnipLines, setCommentStatus, setFixedIn, type SnipInput } from "@/lib/reviews/comments";
 import type { CommentStatus } from "@/lib/reviews/status";
 import { deleteNamedView, saveNamedView } from "@/lib/reviews/namedViews";
 import { finishDesignReview, setCommentReview, startDesignReview } from "@/lib/reviews/designReviews";
@@ -41,14 +41,12 @@ export async function addReviewComment(
   snip: SnipInput | null = null,
   at: { view: unknown; pin: unknown; anchor?: unknown; anchors?: unknown } | null = null,
   model: ModelKind = "final",
-  assignedTo: string | null = null, // who it is for
 ): Promise<CommentResult> {
   const member = await requireMember();
   if (!isUuid(robotId) || (systemId !== null && !isUuid(systemId))) return { error: "Unknown system." };
   if (onshapeVersion && (!systemId || !/^[0-9a-f]{24}$/i.test(onshapeVersion.id) || typeof onshapeVersion.name !== "string")) return { error: "Unknown Onshape version." };
-  if (assignedTo !== null && !isUuid(assignedTo)) return { error: "Unknown person." };
   return run(() =>
-    addComment(member, { robotId, systemId, body, partKey: part?.key ?? null, partName: part?.name ?? null, onshapeVersion: onshapeVersion && { id: onshapeVersion.id.toLowerCase(), name: onshapeVersion.name }, snip, view: at?.view, pin: at?.pin, anchor: at?.anchor, anchors: at?.anchors, model, assignedTo }),
+    addComment(member, { robotId, systemId, body, partKey: part?.key ?? null, partName: part?.name ?? null, onshapeVersion: onshapeVersion && { id: onshapeVersion.id.toLowerCase(), name: onshapeVersion.name }, snip, view: at?.view, pin: at?.pin, anchor: at?.anchor, anchors: at?.anchors, model }),
   );
 }
 
@@ -67,13 +65,7 @@ export async function setReviewCommentStatus(id: string, to: CommentStatus, note
   return run(() => setCommentStatus(member, mode, id, to, note, fixed));
 }
 
-// Who it is for (null: nobody in particular), and the CAD version it was fixed in (Harel, 2027-01-01).
-export async function assignReviewComment(id: string, to: string | null): Promise<CommentResult> {
-  const [member, mode] = await Promise.all([requireMember(), getMode()]);
-  if (!isUuid(id) || (to !== null && !isUuid(to))) return { error: "Unknown comment." };
-  return run(() => assignComment(member, mode, id, to));
-}
-
+// The CAD version it was fixed in (Harel, 2027-01-01).
 export async function setReviewCommentFixedIn(id: string, fixed: { id: string | null; name: string } | null): Promise<CommentResult> {
   const [member, mode] = await Promise.all([requireMember(), getMode()]);
   if (!isUuid(id)) return { error: "Unknown comment." };

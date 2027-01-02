@@ -8,6 +8,10 @@ export type OnModel = {
   onOpen: (key: string | null) => void;
   view: ReactNode; // in the open row: what's shown, the old / new slider
   clash: (c: Clash) => void;
+  pair: string | null; // the clash shown (pairKey)
+  me: string; // whose name the commit goes in under
+  head?: ReactNode; // beside "What changed": Show all, or what's still being read
+  note?: ReactNode; // what couldn't be shown
   name: (name: string) => void; // parts of this name
   part: (key: string) => void; // a part, by its 3D model key
 };

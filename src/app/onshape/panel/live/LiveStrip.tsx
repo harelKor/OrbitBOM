@@ -13,9 +13,11 @@ import { LinksLine } from "./links/LinksLine";
 import { Neighbours } from "./neighbours/Neighbours";
 import { RobotLine } from "./robot/RobotLine";
 import type { StripProps } from "./strip";
+import { PART_CLOSED } from "../part/closed";
 import { Tools } from "./Tools";
 import { useBridge, type Bridge } from "./useBridge";
 import { useCheckHoles, type Checked } from "./useCheckHoles";
+import { useOver } from "./useOver";
 
 const REFRESH_MS = 30_000;
 type Answer = { for: string; live: Live | null; signedOut?: boolean; failed?: boolean };
@@ -107,6 +109,8 @@ export function LiveStrip() {
   const [holes, setHoles] = useState<Checked | null>(null);
   const [listing, setListing] = useState(false); // the holes' list over the picked part
   const [big, setBig] = useState(false); // a picture is open
+  const [part, setPart] = useState<string | null>(null); // the part whose window is open over the model
+  useOver(!!part);
   const checked = (c: Checked) => {
     setHoles(c);
     setListing(true);
@@ -143,7 +147,21 @@ export function LiveStrip() {
     setHoles(null);
     setListing(false);
     setOpenComment(null);
+    setPart(null);
   }
+
+  // Its window was closed: what was changed there shows here at once.
+  useEffect(() => {
+    if (!part) return;
+    const heard = (e: MessageEvent) => {
+      if (e.origin !== location.origin || e.data?.orbitparts !== PART_CLOSED) return;
+      setPart(null);
+      reload();
+      tell({ type: "again" });
+    };
+    window.addEventListener("message", heard);
+    return () => window.removeEventListener("message", heard);
+  }, [part, reload, tell]);
 
   // Alt+M: a comment on what's picked.
   useEffect(() => tell({ type: "keys", keys: ["KeyM"] }), [tell, place]);
@@ -158,13 +176,13 @@ export function LiveStrip() {
   useEffect(() => {
     const el = box.current;
     if (!el || !place) return;
-    if (big) return tell({ type: "size", w: 1e5, h: 1e5, full: true });
+    if (big || part) return tell({ type: "size", w: 1e5, h: 1e5, full: true });
     const send = () => tell({ type: "size", w: Math.ceil(el.offsetWidth), h: Math.ceil(el.offsetHeight) });
     const watch = new ResizeObserver(send);
     watch.observe(el);
     send();
     return () => watch.disconnect();
-  }, [tell, place, big]);
+  }, [tell, place, big, part]);
 
   useEffect(() => {
     tell({ type: "marks", marks: Object.entries(live?.rows ?? {}).flatMap(([key, rows]) => (rows[0].color ? [{ key, color: rows[0].color }] : [])) });
@@ -211,6 +229,7 @@ export function LiveStrip() {
 
   return (
     <div ref={box} className={`${(writing && live?.robot) || (comment && !there) ? "w-130" : "w-85"} bg-surface text-sm text-fg`} data-onshape-panel>
+      {part && <iframe src={`/onshape/panel/part?${new URLSearchParams({ id: part, ...(document.documentElement.dataset.theme === "dark" ? { dark: "1" } : {}) })}`} title="Part" allow="clipboard-write; fullscreen" className="fixed inset-0 z-50 h-full w-full border-0" />}
       <Neighbours {...strip} open={neighbours} onClose={() => setNeighbours(false)} />
       {writing && live?.robot ? (
         <Write {...strip} live={live} picked={writing.on} onClose={() => setWriting(null)} />
@@ -220,7 +239,7 @@ export function LiveStrip() {
         <Holes checked={holes} onClose={() => setHoles(null)} />
       ) : one && (rows.length > 0 || d !== null || live?.robot) ? (
         <div className="space-y-2 border-b border-line p-3">
-          {rows.length > 0 ? <PartLines rows={rows} /> : live?.robot && one.key && <p className="text-muted">Not in {live.robot.label ?? live.robot.name}&apos;s BOM.</p>}
+          {rows.length > 0 ? <PartLines rows={rows} onOpen={setPart} /> : live?.robot && one.key && <p className="text-muted">Not in {live.robot.label ?? live.robot.name}&apos;s BOM.</p>}
           {d !== null && <HoleLine d={d} />}
           {live?.robot && one.key && <PartComments list={live.comments.filter((c) => c.partKey === one.key)} onOpen={openFromList} onWrite={() => setWriting({ on: one })} />}
         </div>
@@ -262,16 +281,16 @@ export function LiveStrip() {
   );
 }
 
-function PartLines({ rows }: { rows: LiveRow[] }) {
+function PartLines({ rows, onOpen }: { rows: LiveRow[]; onOpen: (id: string) => void }) {
   const r = rows[0];
   return (
     <div className="flex gap-2.5">
       {/* eslint-disable-next-line @next/next/no-img-element -- a signed link, already small */}
-      {r.thumbUrl && <img src={r.thumbUrl} alt="" className="size-12 shrink-0 rounded-md border border-line bg-white object-contain" />}
+      {r.thumbUrl && <img src={r.thumbUrl} alt="" onClick={() => onOpen(r.id)} className="size-12 shrink-0 cursor-pointer rounded-md border border-line bg-white object-contain hover:border-accent/60" />}
       <div className="min-w-0 flex-1 space-y-1">
-        <a href={r.href} target="_blank" rel="noreferrer" translate="no" dir="auto" className="block truncate font-semibold hover:text-accent hover:underline" title="Open this part in OrbitParts">
+        <button type="button" onClick={() => onOpen(r.id)} translate="no" dir="auto" className="block max-w-full truncate text-start font-semibold hover:text-accent hover:underline" title="Open this part's window here">
           {r.name}
-        </a>
+        </button>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
           <span className="inline-flex items-center gap-1 font-semibold text-fg-2">
             <span className="size-2.5 rounded-full ring-1 ring-black/20" style={{ background: r.color ?? "#cbd5e1" }} />

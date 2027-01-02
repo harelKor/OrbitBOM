@@ -1322,7 +1322,7 @@ export const reviewComments = pgTable(
     anchors: jsonb("anchors").$type<Anchor[]>(),
     // The Design Review it belongs to (Harel, 2026-11-18).
     designReviewId: uuid("design_review_id").references(() => designReviews.id, { onDelete: "set null" }),
-    // The one person it's for (Harel, 2027-01-01). Taking it on (onItBy) is theirs to do.
+    // No longer read (who a comment was for, taken out by Harel 2027-01-02): to drop in a later push.
     assignedTo: uuid("assigned_to").references(() => members.id, { onDelete: "set null" }),
     // The CAD version it was fixed in, set with To check / Done: Onshape's id (null: not a version yet) and its name.
     fixedIn: jsonb("fixed_in").$type<{ id: string | null; name: string }>(),

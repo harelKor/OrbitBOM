@@ -7,13 +7,15 @@ import { useState } from "react";
 // says whose name its commits, comments and inserts go under.
 export function PanelAccount({ name }: { name: string }) {
   const [busy, setBusy] = useState(false);
-  const strip = usePathname().startsWith("/onshape/panel/live");
+  const path = usePathname();
+  const strip = path.startsWith("/onshape/panel/live") || path.startsWith("/onshape/panel/part") || path.startsWith("/onshape/panel/changes");
   async function signOut() {
     setBusy(true);
     await fetch("/api/panel/logout", { method: "POST" }).catch(() => null);
     window.location.reload();
   }
-  // The extension's strip is a line or two high and has its own.
+  // The extension's strip is a line or two high and has its own; a part's window lies over Onshape, and
+  // an update says the name beside its Commit button.
   if (strip) return null;
   return (
     <div className="flex items-center justify-end gap-1 px-4 pt-2 text-xs text-muted">

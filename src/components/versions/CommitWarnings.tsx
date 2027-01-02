@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ViewerModel } from "@/components/dashboard/ModelCanvas";
 import { Icon } from "@/components/ui/Icon";
 import type { ModelKind } from "@/db/schema";
-import { kg, signedKg } from "@/lib/check/commit";
+import { kg, signedWeight } from "@/lib/check/commit";
 import { pairKey, type Clash } from "@/lib/check/types";
 import { onlyMoved, type CadChange } from "@/lib/versions/cadDiff";
 import type { OnModel } from "./onModel";
@@ -34,11 +34,14 @@ export function useCommitChecks(robotId: string, check: { kind: ModelKind; owner
   return run;
 }
 
+const FIRST = 4; // the deepest ones; the rest behind a press
+
 // What the commit brings in, as warnings that never hold Commit back (Harel, 2026-12-31): overlaps
 // that weren't there before, each tap showing the two parts in 3D, and the weight change.
-// `onModel`: beside Onshape's model they are shown there, and the parts that weigh most in the change are named.
+// `onModel`: beside Onshape's model they are shown there.
 export function CommitWarnings({ run, onModel }: { run: CommitCheckRun | null; onModel?: OnModel }) {
-  const [shown, setShown] = useState<string | null>(null);
+  const [own, setOwn] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
   if (!run) return null;
   if (run.state === "working") return <p className="text-xs text-subtle tabular-nums">
         Checking interference and weight: <span>{run.step}</span>
@@ -46,59 +49,68 @@ export function CommitWarnings({ run, onModel }: { run: CommitCheckRun | null; o
   if (run.state === "error") return <p className="text-xs text-subtle">
         The interference and weight check couldn&apos;t run: <span>{run.error}</span>
       </p>;
-  const { clashes, weight } = run;
-  const heavier = weight.deltaG > 0;
+  const { weight } = run;
+  const clashes = [...run.clashes].sort((a, b) => b.depthMm - a.depthMm);
+  const shown = onModel ? onModel.pair : own;
+  const list = all ? clashes : clashes.slice(0, FIRST);
+  const changed = Math.round(Math.abs(weight.deltaG)) >= 1;
   return (
-    <div className="space-y-2">
-      {clashes.length > 0 && (
-        <div className="panel overflow-hidden border-amber-500/50">
-          <p className="flex items-center gap-2 bg-amber-500/15 px-3 py-2 text-sm font-semibold text-warn">
+    <div className="space-y-3">
+      {clashes.length > 0 ? (
+        <section className="space-y-1.5">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-warn">
             <Icon name="alert" className="h-4 w-4 shrink-0" />
             {clashes.length === 1 ? "1 new interference" : `${clashes.length} new interferences`}
-          </p>
-          <ul className="divide-y divide-line">
-            {clashes.map((c) => {
+          </h3>
+          <ul className="panel divide-y divide-line overflow-hidden">
+            {list.map((c) => {
               const k = pairKey(c.a, c.b);
               const open = shown === k;
               return (
                 <li key={k}>
-                  <button type="button" onClick={() => {
-                      setShown(open ? null : k);
-                      if (!open) onModel?.clash(c);
-                    }} aria-expanded={open} className="press flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-raised pointer-coarse:min-h-11">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!onModel) setOwn(open ? null : k);
+                      else if (open) onModel.onOpen(null);
+                      else onModel.clash(c);
+                    }}
+                    aria-pressed={onModel ? open : undefined}
+                    aria-expanded={onModel ? undefined : open}
+                    className={`press flex w-full items-center gap-3 px-3 py-2 text-left text-sm pointer-coarse:min-h-11 ${open && onModel ? "bg-accent/15" : "hover:bg-raised"}`}
+                  >
                     <span className="min-w-0 flex-1">
-                      <span translate="no" className="font-semibold">{c.aName}</span>
-                      <span className="text-subtle"> ↔ </span>
-                      <span translate="no" className="font-semibold">{c.bName}</span>
+                      <span translate="no" dir="auto" title={c.aName} className="block truncate font-semibold">{c.aName}</span>
+                      <span className="flex gap-1 text-xs text-muted">
+                        <span className="shrink-0">into</span>
+                        <span translate="no" dir="auto" title={c.bName} className="truncate">{c.bName}</span>
+                      </span>
                     </span>
-                    {c.depthMm > 0 && <span className="shrink-0 text-xs text-subtle tabular-nums">{`${c.depthMm} mm deep`}</span>}
                     {c.copies > 1 && <span className="shrink-0 text-xs text-subtle tabular-nums">×{c.copies}</span>}
-                    <Icon name="chevron" className={`h-4 w-4 shrink-0 text-subtle transition-transform ${open ? "rotate-90" : ""}`} />
+                    {c.depthMm > 0 && <span className="shrink-0 text-sm text-fg-2 tabular-nums">{`${c.depthMm} mm`}</span>}
+                    {!onModel && <Icon name="chevron" className={`h-4 w-4 shrink-0 text-subtle transition-transform ${open ? "rotate-90" : ""}`} />}
                   </button>
                   {open && !onModel && <PairView models={run.models} clash={c} />}
                 </li>
               );
             })}
+            {clashes.length > list.length && (
+              <li>
+                <button type="button" onClick={() => setAll(true)} className="press w-full px-3 py-2 text-left text-xs font-semibold text-accent hover:bg-raised pointer-coarse:min-h-11">
+                  {`Show ${clashes.length - list.length} more`}
+                </button>
+              </li>
+            )}
           </ul>
-        </div>
+        </section>
+      ) : (
+        <p className="text-sm text-ok">No new interferences</p>
       )}
-      <p className="text-sm">
-        <span className="font-semibold">Weight </span>
-        <span className={`font-semibold tabular-nums ${heavier ? "text-warn" : ""}`}>{signedKg(weight.deltaG)}</span>
-        <span className="text-subtle tabular-nums"> {`(${kg(weight.beforeG)} → ${kg(weight.afterG)})`}</span>
+      <p className="flex items-baseline gap-2 text-sm">
+        <span className="flex-1 font-semibold">Weight</span>
+        {changed && <span className={`font-semibold tabular-nums ${weight.deltaG > 0 ? "text-warn" : "text-ok"}`}>{signedWeight(weight.deltaG)}</span>}
+        <span className="text-fg-2 tabular-nums">{kg(weight.afterG)}</span>
       </p>
-      {onModel && (weight.parts ?? []).length > 0 && (
-        <ul className="text-xs">
-          {weight.parts!.map((p) => (
-            <li key={p.key}>
-              <button type="button" onClick={() => onModel.part(p.key)} className="flex min-h-7 w-full items-center gap-2 rounded px-1 text-left hover:bg-raised">
-                <span translate="no" dir="auto" className="min-w-0 flex-1 truncate">{p.name}</span>
-                <span className={`shrink-0 tabular-nums ${p.g > 0 ? "text-warn" : ""}`}>{signedKg(p.g)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
       {weight.guessed > 0 && <p className="text-xs text-subtle">New parts with no material yet are counted as aluminium.</p>}
     </div>
   );

@@ -24,7 +24,6 @@ export async function commentHere(input: {
   view: unknown;
   anchors?: { key: string; kind: string; n: number; sig: { c?: unknown }; at: unknown }[]; // checked where they're kept (cleanAnchor)
   snip?: SnipInput | null;
-  assignedTo?: string | null;
 }): Promise<CommentResult> {
   await requireMember();
   if (!isUuid(input.robotId)) return { error: "Unknown robot." };
@@ -42,5 +41,5 @@ export async function commentHere(input: {
   const anchor = anchors.find((a) => a?.key === input.part?.key) ?? null;
   // The main one first, as the CAD page has it.
   const all = anchor ? [anchor, ...anchors.filter((a) => a !== anchor)] : anchors;
-  return addReviewComment(input.robotId, input.systemId, input.body, input.part, input.version, input.snip ?? null, pin || input.view || anchor ? { view: input.view ?? null, pin, anchor, anchors: all } : null, input.model, input.assignedTo ?? null);
+  return addReviewComment(input.robotId, input.systemId, input.body, input.part, input.version, input.snip ?? null, pin || input.view || anchor ? { view: input.view ?? null, pin, anchor, anchors: all } : null, input.model);
 }

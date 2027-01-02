@@ -25,6 +25,9 @@
       #pop { position: fixed; z-index: 2001; --paper: #fff; }
       #pop iframe { position: relative; border-radius: 12px; background: var(--paper); box-shadow: 0 6px 24px #0005, 0 0 0 1px #00000026; }
       #pop i { position: absolute; width: 14px; height: 14px; transform: rotate(45deg); background: var(--paper); box-shadow: 0 0 0 1px #00000026; }
+      /* Its page is see-through round what it shows. */
+      #strip.full { border-radius: 0; box-shadow: none; }
+      #pop.full iframe { background: none; box-shadow: none; }
       #pop.full i { display: none; }
       #open { background: #0000cc; padding: 8px 14px; }
       /* See-through, not hidden: Chrome doesn't draw a hidden frame, and React starts a page on a drawn one. */

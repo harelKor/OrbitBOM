@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { OnModel } from "@/components/versions/onModel";
 import { COLOR, counts, drawnChanges, itemsOf, OLD, pairItems, type Change, type Copy, type Role } from "@/lib/panel/changesDrawn";
+import { pairKey } from "@/lib/check/types";
 import { boxOf, joined, lookAt } from "@/lib/panel/near";
 import { copyOf, Layer } from "../live/overlay";
 import type { Bridge } from "../live/useBridge";
@@ -12,7 +13,7 @@ const WORD: Record<Role, string> = { added: "New", changed: "Changed shape", mov
 const PICKS = 20;
 
 // The changes of an update on Onshape's own model, and what the list beside it does there.
-export function useChangesOnModel(b: Bridge, eid: string, scene: Scene | null, changes: Change[], together: boolean): { model: OnModel; legend: React.ReactNode } {
+export function useChangesOnModel(b: Bridge, eid: string, scene: Scene | null, changes: Change[], together: boolean): { model: Omit<OnModel, "me">; legend: React.ReactNode } {
   const { ask, tell, shown } = b;
   const [open, setOpen] = useState<string | null>(null);
   const [mix, setMix] = useState(1);
@@ -89,11 +90,25 @@ export function useChangesOnModel(b: Bridge, eid: string, scene: Scene | null, c
 
   const n = counts(drawn);
   const roles = (["added", "changed", "moved", "removed"] as const).filter((r) => n[r]);
+  const missing = scene && scene.missing > 0 && (scene.missing === 1 ? "1 part has no 3D to show." : `${scene.missing} parts have no 3D to show.`);
+  const showAll = (open || pair) && (
+    <button type="button" onClick={() => onOpen(null)} className="btn ms-auto h-7 px-2 text-xs active:scale-[0.98]">
+      Show all
+    </button>
+  );
   return {
     model: {
       open,
       onOpen,
       view,
+      pair: pair && pairKey(...pair),
+      head: showAll,
+      note: (missing || (failed && !open)) && (
+        <>
+          {missing && <p className="text-xs text-muted">{missing}</p>}
+          {failed && !open && <p className="text-xs text-bad">{failed}</p>}
+        </>
+      ),
       clash: (c) => {
         setOpen(null);
         setPair([c.a, c.b]);
@@ -117,12 +132,8 @@ export function useChangesOnModel(b: Bridge, eid: string, scene: Scene | null, c
             {WORD[r]}
           </span>
         ))}
-        {(open || pair) && (
-          <button type="button" onClick={() => onOpen(null)} className="btn ms-auto h-7 px-2 text-xs active:scale-[0.98]">
-            Show all
-          </button>
-        )}
-        {scene && scene.missing > 0 && <span className="basis-full text-muted">{scene.missing === 1 ? "1 part has no 3D to show." : `${scene.missing} parts have no 3D to show.`}</span>}
+        {showAll}
+        {missing && <span className="basis-full text-muted">{missing}</span>}
         {failed && !open && <span className="basis-full text-bad">{failed}</span>}
       </div>
     ),

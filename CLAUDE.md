@@ -643,8 +643,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   (`panel/robot`, `lib/panel/wholeRobot.ts` pure, `wholeRobotRun.ts`): the mate group is "Systems"; a system is offered only at its last Update CAD; any CAD member
   may press Update. Changes and Neighbours are drawn over Onshape's model (`panel/changes`, `live/neighbours`, `lib/panel/changesDrawn.ts`).
   Names (`panel/names`): the Naming window's draft and codes (`naming/codes.ts`), written by the member's page (`naming/onModel.ts`), then `namedInOnshape`.
-  Comments: `lib/panel/anchors.ts` turns Onshape's face / edge ids into a comment's look and back; an edge that's gone says so. `assigned_to` = who it's for
-  (push kind `comments`), `fixed_in` = the CAD version (`lib/reviews/fixedIn.ts`, "V12 +" = after V12).
+  Comments: `lib/panel/anchors.ts` turns Onshape's face / edge ids into a comment's look and back; an edge that's gone says so. No "For" on a comment and no picture by
+  itself (Harel, 2027-01-02; `assigned_to` is no longer read: to drop); `fixed_in` = the CAD version (`lib/reviews/fixedIn.ts`, "V12 +" = after V12).
   **A newer version of a Derive gives its parts new ids.** Whatever compares two 3D states pairs them through `lib/versions/sameParts.ts` (same tab, a name only one
   part has); a CAD commit moves comments and interferences marked fine to the new ids (`rekeyComments`, `check/rekeyIgnored.ts`), the strip reads `followOpen`.
 - Painted faces (Harel, 2027-01-02): a part is one colour plus `paint`, its faces painted another (`Mesh.paint`, a trailer in the file older code skips;

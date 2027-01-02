@@ -21,7 +21,7 @@ else
     const { checkSystem } = await import("./detect");
     const { commitDraft } = await import("./commit");
     const { docVersionsKey } = await import("./docVersions");
-    const { addComment, addReply, deleteReply, editComment, editReply, saveSnipLines, setCommentStatus, setFixedIn, tickComments, assignComment } = await import("@/lib/reviews/comments");
+    const { addComment, addReply, deleteReply, editComment, editReply, saveSnipLines, setCommentStatus, setFixedIn, tickComments } = await import("@/lib/reviews/comments");
     const { loadSystemReview, reviewCounts } = await import("@/lib/data/cadReview");
 
     const onshape: string[] = [];
@@ -110,14 +110,10 @@ else
       expect(byId.get(c.id)).toMatchObject({ state: "done", approvedBy: "Builder" });
     });
 
-    it("a comment is for somebody, and remembers the CAD version it was fixed in until it's taken up again", async () => {
-      const c = await addComment(member, { systemId: system.id, body: "Move this hole", assignedTo: builder.id });
+    it("a comment remembers the CAD version it was fixed in until it's taken up again", async () => {
+      const c = await addComment(member, { systemId: system.id, body: "Move this hole" });
       const now = async () => (await loadSystemReview(system.id))!.comments.find((x) => x.id === c.id)!;
-      expect(await now()).toMatchObject({ assignedTo: { id: builder.id, name: "Builder" }, fixedIn: null });
-      // Build neither wrote it nor works on CAD: only themselves, off it or on it.
-      await expect(assignComment(builder, "build", c.id, mentor.id)).rejects.toThrow("Only the CAD Team");
-      await assignComment(builder, "build", c.id, null);
-      expect((await now()).assignedTo).toBeNull();
+      expect(await now()).toMatchObject({ fixedIn: null });
       await expect(setFixedIn(member, "cad", c.id, { id: null, name: "V9" })).rejects.toThrow("Set it To check first");
       // Nobody said which: after the newest version we know of.
       await setCommentStatus(member, "cad", c.id, "to_check");

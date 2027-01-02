@@ -54,6 +54,8 @@ const subscribeOpen = (l: () => void) => {
   return () => void openListeners.delete(l);
 };
 
+export const useTopPartWindow = () => useSyncExternalStore(subscribeOpen, topPartWindow, () => null);
+
 const Ctx = createContext<{ open: (o: Open) => void; sync: (o: Open) => void }>({ open: () => {}, sync: () => {} });
 
 // The part details window lives here, once for the whole app, and not inside the card that opened

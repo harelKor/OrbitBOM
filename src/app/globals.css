@@ -1026,3 +1026,25 @@ html[data-lang="he"] :is(input, textarea)[placeholder*="\2067"]:placeholder-show
   background: #0a4fd6;
   color: #fff;
 }
+
+/* A panel page lying over Onshape (panel/live/useOver.ts): only its windows show. A frame is see-through only with the
+   same colour scheme as the page around it, so dark is set on the windows themselves. */
+html[data-over],
+html[data-over] body {
+  background: transparent;
+  color-scheme: normal !important;
+}
+html[data-over] [data-onshape-panel] {
+  visibility: hidden;
+}
+html[data-over] :is(dialog, iframe) {
+  visibility: visible;
+}
+html[data-over][data-theme="dark"] dialog {
+  color-scheme: dark;
+}
+/* No dimming: the frame ends a little inside the screen, and its edge would show. The window floats over the model. */
+html[data-over] dialog::backdrop {
+  background: none;
+  backdrop-filter: none;
+}

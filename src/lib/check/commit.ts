@@ -71,4 +71,6 @@ export const signedKg = (g: number) => {
   const kg = Math.round(g / 10) / 100;
   return kg > 0 ? `+${kg.toFixed(2)} kg` : kg < 0 ? `−${Math.abs(kg).toFixed(2)} kg` : "0 kg";
 };
+// A part's own change, where "−0.01 kg" says little: "−8 g", "+0.42 kg".
+export const signedWeight = (g: number) => (Math.abs(g) < 100 ? `${g < 0 ? "−" : "+"}${Math.round(Math.abs(g))} g` : signedKg(g));
 export const kg = (g: number) => `${(Math.round(g / 100) / 10).toFixed(1)} kg`;

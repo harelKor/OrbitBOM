@@ -13,7 +13,7 @@ import { fabChanged } from "@/lib/versions/release";
 import { boughtParts, inOrders } from "@/lib/parts/onOrder";
 import { orderStatus } from "@/lib/status";
 import { TEAM_ZONE } from "@/lib/dates";
-import { arrivedMessage, batchMessage, commentGivenMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, machinesMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
+import { arrivedMessage, batchMessage, commentsMessage, fabChangedMessage, failedMessage, issueMessage, joinMessage, lateMessage, lendMessage, machinesMessage, onshapeMessage, orderMessage, qaMessage } from "./messages";
 import type { PartEvent } from "./partEvents";
 import { sendPush, type PushMessage, type PushTarget } from "./send";
 import { vapidKeys } from "./vapid";
@@ -215,20 +215,6 @@ export async function notifyCommentsToCheck(ids: string[], by: string | null) {
   }
 }
 
-// A comment given to somebody: they're told. Back and forth within a minute tells each once, as with issues.
-export async function notifyCommentGiven(id: string, by: string | null) {
-  if (!vapidKeys()) return;
-  const [c] = await db
-    .select({ to: reviewComments.assignedTo, body: reviewComments.body, part: reviewComments.partName, robotId: reviewComments.robotId, systemId: reviewComments.systemId, robot: robots.name, system: systems.name })
-    .from(reviewComments)
-    .innerJoin(robots, eq(robots.id, reviewComments.robotId))
-    .leftJoin(systems, eq(systems.id, reviewComments.systemId))
-    .where(eq(reviewComments.id, id));
-  if (!c?.to || c.to === by) return;
-  if (!(await claim("comments", [`comment:given:${id}:${c.to}:${Math.floor(Date.now() / 60_000)}`])).size) return;
-  await send({ kind: "comments", to: [c.to], except: by }, commentGivenMessage({ id, robotId: c.robotId, systemId: c.systemId, body: c.body }, c.part ?? c.system ?? c.robot));
-}
-
 // ---------- Join requests (resolveMembership) ----------
 
 // A new join request, still waiting: admins are told who, never their email (a Google account with
@@ -278,9 +264,6 @@ export function pushBatchesGivenLater(ids: string[], by: string | null) {
 }
 export function pushCommentsLater(ids: string[], by: string | null) {
   if (ids.length && vapidKeys()) void afterResponse(() => notifyCommentsToCheck(ids, by));
-}
-export function pushCommentGivenLater(id: string, by: string | null) {
-  if (vapidKeys()) void afterResponse(() => notifyCommentGiven(id, by));
 }
 
 // Part of signing in, so whatever goes wrong here is only logged.
