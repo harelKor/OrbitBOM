@@ -39,7 +39,7 @@ the full audit before it: `plan/audit-2026-11-25.md`.
   sheet one), not `DEFAULT_CATEGORIES`: a test needing a category creates it.
 - Schema: edit `src/db/schema.ts`, `npm run db:generate`, rename the file to a readable name
   (and its `tag` in `drizzle/meta/_journal.json`), add `ALTER TABLE "x" ENABLE ROW LEVEL SECURITY;`
-  for a new table, commit. Next migration: 0164. Migrations reach production before the code and
+  for a new table, commit. Next migration: 0165. Migrations reach production before the code and
   a rollback runs old code on the new schema, so expand → contract: add columns/tables in one
   push; drop or rename one only in a later push, once no deployed code reads it.
 - Local site: README "Local development" (local Supabase in Docker, "Dev sign-in" button; Onshape
@@ -387,6 +387,17 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   part or batch has one "Move stage" button (`StageButton`, Harel 2027-01-02) that opens it, never Move to QA / P-P first on the card.
   Issues: a spare of another version is shown and never taken (`wrongSpares`), Fixed needs what went in its place, the new part's owner is told once it's In Stock.
   Wiring: a cable made on the bench (`madeKey`) isn't one in the robot (`cableKey`). Pit: "came back" asks only for what was packed (`atStage`).
+- Members, dates, search, Find it (Harel, 2027-01-02):
+  `parts.status_at` = when the status last changed, set in `applyEachPartChanges` (and `orderRest.ts`): a new write of a status outside them sets it too.
+  Batch cards show days as "29/12" (`LocalTime` `slash`); `PressDate` / `StatusDate` in `BatchCard.tsx`, the latter only where the card has room.
+  Who released a part is on its 3D view (`bom/ReleasedBy.tsx`, `GET /api/parts/<id>/released-by`).
+  Members: one line a member (`MembersView.tsx`), everything about one in `MemberWindow.tsx`; a new per-member button goes there, never on the line. Stats are
+  pure in `lib/members/stats.ts`, read by `lib/data/memberStats.ts`: admins and mentors see everyone's, a member their own. Pictures: `members.photo_key` (R2, served by
+  `/api/members/<id>/photo`), else Google's; Add pictures matches files to names in both alphabets (`lib/members/nameMatch.ts`, sounds in `lib/search/sounds.ts`).
+  Never commit members' pictures or names.
+  Search: words are understood in `lib/inventory/searchWords.ts` (synonyms in both languages, units, fractions, sounds, wrong keyboard; no AI); a new team word goes in
+  its lists, with a line in its test. When nothing has all the words, the closest is shown and said so (`near`).
+  Find it (`/inventory/find`, `lib/find/find.ts` pure, `find_plays`): five items a day, the same for everyone; points are counted on the server.
 - Insert (2026-11-21, like FRCDesignLib): the Onshape panel's `/onshape/panel/insert` (From robot
   3D view, From shelf, Inserted here) puts parts into the open Part Studio (one Derived feature per
   source Part Studio and version) or assembly (instances), always at an Onshape version

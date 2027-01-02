@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { correctQuery, matchesSearch, searchAlternatives, toEnglishQuery, searchRank } from "./searchWords";
+import { closest, correctQuery, matchesSearch, searchAlternatives, toEnglishQuery, searchRank } from "./searchWords";
 
 describe("matchesSearch", () => {
   it("finds English names from Hebrew words and back", () => {
@@ -82,5 +82,48 @@ describe("matching anywhere in the name", () => {
     expect(searchRank("Shaft spacer", "spa")).toBe(2);
     expect(searchRank("Hexspacer", "spa")).toBe(1);
     expect(searchRank("Shaft", "spa")).toBe(0);
+  });
+});
+
+// Harel, 2027-01-02: "understand items based on different wording / order, like google".
+describe("other ways to say it", () => {
+  const yes: [string, string][] = [
+    ["HTD 5mm Belt 9mm wide", "9 mm belt htd"],
+    ["20DP 18T 1/2\" Hex Gear", "gear 18 tooth"],
+    ["20DP 18T 1/2\" Hex Gear", "גלגל שיניים 18 שיניים"],
+    ["20DP 18T 1/2\" Hex Gear", "hex gear 1/2 inch"],
+    ["20DP 18T 1/2\" Hex Gear", "gears .5"],
+    ["Shaft 0.375 steel", "3/8 shaft"],
+    ["Kraken X60", "קראקן"],
+    ["Kraken X60", "x60 קראקן"],
+    ["Motor Falcon 500", "המנוע פלקון"],
+    ["Flat screwdriver", "מברג"],
+    ["Battery charger", "chargers for batteries"],
+    ["Flanged bearing 1/2 hex", "bearings with hex"],
+    ["Plate 3mm", "פלטה 3 מ\"מ"],
+  ];
+  for (const [text, q] of yes) it(`${q} → ${text}`, () => expect(matchesSearch(text, q)).toBe(true));
+  const no: [string, string][] = [
+    ["20DP 18T 1/2\" Hex Gear", "gear 20 tooth"],
+    ["Kraken X60", "קרקע"],
+    ["Plate A", "plate b"],
+    ["Shaft 1/2", "shaft 3/8"],
+  ];
+  for (const [text, q] of no) it(`${q} ≠ ${text}`, () => expect(matchesSearch(text, q)).toBe(false));
+
+  it("reads a keyboard left in the other language", () => {
+    const shelf = ["Flanged bearing", "Belt"];
+    expect(correctQuery("נקשרןמע", shelf)).toBe("bearing");
+    expect(correctQuery("nhxc", shelf)).toBe("מיסב");
+    expect(correctQuery("nbug", shelf)).toBeNull();
+  });
+  it("offers the closest when nothing has it all, and never for one word", () => {
+    const shelf = ["Bearing 8x16x5", "Bearing 6x12x4", "Gear 18T hex", "Gear 20T"];
+    expect(closest(shelf, (s) => s, "bearing 10x26x8")).toEqual(["Bearing 8x16x5", "Bearing 6x12x4"]);
+    expect(closest(shelf, (s) => s, "hex gear 24t")).toEqual(["Gear 18T hex"]);
+    expect(closest(shelf, (s) => s, "gyroscope")).toEqual([]);
+  });
+  it("puts the exact size first", () => {
+    expect(searchRank("Belt 5mm", "belt 5mm")).toBeGreaterThan(searchRank("Belt 25mm", "belt 5mm"));
   });
 });

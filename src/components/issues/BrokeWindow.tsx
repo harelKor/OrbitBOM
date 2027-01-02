@@ -78,7 +78,7 @@ export function BrokeWindow({ part, robotId, systems, onClose, onSaved }: Props 
       );
       // The window stays with what was typed and its photos, to try again.
       if (r.error || !r.id) return setError(r.error ?? "Not saved. Check the connection and try again.");
-      toast(fix === "spare" && place ? `Saved. ${place.spares - n} spare left.` : "Saved.");
+      toast(fix === "spare" && place ? `Saved. ${place.spares - n} spare${place.spares - n === 1 ? "" : "s"} left.` : "Saved.");
       onSaved(r.id);
     });
 

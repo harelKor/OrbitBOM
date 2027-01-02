@@ -42,6 +42,7 @@ import { AddProcessField, MachineField, MaterialField, NameField, QaNeededField,
 import { processMachines } from "@/lib/status";
 import { DownloadMenu, MergedBadge, cadFormat } from "./PartCard";
 import { ItemName } from "./ItemName";
+import { ReleasedBy } from "./ReleasedBy";
 import { itemOfPart, ownerPartId, partPicture, partTitle, type CardPart } from "./types";
 import { hasSticker } from "@/components/stickers/StickerHost";
 import { formatReviewValue } from "./reviewFormat";
@@ -229,6 +230,7 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
             view={stage}
             onView={setStage}
             flat={bent}
+            foot={<ReleasedBy partId={ownerPartId(part)} />}
             onClose={() => {
               setBig(false);
               // Locate has no button on a phone's small view, so it goes back to the part.
@@ -273,6 +275,7 @@ export function PartDetails({ part, save, onClose }: { part: CardPart; save: Sav
                 </button>
               )}
               <div className="absolute bottom-2 left-2 flex flex-wrap items-center gap-1.5 sm:bottom-3 sm:left-3">
+                <ReleasedBy partId={ownerPartId(part)} />
                 <MergedBadge part={part} />
               </div>
             </div>

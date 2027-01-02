@@ -43,7 +43,7 @@ import {
   usedByRobots,
   type NeedView,
 } from "@/lib/inventory/season";
-import { matchesSearch } from "@/lib/inventory/searchWords";
+import { closest, correctQuery, matchesSearch } from "@/lib/inventory/searchWords";
 import { elsewhere, heldUnits } from "@/lib/inventory/counting";
 import { leftOnShelf } from "@/lib/inventory/takePlan";
 import { keepPicks, matchesPicks, specGroups, togglePickIn, type SpecGroup, type SpecPicks } from "@/lib/inventory/specFilters";
@@ -75,6 +75,7 @@ import { Notice } from "@/components/ui/Notice";
 import { askConfirm } from "@/components/ui/useConfirm";
 import type { MemberOption } from "@/lib/data/lends";
 import { CustomPartWindow, LendWindow, type CustomPhoto } from "./lending/LendWindow";
+import { FindBox } from "@/components/find/FindBox";
 import { LendingBox, type LendingSummary } from "./lending/LendingBox";
 
 // Lend to team's picking (Harel, 2026-12-04): `target` is the lend the open card's + adds to (null:
@@ -99,6 +100,7 @@ export function InventoryView({
   actions,
   lend,
   lending: lendingSummary,
+  find,
   ...sentLookups
 }: Lookups & {
   items: Item[];
@@ -109,6 +111,7 @@ export function InventoryView({
   lend?: LendPick;
   // Home's Lent items box, at the bottom.
   lending?: LendingSummary;
+  find?: { played: { points: number; outOf: number } | null };
 }) {
   // A refresh after a save sends everything again: what didn't change stays the same objects.
   const items = useSame(sentItems);
@@ -312,17 +315,14 @@ export function InventoryView({
     </div>
   );
   const query = q.trim().toLowerCase();
-  const matches = (i: Item) => {
-    if (!query) return true;
-    const text = [
+  const searchText = (i: Item) =>
+    [
       i.name,
       getCategory(categories, i.category)?.label,
       locationName.get(locationOf(i) ?? ""),
       ...i.cotsLinks.map((l) => l.site),
       ...Object.values(i.specs),
     ].join(" ");
-    return matchesSearch(text, query);
-  };
   const inScope = (i: Item) =>
     scope.kind === "category"
       ? i.category === scope.id
@@ -377,17 +377,22 @@ export function InventoryView({
     const n = added.indexOf(i.id);
     return n < 0 ? added.length : n;
   };
-  const shown = optimistic
-    .filter(
-      (i) =>
-        inScope(i) &&
-        inView(i) &&
-        inBox(i) &&
-        inSub(i) &&
-        matches(i) &&
-        (!conditionId || inCondition(i, conditionId)) &&
-        inLocation(i),
-    )
+  const here = optimistic.filter((i) => inScope(i) && inView(i) && inBox(i) && inSub(i) && (!conditionId || inCondition(i, conditionId)) && inLocation(i));
+  let hits = query ? here.filter((i) => matchesSearch(searchText(i), query)) : here;
+  // Nothing has every word: the same search with its typing mistakes fixed, else the closest items (Harel,
+  // 2027-01-02: "like google").
+  let meant: string | null = null;
+  let near = false;
+  if (query && !hits.length && here.length) {
+    meant = correctQuery(query, here.map(searchText));
+    if (meant) hits = here.filter((i) => matchesSearch(searchText(i), meant!));
+    if (!hits.length) {
+      hits = closest(here, searchText, meant ?? query);
+      near = hits.length > 0;
+      meant = null;
+    }
+  }
+  const shown = hits
     .sort((a, b) =>
       view ? RANK[standing(a, view)] - RANK[standing(b, view)] : 0,
     )
@@ -1033,6 +1038,12 @@ export function InventoryView({
             {showBoxes && filters}
           </div>
           {filtersOpen && (specRows.length > 0 || condFilter) && <SpecFilterRows rows={specRows} picks={picks} cond={condFilter} onPick={togglePick} />}
+          {near && <p className="text-sm text-muted">Nothing has all of these words. The closest:</p>}
+          {meant && (
+            <p className="text-sm text-muted">
+              Nothing is spelled that way. Showing <b translate="no" className="text-fg-2">{meant}</b>
+            </p>
+          )}
           {shownMain.length === 0 ? (
             <div className="panel p-6 text-sm text-muted">
               {query
@@ -1084,6 +1095,7 @@ export function InventoryView({
       )}
 
       {home && boxes && !lendMode && lendingSummary && <LendingBox summary={lendingSummary} />}
+      {home && boxes && !lendMode && find && <FindBox played={find.played} />}
 
       {lend && (
         <div className={`sticky bottom-3 z-30 rounded-xl border bg-surface/95 p-3 shadow-lg backdrop-blur ${borrow ? "border-amber-400/70" : "border-violet-400/60"}`}>

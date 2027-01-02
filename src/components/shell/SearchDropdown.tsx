@@ -237,6 +237,7 @@ export function SearchDropdown({ q, open, onClose, input }: { q: string; open: b
           Nothing is spelled that way. Showing <b translate="no" className="text-fg-2">{results.meant}</b>
         </p>
       )}
+      {results?.near && <p className="px-2 pt-1 pb-1 text-xs text-subtle">Nothing has all of these words. The closest:</p>}
       {!results && loading && <p className="px-2 py-3 text-sm text-subtle">Searching…</p>}
       {empty && <p className="px-2 py-3 text-sm text-subtle">Nothing on the BOM, the shelf or in the tutorials matches “{query}”.</p>}
       {failed && query && !loading && (

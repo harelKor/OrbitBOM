@@ -9,7 +9,8 @@ import conditionsVariants from "./conditions-variants.he";
 import pcStations from "./pc-stations.he";
 import shortForSeason from "./short-for-season.he";
 import robotInventory from "./robot-inventory.he";
+import lendItems from "./lend-items.he";
 import moveDeleteItems from "./move-delete-items.he";
 
 // This category's Hebrew copies (Hebrew mode), one beside each tutorial.
-export const hebrew: TutorialHe[] = [browseInventory, changeStock, itemWindow, addItem, scanItem, shopMap, conditionsVariants, pcStations, shortForSeason, robotInventory, moveDeleteItems];
+export const hebrew: TutorialHe[] = [browseInventory, changeStock, itemWindow, addItem, scanItem, shopMap, conditionsVariants, pcStations, shortForSeason, robotInventory, lendItems, moveDeleteItems];

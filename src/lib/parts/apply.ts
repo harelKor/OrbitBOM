@@ -12,7 +12,7 @@ import { createItem } from "@/lib/inventory/create";
 import { moveStock, type MoveCtx } from "@/lib/inventory/moves";
 import { groupSameCots, orderTitle } from "@/lib/cots";
 import { guessCategory } from "@/config/inventory";
-import { isBought, isMidQa, isRemake, orderStatus, releasedAfterQa } from "@/lib/status";
+import { computeStatus, isBought, isMidQa, isRemake, orderStatus, releasedAfterQa } from "@/lib/status";
 import { isReleaseMove, lockRelease, madeBefore, type FabUpdateVia } from "@/lib/versions/release";
 import { currentVisit } from "@/lib/visits";
 import { partEvents, type PartEvent } from "@/lib/push/partEvents";
@@ -250,6 +250,7 @@ export async function applyEachPartChanges(
         // Arriving in a page's list (Released, In process, the Order List...) makes it glow there
         // for members who haven't opened that page since (src/lib/seen.ts).
         ...(arrives(row, after) && { stageAt: now }),
+        ...(computeStatus(row) !== computeStatus(after) && { statusAt: now }),
         lastModifiedAt: now,
         lastModifiedBy: ctx.memberId,
       };

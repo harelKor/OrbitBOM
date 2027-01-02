@@ -54,6 +54,7 @@ export type CardPart = PartRow & {
   memberIds?: string[]; // set on a merged row
   qaParts?: CardPart[]; // a merged row: its parts waiting for QA (CardQa)
   fabFinishedAt?: Date | null; // first made (To Fab's Finished section)
+  statusAt?: Date | string | null; // when its status last changed
   stageAt?: Date | string | null; // when it last arrived in a page's list (src/lib/seen.ts)
   hasDrawing?: boolean; // a fabrication drawing was made for it (system page → Drawings)
   drawingChecksLeft?: number | null; // its checklist's open lines; null = not checked yet (lib/drawing/checks.ts)

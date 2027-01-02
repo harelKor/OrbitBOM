@@ -45,6 +45,7 @@ export async function heldKeys(keys: string[]): Promise<string[]> {
        or exists (select 1 from robot_issues where k = any(photos))
        or exists (select 1 from qa_checks where photo_key = k)
        or exists (select 1 from parts where note_photo = k)
+       or exists (select 1 from members where photo_key = k)
        or exists (select 1 from prototype_tests where photo_key = k)
        or exists (select 1 from robot_wirings where model_key = k)
        or exists (select 1 from print_builds where file_key = k)

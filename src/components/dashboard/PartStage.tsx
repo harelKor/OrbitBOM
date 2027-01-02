@@ -32,8 +32,9 @@ export function PartStage({
   onView,
   flat,
   sources,
+  foot,
   onClose,
-}: ModelProps & { name: string; onClose: () => void }) {
+}: ModelProps & { name: string; foot?: React.ReactNode; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -54,7 +55,10 @@ export function PartStage({
             <Icon name="close" />
           </button>
         </div>
-        <PartModel partId={partId} robotId={robotId} modelKey={modelKey} view={view} onView={onView} flat={flat} sources={sources} className="flex-1" />
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <PartModel partId={partId} robotId={robotId} modelKey={modelKey} view={view} onView={onView} flat={flat} sources={sources} className="flex-1" />
+          {foot && <div className="pointer-events-none absolute bottom-3 left-3 z-10">{foot}</div>}
+        </div>
       </div>
     </dialog>
   );

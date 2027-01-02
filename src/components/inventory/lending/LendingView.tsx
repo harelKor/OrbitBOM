@@ -345,7 +345,7 @@ function LendCard({ lend, open, setOpen, onEdit }: { lend: LendView; open: boole
                 // eslint-disable-next-line @next/next/no-img-element -- short-lived R2 links
                 <img src={r.thumbUrl} alt="" loading="lazy" className={`thumb-edge h-full w-full object-contain ${shownRows.length === 1 ? "p-3" : "p-1.5"} ${isOut ? "" : "opacity-60"}`} />
               ) : (
-                <span className="px-1 text-center text-[0.625rem] text-subtle">{r.name}</span>
+                <span translate="no" className="px-1 text-center text-[0.625rem] text-subtle">{r.name}</span>
               )}
             </span>
           ))}
@@ -433,7 +433,7 @@ function LendDetails({ lend }: { lend: LendView }) {
       {lend.contactName && (
         <span className="text-fg-2">
           <span className="text-muted">In contact: </span>
-          <span className="font-semibold">{lend.contactName}</span>
+          <span translate="no" className="font-semibold">{lend.contactName}</span>
         </span>
       )}
       {lend.note && (
@@ -536,7 +536,7 @@ function LentTile({ lendId, row, inward }: { lendId: string; row: LendRow; inwar
       </button>
       <div className="flex min-w-0 flex-1 flex-col gap-2 p-2">
         {picker.error && <span className="text-xs text-bad">{picker.error}</span>}
-        <button type="button" dir="auto" onClick={custom ? undefined : open} disabled={custom || !open} className={`line-clamp-2 text-left font-semibold break-words text-fg enabled:hover:text-accent ${back ? "opacity-60" : ""}`} title={row.name}>
+        <button type="button" dir="auto" translate="no" onClick={custom ? undefined : open} disabled={custom || !open} className={`line-clamp-2 text-left font-semibold break-words text-fg enabled:hover:text-accent ${back ? "opacity-60" : ""}`} title={row.name}>
           {row.name}
         </button>
         {back ? (

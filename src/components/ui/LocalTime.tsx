@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { dayAndTime, shortDay } from "@/lib/dates";
+import { dayAndTime, shortDay, slashDay, slashDayTime } from "@/lib/dates";
 import { useLang } from "@/components/shell/Hebrew";
 
 const viewerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -11,10 +11,15 @@ const noop = () => () => {};
 // it differently and break hydration, so until the page is live in the browser it shows the date.
 // "ago" is how long ago ("5 min ago"), the full date on hover, like Onshape's comments.
 // "day" is the date alone, short ("4 Nov"), with the year only when it isn't this year's.
+// "slash" is "29/12" and "slashTime" "29/12/2026, 14:05", the same in both languages.
 // In Hebrew mode the day and month names are Hebrew (he-IL); the "ago" words come from the word list.
-export function LocalTime({ at, style = "medium" }: { at: string; style?: "medium" | "full" | "day" | "ago" }) {
+export function LocalTime({ at, style = "medium" }: { at: string; style?: "medium" | "full" | "day" | "ago" | "slash" | "slashTime" }) {
   const browser = useSyncExternalStore(noop, () => true, () => false);
   const locale = useLang() === "he" ? "he-IL" : undefined;
+  if (style === "slash" || style === "slashTime") {
+    const zone = browser ? viewerZone() : undefined;
+    return <bdi dir="ltr">{style === "slash" ? slashDay(at, zone) : slashDayTime(at, zone)}</bdi>;
+  }
   if (!browser) return <>{shortDay(at)}</>;
   const d = new Date(at);
   if (style === "ago") return <Ago d={d} locale={locale} />;

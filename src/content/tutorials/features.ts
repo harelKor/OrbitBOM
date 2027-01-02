@@ -12,6 +12,7 @@ export const FEATURES: Feature[] = [
   { title: "Factory Fab", href: "/robots/{robot}/factory", icon: "factory", keywords: ["factory", "zivudim", "partner", "outsourced", "sent out", "external manufacturing", "מפעל", "ייצור במפעל", "זיוודים"] },
   { title: "CAD page", href: "/robots/{robot}/cad-review", icon: "gears", keywords: ["cad", "cad review", "3d", "model", "viewer", "comments", "design review", "versions", "design check", "weight", "interference", "תכן", "מודל", "תלת ממד", "תגובות", "גרסאות", "בדיקת תכן", "משקל"] },
   { title: "Assembly guide", href: "/robots/{robot}/assembly", icon: "screw", keywords: ["assembly", "assemble", "build", "steps", "instructions", "sub-assembly", "how to build", "הרכבה", "להרכיב", "שלבים", "הוראות הרכבה"] },
+  { title: "Wiring", href: "/robots/{robot}/wiring", icon: "bolt", keywords: ["wiring", "wires", "cables", "electrical", "pdp", "can bus", "חיווט", "כבלים", "חוטים", "חשמל"] },
   { title: "Robot issues", href: "/robots/{robot}/issues", icon: "wrench", playing: true, keywords: ["issues", "broke", "broken", "repair", "lessons", "תקלות", "נשבר", "תיקון", "לקחים"] },
   { title: "Pit", href: "/pit", icon: "wrench", keywords: ["pit", "competition", "event", "packing", "pack list", "spares", "tools", "פיט", "תחרות", "אריזה", "ספיירים", "כלים"] },
   { title: "AI review", href: "/robots/{robot}/review", icon: "review", keywords: ["review", "approve", "suggestions", "suggest setup", "ai review", "to review", "pending changes", "בדיקה", "אישור", "לאשר", "הצעות"] },

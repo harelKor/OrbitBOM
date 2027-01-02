@@ -43,7 +43,7 @@ export async function orderTheRest(tx: Tx, short: Map<string, number>, now: Date
     const covered = item ? coveredWhileWaiting(usage.get(item.id)?.parts ?? [], item.inStock, short).get(part.id) : Math.max(part.stockCount, had);
     if (covered === undefined || covered >= part.quantity) continue;
     const { set, history: changed } = planPartUpdate(part, { status: COTS_ORDERED, orderQty: null, ...(item ? { takenQty: had } : { stockCount: covered }) }, "sync");
-    await tx.update(parts).set({ ...set, cotsInStockAt: null, cotsClearedAt: null, stageAt: now }).where(eq(parts.id, part.id));
+    await tx.update(parts).set({ ...set, cotsInStockAt: null, cotsClearedAt: null, stageAt: now, statusAt: now }).where(eq(parts.id, part.id));
     history.push(...changed.map((h) => ({ partId: part.id, ...h })));
     sent.push({ partId: part.id, more: part.quantity - covered });
   }

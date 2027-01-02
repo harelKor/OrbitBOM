@@ -219,8 +219,9 @@ function WorkCard({ work: w, me, save, card, arrived, questionOf, onAskSheet }: 
         corner: w.batch && w.owner === me && w.state === "making" && mode !== "none" && nothingMade(w) && <PutBack work={w} />,
         who: w.owner && w.owner !== me && (
           <>
-            <Avatar name={w.owner} size={16} className="mr-1 -ml-1 align-[-3px]" />
-            {w.state === "waiting" ? "For" : "On it:"} <bdi translate="no">{w.owner}</bdi>
+            {/* The name alone (Harel, 2027-01-02). The side margins follow the name's own direction. */}
+            <Avatar name={w.owner} size={16} className="-ms-1 me-1 align-[-3px]" />
+            <bdi translate="no">{w.owner}</bdi>
           </>
         ),
       }}

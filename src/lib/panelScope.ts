@@ -27,7 +27,7 @@ const PANEL_API: RegExp[] = [
   /^systems\/[\w-]+\/(part-data|preview|onshape-versions)$/,
   /^onshape\/(update-cost|sketches)$/,
   /^fab-now$/,
-  /^members\/team$/,
+  /^members\/(team|[\w-]+\/photo)$/,
   /^review-snips$/,
   /^client-error$/,
 ];

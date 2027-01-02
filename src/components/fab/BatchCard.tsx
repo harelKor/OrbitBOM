@@ -22,6 +22,8 @@ import { buildTotal, hoursText } from "@/lib/print/build";
 import { notSavedMessage, safeAction } from "@/lib/safeAction";
 import { CutName, NAME_BOX } from "@/components/ui/CutName";
 import { LocalTime } from "@/components/ui/LocalTime";
+import { getStatus } from "@/config/statuses";
+import { textOn } from "@/components/bom/options";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { askConfirm } from "@/components/ui/useConfirm";
 import { READY_STATUS, fabBatchProblems, isFabFinished } from "@/lib/fab";
@@ -455,6 +457,9 @@ export function BatchCard({
     )}
     </>
   );
+  // When it came to that status, in the status's own colour, where the card has room (Harel, 2027-01-02).
+  const movedAt = shared && !cart ? latest(members.map((p) => p.statusAt)) : null;
+  const statusDate = shared && movedAt && <StatusDate at={movedAt} status={shared} label={label(shared)} />;
   // Only while the batch is open (Harel, 2026-12-27). A cart has none.
   const prioritySelect = work || !open || cart ? null : (
     <select
@@ -777,7 +782,9 @@ export function BatchCard({
                 {pack ? (title ?? `${members.length} part${members.length === 1 ? "" : "s"}`) : material}
                 {!pack && machineName && ` · ${machineName}`}
               </CutName>
-              <BatchDate at={batch.createdAt} />
+              <span onClick={stop}>
+                <BatchDate at={batch.createdAt} />
+              </span>
             </span>
             {warn}
             {/* The downloads share this line, so machine and material get the row's full width. Only
@@ -790,6 +797,7 @@ export function BatchCard({
               {cart?.subtotal}
               <span onClick={stop}>{statusMenu}</span>
               {prioritySelect && <span onClick={stop}>{prioritySelect}</span>}
+              {statusDate}
               <span className="ml-auto flex shrink-0 items-center gap-1" onClick={stop}>
                 {downloadButtons}
               </span>
@@ -864,8 +872,14 @@ export function BatchCard({
               </span>
             )}
             {/* In Work the day only matters once it's done (Harel, 2026-12-31). */}
-            {(!work || stage === "finished") && <BatchDate at={batch.createdAt} overlay />}
+            {(!work || stage === "finished") && (
+              <span className="pointer-events-auto ml-auto" onClick={stop}>
+                <BatchDate at={batch.createdAt} overlay />
+              </span>
+            )}
+            {work && stage !== "finished" && statusDate}
           </div>
+          {!work && !buildButton && !changed && !again && statusDate && <span className="pointer-events-none absolute right-2 bottom-2 z-10 flex w-1/2">{statusDate}</span>}
           {/* On the picture's bottom only in Work (Harel, 2026-12-27); never dimmed, so a batch sent on can be called back. */}
           {work && (
             <span data-undo="" className="absolute bottom-2 left-2 z-10 flex max-w-[calc(100%-4rem)] min-w-0 [&_*]:min-w-0" onClick={stop}>
@@ -1143,11 +1157,58 @@ export function GcodeRow({ batch }: { batch: Batch }) {
 // a frosted pill like the maker's, so it reads over any picture.
 export function BatchDate({ at, overlay = false }: { at: string; overlay?: boolean }) {
   return (
-    <span
-      title="Made on"
-      className={`shrink-0 text-[0.6875rem] font-semibold whitespace-nowrap text-muted tabular-nums ${overlay ? "ml-auto rounded-full border border-line-strong bg-surface/90 px-2 py-0.5 shadow-sm backdrop-blur-md" : ""}`}
+    <PressDate at={at} says="Made on" className={`text-muted ${overlay ? "rounded-full border border-line-strong bg-surface/90 px-2 py-0.5 shadow-sm backdrop-blur-md" : ""}`} />
+  );
+}
+
+// "29/12"; a press says what happened then and at what hour (Harel, 2027-01-02).
+function PressDate({ at, says, label, className, style }: { at: string; says: string; label?: string; className: string; style?: React.CSSProperties }) {
+  return (
+    <Popover
+      hideCaret
+      align="right"
+      width={196}
+      panelClassName="px-3 py-2"
+      triggerClassName="shrink-0 pointer-coarse:-my-2 pointer-coarse:py-2"
+      trigger={
+        <span title={says} className={`text-[0.6875rem] leading-4 font-semibold whitespace-nowrap tabular-nums ${className}`} style={style}>
+          <LocalTime at={at} style="slash" />
+        </span>
+      }
     >
-      <LocalTime at={at} style="day" />
+      {() => (
+        <div className="text-center text-sm">
+          <div className="text-muted">
+            <span>{says}</span>
+            {label && (
+              <>
+                {" "}
+                <b className="font-semibold text-fg">{label}</b>
+              </>
+            )}
+          </div>
+          <div className="font-semibold text-fg tabular-nums">
+            <LocalTime at={at} style="slashTime" />
+          </div>
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+const latest = (times: (Date | string | null | undefined)[]) => {
+  const n = Math.max(0, ...times.map((t) => (t ? new Date(t).getTime() : 0)));
+  return n ? new Date(n).toISOString() : null;
+};
+
+// The day a batch came to its status, in that status's colour. It takes only the room its row has left:
+// when the date doesn't fit it wraps below this one-line box, which hides it.
+function StatusDate({ at, status, label }: { at: string; status: string; label: string }) {
+  const color = getStatus(status)?.color ?? "#cbd5e1";
+  return (
+    <span className="pointer-events-auto flex h-5 min-w-0 flex-1 basis-0 flex-wrap items-center justify-end overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      <span aria-hidden className="h-5 w-0" />
+      <PressDate at={at} says="Moved to" label={label} className="rounded-full px-2 py-0.5 shadow-sm" style={{ background: color, color: textOn(color) }} />
     </span>
   );
 }

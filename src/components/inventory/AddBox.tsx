@@ -121,8 +121,9 @@ export function AddBox({
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const textOf = (i: Item) => `${i.name} ${Object.values(i.specs).join(" ")}`;
   const plain = query && !link ? items.filter((i) => words.every((w) => textOf(i).toLowerCase().includes(w))) : [];
-  // Nothing by those very words: the shop's other words for it, in Hebrew too.
-  const onShelf = (plain.length || !query || link ? plain : items.filter((i) => matchesSearch(`${textOf(i)} ${getCategory(categories, i.category)?.label ?? ""}`, query))).slice(0, 40);
+  // After the ones with those very words, the shop's other words for it, in Hebrew too.
+  const other = !query || link ? [] : items.filter((i) => !plain.includes(i) && matchesSearch(`${textOf(i)} ${getCategory(categories, i.category)?.label ?? ""}`, query));
+  const onShelf = [...plain, ...other].slice(0, 40);
 
   // Stores are asked only after a pause in typing, never while the page renders. A search still
   // running is dropped when the typing changes or an item is added.
