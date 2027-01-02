@@ -2,7 +2,7 @@ import "server-only";
 import { asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { effectiveMode } from "@/components/shell/mode";
-import { areaOfMachine } from "@/config/machines";
+import { areaOfMachine, batchPrinters } from "@/config/machines";
 import { db } from "@/db";
 import { robots, systems } from "@/db/schema";
 import { printBatch } from "@/lib/fab/printBatch";
@@ -93,14 +93,14 @@ read(
 read(
   "print_build_upload_link",
   "work",
-  "A link to upload a pack's Bambu Studio project (.3mf) to, before save_print_build. PUT the file there within 10 minutes, exactly `bytes` long, with no extra headers. Returns file_key for save_print_build.",
+  "A link to upload a pack's build to, before save_print_build. The file: a Bambu Studio project (.3mf), or for a Markforged pack a .zip with an STL per plate. PUT it there within 10 minutes, exactly `bytes` long, with no extra headers. Returns file_key for save_print_build.",
   z.object({ pack_id: uuid, bytes: z.number().int().positive() }),
   async ({ pack_id, bytes }, { member }) => {
-    await pack(pack_id);
+    const { machine } = await pack(pack_id);
     if (!storageConfigured()) throw new ToolError("File storage isn't set up here.");
     if (bytes > BUILD_MAX_BYTES) throw new ToolError(`Too big: at most ${BUILD_MAX_BYTES / 2 ** 20} MB.`);
     if (!(await takeUpload(member.id, bytes))) throw new ToolError(UPLOAD_CAP_REACHED);
-    const file_key = newBuildKey(pack_id);
+    const file_key = newBuildKey(pack_id, machine);
     return { file_key, put_url: await presignUpload(file_key, bytes) };
   },
 );
@@ -111,7 +111,7 @@ const words = (max: number) => z.string().trim().max(max);
 write(
   "save_print_build",
   { cap: "work", destructive: true },
-  "Saves a print build on its 3D Printing pack, in place of the one it had: the uploaded Bambu Studio project, each plate's time and grams, and for each part what is special and why. The pack's card then shows it, and marks it out of date when the pack or a part changes. `quantity`, `made`, `shape`, `material`, `high` and `down` go back as get_print_work gave them when the pack was taken; a pack that changed since is refused. Nothing is sent to a printer.",
+  "Saves a print build on its 3D Printing pack, in place of the one it had: the uploaded file (print_build_upload_link), each plate's time and grams, and for each part what is special and why. The pack's card then shows it, and marks it out of date when the pack or a part changes. `quantity`, `made`, `shape`, `material`, `high` and `down` go back as get_print_work gave them when the pack was taken; a pack that changed since is refused. Nothing is sent to a printer.",
   z.object({
     pack_id: uuid,
     file_key: z.string().max(200),
@@ -143,7 +143,7 @@ write(
   async (args, { member, aiName }) => {
     const was = await pack(args.pack_id);
     const build = { groupId: args.pack_id, printer: args.printer, plates: args.plates, parts: args.parts };
-    if (!isBuildKey(args.pack_id, args.file_key)) throw new ToolError("file_key isn't from print_build_upload_link for this pack.");
+    if (!isBuildKey(args.pack_id, was.machine, args.file_key)) throw new ToolError("file_key isn't from print_build_upload_link for this pack.");
     const refused = (await buildRefusal(build)) ?? (await checkUpload(args.file_key, BUILD_MAX_BYTES, "project"));
     if (refused) throw new ToolError(refused);
     const [before] = await db.select({ id: printBuilds.id, at: printBuilds.createdAt }).from(printBuilds).where(eq(printBuilds.groupId, args.pack_id));
@@ -160,7 +160,7 @@ write(
         grams: total && Math.round(total.grams),
         not_in_it: args.parts.filter((p) => p.out).map((p) => `${p.name}: ${p.out}`),
         replaces: before ? `the build of ${before.at.toISOString().slice(0, 16).replace("T", " ")}` : null,
-        ...(!was.printer && { pack_printer: `will be set to ${args.printer}` }),
+        ...(!was.printer && batchPrinters(was.machine).length > 0 && { pack_printer: `will be set to ${args.printer}` }),
       },
       apply: async () => {
         const id = await keepBuild({ ...build, fileKey: args.file_key, bytes: (await objectSize(args.file_key)) ?? 0, note: args.note || null, aiName: aiName ?? null, memberId: member.id });

@@ -9,7 +9,7 @@ import { madeFrom } from "@/lib/versions/madeFrom";
 import { piecesToPrint, printed, sentBack } from "./toMake";
 
 // What a 3D Printing batch asks for, before any shape is read: each part it still has to make, how many, and
-// what it's printed in (the plates window, and Claude: plan/print-builds.md).
+// what it's printed in (Claude's print builds: plan/print-builds.md).
 export type PrintBatch = {
   name: string;
   machine: string | null;

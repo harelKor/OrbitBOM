@@ -238,13 +238,16 @@ export function flattenMesh(positions: ArrayLike<number>, indices: ArrayLike<num
       holes.push(l);
     };
     for (const l of inner) if (through(l)) take(l);
+    let corners: P2[] | null = null;
+    const flat2 = () => (corners ??= P.map((_, i) => to2(i)));
     // Countersunk from both sides: its narrowest ring is inside the hole, on no flat face.
     const waist = (l: P2[]): P2[] | null => {
       const c = middle(l);
       if (covered(c, cover)) return null;
       const far = (p: P2) => Math.hypot(p[0] - c[0], p[1] - c[1]);
-      const inside = P.map((_, i) => to2(i)).filter((p) => pointIn(p, l));
-      const r = Math.min(...inside.map(far));
+      const inside = flat2().filter((p) => pointIn(p, l));
+      // (Not Math.min(...): a detailed print has more corners than a call takes arguments.)
+      const r = inside.reduce((m, p) => Math.min(m, far(p)), Infinity);
       const ring = inside.filter((p) => far(p) < r + 0.03).sort((a, b) => Math.atan2(a[1] - c[1], a[0] - c[0]) - Math.atan2(b[1] - c[1], b[0] - c[0]));
       const once = ring.filter((p, i) => Math.hypot(p[0] - ring.at(i - 1)![0], p[1] - ring.at(i - 1)![1]) > 0.01);
       return once.length >= 8 && through(once) ? once : null;

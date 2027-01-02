@@ -5,18 +5,19 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { basename, join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { z } from "zod";
-import { BAMBU_PRINTERS, OVERHANG } from "../../src/config/printPlates";
+import { getMachine, MARK_TWO_ID } from "../../src/config/machines";
+import { BAMBU_PRINTERS, MARK_TWO, OVERHANG, PLATE_GAP } from "../../src/config/printPlates";
 import { bambuProject } from "../../src/lib/print/bambu3mf";
 import { buildTotal, hoursText, type BuildPart, type BuildPlate, type Shape } from "../../src/lib/print/build";
 import { features, featureText } from "../../src/lib/print/features";
-import { lay, makePlates, plateParts, type PlatePart } from "../../src/lib/print/plates";
+import { lay, makePlates, plateParts, type Plate, type PlatePart } from "../../src/lib/print/plates";
 import { cook, firstPlan, planSchema, planWords, PlanError } from "../../src/lib/print/recipe";
 import { sidesOf } from "../../src/lib/print/side";
-import { readStl } from "../../src/lib/print/stl";
+import { readStl, writeStl } from "../../src/lib/print/stl";
 import { zip } from "../../src/lib/zip";
 import { call } from "../cad/client";
-import { colourName, drawLayer, layerAt, readGcode } from "./gcode";
-import { canSlice, slice } from "./slicer";
+import { colourName, drawLayer, layerAt, readGcode, type Move } from "./gcode";
+import { canSlice, PartsMeet, slice } from "./slicer";
 
 const HELP = `npm run print -- <command>
   packs                                 the 3D Printing packs that still have parts to make, with ids
@@ -25,13 +26,14 @@ const HELP = `npm run print -- <command>
                                         the same from STL files on this PC ("x4": four of it)
   show <folder> [n]                     what each part has (teeth, bores, holes by number), and the sides it can lie on
   slice <folder>                        plan.json -> the project for Bambu Studio, sliced here: time, grams, cm³ a kind of line,
-                                        and a picture of the middle of each plate
+                                        and a picture of the middle of each plate. The Markforged: an STL per plate, and a
+                                        picture of how each is laid out
   layer <folder> <plate> <height mm> [--part n]
                                         a picture of one printed layer, whole plate or one part close up
   send <folder> [--note "..."] [--apply]
                                         the sliced build onto its pack in OrbitParts, in place of the one there. Without
                                         --apply it only shows what would be saved
-Printers: ${Object.keys(BAMBU_PRINTERS).join(", ")}`;
+Printers: ${[...Object.keys(BAMBU_PRINTERS), MARK_TWO_ID].join(", ")} (the Markforged: a Markforged pack takes it by itself)`;
 
 const WORK = join(__dirname, "..", "..", "cad-work", "prints");
 const argv = process.argv.slice(2);
@@ -49,7 +51,8 @@ type Job = { name: string; pack: string | null; printer: string; parts: JobPart[
 // What `send` saves, as `slice` left it, and the plan it was made from.
 type Build = { from: string; project: string; plates: BuildPlate[]; parts: BuildPart[] };
 const planWord = (dir: string) => createHash("sha1").update(readFileSync(join(dir, "job.json"))).update(readFileSync(join(dir, "plan.json"))).digest("hex");
-const planFile = z.array(planSchema.extend({ part: z.number().int().positive(), name: z.string().optional() }));
+// `eiger`: what a person sets there by hand, for the Markforged (an STL carries no settings).
+const planFile = z.array(planSchema.extend({ part: z.number().int().positive(), name: z.string().optional(), eiger: z.string().trim().max(500).default("") }));
 type PackAnswer = { name: string; machine: string; printer: string | null; parts: (Omit<JobPart, "n" | "file" | "down"> & { down: JobPart["down"] })[] };
 type FilesAnswer = { files: { part_id: string; url?: string; why_not?: string }[] };
 
@@ -64,10 +67,13 @@ const meshOf = (dir: string, p: JobPart) => {
   const b = readFileSync(join(dir, p.file));
   return readStl(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer);
 };
+// null: the Markforged.
 const printerOf = (id: string | null | undefined) => {
-  if (!id || !BAMBU_PRINTERS[id]) throw new PlanError(`Which printer? --printer ${Object.keys(BAMBU_PRINTERS).join(" | ")}`);
+  if (id === MARK_TWO_ID) return null;
+  if (!id || !BAMBU_PRINTERS[id]) throw new PlanError(`Which printer? --printer ${[...Object.keys(BAMBU_PRINTERS), MARK_TWO_ID].join(" | ")}`);
   return BAMBU_PRINTERS[id];
 };
+const nameOf = (id: string) => printerOf(id)?.name ?? "Mark Two";
 const platePart = (dir: string, p: JobPart): PlatePart => ({ id: p.id, name: p.name, quantity: p.quantity, material: p.material, high: p.high, down: p.down, mesh: meshOf(dir, p) });
 
 const jsonAt = <T>(file: string) => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : null);
@@ -83,12 +89,15 @@ function save(job: Job, shapes: Map<string, Uint8Array>): string {
   mkdirSync(join(dir, "stl"), { recursive: true });
   for (const p of job.parts) writeFileSync(join(dir, p.file), shapes.get(p.id)!);
   writeFileSync(join(dir, "job.json"), JSON.stringify(job, null, 1));
+  // A Bambu plan says nothing to the Markforged, nor the other way.
+  const moved = !!old && (old.printer === MARK_TWO_ID) !== (job.printer === MARK_TWO_ID);
   const plan = job.parts.map((p) => {
     const was = before.get(p.id);
     const kept = was && plans?.find((x) => x.part === was.n);
-    const same = was && Buffer.compare(was.stl, shapes.get(p.id)!) === 0;
+    const same = was && !moved && Buffer.compare(was.stl, shapes.get(p.id)!) === 0;
     if (kept && same) return { ...kept, part: p.n, name: p.name };
-    if (kept) console.log(`NEW SHAPE: ${p.name} changed since its plan was made, so it has a first plan again. The old one: ${JSON.stringify(kept)}`);
+    if (kept) console.log(`${moved ? "OTHER PRINTER" : "NEW SHAPE"}: ${p.name} changed since its plan was made, so it has a first plan again. The old one: ${JSON.stringify(kept)}`);
+    if (job.printer === MARK_TWO_ID) return { part: p.n, name: p.name, eiger: "", why: "" };
     const part = platePart(dir, p);
     const down = lay(part, false)?.flat.down ?? [0, 0, -1];
     return { part: p.n, name: p.name, ...firstPlan(features(part.mesh), down as [number, number, number]), why: "" };
@@ -99,15 +108,16 @@ function save(job: Job, shapes: Map<string, Uint8Array>): string {
 
 function show(dir: string, only?: number) {
   const job = jobOf(dir);
-  console.log(`${job.name}, ${BAMBU_PRINTERS[job.printer].name}: ${dir}`);
+  const mark = job.printer === MARK_TWO_ID;
+  console.log(`${job.name}, ${nameOf(job.printer)}: ${dir}`);
   for (const p of job.parts) {
     if (only && p.n !== only) continue;
     const part = platePart(dir, p);
-    console.log(`\n${p.n}. ${p.name}: ${p.quantity} x, ${p.material ?? "no material (taken as PLA)"}${p.high ? ", High infill" : ""}${p.down ? ", a member picked its side" : ""}`);
+    console.log(`\n${p.n}. ${p.name}: ${p.quantity} x, ${p.material ?? `no material (taken as ${mark ? "Onyx" : "PLA"})`}${p.high ? ", High infill" : ""}`);
     const box = [0, 1, 2].map((k) => part.mesh.positions.reduce(([a, b], v, i) => (i % 3 === k ? [Math.min(a, v), Math.max(b, v)] : [a, b]), [Infinity, -Infinity]));
     console.log(`   box: ${box.map(([a, b], k) => `${"xyz"[k]} ${a.toFixed(1)} to ${b.toFixed(1)}`).join(", ")}`);
-    const used = lay(part, false)?.flat.down.map((x) => Math.round(x * 1000) / 1000);
-    sidesOf(part.mesh, OVERHANG.bambu)
+    const used = lay(part, mark)?.flat.down.map((x) => Math.round(x * 1000) / 1000);
+    sidesOf(part.mesh, mark ? OVERHANG.markforged : OVERHANG.bambu)
       .slice(0, 4)
       .forEach((s, i) => console.log(`   side ${i + 1}: down [${s.down.map((x) => Math.round(x * 1000) / 1000 || 0).join(", ")}], ${s.height.toFixed(1)} high, ${s.support > 1 ? `supports (${Math.round(s.support / 1000)})` : "no supports"}${used && s.down.every((x, k) => Math.abs(x - used[k]) < 0.01) ? "  <- used unless the plan says another" : ""}`));
     const list = features(part.mesh);
@@ -117,11 +127,30 @@ function show(dir: string, only?: number) {
   }
 }
 
+// The Markforged's plates: every copy where it lies, as one STL a plate, and a picture of each.
+function eigerPlates(dir: string, parts: PlatePart[], plates: Plate[]): [string, Uint8Array][] {
+  const at = join(dir, "eiger");
+  rmSync(at, { recursive: true, force: true });
+  mkdirSync(at, { recursive: true });
+  const meshes = new Map(parts.map((p) => [p.id, p.mesh]));
+  return plates.map((plate, i) => {
+    const line = (a: number[], b: number[], kind = "Outer wall"): Move => ({ kind, x0: a[0], y0: a[1], x1: b[0], y1: b[1], e: 0, w: 0.8 });
+    const moves = plate.copies.flatMap((c) => c.outline.map((p, k) => line(p, c.outline[(k + 1) % c.outline.length])));
+    const bed = [[0, 0], [MARK_TWO.w, 0], [MARK_TWO.w, MARK_TWO.d], [0, MARK_TWO.d]];
+    drawLayer({ z: 0, h: 0, moves: [...bed.map((p, k) => line(p, bed[(k + 1) % 4], "Bed")), ...moves] }, join(dir, `plate-${i + 1}.png`));
+    const stl = writeStl(plate.copies.map((c) => ({ mesh: meshes.get(c.partId)!, m: c.m })));
+    const name = `plate-${i + 1}${plate.pulleys ? "-pulleys" : ""}.stl`;
+    writeFileSync(join(at, name), stl);
+    return [name, stl];
+  });
+}
+
 async function make(dir: string) {
   const job = jobOf(dir);
   const from = planWord(dir);
   rmSync(join(dir, "build.json"), { force: true });
   const printer = printerOf(job.printer);
+  const mark = !printer;
   const read = planFile.safeParse(JSON.parse(readFileSync(join(dir, "plan.json"), "utf8")));
   if (!read.success) throw new PlanError(read.error.issues.map((i) => `plan.json ${i.path.join(".")}: ${i.message}`).join("\n"));
   const special = new Map<string, string>();
@@ -129,8 +158,13 @@ async function make(dir: string) {
     const plan = read.data.find((x) => x.part === p.n);
     const part = platePart(dir, p);
     if (!plan) return part;
-    // A member's own pick of the side stands over Claude's.
-    const turned = { ...part, down: p.down ?? plan.down ?? null };
+    const turned = { ...part, down: plan.down ?? p.down ?? null };
+    if (mark) {
+      if (Object.keys(plan.settings).length || plan.areas.length || plan.layers.length) throw new PlanError(`Part ${p.n} (${p.name}): an STL carries no settings. Write in "eiger" what to set there by hand.`);
+      special.set(p.id, plan.eiger);
+      return turned;
+    }
+    if (plan.eiger) throw new PlanError(`Part ${p.n} (${p.name}): "eiger" is for the Markforged only.`);
     const down = lay(turned, false)?.flat.down as [number, number, number] | undefined;
     if (!down) return part;
     try {
@@ -141,14 +175,18 @@ async function make(dir: string) {
       throw err instanceof PlanError ? new PlanError(`Part ${p.n} (${p.name}): ${err.message}`) : err;
     }
   });
-  const laid = parts.map((p) => lay(p, false)).filter((l) => l !== null);
-  const { plates, left } = makePlates(laid, printer);
-  for (const l of left) console.log(`LEFT OUT: ${parts.find((p) => p.id === l.partId)?.name}: ${l.why}`);
-  if (!plates.length) throw new PlanError("Nothing to print.");
-  const entries = bambuProject(parts, plates, printer);
-  const project = join(dir, `${slug(job.name)}-${job.printer}.3mf`);
-  writeFileSync(project, zip(entries, (raw) => deflateRawSync(raw)));
-  writeFileSync(join(dir, "plates.json"), JSON.stringify(plates.map((p) => p.copies.map((c) => ({ part: job.parts.find((j) => j.id === c.partId)!.n, outline: c.outline })))));
+  const laid = parts.map((p) => lay(p, mark)).filter((l) => l !== null);
+  const project = join(dir, `${slug(job.name)}-${job.printer}.${printer ? "3mf" : "zip"}`);
+  const layOut = (gap: number) => {
+    const { plates, left } = makePlates(laid, printer, gap);
+    if (!plates.length) throw new PlanError(`Nothing to print. ${left.map((l) => l.why).join("; ")}`);
+    const entries = printer ? bambuProject(parts, plates, printer) : [];
+    writeFileSync(project, zip(printer ? entries : eigerPlates(dir, parts, plates), (raw) => deflateRawSync(raw)));
+    writeFileSync(join(dir, "plates.json"), JSON.stringify(plates.map((p) => p.copies.map((c) => ({ part: job.parts.find((j) => j.id === c.partId)!.n, outline: c.outline })))));
+    return { plates, left, entries };
+  };
+  let { plates, left, entries } = layOut(PLATE_GAP);
+  const sayLeft = () => left.forEach((l) => console.log(`LEFT OUT: ${parts.find((p) => p.id === l.partId)?.name}: ${l.why}`));
   console.log(`Project: ${project}`);
   const keep = (sliced: { seconds: number; grams: number }[]) => {
     const build: Build = {
@@ -163,12 +201,31 @@ async function make(dir: string) {
     };
     writeFileSync(join(dir, "build.json"), JSON.stringify(build, null, 1));
   };
+  if (!printer) {
+    sayLeft();
+    keep([]);
+    plates.forEach((p, i) => console.log(`\nPlate ${i + 1}${p.pulleys ? ", pulleys" : ""}: ${plateParts(p).map((c) => `${c.count} x ${parts.find((x) => x.id === c.partId)?.name}`).join(", ")}`));
+    return console.log("\nOne STL a plate is in eiger/, all of them in the zip. Pictures: plate-1.png… (each part's outline). Eiger slices: no time or grams here.");
+  }
   if (!canSlice()) {
+    sayLeft();
     keep([]);
     return console.log("This PC has no Bambu Studio: not sliced, so no time or grams.");
   }
 
-  const sliced = await slice(entries, join(dir, "sliced"), printer, [...new Set(plates.map((p) => p.material))]);
+  let sliced: Awaited<ReturnType<typeof slice>> | null = null;
+  for (const wider of [12, 20, 30, null])
+    try {
+      sliced = await slice(entries, join(dir, "sliced"), printer, [...new Set(plates.map((p) => p.material))]);
+      break;
+    } catch (err) {
+      if (!(err instanceof PartsMeet)) throw err;
+      if (!wider) throw new PlanError(`The supports of ${err.message} still run into each other 30 mm apart. Lay one of them on another side.`);
+      console.log(`The supports of ${err.message} run into each other: laid out again, ${wider} mm between parts.`);
+      ({ plates, left, entries } = layOut(wider));
+    }
+  if (!sliced) return;
+  sayLeft();
   keep(sliced);
   const was = jsonAt<{ seconds: number; grams: number }>(join(dir, "last.json"));
   sliced.forEach((s, i) => {
@@ -193,13 +250,13 @@ async function send(dir: string, apply: boolean) {
   if (silent.length) throw new PlanError(`Say why in plan.json first, for: ${silent.join(", ")}.`);
   if (job.parts.some((p) => !p.shape)) throw new PlanError("This pack was taken by an older version of this tool. Take it again: its plan stays.");
   const total = buildTotal(build.plates);
-  console.log(`${job.name}, ${BAMBU_PRINTERS[job.printer].name}: ${build.plates.length} plate${build.plates.length === 1 ? "" : "s"}${total ? `, ${hoursText(total.seconds)}, ${total.grams.toFixed(0)} g` : ", not sliced"}`);
+  console.log(`${job.name}, ${nameOf(job.printer)}: ${build.plates.length} plate${build.plates.length === 1 ? "" : "s"}${total ? `, ${hoursText(total.seconds)}, ${total.grams.toFixed(0)} g` : ", not sliced here"}`);
   for (const p of build.parts) console.log(p.out ? `   NOT IN IT: ${p.name}: ${p.out}` : `   ${p.quantity} x ${p.name}: ${p.special || "nothing special"}. ${p.why}`);
   if (!apply) return console.log("Nothing sent. Add --apply to save it on the pack.");
   const file = readFileSync(build.project);
   const { file_key, put_url } = await call<{ file_key: string; put_url: string }>("print_build_upload_link", { pack_id: job.pack, bytes: file.length });
   const put = await fetch(put_url, { method: "PUT", body: new Uint8Array(file) });
-  if (!put.ok) throw new Error(`The project didn't upload (${put.status}). Try again.`);
+  if (!put.ok) throw new Error(`The build didn't upload (${put.status}). Try again.`);
   const args = { pack_id: job.pack, file_key, printer: job.printer, plates: build.plates, parts: build.parts, ...(options.get("note") && { note: options.get("note") }), ai_name: "Claude" };
   const plan = await call<{ confirm_token: string; preview: Record<string, unknown> }>("save_print_build", args);
   if (plan.preview.replaces) console.log(`In place of ${String(plan.preview.replaces)}.`);
@@ -214,7 +271,7 @@ async function main() {
     if (!packs.length) console.log("No 3D Printing pack has anything left to make.");
   } else if (command === "take") {
     const pack = await call<PackAnswer>("get_print_work", { pack_id: rest[0] });
-    const printer = options.get("printer") ?? pack.printer;
+    const printer = pack.machine === getMachine("3d-markforged")!.name ? MARK_TWO_ID : (options.get("printer") ?? pack.printer);
     printerOf(printer);
     const { files } = await call<FilesAnswer>("get_print_files", { pack_id: rest[0] });
     const shapes = new Map<string, Uint8Array>();
@@ -239,7 +296,7 @@ async function main() {
       if (times && parts.length) parts[parts.length - 1].quantity = Number(times[1]);
       else {
         const n = parts.length + 1;
-        parts.push({ n, id: `file-${n}`, name: basename(w).replace(/\.stl$/i, ""), quantity: 1, material: options.get("material") ?? "PLA", high: false, down: null, file: `stl/${n}.stl` });
+        parts.push({ n, id: `file-${n}`, name: basename(w).replace(/\.stl$/i, ""), quantity: 1, material: options.get("material") ?? (options.get("printer") === MARK_TWO_ID ? "Onyx" : "PLA"), high: false, down: null, file: `stl/${n}.stl` });
         shapes.set(`file-${n}`, new Uint8Array(readFileSync(w)));
       }
     }
@@ -250,6 +307,7 @@ async function main() {
   else if (command === "send") await send(folder(rest[0]), options.has("apply"));
   else if (command === "layer") {
     const dir = folder(rest[0]);
+    if (jobOf(dir).printer === MARK_TWO_ID) throw new PlanError("The Markforged's layers are Eiger's to show.");
     const s = readGcode(join(dir, "sliced", `plate_${rest[1]}.gcode`));
     const layer = layerAt(s, Number(rest[2]));
     let frame: number[] | undefined;

@@ -801,17 +801,17 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   1 call per part and version). Never round an outline coarser than 0.0001 mm: circles stop being found.
   A Beth El pack has a folder per part with its drawing PDF (`packWithDrawings`, `drawing/sheet.ts`, `sheetPdf`).
 - 3D Printing has two pages, Bambu and Markforged (a Mark Two) (Harel, 2027-01-01). Each Bambu pack is linked to the printer it prints on:
-  `part_groups.printer`, the list `batchPrinters` in `config/machines.ts` (one each of H2D, P2S, A1, A1 mini), picked with ＋ Pack or on the pack's card. The H2D is one of
+  `part_groups.printer`, the list `batchPrinters` in `config/machines.ts` (one each of H2D, P2S, A1, A1 mini), picked with ＋ Pack or on the pack's card. No priority on these packs (Harel, 2027-01-02). The H2D is one of
   them, no longer a machine: `3d-h2d` / "H2D" (Onshape, history, old links) resolve to Bambu.
-  A pack's ready plates (plan/print-builds.md, Harel 2027-01-01): `components/fab/PlatesWindow.tsx`, pure rules in `src/lib/print/`, beds and
-  profiles in `config/printPlates.ts`, all in the browser from the parts' STLs. The Bambu `.3mf` only names Bambu Studio's own profiles and the settings
+  A pack's plates are laid out only by Claude, on a PC (plan/print-builds.md): the app's Print plates window froze on detailed parts and is gone
+  (Harel, 2027-01-01). Pure rules in `src/lib/print/`, beds and profiles in `config/printPlates.ts`. The Bambu `.3mf` only names Bambu Studio's own profiles and the settings
   we change (each one listed in `different_settings_to_system`, or it is put back); their command line needs every setting, the app itself doesn't.
   Keep `filament_diameter` one per material: Bambu Studio cuts every filament list to its length, and PA612 would go out as PLA.
-  A side picked there is the batch's `layoutData.faces`. Sandbox `/dev/print-plates`.
   Claude makes a pack's build with `/print-builds` (`npm run print`, `scripts/print/`; MCP `get_print_work`, `get_print_files`): `lib/print/features.ts` finds
-  teeth, bores and holes in the STL, `recipe.ts` turns a written plan into areas with other settings, support blockers and height ranges (`PlatePart.recipe`;
-  the plates window gives none), the PC's Bambu Studio slices it and `gcode.ts` draws a printed layer. Look at that layer before believing a
+  teeth, bores and holes in the STL, `recipe.ts` turns a written plan into areas with other settings, support blockers and height ranges (`PlatePart.recipe`),
+  the PC's Bambu Studio slices it and `gcode.ts` draws a printed layer. Look at that layer before believing a
   setting: 100% grid infill isn't solid. What a print pack still makes is `piecesToPrint` (`fab/toMake.ts`), not `batchPieces`.
+  The Markforged gets a zip with an STL per plate, and what to set in Eiger in words (`eiger` in the plan).
   `npm run print -- send` saves it on the pack (`print_builds`, one a pack, `lib/print/buildStore.ts`; MCP `save_print_build`): the card's "Claude" button opens
   `BuildWindow`, and `buildOld` (`lib/print/build.ts`, pure) says why it's out of date. No approval on a build (Harel, 2027-01-01).
 - To Fab: `src/components/fab/` (`fabModel.ts` rules, `BatchCard`, `MachineFilters`, Auto Layout in

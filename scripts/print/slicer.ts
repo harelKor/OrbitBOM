@@ -35,11 +35,15 @@ function whole(kind: string, name: string): Json {
   return all;
 }
 
+// Two parts on a plate print in the same place: their supports spread further than the gap between them.
+export class PartsMeet extends Error {}
 function run(dir: string, args: string[], minutes: number): Promise<void> {
   return new Promise((done, failed) =>
     execFile(EXE, [...args, "--debug", "2", "--outputdir", dir], { cwd: dir, maxBuffer: 1e9, timeout: minutes * 60_000, windowsHide: true }, (err, out, err2) => {
       writeFileSync(join(dir, "log.txt"), `${out}\n${err2}`);
       if (!err) return done();
+      const meet = /gcode path conflicts found between (.+)/.exec(`${out}\n${err2}`)?.[1].trim();
+      if (meet) return failed(new PartsMeet(meet));
       failed(new Error(`Bambu Studio's command line failed: ${err.message.split("\n")[0].slice(0, 200)} (its log: ${join(dir, "log.txt")})`));
     }),
   );
