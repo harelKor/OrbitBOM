@@ -6,7 +6,7 @@ import { getMachine } from "@/config/machines";
 import { gatherMyBatches, startFabBatch, takeFabParts, updateGroup } from "@/app/(app)/groups/actions";
 import type { CardPart } from "@/components/bom/types";
 import { heldForQa } from "@/components/bom/heldForQa";
-import { wouldGoToQa } from "@/components/bom/MoveToQa";
+import { StageButton, wouldGoToQa } from "@/components/bom/MoveToQa";
 import { useMode } from "@/components/shell/ModeContext";
 import { useNothingText } from "@/components/shell/SearchStrip";
 import { pickableStatuses } from "@/components/shell/mode";
@@ -36,7 +36,7 @@ type Shared = {
   onStart: (ids: string[], auto: boolean) => void; // the CNC's "Before you press Start" (BeforeStart.tsx)
   // Parts held at their machine, made: the Done window asks where they go. `batch`: the card's, for its
   // offcut; `pick`: where they go unless changed there.
-  onAskQa: (ids: string[], batch: string | null, pick?: "qa" | "pp") => void;
+  onAskQa: (ids: string[], batch: string | null) => void;
   onUndo: (ids: string[]) => void; // back out of Ready for QA
 };
 type Cards = {
@@ -49,7 +49,7 @@ type Cards = {
 // `alsoOf`: the other parts of a card's material waiting at its machine, offered after "I'm on it" (alsoHere).
 const ActionContext = createContext<(Shared & { alsoOf: (w: Work) => AlsoHere[] }) | null>(null);
 
-const canStart = (mode: Parameters<typeof pickableStatuses>[0]) => {
+export const canStart = (mode: Parameters<typeof pickableStatuses>[0]) => {
   const statuses = pickableStatuses(mode);
   return mode !== "none" && (!statuses || statuses.includes(IN_PROCESS_STATUS));
 };
@@ -316,14 +316,8 @@ function WorkAction({ work: w }: { work: Work }) {
       </button>
     )
   ) : (
-    <>
-      <button type="button" className={`btn-primary ${big}`} onClick={() => onAskQa(held, w.batch?.id ?? null, "qa")}>
-        Move to QA
-      </button>
-      <button type="button" className={`btn ${big}`} onClick={() => onAskQa(held, w.batch?.id ?? null, "pp")}>
-        P-P first
-      </button>
-    </>
+    // One button: the window it opens has both ways, QA and P-P first (Harel, 2027-01-02).
+    <StageButton onClick={() => onAskQa(held, w.batch?.id ?? null)} />
   );
 
   return (

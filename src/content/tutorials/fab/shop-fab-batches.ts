@@ -69,7 +69,7 @@ export default tutorial({
 
 1. Press **I'm on it** on a batch or a single part. It's yours and already in process. When more parts of the same material are waiting, a message at the bottom offers them: press **Add the others** and they join your batch. Parts of one material that you're making on one machine become one batch by themselves.
 2. Make the parts. Count them with **−** and **+** (tap a batch to open its parts), or press **All made** when everything is done.
-3. Answer **Where do they go?**: **Move to QA**, or **P-P first** if it still needs post processing. The sizes CAD checks next are written there, so measure them now. Put the parts in the drawer it names and press **Confirm**. Pressed **All made** too early? **Not made, undo**. Parts in post processing are under the glowing purple **Post Processing** box. What you moved to QA or P-P stays in its place, dimmed and crossed out, until you leave the page: press **Undo**, or pick another status on it.
+3. Answer **Where do they go?**: **Move to QA**, or **P-P first** if it still needs post processing. The sizes CAD checks next are written there, so measure them now. Put the parts in the drawer it names and press **Confirm**. Closed it with **Not yet**? **Move stage** on the card opens it again. Pressed **All made** too early? **Not made, undo**. Parts in post processing are under the glowing purple **Post Processing** box. What you moved to QA or P-P stays in its place, dimmed and crossed out, until you leave the page: press **Undo**, or pick another status on it.
 
 **Finished** at the bottom holds the batches you made.
 
@@ -84,7 +84,7 @@ Every card keeps its status and downloads, and a tap on a part opens its part wi
 
 Open **To organise** to see every part that isn't where it belongs, and pick where it is: **P-P Box**, **Machining Box** (cut, waiting for its next machine), its system's **QA Drawer** or its system's **Drawer**. Its yellow button says where it goes: put it there and press it. When several go to the same drawer, one button puts them all away. A part comes back here each time its status sends it to a new place, for example after QA passed.`,
       video: "shop-fab-batches/10",
-      shot: "Phone. Shop Fab in Work: press Move to QA on a batch, answer Yes; then press the yellow To organise box and pick P-P Box on a part.",
+      shot: "Phone. Shop Fab in Work: press Move stage on a batch, then Confirm; then press the yellow To organise box and pick P-P Box on a part.",
       phone: true,
     },
     {

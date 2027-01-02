@@ -779,6 +779,7 @@ const exact: Record<string, string> = {
   "Mixed": "מעורב",
   "More": "עוד",
   "Move to QA": "העברה ל-QA",
+  "Move stage": "העברת שלב",
   "Move to QA?": "להעביר ל-QA?",
   "Name": "שם",
   "Name *": "שם *",

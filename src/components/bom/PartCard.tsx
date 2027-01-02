@@ -27,7 +27,8 @@ import { isSentBack, MakeAgainCloud } from "@/components/fab/SecondaryNotes";
 import { useBom } from "./BomContext";
 import { PART_FILE_TYPES } from "@/config/fileTypes";
 import { MachineField, MaterialField, NameField, QuantityField, StatusField, TypeBadge, TypeField, currentSlotN, slotsOf, type SaveFn, type Slot } from "./fields";
-import { QaGateChip, useMoveToQa } from "./MoveToQa";
+import { heldForQa } from "./heldForQa";
+import { QaGateChip, StageButton, useMoveToQa } from "./MoveToQa";
 import { Popover } from "./Popover";
 import { ItemName } from "./ItemName";
 import { CutName, NAME_BOX } from "@/components/ui/CutName";
@@ -96,7 +97,8 @@ function MadePartCard({
   thumbBadge,
   statusButton,
   nameNote,
-  action,
+  action: nextStep,
+  onStage,
 }: {
   part: CardPart;
   save: SaveFn;
@@ -117,11 +119,13 @@ function MadePartCard({
   statusButton?: React.ReactNode; // Factory Fab: the name, then only this big status button
   nameNote?: string; // Factory Fab (Zivudim): the material, beside the name
   action?: React.ReactNode; // Shop Fab's Work mode: its next step, a big button at the bottom
+  onStage?: () => void; // and the window that asks where a finished part goes, in place of "Move to QA?"
 }) {
   // Edit: name, type and the manual part menu. Work (any team): status, amount, material, counters.
   const { canManage: edit, canWork: work, canClassify, canReview } = usePermissions();
   const { versions } = useBom();
-  const { count, prompt: qaPrompt } = useMoveToQa(part, save);
+  const { count, prompt: qaPrompt } = useMoveToQa(part, save, "card", onStage);
+  const action = nextStep ?? (onStage && heldForQa(part) ? <StageButton onClick={onStage} /> : undefined);
   const { machines, current, at: working, gate, counted, finished, made, full, takeBack, addOne, setMade } = fabSteps(part, save, count);
   const showCounter = !post && !!current && part.classification !== "cots" && fabStage(part) !== null;
   const at = currentSlotN(part);

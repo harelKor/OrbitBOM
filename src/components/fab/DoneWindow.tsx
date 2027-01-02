@@ -18,17 +18,15 @@ const NO_IDS: string[] = [];
 // 2026-12-30): where the parts go (QA, or Post Processing first), that they're put in their place there,
 // and the batch's offcut when this count finished its sheet. Each answer comes ready the way the old
 // windows' first button had it, so a member who agrees presses Confirm once. The count is saved
-// already, held at the machine, so closing this loses nothing: the card offers Move to QA again.
+// already, held at the machine, so closing this loses nothing: the card offers Move stage.
 export function DoneWindow({
   parts,
-  pick,
   offcut,
   onConfirm,
   onUndo,
   onClose,
 }: {
   parts: CardPart[]; // the ones made, held at their machine
-  pick: "qa" | "pp"; // where they go unless changed
   offcut: { batchId: string; info: BatchStockInfo } | null; // the sheet this count finished
   onConfirm: (saves: { ids: string[]; changes: PartChanges }[], offcut: OffcutAnswer) => void;
   onUndo?: () => void; // the count was a mistake: back to what it was
@@ -36,7 +34,7 @@ export function DoneWindow({
 }) {
   // A pocket the laser left is milled first: those start on P-P (Harel, 2027-01-01).
   const pockets = parts.filter(hasPocketLeft);
-  const [top, setTop] = useState(pockets.length === parts.length ? "pp" : pick);
+  const [top, setTop] = useState<DoneWhere>(pockets.length === parts.length ? "pp" : "qa");
   const [own, setOwn] = useState<Readonly<Record<string, DoneWhere>>>(() => Object.fromEntries(top === "qa" ? pockets.map((p) => [p.id, "pp" as const]) : []));
   // The sizes CAD checks next, so a wrong one is found here and not tomorrow (Harel, 2027-01-01).
   const jobs = useJobs(parts.length <= SHOW_SIZES ? parts.map((p) => p.id) : NO_IDS);

@@ -382,7 +382,8 @@ Details and commands: `docs/runbook.md` → "The server"; files in `deploy/`.
   `GET /api/parts/jobs` (`useJobs`): Post Processing's chips, the Done window's "CAD checks", and "Before you press Start" on the CNC
   (`fab/BeforeStart.tsx`: by itself after "I'm on it" only when the parts have something special).
   Shop Fab: a part going on to its next machine says so with Undo and asks "In the Machining Box?"; To organise puts a whole drawer's parts away at once;
-  the Done window has "Not made, undo", and a laser part with a pocket left (`hasPocketLeft`) starts on P-P.
+  the Done window has "Not made, undo", and a laser part with a pocket left (`hasPocketLeft`) starts on P-P. In Work a finished
+  part or batch has one "Move stage" button (`StageButton`, Harel 2027-01-02) that opens it, never Move to QA / P-P first on the card.
   Issues: a spare of another version is shown and never taken (`wrongSpares`), Fixed needs what went in its place, the new part's owner is told once it's In Stock.
   Wiring: a cable made on the bench (`madeKey`) isn't one in the robot (`cableKey`). Pit: "came back" asks only for what was packed (`atStage`).
 - Insert (2026-11-21, like FRCDesignLib): the Onshape panel's `/onshape/panel/insert` (From robot

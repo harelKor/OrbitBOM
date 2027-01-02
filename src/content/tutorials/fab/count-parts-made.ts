@@ -58,7 +58,7 @@ The first + moves the part to **In Process** (named after the machine: *Cutting*
 - **Yes**: the part goes to **Ready QA**, where the CAD Team checks it. On Shop Fab it moves to **Finished**.
 - **No**: the count is kept but the part stays where it is. A yellow **Move to QA** button stays on the card for later.
 
-In Shop Fab's **Work**, the last **+1 made** or **All made** opens **Where do they go?** instead: pick QA or post processing first, and **Confirm** once they're in their drawer.`,
+In Shop Fab's **Work**, the last piece or **All made** opens **Where do they go?** instead: pick QA or post processing first, and **Confirm** once they're in their drawer. **Move stage** on the card opens it again later.`,
       video: "count-parts-made/2",
       shot: "Phone. A part at 3/4: tap +, the card asks Move to QA?, tap Yes; the part turns Ready QA and the batch moves to Finished.",
       phone: true,

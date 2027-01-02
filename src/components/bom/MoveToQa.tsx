@@ -7,6 +7,7 @@
 // someone who walks away, or a card that re-mounts, is never lost; Yes then moves it to QA.
 
 import { useState } from "react";
+import { Icon } from "@/components/ui/Icon";
 import { planPartUpdate, type PartChanges } from "@/lib/parts/changes";
 import { computeStatus } from "@/lib/status";
 import type { SaveFn } from "./fields";
@@ -25,12 +26,15 @@ export function wouldGoToQa(part: CardPart, changes: PartChanges): boolean {
 // `count` saves a "+" (or any count), asking first when it would move the part to QA; `prompt`
 // is the small question to put on the card while it asks.
 // `place`: on a card's picture, or over the end of a list row.
-export function useMoveToQa(part: CardPart, save: SaveFn, place: "card" | "row" = "card") {
+// `onStage`: Shop Fab's Work asks in a window of its own, with P-P first too (Harel, 2027-01-02); the
+// card then has one Move stage button at its bottom (StageButton) and nothing over its picture.
+export function useMoveToQa(part: CardPart, save: SaveFn, place: "card" | "row" = "card", onStage?: () => void) {
   const [asking, setAsking] = useState(false);
   const count = (changes: PartChanges) => {
     if (wouldGoToQa(part, changes)) {
       save({ ...changes, qaHeld: true });
-      setAsking(true);
+      if (onStage) onStage();
+      else setAsking(true);
     } else save(changes);
   };
   const answer = (move: boolean) => {
@@ -38,7 +42,11 @@ export function useMoveToQa(part: CardPart, save: SaveFn, place: "card" | "row" 
     setAsking(false);
   };
   const at = place === "row" ? ROW : CARD;
-  const prompt = asking ? <MoveToQaPrompt at={at} onAnswer={answer} /> : heldForQa(part) ? <MoveToQaOffer at={at} onMove={() => save({ qaHeld: false })} /> : null;
+  const prompt = asking ? (
+    <MoveToQaPrompt at={at} onAnswer={answer} />
+  ) : onStage || !heldForQa(part) ? null : (
+    <MoveToQaOffer at={at} onMove={() => save({ qaHeld: false })} />
+  );
   return { count, prompt };
 }
 
@@ -48,6 +56,24 @@ export function QaGateChip({ n }: { n: number }) {
     <span className="rounded-full border border-amber-500/50 bg-amber-400/15 px-2 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap text-warn" title={`Process ${n} starts once CAD approves the QA`}>
       QA before P{n}
     </span>
+  );
+}
+
+// A finished part's one way on in Shop Fab's Work: green, so a card that's done reads apart from
+// the blue of "I'm on it" and "All made" (Harel, 2027-01-02).
+export function StageButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation(); // the card under it opens on a tap
+        onClick();
+      }}
+      className="press he-rtl flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-2 text-base font-bold text-white shadow-md ring-1 ring-white/25 ring-inset hover:bg-emerald-600 active:scale-[0.98]"
+    >
+      <span className="whitespace-nowrap">Move stage</span>
+      <Icon name="arrow" className="he-flip h-4 w-4 shrink-0" />
+    </button>
   );
 }
 

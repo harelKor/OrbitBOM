@@ -42,7 +42,7 @@ import { askConfirm } from "@/components/ui/useConfirm";
 import { MachineBox, MobileMachines, MaterialFilters, useDropMaterial } from "./MachineFilters";
 import { OpenBatchContext, BatchCard } from "./BatchCard";
 import { DoneWindow } from "./DoneWindow";
-import { FabSection, UndoQa, WorkView } from "./WorkView";
+import { canStart, FabSection, UndoQa, WorkView } from "./WorkView";
 import { QaDrawerWindow } from "./QaDrawerWindow";
 import { BeforeStart } from "./BeforeStart";
 import { JOB_KINDS, JOB_LABEL, JobTags } from "./JobTags";
@@ -388,13 +388,18 @@ export function FabView({
   const jobKind = jobPicks.some((j) => j.kind === pickedJob) ? pickedJob : null;
   const organise = useMemo(() => optimistic.filter((p) => organiseState(p) && matchesTopBar(p, filters)), [optimistic, filters]);
   // Parts whose last piece "All made" or "+1 made" just counted: the Done window asks where they go
-  // (Move to QA, or Post Processing first), whether they're put in their place, and the offcut when this
+  // (QA, or Post Processing first), whether they're put in their place, and the offcut when this
   // count finished the batch's sheet. `before`: the sheet's question before the count, so the offcut is
   // only asked when this member's count raised it.
   // `was`: the parts as this page had them before the count, for "Wrong, undo"; none when they were held already.
-  const [done, setDone] = useState<{ ids: string[]; batch: string | null; before: StockQuestion; pick: "qa" | "pp"; was: CardPart[] } | null>(null);
-  const askDone = (ids: string[], batch: string | null, pick: "qa" | "pp" = "qa") =>
-    setDone({ ids, batch, before: batch ? (sheets.get(batch)?.question ?? null) : null, pick, was: optimistic.filter((p) => ids.includes(p.id) && !heldForQa(p)) });
+  const [done, setDone] = useState<{ ids: string[]; batch: string | null; before: StockQuestion; was: CardPart[] } | null>(null);
+  const askDone = (ids: string[], batch: string | null) =>
+    setDone({ ids, batch, before: batch ? (sheets.get(batch)?.question ?? null) : null, was: optimistic.filter((p) => ids.includes(p.id) && !heldForQa(p)) });
+  // The same window for one part on its own card in Work: after its last "+", or from its Move stage.
+  const stageFor = useById((id) => {
+    const p = optimistic.find((x) => x.id === id);
+    askDone([id], batches.find((b) => p?.groups.some((g) => g.id === b.id))?.id ?? null);
+  });
   // The ones not moved on meanwhile (on another phone).
   const doneParts = done ? optimistic.filter((p) => done.ids.includes(p.id) && !isMovedOn(p)) : [];
   const doneSheet = (() => {
@@ -602,6 +607,7 @@ export function FabView({
             onToggleSelect={pickable ? toggleFor(p.id) : undefined}
             thumbBadge={spark || noStock}
             action={action}
+            onStage={!planning && canStart(team) ? stageFor(p.id) : undefined}
           />
         )}
       </div>
@@ -765,7 +771,7 @@ export function FabView({
         </div>
         {planning && <FabUpdates parts={optimistic} notices={updates} />}
         {doneParts.length > 0 && (
-          <DoneWindow key={`${done!.ids.join()}:${done!.pick}`} parts={doneParts} pick={done!.pick} offcut={doneSheet} onConfirm={confirmDone} onUndo={done!.was.length ? () => (putBack(done!.was), setDone(null)) : undefined} onClose={() => setDone(null)} />
+          <DoneWindow key={done!.ids.join()} parts={doneParts} offcut={doneSheet} onConfirm={confirmDone} onUndo={done!.was.length ? () => (putBack(done!.was), setDone(null)) : undefined} onClose={() => setDone(null)} />
         )}
         {askPlace && !doneParts.length && (
           <QaDrawerWindow
